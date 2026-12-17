@@ -72,6 +72,8 @@ Message 8 also has text in Languages 3 to 9:
 | 8 | `Låg nivå, kontrollera ventilen` |
 | 9 | `Niski poziom, sprawdź zawór` |
 
+Message 5's Language 1 text, as `fixture_language.XLS` holds it, has the embedded value in this form: `Speed, "set": <!<Numeric> (Tag Name="Speed SP", Display Data Type=Signed Decimal, Justify=Leading Spaces, Use 1000 Separator=FALSE, Left Format="", Right Format="", Auto Check=FALSE, Total Digits=5, Fractional Digits=0)!> rpm`. Message 12's is `<!<String> (Tag Name="Recipe Name", ByteSwap=False)!>Only Language 1 has text`.
+
 ### Events
 
 Each event has one tag trigger and one Alarm action. Event 4 also has a Sound action.
@@ -107,6 +109,8 @@ Neither event export holds the event's Enable flag. Their `Valid` column holds t
 | `PB_Fan` | Button/Indicator, button | `Int Bit` | OFF `Fan Stop`, ON `Fan Run` |
 | `Lamp_Run` | Button/Indicator, indicator | `Run, Lamp` | OFF `Idle`, ON `Running` |
 | `NE_Speed` | Numeric Entry/Display, entry with on-screen keypad | `Speed SP` | prefix `SP:`, suffix `rpm` |
+
+In `fixture_language.XLS`, Languages 2 to 9 of a button or indicator hold `On` in the OnText row, `Off` in the OffText row and `BUTTON/IND` in the LabelText row. `NE_Speed` has only a LabelText row, with `NUM ENT/DISPLAY` in all nine languages.
 
 All four objects sit at Left 340, Top 200, 120 x 80, where EA-PGM puts a new object. The agent could not move them on the hidden desktop, so they overlap.
 
