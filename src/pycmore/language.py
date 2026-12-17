@@ -93,6 +93,8 @@ class LanguageRow:
     texts: tuple[str, ...]
 
     def __post_init__(self) -> None:
+        if isinstance(self.texts, str):
+            raise TypeError(f"{self.key} has texts {self.texts!r}. Pass nine strings, not one.")
         texts = tuple(self.texts)
         if len(texts) != LANGUAGE_COUNT:
             raise ValueError(f"{self.key} has {len(texts)} texts. A row has {LANGUAGE_COUNT}.")
@@ -157,11 +159,12 @@ def write_language_xls(
     """Write *rows* to a Language Edit `.xls` file at *path*.
 
     C-more's File, Import, Language Edit reads the file with "My file contains a Header Row"
-    on. Rows that name an object, message or event that the project lacks are not tested:
-    #16 finds out what C-more does with them.
+    on. What C-more does with a row whose key names nothing in the project is not known yet;
+    #16 tests it.
 
     Raises:
-        ValueError: Two rows share a key, or a cell is too long for an `.xls` cell.
+        ValueError: Two rows share a key, or the rows do not fit in an `.xls` file (cell
+            length, row count, file size).
     """
     write_xls(path, SHEET, format_language_rows(rows))
 

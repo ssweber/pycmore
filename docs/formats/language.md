@@ -12,7 +12,7 @@ of the fixture project. `src/pycmore/language.py` reads and writes it.
   each of the nine language cells and the Key4 cell holds 256 asterisks. The asterisks are
   probably there so that Jet types the language columns as long text. That is a guess, and
   nothing in the files confirms it.
-- Every later row is one text. The export lists the alarm rows first, then the messages, then
+- Each row after the marker row holds one text in the nine languages. The export lists the alarm rows first, then the messages, then
   each screen's objects.
 
 ## Columns
@@ -40,7 +40,6 @@ export holds. The reader does not read Key4.
 
 - A position, or a numeric id, for a screen or an object. A row carries names only.
 - A row for an object's prefix or suffix. `NE_Speed` has a row for its `LabelText` only.
-- A popup screen or a group. The fixture holds neither, so how these appear is not known.
 
 ## Embedded values
 
@@ -54,6 +53,7 @@ Message Database format (#12) parses it.
   characters per language. The candidates in `tests/language_candidates.py` hold 255, 256 and
   1,000 characters.
 - Whether a cell may hold a line break.
+- How C-more exports a popup screen or a group. The fixture holds neither.
 - What C-more does with an imported row whose key matches nothing in the project, with an
   empty Language1, and with a `1:Name` Key1 (go/no-go Q4 did not test the last).
 

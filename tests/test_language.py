@@ -156,6 +156,11 @@ def test_write_accepts_the_dict_that_read_returns(tmp_path: Path) -> None:
     assert read_language_xls(out) == read_language_xls(FIXTURE)
 
 
+def test_row_rejects_a_single_string() -> None:
+    with pytest.raises(TypeError, match="nine strings"):
+        LanguageRow(_key("S", "o", "OnText"), "abcdefghi")  # ty: ignore[invalid-argument-type]
+
+
 def test_row_needs_nine_texts() -> None:
     with pytest.raises(ValueError, match="9"):
         LanguageRow(_key("S", "o", "OnText"), ("a",) * 8)
