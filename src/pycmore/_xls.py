@@ -2,18 +2,25 @@
 
 C-more's Event Manager, Message Database and Language Edit dialogs exchange BIFF8 workbooks
 with one sheet, in which every cell holds text. C-more reads them through the Jet 4.0 Excel
-driver with the query `SELECT * FROM [EventMgr]` (the sheet name differs per dialog). The name
-in that query has no `$`, so Jet looks it up as a defined name, not as a sheet. Every export
-that C-more writes holds a workbook-level defined name, equal to the sheet name, over the used
-range of the sheet. `write_xls` writes the same name. TODO: record the C-more test result.
+driver with a query such as `SELECT * FROM [EventMgr]`. A table name without `$` refers to a
+defined name in Jet. Every export that C-more writes has a workbook-level defined name, equal
+to the sheet name, over the used range of the sheet.
+
+`write_xls` writes the same defined name, so the range that Jet reads is the range of the rows
+that were written. The name is not what makes C-more accept a file. C-more 9.03 was observed
+to import a workbook from `write_xls` with the name left out, and it read the sheet's rows.
+C-more refused a workbook that xlwt wrote with the same rows (error `GUI-185`). The cause of
+that refusal is unknown. It was not the missing name, the compound-file container or xlwt's
+blank-cell records.
 
 `write_xls` writes the workbook with its own code: an OLE2 compound file with one `Workbook`
-stream. It does not copy the record layout of Jet's Excel writer. Only the rows need to match.
-`read_xls` reads a workbook with xlrd.
+stream. It does not copy the record layout of Jet's Excel writer, because only the rows need
+to match. `read_xls` reads a workbook with xlrd.
 """
 
 from __future__ import annotations
 
+import io
 import math
 import os
 import struct
@@ -59,15 +66,28 @@ def _record(rid: int, data: bytes) -> bytes:
     return struct.pack("<HH", rid, len(data)) + data
 
 
-def _is_compressible(text: str) -> bool:
-    return all(ord(ch) < 256 for ch in text)
+def _encode(text: str) -> tuple[int, bytes]:
+    """Return the BIFF8 option flag and the bytes for *text*.
+
+    Text with only characters up to U+00FF is stored as one byte per character (flag 0).
+    Other text is stored as UTF-16 (flag 1). BIFF8 counts UTF-16 code units, so a character
+    beyond U+FFFF counts twice.
+    """
+    if all(ord(ch) < 256 for ch in text):
+        return 0, text.encode("latin-1")
+    return 1, text.encode("utf-16-le")
+
+
+def _units(text: str) -> int:
+    """Return the length of *text* as BIFF8 counts it."""
+    flag, data = _encode(text)
+    return len(data) // (flag + 1)
 
 
 def _short_string(text: str) -> bytes:
     """Return *text* as a BIFF8 string with a 1-byte length."""
-    if _is_compressible(text):
-        return struct.pack("<BB", len(text), 0) + text.encode("latin-1")
-    return struct.pack("<BB", len(text), 1) + text.encode("utf-16-le")
+    flag, data = _encode(text)
+    return struct.pack("<BB", len(data) // (flag + 1), flag) + data
 
 
 def _bof(kind: int) -> bytes:
@@ -97,17 +117,18 @@ def _sst_records(strings: list[str], total: int) -> tuple[list[bytes], list[tupl
     bodies: list[bytearray] = [bytearray(struct.pack("<II", total, len(strings)))]
     starts: list[tuple[int, int]] = []
     for text in strings:
-        compressed = _is_compressible(text)
-        width = 1 if compressed else 2
-        data = text.encode("latin-1") if compressed else text.encode("utf-16-le")
-        flag = 0 if compressed else 1
-        # The 3-byte header and the first character must sit in the same record.
-        if len(bodies[-1]) + 3 + width > _MAX_RECORD_DATA:
+        flag, data = _encode(text)
+        width = flag + 1
+        # The 3-byte header and the first character, which may be a surrogate pair, must sit
+        # in the same record.
+        if len(bodies[-1]) + 3 + 2 * width > _MAX_RECORD_DATA:
             bodies.append(bytearray())
         starts.append((len(bodies) - 1, len(bodies[-1])))
-        bodies[-1] += struct.pack("<HB", len(text), flag)
+        bodies[-1] += struct.pack("<HB", len(data) // width, flag)
         while data:
             room = (_MAX_RECORD_DATA - len(bodies[-1])) // width * width
+            if flag and room < len(data) and 0xD8 <= data[room - 1] <= 0xDB:
+                room -= 2  # Keep a surrogate pair in one record.
             bodies[-1] += data[:room]
             data = data[room:]
             if data:
@@ -138,7 +159,7 @@ def _defined_name(name: str, last_row: int, last_col: int) -> bytes:
 
 
 def _validate(sheet: str, rows: Sequence[Sequence[str]]) -> None:
-    if not 1 <= len(sheet) <= 31 or _INVALID_SHEET_CHARS & set(sheet):
+    if not 1 <= _units(sheet) <= 31 or _INVALID_SHEET_CHARS & set(sheet):
         raise ValueError(
             f"Sheet name {sheet!r} is not valid in Excel. Use 1 to 31 characters, none of []:*?/\\."
         )
@@ -152,10 +173,10 @@ def _validate(sheet: str, rows: Sequence[Sequence[str]]) -> None:
         for c, value in enumerate(row):
             if not isinstance(value, str):
                 raise TypeError(f"Row {r + 1}, column {c + 1} is {value!r}. Pass only strings.")
-            if len(value) > MAX_CELL_CHARS:
+            if (units := _units(value)) > MAX_CELL_CHARS:
                 raise ValueError(
-                    f"Row {r + 1}, column {c + 1} has {len(value)} characters. "
-                    f"The limit is {MAX_CELL_CHARS}."
+                    f"Row {r + 1}, column {c + 1} has {units} characters. The limit is "
+                    f"{MAX_CELL_CHARS}. A character beyond U+FFFF counts as two."
                 )
 
 
@@ -327,23 +348,39 @@ def write_xls(path: str | os.PathLike[str], sheet: str, rows: Sequence[Sequence[
         f.write(_compound_file(_workbook_stream(sheet, rows)))
 
 
+def _name_extent(book: xlrd.book.Book, sheet: str) -> tuple[int, int]:
+    """Return the row and column count that the defined name *sheet* covers, or (0, 0)."""
+    for name in book.name_map.get(sheet.lower(), []):
+        result = name.result
+        if name.scope != -1 or result is None or result.kind != xlrd.oREF:
+            continue
+        _, _, _, row_end, _, col_end = result.value[0].coords
+        return row_end, col_end
+    return 0, 0
+
+
 def read_xls(path: str | os.PathLike[str]) -> tuple[str, list[list[str]]]:
     """Return the name and the rows of the first sheet of the `.xls` workbook at *path*.
 
-    Every row has as many cells as the widest row of the sheet. An empty cell reads as "".
+    The rows reach the last cell that holds text. If the workbook has a defined name equal to
+    the sheet name, the rows also cover that name's range, as Jet reads it. Every row has the
+    same number of cells, and an empty cell reads as "". So the rows that `write_xls` wrote
+    read back unchanged when they all have the same length.
 
     Raises:
         ValueError: A cell holds something other than text, such as a number.
     """
-    book = xlrd.open_workbook(os.fspath(path), on_demand=True)
+    # xlrd prints warnings about C-more's files (an unused mini-stream table) to stdout.
+    book = xlrd.open_workbook(os.fspath(path), on_demand=True, logfile=io.StringIO())
     try:
         sh = book.sheet_by_index(0)
+        name_rows, name_cols = _name_extent(book, sh.name)
         rows: list[list[str]] = []
-        for r in range(sh.nrows):
+        for r in range(max(sh.nrows, name_rows)):
             row: list[str] = []
-            for c in range(sh.ncols):
-                cell = sh.cell(r, c)
-                if cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
+            for c in range(max(sh.ncols, name_cols)):
+                cell = sh.cell(r, c) if r < sh.nrows and c < sh.ncols else None
+                if cell is None or cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
                     row.append("")
                 elif cell.ctype == xlrd.XL_CELL_TEXT:
                     row.append(cell.value)
