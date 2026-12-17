@@ -20,7 +20,9 @@
 ## Conventions
 
 - Follow pyclickplc's shape (`../pyclickplc`): `read_*`, `write_*` and `format_*` functions per format, frozen dataclasses for records, nested dataclasses where C-more nests options (an event's trigger and its actions).
-- What pycmore writes must match what C-more writes. Test it against a C-more-written fixture, byte for byte where C-more's writer is deterministic. A reader and its writer agree: a write followed by a read gives back what was written.
+- What pycmore writes must match what C-more writes: CSV byte for byte, `.xls` row for row (C-more writes `.xls` through the Jet driver; do not copy its byte layout). Test against a C-more-written fixture. A reader and its writer agree: a write followed by a read gives back what was written.
+- Every format has a field-mapping test: a fixture built in C-more with a distinct value in every field, and a test that `read_*` puts each value in the right dataclass field. A round trip cannot catch a reader and writer that swap the same two columns.
+- The `.xls` writer is pure Python. A Jet-based writer (32-bit Python) may live in `devtools/` as a reference, never in the package.
 - Never edit a fixture to fit the code. `.gitattributes` keeps fixture bytes as C-more wrote them.
 - A name in `__all__` is public.
 - src layout; Python 3.11+; ruff line length 100.
@@ -33,6 +35,14 @@
 - It never presses a control that is disabled or hidden (MSAA state), and reads every press back. Win32 `BM_GETCHECK` is wrong for WinForms controls; use MSAA.
 - It checks results by exporting and diffing files, not by reading the screen.
 - Any dialog it does not expect stops the run and dumps every window (JSON + PNG).
+- It refuses to run any EA-PGM but 9.03 (file version), and records the version, the git SHA, the import options and the hashes of the base project and the candidate in `result.json`.
+- Only one EA-PGM at a time, through the lock file the runner takes (`../pycmore-wt/.bob/cmore.lock`). If the lock is held, work on something else; do not wait in a loop.
+
+## Round trips
+
+- A round-trip candidate is built from dataclasses in code, with edge cases that no fixture holds. Never round-trip a fixture, or a file copied from one, as proof of a format.
+- The diff compares the candidate with the rows that the import added or changed (export after minus export before). The normalization rules live in one place in the runner; a branch that changes them says so in its pull request, and the reviewer checks why.
+- A round trip with any row in C-more's import log, even a warning, has not passed.
 
 ## Writing
 

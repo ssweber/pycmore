@@ -36,9 +36,13 @@ made and what they returned.
 - AGENTS.md is the contract, including its runner rules.
 - What pycmore writes must match what C-more writes. Test it against a C-more-written fixture.
   A reader and its writer agree, so a write followed by a read gives back what was written.
-- A format is done only when the runner's `roundtrip` imports a generated file into a base
-  project with no errors and the export that follows matches (docs/prd.md, "Done, per format").
-  The pull request quotes the `result.json` of that run.
+- A format is done only when it meets docs/prd.md, "Done, per format": a field-mapping test
+  against a fixture with distinct values, and a live round trip of a candidate built from
+  dataclasses (never from a fixture). The pull request quotes the `result.json` of that run.
+- A passing round trip proves only that C-more accepted the file and gave the same rows back.
+  It does not prove the reader maps columns to the right fields. Reviewers check the
+  field-mapping test, and check that `result.json`'s candidate hash matches a file the branch's
+  code generates.
 - A bug fix comes with a regression test that fails on the base and passes on the branch.
 - Prose follows the Writing section of AGENTS.md. Do not tell the history of a change in docs
   or comments, and do not use marketing words.
@@ -53,15 +57,18 @@ panel. Questions that only Sam can answer go in the issue, batched, and the bran
 
 ## C-more runs
 
-Until issue "Can two EA-PGMs run at once" is answered, only one agent at a time may run EA-PGM.
-Take the `needs-cmore` slot: check `run.py ps --all` for `EA-PGM.exe` first, and leave none
-running when you finish.
+Only one agent at a time may run EA-PGM. The runner takes `../pycmore-wt/.bob/cmore.lock`
+before it launches and frees it when it ends; until the runner exists (#2), a builder takes the
+lock by hand (create it with its name, delete it after). If the lock is held, the builder hands
+back or works on its pure-code part; it does not wait in a loop. Leave no EA-PGM running.
+
+Issues labelled `sam` need Sam in C-more. Agents do not do them.
 
 ## Models
 
-- Builders: Opus at `effort: medium` for the desktop layer and runner lifecycle (`devtools/`);
-  Sonnet for format capture, format notes, dataclasses, readers and writers, tests and docs.
-  The runner's round trip checks format work, so a Sonnet builder cannot pass a wrong format.
+- Builders: Opus at `effort: medium` for the desktop layer, runner lifecycle, `roundtrip`, the
+  `.xls` writer and Language Edit; Sonnet for the other formats' dataclasses, readers, writers,
+  tests and docs.
 - Reviewers: Opus at `effort: low` for everything; Opus at `effort: medium` for `devtools/`.
 - Read-only code questions: `bob:bob-investigator`, Sonnet.
 
