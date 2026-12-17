@@ -1,18 +1,21 @@
 # Go/no-go evidence (issue #4)
 
-Each test ran on a copy of a project in `spike/work/`, never on `fixture.cmpv` or a base project. The import dialogs reported "Import Completed." in all three tests, and C-more showed no import log.
+Each test ran on a copy of a project, never on `fixture.cmpv`, `fixture_before.cmpv` or a base project. The import dialogs reported "Import Completed." in every test, and C-more showed no import log.
+
+Q1 and Q3 ran on copies of the fixture project as it was before issue #20 changed it. That project is `fixture_before.cmpv`, and its exports are the `*_before` files here. They were the fixture files when Q1 and Q3 ran, and they were moved here unchanged when the fixture was exported again.
 
 Inputs, which C-more did not write:
 
 - `q1_tag_import.csv`, written by hand in C-more's tag CSV format.
 - `q2_make_click_csv.py`, and `q2_click_nicknames.csv`, which it writes with pyclickplc.
 - `q3_make_import.py`, and `q3_language_import.xls`, which it writes with `pycmore._xls`.
+- `q4_make_imports.py`, and the three `q4_import_*.xls` files, which it writes with `pycmore._xls`.
 
 C-more wrote every other file here.
 
 ## Q1: does an imported address change keep objects bound?
 
-On a copy of `fixture.cmpv`, Tag Name Database, Import, CSV Format "C-more (Default)", Overwrite Existing Tags on, imported `q1_tag_import.csv`. It points three existing tags at new addresses:
+On a copy of `fixture_before.cmpv`, Tag Name Database, Import, CSV Format "C-more (Default)", Overwrite Existing Tags on, imported `q1_tag_import.csv`. It points three existing tags at new addresses:
 
 | Tag | Bound to | Before | After |
 | --- | --- | --- | --- |
@@ -23,8 +26,8 @@ On a copy of `fixture.cmpv`, Tag Name Database, Import, CSV Format "C-more (Defa
 What C-more showed:
 
 - The tag list kept 157 tags (138 system and 19 user), so the import changed the tags in place and added none. The three tags kept Used = Yes (`q1_tagdb_after.png`).
-- `q1_tags_after.CSV` differs from `../fixture_tags.CSV` only in the three addresses. `q1_tags_used_after.CSV` differs from `../fixture_tags_used.CSV` the same way, so the three tags are still in use.
-- `q1_events_simple_after.XLS` equals `../fixture_events_simple.XLS` cell for cell. Events refer to a tag by name.
+- `q1_tags_after.CSV` differs from `q1_tags_before.CSV` only in the three addresses. `q1_tags_used_after.CSV` differs from `q1_tags_used_before.CSV` the same way, so the three tags are still in use.
+- `q1_events_simple_after.XLS` equals `q1_events_simple_before.XLS` cell for cell. Events refer to a tag by name.
 - The `NE_Speed` and `Lamp_Run` dialogs still name `Speed SP` and `Run, Lamp` (`q1_ne_speed_after.png`, `q1_lamp_run_after.png`).
 
 Answer: yes in the project. The objects and events stay bound to the tag, and the tag now holds the new address. Unproven: whether a panel then reads the new address. That needs a panel or the simulator with a PLC, and this test had neither.
@@ -49,9 +52,9 @@ The address comments are not imported: the tag database has no comment column. R
 
 ## Q3: what does a Language Edit row carry, and can Language 1 change on import?
 
-`../fixture_language.XLS` keys each row by Key1 (screen name, or `<Message>` or `<AlarmActionAlarm>`), Key2 (object name, or message or event number) and Key3 (the property: `OnText`, `OffText`, `LabelText` or `Text`). Key4 is a running number. No column holds a position or a numeric object id.
+`q3_language_before.XLS` keys each row by Key1 (screen name, or `<Message>` or `<AlarmActionAlarm>`), Key2 (object name, or message or event number) and Key3 (the property: `OnText`, `OffText`, `LabelText` or `Text`). Key4 is a running number. No column holds a position or a numeric object id.
 
-On a copy of `fixture.cmpv`, File, Import, Language Edit (`WM_COMMAND` 40369), "My file contains a Header Row" on, imported `q3_language_import.xls`. That file is the fixture's export with three texts changed:
+On a copy of `fixture_before.cmpv`, File, Import, Language Edit (`WM_COMMAND` 40369), "My file contains a Header Row" on, imported `q3_language_import.xls`. That file is `q3_language_before.XLS` with three texts changed:
 
 | Row | Column | Before | After |
 | --- | --- | --- | --- |
@@ -59,6 +62,63 @@ On a copy of `fixture.cmpv`, File, Import, Language Edit (`WM_COMMAND` 40369), "
 | `<Message>` / 8 / Text | Language1 | `Tank level low, check valve` | `Tank low (L1 import)` |
 | Screen 1 / PB_Fan / OnText | Language2 | `On` | `Läuft (L2 import)` |
 
-Answer: yes. `q3_language_after.XLS` differs from `../fixture_language.XLS` in exactly these three cells. `q3_messages_after.XLS` differs from `../fixture_messages.XLS` only in message 8's String1, so the Language 1 change reached the Message Database.
+Answer: yes. `q3_language_after.XLS` differs from `q3_language_before.XLS` in exactly these three cells. `q3_messages_after.XLS` differs from `q3_messages_before.XLS` only in message 8's String1, so the Language 1 change reached the Message Database.
 
 The Language Edit row for `NE_Speed` holds only its label text (`NUM ENT/DISPLAY`). The export has no row for its prefix or suffix.
+
+## Q4: how does Language Edit identify an object across screens?
+
+Each step ran on one copy of the fixture project (`../fixture.cmpv`), in this order. After each step, File, Export, Language Edit wrote the file named in the table. Every export lists the alarm and message rows first, then each screen's objects. The steps changed only screens and objects, so only the screen rows below are shown.
+
+| Step | What the agent did | Export |
+| --- | --- | --- |
+| 0 | Nothing | `q4_00_start.XLS` |
+| 1 | Screen, Rename Screen: `Screen 1` to `Main Panel` | `q4_01_renamed.XLS` |
+| 2 | Screen, Duplicate Screen on `Main Panel`. C-more made screen 2, `Screen 2`, with the same four objects and the same object names. | `q4_02_duplicated.XLS` |
+| 3 | Rename Screen: `Screen 2` to `Main Panel`. C-more accepted it. | `q4_03_same_screen_name.XLS` |
+| | Rename Screen: screen 2 back to `Screen 2` | (none) |
+| 4 | On screen 2, select `PB_Pump` in the Property List, Edit, Copy, then Edit, Paste | `q4_04_paste_same_screen.XLS` |
+| 5 | On `Main Panel`, Edit, Paste | `q4_05_paste_other_screen.XLS` |
+| 6 | On each screen, open the pasted object's dialog and type the name `PB_Pump`. C-more refused it with "Error OBJ-002 : Name already exist". The agent typed `Pump_Copy` instead, on both screens. | `q4_06_manual_names.XLS` |
+| 7 | Screen, New Screen (screen 3, `Screen 3`, empty), then Edit, Paste | `q4_07_paste_empty_screen.XLS` |
+
+Rows that the steps show (Key1 | Key2 | Key3 | Key4):
+
+```text
+step 0   Screen 1     | PB_Pump  | OnText    | 0000000008
+step 1   Main Panel   | PB_Pump  | OnText    | 0000000008
+step 2   Main Panel   | PB_Pump  | OnText    | 0000000008
+         Screen 2     | PB_Pump  | OnText    | 0000000018
+step 3   1:Main Panel | PB_Pump  | OnText    | 0000000008
+         2:Main Panel | PB_Pump  | OnText    | 0000000018
+step 4   Screen 2     | BtnInd1  | OnText    | 0000000028
+step 5   Main Panel   | BtnInd1  | OnText    | 0000000018
+         Screen 2     | PB_Pump  | OnText    | 0000000021
+step 6   Main Panel   | Pump_Copy | OnText   | 0000000018
+         Screen 2     | Pump_Copy | OnText   | 0000000031
+step 7   Screen 3     | BtnInd1  | OnText    | 0000000034
+```
+
+What the exports show:
+
+- Key1 is the screen's name. When two screens have the same name, Key1 is the screen number, a colon and the name (`1:Main Panel`). When the names differ, Key1 has no number.
+- Two screens can hold objects with the same name. Their rows differ only in Key1 and Key4.
+- One screen cannot hold two objects with the same name. The object dialog refuses the second name with "Error OBJ-002 : Name already exist".
+- Paste does not keep the name. The copy is named `BtnInd1`, C-more's default name for a new Button/Indicator. The copy kept the texts of `PB_Pump` (`Pump On`, `Pump Off`). This happened on the same screen, on a screen that holds a `PB_Pump`, and on an empty screen.
+- A pasted object's rows come after the other objects of its screen. Key4 numbers every row of the file in order, so a paste renumbers every row after it. Step 5 moved Screen 2's `PB_Pump` OnText from 18 to 21.
+
+### Import: does C-more match a row by Key1 to Key3, or by Key4?
+
+`q4_make_imports.py` reads `q4_07_paste_empty_screen.XLS` and writes three import files. Each changes Language1 of `Main Panel / PB_Pump / OnText` and `Screen 2 / PB_Pump / OnText` to a text that names the file and the row:
+
+| Import file | Rows | Key4 | Export after the import |
+| --- | --- | --- | --- |
+| `q4_import_a_reordered.xls` | in reverse order | as exported | `q4_08_after_import_a.XLS` |
+| `q4_import_b_renumbered.xls` | in order | reversed: the first row has the last number | `q4_09_after_import_b.XLS` |
+| `q4_import_c_blank_key4.xls` | in order | blank in the two changed rows | `q4_10_after_import_c.XLS` |
+
+The agent imported the three files in this order, on the same copy, with File, Import, Language Edit (`WM_COMMAND` 40369) and "My file contains a Header Row" on. Each export differs from the export before it in the two changed cells only. For example, after file B the row `Main Panel | PB_Pump | OnText` holds `B Main Panel PB_Pump` and keeps Key4 `0000000008`. No other row changed, though file B gave every row another row's Key4. The order of the rows in each export is the order before the import.
+
+Answer: C-more matches an imported row by Key1, Key2 and Key3. It ignores Key4 and the order of the rows. A blank Key4 imports.
+
+Not tested: an import whose Key1 is `N:Name` for two screens that share a name, and objects in popup screens or groups. The fixture has no popup or group.
