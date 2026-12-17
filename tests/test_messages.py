@@ -10,7 +10,8 @@ from pycmore import Color, _xls
 from pycmore.messages import (
     MAX_MESSAGES_PER_OBJECT,
     Message,
-    format_messages_rows,
+    _rows,
+    format_messages_xls,
     read_messages_xls,
     write_messages_xls,
 )
@@ -96,7 +97,9 @@ EXPECTED = [
 
 
 def test_field_mapping() -> None:
-    assert read_messages_xls(FIXTURE) == EXPECTED
+    messages = read_messages_xls(FIXTURE)
+    assert list(messages.values()) == EXPECTED
+    assert list(messages) == [5, 8, 12]
 
 
 def test_fixture_colors_are_the_signed_ints_in_the_file() -> None:
@@ -115,13 +118,14 @@ def test_fixture_colors_are_the_signed_ints_in_the_file() -> None:
 
 def test_write_reproduces_the_rows_cmore_wrote(tmp_path: Path) -> None:
     out = tmp_path / "out.xls"
-    write_messages_xls(out, EXPECTED)
+    assert write_messages_xls(str(out), EXPECTED) == 3
     assert _xls.read_xls(out) == _xls.read_xls(FIXTURE)
+    assert format_messages_xls(read_messages_xls(FIXTURE)) == out.read_bytes()
 
 
 def test_write_reproduces_the_cell_types_cmore_wrote() -> None:
     _, expected = _xls.read_xls(FIXTURE)
-    rows = format_messages_rows(EXPECTED)
+    rows = _rows(EXPECTED)
     assert rows == expected
     for ours, theirs in zip(rows, expected, strict=True):
         assert [type(v) for v in ours] == [type(v) for v in theirs]
@@ -132,7 +136,7 @@ def test_candidate_round_trip(build, tmp_path: Path) -> None:  # noqa: ANN001
     messages = build()
     out = tmp_path / "candidate.xls"
     write_messages_xls(out, messages)
-    assert read_messages_xls(out) == messages
+    assert list(read_messages_xls(out).values()) == messages
 
 
 def test_candidate_holds_cases_that_no_fixture_holds() -> None:
@@ -157,12 +161,12 @@ def test_max_candidate_has_the_most_messages_one_object_shows() -> None:
 
 def test_no_messages_round_trip(tmp_path: Path) -> None:
     out = tmp_path / "none.xls"
-    write_messages_xls(out, [])
-    assert read_messages_xls(out) == []
+    assert write_messages_xls(out, []) == 0
+    assert read_messages_xls(out) == {}
 
 
 def test_rows_have_framing() -> None:
-    rows = format_messages_rows([Message(number=1)])
+    rows = _rows([Message(number=1)])
     assert rows[0][0] == "MsgID"
     assert len(rows[0]) == 19
     assert rows[1][10] == "_DO NOT MODIFY THIS ROW_".ljust(256, "*")
@@ -173,6 +177,29 @@ def test_rows_have_framing() -> None:
 def test_writer_rejects_a_duplicate_number(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="number 5"):
         write_messages_xls(tmp_path / "x.xls", [Message(number=5), Message(number=5)])
+    assert not (tmp_path / "x.xls").exists()
+    with pytest.raises(ValueError, match="holds Message 5 under the key 6"):
+        format_messages_xls({5: Message(number=5), 6: Message(number=5)})
+
+
+def test_writer_accepts_the_dict_that_read_returns(tmp_path: Path) -> None:
+    out = tmp_path / "x.xls"
+    assert write_messages_xls(out, read_messages_xls(FIXTURE)) == 3
+    assert _xls.read_xls(out) == _xls.read_xls(FIXTURE)
+
+
+def test_writer_rejects_an_item_that_is_not_a_message() -> None:
+    with pytest.raises(TypeError, match="Expected a Message"):
+        format_messages_xls([5])  # ty: ignore[invalid-argument-type]
+
+
+def test_reader_rejects_a_repeated_number(tmp_path: Path) -> None:
+    rows = _rows([Message(number=1)])
+    rows.append(list(rows[2]))
+    out = tmp_path / "x.xls"
+    _xls.write_xls(out, "Message", rows)
+    with pytest.raises(ValueError, match=r"x\.xls row 4 repeats the MsgID 1"):
+        read_messages_xls(out)
 
 
 def test_reader_rejects_a_non_message_sheet(tmp_path: Path) -> None:
@@ -183,16 +210,16 @@ def test_reader_rejects_a_non_message_sheet(tmp_path: Path) -> None:
 
 
 def test_reader_rejects_a_text_cell_in_a_number_column(tmp_path: Path) -> None:
-    rows = format_messages_rows([Message(number=1)])
+    rows = _rows([Message(number=1)])
     rows[2][5] = "12"
     out = tmp_path / "x.xls"
     _xls.write_xls(out, "Message", rows)
-    with pytest.raises(ValueError, match=r"row 3, column TextSize holds '12'"):
+    with pytest.raises(ValueError, match=r"x\.xls row 3: column TextSize holds '12'"):
         read_messages_xls(out)
 
 
 def test_reader_rejects_a_number_cell_in_a_boolean_column(tmp_path: Path) -> None:
-    rows = format_messages_rows([Message(number=1)])
+    rows = _rows([Message(number=1)])
     rows[2][2] = 1
     out = tmp_path / "x.xls"
     _xls.write_xls(out, "Message", rows)
@@ -201,7 +228,7 @@ def test_reader_rejects_a_number_cell_in_a_boolean_column(tmp_path: Path) -> Non
 
 
 def test_reader_rejects_a_missing_marker_row(tmp_path: Path) -> None:
-    rows = format_messages_rows([Message(number=1)])
+    rows = _rows([Message(number=1)])
     del rows[1]
     out = tmp_path / "x.xls"
     _xls.write_xls(out, "Message", rows)
@@ -209,9 +236,20 @@ def test_reader_rejects_a_missing_marker_row(tmp_path: Path) -> None:
         read_messages_xls(out)
 
 
-def test_message_needs_nine_texts() -> None:
-    with pytest.raises(ValueError, match="9"):
-        Message(number=1, texts=("a", "b"))
+def test_message_pads_short_texts() -> None:
+    message = Message(number=1, texts=["a", "b"])
+    assert message.texts == ("a", "b") + ("",) * 7
+    assert message == Message(number=1, texts=("a", "b", "", "", "", "", "", "", ""))
+
+
+def test_message_rejects_ten_texts() -> None:
+    with pytest.raises(ValueError, match="Message 1 has 10 texts"):
+        Message(number=1, texts=("a",) * 10)
+
+
+def test_message_accepts_a_number_below_zero() -> None:
+    # No C-more run has shown which numbers C-more refuses, so the dataclass does not check.
+    assert Message(number=-1, text_size=-2, sound_repeat=-3).number == -1
 
 
 def test_message_rejects_a_bool_number() -> None:

@@ -1,17 +1,21 @@
 # CLICK preset
 
-C-more's Tag Name Database, Import, CSV Format "CLICK" reads the nickname CSV that CLICK and pyclickplc's `write_csv` write. `pycmore.click.tags_from_nicknames` returns the `Tag` objects that the preset creates from the same records. The evidence is `go-no-go/q2_click_nicknames.csv` and the export after the import, `go-no-go/q2_tags_after.CSV`, in `tests/fixtures/cmore/v9.03/`. The README there has the answer to question 2.
+C-more's Tag Name Database, Import, CSV Format "CLICK" reads the nickname CSV that CLICK and pyclickplc's `write_csv` write. `tags_from_nicknames` returns the `Tag` objects that the preset creates from the same records. `click_tag` returns the tag for one nickname and address. It is the pycmore counterpart of pyclickplc's `make_address_record`. The evidence is `go-no-go/q2_click_nicknames.csv` and the export after the import, `go-no-go/q2_tags_after.CSV`, in `tests/fixtures/cmore/v9.03/`. The README there has the answer to question 2.
 
 ```python
 from pyclickplc import read_csv
-from pycmore.click import tags_from_nicknames
-from pycmore.tags import format_tag_csv
+from pycmore import click_tag, format_tags_csv, tags_from_nicknames
 
 tags = tags_from_nicknames(read_csv("nicknames.csv"))
-data = format_tag_csv(tags)  # the bytes of the C-more export after the import
+text = format_tags_csv(tags)  # the text of the C-more export after the import
+
+pump = click_tag("Pump Run", "y1")  # Tag("Pump Run", "Discrete", "Y001", "DEV001", 113)
+other = tags_from_nicknames(read_csv("line2.csv"), device_name="DEV002", protocol_id=113)
 ```
 
-pyclickplc is an optional dependency: `pip install pycmore[click]`. `import pycmore` works without it.
+`click_tag` accepts an address in any form that pyclickplc's `parse_address` accepts, and stores it as CLICK displays it. Both functions take the device name and the protocol id as keyword arguments. The defaults are DEV001 and 113, the values that the preset set in the Q2 import.
+
+pyclickplc is an optional dependency: `pip install pycmore[click]`. `import pycmore` works without it. `click_tag` raises `ImportError` without it.
 
 ## What the preset does
 
@@ -40,7 +44,7 @@ The fixture has one row per bank in this table, each with a distinct nickname. T
 
 ## Column mapping for the round trip
 
-To compare a CLICK-layout file with a C-more-layout export (#16), map the records with `tags_from_nicknames`. Then compare the result with `read_tag_csv` of the export. The mapping:
+To compare a CLICK-layout file with a C-more-layout export (#16), map the records with `tags_from_nicknames`. Then compare the result with the values of the dict that `read_tags_csv` returns for the export. The mapping:
 
 | CLICK column | `Tag` field | C-more column |
 | --- | --- | --- |
@@ -56,7 +60,7 @@ To compare a CLICK-layout file with a C-more-layout export (#16), map the record
 
 No file shows these. #16 has to find them out in C-more.
 
-- The banks CT, SC, DH, XD, YD, TD, CTD and SD. `tags_from_nicknames` raises `ValueError` for a record with a nickname in one of them.
+- The banks CT, SC, DH, XD, YD, TD, CTD and SD. `tags_from_nicknames` raises `ValueError` for a record with a nickname in one of them, and `click_tag` for an address in one of them.
 - A CLICK row with no nickname. The function skips it. No file shows whether the preset imports it, or with what name.
 - The order of the export when the CLICK file lists the rows in another order than bank, then address.
 - A `DataCount` for a `TXT` row other than 40. The fixture has only TXT1.

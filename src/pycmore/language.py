@@ -12,29 +12,36 @@ text in the nine languages:
 
 C-more matches an imported row to its text by Key1, Key2 and Key3. It ignores Key4 and the
 order of the rows. See `docs/formats/language.md` for the observations behind these rules.
+
+`set_language_text` changes one language's text in many messages, events or Language Edit
+rows at once.
 """
 
 from __future__ import annotations
 
-import os
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any, overload
 
-from ._xls import read_text_xls, write_xls
+from ._common import FILL, LANGUAGES, MARKER, check_int, unique_records
+from ._common import texts as to_texts
+from ._xls import build_xls, read_text_xls
+from .events import Event
+from .messages import Message
 
 __all__ = [
     "ALARM_SCREEN",
-    "LANGUAGE_COUNT",
     "MESSAGE_SCREEN",
     "LanguageKey",
     "LanguageRow",
-    "format_language_rows",
+    "format_language_xls",
     "read_language_xls",
+    "set_language_text",
     "write_language_xls",
 ]
 
 SHEET = "Lang"
-LANGUAGE_COUNT = 9
 MESSAGE_SCREEN = "<Message>"
 ALARM_SCREEN = "<AlarmActionAlarm>"
 
@@ -42,12 +49,9 @@ _HEADER = [
     "Key1",
     "Key2",
     "Key3",
-    *[f"Language{n}" for n in range(1, LANGUAGE_COUNT + 1)],
+    *[f"Language{n}" for n in range(1, LANGUAGES + 1)],
     "Key4",
 ]
-_MARKER = "_DO NOT MODIFY THIS ROW_"
-# C-more fills the nine language cells and the Key4 cell of the marker row with 256 asterisks.
-_MARKER_FILL = "*" * 256
 _KEY4_WIDTH = 10
 _COLUMNS = len(_HEADER)
 
@@ -60,6 +64,10 @@ class LanguageKey:
     screens share a name, C-more writes `1:Main Panel` and `2:Main Panel`, and `screen` holds
     that text as it is. `name` is Key2, the object's name or the message or event number.
     `property` is Key3.
+
+    Raises:
+        TypeError: A part is not a string.
+        ValueError: A part is empty, or `screen` is the text of C-more's marker row.
     """
 
     screen: str
@@ -76,32 +84,31 @@ class LanguageKey:
                 raise TypeError(f"LanguageKey.{field} is {value!r}. Pass a string.")
             if not value:
                 raise ValueError(f"LanguageKey.{field} is empty. C-more matches rows by this key.")
-        if self.screen == _MARKER:
-            raise ValueError(f"LanguageKey.screen is {_MARKER!r}, which names C-more's marker row.")
+        if self.screen == MARKER:
+            raise ValueError(f"LanguageKey.screen is {MARKER!r}, which names C-more's marker row.")
 
 
 @dataclass(frozen=True)
 class LanguageRow:
     """One Language Edit row: the text it names and that text in each of the nine languages.
 
-    `texts` holds Language1 to Language9 in order. An empty string is an empty cell. The row's
-    Key4 is not a field. `write_language_xls` numbers the rows from 1 in the order it
+    `texts` holds Language1 to Language9 in order. It accepts any sequence of up to nine
+    strings and stores a tuple of nine, padded with "". An empty string is an empty cell. The
+    row's Key4 is not a field. `write_language_xls` numbers the rows from 1 in the order it
     receives them.
+
+    Raises:
+        TypeError: `key` is not a `LanguageKey`, or `texts` is not a sequence of strings.
+        ValueError: `texts` holds more than nine texts.
     """
 
     key: LanguageKey
-    texts: tuple[str, ...]
+    texts: Sequence[str]
 
     def __post_init__(self) -> None:
-        if isinstance(self.texts, str):
-            raise TypeError(f"{self.key} has texts {self.texts!r}. Pass nine strings, not one.")
-        texts = tuple(self.texts)
-        if len(texts) != LANGUAGE_COUNT:
-            raise ValueError(f"{self.key} has {len(texts)} texts. A row has {LANGUAGE_COUNT}.")
-        for number, text in enumerate(texts, 1):
-            if not isinstance(text, str):
-                raise TypeError(f"{self.key}, Language{number} is {text!r}. Pass a string.")
-        object.__setattr__(self, "texts", texts)
+        if not isinstance(self.key, LanguageKey):
+            raise TypeError(f"LanguageRow.key is {self.key!r}. Pass a LanguageKey.")
+        object.__setattr__(self, "texts", to_texts(self.texts, str(self.key)))
 
     @property
     def kind(self) -> str:
@@ -113,63 +120,63 @@ class LanguageRow:
         return "object"
 
 
-def _rows_of(
-    rows: Iterable[LanguageRow] | Mapping[LanguageKey, LanguageRow],
-) -> list[LanguageRow]:
-    listed = list(rows.values() if isinstance(rows, Mapping) else rows)
-    seen: set[LanguageKey] = set()
-    for row in listed:
-        if not isinstance(row, LanguageRow):
-            raise TypeError(f"Expected a LanguageRow, got {row!r}.")
-        if row.key in seen:
-            raise ValueError(
-                f"Two rows have the key {row.key}. C-more matches rows by Key1, Key2 and Key3,"
-                " so each key may appear once."
-            )
-        seen.add(row.key)
-    return listed
+def _unique_rows(
+    rows: Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow],
+) -> dict[LanguageKey, LanguageRow]:
+    return unique_records(rows, LanguageRow, lambda row: row.key, "key")
 
 
-def format_language_rows(
-    rows: Iterable[LanguageRow] | Mapping[LanguageKey, LanguageRow],
-) -> list[list[str]]:
+def _rows(rows: Iterable[LanguageRow]) -> list[list[str]]:
     """Return the sheet rows of a Language Edit file that holds *rows*.
 
     The result starts with the header row and C-more's marker row. A row of *rows* follows
     for each `LanguageRow`, in order, with its Key4 set to its position (1, 2, ...) in ten
     digits. C-more numbers its own export the same way.
-
-    Raises:
-        ValueError: Two rows share a key.
     """
     out = [
         list(_HEADER),
-        [_MARKER, "", "", *[_MARKER_FILL] * (LANGUAGE_COUNT + 1)],
+        [MARKER, "", "", *[FILL] * (LANGUAGES + 1)],
     ]
-    for number, row in enumerate(_rows_of(rows), 1):
+    for number, row in enumerate(rows, 1):
         k = row.key
         out.append([k.screen, k.name, k.property, *row.texts, f"{number:0{_KEY4_WIDTH}d}"])
     return out
 
 
-def write_language_xls(
-    path: str | os.PathLike[str],
-    rows: Iterable[LanguageRow] | Mapping[LanguageKey, LanguageRow],
-) -> None:
-    """Write *rows* to a Language Edit `.xls` file at *path*.
+def format_language_xls(
+    rows: Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow],
+) -> bytes:
+    """Return the bytes of a Language Edit `.xls` file that holds *rows*.
 
-    C-more's File, Import, Language Edit reads the file with "My file contains a Header Row"
-    on. What C-more does with a row whose key names nothing in the project is not known yet;
-    #16 tests it.
+    *rows* is the dict that `read_language_xls` returns, or any iterable of `LanguageRow`
+    objects. The rows keep the order of *rows*, and Key4 numbers them from 1. Every cell is
+    a text cell, as in C-more's export. C-more's File, Import, Language Edit reads the file
+    with "My file contains a Header Row" on. What C-more does with a row whose key names
+    nothing in the project is not known yet.
 
     Raises:
+        TypeError: An item is not a `LanguageRow`.
         ValueError: Two rows share a key, or the rows do not fit in an `.xls` file (cell
             length, row count, file size).
     """
-    write_xls(path, SHEET, format_language_rows(rows))
+    return build_xls(SHEET, _rows(_unique_rows(rows).values()))
 
 
-def read_language_xls(path: str | os.PathLike[str]) -> dict[LanguageKey, LanguageRow]:
+def write_language_xls(
+    path: str | Path,
+    rows: Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow],
+) -> int:
+    """Write *rows* to a Language Edit `.xls` file at *path*.
+
+    The file holds the bytes of `format_language_xls`. Nothing is written if that function
+    raises. Return the number of rows written.
+    """
+    unique = _unique_rows(rows)
+    Path(path).write_bytes(build_xls(SHEET, _rows(unique.values())))
+    return len(unique)
+
+
+def read_language_xls(path: str | Path) -> dict[LanguageKey, LanguageRow]:
     """Read a Language Edit `.xls` file and return its rows, keyed by Key1 to Key3.
 
     The dict keeps the order of the file. The marker row and the Key4 column are not part of
@@ -177,25 +184,119 @@ def read_language_xls(path: str | os.PathLike[str]) -> dict[LanguageKey, Languag
 
     Raises:
         ValueError: The header is not C-more's, the marker row is missing, a row has no
-            Key1, Key2 or Key3, or two rows share a key.
+            Key1, Key2 or Key3, or two rows share a key. The message names the file and,
+            for a row, its number.
     """
+    name = Path(path).name
     sheet, sheet_rows = read_text_xls(path)
     if sheet != SHEET:
-        raise ValueError(f"{path} has the sheet {sheet!r}. A Language Edit file has {SHEET!r}.")
+        raise ValueError(f"{name} has the sheet {sheet!r}. A Language Edit file has {SHEET!r}.")
     if not sheet_rows or sheet_rows[0] != _HEADER:
-        raise ValueError(f"{path} does not start with the header row {','.join(_HEADER)}.")
-    if len(sheet_rows) < 2 or sheet_rows[1][0] != _MARKER:
-        raise ValueError(f"{path} has no {_MARKER!r} row under the header.")
+        raise ValueError(f"{name} does not start with the header row {','.join(_HEADER)}.")
+    if len(sheet_rows) < 2 or sheet_rows[1][0] != MARKER:
+        raise ValueError(f"{name} has no {MARKER!r} row under the header.")
 
     result: dict[LanguageKey, LanguageRow] = {}
     for number, cells in enumerate(sheet_rows[2:], 3):
+        where = f"{name} row {number}"
         if len(cells) != _COLUMNS:
-            raise ValueError(f"{path}, row {number} has {len(cells)} cells. Expected {_COLUMNS}.")
+            raise ValueError(f"{where} has {len(cells)} cells. Expected {_COLUMNS}.")
         try:
             key = LanguageKey(*cells[:3])
         except ValueError as err:
-            raise ValueError(f"{path}, row {number}: {err}") from err
+            raise ValueError(f"{where}: {err}") from err
         if key in result:
-            raise ValueError(f"{path}, row {number} repeats the key {key}.")
-        result[key] = LanguageRow(key, tuple(cells[3 : 3 + LANGUAGE_COUNT]))
+            raise ValueError(f"{where} repeats the key {key}.")
+        result[key] = LanguageRow(key, cells[3 : 3 + LANGUAGES])
     return result
+
+
+# ---------------------------------------------------------------------------- one language
+
+
+def _with_text(record: Any, language: int, text: str) -> Any:
+    if isinstance(record, Event):
+        return replace(record, alarm=_with_text(record.alarm, language, text))
+    new = list(record.texts)
+    new[language - 1] = text
+    return replace(record, texts=new)
+
+
+# The identity of each kind of record that set_language_text accepts, and its name in a message.
+_IDENTITIES: dict[type, tuple[Any, str]] = {
+    Message: (lambda message: message.number, "number"),
+    Event: (lambda event: event.number, "number"),
+    LanguageRow: (lambda row: row.key, "key"),
+}
+
+
+@overload
+def set_language_text(
+    records: Mapping[int, Message] | Iterable[Message],
+    language: int,
+    texts: Mapping[int, str],
+) -> dict[int, Message]: ...
+
+
+@overload
+def set_language_text(
+    records: Mapping[int, Event] | Iterable[Event],
+    language: int,
+    texts: Mapping[int, str],
+) -> dict[int, Event]: ...
+
+
+@overload
+def set_language_text(
+    records: Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow],
+    language: int,
+    texts: Mapping[LanguageKey, str],
+) -> dict[LanguageKey, LanguageRow]: ...
+
+
+def set_language_text(
+    records: Any,
+    language: int,
+    texts: Mapping[Any, str],
+) -> dict[Any, Any]:
+    """Return *records* with the text of one language set from *texts*.
+
+    *records* holds `Message`, `Event` or `LanguageRow` objects, all of one kind. It is the
+    dict that a reader returns, or any iterable. *language* is 1 to 9. *texts* maps a
+    record's identity to its new text in that language: a message or event number, or a
+    `LanguageKey`. For an event, the text is the Alarm action's text.
+
+    The result is a new dict keyed by identity, in the order of *records*. A record that
+    *texts* does not name is in the result unchanged. Every other language of every record
+    keeps its text. Pass "" to empty a language's text.
+
+    Raises:
+        TypeError: The records are not all `Message`, all `Event` or all `LanguageRow`
+            objects, or a text is not a string.
+        ValueError: *language* is not 1 to 9, two records share an identity, or *texts*
+            names a record that *records* does not hold.
+    """
+    check_int("set_language_text", "language", language)
+    if not 1 <= language <= LANGUAGES:
+        raise ValueError(f"language is {language}. Pass 1 to {LANGUAGES}.")
+    if not isinstance(records, Mapping):
+        records = list(records)
+    items = list(records.values()) if isinstance(records, Mapping) else records
+    if not items:
+        by_key: dict[Any, Any] = {}
+    else:
+        kind = type(items[0])
+        if kind not in _IDENTITIES:
+            raise TypeError(f"Expected a Message, an Event or a LanguageRow, got {items[0]!r}.")
+        identity, noun = _IDENTITIES[kind]
+        by_key = unique_records(records, kind, identity, noun)
+    unknown = [key for key in texts if key not in by_key]
+    if unknown:
+        raise ValueError(
+            f"texts names {', '.join(repr(key) for key in unknown)}, which the records do not "
+            "hold. Add the records, or remove these keys from texts."
+        )
+    return {
+        key: _with_text(record, language, texts[key]) if key in texts else record
+        for key, record in by_key.items()
+    }

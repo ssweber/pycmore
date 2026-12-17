@@ -5,13 +5,13 @@ from pathlib import Path
 import pytest
 
 from pycmore.tags import (
-    DATA_TYPES,
     INTERNAL_DEVICE,
     TAG_COLUMNS,
     Tag,
-    format_tag_csv,
-    read_tag_csv,
-    write_tag_csv,
+    TagDataType,
+    format_tags_csv,
+    read_tags_csv,
+    write_tags_csv,
 )
 
 from .tag_candidates import build_candidate_tags
@@ -61,18 +61,23 @@ EXPECTED_ALL = [
 ]
 
 
+def _bytes(tags: list[Tag]) -> bytes:
+    return format_tags_csv(tags).encode("cp1252")
+
+
 def test_field_mapping_of_every_column() -> None:
-    tags = read_tag_csv(ALL)
-    assert tags == EXPECTED_ALL
+    tags = read_tags_csv(ALL)
+    assert list(tags.values()) == EXPECTED_ALL
+    assert list(tags) == [t.tag_name for t in EXPECTED_ALL]
 
 
 def test_each_column_reaches_its_own_field() -> None:
-    by_name = {t.tag_name: t for t in read_tag_csv(ALL)}
+    by_name = read_tags_csv(ALL)
     tag = by_name["Recipe Name"]
     assert tag.protocol_id == 113
     assert tag.device_name == "DEV001"
     assert tag.tag_name == "Recipe Name"
-    assert tag.data_type == "Ascii_String"
+    assert tag.data_type is TagDataType.ASCII_STRING
     assert tag.data_count == 6
     assert tag.retentive is False
     assert tag.address == "TXT16"
@@ -86,8 +91,8 @@ def test_each_column_reaches_its_own_field() -> None:
 
 
 def test_unused_tags_export_is_a_subset() -> None:
-    used = read_tag_csv(USED)
-    assert [t.tag_name for t in used] == [
+    used = read_tags_csv(USED)
+    assert list(used) == [
         "Int Bit",
         "Run, Lamp",
         'Bit "Q"',
@@ -97,27 +102,39 @@ def test_unused_tags_export_is_a_subset() -> None:
         "Recipe Name",
     ]
     by_name = {t.tag_name: t for t in EXPECTED_ALL}
-    assert all(by_name[t.tag_name] == t for t in used)
+    assert all(by_name[name] == t for name, t in used.items())
 
 
 def test_header_only_export_has_no_tags() -> None:
-    assert read_tag_csv(BASE) == []
+    assert read_tags_csv(BASE) == {}
 
 
 @pytest.mark.parametrize("path", [ALL, USED, BASE], ids=lambda p: p.name)
 def test_format_reproduces_the_fixture_bytes(path: Path) -> None:
-    assert format_tag_csv(read_tag_csv(path)) == path.read_bytes()
+    assert format_tags_csv(read_tags_csv(path)).encode("cp1252") == path.read_bytes()
 
 
 def test_format_of_the_expected_tags_reproduces_the_fixture() -> None:
-    assert format_tag_csv(EXPECTED_ALL) == ALL.read_bytes()
+    assert _bytes(EXPECTED_ALL) == ALL.read_bytes()
+
+
+def test_format_returns_text() -> None:
+    text = format_tags_csv(EXPECTED_ALL)
+    assert isinstance(text, str)
+    assert "Température" in text
 
 
 def test_write_then_read_gives_back_the_tags(tmp_path: Path) -> None:
     out = tmp_path / "tags.CSV"
-    assert write_tag_csv(out, EXPECTED_ALL) == len(EXPECTED_ALL)
+    assert write_tags_csv(out, EXPECTED_ALL) == len(EXPECTED_ALL)
     assert out.read_bytes() == ALL.read_bytes()
-    assert read_tag_csv(out) == EXPECTED_ALL
+    assert list(read_tags_csv(out).values()) == EXPECTED_ALL
+
+
+def test_write_accepts_the_dict_that_read_returns(tmp_path: Path) -> None:
+    out = tmp_path / "tags.CSV"
+    assert write_tags_csv(str(out), read_tags_csv(ALL)) == len(EXPECTED_ALL)
+    assert out.read_bytes() == ALL.read_bytes()
 
 
 def test_header_matches_the_columns() -> None:
@@ -128,15 +145,15 @@ def test_header_matches_the_columns() -> None:
 def test_candidate_round_trips_through_the_file(tmp_path: Path) -> None:
     candidate = build_candidate_tags()
     out = tmp_path / "candidate.CSV"
-    write_tag_csv(out, candidate)
-    assert read_tag_csv(out) == candidate
+    write_tags_csv(out, candidate)
+    assert list(read_tags_csv(out).values()) == candidate
 
 
 def test_candidate_has_cases_no_fixture_holds() -> None:
     candidate = build_candidate_tags()
     fixture_names = {t.tag_name for t in EXPECTED_ALL}
     assert not fixture_names & {t.tag_name for t in candidate}
-    assert {t.data_type for t in candidate} == set(DATA_TYPES)
+    assert {t.data_type for t in candidate} == set(TagDataType)
     names = [t.tag_name for t in candidate]
     assert len(set(names)) == len(names)
     assert max(len(n) for n in names) == 32
@@ -146,28 +163,69 @@ def test_candidate_has_cases_no_fixture_holds() -> None:
     assert any(n.isdigit() and n.startswith("0") for n in names)
     assert any(not n.isascii() for n in names)
     assert any(t.is_internal and t.retentive for t in candidate)
-    bytes_ = format_tag_csv(candidate)
-    assert bytes_.endswith(b"\r\n")
-    assert b"\r\n" not in bytes_.replace(b"\r\n", b"")
+    text = format_tags_csv(candidate)
+    assert text.endswith("\r\n")
+    assert "\r\n" not in text.replace("\r\n", "")
+    assert "\n" not in text.replace("\r\n", "")
 
 
 def test_format_rejects_a_character_cp1252_lacks() -> None:
     with pytest.raises(ValueError, match="Tag 'Zeit ☃'"):
-        format_tag_csv([Tag("Zeit ☃", "Discrete")])
+        format_tags_csv([Tag("Zeit ☃", "Discrete")])
 
 
 def test_write_does_not_create_a_file_when_format_fails(tmp_path: Path) -> None:
     out = tmp_path / "bad.CSV"
     with pytest.raises(ValueError):
-        write_tag_csv(out, [Tag("☃", "Discrete")])
+        write_tags_csv(out, [Tag("☃", "Discrete")])
     assert not out.exists()
+
+
+def test_writers_reject_a_repeated_tag_name(tmp_path: Path) -> None:
+    tags = [Tag("A", "Discrete"), Tag("A", "Signed_int_16")]
+    with pytest.raises(ValueError, match="Two Tag records have the tag name 'A'"):
+        format_tags_csv(tags)
+    out = tmp_path / "dup.CSV"
+    with pytest.raises(ValueError, match="tag name 'A'"):
+        write_tags_csv(out, tags)
+    assert not out.exists()
+
+
+def test_writers_reject_a_mapping_key_that_is_not_the_tag_name() -> None:
+    with pytest.raises(ValueError, match="under the key 'B'"):
+        format_tags_csv({"B": Tag("A", "Discrete")})
+
+
+def test_writers_reject_an_item_that_is_not_a_tag() -> None:
+    with pytest.raises(TypeError, match="Expected a Tag"):
+        format_tags_csv(["A"])  # ty: ignore[invalid-argument-type]
+
+
+def test_tag_accepts_the_enum_or_its_text() -> None:
+    assert Tag("A", TagDataType.DISCRETE) == Tag("A", "Discrete")
+    assert Tag("A", "Discrete").data_type is TagDataType.DISCRETE
+
+
+def test_tag_rejects_an_unknown_data_type_and_lists_the_known_ones() -> None:
+    with pytest.raises(ValueError, match="'Bit'.*Discrete, Signed_int_16"):
+        Tag("A", "Bit")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("tag_name", 1), ("address", None), ("data_count", True), ("retentive", 1)],
+)
+def test_tag_checks_field_types(field: str, value: object) -> None:
+    fields: dict[str, object] = {"tag_name": "A", "data_type": "Discrete", field: value}
+    with pytest.raises(TypeError, match=field):
+        Tag(**fields)  # ty: ignore[invalid-argument-type]
 
 
 def test_read_rejects_a_foreign_header(tmp_path: Path) -> None:
     path = tmp_path / "x.CSV"
     path.write_bytes(b'"Address","Data Type"\r\n')
     with pytest.raises(ValueError, match="header"):
-        read_tag_csv(path)
+        read_tags_csv(path)
 
 
 def test_read_names_the_line_of_a_bad_row(tmp_path: Path) -> None:
@@ -175,28 +233,40 @@ def test_read_names_the_line_of_a_bad_row(tmp_path: Path) -> None:
     path = tmp_path / "x.CSV"
     path.write_bytes((head + '0,"<INTERNAL>","A","Discrete",1,2,"",0,0\r\n').encode())
     with pytest.raises(ValueError, match=r"x\.CSV line 2: Retentive '2'"):
-        read_tag_csv(path)
+        read_tags_csv(path)
     path.write_bytes((head + '0,"<INTERNAL>","A"\r\n').encode())
     with pytest.raises(ValueError, match=r"line 2: expected 9 cells"):
-        read_tag_csv(path)
+        read_tags_csv(path)
     path.write_bytes((head + 'x,"<INTERNAL>","A","Discrete",1,0,"",0,0\r\n').encode())
     with pytest.raises(ValueError, match=r"ProtocolID 'x'"):
-        read_tag_csv(path)
+        read_tags_csv(path)
+    path.write_bytes((head + '0,"<INTERNAL>","A","Bit",1,0,"",0,0\r\n').encode())
+    with pytest.raises(ValueError, match=r"x\.CSV line 2: Tag 'A': data_type is 'Bit'"):
+        read_tags_csv(path)
+
+
+def test_read_rejects_a_repeated_tag_name(tmp_path: Path) -> None:
+    head = '"' + '","'.join(TAG_COLUMNS) + '"\r\n'
+    row = '0,"<INTERNAL>","A","Discrete",1,0,"",0,0\r\n'
+    path = tmp_path / "x.CSV"
+    path.write_bytes((head + row + row).encode())
+    with pytest.raises(ValueError, match=r"x\.CSV line 3: the tag name 'A' is on an earlier line"):
+        read_tags_csv(path)
 
 
 def test_read_rejects_bytes_cp1252_lacks(tmp_path: Path) -> None:
     path = tmp_path / "x.CSV"
     path.write_bytes(b"\x81")
     with pytest.raises(ValueError, match="cp1252"):
-        read_tag_csv(path)
+        read_tags_csv(path)
 
 
 @pytest.mark.parametrize("text", ["a\nb", "a\rb"])
 def test_format_rejects_a_line_break(text: str) -> None:
     with pytest.raises(ValueError, match="line break"):
-        format_tag_csv([Tag(text, "Discrete")])
+        format_tags_csv([Tag(text, "Discrete")])
     with pytest.raises(ValueError, match="line break"):
-        format_tag_csv([Tag("T", "Discrete", address=text)])
+        format_tags_csv([Tag("T", "Discrete", address=text)])
 
 
 def test_read_says_when_a_line_is_blank(tmp_path: Path) -> None:
@@ -204,4 +274,4 @@ def test_read_says_when_a_line_is_blank(tmp_path: Path) -> None:
     path = tmp_path / "x.CSV"
     path.write_bytes((head + "\r\n").encode())
     with pytest.raises(ValueError, match=r"line 2: the line is blank"):
-        read_tag_csv(path)
+        read_tags_csv(path)

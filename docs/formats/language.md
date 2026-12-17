@@ -3,6 +3,40 @@
 `fixture_language.XLS` in `tests/fixtures/cmore/v9.03/` is C-more's File, Export, Language Edit
 of the fixture project. `src/pycmore/language.py` reads and writes it.
 
+```python
+from pycmore import (
+    LanguageKey,
+    format_language_xls,
+    read_language_xls,
+    set_language_text,
+    write_language_xls,
+)
+
+rows = read_language_xls("fixture_language.XLS")  # {LanguageKey(...): LanguageRow(...), ...}
+pump = LanguageKey("Screen 1", "PB_Pump", "OnText")
+rows = set_language_text(rows, 2, {pump: "Pumpe ein"})
+write_language_xls("out.xls", rows)  # returns 17
+data = format_language_xls(rows)  # the bytes of the file
+```
+
+`read_language_xls` returns a dict keyed by `LanguageKey`, in file order.
+`format_language_xls` and `write_language_xls` accept that dict or any iterable of
+`LanguageRow` objects. `format_language_xls` returns the bytes of the file, and
+`write_language_xls` returns the number of rows written. `LanguageRow.texts` accepts up to
+nine texts and fills the rest with "".
+
+## Changing one language
+
+`set_language_text(records, language, texts)` returns new records in which language
+*language* (1 to 9) holds the text that *texts* gives for each record. Every other language
+keeps its text, and a record that *texts* does not name is returned unchanged. It accepts
+`LanguageRow` objects keyed by `LanguageKey`, `Message` objects keyed by number, or `Event`
+objects keyed by number (the Alarm action's text). It raises `ValueError` if *texts* names a
+record that *records* does not hold.
+
+To change one language in C-more, read the export, set the language and write every row back.
+The file that you import then holds all nine languages of each row.
+
 ## File
 
 - One sheet, `Lang`, with a workbook-level defined name `Lang` over the used range. Every cell

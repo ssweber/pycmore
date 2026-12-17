@@ -3,11 +3,17 @@
 `pycmore.tags` reads and writes the file that C-more writes with Tag Name Database, Export, File Type CSV. It is also the file that Import reads with CSV Format "C-more (Default)". The fixtures are `fixture_tags.CSV`, `fixture_tags_used.CSV` and `base/base_T7W_tags.CSV` in `tests/fixtures/cmore/v9.03/`.
 
 ```python
-from pycmore.tags import read_tag_csv, format_tag_csv
+from pycmore import Tag, TagDataType, format_tags_csv, read_tags_csv, write_tags_csv
 
-tags = read_tag_csv("fixture_tags.CSV")
-data = format_tag_csv(tags)  # the bytes that C-more wrote
+tags = read_tags_csv("fixture_tags.CSV")  # {"Int Bit": Tag(...), ...}
+text = format_tags_csv(tags)  # the text of the file that C-more wrote
+data = text.encode("cp1252")  # the bytes that C-more wrote
+
+tags["Level"] = Tag("Level", TagDataType.FLOATING_PT_32)
+write_tags_csv("tags.csv", tags)  # returns 20, the number of tags written
 ```
+
+`read_tags_csv` returns a dict keyed by tag name, in file order. It raises `ValueError` if two rows have the same name. `format_tags_csv` and `write_tags_csv` accept that dict or any iterable of `Tag` objects, write the tags in the order given, and raise `ValueError` if two tags have the same name. `format_tags_csv` returns a `str`. Encode it as cp1252 and write the bytes unchanged, because the lines already end in CRLF.
 
 ## File
 
@@ -23,7 +29,7 @@ data = format_tag_csv(tags)  # the bytes that C-more wrote
 | `ProtocolID` | `protocol_id` | 113 for DEV001 (AutomationDirect CLICK Ethernet), 0 for an internal tag |
 | `DeviceName` | `device_name` | `DEV001`, or `<INTERNAL>` |
 | `TagName` | `tag_name` | |
-| `DataType` | `data_type` | `Discrete`, `Signed_int_16`, `Signed_int_32`, `Unsigned_int_16`, `Unsigned_int_32`, `BCD_int_16`, `BCD_int_32`, `Floating_PT_32`, `Ascii_String` |
+| `DataType` | `data_type`, a `TagDataType` | `Discrete`, `Signed_int_16`, `Signed_int_32`, `Unsigned_int_16`, `Unsigned_int_32`, `BCD_int_16`, `BCD_int_32`, `Floating_PT_32`, `Ascii_String` |
 | `DataCount` | `data_count` | 1, or the number of characters of an `Ascii_String` tag |
 | `Retentive` | `retentive` | 0 or 1. Only an internal tag can be retentive |
 | `Address` | `address` | `X001`, `DS7`, `TXT16`. Empty for an internal tag |
@@ -31,6 +37,8 @@ data = format_tag_csv(tags)  # the bytes that C-more wrote
 | `ArrayEnd` | `array_end` | 0 in every fixture row |
 
 Rows are in the order of the export: internal tags first, then the tags of each device.
+
+`TagDataType` has one member for each of the nine `DataType` values above. They are the nine data types that the Tag Add dialog of C-more 9.03 offers, and `fixture_tags.CSV` holds a tag of each. `Tag` accepts a member or its text and stores the member. It raises `ValueError` for any other text and lists the nine values in the message, so `read_tags_csv` refuses a file with another `DataType`.
 
 ## What C-more never exports
 
@@ -50,4 +58,4 @@ C-more reads an imported CSV through Jet's text driver, which guesses the type o
 
 ## Limits not confirmed
 
-The longest tag name, the largest `Ascii_String` length, which characters outside cp1252 C-more replaces, are not known. Whether C-more accepts `Retentive` 1 on a PLC tag is not known either. C-more only allows it on an internal tag, and `format_tag_csv` does not check it. `format_tag_csv` raises `ValueError` for a character that cp1252 does not have and for a line break in a text cell, because no C-more file holds one. It does not check the other limits.
+The longest tag name, the largest `Ascii_String` length, which characters outside cp1252 C-more replaces, are not known. Whether C-more accepts `Retentive` 1 on a PLC tag is not known either. C-more only allows it on an internal tag, and `format_tags_csv` does not check it. `format_tags_csv` raises `ValueError` for a character that cp1252 does not have and for a line break in a text cell, because no C-more file holds one. It does not check the other limits.

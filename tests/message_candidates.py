@@ -7,8 +7,8 @@ those numbers. An embedded value names a tag of the project.
 
 from __future__ import annotations
 
-from pycmore import Color
-from pycmore.messages import MAX_MESSAGES_PER_OBJECT, MESSAGE_LANGUAGES, Message
+from pycmore import LANGUAGES, Color
+from pycmore.messages import MAX_MESSAGES_PER_OBJECT, Message
 
 _FIRST_FREE = 20
 
@@ -27,7 +27,7 @@ def build_candidate_messages() -> list[Message]:
     count and an alpha channel are open. So is the behavior of a text that holds only digits,
     and of a text with leading or trailing spaces. The live round trip finds them.
     """
-    long_texts = tuple(chr(ord("A") + i) * 256 for i in range(MESSAGE_LANGUAGES))
+    long_texts = tuple(chr(ord("A") + i) * 256 for i in range(LANGUAGES))
     numeric = (
         '<!<Numeric> (Tag Name="Speed SP", Display Data Type=Signed Decimal, '
         "Justify=Leading Spaces, Use 1000 Separator=TRUE, "
@@ -97,8 +97,8 @@ def build_candidate_messages() -> list[Message]:
             text_color=Color(0, 0, 0, 0),
             back_color=Color(255, 255, 255, 0),
         ),
-        Message(number=26, texts=("x",) + ("",) * (MESSAGE_LANGUAGES - 1), text_size=1),
-        Message(number=255, texts=("Last",) + ("",) * (MESSAGE_LANGUAGES - 1), text_size=200),
+        Message(number=26, texts=("x",) + ("",) * (LANGUAGES - 1), text_size=1),
+        Message(number=255, texts=("Last",) + ("",) * (LANGUAGES - 1), text_size=200),
     ]
 
 
@@ -113,7 +113,7 @@ def build_max_messages() -> list[Message]:
     return [
         Message(
             number=_FIRST_FREE + i,
-            texts=(f"Message {_FIRST_FREE + i}",) + ("",) * (MESSAGE_LANGUAGES - 1),
+            texts=(f"Message {_FIRST_FREE + i}",) + ("",) * (LANGUAGES - 1),
             text_color=Color(i, 255 - i, i // 2),
             back_color=Color(255 - i, i, 128),
             text_blink=bool(i % 2),
