@@ -8,7 +8,11 @@ EA-PGM on a hidden desktop. It runs only with PYCMORE_LIVE=1.
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -26,6 +30,8 @@ class FakeDesktop(cd.Desktop):
 
     *states* maps a hwnd to what MSAA reports for it before a press. After a press, MSAA
     reports *after* for that hwnd if it is set, and None if the press closed the control.
+    Every hwnd belongs to the launched process 4242 unless *owners* says otherwise. Its class
+    is "Button" unless *classes* says otherwise. *shutdown_error* is raised by ``shutdown``.
     """
 
     def __init__(
@@ -35,12 +41,19 @@ class FakeDesktop(cd.Desktop):
         running: list[int] | None = None,
         states: dict[int, cd.Accessible | None] | None = None,
         after: dict[int, cd.Accessible | None] | None = None,
+        owners: dict[int, int | None] | None = None,
+        classes: dict[int, str] | None = None,
+        shutdown_error: Exception | None = None,
     ) -> None:
         self.version = version
         self.running = running or []
         self.states = dict(states or {})
         self.after = after or {}
-        self.launched: list[Path] = []
+        self.owners = owners or {}
+        self.classes = classes or {}
+        self.shutdown_error = shutdown_error
+        self.reads: list[tuple[str, int]] = []
+        self.started: list[Path] = []
         self.commands: list[tuple[int, int]] = []
         self.clicks: list[int] = []
         self.shutdowns = 0
@@ -48,7 +61,7 @@ class FakeDesktop(cd.Desktop):
         self.controls_shown: dict[int, list[cd.Control]] = {}
 
     def _launch(self, exe: Path) -> int:
-        self.launched.append(exe)
+        self.started.append(exe)
         return 4242
 
     def _post_command(self, hwnd: int, command_id: int) -> None:
@@ -66,11 +79,22 @@ class FakeDesktop(cd.Desktop):
     def cmore_processes(self) -> list[int]:
         return list(self.running)
 
+    def launched(self) -> set[int]:
+        return {4242}
+
+    def window_pid(self, hwnd: int) -> int | None:
+        return self.owners.get(hwnd, 4242)
+
+    def class_name(self, hwnd: int) -> str:
+        return self.classes.get(hwnd, "Button")
+
     def alive(self, pid: int) -> bool:
         return self.shutdowns == 0
 
     def shutdown(self) -> None:
         self.shutdowns += 1
+        if self.shutdown_error is not None:
+            raise self.shutdown_error
 
     def windows(self, pid: int) -> list[cd.Window]:
         return list(self.windows_shown)
@@ -84,14 +108,17 @@ class FakeDesktop(cd.Desktop):
     def set_text(self, hwnd: int, text: str) -> bool:
         return True
 
-    def combo_box(self, hwnd: int) -> tuple[list[str], int] | None:
-        return None
+    def _combo_box(self, hwnd: int) -> tuple[list[str], int] | None:
+        self.reads.append(("combo", hwnd))
+        return ["a", "b"], 1
 
-    def list_box(self, hwnd: int) -> tuple[list[str], int] | None:
-        return None
+    def _list_box(self, hwnd: int) -> tuple[list[str], int] | None:
+        self.reads.append(("list", hwnd))
+        return ["a"], -1
 
-    def list_view_count(self, hwnd: int) -> int | None:
-        return None
+    def _list_view_count(self, hwnd: int) -> int | None:
+        self.reads.append(("list view", hwnd))
+        return 3
 
     def accessible(self, hwnd: int) -> cd.Accessible | None:
         return self.states.get(hwnd)
@@ -127,6 +154,45 @@ def test_command_refuses_an_unknown_id() -> None:
 
 def test_no_forbidden_command_is_allowed() -> None:
     assert not set(cd._NEVER) & set(cd.ALLOWED_COMMANDS)
+
+
+@pytest.mark.parametrize("owner", [99, None])
+def test_command_refuses_a_window_of_another_process(owner: int | None) -> None:
+    desktop = FakeDesktop(owners={1: owner})
+    with pytest.raises(cd.ForbiddenCommandError, match="did not launch"):
+        desktop.command(1, cd.EVENT_MANAGER)
+    assert desktop.commands == []
+
+
+def test_win32_desktop_keeps_the_rules_of_desktop() -> None:
+    for name in ("launch", "command", "press", "combo_box", "list_box", "list_view_count"):
+        assert getattr(cd.Win32Desktop, name) is getattr(cd.Desktop, name), name
+
+
+def test_a_desktop_call_that_hangs_ends_ea_pgm_and_raises() -> None:
+    release = threading.Event()
+    ended: list[bool] = []
+
+    class Host:
+        """The attributes of Win32Desktop that the desktop thread's wrapper uses."""
+
+        _call_timeout = 0.2
+        _thread = ThreadPoolExecutor(max_workers=1)
+
+        def _end_processes(self) -> None:
+            ended.append(True)
+            release.set()  # Ending EA-PGM ends the call that waits on it
+
+    @cd._on_desktop_thread
+    def hang(self: Host) -> str:
+        release.wait(5)
+        return "late"
+
+    host = Host()
+    with pytest.raises(cd.DesktopError, match="did not answer hang within 0.2 s"):
+        hang(host)
+    assert ended == [True]
+    host._thread.shutdown(wait=True)
 
 
 # ---------------------------------------------------------------- the guarded press
@@ -172,13 +238,65 @@ def test_press_refuses_a_control_that_msaa_cannot_read() -> None:
     assert desktop.clicks == []
 
 
+@pytest.mark.parametrize("role", [42, 46, None])  # Text, combo box, unknown
+def test_press_refuses_a_control_that_is_no_button(role: int | None) -> None:
+    desktop = FakeDesktop(states={7: cd.Accessible(name="Name", role=role, state=0)})
+    with pytest.raises(cd.PressRefusedError, match="MSAA role"):
+        desktop.press(7)
+    assert desktop.clicks == []
+
+
+@pytest.mark.parametrize("owner", [99, None])
+def test_press_refuses_a_window_of_another_process(owner: int | None) -> None:
+    desktop = FakeDesktop(states={7: ENABLED}, owners={7: owner})
+    with pytest.raises(cd.PressRefusedError, match="did not launch"):
+        desktop.press(7)
+    assert desktop.clicks == []
+
+
+# ---------------------------------------------------------------- list reads
+
+
+@pytest.mark.parametrize(
+    ("cls", "method", "kind"),
+    [
+        ("ComboBox", "combo_box", "combo"),
+        ("WindowsForms10.COMBOBOX.app.0.2bf8098_r6_ad1", "combo_box", "combo"),
+        ("ListBox", "list_box", "list"),
+        ("WindowsForms10.LISTBOX.app.0.2bf8098_r6_ad1", "list_box", "list"),
+        ("SysListView32", "list_view_count", "list view"),
+        ("WindowsForms10.SysListView32.app.0.2bf8098_r6_ad1", "list_view_count", "list view"),
+    ],
+)
+def test_list_reads_go_to_a_window_of_their_class(cls: str, method: str, kind: str) -> None:
+    desktop = FakeDesktop(classes={5: cls})
+    assert getattr(desktop, method)(5) is not None
+    assert desktop.reads == [(kind, 5)]
+
+
+@pytest.mark.parametrize("method", ["combo_box", "list_box", "list_view_count"])
+@pytest.mark.parametrize("cls", ["Button", "Edit", "ComboBoxEx32", "WindowsForms10.EDIT.app.0.1"])
+def test_list_reads_send_nothing_to_another_class(cls: str, method: str) -> None:
+    desktop = FakeDesktop(classes={5: cls})
+    assert getattr(desktop, method)(5) is None
+    assert desktop.reads == []
+
+
+@pytest.mark.parametrize(
+    ("result", "error"),
+    [(0xFFFFFFFF, True), (0xFFFFFFFFFFFFFFFF, True), (0, False), (5, False), (0xFFFF, False)],
+)
+def test_is_error_reads_minus_one_in_either_width(result: int, error: bool) -> None:
+    assert cd.is_error(result) is error
+
+
 # ---------------------------------------------------------------- the version check
 
 
 def test_launch_starts_ea_pgm_9_03() -> None:
     desktop = FakeDesktop(version=(9, 3, 0, 111))
     assert desktop.launch(EXE) == 4242
-    assert desktop.launched == [EXE]
+    assert desktop.started == [EXE]
 
 
 @pytest.mark.parametrize("version", [(9, 2, 0, 5), (9, 30, 0, 0), (10, 3, 0, 0), None])
@@ -186,7 +304,7 @@ def test_launch_refuses_another_version(version: tuple[int, int, int, int] | Non
     desktop = FakeDesktop(version=version)
     with pytest.raises(cd.VersionError, match="only EA-PGM 9.03"):
         desktop.launch(EXE)
-    assert desktop.launched == []
+    assert desktop.started == []
 
 
 # ---------------------------------------------------------------- the lock
@@ -214,6 +332,46 @@ def test_lock_leaves_a_file_that_another_run_wrote(tmp_path: Path) -> None:
     with cd.CmoreLock(path, "tester"):
         path.write_text("someone else\n", encoding="utf-8")
     assert path.read_text(encoding="utf-8") == "someone else\n"
+
+
+def test_lock_names_a_holder_that_still_runs(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    path.write_text(f"other run (pid {os.getpid()}, 2026-12-17T10:00:00)\n", encoding="utf-8")
+    with pytest.raises(cd.LockHeldError, match=f"A process with pid {os.getpid()} runs"):
+        cd.CmoreLock(path, "tester").acquire()
+
+
+def test_lock_names_a_holder_that_has_ended(tmp_path: Path) -> None:
+    process = subprocess.Popen([sys.executable, "-c", "pass"])
+    process.wait()
+    path = tmp_path / "cmore.lock"
+    path.write_text(f"other run (pid {process.pid}, 2026-12-17T10:00:00)\n", encoding="utf-8")
+    with pytest.raises(cd.LockHeldError, match=f"No process with pid {process.pid} runs"):
+        cd.CmoreLock(path, "tester").acquire()
+    assert path.exists()
+
+
+def test_lock_deletes_its_file_when_the_line_cannot_be_written(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    lock = cd.CmoreLock(path, "\udcff")  # A lone surrogate has no UTF-8 form
+    with pytest.raises(UnicodeEncodeError):
+        lock.acquire()
+    assert not path.exists()
+    lock.release()
+    assert not path.exists()
+
+
+def test_lock_deletes_its_file_when_it_cannot_be_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise OSError("refused")
+
+    monkeypatch.setattr(cd.os, "fdopen", refuse)
+    path = tmp_path / "cmore.lock"
+    with pytest.raises(OSError, match="refused"):
+        cd.CmoreLock(path, "tester").acquire()
+    assert not path.exists()
 
 
 def test_default_lock_path_is_next_to_the_main_checkout() -> None:
@@ -254,7 +412,7 @@ def test_session_refuses_while_ea_pgm_runs(tmp_path: Path) -> None:
     with pytest.raises(cd.CmoreRunningError, match="pid 99"):
         with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fake):
             pytest.fail("the session started")
-    assert fake.launched == []
+    assert fake.started == []
     assert fake.shutdowns == 1
     assert not path.exists()
 
@@ -265,7 +423,30 @@ def test_session_refuses_another_version_and_frees_the_lock(tmp_path: Path) -> N
     with pytest.raises(cd.VersionError):
         with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fake):
             pytest.fail("the session started")
-    assert fake.launched == []
+    assert fake.started == []
+    assert fake.shutdowns == 1
+    assert not path.exists()
+
+
+def test_session_frees_the_lock_when_shutdown_fails(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    fake = FakeDesktop(shutdown_error=cd.DesktopError("1 process(es) still run"))
+    with pytest.raises(cd.DesktopError, match="still run"):
+        with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fake):
+            pass
+    assert fake.shutdowns == 1
+    assert not path.exists()
+
+
+def test_session_frees_the_lock_when_the_desktop_cannot_be_made(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+
+    def factory() -> FakeDesktop:
+        raise cd.DesktopError("CreateDesktop failed")
+
+    with pytest.raises(cd.DesktopError, match="CreateDesktop"):
+        with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=factory):
+            pytest.fail("the session started")
     assert not path.exists()
 
 

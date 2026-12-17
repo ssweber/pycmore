@@ -5,11 +5,17 @@ can then check the runner's rules against a fake. The Win32 version (``Win32Desk
 each method makes a few Win32 calls and decides nothing.
 
 ``Win32Desktop`` starts EA-PGM on a desktop of its own that no one sees. It never shows a
-window on the user's screen. Three methods of ``Desktop`` hold the rules:
+window on the user's screen. ``Desktop`` checks these rules before ``Win32Desktop`` sends
+anything:
 
 - ``Desktop.launch`` refuses an EA-PGM whose file version is not 9.03.
 - ``Desktop.command`` sends a ``WM_COMMAND`` only if its id is in ``ALLOWED_COMMANDS``.
-- ``Desktop.press`` refuses a control that MSAA reports unavailable or invisible.
+- ``Desktop.press`` presses only a button, check box or radio button that MSAA reports as
+  available and visible.
+- ``Desktop.command`` and ``Desktop.press`` refuse a window of a process that the desktop did
+  not launch.
+- ``Desktop.combo_box``, ``Desktop.list_box`` and ``Desktop.list_view_count`` send their
+  messages only to a window of the matching class.
 
 ``cmore_session`` takes the C-more lock, launches EA-PGM and, when the ``with`` block ends,
 ends EA-PGM with its child processes and frees the lock. It does so also on an error.
@@ -27,6 +33,7 @@ import functools
 import itertools
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -89,13 +96,19 @@ STATE_SELECTED = 0x2
 STATE_CHECKED = 0x10
 STATE_INVISIBLE = 0x8000
 
+# MSAA roles (oleacc.h). ``Desktop.press`` presses only controls with one of these roles.
+ROLE_PUSHBUTTON = 43
+ROLE_CHECKBUTTON = 44
+ROLE_RADIOBUTTON = 45
+PRESSABLE_ROLES = {ROLE_PUSHBUTTON, ROLE_CHECKBUTTON, ROLE_RADIOBUTTON}
+
 
 class ForbiddenCommandError(RuntimeError):
-    """Raised for a WM_COMMAND outside ALLOWED_COMMANDS."""
+    """Raised for a WM_COMMAND outside ALLOWED_COMMANDS, or to a window of another process."""
 
 
 class PressRefusedError(RuntimeError):
-    """Raised when MSAA cannot read a control, or reports it unavailable or invisible."""
+    """Raised when ``Desktop.press`` refuses to press a control."""
 
 
 class VersionError(RuntimeError):
@@ -138,6 +151,16 @@ def check_version(exe: Path, version: tuple[int, int, int, int] | None) -> None:
         raise VersionError(
             f"{exe} has the file version {shown}. The runner drives only EA-PGM 9.03 (9.3.x.x)."
         )
+
+
+def is_class(cls: str, base: str) -> bool:
+    """Return whether the window class *cls* is the common control *base* or its WinForms form.
+
+    *base* is in lower case, for example ``"combobox"``. WinForms names its classes like
+    ``WindowsForms10.COMBOBOX.app.0.2bf8098_r6_ad1``.
+    """
+    name = cls.casefold()
+    return name == base or name.startswith(f"windowsforms10.{base}.")
 
 
 @dataclass(frozen=True)
@@ -198,10 +221,14 @@ class Accessible:
 class Pressed:
     """The result of ``Desktop.press``.
 
-    *before* is what MSAA reported before the press. *answered* is True when the control
-    handled BM_CLICK within the timeout. It is False when the click opened a modal dialog,
-    which is then still open. *after* is what MSAA reported after the press, or None when the
-    control no longer answers, for example because its dialog closed.
+    *before* is what MSAA reported before the press.
+
+    *answered* is True if the control returned from BM_CLICK within the timeout. It is False
+    if EA-PGM was busy. It is also False if the click opened a modal dialog. The control
+    returns from BM_CLICK only when that dialog closes, so the dialog is still open.
+
+    *after* is what MSAA reported after the press. It is None if MSAA can no longer read the
+    control, for example because its dialog closed.
     """
 
     before: Accessible
@@ -223,21 +250,30 @@ class Desktop(ABC):
     def command(self, hwnd: int, command_id: int) -> str:
         """Post WM_COMMAND *command_id* to *hwnd* and return the command's name.
 
-        This is the only way the runner sends a command. It raises ForbiddenCommandError for a
-        command outside ALLOWED_COMMANDS, before it sends anything.
+        This is the only way the runner sends a command. Before it sends anything, it raises
+        ForbiddenCommandError in two cases: the command is outside ALLOWED_COMMANDS, or *hwnd*
+        belongs to a process that this desktop did not launch.
         """
         name = check_command(command_id)
+        self._check_owner(hwnd, ForbiddenCommandError, f"send WM_COMMAND {command_id} to")
         self._post_command(hwnd, command_id)
         return name
 
     def press(self, hwnd: int, timeout: float = 5.0) -> Pressed:
         """Send BM_CLICK to *hwnd*, wait up to *timeout* seconds, and read its state back.
 
-        This is the only way the runner presses a control. It raises PressRefusedError, and
-        sends nothing, if MSAA cannot read the control or reports it unavailable or invisible.
+        This is the only way the runner presses a control. Before it sends anything, it raises
+        PressRefusedError in these cases:
+
+        - *hwnd* belongs to a process that this desktop did not launch.
+        - MSAA cannot read the control.
+        - MSAA reports the control unavailable or invisible.
+        - The control's MSAA role is not a push button, check box or radio button.
+
         WinForms controls answer BM_GETCHECK with 0 whatever their state, so the caller checks
         ``Pressed.after`` instead.
         """
+        self._check_owner(hwnd, PressRefusedError, "press")
         before = self.accessible(hwnd)
         if before is None:
             raise PressRefusedError(f"Refused to press {hwnd:#x}: MSAA cannot read it.")
@@ -246,8 +282,53 @@ class Desktop(ABC):
             raise PressRefusedError(
                 f"Refused to press {hwnd:#x} ({before.name!r}): MSAA reports it {why}."
             )
+        if before.role not in PRESSABLE_ROLES:
+            raise PressRefusedError(
+                f"Refused to press {hwnd:#x} ({before.name!r}): its MSAA role is {before.role}. "
+                "The runner presses only push buttons, check boxes and radio buttons."
+            )
         answered = self._send_click(hwnd, timeout)
         return Pressed(before=before, answered=answered, after=self.accessible(hwnd))
+
+    def combo_box(self, hwnd: int) -> tuple[list[str], int] | None:
+        """Return a combo box's items (CB_GETLBTEXT) and its selected index (CB_GETCURSEL, -1
+        for none). It only reads.
+
+        Return None if *hwnd* does not answer. Also return None, and send nothing, if *hwnd* is
+        not a combo box.
+        """
+        if not is_class(self.class_name(hwnd), "combobox"):
+            return None
+        return self._combo_box(hwnd)
+
+    def list_box(self, hwnd: int) -> tuple[list[str], int] | None:
+        """Return a list box's items (LB_GETTEXT) and its selected index (LB_GETCURSEL, -1 for
+        none). It only reads.
+
+        Return None if *hwnd* does not answer. Also return None, and send nothing, if *hwnd* is
+        not a list box.
+        """
+        if not is_class(self.class_name(hwnd), "listbox"):
+            return None
+        return self._list_box(hwnd)
+
+    def list_view_count(self, hwnd: int) -> int | None:
+        """Return a list view's LVM_GETITEMCOUNT.
+
+        Return None if *hwnd* does not answer. Also return None, and send nothing, if *hwnd* is
+        not a list view.
+        """
+        if not is_class(self.class_name(hwnd), "syslistview32"):
+            return None
+        return self._list_view_count(hwnd)
+
+    def _check_owner(self, hwnd: int, error: type[Exception], what: str) -> None:
+        pid = self.window_pid(hwnd)
+        if pid is None or pid not in self.launched():
+            raise error(
+                f"Refused to {what} {hwnd:#x}: it belongs to process {pid}, "
+                "which this desktop did not launch."
+            )
 
     @abstractmethod
     def _launch(self, exe: Path) -> int: ...
@@ -268,6 +349,21 @@ class Desktop(ABC):
     def cmore_processes(self) -> list[int]:
         """Return the pid of every EA-PGM.exe running on this machine, in any version, on any
         desktop."""
+
+    @abstractmethod
+    def launched(self) -> set[int]:
+        """Return the pid of every process that this desktop launched, running or not."""
+
+    @abstractmethod
+    def window_pid(self, hwnd: int) -> int | None:
+        """Return the pid of the process that owns *hwnd*, or None if *hwnd* is no window.
+
+        It sends no message.
+        """
+
+    @abstractmethod
+    def class_name(self, hwnd: int) -> str:
+        """Return *hwnd*'s window class (GetClassName). It sends no message."""
 
     @abstractmethod
     def alive(self, pid: int) -> bool:
@@ -300,18 +396,13 @@ class Desktop(ABC):
         """Send WM_SETTEXT and return whether *hwnd* answered."""
 
     @abstractmethod
-    def combo_box(self, hwnd: int) -> tuple[list[str], int] | None:
-        """Return a combo box's items (CB_GETLBTEXT) and its selected index (CB_GETCURSEL, -1
-        for none), or None if it does not answer. It only reads."""
+    def _combo_box(self, hwnd: int) -> tuple[list[str], int] | None: ...
 
     @abstractmethod
-    def list_box(self, hwnd: int) -> tuple[list[str], int] | None:
-        """Return a list box's items (LB_GETTEXT) and its selected index (LB_GETCURSEL, -1 for
-        none), or None if it does not answer. It only reads."""
+    def _list_box(self, hwnd: int) -> tuple[list[str], int] | None: ...
 
     @abstractmethod
-    def list_view_count(self, hwnd: int) -> int | None:
-        """Return a list view's LVM_GETITEMCOUNT, or None if it does not answer."""
+    def _list_view_count(self, hwnd: int) -> int | None: ...
 
     @abstractmethod
     def accessible(self, hwnd: int) -> Accessible | None:
@@ -345,6 +436,37 @@ def default_lock_path(repo: Path | None = None) -> Path:
     return main_checkout.parent / "pycmore-wt" / ".bob" / "cmore.lock"
 
 
+_DELETE_LOCK = "If no EA-PGM runs and no run is under way, delete the file."
+
+
+def _pid_runs(pid: int) -> bool:
+    """Return whether a process with the id *pid* runs on this machine."""
+    if sys.platform == "win32":
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            # Access denied means that the process exists and belongs to someone else.
+            return ctypes.get_last_error() == ERROR_ACCESS_DENIED
+        try:
+            code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)  # Signal 0 only checks whether the process exists
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 class CmoreLock:
     """The lock file that lets only one run drive EA-PGM on this machine at a time.
 
@@ -363,18 +485,36 @@ class CmoreLock:
         try:
             fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
-            try:
-                holder = self.path.read_text(encoding="utf-8").strip()
-            except OSError:
-                holder = "?"
-            raise LockHeldError(
-                f"C-more is in use: the lock {self.path} exists and says {holder!r}. "
-                "Run again once that run has ended. "
-                "If no EA-PGM runs and no run is under way, delete the file."
-            ) from None
-        with os.fdopen(fd, "w", encoding="utf-8") as file:
-            file.write(self.line + "\n")
+            raise LockHeldError(self._held_message()) from None
+        # If the line cannot be written, delete the file, so that no lock is left that no
+        # run owns.
+        try:
+            file = os.fdopen(fd, "w", encoding="utf-8")
+        except BaseException:
+            os.close(fd)
+            self.path.unlink(missing_ok=True)
+            raise
+        try:
+            with file:
+                file.write(self.line + "\n")
+        except BaseException:
+            self.path.unlink(missing_ok=True)
+            raise
         self._held = True
+
+    def _held_message(self) -> str:
+        try:
+            holder = self.path.read_text(encoding="utf-8").strip()
+        except OSError:
+            holder = "?"
+        message = f"C-more is in use: the lock {self.path} exists and says {holder!r}."
+        found = re.search(r"\(pid (\d+),", holder)
+        if found is None:
+            return f"{message} Run again once that run has ended. {_DELETE_LOCK}"
+        pid = int(found.group(1))
+        if _pid_runs(pid):
+            return f"{message} A process with pid {pid} runs. Run again once that run has ended."
+        return f"{message} No process with pid {pid} runs. {_DELETE_LOCK}"
 
     def release(self) -> None:
         if not self._held:
@@ -485,8 +625,10 @@ LB_GETTEXT = 0x0189
 LB_GETTEXTLEN = 0x018A
 LB_GETCOUNT = 0x018B
 LVM_GETITEMCOUNT = 0x1004
-ERR = 0xFFFFFFFF  # CB_ERR and LB_ERR (-1) as SendMessageTimeoutW returns them on 64-bit
 SMTO_ABORTIFHUNG = 0x0002
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+ERROR_ACCESS_DENIED = 5
+STILL_ACTIVE = 259
 GW_OWNER = 4
 GENERIC_ALL = 0x10000000
 CREATE_SUSPENDED = 0x00000004
@@ -501,7 +643,20 @@ COINIT_MULTITHREADED = 0x0
 VT_I4 = 3
 _MESSAGE_TIMEOUT_MS = 5000
 _SHUTDOWN_TIMEOUT = 15.0
+# The longest that a Win32Desktop call may take before Win32Desktop ends EA-PGM.
+_CALL_TIMEOUT = 60.0
+# The longest that ``press`` waits for BM_CLICK, so that the click stays below _CALL_TIMEOUT.
+_MAX_CLICK_TIMEOUT = 30.0
 _ULONG_PTR = ctypes.c_size_t
+
+
+def is_error(result: int) -> bool:
+    """Return whether *result*, a message's answer, is -1 (CB_ERR, LB_ERR).
+
+    SendMessageTimeoutW returns the answer as an unsigned number. A 32-bit control's -1 can
+    arrive as 0xFFFFFFFF or as 0xFFFFFFFFFFFFFFFF, so only the low 32 bits count.
+    """
+    return result & 0xFFFFFFFF == 0xFFFFFFFF
 
 
 class _StartupInfo(ctypes.Structure):
@@ -682,11 +837,25 @@ def _png(width: int, height: int, bgra: bytes) -> bytes:
 
 
 def _on_desktop_thread(method: Callable[..., Any]) -> Callable[..., Any]:
-    """Run *method* on the Win32Desktop's own thread, which is on the hidden desktop."""
+    """Run *method* on the Win32Desktop's own thread, which is on the hidden desktop.
+
+    Some calls there have no timeout of their own, such as AccessibleObjectFromWindow and
+    PrintWindow. If *method* has not returned after ``_CALL_TIMEOUT`` seconds, the wrapper ends
+    every process that the desktop launched and raises DesktopError. Ending EA-PGM also ends
+    the call that waits on it.
+    """
 
     @functools.wraps(method)
     def call(self: Win32Desktop, *args: Any, **kwargs: Any) -> Any:
-        return self._thread.submit(method, self, *args, **kwargs).result()
+        future = self._thread.submit(method, self, *args, **kwargs)
+        try:
+            return future.result(timeout=self._call_timeout)
+        except TimeoutError:
+            self._end_processes()
+            raise DesktopError(
+                f"EA-PGM did not answer {call.__name__} within {self._call_timeout} s. "
+                "The runner ended EA-PGM."
+            ) from None
 
     return call
 
@@ -859,6 +1028,8 @@ class _Win32Api:
         aut.SysStringLen.argtypes = [ctypes.c_void_p]
         aut.SysStringLen.restype = wintypes.UINT
         aut.SysFreeString.argtypes = [ctypes.c_void_p]
+        aut.VariantClear.argtypes = [ctypes.POINTER(_Variant)]
+        aut.VariantClear.restype = ctypes.c_long
         self.oleaut32 = aut
 
     def error(self) -> OSError:
@@ -878,30 +1049,59 @@ class Win32Desktop(Desktop):
     """The real desktop: a hidden desktop of its own, with EA-PGM on it.
 
     It creates the desktop when you create it, and runs every Win32 call on a thread of its
-    own that it moves onto that desktop. The caller's thread stays on the user's desktop. Each
-    process that it launches goes into a job object that ends every process in it when the job
-    closes. Windows closes the job when this Python process ends, however it ends. Each message
-    is posted, or sent with a timeout, so a hung EA-PGM cannot hang the runner.
+    own that it moves onto that desktop. The caller's thread stays on the user's desktop.
+
+    Each process that it launches goes into a job object. Closing the job ends every process
+    in it, and Windows closes the job when this Python process ends, however it ends.
+
+    It posts each message, or sends it with a timeout. Some calls have no timeout of their
+    own, such as AccessibleObjectFromWindow and PrintWindow. If a call on the desktop thread
+    takes longer than ``_CALL_TIMEOUT`` seconds, it ends the job and raises DesktopError.
     """
 
     def __init__(self) -> None:
         self._api = _Win32Api()
+        self._call_timeout = _CALL_TIMEOUT
         self._name = f"pycmore-{os.getpid()}-{next(_desktop_numbers)}"
+        self._processes: dict[int, int] = {}  # pid: process handle, until the process ends
+        self._launched: set[int] = set()
+        self._closed = False
+        self._job = self._create_job()
         self._desktop = self._api.user32.CreateDesktopW(
             self._name, None, None, 0, GENERIC_ALL, None
         )
         if not self._desktop:
-            raise DesktopError(f"CreateDesktop failed: {self._api.error()}")
+            error = self._api.error()
+            self._api.kernel32.CloseHandle(self._job)
+            raise DesktopError(f"CreateDesktop failed: {error}")
         self._thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix=self._name)
-        self._processes: dict[int, int] = {}  # pid: process handle
-        self._job: int | None = None
-        self._closed = False
         try:
-            self._thread.submit(self._enter_desktop).result()
+            self._thread.submit(self._enter_desktop).result(timeout=self._call_timeout)
         except BaseException:
-            self._thread.shutdown(wait=True)
+            self._thread.shutdown(wait=False)
             self._api.user32.CloseDesktop(self._desktop)
+            self._api.kernel32.CloseHandle(self._job)
             raise
+
+    def _create_job(self) -> int:
+        k = self._api.kernel32
+        job = k.CreateJobObjectW(None, None)
+        if not job:
+            raise DesktopError(f"CreateJobObject failed: {self._api.error()}")
+        info = _ExtendedLimitInformation()
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not k.SetInformationJobObject(
+            job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info), ctypes.sizeof(info)
+        ):
+            error = self._api.error()
+            k.CloseHandle(job)
+            raise DesktopError(f"SetInformationJobObject failed: {error}")
+        return job
+
+    def _end_processes(self) -> None:
+        """End every process in the job. Any thread may call it."""
+        if self._job is not None:
+            self._api.kernel32.TerminateJobObject(self._job, 1)
 
     @property
     def name(self) -> str:
@@ -938,19 +1138,8 @@ class Win32Desktop(Desktop):
     @_on_desktop_thread
     def _launch(self, exe: Path) -> int:
         api = self._api
-        if self._job is None:
-            job = api.kernel32.CreateJobObjectW(None, None)
-            if not job:
-                raise DesktopError(f"CreateJobObject failed: {api.error()}")
-            info = _ExtendedLimitInformation()
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-            if not api.kernel32.SetInformationJobObject(
-                job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info), ctypes.sizeof(info)
-            ):
-                error = api.error()
-                api.kernel32.CloseHandle(job)
-                raise DesktopError(f"SetInformationJobObject failed: {error}")
-            self._job = job
+        if self._closed:
+            raise DesktopError("The desktop has shut down. Create a new one to launch EA-PGM.")
         startup = _StartupInfo()
         startup.cb = ctypes.sizeof(startup)
         startup.lpDesktop = f"WinSta0\\{self._name}"
@@ -977,6 +1166,14 @@ class Win32Desktop(Desktop):
             api.kernel32.CloseHandle(process.hProcess)
             raise DesktopError(f"AssignProcessToJobObject failed: {error}")
         self._processes[process.dwProcessId] = process.hProcess
+        self._launched.add(process.dwProcessId)
+        # ``shutdown`` sets _closed before it ends the job. If it set _closed before this
+        # check, the process must not run. If it sets it after, ending the job ends the
+        # process, which is in the job by now.
+        if self._closed:
+            api.kernel32.TerminateProcess(process.hProcess, 1)
+            api.kernel32.CloseHandle(process.hThread)
+            raise DesktopError("The desktop shut down while EA-PGM started. The runner ended it.")
         api.kernel32.ResumeThread(process.hThread)
         api.kernel32.CloseHandle(process.hThread)
         return process.dwProcessId
@@ -988,7 +1185,22 @@ class Win32Desktop(Desktop):
 
     @_on_desktop_thread
     def _send_click(self, hwnd: int, timeout: float) -> bool:
-        return self._send(hwnd, BM_CLICK, timeout_ms=int(timeout * 1000)) is not None
+        timeout_ms = int(min(timeout, _MAX_CLICK_TIMEOUT) * 1000)
+        return self._send(hwnd, BM_CLICK, timeout_ms=timeout_ms) is not None
+
+    def launched(self) -> set[int]:
+        return set(self._launched)
+
+    def window_pid(self, hwnd: int) -> int | None:
+        u = self._api.user32
+        if not u.IsWindow(hwnd):
+            return None
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return pid.value
+
+    def class_name(self, hwnd: int) -> str:
+        return self._class_name(hwnd)
 
     def file_version(self, exe: Path) -> tuple[int, int, int, int] | None:
         api = self._api
@@ -1052,11 +1264,20 @@ class Win32Desktop(Desktop):
             return
         self._closed = True
         k = self._api.kernel32
+        end = time.monotonic() + _SHUTDOWN_TIMEOUT
         survivors = 0
+        stopped = False
         try:
-            if self._job is not None:
-                k.TerminateJobObject(self._job, 1)
-            end = time.monotonic() + _SHUTDOWN_TIMEOUT
+            # Ending EA-PGM first also ends a call on the desktop thread that waits on it.
+            self._end_processes()
+            # Wait for the call that the desktop thread runs, such as a launch after a
+            # Ctrl+C. A process that such a launch started is in the job, or ended.
+            try:
+                self._thread.submit(lambda: None).result(timeout=_SHUTDOWN_TIMEOUT)
+                drained = True
+            except TimeoutError:
+                drained = False
+            self._end_processes()
             for pid, handle in list(self._processes.items()):
                 left_ms = max(0, int((end - time.monotonic()) * 1000))
                 if k.WaitForSingleObject(handle, left_ms) == WAIT_OBJECT_0:
@@ -1066,14 +1287,18 @@ class Win32Desktop(Desktop):
             while (survivors := self._job_processes()) and time.monotonic() < end:
                 time.sleep(0.1)
             survivors = max(survivors, len(self._processes))
-            if self._job is not None:
-                k.CloseHandle(self._job)
-                self._job = None
+            if drained:
+                try:
+                    self._thread.submit(self._leave_desktop).result(timeout=_SHUTDOWN_TIMEOUT)
+                    stopped = True
+                except TimeoutError:
+                    pass
         finally:
-            try:
-                self._thread.submit(self._leave_desktop).result()
-            finally:
-                self._thread.shutdown(wait=True)
+            if self._job is not None:
+                k.CloseHandle(self._job)  # Closing the job ends any process that is left
+                self._job = None
+            self._thread.shutdown(wait=stopped)
+            if stopped:
                 # CloseDesktop fails while a thread of this process is on the desktop. The
                 # desktop thread has ended by now.
                 self._api.user32.CloseDesktop(self._desktop)
@@ -1081,6 +1306,11 @@ class Win32Desktop(Desktop):
             raise DesktopError(
                 f"{survivors} process(es) that the runner started still run after "
                 f"{_SHUTDOWN_TIMEOUT} s. End them in Task Manager (EA-PGM.exe, msedgewebview2.exe)."
+            )
+        if not stopped:
+            raise DesktopError(
+                f"The desktop thread did not stop within {_SHUTDOWN_TIMEOUT} s. "
+                f"The hidden desktop {self._name} stays until Python ends."
             )
 
     def _window_rect(self, hwnd: int) -> tuple[int, int, int, int]:
@@ -1165,12 +1395,12 @@ class Win32Desktop(Desktop):
         self, hwnd: int, count: int, length: int, get: int, current: int
     ) -> tuple[list[str], int] | None:
         total = self._send(hwnd, count)
-        if total is None or total == ERR:
+        if total is None or is_error(total):
             return None
         items: list[str] = []
         for index in range(total):
             size = self._send(hwnd, length, index)
-            if size is None or size == ERR:
+            if size is None or is_error(size):
                 return None
             buffer = ctypes.create_unicode_buffer(size + 1)
             if self._send(hwnd, get, index, ctypes.addressof(buffer)) is None:
@@ -1179,23 +1409,24 @@ class Win32Desktop(Desktop):
         selected = self._send(hwnd, current)
         if selected is None:
             return None
-        return items, -1 if selected == ERR else selected
+        return items, -1 if is_error(selected) else selected
 
     @_on_desktop_thread
-    def combo_box(self, hwnd: int) -> tuple[list[str], int] | None:
+    def _combo_box(self, hwnd: int) -> tuple[list[str], int] | None:
         return self._items(hwnd, CB_GETCOUNT, CB_GETLBTEXTLEN, CB_GETLBTEXT, CB_GETCURSEL)
 
     @_on_desktop_thread
-    def list_box(self, hwnd: int) -> tuple[list[str], int] | None:
+    def _list_box(self, hwnd: int) -> tuple[list[str], int] | None:
         return self._items(hwnd, LB_GETCOUNT, LB_GETTEXTLEN, LB_GETTEXT, LB_GETCURSEL)
 
     @_on_desktop_thread
-    def list_view_count(self, hwnd: int) -> int | None:
+    def _list_view_count(self, hwnd: int) -> int | None:
         return self._send(hwnd, LVM_GETITEMCOUNT)
 
     @_on_desktop_thread
     def accessible(self, hwnd: int) -> Accessible | None:
-        # AccessibleObjectFromWindow has no timeout. Ask first whether the window answers.
+        # AccessibleObjectFromWindow has no timeout. Ask first whether the window answers. If
+        # it hangs later, the desktop thread's timeout ends EA-PGM.
         if not self._answers(hwnd):
             return None
         api = self._api
@@ -1207,13 +1438,14 @@ class Win32Desktop(Desktop):
             return None
         obj = pointer.value
         self_child = _Variant(vt=VT_I4, value=0)  # CHILDID_SELF
+        # A role or state can come back as a string. VariantClear frees what a VARIANT holds.
+        out = _Variant()
+        role_out = _Variant()
         try:
-            out = _Variant()
             get_state = api.method(obj, _GET_ACC_STATE, _Variant, ctypes.POINTER(_Variant))
             if get_state(obj, self_child, ctypes.byref(out)) != 0 or out.vt != VT_I4:
                 return None
             state = out.value & 0xFFFFFFFF
-            role_out = _Variant()
             get_role = api.method(obj, _GET_ACC_ROLE, _Variant, ctypes.POINTER(_Variant))
             ok = get_role(obj, self_child, ctypes.byref(role_out)) == 0
             role = role_out.value & 0xFFFFFFFF if ok and role_out.vt == VT_I4 else None
@@ -1225,11 +1457,14 @@ class Win32Desktop(Desktop):
                 api.oleaut32.SysFreeString(bstr.value)
             return Accessible(name=name, role=role, state=state)
         finally:
+            api.oleaut32.VariantClear(ctypes.byref(out))
+            api.oleaut32.VariantClear(ctypes.byref(role_out))
             api.method(obj, _RELEASE)(obj)
 
     @_on_desktop_thread
     def screenshot(self, hwnd: int, path: Path) -> bool:
-        # PrintWindow sends the window a message and has no timeout.
+        # PrintWindow sends the window a message and has no timeout. Ask first whether the
+        # window answers. If it hangs later, the desktop thread's timeout ends EA-PGM.
         if not self._answers(hwnd):
             return False
         left, top, right, bottom = self._window_rect(hwnd)
