@@ -53,6 +53,7 @@ class FakeDesktop(cd.Desktop):
         self.classes = classes or {}
         self.shutdown_error = shutdown_error
         self.reads: list[tuple[str, int]] = []
+        self.texts: list[tuple[int, str]] = []
         self.started: list[Path] = []
         self.commands: list[tuple[int, int]] = []
         self.clicks: list[int] = []
@@ -105,7 +106,8 @@ class FakeDesktop(cd.Desktop):
     def read_text(self, hwnd: int) -> str | None:
         return None
 
-    def set_text(self, hwnd: int, text: str) -> bool:
+    def _set_text(self, hwnd: int, text: str) -> bool:
+        self.texts.append((hwnd, text))
         return True
 
     def _combo_box(self, hwnd: int) -> tuple[list[str], int] | None:
@@ -164,8 +166,23 @@ def test_command_refuses_a_window_of_another_process(owner: int | None) -> None:
     assert desktop.commands == []
 
 
+def test_set_text_sets_the_text_of_a_launched_window() -> None:
+    desktop = FakeDesktop()
+    assert desktop.set_text(3, "C:/run/out/project.eap9")
+    assert desktop.texts == [(3, "C:/run/out/project.eap9")]
+
+
+@pytest.mark.parametrize("owner", [99, None])
+def test_set_text_refuses_a_window_of_another_process(owner: int | None) -> None:
+    desktop = FakeDesktop(owners={3: owner})
+    with pytest.raises(cd.ForeignWindowError, match="did not launch"):
+        desktop.set_text(3, "text")
+    assert desktop.texts == []
+
+
 def test_win32_desktop_keeps_the_rules_of_desktop() -> None:
-    for name in ("launch", "command", "press", "combo_box", "list_box", "list_view_count"):
+    names = ("launch", "command", "press", "set_text", "combo_box", "list_box", "list_view_count")
+    for name in names:
         assert getattr(cd.Win32Desktop, name) is getattr(cd.Desktop, name), name
 
 

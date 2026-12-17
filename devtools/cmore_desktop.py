@@ -12,8 +12,8 @@ anything:
 - ``Desktop.command`` sends a ``WM_COMMAND`` only if its id is in ``ALLOWED_COMMANDS``.
 - ``Desktop.press`` presses only a button, check box or radio button that MSAA reports as
   available and visible.
-- ``Desktop.command`` and ``Desktop.press`` refuse a window of a process that the desktop did
-  not launch.
+- ``Desktop.command``, ``Desktop.press`` and ``Desktop.set_text`` refuse a window of a
+  process that the desktop did not launch.
 - ``Desktop.combo_box``, ``Desktop.list_box`` and ``Desktop.list_view_count`` send their
   messages only to a window of the matching class.
 
@@ -121,6 +121,11 @@ class LockHeldError(RuntimeError):
 
 class CmoreRunningError(RuntimeError):
     """Raised when an EA-PGM is already running on this machine."""
+
+
+class ForeignWindowError(RuntimeError):
+    """Raised when ``Desktop.set_text`` is given a window of a process that the desktop did
+    not launch."""
 
 
 class DesktopError(RuntimeError):
@@ -322,6 +327,15 @@ class Desktop(ABC):
             return None
         return self._list_view_count(hwnd)
 
+    def set_text(self, hwnd: int, text: str) -> bool:
+        """Send WM_SETTEXT and return whether *hwnd* answered.
+
+        Raise ForeignWindowError, and send nothing, if *hwnd* belongs to a process that this
+        desktop did not launch.
+        """
+        self._check_owner(hwnd, ForeignWindowError, "set the text of")
+        return self._set_text(hwnd, text)
+
     def _check_owner(self, hwnd: int, error: type[Exception], what: str) -> None:
         pid = self.window_pid(hwnd)
         if pid is None or pid not in self.launched():
@@ -392,8 +406,7 @@ class Desktop(ABC):
         """Return *hwnd*'s text by WM_GETTEXT, or None if it does not answer."""
 
     @abstractmethod
-    def set_text(self, hwnd: int, text: str) -> bool:
-        """Send WM_SETTEXT and return whether *hwnd* answered."""
+    def _set_text(self, hwnd: int, text: str) -> bool: ...
 
     @abstractmethod
     def _combo_box(self, hwnd: int) -> tuple[list[str], int] | None: ...
@@ -1387,7 +1400,7 @@ class Win32Desktop(Desktop):
         return self._read_text(hwnd)
 
     @_on_desktop_thread
-    def set_text(self, hwnd: int, text: str) -> bool:
+    def _set_text(self, hwnd: int, text: str) -> bool:
         buffer = ctypes.create_unicode_buffer(text)
         return self._send(hwnd, WM_SETTEXT, 0, ctypes.addressof(buffer)) is not None
 
