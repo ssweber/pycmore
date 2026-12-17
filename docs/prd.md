@@ -68,7 +68,7 @@ The runner (`devtools/`) is a development tool, Windows only, not part of the pa
 From the spike (`spike/FINDINGS.md`) and a read of C-more's DLLs:
 
 - EA-PGM is MFC with WinForms database dialogs. It runs on a hidden desktop; Win32 messages drive it, MSAA reads checkbox and radio state, `PrintWindow` takes screenshots.
-- `Manage_ImportExport.dll` exports with Jet (`SELECT * INTO [Excel 8.0; Database=…].[EventMgr]`) and imports with `SELECT * FROM [EventMgr]` over `Excel 8.0;HDR=No`. Without a `$`, Jet looks the table up as a defined name. C-more's export has one (`EventMgr` = `EventMgr!$A$1:$AE$10`); an xlwt file without one was refused (`GUI-185`, `OleDbException 0x80004005`). CSV import goes through Jet's text driver, which guesses column types.
+- `Manage_ImportExport.dll` exports with Jet (`SELECT * INTO [Excel 8.0; Database=…].[EventMgr]`) and imports with `SELECT * FROM [EventMgr]` over `Excel 8.0;HDR=No`. Without a `$`, Jet looks the table up as a defined name. C-more's export has one (`EventMgr` = `EventMgr!$A$1:$AE$10`). The name does not decide acceptance. C-more 9.03 imported a file from `_xls.write_xls` without the name and read its rows. An xlwt file with the same rows was refused (`GUI-185`, `OleDbException 0x80004005`), for a reason no one has found. CSV import goes through Jet's text driver, which guesses column types.
 - Event Manager exports store every cell as a string, colors as signed ARGB ints, and frame the data with a `_DO NOT MODIFY THIS ROW_` row (256 `*` per text column, which likely makes Jet type the column as Memo) and an `End Of Record` row. Writers keep both.
 - Event import needs its tags to exist, so a round trip of events (and of messages that embed tags) imports tags first.
 

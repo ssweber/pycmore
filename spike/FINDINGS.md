@@ -41,4 +41,4 @@ Throwaway code that proved C-more can be driven on a hidden desktop. The real ru
 - Every cell is a string, including numbers and booleans (`True`/`False`).
 - Colors are signed ARGB ints (`-16777216` = black). `ExportEventManager.ini` in the install folder says palette 0-127; the export disagrees, so trust exports.
 - Three blank rows, then `End Of Record (DO NOT MODIFY THIS ROW)`.
-- Importing C-more's own export back: "Import Completed." Importing the xlwt rewrite: `GUI-185`, `EVT#110:OleDbException:0x80004005`. The likely cause is the missing defined name (unproven).
+- Importing C-more's own export back: "Import Completed." Importing the xlwt rewrite: `GUI-185`, `EVT#110:OleDbException:0x80004005`. The missing defined name is not the cause. C-more imported a file from `pycmore._xls.write_xls` with the same rows and no defined name, and the Event Manager list showed the new rows. C-more also refused xlwt's `Workbook` stream inside `_xls`'s compound file, both as xlwt wrote it and with its BLANK and MULBLANK records removed. The cause is unknown.

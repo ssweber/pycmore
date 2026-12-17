@@ -30,7 +30,9 @@ classifiers = [
 
 # ---- Main dependencies ----
 
-dependencies = []
+dependencies = [
+    "xlrd>=2.0",
+]
 
 
 # ---- Dev dependencies ----
