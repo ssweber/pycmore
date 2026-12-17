@@ -40,6 +40,7 @@
 
 ## Round trips
 
+- `devtools/cmore_runner.py roundtrip` runs one. Its module docstring lists the kinds, the verdicts and the exit codes. `normalize_rows` and `compare` hold the normalization rules.
 - A round-trip candidate is built from dataclasses in code, with edge cases that no fixture holds. Never round-trip a fixture, or a file copied from one, as proof of a format.
 - The diff compares the candidate with the rows that the import added or changed (export after minus export before). The normalization rules live in one place in the runner; a branch that changes them says so in its pull request, and the reviewer checks why.
 - A round trip with any row in C-more's import log, even a warning, has not passed.
