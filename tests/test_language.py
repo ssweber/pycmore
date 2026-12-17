@@ -9,6 +9,7 @@ import pytest
 from pycmore import AlarmAction, Event, Message, SoundAction, TagTrigger, _xls
 from pycmore.language import (
     ALARM_SCREEN,
+    MESSAGE_BOX_SCREEN,
     MESSAGE_SCREEN,
     LanguageKey,
     LanguageRow,
@@ -393,3 +394,90 @@ def test_set_language_text_changes_the_first_of_two_equal_alarm_actions() -> Non
     changed = set_language_text([event], 1, {4: "B"})
 
     assert changed[4].actions == (AlarmAction(["B"]), AlarmAction(["A"]))
+
+
+REOPENED = (
+    Path(__file__).parent
+    / "fixtures"
+    / "cmore"
+    / "v9.03"
+    / "pipeline"
+    / "T7W_fixture"
+    / "reopened_language.XLS"
+)
+
+
+def _message_box_rows() -> dict[LanguageKey, LanguageRow]:
+    return {
+        key: row
+        for key, row in read_language_xls(REOPENED).items()
+        if key.screen == MESSAGE_BOX_SCREEN
+    }
+
+
+def test_message_box_rows_land_in_the_right_fields() -> None:
+    rows = _message_box_rows()
+
+    assert list(rows) == [
+        _key(MESSAGE_BOX_SCREEN, str(number), prop)
+        for number in range(1, 7)
+        for prop in ("Title", "Text")
+    ]
+    assert rows[_key(MESSAGE_BOX_SCREEN, "1", "Title")].texts == tuple(
+        f"Title {n}" for n in range(1, 10)
+    )
+    assert rows[_key(MESSAGE_BOX_SCREEN, "1", "Text")].texts == (
+        'Text, with "quotes"',
+        "",
+        "\u0422\u0435\u043a\u0441\u0442",
+        *[""] * 6,
+    )
+    assert rows[_key(MESSAGE_BOX_SCREEN, "3", "Title")].texts == ("Question", *[""] * 8)
+    assert rows[_key(MESSAGE_BOX_SCREEN, "3", "Text")].texts == ("?", *[""] * 8)
+    assert rows[_key(MESSAGE_BOX_SCREEN, "6", "Title")].texts == ("",) * 9
+
+
+def test_message_box_rows_have_their_own_kind() -> None:
+    rows = _message_box_rows()
+
+    assert {row.kind for row in rows.values()} == {"message_box"}
+    assert LanguageRow(_key("Screen 1", "PB_Pump", "Title"), []).kind == "object"
+
+
+@pytest.mark.parametrize("prop", ["Title", "Text"])
+def test_a_screen_object_property_named_like_a_message_box_row_is_still_refused(
+    prop: str,
+) -> None:
+    rows = [LanguageRow(_key("Screen 1", "PB_Pump", prop), ("", "Pumpe"))]
+    with pytest.raises(ValueError, match="empty Language1"):
+        format_language_xls(rows)
+
+
+def test_an_unchanged_export_is_written_back_with_default_options(tmp_path: Path) -> None:
+    rows = read_language_xls(REOPENED)
+    out = tmp_path / "again.xls"
+
+    assert write_language_xls(out, rows) == len(rows)
+
+    assert read_language_xls(out) == rows
+    assert _xls.read_xls(out) == _xls.read_xls(REOPENED)
+    assert format_language_xls(rows) == out.read_bytes()
+
+
+def test_writer_allows_an_empty_message_box_language1(tmp_path: Path) -> None:
+    title = LanguageRow(_key(MESSAGE_BOX_SCREEN, "6", "Title"), [""])
+    text = LanguageRow(_key(MESSAGE_BOX_SCREEN, "6", "Text"), ["", "x"])
+    out = tmp_path / "box.xls"
+
+    assert write_language_xls(out, [title, text]) == 2
+
+    assert list(read_language_xls(out).values()) == [title, text]
+
+
+def test_a_message_box_row_has_no_length_limit() -> None:
+    rows = [
+        LanguageRow(_key(MESSAGE_BOX_SCREEN, "1", "Title"), ["t" * 1000]),
+        LanguageRow(_key(MESSAGE_BOX_SCREEN, "1", "Text"), ["x" * 1000]),
+    ]
+
+    assert format_language_xls(rows)

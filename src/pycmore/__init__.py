@@ -37,6 +37,7 @@ from .events import (
 )
 from .language import (
     ALARM_SCREEN,
+    MESSAGE_BOX_SCREEN,
     MESSAGE_SCREEN,
     LanguageKey,
     LanguageRow,
@@ -58,6 +59,7 @@ __all__: list[str] = [
     "ALARM_SCREEN",
     "LANGUAGES",
     "MAX_MESSAGES_PER_OBJECT",
+    "MESSAGE_BOX_SCREEN",
     "MESSAGE_SCREEN",
     "AlarmAction",
     "BacklightAction",

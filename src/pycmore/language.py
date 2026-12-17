@@ -35,6 +35,7 @@ from .messages import Message
 
 __all__ = [
     "ALARM_SCREEN",
+    "MESSAGE_BOX_SCREEN",
     "MESSAGE_SCREEN",
     "LanguageKey",
     "LanguageRow",
@@ -47,6 +48,7 @@ __all__ = [
 SHEET = "Lang"
 MESSAGE_SCREEN = "<Message>"
 ALARM_SCREEN = "<AlarmActionAlarm>"
+MESSAGE_BOX_SCREEN = "<AlarmActionMsgBox>"
 
 _HEADER = [
     "Key1",
@@ -117,11 +119,17 @@ class LanguageRow:
 
     @property
     def kind(self) -> str:
-        """`"message"`, `"alarm"` or `"object"`, from the row's Key1."""
+        """`"message"`, `"alarm"`, `"message_box"` or `"object"`, from the row's Key1.
+
+        `"message_box"` is a Title or Text row of a Message Box action. Any Key1 that is not
+        `<Message>`, `<AlarmActionAlarm>` or `<AlarmActionMsgBox>` is a screen object's.
+        """
         if self.key.screen == MESSAGE_SCREEN:
             return "message"
         if self.key.screen == ALARM_SCREEN:
             return "alarm"
+        if self.key.screen == MESSAGE_BOX_SCREEN:
+            return "message_box"
         return "object"
 
 
@@ -135,7 +143,8 @@ def _unique_rows(
 #: OnText, so it is not checked.
 _OBJECT_LIMITS = {"OffText": 500, "LabelText": 40}
 
-#: The longest Language1 that C-more imports for a message row and for an alarm row.
+#: The longest Language1 that C-more imports for a message row and for an alarm row. No run
+#: measured a limit for a Message Box row, so it is not checked.
 _KIND_LIMITS = {"message": 200, "alarm": 64}
 
 
@@ -144,7 +153,7 @@ def _check_limits(row: LanguageRow) -> None:
     if row.kind == "object":
         limit = _OBJECT_LIMITS.get(row.key.property)
     else:
-        limit = _KIND_LIMITS[row.kind]
+        limit = _KIND_LIMITS.get(row.kind)
     if limit is not None:
         k = row.key
         owner = f"{k.screen} / {k.name} / {k.property}"
@@ -206,12 +215,14 @@ def format_language_xls(
 
     A screen object's row with an empty Language1 is refused unless
     *allow_empty_object_text* is true. After C-more imported such a row, EA-PGM ended at the
-    next Message Database import (go/no-go Q6). Message and alarm rows may be empty.
+    next Message Database import (go/no-go Q6). Message, alarm and Message Box rows may be
+    empty. C-more exported an empty Title for a Message Box action that has no title.
 
     A row whose Language1 is longer than C-more imported in a round trip is refused. The
     limits are 500 characters for an `OffText`, 40 for a `LabelText`, 200 for a message row
-    and 64 for an alarm row. Embedded values are not counted. `OnText`, other properties and
-    Language2 to Language9 are not checked, because no run showed C-more refuse them. Pass
+    and 64 for an alarm row. Embedded values are not counted. `OnText`, other properties,
+    the Title and Text of a Message Box row, and Language2 to Language9 are not checked,
+    because no run showed C-more refuse them. Pass
     *check_limits* False to write such a row anyway.
 
     Raises:
