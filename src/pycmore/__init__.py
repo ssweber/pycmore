@@ -1,5 +1,6 @@
 """pycmore - readers and writers for AutomationDirect C-more HMI import/export files."""
 
+from .click import tags_from_nicknames
 from .colors import Color
 from .events import (
     AlarmAction,
@@ -38,6 +39,7 @@ __all__: list[str] = [
     "read_events_xls",
     "read_language_xls",
     "read_tag_csv",
+    "tags_from_nicknames",
     "write_events_xls",
     "write_language_xls",
     "write_tag_csv",

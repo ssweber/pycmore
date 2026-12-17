@@ -35,6 +35,12 @@ dependencies = [
 ]
 
 
+[project.optional-dependencies]
+click = [
+    "pyclickplc>=0.13.1",
+]
+
+
 # ---- Dev dependencies ----
 
 [dependency-groups]
