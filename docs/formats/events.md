@@ -80,12 +80,25 @@ data = format_events_xls(events)  # the bytes of the file
 - Any action other than Alarm. Event 4 of the fixture also has a Sound action, and its row shows only the Alarm action (unchecked, so `Valid` is False). A program that reads this layout and writes it back to C-more loses the Enable flag and every other action of each event.
 - A Date & Time trigger. C-more greys out the Alarm action for that trigger.
 
-## Limits not confirmed
+## What Import does
 
-Issue #16 tests these in C-more with the events of `build_candidate_events` in `tests/event_candidates.py`.
+The round trips of issue #16 imported the events of `tests/event_candidates.py` into CM5-T4W and CM5-T7W projects. Both panels gave the same results. The runs are in `tests/fixtures/cmore/v9.03/roundtrip/`, and their README lists them.
 
-- The largest event number, the longest event name, and the longest alarm text. The 256 asterisks of row 2 suggest 256 characters for a text.
+C-more imported the events of `build_candidate_events` unchanged. They hold unicode, commas, quotes and semicolons in names and texts, an empty name, empty texts, every flag value, the colors black and white, and the full `S16` and `S32` ranges.
+
+C-more refused these events with a row in its import log, and it imported the other events of the file:
+
+- A name of more than 40 characters: "EventName is an illegal character string."
+- An alarm text of more than 64 characters, in any language: "The maximum number Text1 characters was exceeded." The message names the column.
+- An event whose tag the project lacks: "Unable to add to Event Manager Database."
+- An event number that the project or an earlier row of the file holds, with Overwrite Existing Event Manager off: "Unable to add to Event Manager Database. Event with Event No 40 is already exists Event Manager Database." With Overwrite on, C-more replaced an event that the project held. No run tested a number that appears twice in one file with Overwrite on.
+
+C-more dropped event 1000 and wrote no row about it in its import log. It imported event 999. Do not write an event number above 999.
+
+`format_events_xls` and `write_events_xls` do not check these limits. They refuse two events with the same number.
+
+## Not confirmed
+
 - The values of `TagDataType` and `AlarmState` other than those in the fixtures. `TriggerDataType` and `TriggerState` do not hold them yet.
 - A Floating PT 32 range. `limit_min` and `limit_max` are integers, so `read_events_xls` raises `ValueError` for a decimal limit.
-- What Import does with a tag that does not exist in the project, with a duplicate `EventNo`, and with Overwrite off.
 - Whether Import accepts an event whose only action is an unchecked Alarm action.

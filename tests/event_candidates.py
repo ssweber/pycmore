@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from pycmore import LANGUAGES, AlarmAction, Color, Event, TagTrigger
 
 
@@ -14,16 +16,16 @@ def build_candidate_events() -> list[Event]:
     checked action (GUI-033). Whether Import accepts an event whose only action is an
     unchecked Alarm action is not known yet.
 
-    The events hold cases that no fixture holds: text of 256 characters in every language,
-    unicode, commas, quotes, semicolons and a double space in names and texts, an empty
-    optional text, all flag values, extreme colors and ranges, and a large event number.
+    The events hold cases that no fixture holds: text of 64 characters (C-more's limit) in
+    every language, unicode, commas, quotes, semicolons and a double space in names and
+    texts, an empty optional text, all flag values, extreme colors and ranges, a name of 40
+    characters (the limit) and event 999 (the largest number).
 
-    C-more's limits are not known. The 256 characters come from the asterisks of the
-    `_DO NOT MODIFY THIS ROW_` row. The limits on the event number, the name, the range
-    values and the state values are open. So is a decimal range on a Floating PT 32 tag, which
-    `TagTrigger` cannot hold. The live round trip finds them.
+    `build_limit_events` holds the limits that C-more showed in live runs. The limits on the
+    range values and the state values are open. So is a decimal range on a Floating PT 32
+    tag, which `TagTrigger` cannot hold.
     """
-    long_texts = tuple(chr(ord("A") + i) * 256 for i in range(LANGUAGES))
+    long_texts = tuple(chr(ord("A") + i) * 64 for i in range(LANGUAGES))
     return [
         Event(
             number=1,
@@ -53,7 +55,7 @@ def build_candidate_events() -> list[Event]:
         ),
         Event(
             number=3,
-            name="N" * 64,
+            name="N" * 40,
             trigger=TagTrigger("Total Count", "S32", "Range", -2147483648, 2147483647),
             alarm=AlarmAction(texts=long_texts, text_blink=True, back_blink=True),
         ),
@@ -68,9 +70,71 @@ def build_candidate_events() -> list[Event]:
             ),
         ),
         Event(
-            number=1000,
+            number=999,
             name="Last",
             trigger=TagTrigger('Bit "Q"', "D", "ON", 0, 4294967295),
             alarm=AlarmAction(texts=("x",) + ("",) * (LANGUAGES - 1)),
         ),
+    ]
+
+
+def _probe(number: int, name: str, tag: str = 'Bit "Q"') -> Event:
+    return Event(
+        number=number,
+        name=name,
+        trigger=TagTrigger(tag, "D", "ON"),
+        alarm=AlarmAction(texts=(f"Probe {number}",) + ("",) * (LANGUAGES - 1)),
+    )
+
+
+def build_limit_events() -> list[Event]:
+    """Return events at and one past the limits that C-more showed in live runs.
+
+    An event name holds up to 40 characters, an alarm text up to 64 in each language, and
+    the event number runs up to 999. Events 10 to 15 hold each limit and one past it. C-more
+    refused the cases past the name and text limits with a row in its import log. It dropped
+    event 1000 without one.
+    """
+
+    def alarm(number: int, texts: tuple[str, ...]) -> Event:
+        return replace(_probe(number, f"Text {number}"), alarm=AlarmAction(texts=texts))
+
+    return [
+        _probe(10, "a" * 40),
+        _probe(11, "b" * 41),
+        alarm(12, ("c" * 64,)),
+        alarm(13, ("d" * 65,)),
+        alarm(14, ("x", "e" * 64)),
+        alarm(15, ("x", "f" * 65)),
+        _probe(999, "Number 999"),
+        _probe(1000, "Number 1000"),
+    ]
+
+
+def build_missing_tag_events() -> list[Event]:
+    """Return event 30, whose trigger names a tag that no project holds, and event 31."""
+    return [_probe(30, "Missing tag", "No such tag"), _probe(31, "Next")]
+
+
+def format_duplicate_events() -> bytes:
+    """Return a Simple-layout file that holds event 40 twice, with two names.
+
+    `format_events_xls` refuses a duplicate number, so this function builds the rows with
+    the module's private row builder.
+    """
+    from pycmore._xls import build_xls
+    from pycmore.events import SHEET, _rows
+
+    return build_xls(SHEET, _rows([_probe(40, "First 40"), _probe(40, "Second 40")]))
+
+
+def build_overwrite_events() -> tuple[list[Event], list[Event]]:
+    """Return events 50 and 51, and the same numbers with other names and texts.
+
+    A round trip imports the first list with ``--pre`` and the second list as its candidate,
+    with Overwrite off, to see what C-more does with an event number that the project holds.
+    """
+    return [_probe(50, "Old 50"), _probe(51, "Old 51")], [
+        _probe(50, "New 50"),
+        _probe(52, "New 52"),
     ]

@@ -12,8 +12,11 @@ anything:
 - ``Desktop.command`` sends a ``WM_COMMAND`` only if its id is in ``ALLOWED_COMMANDS``.
 - ``Desktop.press`` presses only a push button, split button, check box or radio button that
   MSAA reports as available and visible.
-- ``Desktop.command``, ``Desktop.press`` and ``Desktop.set_text`` refuse a window of a
-  process that the desktop did not launch.
+- ``Desktop.select`` selects an item only in a combo box that MSAA reports as available and
+  visible, and only an item that the box lists once. The WM_COMMAND that it sends to the
+  box's parent holds a code from ``ALLOWED_NOTIFICATIONS``.
+- ``Desktop.command``, ``Desktop.press``, ``Desktop.select`` and ``Desktop.set_text`` refuse a
+  window of a process that the desktop did not launch.
 - ``Desktop.combo_box``, ``Desktop.list_box`` and ``Desktop.list_view_count`` send their
   messages only to a window of the matching class.
 
@@ -80,6 +83,12 @@ ALLOWED_COMMANDS = {
     LANGUAGE_EXPORT: "Language Edit Export",
 }
 
+# The notification codes that ``Desktop.select`` may send to a combo box's parent in a
+# WM_COMMAND. ``ALLOWED_COMMANDS`` lists the menu commands, and this table lists the
+# notifications. CBN_SELCHANGE is the code that a combo box sends when a user picks an item.
+CBN_SELCHANGE = 1
+ALLOWED_NOTIFICATIONS = {CBN_SELCHANGE: "CBN_SELCHANGE"}
+
 # Commands that talk to a panel or change a project for good. ``check_command`` names them
 # when it refuses one. The names are from EA-PGM.exe's string table.
 _NEVER = {
@@ -105,6 +114,8 @@ ROLE_RADIOBUTTON = 45
 # BM_CLICK on a split button runs its main action, and does not open its drop-down menu.
 ROLE_SPLITBUTTON = 62
 PRESSABLE_ROLES = {ROLE_PUSHBUTTON, ROLE_CHECKBUTTON, ROLE_RADIOBUTTON, ROLE_SPLITBUTTON}
+# ``Desktop.select`` selects items only in a control with this role.
+ROLE_COMBOBOX = 46
 
 
 class ForbiddenCommandError(RuntimeError):
@@ -113,6 +124,10 @@ class ForbiddenCommandError(RuntimeError):
 
 class PressRefusedError(RuntimeError):
     """Raised when ``Desktop.press`` refuses to press a control."""
+
+
+class SelectRefusedError(RuntimeError):
+    """Raised when ``Desktop.select`` refuses to select an item."""
 
 
 class VersionError(RuntimeError):
@@ -245,6 +260,22 @@ class Pressed:
     after: Accessible | None
 
 
+@dataclass(frozen=True)
+class Selected:
+    """The result of ``Desktop.select``.
+
+    *items* and *before* are the combo box's items and its selected index before the
+    selection. *answered* is True if the box and its parent answered within the timeout.
+    *after* is the selected index and the box's text that the desktop read back, or None if
+    it could not read them.
+    """
+
+    items: tuple[str, ...]
+    before: int
+    answered: bool
+    after: tuple[int, str | None] | None
+
+
 class Desktop(ABC):
     """What the runner may do on the desktop."""
 
@@ -302,6 +333,70 @@ class Desktop(ABC):
             )
         answered = self._send_click(hwnd, timeout)
         return Pressed(before=before, answered=answered, after=self.accessible(hwnd))
+
+    def select(self, hwnd: int, text: str, notification: int = CBN_SELCHANGE) -> Selected:
+        """Select the item *text* in the combo box *hwnd* and read the box back.
+
+        This is the only way the runner changes a combo box. ``Win32Desktop`` sends
+        CB_SETCURSEL to the box. Then it sends its parent the WM_COMMAND that the box sends
+        when a user picks an item: the code *notification* with the box's id and handle.
+        That WM_COMMAND goes only to the box's parent. If *text* is already selected, it
+        sends nothing.
+
+        Before it sends anything, it raises SelectRefusedError in these cases:
+
+        - *notification* is not in ``ALLOWED_NOTIFICATIONS``.
+        - *hwnd* belongs to a process that this desktop did not launch.
+        - *hwnd*'s class is not a combo box, or its MSAA role is not a combo box.
+        - MSAA cannot read the box, or reports it unavailable or invisible.
+        - The box cannot be read, or it does not list *text* exactly once.
+
+        The caller checks ``Selected.after``.
+        """
+        if notification not in ALLOWED_NOTIFICATIONS:
+            raise SelectRefusedError(
+                f"Refused to select {text!r} in {hwnd:#x}: the notification code "
+                f"{notification} is not in ALLOWED_NOTIFICATIONS."
+            )
+        self._check_owner(hwnd, SelectRefusedError, "select an item in")
+        if not is_class(self.class_name(hwnd), "combobox"):
+            raise SelectRefusedError(
+                f"Refused to select {text!r} in {hwnd:#x}: its class is "
+                f"{self.class_name(hwnd)!r}, not a combo box."
+            )
+        state = self.accessible(hwnd)
+        if state is None:
+            raise SelectRefusedError(
+                f"Refused to select {text!r} in {hwnd:#x}: MSAA cannot read it."
+            )
+        if state.unavailable or state.invisible:
+            why = "unavailable" if state.unavailable else "invisible"
+            raise SelectRefusedError(
+                f"Refused to select {text!r} in {hwnd:#x}: MSAA reports it {why}."
+            )
+        if state.role != ROLE_COMBOBOX:
+            raise SelectRefusedError(
+                f"Refused to select {text!r} in {hwnd:#x}: its MSAA role is {state.role}, "
+                "not a combo box."
+            )
+        box = self._combo_box(hwnd)
+        if box is None:
+            raise SelectRefusedError(
+                f"Refused to select {text!r} in {hwnd:#x}: the box did not answer."
+            )
+        items, before = box
+        if items.count(text) != 1:
+            raise SelectRefusedError(
+                f"Refused to select {text!r} in {hwnd:#x}: the box lists it "
+                f"{items.count(text)} times. Its items are {items}."
+            )
+        index = items.index(text)
+        answered = True
+        if before != index:
+            answered = self._select(hwnd, index, notification)
+        box = self._combo_box(hwnd)
+        after = None if box is None else (box[1], self.read_text(hwnd))
+        return Selected(items=tuple(items), before=before, answered=answered, after=after)
 
     def combo_box(self, hwnd: int) -> tuple[list[str], int] | None:
         """Return a combo box's items (CB_GETLBTEXT) and its selected index (CB_GETCURSEL, -1
@@ -361,6 +456,11 @@ class Desktop(ABC):
     @abstractmethod
     def _send_click(self, hwnd: int, timeout: float) -> bool:
         """Send BM_CLICK to *hwnd* and return whether it answered within *timeout* seconds."""
+
+    @abstractmethod
+    def _select(self, hwnd: int, index: int, notification: int) -> bool:
+        """Select item *index* in the combo box *hwnd*, send its parent the WM_COMMAND with
+        the code *notification*, and return whether both answered."""
 
     @abstractmethod
     def file_version(self, exe: Path) -> tuple[int, int, int, int] | None:
@@ -641,6 +741,7 @@ CB_GETCOUNT = 0x0146
 CB_GETCURSEL = 0x0147
 CB_GETLBTEXT = 0x0148
 CB_GETLBTEXTLEN = 0x0149
+CB_SETCURSEL = 0x014E
 LB_GETCURSEL = 0x0188
 LB_GETTEXT = 0x0189
 LB_GETTEXTLEN = 0x018A
@@ -1208,6 +1309,20 @@ class Win32Desktop(Desktop):
     def _send_click(self, hwnd: int, timeout: float) -> bool:
         timeout_ms = int(min(timeout, _MAX_CLICK_TIMEOUT) * 1000)
         return self._send(hwnd, BM_CLICK, timeout_ms=timeout_ms) is not None
+
+    @_on_desktop_thread
+    def _select(self, hwnd: int, index: int, notification: int) -> bool:
+        u = self._api.user32
+        selected = self._send(hwnd, CB_SETCURSEL, index)
+        if selected is None or is_error(selected):
+            return False
+        parent = u.GetParent(hwnd)
+        if not parent:
+            return False
+        # WinForms runs a ComboBox's SelectedIndexChanged when its parent reflects this
+        # notification back to the box. CB_SETCURSEL alone sends no notification.
+        wparam = (notification << 16) | (u.GetDlgCtrlID(hwnd) & 0xFFFF)
+        return self._send(parent, WM_COMMAND, wparam, hwnd) is not None
 
     def launched(self) -> set[int]:
         # Only processes that still run. The open handle keeps Windows from reusing a pid,

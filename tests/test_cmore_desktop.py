@@ -60,6 +60,12 @@ class FakeDesktop(cd.Desktop):
         self.shutdowns = 0
         self.windows_shown: list[cd.Window] = []
         self.controls_shown: dict[int, list[cd.Control]] = {}
+        # A combo box's items and selected index, or None for a box that does not answer.
+        self.combos: dict[int, tuple[list[str], int] | None] = {}
+        self.selects: list[tuple[int, int]] = []
+        self.select_ignored = False
+        # The box or its parent did not answer the selection in time.
+        self.select_unanswered = False
 
     def _launch(self, exe: Path) -> int:
         self.started.append(exe)
@@ -104,14 +110,28 @@ class FakeDesktop(cd.Desktop):
         return self.controls_shown.get(hwnd, [])
 
     def read_text(self, hwnd: int) -> str | None:
+        box = self.combos.get(hwnd)
+        if box is not None and box[1] >= 0:
+            return box[0][box[1]]
         return None
 
     def _set_text(self, hwnd: int, text: str) -> bool:
         self.texts.append((hwnd, text))
         return True
 
+    def _select(self, hwnd: int, index: int, notification: int) -> bool:
+        assert notification in cd.ALLOWED_NOTIFICATIONS
+        self.selects.append((hwnd, index))
+        box = self.combos.get(hwnd)
+        if box is not None and not self.select_ignored:
+            self.combos[hwnd] = (box[0], index)
+        return not self.select_unanswered
+
     def _combo_box(self, hwnd: int) -> tuple[list[str], int] | None:
         self.reads.append(("combo", hwnd))
+        if hwnd in self.combos:
+            box = self.combos[hwnd]
+            return None if box is None else (list(box[0]), box[1])
         return ["a", "b"], 1
 
     def _list_box(self, hwnd: int) -> tuple[list[str], int] | None:
@@ -181,7 +201,16 @@ def test_set_text_refuses_a_window_of_another_process(owner: int | None) -> None
 
 
 def test_win32_desktop_keeps_the_rules_of_desktop() -> None:
-    names = ("launch", "command", "press", "set_text", "combo_box", "list_box", "list_view_count")
+    names = (
+        "launch",
+        "command",
+        "press",
+        "select",
+        "set_text",
+        "combo_box",
+        "list_box",
+        "list_view_count",
+    )
     for name in names:
         assert getattr(cd.Win32Desktop, name) is getattr(cd.Desktop, name), name
 
@@ -289,6 +318,104 @@ def test_press_refuses_a_window_of_another_process(owner: int | None) -> None:
     with pytest.raises(cd.PressRefusedError, match="did not launch"):
         desktop.press(7)
     assert desktop.clicks == []
+
+
+# ---------------------------------------------------------------- the guarded selection
+
+COMBO_CLASS = "WindowsForms10.COMBOBOX.app.0.297b065_r50_ad1"
+COMBO = cd.Accessible(name="File Type:", role=cd.ROLE_COMBOBOX, state=0)
+
+
+def _combo_desktop(owners: dict[int, int | None] | None = None) -> FakeDesktop:
+    desktop = FakeDesktop(classes={5: COMBO_CLASS}, states={5: COMBO}, owners=owners)
+    desktop.combos[5] = (["CSV", "XLS"], 1)
+    return desktop
+
+
+def test_select_selects_the_item_and_reads_it_back() -> None:
+    desktop = _combo_desktop()
+    selected = desktop.select(5, "CSV")
+    assert desktop.selects == [(5, 0)]
+    assert selected == cd.Selected(items=("CSV", "XLS"), before=1, answered=True, after=(0, "CSV"))
+
+
+@pytest.mark.parametrize("code", [0, 2, 9])  # CBN_SELENDOK is 9.
+def test_select_refuses_a_notification_outside_the_allowlist(code: int) -> None:
+    desktop = _combo_desktop()
+    with pytest.raises(cd.SelectRefusedError, match="ALLOWED_NOTIFICATIONS"):
+        desktop.select(5, "CSV", notification=code)
+    assert desktop.selects == []
+
+
+def test_the_notification_allowlist_holds_only_cbn_selchange() -> None:
+    assert set(cd.ALLOWED_NOTIFICATIONS) == {cd.CBN_SELCHANGE}
+
+
+def test_select_sends_nothing_when_the_item_is_selected() -> None:
+    desktop = _combo_desktop()
+    selected = desktop.select(5, "XLS")
+    assert desktop.selects == []
+    assert selected.after == (1, "XLS")
+
+
+def test_select_reports_a_box_that_kept_its_item() -> None:
+    desktop = _combo_desktop()
+    desktop.select_ignored = True
+    assert desktop.select(5, "CSV").after == (1, "XLS")
+
+
+@pytest.mark.parametrize("items", [["XLS"], ["CSV", "CSV", "XLS"]])
+def test_select_refuses_an_item_that_the_box_does_not_list_once(items: list[str]) -> None:
+    desktop = _combo_desktop()
+    desktop.combos[5] = (items, 0)
+    with pytest.raises(cd.SelectRefusedError, match="lists it"):
+        desktop.select(5, "CSV")
+    assert desktop.selects == []
+
+
+def test_select_refuses_a_box_that_does_not_answer() -> None:
+    desktop = _combo_desktop()
+    desktop.combos[5] = None
+    with pytest.raises(cd.SelectRefusedError, match="did not answer"):
+        desktop.select(5, "CSV")
+    assert desktop.selects == []
+
+
+@pytest.mark.parametrize("cls", ["Button", "Edit", "ComboBoxEx32", "WindowsForms10.EDIT.app.0.1"])
+def test_select_refuses_a_window_that_is_no_combo_box(cls: str) -> None:
+    desktop = _combo_desktop()
+    desktop.classes[5] = cls
+    with pytest.raises(cd.SelectRefusedError, match="not a combo box"):
+        desktop.select(5, "CSV")
+    assert desktop.selects == []
+    assert desktop.reads == []
+
+
+@pytest.mark.parametrize(
+    ("state", "match"),
+    [
+        (cd.Accessible(name="x", role=cd.ROLE_COMBOBOX, state=cd.STATE_UNAVAILABLE), "unavailable"),
+        (cd.Accessible(name="x", role=cd.ROLE_COMBOBOX, state=cd.STATE_INVISIBLE), "invisible"),
+        (cd.Accessible(name="x", role=cd.ROLE_PUSHBUTTON, state=0), "MSAA role"),
+        (None, "cannot read"),
+    ],
+)
+def test_select_refuses_a_box_that_msaa_reports_unusable(
+    state: cd.Accessible | None, match: str
+) -> None:
+    desktop = _combo_desktop()
+    desktop.states[5] = state
+    with pytest.raises(cd.SelectRefusedError, match=match):
+        desktop.select(5, "CSV")
+    assert desktop.selects == []
+
+
+@pytest.mark.parametrize("owner", [99, None])
+def test_select_refuses_a_window_of_another_process(owner: int | None) -> None:
+    desktop = _combo_desktop(owners={5: owner})
+    with pytest.raises(cd.SelectRefusedError, match="did not launch"):
+        desktop.select(5, "CSV")
+    assert desktop.selects == []
 
 
 # ---------------------------------------------------------------- list reads

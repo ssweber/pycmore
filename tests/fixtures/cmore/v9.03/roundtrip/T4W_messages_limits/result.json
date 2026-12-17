@@ -1,0 +1,350 @@
+{
+ "command": "roundtrip",
+ "status": "ok",
+ "verdict": "refused",
+ "refusal": [
+  "Error | 61 | The maximum number String1 characters was exceeded.",
+  "Error | 63 | The maximum number String2 characters was exceeded.",
+  "Error | 65 | String1.Numeric.TotalDigits Data Range Error.",
+  "Error | 1000 | MsgID is already exists in the Message Database or Data range Error."
+ ],
+ "error": null,
+ "started": "2026-12-17T15:25:02",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "67ebd4c6d500cd6f03e80da9c36b38106988d119",
+  "dirty": false
+ },
+ "options": {
+  "kind": "messages",
+  "overwrite": false,
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "base_T4W.cmpv",
+  "sha256": "88b122183378ed859d647f4b0e7377ad6ca40672f220b955dcc8c218a604b9e6"
+ },
+ "copy": {
+  "file": "base_T4W.cmpv",
+  "sha256": "88b122183378ed859d647f4b0e7377ad6ca40672f220b955dcc8c218a604b9e6",
+  "sha256_after": "88b122183378ed859d647f4b0e7377ad6ca40672f220b955dcc8c218a604b9e6"
+ },
+ "candidate": {
+  "file": "messages_limits.xls",
+  "sha256": "ba697585282f59392ecafee26ff0ba27c420c6ab32f72191d13f8b93af461852"
+ },
+ "expect": null,
+ "pre": [
+  {
+   "kind": "tags",
+   "source": "project_tags.csv",
+   "file": "pre1_tags.csv",
+   "sha256": "2aead368e388c6941265feb150fd0a96c7d0e1988027bc8b982d0ef35d10a950",
+   "options": {
+    "My file contains a Header Row": true,
+    "Overwrite Existing Tags": false
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  }
+ ],
+ "import": {
+  "file": "candidate.xls",
+  "sha256": "ba697585282f59392ecafee26ff0ba27c420c6ab32f72191d13f8b93af461852",
+  "options": {
+   "My file contains a Header Row": true,
+   "Overwrite existing messages": false
+  },
+  "boxes": [],
+  "log": [
+   {
+    "Severity": "Error",
+    "Message ID": "61",
+    "Message": "The maximum number String1 characters was exceeded."
+   },
+   {
+    "Severity": "Error",
+    "Message ID": "63",
+    "Message": "The maximum number String2 characters was exceeded."
+   },
+   {
+    "Severity": "Error",
+    "Message ID": "65",
+    "Message": "String1.Numeric.TotalDigits Data Range Error."
+   },
+   {
+    "Severity": "Error",
+    "Message ID": "1000",
+    "Message": "MsgID is already exists in the Message Database or Data range Error."
+   }
+  ],
+  "log_file": "import_log.csv"
+ },
+ "before": {
+  "file": "before.XLS",
+  "sha256": "1915ab8ee31e4363753464da7ef9ed3bca30127cc70576cfb93e479e703da1e0",
+  "rows": 2
+ },
+ "after": {
+  "file": "after.XLS",
+  "sha256": "b0d9c24a016601960cf140e30f19399986890a6176ae6fc1f3f48ed06f184bbf",
+  "rows": 6
+ },
+ "diff": {
+  "equal": false,
+  "missing": [
+   [
+    61,
+    -16777216,
+    false,
+    -3750970,
+    false,
+    12,
+    false,
+    false,
+    "",
+    1,
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   ],
+   [
+    63,
+    -16777216,
+    false,
+    -3750970,
+    false,
+    12,
+    false,
+    false,
+    "",
+    1,
+    "Short",
+    "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+   ],
+   [
+    65,
+    -16777216,
+    false,
+    -3750970,
+    false,
+    12,
+    false,
+    false,
+    "",
+    1,
+    "<!<Numeric> (Tag Name=\"Speed SP\", Display Data Type=Signed Decimal, Justify=Leading Spaces, Use 1000 Separator=FALSE, Left Format=\"\", Right Format=\"\", Auto Check=FALSE, Total Digits=6, Fractional Digits=0)!>"
+   ],
+   [
+    1000,
+    -16777216,
+    false,
+    -3750970,
+    false,
+    12,
+    false,
+    false,
+    "",
+    1,
+    "Number 1000"
+   ]
+  ],
+  "unexpected": [],
+  "removed": [],
+  "deleted": []
+ },
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "pre1",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "pre1",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "pre1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "choice": "C-more (Default)",
+   "before": "C-more (Default)"
+  },
+  {
+   "step": "pre1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "choice": "-Default-",
+   "before": "-Default-"
+  },
+  {
+   "step": "pre1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "pre1",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "pre1",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "Export Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Message Database",
+   "prompt": "Message Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Message Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import",
+   "window": "Import Message Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "Message Database Log View",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "import",
+   "window": "Save As",
+   "prompt": "Save As dialog",
+   "button": "&Save",
+   "msaa_name": "Save"
+  },
+  {
+   "step": "import",
+   "window": "Export Log",
+   "prompt": "Log exported",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Message Database Log View",
+   "prompt": "Import log",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Message Database",
+   "prompt": "Message Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "Export Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Message Database",
+   "prompt": "Message Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "close",
+   "window": "C-more HMI (Ver9.03)",
+   "prompt": "Save changes",
+   "button": "&No",
+   "msaa_name": "No"
+  }
+ ],
+ "dumps": [],
+ "seconds": 54.3
+}

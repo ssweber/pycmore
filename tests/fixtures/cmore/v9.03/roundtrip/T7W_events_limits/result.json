@@ -1,0 +1,423 @@
+{
+ "command": "roundtrip",
+ "status": "ok",
+ "verdict": "refused",
+ "refusal": [
+  "Error | 11 | EventName is an illegal character string.",
+  "Error | 13 | The maximum number Text1 characters was exceeded.",
+  "Error | 15 | The maximum number Text2 characters was exceeded."
+ ],
+ "error": null,
+ "started": "2026-12-17T15:30:03",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "67ebd4c6d500cd6f03e80da9c36b38106988d119",
+  "dirty": false
+ },
+ "options": {
+  "kind": "events-simple",
+  "overwrite": false,
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "base_T7W.cmpv",
+  "sha256": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585"
+ },
+ "copy": {
+  "file": "base_T7W.cmpv",
+  "sha256": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585",
+  "sha256_after": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585"
+ },
+ "candidate": {
+  "file": "events_limits.xls",
+  "sha256": "51e91661c3f6701b6f25c0170f1c47b9be1fc7b86fa597fa74298409967f8ed9"
+ },
+ "expect": null,
+ "pre": [
+  {
+   "kind": "tags",
+   "source": "project_tags.csv",
+   "file": "pre1_tags.csv",
+   "sha256": "2aead368e388c6941265feb150fd0a96c7d0e1988027bc8b982d0ef35d10a950",
+   "options": {
+    "My file contains a Header Row": true,
+    "Overwrite Existing Tags": false
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  }
+ ],
+ "import": {
+  "file": "candidate.xls",
+  "sha256": "51e91661c3f6701b6f25c0170f1c47b9be1fc7b86fa597fa74298409967f8ed9",
+  "options": {
+   "Simple(Alarm)": true,
+   "Overwrite Existing Event Manager": false
+  },
+  "boxes": [],
+  "log": [
+   {
+    "Severity": "Error",
+    "Event No.": "11",
+    "Message": "EventName is an illegal character string."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "13",
+    "Message": "The maximum number Text1 characters was exceeded."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "15",
+    "Message": "The maximum number Text2 characters was exceeded."
+   }
+  ],
+  "log_file": "import_log.csv"
+ },
+ "before": {
+  "file": "before.XLS",
+  "sha256": "6f61c5047f83540dd54d2ab41cd0f714f6e7713b9b0375353b482b2e219c2f85",
+  "rows": 3
+ },
+ "after": {
+  "file": "after.XLS",
+  "sha256": "060a1f4c4fd08b17020abef9c97124e134885155009095ffa95306b50dbcceb6",
+  "rows": 7
+ },
+ "diff": {
+  "equal": false,
+  "missing": [
+   [
+    "11",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "Bit \"Q\"",
+    "D",
+    "ON",
+    "0",
+    "4294967295",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "True",
+    "Probe 11",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "True",
+    "False",
+    "False",
+    "True",
+    "-16777216",
+    "-3750970",
+    "False",
+    "False"
+   ],
+   [
+    "13",
+    "Text 13",
+    "Bit \"Q\"",
+    "D",
+    "ON",
+    "0",
+    "4294967295",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "True",
+    "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "True",
+    "False",
+    "False",
+    "True",
+    "-16777216",
+    "-3750970",
+    "False",
+    "False"
+   ],
+   [
+    "15",
+    "Text 15",
+    "Bit \"Q\"",
+    "D",
+    "ON",
+    "0",
+    "4294967295",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "True",
+    "x",
+    "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "True",
+    "False",
+    "False",
+    "True",
+    "-16777216",
+    "-3750970",
+    "False",
+    "False"
+   ],
+   [
+    "1000",
+    "Number 1000",
+    "Bit \"Q\"",
+    "D",
+    "ON",
+    "0",
+    "4294967295",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "True",
+    "Probe 1000",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "True",
+    "False",
+    "False",
+    "True",
+    "-16777216",
+    "-3750970",
+    "False",
+    "False"
+   ]
+  ],
+  "unexpected": [],
+  "removed": [],
+  "deleted": []
+ },
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "pre1",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "pre1",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "pre1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "choice": "C-more (Default)",
+   "before": "C-more (Default)"
+  },
+  {
+   "step": "pre1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "choice": "-Default-",
+   "before": "-Default-"
+  },
+  {
+   "step": "pre1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "pre1",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "pre1",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import",
+   "window": "Import Event Manager Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager Log View",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "import",
+   "window": "Save As",
+   "prompt": "Save As dialog",
+   "button": "&Save",
+   "msaa_name": "Save"
+  },
+  {
+   "step": "import",
+   "window": "Export Log",
+   "prompt": "Log exported",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager Log View",
+   "prompt": "Import log",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "close",
+   "window": "C-more HMI (Ver9.03)",
+   "prompt": "Save changes",
+   "button": "&No",
+   "msaa_name": "No"
+  }
+ ],
+ "dumps": [],
+ "seconds": 54.9
+}

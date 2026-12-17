@@ -144,7 +144,7 @@ def test_candidate_holds_cases_that_no_fixture_holds() -> None:
     fixture_numbers = {m.number for m in EXPECTED}
     assert not fixture_numbers & {m.number for m in messages}
     texts = [t for m in messages for t in m.texts]
-    assert any(len(t) == 256 for t in texts)
+    assert any(len(t) == 200 for t in texts)  # C-more's limit
     assert any("温" in t for t in texts)
     assert any('"' in t and "," in t for t in texts)
     assert any(t.startswith("<!<Numeric>") for t in texts)

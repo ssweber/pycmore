@@ -1,0 +1,248 @@
+{
+ "command": "roundtrip",
+ "status": "ok",
+ "verdict": "accepted",
+ "refusal": [],
+ "error": null,
+ "started": "2026-12-17T15:38:23",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "67ebd4c6d500cd6f03e80da9c36b38106988d119",
+  "dirty": false
+ },
+ "options": {
+  "kind": "language",
+  "overwrite": false,
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "copy": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3",
+  "sha256_after": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "candidate": {
+  "file": "language_text.xls",
+  "sha256": "1f30094f64ecb8b3600220c1d8f618e14eb894137fae9dfab2a461aceba36352"
+ },
+ "expect": null,
+ "pre": [],
+ "import": {
+  "file": "candidate.xls",
+  "sha256": "1f30094f64ecb8b3600220c1d8f618e14eb894137fae9dfab2a461aceba36352",
+  "options": {
+   "My file contains a Header Row": true
+  },
+  "boxes": [
+   {
+    "title": "C-more HMI",
+    "text": "Import Completed."
+   }
+  ],
+  "log": null,
+  "log_file": null
+ },
+ "before": {
+  "file": "before.XLS",
+  "sha256": "e0e3d2118df95efbc1b0355134f1c5893096f2175718f49617e7123929cb9dec",
+  "rows": 19
+ },
+ "after": {
+  "file": "after.XLS",
+  "sha256": "7d31eeaae6bc235a02184b586163d49eb51e14a9a766d3a5af4d98ce18839962",
+  "rows": 19
+ },
+ "diff": {
+  "equal": true,
+  "missing": [],
+  "unexpected": [],
+  "removed": [
+   [
+    "<AlarmActionAlarm>",
+    "1",
+    "Text",
+    "Pump fault",
+    "Pumpenst\u00f6rung"
+   ],
+   [
+    "<AlarmActionAlarm>",
+    "3",
+    "Text",
+    "Timer done, no German text"
+   ],
+   [
+    "<AlarmActionAlarm>",
+    "4",
+    "Text",
+    "Count inside window",
+    "Z\u00e4hlerstand im Fenster",
+    "Compteur dans la fen\u00eatre",
+    "Contador dentro de la ventana",
+    "Conteggio nella finestra",
+    "Teller binnen venster",
+    "Contagem dentro da janela",
+    "R\u00e4knare inom f\u00f6nstret",
+    "Licznik w oknie"
+   ],
+   [
+    "<Message>",
+    "5",
+    "Text",
+    "Speed, \"set\": <!<Numeric> (Tag Name=\"Speed SP\", Display Data Type=Signed Decimal, Justify=Leading Spaces, Use 1000 Separator=FALSE, Left Format=\"\", Right Format=\"\", Auto Check=FALSE, Total Digits=5, Fractional Digits=0)!> rpm",
+    "Drehzahl gr\u00f6\u00dfer als Soll"
+   ],
+   [
+    "<Message>",
+    "8",
+    "Text",
+    "Tank level low, check valve",
+    "F\u00fcllstand niedrig, \"Ventil\" pr\u00fcfen",
+    "Niveau bas, v\u00e9rifier la vanne",
+    "Nivel bajo, revise la v\u00e1lvula",
+    "Livello basso, controllare valvola",
+    "Laag niveau, klep controleren",
+    "N\u00edvel baixo, verifique a v\u00e1lvula",
+    "L\u00e5g niv\u00e5, kontrollera ventilen",
+    "Niski poziom, sprawd\u017a zaw\u00f3r"
+   ],
+   [
+    "Screen 1",
+    "PB_Pump",
+    "OnText",
+    "Pump On",
+    "On",
+    "On",
+    "On",
+    "On",
+    "On",
+    "On",
+    "On",
+    "On"
+   ],
+   [
+    "Screen 1",
+    "PB_Pump",
+    "OffText",
+    "Pump Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off"
+   ],
+   [
+    "Screen 1",
+    "PB_Pump",
+    "LabelText",
+    "BUTTON/IND",
+    "BUTTON/IND",
+    "BUTTON/IND",
+    "BUTTON/IND",
+    "BUTTON/IND",
+    "BUTTON/IND",
+    "BUTTON/IND",
+    "BUTTON/IND",
+    "BUTTON/IND"
+   ],
+   [
+    "Screen 1",
+    "Lamp_Run",
+    "OnText",
+    "Running",
+    "On",
+    "On",
+    "On",
+    "On",
+    "On",
+    "On",
+    "On",
+    "On"
+   ]
+  ],
+  "deleted": []
+ },
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "before",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import",
+   "window": "Import Language Edit",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "close",
+   "window": "C-more HMI (Ver9.03)",
+   "prompt": "Save changes",
+   "button": "&No",
+   "msaa_name": "No"
+  }
+ ],
+ "dumps": [],
+ "seconds": 22.5
+}

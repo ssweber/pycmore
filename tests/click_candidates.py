@@ -21,8 +21,8 @@ def build_candidate_records() -> list[AddressRecord]:
     - An address comment with a comma and a double quote, a non-default Retentive flag and
       an initial value, none of which the preset imports.
 
-    C-more's limits are not known: the longest tag name, which of these names it refuses,
-    and the `DataCount` of a `TXT` tag other than 40. The round trip finds them out.
+    C-more imported every record on CM5-T4W and CM5-T7W projects. Both `TXT` tags got the
+    `DataCount` 40.
     """
     from pyclickplc import AddressRecord
 

@@ -9,6 +9,13 @@ from __future__ import annotations
 
 from pycmore.language import ALARM_SCREEN, MESSAGE_SCREEN, LanguageKey, LanguageRow
 
+#: A Numeric value of `Speed SP` with every key that C-more exports.
+NUMERIC = (
+    '<!<Numeric> (Tag Name="Speed SP", Display Data Type=Signed Decimal, '
+    'Justify=Leading Spaces, Use 1000 Separator=TRUE, Left Format="", Right Format="", '
+    "Auto Check=FALSE, Total Digits=5, Fractional Digits=0)!>"
+)
+
 
 def _row(screen: str, name: str, prop: str, *texts: str) -> LanguageRow:
     return LanguageRow(LanguageKey(screen, name, prop), (*texts, *[""] * (9 - len(texts))))
@@ -21,7 +28,7 @@ def candidate_text() -> list[LanguageRow]:
         _row(ALARM_SCREEN, "1", "Text", 'Fault, "A"', "St\u00f6rung \u00fcberm\u00e4\u00dfig"),
         _row(ALARM_SCREEN, "3", "Text", "Only Language 1"),
         _row(ALARM_SCREEN, "4", "Text", "", "Nur Sprache 2"),
-        _row(MESSAGE_SCREEN, "5", "Text", 'Speed: <!<Numeric> (Tag Name="Speed SP")!> rpm', "Dreh"),
+        _row(MESSAGE_SCREEN, "5", "Text", f"Speed: {NUMERIC} rpm", "Dreh"),
         _row(
             MESSAGE_SCREEN,
             "8",
@@ -54,21 +61,54 @@ def candidate_text() -> list[LanguageRow]:
     ]
 
 
-def candidate_long() -> list[LanguageRow]:
-    """Return rows with text of 255, 256 and 1,000 characters.
+def candidate_markup() -> list[LanguageRow]:
+    """Return message 5 with a Numeric value that names only its tag.
 
-    C-more's limit on a text is not known. Its marker row holds 256 characters per language.
+    C-more accepted the row and exported the value with all nine keys, set as message 5 had
+    them before the import (`Use 1000 Separator=FALSE`). The round trip of this candidate
+    shows that rewrite.
     """
     return [
-        _row("Screen 1", "PB_Pump", "OnText", "a" * 255, "b" * 256, "c" * 1000),
+        _row(MESSAGE_SCREEN, "5", "Text", 'Speed: <!<Numeric> (Tag Name="Speed SP")!> rpm', "Dreh")
+    ]
+
+
+def candidate_long() -> list[LanguageRow]:
+    """Return rows with text of 255 and 256 characters, ASCII and not."""
+    return [
+        _row("Screen 1", "PB_Pump", "OnText", "a" * 255, "b" * 256),
         _row("Screen 1", "PB_Fan", "OnText", "\u00e9" * 255, "\u6e29" * 256),
     ]
+
+
+def candidate_limits() -> list[LanguageRow]:
+    """Return rows at and one past the longest Language1 text that C-more took in live runs.
+
+    The limits are 500 characters for an OnText or OffText, 40 for a LabelText, 200 for a
+    message and 64 for an alarm. Each limit has a row at it and a row one past it.
+    """
+    cases = [
+        ("PB_Pump", "OnText", 500),
+        ("PB_Pump", "OffText", 501),
+        ("PB_Pump", "LabelText", 40),
+        ("PB_Fan", "LabelText", 41),
+    ]
+    rows = [
+        _row("Screen 1", name, prop, chr(ord("a") + i) * length)
+        for i, (name, prop, length) in enumerate(cases)
+    ]
+    rows += [
+        _row(MESSAGE_SCREEN, "5", "Text", "m" * 200),
+        _row(MESSAGE_SCREEN, "8", "Text", "n" * 201),
+    ]
+    rows += [_row(ALARM_SCREEN, "1", "Text", "o" * 64), _row(ALARM_SCREEN, "2", "Text", "p" * 65)]
+    return rows
 
 
 def candidate_line_breaks() -> list[LanguageRow]:
     """Return one row whose cells hold a line feed and a carriage return plus line feed.
 
-    Whether C-more accepts a line break in a cell is not known.
+    C-more imported both cells and exported them unchanged.
     """
     return [_row("Screen 1", "PB_Pump", "OnText", "line one\nline two", "a\r\nb")]
 
@@ -77,6 +117,32 @@ def candidates() -> dict[str, list[LanguageRow]]:
     """Return every candidate by name. Import each one on its own."""
     return {
         "text": candidate_text(),
+        "markup": candidate_markup(),
         "long": candidate_long(),
+        "limits": candidate_limits(),
         "line_breaks": candidate_line_breaks(),
+        "jet": candidate_jet(),
     }
+
+
+def candidate_jet() -> list[LanguageRow]:
+    """Return 14 rows whose texts look like numbers, for Jet's type guessing.
+
+    The first 9 rows hold a number-like Language1, such as `007` and `1E3`, and ordinary text
+    in Language2. The last 5 rows hold ordinary text in Language1 and a number-like Language2.
+    So a number-like text sits in the first 8 rows of one column and after them in another.
+    """
+    from tests.tag_candidates import NUMBER_LIKE
+
+    keys = (
+        [(ALARM_SCREEN, str(number), "Text") for number in (1, 2, 3, 4)]
+        + [
+            ("Screen 1", name, prop)
+            for name in ("PB_Pump", "PB_Fan", "Lamp_Run")
+            for prop in ("OnText", "OffText", "LabelText")
+        ]
+        + [("Screen 1", "NE_Speed", "LabelText")]
+    )
+    texts = [(value, f"Text {i}") for i, value in enumerate(NUMBER_LIKE[:9])]
+    texts += [(f"Text {9 + i}", value) for i, value in enumerate(NUMBER_LIKE[5:])]
+    return [_row(*key, *pair) for key, pair in zip(keys, texts, strict=True)]
