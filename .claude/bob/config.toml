@@ -1,0 +1,56 @@
+# bob settings for pycmore (the bob plugin reads this). Paths are relative to the repo root.
+
+worktree_root = "../pycmore-wt"          # `run.py worktree new NAME` -> ../pycmore-wt/NAME
+procs_dir = "../pycmore-wt/.bob/procs"   # one file per live bounded run, and the slot locks
+jobs_dir = "../pycmore-wt/.bob/jobs"     # job notes; the read-only agents may write here too
+# At each `run.py worktree rm`, bob removes every job folder in which nothing has changed for
+# this many days. It keeps a folder that holds a file named KEEP, and the folder of a live
+# worktree. Put an empty KEEP in a folder that holds C-more's answers, or that the roadmap, the
+# ecosystem plan (`ssweber.github.io/plan`) or another repo cites by path.
+jobs_keep_days = 14
+base = "origin/main"                        # new worktrees start here, with no upstream
+branch_prefix = "bob/"                      # `worktree new NAME` makes branch bob/NAME
+job_memory_mb = 4096                        # cap per run, all its processes; the suite needs little
+targeted_slots = 3                          # bounded runs at once; the rest wait
+targeted_wait = 1800                        # seconds a run waits for a slot, then exits 125
+# `run.py worktree new` runs this command in each new worktree, so that the worktree gets its
+# own .venv. `run.py worktree setup NAME` runs it again.
+worktree_setup = ["uv", "sync", "--locked", "--all-extras", "--dev"]
+# The runner refuses a bounded run that uses a worktree without a .venv. Otherwise uv could
+# run the tests in another checkout's environment, which holds that checkout's code. The
+# runner also clears UV_PROJECT_ENVIRONMENT for every bounded run and for the setup command,
+# for the same reason.
+worktree_requires = [".venv"]
+unset_env = ["UV_PROJECT_ENVIRONMENT"]
+
+[hook]
+# Bash commands that get a hard timeout and a named process group: they are rewritten to
+# `run.py --timeout N --name <agent>@<worktree> -- bash -c '...'` (N from a leading
+# `timeout N`, else default_timeout). `make docs-serve` is a server and runs as typed.
+bash_wrap = ['\bpytest\b', '\bmake\b(?!\s+docs-serve\b)']
+# PowerShell commands that are refused with the fix (run them through run.py, or in Bash).
+powershell_refuse = ['\bpytest\b']
+default_timeout = 600
+
+# bob-reviewer and bob-investigator are read-only: the hook refuses the builder's and the
+# orchestrator's jobs (writing the work, committing, pushing, changing the environment), and
+# code outside the bounded runner (the plugin's README: The hook). Their redirects, Write/Edit
+# calls and rm/mv/cp/mkdir/touch/tee reach only these roots (and /dev/null, /dev/stdout,
+# /dev/stderr).
+reviewer_write_roots = ["$TEMP", "$TMP", "/tmp"]
+# The reviewer runs a probe script under a write root only as `python -I
+# <plugin>/scripts/run.py --timeout N [--name X] [--cwd D] -- [uv run --no-sync] python
+# <script>.py`, with N up to this.
+reviewer_max_timeout = 1800
+
+# With a [queue] section (queue.toml): every non-light stage is heavy, plus these. Heavy
+# commands are refused for subagents; the main session runs them through `mergeq.py run
+# --heavy` or the queue. heavy_exempt takes a main-session command back out.
+heavy_extra = []
+heavy_exempt = []
+
+[ps]
+# Processes shown by `run.py ps --all` and offered to `reap --unmanaged`.
+names = ["EA-PGM.exe", "python.exe", "python3.exe", "pytest.exe", "make.exe", "uv.exe"]
+# Never listed or reaped (language servers, linters' daemons).
+ignore = ['pyright', 'langserver', 'language[-_]server', '\bty\b.*\bserver\b', 'ruff\s+server', 'debugpy']

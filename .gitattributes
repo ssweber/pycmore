@@ -1,0 +1,5 @@
+# C-more-written fixtures are compared byte for byte; keep their bytes as C-more wrote them.
+tests/fixtures/** -text
+spike/captures/** -text
+*.xls binary
+*.XLS binary
