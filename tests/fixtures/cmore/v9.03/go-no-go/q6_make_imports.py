@@ -13,8 +13,10 @@ which cells C-more changed. A blank cell is "".
   Language9 blank.
 - q6_blank_l1.xls: three rows with Language1 blank, Language2 set and Language3 to Language9
   blank.
-- q6_space.xls: three rows with all nine languages as exported, except for the cells that
-  `SPACES` sets. A cell holds a single space, or a text with a space at each end.
+- q6_space.xls: three rows with all nine languages as exported, except Language2 and the
+  cells that `CELLS` sets. A cell holds a single space, or a text with a space at each end.
+- q6_blank_l1_message.xls: message 8 only, with all nine languages as exported, except
+  Language2 and a blank Language1.
 """
 
 from pathlib import Path
@@ -67,13 +69,21 @@ CASES = {
             LanguageKey(SCREEN, "Lamp_Run", "OnText"),
         ],
     ),
+    "blank_l1_message": (
+        "q6_blank_l1_message.xls",
+        "all",
+        [LanguageKey(MESSAGE, "8", "Text")],
+    ),
 }
 
-# The cells of the space case that do not keep their exported text: (Key2, language): text.
-SPACES = {
-    ("8", 3): " ",
-    ("PB_Fan", 1): " ",
-    ("Lamp_Run", 2): " Q6 space Lamp_Run OnText ",
+# The cells that a case sets after Language2: case: {(Key2, language): text}.
+CELLS = {
+    "space": {
+        ("8", 3): " ",
+        ("PB_Fan", 1): " ",
+        ("Lamp_Run", 2): " Q6 space Lamp_Run OnText ",
+    },
+    "blank_l1_message": {("8", 1): ""},
 }
 
 
@@ -88,10 +98,9 @@ def build(rows: dict[LanguageKey, LanguageRow], case: str) -> list[LanguageRow]:
         elif keep == "none":
             texts = [""] * 9
         texts[1] = f"Q6 {case} {key.name} {key.property}"
-        if case == "space":
-            for (name, language), text in SPACES.items():
-                if name == key.name:
-                    texts[language - 1] = text
+        for (name, language), text in CELLS.get(case, {}).items():
+            if name == key.name:
+                texts[language - 1] = text
         out.append(LanguageRow(key, texts))
     return out
 
