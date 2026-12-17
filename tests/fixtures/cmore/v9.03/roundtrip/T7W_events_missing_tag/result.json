@@ -1,0 +1,312 @@
+{
+ "command": "roundtrip",
+ "status": "ok",
+ "verdict": "refused",
+ "refusal": [
+  "Error | 30 | Unable to add to Event Manager Database."
+ ],
+ "error": null,
+ "started": "2026-12-17T15:30:59",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "67ebd4c6d500cd6f03e80da9c36b38106988d119",
+  "dirty": false
+ },
+ "options": {
+  "kind": "events-simple",
+  "overwrite": false,
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "base_T7W.cmpv",
+  "sha256": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585"
+ },
+ "copy": {
+  "file": "base_T7W.cmpv",
+  "sha256": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585",
+  "sha256_after": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585"
+ },
+ "candidate": {
+  "file": "events_missing_tag.xls",
+  "sha256": "0eea0ba4858ed6ab14df13ca40f980cb1220d0b7b7a16a8ca6ca66b38cda657e"
+ },
+ "expect": null,
+ "pre": [
+  {
+   "kind": "tags",
+   "source": "project_tags.csv",
+   "file": "pre1_tags.csv",
+   "sha256": "2aead368e388c6941265feb150fd0a96c7d0e1988027bc8b982d0ef35d10a950",
+   "options": {
+    "My file contains a Header Row": true,
+    "Overwrite Existing Tags": false
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  }
+ ],
+ "import": {
+  "file": "candidate.xls",
+  "sha256": "0eea0ba4858ed6ab14df13ca40f980cb1220d0b7b7a16a8ca6ca66b38cda657e",
+  "options": {
+   "Simple(Alarm)": true,
+   "Overwrite Existing Event Manager": false
+  },
+  "boxes": [],
+  "log": [
+   {
+    "Severity": "Error",
+    "Event No.": "30",
+    "Message": "Unable to add to Event Manager Database."
+   }
+  ],
+  "log_file": "import_log.csv"
+ },
+ "before": {
+  "file": "before.XLS",
+  "sha256": "4e3a9e74d5dd4b79f28e9c2e673308e7d11afa6dd75d4762b0f0745df07e5085",
+  "rows": 3
+ },
+ "after": {
+  "file": "after.XLS",
+  "sha256": "fc278c7a33d662222a0837b7a306d38b83cfdc8d1eb9621f919b0dcdda32b3b1",
+  "rows": 4
+ },
+ "diff": {
+  "equal": false,
+  "missing": [
+   [
+    "30",
+    "Missing tag",
+    "No such tag",
+    "D",
+    "ON",
+    "0",
+    "4294967295",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "True",
+    "Probe 30",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "True",
+    "False",
+    "False",
+    "True",
+    "-16777216",
+    "-3750970",
+    "False",
+    "False"
+   ]
+  ],
+  "unexpected": [],
+  "removed": [],
+  "deleted": []
+ },
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "pre1",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "pre1",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "pre1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "choice": "C-more (Default)",
+   "before": "C-more (Default)"
+  },
+  {
+   "step": "pre1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "choice": "-Default-",
+   "before": "-Default-"
+  },
+  {
+   "step": "pre1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "pre1",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "pre1",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import",
+   "window": "Import Event Manager Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager Log View",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "import",
+   "window": "Save As",
+   "prompt": "Save As dialog",
+   "button": "&Save",
+   "msaa_name": "Save"
+  },
+  {
+   "step": "import",
+   "window": "Export Log",
+   "prompt": "Log exported",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager Log View",
+   "prompt": "Import log",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "close",
+   "window": "C-more HMI (Ver9.03)",
+   "prompt": "Save changes",
+   "button": "&No",
+   "msaa_name": "No"
+  }
+ ],
+ "dumps": [],
+ "seconds": 55.9
+}

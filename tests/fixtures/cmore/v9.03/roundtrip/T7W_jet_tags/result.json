@@ -1,0 +1,214 @@
+{
+ "command": "roundtrip",
+ "status": "ok",
+ "verdict": "accepted",
+ "refusal": [],
+ "error": null,
+ "started": "2026-12-17T15:27:13",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "67ebd4c6d500cd6f03e80da9c36b38106988d119",
+  "dirty": false
+ },
+ "options": {
+  "kind": "tags",
+  "overwrite": false,
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "base_T7W.cmpv",
+  "sha256": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585"
+ },
+ "copy": {
+  "file": "base_T7W.cmpv",
+  "sha256": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585",
+  "sha256_after": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585"
+ },
+ "candidate": {
+  "file": "jet_tags.csv",
+  "sha256": "04062456267257844b4a7433ccf2478c221f3e93e475e475180840c9889439c8"
+ },
+ "expect": null,
+ "pre": [],
+ "import": {
+  "file": "candidate.csv",
+  "sha256": "04062456267257844b4a7433ccf2478c221f3e93e475e475180840c9889439c8",
+  "options": {
+   "My file contains a Header Row": true,
+   "Overwrite Existing Tags": false
+  },
+  "boxes": [
+   {
+    "title": "C-more HMI",
+    "text": "Import Completed."
+   }
+  ],
+  "log": null,
+  "log_file": null
+ },
+ "before": {
+  "file": "before.CSV",
+  "sha256": "c34f2db0e53427b878903cf6e4a6e3df30eb8384bcb8da7592bbc671df8d9496",
+  "rows": 1
+ },
+ "after": {
+  "file": "after.CSV",
+  "sha256": "04062456267257844b4a7433ccf2478c221f3e93e475e475180840c9889439c8",
+  "rows": 30
+ },
+ "diff": {
+  "equal": true,
+  "missing": [],
+  "unexpected": [],
+  "removed": [],
+  "deleted": []
+ },
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "before",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "choice": "CSV",
+   "before": "XLS"
+  },
+  {
+   "step": "before",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "choice": "C-more (Default)",
+   "before": "C-more (Default)"
+  },
+  {
+   "step": "import",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "choice": "-Default-",
+   "before": "-Default-"
+  },
+  {
+   "step": "import",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "choice": "CSV",
+   "before": "XLS"
+  },
+  {
+   "step": "after",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "close",
+   "window": "C-more HMI (Ver9.03)",
+   "prompt": "Save changes",
+   "button": "&No",
+   "msaa_name": "No"
+  }
+ ],
+ "dumps": [],
+ "seconds": 37.8
+}

@@ -19,7 +19,9 @@ pyclickplc is an optional dependency: `pip install pycmore[click]`. `import pycm
 
 ## What the preset does
 
-On import the preset sets Device to DEV001 and Protocol to AutomationDirect CLICK Ethernet. In the Q2 import, Overwrite Existing Tags was off.
+In the Q2 import the preset set Device to DEV001 and Protocol to AutomationDirect CLICK Ethernet. Overwrite Existing Tags was off.
+
+In the round trips of issue #16, the Import dialog showed CSV Format CLICK as soon as it had read the nickname CSV, and Device stayed at `-Default-`. In a run whose `result.json` is not in the repository, the runner left Device at `-Default-`, and the import failed with "Error GUI-007 : Select a device". In the committed `click` runs, the runner selected DEV001, and the import worked. If you import a nickname CSV, check that Device names your CLICK device.
 
 | Nickname CSV | C-more tag |
 | --- | --- |
@@ -56,13 +58,18 @@ To compare a CLICK-layout file with a C-more-layout export (#16), map the record
 
 `tags_from_nicknames` skips a record with an empty nickname. It sorts the rest by bank (X, Y, C, T, DS, DD, DF, TXT) and then by address. In the fixture the export keeps the order of the CLICK file. No file shows what C-more does with a file in another order.
 
+## What the round trips showed
+
+The round trips of issue #16 imported `click.csv` into CM5-T4W and CM5-T7W projects. pyclickplc's `write_csv` wrote that file from the records of `build_candidate_records` in `tests/click_candidates.py`. The CSV Tag Name Database export after each import was byte for byte the text that `format_tags_csv(tags_from_nicknames(records))` returns. The runs are in `tests/fixtures/cmore/v9.03/roundtrip/`, and their README lists them.
+
+The records cover the first and last address of the X, Y, C, T, DS, DD, DF and TXT banks. Their nicknames hold a comma, a double quote, letters that cp1252 has outside ASCII, a double space, a leading digit, only digits (`007`) and 24 characters. Some records have Retentive Yes, an initial value or an address comment. C-more dropped those values. Both TXT tags got `DataCount` 40.
+
 ## Not confirmed
 
-No file shows these. #16 has to find them out in C-more.
+No file shows these.
 
 - The banks CT, SC, DH, XD, YD, TD, CTD and SD. `tags_from_nicknames` raises `ValueError` for a record with a nickname in one of them, and `click_tag` for an address in one of them.
 - A CLICK row with no nickname. The function skips it. No file shows whether the preset imports it, or with what name.
 - The order of the export when the CLICK file lists the rows in another order than bank, then address.
-- A `DataCount` for a `TXT` row other than 40. The fixture has only TXT1.
-- The longest nickname and the nicknames that C-more refuses. CLICK limits a nickname to 24 characters, and the test candidate uses that length.
+- A nickname that CLICK refuses but C-more might accept, such as one longer than 24 characters.
 - What the preset does with a row whose address already has a tag, when Overwrite Existing Tags is on.

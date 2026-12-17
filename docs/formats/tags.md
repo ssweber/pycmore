@@ -47,15 +47,21 @@ Rows are in the order of the export: internal tags first, then the tags of each 
 - Array tags. The Tag Add dialog offers no array, so no fixture row has a nonzero `ArrayStart` or `ArrayEnd`. The Import dialog's "Import Array Element" option is disabled with the C-more (Default) CSV format.
 - With Unused Tags off, the tags that no object, message or event uses. `fixture_tags_used.CSV` holds seven of the 19 tags.
 
-## What Jet could coerce on import
+## Jet's type guessing
 
-C-more reads an imported CSV through Jet's text driver, which guesses the type of a column from its first rows. Nothing here has been tested in C-more yet. Issue #16 tests these cases in C-more with the tags of `build_candidate_tags` in `tests/tag_candidates.py`.
+C-more reads an imported CSV through Jet's text driver, which guesses the type of a column from its first rows. In the round trips of issue #16, Jet changed no tag name. The import kept every name below as text, and the export after the import held it unchanged:
 
-- `TagName`: a name of only digits (`12345`), with leading zeros (`007`), in exponent form (`1E5`) or in hexadecimal form (`0x1F`) could be read as a number. A leading zero could be lost, or the name could be rewritten as `1E+05`.
-- `DeviceName`: a device named with only digits has the same risk. The candidate does not test it.
-- `Address`: every C-more address starts with letters, so a column of addresses should stay text.
-- `DataCount`, `Retentive`, `ArrayStart`, `ArrayEnd`: they are numbers in the file and are read back as numbers.
+- In `tags.csv`, the names `12345`, `007`, `1E5` and `0x1F`, a name with a comma, a name with a double quote, a name that starts with a digit, and a name of non-ASCII letters that cp1252 has.
+- In `jet_tags.csv`, the first nine tags have names that look like numbers: `007`, `12345`, `1E3`, `0x1F`, `00042`, `2E5`, `-5`, `1.50` and `98765`. Tags 20 to 29 have ten more such names, such as `0079` and `1E39`.
 
-## Limits not confirmed
+`format_tags_csv` quotes every text cell. No run tested a file without quotes, so it is not known whether the quotes are what keep these names as text. The runs are in `tests/fixtures/cmore/v9.03/roundtrip/`, and their README lists them.
 
-The longest tag name, the largest `Ascii_String` length, which characters outside cp1252 C-more replaces, are not known. Whether C-more accepts `Retentive` 1 on a PLC tag is not known either. C-more only allows it on an internal tag, and `format_tags_csv` does not check it. `format_tags_csv` raises `ValueError` for a character that cp1252 does not have and for a line break in a text cell, because no C-more file holds one. It does not check the other limits.
+## Limits
+
+The round trips of issue #16 showed these limits on both CM5-T4W and CM5-T7W projects. C-more refused a tag past a limit with a row in its import log, and it imported the other tags of the file.
+
+- A tag name holds up to 128 characters. A longer name gets "Error GUI-180 : Tag Name has more than 128 characters."
+- An `Ascii_String` tag holds an even number of characters from 2 to 128. The log says "No. of characters must be between 2 and 128." or "No. of characters must be an even number."
+- C-more imported a PLC tag with `Retentive` 1 and exported it with `Retentive` 1. The Tag Add dialog offers Retentive only for an internal tag.
+
+`format_tags_csv` does not check these limits. It raises `ValueError` for a character that cp1252 does not have and for a line break in a text cell, because no C-more file holds one. Which characters outside cp1252 C-more replaces is not known.

@@ -2,7 +2,7 @@
 
     uv run python devtools/cmore_runner.py open PROJECT --out DIR [--save-as NAME] [--record]
     uv run python devtools/cmore_runner.py roundtrip KIND CANDIDATE --project PROJECT --out DIR
-        [--pre KIND FILE]... [--overwrite] [--record]
+        [--pre KIND FILE]... [--overwrite] [--expect FILE] [--record]
 
 ``open`` copies PROJECT into DIR and opens the copy. It answers the prompts that EA-PGM shows
 at startup and while it opens or converts a project. With ``--save-as NAME`` it saves the
@@ -11,9 +11,11 @@ empty or not exist yet. The runner writes nothing outside DIR.
 
 ``roundtrip`` opens a copy of PROJECT in the same way. It imports each ``--pre`` file, in the
 order given. Then it exports KIND to DIR/before.XLS, imports a copy of CANDIDATE and exports
-KIND again to DIR/after.XLS. It closes the project without saving. ``KINDS`` lists the kinds,
-and ``compare`` says how the runner compares CANDIDATE with the two exports. result.json
-holds a verdict:
+KIND again to DIR/after.XLS. A tag kind exports to DIR/before.CSV and DIR/after.CSV. It
+closes the project without saving. ``KINDS`` lists the kinds, and ``compare`` says how the
+runner compares CANDIDATE with the two exports. With ``--expect FILE`` it compares the rows
+of FILE instead of CANDIDATE's. The CLICK preset needs this, because it reads a file in
+another layout than the export. result.json holds a verdict:
 
 - ``accepted``: C-more showed no import log, and the rows match.
 - ``accepted-with-warnings``: C-more showed an import log, and every row of it has a
@@ -478,6 +480,53 @@ class Session:
                 f"{step}_option",
             )
 
+    def choose(self, step: str, window: cd.Window, text: str) -> None:
+        """Select the item *text* in the one combo box of *window* that lists it.
+
+        The runner reads the items of each visible combo box of *window*. It stops if no box
+        or more than one box lists *text*. It records the selection in ``answered``, with
+        whether the box and its parent answered it. It stops if they did not answer. Then it
+        reads the box back, and it stops unless the box shows *text*.
+        """
+        boxes = []
+        for control in self.desktop.controls(window.hwnd):
+            if control.visible and cd.is_class(control.cls, "combobox"):
+                box = self.desktop.combo_box(control.hwnd)
+                if box is not None and text in box[0]:
+                    boxes.append(control)
+        if len(boxes) != 1:
+            raise self._fail(
+                UnexpectedWindowError,
+                f"{window.title!r} has {len(boxes)} combo boxes that list {text!r}, not one. "
+                "The run stopped.",
+                f"{step}_no_choice",
+            )
+        selected = self.desktop.select(boxes[0].hwnd, text)
+        self.answered.append(
+            {
+                "step": step,
+                "window": window.title,
+                "prompt": None,
+                "choice": text,
+                "before": selected.items[selected.before] if selected.before >= 0 else None,
+                "answered": selected.answered,
+            }
+        )
+        if not selected.answered:
+            raise self._fail(
+                RunnerError,
+                f"The combo box of {window.title!r} or its parent did not answer when the "
+                f"runner selected {text!r}.",
+                f"{step}_choice",
+            )
+        if selected.after != (selected.items.index(text), text):
+            raise self._fail(
+                RunnerError,
+                f"The combo box of {window.title!r} does not show {text!r} after the runner "
+                f"selected it. It reads {selected.after}.",
+                f"{step}_choice",
+            )
+
     def command(self, command_id: int) -> None:
         if self.main is None:
             raise RunnerError("The runner has not found EA-PGM's main frame.")
@@ -745,14 +794,17 @@ class Kind:
     open the dialogs from the main frame. *export_dialog* is None for a kind that the runner
     only imports, through ``--pre``.
 
-    Before it presses Import, the runner sets each check box or radio button of *options* to
-    its state, and *overwrite* (the text of a check box) to ``--overwrite``. It checks that
-    the import dialog shows each of *import_texts*, such as the text of a combo box, and
-    that the export dialog shows each of *export_texts*. The file name box of the export
-    dialog is the box whose text ends with *export_name*.
+    Before it presses Import, the runner selects each item of *choices* in the combo box
+    that lists it. Then it sets each check box or radio button of *options* to its state,
+    and *overwrite* (the text of a check box) to ``--overwrite``. It checks that the import
+    dialog shows each of *import_texts*, such as the text of a combo box. The export dialog
+    works the same way, with *export_choices*, *export_options* and *export_texts*. The file
+    name box of the export dialog is the box whose text ends with *export_name*.
 
     *identity* names the columns of the export that C-more matches an imported row by.
     ``compare`` uses them to tell a row that the import replaced from a row that it deleted.
+    ``normalize_rows`` drops the columns that *ignore* names from every file that the run
+    compares.
     """
 
     name: str
@@ -763,16 +815,53 @@ class Kind:
     open_command: int | None = None
     import_command: int | None = None
     export_command: int | None = None
+    choices: tuple[str, ...] = ()
     options: tuple[tuple[str, bool], ...] = ()
     overwrite: str | None = None
     import_texts: tuple[str, ...] = ()
+    export_choices: tuple[str, ...] = ()
     export_options: tuple[tuple[str, bool], ...] = ()
     export_texts: tuple[str, ...] = ()
     export_name: str = ""
     identity: tuple[str, ...] = ()
+    ignore: tuple[str, ...] = ()
 
 
 HEADER_ROW = "My file contains a Header Row"
+
+
+def _tag_kind(name: str, csv_format: str, device: str) -> Kind:
+    """Return the tag kind that imports with the CSV Format *csv_format* to *device*.
+
+    The import dialog chose the CSV Format by itself in live runs: CLICK for a nickname CSV,
+    and C-more (Default) for a file in C-more's layout. The runner selects it anyway and
+    reads it back. With the Device ``-Default-``, C-more imports each tag to the device that
+    the file names. A nickname CSV names no device. In one uncommitted live run with Device
+    ``-Default-``, C-more refused it with "Error GUI-007 : Select a device". The committed
+    runs select DEV001.
+
+    The export is a CSV file of every tag, internal and unused tags too, as
+    ``tests/fixtures/cmore/v9.03/fixture_tags.CSV`` was exported.
+    """
+    return Kind(
+        name,
+        (".csv",),
+        "Import Tag Name Database from Excel/CSV File",
+        "Export Tag Name Database",
+        database="Tag Name Database",
+        open_command=cd.TAG_NAME_DATABASE,
+        choices=(csv_format, device),
+        options=((HEADER_ROW, True),),
+        overwrite="Overwrite Existing Tags",
+        import_texts=(csv_format, device),
+        export_choices=("CSV",),
+        export_options=(("All", True), ("With Internal Tags", True), ("With Unused Tags", True)),
+        export_texts=("CSV",),
+        export_name="TagDB",
+        identity=("TagName",),
+    )
+
+
 KINDS = {
     kind.name: kind
     for kind in (
@@ -813,36 +902,34 @@ KINDS = {
             options=((HEADER_ROW, True),),
             export_texts=("XLS",),
             export_name="_LangDB",
-            # C-more matches a row by Key1 to Key3 and ignores Key4. See q4 in
+            # C-more matches a row by Key1 to Key3 and ignores Key4. An import keeps the
+            # project's Key4, and a file's Key4 need not match it. See Q4 and Q6 in
             # tests/fixtures/cmore/v9.03/go-no-go/README.md.
             identity=("Key1", "Key2", "Key3"),
+            ignore=("Key4",),
         ),
-        Kind(
-            "tags",
-            (".csv",),
-            "Import Tag Name Database from Excel/CSV File",
-            None,
-            database="Tag Name Database",
-            open_command=cd.TAG_NAME_DATABASE,
-            options=((HEADER_ROW, True),),
-            overwrite="Overwrite Existing Tags",
-            import_texts=("C-more (Default)", "-Default-"),
-        ),
+        _tag_kind("tags", "C-more (Default)", "-Default-"),
+        # The CLICK preset reads a nickname CSV. Its round trip compares the export with a
+        # file in C-more's layout that ``--expect`` names.
+        _tag_kind("tags-click", "CLICK", "DEV001"),
     )
 }
 ROUNDTRIP_KINDS = sorted(name for name, kind in KINDS.items() if kind.export_dialog is not None)
 
 
-def normalize_rows(path: Path) -> list[Row]:
+def normalize_rows(path: Path, ignore: tuple[str, ...] = ()) -> list[Row]:
     """Return the rows of the ``.xls`` or ``.csv`` file at *path* in the form that ``compare``
     compares.
+
+    This function holds every rule that decides which differences a round trip ignores.
 
     ``pycmore._xls.read_xls`` reads an ``.xls`` file, and its cells keep their types. The
     ``csv`` module reads a ``.csv`` file as cp1252, and all its cells are text. Each cell
     becomes the pair of its type name and its value, so a number cell differs from the same
-    number as text, and a boolean cell differs from 1 or 0. Empty cells at the end of a row
-    are dropped, and so are rows with no cell left. All other text counts as it is,
-    whitespace too.
+    number as text, and a boolean cell differs from 1 or 0. The columns that the first row
+    names in *ignore* (``Kind.ignore``) are dropped from every row. Then empty cells at the
+    end of a row are dropped, and so are rows with no cell left. All other text counts as it
+    is, whitespace too.
     """
     suffix = path.suffix.lower()
     if suffix == ".xls":
@@ -852,9 +939,11 @@ def normalize_rows(path: Path) -> list[Row]:
         rows = list(csv.reader(io.StringIO(text, newline="")))
     else:
         raise RunnerError(f"The runner reads only .xls and .csv files, not {path.name}.")
+    header = list(rows[0]) if rows else []
+    dropped = {i for i, name in enumerate(header) if isinstance(name, str) and name in ignore}
     result: list[Row] = []
     for row in rows:
-        cells: list[Cell] = list(row)
+        cells: list[Cell] = [cell for i, cell in enumerate(row) if i not in dropped]
         while cells and isinstance(cells[-1], str) and cells[-1] == "":
             cells.pop()
         if cells:
@@ -1062,6 +1151,8 @@ def import_file(
     dialog = s.settle(
         step, STARTUP_PROMPTS, target=_titled(kind.import_dialog), background=_one_of(database)
     )
+    for text in kind.choices:
+        s.choose(step, dialog, text)
     options = dict(kind.options)
     if kind.overwrite is not None:
         options[kind.overwrite] = overwrite
@@ -1129,6 +1220,8 @@ def export_kind(s: Session, step: str, kind: Kind, stem: str) -> Path:
     dialog = s.settle(
         step, STARTUP_PROMPTS, target=_titled(kind.export_dialog), background=_one_of(database)
     )
+    for text in kind.export_choices:
+        s.choose(step, dialog, text)
     for text, want in kind.export_options:
         s.set_check(step, dialog, text, want)
     _check_texts(s, step, dialog, kind.export_texts)
@@ -1177,16 +1270,21 @@ def check_roundtrip(
     out: Path,
     pre: list[tuple[str, Path]],
     overwrite: bool,
+    expect: Path | None = None,
 ) -> Path:
     """Check the arguments of ``roundtrip`` and return the path of the project's copy.
 
     Raise RunnerError, before anything is written, if a kind is not known, a file does not
     exist or has a suffix that its kind does not import, ``--overwrite`` is given for a kind
-    with no such option, or ``check_paths`` refuses *project* or *out*.
+    with no such option, or ``check_paths`` refuses *project* or *out*. *expect* is checked
+    like the candidate.
     """
     if kind not in ROUNDTRIP_KINDS:
         raise RunnerError(f"roundtrip takes one of {ROUNDTRIP_KINDS}, not {kind!r}.")
-    for what, name, path in [("CANDIDATE", kind, candidate)] + [("--pre", k, p) for k, p in pre]:
+    files = [("CANDIDATE", kind, candidate)] + [("--pre", k, p) for k, p in pre]
+    if expect is not None:
+        files.append(("--expect", kind, expect))
+    for what, name, path in files:
         if name not in KINDS:
             raise RunnerError(f"{what} takes one of {sorted(KINDS)}, not {name!r}.")
         if not path.is_file():
@@ -1210,6 +1308,7 @@ def roundtrip(
     *,
     pre: list[tuple[str, Path]] | None = None,
     overwrite: bool = False,
+    expect: Path | None = None,
     record: bool = False,
     settings: Settings | None = None,
     lock_path: Path | None = None,
@@ -1218,15 +1317,19 @@ def roundtrip(
 ) -> dict[str, Any]:
     """Run ``roundtrip`` and return what ``result.json`` holds. Write it to *out* as well.
 
+    ``compare`` checks the rows of *expect* against the exports. Without *expect*, it checks
+    the candidate's rows.
+
     Raise RunnerError, before anything starts, if the arguments are wrong (see
     ``check_roundtrip``). Every other error ends up in the result, whose ``status`` is then
     ``"failed"`` and whose ``verdict`` is None.
     """
     pre = [(k, p.resolve()) for k, p in pre or []]
     candidate = candidate.resolve()
+    expect = expect.resolve() if expect is not None else None
     project = project.resolve()
     out = out.resolve()
-    copy = check_roundtrip(kind_name, candidate, project, out, pre, overwrite)
+    copy = check_roundtrip(kind_name, candidate, project, out, pre, overwrite, expect)
     kind = KINDS[kind_name]
     settings = settings or Settings()
     started = time.monotonic()
@@ -1248,6 +1351,7 @@ def roundtrip(
         "project": {"file": project.name, "sha256": sha256(project)},
         "copy": None,
         "candidate": {"file": candidate.name, "sha256": sha256(candidate)},
+        "expect": None if expect is None else {"file": expect.name, "sha256": sha256(expect)},
         "pre": [],
         "import": None,
         "before": None,
@@ -1263,6 +1367,10 @@ def roundtrip(
         result["copy"] = {"file": copy.name, "sha256": sha256(copy)}
         candidate_copy = out / f"candidate{candidate.suffix}"
         shutil.copyfile(candidate, candidate_copy)
+        expect_copy = None
+        if expect is not None:
+            expect_copy = out / f"expect{expect.suffix}"
+            shutil.copyfile(expect, expect_copy)
         pre_copies = []
         for index, (name, path) in enumerate(pre, start=1):
             pre_copy = out / f"pre{index}_{name}{path.suffix}"
@@ -1300,11 +1408,12 @@ def roundtrip(
             after = export_kind(session, "after", kind, "after")
             session.close()
         result["copy"]["sha256_after"] = sha256(copy)
-        rows = {path: normalize_rows(path) for path in (candidate_copy, before, after)}
+        wanted = expect_copy if expect_copy is not None else candidate_copy
+        rows = {path: normalize_rows(path, kind.ignore) for path in (wanted, before, after)}
         for key, path in (("before", before), ("after", after)):
             result[key] = {"file": path.name, "sha256": sha256(path), "rows": len(rows[path])}
         identity = identity_columns(rows[before][0], kind.identity) if rows[before] else ()
-        diff = compare(rows[candidate_copy], rows[before], rows[after], identity)
+        diff = compare(rows[wanted], rows[before], rows[after], identity)
         result["diff"] = diff
         result["verdict"], result["refusal"] = verdict(outcome, diff)
         result["status"] = "ok"
@@ -1358,6 +1467,12 @@ def main(argv: list[str] | None = None) -> int:
         "--overwrite", action="store_true", help="import the candidate with overwrite on"
     )
     tripper.add_argument(
+        "--expect",
+        type=Path,
+        metavar="FILE",
+        help="compare the exports with the rows of FILE instead of the candidate's rows",
+    )
+    tripper.add_argument(
         "--out", type=Path, required=True, help="a new or empty folder for the copies and results"
     )
     for sub in (opener, tripper):
@@ -1388,6 +1503,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.out,
                 pre=[(kind, Path(path)) for kind, path in args.pre],
                 overwrite=args.overwrite,
+                expect=args.expect,
                 record=args.record,
                 settings=Settings(timeout=args.timeout),
             )

@@ -1,8 +1,10 @@
 """Message Database candidates for the live round trip (issue #16), built from dataclasses.
 
-Import adds the messages to a copy of `tests/fixtures/cmore/v9.03/fixture.cmpv`. That project
-holds messages 5, 8 and 12 and a sound library with `SpeakerTest.wav`, so no candidate reuses
-those numbers. An embedded value names a tag of the project.
+The live runs import the messages into copies of the base projects, after the tags of
+`build_project_tags`, because an embedded value names a tag. No candidate reuses the numbers
+of the messages of `fixture.cmpv` (5, 8 and 12). Message 21 names the sound
+`1-SpeakerTest.wav<1>`, which the base projects lack; C-more imported it and exported the
+same name.
 """
 
 from __future__ import annotations
@@ -17,21 +19,19 @@ def build_candidate_messages() -> list[Message]:
     """Return messages with cases that no fixture holds.
 
     The cases are unicode, commas, quotes, semicolons and a double space in a text, a text of
-    256 characters in every language, embedded values that sit at the start, the middle and
-    the end of a text, and a text with only an embedded value. The colors include
-    transparent black and white. The flags take every value, and the sound is a file, a
-    built-in sound, a loop and none.
+    200 characters (C-more's limit) in every language, embedded values that sit at the start,
+    the middle and the end of a text, and a text with only an embedded value. The colors
+    include transparent black and white. The flags take every value, and the sound is a
+    file, a built-in sound, a loop and none. Message 255 has the text size 200.
 
-    C-more's limits are not known. The 256 characters come from the asterisks of the
-    `_DO NOT MODIFY THIS ROW_` row. The limits on a message number, a text size, a sound repeat
-    count and an alpha channel are open. So is the behavior of a text that holds only digits,
-    and of a text with leading or trailing spaces. The live round trip finds them.
+    `build_limit_messages` holds the limits that C-more showed in live runs. The largest text
+    size and sound repeat count are not known.
     """
-    long_texts = tuple(chr(ord("A") + i) * 256 for i in range(LANGUAGES))
+    long_texts = tuple(chr(ord("A") + i) * 200 for i in range(LANGUAGES))
     numeric = (
         '<!<Numeric> (Tag Name="Speed SP", Display Data Type=Signed Decimal, '
         "Justify=Leading Spaces, Use 1000 Separator=TRUE, "
-        'Left Format="", Right Format="", Auto Check=FALSE, Total Digits=7, Fractional Digits=0)!>'
+        'Left Format="", Right Format="", Auto Check=FALSE, Total Digits=5, Fractional Digits=0)!>'
     )
     string = '<!<String> (Tag Name="Int Text", ByteSwap=True)!>'
     return [
@@ -106,8 +106,7 @@ def build_max_messages() -> list[Message]:
     """Return 255 messages, the most that one Message Display object shows.
 
     The numbers run from 20 to 274, so the candidate holds more messages than the largest
-    number that the first candidate uses. Whether C-more accepts a message number above 255 is
-    not known. The live round trip finds out.
+    number that the first candidate uses. C-more imported all 255 in one file.
     """
     count = MAX_MESSAGES_PER_OBJECT
     return [
@@ -121,4 +120,54 @@ def build_max_messages() -> list[Message]:
             log=bool(i % 5 == 0),
         )
         for i in range(count)
+    ]
+
+
+def build_jet_messages() -> list[Message]:
+    """Return 12 messages whose texts look like numbers, for Jet's type guessing.
+
+    Messages 40 to 48 hold a number-like String1, such as `007` and `1E3`, and ordinary text
+    in String2. Messages 49 to 51 hold ordinary text in String1 and a number-like String2. So
+    a number-like text sits in the first 8 rows of one column and after them in another.
+    """
+    from tests.tag_candidates import NUMBER_LIKE
+
+    early = [
+        Message(40 + i, texts=(text, f"Text {40 + i}") + ("",) * (LANGUAGES - 2))
+        for i, text in enumerate(NUMBER_LIKE[:9])
+    ]
+    late = [
+        Message(49 + i, texts=(f"Text {49 + i}", text) + ("",) * (LANGUAGES - 2))
+        for i, text in enumerate(NUMBER_LIKE[:3])
+    ]
+    return early + late
+
+
+def build_limit_messages() -> list[Message]:
+    """Return messages at and one past the limits that C-more showed in live runs.
+
+    A text holds up to 200 characters in each language, a Numeric value of the
+    `Signed_int_16` tag `Speed SP` up to 5 total digits, and the message number runs up to
+    999. Messages 60 to 65, 999 and 1000 hold each limit and one past it.
+    """
+
+    def text(number: int, first: str, second: str = "") -> Message:
+        return Message(number, texts=(first, second) + ("",) * (LANGUAGES - 2))
+
+    def numeric(digits: int) -> str:
+        return (
+            '<!<Numeric> (Tag Name="Speed SP", Display Data Type=Signed Decimal, '
+            'Justify=Leading Spaces, Use 1000 Separator=FALSE, Left Format="", '
+            f'Right Format="", Auto Check=FALSE, Total Digits={digits}, Fractional Digits=0)!>'
+        )
+
+    return [
+        text(60, "a" * 200),
+        text(61, "b" * 201),
+        text(62, "Short", "c" * 200),
+        text(63, "Short", "d" * 201),
+        text(64, numeric(5)),
+        text(65, numeric(6)),
+        text(999, "Number 999"),
+        text(1000, "Number 1000"),
     ]

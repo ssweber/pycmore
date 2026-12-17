@@ -107,15 +107,52 @@ A message's text can hold C-more's embedded-value markup, for example
 `<!<Numeric> (Tag Name="Speed SP", ...)!>`. The reader and writer keep this text as it is. The
 Message Database format (#12) parses it.
 
-## Limits that are not confirmed
+C-more completes a Numeric value that leaves out keys. A round trip imported message 5 with
+`<!<Numeric> (Tag Name="Speed SP")!>`. C-more showed no import log and exported the value with
+all nine keys, such as `Total Digits=5`. These were also the settings that message 5 had
+before the import, so the run does not show whether C-more kept them or applied its
+defaults. Write every key if you need to compare the export with your file.
 
-- The longest text that C-more accepts in one language cell. The marker row holds 256
-  characters per language. The candidates in `tests/language_candidates.py` hold 255, 256 and
-  1,000 characters.
-- Whether a cell may hold a line break.
+## What Import does
+
+The round trips of issue #16 imported the rows of `tests/language_candidates.py` into a copy
+of `fixture.cmpv`, a CM5-T7W project. The runs are in `tests/fixtures/cmore/v9.03/roundtrip/`,
+and their README lists them.
+
+C-more imported these rows unchanged:
+
+- Unicode, commas, quotes, leading and trailing spaces, and texts such as `=1+1`, `0007`,
+  `1E3` and `TRUE`.
+- A line feed, and a carriage return with a line feed, inside a cell.
+- Texts that look like numbers, such as `007` and `1E3`, in the first rows of Language1 and
+  in the last rows of Language2. Jet did not change them.
+- An OnText of 255 and 256 characters, ASCII and not.
+
+C-more refused a row whose Language1 was longer than these limits, with a row in its import
+log such as "The maximum number Language1 characters was exceeded.":
+
+| Row | Longest text |
+| --- | --- |
+| A screen object's `OnText` or `OffText` | 500 characters |
+| A screen object's `LabelText` | 40 characters |
+| A message (`<Message>`) | 200 characters, as in the Message Database |
+| An alarm (`<AlarmActionAlarm>`) | 64 characters, as in the Event Manager |
+
+The runs tested these limits in Language1 only, with one row at each limit and one row past
+it:
+
+- `PB_Pump`'s OnText of 500 characters was accepted, and its OffText of 501 was refused. No
+  run tested an OffText of 500 or an OnText of 501.
+- `PB_Pump`'s LabelText of 40 characters was accepted, and `PB_Fan`'s of 41 was refused.
+- C-more accepted 200 characters for message 5 and refused 201 for message 8.
+- C-more accepted 64 characters for alarm 1 and refused 65 for alarm 2.
+
+`format_language_xls` and `write_language_xls` do not check these limits.
+
+## Not confirmed
+
 - How C-more exports a popup screen or a group. The fixture holds neither.
 - What C-more does with an imported row whose key matches nothing in the project, and with a
   `1:Name` Key1 (go/no-go Q4 did not test the last).
 - What else fails after an empty Language1 for a screen object, such as a save or a transfer.
-
-#16 finds these out in C-more.
+- Whether the limits differ for other kinds of objects, or on a CM5-T4W project.

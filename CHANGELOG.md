@@ -12,6 +12,7 @@
 - `Message`, `AlarmAction` and `LanguageRow` hold one text for each of the `LANGUAGES` (9) languages. If you give fewer, the rest are "". `set_language_text` returns records with one language's text changed and every other language kept.
 - `click_tag` returns the `Tag` that C-more's CLICK import preset creates for one nickname and address. `tags_from_nicknames` returns the tags for pyclickplc's `AddressRecord` objects. Both need pyclickplc (`pip install pycmore[click]`). Pass the device name and protocol id as keyword arguments. Both raise `ValueError` for a named address in the CT, SC, DH, XD, YD, TD, CTD or SD bank, because no C-more run has shown what the preset does with those banks.
 - `Color` converts C-more's signed 32-bit color integers.
+- The format notes in `docs/formats/` list the limits that C-more 9.03's imports showed on a CM5-T4W and a CM5-T7W project, such as event and message numbers up to 999 and tag names up to 128 characters. C-more drops an event numbered 1000 or more without a row in its import log.
 
 ### Changed
 

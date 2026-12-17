@@ -89,20 +89,45 @@ display data types, justifications and keys are not known.
 - The Message Display object that shows a message, and the order in which that object shows
   messages.
 - The sound file itself. `SoundFile` names an entry of the project's sound library, with a
-  number: `1-SpeakerTest.wav<1>`. What C-more does with a name that the project lacks is not known.
+  number: `1-SpeakerTest.wav<1>`. C-more imported a message with that name into the base
+  projects, which have no sound file added, and showed no import log. The export after the
+  import held the same name. Whether the panel plays a sound for that message is not known.
 - A built-in sound's name. Message 12 has the Beep sound and exports an empty `SoundFile`.
 
-## Limits not confirmed
+## What Import does
 
-Issue #16 tests these in C-more with the messages of `build_candidate_messages` and
-`build_max_messages` in `tests/message_candidates.py`.
+The round trips of issue #16 imported the messages of `tests/message_candidates.py` into
+CM5-T4W and CM5-T7W projects. Both panels gave the same results. The runs are in
+`tests/fixtures/cmore/v9.03/roundtrip/`, and their README lists them.
 
-- The largest message number and the largest text size. A Message Display object shows up to
-  255 messages, but nothing says a message number stops at 255.
-- The longest text. The 256 asterisks of the marker row suggest 256 characters.
-- A sound repeat count above 3, and the meaning of a repeat count of 0 when Sound is off.
-- What Import does with a `SoundFile` that the project's sound library lacks, with a message
-  number that exists, with Overwrite off, and with a tag name that the project lacks.
-- Colors with an alpha channel other than 255.
-- A text that holds only digits, or a number cell mixed with text in one column. Jet chooses a
-  column's type from its first rows.
+C-more imported the messages of `build_candidate_messages` unchanged. They hold unicode,
+commas, quotes, a double space and leading and trailing spaces in texts, texts such as `007`,
+`1E3`, `=1+1` and `TRUE`, embedded values at the start, the middle and the end of a text,
+colors with alpha 0, the text sizes 1 and 200, and a sound repeat count of 5. It also imported
+the 255 messages of `build_max_messages`, numbered 20 to 274, in one file.
+
+C-more refused these messages with a row in its import log, and it imported the other
+messages of the file:
+
+- A text of more than 200 characters, in any language: "The maximum number String1
+  characters was exceeded." The message names the column.
+- A Numeric value with more total digits than its tag's data type allows. For the
+  `Signed_int_16` tag `Speed SP`, 5 total digits passed and 6 got "String1.Numeric.TotalDigits
+  Data Range Error."
+- A message number above 999: "MsgID is already exists in the Message Database or Data range
+  Error."
+
+`format_messages_xls` and `write_messages_xls` do not check these limits.
+
+## Jet's type guessing
+
+The writer writes String1 to String9 as text cells. In `build_jet_messages`, messages 40 to 48
+hold a String1 that looks like a number, such as `007`, `1E3` and `-5`, and messages 49 to 51
+hold such a String2. C-more imported every text unchanged.
+
+## Not confirmed
+
+- The largest text size, and a sound repeat count above 5.
+- The meaning of a repeat count of 0 when Sound is off.
+- What Import does with a message number that the project holds, with Overwrite on and off.
+- What Import does with an embedded value whose tag the project lacks.

@@ -1,0 +1,323 @@
+{
+ "command": "roundtrip",
+ "status": "ok",
+ "verdict": "refused",
+ "refusal": [
+  "Error | 2 | bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb | Error GUI-180 : Tag Name has more than 128 characters. Not able add the tag into the Tag Database.",
+  "Error | 3 | Limit text 0 | No. of characters must be between 2 and 128.",
+  "Error | 4 | Limit text 1 | No. of characters must be an even number.",
+  "Error | 5 | Limit text 3 | No. of characters must be an even number.",
+  "Error | 6 | Limit text 129 | No. of characters must be between 2 and 128."
+ ],
+ "error": null,
+ "started": "2026-12-17T15:27:52",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "67ebd4c6d500cd6f03e80da9c36b38106988d119",
+  "dirty": false
+ },
+ "options": {
+  "kind": "tags",
+  "overwrite": false,
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "base_T7W.cmpv",
+  "sha256": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585"
+ },
+ "copy": {
+  "file": "base_T7W.cmpv",
+  "sha256": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585",
+  "sha256_after": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585"
+ },
+ "candidate": {
+  "file": "tags_limits.csv",
+  "sha256": "3f1d7194b5a309e242ec94cc944b541b1049c60a914be0de8052b131bafbcea1"
+ },
+ "expect": null,
+ "pre": [],
+ "import": {
+  "file": "candidate.csv",
+  "sha256": "3f1d7194b5a309e242ec94cc944b541b1049c60a914be0de8052b131bafbcea1",
+  "options": {
+   "My file contains a Header Row": true,
+   "Overwrite Existing Tags": false
+  },
+  "boxes": [],
+  "log": [
+   {
+    "Severity": "Error",
+    "Row": "2",
+    "Tag Name": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "Message": "Error GUI-180 : Tag Name has more than 128 characters. Not able add the tag into the Tag Database."
+   },
+   {
+    "Severity": "Error",
+    "Row": "3",
+    "Tag Name": "Limit text 0",
+    "Message": "No. of characters must be between 2 and 128."
+   },
+   {
+    "Severity": "Error",
+    "Row": "4",
+    "Tag Name": "Limit text 1",
+    "Message": "No. of characters must be an even number."
+   },
+   {
+    "Severity": "Error",
+    "Row": "5",
+    "Tag Name": "Limit text 3",
+    "Message": "No. of characters must be an even number."
+   },
+   {
+    "Severity": "Error",
+    "Row": "6",
+    "Tag Name": "Limit text 129",
+    "Message": "No. of characters must be between 2 and 128."
+   }
+  ],
+  "log_file": "import_log.csv"
+ },
+ "before": {
+  "file": "before.CSV",
+  "sha256": "c34f2db0e53427b878903cf6e4a6e3df30eb8384bcb8da7592bbc671df8d9496",
+  "rows": 1
+ },
+ "after": {
+  "file": "after.CSV",
+  "sha256": "b0e1693528073db65c8c59ae43db4efd3bf5ba25902edc0f9b01afb0fb95ed9e",
+  "rows": 3
+ },
+ "diff": {
+  "equal": false,
+  "missing": [
+   [
+    "0",
+    "<INTERNAL>",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "Signed_int_16",
+    "1",
+    "0",
+    "",
+    "0",
+    "0"
+   ],
+   [
+    "0",
+    "<INTERNAL>",
+    "Limit text 0",
+    "Ascii_String",
+    "0",
+    "0",
+    "",
+    "0",
+    "0"
+   ],
+   [
+    "0",
+    "<INTERNAL>",
+    "Limit text 1",
+    "Ascii_String",
+    "1",
+    "0",
+    "",
+    "0",
+    "0"
+   ],
+   [
+    "0",
+    "<INTERNAL>",
+    "Limit text 3",
+    "Ascii_String",
+    "3",
+    "0",
+    "",
+    "0",
+    "0"
+   ],
+   [
+    "0",
+    "<INTERNAL>",
+    "Limit text 129",
+    "Ascii_String",
+    "129",
+    "0",
+    "",
+    "0",
+    "0"
+   ]
+  ],
+  "unexpected": [],
+  "removed": [],
+  "deleted": []
+ },
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "before",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "choice": "CSV",
+   "before": "XLS"
+  },
+  {
+   "step": "before",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "choice": "C-more (Default)",
+   "before": "C-more (Default)"
+  },
+  {
+   "step": "import",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "choice": "-Default-",
+   "before": "-Default-"
+  },
+  {
+   "step": "import",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "Tag Name Database Log View",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "import",
+   "window": "Save As",
+   "prompt": "Save As dialog",
+   "button": "&Save",
+   "msaa_name": "Save"
+  },
+  {
+   "step": "import",
+   "window": "Export Log",
+   "prompt": "Log exported",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Tag Name Database Log View",
+   "prompt": "Import log",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "choice": "CSV",
+   "before": "XLS"
+  },
+  {
+   "step": "after",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "close",
+   "window": "C-more HMI (Ver9.03)",
+   "prompt": "Save changes",
+   "button": "&No",
+   "msaa_name": "No"
+  }
+ ],
+ "dumps": [],
+ "seconds": 43.2
+}

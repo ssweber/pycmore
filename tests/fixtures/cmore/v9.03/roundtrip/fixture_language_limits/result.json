@@ -1,0 +1,253 @@
+{
+ "command": "roundtrip",
+ "status": "ok",
+ "verdict": "refused",
+ "refusal": [
+  "Error | Screen 1, PB_Pump, OffText | The maximum number Language1 characters was exceeded.",
+  "Error | Screen 1, PB_Fan, LabelText | The maximum number Language1 characters was exceeded.",
+  "Error | <Message>, 8, Text | The maximum number Language1 characters was exceeded.",
+  "Error | <AlarmActionAlarm>, 2, Text | The maximum number Language1 characters was exceeded."
+ ],
+ "error": null,
+ "started": "2026-12-17T15:39:37",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "67ebd4c6d500cd6f03e80da9c36b38106988d119",
+  "dirty": false
+ },
+ "options": {
+  "kind": "language",
+  "overwrite": false,
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "copy": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3",
+  "sha256_after": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "candidate": {
+  "file": "language_limits.xls",
+  "sha256": "5d1d3c6294db293f451a8dfa88fdf5ba45bc3af14233a786ba507a621b52b2fe"
+ },
+ "expect": null,
+ "pre": [],
+ "import": {
+  "file": "candidate.xls",
+  "sha256": "5d1d3c6294db293f451a8dfa88fdf5ba45bc3af14233a786ba507a621b52b2fe",
+  "options": {
+   "My file contains a Header Row": true
+  },
+  "boxes": [],
+  "log": [
+   {
+    "Severity": "Error",
+    "Key1, Key2, Key3": "Screen 1, PB_Pump, OffText",
+    "Message": "The maximum number Language1 characters was exceeded."
+   },
+   {
+    "Severity": "Error",
+    "Key1, Key2, Key3": "Screen 1, PB_Fan, LabelText",
+    "Message": "The maximum number Language1 characters was exceeded."
+   },
+   {
+    "Severity": "Error",
+    "Key1, Key2, Key3": "<Message>, 8, Text",
+    "Message": "The maximum number Language1 characters was exceeded."
+   },
+   {
+    "Severity": "Error",
+    "Key1, Key2, Key3": "<AlarmActionAlarm>, 2, Text",
+    "Message": "The maximum number Language1 characters was exceeded."
+   }
+  ],
+  "log_file": "import_log.csv"
+ },
+ "before": {
+  "file": "before.XLS",
+  "sha256": "7f2b02aae38ce536f3592215a3dab2b8b6e488c186d4f4cfb305875262f48100",
+  "rows": 19
+ },
+ "after": {
+  "file": "after.XLS",
+  "sha256": "18a94f1320ed0192c4ae09bfa2814f5983acb9e52363a1b1fed8076a18f7fba6",
+  "rows": 19
+ },
+ "diff": {
+  "equal": false,
+  "missing": [
+   [
+    "Screen 1",
+    "PB_Pump",
+    "OffText",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   ],
+   [
+    "Screen 1",
+    "PB_Fan",
+    "LabelText",
+    "ddddddddddddddddddddddddddddddddddddddddd"
+   ],
+   [
+    "<Message>",
+    "8",
+    "Text",
+    "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+   ],
+   [
+    "<AlarmActionAlarm>",
+    "2",
+    "Text",
+    "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+   ]
+  ],
+  "unexpected": [],
+  "removed": [
+   [
+    "<AlarmActionAlarm>",
+    "1",
+    "Text",
+    "Pump fault",
+    "Pumpenst\u00f6rung"
+   ],
+   [
+    "<Message>",
+    "5",
+    "Text",
+    "Speed, \"set\": <!<Numeric> (Tag Name=\"Speed SP\", Display Data Type=Signed Decimal, Justify=Leading Spaces, Use 1000 Separator=FALSE, Left Format=\"\", Right Format=\"\", Auto Check=FALSE, Total Digits=5, Fractional Digits=0)!> rpm",
+    "Drehzahl gr\u00f6\u00dfer als Soll"
+   ],
+   [
+    "Screen 1",
+    "PB_Pump",
+    "OnText",
+    "Pump On",
+    "On",
+    "On",
+    "On",
+    "On",
+    "On",
+    "On",
+    "On",
+    "On"
+   ],
+   [
+    "Screen 1",
+    "PB_Pump",
+    "LabelText",
+    "BUTTON/IND",
+    "BUTTON/IND",
+    "BUTTON/IND",
+    "BUTTON/IND",
+    "BUTTON/IND",
+    "BUTTON/IND",
+    "BUTTON/IND",
+    "BUTTON/IND",
+    "BUTTON/IND"
+   ]
+  ],
+  "deleted": []
+ },
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "before",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import",
+   "window": "Import Language Edit",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "Language Edit Log View",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "import",
+   "window": "Save As",
+   "prompt": "Save As dialog",
+   "button": "&Save",
+   "msaa_name": "Save"
+  },
+  {
+   "step": "import",
+   "window": "Export Log",
+   "prompt": "Log exported",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Language Edit Log View",
+   "prompt": "Import log",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "close",
+   "window": "C-more HMI (Ver9.03)",
+   "prompt": "Save changes",
+   "button": "&No",
+   "msaa_name": "No"
+  }
+ ],
+ "dumps": [],
+ "seconds": 29.1
+}

@@ -157,7 +157,8 @@ def test_candidate_has_cases_no_fixture_holds() -> None:
     names = [t.tag_name for t in candidate]
     assert len(set(names)) == len(names)
     assert max(len(n) for n in names) == 32
-    assert max(t.data_count for t in candidate) == 255
+    texts = [t.data_count for t in candidate if t.data_type == "Ascii_String"]
+    assert (min(texts), max(texts)) == (2, 128)
     assert any("," in n for n in names)
     assert any('"' in n for n in names)
     assert any(n.isdigit() and n.startswith("0") for n in names)

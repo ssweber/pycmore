@@ -163,7 +163,7 @@ def test_candidate_round_trip(tmp_path: Path) -> None:
 def test_candidate_holds_cases_that_no_fixture_holds() -> None:
     candidate = build_candidate_events()
 
-    assert any(len(t) == 256 for e in candidate for t in e.alarm.texts)
+    assert any(len(t) == 64 for e in candidate for t in e.alarm.texts)  # C-more's limit
     assert any(t == "" for e in candidate for t in e.alarm.texts)
     assert any("," in e.name and '"' in e.name for e in candidate)
     assert any(not e.name.isascii() for e in candidate)
