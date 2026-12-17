@@ -581,12 +581,16 @@ def test_smoke_launches_ea_pgm_hidden_dumps_it_and_ends_it(tmp_path: Path) -> No
         assert all(w["png"] for w in data["windows"])
 
         controls = desktop.controls(start.hwnd)
-        # Start a Project disables OK until you choose a panel type.
+        # Start a Project disables OK until a panel type is chosen. C-more remembers the last
+        # choice, so OK may start enabled. MSAA must agree with Win32 either way, and press
+        # must refuse OK when it is disabled. The test never presses an enabled OK.
         [ok] = [c for c in controls if c.text == "OK" and c.id == 1 and c.visible]
         state = desktop.accessible(ok.hwnd)
-        assert state is not None and state.unavailable
-        with pytest.raises(cd.PressRefusedError, match="unavailable"):
-            desktop.press(ok.hwnd)
+        assert state is not None
+        assert state.unavailable == (not ok.enabled)
+        if state.unavailable:
+            with pytest.raises(cd.PressRefusedError, match="unavailable"):
+                desktop.press(ok.hwnd)
 
         # Cancel closes the dialog and leaves EA-PGM with no project.
         [cancel] = [c for c in controls if c.text == "Cancel" and c.visible]
