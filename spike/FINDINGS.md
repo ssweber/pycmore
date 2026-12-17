@@ -10,6 +10,7 @@ Throwaway code that proved C-more can be driven on a hidden desktop. The real ru
 - `gen_events.py`: rewrote an Event Manager export with xlwt. C-more refused the result.
 - `captures/EvtMgr_simple_cmore903.XLS`: Event Manager export (Simple), written by C-more 9.03 from `sample_alarms_events.eap9` converted to CM5-T10W.
 - `captures/EvtMgr_gen_xlwt_refused.xls`: the xlwt file that C-more refused.
+- `placement/`: the probe that set an object's position, size, name and tag through the Property List on the hidden desktop. `NOTES.md` is the recipe. `pl.py` has the commands. Issue #30 builds it into the runner.
 
 ## Hidden desktop
 
@@ -21,7 +22,7 @@ Throwaway code that proved C-more can be driven on a hidden desktop. The real ru
 ## EA-PGM
 
 - MFC main frame with a ribbon (no Win32 menu). Commands by `WM_COMMAND` id, from EA-PGM's string table: Open Project 40362, Close Project 40363, Save Project 40364, Save As 40365, Tag Name Database 40396, Message Database 40397, Event Manager 40398, Language 40407.
-- Startup shows "What's New" (WebView2) and "Start a Project" (`#32770`). Open Project works with the start dialog still up; cancel it afterwards.
+- Startup shows "What's New" (WebView2) and "Start a Project" (`#32770`). Cancel the start dialog before Open Project. Open Project also works with the dialog still up, but then the Property List stays empty for the whole session (see `placement/NOTES.md`).
 - The version prompt for older projects is titled `C-more HMI (Ver9.03)`, the same as the main window, so match on the class (`#32770`) too.
 - Opening an EA9 `.eap9` goes through: version prompt > Project Conversion > Panel Resolution Difference > Conversion Results.
 - Database dialogs (Event Manager, its Import/Export) are WinForms. File pickers are the standard Open dialog (filename `Edit` id 1148, `&Open` id 1).
