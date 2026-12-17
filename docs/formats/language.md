@@ -1,0 +1,60 @@
+# Language Edit
+
+`fixture_language.XLS` in `tests/fixtures/cmore/v9.03/` is C-more's File, Export, Language Edit
+of the fixture project. `src/pycmore/language.py` reads and writes it.
+
+## File
+
+- One sheet, `Lang`, with a workbook-level defined name `Lang` over the used range. Every cell
+  is text. `_xls.write_xls` writes this layout.
+- Row 1 is the header: `Key1`, `Key2`, `Key3`, `Language1` to `Language9`, `Key4`.
+- Row 2 is the marker row. Key1 is `_DO NOT MODIFY THIS ROW_`, Key2 and Key3 are empty, and
+  each of the nine language cells and the Key4 cell holds 256 asterisks. The asterisks are
+  probably there so that Jet types the language columns as long text. That is a guess, and
+  nothing in the files confirms it.
+- Every later row is one text. The export lists the alarm rows first, then the messages, then
+  each screen's objects.
+
+## Columns
+
+| Column | Holds |
+| --- | --- |
+| Key1 | The screen's name, `<Message>` or `<AlarmActionAlarm>`. When two screens share a name, `1:Main Panel` and `2:Main Panel`. |
+| Key2 | The object's name, or the message or event number. |
+| Key3 | The property: `OnText`, `OffText` or `LabelText` for an object, `Text` for a message or an event. |
+| Language1 to Language9 | The text in each language. An empty cell means no text. |
+| Key4 | A running row number of ten digits, from `0000000001`, over the whole file. |
+
+`LanguageKey` is Key1, Key2 and Key3. `LanguageRow` is a key and the nine texts. The reader
+returns a dict keyed by `LanguageKey`, so two rows with the same key cannot both be in the
+result. The writer rejects two rows with the same key.
+
+## Key4
+
+C-more matches an imported row by Key1, Key2 and Key3. It ignores Key4 and the order of the
+rows, and it imports a blank Key4 (go/no-go Q4). So `LanguageRow` has no Key4 field. The
+writer numbers the rows from 1 in the order it receives them, which is what C-more's own
+export holds. The reader does not read Key4.
+
+## What C-more never exports
+
+- A position, or a numeric id, for a screen or an object. A row carries names only.
+- A row for an object's prefix or suffix. `NE_Speed` has a row for its `LabelText` only.
+- A popup screen or a group. The fixture holds neither, so how these appear is not known.
+
+## Embedded values
+
+A message's text can hold C-more's embedded-value markup, for example
+`<!<Numeric> (Tag Name="Speed SP", ...)!>`. The reader and writer keep this text as it is. The
+Message Database format (#12) parses it.
+
+## Limits that are not confirmed
+
+- The longest text that C-more accepts in one language cell. The marker row holds 256
+  characters per language. The candidates in `tests/language_candidates.py` hold 255, 256 and
+  1,000 characters.
+- Whether a cell may hold a line break.
+- What C-more does with an imported row whose key matches nothing in the project, with an
+  empty Language1, and with a `1:Name` Key1 (go/no-go Q4 did not test the last).
+
+#16 finds these out in C-more.
