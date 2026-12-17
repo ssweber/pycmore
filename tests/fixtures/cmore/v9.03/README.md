@@ -55,20 +55,49 @@ Language #2 is named `Deutsch`, with System Language German and font Tahoma. Lan
 | No. | Language 1 | Deutsch | Size | Text color | Back color | Log | Sound |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 5 | `Speed, "set": ` + embedded value of `Speed SP` (Numeric, Signed Decimal, 5 digits) + ` rpm` | `Drehzahl größer als Soll` | 12 | red, blinks | yellow | yes | none |
-| 8 | `Tank level low, check valve` | `Füllstand niedrig, "Ventil" prüfen` | 16 | blue (0,127,255) | green, blinks | no | Beep, 3 times |
-| 12 | `Only Language 1 has text` | (empty) | 20 | black (default) | grey (default) | no | Beep, loop |
+| 8 | `Tank level low, check valve` | `Füllstand niedrig, "Ventil" prüfen` | 16 | blue (0,127,255) | green, blinks | no | `SpeakerTest.wav`, 3 times |
+| 12 | embedded value of `Recipe Name` (String, ByteSwap off) + `Only Language 1 has text` | (empty) | 20 | black (default) | grey (default) | yes | Beep, loop |
+
+`SpeakerTest.wav` comes from the `Sound` folder of the C-more installation. The agent chose it with the Browse button, and C-more added it to the project's sound library. The export names it `1-SpeakerTest.wav<1>`, without a path.
+
+Message 8 also has text in Languages 3 to 9:
+
+| Language | Text |
+| --- | --- |
+| 3 | `Niveau bas, vérifier la vanne` |
+| 4 | `Nivel bajo, revise la válvula` |
+| 5 | `Livello basso, controllare valvola` |
+| 6 | `Laag niveau, klep controleren` |
+| 7 | `Nível baixo, verifique a válvula` |
+| 8 | `Låg nivå, kontrollera ventilen` |
+| 9 | `Niski poziom, sprawdź zawór` |
 
 ### Events
 
-Each event has one tag trigger and one Alarm action.
+Each event has one tag trigger and one Alarm action. Event 4 also has a Sound action.
 
 | No. | Name | Trigger | Language 1 | Deutsch | Alarm options |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `Pump fault, "A"` | `Bit "Q"` ON | `Pump fault` | `Pumpenstörung` | Show in Alarm List, Require Confirmation, banner text red and blinking, banner back yellow |
 | 2 | `Überdrehzahl` | `Speed SP` Outside Range, Min -120, Max 1500 | `Speed out of range` | `Drehzahl außerhalb` | not in Alarm List, banner text blue, banner back green and blinking |
 | 3 | `Timer done; idle` | `Timer Done` OFF | `Timer done, no German text` | (empty) | Show in Alarm List, Save file to SD1, no banner. The event is disabled. |
+| 4 | `Zähler im Fenster` | `Total Count` Inside Range, Min -7000, Max 65000 | `Count inside window` | `Zählerstand im Fenster` | not in Alarm List, Require Confirmation, banner with the default colors, no blinking. The Alarm action is unchecked in the Sequence List. |
 
-Neither event export holds the event's Enable flag. Their `Valid` column holds the alarm action's check box in the Sequence List, not the event's Enable flag. It reads True for event 3 too.
+Event 4 has text in Languages 3 to 9:
+
+| Language | Text |
+| --- | --- |
+| 3 | `Compteur dans la fenêtre` |
+| 4 | `Contador dentro de la ventana` |
+| 5 | `Conteggio nella finestra` |
+| 6 | `Teller binnen venster` |
+| 7 | `Contagem dentro da janela` |
+| 8 | `Räknare inom fönstret` |
+| 9 | `Licznik w oknie` |
+
+Event 4's second action is Sound, Beep, once, and it is checked. C-more refuses to add an event whose only action is unchecked ("Error GUI-033 : No Action").
+
+Neither event export holds the event's Enable flag. Their `Valid` column holds the alarm action's check box in the Sequence List, not the event's Enable flag. It reads True for event 3 and False for event 4.
 
 ### Objects on screen 1
 
@@ -95,6 +124,8 @@ All four objects sit at Left 340, Top 200, 120 x 80, where EA-PGM puts a new obj
 
 C-more chose the file name extensions. It writes them in upper case.
 
+Message 8's sound file and Languages 3 to 9, message 12's embedded value and Log, and event 4 were added for issue #20. The agent made the changes in C-more's dialogs on a copy of `fixture.cmpv`, saved the copy as `fixture.cmpv`, and exported every file again with the options in the table. The exports from before these changes are in `go-no-go/`, because the go/no-go answers compare against them.
+
 Things a reader of these files needs to know:
 
 - The tag CSV is cp1252 with CRLF line ends. `Température` is the single byte 0xE9.
@@ -102,6 +133,25 @@ Things a reader of these files needs to know:
 - Only the event exports end with an `End Of Record (DO NOT MODIFY THIS ROW)` row. The event, message and Language Edit exports have a `_DO NOT MODIFY THIS ROW_` row under the header. The tag export has neither.
 - The Language Edit export carries each row's screen name, object name and property in Key1 to Key3, and a running number in Key4. It carries no position.
 
+## Values that repeat
+
+`EvtMgr_simple.XLS` is the `.xls` writer's reference file, a C-more export of the Event Manager sample project. It is not a field-mapping fixture, and the rule below does not apply to it.
+
+A field-mapping test can catch a reader that swaps two columns only when the two columns hold different values. In each export, a column has a value that no other column of the same record holds, and no column holds the same value in every record. These are the exceptions, and the reason for each:
+
+| Export | Columns | Why |
+| --- | --- | --- |
+| all | Empty cells | An empty field is one of the edge cases. Many columns of one record are empty. |
+| all | Flag columns: True/False in the tag and event exports, 0/1 in `Retentive` and in the message flags (`TextForeBlink`, `TextBackBlink`, `Log`, `Sound`) | A column with two values must repeat in a record with more than two such columns. |
+| `fixture_messages.XLS` | `SoundRepeat` equals the 0/1 flags in messages 5 (1) and 12 (0) | Message 5 has no sound and keeps the default repeat of 1. Message 8 (3) still tells `SoundRepeat` from the flags. |
+| tags | `ArrayStart` and `ArrayEnd` are 0 in every record | The Tag Add dialog offers no array, for CLICK tags or internal tags. The tag Import dialog has an "Import Array Element" option, but it is disabled with the C-more (Default) CSV format. The agent did not try to make an array tag. |
+| tags | `ProtocolID`, `ArrayStart` and `ArrayEnd` are 0 for the four internal tags | C-more writes ProtocolID 0 for an internal tag. |
+| tags | `DataCount` and `Retentive` are both 1 for `Int Bit` and `Int Float` | A Discrete or Floating PT 32 tag has a Data Count of 1, and Retentive is 1 for a retentive tag. |
+| `fixture_events_simple.XLS` | `Week`, `StartTime`, `EndTime`, `AllDayEvent`, `EveryHour` and `EveryMin` are empty in every record | These columns belong to a Date & Time trigger. C-more greys out the Alarm action when the trigger is Date & Time, so an event in this export always has a tag trigger. |
+| `fixture_events_all.XLS` | `EventType` is the same in every record of one type. The Sound type has one record. | `EventType` names the type. Only event 4 has a Sound action. |
+| `fixture_events_all.XLS` | The schema rows above `_DO NOT MODIFY THIS ROW_`: `Field23` is empty in every row, and `EventType` equals `Field1` in the `Backlight` and `ScreenChange` rows | C-more writes these rows the same in every export. |
+| `fixture_language.XLS` | Languages 2 to 9 of the object rows hold the same text | C-more fills every language of a new object with its default text (`On`, `Off`, `BUTTON/IND`, `NUM ENT/DISPLAY`). The `LabelText` rows hold the default in Language 1 too. |
+
 ## Go/no-go evidence
 
-`go-no-go/` holds the evidence for the three go/no-go questions of issue #4. Its README gives the answers.
+`go-no-go/` holds the evidence for the go/no-go questions of issue #4, and for a fourth question about how Language Edit keys an object. Its README gives the answers.
