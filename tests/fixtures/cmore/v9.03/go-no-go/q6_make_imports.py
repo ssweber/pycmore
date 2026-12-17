@@ -21,6 +21,8 @@ which cells C-more changed. A blank cell is "".
   message 8 and the other two rows. Every language but Language2 is blank.
 - q6_only_l2_alarm.xls and q6_only_l2_object.xls: the two rows of q6_only_l2_others.xls, one
   in each file.
+- q6_blank_l1_object.xls: `Screen 1 / PB_Pump / OffText` only, with all nine languages as
+  exported, except Language2 and a blank Language1.
 """
 
 from pathlib import Path
@@ -101,6 +103,11 @@ CASES = {
         "none",
         [LanguageKey(SCREEN, "PB_Pump", "OffText")],
     ),
+    "blank_l1_object": (
+        "q6_blank_l1_object.xls",
+        "all",
+        [LanguageKey(SCREEN, "PB_Pump", "OffText")],
+    ),
 }
 
 # The cells that a case sets after Language2: case: {(Key2, language): text}.
@@ -111,6 +118,7 @@ CELLS = {
         ("Lamp_Run", 2): " Q6 space Lamp_Run OnText ",
     },
     "blank_l1_message": {("8", 1): ""},
+    "blank_l1_object": {("PB_Pump", 1): ""},
 }
 
 
