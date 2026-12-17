@@ -107,3 +107,6 @@ python_files = ["*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 testpaths = ["src", "tests"]
+markers = [
+    "cmore: drives C-more 9.03 (EA-PGM). Skipped unless PYCMORE_LIVE=1 and C-more is installed.",
+]
