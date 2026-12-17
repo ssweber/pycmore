@@ -16,7 +16,7 @@ On a copy of `fixture.cmpv`, Tag Name Database, Import, CSV Format "C-more (Defa
 
 | Tag | Bound to | Before | After |
 | --- | --- | --- | --- |
-| `Speed SP` | `NE_Speed`, message 5, event 2 | DS7 | DS20 |
+| `Speed SP` | `NE_Speed`, event 2 (and message 5, not checked) | DS7 | DS20 |
 | `Run, Lamp` | `Lamp_Run` | Y002 | Y005 |
 | `Timer Done` | event 3 | T4 | T9 |
 
@@ -61,4 +61,4 @@ On a copy of `fixture.cmpv`, File, Import, Language Edit (`WM_COMMAND` 40369), "
 
 Answer: yes. `q3_language_after.XLS` differs from `../fixture_language.XLS` in exactly these three cells. `q3_messages_after.XLS` differs from `../fixture_messages.XLS` only in message 8's String1, so the Language 1 change reached the Message Database.
 
-The `NUM ENT/DISPLAY` row of `NE_Speed` is its label text. The prefix and suffix are not in the Language Edit export.
+The Language Edit row for `NE_Speed` holds only its label text (`NUM ENT/DISPLAY`). The export has no row for its prefix or suffix.

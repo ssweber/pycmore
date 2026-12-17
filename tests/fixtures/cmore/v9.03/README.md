@@ -20,7 +20,7 @@ Each base project has one blank screen (`#1 Screen 1`) and one device, `DEV001`.
 
 ### Tags
 
-19 user tags, one per data type and memory type that DEV001 offers, and four internal tags:
+19 user tags: 15 on DEV001, one per data type and memory type that it offers, and four internal tags:
 
 | Device | Tag name | Data type | Address | Other |
 | --- | --- | --- | --- | --- |
@@ -68,7 +68,7 @@ Each event has one tag trigger and one Alarm action.
 | 2 | `Überdrehzahl` | `Speed SP` Outside Range, Min -120, Max 1500 | `Speed out of range` | `Drehzahl außerhalb` | not in Alarm List, banner text blue, banner back green and blinking |
 | 3 | `Timer done; idle` | `Timer Done` OFF | `Timer done, no German text` | (empty) | Show in Alarm List, Save file to SD1, no banner. The event is disabled. |
 
-Neither event export holds the event's Enable flag. Its `Valid` column is the action's check box in the Sequence List, so it reads True for event 3 too.
+Neither event export holds the event's Enable flag. Their `Valid` column holds the alarm action's check box in the Sequence List, not the event's Enable flag. It reads True for event 3 too.
 
 ### Objects on screen 1
 
