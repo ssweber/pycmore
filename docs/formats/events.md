@@ -12,7 +12,7 @@ write_events_xls("out.xls", events)  # the rows that C-more wrote
 ## File
 
 - A BIFF8 `.xls` workbook with one sheet, `EventMgr`.
-- Every cell is a text cell, not a number cell. A number is written in decimal digits, and a flag is `True` or `False`. `read_xls` rejects a number cell.
+- Every cell is a text cell, not a number cell. A number is written in decimal digits, and a flag is `True` or `False`. `read_events_xls` rejects a number cell.
 - The rows are:
   1. The header, with 31 column names.
   2. A row that starts with `_DO NOT MODIFY THIS ROW_` and holds 256 asterisks in each of the columns `Text1` to `AlarmBackBlink`.

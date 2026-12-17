@@ -12,7 +12,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ._xls import read_xls, write_xls
+from ._xls import read_text_xls, write_xls
 from .colors import Color
 
 __all__ = [
@@ -220,7 +220,7 @@ def read_events_xls(path: str | os.PathLike[str]) -> list[Event]:
             different), a cell holds a number or another value that is not text, or a
             cell of an event row does not parse. The message names the row and the column.
     """
-    sheet, rows = read_xls(path)
+    sheet, rows = read_text_xls(path)
     if sheet != SHEET:
         raise ValueError(f"{path}: the sheet is {sheet!r}, not {SHEET!r}.")
     if not rows or tuple(rows[0]) != COLUMNS:

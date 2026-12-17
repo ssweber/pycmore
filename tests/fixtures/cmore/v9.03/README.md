@@ -133,7 +133,7 @@ Message 8's sound file and Languages 3 to 9, message 12's embedded value and Log
 Things a reader of these files needs to know:
 
 - The tag CSV is cp1252 with CRLF line ends. `Température` is the single byte 0xE9.
-- The tag and message `.xls` exports hold number cells, for example ProtocolID `113` and MsgID `5`. The event and Language Edit exports hold only text cells.
+- The tag and message `.xls` exports hold number cells, for example ProtocolID `113` and MsgID `5`. They also hold boolean cells: `Retentive` in the tag export, and `TextForeBlink`, `TextBackBlink`, `Log` and `Sound` in the message export. The event and Language Edit exports hold only text cells.
 - Only the event exports end with an `End Of Record (DO NOT MODIFY THIS ROW)` row. The event, message and Language Edit exports have a `_DO NOT MODIFY THIS ROW_` row under the header. The tag export has neither.
 - The Language Edit export carries each row's screen name, object name and property in Key1 to Key3, and a running number in Key4. It carries no position.
 

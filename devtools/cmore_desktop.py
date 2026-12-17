@@ -10,8 +10,8 @@ anything:
 
 - ``Desktop.launch`` refuses an EA-PGM whose file version is not 9.03.
 - ``Desktop.command`` sends a ``WM_COMMAND`` only if its id is in ``ALLOWED_COMMANDS``.
-- ``Desktop.press`` presses only a button, check box or radio button that MSAA reports as
-  available and visible.
+- ``Desktop.press`` presses only a push button, split button, check box or radio button that
+  MSAA reports as available and visible.
 - ``Desktop.command``, ``Desktop.press`` and ``Desktop.set_text`` refuse a window of a
   process that the desktop did not launch.
 - ``Desktop.combo_box``, ``Desktop.list_box`` and ``Desktop.list_view_count`` send their
@@ -100,7 +100,11 @@ STATE_INVISIBLE = 0x8000
 ROLE_PUSHBUTTON = 43
 ROLE_CHECKBUTTON = 44
 ROLE_RADIOBUTTON = 45
-PRESSABLE_ROLES = {ROLE_PUSHBUTTON, ROLE_CHECKBUTTON, ROLE_RADIOBUTTON}
+# The Open button of the file dialog that the Message Database's Import button opens is a
+# split button.
+# BM_CLICK on a split button runs its main action, and does not open its drop-down menu.
+ROLE_SPLITBUTTON = 62
+PRESSABLE_ROLES = {ROLE_PUSHBUTTON, ROLE_CHECKBUTTON, ROLE_RADIOBUTTON, ROLE_SPLITBUTTON}
 
 
 class ForbiddenCommandError(RuntimeError):
@@ -275,7 +279,8 @@ class Desktop(ABC):
         - *hwnd* belongs to a process that this desktop did not launch.
         - MSAA cannot read the control.
         - MSAA reports the control unavailable or invisible.
-        - The control's MSAA role is not a push button, check box or radio button.
+        - The control's MSAA role is not a push button, split button, check box or radio
+          button.
 
         WinForms controls answer BM_GETCHECK with 0 whatever their state, so the caller checks
         ``Pressed.after`` instead.
@@ -292,7 +297,8 @@ class Desktop(ABC):
         if before.role not in PRESSABLE_ROLES:
             raise PressRefusedError(
                 f"Refused to press {hwnd:#x} ({before.name!r}): its MSAA role is {before.role}. "
-                "The runner presses only push buttons, check boxes and radio buttons."
+                "The runner presses only push buttons, split buttons, check boxes and radio "
+                "buttons."
             )
         answered = self._send_click(hwnd, timeout)
         return Pressed(before=before, answered=answered, after=self.accessible(hwnd))

@@ -10,6 +10,8 @@ Inputs, which C-more did not write:
 - `q2_make_click_csv.py`, and `q2_click_nicknames.csv`, which it writes with pyclickplc.
 - `q3_make_import.py`, and `q3_language_import.xls`, which it writes with `pycmore._xls`.
 - `q4_make_imports.py`, and the three `q4_import_*.xls` files, which it writes with `pycmore._xls`.
+- `q5_make_imports.py`, and `q5_messages_numbers.xls` and `q5_messages_text.xls`, which it writes with `pycmore._xls`.
+- `q5_message_import.py`, which drives C-more for Q5, and the `result.json` and `import_completed.png` files that it wrote in `q5/numbers/` and `q5/text/`.
 
 C-more wrote every other file here.
 
@@ -122,3 +124,26 @@ The agent imported the three files in this order, on the same copy, with File, I
 Answer: C-more matches an imported row by Key1, Key2 and Key3. It ignores Key4 and the order of the rows. A blank Key4 imports.
 
 Not tested: an import whose Key1 is `N:Name` for two screens that share a name, and objects in popup screens or groups. The fixture has no popup or group.
+
+## Q5: does C-more import a Message Database file from `write_xls`, and must a number be a number cell?
+
+This question belongs to issue #21. C-more's Message Database export holds number cells (MsgID, the two colors, TextSize, SoundRepeat) and boolean cells (TextForeBlink, TextBackBlink, Log, Sound).
+
+`q5_make_imports.py` writes two files with the same three messages, 20, 21 and 22. The fixture project has none of them. The rows are written in the script. None comes from a fixture.
+
+| Import file | Cells |
+| --- | --- |
+| `q5_messages_numbers.xls` | Number and boolean cells, where C-more's export has them. |
+| `q5_messages_text.xls` | Text only. A number is written in decimal digits, and a flag is `True` or `False`. |
+
+`q5_message_import.py` ran each file in its own EA-PGM session, on a new copy of `fixture.cmpv`. It exported the Message Database to `before.XLS`, imported a copy of the file, and exported again to `after.XLS`. `result.json` holds the SHA-256 of the copy, which equals the committed file. The import ran with "My file contains a Header Row" on and "Overwrite existing messages" off, as the Import Message Database dialog opens. The script read both check boxes through MSAA before it pressed Import. `result.json` in `q5/numbers/` and `q5/text/` records the run.
+
+What C-more did, for both files:
+
+- It showed "Import Completed." (`import_completed.png`) and no import log.
+- `before.XLS` holds the same rows as `../fixture_messages.XLS`.
+- `after.XLS` holds messages 5, 8 and 12 unchanged, and then 20, 21 and 22. The rows of 20, 21 and 22 equal the rows in `q5_make_imports.py`, cell for cell and with the same cell types. C-more exported the text file's numbers and flags as number and boolean cells.
+
+Answer: yes. C-more 9.03 imports a Message Database file from `write_xls` and gives back the same rows. It accepts a number or a flag written either as a number or boolean cell, or as text.
+
+Not tested: a column that mixes text and number cells. Jet's Excel driver chooses a column's type from the first rows, as many as its `TypeGuessRows` setting names (8 by default). Without `IMEX=1` in the connection string, it reads a cell of another type as empty. The connection string that `docs/prd.md` quotes for C-more, `Excel 8.0;HDR=No`, has no `IMEX`. No run has checked what C-more does with such a column. Message text that holds only digits, such as `123`, was not tested either.
