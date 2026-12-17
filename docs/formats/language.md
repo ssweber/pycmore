@@ -57,8 +57,8 @@ Do not import an empty Language1 for a screen object. After such an import, EA-P
 its Open dialog closed, when the next step imported into the Message Database. This happened
 in six runs out of six. The runs tested one object, and an empty Language1 for the one message
 and the one alarm that they tested did not lead to this. An empty Language1 for a message
-empties its String1 in the Message Database. A cell that holds one space stores one space. go/no-go Q6 in `tests/fixtures/cmore/v9.03/go-no-go/README.md`
-records these runs.
+empties its String1 in the Message Database. A cell that holds one space stores one space.
+go/no-go Q6 in `tests/fixtures/cmore/v9.03/go-no-go/README.md` records these runs.
 
 ## File
 
