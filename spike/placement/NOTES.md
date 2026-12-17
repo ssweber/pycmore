@@ -27,8 +27,8 @@ EA-PGM laid out the grid on a 1920x1080 screen. Each row is 19 pixels high.
    1. Move the main frame with `SetWindowPos` (`SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE`)
       so that the grid's point (136, 10) lies on screen point (0, 0). That point is in the ON
       half of the Edit Mode cell. `pl.py` measures it from the grid's window rectangle
-      (`GetWindowRect`), not its client area. A grid border would shift the point by its width,
-      which still lands in the ON half. A runner should use `ClientToScreen`.
+      (`GetWindowRect`), not its client area. A grid border would shift the point by the border's
+      width. The shifted point is still in the ON half. A runner should use `ClientToScreen`.
    2. Post `WM_LBUTTONDOWN` and `WM_LBUTTONUP` with lParam (136, 10) to the grid.
    3. Move the main frame back.
 
