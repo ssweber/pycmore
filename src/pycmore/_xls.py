@@ -7,10 +7,11 @@ defined name in Jet. Every export that C-more writes has a workbook-level define
 to the sheet name, over the used range of the sheet.
 
 `write_xls` writes the same defined name, so the range that Jet reads is the range of the rows
-that were written. The name is not what makes C-more accept a file. C-more 9.03 was observed
-to import a workbook from `write_xls` with the name left out, and it read the sheet's rows.
-C-more refused a workbook that xlwt wrote with the same rows (error `GUI-185`). The cause of
-that refusal is unknown. It was not the missing name, the compound-file container or xlwt's
+that were written. The name is not what makes C-more accept a file. In one run, C-more 9.03
+imported a workbook from an earlier `write_xls` that left the name out, and it read the
+sheet's rows. C-more refused a workbook that xlwt wrote with the same rows (error `GUI-185`).
+The cause of that refusal is unknown. It was not the missing name. Putting xlwt's `Workbook`
+stream in this module's compound file did not help, and neither did removing xlwt's
 blank-cell records.
 
 `write_xls` writes the workbook with its own code: an OLE2 compound file with one `Workbook`
@@ -23,6 +24,7 @@ from __future__ import annotations
 import io
 import math
 import os
+import re
 import struct
 from collections.abc import Sequence
 
@@ -33,7 +35,10 @@ __all__ = ["read_xls", "write_xls"]
 MAX_ROWS = 65536
 MAX_COLS = 256
 MAX_CELL_CHARS = 32767
-_INVALID_SHEET_CHARS = set("[]:*?/\\")
+# The sheet name is also written as a defined name, so it must be valid as both. A defined
+# name may not look like a cell reference, in A1 or R1C1 style.
+_SHEET_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,30}")
+_CELL_REFERENCE = re.compile(r"[A-Za-z]{1,3}[0-9]+|[Rr][0-9]*[Cc]?[0-9]*|[Cc][0-9]*")
 
 # BIFF8 record ids.
 _BOF = 0x0809
@@ -153,18 +158,18 @@ def _extsst(sst_pos: int, bodies: list[bytes], starts: list[tuple[int, int]]) ->
 def _defined_name(name: str, last_row: int, last_col: int) -> bytes:
     # tArea3d over $A$1 to the last used cell, through EXTERNSHEET entry 0.
     formula = struct.pack("<BHHHHH", 0x3B, 0, 0, last_row, 0, last_col)
-    head = struct.pack("<HBBHHHBBBB", 0, 0, len(name), len(formula), 0, 0, 0, 0, 0, 0)
+    head = struct.pack("<HBBHHHBBBB", 0, 0, _units(name), len(formula), 0, 0, 0, 0, 0, 0)
     encoded = _short_string(name)[1:]  # NAME stores the length in its header.
     return _record(_NAME, head + encoded + formula)
 
 
 def _validate(sheet: str, rows: Sequence[Sequence[str]]) -> None:
-    if not 1 <= _units(sheet) <= 31 or _INVALID_SHEET_CHARS & set(sheet):
+    if not _SHEET_NAME.fullmatch(sheet) or _CELL_REFERENCE.fullmatch(sheet):
         raise ValueError(
-            f"Sheet name {sheet!r} is not valid in Excel. Use 1 to 31 characters, none of []:*?/\\."
+            f"Sheet name {sheet!r} cannot also be a defined name. Use 1 to 31 ASCII letters,"
+            " digits or underscores, starting with a letter or underscore, and not a cell"
+            " reference such as A1."
         )
-    if not rows or not any(rows):
-        raise ValueError("The workbook needs at least one cell. Pass at least one non-empty row.")
     if len(rows) > MAX_ROWS:
         raise ValueError(f"{len(rows)} rows do not fit in a sheet. The limit is {MAX_ROWS}.")
     for r, row in enumerate(rows):
@@ -178,6 +183,8 @@ def _validate(sheet: str, rows: Sequence[Sequence[str]]) -> None:
                     f"Row {r + 1}, column {c + 1} has {units} characters. The limit is "
                     f"{MAX_CELL_CHARS}. A character beyond U+FFFF counts as two."
                 )
+    if not any(value for row in rows for value in row):
+        raise ValueError("The workbook needs at least one cell with text. Pass a non-empty string.")
 
 
 def _workbook_stream(sheet: str, rows: Sequence[Sequence[str]]) -> bytes:
