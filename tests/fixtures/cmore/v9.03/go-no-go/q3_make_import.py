@@ -20,16 +20,23 @@ CHANGES = {
     ("Screen 1", "PB_Fan", "OnText", "Language2"): "Läuft (L2 import)",
 }
 
-sheet, rows = read_xls(HERE.parent / "fixture_language.XLS")
-header = rows[0]
-done = set()
-for row in rows[1:]:
-    for col, name in enumerate(header):
-        key = (row[0], row[1], row[2], name)
-        if key in CHANGES:
-            row[col] = CHANGES[key]
-            done.add(key)
-if done != set(CHANGES):
-    raise SystemExit(f"rows not found: {set(CHANGES) - done}")
-write_xls(HERE / "q3_language_import.xls", sheet, rows)
-print(f"wrote sheet {sheet!r}, {len(rows)} rows, {len(done)} changes")
+
+def main() -> None:
+    sheet, rows = read_xls(HERE.parent / "fixture_language.XLS")
+    header = rows[0]
+    done = set()
+    for row in rows[1:]:
+        for col, name in enumerate(header):
+            key = (row[0], row[1], row[2], name)
+            if key in CHANGES:
+                row[col] = CHANGES[key]
+                done.add(key)
+    if done != set(CHANGES):
+        raise SystemExit(f"rows not found: {set(CHANGES) - done}")
+    write_xls(HERE / "q3_language_import.xls", sheet, rows)
+    print(f"wrote sheet {sheet!r}, {len(rows)} rows, {len(done)} changes")
+
+
+# pytest imports every .py file under tests/; write the file only when run as a script.
+if __name__ == "__main__":
+    main()

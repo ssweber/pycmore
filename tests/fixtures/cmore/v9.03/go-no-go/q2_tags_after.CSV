@@ -1,0 +1,9 @@
+"ProtocolID","DeviceName","TagName","DataType","DataCount","Retentive","Address","ArrayStart","ArrayEnd"
+113,"DEV001","X001_LBL","Discrete",1,0,"X001",0,0
+113,"DEV001","Y001_LBL","Discrete",1,0,"Y001",0,0
+113,"DEV001","BIT_01","Discrete",1,0,"C1",0,0
+113,"DEV001","TMR_01","Discrete",1,0,"T1",0,0
+113,"DEV001","NUM_01","Signed_int_16",1,0,"DS1",0,0
+113,"DEV001","NUM_02","Signed_int_32",1,0,"DD1",0,0
+113,"DEV001","REAL_01","Floating_PT_32",1,0,"DF1",0,0
+113,"DEV001","TEXT_01","Ascii_String",40,0,"TXT1",0,0
