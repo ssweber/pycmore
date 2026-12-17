@@ -34,8 +34,31 @@ keeps its text, and a record that *texts* does not name is returned unchanged. I
 objects keyed by number (the Alarm action's text). It raises `ValueError` if *texts* names a
 record that *records* does not hold.
 
-To change one language in C-more, read the export, set the language and write every row back.
-The file that you import then holds all nine languages of each row.
+To change one language in C-more, start from C-more's own export:
+
+```python
+rows = read_language_xls("export.XLS")  # File, Export, Language Edit
+fan = LanguageKey("Screen 1", "PB_Fan", "OnText")
+texts = {pump: "Pumpe ein", fan: "Lüfter ein"}
+changed = set_language_text(rows, 2, texts)
+write_language_xls("import.xls", [changed[key] for key in texts])
+```
+
+The file holds only the rows that you change, and each row holds all nine texts. Importing
+every row works too.
+
+C-more's File, Import, Language Edit replaces all nine texts of each row in the file. A blank
+cell empties that language's text. It does not leave the text as it was. A row that the file
+does not hold keeps its texts. So never import a row that you built with only the texts you
+changed. `LanguageRow` fills the texts that you leave out with "", and the import empties
+them.
+
+Do not import an empty Language1 for a screen object. After such an import, EA-PGM ended, or
+its Open dialog closed, when the next step imported into the Message Database. This happened
+in six runs out of six. The runs tested one object, and an empty Language1 for the one message
+and the one alarm that they tested did not lead to this. An empty Language1 for a message
+empties its String1 in the Message Database. A cell that holds one space stores one space. go/no-go Q6 in `tests/fixtures/cmore/v9.03/go-no-go/README.md`
+records these runs.
 
 ## File
 
@@ -88,7 +111,8 @@ Message Database format (#12) parses it.
   1,000 characters.
 - Whether a cell may hold a line break.
 - How C-more exports a popup screen or a group. The fixture holds neither.
-- What C-more does with an imported row whose key matches nothing in the project, with an
-  empty Language1, and with a `1:Name` Key1 (go/no-go Q4 did not test the last).
+- What C-more does with an imported row whose key matches nothing in the project, and with a
+  `1:Name` Key1 (go/no-go Q4 did not test the last).
+- What else fails after an empty Language1 for a screen object, such as a save or a transfer.
 
 #16 finds these out in C-more.
