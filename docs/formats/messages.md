@@ -117,7 +117,16 @@ messages of the file:
 - A message number above 999: "MsgID is already exists in the Message Database or Data range
   Error."
 
-`format_messages_xls` and `write_messages_xls` do not check these limits.
+`format_messages_xls` and `write_messages_xls` raise `ValueError` for a text of more than
+200 characters in any of String1 to String9, and for a message number above 999. Nothing is
+written. Pass `check_limits=False` to write the message anyway.
+
+C-more counts a text after it expands each embedded value. The writers cannot know the length
+of the expanded value, so they count only the text outside each complete `<!<` ... `!>`. An
+unclosed `<!<` counts as plain text. C-more exported a message text of 225 characters with an
+embedded value in `fixture_language.XLS`.
+
+The writers do not check the Numeric digits, because the limit depends on the tag's data type.
 
 ## Jet's type guessing
 

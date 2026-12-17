@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, overload
 
-from ._common import FILL, LANGUAGES, MARKER, check_int, unique_records
+from ._common import FILL, LANGUAGES, MARKER, check_int, check_length, unique_records
 from ._common import texts as to_texts
 from ._xls import build_xls, read_text_xls
 from .events import Event
@@ -126,11 +126,35 @@ def _unique_rows(
     return unique_records(rows, LanguageRow, lambda row: row.key, "key")
 
 
+#: The longest Language1 that C-more imports, by screen object property. No run refused an
+#: OnText, so it is not checked.
+_OBJECT_LIMITS = {"OffText": 500, "LabelText": 40}
+
+#: The longest Language1 that C-more imports for a message row and for an alarm row.
+_KIND_LIMITS = {"message": 200, "alarm": 64}
+
+
+def _check_limits(row: LanguageRow) -> None:
+    # The round trips measured these limits in Language1 only.
+    if row.kind == "object":
+        limit = _OBJECT_LIMITS.get(row.key.property)
+    else:
+        limit = _KIND_LIMITS[row.kind]
+    if limit is not None:
+        k = row.key
+        owner = f"{k.screen} / {k.name} / {k.property}"
+        check_length(owner, "Language1", row.texts[0], limit, markup=True)
+
+
 def _checked_rows(
     rows: Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow],
     allow_empty_object_text: bool,
+    check_limits: bool,
 ) -> dict[LanguageKey, LanguageRow]:
     unique = _unique_rows(rows)
+    if check_limits:
+        for row in unique.values():
+            _check_limits(row)
     if not allow_empty_object_text:
         for row in unique.values():
             if row.kind == "object" and row.texts[0] == "":
@@ -165,6 +189,7 @@ def format_language_xls(
     rows: Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow],
     *,
     allow_empty_object_text: bool = False,
+    check_limits: bool = True,
 ) -> bytes:
     """Return the bytes of a Language Edit `.xls` file that holds *rows*.
 
@@ -178,12 +203,20 @@ def format_language_xls(
     *allow_empty_object_text* is true. After C-more imported such a row, EA-PGM ended at the
     next Message Database import (go/no-go Q6). Message and alarm rows may be empty.
 
+    A row whose Language1 is longer than C-more imported in a round trip is refused. The
+    limits are 500 characters for an `OffText`, 40 for a `LabelText`, 200 for a message row
+    and 64 for an alarm row. Embedded values are not counted. `OnText`, other properties and
+    Language2 to Language9 are not checked, because no run showed C-more refuse them. Pass
+    *check_limits* False to write such a row anyway.
+
     Raises:
         TypeError: An item is not a `LanguageRow`.
-        ValueError: Two rows share a key, a screen object's row has an empty Language1, or
-            the rows do not fit in an `.xls` file (cell length, row count, file size).
+        ValueError: Two rows share a key, a screen object's row has an empty Language1, a
+            Language1 is past a limit that *check_limits* checks, or the rows do not fit in
+            an `.xls` file (cell length, row count, file size).
     """
-    return build_xls(SHEET, _rows(_checked_rows(rows, allow_empty_object_text).values()))
+    unique = _checked_rows(rows, allow_empty_object_text, check_limits)
+    return build_xls(SHEET, _rows(unique.values()))
 
 
 def write_language_xls(
@@ -191,13 +224,14 @@ def write_language_xls(
     rows: Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow],
     *,
     allow_empty_object_text: bool = False,
+    check_limits: bool = True,
 ) -> int:
     """Write *rows* to a Language Edit `.xls` file at *path*.
 
     The file holds the bytes of `format_language_xls`, which says what is refused. Nothing
     is written if that function raises. Return the number of rows written.
     """
-    unique = _checked_rows(rows, allow_empty_object_text)
+    unique = _checked_rows(rows, allow_empty_object_text, check_limits)
     Path(path).write_bytes(build_xls(SHEET, _rows(unique.values())))
     return len(unique)
 

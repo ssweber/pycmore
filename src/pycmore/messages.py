@@ -20,8 +20,10 @@ from ._common import (
     GREY,
     LANGUAGES,
     MARKER,
+    OPT_OUT,
     check_bool,
     check_int,
+    check_length,
     check_str,
     check_type,
     texts,
@@ -137,8 +139,32 @@ def _marker_row() -> list[Cell]:
     ]
 
 
-def _unique_messages(messages: Mapping[int, Message] | Iterable[Message]) -> dict[int, Message]:
-    return unique_records(messages, Message, lambda message: message.number, "number")
+#: The highest MsgID that C-more imports.
+MAX_NUMBER = 999
+
+#: The longest text that C-more imports, in any language.
+MAX_TEXT = 200
+
+
+def _check_limits(message: Message) -> None:
+    owner = f"Message {message.number}"
+    if message.number > MAX_NUMBER:
+        raise ValueError(
+            f"{owner}: number is {message.number}. C-more refuses a MsgID above {MAX_NUMBER}. "
+            + OPT_OUT
+        )
+    for column, text in enumerate(message.texts, 1):
+        check_length(owner, f"String{column}", text, MAX_TEXT, markup=True)
+
+
+def _unique_messages(
+    messages: Mapping[int, Message] | Iterable[Message], check_limits: bool = False
+) -> dict[int, Message]:
+    unique = unique_records(messages, Message, lambda message: message.number, "number")
+    if check_limits:
+        for message in unique.values():
+            _check_limits(message)
+    return unique
 
 
 def _rows(messages: Iterable[Message]) -> list[list[Cell]]:
@@ -151,7 +177,9 @@ def _rows(messages: Iterable[Message]) -> list[list[Cell]]:
     return [list(_HEADER), _marker_row(), *[_message_row(m) for m in messages]]
 
 
-def format_messages_xls(messages: Mapping[int, Message] | Iterable[Message]) -> bytes:
+def format_messages_xls(
+    messages: Mapping[int, Message] | Iterable[Message], *, check_limits: bool = True
+) -> bytes:
     """Return the bytes of a Message Database `.xls` file that holds *messages*.
 
     *messages* is the dict that `read_messages_xls` returns, or any iterable of `Message`
@@ -160,23 +188,34 @@ def format_messages_xls(messages: Mapping[int, Message] | Iterable[Message]) -> 
     cells, as in C-more's export. C-more's Import, Message Database reads the file with "My
     file contains a Header Row" on.
 
+    A message that C-more refused to import in a round trip is refused: a number above 999,
+    and a text longer than 200 characters in any language. Embedded values are not counted,
+    because C-more counts the text after it expands them. Pass *check_limits* False to
+    write such a message anyway. The Numeric digit limits depend on the tag's data type and
+    are not checked.
+
     Raises:
         TypeError: An item is not a `Message`.
-        ValueError: Two messages share a number, or the rows do not fit in an `.xls` file
-            (cell length, row count, file size).
+        ValueError: Two messages share a number, a message is past a limit that
+            *check_limits* checks, or the rows do not fit in an `.xls` file (cell length, row
+            count, file size). A limit's message names the message.
     """
-    return build_xls(SHEET, _rows(_unique_messages(messages).values()))
+    return build_xls(SHEET, _rows(_unique_messages(messages, check_limits).values()))
 
 
 def write_messages_xls(
-    path: str | Path, messages: Mapping[int, Message] | Iterable[Message]
+    path: str | Path,
+    messages: Mapping[int, Message] | Iterable[Message],
+    *,
+    check_limits: bool = True,
 ) -> int:
     """Write *messages* to a Message Database `.xls` file at *path*.
 
-    The file holds the bytes of `format_messages_xls`. Nothing is written if that function
-    raises. Return the number of messages written.
+    The file holds the bytes of `format_messages_xls`, which says what *check_limits*
+    refuses. Nothing is written if that function raises. Return the number of messages
+    written.
     """
-    unique = _unique_messages(messages)
+    unique = _unique_messages(messages, check_limits)
     Path(path).write_bytes(build_xls(SHEET, _rows(unique.values())))
     return len(unique)
 

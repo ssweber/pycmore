@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import Any, TypeVar
@@ -49,6 +50,32 @@ def texts(value: object, owner: str) -> tuple[str, ...]:
         if not isinstance(text, str):
             raise TypeError(f"{owner}, language {number} is {text!r}. Pass a string.")
     return result + ("",) * (LANGUAGES - len(result))
+
+
+#: The end of each limit error. It tells the caller how to write the value anyway.
+OPT_OUT = "Pass check_limits=False to write it anyway."
+
+#: A complete embedded value in a message or Language Edit text.
+_EMBEDDED = re.compile(r"<!<.*?!>", re.DOTALL)
+
+
+def check_length(owner: str, name: str, text: str, limit: int, *, markup: bool = False) -> None:
+    """Raise `ValueError` if *text* has more than *limit* characters.
+
+    The message names *owner*, the field *name*, the length of *text* and *limit*.
+
+    If *markup* is true, each complete embedded value (`<!<` to `!>`) is removed before the
+    count. C-more counts the text after it expands an embedded value, so the writer cannot
+    know the full length and checks only the text outside the markup. An unclosed `<!<` is
+    plain text and is counted.
+    """
+    counted = _EMBEDDED.sub("", text) if markup else text
+    if len(counted) > limit:
+        where = " outside its embedded values" if counted != text else ""
+        raise ValueError(
+            f"{owner}: {name} has {len(counted)} characters{where}. C-more refuses more than "
+            f"{limit}. " + OPT_OUT
+        )
 
 
 def check_int(owner: str, name: str, value: object) -> None:
