@@ -267,6 +267,8 @@ class Desktop(ABC):
     def press(self, hwnd: int, timeout: float = 5.0) -> Pressed:
         """Send BM_CLICK to *hwnd*, wait up to *timeout* seconds, and read its state back.
 
+        ``Win32Desktop`` waits 30 seconds at most, whatever *timeout* is.
+
         This is the only way the runner presses a control. Before it sends anything, it raises
         PressRefusedError in these cases:
 
@@ -1202,7 +1204,9 @@ class Win32Desktop(Desktop):
         return self._send(hwnd, BM_CLICK, timeout_ms=timeout_ms) is not None
 
     def launched(self) -> set[int]:
-        return set(self._launched)
+        # Only processes that still run. The open handle keeps Windows from reusing a pid,
+        # but a process that has ended owns no window to accept.
+        return {pid for pid in self._launched if self.alive(pid)}
 
     def window_pid(self, hwnd: int) -> int | None:
         u = self._api.user32
