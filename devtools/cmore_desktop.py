@@ -1056,17 +1056,19 @@ class Win32Desktop(Desktop):
         try:
             if self._job is not None:
                 k.TerminateJobObject(self._job, 1)
-                end = time.monotonic() + _SHUTDOWN_TIMEOUT
-                while (survivors := self._job_processes()) and time.monotonic() < end:
-                    time.sleep(0.1)
-                k.CloseHandle(self._job)
-                self._job = None
+            end = time.monotonic() + _SHUTDOWN_TIMEOUT
             for pid, handle in list(self._processes.items()):
-                if k.WaitForSingleObject(handle, 0) == WAIT_OBJECT_0:
+                left_ms = max(0, int((end - time.monotonic()) * 1000))
+                if k.WaitForSingleObject(handle, left_ms) == WAIT_OBJECT_0:
                     k.CloseHandle(handle)
                     del self._processes[pid]
-                else:
-                    survivors = survivors or 1
+            # The job also holds the child processes, such as WebView2's.
+            while (survivors := self._job_processes()) and time.monotonic() < end:
+                time.sleep(0.1)
+            survivors = max(survivors, len(self._processes))
+            if self._job is not None:
+                k.CloseHandle(self._job)
+                self._job = None
         finally:
             try:
                 self._thread.submit(self._leave_desktop).result()

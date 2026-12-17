@@ -371,7 +371,10 @@ def test_smoke_launches_ea_pgm_hidden_dumps_it_and_ends_it(tmp_path: Path) -> No
             lambda w: w.title == "C-more HMI (Ver9.03)" and w.cls != "#32770",
             timeout=90,
         )
-        start = cd.wait_window(desktop, pid, lambda w: w.title == "Start a Project", timeout=60)
+        # Its title is "Start a Project : Version 9.03 ".
+        start = cd.wait_window(
+            desktop, pid, lambda w: w.title.startswith("Start a Project"), timeout=60
+        )
         assert _windows_on_this_desktop(pid) == []
 
         path = cd.dump(desktop, pid, tmp_path, "startup")
@@ -379,9 +382,18 @@ def test_smoke_launches_ea_pgm_hidden_dumps_it_and_ends_it(tmp_path: Path) -> No
         assert main.hwnd in [w["hwnd"] for w in data["windows"]]
         assert all(w["png"] for w in data["windows"])
 
-        # Start a Project's Cancel closes the dialog and leaves EA-PGM with no project.
-        [cancel] = [c for c in desktop.controls(start.hwnd) if c.text == "Cancel" and c.visible]
+        controls = desktop.controls(start.hwnd)
+        # Start a Project disables OK until you choose a panel type.
+        [ok] = [c for c in controls if c.text == "OK" and c.id == 1 and c.visible]
+        state = desktop.accessible(ok.hwnd)
+        assert state is not None and state.unavailable
+        with pytest.raises(cd.PressRefusedError, match="unavailable"):
+            desktop.press(ok.hwnd)
+
+        # Cancel closes the dialog and leaves EA-PGM with no project.
+        [cancel] = [c for c in controls if c.text == "Cancel" and c.visible]
         pressed = desktop.press(cancel.hwnd)
+        assert pressed.before.name == "Cancel"
         assert not pressed.before.unavailable
         assert not pressed.before.invisible
         cd.wait_window(desktop, pid, lambda w: w.hwnd == main.hwnd, timeout=5)
