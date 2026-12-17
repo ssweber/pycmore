@@ -17,6 +17,8 @@ which cells C-more changed. A blank cell is "".
   cells that `CELLS` sets. A cell holds a single space, or a text with a space at each end.
 - q6_blank_l1_message.xls: message 8 only, with all nine languages as exported, except
   Language2 and a blank Language1.
+- q6_only_l2_message.xls and q6_only_l2_others.xls: the rows of q6_blank_l1.xls, split into
+  message 8 and the other two rows. Every language but Language2 is blank.
 """
 
 from pathlib import Path
@@ -73,6 +75,19 @@ CASES = {
         "q6_blank_l1_message.xls",
         "all",
         [LanguageKey(MESSAGE, "8", "Text")],
+    ),
+    "only_l2_message": (
+        "q6_only_l2_message.xls",
+        "none",
+        [LanguageKey(MESSAGE, "8", "Text")],
+    ),
+    "only_l2_others": (
+        "q6_only_l2_others.xls",
+        "none",
+        [
+            LanguageKey(ALARM, "4", "Text"),
+            LanguageKey(SCREEN, "PB_Pump", "OffText"),
+        ],
     ),
 }
 
