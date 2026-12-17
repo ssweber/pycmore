@@ -85,7 +85,8 @@ EXPECTED: dict[str, object] = {
     ),
     "format_events_xls": "(events: 'Mapping[int, Event] | Iterable[Event]') -> 'bytes'",
     "format_language_xls": (
-        "(rows: 'Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow]') -> 'bytes'"
+        "(rows: 'Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow]', *, "
+        "allow_empty_object_text: 'bool' = False) -> 'bytes'"
     ),
     "format_messages_xls": "(messages: 'Mapping[int, Message] | Iterable[Message]') -> 'bytes'",
     "format_tags_csv": "(tags: 'Mapping[str, Tag] | Iterable[Tag]') -> 'str'",
@@ -111,7 +112,7 @@ EXPECTED: dict[str, object] = {
     ),
     "write_language_xls": (
         "(path: 'str | Path', rows: 'Mapping[LanguageKey, LanguageRow] | "
-        "Iterable[LanguageRow]') -> 'int'"
+        "Iterable[LanguageRow]', *, allow_empty_object_text: 'bool' = False) -> 'int'"
     ),
     "write_messages_xls": (
         "(path: 'str | Path', messages: 'Mapping[int, Message] | Iterable[Message]') -> 'int'"

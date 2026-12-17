@@ -126,6 +126,24 @@ def _unique_rows(
     return unique_records(rows, LanguageRow, lambda row: row.key, "key")
 
 
+def _checked_rows(
+    rows: Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow],
+    allow_empty_object_text: bool,
+) -> dict[LanguageKey, LanguageRow]:
+    unique = _unique_rows(rows)
+    if not allow_empty_object_text:
+        for row in unique.values():
+            if row.kind == "object" and row.texts[0] == "":
+                k = row.key
+                raise ValueError(
+                    f"{k.screen} / {k.name} / {k.property} has an empty Language1. After "
+                    "C-more imported an empty Language1 for a screen object, EA-PGM ended at "
+                    "the next Message Database import (go/no-go Q6). Pass "
+                    "allow_empty_object_text=True to write it anyway."
+                )
+    return unique
+
+
 def _rows(rows: Iterable[LanguageRow]) -> list[list[str]]:
     """Return the sheet rows of a Language Edit file that holds *rows*.
 
@@ -145,6 +163,8 @@ def _rows(rows: Iterable[LanguageRow]) -> list[list[str]]:
 
 def format_language_xls(
     rows: Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow],
+    *,
+    allow_empty_object_text: bool = False,
 ) -> bytes:
     """Return the bytes of a Language Edit `.xls` file that holds *rows*.
 
@@ -154,24 +174,30 @@ def format_language_xls(
     with "My file contains a Header Row" on. What C-more does with a row whose key names
     nothing in the project is not known yet.
 
+    A screen object's row with an empty Language1 is refused unless
+    *allow_empty_object_text* is true. After C-more imported such a row, EA-PGM ended at the
+    next Message Database import (go/no-go Q6). Message and alarm rows may be empty.
+
     Raises:
         TypeError: An item is not a `LanguageRow`.
-        ValueError: Two rows share a key, or the rows do not fit in an `.xls` file (cell
-            length, row count, file size).
+        ValueError: Two rows share a key, a screen object's row has an empty Language1, or
+            the rows do not fit in an `.xls` file (cell length, row count, file size).
     """
-    return build_xls(SHEET, _rows(_unique_rows(rows).values()))
+    return build_xls(SHEET, _rows(_checked_rows(rows, allow_empty_object_text).values()))
 
 
 def write_language_xls(
     path: str | Path,
     rows: Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow],
+    *,
+    allow_empty_object_text: bool = False,
 ) -> int:
     """Write *rows* to a Language Edit `.xls` file at *path*.
 
-    The file holds the bytes of `format_language_xls`. Nothing is written if that function
-    raises. Return the number of rows written.
+    The file holds the bytes of `format_language_xls`, which says what is refused. Nothing
+    is written if that function raises. Return the number of rows written.
     """
-    unique = _unique_rows(rows)
+    unique = _checked_rows(rows, allow_empty_object_text)
     Path(path).write_bytes(build_xls(SHEET, _rows(unique.values())))
     return len(unique)
 

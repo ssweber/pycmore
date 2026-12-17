@@ -20,6 +20,7 @@ def candidate_text() -> list[LanguageRow]:
     return [
         _row(ALARM_SCREEN, "1", "Text", 'Fault, "A"', "St\u00f6rung \u00fcberm\u00e4\u00dfig"),
         _row(ALARM_SCREEN, "3", "Text", "Only Language 1"),
+        _row(ALARM_SCREEN, "4", "Text", "", "Nur Sprache 2"),
         _row(MESSAGE_SCREEN, "5", "Text", 'Speed: <!<Numeric> (Tag Name="Speed SP")!> rpm', "Dreh"),
         _row(
             MESSAGE_SCREEN,
@@ -31,7 +32,8 @@ def candidate_text() -> list[LanguageRow]:
             "\u05e9\u05dc\u05d5\u05dd",
         ),
         _row("Screen 1", "PB_Pump", "OnText", 'On, "quoted"', "Ein", "Marche", "Encendido", cjk),
-        _row("Screen 1", "PB_Pump", "OffText", "", "Aus"),
+        # Language1 is set: an empty object Language1 made EA-PGM end (go/no-go Q6).
+        _row("Screen 1", "PB_Pump", "OffText", "Off", "Aus"),
         _row(
             "Screen 1", "PB_Pump", "LabelText", "  padded  ", "x", "y", "z", "w", "v", "u", "t", "s"
         ),

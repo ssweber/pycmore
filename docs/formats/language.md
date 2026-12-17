@@ -56,10 +56,11 @@ them.
 
 Do not import an empty Language1 for a screen object's text. After the one such import tested
 (`PB_Pump` OffText), EA-PGM ended, or its Open dialog went away, when the next step imported
-into the Message Database. This happened in six runs out of six. An empty Language1 for the
-one message and the one alarm that the runs tested did not lead to this. An empty Language1
-for a message empties its String1 in the Message Database. A cell that holds one space stores
-one space.
+into the Message Database. This happened in six runs out of six. So `write_language_xls` and
+`format_language_xls` refuse a screen object's row with an empty Language1, unless you pass
+`allow_empty_object_text=True`. An empty Language1 for the one message and the one alarm that
+the runs tested did not lead to this. An empty Language1 for a message empties its String1 in
+the Message Database. A cell that holds one space stores one space.
 go/no-go Q6 in `tests/fixtures/cmore/v9.03/go-no-go/README.md` records these runs.
 
 ## File
