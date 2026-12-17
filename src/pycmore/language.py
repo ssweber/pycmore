@@ -7,8 +7,11 @@ text in the nine languages:
 - A screen object's property: Key1 is the screen's name, Key2 the object's name and Key3 the
   property (`OnText`, `OffText`, `LabelText`).
 - A message: Key1 is `<Message>`, Key2 the message number and Key3 `Text`.
-- The text of an alarm event: Key1 is `<AlarmActionAlarm>`, Key2 the event number and Key3
-  `Text`.
+- The text of an Alarm action: Key1 is `<AlarmActionAlarm>` and Key3 `Text`. Key2 is not
+  the event number. It is the number of the Alarm action, which C-more counts from 1 over
+  the project.
+- The title or text of a Message Box action: Key1 is `<AlarmActionMsgBox>`, Key2 the number
+  of the Message Box action, counted in the same way, and Key3 `Title` or `Text`.
 
 C-more matches an imported row to its text by Key1, Key2 and Key3. It ignores Key4 and the
 order of the rows. See `docs/formats/language.md` for the observations behind these rules.
@@ -60,9 +63,11 @@ _COLUMNS = len(_HEADER)
 class LanguageKey:
     """What C-more matches an imported row by: Key1, Key2 and Key3.
 
-    `screen` is Key1. It is the screen's name, `<Message>` or `<AlarmActionAlarm>`. When two
-    screens share a name, C-more writes `1:Main Panel` and `2:Main Panel`, and `screen` holds
-    that text as it is. `name` is Key2, the object's name or the message or event number.
+    `screen` is Key1. It is the screen's name, `<Message>`, `<AlarmActionAlarm>` or
+    `<AlarmActionMsgBox>`. When two screens share a name, C-more writes `1:Main Panel` and
+    `2:Main Panel`, and `screen` holds that text as it is. `name` is Key2: the object's
+    name, the message number, or the number of an Alarm or Message Box action. C-more counts
+    those actions from 1 over the project, so an alarm's number is not its event number.
     `property` is Key3.
 
     Raises:

@@ -1,0 +1,531 @@
+{
+ "command": "pipeline",
+ "status": "failed",
+ "verdict": null,
+ "refusal": [],
+ "error": "UnexpectedWindowError: 'Export Event Manager Database' has no option 'Simple (Alarm Only)' that MSAA can read. The run stopped. The windows are in record/01_imported_events-simple_no_option.json in --out.",
+ "started": "2026-12-17T17:20:03",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "7bb248ec3c5d7bcaae504952b19d247c51fbb448",
+  "dirty": false
+ },
+ "options": {
+  "save_as": "pipeline.cmpv",
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "copy": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "imports": [
+  {
+   "kind": "tags",
+   "source": "tags.csv",
+   "file": "import1_tags.csv",
+   "sha256": "d1bea76b805eea917dcdf21edef0201f3ac1230b6d6d3766479f9446bd69b5bf",
+   "options": {
+    "My file contains a Header Row": true,
+    "Overwrite Existing Tags": false
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  },
+  {
+   "kind": "events-simple",
+   "source": "events_simple.xls",
+   "file": "import2_events-simple.xls",
+   "sha256": "4dedc1ff5ddd0812b2ccdfd26b932b204895a9f7cd48981a4fa95692420bae9c",
+   "options": {
+    "Simple(Alarm)": true,
+    "Overwrite Existing Event Manager": false
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  },
+  {
+   "kind": "events-all",
+   "source": "events_all.xls",
+   "file": "import3_events-all.xls",
+   "sha256": "156d5a4d61a3e4492cec7a30f81f0e62cfa6c7f6d662b41305f98e870a3cd10a",
+   "options": {
+    "All": true,
+    "Overwrite Existing Event Manager": false
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  },
+  {
+   "kind": "messages",
+   "source": "messages.xls",
+   "file": "import4_messages.xls",
+   "sha256": "bf0314b8b9c7de8e05543143f6893010b2690ad6fe510c517ce3f22156ca0f49",
+   "options": {
+    "My file contains a Header Row": true,
+    "Overwrite existing messages": false
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  },
+  {
+   "kind": "language",
+   "source": "language_offtext.xls",
+   "file": "import5_language.xls",
+   "sha256": "e7423b86ecfeb7a0694dd097e5598f553ed78278b56dfff9bc3fb727ab20bf9f",
+   "options": {
+    "My file contains a Header Row": true
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  }
+ ],
+ "expect": [
+  {
+   "kind": "tags",
+   "file": "expect_tags.csv",
+   "sha256": "d1bea76b805eea917dcdf21edef0201f3ac1230b6d6d3766479f9446bd69b5bf"
+  },
+  {
+   "kind": "events-simple",
+   "file": "expect_events_simple.xls",
+   "sha256": "bbab3c71b8a508c44ee95cd17db246c792c41ea1b883f1296ac144cab8305700"
+  },
+  {
+   "kind": "events-all",
+   "file": "expect_events_all.xls",
+   "sha256": "9d6ac307b93aa5bccf3531b80c4f397c1bba5dce321e3fb62924fdbcc5c2443d"
+  },
+  {
+   "kind": "messages",
+   "file": "expect_messages.xls",
+   "sha256": "bb6768449595eb4b754469198a41e6260248f6c43927c50270f9ae0c269936f0"
+  },
+  {
+   "kind": "language",
+   "file": "expect_language.xls",
+   "sha256": "b0e51ea2ad4be7828ba84035fa40456b8672b6729f84d3269ae6735a4f9d6dc2"
+  }
+ ],
+ "saved_as": null,
+ "exports": {},
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "start_tags",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_tags",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "choice": "CSV",
+   "before": "XLS",
+   "answered": true
+  },
+  {
+   "step": "start_tags",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_tags",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_tags",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_events-simple",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_events-simple",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_events-simple",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_events-simple",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_events-all",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_events-all",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "All",
+   "msaa_name": "All"
+  },
+  {
+   "step": "start_events-all",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_events-all",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_events-all",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_messages",
+   "window": "Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_messages",
+   "window": "Export Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_messages",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_messages",
+   "window": "Message Database",
+   "prompt": "Message Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_language",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_language",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import1",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import1",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "choice": "C-more (Default)",
+   "before": "C-more (Default)",
+   "answered": true
+  },
+  {
+   "step": "import1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "choice": "-Default-",
+   "before": "-Default-",
+   "answered": true
+  },
+  {
+   "step": "import1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import1",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import1",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import2",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import2",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import2",
+   "window": "Import Event Manager Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import2",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import2",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import3",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import3",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import3",
+   "window": "Import Event Manager Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import3",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import3",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import4",
+   "window": "Message Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import4",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import4",
+   "window": "Import Message Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import4",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import4",
+   "window": "Message Database",
+   "prompt": "Message Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import5",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import5",
+   "window": "Import Language Edit",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import5",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "imported_tags",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "imported_tags",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "choice": "CSV",
+   "before": "XLS",
+   "answered": true
+  },
+  {
+   "step": "imported_tags",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "imported_tags",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "imported_tags",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "imported_events-simple",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  }
+ ],
+ "dumps": [
+  "record/01_imported_events-simple_no_option.json"
+ ],
+ "traceback": "Traceback (most recent call last):\n  File \"~\\Documents\\GitHub\\pycmore-wt\\pipeline\\devtools\\cmore_runner.py\", line 1650, in pipeline\n    export_all(session, \"imported\")\n    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^\n  File \"~\\Documents\\GitHub\\pycmore-wt\\pipeline\\devtools\\cmore_runner.py\", line 1606, in export_all\n    exports[name][stage] = export_kind(s, f\"{stage}_{name}\", KINDS[name], f\"{stage}_{name}\")\n                           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~\\Documents\\GitHub\\pycmore-wt\\pipeline\\devtools\\cmore_runner.py\", line 1263, in export_kind\n    s.set_check(step, dialog, text, want)\n    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~\\Documents\\GitHub\\pycmore-wt\\pipeline\\devtools\\cmore_runner.py\", line 479, in set_check\n    raise self._fail(\n    ...<3 lines>...\n    )\nUnexpectedWindowError: 'Export Event Manager Database' has no option 'Simple (Alarm Only)' that MSAA can read. The run stopped. The windows are in record/01_imported_events-simple_no_option.json in --out.\n",
+ "seconds": 124.6
+}

@@ -630,6 +630,33 @@ def test_session_starts_nothing_while_the_lock_is_held(tmp_path: Path) -> None:
     assert path.read_text(encoding="utf-8") == "other run\n"
 
 
+def test_sessions_under_a_held_lock_neither_take_nor_free_it(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    fakes = [FakeDesktop(), FakeDesktop()]
+    with cd.CmoreLock(path, "tester") as held:
+        line = path.read_text(encoding="utf-8")
+        for fake in fakes:
+            with cd.cmore_session("other", exe=EXE, desktop_factory=lambda f=fake: f, held=held):
+                assert path.read_text(encoding="utf-8") == line
+            assert fake.shutdowns == 1
+            assert path.read_text(encoding="utf-8") == line
+    assert not path.exists()
+
+
+def test_a_session_refuses_a_held_lock_that_is_not_acquired(tmp_path: Path) -> None:
+    lock = cd.CmoreLock(tmp_path / "cmore.lock", "tester")
+    made: list[FakeDesktop] = []
+
+    def factory() -> FakeDesktop:
+        made.append(FakeDesktop())
+        return made[-1]
+
+    with pytest.raises(ValueError, match="not acquired"):
+        with cd.cmore_session("tester", exe=EXE, desktop_factory=factory, held=lock):
+            pytest.fail("the session started")
+    assert made == []
+
+
 # ---------------------------------------------------------------- waiting and dumping
 
 

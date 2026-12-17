@@ -43,7 +43,7 @@ import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from ctypes import wintypes
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -647,6 +647,11 @@ class CmoreLock:
         except FileNotFoundError:
             pass
 
+    @property
+    def held(self) -> bool:
+        """Whether this object has acquired the lock and not released it."""
+        return self._held
+
     def __enter__(self) -> CmoreLock:
         self.acquire()
         return self
@@ -662,6 +667,7 @@ def cmore_session(
     lock_path: Path | None = None,
     exe: Path = EA_PGM,
     desktop_factory: Callable[[], Desktop] | None = None,
+    held: CmoreLock | None = None,
 ) -> Generator[tuple[Desktop, int]]:
     """Take the C-more lock, launch *exe* on a hidden desktop, and yield the desktop and pid.
 
@@ -669,9 +675,19 @@ def cmore_session(
     also by an exception, the session ends every process that it launched and then frees the
     lock. It raises LockHeldError if another run holds the lock, and CmoreRunningError if an
     EA-PGM already runs on this machine. In both cases nothing starts.
+
+    Pass *held* to run more than one session under one lock. *held* is a ``CmoreLock`` that
+    the caller has acquired. The session then neither takes the lock nor frees it, and
+    *owner* and *lock_path* are not used.
     """
     factory = desktop_factory if desktop_factory is not None else Win32Desktop
-    with CmoreLock(lock_path if lock_path is not None else default_lock_path(), owner):
+    if held is not None:
+        if not held.held:
+            raise ValueError("cmore_session: the lock passed as held is not acquired.")
+        lock: AbstractContextManager[object] = nullcontext()
+    else:
+        lock = CmoreLock(lock_path if lock_path is not None else default_lock_path(), owner)
+    with lock:
         desktop = factory()
         try:
             running = desktop.cmore_processes()
