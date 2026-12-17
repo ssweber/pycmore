@@ -1,6 +1,6 @@
 # Go/no-go evidence (issue #4)
 
-Each test ran on a copy of a project, never on `fixture.cmpv`, `fixture_before.cmpv` or a base project. The import dialogs reported "Import Completed." in every test, and C-more showed no import log.
+Each test ran on a copy of a project, never on `fixture.cmpv`, `fixture_before.cmpv` or a base project. The import dialogs reported "Import Completed." in every test, and C-more showed no import log. Six Q6 runs stopped before their second import, and the Q6 section says where.
 
 Q1 and Q3 ran on copies of the fixture project as it was before issue #20 changed it. That project is `fixture_before.cmpv`, and its exports are the `*_before` files here. They were the fixture files when Q1 and Q3 ran, and they were moved here unchanged when the fixture was exported again.
 
@@ -12,6 +12,8 @@ Inputs, which C-more did not write:
 - `q4_make_imports.py`, and the three `q4_import_*.xls` files, which it writes with `pycmore._xls`.
 - `q5_make_imports.py`, and `q5_messages_numbers.xls` and `q5_messages_text.xls`, which it writes with `pycmore._xls`.
 - `q5_message_import.py`, which drives C-more for Q5, and the `result.json` and `import_completed.png` files that it wrote in `q5/numbers/` and `q5/text/`.
+- `q6_make_imports.py`, and the ten `q6_*.xls` files, which it writes with `pycmore.write_language_xls`.
+- The `result.json` files in `q6/`, which `devtools/cmore_runner.py roundtrip` wrote.
 
 C-more wrote every other file here.
 
@@ -147,3 +149,124 @@ What C-more did, for both files:
 Answer: yes. C-more 9.03 imports a Message Database file from `write_xls` and gives back the same rows. It accepts a number or a flag written either as a number or boolean cell, or as text.
 
 Not tested: a column that mixes text and number cells. Jet's Excel driver chooses a column's type from the first rows, as many as its `TypeGuessRows` setting names (8 by default). Without `IMEX=1` in the connection string, it reads a cell of another type as empty. The connection string that `docs/prd.md` quotes for C-more, `Excel 8.0;HDR=No`, has no `IMEX`. No run has checked what C-more does with such a column. Message text that holds only digits, such as `123`, was not tested either.
+
+## Q6: which Language Edit cells does an import change?
+
+Can you import a file that changes one language's text on many rows and leaves the rest of the project alone? Q6 asks three things:
+
+1. A file holds only some of the project's rows. Do the rows that it leaves out stay as they were?
+2. A row sets Language2 and leaves the other language cells blank. Does C-more keep the other languages' text or clear it? Above all, what happens to a blank Language1?
+3. Does a blank cell act the same in a row whose texts were already blank?
+
+### The files and the runs
+
+`q6_make_imports.py` reads `../fixture_language.XLS`, the Language Edit export of `../fixture.cmpv`, with `pycmore.read_language_xls`. It writes each import file with `pycmore.write_language_xls`. A file holds only the rows that its case names. Each row sets Language2 to a text that names the case and the row, such as `Q6 partial 8 Text`. A blank cell is "". The writer numbers Key4 from 1, so Key4 differs from the project's, and Q4 showed that C-more ignores it.
+
+`devtools/cmore_runner.py roundtrip language FILE --project ../fixture.cmpv` ran each file on its own copy of the project. The runner exported Language Edit to `before.XLS`, imported the file with "My file contains a Header Row" on, and exported again to `after.XLS`. `q6/<case>/` holds the two exports and the runner's `result.json`. Every import ended with "Import Completed." and no import log. Every `before.XLS` holds the same rows as `../fixture_language.XLS`.
+
+The runner's verdict is `mismatch` in every case, and Key4 is the only cause. In each `after.XLS`, every row of the file holds the file's nine texts, and its Key4 is the project's number.
+
+### What changed
+
+Each table lists every cell that differs between `before.XLS` and `after.XLS`. No other cell changed.
+
+`q6_partial.xls` holds three rows. Each has all nine languages as exported, except Language2. The file leaves out the other 14 rows.
+
+| Row | Cell | Before | After |
+| --- | --- | --- | --- |
+| `<AlarmActionAlarm>` / 2 / Text | Language2 | `Drehzahl außerhalb` | `Q6 partial 2 Text` |
+| `<Message>` / 8 / Text | Language2 | `Füllstand niedrig, "Ventil" prüfen` | `Q6 partial 8 Text` |
+| Screen 1 / PB_Fan / OffText | Language2 | `Off` | `Q6 partial PB_Fan OffText` |
+
+`q6_blank_others.xls` holds four rows. Each has Language1 as exported, Language2 set, and Language3 to Language9 blank.
+
+| Row | Cell | Before | After |
+| --- | --- | --- | --- |
+| `<AlarmActionAlarm>` / 1 / Text | Language2 | `Pumpenstörung` | `Q6 blank_others 1 Text` |
+| `<AlarmActionAlarm>` / 3 / Text | Language2 | empty | `Q6 blank_others 3 Text` |
+| `<Message>` / 8 / Text | Language2 | `Füllstand niedrig, "Ventil" prüfen` | `Q6 blank_others 8 Text` |
+| `<Message>` / 8 / Text | Language3 to Language9 | `Niveau bas, vérifier la vanne` to `Niski poziom, sprawdź zawór` | empty |
+| Screen 1 / PB_Pump / OnText | Language2 | `On` | `Q6 blank_others PB_Pump OnText` |
+| Screen 1 / PB_Pump / OnText | Language3 to Language9 | `On` | empty |
+
+Alarms 1 and 3 had no text in Language3 to Language9 before the import, and they have none after it.
+
+`q6_blank_l1.xls` holds three rows. In each, every language but Language2 is blank.
+
+| Row | Cell | Before | After |
+| --- | --- | --- | --- |
+| `<AlarmActionAlarm>` / 4 / Text | Language1 | `Count inside window` | empty |
+| `<AlarmActionAlarm>` / 4 / Text | Language2 | `Zählerstand im Fenster` | `Q6 blank_l1 4 Text` |
+| `<AlarmActionAlarm>` / 4 / Text | Language3 to Language9 | `Compteur dans la fenêtre` to `Licznik w oknie` | empty |
+| `<Message>` / 8 / Text | Language1 | `Tank level low, check valve` | empty |
+| `<Message>` / 8 / Text | Language2 | `Füllstand niedrig, "Ventil" prüfen` | `Q6 blank_l1 8 Text` |
+| `<Message>` / 8 / Text | Language3 to Language9 | `Niveau bas, vérifier la vanne` to `Niski poziom, sprawdź zawór` | empty |
+| Screen 1 / PB_Pump / OffText | Language1 | `Pump Off` | empty |
+| Screen 1 / PB_Pump / OffText | Language2 | `Off` | `Q6 blank_l1 PB_Pump OffText` |
+| Screen 1 / PB_Pump / OffText | Language3 to Language9 | `Off` | empty |
+
+`q6_blank_l1_message.xls` holds message 8 only, with Language1 blank, Language2 set, and Language3 to Language9 as exported.
+
+| Row | Cell | Before | After |
+| --- | --- | --- | --- |
+| `<Message>` / 8 / Text | Language1 | `Tank level low, check valve` | empty |
+| `<Message>` / 8 / Text | Language2 | `Füllstand niedrig, "Ventil" prüfen` | `Q6 blank_l1_message 8 Text` |
+
+`q6_space.xls` holds three rows. Each has all nine languages as exported, except Language2 and the cells below.
+
+| Row | Cell | Before | After |
+| --- | --- | --- | --- |
+| `<Message>` / 8 / Text | Language2 | `Füllstand niedrig, "Ventil" prüfen` | `Q6 space 8 Text` |
+| `<Message>` / 8 / Text | Language3 | `Niveau bas, vérifier la vanne` | one space |
+| Screen 1 / PB_Fan / OnText | Language1 | `Fan Run` | one space |
+| Screen 1 / PB_Fan / OnText | Language2 | `On` | `Q6 space PB_Fan OnText` |
+| Screen 1 / Lamp_Run / OnText | Language2 | `On` | `Q6 space Lamp_Run OnText` with one space before it and one after it |
+
+C-more stored each space as the file holds it. It did not trim the text, and it did not empty a cell that holds one space.
+
+### A blank Language1 in the rest of the project
+
+Q3 showed that a Language1 change reaches the Message Database. To see what a blank Language1 does, the runner ran `roundtrip messages q5_messages_numbers.xls --pre language FILE --project ../fixture.cmpv`, each on a new copy of the project. It imported FILE as Language Edit, exported the Message Database to `before.XLS`, imported `q5_messages_numbers.xls`, which adds messages 20, 21 and 22, and exported again to `after.XLS`. `q6/messages/<FILE's case>/` holds what each run wrote, and `q6/messages/none/` holds a run with no `--pre` file. Every Language Edit import ended with "Import Completed." and no import log.
+
+The `q6_only_l2_*.xls` files hold the rows of `q6_blank_l1.xls`, split up. In each row, every language but Language2 is blank. `q6_blank_l1_object.xls` holds `Screen 1 / PB_Pump / OffText` with Language1 blank, Language2 set and Language3 to Language9 as exported.
+
+| `--pre` file | Rows with a blank Language1 | Runs | Result |
+| --- | --- | --- | --- |
+| none | none | 1 | accepted |
+| `q6_partial.xls` | none | 1 | accepted |
+| `q6_blank_others.xls` | none | 1 | accepted |
+| `q6_space.xls` | none (`PB_Fan` OnText holds one space) | 1 | accepted |
+| `q6_blank_l1_message.xls` | message 8 | 1 | accepted |
+| `q6_only_l2_message.xls` | message 8 | 1 | accepted |
+| `q6_only_l2_alarm.xls` | alarm 4 | 1 | accepted |
+| `q6_blank_l1.xls` | alarm 4, message 8, `PB_Pump` OffText | 2 | failed |
+| `q6_only_l2_others.xls` | alarm 4, `PB_Pump` OffText | 1 | failed |
+| `q6_only_l2_object.xls` | `PB_Pump` OffText | 2 | failed |
+| `q6_blank_l1_object.xls` | `PB_Pump` OffText | 1 | failed |
+
+What the runs show:
+
+- After a blank Language1 for message 8, `before.XLS` holds message 8 with an empty String1. A blank Language1 reaches the Message Database.
+- Every run whose `--pre` file left `PB_Pump` OffText with a blank Language1 failed. Every other run was accepted.
+- Each failed run stopped after the runner pressed Import in the Message Database window and before the import dialog opened. In four runs EA-PGM's process ended: in three before the Open dialog appeared, and in one after the runner pressed Open. In the other two runs, the Open dialog's file name box was gone when the runner went to type into it; the runs do not show whether EA-PGM had also ended. The runner saw no error box in any of the six. `result.json` holds `status: failed` and the error.
+- The `roundtrip language` run of `q6_blank_l1.xls` set the same blank Language1 on `PB_Pump` OffText, then exported Language Edit and closed the project without an error. No file dialog opened after its import.
+
+### Answers
+
+1. Yes. A row that the file leaves out keeps every cell as it was.
+2. C-more clears it. An import replaces all nine texts of each row in the file with the file's texts. A blank cell empties that language, Language1 too. A blank Language1 also empties a message's String1 in the Message Database.
+3. Yes. A blank cell over a text that was already empty leaves it empty. A blank cell does not keep a text in any row.
+
+A cell that holds one space stores one space, and C-more keeps spaces at either end of a text.
+
+So a file can hold only the rows that you change, but each of those rows must hold all nine texts. To change one language, read the export, set that language in the rows you change, and import only those rows.
+
+A blank Language1 on a screen object's text is unsafe. After it, EA-PGM ended, or its Open dialog went away, in all six runs that tried to import into the Message Database next. A blank Language1 on message 8 or alarm 4 did not lead to this.
+
+### Not tested
+
+- What else fails after a blank Language1 on an object: saving the project, opening the screen, another import or export, or a transfer to a panel. The runs tried only an import into the Message Database.
+- Whether a screen object's text emptied in C-more's own dialog leads to the same failure.
+- An object property other than `OffText` with a blank Language1, and an object on another screen.
+- Whether the Event Manager keeps the empty alarm text of alarm 4. No run exported the Event Manager after the import.
+- A row whose key matches nothing in the project.

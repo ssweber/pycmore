@@ -1,0 +1,132 @@
+{
+ "command": "roundtrip",
+ "status": "failed",
+ "verdict": null,
+ "refusal": [],
+ "error": "ForeignWindowError: Refused to set the text of 0x7b20cc: it belongs to process None, which this desktop did not launch.",
+ "started": "2026-12-17T13:51:24",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "c8b7e6670c5ca4f703c909da24ea4c5e437e57d9",
+  "dirty": false
+ },
+ "options": {
+  "kind": "messages",
+  "overwrite": false,
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "copy": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "candidate": {
+  "file": "q5_messages_numbers.xls",
+  "sha256": "c6539a5d26d3284cc7f765f6d223fe72dcd453ca468c59d57123c832778f13c6"
+ },
+ "pre": [
+  {
+   "kind": "language",
+   "source": "q6_blank_l1_object.xls",
+   "file": "pre1_language.xls",
+   "sha256": "fff7572fc065f7e699053f4242f26ccf32db1157861f968158b9d36f19f00acd",
+   "options": {
+    "My file contains a Header Row": true
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  }
+ ],
+ "import": null,
+ "before": null,
+ "after": null,
+ "diff": null,
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "pre1",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "pre1",
+   "window": "Import Language Edit",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "pre1",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "Export Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Message Database",
+   "prompt": "Message Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Message Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  }
+ ],
+ "dumps": [],
+ "traceback": "Traceback (most recent call last):\n  File \"~\\Documents\\GitHub\\pycmore-wt\\q6\\devtools\\cmore_runner.py\", line 1296, in roundtrip\n    outcome = import_file(\n        session, \"import\", kind, candidate_copy, overwrite, out / \"import_log.csv\"\n    )\n  File \"~\\Documents\\GitHub\\pycmore-wt\\q6\\devtools\\cmore_runner.py\", line 1061, in import_file\n    s.file_dialog(step, \"Open\", path, background=_one_of(database))\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~\\Documents\\GitHub\\pycmore-wt\\q6\\devtools\\cmore_runner.py\", line 520, in file_dialog\n    self.desktop.set_text(edit.hwnd, str(path))\n    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^\n  File \"~\\Documents\\GitHub\\pycmore-wt\\q6\\devtools\\cmore_desktop.py\", line 344, in set_text\n    self._check_owner(hwnd, ForeignWindowError, \"set the text of\")\n    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~\\Documents\\GitHub\\pycmore-wt\\q6\\devtools\\cmore_desktop.py\", line 350, in _check_owner\n    raise error(\n    ...<2 lines>...\n    )\ncmore_desktop.ForeignWindowError: Refused to set the text of 0x7b20cc: it belongs to process None, which this desktop did not launch.\n",
+ "seconds": 31.1
+}
