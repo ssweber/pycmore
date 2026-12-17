@@ -1,0 +1,280 @@
+{
+ "command": "roundtrip",
+ "status": "ok",
+ "verdict": "mismatch",
+ "refusal": [],
+ "error": null,
+ "started": "2026-12-17T13:39:37",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "a09896d8399b6e7719472412d7fc573dd5f4989f",
+  "dirty": false
+ },
+ "options": {
+  "kind": "language",
+  "overwrite": false,
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "copy": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3",
+  "sha256_after": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "candidate": {
+  "file": "q6_partial.xls",
+  "sha256": "4f431bf38e9d2fea220efc634b0d79bb491b3c85573578b79f8268ff8c029787"
+ },
+ "pre": [],
+ "import": {
+  "file": "candidate.xls",
+  "sha256": "4f431bf38e9d2fea220efc634b0d79bb491b3c85573578b79f8268ff8c029787",
+  "options": {
+   "My file contains a Header Row": true
+  },
+  "boxes": [
+   {
+    "title": "C-more HMI",
+    "text": "Import Completed."
+   }
+  ],
+  "log": null,
+  "log_file": null
+ },
+ "before": {
+  "file": "before.XLS",
+  "sha256": "294d4728a28b1dc122f4cfe76ef5e769ce36735c51c47b2652ab7154c9b19cf7",
+  "rows": 19
+ },
+ "after": {
+  "file": "after.XLS",
+  "sha256": "52a87ca9917057c0e2e131f3f7b45f02a062f5011c4dc54b4db7086e35a83238",
+  "rows": 19
+ },
+ "diff": {
+  "equal": false,
+  "missing": [
+   [
+    "<AlarmActionAlarm>",
+    "2",
+    "Text",
+    "Speed out of range",
+    "Q6 partial 2 Text",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "0000000001"
+   ],
+   [
+    "<Message>",
+    "8",
+    "Text",
+    "Tank level low, check valve",
+    "Q6 partial 8 Text",
+    "Niveau bas, v\u00e9rifier la vanne",
+    "Nivel bajo, revise la v\u00e1lvula",
+    "Livello basso, controllare valvola",
+    "Laag niveau, klep controleren",
+    "N\u00edvel baixo, verifique a v\u00e1lvula",
+    "L\u00e5g niv\u00e5, kontrollera ventilen",
+    "Niski poziom, sprawd\u017a zaw\u00f3r",
+    "0000000002"
+   ],
+   [
+    "Screen 1",
+    "PB_Fan",
+    "OffText",
+    "Fan Stop",
+    "Q6 partial PB_Fan OffText",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "0000000003"
+   ]
+  ],
+  "unexpected": [
+   [
+    "<AlarmActionAlarm>",
+    "2",
+    "Text",
+    "Speed out of range",
+    "Q6 partial 2 Text",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "0000000002"
+   ],
+   [
+    "<Message>",
+    "8",
+    "Text",
+    "Tank level low, check valve",
+    "Q6 partial 8 Text",
+    "Niveau bas, v\u00e9rifier la vanne",
+    "Nivel bajo, revise la v\u00e1lvula",
+    "Livello basso, controllare valvola",
+    "Laag niveau, klep controleren",
+    "N\u00edvel baixo, verifique a v\u00e1lvula",
+    "L\u00e5g niv\u00e5, kontrollera ventilen",
+    "Niski poziom, sprawd\u017a zaw\u00f3r",
+    "0000000006"
+   ],
+   [
+    "Screen 1",
+    "PB_Fan",
+    "OffText",
+    "Fan Stop",
+    "Q6 partial PB_Fan OffText",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "0000000012"
+   ]
+  ],
+  "removed": [
+   [
+    "<AlarmActionAlarm>",
+    "2",
+    "Text",
+    "Speed out of range",
+    "Drehzahl au\u00dferhalb",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "0000000002"
+   ],
+   [
+    "<Message>",
+    "8",
+    "Text",
+    "Tank level low, check valve",
+    "F\u00fcllstand niedrig, \"Ventil\" pr\u00fcfen",
+    "Niveau bas, v\u00e9rifier la vanne",
+    "Nivel bajo, revise la v\u00e1lvula",
+    "Livello basso, controllare valvola",
+    "Laag niveau, klep controleren",
+    "N\u00edvel baixo, verifique a v\u00e1lvula",
+    "L\u00e5g niv\u00e5, kontrollera ventilen",
+    "Niski poziom, sprawd\u017a zaw\u00f3r",
+    "0000000006"
+   ],
+   [
+    "Screen 1",
+    "PB_Fan",
+    "OffText",
+    "Fan Stop",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "Off",
+    "0000000012"
+   ]
+  ],
+  "deleted": []
+ },
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "before",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import",
+   "window": "Import Language Edit",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "close",
+   "window": "C-more HMI (Ver9.03)",
+   "prompt": "Save changes",
+   "button": "&No",
+   "msaa_name": "No"
+  }
+ ],
+ "dumps": [],
+ "seconds": 23.9
+}

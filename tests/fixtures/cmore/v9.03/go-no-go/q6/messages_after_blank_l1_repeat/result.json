@@ -1,0 +1,132 @@
+{
+ "command": "roundtrip",
+ "status": "failed",
+ "verdict": null,
+ "refusal": [],
+ "error": "RunnerError: EA-PGM (pid 22100) has ended.",
+ "started": "2026-12-17T13:43:25",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "7195f06220c121d465a868de252d9929be89129b",
+  "dirty": false
+ },
+ "options": {
+  "kind": "messages",
+  "overwrite": false,
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "copy": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "candidate": {
+  "file": "q5_messages_numbers.xls",
+  "sha256": "c6539a5d26d3284cc7f765f6d223fe72dcd453ca468c59d57123c832778f13c6"
+ },
+ "pre": [
+  {
+   "kind": "language",
+   "source": "q6_blank_l1.xls",
+   "file": "pre1_language.xls",
+   "sha256": "56815e26c2bd4bb6b946f88b30c9c56f0a8cc98dc9d7abf0d7dd8f4bf22fafb4",
+   "options": {
+    "My file contains a Header Row": true
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  }
+ ],
+ "import": null,
+ "before": null,
+ "after": null,
+ "diff": null,
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "pre1",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "pre1",
+   "window": "Import Language Edit",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "pre1",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "Export Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Message Database",
+   "prompt": "Message Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Message Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  }
+ ],
+ "dumps": [],
+ "traceback": "Traceback (most recent call last):\n  File \"~\\Documents\\GitHub\\pycmore-wt\\q6\\devtools\\cmore_runner.py\", line 1296, in roundtrip\n    outcome = import_file(\n        session, \"import\", kind, candidate_copy, overwrite, out / \"import_log.csv\"\n    )\n  File \"~\\Documents\\GitHub\\pycmore-wt\\q6\\devtools\\cmore_runner.py\", line 1061, in import_file\n    s.file_dialog(step, \"Open\", path, background=_one_of(database))\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~\\Documents\\GitHub\\pycmore-wt\\q6\\devtools\\cmore_runner.py\", line 497, in file_dialog\n    dialog = self.settle(\n        step,\n    ...<2 lines>...\n        background=background,\n    )\n  File \"~\\Documents\\GitHub\\pycmore-wt\\q6\\devtools\\cmore_runner.py\", line 311, in settle\n    return self.watch(step, prompts, done, allowed=allowed)\n           ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~\\Documents\\GitHub\\pycmore-wt\\q6\\devtools\\cmore_runner.py\", line 337, in watch\n    windows = self._windows()\n  File \"~\\Documents\\GitHub\\pycmore-wt\\q6\\devtools\\cmore_runner.py\", line 257, in _windows\n    raise RunnerError(f\"EA-PGM (pid {self.pid}) has ended.\")\nRunnerError: EA-PGM (pid 22100) has ended.\n",
+ "seconds": 29.0
+}
