@@ -17,6 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from pycmore import (
+    format_events_all_xls,
     format_events_xls,
     format_language_xls,
     format_messages_xls,
@@ -25,6 +26,7 @@ from pycmore import (
 )
 from tests import (
     click_candidates,
+    event_all_candidates,
     event_candidates,
     language_candidates,
     message_candidates,
@@ -61,13 +63,25 @@ FILES: dict[str, Callable[[], bytes]] = {
     "click.csv": _click(click_candidates.build_candidate_records),
     "click_expect.csv": _click_expect(click_candidates.build_candidate_records),
     "events.xls": lambda: format_events_xls(event_candidates.build_candidate_events()),
-    "events_limits.xls": lambda: format_events_xls(event_candidates.build_limit_events()),
+    "events_limits.xls": lambda: format_events_xls(
+        event_candidates.build_limit_events(), check_limits=False
+    ),
     "events_missing_tag.xls": lambda: format_events_xls(
         event_candidates.build_missing_tag_events()
     ),
     "events_duplicate.xls": event_candidates.format_duplicate_events,
     "events_old.xls": lambda: format_events_xls(event_candidates.build_overwrite_events()[0]),
     "events_new.xls": lambda: format_events_xls(event_candidates.build_overwrite_events()[1]),
+    "events_all.xls": lambda: format_events_all_xls(
+        event_all_candidates.build_candidate_events_all()
+    ),
+    "events_all_limits.xls": lambda: format_events_all_xls(
+        event_all_candidates.build_limit_events_all(), check_limits=False
+    ),
+    "events_all_refusals.xls": lambda: format_events_all_xls(
+        event_all_candidates.build_refused_events_all(), check_limits=False
+    ),
+    "events_all_tags.csv": _tags(event_all_candidates.build_all_tags),
     "messages.xls": lambda: format_messages_xls(message_candidates.build_candidate_messages()),
     "messages_255.xls": lambda: format_messages_xls(message_candidates.build_max_messages()),
     "jet_messages.xls": lambda: format_messages_xls(message_candidates.build_jet_messages()),

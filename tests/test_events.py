@@ -19,7 +19,7 @@ from pycmore import (
     read_events_xls,
     write_events_xls,
 )
-from pycmore._xls import Cell, read_xls, write_xls
+from pycmore._xls import Cell, read_text_xls, read_xls, write_xls
 from pycmore.events import COLUMNS, _rows
 
 from .event_candidates import build_candidate_events
@@ -28,85 +28,106 @@ FIXTURES = Path(__file__).parent / "fixtures" / "cmore" / "v9.03"
 SIMPLE = FIXTURES / "fixture_events_simple.XLS"
 SAMPLE = FIXTURES / "EvtMgr_simple.XLS"
 
+
+def _tag(event: Event) -> TagTrigger:
+    """Return the trigger of a Simple-layout event, which is always a `TagTrigger`."""
+    assert isinstance(event.trigger, TagTrigger)
+    return event.trigger
+
+
+def _alarm(event: Event) -> AlarmAction:
+    """Return the Alarm action of a Simple-layout event."""
+    assert event.alarm is not None
+    return event.alarm
+
+
 # The values come from the fixture README ("Events"), not from the file.
 FIXTURE_EVENTS = [
     Event(
         number=1,
         name='Pump fault, "A"',
         trigger=TagTrigger('Bit "Q"', "D", "ON", 0, 4294967295),
-        alarm=AlarmAction(
-            texts=("Pump fault", "Pumpenstörung") + ("",) * 7,
-            enabled=True,
-            show_in_list=True,
-            require_confirmation=True,
-            save_to_sd=False,
-            show_banner=True,
-            text_color=Color(255, 0, 0),
-            back_color=Color(255, 255, 0),
-            text_blink=True,
-            back_blink=False,
-        ),
+        actions=[
+            AlarmAction(
+                texts=("Pump fault", "Pumpenstörung") + ("",) * 7,
+                enabled=True,
+                show_in_list=True,
+                require_confirmation=True,
+                save_to_sd=False,
+                show_banner=True,
+                text_color=Color(255, 0, 0),
+                back_color=Color(255, 255, 0),
+                text_blink=True,
+                back_blink=False,
+            )
+        ],
     ),
     Event(
         number=2,
         name="Überdrehzahl",
         trigger=TagTrigger("Speed SP", "S16", "Outside", -120, 1500),
-        alarm=AlarmAction(
-            texts=("Speed out of range", "Drehzahl außerhalb") + ("",) * 7,
-            enabled=True,
-            show_in_list=False,
-            require_confirmation=False,
-            save_to_sd=False,
-            show_banner=True,
-            text_color=Color(0, 127, 255),
-            back_color=Color(0, 255, 0),
-            text_blink=False,
-            back_blink=True,
-        ),
+        actions=[
+            AlarmAction(
+                texts=("Speed out of range", "Drehzahl außerhalb") + ("",) * 7,
+                enabled=True,
+                show_in_list=False,
+                require_confirmation=False,
+                save_to_sd=False,
+                show_banner=True,
+                text_color=Color(0, 127, 255),
+                back_color=Color(0, 255, 0),
+                text_blink=False,
+                back_blink=True,
+            )
+        ],
     ),
     Event(
         number=3,
         name="Timer done; idle",
         trigger=TagTrigger("Timer Done", "D", "OFF", 0, 4294967295),
-        alarm=AlarmAction(
-            texts=("Timer done, no German text",) + ("",) * 8,
-            enabled=True,
-            show_in_list=True,
-            require_confirmation=False,
-            save_to_sd=True,
-            show_banner=False,
-            text_color=Color(0, 0, 0),
-            back_color=Color.from_cmore(-3750970),
-            text_blink=False,
-            back_blink=False,
-        ),
+        actions=[
+            AlarmAction(
+                texts=("Timer done, no German text",) + ("",) * 8,
+                enabled=True,
+                show_in_list=True,
+                require_confirmation=False,
+                save_to_sd=True,
+                show_banner=False,
+                text_color=Color(0, 0, 0),
+                back_color=Color.from_cmore(-3750970),
+                text_blink=False,
+                back_blink=False,
+            )
+        ],
     ),
     Event(
         number=4,
         name="Zähler im Fenster",
         trigger=TagTrigger("Total Count", "S32", "Range", -7000, 65000),
-        alarm=AlarmAction(
-            texts=(
-                "Count inside window",
-                "Zählerstand im Fenster",
-                "Compteur dans la fenêtre",
-                "Contador dentro de la ventana",
-                "Conteggio nella finestra",
-                "Teller binnen venster",
-                "Contagem dentro da janela",
-                "Räknare inom fönstret",
-                "Licznik w oknie",
-            ),
-            enabled=False,
-            show_in_list=False,
-            require_confirmation=True,
-            save_to_sd=False,
-            show_banner=True,
-            text_color=Color(0, 0, 0),
-            back_color=Color.from_cmore(-3750970),
-            text_blink=False,
-            back_blink=False,
-        ),
+        actions=[
+            AlarmAction(
+                texts=(
+                    "Count inside window",
+                    "Zählerstand im Fenster",
+                    "Compteur dans la fenêtre",
+                    "Contador dentro de la ventana",
+                    "Conteggio nella finestra",
+                    "Teller binnen venster",
+                    "Contagem dentro da janela",
+                    "Räknare inom fönstret",
+                    "Licznik w oknie",
+                ),
+                enabled=False,
+                show_in_list=False,
+                require_confirmation=True,
+                save_to_sd=False,
+                show_banner=True,
+                text_color=Color(0, 0, 0),
+                back_color=Color.from_cmore(-3750970),
+                text_blink=False,
+                back_blink=False,
+            )
+        ],
     ),
 ]
 
@@ -116,8 +137,8 @@ def test_field_mapping() -> None:
 
     assert list(events.values()) == FIXTURE_EVENTS
     assert list(events) == [e.number for e in FIXTURE_EVENTS]
-    assert events[2].trigger.data_type is TriggerDataType.SIGNED_INT_16
-    assert events[2].trigger.state is TriggerState.OUTSIDE_RANGE
+    assert _tag(events[2]).data_type is TriggerDataType.SIGNED_INT_16
+    assert _tag(events[2]).state is TriggerState.OUTSIDE_RANGE
 
 
 def test_sample_project_export_reads() -> None:
@@ -129,10 +150,10 @@ def test_sample_project_export_reads() -> None:
         "Thrid Alarm",
         "Fourth",
     ]
-    assert events[0].alarm.texts[0] == "alarm #1 occured at <!<12H:MM:SS>!> on <!<dd-mmm-yy>!>"
-    assert events[0].alarm.back_color == Color.from_cmore(-527616)
-    assert events[2].alarm.text_color == Color(255, 255, 255)
-    assert events[2].trigger.limit_max == 0
+    assert _alarm(events[0]).texts[0] == "alarm #1 occured at <!<12H:MM:SS>!> on <!<dd-mmm-yy>!>"
+    assert _alarm(events[0]).back_color == Color.from_cmore(-527616)
+    assert _alarm(events[2]).text_color == Color(255, 255, 255)
+    assert _tag(events[2]).limit_max == 0
 
 
 @pytest.mark.parametrize("fixture", [SIMPLE, SAMPLE])
@@ -163,8 +184,8 @@ def test_candidate_round_trip(tmp_path: Path) -> None:
 def test_candidate_holds_cases_that_no_fixture_holds() -> None:
     candidate = build_candidate_events()
 
-    assert any(len(t) == 64 for e in candidate for t in e.alarm.texts)  # C-more's limit
-    assert any(t == "" for e in candidate for t in e.alarm.texts)
+    assert any(len(t) == 64 for e in candidate for t in _alarm(e).texts)  # C-more's limit
+    assert any(t == "" for e in candidate for t in _alarm(e).texts)
     assert any("," in e.name and '"' in e.name for e in candidate)
     assert any(not e.name.isascii() for e in candidate)
     assert all(e not in FIXTURE_EVENTS for e in candidate)
@@ -263,7 +284,7 @@ def test_reader_rejects_a_repeated_event_number(tmp_path: Path) -> None:
         read_events_xls(out)
 
 
-@pytest.mark.parametrize(("column", "value"), [("TagDataType", "F32"), ("AlarmState", "Equal")])
+@pytest.mark.parametrize(("column", "value"), [("TagDataType", "F64"), ("AlarmState", "Equal")])
 def test_reader_rejects_an_unknown_trigger_value(tmp_path: Path, column: str, value: str) -> None:
     rows = _rows(FIXTURE_EVENTS[:1])
     rows[2][COLUMNS.index(column)] = value
@@ -289,6 +310,12 @@ def test_trigger_accepts_the_enums_or_their_text() -> None:
         ("Discrete", TriggerDataType.DISCRETE),
         ("Signed_int_16", TriggerDataType.SIGNED_INT_16),
         ("Signed_int_32", TriggerDataType.SIGNED_INT_32),
+        ("Unsigned_int_16", TriggerDataType.UNSIGNED_INT_16),
+        ("Unsigned_int_32", TriggerDataType.UNSIGNED_INT_32),
+        ("BCD_int_16", TriggerDataType.BCD_INT_16),
+        ("BCD_int_32", TriggerDataType.BCD_INT_32),
+        ("Floating_PT_32", TriggerDataType.FLOATING_PT_32),
+        ("Ascii_String", TriggerDataType.ASCII_STRING),
     ],
 )
 def test_trigger_for_tag_derives_the_data_type(data_type: str, expected: TriggerDataType) -> None:
@@ -305,14 +332,36 @@ def test_trigger_for_tag_matches_the_fixture_triggers() -> None:
         "Total Count": Tag("Total Count", "Signed_int_32"),
     }
     for event in FIXTURE_EVENTS:
-        t = event.trigger
+        t = _tag(event)
         tag = tags[t.tag_name]
         assert TagTrigger.for_tag(tag, t.state, t.limit_min, t.limit_max) == t
 
 
-def test_trigger_for_tag_rejects_a_type_that_no_file_shows() -> None:
-    with pytest.raises(ValueError, match="'Level' is Floating_PT_32"):
-        TagTrigger.for_tag(Tag("Level", "Floating_PT_32"))
+def test_trigger_for_tag_rejects_what_is_not_a_tag() -> None:
+    with pytest.raises(TypeError, match="Pass a Tag"):
+        TagTrigger.for_tag("Level")  # ty: ignore[invalid-argument-type]
+
+
+@pytest.mark.parametrize(
+    ("limit", "cell"), [(1e-05, "0.00001"), (2.0, "2.0"), (1e20, "100000000000000000000.0")]
+)
+def test_writer_writes_a_float_limit_in_decimal_digits(
+    tmp_path: Path, limit: float, cell: str
+) -> None:
+    event = Event(1, "n", TagTrigger("Level", "F32", "Range", limit, 3e20))
+    out = tmp_path / "out.xls"
+
+    write_events_xls(out, [event])
+
+    assert read_events_xls(out)[1] == event
+    assert type(_tag(read_events_xls(out)[1]).limit_min) is float
+    assert read_text_xls(out)[1][2][5] == cell
+
+
+def test_trigger_holds_a_float_limit_and_refuses_an_infinite_one() -> None:
+    assert TagTrigger("Level", "F32", "Range", -1.5, 2.5).limit_min == -1.5
+    with pytest.raises(ValueError, match="finite"):
+        TagTrigger("Level", "F32", "Range", float("inf"))
 
 
 @pytest.mark.parametrize(
@@ -320,7 +369,8 @@ def test_trigger_for_tag_rejects_a_type_that_no_file_shows() -> None:
     [
         lambda: Event("1", "n", TagTrigger("T")),  # ty: ignore[invalid-argument-type]
         lambda: Event(1, "n", "T"),  # ty: ignore[invalid-argument-type]
-        lambda: TagTrigger("T", limit_min=1.5),  # ty: ignore[invalid-argument-type]
+        lambda: TagTrigger("T", limit_min="1"),  # ty: ignore[invalid-argument-type]
+        lambda: TagTrigger("T", limit_max=True),
         lambda: AlarmAction(enabled=1),  # ty: ignore[invalid-argument-type]
         lambda: AlarmAction(text_color=-1),  # ty: ignore[invalid-argument-type]
     ],
@@ -378,13 +428,23 @@ def test_trigger_defaults_are_a_discrete_tag_going_on() -> None:
     assert TagTrigger("T") == TagTrigger("T", "D", "ON", 0, 4294967295)
 
 
-def test_reader_says_a_decimal_limit_is_not_a_whole_number(tmp_path: Path) -> None:
+def test_reader_reads_a_decimal_limit_as_a_float(tmp_path: Path) -> None:
     rows = _rows(FIXTURE_EVENTS[:1])
-    rows[2][COLUMNS.index("LimitMin")] = "1.5"
+    rows[2][COLUMNS.index("LimitMin")] = "-1.5"
+    out = tmp_path / "float.xls"
+    write_xls(out, "EventMgr", rows)
+
+    assert _tag(next(iter(read_events_xls(out).values()))).limit_min == -1.5
+
+
+@pytest.mark.parametrize("text", ["1,5", "nan", ""])
+def test_reader_says_a_limit_is_not_a_number(tmp_path: Path, text: str) -> None:
+    rows = _rows(FIXTURE_EVENTS[:1])
+    rows[2][COLUMNS.index("LimitMin")] = text
     out = tmp_path / "bad.xls"
     write_xls(out, "EventMgr", rows)
 
-    with pytest.raises(ValueError, match="LimitMin holds '1.5', not a whole number"):
+    with pytest.raises(ValueError, match=f"LimitMin holds '{text}', not a number"):
         read_events_xls(out)
 
 

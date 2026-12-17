@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from pycmore import AlarmAction, Event, Message, TagTrigger, _xls
+from pycmore import AlarmAction, Event, Message, SoundAction, TagTrigger, _xls
 from pycmore.language import (
     ALARM_SCREEN,
     MESSAGE_SCREEN,
@@ -327,13 +327,28 @@ def test_set_language_text_changes_messages() -> None:
 
 
 def test_set_language_text_changes_the_alarm_text_of_events() -> None:
-    event = Event(4, "Count", TagTrigger("Total Count"), AlarmAction(["Count", "Zähler"]))
+    event = Event(4, "Count", TagTrigger("Total Count"), [AlarmAction(["Count", "Zähler"])])
 
     changed = set_language_text([event], 1, {4: "Count inside window"})
 
-    assert changed[4].alarm.texts[:2] == ("Count inside window", "Zähler")
-    assert changed[4].alarm.enabled == event.alarm.enabled
+    assert changed[4].actions == (AlarmAction(["Count inside window", "Zähler"]),)
     assert changed[4].name == event.name
+
+
+def test_set_language_text_changes_only_the_alarm_action_of_an_event() -> None:
+    sound = SoundAction(repeat=2)
+    event = Event(4, "Count", TagTrigger("Total Count"), [sound, AlarmAction(["Count"])])
+
+    changed = set_language_text([event], 2, {4: "Zähler"})
+
+    assert changed[4].actions == (sound, AlarmAction(["Count", "Zähler"]))
+
+
+def test_set_language_text_refuses_an_event_with_no_alarm_action() -> None:
+    event = Event(4, "Count", TagTrigger("Total Count"), [SoundAction()])
+
+    with pytest.raises(ValueError, match="Event 4 has no AlarmAction"):
+        set_language_text([event], 1, {4: "Count"})
 
 
 def test_set_language_text_with_no_records_and_no_texts_is_empty() -> None:
@@ -370,3 +385,11 @@ def test_set_language_text_rejects_a_text_that_is_not_a_string() -> None:
 def test_set_language_text_rejects_repeated_records() -> None:
     with pytest.raises(ValueError, match="Two Message records have the number 1"):
         set_language_text([Message(1), Message(1)], 1, {})
+
+
+def test_set_language_text_changes_the_first_of_two_equal_alarm_actions() -> None:
+    event = Event(4, "Count", TagTrigger("Total Count"), [AlarmAction(["A"]), AlarmAction(["A"])])
+
+    changed = set_language_text([event], 1, {4: "B"})
+
+    assert changed[4].actions == (AlarmAction(["B"]), AlarmAction(["A"]))

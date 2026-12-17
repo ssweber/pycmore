@@ -12,8 +12,11 @@ from pycmore import (
     Color,
     Event,
     Message,
+    SoundAction,
     Tag,
+    TagAction,
     TagTrigger,
+    write_events_all_xls,
     write_events_xls,
     write_messages_xls,
     write_tags_csv,
@@ -29,13 +32,26 @@ events = [
         number=1,
         name="Pump fault",
         trigger=TagTrigger.for_tag(tags[0]),  # Discrete, going ON
-        alarm=AlarmAction(texts=["Pump fault", "Pumpenstörung"], require_confirmation=True),
+        actions=[AlarmAction(["Pump fault", "Pumpenstörung"], require_confirmation=True)],
     ),
     Event(
         number=2,
         name="Tank level",
         trigger=TagTrigger.for_tag(tags[1], "Outside", 100, 900),
-        alarm=AlarmAction(texts=["Tank level out of range"], text_color=Color(255, 0, 0)),
+        actions=[AlarmAction(["Tank level out of range"], text_color=Color(255, 0, 0))],
+    ),
+]
+# The All layout also writes the other actions of the Event Manager.
+all_events = [
+    *events,
+    Event(
+        number=3,
+        name="Count batches",
+        trigger=TagTrigger.for_tag(tags[0]),
+        actions=[
+            TagAction("Batch Count", "S32", value="1", value_format="Signed Decimal"),
+            SoundAction(),
+        ],
     ),
 ]
 messages = [
@@ -45,10 +61,11 @@ messages = [
 
 write_tags_csv("tags.csv", tags)  # Tag Name Database, Import, C-more (Default)
 write_events_xls("events.xls", events)  # Event Manager, Import, Simple (Alarm Only)
+write_events_all_xls("events_all.xls", all_events)  # Event Manager, Import, All
 write_messages_xls("messages.xls", messages)  # Message Database, Import
 ```
 
-Each format has a `read_*` function that returns a dict keyed by tag name, event number, message number or `LanguageKey`, in file order. Each `write_*` function accepts that dict or a list, refuses two records with the same key, and returns the number of records written. Each `format_*` function returns the file's content without writing it: text for the tag CSV and bytes for an `.xls` file. `Message`, `AlarmAction` and `LanguageRow` hold one text for each of C-more's nine languages (`LANGUAGES`). If you give fewer texts, the rest are "". `set_language_text` changes one language of many messages, events or Language Edit rows. `click_tag` and `tags_from_nicknames` build the tags that C-more's CLICK preset creates (`pip install pycmore[click]`). The notes in [docs/formats](docs/formats) describe each file.
+Each format has a `read_*` function that returns a dict keyed by tag name, event number, message number or `LanguageKey`, in file order. Each `write_*` function accepts that dict or a list, refuses two records with the same key, and returns the number of records written. The Event Manager has two layouts: `read_events_xls` and `write_events_xls` handle Simple (Alarm Only), which holds tag triggers and alarm actions, and `read_events_all_xls` and `write_events_all_xls` handle All, which holds every trigger and action. Each `format_*` function returns the file's content without writing it: text for the tag CSV and bytes for an `.xls` file. `Message`, `AlarmAction` and `LanguageRow` hold one text for each of C-more's nine languages (`LANGUAGES`). If you give fewer texts, the rest are "". `set_language_text` changes one language of many messages, events or Language Edit rows. `click_tag` and `tags_from_nicknames` build the tags that C-more's CLICK preset creates (`pip install pycmore[click]`). The notes in [docs/formats](docs/formats) describe each file.
 
 ## Development
 

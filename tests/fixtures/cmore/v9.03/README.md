@@ -134,12 +134,26 @@ Things a reader of these files needs to know:
 
 - The tag CSV is cp1252 with CRLF line ends. `Température` is the single byte 0xE9.
 - The tag and message `.xls` exports hold number cells, for example ProtocolID `113` and MsgID `5`. They also hold boolean cells: `Retentive` in the tag export, and `TextForeBlink`, `TextBackBlink`, `Log` and `Sound` in the message export. The event and Language Edit exports hold only text cells.
-- Only the event exports end with an `End Of Record (DO NOT MODIFY THIS ROW)` row. The event, message and Language Edit exports have a `_DO NOT MODIFY THIS ROW_` row under the header. The tag export has neither.
+- Only the event exports end with an `End Of Record (DO NOT MODIFY THIS ROW)` row. The Simple event, message and Language Edit exports have a `_DO NOT MODIFY THIS ROW_` row under the header. In the All event export, that row follows the four trigger schema rows, and the eleven action schema rows follow it. The tag export has neither.
 - The Language Edit export carries each row's screen name, object name and property in Key1 to Key3, and a running number in Key4. It carries no position.
+
+## Exports of C-more sample projects
+
+C-more installs its sample projects in the user's `Documents\AutomationDirect\C-more\Project` folder. The runner opened a copy of each one in its `--out` folder, with EA-PGM 9.3.0.111. The `result.json` of each run is in `events-all/`. Both runs were made from a worktree with changes that were not committed, so their git SHA names no exact code.
+
+| Sample project | sha256 |
+| --- | --- |
+| `sample_alarms_events.eap9` | `ebf2563db4a30e7abbedf5f75818adb963962a1827ae01cfb385f49da3dd0549` |
+| `sample multi_source_recipe_address_book.eap9` | `2ca819d2653a2e327cd6f8dbd4de6a472b0146e67dcbea89991a2d15df3c785d` |
+
+| File | Made with |
+| --- | --- |
+| `EvtMgr_all.XLS` | Event Manager, Export, All, from a copy of `sample_alarms_events.eap9`. The runner exported it before an import (`before.XLS` of a `roundtrip events-all` run, `events-all/EvtMgr_all.result.json`). It holds Tag, Date & Time and Screen triggers and Alarm, Tag, Tag Copy, Sound, Message Box, Screen Capture and Screen Change actions. |
+| `events-all/mail_import_export.XLS` | Event Manager, Export, All, from a copy of `sample multi_source_recipe_address_book.eap9`, after a tag import of internal tags and an Event Manager Import (All). A probe script wrote the import file row by row with `pycmore._xls.build_xls`. It held ten events on the tag `Ev Bit`: one Mail action and one FTP action for each of the addresses `No.1`, `1`, `No.2`, `No.1,No.2` and `Mail1`. C-more refused the Mail actions to `1` and `Mail1` and every FTP action, each with a row in its import log. The run is `events-all/mail_import_export.result.json`. The sample project has no events of its own, so the export holds only events 201, 205 and 207. It is the only C-more file here with a Mail action. It shows `SendAddress`, `Title1`, `Message1` and an empty `AttachedFileInfo`. |
 
 ## Values that repeat
 
-`EvtMgr_simple.XLS` is the `.xls` writer's reference file, a C-more export of the Event Manager sample project. It is not a field-mapping fixture, and the rule below does not apply to it.
+`EvtMgr_simple.XLS` is the `.xls` writer's reference file, a C-more export of the Event Manager sample project. `EvtMgr_all.XLS` and `events-all/mail_import_export.XLS` are reference files too. They are not field-mapping fixtures, and the rule below does not apply to them.
 
 A field-mapping test can catch a reader that swaps two columns only when the two columns hold different values. In each export, a column has a value that no other column of the same record holds, and no column holds the same value in every record. These are the exceptions, and the reason for each:
 
@@ -153,7 +167,7 @@ A field-mapping test can catch a reader that swaps two columns only when the two
 | tags | `DataCount` and `Retentive` are both 1 for `Int Bit` and `Int Float` | A Discrete or Floating PT 32 tag has a Data Count of 1, and Retentive is 1 for a retentive tag. |
 | `fixture_events_simple.XLS` | `Week`, `StartTime`, `EndTime`, `AllDayEvent`, `EveryHour` and `EveryMin` are empty in every record | These columns belong to a Date & Time trigger. C-more greys out the Alarm action when the trigger is Date & Time, so an event in this export always has a tag trigger. |
 | `fixture_events_all.XLS` | `EventType` is the same in every record of one type. The Sound type has one record. | `EventType` names the type. Only event 4 has a Sound action. |
-| `fixture_events_all.XLS` | The schema rows above `_DO NOT MODIFY THIS ROW_`: `Field23` is empty in every row, and `EventType` equals `Field1` in the `Backlight` and `ScreenChange` rows | C-more writes these rows the same in every export. |
+| `fixture_events_all.XLS` | The schema rows, four above `_DO NOT MODIFY THIS ROW_` and eleven below it: `Field23` is empty in every row, and `EventType` equals `Field1` in the `Backlight` and `ScreenChange` rows | C-more writes these rows the same in every export. |
 | `fixture_language.XLS` | Languages 2 to 9 of the object rows hold the same text | C-more fills every language of a new object with its default text (`On`, `Off`, `BUTTON/IND`, `NUM ENT/DISPLAY`). The `LabelText` rows hold the default in Language 1 too. |
 
 ## Go/no-go evidence

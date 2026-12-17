@@ -16,9 +16,11 @@ The wider idea (a slot-template project that pyrung fills through these imports 
 | Format | C-more dialog | File |
 |---|---|---|
 | Tag Name Database | Database > Tag Name Database > Import/Export | CSV (C-more's own layout, and the CLICK preset) |
-| Event Manager, Simple (Alarm) | Event Manager > Import/Export | `.xls` |
+| Event Manager, Simple (Alarm) and All | Event Manager > Import/Export | `.xls` |
 | Message Database | Message Database > Import/Export | `.xls` |
 | Language Edit | Language > Import/Export | `.xls` |
+
+Sam decided in issue #11 that phase 1 includes the Event Manager's All layout, with every trigger and action type.
 
 Each format gets frozen dataclasses for its records (nested where C-more nests), and `read_*`, `write_*` and, where useful, `format_*` functions, as in pyclickplc.
 
@@ -26,7 +28,6 @@ The runner (`devtools/`) is a development tool, Windows only, not part of the pa
 
 ## Out of scope for phase 1
 
-- Event Manager "All" layout (several actions per event). Phase 2.
 - The slot template, slot assigner, PLC config block and contract tests from the research doc.
 - Decoding `.cmpv` / `.eap9` project files.
 - Recipes, address book, libraries.

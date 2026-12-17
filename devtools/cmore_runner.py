@@ -880,6 +880,21 @@ KINDS = {
             identity=("EventNo",),
         ),
         Kind(
+            "events-all",
+            (".xls",),
+            "Import Event Manager Database",
+            "Export Event Manager Database",
+            database="Event Manager",
+            open_command=cd.EVENT_MANAGER,
+            options=(("All", True),),
+            overwrite="Overwrite Existing Event Manager",
+            export_options=(("All", True),),
+            export_texts=("XLS",),
+            export_name="EvtMgr",
+            # The All layout numbers each row "<event>-<step>", so a row's EventNo names it.
+            identity=("EventNo",),
+        ),
+        Kind(
             "messages",
             (".xls",),
             "Import Message Database",

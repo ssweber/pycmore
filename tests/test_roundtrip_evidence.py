@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from pycmore._xls import read_text_xls
+
 from .roundtrip_candidates import FILES
 
 ROUNDTRIP = Path(__file__).parent / "fixtures" / "cmore" / "v9.03" / "roundtrip"
@@ -45,6 +47,9 @@ VERDICTS = {
     "events_missing_tag": "refused",
     "events_duplicate": "refused",
     "events_overwrite_off": "refused",
+    "events_all": "accepted",
+    "events_all_limits": "refused",
+    "events_all_refusals": "refused",
     "messages_limits": "refused",
     "language_text": "accepted",
     "language_long": "accepted",
@@ -57,11 +62,22 @@ PROJECTS = {"T4W": "base_T4W.cmpv", "T7W": "base_T7W.cmpv", "fixture": "fixture.
 
 #: The rows that C-more left out of a refused case without a row in its import log. The README
 #: of the evidence folder explains each one.
-SILENT_DROPS = {"events_limits": {"1000"}}
+SILENT_DROPS = {
+    "events_limits": {"1000"},
+    "events_all_limits": {"601-17", "602-02", "603-02", "604-02", "605-02", "606-02"},
+}
 
 
-def _missing_identity(case: str, row: list) -> str:
-    """Return the key of a missing candidate row, in the form the import log writes it."""
+def _missing_identity(case: str, row: list, logged: set[str]) -> str:
+    """Return the key of a missing candidate row, in the form the import log writes it.
+
+    An All-layout row is `<event>-<step>`. The log names a refused event as `<event>-0`,
+    `<event>-1` or `<event>`. For a missing row of an event that the log names, the function
+    returns the event number. For any other missing row, it returns the row's own key.
+    """
+    if case.startswith("events_all"):
+        event = row[0].split("-")[0]
+        return event if event in logged else row[0]
     if case.startswith("language"):
         return ", ".join(row[:3])
     if case.startswith("tags"):
@@ -123,9 +139,10 @@ def test_a_run_changed_only_the_rows_of_its_candidate(path: Path) -> None:
 
 
 @pytest.mark.parametrize("path", RESULTS, ids=lambda path: path.parent.name)
-def test_a_run_lost_only_the_rows_that_c_more_refused(path: Path) -> None:
+def test_a_run_lost_only_the_rows_that_c_more_refused(path: Path, tmp_path: Path) -> None:
     """Every candidate row missing from the export has a row in the import log, or is a
-    listed silent drop. An accepted run misses no row and has no log."""
+    listed silent drop. An accepted run misses no row and has no log. In the All layout,
+    every row of an event that the log names is missing."""
     result = json.loads(path.read_text(encoding="utf-8"))
     _, case = path.parent.name.split("_", 1)
     if VERDICTS[case] != "refused":
@@ -133,11 +150,20 @@ def test_a_run_lost_only_the_rows_that_c_more_refused(path: Path) -> None:
         if VERDICTS[case] == "accepted":
             assert result["diff"]["missing"] == []
         return
-    missing = [_missing_identity(case, row) for row in result["diff"]["missing"]]
     logged = [_log_identity(entry) for entry in result["import"]["log"]]
-    assert len(missing) == len(set(missing))
+    if case.startswith("events_all"):
+        logged = [key.split("-")[0] for key in logged]
+    missing = [_missing_identity(case, row, set(logged)) for row in result["diff"]["missing"]]
+    if not case.startswith("events_all"):
+        assert len(missing) == len(set(missing))
     assert set(missing) == set(logged) | SILENT_DROPS.get(case, set())
     assert not set(logged) & SILENT_DROPS.get(case, set())
+    if case.startswith("events_all"):
+        candidate = tmp_path / "candidate.xls"
+        candidate.write_bytes(FILES[result["candidate"]["file"]]())
+        keys = [row[0] for row in read_text_xls(candidate)[1] if "-" in row[0]]
+        missing_keys = {row[0] for row in result["diff"]["missing"]}
+        assert {key for key in keys if key.split("-")[0] in logged} <= missing_keys
 
 
 @pytest.mark.parametrize("path", RESULTS, ids=lambda path: path.parent.name)
