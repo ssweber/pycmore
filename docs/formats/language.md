@@ -54,36 +54,50 @@ does not hold keeps its texts. So never import a row that you built with only th
 changed. `LanguageRow` fills the texts that you leave out with "", and the import empties
 them.
 
-Do not import an empty Language1 for a screen object's text. After the one such import tested
-(`PB_Pump` OffText), EA-PGM ended, or its Open dialog went away, when the next step imported
-into the Message Database. This happened in six runs out of six. So `write_language_xls` and
+### After you change an OffText's Language1
+
+If your import changes Language1 of a screen object's OffText, save the project at once.
+Then close C-more, start it again and open the project. In the one run that did this, the
+runner exported Language Edit between the import and the save. No run saved with no export
+first.
+
+In the runs of issue #39, EA-PGM crashed after such an import, when the runner next exported
+the Tag Name Database. The crash happened with a new text and with an empty one, with
+pycmore's file and with a file that C-more exported, and on a visible desktop as well as on
+the runner's hidden one. A row that changed only Language2 to Language9 of the OffText did
+not lead to the crash. Nor did a changed Language1 of an OnText or a LabelText.
+
+C-more applies the change. In the run that exported only Language Edit, the export after the
+import held the new text, and that run saved the project. In a second run,
+`saved_offtext_l1`, a new EA-PGM opened that saved project and exported every kind without a
+crash. The runs tested one object, `Lamp_Run` in
+`fixture.cmpv`. `tests/fixtures/cmore/v9.03/offtext/README.md` lists the runs and holds a
+report of the crash for AutomationDirect. go/no-go Q7 in
+`tests/fixtures/cmore/v9.03/go-no-go/README.md` lists what no run has tested.
+
+The writers do not refuse an OffText row. They cannot tell whether a row changes the
+project's text, and the crash followed a file that C-more wrote as well.
+
+Do not import an empty Language1 for a screen object's text. `write_language_xls` and
 `format_language_xls` refuse a screen object's row with an empty Language1, unless you pass
-`allow_empty_object_text=True`. An empty Language1 for the one message and the one alarm that
-the runs tested did not lead to this. The writers do not refuse an empty Language1 in a Message
-Box row (`LanguageRow.kind` is `"message_box"`), because C-more exported an empty Title for a
-Message Box action that has no title. No run has imported such a row through Language Edit.
-An empty Language1 for a message empties its String1 in
-the Message Database. A cell that holds one space stores one space.
+`allow_empty_object_text=True`.
+
+In go/no-go Q6, every import that emptied Language1 of `PB_Pump`'s OffText was followed by a
+failure. EA-PGM ended, or its Open dialog went away, when the next step imported into the
+Message Database. This happened in six runs out of six. The OffText runs of issue #39 crashed
+in the same way after an empty Language1 as after a new text. So the Q6 failures were probably
+the crash above. This is the agent's guess. The Q6 runs recorded no crash.
+
+The refusal covers every object row, not only an OffText. No run has tested an empty Language1
+on an OnText or a LabelText, so no run shows that it is safe.
+
+An empty Language1 for the one message and the one alarm that the runs tested did not lead to
+a failure. The writers do not refuse an empty Language1 in a Message Box row
+(`LanguageRow.kind` is `"message_box"`), because C-more exported an empty Title for a Message
+Box action that has no title. No run has imported such a row through Language Edit. An empty
+Language1 for a message empties its String1 in the Message Database. A cell that holds one
+space stores one space.
 go/no-go Q6 in `tests/fixtures/cmore/v9.03/go-no-go/README.md` records these runs.
-
-The pipeline runs of issue #17 imported a file with a row that changed all nine texts of
-`Lamp_Run`'s OffText: `Idle` and eight `Off` became `Lamp off`, `Lampe aus` and `Sprache 3`
-to `Sprache 9`. C-more showed no import log. EA-PGM crashed a few steps later, while the runner
-exported the Tag Name Database or the Event Manager. The committed run stopped with
-"'Export Event Manager Database' has no option 'Simple (Alarm Only)' that MSAA can read."
-The window dump of that run and the Application log entry of the crash, an access
-violation in `qwindows.dll` at offset `0x6a349`, are not in the repo. The runner never
-exported Language Edit after that import, so no run shows whether C-more applied the
-change before EA-PGM ended.
-
-Both failures that the runs saw followed an OffText row. In Q6, EA-PGM ended, or its Open
-dialog went away, after an empty one. In the pipeline runs of issue #17, EA-PGM crashed
-after `Idle` was changed to `Lamp off`. The pipeline run that changed all
-nine texts of two OnText rows ran to the end. No run has tested whether a LabelText row
-does the same. The writers do not refuse a changed OffText. Do not import one until a run
-shows that it is safe. Issue #39 plans to isolate the trigger and, if no fault is found in
-pycmore's file, to build a minimal reproducer for AutomationDirect.
-`tests/fixtures/cmore/v9.03/pipeline/README.md` names the runs.
 
 ## File
 

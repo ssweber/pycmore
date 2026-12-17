@@ -1,6 +1,6 @@
 # C-more 9.03 fixtures
 
-C-more Programming Software 9.03 (EA-PGM file version 9.3.0.111) wrote every file in this folder except the inputs in `go-no-go/` that its README names, and the `result.json` files and READMEs in `roundtrip/` and `pipeline/`, which `devtools/cmore_runner.py` and an agent wrote. Do not edit these files. `.gitattributes` keeps their bytes.
+C-more Programming Software 9.03 (EA-PGM file version 9.3.0.111) wrote every file in this folder except the inputs in `go-no-go/` that its README names, and the `result.json` files and READMEs in `roundtrip/`, `pipeline/` and `offtext/`, which `devtools/cmore_runner.py` and an agent wrote. Do not edit these files. `.gitattributes` keeps their bytes.
 
 An agent built the projects through the EA-PGM dialogs, with EA-PGM running on a hidden desktop. No file here was edited after C-more wrote it.
 

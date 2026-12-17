@@ -46,9 +46,10 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from ctypes import wintypes
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
 
 EA_PGM = Path(r"C:\Program Files (x86)\AutomationDirect\C-more HMI Ver9.03\EA-PGM.exe")
 # EA-PGM.exe of C-more 9.03 has the file version 9.3.0.111. The runner accepts any build of 9.3.
@@ -274,6 +275,91 @@ class Selected:
     before: int
     answered: bool
     after: tuple[int, str | None] | None
+
+
+@dataclass(frozen=True)
+class Crash:
+    """A crash of a process, as Windows' Application log records it (Application Error 1000).
+
+    *time* is the event's time in UTC, such as ``2026-12-17T22:22:05Z``. *module* is the file
+    name of the module that faulted, *offset* the offset of the fault in it, and
+    *exception_code* the exception, such as ``c0000005`` for an access violation. The record
+    holds no path, no user and no machine name.
+    """
+
+    time: str
+    pid: int
+    app: str
+    app_version: str
+    module: str
+    module_version: str
+    exception_code: str
+    offset: str
+
+
+_EVENT_NS = "{http://schemas.microsoft.com/win/2004/08/events/event}"
+
+
+def parse_crashes(text: str) -> list[Crash]:
+    """Return the crashes in *text*, the XML of Application Error events that ``wevtutil qe
+    /f:xml`` printed.
+
+    wevtutil prints one ``<Event>`` element after another with no root element. An event
+    whose ``ProcessId`` is not a number is left out.
+    """
+    root = ElementTree.fromstring(f"<Events>{text}</Events>")
+    crashes = []
+    for event in root.iter(f"{_EVENT_NS}Event"):
+        created = event.find(f"{_EVENT_NS}System/{_EVENT_NS}TimeCreated")
+        stamp = created.get("SystemTime", "") if created is not None else ""
+        data = {
+            item.get("Name"): item.text or ""
+            for item in event.iter(f"{_EVENT_NS}Data")
+            if item.get("Name")
+        }
+        try:
+            pid = int(data.get("ProcessId", ""), 0)
+        except ValueError:
+            continue
+        crashes.append(
+            Crash(
+                time=stamp.split(".")[0].rstrip("Z") + "Z" if stamp else "",
+                pid=pid,
+                app=data.get("AppName", ""),
+                app_version=data.get("AppVersion", ""),
+                module=data.get("ModuleName", ""),
+                module_version=data.get("ModuleVersion", ""),
+                exception_code=data.get("ExceptionCode", ""),
+                offset=data.get("FaultingOffset", ""),
+            )
+        )
+    return crashes
+
+
+def application_crashes(since: datetime) -> list[Crash]:
+    """Return every crash that Windows' Application log recorded at or after *since*.
+
+    *since* must be aware of its time zone. The function runs ``wevtutil``, which reads the
+    log without administrator rights. It raises DesktopError if wevtutil fails.
+    """
+    stamp = since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    query = (
+        "*[System[Provider[@Name='Application Error'] and (EventID=1000) and "
+        f"TimeCreated[@SystemTime>='{stamp}']]]"
+    )
+    try:
+        done = subprocess.run(
+            ["wevtutil", "qe", "Application", f"/q:{query}", "/f:xml"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise DesktopError(f"wevtutil could not read the Application log: {exc}") from exc
+    return parse_crashes(done.stdout)
 
 
 class Desktop(ABC):
@@ -532,6 +618,11 @@ class Desktop(ABC):
     @abstractmethod
     def screenshot(self, hwnd: int, path: Path) -> bool:
         """Save *hwnd* as a PNG at *path* (PrintWindow) and return whether it could."""
+
+    @abstractmethod
+    def crashes(self, pid: int, since: datetime) -> list[Crash]:
+        """Return the crashes of the process *pid* that Windows' Application log recorded at
+        or after *since*."""
 
 
 # ---------------------------------------------------------------------------
@@ -1205,9 +1296,7 @@ class Win32Desktop(Desktop):
         self._launched: set[int] = set()
         self._closed = False
         self._job = self._create_job()
-        self._desktop = self._api.user32.CreateDesktopW(
-            self._name, None, None, 0, GENERIC_ALL, None
-        )
+        self._desktop = self._make_desktop()
         if not self._desktop:
             error = self._api.error()
             self._api.kernel32.CloseHandle(self._job)
@@ -1220,6 +1309,13 @@ class Win32Desktop(Desktop):
             self._api.user32.CloseDesktop(self._desktop)
             self._api.kernel32.CloseHandle(self._job)
             raise
+
+    def _make_desktop(self) -> int:
+        """Create the hidden desktop named ``self._name`` and return its handle, or 0.
+
+        Only the probe in ``devtools/visible_probe.py`` replaces this method.
+        """
+        return self._api.user32.CreateDesktopW(self._name, None, None, 0, GENERIC_ALL, None)
 
     def _create_job(self) -> int:
         k = self._api.kernel32
@@ -1243,7 +1339,8 @@ class Win32Desktop(Desktop):
 
     @property
     def name(self) -> str:
-        """The hidden desktop's name, in the window station WinSta0."""
+        """The desktop's name, in the window station WinSta0. It is the hidden desktop's name,
+        or "Default" for the visible probe's desktop."""
         return self._name
 
     def _enter_desktop(self) -> None:
@@ -1374,6 +1471,13 @@ class Win32Desktop(Desktop):
         ms, ls = info.dwFileVersionMS, info.dwFileVersionLS
         return ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF
 
+    def crashes(self, pid: int, since: datetime) -> list[Crash]:
+        return [
+            crash
+            for crash in application_crashes(since)
+            if crash.pid == pid and crash.app == "EA-PGM.exe"
+        ]
+
     def cmore_processes(self) -> list[int]:
         k = self._api.kernel32
         snapshot = k.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
@@ -1464,7 +1568,7 @@ class Win32Desktop(Desktop):
         if not stopped:
             raise DesktopError(
                 f"The desktop thread did not stop within {_SHUTDOWN_TIMEOUT} s. "
-                f"The hidden desktop {self._name} stays until Python ends."
+                f"The handle of the desktop {self._name} stays open until Python ends."
             )
 
     def _window_rect(self, hwnd: int) -> tuple[int, int, int, int]:

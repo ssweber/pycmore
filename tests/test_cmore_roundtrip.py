@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from pycmore._xls import Cell, write_xls
-from tests.test_cmore_runner import BASE_T4W, FAST, FakeCmore, _no_ea_pgm_runs, cd, cr
+from tests.test_cmore_runner import BASE_T4W, CRASH, FAST, FakeCmore, _no_ea_pgm_runs, cd, cr
 
 WINFORMS = "WindowsForms10.Window.8.app.0.297b065_r50_ad1"
 COMBO = "WindowsForms10.COMBOBOX.app.0.297b065_r50_ad1"
@@ -630,6 +630,14 @@ def test_roundtrip_exports_imports_exports_and_accepts(tmp_path: Path, candidate
     assert json.loads((out / "result.json").read_text(encoding="utf-8")) == result
     assert fake.shutdowns == 1
     assert not (tmp_path / "cmore.lock").exists()
+
+
+def test_roundtrip_records_the_crash_of_ea_pgm(tmp_path: Path, candidate: Path) -> None:
+    fake = FakeDatabases(hooks={"opened": lambda f: setattr(f, "dead", True)})
+    fake.crash_log = (CRASH,)
+    result, _ = trip(tmp_path, fake, candidate)
+    assert result["status"] == "failed"
+    assert result["crashes"] == [dataclasses.asdict(CRASH)]
 
 
 def test_roundtrip_of_events_all_presses_all_in_both_event_manager_dialogs(

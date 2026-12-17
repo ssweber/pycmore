@@ -7,6 +7,7 @@ only with PYCMORE_LIVE=1.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -14,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_cmore_roundtrip import HEADER, MARKER, UNABLE_TO_ADD, FakeDatabases, make_xls
-from tests.test_cmore_runner import FAST, FIXTURES, cr
+from tests.test_cmore_runner import CRASH, FAST, FIXTURES, cr
 
 
 def two_sessions(
@@ -203,6 +204,19 @@ def test_a_failed_session_gives_status_failed_and_frees_the_lock(tmp_path: Path)
     assert "has ended" in result["error"]
     assert [fake.shutdowns for fake in fakes] == [1, 1]
     assert not (tmp_path / "cmore.lock").exists()
+
+
+def test_pipeline_records_the_crash_of_either_session(tmp_path: Path) -> None:
+    def die(fake: FakeDatabases) -> None:
+        fake.dead = True
+
+    fakes, factory = two_sessions(second=FakeDatabases(hooks={"opened": die}))
+    fakes[1].crash_log = (CRASH,)
+    result, _ = run(tmp_path, factory)
+    assert result["status"] == "failed"
+    assert result["crashes"] == [dataclasses.asdict(CRASH)]
+    # Both sessions' EA-PGM have the fake's pid. The first fake's log is empty.
+    assert [fake.crash_reads for fake in fakes] == [1, 1]
 
 
 @pytest.mark.parametrize(("session", "step"), [(0, "the first"), (1, "the second")])

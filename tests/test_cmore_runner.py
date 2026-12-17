@@ -24,7 +24,9 @@ import cmore_desktop as cd  # noqa: E402
 import cmore_runner as cr  # noqa: E402
 
 MAIN = cr.MAIN_TITLE
-FAST = cr.Settings(timeout=2.0, grace=0.0, poll=0.001, press_timeout=0.1, after_close=0.0)
+FAST = cr.Settings(
+    timeout=2.0, grace=0.0, poll=0.001, press_timeout=0.1, after_close=0.0, crash_wait=0.0
+)
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "cmore" / "v9.03"
 BASE_T4W = FIXTURES / "base" / "base_T4W.cmpv"
 
@@ -557,6 +559,62 @@ def test_the_run_stops_when_ea_pgm_ends(tmp_path: Path) -> None:
     assert result["status"] == "failed"
     assert "has ended" in result["error"]
     assert fake.shutdowns == 1
+
+
+CRASH = cd.Crash(
+    time="2026-12-17T22:22:05Z",
+    pid=4242,
+    app="EA-PGM.exe",
+    app_version="9.3.0.111",
+    module="qwindows.dll",
+    module_version="5.15.19.0",
+    exception_code="c0000005",
+    offset="0006a349",
+)
+
+
+def test_a_failed_run_waits_for_the_crash_in_the_application_log(tmp_path: Path) -> None:
+    def crash(fake: FakeCmore) -> None:
+        fake.dead = True
+
+    fake = FakeCmore(hooks={"opened": crash})
+    other = dataclasses.replace(CRASH, pid=1)
+    fake.crash_log, fake.crash_delay = (CRASH, other), 2
+    result, out = run(tmp_path, fake, settings=dataclasses.replace(FAST, crash_wait=30.0))
+    assert result["status"] == "failed"
+    assert result["crashes"] == [dataclasses.asdict(CRASH)]
+    assert fake.crash_reads == 3
+    saved = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    assert saved["crashes"] == result["crashes"]
+
+
+def test_a_failed_run_with_no_crash_stops_reading_the_log_after_crash_wait(
+    tmp_path: Path,
+) -> None:
+    fake = FakeCmore(hooks={"opened": lambda f: setattr(f, "dead", True)})
+    result, _ = run(tmp_path, fake, settings=dataclasses.replace(FAST, crash_wait=0.05))
+    assert result["status"] == "failed"
+    assert result["crashes"] == []
+    assert fake.crash_reads >= 2
+
+
+def test_a_run_that_passes_reads_the_log_once(tmp_path: Path) -> None:
+    fake = FakeCmore()
+    fake.crash_delay = 100
+    result, _ = run(tmp_path, fake, settings=dataclasses.replace(FAST, crash_wait=30.0))
+    assert result["status"] == "ok", result["error"]
+    assert result["crashes"] == []
+    assert fake.crash_reads == 1
+
+
+def test_a_log_that_cannot_be_read_is_recorded_and_the_run_goes_on(tmp_path: Path) -> None:
+    class NoLog(FakeCmore):
+        def crashes(self, pid, since):
+            raise cd.DesktopError("wevtutil could not read the Application log: gone")
+
+    result, _ = run(tmp_path, NoLog())
+    assert result["status"] == "ok", result["error"]
+    assert result["crashes"] == "DesktopError: wevtutil could not read the Application log: gone"
 
 
 def test_save_as_stops_when_no_file_was_written(

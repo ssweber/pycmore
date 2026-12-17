@@ -1,0 +1,612 @@
+{
+ "command": "pipeline",
+ "status": "ok",
+ "verdict": "accepted",
+ "refusal": [],
+ "error": null,
+ "crashes": [],
+ "started": "2026-12-17T18:00:34",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "dac16e35ae5f168aaa27bedc5009fe553fd85f21",
+  "dirty": false
+ },
+ "options": {
+  "save_as": "pipeline.cmpv",
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "copy": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3",
+  "sha256_after": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "imports": [
+  {
+   "kind": "language",
+   "source": "offtext_same.xls",
+   "file": "import1_language.xls",
+   "sha256": "2781a597765e7d321b4e70e4a0928b0b8a2f522ad3948f1461239ab7b46ef205",
+   "options": {
+    "My file contains a Header Row": true
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  }
+ ],
+ "expect": [
+  {
+   "kind": "language",
+   "file": "expect_language_offtext_same.xls",
+   "sha256": "2781a597765e7d321b4e70e4a0928b0b8a2f522ad3948f1461239ab7b46ef205"
+  },
+  {
+   "kind": "tags",
+   "file": "expect_tags.csv",
+   "sha256": "c34f2db0e53427b878903cf6e4a6e3df30eb8384bcb8da7592bbc671df8d9496"
+  },
+  {
+   "kind": "events-simple",
+   "file": "expect_events_simple.xls",
+   "sha256": "d7d856b7f71753d2bf8fcd786a80fccc844983b0c8b464ef3e6833693106615f"
+  },
+  {
+   "kind": "messages",
+   "file": "expect_messages.xls",
+   "sha256": "c7f288946d1245eab883c482cca6c85c5d185550706fd659c34bfd32d75ee322"
+  }
+ ],
+ "saved_as": {
+  "file": "pipeline.cmpv",
+  "sha256": "3a19b79d232b1602c5eb346d378e1b7314d7c577bf21994952571ea253df8fc6",
+  "sha256_after": "3a19b79d232b1602c5eb346d378e1b7314d7c577bf21994952571ea253df8fc6"
+ },
+ "exports": {
+  "language": {
+   "start": {
+    "file": "start_language.XLS",
+    "sha256": "9cc8942652304707572a239b549198b0dce125fdd2cdd6000d0ce4b081ef50fb",
+    "rows": 19
+   },
+   "imported": {
+    "file": "imported_language.XLS",
+    "sha256": "50cdb0e71efdb44498fc55a88ecd72f2de1b038985306f1d15496fb757cf8a24",
+    "rows": 19
+   },
+   "reopened": {
+    "file": "reopened_language.XLS",
+    "sha256": "dfb8acde3a2afe46d6bb56c5613260755315fdc90440ab66d1832bb494d38228",
+    "rows": 19
+   },
+   "imported_diff": {
+    "equal": true,
+    "missing": [],
+    "unexpected": [],
+    "removed": [],
+    "deleted": []
+   },
+   "reopened_diff": {
+    "equal": true,
+    "missing": [],
+    "unexpected": [],
+    "removed": [],
+    "deleted": []
+   },
+   "reopen": {
+    "equal": true,
+    "lost": [],
+    "gained": []
+   },
+   "equal": true
+  },
+  "tags": {
+   "start": {
+    "file": "start_tags.CSV",
+    "sha256": "b5e6e2ed31ebf3a7020c6ebfc2b505cf9e68c4bb43128a4621bb86cf9f6c2196",
+    "rows": 20
+   },
+   "imported": {
+    "file": "imported_tags.CSV",
+    "sha256": "b5e6e2ed31ebf3a7020c6ebfc2b505cf9e68c4bb43128a4621bb86cf9f6c2196",
+    "rows": 20
+   },
+   "reopened": {
+    "file": "reopened_tags.CSV",
+    "sha256": "b5e6e2ed31ebf3a7020c6ebfc2b505cf9e68c4bb43128a4621bb86cf9f6c2196",
+    "rows": 20
+   },
+   "imported_diff": {
+    "equal": true,
+    "missing": [],
+    "unexpected": [],
+    "removed": [],
+    "deleted": []
+   },
+   "reopened_diff": {
+    "equal": true,
+    "missing": [],
+    "unexpected": [],
+    "removed": [],
+    "deleted": []
+   },
+   "reopen": {
+    "equal": true,
+    "lost": [],
+    "gained": []
+   },
+   "equal": true
+  },
+  "events-simple": {
+   "start": {
+    "file": "start_events-simple.XLS",
+    "sha256": "5f1f0df706637497528b5c6edee42ff6720686a7fc208079afbf1aaab4c01e0a",
+    "rows": 7
+   },
+   "imported": {
+    "file": "imported_events-simple.XLS",
+    "sha256": "d74dc10361d86d8eea104a3d7a64e4df94ac05b215d0c5e36d765edec3f90dc9",
+    "rows": 7
+   },
+   "reopened": {
+    "file": "reopened_events-simple.XLS",
+    "sha256": "1d7dc7b5033f66f2f23f1acf1190a3a85d68aad35c812e64fe23209aa470859b",
+    "rows": 7
+   },
+   "imported_diff": {
+    "equal": true,
+    "missing": [],
+    "unexpected": [],
+    "removed": [],
+    "deleted": []
+   },
+   "reopened_diff": {
+    "equal": true,
+    "missing": [],
+    "unexpected": [],
+    "removed": [],
+    "deleted": []
+   },
+   "reopen": {
+    "equal": true,
+    "lost": [],
+    "gained": []
+   },
+   "equal": true
+  },
+  "messages": {
+   "start": {
+    "file": "start_messages.XLS",
+    "sha256": "02b9dd1cd1f8b4323d8b577440ded26bd14f053d81be1a1f0c80f75dd07806ae",
+    "rows": 5
+   },
+   "imported": {
+    "file": "imported_messages.XLS",
+    "sha256": "3499738177fe4cc4460dfd8d1e2348da882dbe1fc70536bcb043ddb56897a3fc",
+    "rows": 5
+   },
+   "reopened": {
+    "file": "reopened_messages.XLS",
+    "sha256": "c9470bf1ad71831647f709bbb11a3cd0308401afef556f0dd17e033cc287c442",
+    "rows": 5
+   },
+   "imported_diff": {
+    "equal": true,
+    "missing": [],
+    "unexpected": [],
+    "removed": [],
+    "deleted": []
+   },
+   "reopened_diff": {
+    "equal": true,
+    "missing": [],
+    "unexpected": [],
+    "removed": [],
+    "deleted": []
+   },
+   "reopen": {
+    "equal": true,
+    "lost": [],
+    "gained": []
+   },
+   "equal": true
+  }
+ },
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "start_language",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_language",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_tags",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_tags",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "choice": "CSV",
+   "before": "XLS",
+   "answered": true
+  },
+  {
+   "step": "start_tags",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_tags",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_tags",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_events-simple",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_events-simple",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_events-simple",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_events-simple",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_messages",
+   "window": "Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_messages",
+   "window": "Export Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_messages",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_messages",
+   "window": "Message Database",
+   "prompt": "Message Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import1",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import1",
+   "window": "Import Language Edit",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import1",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "imported_language",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "imported_language",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "imported_tags",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "imported_tags",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "choice": "CSV",
+   "before": "XLS",
+   "answered": true
+  },
+  {
+   "step": "imported_tags",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "imported_tags",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "imported_tags",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "imported_events-simple",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "imported_events-simple",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "imported_events-simple",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "imported_events-simple",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "imported_messages",
+   "window": "Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "imported_messages",
+   "window": "Export Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "imported_messages",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "imported_messages",
+   "window": "Message Database",
+   "prompt": "Message Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "save_as",
+   "window": "Save As",
+   "prompt": "Save As dialog",
+   "button": "&Save",
+   "msaa_name": "Save"
+  },
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "reopened_language",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "reopened_language",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "reopened_tags",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "reopened_tags",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "choice": "CSV",
+   "before": "XLS",
+   "answered": true
+  },
+  {
+   "step": "reopened_tags",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "reopened_tags",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "reopened_tags",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "reopened_events-simple",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "reopened_events-simple",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "reopened_events-simple",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "reopened_events-simple",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "reopened_messages",
+   "window": "Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "reopened_messages",
+   "window": "Export Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "reopened_messages",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "reopened_messages",
+   "window": "Message Database",
+   "prompt": "Message Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "close",
+   "window": "C-more HMI (Ver9.03)",
+   "prompt": "Save changes",
+   "button": "&No",
+   "msaa_name": "No"
+  }
+ ],
+ "dumps": [],
+ "seconds": 152.2
+}

@@ -270,3 +270,33 @@ A blank Language1 on a screen object's text is unsafe. After it, EA-PGM ended, o
 - An object property other than `OffText` with a blank Language1, and an object on another screen.
 - Whether the Event Manager keeps the empty alarm text of alarm 4. No run exported the Event Manager after the import.
 - A row whose key matches nothing in the project.
+
+## Q7: how far does the fault after an object's Language1 import reach?
+
+Issue #39 asked four things about the failure of Q6:
+
+1. Does any file dialog fail after the import, or only the Message Database's?
+2. Does it happen for other objects and properties?
+3. Can C-more's own dialogs produce the same state?
+4. After Save and reopen, does the project still fail?
+
+The runs are in `../offtext/`, and `../offtext/README.md` lists them. Each run imported one Language Edit row of `Lamp_Run`, an indicator on screen 1 of `../fixture.cmpv`. Then it exported Language Edit, the Tag Name Database, the Event Manager and the Message Database. Every import ended with "Import Completed." and no import log. In every run that failed, Windows' Application log recorded the same crash of EA-PGM: an access violation in `qwindows.dll` 5.15.19.0 at offset `0006a349`.
+
+### Answers
+
+1. The question does not fit what the runs found. After every import that changed Language1 of `Lamp_Run`'s OffText, EA-PGM crashed while the runner exported the Tag Name Database. That export opens no file dialog: the runner types the name and folder into the export dialog's own boxes. No run after the #39 imports opened a file dialog. A Language Edit export between the import and that step did not crash. The fault does not need an empty text: a new text `Lamp off` led to it, as did an empty one.
+2. Only Language1 of the OffText led to the crash. A changed Language1 of `Lamp_Run`'s OnText or LabelText did not, and neither did a change to Language2 to Language9 of the OffText. The runs tested one object.
+3. A Language Edit file that C-more exported, holding the same change, led to the same crash. No run changed the text in C-more's own dialogs.
+4. No. One run, `offtext_l1_language_only`, exported only Language Edit after the import, saved the project and ended EA-PGM. In a second run, `saved_offtext_l1`, a new EA-PGM opened that saved project, which holds `Lamp off`, and exported every kind without a crash.
+
+In both visible runs that imported the OffText change, EA-PGM crashed. The visible OnText run did not crash. So it does not come from the runner's hidden desktop.
+
+The writers keep refusing an empty Language1 on a screen object's row. `docs/formats/language.md` says why, and it says to save and restart C-more after an import that changes an OffText's Language1.
+
+### Not tested
+
+- A Save right after the import, with no export first.
+- Another database's Import after the import, such as the Message Database import of Q6.
+- Changing or clearing Language1 in C-more's own dialogs, then exporting the Tag Name Database.
+- Another object type, an object that does not overlap others, or an object on another screen.
+- An empty Language1 on an OnText or a LabelText.
