@@ -16,7 +16,15 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from ._common import check_bool, check_int, check_str, to_enum, unique_records
+from ._common import (
+    OPT_OUT,
+    check_bool,
+    check_int,
+    check_length,
+    check_str,
+    to_enum,
+    unique_records,
+)
 
 __all__ = [
     "Tag",
@@ -126,9 +134,32 @@ def _unique_tags(tags: Mapping[str, Tag] | Iterable[Tag]) -> dict[str, Tag]:
     return unique_records(tags, Tag, lambda tag: tag.tag_name, "tag name")
 
 
-def _format(tags: dict[str, Tag]) -> str:
+#: The longest tag name that C-more imports.
+MAX_TAG_NAME = 128
+
+#: The fewest and the most characters that C-more imports for an `Ascii_String` tag.
+MIN_STRING_CHARS = 2
+MAX_STRING_CHARS = 128
+
+
+def _check_limits(tag: Tag) -> None:
+    owner = f"Tag {tag.tag_name!r}"
+    check_length(owner, "tag_name", tag.tag_name, MAX_TAG_NAME)
+    count = tag.data_count
+    if tag.data_type == TagDataType.ASCII_STRING and (
+        count % 2 or not MIN_STRING_CHARS <= count <= MAX_STRING_CHARS
+    ):
+        raise ValueError(
+            f"{owner}: data_count is {count}. C-more accepts an even number of characters "
+            f"from {MIN_STRING_CHARS} to {MAX_STRING_CHARS} for an Ascii_String tag. " + OPT_OUT
+        )
+
+
+def _format(tags: dict[str, Tag], check_limits: bool) -> str:
     lines = ['"' + '","'.join(TAG_COLUMNS) + '"\r\n']
     for tag in tags.values():
+        if check_limits:
+            _check_limits(tag)
         for cell in (tag.device_name, tag.tag_name, tag.address):
             if "\r" in cell or "\n" in cell:
                 raise ValueError(
@@ -146,7 +177,7 @@ def _format(tags: dict[str, Tag]) -> str:
     return "".join(lines)
 
 
-def format_tags_csv(tags: Mapping[str, Tag] | Iterable[Tag]) -> str:
+def format_tags_csv(tags: Mapping[str, Tag] | Iterable[Tag], *, check_limits: bool = True) -> str:
     """Return the text of the tag CSV that C-more writes for *tags*.
 
     *tags* is the dict that `read_tags_csv` returns, or any iterable of `Tag` objects. The
@@ -155,22 +186,29 @@ def format_tags_csv(tags: Mapping[str, Tag] | Iterable[Tag]) -> str:
     CRLF. To write the file yourself, encode the text as cp1252 and write the bytes
     unchanged. `write_tags_csv` does that.
 
+    A tag that C-more refused to import in a round trip is refused: a tag name longer than
+    128 characters, and an `Ascii_String` tag whose `data_count` is odd or outside 2 to 128.
+    Pass *check_limits* False to write such a tag anyway.
+
     Raises:
         TypeError: An item is not a `Tag`.
         ValueError: Two tags share a name, a tag has a character that cp1252 does not have,
-            or a text cell holds a line break. The message names the tag.
+            a text cell holds a line break, or a tag is past a limit that *check_limits*
+            checks. The message names the tag.
     """
-    return _format(_unique_tags(tags))
+    return _format(_unique_tags(tags), check_limits)
 
 
-def write_tags_csv(path: str | Path, tags: Mapping[str, Tag] | Iterable[Tag]) -> int:
+def write_tags_csv(
+    path: str | Path, tags: Mapping[str, Tag] | Iterable[Tag], *, check_limits: bool = True
+) -> int:
     """Write the tag CSV for *tags* to *path* and return the number of tags written.
 
-    The file holds the text of `format_tags_csv`, encoded as cp1252. Nothing is written if
-    that function raises.
+    The file holds the text of `format_tags_csv`, encoded as cp1252. That function says what
+    *check_limits* refuses. Nothing is written if that function raises.
     """
     unique = _unique_tags(tags)
-    data = _format(unique).encode(CSV_ENCODING)
+    data = _format(unique, check_limits).encode(CSV_ENCODING)
     Path(path).write_bytes(data)
     return len(unique)
 

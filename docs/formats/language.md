@@ -133,10 +133,12 @@ log such as "The maximum number Language1 characters was exceeded.":
 
 | Row | Longest text |
 | --- | --- |
-| A screen object's `OnText` or `OffText` | 500 characters |
+| A screen object's `OffText` | 500 characters |
 | A screen object's `LabelText` | 40 characters |
 | A message (`<Message>`) | 200 characters, as in the Message Database |
 | An alarm (`<AlarmActionAlarm>`) | 64 characters, as in the Event Manager |
+
+An `OnText` of 500 characters was accepted. No run tested a longer one.
 
 The runs tested these limits in Language1 only, with one row at each limit and one row past
 it:
@@ -147,7 +149,15 @@ it:
 - C-more accepted 200 characters for message 5 and refused 201 for message 8.
 - C-more accepted 64 characters for alarm 1 and refused 65 for alarm 2.
 
-`format_language_xls` and `write_language_xls` do not check these limits.
+`format_language_xls` and `write_language_xls` raise `ValueError` for a Language1 past these
+limits, and nothing is written. Pass `check_limits=False` to write the row anyway. The writers
+check Language1 only. They check an OffText, a LabelText, a message row and an alarm row. They
+do not check an OnText, because no run showed C-more refuse one, or any other property.
+
+C-more counts a text after it expands each embedded value. The writers cannot know the length
+of the expanded value, so they count only the text outside each complete `<!<` ... `!>`. An
+unclosed `<!<` counts as plain text. C-more exported a message text of 225 characters with an
+embedded value in `fixture_language.XLS`.
 
 ## Not confirmed
 

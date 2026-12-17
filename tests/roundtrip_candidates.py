@@ -32,8 +32,8 @@ from tests import (
 )
 
 
-def _tags(build: Callable[[], list]) -> Callable[[], bytes]:
-    return lambda: format_tags_csv(build()).encode("cp1252")
+def _tags(build: Callable[[], list], check_limits: bool = True) -> Callable[[], bytes]:
+    return lambda: format_tags_csv(build(), check_limits=check_limits).encode("cp1252")
 
 
 def _click(build: Callable[[], list]) -> Callable[[], bytes]:
@@ -55,7 +55,8 @@ def _click_expect(build: Callable[[], list]) -> Callable[[], bytes]:
 FILES: dict[str, Callable[[], bytes]] = {
     "tags.csv": _tags(tag_candidates.build_candidate_tags),
     "jet_tags.csv": _tags(tag_candidates.build_jet_tags),
-    "tags_limits.csv": _tags(tag_candidates.build_limit_tags),
+    # The limits files hold a value one past each limit, so that C-more shows its refusal.
+    "tags_limits.csv": _tags(tag_candidates.build_limit_tags, check_limits=False),
     "project_tags.csv": _tags(tag_candidates.build_project_tags),
     "click.csv": _click(click_candidates.build_candidate_records),
     "click_expect.csv": _click_expect(click_candidates.build_candidate_records),
@@ -70,9 +71,13 @@ FILES: dict[str, Callable[[], bytes]] = {
     "messages.xls": lambda: format_messages_xls(message_candidates.build_candidate_messages()),
     "messages_255.xls": lambda: format_messages_xls(message_candidates.build_max_messages()),
     "jet_messages.xls": lambda: format_messages_xls(message_candidates.build_jet_messages()),
-    "messages_limits.xls": lambda: format_messages_xls(message_candidates.build_limit_messages()),
+    "messages_limits.xls": lambda: format_messages_xls(
+        message_candidates.build_limit_messages(), check_limits=False
+    ),
     **{
-        f"language_{name}.xls": (lambda rows=rows: format_language_xls(rows))
+        f"language_{name}.xls": (
+            lambda rows=rows, name=name: format_language_xls(rows, check_limits=name != "limits")
+        )
         for name, rows in language_candidates.candidates().items()
     },
 }

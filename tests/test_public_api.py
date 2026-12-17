@@ -86,10 +86,15 @@ EXPECTED: dict[str, object] = {
     "format_events_xls": "(events: 'Mapping[int, Event] | Iterable[Event]') -> 'bytes'",
     "format_language_xls": (
         "(rows: 'Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow]', *, "
-        "allow_empty_object_text: 'bool' = False) -> 'bytes'"
+        "allow_empty_object_text: 'bool' = False, check_limits: 'bool' = True) -> 'bytes'"
     ),
-    "format_messages_xls": "(messages: 'Mapping[int, Message] | Iterable[Message]') -> 'bytes'",
-    "format_tags_csv": "(tags: 'Mapping[str, Tag] | Iterable[Tag]') -> 'str'",
+    "format_messages_xls": (
+        "(messages: 'Mapping[int, Message] | Iterable[Message]', *, "
+        "check_limits: 'bool' = True) -> 'bytes'"
+    ),
+    "format_tags_csv": (
+        "(tags: 'Mapping[str, Tag] | Iterable[Tag]', *, check_limits: 'bool' = True) -> 'str'"
+    ),
     "read_events_xls": "(path: 'str | Path') -> 'dict[int, Event]'",
     "read_language_xls": "(path: 'str | Path') -> 'dict[LanguageKey, LanguageRow]'",
     "read_messages_xls": "(path: 'str | Path') -> 'dict[int, Message]'",
@@ -112,12 +117,17 @@ EXPECTED: dict[str, object] = {
     ),
     "write_language_xls": (
         "(path: 'str | Path', rows: 'Mapping[LanguageKey, LanguageRow] | "
-        "Iterable[LanguageRow]', *, allow_empty_object_text: 'bool' = False) -> 'int'"
+        "Iterable[LanguageRow]', *, allow_empty_object_text: 'bool' = False, "
+        "check_limits: 'bool' = True) -> 'int'"
     ),
     "write_messages_xls": (
-        "(path: 'str | Path', messages: 'Mapping[int, Message] | Iterable[Message]') -> 'int'"
+        "(path: 'str | Path', messages: 'Mapping[int, Message] | Iterable[Message]', *, "
+        "check_limits: 'bool' = True) -> 'int'"
     ),
-    "write_tags_csv": "(path: 'str | Path', tags: 'Mapping[str, Tag] | Iterable[Tag]') -> 'int'",
+    "write_tags_csv": (
+        "(path: 'str | Path', tags: 'Mapping[str, Tag] | Iterable[Tag]', *, "
+        "check_limits: 'bool' = True) -> 'int'"
+    ),
 }
 
 

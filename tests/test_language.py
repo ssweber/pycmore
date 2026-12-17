@@ -129,7 +129,8 @@ def test_write_then_read_gives_back_candidates(tmp_path: Path) -> None:
     for name, rows in candidates().items():
         out = tmp_path / f"{name}.xls"
 
-        write_language_xls(out, rows)
+        # The limits candidate holds rows one past each limit.
+        write_language_xls(out, rows, check_limits=name != "limits")
 
         assert list(read_language_xls(out).values()) == rows, name
 
