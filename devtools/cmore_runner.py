@@ -480,7 +480,13 @@ def check_paths(project: Path, out: Path, save_as: str | None) -> tuple[Path, Pa
     copy = out / project.name
     target = None
     if save_as is not None:
-        if Path(save_as).name != save_as or save_as in ("", ".", ".."):
+        # Windows paths use \, / and :, and Linux takes \ and : as part of a name. Refuse
+        # all three, so the check is the same on both.
+        if (
+            Path(save_as).name != save_as
+            or save_as in ("", ".", "..")
+            or any(c in save_as for c in "\\/:")
+        ):
             raise RunnerError(f"--save-as takes a file name, not a path: {save_as!r}.")
         if Path(save_as).suffix.lower() != ".cmpv":
             raise RunnerError(f"--save-as needs a name that ends in .cmpv: {save_as!r}.")
