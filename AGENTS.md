@@ -6,7 +6,7 @@
 
 - **Install**: `uv sync --all-extras --dev`
 - **All (install + lint + test)**: `make`
-- **Test**: `make test` (`uv run pytest`)
+- **Test**: `make test` (`uv run pytest`). Tests marked `cmore` drive C-more. They run only with `PYCMORE_LIVE=1` set, on a machine with C-more 9.03 installed.
 - **Lint**: `make lint` (`ruff check --fix`, `ruff format`, `ty check`). It edits files.
 - **Multi-branch work**: the bob plugin's `/bob` skill. This repo's settings for it are in `.claude/bob/`.
 
