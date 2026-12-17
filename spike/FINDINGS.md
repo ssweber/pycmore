@@ -22,6 +22,9 @@ Throwaway code that proved C-more can be driven on a hidden desktop. The real ru
 ## EA-PGM
 
 - MFC main frame with a ribbon (no Win32 menu). Commands by `WM_COMMAND` id, from EA-PGM's string table: Open Project 40362, Close Project 40363, Save Project 40364, Save As 40365, Tag Name Database 40396, Message Database 40397, Event Manager 40398, Language 40407.
+- Language Edit Import 40369 and Export 40376 are on the File menu only. UIA and MSAA cannot see the File menu, but the `WM_COMMAND` ids work. Import opens the standard Open dialog, then a WinForms dialog with a "My file contains a Header Row" check box.
+- Screens: New Screen 40173 opens a `#32770` dialog (number `Edit` 1311, name 1312, description 1314, OK 1). Duplicate Screen 40340 opens no dialog. In the Rename Screen `#32770` dialog, 1317 and 1319 hold the old number and name, 1320 and 1322 the new ones, and Rename is id 1. `WM_MDIACTIVATE` to the MDI client switches screens.
+- Select an object with `CB_SETCURSEL` in the Property List's combo box, then post Copy 57634 and Paste 57637 to the main frame. A pasted object is always named `BtnInd1`.
 - Startup shows "What's New" (WebView2) and "Start a Project" (`#32770`). Cancel the start dialog before Open Project. Open Project also works with the dialog still up, but then the Property List stays empty for the whole session (see `placement/NOTES.md`).
 - The version prompt for older projects is titled `C-more HMI (Ver9.03)`, the same as the main window, so match on the class (`#32770`) too.
 - Opening an EA9 `.eap9` goes through: version prompt > Project Conversion > Panel Resolution Difference > Conversion Results.

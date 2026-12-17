@@ -52,23 +52,27 @@ made and what they returned.
 Ground truth is the files that C-more 9.03 wrote (`tests/fixtures/cmore/v9.03/`) and what
 C-more answered when the runner imported a file. Never edit a fixture to fit the code. Agents
 never touch Sam's real C-more projects (`Documents/AutomationDirect/`) except to copy a sample
-into a run's `--out` folder, never open C-more on the visible desktop, and never transfer to a
-panel. Questions that only Sam can answer go in the issue, batched, and the branch waits.
+into a run's `--out` folder, and never transfer to a panel. They open C-more on the visible
+desktop only for a probe that Sam has allowed by name, and only for that probe. The runner
+never does: it always uses the hidden desktop. Questions that only Sam can answer go in the
+issue, batched, and the branch waits.
 
 ## C-more runs
 
-Only one agent at a time may run EA-PGM. The runner takes `../pycmore-wt/.bob/cmore.lock`
-before it launches and frees it when it ends; until the runner exists (#2), a builder takes the
-lock by hand (create it with its name, delete it after). If the lock is held, the builder hands
-back or works on its pure-code part; it does not wait in a loop. Leave no EA-PGM running.
+Only one agent at a time may run EA-PGM. `devtools/cmore_desktop.py` (`cmore_session`) takes
+`../pycmore-wt/.bob/cmore.lock` before it launches EA-PGM and frees it when it ends. A script
+that does not use it takes the lock by hand (create it with its name, delete it after). If the
+lock is held, the builder hands back or works on its pure-code part; it does not wait in a loop.
+Leave no EA-PGM running.
 
-Issues labelled `sam` need Sam in C-more. Agents do not do them.
+Agents do the C-more work in every issue, the ones labelled `sam` too. An issue that says only
+Sam can answer it waits for Sam.
 
 ## Models
 
 - Builders: Opus at `effort: medium` for the desktop layer, runner lifecycle, `roundtrip`, the
-  `.xls` writer and Language Edit; Sonnet for the other formats' dataclasses, readers, writers,
-  tests and docs.
+  `.xls` reader and writer, and C-more probes; Sonnet for the formats' dataclasses, readers,
+  writers, tests and docs, Language Edit included.
 - Reviewers: Opus at `effort: low` for everything; Opus at `effort: medium` for `devtools/`.
 - Read-only code questions: `bob:bob-investigator`, Sonnet.
 
