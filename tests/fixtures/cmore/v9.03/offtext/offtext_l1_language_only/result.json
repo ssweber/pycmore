@@ -1,0 +1,233 @@
+{
+ "command": "pipeline",
+ "status": "ok",
+ "verdict": "accepted",
+ "refusal": [],
+ "error": null,
+ "crashes": [],
+ "started": "2026-12-17T18:18:47",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "e43925046fc964b4193d807f7249df097e10f16d",
+  "dirty": false
+ },
+ "options": {
+  "save_as": "pipeline.cmpv",
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "copy": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3",
+  "sha256_after": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "imports": [
+  {
+   "kind": "language",
+   "source": "offtext_l1.xls",
+   "file": "import1_language.xls",
+   "sha256": "5e09e610a81ea554f5cd266b937bc0e55aa4b1e657caa12b942a55cebd7c3829",
+   "options": {
+    "My file contains a Header Row": true
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  }
+ ],
+ "expect": [
+  {
+   "kind": "language",
+   "file": "expect_language_offtext_l1.xls",
+   "sha256": "5e09e610a81ea554f5cd266b937bc0e55aa4b1e657caa12b942a55cebd7c3829"
+  }
+ ],
+ "saved_as": {
+  "file": "pipeline.cmpv",
+  "sha256": "f361cceb5a361e162f39f048794dcac6ee9fb6b05052535a3d13f92e650deaa8",
+  "sha256_after": "f361cceb5a361e162f39f048794dcac6ee9fb6b05052535a3d13f92e650deaa8"
+ },
+ "exports": {
+  "language": {
+   "start": {
+    "file": "start_language.XLS",
+    "sha256": "35ec83600ab749474c05723b50d6daa5107333262441af5f2f54edf83d7b1ed9",
+    "rows": 19
+   },
+   "imported": {
+    "file": "imported_language.XLS",
+    "sha256": "57a718b69c4054fa04c9a0f435866de1925287350c2a6681e885b3faf1d17d03",
+    "rows": 19
+   },
+   "reopened": {
+    "file": "reopened_language.XLS",
+    "sha256": "f8056c4ed7845fe55f5017bbbe77093c55cbb6e09e327d6da33f055fdfd699ae",
+    "rows": 19
+   },
+   "imported_diff": {
+    "equal": true,
+    "missing": [],
+    "unexpected": [],
+    "removed": [
+     [
+      "Screen 1",
+      "Lamp_Run",
+      "OffText",
+      "Idle",
+      "Off",
+      "Off",
+      "Off",
+      "Off",
+      "Off",
+      "Off",
+      "Off",
+      "Off"
+     ]
+    ],
+    "deleted": []
+   },
+   "reopened_diff": {
+    "equal": true,
+    "missing": [],
+    "unexpected": [],
+    "removed": [
+     [
+      "Screen 1",
+      "Lamp_Run",
+      "OffText",
+      "Idle",
+      "Off",
+      "Off",
+      "Off",
+      "Off",
+      "Off",
+      "Off",
+      "Off",
+      "Off"
+     ]
+    ],
+    "deleted": []
+   },
+   "reopen": {
+    "equal": true,
+    "lost": [],
+    "gained": []
+   },
+   "equal": true
+  }
+ },
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "start_language",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_language",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import1",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import1",
+   "window": "Import Language Edit",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import1",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "imported_language",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "imported_language",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "save_as",
+   "window": "Save As",
+   "prompt": "Save As dialog",
+   "button": "&Save",
+   "msaa_name": "Save"
+  },
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "reopened_language",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "reopened_language",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  }
+ ],
+ "dumps": [],
+ "seconds": 40.7
+}

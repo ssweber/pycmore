@@ -64,11 +64,9 @@ UnexpectedWindowError: 'Export Event Manager Database' has no option 'Simple (Al
 
 Windows' Application log recorded an access violation of EA-PGM in `qwindows.dll` at offset `0x6a349`. Neither that log entry nor the window dump that the error names is in the repo. Two runs that are not committed did the same. One of them is the earlier run above, whose Language Edit file also held the OffText row. It stopped while the runner closed the Tag Name Database. The other stopped at the same step as the committed run. No run exported Language Edit after the import, so no run shows whether C-more applied the change before EA-PGM ended. The three runs of `language.xls` without that row, one of them committed and one the `cmore` test, ran to the end. The other two are not committed.
 
-Both failures that the runs saw followed an OffText row. In go/no-go Q6, EA-PGM ended, or its Open dialog went away, after an empty one. Here, EA-PGM crashed after `Idle` was changed to `Lamp off`. The run that changed all nine texts of two OnText rows ran to the end. No run has tested whether a LabelText row does the same. The writers do not refuse a changed OffText. Do not import one until a run shows that it is safe. Issue #39 plans to isolate the trigger and, if no fault is found in pycmore's file, to build a minimal reproducer for AutomationDirect.
+The runs of issue #39 found the trigger. EA-PGM crashed after every import that changed Language1 of `Lamp_Run`'s OffText, and after no import that changed only its other languages. `../offtext/README.md` lists them. They also showed that C-more applies the change before EA-PGM crashes, and that a file that C-more wrote leads to the same crash.
 
 ## Not tested
 
 - A CM5-T4W project. `fixture.cmpv` is the only project with screen objects, messages and alarms, and it is a CM5-T7W project.
-- Which part of the OffText row leads to the crash: the OffText property, the new texts, or something else.
-- A changed LabelText.
 - How Language Edit numbers the Alarm and Message Box actions after an event is deleted or an action is moved.

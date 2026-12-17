@@ -43,7 +43,9 @@ The runner stops when it sees a window that it does not know, or when a step doe
 within ``--timeout`` seconds. Before it stops, it writes every window of EA-PGM (JSON and PNG)
 to DIR/record/. With ``--record`` it also writes them at every step. EA-PGM ends and the C-more
 lock is freed in every case. DIR/result.json records what happened. It names each file by its
-name and sha256, and it writes ``<out>`` for DIR and ``~`` for your home folder.
+name and sha256, and it writes ``<out>`` for DIR and ``~`` for your home folder. Its
+``crashes`` lists each crash of the run's EA-PGM that Windows' Application log recorded: the
+time, the module that faulted, the offset and the exception code (``cmore_desktop.Crash``).
 
 If you put DIR inside the repository, put it under ``tmp/``, which git ignores. The dumps
 hold window text, such as the paths in EA-PGM's dialogs.
@@ -67,8 +69,8 @@ import time
 import traceback
 from collections import Counter
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
-from datetime import datetime
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -217,7 +219,10 @@ class Settings:
     stops the run once it has been up for *grace* seconds. EA-PGM shows some windows only for
     a moment. Live runs saw a WinForms window with no title for a few seconds after a project
     opened. *after_close* is how long the runner waits after the last Close Project of a
-    pipeline session before it checks that EA-PGM is still running.
+    pipeline session before it checks that EA-PGM is still running. After a run fails, the
+    runner reads Windows' Application log for a crash of EA-PGM until it finds one or
+    *crash_wait* seconds have passed. Windows can record a crash some seconds after the
+    process ends.
     """
 
     timeout: float = 120.0
@@ -225,6 +230,7 @@ class Settings:
     poll: float = 0.25
     press_timeout: float = 5.0
     after_close: float = 2.0
+    crash_wait: float = 20.0
 
 
 @dataclass
@@ -668,6 +674,31 @@ def git_state() -> dict[str, Any]:
     return {"sha": git("rev-parse", "HEAD"), "dirty": None if status is None else bool(status)}
 
 
+def find_crashes(
+    sessions: list[Session], since: datetime, *, failed: bool, settings: Settings
+) -> list[dict[str, Any]] | str:
+    """Return the crashes of each session's EA-PGM that Windows' Application log recorded at
+    or after *since*, as dicts for result.json.
+
+    If the run *failed* and the log lists no crash yet, read it again until it does or
+    ``crash_wait`` seconds have passed. If the log cannot be read, return the error's text
+    instead.
+    """
+    end = time.monotonic() + (settings.crash_wait if failed else 0.0)
+    while True:
+        try:
+            found = [
+                asdict(crash)
+                for session in sessions
+                for crash in session.desktop.crashes(session.pid, since)
+            ]
+        except Exception as exc:  # A crash record that cannot be read must not fail the run.
+            return f"{type(exc).__name__}: {exc}"
+        if found or time.monotonic() >= end:
+            return found
+        time.sleep(min(1.0, max(settings.poll, 0.001)))
+
+
 def check_paths(project: Path, out: Path, save_as: str | None) -> tuple[Path, Path | None]:
     """Check the arguments of ``open`` and return the paths of the copy and of the Save As.
 
@@ -732,10 +763,13 @@ def open_project(
     copy, target = check_paths(project, out, save_as)
     settings = settings or Settings()
     started = time.monotonic()
+    since = datetime.now(UTC)
+    failed = False
     result: dict[str, Any] = {
         "command": "open",
         "status": "failed",
         "error": None,
+        "crashes": [],
         "started": datetime.now().isoformat(timespec="seconds"),
         "ea_pgm": {"path": str(exe), "version": None},
         "git": git_state(),
@@ -770,6 +804,7 @@ def open_project(
         result["copy"]["sha256_after"] = sha256(copy)
         result["status"] = "ok"
     except Exception as exc:
+        failed = True
         result["error"] = scrub(f"{type(exc).__name__}: {exc}", out)
         result["traceback"] = scrub(traceback.format_exc(), out)
     except BaseException as exc:
@@ -781,6 +816,7 @@ def open_project(
         if session is not None:
             result["answered"] = session.answered
             result["dumps"] = session.dumps
+            result["crashes"] = find_crashes([session], since, failed=failed, settings=settings)
         result["seconds"] = round(time.monotonic() - started, 1)
         (out / "result.json").write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
     return result
@@ -1382,12 +1418,15 @@ def roundtrip(
     kind = KINDS[kind_name]
     settings = settings or Settings()
     started = time.monotonic()
+    since = datetime.now(UTC)
+    failed = False
     result: dict[str, Any] = {
         "command": "roundtrip",
         "status": "failed",
         "verdict": None,
         "refusal": [],
         "error": None,
+        "crashes": [],
         "started": datetime.now().isoformat(timespec="seconds"),
         "ea_pgm": {"path": str(exe), "version": None},
         "git": git_state(),
@@ -1467,6 +1506,7 @@ def roundtrip(
         result["verdict"], result["refusal"] = verdict(outcome, diff)
         result["status"] = "ok"
     except Exception as exc:
+        failed = True
         result["error"] = scrub(f"{type(exc).__name__}: {exc}", out)
         result["traceback"] = scrub(traceback.format_exc(), out)
     except BaseException as exc:
@@ -1477,6 +1517,7 @@ def roundtrip(
         if session is not None:
             result["answered"] = session.answered
             result["dumps"] = session.dumps
+            result["crashes"] = find_crashes([session], since, failed=failed, settings=settings)
         result["seconds"] = round(time.monotonic() - started, 1)
         result = scrub_all(result, out)
         (out / "result.json").write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
@@ -1591,12 +1632,15 @@ def pipeline(
     copy, target = check_pipeline(project, out, imports, expect, save_as)
     settings = settings or Settings()
     started = time.monotonic()
+    since = datetime.now(UTC)
+    failed = False
     result: dict[str, Any] = {
         "command": "pipeline",
         "status": "failed",
         "verdict": None,
         "refusal": [],
         "error": None,
+        "crashes": [],
         "started": datetime.now().isoformat(timespec="seconds"),
         "ea_pgm": {"path": str(exe), "version": None},
         "git": git_state(),
@@ -1701,6 +1745,7 @@ def pipeline(
         result["verdict"], result["refusal"] = verdict_of(outcomes, all_equal)
         result["status"] = "ok"
     except Exception as exc:
+        failed = True
         result["error"] = scrub(f"{type(exc).__name__}: {exc}", out)
         result["traceback"] = scrub(traceback.format_exc(), out)
     except BaseException as exc:
@@ -1711,6 +1756,8 @@ def pipeline(
         for session in sessions:
             result["answered"] += session.answered
             result["dumps"] += session.dumps
+        if sessions:
+            result["crashes"] = find_crashes(sessions, since, failed=failed, settings=settings)
         result["seconds"] = round(time.monotonic() - started, 1)
         result = scrub_all(result, out)
         (out / "result.json").write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")

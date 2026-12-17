@@ -7,12 +7,14 @@ EA-PGM on a hidden desktop. It runs only with PYCMORE_LIVE=1.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -148,6 +150,18 @@ class FakeDesktop(cd.Desktop):
     def screenshot(self, hwnd: int, path: Path) -> bool:
         path.write_bytes(b"png")
         return True
+
+    #: The crashes that the fake's Application log holds, and how many reads list nothing
+    #: before it shows them.
+    crash_log: tuple[cd.Crash, ...] = ()
+    crash_delay = 0
+    crash_reads = 0
+
+    def crashes(self, pid: int, since: datetime) -> list[cd.Crash]:
+        self.crash_reads += 1
+        if self.crash_reads <= self.crash_delay:
+            return []
+        return [crash for crash in self.crash_log if crash.pid == pid]
 
 
 # ---------------------------------------------------------------- the allowlist
@@ -704,6 +718,89 @@ def test_dump_writes_windows_controls_and_pngs(tmp_path: Path) -> None:
     assert (tmp_path / "dump" / "start_1a.png").exists()
     assert window["controls"][0]["text"] == "Cancel"
     assert window["controls"][0]["id"] == 2
+
+
+# ---------------------------------------------------------------- the crash record
+
+# An Application Error event in the form that ``wevtutil qe /f:xml`` prints it, with the
+# machine, the user's SID and the report id replaced.
+_EVENT = """<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System>\
+<Provider Name='Application Error'/><EventID>1000</EventID>\
+<TimeCreated SystemTime='2026-12-17T22:22:05.3192386Z'/><Computer>PC</Computer>\
+<Security UserID='S-1-5-21-0'/></System><EventData>\
+<Data Name='AppName'>EA-PGM.exe</Data><Data Name='AppVersion'>9.3.0.111</Data>\
+<Data Name='AppTimeStamp'>6af26151</Data><Data Name='ModuleName'>qwindows.dll</Data>\
+<Data Name='ModuleVersion'>5.15.19.0</Data><Data Name='ModuleTimeStamp'>69672778</Data>\
+<Data Name='ExceptionCode'>c0000005</Data><Data Name='FaultingOffset'>0006a349</Data>\
+<Data Name='ProcessId'>0xa628</Data><Data Name='ProcessCreationTime'>0x1</Data>\
+<Data Name='AppPath'>C:\\Program Files (x86)\\EA-PGM.exe</Data>\
+<Data Name='ModulePath'>C:\\Program Files (x86)\\platforms\\qwindows.dll</Data>\
+<Data Name='IntegratorReportId'>0</Data></EventData></Event>"""
+
+_CRASH = cd.Crash(
+    time="2026-12-17T22:22:05Z",
+    pid=0xA628,
+    app="EA-PGM.exe",
+    app_version="9.3.0.111",
+    module="qwindows.dll",
+    module_version="5.15.19.0",
+    exception_code="c0000005",
+    offset="0006a349",
+)
+
+
+def test_parse_crashes_reads_each_event_and_no_path_or_user() -> None:
+    other = _EVENT.replace("0xa628", "0x10").replace("qwindows.dll<", "COMCTL32.dll<")
+    crashes = cd.parse_crashes(_EVENT + "\r\n" + other)
+    assert crashes[0] == _CRASH
+    assert crashes[1].pid == 16 and crashes[1].module == "COMCTL32.dll"
+    text = json.dumps([dataclasses.asdict(c) for c in crashes])
+    assert "Program Files" not in text and "S-1-5" not in text and "PC" not in text
+
+
+def test_parse_crashes_reads_no_event_from_empty_output() -> None:
+    assert cd.parse_crashes("") == []
+    assert cd.parse_crashes(_EVENT.replace("0xa628", "none")) == []
+
+
+def test_application_crashes_asks_wevtutil_for_the_events_since_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, stdout=_EVENT, stderr="")
+
+    monkeypatch.setattr(cd.subprocess, "run", run)
+    since = datetime(2026, 12, 17, 22, 20, tzinfo=UTC)
+    assert cd.application_crashes(since) == [_CRASH]
+    [args] = calls
+    assert args[:3] == ["wevtutil", "qe", "Application"]
+    assert "@SystemTime>='2026-12-17T22:20:00.000Z'" in args[3]
+    assert "EventID=1000" in args[3] and "Application Error" in args[3]
+
+
+def test_application_crashes_raises_desktop_error_if_wevtutil_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def run(args, **kwargs):
+        raise subprocess.CalledProcessError(1, args)
+
+    monkeypatch.setattr(cd.subprocess, "run", run)
+    with pytest.raises(cd.DesktopError, match="Application log"):
+        cd.application_crashes(datetime(2026, 1, 1, tzinfo=UTC))
+
+
+def test_win32_crashes_keeps_only_ea_pgm_with_the_pid(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Windows can give a pid that has ended to another process, which can crash in turn.
+    other_app = dataclasses.replace(_CRASH, app="notepad.exe")
+    other_pid = dataclasses.replace(_CRASH, pid=1)
+    monkeypatch.setattr(cd, "application_crashes", lambda since: [other_app, _CRASH, other_pid])
+    since = datetime(2026, 12, 17, tzinfo=UTC)
+    # crashes() reads nothing of the desktop, so the test skips __init__ and makes no desktop.
+    desktop = object.__new__(cd.Win32Desktop)
+    assert desktop.crashes(_CRASH.pid, since) == [_CRASH]
 
 
 # ---------------------------------------------------------------- live

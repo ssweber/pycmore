@@ -1,0 +1,268 @@
+{
+ "command": "pipeline",
+ "status": "failed",
+ "verdict": null,
+ "refusal": [],
+ "error": "RunnerError: EA-PGM (pid 38372) has ended.",
+ "crashes": [
+  {
+   "time": "2026-12-17T23:12:42Z",
+   "pid": 38372,
+   "app": "EA-PGM.exe",
+   "app_version": "9.3.0.111",
+   "module": "qwindows.dll",
+   "module_version": "5.15.19.0",
+   "exception_code": "c0000005",
+   "offset": "0006a349"
+  }
+ ],
+ "started": "2026-12-17T18:11:37",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "dac16e35ae5f168aaa27bedc5009fe553fd85f21",
+  "dirty": false
+ },
+ "options": {
+  "save_as": "pipeline.cmpv",
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "copy": {
+  "file": "fixture.cmpv",
+  "sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3"
+ },
+ "imports": [
+  {
+   "kind": "language",
+   "source": "offtext_l1.xls",
+   "file": "import1_language.xls",
+   "sha256": "5e09e610a81ea554f5cd266b937bc0e55aa4b1e657caa12b942a55cebd7c3829",
+   "options": {
+    "My file contains a Header Row": true
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  }
+ ],
+ "expect": [
+  {
+   "kind": "language",
+   "file": "expect_language_offtext_l1.xls",
+   "sha256": "5e09e610a81ea554f5cd266b937bc0e55aa4b1e657caa12b942a55cebd7c3829"
+  },
+  {
+   "kind": "tags",
+   "file": "expect_tags.csv",
+   "sha256": "c34f2db0e53427b878903cf6e4a6e3df30eb8384bcb8da7592bbc671df8d9496"
+  },
+  {
+   "kind": "events-simple",
+   "file": "expect_events_simple.xls",
+   "sha256": "d7d856b7f71753d2bf8fcd786a80fccc844983b0c8b464ef3e6833693106615f"
+  },
+  {
+   "kind": "messages",
+   "file": "expect_messages.xls",
+   "sha256": "c7f288946d1245eab883c482cca6c85c5d185550706fd659c34bfd32d75ee322"
+  }
+ ],
+ "saved_as": null,
+ "exports": {},
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "start_language",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_language",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_tags",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_tags",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "choice": "CSV",
+   "before": "XLS",
+   "answered": true
+  },
+  {
+   "step": "start_tags",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_tags",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_tags",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_events-simple",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_events-simple",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_events-simple",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_events-simple",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_messages",
+   "window": "Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_messages",
+   "window": "Export Message Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "start_messages",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "start_messages",
+   "window": "Message Database",
+   "prompt": "Message Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import1",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import1",
+   "window": "Import Language Edit",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import1",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "imported_language",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "imported_language",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "imported_tags",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "imported_tags",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "choice": "CSV",
+   "before": "XLS",
+   "answered": true
+  },
+  {
+   "step": "imported_tags",
+   "window": "Export Tag Name Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  }
+ ],
+ "dumps": [],
+ "traceback": "Traceback (most recent call last):\n  File \"~\\Documents\\GitHub\\pycmore-wt\\offtext\\devtools\\cmore_runner.py\", line 1708, in pipeline\n    export_all(session, \"imported\")\n    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^\n  File \"~\\Documents\\GitHub\\pycmore-wt\\offtext\\devtools\\cmore_runner.py\", line 1664, in export_all\n    exports[name][stage] = export_kind(s, f\"{stage}_{name}\", KINDS[name], f\"{stage}_{name}\")\n                           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~\\Documents\\GitHub\\pycmore-wt\\offtext\\devtools\\cmore_runner.py\", line 1335, in export_kind\n    box = s.settle(step, STARTUP_PROMPTS, target=_is_box, background=_one_of(database, dialog))\n  File \"~\\Documents\\GitHub\\pycmore-wt\\offtext\\devtools\\cmore_runner.py\", line 333, in settle\n    return self.watch(step, prompts, done, allowed=allowed)\n           ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~\\Documents\\GitHub\\pycmore-wt\\offtext\\devtools\\cmore_runner.py\", line 359, in watch\n    windows = self._windows()\n  File \"~\\Documents\\GitHub\\pycmore-wt\\offtext\\devtools\\cmore_runner.py\", line 279, in _windows\n    raise RunnerError(f\"EA-PGM (pid {self.pid}) has ended.\")\ncmore_runner.RunnerError: EA-PGM (pid 38372) has ended.\n",
+ "seconds": 87.7,
+ "desktop": "visible",
+ "probe": "offtext-visible"
+}

@@ -30,6 +30,7 @@
 ## The runner
 
 - It runs EA-PGM on a hidden desktop (`CreateDesktop`), never on Sam's screen, and kills its own process tree when done.
+- `devtools/visible_probe.py` is the one exception. It runs a pipeline on Sam's screen, and only for a probe that Sam has allowed by name and that its `PROBES` lists. `PROBES` is empty when no probe is allowed, so each new probe needs a commit that Sam sees.
 - It works only on copies of projects in its `--out` folder. It never opens, saves over or deletes Sam's projects, and never transfers to a panel.
 - Every `WM_COMMAND` goes through an allowlist.
 - It never presses a control that is disabled or hidden (MSAA state), and reads every press back. Win32 `BM_GETCHECK` is wrong for WinForms controls; use MSAA.
