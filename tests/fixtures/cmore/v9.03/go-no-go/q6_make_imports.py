@@ -19,6 +19,8 @@ which cells C-more changed. A blank cell is "".
   Language2 and a blank Language1.
 - q6_only_l2_message.xls and q6_only_l2_others.xls: the rows of q6_blank_l1.xls, split into
   message 8 and the other two rows. Every language but Language2 is blank.
+- q6_only_l2_alarm.xls and q6_only_l2_object.xls: the two rows of q6_only_l2_others.xls, one
+  in each file.
 """
 
 from pathlib import Path
@@ -88,6 +90,16 @@ CASES = {
             LanguageKey(ALARM, "4", "Text"),
             LanguageKey(SCREEN, "PB_Pump", "OffText"),
         ],
+    ),
+    "only_l2_alarm": (
+        "q6_only_l2_alarm.xls",
+        "none",
+        [LanguageKey(ALARM, "4", "Text")],
+    ),
+    "only_l2_object": (
+        "q6_only_l2_object.xls",
+        "none",
+        [LanguageKey(SCREEN, "PB_Pump", "OffText")],
     ),
 }
 
