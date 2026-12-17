@@ -1,0 +1,20 @@
+"ProtocolID","DeviceName","TagName","DataType","DataCount","Retentive","Address","ArrayStart","ArrayEnd"
+0,"<INTERNAL>","Int Bit","Discrete",1,1,"",0,0
+0,"<INTERNAL>","Int Signed16","Signed_int_16",1,0,"",0,0
+0,"<INTERNAL>","Int Float","Floating_PT_32",1,1,"",0,0
+0,"<INTERNAL>","Int Text","Ascii_String",12,0,"",0,0
+113,"DEV001","Start PB","Discrete",1,0,"X001",0,0
+113,"DEV001","Run, Lamp","Discrete",1,0,"Y005",0,0
+113,"DEV001","Bit ""Q""","Discrete",1,0,"C3",0,0
+113,"DEV001","Timer Done","Discrete",1,0,"T9",0,0
+113,"DEV001","Ctr Done","Discrete",1,0,"CT5",0,0
+113,"DEV001","Speed SP","Signed_int_16",1,0,"DS20",0,0
+113,"DEV001","Timer Acc","Signed_int_16",1,0,"TD8",0,0
+113,"DEV001","Total Count","Signed_int_32",1,0,"DD9",0,0
+113,"DEV001","Ctr Acc","Signed_int_32",1,0,"CTD10",0,0
+113,"DEV001","Hex Word","Unsigned_int_16",1,0,"DH11",0,0
+113,"DEV001","Batch U32","Unsigned_int_32",1,0,"DD12",0,0
+113,"DEV001","BCD Word","BCD_int_16",1,0,"DS13",0,0
+113,"DEV001","BCD Long","BCD_int_32",1,0,"DD14",0,0
+113,"DEV001","Température","Floating_PT_32",1,0,"DF15",0,0
+113,"DEV001","Recipe Name","Ascii_String",6,0,"TXT16",0,0

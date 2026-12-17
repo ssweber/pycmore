@@ -1,0 +1,6 @@
+"ProtocolID","DeviceName","TagName","DataType","DataCount","Retentive","Address","ArrayStart","ArrayEnd"
+0,"<INTERNAL>","Int Bit","Discrete",1,1,"",0,0
+113,"DEV001","Run, Lamp","Discrete",1,0,"Y002",0,0
+113,"DEV001","Bit ""Q""","Discrete",1,0,"C3",0,0
+113,"DEV001","Timer Done","Discrete",1,0,"T4",0,0
+113,"DEV001","Speed SP","Signed_int_16",1,0,"DS7",0,0

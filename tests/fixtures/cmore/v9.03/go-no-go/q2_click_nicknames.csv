@@ -1,0 +1,9 @@
+Address,Data Type,Nickname,Initial Value,Retentive,Address Comment
+X001,BIT,"X001_LBL",0,No,"Start button, NO"
+Y001,BIT,"Y001_LBL",0,No,""
+C1,BIT,"BIT_01",0,No,""
+T1,BIT,"TMR_01",0,No,""
+DS1,INT,"NUM_01",0,Yes,"Speed ""set"" value"
+DD1,INT2,"NUM_02",0,Yes,""
+DF1,FLOAT,"REAL_01",0,Yes,""
+TXT1,TEXT,"TEXT_01",,Yes,""
