@@ -53,6 +53,7 @@ EXPECTED: dict[str, object] = {
     "LanguageKey": "(screen: 'str', name: 'str', property: 'str') -> None",
     "LanguageRow": "(key: 'LanguageKey', texts: 'Sequence[str]') -> None",
     "MAX_MESSAGES_PER_OBJECT": 255,
+    "MESSAGE_BOX_SCREEN": "<AlarmActionMsgBox>",
     "MESSAGE_SCREEN": "<Message>",
     "MailAction": (
         f"(address: 'str' = 'No.1', titles: 'Sequence[str]' = {_NINE}, "

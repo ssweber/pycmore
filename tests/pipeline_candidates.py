@@ -62,7 +62,13 @@ from pycmore import (
     format_tags_csv,
     set_language_text,
 )
-from pycmore.language import ALARM_SCREEN, MESSAGE_SCREEN, LanguageKey, LanguageRow
+from pycmore.language import (
+    ALARM_SCREEN,
+    MESSAGE_BOX_SCREEN,
+    MESSAGE_SCREEN,
+    LanguageKey,
+    LanguageRow,
+)
 from tests import event_all_candidates, event_candidates, message_candidates, tag_candidates
 from tests.language_candidates import NUMERIC
 
@@ -72,8 +78,6 @@ SIMPLE_NUMBERS = {1: 31, 2: 32, 3: 33, 4: 34}
 ALL_NUMBERS = {999: 998}
 #: The number of Alarm actions in `fixture.cmpv`, one in each of its events 1 to 4.
 FIXTURE_ALARMS = 4
-#: Key1 of a Message Box action's rows in Language Edit.
-MESSAGE_BOX_SCREEN = "<AlarmActionMsgBox>"
 
 
 def pipeline_tags() -> list[Tag]:
@@ -254,12 +258,7 @@ FILES: dict[str, Callable[[], bytes]] = {
     "expect_events_simple.xls": lambda: format_events_xls(simple_view(final_events())),
     "expect_events_all.xls": lambda: format_events_all_xls(final_events()),
     "expect_messages.xls": lambda: format_messages_xls(final_messages()),
-    # `LanguageRow.kind` returns "object" for a Message Box row, so the writer refuses its
-    # empty Language1 unless allow_empty_object_text=True (issue #44). C-more exported such
-    # a row for a Message Box action with no title.
-    "expect_language.xls": lambda: format_language_xls(
-        final_language(), allow_empty_object_text=True
-    ),
+    "expect_language.xls": lambda: format_language_xls(final_language()),
 }
 
 

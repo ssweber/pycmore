@@ -59,7 +59,10 @@ Do not import an empty Language1 for a screen object's text. After the one such 
 into the Message Database. This happened in six runs out of six. So `write_language_xls` and
 `format_language_xls` refuse a screen object's row with an empty Language1, unless you pass
 `allow_empty_object_text=True`. An empty Language1 for the one message and the one alarm that
-the runs tested did not lead to this. An empty Language1 for a message empties its String1 in
+the runs tested did not lead to this. The writers do not refuse an empty Language1 in a Message
+Box row (`LanguageRow.kind` is `"message_box"`), because C-more exported an empty Title for a
+Message Box action that has no title. No run has imported such a row through Language Edit.
+An empty Language1 for a message empties its String1 in
 the Message Database. A cell that holds one space stores one space.
 go/no-go Q6 in `tests/fixtures/cmore/v9.03/go-no-go/README.md` records these runs.
 
@@ -195,6 +198,8 @@ it:
 limits, and nothing is written. Pass `check_limits=False` to write the row anyway. The writers
 check Language1 only. They check an OffText, a LabelText, a message row and an alarm row. They
 do not check an OnText, because no run showed C-more refuse one, or any other property.
+They do not check the Title or Text of a Message Box row either. No run measured a limit for
+them.
 
 C-more counts a text after it expands each embedded value. The writers cannot know the length
 of the expanded value, so they count only the text outside each complete `<!<` ... `!>`. An
