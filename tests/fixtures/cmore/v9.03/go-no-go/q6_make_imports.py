@@ -143,7 +143,9 @@ def build(rows: dict[LanguageKey, LanguageRow], case: str) -> list[LanguageRow]:
 def main() -> None:
     rows = read_language_xls(SOURCE)
     for case, (name, _, _) in CASES.items():
-        count = write_language_xls(HERE / name, build(rows, case))
+        # Some cases hold the empty object Language1 that Q6 tested, which the writer refuses
+        # by default.
+        count = write_language_xls(HERE / name, build(rows, case), allow_empty_object_text=True)
         print(f"wrote {name}: {count} rows")
 
 

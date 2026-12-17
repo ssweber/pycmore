@@ -155,6 +155,29 @@ def test_duplicate_key_is_rejected(tmp_path: Path) -> None:
         format_language_xls(rows)
 
 
+def test_writer_refuses_an_empty_object_language1(tmp_path: Path) -> None:
+    key = LanguageKey("Screen 1", "PB_Pump", "OffText")
+    rows = [LanguageRow(key, ("", "Pumpe aus"))]
+    out = tmp_path / "x.xls"
+    with pytest.raises(ValueError, match=r"PB_Pump.*empty Language1"):
+        write_language_xls(out, rows)
+    assert not out.exists()
+    with pytest.raises(ValueError, match="empty Language1"):
+        format_language_xls(rows)
+    assert write_language_xls(out, rows, allow_empty_object_text=True) == 1
+    assert read_language_xls(out)[key].texts[:2] == ("", "Pumpe aus")
+
+
+def test_writer_allows_an_empty_message_or_alarm_language1(tmp_path: Path) -> None:
+    rows = [
+        LanguageRow(LanguageKey(MESSAGE_SCREEN, "8", "Text"), ("", "x")),
+        LanguageRow(LanguageKey(ALARM_SCREEN, "4", "Text"), ("", "y")),
+    ]
+    out = tmp_path / "x.xls"
+    assert write_language_xls(out, rows) == 2
+    assert [row.texts[:2] for row in read_language_xls(out).values()] == [("", "x"), ("", "y")]
+
+
 def test_write_accepts_the_dict_that_read_returns(tmp_path: Path) -> None:
     out = tmp_path / "again.xls"
 
