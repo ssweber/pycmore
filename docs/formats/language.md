@@ -38,6 +38,7 @@ To change one language in C-more, start from C-more's own export:
 
 ```python
 rows = read_language_xls("export.XLS")  # File, Export, Language Edit
+pump = LanguageKey("Screen 1", "PB_Pump", "OnText")
 fan = LanguageKey("Screen 1", "PB_Fan", "OnText")
 texts = {pump: "Pumpe ein", fan: "Lüfter ein"}
 changed = set_language_text(rows, 2, texts)
@@ -48,16 +49,17 @@ The file holds only the rows that you change, and each row holds all nine texts.
 every row works too.
 
 C-more's File, Import, Language Edit replaces all nine texts of each row in the file. A blank
-cell empties that language's text. It does not leave the text as it was. A row that the file
+cell empties that language's text; it does not keep the old one. A row that the file
 does not hold keeps its texts. So never import a row that you built with only the texts you
 changed. `LanguageRow` fills the texts that you leave out with "", and the import empties
 them.
 
-Do not import an empty Language1 for a screen object. After such an import, EA-PGM ended, or
-its Open dialog closed, when the next step imported into the Message Database. This happened
-in six runs out of six. The runs tested one object, and an empty Language1 for the one message
-and the one alarm that they tested did not lead to this. An empty Language1 for a message
-empties its String1 in the Message Database. A cell that holds one space stores one space.
+Do not import an empty Language1 for a screen object's text. After the one such import tested
+(`PB_Pump` OffText), EA-PGM ended, or its Open dialog went away, when the next step imported
+into the Message Database. This happened in six runs out of six. An empty Language1 for the
+one message and the one alarm that the runs tested did not lead to this. An empty Language1
+for a message empties its String1 in the Message Database. A cell that holds one space stores
+one space.
 go/no-go Q6 in `tests/fixtures/cmore/v9.03/go-no-go/README.md` records these runs.
 
 ## File

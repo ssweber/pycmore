@@ -248,7 +248,7 @@ What the runs show:
 
 - After a blank Language1 for message 8, `before.XLS` holds message 8 with an empty String1. A blank Language1 reaches the Message Database.
 - Every run whose `--pre` file left `PB_Pump` OffText with a blank Language1 failed. Every other run was accepted.
-- Each failed run stopped after the runner pressed Import in the Message Database window and before the import dialog opened. In four runs EA-PGM's process ended: in three before the Open dialog appeared, and in one after the runner pressed Open. In the other two runs, the Open dialog closed while the runner typed the file name into it. The runner saw no error box in any of the six. `result.json` holds `status: failed` and the error.
+- Each failed run stopped after the runner pressed Import in the Message Database window and before the import dialog opened. In four runs EA-PGM's process ended: in three before the Open dialog appeared, and in one after the runner pressed Open. In the other two runs, the Open dialog's file name box was gone when the runner went to type into it; the runs do not show whether EA-PGM had also ended. The runner saw no error box in any of the six. `result.json` holds `status: failed` and the error.
 - The `roundtrip language` run of `q6_blank_l1.xls` set the same blank Language1 on `PB_Pump` OffText, then exported Language Edit and closed the project without an error. No file dialog opened after its import.
 
 ### Answers
@@ -261,7 +261,7 @@ A cell that holds one space stores one space, and C-more keeps spaces at either 
 
 So a file can hold only the rows that you change, but each of those rows must hold all nine texts. To change one language, read the export, set that language in the rows you change, and import only those rows.
 
-A blank Language1 on a screen object's text is unsafe. After it, EA-PGM ended, or its Open dialog closed, in all six runs that tried to import into the Message Database next. A blank Language1 on message 8 or alarm 4 did not lead to this.
+A blank Language1 on a screen object's text is unsafe. After it, EA-PGM ended, or its Open dialog went away, in all six runs that tried to import into the Message Database next. A blank Language1 on message 8 or alarm 4 did not lead to this.
 
 ### Not tested
 
