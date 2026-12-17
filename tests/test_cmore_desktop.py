@@ -228,6 +228,26 @@ def test_press_clicks_an_enabled_control_and_reads_it_back() -> None:
     assert pressed.after is not None and pressed.after.checked
 
 
+def test_press_clicks_a_split_button() -> None:
+    # The Open button of a file dialog, as MSAA reports it.
+    split = cd.Accessible(name="Open", role=cd.ROLE_SPLITBUTTON, state=0)
+    desktop = FakeDesktop(states={7: split}, after={7: None})
+    assert desktop.press(7).after is None
+    assert desktop.clicks == [7]
+
+
+@pytest.mark.parametrize(
+    ("state", "why"),
+    [(cd.STATE_UNAVAILABLE, "unavailable"), (cd.STATE_INVISIBLE, "invisible")],
+)
+def test_press_refuses_a_split_button_that_msaa_reports_unusable(state: int, why: str) -> None:
+    split = cd.Accessible(name="Open", role=cd.ROLE_SPLITBUTTON, state=state)
+    desktop = FakeDesktop(states={7: split})
+    with pytest.raises(cd.PressRefusedError, match=why):
+        desktop.press(7)
+    assert desktop.clicks == []
+
+
 def test_press_reports_a_control_that_closed() -> None:
     desktop = FakeDesktop(states={7: ENABLED}, after={7: None})
     assert desktop.press(7).after is None

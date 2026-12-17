@@ -2,8 +2,8 @@
 
 Run from the repo root: uv run python tests/fixtures/cmore/v9.03/go-no-go/q4_make_imports.py
 
-The script reads q4_07_paste_empty_screen.XLS with pycmore._xls.read_xls and writes three files
-beside this script with pycmore._xls.write_xls. Each changes Language1 of two rows, so that the
+The script reads q4_07_paste_empty_screen.XLS with pycmore._xls.read_text_xls and writes three
+files beside this script with pycmore._xls.write_xls. Each changes Language1 of two rows, so that the
 export after the import shows which rows C-more matched:
 - q4_import_a_reordered.xls: the data rows in reverse order, Key4 as exported.
 - q4_import_b_renumbered.xls: rows in order, Key4 reversed (the first data row gets the last
@@ -13,7 +13,7 @@ export after the import shows which rows C-more matched:
 
 from pathlib import Path
 
-from pycmore._xls import read_xls, write_xls
+from pycmore._xls import read_text_xls, write_xls
 
 HERE = Path(__file__).parent
 KEY4 = 12
@@ -34,7 +34,7 @@ def _change(rows: list[list[str]], tag: str, blank_key4: bool = False) -> None:
 
 
 def main() -> None:
-    sheet, rows = read_xls(HERE / "q4_07_paste_empty_screen.XLS")
+    sheet, rows = read_text_xls(HERE / "q4_07_paste_empty_screen.XLS")
     head, data = rows[:2], rows[2:]
 
     a = [list(r) for r in reversed(data)]

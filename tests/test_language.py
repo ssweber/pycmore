@@ -191,6 +191,17 @@ def test_read_rejects_other_header(tmp_path: Path) -> None:
         read_language_xls(out)
 
 
+def test_read_rejects_a_number_cell(tmp_path: Path) -> None:
+    out = tmp_path / "bad.xls"
+    row = LanguageRow(_key("S", "o", "OnText"), ("a",) * 9)
+    rows: list[list[_xls.Cell]] = [list(r) for r in format_language_rows([row])]
+    rows[2][3] = 7
+    _xls.write_xls(out, "Lang", rows)
+
+    with pytest.raises(ValueError, match="Cell D3 of sheet 'Lang'.*holds 7, not text"):
+        read_language_xls(out)
+
+
 def test_read_rejects_other_sheet(tmp_path: Path) -> None:
     out = tmp_path / "bad.xls"
     _xls.write_xls(out, "EventMgr", format_language_rows([]))

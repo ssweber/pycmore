@@ -2,7 +2,7 @@
 
 Run from the repo root: uv run python tests/fixtures/cmore/v9.03/go-no-go/q3_make_import.py
 
-The script reads q3_language_before.XLS with pycmore._xls.read_xls, changes three texts and
+The script reads q3_language_before.XLS with pycmore._xls.read_text_xls, changes three texts and
 writes q3_language_import.xls beside this script with pycmore._xls.write_xls:
 - Language1 of Screen 1 / PB_Pump / OnText: "Pump On" -> "Pump On (L1 import)"
 - Language1 of <Message> 8: "Tank level low, check valve" -> "Tank low (L1 import)"
@@ -11,7 +11,7 @@ writes q3_language_import.xls beside this script with pycmore._xls.write_xls:
 
 from pathlib import Path
 
-from pycmore._xls import read_xls, write_xls
+from pycmore._xls import read_text_xls, write_xls
 
 HERE = Path(__file__).parent
 CHANGES = {
@@ -22,7 +22,7 @@ CHANGES = {
 
 
 def main() -> None:
-    sheet, rows = read_xls(HERE / "q3_language_before.XLS")
+    sheet, rows = read_text_xls(HERE / "q3_language_before.XLS")
     header = rows[0]
     done = set()
     for row in rows[1:]:

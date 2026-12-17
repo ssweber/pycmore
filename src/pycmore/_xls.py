@@ -1,10 +1,13 @@
 """Write and read the one-sheet `.xls` workbooks that C-more imports and exports.
 
-C-more's Event Manager, Message Database and Language Edit dialogs exchange BIFF8 workbooks
-with one sheet, in which every cell holds text. C-more reads them through the Jet 4.0 Excel
-driver with a query such as `SELECT * FROM [EventMgr]`. A table name without `$` refers to a
-defined name in Jet. Every export that C-more writes has a workbook-level defined name, equal
-to the sheet name, over the used range of the sheet.
+C-more's Tag Name Database, Event Manager, Message Database and Language Edit dialogs exchange
+BIFF8 workbooks with one sheet. In the Event Manager and Language Edit exports, every cell holds
+text. The tag and message exports also hold number cells, such as ProtocolID, MsgID and the
+message colors. They also hold boolean cells, such as Retentive and the message flags. C-more
+reads the workbooks through the Jet 4.0 Excel driver with a query such as
+`SELECT * FROM [EventMgr]`. A table name without `$` refers to a defined name in Jet. Every
+export that C-more writes has a workbook-level defined name, equal to the sheet name, over the
+used range of the sheet.
 
 `write_xls` writes the same defined name, so the range that Jet reads is the range of the rows
 that were written. The name is not what makes C-more accept a file. In one run, C-more 9.03
@@ -17,6 +20,17 @@ blank-cell records.
 `write_xls` writes the workbook with its own code: an OLE2 compound file with one `Workbook`
 stream. It does not copy the record layout of Jet's Excel writer, because only the rows need
 to match. `read_xls` reads a workbook with xlrd.
+
+A cell value is a `Cell`. A `str` is a text cell, and "" is an empty cell. A `bool` is a boolean
+cell. An `int` or a `float` is a number cell. Excel stores every number as a double. A double
+holds every whole number up to `MAX_EXACT_INT` (2**53) in size, but not every one beyond it, so
+`write_xls` refuses an `int` above that size. `read_xls` returns a whole number up to that size
+as an `int`, and any other number as a `float`. So the number cell that holds MsgID 5 reads as
+`5`, not `5.0`, and a number cell that holds 1e20 reads as `1e20`.
+
+C-more 9.03 imported a Message Database file that `write_xls` wrote with number and boolean
+cells. It also imported the same messages with every value written as text. Q5 in
+`tests/fixtures/cmore/v9.03/go-no-go/README.md` records both runs.
 """
 
 from __future__ import annotations
@@ -30,9 +44,13 @@ from collections.abc import Sequence
 
 import xlrd
 
-__all__ = ["read_xls", "write_xls"]
+__all__ = ["Cell", "read_text_xls", "read_xls", "write_xls"]
+
+Cell = str | bool | int | float
 
 MAX_ROWS = 65536
+# The largest whole number that a double holds exactly, with every whole number below it.
+MAX_EXACT_INT = 2**53
 MAX_COLS = 256
 MAX_CELL_CHARS = 32767
 # The sheet name is also written as a defined name, so it must be valid as both. A defined
@@ -58,6 +76,8 @@ _EXTSST = 0x00FF
 _DIMENSIONS = 0x0200
 _ROW = 0x0208
 _LABELSST = 0x00FD
+_NUMBER = 0x0203
+_BOOLERR = 0x0205
 _WINDOW2 = 0x023E
 
 _MAX_RECORD_DATA = 8224
@@ -163,7 +183,36 @@ def _defined_name(name: str, last_row: int, last_col: int) -> bytes:
     return _record(_NAME, head + encoded + formula)
 
 
-def _validate(sheet: str, rows: Sequence[Sequence[str]]) -> None:
+def _filled(value: Cell) -> bool:
+    """Return whether *value* fills its cell. Only "" leaves a cell empty, not 0 or False."""
+    return not (isinstance(value, str) and value == "")
+
+
+def _validate_cell(r: int, c: int, value: object) -> None:
+    where = f"Row {r + 1}, column {c + 1}"
+    if isinstance(value, str):
+        if (units := _units(value)) > MAX_CELL_CHARS:
+            raise ValueError(
+                f"{where} has {units} characters. The limit is "
+                f"{MAX_CELL_CHARS}. A character beyond U+FFFF counts as two."
+            )
+    elif isinstance(value, bool):
+        pass
+    elif isinstance(value, int):
+        if abs(value) > MAX_EXACT_INT:
+            raise ValueError(
+                f"{where} is {value}. A number cell holds every whole number from "
+                f"-{MAX_EXACT_INT} to {MAX_EXACT_INT} exactly, but not every one beyond. "
+                "Pass a larger number as a float or as text."
+            )
+    elif isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"{where} is {value!r}. A number cell holds only a finite number.")
+    else:
+        raise TypeError(f"{where} is {value!r}. Pass a str, bool, int or float.")
+
+
+def _validate(sheet: str, rows: Sequence[Sequence[Cell]]) -> None:
     if not _SHEET_NAME.fullmatch(sheet) or _CELL_REFERENCE.fullmatch(sheet):
         raise ValueError(
             f"Sheet name {sheet!r} cannot also be a defined name. Use 1 to 31 ASCII letters,"
@@ -176,18 +225,23 @@ def _validate(sheet: str, rows: Sequence[Sequence[str]]) -> None:
         if len(row) > MAX_COLS:
             raise ValueError(f"Row {r + 1} has {len(row)} cells. The limit is {MAX_COLS}.")
         for c, value in enumerate(row):
-            if not isinstance(value, str):
-                raise TypeError(f"Row {r + 1}, column {c + 1} is {value!r}. Pass only strings.")
-            if (units := _units(value)) > MAX_CELL_CHARS:
-                raise ValueError(
-                    f"Row {r + 1}, column {c + 1} has {units} characters. The limit is "
-                    f"{MAX_CELL_CHARS}. A character beyond U+FFFF counts as two."
-                )
-    if not any(value for row in rows for value in row):
-        raise ValueError("The workbook needs at least one cell with text. Pass a non-empty string.")
+            _validate_cell(r, c, value)
+    if not any(_filled(value) for row in rows for value in row):
+        raise ValueError(
+            "The workbook needs at least one cell that is not empty. Pass a value other than ''."
+        )
 
 
-def _workbook_stream(sheet: str, rows: Sequence[Sequence[str]]) -> bytes:
+def _cell_record(r: int, c: int, value: Cell, index: dict[str, int]) -> bytes:
+    if isinstance(value, str):
+        return _record(_LABELSST, struct.pack("<HHHI", r, c, _CELL_XF, index[value]))
+    if isinstance(value, bool):
+        # A boolean, not an error code.
+        return _record(_BOOLERR, struct.pack("<HHHBB", r, c, _CELL_XF, int(value), 0))
+    return _record(_NUMBER, struct.pack("<HHHd", r, c, _CELL_XF, float(value)))
+
+
+def _workbook_stream(sheet: str, rows: Sequence[Sequence[Cell]]) -> bytes:
     last_row = len(rows) - 1
     last_col = max(len(row) for row in rows) - 1
 
@@ -195,7 +249,7 @@ def _workbook_stream(sheet: str, rows: Sequence[Sequence[str]]) -> bytes:
     total = 0
     for row in rows:
         for value in row:
-            if value:
+            if isinstance(value, str) and value:
                 index.setdefault(value, len(index))
                 total += 1
     bodies, starts = _sst_records(list(index), total)
@@ -229,17 +283,17 @@ def _workbook_stream(sheet: str, rows: Sequence[Sequence[str]]) -> bytes:
     assert len(globals_) == sheet_pos
 
     cells = bytearray()
-    used = [r for r, row in enumerate(rows) if any(row)]
+    used = [r for r, row in enumerate(rows) if any(_filled(value) for value in row)]
     for block in range(0, len(used), 32):
         chunk = used[block : block + 32]
         for r in chunk:
-            width = max(c for c, value in enumerate(rows[r]) if value) + 1
+            width = max(c for c, value in enumerate(rows[r]) if _filled(value)) + 1
             # Height 255 twips (default), flags 0x0100, XF 15.
             cells += _record(_ROW, struct.pack("<HHHHHHHH", r, 0, width, 0xFF, 0, 0, 0x0100, 15))
         for r in chunk:
             for c, value in enumerate(rows[r]):
-                if value:
-                    cells += _record(_LABELSST, struct.pack("<HHHI", r, c, _CELL_XF, index[value]))
+                if _filled(value):
+                    cells += _cell_record(r, c, value, index)
 
     sheet_stream = b"".join(
         [
@@ -343,12 +397,18 @@ def _compound_file(stream: bytes) -> bytes:
 # ---------------------------------------------------------------- public helpers
 
 
-def write_xls(path: str | os.PathLike[str], sheet: str, rows: Sequence[Sequence[str]]) -> None:
-    """Write *rows* of strings to a one-sheet `.xls` workbook at *path*.
+def write_xls(path: str | os.PathLike[str], sheet: str, rows: Sequence[Sequence[Cell]]) -> None:
+    """Write *rows* to a one-sheet `.xls` workbook at *path*.
 
     The sheet is called *sheet*, and a workbook-level defined name of the same text covers
-    `$A$1` to the last row and the widest column. An empty string leaves its cell empty.
-    Rows may differ in length.
+    `$A$1` to the last row and the widest column. A `str` becomes a text cell, a `bool` a
+    boolean cell, and an `int` or a `float` a number cell. An empty string leaves its cell
+    empty. Rows may differ in length.
+
+    Raises:
+        TypeError: A cell value is not a `str`, `bool`, `int` or `float`.
+        ValueError: The sheet name, the size of the rows or a cell value does not fit in an
+            `.xls` file. The message names the limit.
     """
     _validate(sheet, rows)
     with open(path, "wb") as f:
@@ -366,38 +426,78 @@ def _name_extent(book: xlrd.book.Book, sheet: str) -> tuple[int, int]:
     return 0, 0
 
 
-def read_xls(path: str | os.PathLike[str]) -> tuple[str, list[list[str]]]:
+def _cell_value(cell: xlrd.sheet.Cell, where: str) -> Cell:
+    if cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
+        return ""
+    if cell.ctype == xlrd.XL_CELL_TEXT:
+        return cell.value
+    if cell.ctype == xlrd.XL_CELL_BOOLEAN:
+        return bool(cell.value)
+    if cell.ctype == xlrd.XL_CELL_NUMBER:
+        value = float(cell.value)
+        # Beyond MAX_EXACT_INT, write_xls refuses an int, so such a number stays a float.
+        if value.is_integer() and abs(value) <= MAX_EXACT_INT:
+            return int(value)
+        return value
+    kind = "a date" if cell.ctype == xlrd.XL_CELL_DATE else "an error value"
+    raise ValueError(
+        f"{where} holds {kind} ({cell.value!r}). C-more writes only text, number and boolean "
+        "cells. Enter the value as text or as a number."
+    )
+
+
+def read_xls(path: str | os.PathLike[str]) -> tuple[str, list[list[Cell]]]:
     """Return the name and the rows of the first sheet of the `.xls` workbook at *path*.
 
-    The rows reach the last cell that holds text. If the workbook has a defined name equal to
-    the sheet name, the rows also cover that name's range, as Jet reads it. Every row has the
-    same number of cells, and an empty cell reads as "". So the rows that `write_xls` wrote
-    read back unchanged when they all have the same length.
+    The rows reach the last cell that is not empty. If the workbook has a defined name equal
+    to the sheet name, the rows also cover that name's range, as Jet reads it. Every row has
+    the same number of cells. An empty cell reads as "", a text cell as a `str` and a boolean
+    cell as a `bool`. A number cell reads as an `int` when it holds a whole number no larger
+    than `MAX_EXACT_INT` in size, and as a `float` otherwise. So the rows that `write_xls`
+    wrote read back equal when they all have the same length.
 
     Raises:
-        ValueError: A cell holds something other than text, such as a number.
+        ValueError: A cell holds a date or an error value, such as `#N/A`.
     """
     # xlrd prints warnings about C-more's files (an unused mini-stream table) to stdout.
     book = xlrd.open_workbook(os.fspath(path), on_demand=True, logfile=io.StringIO())
     try:
         sh = book.sheet_by_index(0)
         name_rows, name_cols = _name_extent(book, sh.name)
-        rows: list[list[str]] = []
+        rows: list[list[Cell]] = []
         for r in range(max(sh.nrows, name_rows)):
-            row: list[str] = []
+            row: list[Cell] = []
             for c in range(max(sh.ncols, name_cols)):
-                cell = sh.cell(r, c) if r < sh.nrows and c < sh.ncols else None
-                if cell is None or cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
-                    row.append("")
-                elif cell.ctype == xlrd.XL_CELL_TEXT:
-                    row.append(cell.value)
+                if r < sh.nrows and c < sh.ncols:
+                    where = f"Cell {xlrd.cellname(r, c)} of sheet {sh.name!r} in {path}"
+                    row.append(_cell_value(sh.cell(r, c), where))
                 else:
-                    raise ValueError(
-                        f"Cell {xlrd.cellname(r, c)} of sheet {sh.name!r} in {path} holds "
-                        f"{cell.value!r}, not text. C-more writes only text cells. "
-                        "Enter the value as text."
-                    )
+                    row.append("")
             rows.append(row)
         return sh.name, rows
     finally:
         book.release_resources()
+
+
+def read_text_xls(path: str | os.PathLike[str]) -> tuple[str, list[list[str]]]:
+    """Return what `read_xls` returns, after checking that every cell holds text or is empty.
+
+    C-more writes only text cells in the Event Manager and Language Edit exports. Their
+    readers call this function.
+
+    Raises:
+        ValueError: A cell holds something other than text, such as a number.
+    """
+    sheet, rows = read_xls(path)
+    text_rows: list[list[str]] = []
+    for r, row in enumerate(rows):
+        text_row: list[str] = []
+        for c, value in enumerate(row):
+            if not isinstance(value, str):
+                raise ValueError(
+                    f"Cell {xlrd.cellname(r, c)} of sheet {sheet!r} in {path} holds "
+                    f"{value!r}, not text. Enter the value as text."
+                )
+            text_row.append(value)
+        text_rows.append(text_row)
+    return sheet, text_rows

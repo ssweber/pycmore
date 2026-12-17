@@ -15,7 +15,7 @@ from pycmore import (
     read_events_xls,
     write_events_xls,
 )
-from pycmore._xls import read_xls, write_xls
+from pycmore._xls import Cell, read_xls, write_xls
 from pycmore.events import COLUMNS, format_events_rows
 
 from .event_candidates import build_candidate_events
@@ -191,6 +191,16 @@ def test_reader_names_the_row_and_column_of_a_bad_cell(tmp_path: Path) -> None:
     write_xls(out, "EventMgr", rows)
 
     with pytest.raises(ValueError, match=r"row 3: column Log holds 'Yes'"):
+        read_events_xls(out)
+
+
+def test_reader_rejects_a_number_cell(tmp_path: Path) -> None:
+    rows: list[list[Cell]] = [list(row) for row in format_events_rows(FIXTURE_EVENTS[:1])]
+    rows[2][COLUMNS.index("EventNo")] = 1
+    out = tmp_path / "bad.xls"
+    write_xls(out, "EventMgr", rows)
+
+    with pytest.raises(ValueError, match="Cell A3 of sheet 'EventMgr'.*holds 1, not text"):
         read_events_xls(out)
 
 

@@ -20,7 +20,7 @@ import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from ._xls import read_xls, write_xls
+from ._xls import read_text_xls, write_xls
 
 __all__ = [
     "ALARM_SCREEN",
@@ -179,7 +179,7 @@ def read_language_xls(path: str | os.PathLike[str]) -> dict[LanguageKey, Languag
         ValueError: The header is not C-more's, the marker row is missing, a row has no
             Key1, Key2 or Key3, or two rows share a key.
     """
-    sheet, sheet_rows = read_xls(path)
+    sheet, sheet_rows = read_text_xls(path)
     if sheet != SHEET:
         raise ValueError(f"{path} has the sheet {sheet!r}. A Language Edit file has {SHEET!r}.")
     if not sheet_rows or sheet_rows[0] != _HEADER:

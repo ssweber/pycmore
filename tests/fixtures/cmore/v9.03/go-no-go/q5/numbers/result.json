@@ -1,0 +1,115 @@
+{
+ "candidate": "q5_messages_numbers.xls",
+ "candidate_sha256": "c6539a5d26d3284cc7f765f6d223fe72dcd453ca468c59d57123c832778f13c6",
+ "project_sha256": "085b9f5e33c6aa0ae2601c4e9f2a6f3501e3a69560b68216fb9a9ab48a1080d3",
+ "ea_pgm": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+ "git_sha": "54a1103f250f6cc62fdffe2152e8d92689ca93d7",
+ "ea_pgm_version": "9.3.0.111",
+ "import": {
+  "completed": true,
+  "windows": [
+   {
+    "title": "C-more HMI",
+    "texts": [
+     "OK",
+     "Import Completed."
+    ],
+    "log_rows": null
+   }
+  ],
+  "header_row": true,
+  "overwrite": false
+ },
+ "added_rows": [
+  [
+   20,
+   -16776961,
+   true,
+   -16711681,
+   false,
+   24,
+   true,
+   false,
+   "",
+   1,
+   "Pump 20 over \"limit\", stop",
+   "Pumpe 20 über Grenze",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   ""
+  ],
+  [
+   21,
+   -8355712,
+   false,
+   -1,
+   true,
+   16,
+   false,
+   true,
+   "",
+   2,
+   "Valve 21 open; Ω check",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   ""
+  ],
+  [
+   22,
+   -32768,
+   true,
+   -16776961,
+   true,
+   12,
+   true,
+   true,
+   "",
+   0,
+   "Door 22",
+   "Tür 22",
+   "Porte 22",
+   "Puerta 22",
+   "Porta 22",
+   "Deur 22",
+   "Porta 22 (pt)",
+   "Dörr 22",
+   "Drzwi 22"
+  ]
+ ],
+ "added_rows_equal_messages": true,
+ "windows": [
+  {
+   "title": "C-more HMI",
+   "class": "#32770",
+   "texts": [
+    "OK",
+    "Export Completed."
+   ]
+  },
+  {
+   "title": "C-more HMI",
+   "class": "#32770",
+   "texts": [
+    "OK",
+    "Import Completed."
+   ]
+  },
+  {
+   "title": "C-more HMI",
+   "class": "#32770",
+   "texts": [
+    "OK",
+    "Export Completed."
+   ]
+  }
+ ]
+}
