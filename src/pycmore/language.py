@@ -27,7 +27,7 @@ from typing import Any, overload
 from ._common import FILL, LANGUAGES, MARKER, check_int, check_length, unique_records
 from ._common import texts as to_texts
 from ._xls import build_xls, read_text_xls
-from .events import Event
+from .events import AlarmAction, Event
 from .messages import Message
 
 __all__ = [
@@ -276,7 +276,17 @@ def read_language_xls(path: str | Path) -> dict[LanguageKey, LanguageRow]:
 
 def _with_text(record: Any, language: int, text: str) -> Any:
     if isinstance(record, Event):
-        return replace(record, alarm=_with_text(record.alarm, language, text))
+        index = next(
+            (i for i, action in enumerate(record.actions) if isinstance(action, AlarmAction)),
+            None,
+        )
+        if index is None:
+            raise ValueError(
+                f"Event {record.number} has no AlarmAction, so it has no alarm text to set."
+            )
+        actions = list(record.actions)
+        actions[index] = _with_text(actions[index], language, text)
+        return replace(record, actions=actions)
     new = list(record.texts)
     new[language - 1] = text
     return replace(record, texts=new)
@@ -333,8 +343,9 @@ def set_language_text(
     Raises:
         TypeError: The records are not all `Message`, all `Event` or all `LanguageRow`
             objects, or a text is not a string.
-        ValueError: *language* is not 1 to 9, two records share an identity, or *texts*
-            names a record that *records* does not hold.
+        ValueError: *language* is not 1 to 9, two records share an identity, *texts*
+            names a record that *records* does not hold, or it names an event with no
+            Alarm action.
     """
     check_int("set_language_text", "language", language)
     if not 1 <= language <= LANGUAGES:

@@ -1,0 +1,479 @@
+{
+ "command": "roundtrip",
+ "status": "ok",
+ "verdict": "refused",
+ "refusal": [
+  "Error | 202-1 | SendAddress is an illegal character string.",
+  "Error | 203-1 | SendAddress is an illegal character string.",
+  "Error | 204-1 | SendAddress is an illegal character string.",
+  "Error | 206-1 | SendAddress is an illegal character string.",
+  "Error | 208-1 | SendAddress is an illegal character string.",
+  "Error | 209-1 | SendAddress is an illegal character string.",
+  "Error | 210-1 | SendAddress is an illegal character string."
+ ],
+ "error": null,
+ "started": "2026-12-17T15:49:44",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "9e1bf282af15117f9b2cba00f8fe9ea1b0182a4c",
+  "dirty": true
+ },
+ "options": {
+  "kind": "events-all",
+  "overwrite": false,
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "sample multi_source_recipe_address_book.eap9",
+  "sha256": "2ca819d2653a2e327cd6f8dbd4de6a472b0146e67dcbea89991a2d15df3c785d"
+ },
+ "copy": {
+  "file": "sample multi_source_recipe_address_book.eap9",
+  "sha256": "2ca819d2653a2e327cd6f8dbd4de6a472b0146e67dcbea89991a2d15df3c785d",
+  "sha256_after": "2ca819d2653a2e327cd6f8dbd4de6a472b0146e67dcbea89991a2d15df3c785d"
+ },
+ "candidate": {
+  "file": "probe_mail.xls",
+  "sha256": "357d88a3dc3f04057b1db4bffc1fef61bf6ef96dace565d07347951f4e05128b"
+ },
+ "pre": [
+  {
+   "kind": "tags",
+   "source": "probe_int_tags.csv",
+   "file": "pre1_tags.csv",
+   "sha256": "1bd2acdeffb2602c3eda50f70c1ea5ec236b59db7e8c8b68dde7c24324f283c3",
+   "options": {
+    "My file contains a Header Row": true,
+    "Overwrite Existing Tags": false
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  }
+ ],
+ "import": {
+  "file": "candidate.xls",
+  "sha256": "357d88a3dc3f04057b1db4bffc1fef61bf6ef96dace565d07347951f4e05128b",
+  "options": {
+   "All": true,
+   "Overwrite Existing Event Manager": false
+  },
+  "boxes": [],
+  "log": [
+   {
+    "Severity": "Error",
+    "Event No.": "202-1",
+    "Message": "SendAddress is an illegal character string."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "203-1",
+    "Message": "SendAddress is an illegal character string."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "204-1",
+    "Message": "SendAddress is an illegal character string."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "206-1",
+    "Message": "SendAddress is an illegal character string."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "208-1",
+    "Message": "SendAddress is an illegal character string."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "209-1",
+    "Message": "SendAddress is an illegal character string."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "210-1",
+    "Message": "SendAddress is an illegal character string."
+   }
+  ],
+  "log_file": "import_log.csv"
+ },
+ "before": {
+  "file": "before.XLS",
+  "sha256": "b01156aa3fdf3a38a8ab8196046a99916ea0813431e6df0ee3d4553e22c382af",
+  "rows": 18
+ },
+ "after": {
+  "file": "after.XLS",
+  "sha256": "c7d52c7faa959089ccf7c46fcd7096377f9fd8160503ecf8cf03dfcef4c63869",
+  "rows": 24
+ },
+ "diff": {
+  "equal": false,
+  "missing": [
+   [
+    "202-00",
+    "EventTag",
+    "FTP No.1",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "202-01",
+    "FTP",
+    "True",
+    "No.1",
+    "Log Message of Message Database"
+   ],
+   [
+    "203-00",
+    "EventTag",
+    "Mail 1",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "203-01",
+    "Mail",
+    "True",
+    "1",
+    "Mail title",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "Mail body"
+   ],
+   [
+    "204-00",
+    "EventTag",
+    "FTP 1",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "204-01",
+    "FTP",
+    "True",
+    "1",
+    "Log Message of Message Database"
+   ],
+   [
+    "206-00",
+    "EventTag",
+    "FTP No.2",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "206-01",
+    "FTP",
+    "True",
+    "No.2",
+    "Log Message of Message Database"
+   ],
+   [
+    "208-00",
+    "EventTag",
+    "FTP No.1,No.2",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "208-01",
+    "FTP",
+    "True",
+    "No.1,No.2",
+    "Log Message of Message Database"
+   ],
+   [
+    "209-00",
+    "EventTag",
+    "Mail Mail1",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "209-01",
+    "Mail",
+    "True",
+    "Mail1",
+    "Mail title",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "Mail body"
+   ],
+   [
+    "210-00",
+    "EventTag",
+    "FTP Mail1",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "210-01",
+    "FTP",
+    "True",
+    "Mail1",
+    "Log Message of Message Database"
+   ]
+  ],
+  "unexpected": [],
+  "removed": [],
+  "deleted": []
+ },
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "open",
+   "window": "C-more HMI (Ver9.03)",
+   "prompt": "Older version",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "open",
+   "window": "Project Conversion",
+   "prompt": "Project Conversion",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "open",
+   "window": "Panel Resolution Difference",
+   "prompt": "Panel Resolution Difference",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "open",
+   "window": "EA9 to CM5 Ver9 Conversion Results",
+   "prompt": "Conversion Results",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "pre1",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "pre1",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "pre1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "pre1",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "pre1",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "All",
+   "msaa_name": "All"
+  },
+  {
+   "step": "before",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import",
+   "window": "Import Event Manager Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager Log View",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "import",
+   "window": "Save As",
+   "prompt": "Save As dialog",
+   "button": "&Save",
+   "msaa_name": "Save"
+  },
+  {
+   "step": "import",
+   "window": "Export Log",
+   "prompt": "Log exported",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager Log View",
+   "prompt": "Import log",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "All",
+   "msaa_name": "All"
+  },
+  {
+   "step": "after",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "close",
+   "window": "C-more HMI (Ver9.03)",
+   "prompt": "Save changes",
+   "button": "&No",
+   "msaa_name": "No"
+  }
+ ],
+ "dumps": [],
+ "seconds": 59.7
+}

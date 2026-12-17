@@ -14,7 +14,15 @@ import pytest
 
 import pycmore
 
-_DATACLASS_TEXTS = "texts: 'Sequence[str]' = ('', '', '', '', '', '', '', '', '')"
+_NINE = "('', '', '', '', '', '', '', '', '')"
+_DATACLASS_TEXTS = f"texts: 'Sequence[str]' = {_NINE}"
+_FORMAT_EVENTS = (
+    "(events: 'Mapping[int, Event] | Iterable[Event]', *, check_limits: 'bool' = True) -> 'bytes'"
+)
+_WRITE_EVENTS = (
+    "(path: 'str | Path', events: 'Mapping[int, Event] | Iterable[Event]', *, "
+    "check_limits: 'bool' = True) -> 'int'"
+)
 _BLACK = "Color(red=0, green=0, blue=0, alpha=255)"
 _GREY = "Color(red=198, green=195, blue=198, alpha=255)"
 
@@ -32,25 +40,88 @@ EXPECTED: dict[str, object] = {
     "Color": "(red: 'int', green: 'int', blue: 'int', alpha: 'int' = 255) -> None",
     "Color.from_cmore": "(value: 'int') -> 'Color'",
     "Color.to_cmore": "(self) -> 'int'",
+    "BacklightAction": "(on: 'bool' = True, enabled: 'bool' = True) -> None",
     "Event": (
-        "(number: 'int', name: 'str', trigger: 'TagTrigger', "
-        "alarm: 'AlarmAction' = <factory>) -> None"
+        "(number: 'int', name: 'str', trigger: 'Trigger', "
+        "actions: 'Sequence[Action]' = <factory>) -> None"
+    ),
+    "FTPAction": (
+        "(address: 'str' = 'No.1', file: 'str' = 'Log Message of Message Database', "
+        "enabled: 'bool' = True) -> None"
     ),
     "LANGUAGES": 9,
     "LanguageKey": "(screen: 'str', name: 'str', property: 'str') -> None",
     "LanguageRow": "(key: 'LanguageKey', texts: 'Sequence[str]') -> None",
     "MAX_MESSAGES_PER_OBJECT": 255,
     "MESSAGE_SCREEN": "<Message>",
+    "MailAction": (
+        f"(address: 'str' = 'No.1', titles: 'Sequence[str]' = {_NINE}, "
+        f"messages: 'Sequence[str]' = {_NINE}, attachment: 'str' = '', "
+        "enabled: 'bool' = True) -> None"
+    ),
+    "MathAction": (
+        "(tag_name: 'str', formula: 'str', number_format: 'MathFormat | str' = "
+        "<MathFormat.DEC: 'Dec'>, enabled: 'bool' = True) -> None"
+    ),
+    "MathFormat": [("DEC", "Dec"), ("HEX", "Hex")],
+    "MessageBoxAction": (
+        "(icon: 'MessageBoxIcon | str' = <MessageBoxIcon.INFORMATION: 'INFORMATION'>, "
+        f"titles: 'Sequence[str]' = {_NINE}, texts: 'Sequence[str]' = {_NINE}, "
+        "enabled: 'bool' = True) -> None"
+    ),
+    "MessageBoxIcon": [
+        ("INFORMATION", "INFORMATION"),
+        ("QUESTION", "QUESTION"),
+        ("EXCLAMATION", "EXCLAMATION"),
+        ("ERROR", "ERROR"),
+    ],
     "Message": (
         f"(number: 'int', {_DATACLASS_TEXTS}, text_color: 'Color' = {_BLACK}, "
         f"text_blink: 'bool' = False, back_color: 'Color' = {_GREY}, "
         "back_blink: 'bool' = False, text_size: 'int' = 12, log: 'bool' = False, "
         "sound: 'bool' = False, sound_file: 'str' = '', sound_repeat: 'int' = 1) -> None"
     ),
+    "ScheduleTrigger": (
+        "(days: 'Sequence[Weekday | str]' = (<Weekday.SUNDAY: 'SUN'>, "
+        "<Weekday.MONDAY: 'MON'>, <Weekday.TUESDAY: 'TUE'>, <Weekday.WEDNESDAY: 'WED'>, "
+        "<Weekday.THURSDAY: 'THU'>, <Weekday.FRIDAY: 'FRI'>, <Weekday.SATURDAY: 'SAT'>), "
+        "start_time: 'time' = datetime.time(0, 0), end_time: 'time' = datetime.time(23, 59), "
+        "all_day: 'bool' = False, every_hour: 'int' = 0, every_minute: 'int' = 5) -> None"
+    ),
+    "ScreenCaptureAction": (
+        "(screen_number: 'int' = 0, file_name: 'str' = 'FileName.jpg', quality: 'int' = 60, "
+        "enabled: 'bool' = True) -> None"
+    ),
+    "ScreenChangeAction": (
+        "(screen: 'int | SpecialScreen | str' = <SpecialScreen.POWER_UP: 'Power Up Screen'>, "
+        "enabled: 'bool' = True) -> None"
+    ),
+    "ScreenState": [("OPENED", "Opened"), ("CLOSED", "Closed")],
+    "ScreenTrigger": (
+        "(screen_number: 'int', when: 'ScreenState | str' = <ScreenState.OPENED: 'Opened'>) -> None"
+    ),
+    "SoundAction": "(sound_file: 'str' = '', repeat: 'int' = 1, enabled: 'bool' = True) -> None",
+    "SpecialScreen": [
+        ("POWER_UP", "Power Up Screen"),
+        ("PREVIOUS", "Previous Screen"),
+        ("FORWARD", "Forward Screen"),
+    ],
     "Tag": (
         "(tag_name: 'str', data_type: 'TagDataType | str', address: 'str' = '', "
         "device_name: 'str' = '<INTERNAL>', protocol_id: 'int' = 0, data_count: 'int' = 1, "
         "retentive: 'bool' = False, array_start: 'int' = 0, array_end: 'int' = 0) -> None"
+    ),
+    "TagAction": (
+        "(tag_name: 'str', data_type: 'TriggerDataType | str' = "
+        "<TriggerDataType.DISCRETE: 'D'>, on: 'bool' = True, value: 'str' = '0', "
+        "value_format: 'ValueFormat | str' = <ValueFormat.DISCRETE: 'Discrete'>, "
+        "byte_swap: 'bool' = False, enabled: 'bool' = True) -> None"
+    ),
+    "TagCombinationTrigger": "(combination: 'int', tags: 'Sequence[TagTrigger]') -> None",
+    "TagCopyAction": (
+        "(source: 'str', source_data_type: 'TriggerDataType | str', destination: 'str', "
+        "destination_data_type: 'TriggerDataType | str', source_byte_swap: 'bool' = False, "
+        "destination_byte_swap: 'bool' = False, enabled: 'bool' = True) -> None"
     ),
     "TagDataType": [
         ("DISCRETE", "Discrete"),
@@ -66,24 +137,55 @@ EXPECTED: dict[str, object] = {
     "TagTrigger": (
         "(tag_name: 'str', data_type: 'TriggerDataType | str' = "
         "<TriggerDataType.DISCRETE: 'D'>, state: 'TriggerState | str' = "
-        "<TriggerState.ON: 'ON'>, limit_min: 'int' = 0, limit_max: 'int' = 4294967295) -> None"
+        "<TriggerState.ON: 'ON'>, limit_min: 'int | float' = 0, "
+        "limit_max: 'int | float' = 4294967295) -> None"
     ),
     "TagTrigger.for_tag": (
         "(tag: 'Tag', state: 'TriggerState | str' = <TriggerState.ON: 'ON'>, "
-        "limit_min: 'int' = 0, limit_max: 'int' = 4294967295) -> 'TagTrigger'"
+        "limit_min: 'int | float' = 0, limit_max: 'int | float' = 4294967295) -> 'TagTrigger'"
     ),
-    "TriggerDataType": [("DISCRETE", "D"), ("SIGNED_INT_16", "S16"), ("SIGNED_INT_32", "S32")],
+    "TriggerDataType": [
+        ("DISCRETE", "D"),
+        ("SIGNED_INT_16", "S16"),
+        ("SIGNED_INT_32", "S32"),
+        ("UNSIGNED_INT_16", "U16"),
+        ("UNSIGNED_INT_32", "U32"),
+        ("BCD_INT_16", "B16"),
+        ("BCD_INT_32", "B32"),
+        ("FLOATING_PT_32", "F32"),
+        ("ASCII_STRING", "A"),
+    ],
     "TriggerState": [
         ("ON", "ON"),
         ("OFF", "OFF"),
         ("OUTSIDE_RANGE", "Outside"),
         ("INSIDE_RANGE", "Range"),
     ],
+    "ValueFormat": [
+        ("DISCRETE", "Discrete"),
+        ("SIGNED_DECIMAL", "Signed Decimal"),
+        ("UNSIGNED_DECIMAL", "Unsigned Decimal"),
+        ("OCTAL", "Octal"),
+        ("HEX", "Hex"),
+        ("BCD", "BCD"),
+        ("FLOATING_POINT", "Floating Point"),
+        ("ASCII_STRING", "Ascii String"),
+    ],
+    "Weekday": [
+        ("SUNDAY", "SUN"),
+        ("MONDAY", "MON"),
+        ("TUESDAY", "TUE"),
+        ("WEDNESDAY", "WED"),
+        ("THURSDAY", "THU"),
+        ("FRIDAY", "FRI"),
+        ("SATURDAY", "SAT"),
+    ],
     "click_tag": (
         "(name: 'str', address: 'str', *, device_name: 'str' = 'DEV001', "
         "protocol_id: 'int' = 113) -> 'Tag'"
     ),
-    "format_events_xls": "(events: 'Mapping[int, Event] | Iterable[Event]') -> 'bytes'",
+    "format_events_all_xls": _FORMAT_EVENTS,
+    "format_events_xls": _FORMAT_EVENTS,
     "format_language_xls": (
         "(rows: 'Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow]', *, "
         "allow_empty_object_text: 'bool' = False, check_limits: 'bool' = True) -> 'bytes'"
@@ -95,6 +197,7 @@ EXPECTED: dict[str, object] = {
     "format_tags_csv": (
         "(tags: 'Mapping[str, Tag] | Iterable[Tag]', *, check_limits: 'bool' = True) -> 'str'"
     ),
+    "read_events_all_xls": "(path: 'str | Path') -> 'dict[int, Event]'",
     "read_events_xls": "(path: 'str | Path') -> 'dict[int, Event]'",
     "read_language_xls": "(path: 'str | Path') -> 'dict[LanguageKey, LanguageRow]'",
     "read_messages_xls": "(path: 'str | Path') -> 'dict[int, Message]'",
@@ -112,9 +215,8 @@ EXPECTED: dict[str, object] = {
         "(records: 'Mapping[int, AddressRecord] | Iterable[AddressRecord]', *, "
         "device_name: 'str' = 'DEV001', protocol_id: 'int' = 113) -> 'list[Tag]'"
     ),
-    "write_events_xls": (
-        "(path: 'str | Path', events: 'Mapping[int, Event] | Iterable[Event]') -> 'int'"
-    ),
+    "write_events_all_xls": _WRITE_EVENTS,
+    "write_events_xls": _WRITE_EVENTS,
     "write_language_xls": (
         "(path: 'str | Path', rows: 'Mapping[LanguageKey, LanguageRow] | "
         "Iterable[LanguageRow]', *, allow_empty_object_text: 'bool' = False, "

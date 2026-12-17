@@ -1,0 +1,866 @@
+{
+ "command": "roundtrip",
+ "status": "ok",
+ "verdict": "refused",
+ "refusal": [
+  "Error | 701-0 | TagDataType Data Range Error.",
+  "Error | 702-0 | Week is an illegal character string.",
+  "Error | 703-0 | ScreenNumber Data Range Error.The project does not have a screen with the target number.",
+  "Error | 704-1 | ScreenChange Data Range Error.",
+  "Error | 705-1 | ScreenNumber Data Range Error.",
+  "Error | 706-0 | ConditionNum Data Range Error.",
+  "Error | 707-0 | ConditionNum Data Range Error.",
+  "Error | 708-0 | ConditionNum Data Range Error.",
+  "Error | 709-0 | ConditionNum Data Range Error.",
+  "Error | 710-0 | ConditionNum Data Range Error.",
+  "Error | 711-0 | CombinationType Data Range Error.",
+  "Error | 712-1 | DataType is an illegal character string.\"Data Type\" does not match the data type of Tag set in \"Tag Name\".",
+  "Error | 713-1 | DataType is an illegal character string.\"Data Type\" does not match the data type of Tag set in \"Tag Name\".",
+  "Error | 714-1 | WriteValue Data Range Error.",
+  "Error | 715-1 | WriteValue Data Range Error.",
+  "Error | 716-1 | DstTagDataType Data Range Error.DstTagName not found.",
+  "Error | 717 | Unable to add to Event Manager Database. No action is registered for the trigger.",
+  "Error | 718 | Unable to add to Event Manager Database. No action is registered for the trigger.",
+  "Error | 719-1 | SoundRepeat Data Range Error.",
+  "Error | 720-1 | SoundRepeat Data Range Error.",
+  "Error | 721-1 | SendAddress is an illegal character string."
+ ],
+ "error": null,
+ "started": "2026-12-17T16:37:36",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "git": {
+  "sha": "4a0744bb4781c832f226f275cde62f6c9f19d1f1",
+  "dirty": false
+ },
+ "options": {
+  "kind": "events-all",
+  "overwrite": false,
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "base_T7W.cmpv",
+  "sha256": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585"
+ },
+ "copy": {
+  "file": "base_T7W.cmpv",
+  "sha256": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585",
+  "sha256_after": "d6aac98d30455bad34e30b54ebc63527372c2b5a4646d1263b7555e6727bd585"
+ },
+ "candidate": {
+  "file": "events_all_refusals.xls",
+  "sha256": "56acc8b11b60875d59111c6b9cd38f800248788df576476f30db0d51b63c9a61"
+ },
+ "expect": null,
+ "pre": [
+  {
+   "kind": "tags",
+   "source": "events_all_tags.csv",
+   "file": "pre1_tags.csv",
+   "sha256": "e69aa724211e4d728e8828181153420b50ef65b470961ca6e19a0133586cc3c5",
+   "options": {
+    "My file contains a Header Row": true,
+    "Overwrite Existing Tags": false
+   },
+   "boxes": [
+    {
+     "title": "C-more HMI",
+     "text": "Import Completed."
+    }
+   ],
+   "log": null,
+   "log_file": null
+  }
+ ],
+ "import": {
+  "file": "candidate.xls",
+  "sha256": "56acc8b11b60875d59111c6b9cd38f800248788df576476f30db0d51b63c9a61",
+  "options": {
+   "All": true,
+   "Overwrite Existing Event Manager": false
+  },
+  "boxes": [],
+  "log": [
+   {
+    "Severity": "Error",
+    "Event No.": "701-0",
+    "Message": "TagDataType Data Range Error."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "702-0",
+    "Message": "Week is an illegal character string."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "703-0",
+    "Message": "ScreenNumber Data Range Error.The project does not have a screen with the target number."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "704-1",
+    "Message": "ScreenChange Data Range Error."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "705-1",
+    "Message": "ScreenNumber Data Range Error."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "706-0",
+    "Message": "ConditionNum Data Range Error."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "707-0",
+    "Message": "ConditionNum Data Range Error."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "708-0",
+    "Message": "ConditionNum Data Range Error."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "709-0",
+    "Message": "ConditionNum Data Range Error."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "710-0",
+    "Message": "ConditionNum Data Range Error."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "711-0",
+    "Message": "CombinationType Data Range Error."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "712-1",
+    "Message": "DataType is an illegal character string.\"Data Type\" does not match the data type of Tag set in \"Tag Name\"."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "713-1",
+    "Message": "DataType is an illegal character string.\"Data Type\" does not match the data type of Tag set in \"Tag Name\"."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "714-1",
+    "Message": "WriteValue Data Range Error."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "715-1",
+    "Message": "WriteValue Data Range Error."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "716-1",
+    "Message": "DstTagDataType Data Range Error.DstTagName not found."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "717",
+    "Message": "Unable to add to Event Manager Database. No action is registered for the trigger."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "718",
+    "Message": "Unable to add to Event Manager Database. No action is registered for the trigger."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "719-1",
+    "Message": "SoundRepeat Data Range Error."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "720-1",
+    "Message": "SoundRepeat Data Range Error."
+   },
+   {
+    "Severity": "Error",
+    "Event No.": "721-1",
+    "Message": "SendAddress is an illegal character string."
+   }
+  ],
+  "log_file": "import_log.csv"
+ },
+ "before": {
+  "file": "before.XLS",
+  "sha256": "c6fc18f697908dbcc70c284807c2eb4be58c02b0663a88450aea56ac64af1a6c",
+  "rows": 18
+ },
+ "after": {
+  "file": "after.XLS",
+  "sha256": "407c37c0e17dfc49a2ffb611258ca0252ed74312b111f171d1f013b22e5ad73b",
+  "rows": 20
+ },
+ "diff": {
+  "equal": false,
+  "missing": [
+   [
+    "701-00",
+    "EventTag",
+    "Type mismatch",
+    "Ev S16",
+    "S32",
+    "Range",
+    "0",
+    "1"
+   ],
+   [
+    "701-01",
+    "Sound",
+    "True",
+    "",
+    "1"
+   ],
+   [
+    "702-00",
+    "EventDate",
+    "No day",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "0:00    ",
+    "23:59   ",
+    "False",
+    "0",
+    "5"
+   ],
+   [
+    "702-01",
+    "Sound",
+    "True",
+    "",
+    "1"
+   ],
+   [
+    "703-00",
+    "EventScreen",
+    "No screen 99",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "99",
+    "Opened"
+   ],
+   [
+    "703-01",
+    "Sound",
+    "True",
+    "",
+    "1"
+   ],
+   [
+    "704-00",
+    "EventTag",
+    "Change to 99",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "704-01",
+    "ScreenChange",
+    "True",
+    "99"
+   ],
+   [
+    "705-00",
+    "EventTag",
+    "Capture 99",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "705-01",
+    "ScreenCapture",
+    "True",
+    "99",
+    "FileName.jpg",
+    "60"
+   ],
+   [
+    "706-00",
+    "EventTagCombination",
+    "One tag",
+    "1",
+    "1",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "706-01",
+    "Sound",
+    "True",
+    "",
+    "1"
+   ],
+   [
+    "707-00",
+    "EventTagCombination",
+    "Two tags 3",
+    "2",
+    "3",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295",
+    "Ev S16",
+    "S16",
+    "Range",
+    "-5",
+    "5"
+   ],
+   [
+    "707-01",
+    "Sound",
+    "True",
+    "",
+    "1"
+   ],
+   [
+    "708-00",
+    "EventTagCombination",
+    "Three tags 2",
+    "3",
+    "2",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295",
+    "Ev S16",
+    "S16",
+    "Range",
+    "-5",
+    "5",
+    "Ev S32",
+    "S32",
+    "Outside",
+    "-7",
+    "7"
+   ],
+   [
+    "708-01",
+    "Sound",
+    "True",
+    "",
+    "1"
+   ],
+   [
+    "709-00",
+    "EventTagCombination",
+    "Three tags 7",
+    "3",
+    "7",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295",
+    "Ev S16",
+    "S16",
+    "Range",
+    "-5",
+    "5",
+    "Ev S32",
+    "S32",
+    "Outside",
+    "-7",
+    "7"
+   ],
+   [
+    "709-01",
+    "Sound",
+    "True",
+    "",
+    "1"
+   ],
+   [
+    "710-00",
+    "EventTagCombination",
+    "Four tags 6",
+    "4",
+    "6",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295",
+    "Ev Bit2",
+    "D",
+    "OFF",
+    "0",
+    "4294967295",
+    "Ev S16",
+    "S16",
+    "Range",
+    "-5",
+    "5",
+    "Ev S32",
+    "S32",
+    "Outside",
+    "-7",
+    "7"
+   ],
+   [
+    "710-01",
+    "Sound",
+    "True",
+    "",
+    "1"
+   ],
+   [
+    "711-00",
+    "EventTagCombination",
+    "Four tags 12",
+    "4",
+    "12",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295",
+    "Ev Bit2",
+    "D",
+    "OFF",
+    "0",
+    "4294967295",
+    "Ev S16",
+    "S16",
+    "Range",
+    "-5",
+    "5",
+    "Ev S32",
+    "S32",
+    "Outside",
+    "-7",
+    "7"
+   ],
+   [
+    "711-01",
+    "Sound",
+    "True",
+    "",
+    "1"
+   ],
+   [
+    "712-00",
+    "EventTag",
+    "S16 Octal",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "712-01",
+    "Tag",
+    "True",
+    "Ev S16",
+    "S16",
+    "ON",
+    "7",
+    "Octal",
+    "False"
+   ],
+   [
+    "713-00",
+    "EventTag",
+    "U16 BCD",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "713-01",
+    "Tag",
+    "True",
+    "Ev U16",
+    "U16",
+    "ON",
+    "9",
+    "BCD",
+    "False"
+   ],
+   [
+    "714-00",
+    "EventTag",
+    "U16 Hex 1F",
+    "Ev U16",
+    "U16",
+    "Range",
+    "1",
+    "9"
+   ],
+   [
+    "714-01",
+    "Tag",
+    "True",
+    "Ev U16",
+    "U16",
+    "ON",
+    "1F",
+    "Hex",
+    "False"
+   ],
+   [
+    "715-00",
+    "EventTag",
+    "U16 Hex FFFF",
+    "Ev U16",
+    "U16",
+    "Range",
+    "1",
+    "9"
+   ],
+   [
+    "715-01",
+    "Tag",
+    "True",
+    "Ev U16",
+    "U16",
+    "ON",
+    "FFFF",
+    "Hex",
+    "False"
+   ],
+   [
+    "716-00",
+    "EventTag",
+    "U16 to F32",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "716-01",
+    "TagCopy",
+    "True",
+    "Ev U16",
+    "U16",
+    "Ev Float",
+    "F32",
+    "False",
+    "False"
+   ],
+   [
+    "717-00",
+    "EventTag",
+    "No action",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "718-00",
+    "EventTag",
+    "Only unchecked",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "718-01",
+    "Sound",
+    "False",
+    "",
+    "1"
+   ],
+   [
+    "719-00",
+    "EventTag",
+    "Repeat 11",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "719-01",
+    "Sound",
+    "True",
+    "",
+    "11"
+   ],
+   [
+    "720-00",
+    "EventTag",
+    "Repeat -1",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "720-01",
+    "Sound",
+    "True",
+    "",
+    "-1"
+   ],
+   [
+    "721-00",
+    "EventTag",
+    "FTP",
+    "Ev Bit",
+    "D",
+    "ON",
+    "0",
+    "4294967295"
+   ],
+   [
+    "721-01",
+    "FTP",
+    "True",
+    "No.1",
+    "Log Message of Message Database"
+   ]
+  ],
+  "unexpected": [],
+  "removed": [],
+  "deleted": []
+ },
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Cancel",
+   "msaa_name": "Cancel"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "pre1",
+   "window": "Tag Name Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "pre1",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "pre1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "choice": "C-more (Default)",
+   "before": "C-more (Default)",
+   "answered": true
+  },
+  {
+   "step": "pre1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "choice": "-Default-",
+   "before": "-Default-",
+   "answered": true
+  },
+  {
+   "step": "pre1",
+   "window": "Import Tag Name Database from Excel/CSV File",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "pre1",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "pre1",
+   "window": "Tag Name Database",
+   "prompt": "Tag Name Database",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "All",
+   "msaa_name": "All"
+  },
+  {
+   "step": "before",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "before",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import",
+   "window": "Import Event Manager Database",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager Log View",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "import",
+   "window": "Save As",
+   "prompt": "Save As dialog",
+   "button": "&Save",
+   "msaa_name": "Save"
+  },
+  {
+   "step": "import",
+   "window": "Export Log",
+   "prompt": "Log exported",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager Log View",
+   "prompt": "Import log",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Event Manager",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "All",
+   "msaa_name": "All"
+  },
+  {
+   "step": "after",
+   "window": "Export Event Manager Database",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Event Manager",
+   "prompt": "Event Manager",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "close",
+   "window": "C-more HMI (Ver9.03)",
+   "prompt": "Save changes",
+   "button": "&No",
+   "msaa_name": "No"
+  }
+ ],
+ "dumps": [],
+ "seconds": 55.1
+}

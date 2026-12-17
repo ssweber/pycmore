@@ -82,6 +82,8 @@ class FakeDatabases(FakeCmore):
         # Both tag kinds import into one Tag Name Database, whose export has no marker row.
         self.tables["tags"] = [["TagName", "DataType"], ["old", "Discrete"]]
         self.tables["tags-click"] = self.tables["tags"]
+        # Both Event Manager layouts are views of one database.
+        self.tables["events-all"] = self.tables["events-simple"]
         self.imported: list[tuple[str, str, dict[str, bool]]] = []
         # The selected item of each combo box of the dialog, at each import and export.
         self.choices: list[tuple[str, list[str]]] = []
@@ -107,8 +109,13 @@ class FakeDatabases(FakeCmore):
 
         def press() -> None:
             self.events.append(f"{self.shown[parent].title}: {text}")
-            if role in (ROLE_CHECK, ROLE_RADIO) and text != self.stuck:
-                self.checked[button.hwnd] = role == ROLE_RADIO or not self.checked[button.hwnd]
+            if role == ROLE_RADIO and text != self.stuck:
+                # A radio button clears the other radio buttons of its dialog.
+                for kid in self.kids[parent]:
+                    if self.roles.get(kid.hwnd) == ROLE_RADIO:
+                        self.checked[kid.hwnd] = kid.hwnd == button.hwnd
+            elif role == ROLE_CHECK and text != self.stuck:
+                self.checked[button.hwnd] = not self.checked[button.hwnd]
             if action is not None:
                 action()
 
@@ -181,10 +188,15 @@ class FakeDatabases(FakeCmore):
             self.add_combo(dialog, ["-Default-", "DEV001"], 0)
         else:
             dialog = self.winform(kind.import_dialog, owner, texts=kind.import_texts)
-        for text, _ in kind.options:
-            # The dialog opens with these options as EA-PGM's dialogs open.
-            role = ROLE_RADIO if text == "Simple(Alarm)" else ROLE_CHECK
-            self.add_button(dialog, text, role=role, checked=True)
+        if kind.database == "Event Manager":
+            # One dialog serves both layouts. The checked radio button picks the layout. The
+            # fake opens it on Simple, so a run of events-all must press All.
+            self.add_button(dialog, "All", role=ROLE_RADIO, checked=False)
+            self.add_button(dialog, "Simple(Alarm)", role=ROLE_RADIO, checked=True)
+        else:
+            for text, _ in kind.options:
+                # The dialog opens with these options as EA-PGM's dialogs open.
+                self.add_button(dialog, text, role=ROLE_CHECK, checked=True)
         if kind.overwrite is not None:
             self.add_button(dialog, kind.overwrite, role=ROLE_CHECK, checked=False)
         self.add_button(dialog, "Import", lambda: self._import(kind, path, dialog))
@@ -268,8 +280,14 @@ class FakeDatabases(FakeCmore):
             dialog = self.winform(kind.export_dialog, owner, texts=kind.export_texts)
         name = self.add_edit(dialog, f"base{kind.export_name}")
         folder = self.add_edit(dialog, r"C:\somewhere")
-        for text, _ in kind.export_options:
-            self.add_button(dialog, text, role=ROLE_RADIO, checked=True)
+        if kind.database == "Event Manager":
+            # As in the import dialog, the fake opens it on Simple.
+            for text in ("All", "Simple (Alarm Only)", "Select"):
+                simple = text.startswith("Simple")
+                self.add_button(dialog, text, role=ROLE_RADIO, checked=simple)
+        else:
+            for text, _ in kind.export_options:
+                self.add_button(dialog, text, role=ROLE_RADIO, checked=True)
 
         def export() -> None:
             chosen = self.chosen(dialog)
@@ -295,8 +313,9 @@ class FakeDatabases(FakeCmore):
     # ---------------------------------------------------------------- Desktop
 
     def _post_command(self, hwnd: int, command_id: int) -> None:
-        # The two tag kinds open the same window. The fake opens it as "tags", and the CSV
-        # Format box decides how it reads the file.
+        # Kinds that share a database share its command, and the first kind opens the window:
+        # "tags" for both tag kinds, where the CSV Format box decides how the fake reads the
+        # file, and "events-simple" for both Event Manager kinds, where a radio button decides.
         by_command: dict[int, cr.Kind] = {}
         for k in cr.KINDS.values():
             if k.open_command:
@@ -494,6 +513,7 @@ def test_identity_columns_finds_the_names_in_the_header() -> None:
 
 def test_every_kind_that_round_trips_names_its_identity() -> None:
     assert {name: cr.KINDS[name].identity for name in cr.ROUNDTRIP_KINDS} == {
+        "events-all": ("EventNo",),
         "events-simple": ("EventNo",),
         "language": ("Key1", "Key2", "Key3"),
         "messages": ("MsgID",),
@@ -588,7 +608,7 @@ def test_roundtrip_exports_imports_exports_and_accepts(tmp_path: Path, candidate
         (
             "events-simple",
             "candidate.xls",
-            {"Simple(Alarm)": True, "Overwrite Existing Event Manager": False},
+            {"All": False, "Simple(Alarm)": True, "Overwrite Existing Event Manager": False},
         )
     ]
     assert result["import"]["boxes"] == [{"title": "C-more HMI", "text": "Import Completed."}]
@@ -610,6 +630,20 @@ def test_roundtrip_exports_imports_exports_and_accepts(tmp_path: Path, candidate
     assert json.loads((out / "result.json").read_text(encoding="utf-8")) == result
     assert fake.shutdowns == 1
     assert not (tmp_path / "cmore.lock").exists()
+
+
+def test_roundtrip_of_events_all_presses_all_in_both_event_manager_dialogs(
+    tmp_path: Path, candidate: Path
+) -> None:
+    fake = FakeDatabases()
+    result, _ = trip(tmp_path, fake, candidate, kind="events-all")
+    assert result["status"] == "ok", result["error"]
+    assert result["verdict"] == cr.ACCEPTED
+    assert "Export Event Manager Database: All" in fake.events
+    assert [states for _, _, states in fake.imported] == [
+        {"All": True, "Simple(Alarm)": False, "Overwrite Existing Event Manager": False}
+    ]
+    assert fake.tables["events-all"] is fake.tables["events-simple"]
 
 
 def test_roundtrip_types_the_out_folder_and_the_export_names(
