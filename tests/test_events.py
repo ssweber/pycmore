@@ -11,12 +11,16 @@ from pycmore import (
     AlarmAction,
     Color,
     Event,
+    Tag,
     TagTrigger,
+    TriggerDataType,
+    TriggerState,
+    format_events_xls,
     read_events_xls,
     write_events_xls,
 )
 from pycmore._xls import Cell, read_xls, write_xls
-from pycmore.events import COLUMNS, format_events_rows
+from pycmore.events import COLUMNS, _rows
 
 from .event_candidates import build_candidate_events
 
@@ -108,11 +112,16 @@ FIXTURE_EVENTS = [
 
 
 def test_field_mapping() -> None:
-    assert read_events_xls(SIMPLE) == FIXTURE_EVENTS
+    events = read_events_xls(SIMPLE)
+
+    assert list(events.values()) == FIXTURE_EVENTS
+    assert list(events) == [e.number for e in FIXTURE_EVENTS]
+    assert events[2].trigger.data_type is TriggerDataType.SIGNED_INT_16
+    assert events[2].trigger.state is TriggerState.OUTSIDE_RANGE
 
 
 def test_sample_project_export_reads() -> None:
-    events = read_events_xls(SAMPLE)
+    events = list(read_events_xls(SAMPLE).values())
 
     assert [e.name for e in events] == [
         "First Alarm Events",
@@ -130,9 +139,12 @@ def test_sample_project_export_reads() -> None:
 def test_write_reproduces_the_rows_cmore_wrote(fixture: Path, tmp_path: Path) -> None:
     out = tmp_path / "out.xls"
 
-    write_events_xls(out, read_events_xls(fixture))
+    events = read_events_xls(fixture)
+
+    assert write_events_xls(str(out), events) == len(events)
 
     assert read_xls(out) == read_xls(fixture)
+    assert format_events_xls(events) == out.read_bytes()
 
 
 def test_header_is_the_fixture_header() -> None:
@@ -145,7 +157,7 @@ def test_candidate_round_trip(tmp_path: Path) -> None:
 
     write_events_xls(out, candidate)
 
-    assert read_events_xls(out) == candidate
+    assert list(read_events_xls(out).values()) == candidate
 
 
 def test_candidate_holds_cases_that_no_fixture_holds() -> None:
@@ -161,14 +173,14 @@ def test_candidate_holds_cases_that_no_fixture_holds() -> None:
 def test_no_events_round_trip(tmp_path: Path) -> None:
     out = tmp_path / "none.xls"
 
-    write_events_xls(out, [])
+    assert write_events_xls(out, []) == 0
 
-    assert read_events_xls(out) == []
+    assert read_events_xls(out) == {}
     assert len(read_xls(out)[1]) == 2 + 3 + 1
 
 
 def test_rows_have_framing() -> None:
-    rows = format_events_rows(FIXTURE_EVENTS[:1])
+    rows = _rows(FIXTURE_EVENTS[:1])
 
     assert rows[1][0] == "_DO NOT MODIFY THIS ROW_"
     assert rows[1][14:] == ["*" * 256] * 17
@@ -178,14 +190,14 @@ def test_rows_have_framing() -> None:
 
 def test_reader_rejects_a_non_events_sheet(tmp_path: Path) -> None:
     out = tmp_path / "x.xls"
-    write_xls(out, "Other", format_events_rows([]))
+    write_xls(out, "Other", _rows([]))
 
     with pytest.raises(ValueError, match="sheet"):
         read_events_xls(out)
 
 
 def test_reader_names_the_row_and_column_of_a_bad_cell(tmp_path: Path) -> None:
-    rows = format_events_rows(FIXTURE_EVENTS[:1])
+    rows = _rows(FIXTURE_EVENTS[:1])
     rows[2][COLUMNS.index("Log")] = "Yes"
     out = tmp_path / "bad.xls"
     write_xls(out, "EventMgr", rows)
@@ -195,7 +207,7 @@ def test_reader_names_the_row_and_column_of_a_bad_cell(tmp_path: Path) -> None:
 
 
 def test_reader_rejects_a_number_cell(tmp_path: Path) -> None:
-    rows: list[list[Cell]] = [list(row) for row in format_events_rows(FIXTURE_EVENTS[:1])]
+    rows: list[list[Cell]] = [list(row) for row in _rows(FIXTURE_EVENTS[:1])]
     rows[2][COLUMNS.index("EventNo")] = 1
     out = tmp_path / "bad.xls"
     write_xls(out, "EventMgr", rows)
@@ -205,7 +217,7 @@ def test_reader_rejects_a_number_cell(tmp_path: Path) -> None:
 
 
 def test_reader_rejects_a_date_time_cell(tmp_path: Path) -> None:
-    rows = format_events_rows(FIXTURE_EVENTS[:1])
+    rows = _rows(FIXTURE_EVENTS[:1])
     rows[2][COLUMNS.index("StartTime")] = "08:00"
     out = tmp_path / "bad.xls"
     write_xls(out, "EventMgr", rows)
@@ -214,9 +226,108 @@ def test_reader_rejects_a_date_time_cell(tmp_path: Path) -> None:
         read_events_xls(out)
 
 
-def test_alarm_action_needs_nine_texts() -> None:
+def test_alarm_action_pads_short_texts() -> None:
+    action = AlarmAction(texts=["a"])
+
+    assert action.texts == ("a",) + ("",) * 8
+    assert action == AlarmAction(texts=("a",) + ("",) * 8)
+    hash(action)
+
+
+def test_alarm_action_rejects_ten_texts_and_a_single_string() -> None:
     with pytest.raises(ValueError, match="9 languages"):
-        AlarmAction(texts=("a",))
+        AlarmAction(texts=("a",) * 10)
+    with pytest.raises(TypeError, match="nine strings"):
+        AlarmAction(texts="abc")
+    with pytest.raises(TypeError, match="language 2"):
+        AlarmAction(texts=("a", 2))  # ty: ignore[invalid-argument-type]
+
+
+def test_writers_reject_a_repeated_event_number(tmp_path: Path) -> None:
+    events = [FIXTURE_EVENTS[0], replace(FIXTURE_EVENTS[1], number=1)]
+
+    with pytest.raises(ValueError, match="Two Event records have the number 1"):
+        format_events_xls(events)
+    with pytest.raises(ValueError, match="the number 1"):
+        write_events_xls(tmp_path / "dup.xls", events)
+    assert not (tmp_path / "dup.xls").exists()
+
+
+def test_reader_rejects_a_repeated_event_number(tmp_path: Path) -> None:
+    rows = _rows(FIXTURE_EVENTS[:1])
+    rows.insert(3, list(rows[2]))
+    out = tmp_path / "dup.xls"
+    write_xls(out, "EventMgr", rows)
+
+    with pytest.raises(ValueError, match=r"dup\.xls row 4: EventNo 1 is on an earlier row"):
+        read_events_xls(out)
+
+
+@pytest.mark.parametrize(("column", "value"), [("TagDataType", "F32"), ("AlarmState", "Equal")])
+def test_reader_rejects_an_unknown_trigger_value(tmp_path: Path, column: str, value: str) -> None:
+    rows = _rows(FIXTURE_EVENTS[:1])
+    rows[2][COLUMNS.index(column)] = value
+    out = tmp_path / "bad.xls"
+    write_xls(out, "EventMgr", rows)
+
+    with pytest.raises(ValueError, match=rf"bad\.xls row 3: .*'{value}'.*pycmore knows only"):
+        read_events_xls(out)
+
+
+def test_trigger_accepts_the_enums_or_their_text() -> None:
+    trigger = TagTrigger("T", "S16", "Range", 1, 2)
+
+    assert trigger == TagTrigger(
+        "T", TriggerDataType.SIGNED_INT_16, TriggerState.INSIDE_RANGE, 1, 2
+    )
+    assert trigger.state is TriggerState.INSIDE_RANGE
+
+
+@pytest.mark.parametrize(
+    ("data_type", "expected"),
+    [
+        ("Discrete", TriggerDataType.DISCRETE),
+        ("Signed_int_16", TriggerDataType.SIGNED_INT_16),
+        ("Signed_int_32", TriggerDataType.SIGNED_INT_32),
+    ],
+)
+def test_trigger_for_tag_derives_the_data_type(data_type: str, expected: TriggerDataType) -> None:
+    trigger = TagTrigger.for_tag(Tag("Speed", data_type), "Outside", -5, 5)
+
+    assert trigger == TagTrigger("Speed", expected, TriggerState.OUTSIDE_RANGE, -5, 5)
+
+
+def test_trigger_for_tag_matches_the_fixture_triggers() -> None:
+    tags = {
+        'Bit "Q"': Tag('Bit "Q"', "Discrete"),
+        "Speed SP": Tag("Speed SP", "Signed_int_16"),
+        "Timer Done": Tag("Timer Done", "Discrete"),
+        "Total Count": Tag("Total Count", "Signed_int_32"),
+    }
+    for event in FIXTURE_EVENTS:
+        t = event.trigger
+        tag = tags[t.tag_name]
+        assert TagTrigger.for_tag(tag, t.state, t.limit_min, t.limit_max) == t
+
+
+def test_trigger_for_tag_rejects_a_type_that_no_file_shows() -> None:
+    with pytest.raises(ValueError, match="'Level' is Floating_PT_32"):
+        TagTrigger.for_tag(Tag("Level", "Floating_PT_32"))
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: Event("1", "n", TagTrigger("T")),  # ty: ignore[invalid-argument-type]
+        lambda: Event(1, "n", "T"),  # ty: ignore[invalid-argument-type]
+        lambda: TagTrigger("T", limit_min=1.5),  # ty: ignore[invalid-argument-type]
+        lambda: AlarmAction(enabled=1),  # ty: ignore[invalid-argument-type]
+        lambda: AlarmAction(text_color=-1),  # ty: ignore[invalid-argument-type]
+    ],
+)
+def test_dataclasses_check_types(build) -> None:  # noqa: ANN001
+    with pytest.raises(TypeError):
+        build()
 
 
 def test_events_are_frozen() -> None:
@@ -268,7 +379,7 @@ def test_trigger_defaults_are_a_discrete_tag_going_on() -> None:
 
 
 def test_reader_says_a_decimal_limit_is_not_a_whole_number(tmp_path: Path) -> None:
-    rows = format_events_rows(FIXTURE_EVENTS[:1])
+    rows = _rows(FIXTURE_EVENTS[:1])
     rows[2][COLUMNS.index("LimitMin")] = "1.5"
     out = tmp_path / "bad.xls"
     write_xls(out, "EventMgr", rows)
@@ -278,7 +389,7 @@ def test_reader_says_a_decimal_limit_is_not_a_whole_number(tmp_path: Path) -> No
 
 
 def test_reader_rejects_a_row_after_the_first_empty_row(tmp_path: Path) -> None:
-    rows = format_events_rows(FIXTURE_EVENTS[:1])
+    rows = _rows(FIXTURE_EVENTS[:1])
     rows[4][0] = "stray"
     out = tmp_path / "bad.xls"
     write_xls(out, "EventMgr", rows)

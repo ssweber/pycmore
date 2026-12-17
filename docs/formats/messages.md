@@ -5,11 +5,21 @@ Message Database, Import reads the same layout. The fixture is `fixture_messages
 `tests/fixtures/cmore/v9.03/`.
 
 ```python
-from pycmore.messages import read_messages_xls, write_messages_xls
+from pycmore import Message, format_messages_xls, read_messages_xls, write_messages_xls
 
-messages = read_messages_xls("fixture_messages.XLS")
-write_messages_xls("out.xls", messages)  # the rows that C-more wrote
+messages = read_messages_xls("fixture_messages.XLS")  # {5: Message(...), 8: ..., 12: ...}
+write_messages_xls("out.xls", messages)  # the rows that C-more wrote; returns 3
+
+messages[20] = Message(20, texts=["Tank full"], log=True)  # languages 2 to 9 are ""
+data = format_messages_xls(messages)  # the bytes of the file
 ```
+
+`read_messages_xls` returns a dict keyed by message number, in file order. It raises
+`ValueError` if two rows have the same MsgID. `format_messages_xls` and `write_messages_xls`
+accept that dict or any iterable of `Message` objects, write the messages in the order given,
+and raise `ValueError` if two messages have the same number. `format_messages_xls` returns
+the bytes of the file. `write_messages_xls` returns the number of messages written.
+`Message.texts` accepts up to nine texts and fills the rest with "".
 
 ## File
 

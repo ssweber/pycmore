@@ -3,23 +3,27 @@
 The file is C-more's own CSV ("C-more (Default)" in the Import dialog), not a CLICK nickname
 file. The format note is in `docs/formats/tags.md`.
 
-    tags = read_tag_csv("fixture_tags.CSV")
-    data = format_tag_csv(tags)  # the bytes that C-more wrote
+    tags = read_tags_csv("fixture_tags.CSV")
+    text = format_tags_csv(tags)  # the text of the file that C-more wrote
 """
 
 from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
+
+from ._common import check_bool, check_int, check_str, to_enum, unique_records
 
 __all__ = [
     "Tag",
-    "format_tag_csv",
-    "read_tag_csv",
-    "write_tag_csv",
+    "TagDataType",
+    "format_tags_csv",
+    "read_tags_csv",
+    "write_tags_csv",
 ]
 
 CSV_ENCODING = "cp1252"
@@ -39,32 +43,41 @@ TAG_COLUMNS = (
 #: The device name that C-more gives an internal tag.
 INTERNAL_DEVICE = "<INTERNAL>"
 
-#: The `DataType` values that C-more 9.03 wrote in the fixtures, one per data type that the
-#: Tag Add dialog offers.
-DATA_TYPES = (
-    "Discrete",
-    "Signed_int_16",
-    "Signed_int_32",
-    "Unsigned_int_16",
-    "Unsigned_int_32",
-    "BCD_int_16",
-    "BCD_int_32",
-    "Floating_PT_32",
-    "Ascii_String",
-)
+
+class TagDataType(StrEnum):
+    """A `DataType` name that C-more writes in the tag CSV.
+
+    The members are the nine data types that the Tag Add dialog of C-more 9.03 offers. The
+    fixture `fixture_tags.CSV` holds one tag of each.
+    """
+
+    DISCRETE = "Discrete"
+    SIGNED_INT_16 = "Signed_int_16"
+    SIGNED_INT_32 = "Signed_int_32"
+    UNSIGNED_INT_16 = "Unsigned_int_16"
+    UNSIGNED_INT_32 = "Unsigned_int_32"
+    BCD_INT_16 = "BCD_int_16"
+    BCD_INT_32 = "BCD_int_32"
+    FLOATING_PT_32 = "Floating_PT_32"
+    ASCII_STRING = "Ascii_String"
 
 
 @dataclass(frozen=True)
 class Tag:
     """One row of the Tag Name Database export.
 
-    An internal tag has `protocol_id` 0, `device_name` `<INTERNAL>` and an empty `address`.
+    `data_type` accepts a `TagDataType` or its text, and the tag stores the member. An
+    internal tag has `protocol_id` 0, `device_name` `<INTERNAL>` and an empty `address`.
     `data_count` is the number of characters of an `Ascii_String` tag and 1 for any other
     type in the fixtures. `array_start` and `array_end` are 0 in every fixture row.
+
+    Raises:
+        TypeError: A field has the wrong type.
+        ValueError: `data_type` is not the text of a `TagDataType` member.
     """
 
     tag_name: str
-    data_type: str
+    data_type: TagDataType | str
     address: str = ""
     device_name: str = INTERNAL_DEVICE
     protocol_id: int = 0
@@ -72,6 +85,17 @@ class Tag:
     retentive: bool = False
     array_start: int = 0
     array_end: int = 0
+
+    def __post_init__(self) -> None:
+        check_str("Tag", "tag_name", self.tag_name)
+        owner = f"Tag {self.tag_name!r}"
+        data_type = to_enum(owner, "data_type", self.data_type, TagDataType)
+        object.__setattr__(self, "data_type", data_type)
+        for name in ("address", "device_name"):
+            check_str(owner, name, getattr(self, name))
+        for name in ("protocol_id", "data_count", "array_start", "array_end"):
+            check_int(owner, name, getattr(self, name))
+        check_bool(owner, "retentive", self.retentive)
 
     @property
     def is_internal(self) -> bool:
@@ -88,7 +112,7 @@ def _format_row(tag: Tag) -> str:
         str(tag.protocol_id),
         _quote(tag.device_name),
         _quote(tag.tag_name),
-        _quote(tag.data_type),
+        _quote(TagDataType(tag.data_type).value),
         str(tag.data_count),
         "1" if tag.retentive else "0",
         _quote(tag.address),
@@ -98,20 +122,14 @@ def _format_row(tag: Tag) -> str:
     return ",".join(cells) + "\r\n"
 
 
-def format_tag_csv(tags: Iterable[Tag]) -> bytes:
-    """Return the bytes of the tag CSV that C-more writes for *tags*.
+def _unique_tags(tags: Mapping[str, Tag] | Iterable[Tag]) -> dict[str, Tag]:
+    return unique_records(tags, Tag, lambda tag: tag.tag_name, "tag name")
 
-    The file is cp1252 without a byte order mark. Lines end in CRLF. Text cells are quoted
-    and number cells are not. The header row is always written, so no tags give the file of
-    an empty project. The rows keep the order of *tags*.
 
-    Raises:
-        ValueError: If a tag has a character that cp1252 does not have, or a line break in
-            a text cell. The message names the tag.
-    """
+def _format(tags: dict[str, Tag]) -> str:
     lines = ['"' + '","'.join(TAG_COLUMNS) + '"\r\n']
-    for tag in tags:
-        for cell in (tag.device_name, tag.tag_name, tag.data_type, tag.address):
+    for tag in tags.values():
+        for cell in (tag.device_name, tag.tag_name, tag.address):
             if "\r" in cell or "\n" in cell:
                 raise ValueError(
                     f"Tag {tag.tag_name!r} has a line break in {cell!r}. No C-more file holds one."
@@ -125,18 +143,36 @@ def format_tag_csv(tags: Iterable[Tag]) -> bytes:
                 "which cp1252 does not have."
             ) from None
         lines.append(line)
-    return "".join(lines).encode(CSV_ENCODING)
+    return "".join(lines)
 
 
-def write_tag_csv(path: str | Path, tags: Iterable[Tag]) -> int:
+def format_tags_csv(tags: Mapping[str, Tag] | Iterable[Tag]) -> str:
+    """Return the text of the tag CSV that C-more writes for *tags*.
+
+    *tags* is the dict that `read_tags_csv` returns, or any iterable of `Tag` objects. The
+    rows keep the order of *tags*. The header row is always written, so no tags give the
+    file of an empty project. Text cells are quoted and number cells are not. Lines end in
+    CRLF. To write the file yourself, encode the text as cp1252 and write the bytes
+    unchanged. `write_tags_csv` does that.
+
+    Raises:
+        TypeError: An item is not a `Tag`.
+        ValueError: Two tags share a name, a tag has a character that cp1252 does not have,
+            or a text cell holds a line break. The message names the tag.
+    """
+    return _format(_unique_tags(tags))
+
+
+def write_tags_csv(path: str | Path, tags: Mapping[str, Tag] | Iterable[Tag]) -> int:
     """Write the tag CSV for *tags* to *path* and return the number of tags written.
 
-    The file has the bytes of `format_tag_csv`. Nothing is written if that function raises.
+    The file holds the text of `format_tags_csv`, encoded as cp1252. Nothing is written if
+    that function raises.
     """
-    tag_list = list(tags)
-    data = format_tag_csv(tag_list)
+    unique = _unique_tags(tags)
+    data = _format(unique).encode(CSV_ENCODING)
     Path(path).write_bytes(data)
-    return len(tag_list)
+    return len(unique)
 
 
 def _to_int(value: str, column: str, where: str) -> int:
@@ -146,15 +182,44 @@ def _to_int(value: str, column: str, where: str) -> int:
         raise ValueError(f"{where}: {column} {value!r} is not a whole number.") from None
 
 
-def read_tag_csv(path: str | Path) -> list[Tag]:
-    """Read a tag CSV that C-more wrote and return its tags in file order.
+def _parse_row(row: list[str], where: str) -> Tag:
+    if not row:
+        raise ValueError(f"{where}: the line is blank.")
+    if len(row) != len(TAG_COLUMNS):
+        raise ValueError(f"{where}: expected {len(TAG_COLUMNS)} cells, found {len(row)}.")
+    numbers = {
+        column: _to_int(row[index], column, where)
+        for index, column in enumerate(TAG_COLUMNS)
+        if column in ("ProtocolID", "DataCount", "Retentive", "ArrayStart", "ArrayEnd")
+    }
+    if numbers["Retentive"] not in (0, 1):
+        raise ValueError(f"{where}: Retentive {row[5]!r} is not 0 or 1.")
+    try:
+        return Tag(
+            protocol_id=numbers["ProtocolID"],
+            device_name=row[1],
+            tag_name=row[2],
+            data_type=row[3],
+            data_count=numbers["DataCount"],
+            retentive=bool(numbers["Retentive"]),
+            address=row[6],
+            array_start=numbers["ArrayStart"],
+            array_end=numbers["ArrayEnd"],
+        )
+    except ValueError as err:
+        raise ValueError(f"{where}: {err}") from None
 
-    The file is read as cp1252. A header-only file gives an empty list. Retentive is 1 or 0.
+
+def read_tags_csv(path: str | Path) -> dict[str, Tag]:
+    """Read a tag CSV that C-more wrote and return its tags by name, in file order.
+
+    The file is read as cp1252. A header-only file gives an empty dict. Retentive is 1 or 0.
 
     Raises:
         ValueError: If the file is not cp1252 text, the header is not C-more's, a row does
-            not have nine cells, a number cell is not a whole number, a line is blank or Retentive is not 0
-            or 1. The message names the file and, for a row, its line.
+            not have nine cells, a number cell is not a whole number, a line is blank,
+            Retentive is not 0 or 1, a DataType is not a `TagDataType`, or two rows have the
+            same TagName. The message names the file and, for a row, its line.
     """
     name = Path(path).name
     try:
@@ -162,33 +227,17 @@ def read_tag_csv(path: str | Path) -> list[Tag]:
     except UnicodeDecodeError as exc:
         raise ValueError(f"{name} is not cp1252 text: {exc}") from None
     reader = csv.reader(io.StringIO(text, newline=""))
+    tags: dict[str, Tag] = {}
     try:
         header = next(reader, None)
         if header is None or tuple(header) != TAG_COLUMNS:
             raise ValueError(f"{name} does not start with the header row of a tag CSV.")
-        tags = []
         for row in reader:
             where = f"{name} line {reader.line_num}"
-            if not row:
-                raise ValueError(f"{where}: the line is blank.")
-            if len(row) != len(TAG_COLUMNS):
-                raise ValueError(f"{where}: expected {len(TAG_COLUMNS)} cells, found {len(row)}.")
-            retentive = _to_int(row[5], "Retentive", where)
-            if retentive not in (0, 1):
-                raise ValueError(f"{where}: Retentive {row[5]!r} is not 0 or 1.")
-            tags.append(
-                Tag(
-                    protocol_id=_to_int(row[0], "ProtocolID", where),
-                    device_name=row[1],
-                    tag_name=row[2],
-                    data_type=row[3],
-                    data_count=_to_int(row[4], "DataCount", where),
-                    retentive=bool(retentive),
-                    address=row[6],
-                    array_start=_to_int(row[7], "ArrayStart", where),
-                    array_end=_to_int(row[8], "ArrayEnd", where),
-                )
-            )
+            tag = _parse_row(row, where)
+            if tag.tag_name in tags:
+                raise ValueError(f"{where}: the tag name {tag.tag_name!r} is on an earlier line.")
+            tags[tag.tag_name] = tag
     except csv.Error as exc:
         raise ValueError(f"{name} line {reader.line_num}: {exc}") from None
     return tags

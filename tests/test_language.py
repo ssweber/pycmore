@@ -6,14 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from pycmore import _xls
+from pycmore import AlarmAction, Event, Message, TagTrigger, _xls
 from pycmore.language import (
     ALARM_SCREEN,
     MESSAGE_SCREEN,
     LanguageKey,
     LanguageRow,
-    format_language_rows,
+    _rows,
+    format_language_xls,
     read_language_xls,
+    set_language_text,
     write_language_xls,
 )
 
@@ -101,21 +103,23 @@ def test_write_reproduces_fixture_rows() -> None:
     _, fixture_rows = _xls.read_xls(FIXTURE)
     rows = read_language_xls(FIXTURE)
 
-    assert format_language_rows(rows) == fixture_rows
+    assert _rows(rows.values()) == fixture_rows
 
 
 def test_write_reproduces_fixture_file(tmp_path: Path) -> None:
     out = tmp_path / "out.xls"
+    rows = read_language_xls(FIXTURE)
 
-    write_language_xls(out, read_language_xls(FIXTURE))
+    assert write_language_xls(str(out), rows) == 17
 
     assert _xls.read_xls(out) == _xls.read_xls(FIXTURE)
+    assert format_language_xls(rows) == out.read_bytes()
 
 
 def test_key4_counts_rows_from_one() -> None:
     rows = list(read_language_xls(FIXTURE).values())
 
-    key4 = [r[-1] for r in format_language_rows(reversed(rows))[2:]]
+    key4 = [r[-1] for r in _rows(reversed(rows))[2:]]
 
     assert key4[:3] == ["0000000001", "0000000002", "0000000003"]
     assert key4[-1] == "0000000017"
@@ -144,8 +148,11 @@ def test_duplicate_key_is_rejected(tmp_path: Path) -> None:
     key = _key("Screen 1", "PB_Pump", "OnText")
     rows = [LanguageRow(key, ("a",) * 9), LanguageRow(key, ("b",) * 9)]
 
-    with pytest.raises(ValueError, match="Two rows have the key"):
+    with pytest.raises(ValueError, match="Two LanguageRow records have the key"):
         write_language_xls(tmp_path / "dup.xls", rows)
+    assert not (tmp_path / "dup.xls").exists()
+    with pytest.raises(ValueError, match="Two LanguageRow records have the key"):
+        format_language_xls(rows)
 
 
 def test_write_accepts_the_dict_that_read_returns(tmp_path: Path) -> None:
@@ -158,12 +165,24 @@ def test_write_accepts_the_dict_that_read_returns(tmp_path: Path) -> None:
 
 def test_row_rejects_a_single_string() -> None:
     with pytest.raises(TypeError, match="nine strings"):
-        LanguageRow(_key("S", "o", "OnText"), "abcdefghi")  # ty: ignore[invalid-argument-type]
+        LanguageRow(_key("S", "o", "OnText"), "abcdefghi")
 
 
-def test_row_needs_nine_texts() -> None:
-    with pytest.raises(ValueError, match="9"):
-        LanguageRow(_key("S", "o", "OnText"), ("a",) * 8)
+def test_row_pads_short_texts() -> None:
+    row = LanguageRow(_key("S", "o", "OnText"), ["a"])
+
+    assert row.texts == ("a",) + ("",) * 8
+    assert row == LanguageRow(_key("S", "o", "OnText"), ("a",) + ("",) * 8)
+
+
+def test_row_rejects_ten_texts() -> None:
+    with pytest.raises(ValueError, match="has 10 texts"):
+        LanguageRow(_key("S", "o", "OnText"), ("a",) * 10)
+
+
+def test_row_rejects_a_key_that_is_not_a_language_key() -> None:
+    with pytest.raises(TypeError, match="LanguageKey"):
+        LanguageRow(("S", "o", "OnText"), ["a"])  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.parametrize("bad", [("", "o", "p"), ("s", "", "p"), ("s", "o", "")])
@@ -194,7 +213,7 @@ def test_read_rejects_other_header(tmp_path: Path) -> None:
 def test_read_rejects_a_number_cell(tmp_path: Path) -> None:
     out = tmp_path / "bad.xls"
     row = LanguageRow(_key("S", "o", "OnText"), ("a",) * 9)
-    rows: list[list[_xls.Cell]] = [list(r) for r in format_language_rows([row])]
+    rows: list[list[_xls.Cell]] = [list(r) for r in _rows([row])]
     rows[2][3] = 7
     _xls.write_xls(out, "Lang", rows)
 
@@ -204,7 +223,7 @@ def test_read_rejects_a_number_cell(tmp_path: Path) -> None:
 
 def test_read_rejects_other_sheet(tmp_path: Path) -> None:
     out = tmp_path / "bad.xls"
-    _xls.write_xls(out, "EventMgr", format_language_rows([]))
+    _xls.write_xls(out, "EventMgr", _rows([]))
 
     with pytest.raises(ValueError, match="sheet"):
         read_language_xls(out)
@@ -212,7 +231,7 @@ def test_read_rejects_other_sheet(tmp_path: Path) -> None:
 
 def test_read_rejects_missing_marker(tmp_path: Path) -> None:
     out = tmp_path / "bad.xls"
-    rows = format_language_rows([LanguageRow(_key("S", "o", "OnText"), ("a",) * 9)])
+    rows = _rows([LanguageRow(_key("S", "o", "OnText"), ("a",) * 9)])
     _xls.write_xls(out, "Lang", [rows[0], *rows[2:]])
 
     with pytest.raises(ValueError, match="DO NOT MODIFY"):
@@ -222,7 +241,7 @@ def test_read_rejects_missing_marker(tmp_path: Path) -> None:
 def test_read_rejects_repeated_key(tmp_path: Path) -> None:
     out = tmp_path / "bad.xls"
     row = LanguageRow(_key("S", "o", "OnText"), ("a",) * 9)
-    rows = format_language_rows([row])
+    rows = _rows([row])
     _xls.write_xls(out, "Lang", [*rows, rows[2]])
 
     with pytest.raises(ValueError, match="repeats the key"):
@@ -230,7 +249,7 @@ def test_read_rejects_repeated_key(tmp_path: Path) -> None:
 
 
 def test_read_ignores_key4_and_order(tmp_path: Path) -> None:
-    rows = format_language_rows(read_language_xls(FIXTURE))
+    rows = _rows(read_language_xls(FIXTURE).values())
     body = rows[2:][::-1]
     for row in body:
         row[-1] = ""
@@ -238,3 +257,92 @@ def test_read_ignores_key4_and_order(tmp_path: Path) -> None:
     _xls.write_xls(out, "Lang", [*rows[:2], *body])
 
     assert read_language_xls(out) == read_language_xls(FIXTURE)
+
+
+# ---------------------------------------------------------------------------- set_language_text
+
+
+def test_set_language_text_changes_one_language_of_language_rows(tmp_path: Path) -> None:
+    rows = read_language_xls(FIXTURE)
+    pump = _key("Screen 1", "PB_Pump", "OnText")
+    alarm = _key(ALARM_SCREEN, "3", "Text")
+
+    changed = set_language_text(rows, 2, {pump: "Pumpe ein", alarm: ""})
+
+    assert list(changed) == list(rows)
+    assert changed[pump].texts == ("Pump On", "Pumpe ein", *DEFAULT_ON[1:])
+    assert changed[alarm].texts == rows[alarm].texts
+    assert all(changed[k] is rows[k] for k in rows if k not in (pump, alarm))
+    assert rows[pump].texts[1] == "On"
+    out = tmp_path / "changed.xls"
+    write_language_xls(out, changed)
+    assert read_language_xls(out) == changed
+
+
+def test_set_language_text_overwrites_a_language_that_has_text() -> None:
+    rows = read_language_xls(FIXTURE)
+    key = _key(MESSAGE_SCREEN, "8", "Text")
+
+    changed = set_language_text(rows.values(), 3, {key: "Niveau bas"})
+
+    assert changed[key].texts[2] == "Niveau bas"
+    assert changed[key].texts[:2] == rows[key].texts[:2]
+    assert changed[key].texts[3:] == rows[key].texts[3:]
+
+
+def test_set_language_text_changes_messages() -> None:
+    messages = {
+        5: Message(5, ["Speed high"], text_size=16),
+        8: Message(8, ["Tank low", "Tank niedrig"]),
+    }
+
+    changed = set_language_text(messages, 9, {8: "Zbiornik niski"})
+
+    assert changed[5] is messages[5]
+    assert changed[8] == Message(8, ["Tank low", "Tank niedrig", *[""] * 6, "Zbiornik niski"])
+
+
+def test_set_language_text_changes_the_alarm_text_of_events() -> None:
+    event = Event(4, "Count", TagTrigger("Total Count"), AlarmAction(["Count", "Zähler"]))
+
+    changed = set_language_text([event], 1, {4: "Count inside window"})
+
+    assert changed[4].alarm.texts[:2] == ("Count inside window", "Zähler")
+    assert changed[4].alarm.enabled == event.alarm.enabled
+    assert changed[4].name == event.name
+
+
+def test_set_language_text_with_no_records_and_no_texts_is_empty() -> None:
+    assert set_language_text([], 1, {}) == {}
+
+
+@pytest.mark.parametrize("language", [0, 10])
+def test_set_language_text_rejects_a_language_out_of_range(language: int) -> None:
+    with pytest.raises(ValueError, match="Pass 1 to 9"):
+        set_language_text([Message(1)], language, {1: "a"})
+
+
+def test_set_language_text_rejects_a_key_that_names_no_record() -> None:
+    with pytest.raises(ValueError, match="texts names 2, which the records do not hold"):
+        set_language_text([Message(1)], 1, {1: "a", 2: "b"})
+    with pytest.raises(ValueError, match="texts names 1"):
+        set_language_text([], 1, {1: "a"})
+
+
+def test_set_language_text_rejects_mixed_or_unknown_records() -> None:
+    with pytest.raises(TypeError, match="Expected a Message"):
+        set_language_text(  # ty: ignore[no-matching-overload]
+            [Message(1), Event(2, "e", TagTrigger("T"))], 1, {}
+        )
+    with pytest.raises(TypeError, match="Expected a Message, an Event or a LanguageRow"):
+        set_language_text(["text"], 1, {})  # ty: ignore[no-matching-overload]
+
+
+def test_set_language_text_rejects_a_text_that_is_not_a_string() -> None:
+    with pytest.raises(TypeError, match="language 2"):
+        set_language_text([Message(1)], 2, {1: 5})  # ty: ignore[no-matching-overload]
+
+
+def test_set_language_text_rejects_repeated_records() -> None:
+    with pytest.raises(ValueError, match="Two Message records have the number 1"):
+        set_language_text([Message(1), Message(1)], 1, {})

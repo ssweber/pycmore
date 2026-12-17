@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from pycmore import AlarmAction, Color, Event, TagTrigger
-from pycmore.events import LANGUAGES
+from pycmore import LANGUAGES, AlarmAction, Color, Event, TagTrigger
 
 
 def build_candidate_events() -> list[Event]:

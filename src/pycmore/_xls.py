@@ -17,14 +17,15 @@ The cause of that refusal is unknown. It was not the missing name. Putting xlwt'
 stream in this module's compound file did not help, and neither did removing xlwt's
 blank-cell records.
 
-`write_xls` writes the workbook with its own code: an OLE2 compound file with one `Workbook`
+`build_xls` builds the workbook with its own code: an OLE2 compound file with one `Workbook`
 stream. It does not copy the record layout of Jet's Excel writer, because only the rows need
-to match. `read_xls` reads a workbook with xlrd.
+to match. `write_xls` writes the bytes that `build_xls` returns. `read_xls` reads a workbook
+with xlrd.
 
 A cell value is a `Cell`. A `str` is a text cell, and "" is an empty cell. A `bool` is a boolean
 cell. An `int` or a `float` is a number cell. Excel stores every number as a double. A double
 holds every whole number up to `MAX_EXACT_INT` (2**53) in size, but not every one beyond it, so
-`write_xls` refuses an `int` above that size. `read_xls` returns a whole number up to that size
+`build_xls` refuses an `int` above that size. `read_xls` returns a whole number up to that size
 as an `int`, and any other number as a `float`. So the number cell that holds MsgID 5 reads as
 `5`, not `5.0`, and a number cell that holds 1e20 reads as `1e20`.
 
@@ -37,14 +38,14 @@ from __future__ import annotations
 
 import io
 import math
-import os
 import re
 import struct
 from collections.abc import Sequence
+from pathlib import Path
 
 import xlrd
 
-__all__ = ["Cell", "read_text_xls", "read_xls", "write_xls"]
+__all__ = ["Cell", "build_xls", "read_text_xls", "read_xls", "write_xls"]
 
 Cell = str | bool | int | float
 
@@ -397,8 +398,8 @@ def _compound_file(stream: bytes) -> bytes:
 # ---------------------------------------------------------------- public helpers
 
 
-def write_xls(path: str | os.PathLike[str], sheet: str, rows: Sequence[Sequence[Cell]]) -> None:
-    """Write *rows* to a one-sheet `.xls` workbook at *path*.
+def build_xls(sheet: str, rows: Sequence[Sequence[Cell]]) -> bytes:
+    """Return the bytes of a one-sheet `.xls` workbook that holds *rows*.
 
     The sheet is called *sheet*, and a workbook-level defined name of the same text covers
     `$A$1` to the last row and the widest column. A `str` becomes a text cell, a `bool` a
@@ -411,8 +412,15 @@ def write_xls(path: str | os.PathLike[str], sheet: str, rows: Sequence[Sequence[
             `.xls` file. The message names the limit.
     """
     _validate(sheet, rows)
-    with open(path, "wb") as f:
-        f.write(_compound_file(_workbook_stream(sheet, rows)))
+    return _compound_file(_workbook_stream(sheet, rows))
+
+
+def write_xls(path: str | Path, sheet: str, rows: Sequence[Sequence[Cell]]) -> None:
+    """Write the workbook that `build_xls` returns for *sheet* and *rows* to *path*.
+
+    Nothing is written if `build_xls` raises.
+    """
+    Path(path).write_bytes(build_xls(sheet, rows))
 
 
 def _name_extent(book: xlrd.book.Book, sheet: str) -> tuple[int, int]:
@@ -446,7 +454,7 @@ def _cell_value(cell: xlrd.sheet.Cell, where: str) -> Cell:
     )
 
 
-def read_xls(path: str | os.PathLike[str]) -> tuple[str, list[list[Cell]]]:
+def read_xls(path: str | Path) -> tuple[str, list[list[Cell]]]:
     """Return the name and the rows of the first sheet of the `.xls` workbook at *path*.
 
     The rows reach the last cell that is not empty. If the workbook has a defined name equal
@@ -457,10 +465,12 @@ def read_xls(path: str | os.PathLike[str]) -> tuple[str, list[list[Cell]]]:
     wrote read back equal when they all have the same length.
 
     Raises:
-        ValueError: A cell holds a date or an error value, such as `#N/A`.
+        ValueError: A cell holds a date or an error value, such as `#N/A`. The message names
+            the file, the sheet and the cell.
     """
+    name = Path(path).name
     # xlrd prints warnings about C-more's files (an unused mini-stream table) to stdout.
-    book = xlrd.open_workbook(os.fspath(path), on_demand=True, logfile=io.StringIO())
+    book = xlrd.open_workbook(str(path), on_demand=True, logfile=io.StringIO())
     try:
         sh = book.sheet_by_index(0)
         name_rows, name_cols = _name_extent(book, sh.name)
@@ -469,7 +479,7 @@ def read_xls(path: str | os.PathLike[str]) -> tuple[str, list[list[Cell]]]:
             row: list[Cell] = []
             for c in range(max(sh.ncols, name_cols)):
                 if r < sh.nrows and c < sh.ncols:
-                    where = f"Cell {xlrd.cellname(r, c)} of sheet {sh.name!r} in {path}"
+                    where = f"Cell {xlrd.cellname(r, c)} of sheet {sh.name!r} in {name}"
                     row.append(_cell_value(sh.cell(r, c), where))
                 else:
                     row.append("")
@@ -479,7 +489,7 @@ def read_xls(path: str | os.PathLike[str]) -> tuple[str, list[list[Cell]]]:
         book.release_resources()
 
 
-def read_text_xls(path: str | os.PathLike[str]) -> tuple[str, list[list[str]]]:
+def read_text_xls(path: str | Path) -> tuple[str, list[list[str]]]:
     """Return what `read_xls` returns, after checking that every cell holds text or is empty.
 
     C-more writes only text cells in the Event Manager and Language Edit exports. Their
@@ -495,7 +505,7 @@ def read_text_xls(path: str | os.PathLike[str]) -> tuple[str, list[list[str]]]:
         for c, value in enumerate(row):
             if not isinstance(value, str):
                 raise ValueError(
-                    f"Cell {xlrd.cellname(r, c)} of sheet {sheet!r} in {path} holds "
+                    f"Cell {xlrd.cellname(r, c)} of sheet {sheet!r} in {Path(path).name} holds "
                     f"{value!r}, not text. Enter the value as text."
                 )
             text_row.append(value)

@@ -1,0 +1,134 @@
+"""Constants and checks that more than one format uses."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
+from enum import StrEnum
+from typing import Any, TypeVar
+
+from .colors import Color
+
+#: The number of languages that C-more holds for each text.
+LANGUAGES = 9
+
+#: The first cell of the row under the header in the Event Manager, Message Database and
+#: Language Edit files.
+MARKER = "_DO NOT MODIFY THIS ROW_"
+
+#: The width that C-more fills the marker row's text cells to with asterisks.
+FILL_WIDTH = 256
+FILL = "*" * FILL_WIDTH
+
+#: The colors that C-more gives a new message and a new alarm: black text on grey.
+BLACK = Color.from_cmore(-16777216)
+GREY = Color.from_cmore(-3750970)
+
+R = TypeVar("R")
+K = TypeVar("K", bound=Hashable)
+
+# The key of an item that came from an iterable, not from a mapping.
+_NO_KEY = object()
+
+
+def texts(value: object, owner: str) -> tuple[str, ...]:
+    """Return *value* as a tuple of `LANGUAGES` strings, padded with "" at the end.
+
+    *owner* names the record in the error messages.
+
+    Raises:
+        TypeError: *value* is a single string, is not a sequence, or holds something other
+            than a string.
+        ValueError: *value* holds more than `LANGUAGES` texts.
+    """
+    if isinstance(value, str) or not isinstance(value, Sequence):
+        raise TypeError(f"{owner} has texts {value!r}. Pass a sequence of up to nine strings.")
+    result = tuple(value)
+    if len(result) > LANGUAGES:
+        raise ValueError(f"{owner} has {len(result)} texts. C-more holds {LANGUAGES} languages.")
+    for number, text in enumerate(result, 1):
+        if not isinstance(text, str):
+            raise TypeError(f"{owner}, language {number} is {text!r}. Pass a string.")
+    return result + ("",) * (LANGUAGES - len(result))
+
+
+def check_int(owner: str, name: str, value: object) -> None:
+    """Raise `TypeError` if *value* is not an `int`. A `bool` is not one."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{owner}: {name} is {value!r}. Pass an integer.")
+
+
+def check_bool(owner: str, name: str, value: object) -> None:
+    """Raise `TypeError` if *value* is not True or False."""
+    if not isinstance(value, bool):
+        raise TypeError(f"{owner}: {name} is {value!r}. Pass True or False.")
+
+
+def check_str(owner: str, name: str, value: object) -> None:
+    """Raise `TypeError` if *value* is not a `str`."""
+    if not isinstance(value, str):
+        raise TypeError(f"{owner}: {name} is {value!r}. Pass a string.")
+
+
+def check_type(owner: str, name: str, value: object, kind: type) -> None:
+    """Raise `TypeError` if *value* is not a *kind*."""
+    if not isinstance(value, kind):
+        raise TypeError(f"{owner}: {name} is {value!r}. Pass a {kind.__name__}.")
+
+
+E = TypeVar("E", bound=StrEnum)
+
+
+def to_enum(owner: str, name: str, value: object, kind: type[E]) -> E:
+    """Return the member of *kind* whose text is *value*.
+
+    Raises:
+        TypeError: *value* is not a `str`.
+        ValueError: No member of *kind* has the text *value*. The message lists the members.
+    """
+    check_str(owner, name, value)
+    try:
+        return kind(value)
+    except ValueError:
+        known = ", ".join(member.value for member in kind)
+        raise ValueError(
+            f"{owner}: {name} is {value!r}. pycmore knows only the values that a C-more file "
+            f"has shown: {known}."
+        ) from None
+
+
+def unique_records(
+    records: Mapping[Any, R] | Iterable[R],
+    kind: type[R],
+    identity: Callable[[R], K],
+    noun: str,
+) -> dict[K, R]:
+    """Return *records* keyed by *identity*, in the order given.
+
+    *records* is a mapping or any iterable of *kind* records. A mapping's key must be the
+    identity of its record. *noun* names the identity in the error messages, for example
+    "number".
+
+    Raises:
+        TypeError: An item is not a *kind*.
+        ValueError: Two records share an identity, or a mapping's key is not its record's
+            identity.
+    """
+    pairs: list[tuple[object, object]]
+    if isinstance(records, Mapping):
+        pairs = list(records.items())
+    else:
+        pairs = [(_NO_KEY, record) for record in records]
+    result: dict[K, R] = {}
+    for given, record in pairs:
+        if not isinstance(record, kind):
+            raise TypeError(f"Expected a {kind.__name__}, got {record!r}.")
+        key = identity(record)
+        if given is not _NO_KEY and given != key:
+            raise ValueError(
+                f"The mapping holds {kind.__name__} {key!r} under the key {given!r}. "
+                f"Use each record's {noun} as its key."
+            )
+        if key in result:
+            raise ValueError(f"Two {kind.__name__} records have the {noun} {key!r}.")
+        result[key] = record
+    return result

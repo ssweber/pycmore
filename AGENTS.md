@@ -12,7 +12,7 @@
 
 ## Layout
 
-- `src/pycmore/`: one module per C-more file format (`tags.py`, `events.py`, `messages.py`, `language.py`), plus shared helpers (`_xls.py`, `colors.py`).
+- `src/pycmore/`: one module per C-more file format (`tags.py`, `events.py`, `messages.py`, `language.py`), plus shared helpers (`_xls.py`, `_common.py`, `colors.py`) and the CLICK preset (`click.py`).
 - `devtools/`: the runner that drives C-more (`cmore_desktop.py`, `cmore_runner.py`). It is a development tool, Windows only, and not part of the package.
 - `tests/fixtures/cmore/v9.03/`: files C-more wrote. Ground truth.
 - `spike/`: the first experiments and `spike/FINDINGS.md`. Reference only; ruff and ty skip it.

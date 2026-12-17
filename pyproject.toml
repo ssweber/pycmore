@@ -111,7 +111,7 @@ exclude = ["spike"]
 import-not-found = "ignore"
 
 [tool.pytest.ini_options]
-python_files = ["*.py"]
+python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 testpaths = ["src", "tests"]

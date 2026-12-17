@@ -64,6 +64,16 @@ def test_write_reproduces_cmore_export_rows(tmp_path: Path) -> None:
     _xls.write_xls(out, sheet, rows)
 
     assert _xls.read_xls(out) == (sheet, rows)
+    assert _xls.build_xls(sheet, rows) == out.read_bytes()
+
+
+def test_write_creates_no_file_when_build_fails(tmp_path: Path) -> None:
+    out = tmp_path / "out.xls"
+
+    with pytest.raises(ValueError):
+        _xls.write_xls(out, "A1", [["a"]])
+
+    assert not out.exists()
 
 
 def test_write_adds_the_defined_name_that_cmore_writes(tmp_path: Path) -> None:
