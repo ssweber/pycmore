@@ -56,7 +56,7 @@ The address comments are not imported: the tag database has no comment column. R
 
 ## Q3: what does a Language Edit row carry, and can Language 1 change on import?
 
-`q3_language_before.XLS` keys each row by Key1 (screen name, or `<Message>` or `<AlarmActionAlarm>`), Key2 (object name, or message or event number) and Key3 (the property: `OnText`, `OffText`, `LabelText` or `Text`). Key4 is a running number. No column holds a position or a numeric object id.
+`q3_language_before.XLS` keys each row by Key1 (screen name, or `<Message>` or `<AlarmActionAlarm>`), Key2 (object name, message number, or the number of the Alarm action, which is not the event number; see `docs/formats/language.md`) and Key3 (the property: `OnText`, `OffText`, `LabelText` or `Text`). Key4 is a running number. No column holds a position or a numeric object id.
 
 On a copy of `fixture_before.cmpv`, File, Import, Language Edit (`WM_COMMAND` 40369), "My file contains a Header Row" on, imported `q3_language_import.xls`. That file is `q3_language_before.XLS` with three texts changed:
 

@@ -1,8 +1,11 @@
-"""Drive EA-PGM 9.03 on a hidden desktop: open a copy of a project, or round-trip a file.
+"""Drive EA-PGM 9.03 on a hidden desktop: open a copy of a project, or round-trip files.
 
     uv run python devtools/cmore_runner.py open PROJECT --out DIR [--save-as NAME] [--record]
     uv run python devtools/cmore_runner.py roundtrip KIND CANDIDATE --project PROJECT --out DIR
         [--pre KIND FILE]... [--overwrite] [--expect FILE] [--record]
+    uv run python devtools/cmore_runner.py pipeline --project PROJECT --out DIR
+        --import KIND FILE [--import KIND FILE]... --expect KIND FILE [--expect KIND FILE]...
+        [--save-as NAME] [--record]
 
 ``open`` copies PROJECT into DIR and opens the copy. It answers the prompts that EA-PGM shows
 at startup and while it opens or converts a project. With ``--save-as NAME`` it saves the
@@ -26,6 +29,15 @@ another layout than the export. result.json holds a verdict:
 
 ``roundtrip`` exits with 0 only for ``accepted``. It exits with 1 for any other verdict and
 for a run that failed.
+
+``pipeline`` opens a copy of PROJECT and exports each kind that an ``--expect`` names. It
+imports each ``--import`` file in the order given, exports each kind again, saves the
+project as DIR/NAME (``pipeline.cmpv`` by default) and ends EA-PGM. Then it starts EA-PGM
+again, opens the saved project and exports each kind a third time. For each kind, it
+compares the rows of the ``--expect`` file with what the imports added or changed, both
+before and after the reopen, and it checks that the reopen changed no row. The function
+``pipeline`` says how. Its verdicts and exit codes are those of ``roundtrip``, over every
+import.
 
 The runner stops when it sees a window that it does not know, or when a step does not finish
 within ``--timeout`` seconds. Before it stops, it writes every window of EA-PGM (JSON and PNG)
@@ -204,13 +216,15 @@ class Settings:
     *timeout* is the longest that one step may take. A window that the runner does not know
     stops the run once it has been up for *grace* seconds. EA-PGM shows some windows only for
     a moment. Live runs saw a WinForms window with no title for a few seconds after a project
-    opened.
+    opened. *after_close* is how long the runner waits after the last Close Project of a
+    pipeline session before it checks that EA-PGM is still running.
     """
 
     timeout: float = 120.0
     grace: float = 10.0
     poll: float = 0.25
     press_timeout: float = 5.0
+    after_close: float = 2.0
 
 
 @dataclass
@@ -621,6 +635,16 @@ class Session:
         self.command(cd.CLOSE_PROJECT)
         self.settle("close", CLOSE_PROMPTS, finished=lambda m: m.enabled and m.title == MAIN_TITLE)
         self._maybe_dump("close_done")
+
+    def check_alive(self, step: str) -> None:
+        """Wait *after_close* seconds and raise RunnerError if EA-PGM has ended by then.
+
+        The session ends EA-PGM after the last step, so a crash after that step would go
+        unseen without this check.
+        """
+        time.sleep(self.settings.after_close)
+        if not self.desktop.alive(self.pid):
+            raise RunnerError(f"EA-PGM (pid {self.pid}) ended after {step}.")
 
 
 # ---------------------------------------------------------------------------
@@ -1085,12 +1109,22 @@ def verdict(outcome: dict[str, Any], diff: dict[str, Any]) -> tuple[str, list[st
     ``accepted-with-warnings``. With no log row, the diff decides between ``accepted`` and
     ``mismatch``.
     """
-    errors = import_errors(outcome)
+    return verdict_of([outcome], diff["equal"])
+
+
+def verdict_of(outcomes: list[dict[str, Any]], equal: bool) -> tuple[str, list[str]]:
+    """Return the verdict of a run that made the imports *outcomes*, and the texts that
+    refused them.
+
+    The rules are those of ``verdict``, over every import. *equal* says whether every
+    comparison of the run matched.
+    """
+    errors = [text for outcome in outcomes for text in import_errors(outcome)]
     if errors:
         return REFUSED, errors
-    if outcome["log"]:
+    if any(outcome["log"] for outcome in outcomes):
         return ACCEPTED_WITH_WARNINGS, []
-    return (ACCEPTED if diff["equal"] else MISMATCH), []
+    return (ACCEPTED if equal else MISMATCH), []
 
 
 def _box_text(s: Session, window: cd.Window) -> str:
@@ -1449,6 +1483,240 @@ def roundtrip(
     return result
 
 
+# ---------------------------------------------------------------------------
+# The pipeline command
+
+# The three exports of each kind that ``pipeline`` checks, in the order that it makes them.
+STAGES = ("start", "imported", "reopened")
+
+
+def check_pipeline(
+    project: Path,
+    out: Path,
+    imports: list[tuple[str, Path]],
+    expect: list[tuple[str, Path]],
+    save_as: str,
+) -> tuple[Path, Path]:
+    """Check the arguments of ``pipeline`` and return the paths of the copy and of the save.
+
+    Raise RunnerError, before anything is written, in these cases:
+
+    - *imports* or *expect* is empty.
+    - A kind is not known, a file does not exist, or a file has a suffix that its kind does
+      not import.
+    - An *expect* kind is one that the runner does not export, or two *expect* files name
+      the same kind.
+    - ``check_paths`` refuses *project*, *out* or *save_as*.
+    """
+    if not imports:
+        raise RunnerError("pipeline needs at least one --import.")
+    if not expect:
+        raise RunnerError("pipeline needs at least one --expect.")
+    for what, kinds, files in (
+        ("--import", sorted(KINDS), imports),
+        ("--expect", ROUNDTRIP_KINDS, expect),
+    ):
+        for name, path in files:
+            if name not in kinds:
+                raise RunnerError(f"{what} takes one of {kinds}, not {name!r}.")
+            if not path.is_file():
+                raise RunnerError(f"{path} is not a file.")
+            if path.suffix.lower() not in KINDS[name].suffixes:
+                raise RunnerError(
+                    f"{what} {path.name}: the runner reads {name} from "
+                    f"{list(KINDS[name].suffixes)} files."
+                )
+    twice = sorted(name for name, n in Counter(name for name, _ in expect).items() if n > 1)
+    if twice:
+        raise RunnerError(f"--expect names {twice} more than once. Give one file per kind.")
+    copy, target = check_paths(project, out, save_as)
+    assert target is not None
+    return copy, target
+
+
+def reopen_diff(imported: list[Row], reopened: list[Row]) -> dict[str, Any]:
+    """Compare the export after the imports with the export of the same kind after the reopen.
+
+    The rows are multisets. ``lost`` holds the rows that the reopened project no longer
+    exports, and ``gained`` the rows that it exports in addition. ``equal`` is True if both
+    are empty.
+    """
+    before, after = Counter(imported), Counter(reopened)
+    lost, gained = before - after, after - before
+    return {
+        "equal": not lost and not gained,
+        "lost": _rows_of(lost, imported),
+        "gained": _rows_of(gained, reopened),
+    }
+
+
+def pipeline(
+    project: Path,
+    out: Path,
+    imports: list[tuple[str, Path]],
+    expect: list[tuple[str, Path]],
+    *,
+    save_as: str = "pipeline.cmpv",
+    record: bool = False,
+    settings: Settings | None = None,
+    lock_path: Path | None = None,
+    exe: Path = cd.EA_PGM,
+    desktop_factory: Callable[[], cd.Desktop] | None = None,
+) -> dict[str, Any]:
+    """Run ``pipeline`` and return what ``result.json`` holds. Write it to *out* as well.
+
+    The run holds the C-more lock from start to end, over two EA-PGM sessions. In the
+    first, it opens a copy of *project* and exports each kind of *expect* (``start``). It
+    imports each file of *imports* in order, with overwrite off, and exports each kind again
+    (``imported``). It saves the project as *out*/*save_as*, closes it and ends EA-PGM. In
+    the second session, it opens the saved project, exports each kind a third time
+    (``reopened``) and closes the project without saving. After each session's Close
+    Project, it checks that EA-PGM is still running (``Session.check_alive``), so that a
+    crash after the last step fails the run.
+
+    For each kind of *expect*, ``compare`` checks the rows of the *expect* file against the
+    ``start`` and ``imported`` exports, and against the ``start`` and ``reopened`` exports.
+    ``reopen_diff`` checks that the ``reopened`` export holds the same rows as the
+    ``imported`` one. The verdict is ``verdict_of`` over every import. It is ``accepted``
+    only if no import showed a log and each of these checks matched for every kind.
+
+    Raise RunnerError, before anything starts, if the arguments are wrong (see
+    ``check_pipeline``). Every other error ends up in the result, whose ``status`` is then
+    ``"failed"`` and whose ``verdict`` is None.
+    """
+    imports = [(k, p.resolve()) for k, p in imports]
+    expect = [(k, p.resolve()) for k, p in expect]
+    project = project.resolve()
+    out = out.resolve()
+    copy, target = check_pipeline(project, out, imports, expect, save_as)
+    settings = settings or Settings()
+    started = time.monotonic()
+    result: dict[str, Any] = {
+        "command": "pipeline",
+        "status": "failed",
+        "verdict": None,
+        "refusal": [],
+        "error": None,
+        "started": datetime.now().isoformat(timespec="seconds"),
+        "ea_pgm": {"path": str(exe), "version": None},
+        "git": git_state(),
+        "options": {"save_as": save_as, "record": record, "timeout": settings.timeout},
+        "project": {"file": project.name, "sha256": sha256(project)},
+        "copy": None,
+        "imports": [],
+        "expect": [{"kind": k, "file": p.name, "sha256": sha256(p)} for k, p in expect],
+        "saved_as": None,
+        "exports": {},
+        "answered": [],
+        "dumps": [],
+    }
+    out.mkdir(parents=True, exist_ok=True)
+    sessions: list[Session] = []
+    owner = f"cmore_runner pipeline {project.name}"
+    exports: dict[str, dict[str, Path]] = {name: {} for name, _ in expect}
+
+    def export_all(s: Session, stage: str) -> None:
+        for name in exports:
+            exports[name][stage] = export_kind(s, f"{stage}_{name}", KINDS[name], f"{stage}_{name}")
+
+    def run_session(desktop: cd.Desktop, pid: int, path: Path) -> Session:
+        """Start a session on *desktop*, open the project *path* in it and return it."""
+        session = Session(desktop, pid, out, settings, record)
+        if sessions:
+            # Go on with the numbers of the first session, so no dump overwrites another.
+            session._dump_count = sessions[-1]._dump_count
+        sessions.append(session)
+        session.start()
+        session.open(path)
+        return session
+
+    try:
+        shutil.copyfile(project, copy)
+        result["copy"] = {"file": copy.name, "sha256": sha256(copy)}
+        import_copies = []
+        for index, (name, path) in enumerate(imports, start=1):
+            import_copy = out / f"import{index}_{name}{path.suffix}"
+            shutil.copyfile(path, import_copy)
+            import_copies.append((name, path, import_copy))
+        expect_copies = {}
+        for name, path in expect:
+            expect_copies[name] = out / f"expect_{name}{path.suffix}"
+            shutil.copyfile(path, expect_copies[name])
+        outcomes = []
+        # The two sessions run under one lock, so no other run starts EA-PGM between them.
+        held = cd.CmoreLock(lock_path if lock_path is not None else cd.default_lock_path(), owner)
+        with held:
+            with cd.cmore_session(owner, exe=exe, desktop_factory=desktop_factory, held=held) as (
+                desktop,
+                pid,
+            ):
+                version = desktop.file_version(exe)
+                result["ea_pgm"]["version"] = ".".join(map(str, version)) if version else None
+                session = run_session(desktop, pid, copy)
+                export_all(session, "start")
+                for index, (name, path, import_copy) in enumerate(import_copies, start=1):
+                    step = f"import{index}"
+                    outcome = import_file(
+                        session, step, KINDS[name], import_copy, False, out / f"{step}_log.csv"
+                    )
+                    outcomes.append(outcome)
+                    result["imports"].append({"kind": name, "source": path.name, **outcome})
+                export_all(session, "imported")
+                session.save_as(target)
+                result["saved_as"] = {"file": target.name, "sha256": sha256(target)}
+                session.close()
+                session.check_alive("the first Close Project")
+            with cd.cmore_session(owner, exe=exe, desktop_factory=desktop_factory, held=held) as (
+                desktop,
+                pid,
+            ):
+                session = run_session(desktop, pid, target)
+                export_all(session, "reopened")
+                session.close()
+                session.check_alive("the second Close Project")
+        result["copy"]["sha256_after"] = sha256(copy)
+        # The second session closes the saved project without saving, so it stays as it was.
+        result["saved_as"]["sha256_after"] = sha256(target)
+        all_equal = True
+        for name, files in exports.items():
+            kind = KINDS[name]
+            wanted = normalize_rows(expect_copies[name], kind.ignore)
+            rows = {stage: normalize_rows(files[stage], kind.ignore) for stage in STAGES}
+            start = rows["start"]
+            identity = identity_columns(start[0], kind.identity) if start else ()
+            entry: dict[str, Any] = {
+                stage: {"file": files[stage].name, "sha256": sha256(files[stage]), "rows": len(r)}
+                for stage, r in rows.items()
+            }
+            entry["imported_diff"] = compare(wanted, start, rows["imported"], identity)
+            entry["reopened_diff"] = compare(wanted, start, rows["reopened"], identity)
+            entry["reopen"] = reopen_diff(rows["imported"], rows["reopened"])
+            entry["equal"] = (
+                entry["imported_diff"]["equal"]
+                and entry["reopened_diff"]["equal"]
+                and entry["reopen"]["equal"]
+            )
+            all_equal = all_equal and entry["equal"]
+            result["exports"][name] = entry
+        result["verdict"], result["refusal"] = verdict_of(outcomes, all_equal)
+        result["status"] = "ok"
+    except Exception as exc:
+        result["error"] = scrub(f"{type(exc).__name__}: {exc}", out)
+        result["traceback"] = scrub(traceback.format_exc(), out)
+    except BaseException as exc:
+        result["error"] = scrub(f"{type(exc).__name__}: {exc}", out)
+        result["traceback"] = scrub(traceback.format_exc(), out)
+        raise
+    finally:
+        for session in sessions:
+            result["answered"] += session.answered
+            result["dumps"] += session.dumps
+        result["seconds"] = round(time.monotonic() - started, 1)
+        result = scrub_all(result, out)
+        (out / "result.json").write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1490,7 +1758,40 @@ def main(argv: list[str] | None = None) -> int:
     tripper.add_argument(
         "--out", type=Path, required=True, help="a new or empty folder for the copies and results"
     )
-    for sub in (opener, tripper):
+    piper = commands.add_parser(
+        "pipeline",
+        help="import files into a copy of a project, save it, reopen it and compare the exports",
+    )
+    piper.add_argument(
+        "--project", type=Path, required=True, help="the project to copy (.cmpv, .eap9, ...)"
+    )
+    piper.add_argument(
+        "--import",
+        dest="imports",
+        nargs=2,
+        action="append",
+        required=True,
+        metavar=("KIND", "FILE"),
+        help=f"import FILE, in the order given, without overwrite; KIND is one of {sorted(KINDS)}",
+    )
+    piper.add_argument(
+        "--expect",
+        nargs=2,
+        action="append",
+        required=True,
+        metavar=("KIND", "FILE"),
+        help=f"export KIND and compare it with the rows of FILE; KIND is one of {ROUNDTRIP_KINDS}",
+    )
+    piper.add_argument(
+        "--save-as",
+        metavar="NAME",
+        default="pipeline.cmpv",
+        help="save the project as OUT/NAME (.cmpv, default %(default)s)",
+    )
+    piper.add_argument(
+        "--out", type=Path, required=True, help="a new or empty folder for the copies and results"
+    )
+    for sub in (opener, tripper, piper):
         sub.add_argument(
             "--record", action="store_true", help="dump every window to OUT/record/ at every step"
         )
@@ -1506,6 +1807,16 @@ def main(argv: list[str] | None = None) -> int:
             result = open_project(
                 args.project,
                 args.out,
+                save_as=args.save_as,
+                record=args.record,
+                settings=Settings(timeout=args.timeout),
+            )
+        elif args.command == "pipeline":
+            result = pipeline(
+                args.project,
+                args.out,
+                [(kind, Path(path)) for kind, path in args.imports],
+                [(kind, Path(path)) for kind, path in args.expect],
                 save_as=args.save_as,
                 record=args.record,
                 settings=Settings(timeout=args.timeout),

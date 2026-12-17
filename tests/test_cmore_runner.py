@@ -24,7 +24,7 @@ import cmore_desktop as cd  # noqa: E402
 import cmore_runner as cr  # noqa: E402
 
 MAIN = cr.MAIN_TITLE
-FAST = cr.Settings(timeout=2.0, grace=0.0, poll=0.001, press_timeout=0.1)
+FAST = cr.Settings(timeout=2.0, grace=0.0, poll=0.001, press_timeout=0.1, after_close=0.0)
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "cmore" / "v9.03"
 BASE_T4W = FIXTURES / "base" / "base_T4W.cmpv"
 
@@ -35,7 +35,7 @@ class FakeCmore(FakeDesktop):
     It shows "Start a Project" at launch. The Open and Save As dialogs open, save and close as
     EA-PGM's do. If *older* is set, the project goes through the four conversion prompts and
     is modified afterwards, so Close Project asks whether to save it. *hooks* maps an event
-    name ("opened", "older") to a function that runs at that event.
+    name ("opened", "older", "closed") to a function that runs at that event.
     """
 
     def __init__(
@@ -184,6 +184,7 @@ class FakeCmore(FakeDesktop):
         def closed() -> None:
             self.events.append("closed")
             self.set_main(MAIN)
+            self.hook("closed")
 
         if not self.modified:
             closed()

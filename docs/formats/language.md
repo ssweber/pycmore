@@ -63,6 +63,25 @@ the runs tested did not lead to this. An empty Language1 for a message empties i
 the Message Database. A cell that holds one space stores one space.
 go/no-go Q6 in `tests/fixtures/cmore/v9.03/go-no-go/README.md` records these runs.
 
+The pipeline runs of issue #17 imported a file with a row that changed all nine texts of
+`Lamp_Run`'s OffText: `Idle` and eight `Off` became `Lamp off`, `Lampe aus` and `Sprache 3`
+to `Sprache 9`. C-more showed no import log. EA-PGM crashed a few steps later, while the runner
+exported the Tag Name Database or the Event Manager. The committed run stopped with
+"'Export Event Manager Database' has no option 'Simple (Alarm Only)' that MSAA can read."
+The window dump of that run and the Application log entry of the crash, an access
+violation in `qwindows.dll` at offset `0x6a349`, are not in the repo. The runner never
+exported Language Edit after that import, so no run shows whether C-more applied the
+change before EA-PGM ended.
+
+Both failures that the runs saw followed an OffText row. In Q6, EA-PGM ended, or its Open
+dialog went away, after an empty one. In the pipeline runs of issue #17, EA-PGM crashed
+after `Idle` was changed to `Lamp off`. The pipeline run that changed all
+nine texts of two OnText rows ran to the end. No run has tested whether a LabelText row
+does the same. The writers do not refuse a changed OffText. Do not import one until a run
+shows that it is safe. Issue #39 plans to isolate the trigger and, if no fault is found in
+pycmore's file, to build a minimal reproducer for AutomationDirect.
+`tests/fixtures/cmore/v9.03/pipeline/README.md` names the runs.
+
 ## File
 
 - One sheet, `Lang`, with a workbook-level defined name `Lang` over the used range. Every cell
@@ -72,18 +91,41 @@ go/no-go Q6 in `tests/fixtures/cmore/v9.03/go-no-go/README.md` records these run
   each of the nine language cells and the Key4 cell holds 256 asterisks. The asterisks are
   probably there so that Jet types the language columns as long text. That is a guess, and
   nothing in the files confirms it.
-- Each row after the marker row holds one text in the nine languages. The export lists the alarm rows first, then the messages, then
-  each screen's objects.
+- Each row after the marker row holds one text in the nine languages. The export lists the
+  alarm rows first, then the Message Box rows, then the messages, then each screen's
+  objects.
 
 ## Columns
 
 | Column | Holds |
 | --- | --- |
-| Key1 | The screen's name, `<Message>` or `<AlarmActionAlarm>`. When two screens share a name, `1:Main Panel` and `2:Main Panel`. |
-| Key2 | The object's name, or the message or event number. |
-| Key3 | The property: `OnText`, `OffText` or `LabelText` for an object, `Text` for a message or an event. |
+| Key1 | The screen's name, `<Message>`, `<AlarmActionAlarm>` or `<AlarmActionMsgBox>`. When two screens share a name, `1:Main Panel` and `2:Main Panel`. |
+| Key2 | The object's name, the message number, or the number of an Alarm or Message Box action, as the next section says. |
+| Key3 | The property: `OnText`, `OffText` or `LabelText` for an object, `Text` for a message or an alarm, `Title` or `Text` for a Message Box action. |
 | Language1 to Language9 | The text in each language. An empty cell means no text. |
 | Key4 | A running row number of ten digits, from `0000000001`, over the whole file. |
+
+## Alarm and Message Box rows
+
+Key2 of an `<AlarmActionAlarm>` row is not the event number. C-more numbers the Alarm
+actions of the project from 1, and Key2 is that number. A Message Box action has two rows,
+`Title` and `Text`, and C-more numbers the Message Box actions from 1 in the same way.
+
+In `fixture.cmpv`, events 1 to 4 each have one Alarm action, and their rows are numbered 1
+to 4. The pipeline run of issue #17 then imported events 31 to 34 and 999 in a Simple file,
+and events 101 to 124 and 998 in an All file. The Language Edit export numbered their
+Alarm actions 5 to 11, in the order of the events in each file: 31, 32, 33, 34, 999, 101
+and 120. It numbered the six Message Box actions of events 102, 119 and 120 from 1 to 6,
+in the same order. The numbers were the same after the project was saved and opened again.
+`tests/fixtures/cmore/v9.03/pipeline/README.md` names the run.
+
+To change an alarm text, export Language Edit and find the alarm's row. In the runs, the
+Alarm actions were numbered from 1: the fixture's events first, then the imported events in
+the order of the import files. Find the row by its text, or count the Alarm actions in that
+order. Two alarms may have the same text, or none. No run has tested how C-more numbers the
+actions after an event is deleted or an action is moved, or for events added in the Event
+Manager dialog. A row whose Key2 names no Alarm action is refused with "Data couldn't be
+found in this project."
 
 `LanguageKey` is Key1, Key2 and Key3. `LanguageRow` is a key and the nine texts. The reader
 returns a dict keyed by `LanguageKey`, so two rows with the same key cannot both be in the
