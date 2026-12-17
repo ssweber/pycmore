@@ -135,17 +135,21 @@ Things a reader of these files needs to know:
 
 ## Values that repeat
 
+`EvtMgr_simple.XLS` is the `.xls` writer's reference file, a C-more export of the Event Manager sample project. It is not a field-mapping fixture, and the rule below does not apply to it.
+
 A field-mapping test can catch a reader that swaps two columns only when the two columns hold different values. In each export, a column has a value that no other column of the same record holds, and no column holds the same value in every record. These are the exceptions, and the reason for each:
 
 | Export | Columns | Why |
 | --- | --- | --- |
 | all | Empty cells | An empty field is one of the edge cases. Many columns of one record are empty. |
-| all | True/False columns, and `Retentive` (0 or 1) in the tag CSV | A column with two values must repeat in a record with more than two such columns. |
+| all | Flag columns: True/False in the tag and event exports, 0/1 in `Retentive` and in the message flags (`TextForeBlink`, `TextBackBlink`, `Log`, `Sound`) | A column with two values must repeat in a record with more than two such columns. |
+| `fixture_messages.XLS` | `SoundRepeat` equals the 0/1 flags in messages 5 (1) and 12 (0) | Message 5 has no sound and keeps the default repeat of 1. Message 8 (3) still tells `SoundRepeat` from the flags. |
 | tags | `ArrayStart` and `ArrayEnd` are 0 in every record | The Tag Add dialog offers no array, for CLICK tags or internal tags. The tag Import dialog has an "Import Array Element" option, but it is disabled with the C-more (Default) CSV format. The agent did not try to make an array tag. |
 | tags | `ProtocolID`, `ArrayStart` and `ArrayEnd` are 0 for the four internal tags | C-more writes ProtocolID 0 for an internal tag. |
-| tag CSV | `DataCount` and `Retentive` are both 1 for `Int Bit` and `Int Float` | A Discrete or Floating PT 32 tag has a Data Count of 1, and Retentive is 1 for a retentive tag. |
+| tags | `DataCount` and `Retentive` are both 1 for `Int Bit` and `Int Float` | A Discrete or Floating PT 32 tag has a Data Count of 1, and Retentive is 1 for a retentive tag. |
 | `fixture_events_simple.XLS` | `Week`, `StartTime`, `EndTime`, `AllDayEvent`, `EveryHour` and `EveryMin` are empty in every record | These columns belong to a Date & Time trigger. C-more greys out the Alarm action when the trigger is Date & Time, so an event in this export always has a tag trigger. |
 | `fixture_events_all.XLS` | `EventType` is the same in every record of one type. The Sound type has one record. | `EventType` names the type. Only event 4 has a Sound action. |
+| `fixture_events_all.XLS` | The schema rows above `_DO NOT MODIFY THIS ROW_`: `Field23` is empty in every row, and `EventType` equals `Field1` in the `Backlight` and `ScreenChange` rows | C-more writes these rows the same in every export. |
 | `fixture_language.XLS` | Languages 2 to 9 of the object rows hold the same text | C-more fills every language of a new object with its default text (`On`, `Off`, `BUTTON/IND`, `NUM ENT/DISPLAY`). The `LabelText` rows hold the default in Language 1 too. |
 
 ## Go/no-go evidence

@@ -85,18 +85,18 @@ Each step ran on one copy of the fixture project (`../fixture.cmpv`), in this or
 Rows that the steps show (Key1 | Key2 | Key3 | Key4):
 
 ```text
-step 0   Screen 1     | PB_Pump  | OnText    | 0000000008
-step 1   Main Panel   | PB_Pump  | OnText    | 0000000008
-step 2   Main Panel   | PB_Pump  | OnText    | 0000000008
-         Screen 2     | PB_Pump  | OnText    | 0000000018
-step 3   1:Main Panel | PB_Pump  | OnText    | 0000000008
-         2:Main Panel | PB_Pump  | OnText    | 0000000018
-step 4   Screen 2     | BtnInd1  | OnText    | 0000000028
-step 5   Main Panel   | BtnInd1  | OnText    | 0000000018
-         Screen 2     | PB_Pump  | OnText    | 0000000021
-step 6   Main Panel   | Pump_Copy | OnText   | 0000000018
-         Screen 2     | Pump_Copy | OnText   | 0000000031
-step 7   Screen 3     | BtnInd1  | OnText    | 0000000034
+step 0   Screen 1     | PB_Pump   | OnText    | 0000000008
+step 1   Main Panel   | PB_Pump   | OnText    | 0000000008
+step 2   Main Panel   | PB_Pump   | OnText    | 0000000008
+         Screen 2     | PB_Pump   | OnText    | 0000000018
+step 3   1:Main Panel | PB_Pump   | OnText    | 0000000008
+         2:Main Panel | PB_Pump   | OnText    | 0000000018
+step 4   Screen 2     | BtnInd1   | OnText    | 0000000028
+step 5   Main Panel   | BtnInd1   | OnText    | 0000000018
+         Screen 2     | PB_Pump   | OnText    | 0000000021
+step 6   Main Panel   | Pump_Copy | OnText    | 0000000018
+         Screen 2     | Pump_Copy | OnText    | 0000000031
+step 7   Screen 3     | BtnInd1   | OnText    | 0000000034
 ```
 
 What the exports show:
