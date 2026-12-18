@@ -26,6 +26,7 @@ project. Then you save the project in C-more. pycmore never saves the project fo
 | `pull DIR` | Write the project's records to the workspace `DIR`. |
 | `diff DIR` | Show what `push DIR` would add and update. |
 | `push DIR` | Write the workspace into the open project. |
+| `add-nicknames NICKNAMES.csv DIR` | Add the tags of a CLICK nickname CSV to the workspace `DIR`. |
 
 Every command accepts these options, before or after its name:
 
@@ -36,10 +37,10 @@ Every command accepts these options, before or after its name:
   lists each EA-PGM that pycmore found, with its window handle and pid.
 
 `pull` takes `--force`. `push` takes `--dry-run` and `--backup-dir DIR`. `screenshot` takes
-`--full`.
+`--full`. `add-nicknames` takes `--device NAME` and `--dry-run`.
 
 Only `push` changes the project. `status`, `list`, `get`, `screenshot`, `pull` and `diff`
-read it.
+read it. `add-nicknames` changes the workspace and does not use the project.
 
 ## Exit codes
 
@@ -97,7 +98,8 @@ The `state` of a trigger is `ON` or `OFF` for a Discrete tag. For any other tag 
 trigger on an S16 tag has `"data_type": "S16"`, for example.
 
 `.pycmore/base.json` records what the project held at the pull. `push` reads it to find
-changes that someone made in C-more after the pull.
+changes that someone made in C-more after the pull. It also lists the project's devices and
+tags for `add-nicknames`.
 
 ### What `pull` leaves out
 
@@ -211,6 +213,81 @@ holds unchanged stays as it is, even if `push` would refuse to write it.
 
 C-more's import enables a disabled event when it updates the event. `push` does the same,
 and `diff` says so for each such event.
+
+## `add-nicknames`
+
+```console
+$ pycmore pull plant
+$ pycmore add-nicknames nicknames.csv plant
+tags: 1 to add, 1 to update, 1 unchanged, 1 skipped (device DEV001)
+  ~ tag Tank Level
+      address: DS20 -> DS21
+  + tag Pump Run
+      data_type: Discrete
+      address: Y001
+      device_name: DEV001
+      protocol_id: 113
+  skipped Valve 2 Open (C3): C3 is the address of 'Valve Open'. Did you rename it to 'Valve 2 Open' in CLICK? If so, push your edits, rename the tag in C-more, then pull again.
+Wrote plant\tags.csv. Run pycmore diff plant to see what push would change.
+$ pycmore diff plant
+$ pycmore push plant
+```
+
+`add-nicknames` reads a nickname CSV that CLICK, ClickNick or pyclickplc wrote, and adds its
+tags to the workspace's `tags.csv`. It works on files only, so C-more does not have to run.
+It needs pyclickplc: `pip install "pycmore[click]"`.
+
+Pull before you run `add-nicknames`. The workspace does not know which tags you put on a
+screen since the last pull, and `push` refuses to change the data type of such a tag.
+
+The command uses every row that has a nickname. To choose the tags, choose the rows that you
+export. ClickNick's Address Editor can export only the rows that its filter shows.
+
+| Nickname | What the command does |
+|---|---|
+| The workspace has no such tag. | It adds the tag that C-more's CLICK import preset creates. |
+| The workspace has the tag at the same address. | It leaves the tag as it is. |
+| The workspace has the tag at another address. | It updates the address. If the new bank cannot hold the tag's data type, it also sets the bank's data type and data count. The other fields stay as they are. |
+
+The command skips a nickname in the cases below. It lists each one with the reason, writes
+the others, and exits with 0.
+
+- The address belongs to a tag whose name is not in the CSV. You probably renamed it in
+  CLICK. pycmore does not rename tags.
+- The address belongs to a tag that the CSV has at another address, and the command skipped
+  that move.
+- The address belongs to a tag that the project has and `tags.csv` does not. The command
+  cannot see this for a tag that `pull` left out.
+- The name differs from another tag or nickname only in case.
+- The project has a tag with the name, but `tags.csv` does not. It can be a system tag or a
+  tag that `pull` left out.
+- The tag is an internal tag or belongs to another device.
+- The address is in the CT, SC, DH, XD, YD, TD, CTD or SD bank. No C-more file shows what the
+  CLICK preset does with these banks. A tag that the workspace already has can still move to
+  CT, DH, TD or CTD if the bank can hold the tag's data type.
+- The tag is at the same address, but the bank cannot hold the data type that the tag has in
+  `tags.csv`.
+- The new address changes the data type of a tag that the project or an event uses.
+- The name holds a character that `tags.csv` cannot hold, or it holds only spaces.
+
+To rename a tag, or to change the data type of a tag in use, follow this order:
+
+1. Run `push`, so that the workspace holds no edits.
+2. Change the tag in C-more.
+3. Run `pull`.
+
+If you change the tag in C-more first, `push` refuses. If you pull before you push, `pull`
+refuses.
+
+The command writes nothing and exits with 1 if the CSV or the workspace is not valid, if the
+CSV has the same nickname on two addresses or an address with a nickname on two rows, or if it
+cannot tell which CLICK device to use.
+It uses the CLICK device that the workspace's tags use. If they use none, it uses the
+project's only CLICK device. If there is more than one to choose from, name the device with
+`--device NAME`.
+
+`--dry-run` shows the changes and writes nothing. `--json` lists the changes as `diff --json`
+does, and the skipped nicknames in `skipped`, each with a `code` and a `reason`.
 
 ## `screenshot`
 

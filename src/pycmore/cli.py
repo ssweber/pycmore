@@ -21,7 +21,7 @@ import json
 import shutil
 import sys
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any, TextIO
 if TYPE_CHECKING:
     from .live._cmore import StepTimes, Target
     from .live._jet import JetDatabase
-    from .live._project import Plan, Project
+    from .live._project import Change, Plan, Project
     from .live._win32 import System
 
 EXIT_OK = 0
@@ -153,7 +153,7 @@ def _records(project: Project, kind: str) -> dict[Any, Any]:
     return {"tags": project.tags, "messages": project.messages, "events": project.events}[kind]
 
 
-def _changes_json(plan: Plan) -> list[dict[str, Any]]:
+def _changes_json(changes: Sequence[Change]) -> list[dict[str, Any]]:
     return [
         {
             "kind": KIND_NAMES[c.kind],
@@ -162,7 +162,7 @@ def _changes_json(plan: Plan) -> list[dict[str, Any]]:
             "fields": [{"field": f, "old": old, "new": new} for f, old, new in c.fields],
             "notes": list(c.notes),
         }
-        for c in plan.changes
+        for c in changes
     ]
 
 
@@ -179,16 +179,11 @@ def _counts(plan: Plan) -> dict[str, dict[str, int]]:
     return counts
 
 
-def _plan_text(plan: Plan) -> list[str]:
+def _change_lines(changes: Sequence[Change]) -> list[str]:
     from .live._project import listed_fields
 
     lines = []
-    for kind, count in _counts(plan).items():
-        lines.append(
-            f"{kind}: {count['add']} to add, {count['update']} to update, "
-            f"{count['unchanged']} unchanged"
-        )
-    for change in plan.changes:
+    for change in changes:
         mark = "+" if change.action == "add" else "~"
         lines.append(f"  {mark} {KIND_NAMES[change.kind]} {change.key}")
         for name, old, new in listed_fields(change):
@@ -199,6 +194,17 @@ def _plan_text(plan: Plan) -> list[str]:
             )
         for note in change.notes:
             lines.append(f"      note: {note}")
+    return lines
+
+
+def _plan_text(plan: Plan) -> list[str]:
+    lines = []
+    for kind, count in _counts(plan).items():
+        lines.append(
+            f"{kind}: {count['add']} to add, {count['update']} to update, "
+            f"{count['unchanged']} unchanged"
+        )
+    lines += _change_lines(plan.changes)
     for kind, keys in plan.not_deleted.items():
         if keys:
             lines.append(
@@ -417,7 +423,7 @@ def cmd_diff(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
     data = {
         "target": _target_json(target),
         "counts": _counts(result),
-        "changes": _changes_json(result),
+        "changes": _changes_json(result.changes),
         "not_deleted": result.not_deleted,
         "changed_in_cmore": changed,
     }
@@ -459,7 +465,7 @@ def cmd_push(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
     data: dict[str, Any] = {
         "target": _target_json(target),
         "counts": _counts(result),
-        "changes": _changes_json(result),
+        "changes": _changes_json(result.changes),
         "not_deleted": result.not_deleted,
         "written": False,
     }
@@ -594,6 +600,63 @@ def _after_write(
     ]
 
 
+def cmd_add_nicknames(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    from .live._nicknames import NicknamesError, merge, read_nicknames
+    from .live._workspace import TAGS_FILE, WorkspaceError, read_base, read_workspace
+    from .tags import write_tags_csv
+
+    folder = Path(args.dir)
+    try:
+        base = read_base(folder)
+        records = read_workspace(folder)
+    except WorkspaceError as err:
+        raise Failure(
+            EXIT_REFUSED, "workspace", "The workspace is not valid.", err.problems
+        ) from err
+    try:
+        result = merge(records, base, read_nicknames(Path(args.csv)), args.device)
+    except NicknamesError as err:
+        raise Failure(EXIT_REFUSED, err.code, str(err), err.details) from err
+    path = folder / TAGS_FILE
+    written = bool(result.changes) and not args.dry_run
+    if written:
+        try:
+            # `merge` checked the limits of each tag that it changed. The other tags stay as
+            # they are, and `push` checks them if they differ from the project.
+            write_tags_csv(path, result.tags, check_limits=False)
+        except (OSError, ValueError) as err:
+            raise Failure(EXIT_REFUSED, "file", f"pycmore could not write {path}: {err}") from err
+    counts = {
+        "add": sum(c.action == "add" for c in result.changes),
+        "update": sum(c.action == "update" for c in result.changes),
+        "unchanged": result.unchanged,
+        "skipped": len(result.skipped),
+    }
+    data = {
+        "device": result.device,
+        "counts": {"tags": counts},
+        "changes": _changes_json(result.changes),
+        "skipped": [asdict(s) for s in result.skipped],
+        "written": written,
+    }
+    lines = [
+        f"tags: {counts['add']} to add, {counts['update']} to update, "
+        f"{counts['unchanged']} unchanged, {counts['skipped']} skipped (device {result.device})"
+    ]
+    lines += _change_lines(result.changes)
+    for s in result.skipped:
+        # Quotes show the spaces at the ends of a name.
+        name = s.nickname if s.nickname == s.nickname.strip() else repr(s.nickname)
+        lines.append(f"  skipped {name} ({s.address}): {s.reason}")
+    if written:
+        lines.append(f"Wrote {path}. Run pycmore diff {folder} to see what push would change.")
+    elif result.changes:
+        lines.append("This was a dry run, so pycmore wrote nothing.")
+    else:
+        lines.append(f"There is nothing to write, so {path} stays as it is.")
+    return data, lines
+
+
 # ---------------------------------------------------------------------------- main
 
 
@@ -638,6 +701,15 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--backup-dir", help="folder for the backup of EA_.mdb (default: DIR/.pycmore/backups)"
     )
+    p = commands.add_parser(
+        "add-nicknames",
+        parents=[common],
+        help="add the tags of a CLICK nickname CSV to a workspace",
+    )
+    p.add_argument("csv", help="the nickname CSV that CLICK, ClickNick or pyclickplc wrote")
+    p.add_argument("dir")
+    p.add_argument("--device", metavar="NAME", help="the CLICK device that the nicknames belong to")
+    p.add_argument("--dry-run", action="store_true", help="show the changes and write nothing")
     return parser
 
 
@@ -649,6 +721,7 @@ COMMANDS = {
     "pull": cmd_pull,
     "diff": cmd_diff,
     "push": cmd_push,
+    "add-nicknames": cmd_add_nicknames,
 }
 
 
