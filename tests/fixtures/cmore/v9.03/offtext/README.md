@@ -79,7 +79,7 @@ C-more applies the change. In `offtext_l1_language_only`, the Language Edit expo
 - A file that C-more wrote led to the same crash as pycmore's file. So the crash does not come from how pycmore writes the file.
 - With Language Edit as the only export, `offtext_l1_language_only` saved the project, ended EA-PGM, opened the project again and exported Language Edit without a crash. In a second run, `saved_offtext_l1`, a new EA-PGM opened that saved project, which holds `Lamp off`, and exported all four kinds without a crash.
 
-The runs tested one object, `Lamp_Run`. In `../fixture.cmpv`, all four objects of screen 1 sit at the same place and overlap. No run tested an object that is alone on its screen, another kind of object or another screen.
+These runs tested one object, `Lamp_Run`. In `../fixture.cmpv`, all four objects of screen 1 sit at the same place and overlap. No run tested an object that is alone on its screen, another kind of object or another screen.
 
 ## Comparing pycmore's file with C-more's
 
@@ -94,31 +94,27 @@ The runs tested one object, `Lamp_Run`. In `../fixture.cmpv`, all four objects o
 
 Because `cmore_written_offtext_l1` crashed with C-more's own file, none of these differences explains the crash.
 
-## Report for AutomationDirect
+## By hand, from a new project
 
-This section is written for AutomationDirect's support. Sam sends it. Before he does, he should repeat the steps by hand, because every run above drove EA-PGM through window messages.
+On December 18, 2026, Sam reproduced the crash by hand in C-more 9.03, without the runner and without a file that pycmore wrote. Sam reports that these steps crashed C-more every time:
 
-C-more Programming Software 9.03 (EA-PGM.exe 9.3.0.111) crashes after File, Import, Language Edit changes Language 1 of the OFF text of the indicator `Lamp_Run`, when you next export the Tag Name Database.
+1. Create a CM5-T7W project with the CLICK Ethernet protocol.
+2. Add a Discrete tag `Lamp` at address `Y002` on DEV001.
+3. Add one Button/Indicator object, set to indicator, with that tag. Set Language 1 of its OFF text to `Idle` and of its ON text to `Running`.
+4. Save the project with Save Project As. Close C-more.
+5. Start C-more again and open the project.
+6. Export Language Edit. In Excel, change Language1 of the object's `OffText` row to `Lamp off`, and save the file as `.xls`.
+7. Import the file with File, Import, Language Edit.
+8. Export Language Edit again. Then open the Tag Name Database and export it.
 
-Files:
+Sam did not say at which step C-more crashed, and this folder holds no file from these runs.
 
-- `fixture.cmpv`: a CM5-T7W project made in C-more 9.03, with one screen and four objects.
-- `offtext_l1/imported_language.XLS`: a Language Edit file that C-more 9.03 exported. It differs from the project's own Language Edit export only in the `Lamp_Run` OffText row, whose Language 1 is `Lamp off` instead of `Idle`.
+The new project had one object, one user tag, and no events or messages. So the crash does not need the overlapping objects or the other contents of `../fixture.cmpv`. The crash does not come from the way the runner drives EA-PGM either.
 
-Steps:
+Earlier that day, Sam tried an import in two new projects, one with a button and one with an indicator. Neither crashed. It is not known whether Sam saved and reopened them first, as steps 4 and 5 do. No one has tested whether the crash needs those two steps.
 
-1. Copy `fixture.cmpv` to a new folder and open the copy in C-more 9.03.
-2. File, Export, Language Edit. Press Export, then OK in the "Export Completed." box.
-3. Open the Tag Name Database and press Export. Choose File Type CSV, all devices, With Internal Tags and With Unused Tags. Press Export, then OK in the "Export Completed." box, then OK in the Tag Name Database.
-4. Open the Event Manager and press Export. Choose Simple (Alarm Only). Press Export, then OK in the box, then OK in the Event Manager.
-5. Open the Message Database and press Export. Press Export, then OK in the box, then OK in the Message Database.
-6. File, Import, Language Edit. Select `imported_language.XLS`. Leave "My file contains a Header Row" checked. Press Import.
-7. Press OK in the "Import Completed." box.
-8. File, Export, Language Edit, as in step 2.
-9. Export the Tag Name Database, as in step 3.
+Windows' Application log recorded crashes of 20 EA-PGM processes between 08:38 and 09:25 that morning, and of one more at 09:30. This count leaves out a run of the runner at 08:32. Sam was also testing copies of `../fixture.cmpv` that morning. The log does not show which project was open in each crash, or which crashes came from the steps above. The crash at 09:30 had the module, exception code and offset of the table in "Runs", and so did most of the others. Two had the exception code `c0000374` in `ntdll.dll`, which means heap corruption.
 
-Result in 6 runs out of 6, one with this file and five with a file that pycmore wrote holding only that row, with a changed Language 1: EA-PGM.exe ended during step 9, and the runner saw no error box from EA-PGM. The Application log recorded an access violation (`c0000005`) in `qwindows.dll` 5.15.19.0 at offset `0006a349`.
+This is a guess that no one has tested: the import damages EA-PGM's memory, and EA-PGM crashes when it next uses the damaged part.
 
-Every run made steps 2 to 5 and step 8. No run tested the steps without them.
-
-In the automated runs, a file that changed only Language 2 to Language 9 of the same row led to no crash. In one run, the runner exported Language Edit after the import, saved the project and ended EA-PGM. In a second run, a new EA-PGM opened that saved project and exported every database, the Tag Name Database included, without a crash.
+Sam reports posting the steps to AutomationDirect's community forum on December 18, 2026, and gave this link: <https://community.automationdirect.com/s/question/0D5RQ0000185cIx0AI/cmore-ver-901-crashes>. When an agent fetched the page that day, it showed only another user's post about random crashes of C-more 9.01.

@@ -67,12 +67,16 @@ pycmore's file and with a file that C-more exported, and on a visible desktop as
 the runner's hidden one. A row that changed only Language2 to Language9 of the OffText did
 not lead to the crash. Nor did a changed Language1 of an OnText or a LabelText.
 
+C-more 9.03 has this fault without pycmore. Sam reproduced the crash by hand in a new project
+with one indicator. Sam exported a Language Edit file from C-more, changed it in Excel and
+imported it.
+
 C-more applies the change. In the run that exported only Language Edit, the export after the
 import held the new text, and that run saved the project. In a second run,
 `saved_offtext_l1`, a new EA-PGM opened that saved project and exported every kind without a
-crash. The runs tested one object, `Lamp_Run` in
-`fixture.cmpv`. `tests/fixtures/cmore/v9.03/offtext/README.md` lists the runs and holds a
-report of the crash for AutomationDirect. go/no-go Q7 in
+crash. The automated runs tested one object, `Lamp_Run` in `fixture.cmpv`.
+`tests/fixtures/cmore/v9.03/offtext/README.md` lists the runs and the steps that reproduce
+the crash by hand. go/no-go Q7 in
 `tests/fixtures/cmore/v9.03/go-no-go/README.md` lists what no run has tested.
 
 The writers do not refuse an OffText row. They cannot tell whether a row changes the
