@@ -27,7 +27,7 @@ project. Then you save the project in C-more. pycmore never saves the project fo
 | `diff DIR` | Show what `push DIR` would add and update. |
 | `push DIR` | Write the workspace into the open project. |
 
-Every command accepts these options:
+Every command accepts these options, before or after its name:
 
 - `--json` prints one JSON object instead of text. The object has `ok`, `command` and
   `exit_code`. When the command fails, `error` holds a `code`, a `message` and a list of
