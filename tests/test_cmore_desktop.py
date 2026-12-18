@@ -1,5 +1,5 @@
 """Tests of the rules in devtools/cmore_desktop.py: the allowlist, the guarded press, the
-version check and the C-more lock.
+version check, the C-more lock and the session's temp folder.
 
 The unit tests run against ``FakeDesktop`` on any system. The test marked ``cmore`` launches
 EA-PGM on a hidden desktop. It runs only with PYCMORE_LIVE=1.
@@ -34,6 +34,7 @@ class FakeDesktop(cd.Desktop):
     reports *after* for that hwnd if it is set, and None if the press closed the control.
     Every hwnd belongs to the launched process 4242 unless *owners* says otherwise. Its class
     is "Button" unless *classes* says otherwise. *shutdown_error* is raised by ``shutdown``.
+    If *isolated* is False, the launched process makes no working folder in its temp folder.
     """
 
     def __init__(
@@ -46,6 +47,7 @@ class FakeDesktop(cd.Desktop):
         owners: dict[int, int | None] | None = None,
         classes: dict[int, str] | None = None,
         shutdown_error: Exception | None = None,
+        isolated: bool = True,
     ) -> None:
         self.version = version
         self.running = running or []
@@ -54,6 +56,7 @@ class FakeDesktop(cd.Desktop):
         self.owners = owners or {}
         self.classes = classes or {}
         self.shutdown_error = shutdown_error
+        self.isolated = isolated
         self.reads: list[tuple[str, int]] = []
         self.texts: list[tuple[int, str]] = []
         self.started: list[Path] = []
@@ -69,8 +72,10 @@ class FakeDesktop(cd.Desktop):
         # The box or its parent did not answer the selection in time.
         self.select_unanswered = False
 
-    def _launch(self, exe: Path) -> int:
+    def _launch(self, exe: Path, temp: Path) -> int:
         self.started.append(exe)
+        if self.isolated:
+            (temp / "CMv9 (00000100)" / "Panel").mkdir(parents=True)
         return 4242
 
     def _post_command(self, hwnd: int, command_id: int) -> None:
@@ -471,17 +476,20 @@ def test_is_error_reads_minus_one_in_either_width(result: int, error: bool) -> N
 # ---------------------------------------------------------------- the version check
 
 
-def test_launch_starts_ea_pgm_9_03() -> None:
+def test_launch_starts_ea_pgm_9_03(tmp_path: Path) -> None:
     desktop = FakeDesktop(version=(9, 3, 0, 111))
-    assert desktop.launch(EXE) == 4242
+    assert desktop.launch(EXE, tmp_path) == 4242
     assert desktop.started == [EXE]
+    assert desktop.temp_folder == tmp_path
 
 
 @pytest.mark.parametrize("version", [(9, 2, 0, 5), (9, 30, 0, 0), (10, 3, 0, 0), None])
-def test_launch_refuses_another_version(version: tuple[int, int, int, int] | None) -> None:
+def test_launch_refuses_another_version(
+    tmp_path: Path, version: tuple[int, int, int, int] | None
+) -> None:
     desktop = FakeDesktop(version=version)
     with pytest.raises(cd.VersionError, match="only EA-PGM 9.03"):
-        desktop.launch(EXE)
+        desktop.launch(EXE, tmp_path)
     assert desktop.started == []
 
 
@@ -560,6 +568,15 @@ def test_default_lock_path_is_next_to_the_main_checkout() -> None:
 # ---------------------------------------------------------------- the session
 
 
+@pytest.fixture
+def temp_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Stand in for the user's %TEMP%, where a session makes its temp folder."""
+    root = tmp_path / "user temp"
+    root.mkdir()
+    monkeypatch.setattr(cd.tempfile, "tempdir", str(root))
+    return root
+
+
 def test_session_launches_then_shuts_down_and_frees_the_lock(tmp_path: Path) -> None:
     path = tmp_path / "cmore.lock"
     fake = FakeDesktop()
@@ -584,9 +601,167 @@ def test_session_shuts_down_and_frees_the_lock_on_an_error(tmp_path: Path) -> No
     assert not path.exists()
 
 
-def test_session_refuses_while_ea_pgm_runs(tmp_path: Path) -> None:
+def test_session_runs_beside_another_ea_pgm_and_says_so(tmp_path: Path) -> None:
     path = tmp_path / "cmore.lock"
     fake = FakeDesktop(running=[99])
+    with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fake):
+        assert fake.started == [EXE]
+        assert fake.other_ea_pgm
+    assert fake.shutdowns == 1
+
+
+def test_session_notes_an_ea_pgm_that_started_later_but_not_its_own(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    for later, noted in (([4242], False), ([4242, 99], True)):
+        fake = FakeDesktop()
+        with cd.cmore_session("t", lock_path=path, exe=EXE, desktop_factory=lambda f=fake: f):
+            assert not fake.other_ea_pgm
+            fake.running = later
+        assert fake.other_ea_pgm is noted
+
+
+def test_session_gives_ea_pgm_a_new_temp_folder_and_deletes_only_that(
+    tmp_path: Path, temp_root: Path
+) -> None:
+    # The working folder of the user's EA-PGM.
+    theirs = temp_root / "CMv9 (00ABCDEF)" / "EA_.mdb"
+    theirs.parent.mkdir()
+    theirs.write_bytes(b"the user's project")
+    used = []
+    for _ in range(2):
+        fake = FakeDesktop(running=[99])
+        with cd.cmore_session(
+            "tester", lock_path=tmp_path / "lock", exe=EXE, desktop_factory=lambda f=fake: f
+        ):
+            folder = fake.temp_folder
+            assert folder is not None
+            assert folder.parent == temp_root.resolve()
+            assert not folder.name.startswith("CMv9")
+            assert (folder / "CMv9 (00000100)").is_dir()
+            used.append(folder)
+        assert not folder.exists()
+    assert used[0] != used[1]
+    assert [p.name for p in temp_root.iterdir()] == ["CMv9 (00ABCDEF)"]
+    assert theirs.read_bytes() == b"the user's project"
+
+
+@pytest.mark.parametrize("running", [[], [99]])
+def test_session_ends_an_ea_pgm_that_is_not_isolated(
+    tmp_path: Path, temp_root: Path, monkeypatch: pytest.MonkeyPatch, running: list[int]
+) -> None:
+    monkeypatch.setattr(cd, "_ISOLATION_TIMEOUT", 0.0)
+    # A CMv9 folder in the user's %TEMP% is no proof of isolation.
+    (temp_root / "CMv9 (00ABCDEF)").mkdir()
+    path = tmp_path / "cmore.lock"
+    fake = FakeDesktop(running=running, isolated=False)
+    with pytest.raises(cd.IsolationError, match="made no CMv9 folder") as caught:
+        with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fake):
+            pytest.fail("the session yielded")
+    assert ("Check the project" in str(caught.value)) is bool(running)
+    assert fake.shutdowns == 1
+    assert fake.commands == [] and fake.clicks == [] and fake.texts == []
+    assert [p.name for p in temp_root.iterdir()] == ["CMv9 (00ABCDEF)"]
+    assert not path.exists()
+
+
+def test_session_stops_if_ea_pgm_ends_before_it_is_isolated(
+    tmp_path: Path, temp_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeDesktop(isolated=False)
+    monkeypatch.setattr(fake, "alive", lambda pid: False)
+    with pytest.raises(cd.IsolationError, match="ended before"):
+        with cd.cmore_session(
+            "tester", lock_path=tmp_path / "lock", exe=EXE, desktop_factory=lambda: fake
+        ):
+            pytest.fail("the session yielded")
+    assert list(temp_root.iterdir()) == []
+
+
+def test_session_retries_then_reports_a_temp_folder_that_it_cannot_delete(
+    tmp_path: Path, temp_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = cd._delete_tree
+    failures = [PermissionError("in use")]
+
+    def delete_tree(folder: Path) -> None:
+        if failures:
+            raise failures.pop()
+        real(folder)
+
+    monkeypatch.setattr(cd, "_delete_tree", delete_tree)
+    path = tmp_path / "cmore.lock"
+    fakes = [FakeDesktop(), FakeDesktop()]
+    with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fakes[0]):
+        pass
+    assert list(temp_root.iterdir()) == []
+    failures = [PermissionError("in use")]
+    monkeypatch.setattr(cd, "_REMOVE_TIMEOUT", 0.0)
+    with pytest.raises(cd.DesktopError, match="Delete it by hand"):
+        with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fakes[1]):
+            pass
+    assert not path.exists()
+
+
+def test_session_deletes_a_read_only_file_in_its_temp_folder(
+    tmp_path: Path, temp_root: Path
+) -> None:
+    fake = FakeDesktop()
+    with cd.cmore_session(
+        "tester", lock_path=tmp_path / "lock", exe=EXE, desktop_factory=lambda: fake
+    ):
+        assert fake.temp_folder is not None
+        file = fake.temp_folder / "CMv9 (00000100)" / "read only.txt"
+        file.write_bytes(b"x")
+        file.chmod(0o444)
+    assert list(temp_root.iterdir()) == []
+
+
+@pytest.mark.parametrize("kind", [ValueError, KeyboardInterrupt])
+@pytest.mark.parametrize("failing", ["shutdown", "delete"])
+def test_a_failed_cleanup_does_not_replace_the_error_in_flight(
+    tmp_path: Path,
+    temp_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: type[BaseException],
+    failing: str,
+) -> None:
+    def refuse(folder: Path) -> None:
+        raise PermissionError("in use")
+
+    error = kind("boom")
+    fake = FakeDesktop()
+    if failing == "shutdown":
+        fake.shutdown_error = cd.DesktopError("still ran")
+    else:
+        monkeypatch.setattr(cd, "_delete_tree", refuse)
+        monkeypatch.setattr(cd, "_REMOVE_TIMEOUT", 0.0)
+    path = tmp_path / "cmore.lock"
+    with pytest.raises(kind, match="boom") as caught:
+        with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fake):
+            raise error
+    assert caught.value is error
+    [note] = error.__notes__
+    assert ("still ran" if failing == "shutdown" else "Delete it by hand") in note
+    assert not path.exists()
+
+
+def test_a_lock_that_cannot_be_freed_does_not_replace_the_error_in_flight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(self: cd.CmoreLock) -> None:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(cd.CmoreLock, "release", refuse)
+    with pytest.raises(ValueError, match="boom") as caught:
+        with cd.CmoreLock(tmp_path / "cmore.lock", "tester"):
+            raise ValueError("boom")
+    assert "was not freed" in caught.value.__notes__[0]
+
+
+def test_a_desktop_that_needs_to_be_alone_refuses_while_ea_pgm_runs(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    fake = FakeDesktop(running=[99])
+    fake.refuses_other_ea_pgm = True
     with pytest.raises(cd.CmoreRunningError, match="pid 99"):
         with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fake):
             pytest.fail("the session started")
@@ -606,7 +781,7 @@ def test_session_refuses_another_version_and_frees_the_lock(tmp_path: Path) -> N
     assert not path.exists()
 
 
-def test_session_frees_the_lock_when_shutdown_fails(tmp_path: Path) -> None:
+def test_session_frees_the_lock_when_shutdown_fails(tmp_path: Path, temp_root: Path) -> None:
     path = tmp_path / "cmore.lock"
     fake = FakeDesktop(shutdown_error=cd.DesktopError("1 process(es) still run"))
     with pytest.raises(cd.DesktopError, match="still run"):
@@ -614,6 +789,8 @@ def test_session_frees_the_lock_when_shutdown_fails(tmp_path: Path) -> None:
             pass
     assert fake.shutdowns == 1
     assert not path.exists()
+    # A process that still runs may use its temp folder, so the folder stays.
+    assert fake.temp_folder is not None and fake.temp_folder.is_dir()
 
 
 def test_session_frees_the_lock_when_the_desktop_cannot_be_made(tmp_path: Path) -> None:
@@ -669,6 +846,91 @@ def test_a_session_refuses_a_held_lock_that_is_not_acquired(tmp_path: Path) -> N
         with cd.cmore_session("tester", exe=EXE, desktop_factory=factory, held=lock):
             pytest.fail("the session started")
     assert made == []
+
+
+def test_environment_block_replaces_temp_and_tmp_and_sorts_by_name() -> None:
+    environment = {"tmp": "old", "Path": "P", "TEMP": "old", "a": "1=2", "B": ""}
+    block = cd.environment_block(environment, Path("T"))
+    assert block == "a=1=2\0B=\0Path=P\0TEMP=T\0TMP=T\0"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32Desktop runs only on Windows")
+def test_shutdown_names_each_process_that_still_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Python stands in for EA-PGM. It starts a child, as EA-PGM starts WebView2.
+    script = """
+import os, subprocess, sys, time
+from pathlib import Path
+out = Path(os.environ["PYCMORE_TEST_OUT"])
+if "PYCMORE_TEST_CHILD" not in os.environ:
+    child = subprocess.Popen([sys.executable], env={**os.environ, "PYCMORE_TEST_CHILD": "1"})
+    part = out.with_suffix(".part")
+    part.write_text(f"{os.getpid()} {child.pid}", encoding="utf-8")
+    part.replace(out)
+time.sleep(60)
+"""
+    (tmp_path / "sitecustomize.py").write_text(script, encoding="utf-8")
+    out = tmp_path / "pids.txt"
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    monkeypatch.setenv("PYCMORE_TEST_OUT", str(out))
+    monkeypatch.setattr(cd, "_SHUTDOWN_TIMEOUT", 1.0)
+    desktop = cd.Win32Desktop()
+    try:
+        pid = desktop._launch(Path(sys.executable), tmp_path)
+        end = cd.time.monotonic() + 30
+        while not out.exists():
+            assert cd.time.monotonic() < end, "the process did not start its child"
+            cd.time.sleep(0.05)
+        started = {pid, *map(int, out.read_text(encoding="utf-8").split())}
+        assert started <= desktop._job_pids()
+        # The processes do not end when the runner ends them.
+        monkeypatch.setattr(desktop, "_end_processes", lambda: None)
+        with pytest.raises(cd.DesktopError) as caught:
+            desktop.shutdown()
+    finally:
+        desktop.shutdown()
+    message = str(caught.value)
+    for each in started:
+        assert f"pid {each} ({Path(sys.executable).name})" in message
+    assert str(os.getpid()) not in cd.re.findall(r"pid (\d+)", message)
+    assert "Do not end any other EA-PGM.exe" in message
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32Desktop runs only on Windows")
+def test_win32_desktop_starts_a_process_with_its_own_temp_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Python stands in for EA-PGM. It imports sitecustomize when it starts.
+    script = """
+import ctypes, json, os
+from pathlib import Path
+buffer = ctypes.create_unicode_buffer(32768)
+ctypes.windll.kernel32.GetTempPathW(32768, buffer)
+seen = {name: os.environ.get(name) for name in ("TEMP", "TMP", "PYCMORE_TEST_OUT")}
+seen["GetTempPath"] = buffer.value
+Path(seen["PYCMORE_TEST_OUT"]).write_text(json.dumps(seen), encoding="utf-8")
+os._exit(0)
+"""
+    (tmp_path / "sitecustomize.py").write_text(script, encoding="utf-8")
+    out = tmp_path / "seen \u00dc.json"
+    temp = tmp_path / "private \u00dc"
+    temp.mkdir()
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    monkeypatch.setenv("PYCMORE_TEST_OUT", str(out))
+    desktop = cd.Win32Desktop()
+    try:
+        pid = desktop._launch(Path(sys.executable), temp)
+        end = cd.time.monotonic() + 30
+        while desktop.alive(pid):
+            assert cd.time.monotonic() < end, "the process did not end"
+            cd.time.sleep(0.05)
+    finally:
+        desktop.shutdown()
+    seen = json.loads(out.read_text(encoding="utf-8"))
+    assert seen["TEMP"] == seen["TMP"] == str(temp)
+    assert Path(seen["GetTempPath"]) == temp
+    assert seen["PYCMORE_TEST_OUT"] == str(out)
 
 
 # ---------------------------------------------------------------- waiting and dumping
@@ -876,5 +1138,5 @@ def test_smoke_launches_ea_pgm_hidden_dumps_it_and_ends_it(tmp_path: Path) -> No
             cd.time.sleep(0.2)
         assert desktop.alive(pid)
     assert not desktop.alive(pid)
-    assert desktop.cmore_processes() == []
+    assert pid not in desktop.cmore_processes()
     assert not lock.exists()

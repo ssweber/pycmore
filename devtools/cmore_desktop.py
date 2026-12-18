@@ -23,6 +23,12 @@ anything:
 ``cmore_session`` takes the C-more lock, launches EA-PGM and, when the ``with`` block ends,
 ends EA-PGM with its child processes and frees the lock. It does so also on an error.
 
+A session may run while the user has C-more open. Sam ruled so on 2026-12-18. The session's
+EA-PGM gets a temp folder of its own, so that its working folder ``CMv9 (<hwnd>)`` is not next
+to the one that holds the user's open project. ``cmore_session`` checks that the working folder
+appeared there before it yields. The runner ends only processes that it launched, and sends
+messages only to their windows.
+
 This module sends no control-specific message to a control unless the caller asks for it. A
 live run in December 2026 crashed EA-PGM twice while a script sent combo box and list box
 messages to every control of a dialog. ``Desktop.controls`` reads each control's text by
@@ -37,13 +43,16 @@ import itertools
 import json
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from ctypes import wintypes
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -144,7 +153,11 @@ class LockHeldError(RuntimeError):
 
 
 class CmoreRunningError(RuntimeError):
-    """Raised when an EA-PGM is already running on this machine."""
+    """Raised when an EA-PGM already runs and the desktop's ``refuses_other_ea_pgm`` is True."""
+
+
+class IsolationError(RuntimeError):
+    """Raised when EA-PGM did not make its working folder in the session's own temp folder."""
 
 
 class ForeignWindowError(RuntimeError):
@@ -369,13 +382,22 @@ def application_crashes(since: datetime) -> list[Crash]:
 class Desktop(ABC):
     """What the runner may do on the desktop."""
 
-    def launch(self, exe: Path) -> int:
-        """Start *exe* on the hidden desktop and return its pid.
+    #: Whether ``cmore_session`` refuses to start while another EA-PGM runs.
+    refuses_other_ea_pgm = False
+    #: The folder that EA-PGM uses as its ``%TEMP%``, or None before ``launch``.
+    temp_folder: Path | None = None
+    #: Whether ``cmore_session`` saw an EA-PGM that it did not launch, when the session started
+    #: or when it ended. It is None if the session could not look.
+    other_ea_pgm: bool | None = None
+
+    def launch(self, exe: Path, temp: Path) -> int:
+        """Start *exe* on the hidden desktop with *temp* as its ``%TEMP%`` and return its pid.
 
         Raise VersionError, before anything starts, if the file version of *exe* is not 9.03.
         """
         check_version(exe, self.file_version(exe))
-        return self._launch(exe)
+        self.temp_folder = temp
+        return self._launch(exe, temp)
 
     def command(self, hwnd: int, command_id: int) -> str:
         """Post WM_COMMAND *command_id* to *hwnd* and return the command's name.
@@ -538,7 +560,7 @@ class Desktop(ABC):
             )
 
     @abstractmethod
-    def _launch(self, exe: Path) -> int: ...
+    def _launch(self, exe: Path, temp: Path) -> int: ...
 
     @abstractmethod
     def _post_command(self, hwnd: int, command_id: int) -> None: ...
@@ -652,7 +674,7 @@ def default_lock_path(repo: Path | None = None) -> Path:
     return main_checkout.parent / "pycmore-wt" / ".bob" / "cmore.lock"
 
 
-_DELETE_LOCK = "If no EA-PGM runs and no run is under way, delete the file."
+_DELETE_LOCK = "If no run is under way, delete the file."
 
 
 def _pid_runs(pid: int) -> bool:
@@ -685,6 +707,8 @@ def _pid_runs(pid: int) -> bool:
 
 class CmoreLock:
     """The lock file that lets only one run drive EA-PGM on this machine at a time.
+
+    It does not stop the user from running C-more.
 
     ``acquire`` creates the file with a line that names *owner*. It raises LockHeldError if
     the file already exists. ``release`` deletes the file, but only if it still holds that
@@ -751,8 +775,105 @@ class CmoreLock:
         self.acquire()
         return self
 
-    def __exit__(self, *exc: object) -> None:
-        self.release()
+    def __exit__(self, kind: object, error: BaseException | None, trace: object) -> None:
+        try:
+            self.release()
+        except OSError as exc:
+            # An exception that already ends the with block matters more than the lock file.
+            if error is None:
+                raise
+            error.add_note(f"The C-more lock {self.path} was not freed: {exc}")
+
+
+# The start of the name of a session's temp folder. It must not start with "CMv9", because
+# EA-PGM may delete such folders in the user's %TEMP% when it starts.
+_TEMP_PREFIX = "pycmore-ea-"
+# How long a session waits for EA-PGM to make its working folder, and how long it tries to
+# delete the temp folder after EA-PGM has ended, in seconds.
+_ISOLATION_TIMEOUT = 90.0
+_REMOVE_TIMEOUT = 10.0
+
+
+def _find_other_ea_pgms(desktop: Desktop, pid: int | None = None) -> list[int]:
+    """Return the pids of the EA-PGMs that *desktop* did not launch, and set its
+    ``other_ea_pgm``.
+
+    *pid* is the session's EA-PGM, if it has started. Once ``other_ea_pgm`` is True, it stays
+    True.
+    """
+    own = desktop.launched() | {pid}
+    others = [other for other in desktop.cmore_processes() if other not in own]
+    desktop.other_ea_pgm = bool(desktop.other_ea_pgm or others)
+    return others
+
+
+def _wait_isolated(desktop: Desktop, pid: int, temp: Path) -> None:
+    """Wait until EA-PGM has made its working folder ``CMv9 (<hwnd>)`` in *temp*.
+
+    Raise IsolationError if EA-PGM ends first, or if the folder does not appear within
+    ``_ISOLATION_TIMEOUT`` seconds.
+    """
+    end = time.monotonic() + _ISOLATION_TIMEOUT
+    while not any(path.is_dir() for path in temp.glob("CMv9 (*)")):
+        if not desktop.alive(pid):
+            why = "EA-PGM ended before it made its working folder."
+        elif time.monotonic() >= end:
+            why = f"EA-PGM made no CMv9 folder in {temp} within {_ISOLATION_TIMEOUT} s."
+        else:
+            time.sleep(0.1)
+            continue
+        with suppress(OSError):
+            _find_other_ea_pgms(desktop, pid)
+        if desktop.other_ea_pgm:
+            why += (
+                " Another EA-PGM runs, and this one may have changed its working folder. "
+                "Check the project that is open there."
+            )
+        raise IsolationError(f"{why} The runner sent it no command and ended it.")
+
+
+def _remove_read_only(remove: Callable[..., Any], path: str, _: object) -> None:
+    """Clear the read-only bit of *path* and delete it. ``shutil.rmtree`` calls this function
+    when it could not delete *path*.
+
+    If the failed call was not a delete, raise its error again.
+    """
+    if remove not in (os.unlink, os.remove, os.rmdir):
+        raise  # rmtree calls this function in its except block.
+    os.chmod(path, stat.S_IWRITE)
+    remove(path)
+
+
+def _delete_tree(folder: Path) -> None:
+    """Delete *folder* with everything in it, read-only files too."""
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(folder, onexc=_remove_read_only)
+    else:
+        shutil.rmtree(folder, onerror=_remove_read_only)
+
+
+def _remove_temp_folder(folder: Path) -> None:
+    """Delete *folder*, which a session made for its EA-PGM.
+
+    Windows can keep a file in use for a moment after its process has ended, so try again for
+    ``_REMOVE_TIMEOUT`` seconds. Raise DesktopError if the folder is still there then.
+    """
+    end = time.monotonic() + _REMOVE_TIMEOUT
+    while True:
+        try:
+            _delete_tree(folder)
+            return
+        except FileNotFoundError:
+            if not folder.exists():
+                return
+            error = "a file in it disappeared"
+        except OSError as exc:
+            error = str(exc)
+        if time.monotonic() >= end:
+            raise DesktopError(
+                f"Could not delete the session's temp folder {folder}: {error}. Delete it by hand."
+            )
+        time.sleep(0.2)
 
 
 @contextmanager
@@ -768,8 +889,21 @@ def cmore_session(
 
     *owner* is the text that the lock file shows to other runs. When the ``with`` block ends,
     also by an exception, the session ends every process that it launched and then frees the
-    lock. It raises LockHeldError if another run holds the lock, and CmoreRunningError if an
-    EA-PGM already runs on this machine. In both cases nothing starts.
+    lock. It raises LockHeldError if another run holds the lock, and nothing starts.
+
+    The session may run while another EA-PGM runs, such as the user's. ``other_ea_pgm`` of the
+    desktop says whether one did. If the desktop's ``refuses_other_ea_pgm`` is True, the session
+    raises CmoreRunningError instead, and nothing starts.
+
+    EA-PGM gets a new folder as its ``%TEMP%``, and ``temp_folder`` of the desktop is its path.
+    Before the session yields, it waits for EA-PGM's working folder ``CMv9 (<hwnd>)`` to appear
+    there. If it does not appear, the session ends EA-PGM and raises IsolationError. This check
+    comes after EA-PGM has started, so it cannot undo what EA-PGM did to the user's ``%TEMP%``.
+    The session deletes the folder once EA-PGM has ended. If EA-PGM could not be ended, or if
+    Python itself is ended, the folder stays.
+
+    If the session cannot end EA-PGM or delete the folder, it raises DesktopError. If another
+    exception already ends the session, it adds the failure to that exception as a note instead.
 
     Pass *held* to run more than one session under one lock. *held* is a ``CmoreLock`` that
     the caller has acquired. The session then neither takes the lock nor frees it, and
@@ -784,17 +918,62 @@ def cmore_session(
         lock = CmoreLock(lock_path if lock_path is not None else default_lock_path(), owner)
     with lock:
         desktop = factory()
+        temp: Path | None = None
+        pid: int | None = None
+        error: BaseException | None = None
         try:
-            running = desktop.cmore_processes()
-            if running:
+            running = _find_other_ea_pgms(desktop)
+            if running and desktop.refuses_other_ea_pgm:
                 raise CmoreRunningError(
                     f"EA-PGM already runs on this machine (pid {', '.join(map(str, running))}). "
-                    "Only one EA-PGM may run at a time. Close it and run again."
+                    "This run needs to be the only one. Close C-more and run again."
                 )
-            pid = desktop.launch(exe)
+            # resolve() also turns a short 8.3 path into the long one.
+            temp = Path(tempfile.mkdtemp(prefix=_TEMP_PREFIX)).resolve()
+            pid = desktop.launch(exe, temp)
+            _wait_isolated(desktop, pid, temp)
             yield desktop, pid
+        except BaseException as exc:
+            error = exc
+            raise
         finally:
-            desktop.shutdown()
+            # The user may have opened C-more during the session.
+            with suppress(Exception):
+                _find_other_ea_pgms(desktop, pid)
+            try:
+                desktop.shutdown()
+                # Not reached if shutdown raised, because EA-PGM may still use the folder then.
+                if temp is not None:
+                    _remove_temp_folder(temp)
+            except Exception as exc:
+                if error is None:
+                    raise
+                error.add_note(f"The session's cleanup failed too. {type(exc).__name__}: {exc}")
+
+
+def _survivors_message(processes: Mapping[int, str]) -> str:
+    """Return the error text for *processes*, the pid and program name of each process that the
+    runner started and could not end."""
+    listed = ", ".join(f"pid {pid} ({name})" for pid, name in sorted(processes.items()))
+    return (
+        f"These processes that the runner started still ran after {_SHUTDOWN_TIMEOUT} s: {listed}. "
+        "The runner then closed their job, which should end them. If one of these pids still "
+        "runs under the same name, end it in Task Manager by its pid. Do not end any other "
+        "EA-PGM.exe or msedgewebview2.exe. The runner did not start it, and it may hold a "
+        "project that is open."
+    )
+
+
+def environment_block(environment: Mapping[str, str], temp: Path) -> str:
+    """Return the environment block for CreateProcessW: *environment* with ``TEMP`` and ``TMP``
+    set to *temp*.
+
+    Each entry ends with a NUL. The entries are sorted by name without regard to case, as
+    CreateProcessW asks. The caller's buffer adds the NUL that ends the block.
+    """
+    entries = {k: v for k, v in environment.items() if k.upper() not in ("TEMP", "TMP")}
+    entries |= {"TEMP": str(temp), "TMP": str(temp)}
+    return "".join(f"{name}={entries[name]}\0" for name in sorted(entries, key=str.upper))
 
 
 def wait_window(
@@ -865,8 +1044,9 @@ STILL_ACTIVE = 259
 GW_OWNER = 4
 GENERIC_ALL = 0x10000000
 CREATE_SUSPENDED = 0x00000004
+CREATE_UNICODE_ENVIRONMENT = 0x00000400
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
-JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION = 1
+JOB_OBJECT_BASIC_PROCESS_ID_LIST = 3
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 TH32CS_SNAPPROCESS = 0x2
 WAIT_OBJECT_0 = 0
@@ -964,16 +1144,12 @@ class _ExtendedLimitInformation(ctypes.Structure):
     ]
 
 
-class _BasicAccountingInformation(ctypes.Structure):
+class _BasicProcessIdList(ctypes.Structure):
+    # Windows declares ProcessIdList with one element, and the caller makes room for more.
     _fields_ = [
-        ("TotalUserTime", ctypes.c_int64),
-        ("TotalKernelTime", ctypes.c_int64),
-        ("ThisPeriodTotalUserTime", ctypes.c_int64),
-        ("ThisPeriodTotalKernelTime", ctypes.c_int64),
-        ("TotalPageFaultCount", wintypes.DWORD),
-        ("TotalProcesses", wintypes.DWORD),
-        ("ActiveProcesses", wintypes.DWORD),
-        ("TotalTerminatedProcesses", wintypes.DWORD),
+        ("NumberOfAssignedProcesses", wintypes.DWORD),
+        ("NumberOfProcessIdsInList", wintypes.DWORD),
+        ("ProcessIdList", _ULONG_PTR * 1024),
     ]
 
 
@@ -1375,7 +1551,7 @@ class Win32Desktop(Desktop):
         return self._send(hwnd, WM_NULL) is not None
 
     @_on_desktop_thread
-    def _launch(self, exe: Path) -> int:
+    def _launch(self, exe: Path, temp: Path) -> int:
         api = self._api
         if self._closed:
             raise DesktopError("The desktop has shut down. Create a new one to launch EA-PGM.")
@@ -1384,6 +1560,7 @@ class Win32Desktop(Desktop):
         startup.lpDesktop = f"WinSta0\\{self._name}"
         process = _ProcessInformation()
         command_line = ctypes.create_unicode_buffer(f'"{exe}"')
+        environment = ctypes.create_unicode_buffer(environment_block(os.environ, temp))
         # The process starts suspended, so it is in the job before it can start a child.
         if not api.kernel32.CreateProcessW(
             str(exe),
@@ -1391,8 +1568,8 @@ class Win32Desktop(Desktop):
             None,
             None,
             False,
-            CREATE_SUSPENDED,
-            None,
+            CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+            environment,
             str(exe.parent),
             ctypes.byref(startup),
             ctypes.byref(process),
@@ -1483,18 +1660,22 @@ class Win32Desktop(Desktop):
         ]
 
     def cmore_processes(self) -> list[int]:
+        names = self._process_names()
+        return [pid for pid, name in names.items() if name.casefold() == "ea-pgm.exe"]
+
+    def _process_names(self) -> dict[int, str]:
+        """Return the pid of every process on this machine and the file name of its program."""
         k = self._api.kernel32
         snapshot = k.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
         if snapshot in (None, wintypes.HANDLE(-1).value):
             raise self._api.error()
-        found: list[int] = []
+        found: dict[int, str] = {}
         try:
             entry = _ProcessEntry()
             entry.dwSize = ctypes.sizeof(_ProcessEntry)
             more = k.Process32FirstW(snapshot, ctypes.byref(entry))
             while more:
-                if entry.szExeFile.casefold() == "ea-pgm.exe":
-                    found.append(entry.th32ProcessID)
+                found[entry.th32ProcessID] = entry.szExeFile
                 more = k.Process32NextW(snapshot, ctypes.byref(entry))
         finally:
             k.CloseHandle(snapshot)
@@ -1507,19 +1688,21 @@ class Win32Desktop(Desktop):
             return False
         return self._api.kernel32.WaitForSingleObject(handle, 0) != WAIT_OBJECT_0
 
-    def _job_processes(self) -> int:
+    def _job_pids(self) -> set[int]:
+        """Return the pid of every process in the job: those that this desktop launched, and
+        their child processes, such as WebView2's."""
         if self._job is None:
-            return 0
-        info = _BasicAccountingInformation()
+            return set()
+        info = _BasicProcessIdList()
         if not self._api.kernel32.QueryInformationJobObject(
             self._job,
-            JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION,
+            JOB_OBJECT_BASIC_PROCESS_ID_LIST,
             ctypes.byref(info),
             ctypes.sizeof(info),
             None,
         ):
             raise self._api.error()
-        return info.ActiveProcesses
+        return set(info.ProcessIdList[: info.NumberOfProcessIdsInList])
 
     def shutdown(self) -> None:
         if self._closed:
@@ -1527,7 +1710,8 @@ class Win32Desktop(Desktop):
         self._closed = True
         k = self._api.kernel32
         end = time.monotonic() + _SHUTDOWN_TIMEOUT
-        survivors = 0
+        survivors: set[int] = set()
+        names: dict[int, str] = {}
         stopped = False
         try:
             # Ending EA-PGM first also ends a call on the desktop thread that waits on it.
@@ -1546,9 +1730,12 @@ class Win32Desktop(Desktop):
                     k.CloseHandle(handle)
                     del self._processes[pid]
             # The job also holds the child processes, such as WebView2's.
-            while (survivors := self._job_processes()) and time.monotonic() < end:
+            while (survivors := self._job_pids()) and time.monotonic() < end:
                 time.sleep(0.1)
-            survivors = max(survivors, len(self._processes))
+            survivors |= set(self._processes)
+            if survivors:
+                with suppress(OSError):
+                    names = self._process_names()
             if drained:
                 try:
                     self._thread.submit(self._leave_desktop).result(timeout=_SHUTDOWN_TIMEOUT)
@@ -1566,8 +1753,7 @@ class Win32Desktop(Desktop):
                 self._api.user32.CloseDesktop(self._desktop)
         if survivors:
             raise DesktopError(
-                f"{survivors} process(es) that the runner started still run after "
-                f"{_SHUTDOWN_TIMEOUT} s. End them in Task Manager (EA-PGM.exe, msedgewebview2.exe)."
+                _survivors_message({pid: names.get(pid, "name unknown") for pid in survivors})
             )
         if not stopped:
             raise DesktopError(

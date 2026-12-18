@@ -1,5 +1,8 @@
 """Probe: set an object's placement through C-more's Property List.
 
+Do not run this script while C-more is open. Its EA-PGM uses your own %TEMP%, so it could
+delete the working folder of the project that you have open.
+
     uv run --with comtypes python spike/placement/pl.py COMMAND ARGS
 
 Builds on spike/cm.py (launch, dump, settext, command, key, select, kill). State and dumps

@@ -10,7 +10,6 @@ Manager again, and closes the project without saving.
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -49,7 +48,7 @@ with cd.cmore_session("tempprobe probe2.py") as (desktop, pid):
     s = cr.Session(desktop, pid, OUT, cr.Settings(), record=False)
     s.start()
     assert s.main is not None
-    folder = Path(os.environ["TEMP"]) / f"CMv9 ({s.main.hwnd:08X})"
+    folder = s.desktop.temp_folder / f"CMv9 ({s.main.hwnd:08X})"
     report["folder_exists"] = folder.is_dir()
     s.open(copy)
     time.sleep(2)

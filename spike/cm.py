@@ -1,5 +1,8 @@
 """Spike: drive C-more 9.03 (EA-PGM.exe) on a hidden Win32 desktop.
 
+Do not run this script while C-more is open. Its EA-PGM uses your own %TEMP%, so it could
+delete the working folder of the project that you have open.
+
     python spike/cm.py launch [--visible]
     python spike/cm.py dump [LABEL]          # windows of EA-PGM on the desktop, + PNGs
     python spike/cm.py menu HWND             # menu bar items and command ids

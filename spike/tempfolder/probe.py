@@ -6,8 +6,8 @@ Opens a copy of fixture.cmpv in OUT on the hidden desktop through cmore_session.
 a tag CSV, an Event Manager file and a Language Edit file, exports the Event Manager and
 Language Edit, saves with Save Project, and closes. At each stage it records the files that
 changed in the watched folders, the files that EA-PGM holds open, and the sha256 of each
-file in every %TEMP%\\CMv9* folder. It copies those folders to SCRATCH/<stage>/. A thread
-polls %TEMP%, the CMv9 folders and OUT every 0.2 s to catch files that live only briefly.
+file in EA-PGM's CMv9 folder. It copies that folder to SCRATCH/<stage>/. A thread
+polls %TEMP%, the CMv9 folder and OUT every 0.2 s to catch files that live only briefly.
 """
 
 from __future__ import annotations
@@ -53,6 +53,9 @@ def stat_walk(root: Path, files: dict[str, list]) -> None:
         if dirpath.lower().startswith(SCRATCH_KEY) or "\\claude\\" in dirpath.lower():
             dirnames[:] = []
             continue
+        if Path(dirpath) == TEMP:
+            # These folders belong to an EA-PGM that the script did not start.
+            dirnames[:] = [name for name in dirnames if not name.startswith("CMv9")]
         for name in dirnames:
             files[os.path.join(dirpath, name) + os.sep] = [0, 0]
         for name in filenames:
@@ -64,8 +67,13 @@ def stat_walk(root: Path, files: dict[str, list]) -> None:
             files[p] = [st.st_size, st.st_mtime_ns]
 
 
+# The session's temp folder, once EA-PGM runs. The CMv9 folders in %TEMP% belong to the user's
+# own EA-PGM, so the script does not read them.
+private: list[Path] = []
+
+
 def cmv_dirs() -> list[Path]:
-    return sorted(p for p in TEMP.iterdir() if p.name.startswith("CMv9"))
+    return sorted(p for root in private if root.is_dir() for p in root.glob("CMv9*"))
 
 
 def sha(p: Path) -> str:
@@ -78,6 +86,8 @@ def sha(p: Path) -> str:
 def fast_snapshot() -> dict[str, list]:
     files: dict[str, list] = {}
     for p in TEMP.iterdir():
+        if p.name.startswith("CMv9"):
+            continue
         try:
             st = p.stat()
             files[str(p) + (os.sep if p.is_dir() else "")] = [st.st_size, st.st_mtime_ns]
@@ -203,6 +213,7 @@ settings = cr.Settings()
 try:
     with cd.cmore_session("tempprobe probe.py") as (desktop, pid):
         pid_box.append(pid)
+        private.append(desktop.temp_folder)
         report["pid"] = [pid, f"{pid:08X}"]
         report["pid_create_time"] = psutil.Process(pid).create_time()
         s = cr.Session(desktop, pid, OUT, settings, record=False)

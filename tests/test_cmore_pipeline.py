@@ -106,6 +106,7 @@ def test_pipeline_imports_saves_reopens_exports_and_accepts(tmp_path: Path) -> N
         not on for *_, options in fakes[0].imported for t, on in options.items() if "verwrite" in t
     )
     assert [fake.shutdowns for fake in fakes] == [1, 1]
+    assert result["other_ea_pgm"] is False
     assert not (tmp_path / "cmore.lock").exists()
     for name in ("events-simple", "messages"):
         entry = result["exports"][name]

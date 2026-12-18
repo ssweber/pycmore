@@ -51,6 +51,7 @@ heavy_exempt = []
 
 [ps]
 # Processes shown by `run.py ps --all` and offered to `reap --unmanaged`.
-names = ["EA-PGM.exe", "python.exe", "python3.exe", "pytest.exe", "make.exe", "uv.exe"]
+# EA-PGM.exe is not here, because Sam's own C-more can be open. The runner ends its own EA-PGM.
+names = ["python.exe", "python3.exe", "pytest.exe", "make.exe", "uv.exe"]
 # Never listed or reaped (language servers, linters' daemons).
 ignore = ['pyright', 'langserver', 'language[-_]server', '\bty\b.*\bserver\b', 'ruff\s+server', 'debugpy']
