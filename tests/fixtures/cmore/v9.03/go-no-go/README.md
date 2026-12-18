@@ -289,7 +289,7 @@ The runs are in `../offtext/`, and `../offtext/README.md` lists them. Each run i
 3. A Language Edit file that C-more exported, holding the same change, led to the same crash. No run changed the text in C-more's own dialogs.
 4. No. One run, `offtext_l1_language_only`, exported only Language Edit after the import, saved the project and ended EA-PGM. In a second run, `saved_offtext_l1`, a new EA-PGM opened that saved project, which holds `Lamp off`, and exported every kind without a crash.
 
-In both visible runs that imported the OffText change, EA-PGM crashed. The visible OnText run did not crash. So it does not come from the runner's hidden desktop.
+In both visible runs that imported the OffText change, EA-PGM crashed. The visible OnText run did not crash. So it does not come from the runner's hidden desktop. Sam later reproduced the crash by hand, in a new project whose one object is an indicator. `../offtext/README.md` lists the steps.
 
 The writers keep refusing an empty Language1 on a screen object's row. `docs/formats/language.md` says why, and it says to save and restart C-more after an import that changes an OffText's Language1.
 
@@ -298,5 +298,5 @@ The writers keep refusing an empty Language1 on a screen object's row. `docs/for
 - A Save right after the import, with no export first.
 - Another database's Import after the import, such as the Message Database import of Q6.
 - Changing or clearing Language1 in C-more's own dialogs, then exporting the Tag Name Database.
-- Another object type, an object that does not overlap others, or an object on another screen.
+- Another object type, or an object on another screen.
 - An empty Language1 on an OnText or a LabelText.
