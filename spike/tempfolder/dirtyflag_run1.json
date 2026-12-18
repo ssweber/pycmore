@@ -1,0 +1,730 @@
+[
+ {
+  "variant": "control",
+  "states": [
+   {
+    "at": "opened",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "after_sql",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "closed",
+    "title": "C-more HMI (Ver9.03)",
+    "marks": []
+   }
+  ],
+  "sql": [
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10020, 2, 'Sync Bit', 0, 0, 1, False, 'C', '100', 255, 255, 0, 0)",
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10021, 2, 'Sync S16', 0, 1, 1, False, 'DS', '100', 255, 255, 0, 0)",
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10022, 2, 'Sync F32', 0, 7, 1, False, 'DF', '100', 255, 255, 0, 0)",
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10023, 1, 'Sync Text', 0, 8, 10, False, '', '', 255, 255, 0, 0)",
+   "1 <- UPDATE [Tag] SET [Address] = '6' WHERE [TagName] = 'Ctr Done'",
+   "1 <- INSERT INTO [Message] ([MsgID], [TextForeColor], [TextForeBlink], [TextBackColor], [TextBackBlink], [TextFontID], [TextSize], [Log], [LogWriteTo], [Sound], [SoundFile], [SoundRepeat], [String1], [String2], [String3], [String4], [String5], [String6], [String7], [String8], [String9]) VALUES (20, -16777216, False, -3750970, False, 0, 12, False, 0, False, '', 1, 'Sync message', 'Sync Nachricht', '', '', '', '', '', '', '')",
+   "1 <- UPDATE [Message] SET [String1] = 'Tank level LOW (sync)' WHERE [MsgID] = 8",
+   "1 <- INSERT INTO [Alarm] ([AlarmID], [Enable], [EventType], [EventID], [Action], [EventName]) VALUES (5, True, 0, 5, '0 5 1', 'Sync event')",
+   "1 <- INSERT INTO [AlarmEventTag] ([AlarmID], [Enable], [EventID], [TagID], [AlarmState], [UseExpr], [LimitMin], [LimitMax], [ExprString]) VALUES (5, True, 5, 10020, True, False, 0, 4294967295, '0')",
+   "1 <- INSERT INTO [AlarmActionAlarm] ([AlarmID], [ActionID], [Text1], [Text2], [Text3], [Text4], [Text5], [Text6], [Text7], [Text8], [Text9], [Text10], [Text11], [Text12], [Text13], [Text14], [Text15], [Text16], [Text17], [Text18], [Text19], [Text20], [Text21], [Text22], [Text23], [Text24], [Text25], [Text26], [Text27], [Text28], [Text29], [Text30], [Text31], [Text32], [Log], [Confirmation], [AlarmSave], [AlarmSaveTo], [AlarmDisplay], [AlarmTextColor], [AlarmBackColor], [AlarmTextBlink], [AlarmBackBlink]) VALUES (5, 5, 'Sync alarm', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', True, False, False, 0, True, -16777216, -3750970, False, False)"
+  ],
+  "error": null,
+  "answered": [
+   {
+    "step": "startup",
+    "window": "Start a Project : Version 9.03 ",
+    "prompt": "Start a Project",
+    "button": "Cancel",
+    "msaa_name": "Cancel"
+   },
+   {
+    "step": "open",
+    "window": "Open",
+    "prompt": "Open dialog",
+    "button": "&Open",
+    "msaa_name": "Open"
+   }
+  ],
+  "dumps": [],
+  "save_prompt": false
+ },
+ {
+  "variant": "tagdb_cancel",
+  "states": [
+   {
+    "at": "opened",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "after_sql",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "tagdb_open",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "tagdb_closed",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "closed",
+    "title": "C-more HMI (Ver9.03)",
+    "marks": []
+   }
+  ],
+  "sql": [
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10020, 2, 'Sync Bit', 0, 0, 1, False, 'C', '100', 255, 255, 0, 0)",
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10021, 2, 'Sync S16', 0, 1, 1, False, 'DS', '100', 255, 255, 0, 0)",
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10022, 2, 'Sync F32', 0, 7, 1, False, 'DF', '100', 255, 255, 0, 0)",
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10023, 1, 'Sync Text', 0, 8, 10, False, '', '', 255, 255, 0, 0)",
+   "1 <- UPDATE [Tag] SET [Address] = '6' WHERE [TagName] = 'Ctr Done'",
+   "1 <- INSERT INTO [Message] ([MsgID], [TextForeColor], [TextForeBlink], [TextBackColor], [TextBackBlink], [TextFontID], [TextSize], [Log], [LogWriteTo], [Sound], [SoundFile], [SoundRepeat], [String1], [String2], [String3], [String4], [String5], [String6], [String7], [String8], [String9]) VALUES (20, -16777216, False, -3750970, False, 0, 12, False, 0, False, '', 1, 'Sync message', 'Sync Nachricht', '', '', '', '', '', '', '')",
+   "1 <- UPDATE [Message] SET [String1] = 'Tank level LOW (sync)' WHERE [MsgID] = 8",
+   "1 <- INSERT INTO [Alarm] ([AlarmID], [Enable], [EventType], [EventID], [Action], [EventName]) VALUES (5, True, 0, 5, '0 5 1', 'Sync event')",
+   "1 <- INSERT INTO [AlarmEventTag] ([AlarmID], [Enable], [EventID], [TagID], [AlarmState], [UseExpr], [LimitMin], [LimitMax], [ExprString]) VALUES (5, True, 5, 10020, True, False, 0, 4294967295, '0')",
+   "1 <- INSERT INTO [AlarmActionAlarm] ([AlarmID], [ActionID], [Text1], [Text2], [Text3], [Text4], [Text5], [Text6], [Text7], [Text8], [Text9], [Text10], [Text11], [Text12], [Text13], [Text14], [Text15], [Text16], [Text17], [Text18], [Text19], [Text20], [Text21], [Text22], [Text23], [Text24], [Text25], [Text26], [Text27], [Text28], [Text29], [Text30], [Text31], [Text32], [Log], [Confirmation], [AlarmSave], [AlarmSaveTo], [AlarmDisplay], [AlarmTextColor], [AlarmBackColor], [AlarmTextBlink], [AlarmBackBlink]) VALUES (5, 5, 'Sync alarm', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', True, False, False, 0, True, -16777216, -3750970, False, False)"
+  ],
+  "error": null,
+  "tagdb_class": "WindowsForms10.Window.8.app.0.297b065_r50_ad1",
+  "tagdb_buttons": [
+   {
+    "text": "Duplicate Tags",
+    "id": 32840032,
+    "enabled": true
+   },
+   {
+    "text": "Filter",
+    "id": 35395954,
+    "enabled": true
+   },
+   {
+    "text": "Saved Filters",
+    "id": 31922780,
+    "enabled": false
+   },
+   {
+    "text": "Help",
+    "id": 31857314,
+    "enabled": true
+   },
+   {
+    "text": "Cancel",
+    "id": 31136460,
+    "enabled": true
+   },
+   {
+    "text": "OK",
+    "id": 34085594,
+    "enabled": true
+   },
+   {
+    "text": "Replace",
+    "id": 47324010,
+    "enabled": true
+   },
+   {
+    "text": "Export",
+    "id": 40639382,
+    "enabled": true
+   },
+   {
+    "text": "Import",
+    "id": 34806684,
+    "enabled": true
+   },
+   {
+    "text": "Fill Down",
+    "id": 57547706,
+    "enabled": false
+   },
+   {
+    "text": "System Tags",
+    "id": 42277898,
+    "enabled": true
+   },
+   {
+    "text": "Paste",
+    "id": 41820170,
+    "enabled": false
+   },
+   {
+    "text": "Copy",
+    "id": 42738094,
+    "enabled": false
+   },
+   {
+    "text": "Delete",
+    "id": 62719198,
+    "enabled": false
+   },
+   {
+    "text": "Edit",
+    "id": 73271048,
+    "enabled": false
+   },
+   {
+    "text": "Add",
+    "id": 199558966,
+    "enabled": true
+   },
+   {
+    "text": "Unused Tags",
+    "id": 41748286,
+    "enabled": true
+   }
+  ],
+  "answered": [
+   {
+    "step": "startup",
+    "window": "Start a Project : Version 9.03 ",
+    "prompt": "Start a Project",
+    "button": "Cancel",
+    "msaa_name": "Cancel"
+   },
+   {
+    "step": "open",
+    "window": "Open",
+    "prompt": "Open dialog",
+    "button": "&Open",
+    "msaa_name": "Open"
+   },
+   {
+    "step": "tagdb_cancel",
+    "window": "Tag Name Database",
+    "prompt": "Tag Name Database",
+    "button": "Cancel",
+    "msaa_name": "Cancel"
+   }
+  ],
+  "dumps": [],
+  "save_prompt": false
+ },
+ {
+  "variant": "tagdb_import_cancel",
+  "states": [
+   {
+    "at": "opened",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "after_sql",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "tagdb_open",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "import_cancelled",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "tagdb_closed",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "closed",
+    "title": "C-more HMI (Ver9.03)",
+    "marks": []
+   }
+  ],
+  "sql": [
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10020, 2, 'Sync Bit', 0, 0, 1, False, 'C', '100', 255, 255, 0, 0)",
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10021, 2, 'Sync S16', 0, 1, 1, False, 'DS', '100', 255, 255, 0, 0)",
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10022, 2, 'Sync F32', 0, 7, 1, False, 'DF', '100', 255, 255, 0, 0)",
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10023, 1, 'Sync Text', 0, 8, 10, False, '', '', 255, 255, 0, 0)",
+   "1 <- UPDATE [Tag] SET [Address] = '6' WHERE [TagName] = 'Ctr Done'",
+   "1 <- INSERT INTO [Message] ([MsgID], [TextForeColor], [TextForeBlink], [TextBackColor], [TextBackBlink], [TextFontID], [TextSize], [Log], [LogWriteTo], [Sound], [SoundFile], [SoundRepeat], [String1], [String2], [String3], [String4], [String5], [String6], [String7], [String8], [String9]) VALUES (20, -16777216, False, -3750970, False, 0, 12, False, 0, False, '', 1, 'Sync message', 'Sync Nachricht', '', '', '', '', '', '', '')",
+   "1 <- UPDATE [Message] SET [String1] = 'Tank level LOW (sync)' WHERE [MsgID] = 8",
+   "1 <- INSERT INTO [Alarm] ([AlarmID], [Enable], [EventType], [EventID], [Action], [EventName]) VALUES (5, True, 0, 5, '0 5 1', 'Sync event')",
+   "1 <- INSERT INTO [AlarmEventTag] ([AlarmID], [Enable], [EventID], [TagID], [AlarmState], [UseExpr], [LimitMin], [LimitMax], [ExprString]) VALUES (5, True, 5, 10020, True, False, 0, 4294967295, '0')",
+   "1 <- INSERT INTO [AlarmActionAlarm] ([AlarmID], [ActionID], [Text1], [Text2], [Text3], [Text4], [Text5], [Text6], [Text7], [Text8], [Text9], [Text10], [Text11], [Text12], [Text13], [Text14], [Text15], [Text16], [Text17], [Text18], [Text19], [Text20], [Text21], [Text22], [Text23], [Text24], [Text25], [Text26], [Text27], [Text28], [Text29], [Text30], [Text31], [Text32], [Log], [Confirmation], [AlarmSave], [AlarmSaveTo], [AlarmDisplay], [AlarmTextColor], [AlarmBackColor], [AlarmTextBlink], [AlarmBackBlink]) VALUES (5, 5, 'Sync alarm', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', True, False, False, 0, True, -16777216, -3750970, False, False)"
+  ],
+  "error": null,
+  "tagdb_class": "WindowsForms10.Window.8.app.0.297b065_r50_ad1",
+  "tagdb_buttons": [
+   {
+    "text": "Duplicate Tags",
+    "id": 34872220,
+    "enabled": true
+   },
+   {
+    "text": "Filter",
+    "id": 47389546,
+    "enabled": true
+   },
+   {
+    "text": "Saved Filters",
+    "id": 36772590,
+    "enabled": false
+   },
+   {
+    "text": "Help",
+    "id": 74389752,
+    "enabled": true
+   },
+   {
+    "text": "Cancel",
+    "id": 139991356,
+    "enabled": true
+   },
+   {
+    "text": "OK",
+    "id": 29301474,
+    "enabled": true
+   },
+   {
+    "text": "Replace",
+    "id": 37427778,
+    "enabled": true
+   },
+   {
+    "text": "Export",
+    "id": 31988316,
+    "enabled": true
+   },
+   {
+    "text": "Import",
+    "id": 41097714,
+    "enabled": true
+   },
+   {
+    "text": "Fill Down",
+    "id": 35461490,
+    "enabled": false
+   },
+   {
+    "text": "System Tags",
+    "id": 96868692,
+    "enabled": true
+   },
+   {
+    "text": "Paste",
+    "id": 22223814,
+    "enabled": false
+   },
+   {
+    "text": "Copy",
+    "id": 278333586,
+    "enabled": false
+   },
+   {
+    "text": "Delete",
+    "id": 57542864,
+    "enabled": false
+   },
+   {
+    "text": "Edit",
+    "id": 86837496,
+    "enabled": false
+   },
+   {
+    "text": "Add",
+    "id": 10947228,
+    "enabled": true
+   },
+   {
+    "text": "Unused Tags",
+    "id": 439159520,
+    "enabled": true
+   }
+  ],
+  "open_dialog_buttons": [
+   {
+    "text": "&Open",
+    "id": 1,
+    "enabled": true
+   },
+   {
+    "text": "Cancel",
+    "id": 2,
+    "enabled": true
+   }
+  ],
+  "answered": [
+   {
+    "step": "startup",
+    "window": "Start a Project : Version 9.03 ",
+    "prompt": "Start a Project",
+    "button": "Cancel",
+    "msaa_name": "Cancel"
+   },
+   {
+    "step": "open",
+    "window": "Open",
+    "prompt": "Open dialog",
+    "button": "&Open",
+    "msaa_name": "Open"
+   },
+   {
+    "step": "tagdb_import_cancel",
+    "window": "Tag Name Database",
+    "prompt": null,
+    "button": "Import",
+    "msaa_name": "Import"
+   },
+   {
+    "step": "tagdb_import_cancel",
+    "window": "Open",
+    "prompt": "Open dialog",
+    "button": "Cancel",
+    "msaa_name": "Cancel"
+   },
+   {
+    "step": "tagdb_import_cancel",
+    "window": "Tag Name Database",
+    "prompt": "Tag Name Database",
+    "button": "Cancel",
+    "msaa_name": "Cancel"
+   }
+  ],
+  "dumps": [],
+  "save_prompt": false
+ },
+ {
+  "variant": "nosql_import_cancel",
+  "states": [
+   {
+    "at": "opened",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "tagdb_open",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "import_cancelled",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "tagdb_closed",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "closed",
+    "title": "C-more HMI (Ver9.03)",
+    "marks": []
+   }
+  ],
+  "sql": null,
+  "error": null,
+  "tagdb_class": "WindowsForms10.Window.8.app.0.297b065_r50_ad1",
+  "tagdb_buttons": [
+   {
+    "text": "Duplicate Tags",
+    "id": 42540042,
+    "enabled": true
+   },
+   {
+    "text": "Filter",
+    "id": 439225056,
+    "enabled": true
+   },
+   {
+    "text": "Saved Filters",
+    "id": 57608400,
+    "enabled": false
+   },
+   {
+    "text": "Help",
+    "id": 22289350,
+    "enabled": true
+   },
+   {
+    "text": "Cancel",
+    "id": 96934228,
+    "enabled": true
+   },
+   {
+    "text": "OK",
+    "id": 35527026,
+    "enabled": true
+   },
+   {
+    "text": "Replace",
+    "id": 31988386,
+    "enabled": true
+   },
+   {
+    "text": "Export",
+    "id": 31267532,
+    "enabled": true
+   },
+   {
+    "text": "Import",
+    "id": 62981342,
+    "enabled": true
+   },
+   {
+    "text": "Fill Down",
+    "id": 42869166,
+    "enabled": false
+   },
+   {
+    "text": "System Tags",
+    "id": 29367010,
+    "enabled": true
+   },
+   {
+    "text": "Paste",
+    "id": 140056892,
+    "enabled": false
+   },
+   {
+    "text": "Copy",
+    "id": 74455288,
+    "enabled": false
+   },
+   {
+    "text": "Delete",
+    "id": 29891308,
+    "enabled": false
+   },
+   {
+    "text": "Edit",
+    "id": 40770454,
+    "enabled": false
+   },
+   {
+    "text": "Add",
+    "id": 22813456,
+    "enabled": true
+   },
+   {
+    "text": "Unused Tags",
+    "id": 36838126,
+    "enabled": true
+   }
+  ],
+  "open_dialog_buttons": [
+   {
+    "text": "&Open",
+    "id": 1,
+    "enabled": true
+   },
+   {
+    "text": "Cancel",
+    "id": 2,
+    "enabled": true
+   }
+  ],
+  "answered": [
+   {
+    "step": "startup",
+    "window": "Start a Project : Version 9.03 ",
+    "prompt": "Start a Project",
+    "button": "Cancel",
+    "msaa_name": "Cancel"
+   },
+   {
+    "step": "open",
+    "window": "Open",
+    "prompt": "Open dialog",
+    "button": "&Open",
+    "msaa_name": "Open"
+   },
+   {
+    "step": "nosql_import_cancel",
+    "window": "Tag Name Database",
+    "prompt": null,
+    "button": "Import",
+    "msaa_name": "Import"
+   },
+   {
+    "step": "nosql_import_cancel",
+    "window": "Open",
+    "prompt": "Open dialog",
+    "button": "Cancel",
+    "msaa_name": "Cancel"
+   },
+   {
+    "step": "nosql_import_cancel",
+    "window": "Tag Name Database",
+    "prompt": "Tag Name Database",
+    "button": "Cancel",
+    "msaa_name": "Cancel"
+   }
+  ],
+  "dumps": [],
+  "save_prompt": false
+ },
+ {
+  "variant": "tagdb_ok",
+  "states": [
+   {
+    "at": "opened",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "after_sql",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "tagdb_open",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "tagdb_closed",
+    "title": "C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]",
+    "marks": []
+   },
+   {
+    "at": "closed",
+    "title": "C-more HMI (Ver9.03)",
+    "marks": []
+   }
+  ],
+  "sql": [
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10020, 2, 'Sync Bit', 0, 0, 1, False, 'C', '100', 255, 255, 0, 0)",
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10021, 2, 'Sync S16', 0, 1, 1, False, 'DS', '100', 255, 255, 0, 0)",
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10022, 2, 'Sync F32', 0, 7, 1, False, 'DF', '100', 255, 255, 0, 0)",
+   "1 <- INSERT INTO [Tag] ([TagID], [DeviceID], [TagName], [Ref], [DataType], [DataCount], [Retentive], [MemoryType], [Address], [Bit], [Flag], [ArrayStart], [ArrayEnd]) VALUES (10023, 1, 'Sync Text', 0, 8, 10, False, '', '', 255, 255, 0, 0)",
+   "1 <- UPDATE [Tag] SET [Address] = '6' WHERE [TagName] = 'Ctr Done'",
+   "1 <- INSERT INTO [Message] ([MsgID], [TextForeColor], [TextForeBlink], [TextBackColor], [TextBackBlink], [TextFontID], [TextSize], [Log], [LogWriteTo], [Sound], [SoundFile], [SoundRepeat], [String1], [String2], [String3], [String4], [String5], [String6], [String7], [String8], [String9]) VALUES (20, -16777216, False, -3750970, False, 0, 12, False, 0, False, '', 1, 'Sync message', 'Sync Nachricht', '', '', '', '', '', '', '')",
+   "1 <- UPDATE [Message] SET [String1] = 'Tank level LOW (sync)' WHERE [MsgID] = 8",
+   "1 <- INSERT INTO [Alarm] ([AlarmID], [Enable], [EventType], [EventID], [Action], [EventName]) VALUES (5, True, 0, 5, '0 5 1', 'Sync event')",
+   "1 <- INSERT INTO [AlarmEventTag] ([AlarmID], [Enable], [EventID], [TagID], [AlarmState], [UseExpr], [LimitMin], [LimitMax], [ExprString]) VALUES (5, True, 5, 10020, True, False, 0, 4294967295, '0')",
+   "1 <- INSERT INTO [AlarmActionAlarm] ([AlarmID], [ActionID], [Text1], [Text2], [Text3], [Text4], [Text5], [Text6], [Text7], [Text8], [Text9], [Text10], [Text11], [Text12], [Text13], [Text14], [Text15], [Text16], [Text17], [Text18], [Text19], [Text20], [Text21], [Text22], [Text23], [Text24], [Text25], [Text26], [Text27], [Text28], [Text29], [Text30], [Text31], [Text32], [Log], [Confirmation], [AlarmSave], [AlarmSaveTo], [AlarmDisplay], [AlarmTextColor], [AlarmBackColor], [AlarmTextBlink], [AlarmBackBlink]) VALUES (5, 5, 'Sync alarm', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', True, False, False, 0, True, -16777216, -3750970, False, False)"
+  ],
+  "error": null,
+  "tagdb_class": "WindowsForms10.Window.8.app.0.297b065_r50_ad1",
+  "tagdb_buttons": [
+   {
+    "text": "Duplicate Tags",
+    "id": 22614216,
+    "enabled": true
+   },
+   {
+    "text": "Filter",
+    "id": 54658690,
+    "enabled": true
+   },
+   {
+    "text": "Saved Filters",
+    "id": 36903662,
+    "enabled": false
+   },
+   {
+    "text": "Help",
+    "id": 40835990,
+    "enabled": true
+   },
+   {
+    "text": "Cancel",
+    "id": 29956844,
+    "enabled": true
+   },
+   {
+    "text": "OK",
+    "id": 74520824,
+    "enabled": true
+   },
+   {
+    "text": "Replace",
+    "id": 32053922,
+    "enabled": true
+   },
+   {
+    "text": "Export",
+    "id": 37362312,
+    "enabled": true
+   },
+   {
+    "text": "Import",
+    "id": 29759854,
+    "enabled": true
+   },
+   {
+    "text": "Fill Down",
+    "id": 37558850,
+    "enabled": false
+   },
+   {
+    "text": "System Tags",
+    "id": 199886646,
+    "enabled": true
+   },
+   {
+    "text": "Paste",
+    "id": 73533192,
+    "enabled": false
+   },
+   {
+    "text": "Copy",
+    "id": 41228786,
+    "enabled": false
+   },
+   {
+    "text": "Delete",
+    "id": 35592562,
+    "enabled": false
+   },
+   {
+    "text": "Edit",
+    "id": 96999764,
+    "enabled": false
+   },
+   {
+    "text": "Add",
+    "id": 22354886,
+    "enabled": true
+   },
+   {
+    "text": "Unused Tags",
+    "id": 278464658,
+    "enabled": true
+   }
+  ],
+  "answered": [
+   {
+    "step": "startup",
+    "window": "Start a Project : Version 9.03 ",
+    "prompt": "Start a Project",
+    "button": "Cancel",
+    "msaa_name": "Cancel"
+   },
+   {
+    "step": "open",
+    "window": "Open",
+    "prompt": "Open dialog",
+    "button": "&Open",
+    "msaa_name": "Open"
+   },
+   {
+    "step": "tagdb_ok",
+    "window": "Tag Name Database",
+    "prompt": "Tag Name Database",
+    "button": "OK",
+    "msaa_name": "OK"
+   },
+   {
+    "step": "close",
+    "window": "C-more HMI (Ver9.03)",
+    "prompt": "Save changes",
+    "button": "&No",
+    "msaa_name": "No"
+   }
+  ],
+  "dumps": [],
+  "save_prompt": true
+ }
+]
