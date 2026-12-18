@@ -49,7 +49,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from pycmore import (
-    LANGUAGES,
+    LANGUAGE_COUNT,
     Event,
     Message,
     MessageBoxAction,
@@ -109,7 +109,9 @@ def pipeline_messages() -> list[Message]:
 
 
 def _row(screen: str, name: str, prop: str, *texts: str) -> LanguageRow:
-    return LanguageRow(LanguageKey(screen, name, prop), (*texts, *[""] * (LANGUAGES - len(texts))))
+    return LanguageRow(
+        LanguageKey(screen, name, prop), (*texts, *[""] * (LANGUAGE_COUNT - len(texts)))
+    )
 
 
 def _imported_events() -> list[Event]:
@@ -138,7 +140,7 @@ def message_box_rows() -> list[LanguageRow]:
     return rows
 
 
-_NINE = tuple(f"Sprache {n}" for n in range(2, LANGUAGES + 1))
+_NINE = tuple(f"Sprache {n}" for n in range(2, LANGUAGE_COUNT + 1))
 #: The alarm texts that the Language Edit file sets, by event number. Event 31 is a Simple
 #: event and event 101 an All event.
 ALARM_TEXTS: dict[int, tuple[str, ...]] = {
@@ -184,8 +186,8 @@ def _apply(records: list, changes: dict[int, tuple[str, ...]]) -> list:
 
     The Language Edit import replaces all nine texts of each row that it imports.
     """
-    for language in range(1, LANGUAGES + 1):
-        texts = {n: (*row, *[""] * LANGUAGES)[language - 1] for n, row in changes.items()}
+    for language in range(1, LANGUAGE_COUNT + 1):
+        texts = {n: (*row, *[""] * LANGUAGE_COUNT)[language - 1] for n, row in changes.items()}
         records = list(set_language_text(records, language, texts).values())
     return records
 

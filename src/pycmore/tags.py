@@ -17,6 +17,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from ._common import (
+    BYTE_ORDER_MARKS,
     OPT_OUT,
     check_bool,
     check_int,
@@ -142,8 +143,31 @@ MIN_STRING_CHARS = 2
 MAX_STRING_CHARS = 128
 
 
+def lacks_device(tag: Tag) -> bool:
+    """Return whether *tag* has an address but no PLC that the address belongs to.
+
+    Its device is the internal one, or its protocol is 0, the protocol of the internal device.
+    No fixture that C-more wrote holds such a tag.
+    """
+    return bool(tag.address) and (tag.is_internal or tag.protocol_id == 0)
+
+
 def _check_limits(tag: Tag) -> None:
     owner = f"Tag {tag.tag_name!r}"
+    if lacks_device(tag):
+        missing = [
+            name
+            for name, is_missing in (
+                ("device_name", tag.is_internal),
+                ("protocol_id", tag.protocol_id == 0),
+            )
+            if is_missing
+        ]
+        raise ValueError(
+            f"{owner} has the address {tag.address!r} but no {' and no '.join(missing)} of a PLC. "
+            "Pass both, such as device_name='DEV001' and protocol_id=113 for a CLICK. For an "
+            "internal tag, leave the address empty. " + OPT_OUT
+        )
     check_length(owner, "tag_name", tag.tag_name, MAX_TAG_NAME)
     count = tag.data_count
     if tag.data_type == TagDataType.ASCII_STRING and (
@@ -188,7 +212,9 @@ def format_tags_csv(tags: Mapping[str, Tag] | Iterable[Tag], *, check_limits: bo
 
     A tag that C-more refused to import in a round trip is refused: a tag name longer than
     128 characters, and an `Ascii_String` tag whose `data_count` is odd or outside 2 to 128.
-    Pass *check_limits* False to write such a tag anyway.
+    A tag that has an address is refused too if its `device_name` is `<INTERNAL>` or its
+    `protocol_id` is 0, because an internal tag has no address. Pass *check_limits* False to
+    write such a tag anyway.
 
     Raises:
         TypeError: An item is not a `Tag`.
@@ -254,14 +280,21 @@ def read_tags_csv(path: str | Path) -> dict[str, Tag]:
     The file is read as cp1252. A header-only file gives an empty dict. Retentive is 1 or 0.
 
     Raises:
-        ValueError: If the file is not cp1252 text, the header is not C-more's, a row does
-            not have nine cells, a number cell is not a whole number, a line is blank,
+        ValueError: If the file starts with a byte-order mark, the file is not cp1252 text,
+            the header is not C-more's, a row does not have nine cells, a number cell is not
+            a whole number, a line is blank,
             Retentive is not 0 or 1, a DataType is not a `TagDataType`, or two rows have the
             same TagName. The message names the file and, for a row, its line.
     """
     name = Path(path).name
+    data = Path(path).read_bytes()
+    if data.startswith(BYTE_ORDER_MARKS):
+        raise ValueError(
+            f"{name} starts with a byte-order mark, so it is in UTF-8 or UTF-16. C-more's tag CSV "
+            "is in Windows-1252. Save the file in Windows-1252, which some editors call ANSI."
+        )
     try:
-        text = Path(path).read_bytes().decode(CSV_ENCODING)
+        text = data.decode(CSV_ENCODING)
     except UnicodeDecodeError as exc:
         raise ValueError(f"{name} is not cp1252 text: {exc}") from None
     reader = csv.reader(io.StringIO(text, newline=""))

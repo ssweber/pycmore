@@ -9,7 +9,7 @@ same name.
 
 from __future__ import annotations
 
-from pycmore import LANGUAGES, Color
+from pycmore import LANGUAGE_COUNT, Color
 from pycmore.messages import MAX_MESSAGES_PER_OBJECT, Message
 
 _FIRST_FREE = 20
@@ -27,7 +27,7 @@ def build_candidate_messages() -> list[Message]:
     `build_limit_messages` holds the limits that C-more showed in live runs. The largest text
     size and sound repeat count are not known.
     """
-    long_texts = tuple(chr(ord("A") + i) * 200 for i in range(LANGUAGES))
+    long_texts = tuple(chr(ord("A") + i) * 200 for i in range(LANGUAGE_COUNT))
     numeric = (
         '<!<Numeric> (Tag Name="Speed SP", Display Data Type=Signed Decimal, '
         "Justify=Leading Spaces, Use 1000 Separator=TRUE, "
@@ -97,8 +97,8 @@ def build_candidate_messages() -> list[Message]:
             text_color=Color(0, 0, 0, 0),
             back_color=Color(255, 255, 255, 0),
         ),
-        Message(number=26, texts=("x",) + ("",) * (LANGUAGES - 1), text_size=1),
-        Message(number=255, texts=("Last",) + ("",) * (LANGUAGES - 1), text_size=200),
+        Message(number=26, texts=("x",) + ("",) * (LANGUAGE_COUNT - 1), text_size=1),
+        Message(number=255, texts=("Last",) + ("",) * (LANGUAGE_COUNT - 1), text_size=200),
     ]
 
 
@@ -112,7 +112,7 @@ def build_max_messages() -> list[Message]:
     return [
         Message(
             number=_FIRST_FREE + i,
-            texts=(f"Message {_FIRST_FREE + i}",) + ("",) * (LANGUAGES - 1),
+            texts=(f"Message {_FIRST_FREE + i}",) + ("",) * (LANGUAGE_COUNT - 1),
             text_color=Color(i, 255 - i, i // 2),
             back_color=Color(255 - i, i, 128),
             text_blink=bool(i % 2),
@@ -133,11 +133,11 @@ def build_jet_messages() -> list[Message]:
     from tests.tag_candidates import NUMBER_LIKE
 
     early = [
-        Message(40 + i, texts=(text, f"Text {40 + i}") + ("",) * (LANGUAGES - 2))
+        Message(40 + i, texts=(text, f"Text {40 + i}") + ("",) * (LANGUAGE_COUNT - 2))
         for i, text in enumerate(NUMBER_LIKE[:9])
     ]
     late = [
-        Message(49 + i, texts=(f"Text {49 + i}", text) + ("",) * (LANGUAGES - 2))
+        Message(49 + i, texts=(f"Text {49 + i}", text) + ("",) * (LANGUAGE_COUNT - 2))
         for i, text in enumerate(NUMBER_LIKE[:3])
     ]
     return early + late
@@ -152,7 +152,7 @@ def build_limit_messages() -> list[Message]:
     """
 
     def text(number: int, first: str, second: str = "") -> Message:
-        return Message(number, texts=(first, second) + ("",) * (LANGUAGES - 2))
+        return Message(number, texts=(first, second) + ("",) * (LANGUAGE_COUNT - 2))
 
     def numeric(digits: int) -> str:
         return (

@@ -56,7 +56,7 @@ To compare a CLICK-layout file with a C-more-layout export (#16), map the record
 | `Retentive` | `retentive`, always False | `Retentive` |
 | `Initial Value`, `Address Comment` | none | none |
 
-`tags_from_nicknames` skips a record with an empty nickname. It sorts the rest by bank (X, Y, C, T, DS, DD, DF, TXT) and then by address. In the fixture the export keeps the order of the CLICK file. No file shows what C-more does with a file in another order.
+`tags_from_nicknames` skips a record with an empty nickname, and a record with one of CLICK's own system nicknames, such as `_Always_ON` at SC1. It sorts the rest by bank (X, Y, C, T, DS, DD, DF, TXT) and then by address. In the fixture the export keeps the order of the CLICK file. No file shows what C-more does with a file in another order.
 
 ## What the round trips showed
 
@@ -68,7 +68,7 @@ The records cover the first and last address of the X, Y, C, T, DS, DD, DF and T
 
 No file shows these.
 
-- The banks CT, SC, DH, XD, YD, TD, CTD and SD. `tags_from_nicknames` raises `ValueError` for a record with a nickname in one of them, and `click_tag` for an address in one of them.
+- The banks CT, SC, DH, XD, YD, TD, CTD and SD. `tags_from_nicknames` raises `ValueError` for a nickname in one of them, unless it is one of CLICK's system nicknames. `click_tag` raises `ValueError` for any address in one of them.
 - A CLICK row with no nickname. The function skips it. No file shows whether the preset imports it, or with what name.
 - The order of the export when the CLICK file lists the rows in another order than bank, then address.
 - A nickname that CLICK refuses but C-more might accept, such as one longer than 24 characters.

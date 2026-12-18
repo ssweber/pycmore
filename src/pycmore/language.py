@@ -27,7 +27,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, overload
 
-from ._common import FILL, LANGUAGES, MARKER, check_int, check_length, unique_records
+from ._common import FILL, LANGUAGE_COUNT, MARKER, check_int, check_length, unique_records
 from ._common import texts as to_texts
 from ._xls import build_xls, read_text_xls
 from .events import AlarmAction, Event
@@ -57,7 +57,7 @@ _HEADER = [
     "Key1",
     "Key2",
     "Key3",
-    *[f"Language{n}" for n in range(1, LANGUAGES + 1)],
+    *[f"Language{n}" for n in range(1, LANGUAGE_COUNT + 1)],
     "Key4",
 ]
 _KEY4_WIDTH = 10
@@ -178,8 +178,8 @@ def _checked_rows(
                 k = row.key
                 raise ValueError(
                     f"{k.screen} / {k.name} / {k.property} has an empty Language1. After "
-                    "C-more imported an empty Language1 for a screen object, EA-PGM ended at "
-                    "the next Message Database import (go/no-go Q6). Pass "
+                    "C-more imported an empty Language1 for a screen object, it ended at "
+                    "the next Message Database import. Pass "
                     "allow_empty_object_text=True to write it anyway."
                 )
     return unique
@@ -194,7 +194,7 @@ def _rows(rows: Iterable[LanguageRow]) -> list[list[str]]:
     """
     out = [
         list(_HEADER),
-        [MARKER, "", "", *[FILL] * (LANGUAGES + 1)],
+        [MARKER, "", "", *[FILL] * (LANGUAGE_COUNT + 1)],
     ]
     for number, row in enumerate(rows, 1):
         k = row.key
@@ -286,7 +286,7 @@ def read_language_xls(path: str | Path) -> dict[LanguageKey, LanguageRow]:
             raise ValueError(f"{where}: {err}") from err
         if key in result:
             raise ValueError(f"{where} repeats the key {key}.")
-        result[key] = LanguageRow(key, cells[3 : 3 + LANGUAGES])
+        result[key] = LanguageRow(key, cells[3 : 3 + LANGUAGE_COUNT])
     return result
 
 
@@ -367,8 +367,8 @@ def set_language_text(
             Alarm action.
     """
     check_int("set_language_text", "language", language)
-    if not 1 <= language <= LANGUAGES:
-        raise ValueError(f"language is {language}. Pass 1 to {LANGUAGES}.")
+    if not 1 <= language <= LANGUAGE_COUNT:
+        raise ValueError(f"language is {language}. Pass 1 to {LANGUAGE_COUNT}.")
     if not isinstance(records, Mapping):
         records = list(records)
     items = list(records.values()) if isinstance(records, Mapping) else records

@@ -29,7 +29,7 @@ from ._common import (
     BLACK,
     FILL,
     GREY,
-    LANGUAGES,
+    LANGUAGE_COUNT,
     MARKER,
     OPT_OUT,
     check_bool,
@@ -350,7 +350,7 @@ class AlarmAction:
         ValueError: `texts` holds more than nine texts.
     """
 
-    texts: Sequence[str] = ("",) * LANGUAGES
+    texts: Sequence[str] = ("",) * LANGUAGE_COUNT
     enabled: bool = True
     show_in_list: bool = True
     require_confirmation: bool = False
@@ -543,8 +543,8 @@ class MailAction:
     """
 
     address: str = "No.1"
-    titles: Sequence[str] = ("",) * LANGUAGES
-    messages: Sequence[str] = ("",) * LANGUAGES
+    titles: Sequence[str] = ("",) * LANGUAGE_COUNT
+    messages: Sequence[str] = ("",) * LANGUAGE_COUNT
     attachment: str = ""
     enabled: bool = True
 
@@ -651,8 +651,8 @@ class MessageBoxAction:
     """
 
     icon: MessageBoxIcon | str = MessageBoxIcon.INFORMATION
-    titles: Sequence[str] = ("",) * LANGUAGES
-    texts: Sequence[str] = ("",) * LANGUAGES
+    titles: Sequence[str] = ("",) * LANGUAGE_COUNT
+    texts: Sequence[str] = ("",) * LANGUAGE_COUNT
     enabled: bool = True
 
     def __post_init__(self) -> None:
@@ -1094,7 +1094,7 @@ def _parse_event(row: Sequence[str], where: str) -> Event:
                 "trigger, so this column is empty."
             )
     alarm = AlarmAction(
-        texts=row[_FIRST_TEXT : _FIRST_TEXT + LANGUAGES],
+        texts=row[_FIRST_TEXT : _FIRST_TEXT + LANGUAGE_COUNT],
         enabled=_parse_flag(cell["Valid"], "Valid", where),
         show_in_list=_parse_flag(cell["Log"], "Log", where),
         require_confirmation=_parse_flag(cell["Confirmation"], "Confirmation", where),
@@ -1216,7 +1216,7 @@ def _member(attr: str, column: str, kind: type[StrEnum]) -> _Field:
 
 
 def _languages(attr: str, prefix: str) -> _Field:
-    columns = tuple(f"{prefix}{i}" for i in range(1, LANGUAGES + 1))
+    columns = tuple(f"{prefix}{i}" for i in range(1, LANGUAGE_COUNT + 1))
     return _Field(attr, columns, list, lambda cells, where: tuple(cells))
 
 

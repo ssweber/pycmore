@@ -43,7 +43,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, fields
 from typing import Any
 
-from .._common import LANGUAGES
+from .._common import LANGUAGE_COUNT
 from ..colors import Color
 from ..events import (
     AlarmAction,
@@ -55,7 +55,7 @@ from ..events import (
 )
 from ..events import _data_type_for as trigger_type_for
 from ..messages import Message, format_messages_xls
-from ..tags import INTERNAL_DEVICE, Tag, TagDataType, format_tags_csv
+from ..tags import INTERNAL_DEVICE, Tag, TagDataType, format_tags_csv, lacks_device
 from ._jet import Guard, JetDatabase, Param, Statement, Table
 
 #: `Tag.DataType` holds the index of the data type in this tuple.
@@ -67,6 +67,11 @@ FIRST_USER_TAG_ID = 10001
 CLICK_PROTOCOL = 113
 #: `Tag.Bit` and `Tag.Flag` of every tag that C-more's import wrote.
 NO_BIT = 255
+#: The section of the guide for an added event whose number is taken.
+TAKEN_NUMBER_GUIDE = (
+    '"If an event number is already taken" in the guide '
+    "(https://pyrung.com/pycmore/guides/command/#if-an-event-number-is-already-taken)"
+)
 #: The kinds of record that the live commands read and write. Each has a hash of its tables.
 KINDS = ("tags", "messages", "events")
 
@@ -134,7 +139,7 @@ _TAG_COLUMNS = (
     "ArrayStart",
     "ArrayEnd",
 )
-_STRINGS = tuple(f"String{n}" for n in range(1, LANGUAGES + 1))
+_STRINGS = tuple(f"String{n}" for n in range(1, LANGUAGE_COUNT + 1))
 _MESSAGE_COLUMNS = (
     "MsgID",
     "TextForeColor",
@@ -466,7 +471,7 @@ def project_from_tables(tables: dict[str, Table]) -> Project:
         if trigger_row["UseExpr"]:
             skipped["events"][key] = "its trigger uses an expression"
             continue
-        texts = tuple(alarm_row[c] or "" for c in _TEXTS[:LANGUAGES])
+        texts = tuple(alarm_row[c] or "" for c in _TEXTS[:LANGUAGE_COUNT])
         if _has_embedded(texts):
             skipped["events"][key] = "an alarm text holds an embedded value"
             continue
@@ -701,7 +706,8 @@ def _check_text(owner: str, texts: Iterable[str], problems: list[str]) -> None:
 def _check_tags(project: Project, tags: dict[str, Tag], problems: list[str]) -> None:
     """Check *tags*, the tags that a push adds or changes."""
     try:
-        format_tags_csv(tags)
+        # The loop below says in the words of tags.csv what is wrong with the tags left out.
+        format_tags_csv([tag for tag in tags.values() if not lacks_device(tag)])
     except (TypeError, ValueError) as err:
         problems.append(str(err))
     folded: dict[str, str] = {}
@@ -806,9 +812,9 @@ def _check_added_ids(project: Project, numbers: list[int], problems: list[str]) 
         if taken:
             problems.append(
                 f"{owner}: pycmore cannot add events yet, because {column} {taken[0]} is already "
-                f"in {table}. Import one event with C-more's Event Manager, with Overwrite "
-                "Existing Event Manager on. C-more then numbers the rows again. Pull again after "
-                "that."
+                f"in {table}. Follow the steps under {TAKEN_NUMBER_GUIDE}. They import an event "
+                "with Overwrite Existing Event Manager on. Overwrite replaces all actions of that "
+                "event, so do not import it before you read the steps."
             )
 
 
@@ -955,7 +961,7 @@ def _save_to(alarm: AlarmAction, old: AlarmAction | None, stored: int | None) ->
 def _alarm_params(alarm: AlarmAction, save_to: int) -> dict[str, Param]:
     params = {
         column: _p("VarWChar", text)
-        for column, text in zip(_TEXTS[:LANGUAGES], alarm.texts, strict=True)
+        for column, text in zip(_TEXTS[:LANGUAGE_COUNT], alarm.texts, strict=True)
     }
     params.update(
         {
@@ -1145,8 +1151,8 @@ def plan(
                     {
                         "AlarmID": alarm_id,
                         "ActionID": _p("Integer", action_id),
-                        **{c: alarm_params[c] for c in _TEXTS[:LANGUAGES]},
-                        **{c: _p("VarWChar", "") for c in _TEXTS[LANGUAGES:]},
+                        **{c: alarm_params[c] for c in _TEXTS[:LANGUAGE_COUNT]},
+                        **{c: _p("VarWChar", "") for c in _TEXTS[LANGUAGE_COUNT:]},
                         **{c: alarm_params[c] for c in _ALARM_FIELDS},
                     },
                 ),

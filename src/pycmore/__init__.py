@@ -1,6 +1,6 @@
 """pycmore - readers and writers for AutomationDirect C-more HMI import/export files."""
 
-from ._common import LANGUAGES
+from ._common import LANGUAGE_COUNT
 from .click import click_tag, tags_from_nicknames
 from .colors import Color
 from .events import (
@@ -47,7 +47,6 @@ from .language import (
     write_language_xls,
 )
 from .messages import (
-    MAX_MESSAGES_PER_OBJECT,
     Message,
     format_messages_xls,
     read_messages_xls,
@@ -57,8 +56,7 @@ from .tags import Tag, TagDataType, format_tags_csv, read_tags_csv, write_tags_c
 
 __all__: list[str] = [
     "ALARM_SCREEN",
-    "LANGUAGES",
-    "MAX_MESSAGES_PER_OBJECT",
+    "LANGUAGE_COUNT",
     "MESSAGE_BOX_SCREEN",
     "MESSAGE_SCREEN",
     "AlarmAction",

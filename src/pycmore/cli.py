@@ -6,7 +6,7 @@ object instead of text. The exit codes are:
 - 0: The command did what it says.
 - 1: pycmore refused the input or the request, and wrote nothing to the project.
 - 2: The command line is not valid.
-- 3: pycmore found no single EA-PGM 9.03 with a project open, C-more is busy, or `screenshot`
+- 3: pycmore found no single C-more 9.03 with a project open, C-more is busy, or `screenshot`
   could not show a screen or could not put C-more back as it was. `screenshot` also exits with
   3 if you stop it with Ctrl+C.
 - 4: pycmore wrote to the project, or cannot tell whether it did, and a step failed. The
@@ -20,17 +20,20 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import shutil
 import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
 if TYPE_CHECKING:
     from .live._cmore import Shot, StepTimes, Target
+    from .live._edits import Backup
     from .live._jet import JetDatabase
     from .live._project import Change, Plan, Project
     from .live._screens import ScreenTimes
@@ -109,6 +112,11 @@ def _target(env: Env, args: argparse.Namespace, *, need_project: bool = True) ->
         )
     except TargetError as err:
         raise Failure(EXIT_CMORE, "no_target", str(err), err.found) from err
+
+
+def _count(number: int, kind: str) -> str:
+    """Return *number* with the singular or the plural of *kind*, such as "1 tag"."""
+    return f"{number} {KIND_NAMES[kind] if number == 1 else kind}"
 
 
 def _target_json(target: Target) -> dict[str, Any]:
@@ -215,8 +223,8 @@ def _plan_text(plan: Plan) -> list[str]:
     for kind, keys in plan.not_deleted.items():
         if keys:
             lines.append(
-                f"  not deleted (v1): {len(keys)} {kind} in C-more are not in the workspace: "
-                + ", ".join(keys)
+                f"  not deleted: {_count(len(keys), kind)} in C-more "
+                f"{'is' if len(keys) == 1 else 'are'} not in the workspace: " + ", ".join(keys)
             )
     return lines
 
@@ -228,8 +236,7 @@ def _written_text(target: Target, project: Project, plan: Plan) -> list[str]:
     for kind, count in _counts(plan).items():
         for action, verb in (("add", "added"), ("update", "updated")):
             if number := count[action]:
-                noun = KIND_NAMES[kind] if number == 1 else kind
-                parts.append(f"{number} {noun} {verb}")
+                parts.append(f"{_count(number, kind)} {verb}")
     lines = [f"Wrote to {target.project}: {', '.join(parts)}."]
     enabled = [
         c.key
@@ -256,7 +263,7 @@ def cmd_status(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list
     busy = busy_reasons(system, target) if target.project else []
     data = {"target": _target_json(target), "found": found, "hidden": hidden, "busy": busy}
     lines = [
-        f"EA-PGM {_target_json(target)['version']}, pid {target.pid}, window {target.main.hwnd:#x}",
+        f"C-more {_target_json(target)['version']}, pid {target.pid}, window {target.main.hwnd:#x}",
         f"project: {target.project or 'none open'}",
     ]
     if target.project:
@@ -272,7 +279,7 @@ def cmd_list(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
     data = {
         "kind": args.kind,
         args.kind: [_record_json(args.kind, r) for r in records.values()],
-        "not_shown": project.skipped[args.kind],
+        "left_out": project.skipped[args.kind],
     }
     lines = []
     for key, record in records.items():
@@ -286,7 +293,7 @@ def cmd_list(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
             lines.append(f"{key}\t{record.name}\t{trigger.tag_name} {trigger.state}")
     for key, reason in project.skipped[args.kind].items():
         lines.append(f"not shown: {KIND_NAMES[args.kind]} {key}, because {reason}")
-    lines.append(f"{len(records)} {args.kind}")
+    lines.append(_count(len(records), args.kind))
     return data, lines
 
 
@@ -404,44 +411,155 @@ def _other_screens(
         ) from err
     data = {"folder": args.all, "screens": [as_json(s) for s in every]}
     lines = [line for s in every for line in _shot_text(s.shot)]
-    return data, [*lines, f"{len(every)} screens"]
+    return data, [*lines, f"{len(every)} {'screen' if len(every) == 1 else 'screens'}"]
 
 
 def cmd_pull(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    from .live._edits import keep_edits, prune
     from .live._workspace import edited_files, pull
 
     folder = Path(args.dir)
-    edited = edited_files(folder) if folder.exists() else []
+    try:
+        edited = edited_files(folder) if folder.exists() else []
+    except OSError as err:
+        raise Failure(
+            EXIT_REFUSED,
+            "file",
+            f"pycmore could not read the files of {folder}, so it replaced nothing: {err}. Check "
+            "that you may read them and that no program has them open, then pull again.",
+        ) from err
     if edited and not args.force:
         raise Failure(
             EXIT_REFUSED,
             "edited",
             f"{folder} holds edits that pycmore has not pushed: {', '.join(edited)}. Push "
-            "them, or run pull with --force to discard them.",
+            f"them, or run pull with --force to replace them. {_backup_note(folder)}",
         )
     target = _target(env, args)
     project = _read(env, target)
     try:
-        files = pull(folder, target.project or "", project)
+        kept = keep_edits(folder, project, env.now())
     except OSError as err:
         raise Failure(
             EXIT_REFUSED,
-            "file",
-            f"pycmore could not write the workspace {folder}: {err}. Check that the folder "
-            "can be written, then pull again.",
+            "edits_backup",
+            f"pycmore could not back up the files of {folder} before the pull, so it replaced "
+            f"nothing: {err}. Check that its files can be read and that the folder can be "
+            "written, then pull again.",
         ) from err
+    try:
+        files = pull(folder, target.project or "", project)
+    except OSError as err:
+        where = f" The backup of your files is {kept.folder}." if kept else ""
+        raise Failure(
+            EXIT_REFUSED,
+            "file",
+            f"pycmore could not write the workspace {folder}: {err}. Check that the folder can "
+            f"be written and that no program has its files open, then pull again.{where}",
+            data={"edits_backup": _edits_json(kept)},
+        ) from err
+    if kept:
+        prune(folder)
     data = {
         "target": _target_json(target),
         "files": files,
         "counts": {k: len(_records(project, k)) for k in KIND_NAMES},
-        "not_pulled": project.skipped,
+        "left_out": project.skipped,
+        "edits_backup": _edits_json(kept),
     }
     lines = [f"Pulled {target.project} into {folder}:"]
-    lines += [f"  {len(_records(project, k))} {k}" for k in KIND_NAMES]
+    lines += [f"  {_count(len(_records(project, k)), k)}" for k in KIND_NAMES]
     for kind, skipped in project.skipped.items():
         for key, reason in skipped.items():
             lines.append(f"  not pulled: {KIND_NAMES[kind]} {key}, because {reason}")
-    return data, lines
+    return data, lines + _edits_text(folder, kept)
+
+
+def _edits_json(kept: Backup | None) -> dict[str, Any] | None:
+    if kept is None:
+        return None
+    return {
+        "name": kept.name,
+        "folder": str(kept.folder),
+        "records": kept.records,
+        "unreadable": kept.unreadable,
+    }
+
+
+def _edits_text(folder: Path, kept: Backup | None) -> list[str]:
+    """Return the lines about *kept*, the backup of the workspace files that a command made."""
+    if kept is None:
+        return []
+    lines = [f"Backup of the files that pycmore replaced: {kept.folder}"]
+    if kept.records:
+        lines.append("The workspace no longer holds these records as they are in the backup:")
+    for kind, keys in kept.records.items():
+        lines += [f"  {KIND_NAMES[kind]} {key}" for key in keys]
+    for name in kept.unreadable:
+        lines.append(f"pycmore could not read {name}, so check it in the backup.")
+    return [*lines, f"To put the files back, run pycmore restore {folder} {kept.name}."]
+
+
+def _backup_note(folder: Path) -> str:
+    """Return the sentences that say what `pull --force` keeps of the workspace *folder*."""
+    from .live._edits import EDITS_FOLDER
+
+    return (
+        "If the files hold a record that the project does not, pull first copies them to "
+        f"{folder / EDITS_FOLDER}. pycmore restore puts them back."
+    )
+
+
+def cmd_restore(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    from .live._edits import NoBackupError, RestoreError, backups, restore
+
+    folder = Path(args.dir)
+    try:
+        if args.time == "list":
+            found = backups(folder)
+            listed = [
+                {"name": b.name, "time": b.time.isoformat(), "folder": str(b.folder)} for b in found
+            ]
+            lines = [f"{b.name}  (taken {b.time:%Y-%m-%d %H:%M:%S})" for b in found]
+            return {"backups": listed}, lines or [f"{folder} has no backup of its files yet."]
+        result = restore(folder, args.time, env.now())
+    except NoBackupError as err:
+        raise Failure(EXIT_REFUSED, "no_backup", str(err)) from err
+    except RestoreError as err:
+        first = (
+            f" Before that, it backed up the files of {folder} to {err.kept.folder}."
+            if err.kept
+            else ""
+        )
+        raise Failure(
+            EXIT_REFUSED,
+            "file",
+            f"pycmore could not restore the files of {folder}: {err}.{first} Check that the "
+            "folder can be written and that no program has its files open, then run pycmore "
+            f"restore {folder} {err.chosen.name}.",
+            data={"edits_backup": _edits_json(err.kept)},
+        ) from err
+    except OSError as err:
+        raise Failure(
+            EXIT_REFUSED,
+            "file",
+            f"pycmore could not read the backups of {folder}: {err}. Check that you may read the "
+            "folder, then run restore again.",
+        ) from err
+    data = {
+        "restored": result.backup.name,
+        "folder": str(result.backup.folder),
+        "files": result.files,
+        "edits_backup": _edits_json(result.kept),
+    }
+    if not result.files:
+        return data, [f"{folder} holds the files of the backup {result.backup.name} already."]
+    return data, [
+        f"Restored {', '.join(result.files)} in {folder} from the backup {result.backup.name}.",
+        *_edits_text(folder, result.kept),
+        f"Run pycmore diff {folder} before you push. The files hold old values, so a push would "
+        "also undo what somebody has changed in C-more since then.",
+    ]
 
 
 def _prepare(
@@ -493,30 +611,99 @@ def cmd_diff(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
         "changes": _changes_json(result.changes),
         "not_deleted": result.not_deleted,
         "changed_in_cmore": changed,
+        "push_refusal": None,
     }
     lines = _plan_text(result)
+    refusal = None
     if changed:
-        lines.append(
+        refusal = (
+            "changed_since_pull",
             f"C-more's {', '.join(changed)} changed since the pull, so push will refuse. Run "
-            f"pycmore pull {args.dir} --force to start again from the project."
+            f"pycmore pull {args.dir} --force to start again from the project, then make the edits "
+            f"again. {_backup_note(Path(args.dir))}",
         )
+    elif result.changes:
+        try:
+            _check_backup_path(_backup_path(env, args, target))
+        except OSError as err:
+            refusal = (
+                "backup",
+                f"push will refuse, because it cannot back up {target.database}: {err}. Check "
+                "the backup folder.",
+            )
+    if refusal:
+        data["push_refusal"] = {"code": refusal[0], "message": refusal[1]}
+        lines.append(refusal[1])
     return data, lines
 
 
-def _backup(env: Env, target: Target, workspace: Path, backup_dir: str | None) -> Path:
-    """Copy `EA_.mdb` to *backup_dir*, or to the workspace's `.pycmore/backups`, and return
-    the copy's path.
+def _backup_folder(args: argparse.Namespace) -> Path:
+    """Return the folder for the backup: `--backup-dir`, or the workspace's
+    `.pycmore/backups`.
 
     The backup does not go beside `EA_.mdb`. That folder belongs to C-more, and no run has
     checked which of its files C-more's Save Project packs into the project.
     """
+    chosen = getattr(args, "backup_dir", None)
+    return Path(chosen) if chosen else Path(args.dir) / ".pycmore" / "backups"
+
+
+def _backup_path(env: Env, args: argparse.Namespace, target: Target) -> Path:
     stamp = env.now().strftime("%Y%m%d-%H%M%S")
-    folder = Path(backup_dir) if backup_dir else workspace / ".pycmore" / "backups"
-    folder.mkdir(parents=True, exist_ok=True)
-    stem = Path(target.project or "project").stem
-    path = folder / f"{stem}-EA_-{stamp}.mdb"
+    return _backup_folder(args) / f"{Path(target.project or 'project').stem}-EA_-{stamp}.mdb"
+
+
+def _long_paths() -> bool:
+    """Return whether this process may use paths of 260 characters and more."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+
+    enabled = ctypes.WinDLL("ntdll").RtlAreLongPathsEnabled
+    enabled.restype = ctypes.c_ubyte
+    return bool(enabled())
+
+
+def _check_backup_path(path: Path) -> None:
+    """Raise OSError if pycmore can tell that the file *path* cannot be written. Create
+    nothing."""
+    full = Path(os.path.abspath(path))
+    if len(str(full)) > 259 and not str(full).startswith("\\\\?\\") and not _long_paths():
+        raise OSError(f"the path {full} has {len(str(full))} characters, and Windows allows 259")
+    missing = []
+    for folder in full.parents:
+        if folder.is_dir():
+            break
+        if os.path.lexists(folder):
+            raise NotADirectoryError(f"{folder} is not a folder")
+        missing.append(folder.name)
+    else:
+        raise FileNotFoundError(f"{full.anchor} does not exist")
+    for name in missing:
+        # A lookup in a folder that exists makes the file system check the name.
+        try:
+            (folder / name).lstat()
+        except FileNotFoundError as err:
+            if getattr(err, "winerror", None) not in (None, 2):
+                raise OSError(f"Windows does not allow the folder name {name!r}") from err
+
+
+def _backup(env: Env, args: argparse.Namespace, target: Target) -> Path:
+    """Copy `EA_.mdb` to the backup folder and return the copy's path. With `--dry-run`, only
+    check that the copy is possible, as far as pycmore can tell without writing."""
+    path = _backup_path(env, args, target)
+    _check_backup_path(path)
     if path.exists():
-        raise Failure(EXIT_REFUSED, "backup_exists", f"The backup {path} exists already.")
+        raise Failure(
+            EXIT_REFUSED,
+            "backup_exists",
+            f"The backup {path} exists already, so pycmore wrote nothing. Wait a second, then "
+            "push again.",
+        )
+    if args.dry_run:
+        with target.database.open("rb"):
+            return path
+    path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(target.database, path)
     return path
 
@@ -524,11 +711,7 @@ def _backup(env: Env, target: Target, workspace: Path, backup_dir: str | None) -
 def cmd_push(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     from .live._jet import JetError
 
-    if args.dry_run:
-        return cmd_diff(env, args)
     target, project, result, changed = _prepare(env, args, idle=True)
-    if changed:
-        raise _changed_since_pull(args, changed)
     data: dict[str, Any] = {
         "target": _target_json(target),
         "counts": _counts(result),
@@ -536,10 +719,12 @@ def cmd_push(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
         "not_deleted": result.not_deleted,
         "written": False,
     }
+    if changed:
+        raise _changed_since_pull(args, changed, data)
     if not result.changes:
         return data, ["Nothing to push: the project holds every record of the workspace."]
     try:
-        backup = _backup(env, target, Path(args.dir), args.backup_dir)
+        backup = _backup(env, args, target)
     except OSError as err:
         raise Failure(
             EXIT_REFUSED,
@@ -548,9 +733,11 @@ def cmd_push(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
             "the backup folder, then push again.",
             data=data,
         ) from err
-    data["backup"] = str(backup)
     # C-more may have opened a dialog during the read and the backup.
     _require_idle(env, target)
+    if args.dry_run:
+        return data, [*_plan_text(result), "This was a dry run, so pycmore wrote nothing."]
+    data["backup"] = str(backup)
     database = env.open_database(target.database)
     try:
         # The guards run the queries of the read in the write's transaction. The write
@@ -610,7 +797,8 @@ def _changed_since_pull(
         EXIT_REFUSED,
         "changed_since_pull",
         f"{what} changed since the pull, so pycmore wrote nothing. Run pycmore pull "
-        f"{args.dir} --force to start again from the project, then make the edits again.",
+        f"{args.dir} --force to start again from the project, then make the edits again. "
+        f"{_backup_note(Path(args.dir))}",
         data={**(data or {}), "changed_in_cmore": changed},
     )
 
@@ -644,7 +832,8 @@ def _after_write(
         )
     # The snapshot follows the write, so that a failed step below does not make the next
     # push refuse.
-    write_base(Path(args.dir), target.project or "", after, file_hashes(Path(args.dir)))
+    folder = Path(args.dir)
+    write_base(folder, target.project or "", after, file_hashes(folder))
     try:
         step = mark_changed(env.get_system(), target, env.step_times)
     except StepError as err:
@@ -658,7 +847,7 @@ def _after_write(
         ) from err
     data["tag_name_database"] = {"dialog": step.dialog, "seconds": step.seconds}
     final = _read(env, target)
-    write_base(Path(args.dir), target.project or "", final, file_hashes(Path(args.dir)))
+    write_base(folder, target.project or "", final, file_hashes(folder))
     data["reminder"] = SAVE_REMINDER
     return [
         f"Backup of EA_.mdb: {backup}",
@@ -681,7 +870,8 @@ def cmd_add_nicknames(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any
             EXIT_REFUSED, "workspace", "The workspace is not valid.", err.problems
         ) from err
     try:
-        result = merge(records, base, read_nicknames(Path(args.csv)), args.device)
+        nicknames = read_nicknames(Path(args.csv))
+        result = merge(records, base, nicknames.records, args.device)
     except NicknamesError as err:
         raise Failure(EXIT_REFUSED, err.code, str(err), err.details) from err
     path = folder / TAGS_FILE
@@ -698,6 +888,7 @@ def cmd_add_nicknames(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any
         "update": sum(c.action == "update" for c in result.changes),
         "unchanged": result.unchanged,
         "skipped": len(result.skipped),
+        "system": nicknames.system,
     }
     data = {
         "device": result.device,
@@ -710,6 +901,9 @@ def cmd_add_nicknames(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any
         f"tags: {counts['add']} to add, {counts['update']} to update, "
         f"{counts['unchanged']} unchanged, {counts['skipped']} skipped (device {result.device})"
     ]
+    if nicknames.system:
+        names = "nickname" if nicknames.system == 1 else "nicknames"
+        lines.append(f"left out: {nicknames.system} system {names} of CLICK")
     lines += _change_lines(result.changes)
     for s in result.skipped:
         # Quotes show the spaces at the ends of a name.
@@ -730,8 +924,10 @@ def cmd_add_nicknames(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any
 def _common_options(**kwargs: Any) -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False, **kwargs)
     common.add_argument("--json", action="store_true", help="print one JSON object")
-    common.add_argument("--hwnd", type=lambda s: int(s, 0), help="EA-PGM's main window")
-    common.add_argument("--pid", type=int, help="EA-PGM's process id")
+    common.add_argument(
+        "--hwnd", type=lambda s: int(s, 0), help="the handle of C-more's main window"
+    )
+    common.add_argument("--pid", type=int, help="the process id of C-more (EA-PGM.exe)")
     return common
 
 
@@ -745,8 +941,9 @@ def _parser() -> argparse.ArgumentParser:
         description="Read, and change, the C-more project that is open on this computer.",
         parents=[_common_options()],
     )
+    parser.add_argument("--version", action="version", version=f"pycmore {version('pycmore')}")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("status", parents=[common], help="show which EA-PGM and project")
+    commands.add_parser("status", parents=[common], help="show which C-more and project")
     p = commands.add_parser("list", parents=[common], help="list tags, messages or events")
     p.add_argument("kind", choices=list(KIND_NAMES))
     p = commands.add_parser("get", parents=[common], help="show one tag, message or event")
@@ -763,12 +960,29 @@ def _parser() -> argparse.ArgumentParser:
     )
     p = commands.add_parser("pull", parents=[common], help="write the project to a workspace")
     p.add_argument("dir")
-    p.add_argument("--force", action="store_true", help="discard edits in the workspace")
+    p.add_argument(
+        "--force",
+        action="store_true",
+        help="replace files that hold edits, which restore can put back",
+    )
+    p = commands.add_parser(
+        "restore", parents=[common], help="put back workspace files that pull or restore replaced"
+    )
+    p.add_argument("dir")
+    p.add_argument(
+        "time",
+        nargs="?",
+        help="the name of a backup, or list to show the names (default: the newest backup)",
+    )
     p = commands.add_parser("diff", parents=[common], help="show what push would change")
     p.add_argument("dir")
     p = commands.add_parser("push", parents=[common], help="write the workspace to the project")
     p.add_argument("dir")
-    p.add_argument("--dry-run", action="store_true", help="show the changes, as diff does")
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="check the push and show the changes, but write nothing",
+    )
     p.add_argument(
         "--backup-dir", help="folder for the backup of EA_.mdb (default: DIR/.pycmore/backups)"
     )
@@ -790,6 +1004,7 @@ COMMANDS = {
     "get": cmd_get,
     "screenshot": cmd_screenshot,
     "pull": cmd_pull,
+    "restore": cmd_restore,
     "diff": cmd_diff,
     "push": cmd_push,
     "add-nicknames": cmd_add_nicknames,
@@ -817,6 +1032,9 @@ def main(argv: Sequence[str] | None = None, env: Env | None = None) -> int:
             **failure.data,
         }
         lines = [failure.message] + [f"  {d}" for d in failure.details]
+    if args.command == "push":
+        # A refusal before the write sets no value.
+        result.setdefault("written", False)
     result["exit_code"] = code
     if args.json:
         env.out.write(json.dumps(result, ensure_ascii=True, indent=2) + "\n")

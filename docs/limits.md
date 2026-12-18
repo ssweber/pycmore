@@ -72,7 +72,7 @@ Do not make the copy with C-more's Save Project As. C-more then has the copy ope
 
 ### After a push that you do not want
 
-First copy `tags.csv`, `messages.json` and `events.json` from the workspace to another folder. After a push, pycmore no longer counts your changes as edits. The next `pull` replaces the files without asking for `--force`. The same is true if C-more crashes before you save the project.
+First copy `tags.csv`, `messages.json` and `events.json` from the workspace to another folder. After a push, pycmore no longer counts your changes as edits. The next `pull` replaces the files without asking for `--force`. The same is true if C-more crashes before you save the project. If the files hold a record that the project does not hold with the same values, `pull` [backs them up](guides/command.md#backups-of-your-edits) first. `pycmore restore` puts back only those three files. It does not undo a push.
 
 Then choose a way back:
 

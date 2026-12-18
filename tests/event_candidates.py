@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from pycmore import LANGUAGES, AlarmAction, Color, Event, TagTrigger
+from pycmore import LANGUAGE_COUNT, AlarmAction, Color, Event, TagTrigger
 
 
 def build_candidate_events() -> list[Event]:
@@ -25,7 +25,7 @@ def build_candidate_events() -> list[Event]:
     range values and the state values are open. `event_all_candidates` holds a decimal range
     on a Floating PT 32 tag.
     """
-    long_texts = tuple(chr(ord("A") + i) * 64 for i in range(LANGUAGES))
+    long_texts = tuple(chr(ord("A") + i) * 64 for i in range(LANGUAGE_COUNT))
     return [
         Event(
             number=1,
@@ -79,7 +79,7 @@ def build_candidate_events() -> list[Event]:
             number=999,
             name="Last",
             trigger=TagTrigger('Bit "Q"', "D", "ON", 0, 4294967295),
-            actions=[AlarmAction(texts=("x",) + ("",) * (LANGUAGES - 1))],
+            actions=[AlarmAction(texts=("x",) + ("",) * (LANGUAGE_COUNT - 1))],
         ),
     ]
 
@@ -89,7 +89,7 @@ def _probe(number: int, name: str, tag: str = 'Bit "Q"') -> Event:
         number=number,
         name=name,
         trigger=TagTrigger(tag, "D", "ON"),
-        actions=[AlarmAction(texts=(f"Probe {number}",) + ("",) * (LANGUAGES - 1))],
+        actions=[AlarmAction(texts=(f"Probe {number}",) + ("",) * (LANGUAGE_COUNT - 1))],
     )
 
 

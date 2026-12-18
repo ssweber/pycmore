@@ -267,7 +267,7 @@ def test_format_rejects_a_line_break(text: str) -> None:
     with pytest.raises(ValueError, match="line break"):
         format_tags_csv([Tag(text, "Discrete")])
     with pytest.raises(ValueError, match="line break"):
-        format_tags_csv([Tag("T", "Discrete", address=text)])
+        format_tags_csv([Tag("T", "Discrete", text, "DEV001", 113)])
 
 
 def test_read_says_when_a_line_is_blank(tmp_path: Path) -> None:

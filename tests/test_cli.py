@@ -7,8 +7,10 @@ import io
 import json
 import re
 import struct
+import sys
 import zlib
 from datetime import datetime
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -315,6 +317,8 @@ def test_plan_refuses_an_added_event_whose_number_is_taken(
     p = project(db)
     with pytest.raises(PlanError, match=problem) as error:
         plan(p, (), (), [alarm_event(n) for n in added])
+    assert "guides/command/#if-an-event-number-is-already-taken" in str(error.value)
+    assert "Overwrite replaces all actions of that event" in str(error.value)
     assert len(error.value.problems) == 1
     # An update keeps its ids, so it needs no free number.
     renamed = Event(1, "Renamed", p.events[1].trigger, p.events[1].actions)
@@ -695,7 +699,7 @@ class TwoMainWindows(FakeSystem):
 
 def test_select_target_refuses_to_choose_between_two_main_windows(tmp_path: Path) -> None:
     system = TwoMainWindows(tmp_path)
-    with pytest.raises(TargetError, match="More than one EA-PGM runs") as error:
+    with pytest.raises(TargetError, match="More than one C-more runs") as error:
         select_target(system)
     assert len(error.value.found) == 2
     assert select_target(system, hwnd=MAIN.hwnd).pid == 42
@@ -705,7 +709,7 @@ def test_select_target_refuses_to_choose_between_two_main_windows(tmp_path: Path
 def test_select_target_ignores_an_ea_pgm_without_a_main_window(tmp_path: Path) -> None:
     system = FakeSystem(tmp_path, pids=(43, 42))
     assert select_target(system).pid == 42
-    with pytest.raises(TargetError, match="Found 0 EA-PGM main windows with pid 43"):
+    with pytest.raises(TargetError, match="Found 0 C-more main windows with pid 43"):
         select_target(system, pid=43)
 
 
@@ -718,8 +722,8 @@ def test_busy_reasons_name_each_reason(tmp_path: Path) -> None:
     target.lock_file.write_bytes(b"")
     reasons = busy_reasons(system, target)
     assert reasons == [
-        "EA-PGM's main window is disabled, so a dialog is probably open.",
-        "EA-PGM shows the window 'Tag Name Database' (WindowsForms10.Window.8.app.0.1).",
+        "C-more's main window is disabled, so a dialog is probably open.",
+        "C-more shows the window 'Tag Name Database' (WindowsForms10.Window.8.app.0.1).",
         "EA_.ldb exists, so a program has the database open.",
         "The process with pid 77 holds EA_.mdb open.",
     ]
@@ -784,7 +788,7 @@ def test_mark_changed_posts_nothing_while_c_more_is_busy(tmp_path: Path) -> None
     system.extra = [Window(0x5000, "#32770", "Error", MAIN.hwnd, True)]
     with pytest.raises(StepError, match="busy after the write") as error:
         mark_changed(system, target, FAST)
-    assert error.value.windows == ["EA-PGM shows the window 'Error' (#32770)."]
+    assert error.value.windows == ["C-more shows the window 'Error' (#32770)."]
     assert (system.posted, system.clicked) == ([], [])
 
 
@@ -964,7 +968,7 @@ def test_list_and_get_show_records_and_say_why_one_is_not_shown(run: Run) -> Non
     code, result = run("list", "events")
     assert code == EXIT_OK
     assert [e["number"] for e in result["events"]] == [1, 2, 3]
-    assert result["not_shown"] == {"4": "its actions are Alarm and Sound, not one Alarm"}
+    assert result["left_out"] == {"4": "its actions are Alarm and Sound, not one Alarm"}
     code, result = run("get", "tag", "Speed SP")
     assert (code, result["record"]["address"]) == (EXIT_OK, "DS7")
     code, result = run("get", "message", "12")
@@ -1010,13 +1014,173 @@ def test_push_writes_backs_up_reads_back_and_marks_the_project_changed(run: Run)
     assert len(run.db.writes) == 1
 
 
-def test_push_dry_run_is_diff(run: Run) -> None:
+def test_push_dry_run_shows_the_changes_and_writes_nothing(run: Run) -> None:
     run("pull", str(run.workspace))
     run.edit(tags=SYNC_TAGS[:1])
     code, result = run("push", str(run.workspace), "--dry-run")
     assert code == EXIT_OK
     assert [c["key"] for c in result["changes"]] == ["Sync Bit"]
+    assert result["written"] is False
     assert run.db.writes == [] and run.system.posted == []
+    assert not (run.workspace / ".pycmore" / "backups").exists()
+
+
+def _busy(run: Run) -> None:
+    run.system.extra = [DIALOG]
+
+
+def _changed_in_cmore(run: Run) -> None:
+    run.db.tables["Message"][0]["String1"] = "changed in C-more"
+
+
+def _invalid(run: Run) -> None:
+    run.edit(tags=[Tag("Bad", "Discrete", "C9999", "DEV001", 113)])
+
+
+def _other_project(run: Run) -> None:
+    base = run.workspace / ".pycmore" / "base.json"
+    data = json.loads(base.read_text(encoding="utf-8"))
+    base.write_text(json.dumps({**data, "project": "other.cmpv"}), encoding="utf-8")
+
+
+def _unreadable(run: Run) -> None:
+    (run.workspace / "events.json").write_text("{", encoding="utf-8")
+
+
+def _backup_folder_is_a_file(run: Run) -> None:
+    (run.workspace / ".pycmore" / "backups").write_text("x", encoding="utf-8")
+
+
+def _backup_exists(run: Run) -> None:
+    backups = run.workspace / ".pycmore" / "backups"
+    backups.mkdir()
+    (backups / "plant-EA_-20261217-093000.mdb").write_bytes(b"x")
+
+
+@pytest.mark.parametrize(
+    ("spoil", "exit_code", "error"),
+    [
+        (_busy, EXIT_CMORE, "busy"),
+        (_changed_in_cmore, EXIT_REFUSED, "changed_since_pull"),
+        (_invalid, EXIT_REFUSED, "invalid"),
+        (_other_project, EXIT_REFUSED, "other_project"),
+        (_unreadable, EXIT_REFUSED, "workspace"),
+        (_backup_folder_is_a_file, EXIT_REFUSED, "backup"),
+        (_backup_exists, EXIT_REFUSED, "backup_exists"),
+    ],
+)
+def test_push_dry_run_fails_as_the_push_would(run: Run, spoil, exit_code, error) -> None:
+    run("pull", str(run.workspace))
+    run.edit(tags=SYNC_TAGS[:1])
+    spoil(run)
+    files = {p: p.read_bytes() for p in run.workspace.rglob("*") if p.is_file()}
+    for options in (["--dry-run"], []):
+        code, result = run("push", str(run.workspace), *options)
+        assert (code, result["error"]["code"]) == (exit_code, error), options
+        assert result["written"] is False
+        assert run.db.writes == [] and run.system.posted == []
+        assert {p: p.read_bytes() for p in run.workspace.rglob("*") if p.is_file()} == files
+
+
+def test_push_dry_run_refuses_a_backup_dir_on_a_missing_path(run: Run) -> None:
+    run("pull", str(run.workspace))
+    run.edit(tags=SYNC_TAGS[:1])
+    blocker = run.workspace / "file"
+    blocker.write_text("x", encoding="utf-8")
+    code, result = run(
+        "push", str(run.workspace), "--dry-run", "--backup-dir", str(blocker / "backups")
+    )
+    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "backup")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the rules of Windows for file names")
+@pytest.mark.parametrize("name", ["a<b", "a|b/c", "a:b", "x" * 256, "new/a?b"])
+def test_push_dry_run_refuses_a_backup_dir_that_windows_does_not_allow(
+    run: Run, tmp_path: Path, name: str
+) -> None:
+    run("pull", str(run.workspace))
+    run.edit(tags=SYNC_TAGS[:1])
+    folder = tmp_path / "bak"
+    for options in (["--dry-run"], []):
+        code, result = run("push", str(run.workspace), *options, "--backup-dir", str(folder / name))
+        assert (code, result["error"]["code"]) == (EXIT_REFUSED, "backup"), options
+    assert run.db.writes == [] and not folder.exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the rules of Windows for file names")
+@pytest.mark.parametrize("allowed", [False, True])
+def test_push_dry_run_checks_the_length_of_the_backup_path(
+    run: Run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, allowed: bool
+) -> None:
+    run("pull", str(run.workspace))
+    run.edit(tags=SYNC_TAGS[:1])
+    monkeypatch.setattr(cli, "_long_paths", lambda: allowed)
+    folder = tmp_path / ("x" * 100) / ("y" * 100) / ("z" * 100)
+    code, _ = run("push", str(run.workspace), "--dry-run", "--backup-dir", str(folder))
+    assert code == (EXIT_OK if allowed else EXIT_REFUSED)
+
+
+@pytest.mark.parametrize(
+    ("spoil", "error", "text"),
+    [
+        (_changed_in_cmore, "changed_since_pull", "C-more's messages changed since the pull, so"),
+        (_backup_folder_is_a_file, "backup", "push will refuse, because it cannot back up"),
+    ],
+)
+def test_diff_says_that_push_would_refuse(run: Run, spoil, error, text) -> None:
+    ws = str(run.workspace)
+    run("pull", ws)
+    run.edit(tags=SYNC_TAGS[:1])
+    assert run("diff", ws)[1]["push_refusal"] is None
+    spoil(run)
+    code, result = run("diff", ws)
+    assert (code, result["push_refusal"]["code"]) == (EXIT_OK, error)
+    assert text in result["push_refusal"]["message"]
+    assert run.text("diff", ws)[-1] == result["push_refusal"]["message"]
+
+
+@pytest.mark.parametrize("name", ["messages.json", "events.json"])
+def test_a_json_file_with_a_byte_order_mark_is_refused(run: Run, name: str) -> None:
+    run("pull", str(run.workspace))
+    path = run.workspace / name
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    code, result = run("diff", str(run.workspace))
+    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "workspace")
+    assert result["error"]["details"] == [
+        f"{name} starts with a byte-order mark. Save it in UTF-8 without one."
+    ]
+
+
+def test_a_json_file_that_is_not_utf8_is_refused(run: Run) -> None:
+    run("pull", str(run.workspace))
+    (run.workspace / "messages.json").write_bytes("Füll".encode("cp1252"))
+    code, result = run("diff", str(run.workspace))
+    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "workspace")
+    assert "messages.json is not UTF-8 text" in result["error"]["details"][0]
+
+
+def test_a_tags_csv_in_utf8_with_a_byte_order_mark_is_refused(run: Run) -> None:
+    run("pull", str(run.workspace))
+    path = run.workspace / "tags.csv"
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    code, result = run("diff", str(run.workspace))
+    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "workspace")
+    assert "Save the file in Windows-1252" in result["error"]["details"][0]
+
+
+def test_counts_use_the_singular_for_one(run: Run) -> None:
+    run.db.tables["Message"] = run.db.tables["Message"][:1]
+    assert "  1 message" in run.text("pull", str(run.workspace))
+    assert run.text("list", "messages")[-1] == "1 message"
+    run.db.tables["Tag"].append(_tag(10040, 1, "Added In C-more", 0))
+    assert "  not deleted: 1 tag in C-more is not in the workspace: Added In C-more" in run.text(
+        "diff", str(run.workspace)
+    )
+
+
+def test_version_prints_the_version(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--version"]) == EXIT_OK
+    assert capsys.readouterr().out == f"pycmore {version('pycmore')}\n"
 
 
 def test_diff_and_dry_run_list_the_changes_and_push_prints_a_summary(run: Run) -> None:
@@ -1050,7 +1214,10 @@ def test_diff_and_dry_run_list_the_changes_and_push_prints_a_summary(run: Run) -
         '      texts: ["Tank level low", "Füllstand niedrig"] -> '
         '["Tank level LOW", "Füllstand niedrig"]'
     ) in diff
-    assert run.text("push", ws, "--dry-run") == diff
+    assert run.text("push", ws, "--dry-run") == [
+        *diff,
+        "This was a dry run, so pycmore wrote nothing.",
+    ]
     backup = run.workspace / ".pycmore" / "backups" / "plant-EA_-20261217-093000.mdb"
     assert run.text("push", ws) == [
         "Wrote to plant.cmpv: 2 tags added, 1 message updated, 1 event added, 1 event updated.",
@@ -1273,7 +1440,7 @@ def test_pull_leaves_out_a_tag_that_a_tag_csv_cannot_hold(run: Run) -> None:
     run.db.tables["Tag"].append(_tag(10040, 1, "Pump \u2713", 0))
     code, result = run("pull", str(run.workspace))
     assert code == EXIT_OK, result
-    assert "cp1252" in result["not_pulled"]["tags"]["Pump \u2713"]
+    assert "cp1252" in result["left_out"]["tags"]["Pump \u2713"]
     assert "Pump" not in (run.workspace / "tags.csv").read_text(encoding="cp1252")
 
 

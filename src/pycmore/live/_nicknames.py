@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..click import tags_from_nicknames
+from ..click import is_system_nickname, tags_from_nicknames
 from ..events import TagTrigger
 from ..tags import Tag, TagDataType, format_tags_csv
 from ._project import CLICK_BANKS, CLICK_PROTOCOL, Change, check_address, field_changes
@@ -65,6 +65,15 @@ class Skipped:
     code: str
     reason: str
     tags: tuple[str, ...] = ()
+
+
+@dataclass
+class Nicknames:
+    """The nicknames of a CSV. `system` is the number of CLICK's own system nicknames, which
+    `records` leaves out."""
+
+    records: list[AddressRecord]
+    system: int = 0
 
 
 @dataclass
@@ -142,10 +151,11 @@ def _check_rows(path: Path) -> None:
         )
 
 
-def read_nicknames(path: Path) -> list[AddressRecord]:
+def read_nicknames(path: Path) -> Nicknames:
     """Return the records of the CLICK nickname CSV *path* that have a nickname.
 
-    A nickname that holds only spaces counts as one. `merge` skips it with a reason.
+    CLICK's own system nicknames are only counted. A nickname that holds only spaces stays in
+    the records. `merge` skips it with a reason.
 
     Raises:
         NicknamesError: pyclickplc is not installed, the file cannot be read, it is not a
@@ -161,7 +171,7 @@ def read_nicknames(path: Path) -> list[AddressRecord]:
             'pip install "pycmore[click]"',
         ) from err
     try:
-        records = [r for r in read_csv(path).values() if r.nickname]
+        named = [r for r in read_csv(path).values() if r.nickname]
         _check_rows(path)
     except OSError as err:
         raise NicknamesError(
@@ -171,6 +181,7 @@ def read_nicknames(path: Path) -> list[AddressRecord]:
         raise
     except ValueError as err:
         raise NicknamesError("csv", f"{path} is not a valid CLICK nickname CSV: {err}") from err
+    records = [r for r in named if not is_system_nickname(r)]
     counts = Counter(r.nickname for r in records if r.nickname.strip())
     repeated = [
         f"{name!r}: " + ", ".join(r.display_address for r in records if r.nickname == name)
@@ -184,7 +195,7 @@ def read_nicknames(path: Path) -> list[AddressRecord]:
             "in CLICK, then export the file again.",
             repeated,
         )
-    return records
+    return Nicknames(records, len(named) - len(records))
 
 
 def choose_device(tags: list[Tag], devices: dict[str, int], name: str | None) -> str:
@@ -290,7 +301,8 @@ def merge(
 ) -> Merge:
     """Return the tags of the workspace *records* with *nicknames* added.
 
-    *nicknames* is what `read_nicknames` returned, and *base* is the workspace's snapshot.
+    *nicknames* holds the records that `read_nicknames` returned, and *base* is the
+    workspace's snapshot.
     `choose_device` says how *device* None is resolved. A nickname that the workspace has at
     another address updates the tag's address. A nickname at the address of a tag with another
     name is skipped. It is probably a rename if *nicknames* does not hold the other name.

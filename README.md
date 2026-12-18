@@ -39,8 +39,8 @@ Save your project in C-more and copy its `.cmpv` file in File Explorer, because 
 > pycmore pull plant
 Pulled plant.cmpv into plant:
   4 tags
-  1 messages
-  1 events
+  1 message
+  1 event
 ```
 
 Edit `plant/tags.csv`, `plant/messages.json` or `plant/events.json`. Keep `tags.csv` in Windows-1252 and the JSON files in UTF-8. This line in `tags.csv` adds a tag:

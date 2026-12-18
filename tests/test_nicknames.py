@@ -24,6 +24,8 @@ from pycmore.tags import Tag, TagDataType, format_tags_csv, read_tags_csv  # noq
 from .live_fakes import _tag  # noqa: E402
 from .test_cli import Run  # noqa: E402
 
+FULL_EXPORT = Path(__file__).parent / "fixtures" / "click" / "NicknameExportTxtSpecials.csv"
+
 # The CLICK tags of the fake project: Bit "Q" C3, Timer Done T4, Ctr Done CT5, Speed SP DS7.
 
 
@@ -90,6 +92,33 @@ def skipped(result: dict[str, Any]) -> list[tuple[str, str]]:
 def counts(result: dict[str, Any]) -> tuple[int, int, int, int]:
     c = result["counts"]["tags"]
     return c["add"], c["update"], c["unchanged"], c["skipped"]
+
+
+def test_a_full_click_export_counts_the_system_nicknames(nick: Nicknames) -> None:
+    nick.csv = FULL_EXPORT
+    command = ("add-nicknames", str(nick.csv), nick.ws, "--dry-run")
+    code, result = nick(*command)
+    assert code == EXIT_OK, result
+    assert result["counts"]["tags"]["system"] == 357
+    assert len(result["changes"]) + len(result["skipped"]) == 15
+    assert not [s for s in result["skipped"] if s["address"].startswith(("SC", "SD"))]
+    lines = nick.text(*command)
+    assert [line for line in lines if "system" in line] == [
+        "left out: 357 system nicknames of CLICK"
+    ]
+
+
+def test_system_nicknames_are_left_out_before_the_check_for_repeats(nick: Nicknames) -> None:
+    # A user gave C10 the name that CLICK gives SC1.
+    nick.csv.write_text(
+        "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n"
+        'C10,BIT,"_Always_ON",0,No,""\nSC1,BIT,"_Always_ON",0,No,""\n',
+        encoding="utf-8",
+    )
+    code, result = nick("add-nicknames", str(nick.csv), nick.ws)
+    assert code == EXIT_OK, result
+    assert [c["key"] for c in result["changes"]] == ["_Always_ON"]
+    assert result["counts"]["tags"]["system"] == 1
 
 
 NEW = [

@@ -29,7 +29,7 @@ Valve Open	Discrete	C3
 4 tags
 ```
 
-Only `push` changes the project. If pycmore cannot find the project, the message says why. `pycmore status` shows which C-more and which project pycmore found. It calls C-more by its program name, EA-PGM.
+Only `push` changes the project. If pycmore cannot find the project, the message says why. `pycmore status` shows which C-more and which project pycmore found.
 
 pycmore has no undo. Before you go on, save the project in C-more and copy its `.cmpv` file in File Explorer. [Undo a push](../limits.md#undo-a-push) says how to go back.
 
@@ -39,8 +39,8 @@ pycmore has no undo. Before you go on, save the project in C-more and copy its `
 > pycmore pull plant
 Pulled plant.cmpv into plant:
   4 tags
-  1 messages
-  1 events
+  1 message
+  1 event
 ```
 
 The folder `plant` is your workspace. It holds three files that you can edit: `tags.csv`, `messages.json` and `events.json`.
@@ -57,7 +57,7 @@ Add a tag to the end of `tags.csv`. The columns are the protocol, the device, th
 
 If the project has no CLICK tag yet, use the name that its CLICK device has in C-more. If you get the name wrong, `diff` lists the project's devices. If the project has no CLICK device, add an internal tag instead: use 0 for the protocol, `"<INTERNAL>"` for the device and `""` for the address.
 
-Keep the encoding when you save. `tags.csv` is in Windows-1252, and the two JSON files are in UTF-8.
+Keep the encoding when you save. `tags.csv` is in Windows-1252, and the two JSON files are in UTF-8 without a byte-order mark.
 
 Add an alarm to the `events` list in `events.json`. Put a comma after the event before it. The number must be one that no event of the project uses.
 
