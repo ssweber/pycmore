@@ -6,7 +6,9 @@ object instead of text. The exit codes are:
 - 0: The command did what it says.
 - 1: pycmore refused the input or the request, and wrote nothing to the project.
 - 2: The command line is not valid.
-- 3: pycmore found no single EA-PGM 9.03 with a project open, or C-more is busy.
+- 3: pycmore found no single EA-PGM 9.03 with a project open, C-more is busy, or `screenshot`
+  could not show a screen or could not put C-more back as it was. `screenshot` also exits with
+  3 if you stop it with Ctrl+C.
 - 4: pycmore wrote to the project, or cannot tell whether it did, and a step failed. The
   output says which step, and names the backup.
 - 5: pycmore could not read the database, or the database refused the write and rolled it
@@ -20,6 +22,7 @@ import io
 import json
 import shutil
 import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -27,9 +30,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
 if TYPE_CHECKING:
-    from .live._cmore import StepTimes, Target
+    from .live._cmore import Shot, StepTimes, Target
     from .live._jet import JetDatabase
     from .live._project import Change, Plan, Project
+    from .live._screens import ScreenTimes
     from .live._win32 import System
 
 EXIT_OK = 0
@@ -71,6 +75,9 @@ class Env:
     out: TextIO = field(default_factory=lambda: sys.stdout)
     now: Callable[[], datetime] = datetime.now
     step_times: StepTimes | None = None
+    screen_times: ScreenTimes | None = None
+    clock: Callable[[], float] = time.monotonic
+    sleep: Callable[[float], None] = time.sleep
 
     def get_system(self) -> System:
         if self.system is not None:
@@ -305,10 +312,49 @@ def cmd_get(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[st
     return data, json.dumps(data["record"], ensure_ascii=False, indent=2).splitlines()
 
 
+def _shot_json(shot: Shot) -> dict[str, Any]:
+    return {
+        "path": str(shot.path),
+        "width": shot.width,
+        "height": shot.height,
+        "cropped": shot.cropped,
+        "note": shot.note,
+        "blank": shot.blank,
+        "window": shot.window,
+    }
+
+
+def _shot_text(shot: Shot) -> list[str]:
+    lines = [f"Saved {shot.width}x{shot.height} of {shot.window or 'the screen'} to {shot.path}."]
+    if shot.blank:
+        lines.append(
+            "The capture is blank: every pixel has the same color. C-more may be minimized, "
+            "or the screen may be empty."
+        )
+    if shot.note:
+        lines.append(shot.note)
+    return lines
+
+
 def cmd_screenshot(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    try:
+        return _screenshot(env, args)
+    except KeyboardInterrupt as err:
+        # `save_screen` and `save_all` handle Ctrl+C while they switch screens.
+        message = "You stopped pycmore with Ctrl+C. Check which screen C-more shows."
+        raise Failure(EXIT_CMORE, "interrupted", message) from err
+
+
+def _screenshot(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     from .live._cmore import TargetError, screenshot
 
+    if (args.out is None) == (args.all is None):
+        raise Failure(EXIT_USAGE, "usage", "Name one PNG file to write, or a folder with --all.")
+    if args.all is not None and args.screen is not None:
+        raise Failure(EXIT_USAGE, "usage", "Use --screen or --all, not both.")
     target = _target(env, args)
+    if args.all is not None or args.screen is not None:
+        return _other_screens(env, args, target)
     try:
         shot = screenshot(env.get_system(), target, Path(args.out), full=args.full)
     except TargetError as err:
@@ -320,24 +366,45 @@ def cmd_screenshot(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], 
             f"pycmore could not write {args.out}: {err.strerror or err}. Check that the folder "
             "exists and that the file is not open in another program.",
         ) from err
-    data = {
-        "path": str(shot.path),
-        "width": shot.width,
-        "height": shot.height,
-        "cropped": shot.cropped,
-        "note": shot.note,
-        "blank": shot.blank,
-        "window": shot.window,
+    return _shot_json(shot), _shot_text(shot)
+
+
+def _other_screens(
+    env: Env, args: argparse.Namespace, target: Target
+) -> tuple[dict[str, Any], list[str]]:
+    """Run `screenshot --screen` or `screenshot --all`."""
+    from .live._screens import ScreensError, ScreenShot, save_all, save_screen
+
+    def as_json(taken: ScreenShot) -> dict[str, Any]:
+        screen = {"number": taken.screen.number, "name": taken.screen.name}
+        same_as = taken.same_as.number if taken.same_as else None
+        return {"screen": screen, **_shot_json(taken.shot), "same_as": same_as}
+
+    system = env.get_system()
+    how: dict[str, Any] = {
+        "full": args.full,
+        "times": env.screen_times,
+        "clock": env.clock,
+        "sleep": env.sleep,
     }
-    lines = [f"Saved {shot.width}x{shot.height} of {shot.window or 'the screen'} to {shot.path}."]
-    if shot.blank:
-        lines.append(
-            "The capture is blank: every pixel has the same color. C-more may be minimized, "
-            "or the screen may be empty."
-        )
-    elif shot.note:
-        lines.append(shot.note)
-    return data, lines
+    try:
+        if args.all is None:
+            one = save_screen(system, target, args.screen, Path(args.out), **how)
+            return as_json(one), _shot_text(one.shot)
+        every = save_all(system, target, Path(args.all), **how)
+    except ScreensError as err:
+        saved = [f"saved: screen {s.screen} to {s.shot.path}" for s in err.saved]
+        refused = err.code in ("unknown_screen", "file") and err.restored
+        raise Failure(
+            EXIT_REFUSED if refused else EXIT_CMORE,
+            err.code,
+            str(err),
+            err.details + saved,
+            {"saved": [as_json(s) for s in err.saved]},
+        ) from err
+    data = {"folder": args.all, "screens": [as_json(s) for s in every]}
+    lines = [line for s in every for line in _shot_text(s.shot)]
+    return data, [*lines, f"{len(every)} screens"]
 
 
 def cmd_pull(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
@@ -685,8 +752,12 @@ def _parser() -> argparse.ArgumentParser:
     p = commands.add_parser("get", parents=[common], help="show one tag, message or event")
     p.add_argument("kind", choices=list(KIND_NAMES.values()))
     p.add_argument("key", help="a tag name, or a message or event number")
-    p = commands.add_parser("screenshot", parents=[common], help="save the open screen as PNG")
-    p.add_argument("out", help="the PNG file to write")
+    p = commands.add_parser("screenshot", parents=[common], help="save screens as PNG files")
+    p.add_argument("out", nargs="?", help="the PNG file to write")
+    p.add_argument(
+        "--screen", type=int, metavar="N", help="save screen N, not the one that C-more shows"
+    )
+    p.add_argument("--all", metavar="DIR", help="save every screen of the project to DIR")
     p.add_argument(
         "--full", action="store_true", help="save the whole canvas, with the grey around the screen"
     )

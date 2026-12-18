@@ -1,8 +1,9 @@
-"""Find the EA-PGM that has a project open, tell whether it is busy, and drive its one step.
+"""Find the EA-PGM that has a project open, tell whether it is busy, and drive its one dialog.
 
 Every function takes a `System`, so the tests can pass a fake. Nothing here writes to the
 project's database. The one command that this module sends to EA-PGM is the Tag Name
-Database (40396), and the one button that it presses is that dialog's OK.
+Database (40396), and the one button that it presses is that dialog's OK. `_screens.py`
+switches between the project's screens.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ._screenshot import crop, is_blank, png, screen_area
-from ._win32 import ROLE_PUSHBUTTON, Control, System, Window
+from ._win32 import ROLE_PUSHBUTTON, Capture, Control, System, Window
 
 #: The start of the main frame's title. With a project open, the title goes on with the
 #: project and the screen: ``C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]``.
@@ -28,7 +29,7 @@ ALLOWED_COMMANDS = {TAG_NAME_DATABASE: "Tag Name Database"}
 #: Windows of these classes belong to Windows' input indicator, not to EA-PGM.
 IGNORED_CLASSES = frozenset({"UAC_InputIndicatorOverlayWnd", "UAC Input Indicator"})
 
-_TITLE = re.compile(r"^C-more HMI \(Ver[^)]*\) - \[(?P<project>.+?) - (?P<screen>#.*)\]$")
+TITLE = re.compile(r"^C-more HMI \(Ver[^)]*\) - \[(?P<project>.+?) - (?P<screen>#.*)\]$")
 
 
 class TargetError(RuntimeError):
@@ -91,7 +92,7 @@ def version_text(version: tuple[int, ...] | None) -> str:
 
 def _target(system: System, pid: int, main: Window) -> Target:
     exe = system.exe_path(pid)
-    match = _TITLE.match(main.title)
+    match = TITLE.match(main.title)
     return Target(
         pid=pid,
         main=main,
@@ -201,11 +202,17 @@ def _other_windows(system: System, target: Target) -> list[Window]:
     ]
 
 
-def busy_reasons(system: System, target: Target) -> list[str]:
-    """Return each reason why C-more is busy, or an empty list if it is not.
+def is_tooltip(window: Window) -> bool:
+    """Return whether *window* is a tooltip. WinForms puts its own text around the class name
+    of the Windows tooltip."""
+    return window.cls == "MicrosoftWindowsTooltip" or "tooltips_class32" in window.cls
 
-    C-more is busy while it shows a window other than its main window, while its main window
-    is disabled, while `EA_.ldb` exists, or while any program holds `EA_.mdb` open.
+
+def window_reasons(system: System, target: Target, *, tooltips: bool = True) -> list[str]:
+    """Return each reason why C-more is busy that its windows show.
+
+    C-more is busy while it shows a window other than its main window, and while its main
+    window is disabled. With *tooltips* False, a tooltip does not count.
     """
     reasons = []
     mains = [w for w in system.windows(target.pid) if w.hwnd == target.main.hwnd]
@@ -214,7 +221,19 @@ def busy_reasons(system: System, target: Target) -> list[str]:
     if not mains[0].enabled:
         reasons.append("EA-PGM's main window is disabled, so a dialog is probably open.")
     for window in _other_windows(system, target):
+        if not tooltips and is_tooltip(window):
+            continue
         reasons.append(f"EA-PGM shows the window {window.title!r} ({window.cls}).")
+    return reasons
+
+
+def busy_reasons(system: System, target: Target, *, tooltips: bool = True) -> list[str]:
+    """Return each reason why C-more is busy, or an empty list if it is not.
+
+    C-more is busy for the reasons that `window_reasons` returns, while `EA_.ldb` exists, and
+    while any program holds `EA_.mdb` open.
+    """
+    reasons = window_reasons(system, target, tooltips=tooltips)
     if target.lock_file.exists():
         reasons.append(f"{target.lock_file.name} exists, so a program has the database open.")
     try:
@@ -413,6 +432,39 @@ class Shot:
     note: str = ""
 
 
+def mdi_windows(controls: list[Control]) -> tuple[int, list[Control]]:
+    """Return the handle of EA-PGM's MDI client and the screen windows in it, the topmost
+    first. *controls* are the child windows of the main frame. The handle is 0 if the main
+    frame shows no MDI client."""
+    clients = [c for c in controls if c.cls == "MDIClient" and c.visible]
+    if not clients:
+        return 0, []
+    client = clients[0].hwnd
+    # Enumeration lists the topmost child first.
+    return client, [c for c in controls if c.parent == client and c.visible]
+
+
+def below(controls: list[Control], hwnd: int) -> list[Control]:
+    """Return the windows of *controls* that are inside the window *hwnd*, at any depth."""
+    inside = {hwnd}
+    found = []
+    for control in controls:  # A parent is listed before its children.
+        if control.parent in inside:
+            inside.add(control.hwnd)
+            found.append(control)
+    return found
+
+
+def canvas_in(controls: list[Control], frame: Control) -> Control | None:
+    """Return the largest visible Qt window inside the screen window *frame*, or None."""
+
+    def area(c: Control) -> int:
+        return (c.rect[2] - c.rect[0]) * (c.rect[3] - c.rect[1])
+
+    qt = [c for c in below(controls, frame.hwnd) if c.visible and c.cls.startswith("Qt")]
+    return max(qt, key=area) if qt else None
+
+
 def canvas(system: System, target: Target) -> tuple[int, str]:
     """Return the handle and title of the window that shows the open screen.
 
@@ -423,29 +475,11 @@ def canvas(system: System, target: Target) -> tuple[int, str]:
         TargetError: EA-PGM shows no screen.
     """
     controls = system.controls(target.main.hwnd)
-    clients = [c for c in controls if c.cls == "MDIClient" and c.visible]
-    if not clients:
+    _, frames = mdi_windows(controls)
+    if not frames:
         raise TargetError(f"{target.describe()} shows no screen.")
-    children = [c for c in controls if c.parent == clients[0].hwnd and c.visible]
-    if not children:
-        raise TargetError(f"{target.describe()} shows no screen.")
-    frame = children[0]  # Enumeration lists the topmost child first.
-    below: set[int] = {frame.hwnd}
-    for control in controls:  # A parent is listed before its children.
-        if control.parent in below:
-            below.add(control.hwnd)
-
-    def area(c: Control) -> int:
-        return (c.rect[2] - c.rect[0]) * (c.rect[3] - c.rect[1])
-
-    qt = [
-        c
-        for c in controls
-        if c.hwnd in below and c.hwnd != frame.hwnd and c.visible and c.cls.startswith("Qt")
-    ]
-    if qt:
-        return max(qt, key=area).hwnd, frame.text or ""
-    return frame.hwnd, frame.text or ""
+    found = canvas_in(controls, frames[0]) or frames[0]
+    return found.hwnd, frames[0].text or ""
 
 
 def screenshot(system: System, target: Target, path: Path, *, full: bool = False) -> Shot:
@@ -463,11 +497,20 @@ def screenshot(system: System, target: Target, path: Path, *, full: bool = False
     capture = system.capture(hwnd)
     if capture is None:
         raise TargetError(f"Windows could not capture the screen of {target.describe()}.")
+    return save_capture(capture, title, path, full=full)
+
+
+def save_capture(capture: Capture, title: str, path: Path, *, full: bool, note: str = "") -> Shot:
+    """Save *capture*, a capture of the canvas, to *path* as `screenshot` does.
+
+    *title* is the title of the screen window that the canvas belongs to. The note of the
+    result starts with *note*.
+    """
     blank = is_blank(capture)
-    saved, note = capture, ""
+    saved = capture
     if not full and not blank:
         area = screen_area(capture)
-        note = area.note
+        note = f"{note} {area.note}".strip()
         saved = crop(capture, area.width, area.height)
     path.write_bytes(png(saved))
     cropped = (saved.width, saved.height) != (capture.width, capture.height)

@@ -3,7 +3,8 @@
 `FakeDatabase` holds a small project, shaped as the fixture project's `EA_.mdb` (the
 TagIDs, EventIDs and ActionIDs follow on from the fixture's), and runs the SELECT, INSERT
 and UPDATE statements that `pycmore.live` sends. `FakeSystem` plays one EA-PGM whose Tag
-Name Database opens on command 40396 and closes when its OK button is pressed.
+Name Database opens on command 40396 and closes when its OK button is pressed. `FakeScreens`
+is a `FakeSystem` whose project has several screens.
 """
 
 from __future__ import annotations
@@ -17,10 +18,12 @@ from typing import Any
 
 from pycmore.live._jet import Guard, JetError, Statement, Table
 from pycmore.live._win32 import (
+    ROLE_LISTITEM,
     ROLE_PUSHBUTTON,
     Accessible,
     Capture,
     Control,
+    ListItem,
     System,
     Window,
 )
@@ -374,3 +377,221 @@ class FakeSystem(System):
 
     def temp_root(self) -> Path:
         return self.temp
+
+    def minimized(self, hwnd: int) -> bool:
+        return False
+
+    def client_area(self, hwnd: int) -> tuple[int, int, int, int] | None:
+        raise AssertionError("no test of FakeSystem reads a client area")
+
+    def list_items(self, hwnd: int) -> list[ListItem] | None:
+        raise AssertionError("no test of FakeSystem reads a list")
+
+    def list_item(self, hwnd: int, index: int) -> ListItem | None:
+        raise AssertionError("no test of FakeSystem reads a list")
+
+    def list_item_at(self, hwnd: int, x: int, y: int) -> int | None:
+        raise AssertionError("no test of FakeSystem reads a list")
+
+    def scroll_to_item(self, hwnd: int, index: int) -> None:
+        raise AssertionError("no test of FakeSystem scrolls a list")
+
+    def post_double_click(self, hwnd: int, x: int, y: int) -> None:
+        raise AssertionError("no test of FakeSystem double-clicks")
+
+    def activate_mdi_child(self, client: int, child: int) -> None:
+        raise AssertionError("no test of FakeSystem activates a screen")
+
+    def post_close(self, hwnd: int) -> None:
+        raise AssertionError("no test of FakeSystem closes a window")
+
+
+CLIENT, PANEL, LIST = 0x3000, 0x4000, 0x4001
+ROW, ROWS_SHOWN = 20, 3
+
+
+def screen_picture(number: int) -> Capture:
+    """Return the picture that `FakeScreens` paints for the screen *number*."""
+    return Capture(2, 1, bytes([number, 0, 0, 255, 255, 255, 255, 255]))
+
+
+class FakeClock:
+    """A clock that moves only when the code sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class FakeScreens(FakeSystem):
+    """An EA-PGM whose project has the screens *screens*, with the windows of *opened* open.
+
+    `frames` lists the numbers of the open screens, the topmost first. `steps` records what
+    pycmore sent, in order. The Screen List shows `ROWS_SHOWN` rows, and `scrolled` is the
+    index of its first row. `item_span` is the part of a row, in pixels from its left edge, that
+    the list counts as the item. C-more ignores a double-click beside it.
+
+    The canvas paints a screen `paint_delay` captures after C-more showed it. Until then it
+    holds the picture from before. `hooks` maps a step to a function that runs after it.
+    Set `stuck` to a step to make C-more ignore it. `delays` maps a step to the seconds on
+    `clock` that C-more takes to do it. `minimized_windows` holds the handles of minimized
+    windows. `recent` holds the `remembers` screens that C-more showed last, the latest first. To
+    show another one, C-more drops the oldest from it and closes its window.
+    """
+
+    def __init__(self, temp: Path, screens: dict[int, str], opened: Sequence[int]) -> None:
+        super().__init__(temp)
+        self.screens = dict(screens)
+        self.frames = list(opened)
+        self.steps: list[tuple[str, int]] = []
+        self.list_shown = True
+        self.list_rows: list[str] | None = None
+        self.scrolls = True
+        self.scrolled = 0
+        self.item_span = (0, 300)
+        self.paint_delay = 0
+        self.pictures = {n: screen_picture(n) for n in screens}
+        self.painted = screen_picture(self.frames[0])
+        self.unpainted = 0
+        self.hooks: dict[tuple[str, int], Callable[[], None]] = {}
+        self.stuck: tuple[str, int] | None = None
+        self.minimized_windows: set[int] = set()
+        self.remembers = 12
+        self.recent = list(opened)
+        self.clock = FakeClock()
+        self.delays: dict[tuple[str, int], float] = {}
+        self.late: list[tuple[float, Callable[[], None]]] = []
+
+    def title(self, number: int) -> str:
+        return f"plant.cmpv - #{number} {self.screens[number]}"
+
+    def _do(self, kind: str, number: int, effect: Callable[[], None]) -> None:
+        """Record a step and do *effect*, at once or after the delay of the step. Then run the
+        hook of the step."""
+        self.steps.append((kind, number))
+        if self.stuck != (kind, number):
+            if delay := self.delays.get((kind, number)):
+                self.late.append((self.clock() + delay, effect))
+            else:
+                effect()
+        if hook := self.hooks.pop((kind, number), None):
+            hook()
+
+    def tick(self) -> None:
+        """Do the delayed effects whose time has come."""
+        due = [effect for at, effect in self.late if at <= self.clock()]
+        self.late = [(at, effect) for at, effect in self.late if at > self.clock()]
+        for effect in due:
+            effect()
+
+    def show(self, number: int) -> None:
+        """Show the screen, as C-more does after a step of pycmore or of the user."""
+        if number in self.frames:
+            self.frames.remove(number)
+        self.frames.insert(0, number)
+        self._remember(number)
+        self.unpainted = self.paint_delay
+
+    def _remember(self, number: int) -> None:
+        self.recent = [number, *(n for n in self.recent if n != number)]
+        forgotten = self.recent[self.remembers :]
+        self.recent = self.recent[: self.remembers]
+        self.frames = [n for n in self.frames if n not in forgotten]
+
+    def windows(self, pid: int) -> list[Window]:
+        self.tick()
+        shown = f" - [{self.title(self.frames[0])}]" if self.frames else ""
+        self.main = Window(MAIN.hwnd, MAIN.cls, f"C-more HMI (Ver9.03){shown}", 0, True)
+        return super().windows(pid)
+
+    def controls(self, hwnd: int) -> list[Control]:
+        if hwnd != MAIN.hwnd:
+            return super().controls(hwnd)
+        self.tick()
+        area = (0, 0, 800, 600)
+        found = [Control(CLIENT, MAIN.hwnd, "MDIClient", "", True, True, area)]
+        for place, number in enumerate(self.frames):
+            frame = 0x3100 + number
+            found.append(
+                Control(frame, CLIENT, "Afx:00400000:b", self.title(number), True, True, area)
+            )
+            if place == 0:
+                found.append(
+                    Control(0x3003, frame, "Qt51519QWindowIcon", "EA-PGM", True, True, area)
+                )
+        shown = self.list_shown
+        found.append(Control(PANEL, MAIN.hwnd, "Afx:1", "Screen List", shown, True, area))
+        found.append(Control(LIST, PANEL, "SysListView32", "List1", shown, True, area))
+        # Another list of C-more, outside the Screen List.
+        found.append(Control(0x4100, MAIN.hwnd, "SysListView32", "", True, True, area))
+        return found
+
+    def capture(self, hwnd: int) -> Capture | None:
+        assert hwnd == 0x3003
+        if self.unpainted:
+            self.unpainted -= 1
+        else:
+            self.painted = self.pictures[self.frames[0]]
+        return self.painted
+
+    def minimized(self, hwnd: int) -> bool:
+        return hwnd in self.minimized_windows
+
+    def client_area(self, hwnd: int) -> tuple[int, int, int, int] | None:
+        assert hwnd == LIST
+        return (100, 200, 250, 200 + ROW * ROWS_SHOWN)
+
+    def rows(self) -> list[str]:
+        if self.list_rows is not None:
+            return self.list_rows
+        return [f"{number} - {name}" for number, name in sorted(self.screens.items())]
+
+    def list_items(self, hwnd: int) -> list[ListItem] | None:
+        assert hwnd == LIST
+        items = [self.list_item(hwnd, index) for index in range(len(self.rows()))]
+        return [item for item in items if item is not None]
+
+    def list_item(self, hwnd: int, index: int) -> ListItem | None:
+        assert hwnd == LIST
+        top = 200 + ROW * (index - self.scrolled)
+        return ListItem(self.rows()[index], ROLE_LISTITEM, (100, top, 400, top + ROW))
+
+    def list_item_at(self, hwnd: int, x: int, y: int) -> int | None:
+        assert hwnd == LIST
+        index = self.scrolled + (y - 200) // ROW
+        on_item = self.item_span[0] <= x - 100 < self.item_span[1]
+        return index if on_item and 0 <= index < len(self.rows()) else None
+
+    def scroll_to_item(self, hwnd: int, index: int) -> None:
+        assert hwnd == LIST
+        if self.scrolls:
+            self.scrolled = min(max(self.scrolled, index - ROWS_SHOWN + 1), index)
+
+    def post_double_click(self, hwnd: int, x: int, y: int) -> None:
+        assert hwnd == LIST and 100 <= x < 250 and 200 <= y < 200 + ROW * ROWS_SHOWN
+        index = self.list_item_at(hwnd, x, y)
+        assert index is not None, "pycmore double-clicked beside the item"
+        number = int(self.rows()[index].split(" - ")[0])
+        self._do("open", number, lambda: self.show(number))
+
+    def activate_mdi_child(self, client: int, child: int) -> None:
+        assert client == CLIENT and child - 0x3100 in self.frames
+        number = child - 0x3100
+        self._do("activate", number, lambda: self.show(number))
+
+    def post_close(self, hwnd: int) -> None:
+        number = hwnd - 0x3100
+        assert number in self.frames
+
+        def close() -> None:
+            self.frames.remove(number)
+            if self.frames:
+                self._remember(self.frames[0])
+            self.unpainted = self.paint_delay
+
+        self._do("close", number, close)

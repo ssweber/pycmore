@@ -62,6 +62,22 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 - It sends one `WM_COMMAND`, the Tag Name Database (40396), and presses only the OK button of a dialog that appeared after the command. It checks the button through MSAA first, presses it through MSAA's default action, and never sets the foreground window. Any window that it does not expect stops it.
 - It never saves the project. Sam saves in C-more.
 
+`screenshot --screen` and `screenshot --all` switch between the screens of the open project. They keep these rules:
+
+- They refuse while C-more is busy. They use the check that `push` uses, but a tooltip does not count. They also refuse while C-more's window, or a screen window inside it, is minimized. They check that C-more is not busy again before each message that they send.
+- To change what C-more shows, they send EA-PGM only these messages:
+  - `WM_MDIACTIVATE` to the `MDIClient`, for a screen window in it.
+  - `LVM_ENSUREVISIBLE` to the Screen List.
+  - A posted double-click to the Screen List.
+  - `WM_CLOSE` to a screen window that appeared after pycmore double-clicked its item.
+- They post the double-click only on an item that MSAA lists, only inside the client area of the Screen List, and only where the list's own hit test finds that item. They read the item's name again just before the post.
+- After each step, the main window's title must name the expected screen within a time limit. If it does not, or if C-more shows a dialog, they stop, go back to the first screen and say which pictures they saved.
+- C-more remembers the last 12 screens that it showed, also closed ones. To show another, it closes the window of the one that it showed longest ago. So if 12 screens are open (`MAX_WINDOWS`) and they must open one, they refuse and send nothing. Otherwise they switch to each open window before the first open, again before the memory is full, and at the end. If a window of the start is gone or shows another screen after an open, they stop and say so.
+- Before each open, they compare the open windows with those of the start. If the user opened or closed one, they open nothing more, go back, leave the user's window open and exit with 3.
+- A message that they sent counts as pending until they see its effect. On the way back, also after Ctrl+C, they wait for the effect up to the time limit. If the limit ends, or if the user presses Ctrl+C again, they say what C-more may still do and what stays open.
+- They save a picture only if the canvas is in the window of the expected screen and has stopped changing.
+- They leave C-more with the same active screen and the same screens open, in the same order. They never set the foreground window, move the mouse or change the project.
+
 `pycmore.live` reaches `EA_.mdb` through Jet 4.0 in the 32-bit Windows PowerShell, so the package needs no Python dependency for it. The `.xls` writers stay pure Python.
 
 `tests/test_cli.py` tests the command with fakes of EA-PGM and of `EA_.mdb` (`tests/live_fakes.py`). `tests/test_jet_worker.py` tests the Jet worker on a scratch `.mdb` on Windows. `tests/test_cli_live.py` is marked `cmore`. It runs the command on the runner's hidden desktop against copies of `fixture.cmpv` and `base_T7W.cmpv`. Then it compares the rows of the device, tag, message and event tables of `EA_.mdb` after a push with those after C-more's own import of the same records. For `fixture.cmpv` it compares C-more's exports too.

@@ -74,6 +74,7 @@ TAG_NAME_DATABASE = 40396
 MESSAGE_DATABASE = 40397
 EVENT_MANAGER = 40398
 LANGUAGE = 40407
+DUPLICATE_SCREEN = 40340
 # Language Edit's Import and Export are only in the File menu. UIA and MSAA do not see that
 # menu, and the string table does not name these ids. They come from a live run in December
 # 2026 that opened both dialogs with them.
@@ -91,6 +92,7 @@ ALLOWED_COMMANDS = {
     MESSAGE_DATABASE: "Message Database",
     EVENT_MANAGER: "Event Manager",
     LANGUAGE: "Language",
+    DUPLICATE_SCREEN: "Duplicate Screen",
     LANGUAGE_IMPORT: "Language Edit Import",
     LANGUAGE_EXPORT: "Language Edit Export",
 }
