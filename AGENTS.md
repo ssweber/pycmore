@@ -32,6 +32,7 @@
 - It runs EA-PGM on a hidden desktop (`CreateDesktop`), never on Sam's screen, and kills its own process tree when done.
 - `devtools/visible_probe.py` is the one exception. It runs a pipeline on Sam's screen, and only for a probe that Sam has allowed by name and that its `PROBES` lists. `PROBES` is empty when no probe is allowed, so each new probe needs a commit that Sam sees.
 - It works only on copies of projects in its `--out` folder. It never opens, saves over or deletes Sam's projects, and never transfers to a panel.
+- It saves only with Save Project As. A probe on 2026-12-17 found that Save Project also copies the project, as it was before the save, to `Documents\AutomationDirect\C-moreCM5\Backup\<name>.cmbk`, outside `--out`, so Save Project is not in the allowlist. Save Project As left no `.cmbk` there after the pipeline runs.
 - Every `WM_COMMAND` goes through an allowlist.
 - It never presses a control that is disabled or hidden (MSAA state), and reads every press back. Win32 `BM_GETCHECK` is wrong for WinForms controls; use MSAA.
 - It checks results by exporting and diffing files, not by reading the screen.

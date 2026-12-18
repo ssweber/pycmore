@@ -74,7 +74,9 @@ LANGUAGE_EXPORT = 40376
 ALLOWED_COMMANDS = {
     OPEN_PROJECT: "Open Project",
     CLOSE_PROJECT: "Close Project",
-    SAVE_PROJECT: "Save Project",
+    # Not Save Project: it also copies the project as it was before the save to
+    # Documents\AutomationDirect\C-moreCM5\Backup\<name>.cmbk, outside --out. Save Project As
+    # left no .cmbk after the pipeline runs.
     SAVE_PROJECT_AS: "Save Project As",
     TAG_NAME_DATABASE: "Tag Name Database",
     MESSAGE_DATABASE: "Message Database",
@@ -90,9 +92,11 @@ ALLOWED_COMMANDS = {
 CBN_SELCHANGE = 1
 ALLOWED_NOTIFICATIONS = {CBN_SELCHANGE: "CBN_SELCHANGE"}
 
-# Commands that talk to a panel or change a project for good. ``check_command`` names them
-# when it refuses one. The names are from EA-PGM.exe's string table.
+# Commands that talk to a panel, change a project for good or write outside --out.
+# ``check_command`` names them when it refuses one. The names are from EA-PGM.exe's string
+# table.
 _NEVER = {
+    SAVE_PROJECT: "Save Project",
     40244: "Update Firmware",
     40292: "Save as Protected",
     40302: "Project Transfer",

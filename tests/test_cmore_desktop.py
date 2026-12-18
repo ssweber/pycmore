@@ -173,7 +173,7 @@ def test_command_posts_an_allowed_command() -> None:
     assert desktop.commands == [(1, cd.EVENT_MANAGER)]
 
 
-@pytest.mark.parametrize("command_id", [40302, 40445, 40244, 40292, 40520])
+@pytest.mark.parametrize("command_id", [40302, 40445, 40244, 40292, 40520, cd.SAVE_PROJECT])
 def test_command_refuses_a_panel_command_and_names_it(command_id: int) -> None:
     desktop = FakeDesktop()
     with pytest.raises(cd.ForbiddenCommandError, match=cd._NEVER[command_id]):
