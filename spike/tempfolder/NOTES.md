@@ -240,6 +240,88 @@ was bracketed.
 - A write while a dialog is open, a write while an import runs, and two writes in a row
   with no EA-PGM step between them.
 - Actions other than an alarm, triggers other than a tag, and devices.
-- Whether a write alone marks the project as changed. EA-PGM asked to save changes only in
-  runs where a database dialog had been open, so a user who opens no dialog may close the
-  project without a prompt and lose the writes.
+- Whether a write alone marks the project as changed. The next section answers it.
+
+# A step that makes EA-PGM count the project as changed
+
+Two runs on December 17, 2026 looked for a step that makes EA-PGM ask "Save changes?" when
+the project closes, after `sync.sql` has written to the working `EA_.mdb`. `dirtyflag_probe.py`
+made the runs. It holds the C-more lock and starts one EA-PGM on the hidden desktop for each
+variant. Each session opens a new copy of `fixture.cmpv` in its own `--out` folder, runs
+`sync.sql` on the working `EA_.mdb` with no dialog open, does the variant's step and closes
+the project. When EA-PGM asked to save, the run answered No. No run saved the project.
+`dirtyflag_run1.json` and `dirtyflag_run2.json` hold what each run recorded.
+
+ClickNick makes CLICK count a project as changed by opening File > Import > Nickname and
+pressing Cancel in the Open dialog. Variants `tagdb_import_cancel` and `nosql_import_cancel`
+try the same in the Tag Name Database.
+
+| Variant | `sync.sql` | Step | "Save changes?" on close |
+| --- | --- | --- | --- |
+| `control` | yes | none | no |
+| `tagdb_cancel` | yes | open the Tag Name Database, press Cancel | no |
+| `tagdb_import_cancel` | yes | open the Tag Name Database, press Import, press Cancel in the Open dialog, press Cancel in the Tag Name Database | no |
+| `nosql_import_cancel` | no | the same as `tagdb_import_cancel` | no |
+| `tagdb_ok` | yes | open the Tag Name Database, press OK | yes |
+| `nosql_ok` | no | open the Tag Name Database, press OK | yes |
+
+## Results
+
+1. A direct write to `EA_.mdb` does not mark the project as changed. If the user opens no
+   dialog and closes the project, EA-PGM closes it without a prompt, so the writes would not be saved.
+2. A cancelled import does not mark the project as changed. EA-PGM showed no window after
+   the Cancel in the Open dialog. The step that works for CLICK does not work for EA-PGM.
+3. Closing the Tag Name Database with OK marks the project as changed, with or without
+   `sync.sql`. Closing it with Cancel does not.
+4. The main frame's title read `C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]` at every
+   step while the project was open, before and after the step that marked the project as
+   changed. The title shows no "modified" marker. No control text of the main frame held `*`
+   or "modif". The run read only the main frame's own control texts, so a marker in a status
+   bar or a child window outside it would not have been seen.
+   The run read both through Win32 and did not judge them from a screenshot.
+5. The Tag Name Database is a WinForms window. Its buttons are Duplicate Tags, Filter, Saved
+   Filters, Help, Cancel, OK, Replace, Export, Import, Fill Down, System Tags, Paste, Copy,
+   Delete, Edit, Add and Unused Tags.
+
+## What OK in the Tag Name Database writes
+
+Run 2 copied the files of the working folder before the Tag Name Database opened and after
+it closed with OK, and dumped the tables of `EA_.mdb`. Those copies and dumps are not
+committed. The JSON records hold only each file's hash, so the values below cannot be checked
+from the repo.
+
+- In `tagdb_ok`, OK changed one cell. `Tag.Ref` of `Sync Bit` went from 0 to 1. Event 5 of
+  `sync.sql` uses `Sync Bit` as its trigger. The Event Manager export set the same `Ref` in
+  the sync runs. So OK also sets the `Ref` that a direct write leaves at 0.
+- In `nosql_ok`, every table dumped the same before and after OK. The bytes of `EA_.mdb`
+  changed. The sync runs saw Jet do this when EA-PGM opens and closes the file.
+- In both variants, OK rewrote `TagDB_Filter.xml`. Its `DeviceIDString` went from `0,1\n` to
+  `0,1\n-2,1\n1,1\n2,1\n`. This element seems to list the devices that the dialog's filter
+  shows, as `<id>,1` lines. That reading is a guess from the file. No run checked what the
+  dialog shows with each value. The file is an entry of the `.cmpv`, so a save after OK
+  stores the new value.
+- `Scr1.kescr`, `MsgDB_Filter.xml` and `_Header.ini` did not change.
+
+## Recommendation
+
+After a write to the working `EA_.mdb`, open the Tag Name Database (command 40396) and close
+it with OK. This is the smallest step that the runs found. The dialog reads the tags from
+`EA_.mdb` when it opens, so open it after the write, not before.
+
+The step has a cost: OK also rewrites `TagDB_Filter.xml`, a setting that is saved with the
+project. The runs do not show which change sets the "changed" flag: the `Ref` update, the
+rewrite of the filter file or something inside EA-PGM.
+
+## Not tested by these runs
+
+- What EA-PGM does if the user answers Yes to "Save changes?" after this step. Yes probably
+  runs Save Project, which writes a backup outside `--out` (#48), so the runs always answered
+  No. The sync runs showed that the rows survive Save Project As.
+- OK in the Message Database or the Event Manager.
+- A top-level import command, such as Language Edit's Import, cancelled in its file dialog.
+  The brief asked for it only if the Tag Name Database's import was unclear. That
+  import gave a clear answer, so this was skipped.
+- Whether the writes are gone after a close with no prompt. No run reopened such a project.
+- What OK does while the user has an edit open in the Tag Name Database, or while another
+  dialog is up.
+- Whether OK rewrites `TagDB_Filter.xml` in a project whose filter the user has set.
