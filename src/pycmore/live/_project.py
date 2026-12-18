@@ -85,6 +85,14 @@ CLICK_BANKS: dict[str, tuple[frozenset[TagDataType], tuple[tuple[int, int], ...]
     "TXT": (frozenset({TagDataType.ASCII_STRING}), ((1, 1000),)),
 }
 _ADDRESS = re.compile(r"^([A-Z]+)([0-9]+)$")
+#: `Alarm.EventType` of an event whose trigger is one tag.
+TAG_EVENT = 0
+#: `Alarm.EventType` of an event whose trigger combines several tags. C-more's Event Manager
+#: shows the type "Tag" for this one too, and its trigger is in `AlarmEventTagComb`.
+TAG_COMBINATION_EVENT = 3
+#: The action types of `Alarm.Action` that pycmore can name. No file in this repository shows
+#: the number of any other action type.
+ACTION_KINDS = {0: "Alarm", 3: "Sound", 9: "Message Box"}
 # C-more stores an embedded value in a message or alarm text as these control characters,
 # where its export shows `<!<...!>`. pycmore cannot convert between the two forms.
 _EMBEDDED_CHARS = re.compile(r"[\x07\x0b\x1b]")
@@ -244,6 +252,35 @@ def _fits_cp1252(*texts: Any) -> bool:
     return True
 
 
+def _trigger_reason(event_type: Any) -> str | None:
+    """Return why pycmore does not show an event with this `Alarm.EventType`, or None."""
+    if event_type == TAG_EVENT:
+        return None
+    if event_type == TAG_COMBINATION_EVENT:
+        return "its trigger is a combination of tags"
+    return f"its trigger has the EventType {event_type}, which pycmore does not know"
+
+
+def _action_reason(action: str) -> str | None:
+    """Return why pycmore does not show an event with this `Alarm.Action`, or None.
+
+    `Alarm.Action` lists the actions, separated by commas. Each one holds the action type, the
+    `ActionID` and 1 or 0 for its check box.
+    """
+    if not action.strip():
+        return "it has no action"
+    steps = [part.split() for part in action.split(",")]
+    if any(len(step) != 3 or not all(n.isdecimal() for n in step) for step in steps):
+        return f"pycmore cannot read its list of actions, {action!r}"
+    types = [int(step[0]) for step in steps]
+    if types == [0]:
+        return None
+    kinds = [ACTION_KINDS.get(t, f"type {t}") for t in types]
+    if len(kinds) == 1:
+        return f"its action is {kinds[0]}, not Alarm"
+    return f"its actions are {', '.join(kinds[:-1])} and {kinds[-1]}, not one Alarm"
+
+
 def _has_embedded(texts: Iterable[str]) -> bool:
     return any(_EMBEDDED_CHARS.search(text) for text in texts)
 
@@ -351,14 +388,13 @@ def project_from_tables(tables: dict[str, Table]) -> Project:
         key = str(number)
         if not row["Enable"]:
             disabled.append(number)
-        if row["EventType"] != 0:
-            skipped["events"][key] = "its trigger is not a tag"
+        action = str(row["Action"] or "")
+        reason = _trigger_reason(row["EventType"]) or _action_reason(action)
+        if reason:
+            skipped["events"][key] = reason
             continue
-        steps = [part.split() for part in str(row["Action"] or "").split(",")]
-        if len(steps) != 1 or len(steps[0]) != 3 or steps[0][0] != "0":
-            skipped["events"][key] = "it has an action other than one Alarm"
-            continue
-        action_id, enabled = int(steps[0][1]), steps[0][2] == "1"
+        _, action_id_text, checked = action.split()
+        action_id, enabled = int(action_id_text), checked == "1"
         trigger_row = triggers.get(number)
         alarm_row = alarms.get((number, action_id))
         if trigger_row is None or alarm_row is None:
@@ -503,6 +539,70 @@ def field_changes(old: Any, new: Any) -> tuple[tuple[str, str, str], ...]:
         (name, _text(before[name]) if name in before else "", _text(value))
         for name, value in after.items()
         if old is None or name not in before or before[name] != value
+    )
+
+
+# One record of each kind with every default, to compare an added record with.
+_DEFAULTS = {
+    kind: {name: text for name, _, text in field_changes(None, record)}
+    for kind, record in {
+        "tags": Tag("", TagDataType.DISCRETE),
+        "messages": Message(0),
+        "events": Event(0, "", TagTrigger("")),
+    }.items()
+}
+# The fields that hold the key of the record.
+_KEY_FIELDS = frozenset({"tag_name", "number"})
+# An added record lists these fields even if they hold their defaults. They say which record
+# it is, or what the operator sees.
+_ALWAYS_LISTED = frozenset(
+    {
+        "data_type",
+        "device_name",
+        "texts",
+        "name",
+        "trigger.tag_name",
+        "trigger.state",
+        "actions[0].texts",
+        "actions[0].show_in_list",
+        "actions[0].show_banner",
+    }
+)
+_LIMITS = frozenset({"trigger.limit_min", "trigger.limit_max"})
+
+
+def _without_empty_end(name: str, text: str) -> str:
+    """Return *text* without the empty texts at the end, if the field *name* holds texts."""
+    if name.rpartition(".")[2] != "texts" or not text:
+        return text
+    values = json.loads(text)
+    while values and values[-1] == "":
+        values.pop()
+    return json.dumps(values, ensure_ascii=False)
+
+
+def listed_fields(change: Change) -> tuple[tuple[str, str, str], ...]:
+    """Return the fields of *change* that the text output lists.
+
+    An added record leaves out its key, and each field that holds its default and does not
+    identify the record or change what the operator sees. The limits of a trigger are left
+    out only if the trigger has no range. Empty texts at the end of a list are left out.
+    """
+    shown = change.fields
+    if change.action == "add":
+        defaults = _DEFAULTS[change.kind]
+        always = _ALWAYS_LISTED
+        state = next((new for name, _, new in shown if name == "trigger.state"), None)
+        if state in (TriggerState.OUTSIDE_RANGE, TriggerState.INSIDE_RANGE):
+            always |= _LIMITS
+        shown = tuple(
+            (name, old, new)
+            for name, old, new in shown
+            if name not in _KEY_FIELDS and (name in always or new != defaults.get(name))
+        )
+    return tuple(
+        (name, _without_empty_end(name, old), _without_empty_end(name, new))
+        for name, old, new in shown
     )
 
 

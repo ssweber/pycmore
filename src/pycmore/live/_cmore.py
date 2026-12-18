@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ._screenshot import is_blank, png
+from ._screenshot import crop, is_blank, png, screen_area
 from ._win32 import ROLE_PUSHBUTTON, Control, System, Window
 
 #: The start of the main frame's title. With a project open, the title goes on with the
@@ -397,13 +397,20 @@ def mark_changed(
 
 @dataclass(frozen=True)
 class Shot:
-    """A screenshot that `screenshot` saved."""
+    """A screenshot that `screenshot` saved.
+
+    `width` and `height` are the size of the saved picture. `cropped` tells whether it
+    leaves out a part of the canvas. `blank` is True if every pixel of the canvas has the
+    same color. `note` says why the picture may not hold exactly the screen, or is "".
+    """
 
     path: Path
     width: int
     height: int
+    cropped: bool
     blank: bool
     window: str
+    note: str = ""
 
 
 def canvas(system: System, target: Target) -> tuple[int, str]:
@@ -441,8 +448,11 @@ def canvas(system: System, target: Target) -> tuple[int, str]:
     return frame.hwnd, frame.text or ""
 
 
-def screenshot(system: System, target: Target, path: Path) -> Shot:
+def screenshot(system: System, target: Target, path: Path, *, full: bool = False) -> Shot:
     """Save a PNG of the screen that EA-PGM shows to *path* and return what was saved.
+
+    The picture leaves out the grey area around the screen if `screen_area` finds the
+    screen. With *full*, or if it does not, the picture holds the whole canvas.
 
     The capture uses PrintWindow, so it works while EA-PGM is behind other windows.
 
@@ -453,5 +463,12 @@ def screenshot(system: System, target: Target, path: Path) -> Shot:
     capture = system.capture(hwnd)
     if capture is None:
         raise TargetError(f"Windows could not capture the screen of {target.describe()}.")
-    path.write_bytes(png(capture))
-    return Shot(path, capture.width, capture.height, is_blank(capture), title)
+    blank = is_blank(capture)
+    saved, note = capture, ""
+    if not full and not blank:
+        area = screen_area(capture)
+        note = area.note
+        saved = crop(capture, area.width, area.height)
+    path.write_bytes(png(saved))
+    cropped = (saved.width, saved.height) != (capture.width, capture.height)
+    return Shot(path, saved.width, saved.height, cropped, blank, title, note)

@@ -37,8 +37,8 @@ from pycmore.live._cmore import (
     send_command,
 )
 from pycmore.live._jet import JetError, Param, Statement, Table
-from pycmore.live._project import PlanError, plan, project_from_tables
-from pycmore.live._screenshot import is_blank, png
+from pycmore.live._project import PlanError, listed_fields, plan, project_from_tables
+from pycmore.live._screenshot import crop, is_blank, png, screen_area
 from pycmore.live._win32 import STATE_UNAVAILABLE, Accessible, Capture, Window
 from pycmore.live._workspace import (
     WorkspaceError,
@@ -133,7 +133,7 @@ def test_read_project_shows_user_tags_in_export_order_and_skips_what_it_cannot_w
         "Bit of word": "it uses a bit of a word, which pycmore cannot write"
     }
     assert p.skipped["messages"] == {"12": "a text holds an embedded value"}
-    assert p.skipped["events"] == {"4": "it has an action other than one Alarm"}
+    assert p.skipped["events"] == {"4": "its actions are Alarm and Sound, not one Alarm"}
     assert p.disabled_events == [3]
     assert (p.max_tag_id, p.max_event_id, p.max_action_id) == (10019, 4, 4)
 
@@ -146,6 +146,28 @@ def test_read_project_builds_events_from_their_three_tables() -> None:
     assert p.events[3].trigger.state == TriggerState.OFF
     assert p.events[1].actions == (AlarmAction(("Pump fault",)),)
     assert p.messages[8].texts[:2] == ("Tank level low", "Füllstand niedrig")
+
+
+@pytest.mark.parametrize(
+    ("event_type", "action", "reason"),
+    [
+        (3, "0 1 1", "its trigger is a combination of tags"),
+        (1, "0 1 1", "its trigger has the EventType 1, which pycmore does not know"),
+        (2, "9 1 1", "its trigger has the EventType 2, which pycmore does not know"),
+        (0, "9 1 1", "its action is Message Box, not Alarm"),
+        (0, "7 1 1", "its action is type 7, not Alarm"),
+        (0, "0 1 1,9 2 1,5 3 1", "its actions are Alarm, Message Box and type 5, not one Alarm"),
+        (0, "0 1 1,0 2 1", "its actions are Alarm and Alarm, not one Alarm"),
+        (0, None, "it has no action"),
+        (0, "0 1", "pycmore cannot read its list of actions, '0 1'"),
+    ],
+)
+def test_read_project_says_why_it_skips_an_event(event_type, action, reason) -> None:
+    db = FakeDatabase()
+    db.tables["Alarm"][0].update(EventType=event_type, Action=action)
+    p = project(db)
+    assert p.skipped["events"]["1"] == reason
+    assert 1 not in p.events
 
 
 def test_hash_of_tags_ignores_ref_and_sees_every_other_change() -> None:
@@ -266,6 +288,57 @@ def test_plan_of_a_disabled_event_enables_it_and_says_so() -> None:
     assert "enables it" in result.changes[0].notes[0]
 
 
+def listed(result, index: int = 0) -> list[str]:
+    return [name for name, _, _ in listed_fields(result.changes[index])]
+
+
+def test_listed_fields_of_an_added_record_leave_out_its_key_and_its_defaults() -> None:
+    result = plan(project(), SYNC_TAGS[:1], [SYNC_MESSAGE], [SYNC_EVENT])
+    assert listed(result, 0) == ["data_type", "address", "device_name", "protocol_id"]
+    assert listed_fields(result.changes[1]) == (
+        ("texts", "", '["Sync message", "Sync Nachricht"]'),
+    )
+    assert listed_fields(result.changes[2]) == (
+        ("name", "", "Sync event"),
+        ("trigger.tag_name", "", "Sync Bit"),
+        ("trigger.state", "", "ON"),
+        ("actions[0].texts", "", '["Sync alarm"]'),
+        ("actions[0].show_in_list", "", "True"),
+        ("actions[0].show_banner", "", "True"),
+    )
+    # The change itself, which --json prints, holds every field and every text.
+    fields = {name: new for name, _, new in result.changes[2].fields}
+    assert fields["number"] == "5" and fields["actions[0].text_blink"] == "False"
+    assert len(json.loads(fields["actions[0].texts"])) == 9
+
+
+def test_listed_fields_show_what_is_not_a_default() -> None:
+    trigger = TagTrigger("Speed SP", TriggerDataType.SIGNED_INT_16, TriggerState.INSIDE_RANGE, 0, 9)
+    alarm = AlarmAction(("", "b"), require_confirmation=True, back_color=Color(255, 0, 0))
+    result = plan(
+        project(), [Tag("Note", TagDataType.DISCRETE)], (), [Event(9, "", trigger, (alarm,))]
+    )
+    assert listed_fields(result.changes[0]) == (
+        ("data_type", "", "Discrete"),
+        ("device_name", "", "<INTERNAL>"),
+    )
+    shown = {name: new for name, _, new in listed_fields(result.changes[1])}
+    # limit_min holds its default, but a range trigger needs both limits to be read.
+    assert (shown["trigger.limit_min"], shown["trigger.limit_max"]) == ("0", "9")
+    assert shown["actions[0].texts"] == '["", "b"]'
+    assert shown["actions[0].require_confirmation"] == "True"
+    assert shown["actions[0].back_color"] == "#FF0000"
+    assert "actions[0].text_color" not in shown
+
+
+def test_listed_fields_of_an_update_show_a_change_to_a_default() -> None:
+    message = Message(8, ("Tank level low",))
+    result = plan(project(), (), [message], ())
+    assert listed_fields(result.changes[0]) == (
+        ("texts", '["Tank level low", "Füllstand niedrig"]', '["Tank level low"]'),
+    )
+
+
 def test_plan_skips_unchanged_records_and_lists_what_it_does_not_delete() -> None:
     p = project()
     result = plan(p, list(p.tags.values())[1:], list(p.messages.values()), [p.events[1]])
@@ -321,7 +394,7 @@ def test_plan_skips_unchanged_records_and_lists_what_it_does_not_delete() -> Non
             ],
             "whole numbers",
         ),
-        ([], [Event(4, "e", TagTrigger("Timer Done"))], "an action other than one Alarm"),
+        ([], [Event(4, "e", TagTrigger("Timer Done"))], "its actions are Alarm and Sound"),
         ([], [Event(9, "<!<x!>", TagTrigger("Timer Done"))], "embedded value"),
     ],
 )
@@ -621,6 +694,69 @@ def test_png_holds_the_rgb_pixels_and_is_blank_sees_one_color() -> None:
     assert is_blank(Capture(2, 1, bytes([9, 9, 9, 255, 9, 9, 9, 0])))
 
 
+GREY, WHITE, RED = (192, 192, 192), (255, 255, 255), (0, 0, 255)
+
+
+def canvas_capture(
+    size: tuple[int, int], *boxes: tuple[int, int, int, int, tuple[int, int, int]]
+) -> Capture:
+    """Return a grey canvas of *size* with *boxes* painted on it: left, top, right, bottom and
+    a BGR color."""
+    width, height = size
+    data = bytearray(bytes([*GREY, 255]) * (width * height))
+    for left, top, right, bottom, color in boxes:
+        right, bottom = min(right, width), min(bottom, height)
+        for y in range(top, bottom):
+            start = (y * width + left) * 4
+            data[start : start + (right - left) * 4] = bytes([*color, 255]) * (right - left)
+    return Capture(width, height, bytes(data))
+
+
+CANVAS = (1368, 645)
+T4W_SCREEN = (0, 0, 480, 272, WHITE)
+
+
+@pytest.mark.parametrize(
+    ("canvas_size", "boxes", "expected", "note"),
+    [
+        (CANVAS, [T4W_SCREEN], (480, 272), ""),
+        (CANVAS, [(0, 0, 272, 480, WHITE)], (272, 480), ""),
+        (CANVAS, [(0, 0, 1024, 600, WHITE)], (1024, 600), ""),
+        # Grey objects that reach the right and the bottom edge, with a bit of screen left.
+        (
+            CANVAS,
+            [T4W_SCREEN, (300, 0, 480, 271, GREY), (0, 200, 479, 272, GREY)],
+            (480, 272),
+            "",
+        ),
+        # The screen is higher than the canvas, or wider.
+        (CANVAS, [(0, 0, 1280, 800, WHITE)], (1280, 645), "only its width"),
+        ((700, 645), [(0, 0, 800, 480, WHITE)], (700, 480), "only its height"),
+        # A grey object covers the whole right or bottom edge.
+        (CANVAS, [T4W_SCREEN, (400, 0, 480, 272, GREY)], CANVAS, "400x272"),
+        (CANVAS, [T4W_SCREEN, (0, 271, 480, 272, GREY)], CANVAS, "480x271"),
+        # A grey screen with one object.
+        (CANVAS, [(10, 10, 60, 40, RED)], CANVAS, "60x40"),
+        # Zoomed to 150 %, and scrolled by 20 pixels.
+        (CANVAS, [(0, 0, 720, 408, WHITE)], CANVAS, "720x408"),
+        (CANVAS, [(0, 0, 460, 272, WHITE)], CANVAS, "460x272"),
+        (CANVAS, [(0, 0, 1920, 1080, WHITE)], CANVAS, "no grey area"),
+    ],
+)
+def test_screen_area_never_cuts_a_screen_whose_edge_is_not_clear(
+    canvas_size, boxes, expected, note
+) -> None:
+    area = screen_area(canvas_capture(canvas_size, *boxes))
+    assert (area.width, area.height) == expected
+    assert note in area.note and bool(area.note) == bool(note)
+
+
+def test_crop_keeps_the_top_left_pixels() -> None:
+    capture = Capture(3, 2, bytes(range(24)))
+    assert crop(capture, 2, 2) == Capture(2, 2, bytes([*range(8), *range(12, 20)]))
+    assert crop(capture, 3, 2) is capture
+
+
 # ---------------------------------------------------------------------------- the command
 
 
@@ -643,6 +779,19 @@ class Run:
         )
         code = main([*argv, "--json"], env)
         return code, json.loads(out.getvalue())
+
+    def text(self, *argv: str) -> list[str]:
+        """Run the command without --json, check that it succeeds and return its lines."""
+        out = io.StringIO()
+        env = Env(
+            system=lambda: self.system,
+            database=self.db,
+            out=out,
+            now=lambda: datetime(2026, 12, 17, 9, 30, 0),
+            step_times=FAST,
+        )
+        assert main(list(argv), env) == EXIT_OK, out.getvalue()
+        return out.getvalue().splitlines()
 
     def edit(self, tags=(), messages=(), events=()) -> None:
         """Add or replace records in the workspace, as a user would."""
@@ -703,7 +852,7 @@ def test_list_and_get_show_records_and_say_why_one_is_not_shown(run: Run) -> Non
     code, result = run("list", "events")
     assert code == EXIT_OK
     assert [e["number"] for e in result["events"]] == [1, 2, 3]
-    assert result["not_shown"] == {"4": "it has an action other than one Alarm"}
+    assert result["not_shown"] == {"4": "its actions are Alarm and Sound, not one Alarm"}
     code, result = run("get", "tag", "Speed SP")
     assert (code, result["record"]["address"]) == (EXIT_OK, "DS7")
     code, result = run("get", "message", "12")
@@ -756,6 +905,48 @@ def test_push_dry_run_is_diff(run: Run) -> None:
     assert code == EXIT_OK
     assert [c["key"] for c in result["changes"]] == ["Sync Bit"]
     assert run.db.writes == [] and run.system.posted == []
+
+
+def test_diff_and_dry_run_list_the_changes_and_push_prints_a_summary(run: Run) -> None:
+    ws = str(run.workspace)
+    run.text("pull", ws)
+    run.edit(
+        tags=SYNC_TAGS[:2],
+        messages=[Message(8, ("Tank level LOW", "Füllstand niedrig"))],
+        events=[
+            SYNC_EVENT,
+            Event(3, "Timer", TagTrigger("Timer Done"), (AlarmAction(("Timer done",)),)),
+        ],
+    )
+    diff = run.text("diff", ws)
+    assert diff[:3] == [
+        "tags: 2 to add, 0 to update, 6 unchanged",
+        "messages: 0 to add, 1 to update, 0 unchanged",
+        "events: 1 to add, 1 to update, 2 unchanged",
+    ]
+    start = diff.index("  + event 5")
+    assert diff[start : start + 7] == [
+        "  + event 5",
+        "      name: Sync event",
+        "      trigger.tag_name: Sync Bit",
+        "      trigger.state: ON",
+        '      actions[0].texts: ["Sync alarm"]',
+        "      actions[0].show_in_list: True",
+        "      actions[0].show_banner: True",
+    ]
+    assert (
+        '      texts: ["Tank level low", "Füllstand niedrig"] -> '
+        '["Tank level LOW", "Füllstand niedrig"]'
+    ) in diff
+    assert run.text("push", ws, "--dry-run") == diff
+    backup = run.workspace / ".pycmore" / "backups" / "plant-EA_-20261217-093000.mdb"
+    assert run.text("push", ws) == [
+        "Wrote to plant.cmpv: 2 tags added, 1 message updated, 1 event added, 1 event updated.",
+        "Enabled events that were disabled in C-more: 3.",
+        f"Backup of EA_.mdb: {backup}",
+        "C-more's Tag Name Database opened and closed with OK.",
+        cli.SAVE_REMINDER,
+    ]
 
 
 def test_push_refuses_when_the_project_changed_since_the_pull(run: Run) -> None:
@@ -840,6 +1031,33 @@ def test_screenshot_writes_a_png_and_says_if_it_is_blank(run: Run, tmp_path: Pat
     run.system.capture_result = Capture(1, 1, bytes(4))
     code, result = run("screenshot", str(tmp_path / "t.png"))
     assert (code, result["blank"]) == (EXIT_OK, True)
+
+
+def png_size(path: Path) -> tuple[int, int]:
+    return struct.unpack(">II", path.read_bytes()[16:24])
+
+
+def test_screenshot_saves_the_screen_and_full_saves_the_canvas(run: Run, tmp_path: Path) -> None:
+    run.system.capture_result = canvas_capture(CANVAS, T4W_SCREEN)
+    path = tmp_path / "s.png"
+    code, result = run("screenshot", str(path))
+    assert (code, result["width"], result["height"]) == (EXIT_OK, 480, 272)
+    assert (result["cropped"], result["blank"], result["note"]) == (True, False, "")
+    assert png_size(path) == (480, 272)
+    code, result = run("screenshot", str(path), "--full")
+    assert (code, result["width"], result["height"], result["cropped"]) == (EXIT_OK, *CANVAS, False)
+    assert png_size(path) == CANVAS
+
+
+def test_screenshot_saves_the_canvas_and_says_so_when_the_edge_is_not_clear(
+    run: Run, tmp_path: Path
+) -> None:
+    run.system.capture_result = canvas_capture(CANVAS, (10, 10, 60, 40, RED))
+    path = tmp_path / "s.png"
+    lines = run.text("screenshot", str(path))
+    assert lines[0] == f"Saved 1368x645 of plant.cmpv - #1 Screen 1 to {path}."
+    assert "could not tell where the screen ends" in lines[1]
+    assert png_size(path) == CANVAS
 
 
 def test_a_workspace_with_an_invalid_record_names_it(run: Run) -> None:

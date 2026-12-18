@@ -9,7 +9,7 @@ $ pycmore push plant
 
 `pycmore` reads and changes the C-more project that you have open in C-more Programming
 Software 9.03 (EA-PGM) on this computer. It works on the tags, the messages and the events
-whose trigger is a tag and whose only action is an Alarm. It runs on Windows only.
+whose trigger is one tag and whose only action is an Alarm. It runs on Windows only.
 
 You work in a folder, the workspace. `pull` writes the project's records into it. You edit
 the files, `diff` shows what would change, and `push` writes the changes into the open
@@ -35,7 +35,8 @@ Every command accepts these options, before or after its name:
 - `--hwnd HWND` or `--pid PID` picks one EA-PGM when more than one runs. `status --json`
   lists each EA-PGM that pycmore found, with its window handle and pid.
 
-`pull` takes `--force`. `push` takes `--dry-run` and `--backup-dir DIR`.
+`pull` takes `--force`. `push` takes `--dry-run` and `--backup-dir DIR`. `screenshot` takes
+`--full`.
 
 Only `push` changes the project. `status`, `list`, `get`, `screenshot`, `pull` and `diff`
 read it.
@@ -106,12 +107,53 @@ changes that someone made in C-more after the pull.
 - a tag whose name or address holds a character that `tags.csv` cannot hold. The file uses
   the Windows-1252 code page, as C-more's export does.
 - a message or alarm text that holds an embedded value (`<!<...!>` in C-more's export),
-- an event whose trigger is not a tag, or whose actions are not one Alarm.
+- an event whose trigger is not one tag, or whose actions are not one Alarm.
+
+C-more's Event Manager shows the type "Tag" for two kinds of event: one whose trigger is one
+tag, and one whose trigger combines several tags. pycmore works only with the first. For the
+second, it says "its trigger is a combination of tags". For any other trigger, it shows the
+number that `EA_.mdb` holds in `EventType`. It names the actions Alarm, Sound and Message Box,
+and shows the type number of any other action.
 
 `pull` does not write C-more's system tags, such as `SYS ...`. C-more's export leaves them
 out too.
 
 `push` refuses to change a record that `pull` left out. Change such a record in C-more.
+
+## What `diff` shows
+
+```console
+$ pycmore diff plant
+tags: 1 to add, 0 to update, 6 unchanged
+messages: 0 to add, 1 to update, 0 unchanged
+events: 1 to add, 0 to update, 3 unchanged
+  + tag Tank High
+      data_type: Discrete
+      address: C100
+      device_name: DEV001
+      protocol_id: 113
+  ~ message 8
+      texts: ["Tank low"] -> ["Tank level low"]
+  + event 20
+      name: Tank high
+      trigger.tag_name: Tank High
+      trigger.state: ON
+      actions[0].texts: ["Tank level high"]
+      actions[0].show_in_list: True
+      actions[0].show_banner: True
+```
+
+`diff` lists each field that an update changes. For an added record, it lists these fields:
+
+- each field that does not hold its default,
+- a tag's data type and device,
+- the texts of a message or an alarm,
+- an event's name, trigger tag and trigger state, and the limits if the state is `Outside`
+  or `Range`,
+- whether the alarm is shown in the alarm list and as a banner.
+
+Empty texts at the end of a list are left out. `--json` lists every field and every text, so
+it also shows the defaults that `push` writes, such as the colors of a message.
 
 ## What `push` does
 
@@ -137,9 +179,10 @@ out too.
    OK, pycmore checks through MSAA that the button is an available, visible push button.
    It presses the button through MSAA. If C-more shows a window that pycmore does not
    expect, pycmore stops and presses nothing more. You then see the window in C-more.
-9. It reports what changed and reminds you to save the project in C-more.
+9. It prints how many records it added and updated, the numbers of the events that it
+   enabled, and the path of the backup. Then it reminds you to save the project in C-more.
 
-`push --dry-run` does what `diff` does.
+`push --dry-run` does what `diff` does. Run it, or `diff`, to see each change.
 
 `push` adds and updates records. It never deletes one. `diff` lists the records that the
 project holds and the workspace does not, under "not deleted (v1)". To delete a record,
@@ -173,12 +216,41 @@ and `diff` says so for each such event.
 
 ```console
 $ pycmore screenshot screen.png
-Saved 1368x645 of plant.cmpv - #1 Screen 1 to screen.png.
+Saved 480x272 of plant.cmpv - #1 Screen 1 to screen.png.
 ```
 
-`screenshot` captures the screen that EA-PGM shows, without the ribbon. If every pixel has
-the same color, the output says that the capture is blank, and `--json` sets
-`"blank": true`. The exit code is 0 in both cases.
+`screenshot` saves the panel's screen that EA-PGM shows, without the ribbon and without the
+grey area around the screen. `--full` saves the whole canvas, with the grey area.
+
+pycmore does not read the size of the screen from the project. It finds the size in the
+picture instead. It leaves out the columns at the right and the rows at the bottom that are
+entirely C-more's grey (192, 192, 192). It crops the picture only if what remains has the size
+of a CM5 panel, upright or not: 480x272, 800x480, 1024x600, 1280x800, 1366x768 or 1920x1080.
+For a screen that is larger than C-more's view, the part of that size that fits in the view is
+enough.
+
+| What C-more shows | What `screenshot` saves |
+|---|---|
+| The screen has the same grey along its whole right or bottom edge, as a screen with that background color does. | The whole canvas. The output says so. |
+| C-more's zoom is not 100%, or the view is scrolled so that a part of the screen is out of sight. | The whole canvas, in most cases. The output says so. |
+| The screen is larger than C-more's view. | The part that the view shows, without the grey. The output says that a part may be missing. |
+
+The check can be wrong in two cases, and the picture then leaves out a part of the screen:
+
+- The screen ends in the same grey, and the part that is not grey has exactly the size of a
+  smaller CM5 panel.
+- The zoom is not 100% or the view is scrolled, and the part that C-more shows has the size of
+  a CM5 panel.
+
+Both are more likely when the screen is larger than C-more's view, because only the width or
+the height has to match. Use `--full` if a part of the screen is missing.
+
+`--json` reports the size of the saved picture in `width` and `height`. It sets `cropped` to
+`true` if the picture leaves out a part of the canvas, and `note` holds the text about an
+uncertain crop.
+
+If every pixel of the canvas has the same color, the output says that the capture is blank,
+and `--json` sets `"blank": true`. The exit code is 0 in all of these cases.
 
 ## How pycmore reaches the project
 
@@ -198,6 +270,7 @@ default place. These cases have not been tested:
 
 - EA-PGM on your own screen, with other windows over it or with EA-PGM minimized. That
   includes `screenshot` and the OK step of `push`.
+- `screenshot` with C-more's zoom at another value than 100%, or with the view scrolled.
 - Panes or screens of EA-PGM that you moved out of its main window. `push` counts every
   visible window of EA-PGM other than its main window as busy, including a tooltip. A
   tooltip that stays up during the OK step ends `push` with exit 4, after the write.

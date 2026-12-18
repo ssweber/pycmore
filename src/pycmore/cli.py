@@ -180,6 +180,8 @@ def _counts(plan: Plan) -> dict[str, dict[str, int]]:
 
 
 def _plan_text(plan: Plan) -> list[str]:
+    from .live._project import listed_fields
+
     lines = []
     for kind, count in _counts(plan).items():
         lines.append(
@@ -189,7 +191,7 @@ def _plan_text(plan: Plan) -> list[str]:
     for change in plan.changes:
         mark = "+" if change.action == "add" else "~"
         lines.append(f"  {mark} {KIND_NAMES[change.kind]} {change.key}")
-        for name, old, new in change.fields:
+        for name, old, new in listed_fields(change):
             lines.append(
                 f"      {name}: {new}"
                 if change.action == "add"
@@ -203,6 +205,28 @@ def _plan_text(plan: Plan) -> list[str]:
                 f"  not deleted (v1): {len(keys)} {kind} in C-more are not in the workspace: "
                 + ", ".join(keys)
             )
+    return lines
+
+
+def _written_text(target: Target, project: Project, plan: Plan) -> list[str]:
+    """Return what a push wrote: the number of records of each kind, and the disabled events
+    that it enabled. *project* is the project as it was before the write."""
+    parts = []
+    for kind, count in _counts(plan).items():
+        for action, verb in (("add", "added"), ("update", "updated")):
+            if number := count[action]:
+                noun = KIND_NAMES[kind] if number == 1 else kind
+                parts.append(f"{number} {noun} {verb}")
+    lines = [f"Wrote to {target.project}: {', '.join(parts)}."]
+    enabled = [
+        c.key
+        for c in plan.changes
+        if c.kind == "events"
+        and c.action == "update"
+        and not project.event_rows[int(c.key)].enabled
+    ]
+    if enabled:
+        lines.append(f"Enabled events that were disabled in C-more: {', '.join(enabled)}.")
     return lines
 
 
@@ -280,7 +304,7 @@ def cmd_screenshot(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], 
 
     target = _target(env, args)
     try:
-        shot = screenshot(env.get_system(), target, Path(args.out))
+        shot = screenshot(env.get_system(), target, Path(args.out), full=args.full)
     except TargetError as err:
         raise Failure(EXIT_CMORE, "no_screen", str(err)) from err
     except OSError as err:
@@ -294,6 +318,8 @@ def cmd_screenshot(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], 
         "path": str(shot.path),
         "width": shot.width,
         "height": shot.height,
+        "cropped": shot.cropped,
+        "note": shot.note,
         "blank": shot.blank,
         "window": shot.window,
     }
@@ -303,6 +329,8 @@ def cmd_screenshot(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], 
             "The capture is blank: every pixel has the same color. C-more may be minimized, "
             "or the screen may be empty."
         )
+    elif shot.note:
+        lines.append(shot.note)
     return data, lines
 
 
@@ -477,7 +505,8 @@ def cmd_push(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
         ) from err
     data["written"] = True
     try:
-        lines = _after_write(env, args, target, result, data, backup)
+        lines = _written_text(target, project, result)
+        lines += _after_write(env, args, target, result, data, backup)
     except Failure as failure:
         if failure.exit_code == EXIT_PARTIAL:
             raise
@@ -529,7 +558,6 @@ def _after_write(
     from .live._project import read_back
     from .live._workspace import file_hashes, write_base
 
-    lines = _plan_text(result) + [f"Backup of EA_.mdb: {backup}"]
     after = _read(env, target)
     problems = read_back(after, result)
     if problems:
@@ -559,7 +587,11 @@ def _after_write(
     final = _read(env, target)
     write_base(Path(args.dir), target.project or "", final, file_hashes(Path(args.dir)))
     data["reminder"] = SAVE_REMINDER
-    return lines + ["C-more's Tag Name Database opened and closed with OK.", SAVE_REMINDER]
+    return [
+        f"Backup of EA_.mdb: {backup}",
+        "C-more's Tag Name Database opened and closed with OK.",
+        SAVE_REMINDER,
+    ]
 
 
 # ---------------------------------------------------------------------------- main
@@ -592,6 +624,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("key", help="a tag name, or a message or event number")
     p = commands.add_parser("screenshot", parents=[common], help="save the open screen as PNG")
     p.add_argument("out", help="the PNG file to write")
+    p.add_argument(
+        "--full", action="store_true", help="save the whole canvas, with the grey around the screen"
+    )
     p = commands.add_parser("pull", parents=[common], help="write the project to a workspace")
     p.add_argument("dir")
     p.add_argument("--force", action="store_true", help="discard edits in the workspace")
