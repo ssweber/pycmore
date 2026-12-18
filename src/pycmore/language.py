@@ -47,8 +47,11 @@ __all__ = [
 
 SHEET = "Lang"
 MESSAGE_SCREEN = "<Message>"
+"""The `screen` of a `LanguageKey` that names a message's text."""
 ALARM_SCREEN = "<AlarmActionAlarm>"
+"""The `screen` of a `LanguageKey` that names the text of an Alarm action."""
 MESSAGE_BOX_SCREEN = "<AlarmActionMsgBox>"
+"""The `screen` of a `LanguageKey` that names the title or text of a Message Box action."""
 
 _HEADER = [
     "Key1",
@@ -215,8 +218,8 @@ def format_language_xls(
 
     A screen object's row with an empty Language1 is refused unless
     *allow_empty_object_text* is true. After C-more imported such a row, EA-PGM ended at the
-    next Message Database import (go/no-go Q6). Message, alarm and Message Box rows may be
-    empty. C-more exported an empty Title for a Message Box action that has no title.
+    next Message Database import. Message, alarm and Message Box rows may be empty. C-more
+    exported an empty Title for a Message Box action that has no title.
 
     A row whose Language1 is longer than C-more imported in a round trip is refused. The
     limits are 500 characters for an `OffText`, 40 for a `LabelText`, 200 for a message row

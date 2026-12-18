@@ -9,8 +9,8 @@ from typing import Any, TypeVar
 
 from .colors import Color
 
-#: The number of languages that C-more holds for each text.
 LANGUAGES = 9
+"""The number of languages that C-more holds for each text."""
 
 #: The first cell of the row under the header in the Event Manager, Message Database and
 #: Language Edit files.

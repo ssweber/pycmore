@@ -1,0 +1,269 @@
+# The pycmore command
+
+`pycmore` reads and changes the project that is open in C-more Programming Software 9.03 on the same computer. It runs on Windows only. The [quickstart](../getting-started/quickstart.md) shows one change from start to end.
+
+You work in a folder, the workspace. `pull` writes the project's records into it. You edit the files, `diff` shows what would change, and `push` writes the changes into the open project. Then you save the project in C-more. pycmore never saves it for you, but [C-more may save by itself](../limits.md#c-more-may-save-by-itself).
+
+pycmore has no undo. Save the project and copy its `.cmpv` file in File Explorer before you pull. [Undo a push](../limits.md#undo-a-push) says how to go back.
+
+pycmore works on the tags, on the messages, and on the events whose trigger is one tag and whose only action is an Alarm.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `pycmore status` | Show which C-more and project pycmore found, and whether C-more is busy. |
+| `pycmore list tags` | List the tags of the open project. Also `list messages` and `list events`. |
+| `pycmore get tag NAME` | Show one tag. Also `get message N` and `get event N`. |
+| `pycmore pull DIR` | Write the project's records to the workspace `DIR`. |
+| `pycmore diff DIR` | Show what `push DIR` would add and update. |
+| `pycmore push DIR` | Write the workspace into the open project. |
+| `pycmore add-nicknames CSV DIR` | Add the tags of a CLICK nickname CSV to the workspace `DIR`. See [CLICK nicknames](nicknames.md). |
+| `pycmore screenshot OUT.png` | Save the screen that C-more shows as a PNG file. See [Screen pictures](screenshots.md). |
+
+Only `push` changes the project. `add-nicknames` changes the workspace and does not need C-more.
+
+| Option | Commands | What it does |
+|---|---|---|
+| `--force` | `pull` | Discard the edits in the workspace. Without it, `pull` refuses to overwrite files that you edited and have not pushed. |
+| `--dry-run` | `push`, `add-nicknames` | Show the changes and write nothing. |
+| `--backup-dir DIR` | `push` | Put the backup in this folder, not in the workspace. |
+| `--device NAME` | `add-nicknames` | Name the CLICK device that the nicknames belong to. |
+| `--screen N`, `--all DIR`, `--full` | `screenshot` | Save screen `N`, every screen, or the canvas with the grey area. |
+| `--json` | every command | Print one JSON object instead of text. |
+| `--hwnd HWND`, `--pid PID` | every command | Pick one C-more when several are open. |
+
+You can put `--json`, `--hwnd` and `--pid` before or after the command name. Run `pycmore --help`, or `pycmore push --help`, for the same list.
+
+pycmore calls C-more by its program name, EA-PGM. If more than one EA-PGM shows its main window on your desktop and you give neither `--hwnd` nor `--pid`, pycmore stops and lists them. An EA-PGM with no main window on your desktop does not count.
+
+## The workspace
+
+```text
+plant/
+  tags.csv
+  messages.json
+  events.json
+  .pycmore/base.json
+  .pycmore/backups/
+```
+
+Edit the first three files. Leave `.pycmore` alone. `base.json` records what the project held at the pull. `push` uses it to see whether someone changed the project in C-more after the pull. `push` puts its backups in `backups`.
+
+Keep the encoding of each file when you save it. `tags.csv` is in Windows-1252, as C-more's export is. `messages.json` and `events.json` are in UTF-8 without a byte-order mark. If your editor saves `tags.csv` as UTF-8, a letter such as `ü` in a tag name becomes other characters.
+
+`tags.csv` is in the format of C-more's Tag Name Database export. `pull` writes the same bytes that C-more's export writes for the project, without the tags that it leaves out. You can open the file in a spreadsheet or import it in C-more. [Tags](../formats/tags.md#columns) describes the columns.
+
+`messages.json` and `events.json` hold one JSON object for each record, in the order of the project:
+
+```json
+{
+  "format": "pycmore.events",
+  "version": 1,
+  "events": [
+    {
+      "number": 20,
+      "name": "Tank high",
+      "trigger": {"type": "tag", "tag_name": "Tank Level", "data_type": "S16",
+                  "state": "Outside", "limit_min": 100, "limit_max": 900},
+      "actions": [{"type": "alarm", "texts": ["Tank level high"], "require_confirmation": true}]
+    }
+  ]
+}
+```
+
+- A key that you leave out takes pycmore's default. The keys are the fields of [`Message`](../reference/api/messages.md), and of [`Event`, `TagTrigger` and `AlarmAction`](../reference/api/events.md).
+- `texts` holds one text for each of C-more's nine languages, language 1 first. pycmore leaves out empty texts at the end of the list.
+- A color is `"#RRGGBB"`, or `"#AARRGGBB"` when it is not opaque.
+- The `state` of a trigger is `"ON"` or `"OFF"` for a Discrete tag. For a number it is `"Outside"` or `"Range"`, which means inside the range.
+- The `data_type` of a trigger must match the tag. Its default is `"D"`, for a Discrete tag:
+
+| Data type of the tag | `data_type` of the trigger |
+|---|---|
+| `Discrete` | `D` |
+| `Signed_int_16`, `Signed_int_32` | `S16`, `S32` |
+| `Unsigned_int_16`, `Unsigned_int_32` | `U16`, `U32` |
+| `BCD_int_16`, `BCD_int_32` | `B16`, `B32` |
+| `Floating_PT_32` | `F32` |
+
+### What `pull` leaves out
+
+`pull` lists each record that it leaves out, with the reason:
+
+- a tag that uses one bit of a word,
+- a tag whose name or address holds a character that `tags.csv` cannot hold. The file uses the Windows-1252 code page, as C-more's export does.
+- a message or alarm text that holds an embedded value, which shows the live value of a tag,
+- an event whose trigger is not one tag, or whose actions are not one Alarm.
+
+C-more's Event Manager shows the type "Tag" for two kinds of event: one whose trigger is one tag, and one whose trigger combines several tags. pycmore works only with the first. For the second, it says "its trigger is a combination of tags".
+
+`pull` does not write or list C-more's system tags, such as `SYS ...`. C-more's export leaves them out too.
+
+`push` refuses to change a record that `pull` left out. Change such a record in C-more.
+
+## What `diff` shows
+
+```text
+> pycmore diff plant
+tags: 1 to add, 0 to update, 4 unchanged
+messages: 0 to add, 1 to update, 0 unchanged
+events: 0 to add, 1 to update, 0 unchanged
+  + tag Tank High
+      data_type: Discrete
+      address: C100
+      device_name: DEV001
+      protocol_id: 113
+  ~ message 8
+      texts: ["Tank low"] -> ["Tank level low"]
+  ~ event 1
+      actions[0].texts: ["Pump fault"] -> ["Pump 1 fault"]
+      note: The event is disabled in C-more. C-more's import enables it, and so does this push.
+```
+
+`+` is a record that `push` would add, and `~` is one that it would update. For an update, `diff` lists each field that changes. For an added record, it lists the fields that say which record it is or what the operator sees, and each other field that does not hold its default. `--json` lists every field.
+
+If the project holds a record that the workspace does not, `diff` lists it after the words "not deleted (v1)". `push` leaves it in the project.
+
+## What `push` does
+
+1. It refuses if the open project has another file name than the project that you pulled. Pull this project into another folder. It also refuses while C-more is busy. Close the dialog in C-more and run `push` again.
+2. It checks each record that it adds or changes. If any of them is not valid, `push` lists every problem and writes nothing.
+3. It refuses if the tags, messages or events of the project changed since the pull. See [If the project changed since the pull](#if-the-project-changed-since-the-pull).
+4. It copies `EA_.mdb`, the database of the open project, to `.pycmore/backups` in the workspace, or to the folder that `--backup-dir` names.
+5. It checks again that C-more is not busy. Then it writes all changes in one transaction. If a row changed in the meantime, or the database refuses one change, the transaction rolls back and the project stays as it was.
+6. It reads every changed record back and compares it with the workspace.
+7. It opens C-more's Tag Name Database and closes it with OK, so that C-more asks you to save the project. If C-more shows a window that pycmore does not expect, pycmore stops and presses nothing more. You then see the window in C-more.
+8. It prints what it wrote and the path of the backup, and reminds you to save the project in C-more.
+
+**Step 7 may crash C-more if you imported a Language Edit file that changes language 1 of an object's OffText.** Before you push, save the project with Save Project As, close C-more, start it again and open the saved project. See [Language Edit can crash C-more](../limits.md#language-edit-can-crash-c-more).
+
+```text
+> pycmore push plant
+Wrote to plant.cmpv: 1 tag added, 1 message updated, 1 event updated.
+Enabled events that were disabled in C-more: 1.
+Backup of EA_.mdb: plant\.pycmore\backups\plant-EA_-20261217-093000.mdb
+C-more's Tag Name Database opened and closed with OK.
+Save the project in C-more to keep the changes.
+```
+
+C-more is busy while it shows a dialog or another window of its own, while its main window is disabled, while the file `EA_.ldb` exists, or while a program holds `EA_.mdb` open. A tooltip counts as a window.
+
+After a push, the workspace matches the project. You can edit it and push again without a pull. If you close the project without saving it, or C-more crashes before you save, copy the workspace's three files to another folder before you pull. `pull` replaces files that you have pushed, and does not ask for `--force`.
+
+`push` never deletes a record. To delete one, delete it in C-more, then run `pull` again.
+
+### The rules that `push` checks
+
+`push` checks only the records that it adds or changes. A record that the project already holds unchanged stays as it is, even if `push` would refuse to write it.
+
+Tags:
+
+- The device must be one of the project's devices, with the same protocol id. An internal tag has no address.
+- pycmore knows the addresses of the CLICK driver only. A CLICK tag's address must be in one of the banks X, Y, C, T, CT, DS, DD, DH, DF, TD, CTD and TXT, within CLICK's range, and the bank must hold the tag's data type. A tag on any other driver is refused.
+- pycmore refuses to change the data type of a tag that the project uses. A tag counts as used if an event's trigger names it, or if C-more has counted a use of it in the project.
+- The name of an added tag must differ from the name of every other tag in more than case. That includes the system tags and the other tags of the push.
+
+Messages and events:
+
+- An event's trigger tag must be in the project or in the same push. It cannot be a string tag.
+- The Alarm action must be checked, so `enabled` cannot be `false`. C-more's import refuses an event with no checked action.
+- A text must not hold an embedded value.
+- The limits of pycmore's writers hold, such as message numbers up to 999. [Known limits](../limits.md#sizes) lists them.
+
+Two rules stop only an added event. C-more keeps its own number for each trigger and each action, apart from the event number that you see.
+
+- `push` gives an added event the numbers that C-more's own import would give it. If another event already has one of them, `push` refuses to add any event. See [If an event number is already taken](#if-an-event-number-is-already-taken).
+- `push` refuses if C-more's tables of triggers and alarms do not match its list of events. Add the events in C-more then.
+
+### If an event number is already taken
+
+`push` says that it cannot add events yet, because an `EventID` or `ActionID` is already in a table. C-more numbers the triggers and actions again when you import an event that the project already has. Nobody has tested these steps together, so keep the copy of the project until you have checked the result:
+
+1. Save the project in C-more, then copy its `.cmpv` file in File Explorer.
+2. Copy your edited workspace files to another folder.
+3. Choose an event that is enabled, whose trigger is one tag and whose only action is an Alarm. If the project has no such event, add your new events in C-more.
+4. Export the events from C-more's Event Manager with the All layout.
+5. Write a file that holds only the event that you chose, here event 1:
+
+```python
+from pycmore import read_events_all_xls, write_events_all_xls
+
+events = read_events_all_xls("all_events.XLS")
+write_events_all_xls("one_event.xls", [events[1]])
+```
+
+Then import that file and start again from the new state of the project:
+
+1. Import `one_event.xls` in the Event Manager. Choose the All layout, and turn on "My file contains a Header Row" and Overwrite Existing Event Manager.
+2. Read C-more's import log.
+3. Run `pycmore pull plant --force`.
+4. Make your edits again and push.
+
+Overwrite replaces the trigger and all actions of the event. Do not use the Simple layout, because it leaves out every action but the Alarm. The event must be enabled because neither layout holds that setting, and the import enables the event.
+
+Language Edit finds the text of an alarm by the number of its action, and these steps change the numbers. Export Language Edit again afterwards, and do not import an older Language Edit file. Its texts could go to the wrong alarms.
+
+### If the project changed since the pull
+
+`push` refuses if someone changed a tag, a message or an event in C-more after the pull. `diff` says so too. To go on:
+
+1. Copy your edited files to another folder.
+2. Run `pycmore pull plant --force`. It discards the edits in the workspace.
+3. Make your edits again and push.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | The command did what it says. |
+| 1 | pycmore refused the input or the request, and wrote nothing to the project. |
+| 2 | The command line is not valid. |
+| 3 | pycmore found no single EA-PGM 9.03 with a project open, or C-more is busy. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. |
+| 4 | `push` wrote to the project, or cannot tell whether it did, and a step failed. |
+| 5 | pycmore could not read the database, or the database refused the write and rolled it back. pycmore wrote nothing to the project. |
+
+After exit 4, the output says which step failed and names the backup of `EA_.mdb` from before the write. Look at C-more first, and close any dialog that it shows. Then run `pycmore diff DIR` to see what the project holds.
+
+If the step that failed is the Tag Name Database, the records are in the project, but C-more does not ask you to save it. Open the Tag Name Database in C-more, close it with OK, then save the project. If you imported a change to an OffText before, read [Language Edit can crash C-more](../limits.md#language-edit-can-crash-c-more) first.
+
+## JSON output
+
+```text
+> pycmore get tag "Tank Level" --json
+{
+  "ok": true,
+  "command": "get",
+  "kind": "tag",
+  "record": {
+    "tag_name": "Tank Level",
+    "data_type": "Signed_int_16",
+    "address": "DS20",
+    "device_name": "DEV001",
+    "protocol_id": 113,
+    "data_count": 1,
+    "retentive": false,
+    "array_start": 0,
+    "array_end": 0
+  },
+  "exit_code": 0
+}
+```
+
+Every object has `ok`, `command` and `exit_code`. When the command fails, `error` holds a `code`, a `message` and a list of `details`. If the command line itself is not valid, pycmore prints the usage as text and no JSON.
+
+`push --json` says in `written` whether it changed the project:
+
+| `written` | When |
+|---|---|
+| `true` | `push` wrote the records. A later step may still have failed. |
+| `false` | There was nothing to push, the backup failed, a row changed just before the write, or the database refused the write. |
+| `null` | pycmore cannot tell. The program that writes to the database stopped or sent no valid answer. |
+| missing | `push` refused before the write for another reason, such as a busy C-more, a backup file that already exists, a record that is not valid or a project that changed since the pull. It wrote nothing. `--dry-run` leaves `written` out too. |
+
+`status --json` lists each EA-PGM that pycmore found, with its window handle and pid, and under `hidden` the pid of each one without a main window. When `status` fails, `error.details` lists them.
+
+## How pycmore reaches the project
+
+C-more keeps the open project in a working folder, `%TEMP%\CMv9 (<main window handle>)`. The tags, messages and events are in the database `EA_.mdb` there. pycmore reads and writes that file.
+
+It uses the 32-bit Windows PowerShell (`C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe`) and the Jet 4.0 database driver that Windows includes. It works from 64-bit Python and needs neither admin rights nor another program.
