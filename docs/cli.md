@@ -13,7 +13,9 @@ whose trigger is one tag and whose only action is an Alarm. It runs on Windows o
 
 You work in a folder, the workspace. `pull` writes the project's records into it. You edit
 the files, `diff` shows what would change, and `push` writes the changes into the open
-project. Then you save the project in C-more. pycmore never saves the project for you.
+project. Then you save the project in C-more. pycmore never saves the project for you. C-more
+may save a pushed change before you do. It has a feature named "Auto Save and Backup", and it
+seemed to save one open project by itself, twice, 30 minutes apart. Nobody has tested this.
 
 ## Commands
 
@@ -35,8 +37,12 @@ Every command accepts these options, before or after its name:
 - `--json` prints one JSON object instead of text. The object has `ok`, `command` and
   `exit_code`. When the command fails, `error` holds a `code`, a `message` and a list of
   `details`.
-- `--hwnd HWND` or `--pid PID` picks one EA-PGM when more than one runs. `status --json`
-  lists each EA-PGM that pycmore found, with its window handle and pid.
+- `--hwnd HWND` or `--pid PID` picks one EA-PGM when more than one shows its main window on
+  your desktop. If more than one does and you give neither option, pycmore stops and lists
+  them. An EA-PGM with no main window on
+  your desktop does not count. `status --json` lists each EA-PGM that pycmore found, with its
+  window handle and pid, and under `hidden` the pid of each one without a main window. When
+  `status` fails, `error.details` lists them.
 
 `pull` takes `--force`. `push` takes `--dry-run` and `--backup-dir DIR`. `screenshot` takes
 `--full`. `add-nicknames` takes `--device NAME` and `--dry-run`.
