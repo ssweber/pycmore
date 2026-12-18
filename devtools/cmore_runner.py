@@ -10,7 +10,8 @@
 ``open`` copies PROJECT into DIR and opens the copy. It answers the prompts that EA-PGM shows
 at startup and while it opens or converts a project. With ``--save-as NAME`` it saves the
 project as DIR/NAME. Then it closes the project without saving and ends EA-PGM. DIR must be
-empty or not exist yet. The runner writes nothing outside DIR.
+empty or not exist yet. The runner writes nothing outside DIR, except for the temp folder
+that it makes for EA-PGM and deletes at the end.
 
 ``roundtrip`` opens a copy of PROJECT in the same way. It imports each ``--pre`` file, in the
 order given. Then it exports KIND to DIR/before.XLS, imports a copy of CANDIDATE and exports
@@ -46,6 +47,9 @@ lock is freed in every case. DIR/result.json records what happened. It names eac
 name and sha256, and it writes ``<out>`` for DIR and ``~`` for your home folder. Its
 ``crashes`` lists each crash of the run's EA-PGM that Windows' Application log recorded: the
 time, the module that faulted, the offset and the exception code (``cmore_desktop.Crash``).
+Its ``other_ea_pgm`` is true if an EA-PGM that the session did not start, such as the
+user's, ran when a session started or ended. It is null if no session got as far as looking
+for one, for example because another run held the lock.
 
 If you put DIR inside the repository, put it under ``tmp/``, which git ignores. The dumps
 hold window text, such as the paths in EA-PGM's dialogs.
@@ -205,6 +209,12 @@ def scrub_all(value: Any, out: Path) -> Any:
     if isinstance(value, list | tuple):
         return [scrub_all(v, out) for v in value]
     return value
+
+
+def error_text(exc: BaseException) -> str:
+    """Return the type, the message and the notes of *exc*. The session adds a note when its
+    cleanup fails after another error."""
+    return " ".join([f"{type(exc).__name__}: {exc}", *getattr(exc, "__notes__", ())])
 
 
 def sha256(path: Path) -> str:
@@ -699,6 +709,30 @@ def find_crashes(
         time.sleep(min(1.0, max(settings.poll, 0.001)))
 
 
+def recording_factory(
+    factory: Callable[[], cd.Desktop] | None, made: list[cd.Desktop]
+) -> Callable[[], cd.Desktop]:
+    """Return a factory that makes a desktop with *factory* and appends it to *made*.
+
+    result.json can then say what a desktop saw even if its session failed before it yielded.
+    If *factory* is None, the desktops are ``Win32Desktop``.
+    """
+
+    def make() -> cd.Desktop:
+        desktop = factory() if factory is not None else cd.Win32Desktop()
+        made.append(desktop)
+        return desktop
+
+    return make
+
+
+def other_ea_pgm(desktops: list[cd.Desktop]) -> bool | None:
+    """Return whether a session on one of *desktops* saw an EA-PGM that it did not start, or
+    None if no session looked."""
+    seen = [d.other_ea_pgm for d in desktops if d.other_ea_pgm is not None]
+    return any(seen) if seen else None
+
+
 def check_paths(project: Path, out: Path, save_as: str | None) -> tuple[Path, Path | None]:
     """Check the arguments of ``open`` and return the paths of the copy and of the Save As.
 
@@ -772,6 +806,7 @@ def open_project(
         "crashes": [],
         "started": datetime.now().isoformat(timespec="seconds"),
         "ea_pgm": {"path": str(exe), "version": None},
+        "other_ea_pgm": None,
         "git": git_state(),
         "options": {"save_as": save_as, "record": record, "timeout": settings.timeout},
         "project": {"file": project.name, "sha256": sha256(project)},
@@ -782,6 +817,7 @@ def open_project(
     }
     out.mkdir(parents=True, exist_ok=True)
     session: Session | None = None
+    desktops: list[cd.Desktop] = []
     try:
         shutil.copyfile(project, copy)
         result["copy"] = {"file": copy.name, "sha256": sha256(copy)}
@@ -789,7 +825,7 @@ def open_project(
             f"cmore_runner open {project.name}",
             lock_path=lock_path,
             exe=exe,
-            desktop_factory=desktop_factory,
+            desktop_factory=recording_factory(desktop_factory, desktops),
         ) as (desktop, pid):
             version = desktop.file_version(exe)
             result["ea_pgm"]["version"] = ".".join(map(str, version)) if version else None
@@ -805,14 +841,15 @@ def open_project(
         result["status"] = "ok"
     except Exception as exc:
         failed = True
-        result["error"] = scrub(f"{type(exc).__name__}: {exc}", out)
+        result["error"] = scrub(error_text(exc), out)
         result["traceback"] = scrub(traceback.format_exc(), out)
     except BaseException as exc:
         # Ctrl+C or SystemExit. Record it, then let it end the program.
-        result["error"] = scrub(f"{type(exc).__name__}: {exc}", out)
+        result["error"] = scrub(error_text(exc), out)
         result["traceback"] = scrub(traceback.format_exc(), out)
         raise
     finally:
+        result["other_ea_pgm"] = other_ea_pgm(desktops)
         if session is not None:
             result["answered"] = session.answered
             result["dumps"] = session.dumps
@@ -1429,6 +1466,7 @@ def roundtrip(
         "crashes": [],
         "started": datetime.now().isoformat(timespec="seconds"),
         "ea_pgm": {"path": str(exe), "version": None},
+        "other_ea_pgm": None,
         "git": git_state(),
         "options": {
             "kind": kind_name,
@@ -1450,6 +1488,7 @@ def roundtrip(
     }
     out.mkdir(parents=True, exist_ok=True)
     session: Session | None = None
+    desktops: list[cd.Desktop] = []
     try:
         shutil.copyfile(project, copy)
         result["copy"] = {"file": copy.name, "sha256": sha256(copy)}
@@ -1468,7 +1507,7 @@ def roundtrip(
             f"cmore_runner roundtrip {kind_name} {candidate.name}",
             lock_path=lock_path,
             exe=exe,
-            desktop_factory=desktop_factory,
+            desktop_factory=recording_factory(desktop_factory, desktops),
         ) as (desktop, pid):
             version = desktop.file_version(exe)
             result["ea_pgm"]["version"] = ".".join(map(str, version)) if version else None
@@ -1507,13 +1546,14 @@ def roundtrip(
         result["status"] = "ok"
     except Exception as exc:
         failed = True
-        result["error"] = scrub(f"{type(exc).__name__}: {exc}", out)
+        result["error"] = scrub(error_text(exc), out)
         result["traceback"] = scrub(traceback.format_exc(), out)
     except BaseException as exc:
-        result["error"] = scrub(f"{type(exc).__name__}: {exc}", out)
+        result["error"] = scrub(error_text(exc), out)
         result["traceback"] = scrub(traceback.format_exc(), out)
         raise
     finally:
+        result["other_ea_pgm"] = other_ea_pgm(desktops)
         if session is not None:
             result["answered"] = session.answered
             result["dumps"] = session.dumps
@@ -1643,6 +1683,7 @@ def pipeline(
         "crashes": [],
         "started": datetime.now().isoformat(timespec="seconds"),
         "ea_pgm": {"path": str(exe), "version": None},
+        "other_ea_pgm": None,
         "git": git_state(),
         "options": {"save_as": save_as, "record": record, "timeout": settings.timeout},
         "project": {"file": project.name, "sha256": sha256(project)},
@@ -1656,6 +1697,8 @@ def pipeline(
     }
     out.mkdir(parents=True, exist_ok=True)
     sessions: list[Session] = []
+    desktops: list[cd.Desktop] = []
+    factory = recording_factory(desktop_factory, desktops)
     owner = f"cmore_runner pipeline {project.name}"
     exports: dict[str, dict[str, Path]] = {name: {} for name, _ in expect}
 
@@ -1690,7 +1733,7 @@ def pipeline(
         # The two sessions run under one lock, so no other run starts EA-PGM between them.
         held = cd.CmoreLock(lock_path if lock_path is not None else cd.default_lock_path(), owner)
         with held:
-            with cd.cmore_session(owner, exe=exe, desktop_factory=desktop_factory, held=held) as (
+            with cd.cmore_session(owner, exe=exe, desktop_factory=factory, held=held) as (
                 desktop,
                 pid,
             ):
@@ -1710,7 +1753,7 @@ def pipeline(
                 result["saved_as"] = {"file": target.name, "sha256": sha256(target)}
                 session.close()
                 session.check_alive("the first Close Project")
-            with cd.cmore_session(owner, exe=exe, desktop_factory=desktop_factory, held=held) as (
+            with cd.cmore_session(owner, exe=exe, desktop_factory=factory, held=held) as (
                 desktop,
                 pid,
             ):
@@ -1746,13 +1789,14 @@ def pipeline(
         result["status"] = "ok"
     except Exception as exc:
         failed = True
-        result["error"] = scrub(f"{type(exc).__name__}: {exc}", out)
+        result["error"] = scrub(error_text(exc), out)
         result["traceback"] = scrub(traceback.format_exc(), out)
     except BaseException as exc:
-        result["error"] = scrub(f"{type(exc).__name__}: {exc}", out)
+        result["error"] = scrub(error_text(exc), out)
         result["traceback"] = scrub(traceback.format_exc(), out)
         raise
     finally:
+        result["other_ea_pgm"] = other_ea_pgm(desktops)
         for session in sessions:
             result["answered"] += session.answered
             result["dumps"] += session.dumps

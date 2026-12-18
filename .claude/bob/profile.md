@@ -63,7 +63,8 @@ Only one agent at a time may run EA-PGM. `devtools/cmore_desktop.py` (`cmore_ses
 `../pycmore-wt/.bob/cmore.lock` before it launches EA-PGM and frees it when it ends. A script
 that does not use it takes the lock by hand (create it with its name, delete it after). If the
 lock is held, the builder hands back or works on its pure-code part; it does not wait in a loop.
-Leave no EA-PGM running.
+Leave no EA-PGM running that you started, and never end one that you did not start: it can be
+Sam's.
 
 Agents do the C-more work in every issue, the ones labelled `sam` too. An issue that says only
 Sam can answer it waits for Sam.

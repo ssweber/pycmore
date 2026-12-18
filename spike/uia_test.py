@@ -1,5 +1,8 @@
 """Spike: can UIA and MSAA read WinForms checkbox/radio state on the hidden desktop?
 
+Do not run this script while C-more is open. Its EA-PGM uses your own %TEMP%, so it could
+delete the working folder of the project that you have open.
+
     uv run --with comtypes python spike/uia_test.py
 
 Launches EA-PGM on the hidden desktop, opens a copy of the alarms sample, opens

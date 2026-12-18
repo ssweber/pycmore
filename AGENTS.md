@@ -39,7 +39,10 @@
 - It checks results by exporting and diffing files, not by reading the screen.
 - Any dialog it does not expect stops the run and dumps every window (JSON + PNG).
 - It refuses to run any EA-PGM but 9.03 (file version), and records the version, the git SHA, the import options and the hashes of the base project and the candidate in `result.json`.
-- Only one EA-PGM at a time, through the lock file the runner takes (`../pycmore-wt/.bob/cmore.lock`). If the lock is held, work on something else; do not wait in a loop.
+- Only one run of the runner at a time, through the lock file that it takes (`../pycmore-wt/.bob/cmore.lock`). If the lock is held, work on something else; do not wait in a loop.
+- It may run while Sam has C-more open. Sam ruled so on 2026-12-18. Nothing that the runner does may change, remove or lock a file of an EA-PGM that it did not start, and it ends only processes that it started. No message or document may tell a reader to end an EA-PGM without naming the pid of one that the runner started. `visible_probe.py` still refuses while another EA-PGM runs, because it uses Sam's screen.
+- Each session gives its EA-PGM a new temp folder (`TEMP` and `TMP`), so its working folder `CMv9 (<hwnd>)` is not next to the one that holds Sam's open project. The session sends no command until that folder has appeared there, and deletes the temp folder after EA-PGM has ended. Code that needs the working folder looks in `desktop.temp_folder`, never in `%TEMP%`. `tests/test_isolation_live.py` checks only the working folders. Two EA-PGMs still share other things, such as settings and the clipboard, and no test checks those. [spike/tempfolder/NOTES.md](spike/tempfolder/NOTES.md), "What two EA-PGMs share", lists them.
+- `other_ea_pgm` in `result.json` says whether another EA-PGM ran at the start or the end of a session.
 
 ## The pycmore command
 

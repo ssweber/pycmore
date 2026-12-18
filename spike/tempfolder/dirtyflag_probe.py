@@ -31,7 +31,6 @@ file.
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import sys
 import traceback
@@ -127,7 +126,7 @@ def run_variant(name: str, out: Path, scratch: Path, sql: Path, held: cd.CmoreLo
 
     def working() -> Path:
         assert s.main is not None
-        return Path(os.environ["TEMP"]) / f"CMv9 ({s.main.hwnd:08X})"
+        return s.desktop.temp_folder / f"CMv9 ({s.main.hwnd:08X})"
 
     def snap(label: str) -> None:
         dest = scratch / name / label

@@ -11,7 +11,8 @@ desktop showed also happens on a visible one.
 
 The script refuses to start unless ``--probe`` names a probe in ``PROBES``. No option of
 ``cmore_runner`` starts EA-PGM on a visible desktop. The script adds ``"desktop": "visible"``
-and ``"probe"`` to the run's result.json.
+and ``"probe"`` to the run's result.json. The run fails before EA-PGM starts if another EA-PGM
+runs.
 
 Do not touch the mouse or the keyboard while EA-PGM is on the screen. A click could change
 what the run does.
@@ -38,7 +39,13 @@ PROBES: dict[str, str] = {}
 
 
 class VisibleDesktop(cd.Win32Desktop):
-    """``Win32Desktop`` on the user's desktop, ``WinSta0\\Default``, instead of a hidden one."""
+    """``Win32Desktop`` on the user's desktop, ``WinSta0\\Default``, instead of a hidden one.
+
+    Its EA-PGM opens on the user's screen, so the probe refuses to start while another EA-PGM
+    runs.
+    """
+
+    refuses_other_ea_pgm = True
 
     def _make_desktop(self) -> int:
         self._name = "Default"

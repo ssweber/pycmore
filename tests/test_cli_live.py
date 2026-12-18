@@ -5,8 +5,13 @@ candidates below and takes a screenshot. In the second, C-more's own import adds
 candidates. The exports of the two copies must hold the same rows.
 
 The command runs in this process, on a thread that `SetThreadDesktop` moves onto the hidden
-desktop, so it sees EA-PGM's windows there and nothing on Sam's screen. These tests run only
-with PYCMORE_LIVE=1, and only one EA-PGM runs at a time, through the runner's lock.
+desktop, so it sees EA-PGM's windows there and nothing on Sam's screen. The runner's EA-PGM
+has a temp folder of its own, so the tests give the command a `System` that looks there for the
+working folder.
+
+These tests run only with PYCMORE_LIVE=1. The runner's lock lets only one run at a time drive
+EA-PGM. Sam may have C-more open meanwhile: he ruled so on 2026-12-18. The tests name their own
+EA-PGM with `--pid`.
 """
 
 from __future__ import annotations
@@ -35,6 +40,7 @@ from pycmore.events import (
     TriggerState,
     format_events_xls,
 )
+from pycmore.live._win32 import System
 from pycmore.live._workspace import format_events_json, format_messages_json
 from pycmore.messages import Message, format_messages_xls
 from pycmore.tags import Tag, TagDataType, format_tags_csv, read_tags_csv
@@ -109,10 +115,25 @@ def on_desktop(desktop: cd.Desktop, fn: Callable[[], Any]) -> Any:
     return box["value"]
 
 
+def live_system(desktop: cd.Desktop) -> System:
+    """Return a `Win32System` whose temp folder is that of the EA-PGM on *desktop*."""
+    from pycmore.live._win32 import Win32System
+
+    temp = desktop.temp_folder
+    assert temp is not None
+
+    class SessionSystem(Win32System):
+        def temp_root(self) -> Path:
+            return temp
+
+    return SessionSystem()
+
+
 def cli(desktop: cd.Desktop, *argv: str) -> tuple[int, dict[str, Any]]:
     """Run `pycmore <argv> --json` on *desktop* and return its exit code and output."""
     out = io.StringIO()
-    code = on_desktop(desktop, lambda: main([*argv, "--json"], Env(out=out)))
+    env = Env(system=lambda: live_system(desktop), out=out)
+    code = on_desktop(desktop, lambda: main([*argv, "--json"], env))
     return code, json.loads(out.getvalue())
 
 
@@ -147,9 +168,8 @@ def dump_tables(desktop: cd.Desktop, pid: int, path: Path) -> dict[str, list[str
     per row, sorted, and write them to *path*."""
     from pycmore.live._cmore import select_target
     from pycmore.live._jet import JetDatabase
-    from pycmore.live._win32 import Win32System
 
-    database = on_desktop(desktop, lambda: select_target(Win32System(), pid=pid).database)
+    database = on_desktop(desktop, lambda: select_target(live_system(desktop), pid=pid).database)
     results = JetDatabase(database).query_many([f"SELECT * FROM [{t}]" for t in TABLES])
     dump = {
         table: sorted(
@@ -162,12 +182,11 @@ def dump_tables(desktop: cd.Desktop, pid: int, path: Path) -> dict[str, list[str
     return dump
 
 
-def press_ok_in_tag_name_database(pid: int) -> None:
+def press_ok_in_tag_name_database(desktop: cd.Desktop, pid: int) -> None:
     """Open the Tag Name Database of the open project and close it with OK."""
     from pycmore.live._cmore import mark_changed, select_target
-    from pycmore.live._win32 import Win32System
 
-    system = Win32System()
+    system = live_system(desktop)
     mark_changed(system, select_target(system, pid=pid))
 
 
@@ -279,7 +298,7 @@ def test_push_matches_cmores_import_and_screenshot_is_not_blank(tmp_path: Path) 
             assert outcome["log"] is None, outcome
             assert cr.import_errors(outcome) == [], outcome
         # The push closes the Tag Name Database with OK, which sets Tag.Ref. Do the same here.
-        on_desktop(desktop, lambda: press_ok_in_tag_name_database(pid))
+        on_desktop(desktop, lambda: press_ok_in_tag_name_database(desktop, pid))
         imported_rows = dump_tables(desktop, pid, out / "tables_import.json")
         for kind in EXPORTS:
             by_import[kind] = cr.export_kind(s, f"import_{kind}", cr.KINDS[kind], f"imp_{kind}")

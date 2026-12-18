@@ -61,6 +61,11 @@ def test_no_probe_is_allowed_until_a_commit_adds_one() -> None:
     assert vp.PROBES == {}
 
 
+def test_only_the_probe_refuses_to_run_beside_another_ea_pgm() -> None:
+    assert vp.VisibleDesktop.refuses_other_ea_pgm
+    assert not cd.Win32Desktop.refuses_other_ea_pgm
+
+
 def test_only_the_probe_replaces_the_hidden_desktop() -> None:
     assert issubclass(vp.VisibleDesktop, cd.Win32Desktop)
     assert "Default" not in cd.Win32Desktop._make_desktop.__code__.co_consts

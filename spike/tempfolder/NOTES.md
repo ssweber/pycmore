@@ -126,6 +126,24 @@ started again, the folder of the run before was gone, and a new one appeared. Bo
 this. A full walk of `%TEMP%` and `%APPDATA%` before and after the first run found no other
 change that EA-PGM made.
 
+## What two EA-PGMs share
+
+The runner may run while Sam has C-more open. It gives its EA-PGM a temp folder of its own, and
+`tests/test_isolation_live.py` checks that the working folder of the other EA-PGM stays as it
+was. The two EA-PGMs still share these things. No test checks what one of them does to the
+other through them.
+
+- The registry. Nobody has looked for the keys that EA-PGM uses. `HKCU\Software\AutomationDirect`
+  did not exist on Sam's machine on 2026-12-18.
+- `%APPDATA%\AutomationDirect\C-moreCM5\Setting`.
+- `Documents\AutomationDirect`, where Save Project writes its backup. The runner never sends
+  Save Project.
+- The clipboard. The hidden desktop is in the same window station (`WinSta0`) as Sam's.
+- Possibly the WebView2 user data folder. EA-PGM starts WebView2 processes. If both EA-PGMs use
+  one user data folder, they may share one browser process. If the runner's EA-PGM started it,
+  it ends with the runner's session. The live test prints the folder that the runner's EA-PGM
+  uses.
+
 ## EA-PGM reads a change to the working `EA_.mdb`
 
 `probe2.py` exported the Event Manager, then changed `Alarm.EventName` of event 3 from
@@ -146,9 +164,10 @@ Database and the Message Database.
 
 ## Not tested
 
-- Whether EA-PGM honours `TMP` or `TEMP` in its environment. `Win32Desktop._launch` passes no
-  environment to `CreateProcessW`. A runner that passes one with `TEMP` and `TMP` under
-  `--out` would show whether the working folder moves there.
+- Whether EA-PGM honours `TMP` or `TEMP` in its environment. `Win32Desktop._launch` passed no
+  environment to `CreateProcessW` in these runs. `tests/test_isolation_live.py` checks it.
+- Whether EA-PGM, when it starts, also removes the folder of an EA-PGM that still runs.
+  The same file checks it with two EA-PGMs that have different temp folders.
 - What happens if an outside program writes `EA_.mdb` while an EA-PGM dialog has it open.
 
 The sync runs below answer two questions that this list held before: whether a change to the

@@ -22,7 +22,6 @@ tables there (``mdb.ps1``). SCRATCH/result.json records what EA-PGM showed.
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -116,7 +115,7 @@ def main() -> None:
 
     def snap(s: cr.Session, label: str) -> None:
         assert s.main is not None
-        folder = Path(os.environ["TEMP"]) / f"CMv9 ({s.main.hwnd:08X})"
+        folder = s.desktop.temp_folder / f"CMv9 ({s.main.hwnd:08X})"
         dest = scratch / label
         dest.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(folder / "EA_.mdb", dest / "EA_.mdb")
@@ -150,7 +149,7 @@ def main() -> None:
                 else:
                     assert sql is not None
                     assert s.main is not None
-                    folder = Path(os.environ["TEMP"]) / f"CMv9 ({s.main.hwnd:08X})"
+                    folder = s.desktop.temp_folder / f"CMv9 ({s.main.hwnd:08X})"
                     result["sql"] = ps(
                         "mdbexec.ps1", "-Path", str(folder / "EA_.mdb"), "-SqlFile", str(sql)
                     ).splitlines()

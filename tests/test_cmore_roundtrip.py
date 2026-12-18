@@ -16,7 +16,15 @@ from pathlib import Path
 import pytest
 
 from pycmore._xls import Cell, write_xls
-from tests.test_cmore_runner import BASE_T4W, CRASH, FAST, FakeCmore, _no_ea_pgm_runs, cd, cr
+from tests.test_cmore_runner import (
+    BASE_T4W,
+    CRASH,
+    FAST,
+    FakeCmore,
+    cd,
+    cr,
+    leaves_no_ea_pgm,  # noqa: F401  (a fixture, which pytest finds by its name)
+)
 
 WINFORMS = "WindowsForms10.Window.8.app.0.297b065_r50_ad1"
 COMBO = "WindowsForms10.COMBOBOX.app.0.297b065_r50_ad1"
@@ -1041,6 +1049,7 @@ def _live_tags(path: Path) -> Path:
 
 
 @pytest.mark.cmore
+@pytest.mark.usefixtures("leaves_no_ea_pgm")
 def test_live_events_simple_accepts_the_spike_capture_rows(tmp_path: Path) -> None:
     from pycmore import read_events_xls, write_events_xls
 
@@ -1063,11 +1072,11 @@ def test_live_events_simple_accepts_the_spike_capture_rows(tmp_path: Path) -> No
         "deleted": [],
     }
     assert result["copy"]["sha256_after"] == result["copy"]["sha256"]
-    assert _no_ea_pgm_runs()
     assert not cd.default_lock_path().exists()
 
 
 @pytest.mark.cmore
+@pytest.mark.usefixtures("leaves_no_ea_pgm")
 def test_live_events_simple_refuses_the_xlwt_file_with_gui_185(tmp_path: Path) -> None:
     result = cr.roundtrip(
         "events-simple",
@@ -1079,5 +1088,4 @@ def test_live_events_simple_refuses_the_xlwt_file_with_gui_185(tmp_path: Path) -
     assert result["status"] == "ok", result["error"]
     assert result["verdict"] == cr.REFUSED
     assert any("GUI-185" in text for text in result["refusal"])
-    assert _no_ea_pgm_runs()
     assert not cd.default_lock_path().exists()

@@ -19,7 +19,6 @@ records what EA-PGM showed.
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import sys
 import traceback
@@ -56,7 +55,7 @@ def main() -> None:
 
     def working(s: cr.Session) -> Path:
         assert s.main is not None
-        return Path(os.environ["TEMP"]) / f"CMv9 ({s.main.hwnd:08X})"
+        return s.desktop.temp_folder / f"CMv9 ({s.main.hwnd:08X})"
 
     def snap(s: cr.Session, label: str) -> None:
         dest = scratch / label

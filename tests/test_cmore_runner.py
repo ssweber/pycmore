@@ -9,9 +9,10 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import json
+import re
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -199,8 +200,8 @@ class FakeCmore(FakeDesktop):
 
     # ---------------------------------------------------------------- Desktop
 
-    def _launch(self, exe: Path) -> int:
-        self.started.append(exe)
+    def _launch(self, exe: Path, temp: Path) -> int:
+        super()._launch(exe, temp)
         self.main = next(self.numbers)
         self.shown[self.main] = cd.Window(
             hwnd=self.main,
@@ -319,6 +320,39 @@ def test_open_copies_opens_saves_as_and_closes(tmp_path: Path) -> None:
     assert not (tmp_path / "cmore.lock").exists()
 
 
+@pytest.mark.parametrize("running", [[], [99]])
+def test_open_records_whether_another_ea_pgm_ran(tmp_path: Path, running: list[int]) -> None:
+    fake = FakeCmore()
+    fake.running = running
+    result, out = run(tmp_path, fake)
+    assert result["status"] == "ok", result["error"]
+    assert result["other_ea_pgm"] is bool(running)
+    saved = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    assert saved["other_ea_pgm"] is bool(running)
+
+
+@pytest.mark.parametrize("running", [[], [99]])
+def test_open_fails_and_sends_nothing_if_ea_pgm_is_not_isolated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, running: list[int]
+) -> None:
+    monkeypatch.setattr(cd, "_ISOLATION_TIMEOUT", 0.0)
+    fake = FakeCmore()
+    fake.running = running
+    fake.isolated = False
+    result, _ = run(tmp_path, fake)
+    assert result["status"] == "failed"
+    assert result["error"].startswith("IsolationError")
+    assert result["other_ea_pgm"] is bool(running)
+    assert fake.events == []
+
+
+def test_open_records_null_if_the_lock_is_held(tmp_path: Path) -> None:
+    (tmp_path / "cmore.lock").write_text("other run\n", encoding="utf-8")
+    result, _ = run(tmp_path, FakeCmore())
+    assert result["error"].startswith("LockHeldError")
+    assert result["other_ea_pgm"] is None
+
+
 def test_open_types_the_full_path_of_the_copy(tmp_path: Path) -> None:
     fake = FakeCmore()
     result, out = run(tmp_path, fake, save_as="saved.cmpv")
@@ -357,7 +391,7 @@ def test_settle_waits_for_a_progress_window_with_or_without_a_target(
     # Start a Project is the target. Project Reading is up with it, and closes after three
     # polls. settle returns only once it has closed.
     fake = FakeCmore()
-    pid = fake.launch(Path("EA-PGM.exe"))
+    pid = fake.launch(Path("EA-PGM.exe"), tmp_path)
     if not with_target:
         [start] = [w for w in fake.shown.values() if w.title.startswith("Start a Project")]
         del fake.shown[start.hwnd]
@@ -753,18 +787,30 @@ EA9_SAMPLE = Path(
 )
 
 
-def _no_ea_pgm_runs() -> bool:
+def _ea_pgm_pids() -> set[int]:
+    """Return the pid of every EA-PGM on this machine."""
     listed = subprocess.run(
-        ["tasklist", "/FI", "IMAGENAME eq EA-PGM.exe", "/NH"],
+        ["tasklist", "/FI", "IMAGENAME eq EA-PGM.exe", "/NH", "/FO", "CSV"],
         capture_output=True,
         text=True,
         check=True,
     ).stdout
-    return "EA-PGM.exe" not in listed
+    return {int(pid) for pid in re.findall(r'^"EA-PGM\.exe","(\d+)"', listed, re.MULTILINE)}
+
+
+@pytest.fixture
+def leaves_no_ea_pgm() -> Iterator[None]:
+    """Check that no EA-PGM that started during the test still runs after it.
+
+    The user may have C-more open. If they open it during the test, the check fails.
+    """
+    before = _ea_pgm_pids()
+    yield
+    assert _ea_pgm_pids() <= before
 
 
 @pytest.mark.cmore
-def test_live_open_a_base_project_and_save_it_as(tmp_path: Path) -> None:
+def test_live_open_a_base_project_and_save_it_as(tmp_path: Path, leaves_no_ea_pgm: None) -> None:
     out = tmp_path / "out"
     result = cr.open_project(BASE_T4W, out, save_as="saved_T4W.cmpv")
     assert result["status"] == "ok", result["error"]
@@ -772,12 +818,11 @@ def test_live_open_a_base_project_and_save_it_as(tmp_path: Path) -> None:
     assert result["ea_pgm"]["version"].startswith("9.3.")
     assert result["project"]["sha256"] == cr.sha256(BASE_T4W)
     assert (out / "saved_T4W.cmpv").is_file()
-    assert _no_ea_pgm_runs()
     assert not cd.default_lock_path().exists()
 
 
 @pytest.mark.cmore
-def test_live_open_an_ea9_project(tmp_path: Path) -> None:
+def test_live_open_an_ea9_project(tmp_path: Path, leaves_no_ea_pgm: None) -> None:
     if not EA9_SAMPLE.is_file():
         pytest.skip(f"{EA9_SAMPLE} is not installed")
     result = cr.open_project(EA9_SAMPLE, tmp_path / "out")
@@ -792,11 +837,12 @@ def test_live_open_an_ea9_project(tmp_path: Path) -> None:
         "Save changes",
     ]
     assert result["copy"]["sha256_after"] == result["copy"]["sha256"]
-    assert _no_ea_pgm_runs()
 
 
 @pytest.mark.cmore
-def test_live_a_project_that_ea_pgm_cannot_read_stops_with_a_dump(tmp_path: Path) -> None:
+def test_live_a_project_that_ea_pgm_cannot_read_stops_with_a_dump(
+    tmp_path: Path, leaves_no_ea_pgm: None
+) -> None:
     # The first 20000 bytes of a base project. EA-PGM answers with Error GUI-125, a message
     # box that the runner does not know.
     broken = tmp_path / "truncated_T4W.cmpv"
@@ -808,5 +854,13 @@ def test_live_a_project_that_ea_pgm_cannot_read_stops_with_a_dump(tmp_path: Path
     assert "GUI-125" in result["error"]
     assert (out / "record" / "01_open_unexpected.json").is_file()
     assert list((out / "record").glob("01_open_unexpected_*.png"))
-    assert _no_ea_pgm_runs()
     assert not cd.default_lock_path().exists()
+
+
+def test_error_text_holds_the_note_about_a_failed_cleanup() -> None:
+    error = ValueError("the real error")
+    assert cr.error_text(error) == "ValueError: the real error"
+    error.add_note("The session's cleanup failed too. DesktopError: pid 11")
+    assert cr.error_text(error) == (
+        "ValueError: the real error The session's cleanup failed too. DesktopError: pid 11"
+    )
