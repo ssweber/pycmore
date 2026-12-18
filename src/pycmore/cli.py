@@ -565,15 +565,23 @@ def _after_write(
 # ---------------------------------------------------------------------------- main
 
 
-def _parser() -> argparse.ArgumentParser:
-    common = argparse.ArgumentParser(add_help=False)
+def _common_options(**kwargs: Any) -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False, **kwargs)
     common.add_argument("--json", action="store_true", help="print one JSON object")
     common.add_argument("--hwnd", type=lambda s: int(s, 0), help="EA-PGM's main window")
     common.add_argument("--pid", type=int, help="EA-PGM's process id")
+    return common
+
+
+def _parser() -> argparse.ArgumentParser:
+    # argparse copies a command's defaults over the options given before the command.
+    # The commands' copies of these options have no defaults, so `pycmore --pid 5 push DIR`
+    # keeps its pid.
+    common = _common_options(argument_default=argparse.SUPPRESS)
     parser = argparse.ArgumentParser(
         prog="pycmore",
         description="Read, and change, the C-more project that is open on this computer.",
-        parents=[common],
+        parents=[_common_options()],
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status", parents=[common], help="show which EA-PGM and project")

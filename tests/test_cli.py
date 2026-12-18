@@ -674,6 +674,24 @@ def test_status_names_the_target_and_says_it_is_idle(run: Run) -> None:
     assert result["busy"] == []
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--json", "--hwnd", "0x10", "--pid", "5", "push", "DIR"],
+        ["push", "DIR", "--json", "--hwnd", "0x10", "--pid", "5"],
+        ["--json", "--pid", "5", "push", "DIR", "--hwnd", "0x10"],
+    ],
+)
+def test_common_options_work_before_and_after_the_command(argv: list[str]) -> None:
+    args = cli._parser().parse_args(argv)
+    assert (args.json, args.hwnd, args.pid) == (True, 0x10, 5)
+
+
+def test_common_options_have_defaults() -> None:
+    args = cli._parser().parse_args(["status"])
+    assert (args.json, args.hwnd, args.pid) == (False, None, None)
+
+
 def test_no_ea_pgm_exits_3_and_says_what_to_do(run: Run) -> None:
     run.system.pids = []
     code, result = run("list", "tags")
