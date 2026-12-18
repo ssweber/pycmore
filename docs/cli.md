@@ -113,9 +113,9 @@ tags for `add-nicknames`.
 
 C-more's Event Manager shows the type "Tag" for two kinds of event: one whose trigger is one
 tag, and one whose trigger combines several tags. pycmore works only with the first. For the
-second, it says "its trigger is a combination of tags". For any other trigger, it shows the
-number that `EA_.mdb` holds in `EventType`. It names the actions Alarm, Sound and Message Box,
-and shows the type number of any other action.
+second, it says "its trigger is a combination of tags". It also names the Date & Time and
+Screen triggers. It names every action type but Mail and FTP. For these two it shows the type
+number that `EA_.mdb` holds.
 
 `pull` does not write C-more's system tags, such as `SYS ...`. C-more's export leaves them
 out too.
@@ -206,6 +206,14 @@ holds unchanged stays as it is, even if `push` would refuse to write it.
 - The name of an added tag must differ from the name of every other tag in more than
   case. That includes the system tags and the other tags of the push.
 - An event's trigger tag must be in the project or in the same push.
+- `push` gives an added event the numbers that C-more's own import would give it in the
+  `EventID` and `ActionID` columns of `EA_.mdb`. If another event of the project already has
+  one of these numbers in the same table, `push` refuses to add any event. To go on, import
+  one event with C-more's Event Manager, with Overwrite Existing Event Manager on. C-more then
+  numbers every event again. Run `pull DIR --force` after that. It discards your edits, so copy
+  them first.
+- `push` also refuses to add events if the rows of `AlarmEventTag` or `AlarmActionAlarm` are
+  not the ones that the `Alarm` table lists. Add the events in C-more then.
 - An event's Alarm action must be checked. C-more's import refuses an event with no
   checked action.
 - A text must not hold an embedded value.
@@ -356,6 +364,8 @@ default place. These cases have not been tested:
 - An event update that leaves Save to SD as it was, on an event whose hidden
   `AlarmSaveTo` column holds a value other than 0 or 255. `push` keeps the stored value.
   Nobody has checked what C-more's import writes there.
+- An added event in a project that holds a Mail or FTP action. C-more numbers the rows of
+  each action type that was tested on its own, and `push` assumes the same for these two.
 - A dialog that C-more opens while `push` writes. `push` checks that C-more is idle before
   the write and before the OK step, and the transaction checks that no row changed. A
   dialog that opens between those checks has not been tried.
