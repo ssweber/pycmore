@@ -40,6 +40,9 @@ click = [
     "pyclickplc>=0.13.1",
 ]
 
+[project.scripts]
+pycmore = "pycmore.cli:run"
+
 
 # ---- Dev dependencies ----
 
