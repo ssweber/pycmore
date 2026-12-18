@@ -1,0 +1,58 @@
+site_name: pycmore
+site_description: Change the tags, messages and alarms of a project that is open in C-more Programming Software, and read and write C-more's import and export files from Python
+repo_url: https://github.com/ssweber/pycmore
+site_url: https://pyrung.com/pycmore/
+docs_dir: docs_build
+
+theme:
+  name: material
+
+nav:
+  - Home: index.md
+  - Getting Started:
+      - Quickstart: getting-started/quickstart.md
+  - Guides:
+      - The pycmore command: guides/command.md
+      - CLICK nicknames: guides/nicknames.md
+      - Screen pictures: guides/screenshots.md
+      - Files from Python: guides/files.md
+  - Known limits: limits.md
+  - API Reference:
+      - Overview: reference/index.md
+      - Tags API: reference/api/tags.md
+      - Events API: reference/api/events.md
+      - Messages API: reference/api/messages.md
+      - Language Edit API: reference/api/language.md
+      - CLICK API: reference/api/click.md
+      - Colors API: reference/api/colors.md
+  - File formats:
+      - Overview: formats/index.md
+      - Tags: formats/tags.md
+      - Messages: formats/messages.md
+      - Events: formats/events.md
+      - Language Edit: formats/language.md
+      - CLICK nicknames: formats/click.md
+  - Changelog: https://github.com/ssweber/pycmore/blob/main/CHANGELOG.md
+
+extra_css:
+  - stylesheets/extra.css
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths:
+            - src
+          options:
+            filters:
+              - "!^_"
+            heading_level: 2
+            inherited_members: false
+            members_order: source
+            # Show the fields of a dataclass, with their defaults, in its signature.
+            merge_init_into_class: true
+            separate_signature: true
+            show_root_heading: true
+            show_signature_annotations: true
+            show_source: false

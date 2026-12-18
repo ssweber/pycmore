@@ -1,0 +1,125 @@
+# Known limits
+
+What pycmore does not do, what C-more 9.03 does that can surprise you, and what nobody has tested.
+
+## What you need
+
+- The `pycmore` command works on Windows only, with C-more Programming Software 9.03 (file version 9.3). It refuses any other version.
+- The command works on a project that is open in C-more. It cannot open or read a `.cmpv` file.
+- The command adds and changes tags of CLICK devices (AutomationDirect CLICK Ethernet, protocol 113) and internal tags only. `pull` shows the tags of another PLC, and `push` leaves them as they are. It refuses to add or change one.
+- The files that the Python functions write were imported in C-more 9.03 only, into projects for the panels CM5-T4W and CM5-T7W.
+- AutomationDirect did not make pycmore and does not support it.
+
+## What the command does not write
+
+`push` adds and updates tags, messages and events. Do the following in C-more, then run `pull` again:
+
+- Delete a tag, a message or an event. `push` never deletes.
+- Rename a tag. If you change a name in `tags.csv`, `push` adds a second tag and keeps the first.
+- Add or change an object on a screen.
+- Change a tag's data type while an event or an object uses the tag.
+- Change a system tag.
+- Enable or disable an event. The workspace files do not show whether an event is enabled. `push` enables each event that it adds or updates, as C-more's own import does. `diff` says so for an event that is disabled in C-more.
+
+`push` also refuses, or `pull` leaves out:
+
+| Record | What the command cannot handle |
+|---|---|
+| Tag | A tag that uses one bit of a word. |
+| Tag | A CLICK address in the bank SC, SD, XD or YD. |
+| Tag | A name or address with a character that the Windows-1252 code page does not have. |
+| Message or alarm text | An embedded value, which shows the live value of a tag in the text. |
+| Event | A trigger that is a date and time, a screen, or a combination of tags. |
+| Event | A trigger on a string tag. |
+| Event | Any action other than one Alarm. An event with an Alarm and a Sound is left out too. |
+| Event | An Alarm action whose check box is off. |
+
+Use [C-more's import files](guides/files.md) for events with other triggers and actions.
+
+`push` refuses to add events to some projects, because an event already has a number that C-more would give to the new one. [If an event number is already taken](guides/command.md#if-an-event-number-is-already-taken) says what to do.
+
+## Sizes
+
+| Value | Limit |
+|---|---|
+| Tag name | 128 characters |
+| `Ascii_String` tag | 2 to 128 characters, an even number |
+| Message number | 1 to 999 with the command, up to 999 with the Python functions |
+| Message text | 200 characters |
+| Event number | 1 to 999 with the command, up to 999 in the Simple layout. The All layout has no such limit. |
+| Event name | 40 characters with the command and in the Simple layout |
+| Alarm text | 64 characters |
+
+When pycmore's tests imported a longer text or a higher number, C-more 9.03 refused the record and wrote a line in its import log. The event number was the exception. C-more dropped event 1000 of a Simple file without a line in the log.
+
+The lowest number, 1, is a rule of the `pycmore` command. C-more accepted event 0 from a file in the All layout. [File formats](formats/index.md) has the details, and the limits of the other actions.
+
+## C-more may save by itself
+
+pycmore never saves your project. C-more may save a pushed change before you do. It has a feature named "Auto Save and Backup", and it seemed to save one open project by itself, twice, 30 minutes apart. Nobody has tested this. If you are not sure about a push, work on a copy of the project.
+
+## Undo a push
+
+pycmore has no undo. `push` copies the project's database, `EA_.mdb`, before it writes, and prints the path of the copy. pycmore has no command that puts the copy back, and nobody has tested how to do it by hand.
+
+### Before you pull, make a copy
+
+1. Save the project in C-more.
+2. Copy the project's `.cmpv` file to another folder in File Explorer.
+3. Run `pycmore pull`.
+
+Do not make the copy with C-more's Save Project As. C-more then has the copy open, and `push` changes the copy. If the copy has another name, `push` refuses, because the workspace was pulled from a project with the old name.
+
+### After a push that you do not want
+
+First copy `tags.csv`, `messages.json` and `events.json` from the workspace to another folder. After a push, pycmore no longer counts your changes as edits. The next `pull` replaces the files without asking for `--force`. The same is true if C-more crashes before you save the project.
+
+Then go back to the project from before the push:
+
+- If C-more has not saved the project since the push, close the project without saving it and open it again. Nobody has tested this after a push.
+- If C-more has saved it, close the project and open your copy of the `.cmpv` file.
+- If you have no copy, look for `Documents\AutomationDirect\C-moreCM5\Backup\<name>.cmbk`. C-more's Save Project writes this file from the project as it was before the save. It holds the project from before the push only if C-more has saved once since the push. Copy the file to another folder before you save the project again, because the next save may replace it. Nobody has tested how to restore a project from it.
+
+## Language Edit can crash C-more
+
+This is a fault of C-more 9.03. It happens without pycmore too.
+
+File, Import, Language Edit can change language 1 of an object's OffText, the text that a button or indicator shows while it is off. C-more applies the change. After such an import, C-more 9.03 crashed when the Tag Name Database was opened and exported. In some tests it crashed after OK was pressed in the Tag Name Database. After an import that emptied the text, C-more ended or stopped working at the next import into the Message Database. The crash also followed a file that C-more had exported.
+
+**`pycmore push` opens the Tag Name Database and presses OK, so it may set off this crash.** After an import that changes language 1 of an OffText, do these steps first. Until then, do not run `pycmore push`, and do not open the Tag Name Database or the Message Database.
+
+1. Save the project with Save Project As.
+2. Close C-more and start it again.
+3. Open the project that you saved.
+
+If you gave the project another name, pull it into a new workspace.
+
+In a test, a project that was saved with Save Project As after such an import, and opened in a new C-more, exported everything without a crash. Nobody has tested Save Project. In that test, Language Edit was exported before the save. Nobody has tested a save with no export first. Nobody has tested `push` after these steps.
+
+A change to languages 2 to 9 of the OffText did not lead to the crash. Neither did a change to language 1 of an OnText or a LabelText. The tests used one object.
+
+pycmore's writers refuse an empty language 1 for any text of a screen object. They accept a changed language 1, because they cannot tell whether it changes the project. [The Language Edit notes](formats/language.md#after-you-change-an-offtexts-language1) have the details, and [issue #39](https://github.com/ssweber/pycmore/issues/39) tracks the fault.
+
+## C-more keeps 12 screens open
+
+C-more 9.03 remembers the last 12 screens that it showed. When it shows another one, it closes the window of the oldest without a message. If 12 screens are open, `pycmore screenshot` refuses to open one more. Close a screen in C-more first. See [Screen pictures](guides/screenshots.md#before-you-start).
+
+## FTP actions
+
+C-more refused every FTP action that pycmore's tests imported. `write_events_all_xls` refuses an `FTPAction` unless you pass `check_limits=False`.
+
+## Untested
+
+pycmore's live test runs C-more on a desktop that you cannot see, with each screen window at its default place. These cases have not been tested:
+
+- C-more on your own screen, with other windows over it or minimized. That includes `screenshot` and the last step of `push`, which closes the Tag Name Database with OK.
+- The pictures of screens that look different, in the live test. Its 21 screens look the same, so it checks each screen's window title and not its picture. In a trial by hand on a project with six screens, five of them different, the pictures matched the screens' names.
+- `screenshot --screen` and `screenshot --all` in the views of C-more's Screen List other than thumbnails.
+- `screenshot` with C-more's zoom at another value than 100%, or with the view scrolled.
+- Panes or screens of C-more that you moved out of its main window. `push` counts every visible window of C-more other than its main window as busy, including a tooltip. A tooltip that stays up during the last step ends `push` with exit 4, after the write.
+- A tag name that differs from another only in case. C-more's own handling of such names has not been measured. `push` refuses them.
+- An event update that leaves Save to SD as it was, on an event whose hidden `AlarmSaveTo` column holds a value other than 0 or 255. `push` keeps the stored value. Nobody has checked what C-more's import writes there.
+- An added event in a project that holds a Mail or FTP action. C-more numbers the rows of each action type that was tested on its own, and `push` assumes the same for these two.
+- A dialog that C-more opens while `push` writes. `push` checks that C-more is idle before the write and before the last step, and the write checks that no row changed. A dialog that opens between those checks has not been tried.
+
+Each note under [File formats](formats/index.md) lists what is not confirmed about that file.

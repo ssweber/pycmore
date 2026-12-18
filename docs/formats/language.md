@@ -56,10 +56,12 @@ them.
 
 ### After you change an OffText's Language1
 
-If your import changes Language1 of a screen object's OffText, save the project at once.
-Then close C-more, start it again and open the project. In the one run that did this, the
-runner exported Language Edit between the import and the save. No run saved with no export
-first.
+If your import changes Language1 of a screen object's OffText, save the project with Save
+Project As. Then close C-more, start it again and open the project that you saved. Until
+then, do not run `pycmore push`, and do not open the Tag Name Database or the Message
+Database. `push` opens the Tag Name Database and presses OK. In the one run that saved and
+opened the project in this way, the runner exported Language Edit between the import and the
+save. No run saved with no export first.
 
 In the runs of issue #39, EA-PGM crashed after such an import, when the runner next exported
 the Tag Name Database. The crash happened with a new text and with an empty one, with
@@ -67,9 +69,9 @@ pycmore's file and with a file that C-more exported, and on a visible desktop as
 the runner's hidden one. A row that changed only Language2 to Language9 of the OffText did
 not lead to the crash. Nor did a changed Language1 of an OnText or a LabelText.
 
-C-more 9.03 has this fault without pycmore. Sam reproduced the crash by hand in a new project
-with one indicator. Sam exported a Language Edit file from C-more, changed it in Excel and
-imported it.
+C-more 9.03 has this fault without pycmore. The crash also happened by hand, in a new project
+with one indicator, after the import of a Language Edit file that was exported from C-more and
+changed in Excel.
 
 C-more applies the change. In the run that exported only Language Edit, the export after the
 import held the new text, and that run saved the project. In a second run,
@@ -90,7 +92,7 @@ In go/no-go Q6, every import that emptied Language1 of `PB_Pump`'s OffText was f
 failure. EA-PGM ended, or its Open dialog went away, when the next step imported into the
 Message Database. This happened in six runs out of six. The OffText runs of issue #39 crashed
 in the same way after an empty Language1 as after a new text. So the Q6 failures were probably
-the crash above. This is the agent's guess. The Q6 runs recorded no crash.
+the crash above. This is a guess. The Q6 runs recorded no crash.
 
 The refusal covers every object row, not only an OffText. No run has tested an empty Language1
 on an OnText or a LabelText, so no run shows that it is safe.

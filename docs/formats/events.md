@@ -34,13 +34,13 @@ events[5] = Event(
 )
 data = format_events_xls(events)  # the bytes of a Simple-layout file
 
-events[6] = Event(
+start = Event(
     number=6,
     name="Weekday start",
     trigger=ScheduleTrigger(["MON", "TUE", "WED", "THU", "FRI"]),
     actions=[SoundAction(repeat=2), TagAction("Run, Lamp", on=True)],
 )
-write_events_all_xls("out.xls", events)  # returns 6
+write_events_all_xls("out.xls", [events[5], start])  # returns 2
 ```
 
 An `Event` holds a number, a name, a trigger and a tuple of actions in the order of the Sequence List. A new event has one `AlarmAction` with its defaults. `Event.alarm` returns the first `AlarmAction` of the event, or None.
