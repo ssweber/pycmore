@@ -158,6 +158,26 @@ def project_tables() -> dict[str, list[dict[str, Any]]]:
     }
 
 
+def shared_number_tables() -> dict[str, list[dict[str, Any]]]:
+    """Return a project whose events 5 to 7 have the kinds and the numbers of issue #55.
+
+    Event 5 has a tag combination trigger, whose row is in a table that pycmore does not read.
+    Its numbers are larger than those of every tag trigger and Alarm action. Events 5 to 7
+    each have a Message Box action.
+    """
+    tables = project_tables()
+    for number, event_id, action_id in ((5, 7, 7), (6, 5, 5), (7, 6, 6)):
+        alarm, trigger, _ = _event(
+            number, event_id, action_id, 10003, f"Box {number}", "", action=f"9 {action_id} 1"
+        )
+        tables["Alarm"].append(alarm)
+        if number == 5:
+            alarm["EventType"] = 3
+        else:
+            tables["AlarmEventTag"].append(trigger)
+    return tables
+
+
 _SELECT = re.compile(r"^SELECT (?P<columns>.+) FROM \[(?P<table>\w+)\] ORDER BY (?P<order>.+)$")
 _INSERT = re.compile(
     r"^INSERT INTO \[(?P<table>\w+)\] \((?P<columns>.+)\) VALUES \((?P<marks>.+)\)$"

@@ -1,8 +1,10 @@
 """Live tests of the `pycmore` command against EA-PGM 9.03 on the runner's hidden desktop.
 
-One session opens two copies of fixture.cmpv. In the first, the command pulls, pushes the
-candidates below and takes a screenshot. In the second, C-more's own import adds the same
-candidates. The exports of the two copies must hold the same rows.
+The first test opens two copies of fixture.cmpv in one session. In the first copy, the
+command pulls, pushes the candidates below and takes a screenshot. In the second, C-more's own
+import adds the same candidates. The database rows and the exports of the two copies must be
+the same. The second test does the same with two copies of a base project that holds events
+with other triggers and actions, and compares the database rows.
 
 The command runs in this process, on a thread that `SetThreadDesktop` moves onto the hidden
 desktop, so it sees EA-PGM's windows there and nothing on Sam's screen. The runner's EA-PGM
@@ -38,12 +40,15 @@ from pycmore.events import (
     TagTrigger,
     TriggerDataType,
     TriggerState,
+    format_events_all_xls,
     format_events_xls,
 )
 from pycmore.live._win32 import System
 from pycmore.live._workspace import format_events_json, format_messages_json
 from pycmore.messages import Message, format_messages_xls
 from pycmore.tags import Tag, TagDataType, format_tags_csv, read_tags_csv
+from tests.event_id_runs import BIT, MIXED, WORD, alarm
+from tests.event_id_runs import TAGS as ID_TAGS
 from tests.test_cmore_runner import FIXTURES, cd, cr
 
 pytestmark = pytest.mark.cmore
@@ -160,12 +165,31 @@ def rows(path: Path, kind: str) -> Counter:
     return Counter(cr.normalize_rows(path, cr.KINDS[kind].ignore))
 
 
-TABLES = ("Device", "Tag", "Message", "Alarm", "AlarmEventTag", "AlarmActionAlarm")
+TABLES = (
+    "Device",
+    "Tag",
+    "Message",
+    "Alarm",
+    "AlarmEventTag",
+    "AlarmEventDate",
+    "AlarmEventScr",
+    "AlarmEventTagComb",
+    "AlarmEventTagCombParam",
+    "AlarmActionAlarm",
+    "AlarmActionTag",
+    "AlarmActionTagCopy",
+    "AlarmActionSound",
+    "AlarmActionScrCap",
+    "AlarmActionBklight",
+    "AlarmActionScrChg",
+    "AlarmActionMsgBox",
+    "AlarmActionMath",
+)
 
 
 def dump_tables(desktop: cd.Desktop, pid: int, path: Path) -> dict[str, list[str]]:
-    """Return every row of the six tables of the open project's `EA_.mdb`, one JSON line
-    per row, sorted, and write them to *path*."""
+    """Return every row of `TABLES` in the open project's `EA_.mdb`, one JSON line per row,
+    sorted, and write them to *path*."""
     from pycmore.live._cmore import select_target
     from pycmore.live._jet import JetDatabase
 
@@ -310,6 +334,64 @@ def test_push_matches_cmores_import_and_screenshot_is_not_blank(tmp_path: Path) 
         assert rows(by_push[kind], kind) == rows(by_import[kind], kind), kind
     # pull writes the tag CSV that C-more's export writes.
     assert (again / "tags.csv").read_bytes() == by_push["tags"].read_bytes()
+
+
+def test_push_numbers_events_as_cmores_import_in_a_project_with_other_events(
+    tmp_path: Path,
+) -> None:
+    """C-more's import first adds events with every trigger type, and every action type but
+    Mail and FTP, to two copies of a base project."""
+    out = tmp_path / "out"
+    out.mkdir()
+    candidates = [
+        Event(110, "Changed", WORD, (ALARM,)),  # An update.
+        Event(20, "Before the others", BIT, (ALARM,)),
+        Event(120, "After the others", WORD, (AlarmAction(TEXTS),)),
+    ]
+    files = {
+        "tags": out / "tags.csv",
+        "events-all": out / "mixed.xls",
+        "events-simple": out / "candidates.xls",
+    }
+    files["tags"].write_bytes(format_tags_csv(ID_TAGS).encode("cp1252"))
+    files["events-all"].write_bytes(format_events_all_xls([*MIXED, alarm(110)]))
+    files["events-simple"].write_bytes(
+        format_events_xls(sorted(candidates, key=lambda event: event.number))
+    )
+    workspace = tmp_path / "workspace"
+
+    def add(s: Any, step: str, kind: str) -> None:
+        log = out / f"{step}_log.csv"
+        outcome = cr.import_file(s, step, cr.KINDS[kind], files[kind], True, log)
+        assert outcome["log"] is None and cr.import_errors(outcome) == [], outcome
+
+    with cd.cmore_session("cli builder: live test of event ids") as (desktop, pid):
+        s = cr.Session(desktop, pid, out, cr.Settings())
+        s.start()
+        dumps = {}
+        for name in ("pushed", "imported"):
+            project = out / f"{name}.cmpv"
+            shutil.copyfile(FIXTURES / "base" / "base_T7W.cmpv", project)
+            s.open(project)
+            add(s, f"{name}_tags", "tags")
+            add(s, f"{name}_mixed", "events-all")
+            if name == "pushed":
+                code, result = cli(desktop, "pull", str(workspace), "--pid", str(pid))
+                assert code == 0, result
+                merge(workspace / "events.json", format_events_json(candidates), "events")
+                code, push = cli(desktop, "push", str(workspace), "--pid", str(pid))
+                assert code == 0, push
+                assert push["written"] is True
+            else:
+                add(s, f"{name}_candidates", "events-simple")
+                # The push closes the Tag Name Database with OK, which sets Tag.Ref.
+                on_desktop(desktop, lambda: press_ok_in_tag_name_database(desktop, pid))
+            dumps[name] = dump_tables(desktop, pid, out / f"tables_{name}.json")
+            s.close()
+
+    empty = [table for table in TABLES if not dumps["pushed"][table]]
+    assert empty == ["Message"]
+    assert table_differences(dumps["pushed"], dumps["imported"]) == []
 
 
 def merge(path: Path, candidates: bytes, kind: str) -> None:

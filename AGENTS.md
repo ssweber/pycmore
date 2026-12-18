@@ -64,7 +64,7 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 
 `pycmore.live` reaches `EA_.mdb` through Jet 4.0 in the 32-bit Windows PowerShell, so the package needs no Python dependency for it. The `.xls` writers stay pure Python.
 
-`tests/test_cli.py` tests the command with fakes of EA-PGM and of `EA_.mdb` (`tests/live_fakes.py`). `tests/test_jet_worker.py` tests the Jet worker on a scratch `.mdb` on Windows. `tests/test_cli_live.py` is marked `cmore`. It runs the command on the runner's hidden desktop against a copy of `fixture.cmpv`. Then it compares the rows of six tables of `EA_.mdb`, and C-more's exports, after a push with those after C-more's own import of the same records.
+`tests/test_cli.py` tests the command with fakes of EA-PGM and of `EA_.mdb` (`tests/live_fakes.py`). `tests/test_jet_worker.py` tests the Jet worker on a scratch `.mdb` on Windows. `tests/test_cli_live.py` is marked `cmore`. It runs the command on the runner's hidden desktop against copies of `fixture.cmpv` and `base_T7W.cmpv`. Then it compares the rows of the device, tag, message and event tables of `EA_.mdb` after a push with those after C-more's own import of the same records. For `fixture.cmpv` it compares C-more's exports too.
 
 ## Round trips
 

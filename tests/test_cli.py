@@ -37,7 +37,7 @@ from pycmore.live._cmore import (
     send_command,
 )
 from pycmore.live._jet import JetError, Param, Statement, Table
-from pycmore.live._project import PlanError, listed_fields, plan, project_from_tables
+from pycmore.live._project import Plan, PlanError, listed_fields, plan, project_from_tables
 from pycmore.live._screenshot import crop, is_blank, png, screen_area
 from pycmore.live._win32 import STATE_UNAVAILABLE, Accessible, Capture, Window
 from pycmore.live._workspace import (
@@ -59,6 +59,7 @@ from tests.live_fakes import (
     FakeSystem,
     _event,
     _tag,
+    shared_number_tables,
 )
 
 SYNC_SQL = Path(__file__).resolve().parents[1] / "spike" / "tempfolder" / "sync.sql"
@@ -135,7 +136,8 @@ def test_read_project_shows_user_tags_in_export_order_and_skips_what_it_cannot_w
     assert p.skipped["messages"] == {"12": "a text holds an embedded value"}
     assert p.skipped["events"] == {"4": "its actions are Alarm and Sound, not one Alarm"}
     assert p.disabled_events == [3]
-    assert (p.max_tag_id, p.max_event_id, p.max_action_id) == (10019, 4, 4)
+    assert p.max_tag_id == 10019
+    assert (p.event_ids, p.action_ids, p.unmatched_rows) == ((1, 2, 3, 4), (1, 2, 3, 4), ())
 
 
 def test_read_project_builds_events_from_their_three_tables() -> None:
@@ -152,10 +154,12 @@ def test_read_project_builds_events_from_their_three_tables() -> None:
     ("event_type", "action", "reason"),
     [
         (3, "0 1 1", "its trigger is a combination of tags"),
-        (1, "0 1 1", "its trigger has the EventType 1, which pycmore does not know"),
-        (2, "9 1 1", "its trigger has the EventType 2, which pycmore does not know"),
+        (1, "0 1 1", "its trigger is a date and time"),
+        (2, "9 1 1", "its trigger is a screen"),
+        (4, "9 1 1", "its trigger has the EventType 4, which pycmore does not know"),
         (0, "9 1 1", "its action is Message Box, not Alarm"),
-        (0, "7 1 1", "its action is type 7, not Alarm"),
+        (0, "6 1 1", "its action is type 6, not Alarm"),
+        (0, "7 1 1,10 1 1", "its actions are Backlight and Math, not one Alarm"),
         (0, "0 1 1,9 2 1,5 3 1", "its actions are Alarm, Message Box and type 5, not one Alarm"),
         (0, "0 1 1,0 2 1", "its actions are Alarm and Alarm, not one Alarm"),
         (0, None, "it has no action"),
@@ -246,6 +250,95 @@ def test_plan_writes_cmores_trigger_columns_for_each_state() -> None:
     assert [a["Action"] for a in alarms] == ["0 5 1", "0 6 1", "0 7 1"]
     saves = [row["AlarmSaveTo"] for _, table, row in written if table == "AlarmActionAlarm"]
     assert saves == [0, 0, 255]
+
+
+def numbers_of(result: Plan) -> list[tuple[int, int, int]]:
+    """Return the AlarmID, EventID and ActionID of each event that *result* adds, after a
+    check that the three rows of the event agree."""
+    rows = [rows_of(s) for s in result.statements]
+    alarms, triggers, actions = (
+        [row for kind, table, row in rows if (kind, table) == ("insert", name)]
+        for name in ("Alarm", "AlarmEventTag", "AlarmActionAlarm")
+    )
+    numbers = []
+    for alarm, trigger, action in zip(alarms, triggers, actions, strict=True):
+        assert alarm["AlarmID"] == trigger["AlarmID"] == action["AlarmID"]
+        assert alarm["EventID"] == trigger["EventID"]
+        assert alarm["Action"] == f"0 {action['ActionID']} 1"
+        numbers.append((alarm["AlarmID"], alarm["EventID"], action["ActionID"]))
+    return numbers
+
+
+def alarm_event(number: int) -> Event:
+    return Event(number, f"Event {number}", TagTrigger("Timer Done"))
+
+
+def renumber(db: FakeDatabase, number: int, event_id: int, action_id: int) -> None:
+    """Give event *number*, which has a tag trigger and one Alarm action, these ids."""
+    for table, change in (
+        ("Alarm", {"EventID": event_id, "Action": f"0 {action_id} 1"}),
+        ("AlarmEventTag", {"EventID": event_id}),
+        ("AlarmActionAlarm", {"ActionID": action_id}),
+    ):
+        for row in db.tables[table]:
+            if row["AlarmID"] == number:
+                row.update(change)
+
+
+def test_plan_numbers_an_added_event_in_the_two_tables_that_hold_its_rows() -> None:
+    # AlarmEventTag has six rows and AlarmActionAlarm has four. The tag combination trigger
+    # and the Message Box actions are in other tables, and their numbers do not count.
+    p = project(FakeDatabase(shared_number_tables()))
+    result = plan(p, (), (), [alarm_event(21), alarm_event(20)])
+    assert numbers_of(result) == [(20, 7, 5), (21, 8, 6)]
+
+
+def test_plan_numbers_added_events_from_the_row_count_not_the_largest_id() -> None:
+    db = FakeDatabase()
+    renumber(db, 1, 30, 50)
+    assert numbers_of(plan(project(db), (), (), [alarm_event(20)])) == [(20, 5, 5)]
+
+
+@pytest.mark.parametrize(
+    ("event_id", "action_id", "added", "problem"),
+    [
+        (5, 1, [20], "Event 20: pycmore cannot add events yet, because EventID 5 is already in"),
+        (1, 5, [20], "because ActionID 5 is already in AlarmActionAlarm"),
+        (6, 1, [20, 21], "Events 20, 21: .* because EventID 6 is already in AlarmEventTag"),
+    ],
+)
+def test_plan_refuses_an_added_event_whose_number_is_taken(
+    event_id, action_id, added, problem
+) -> None:
+    db = FakeDatabase()
+    renumber(db, 1, event_id, action_id)
+    p = project(db)
+    with pytest.raises(PlanError, match=problem) as error:
+        plan(p, (), (), [alarm_event(n) for n in added])
+    assert len(error.value.problems) == 1
+    # An update keeps its ids, so it needs no free number.
+    renamed = Event(1, "Renamed", p.events[1].trigger, p.events[1].actions)
+    assert [c.action for c in plan(p, (), (), [renamed]).changes] == ["update"]
+
+
+@pytest.mark.parametrize("table", ["AlarmEventTag", "AlarmActionAlarm"])
+def test_plan_refuses_to_add_an_event_when_a_row_belongs_to_no_event(table: str) -> None:
+    db = FakeDatabase()
+    db.tables[table].append({**db.tables[table][0], "AlarmID": 99})
+    p = project(db)
+    assert p.unmatched_rows == (table,)
+    with pytest.raises(PlanError, match=f"the rows of {table} are not the ones"):
+        plan(p, (), (), [alarm_event(20)])
+
+
+def test_an_event_with_a_null_id_can_be_read_and_stops_only_added_events() -> None:
+    db = FakeDatabase()
+    next(row for row in db.tables["Alarm"] if row["AlarmID"] == 1)["EventID"] = None
+    p = project(db)
+    assert p.unmatched_rows == ("AlarmEventTag",)
+    assert plan(p, (), (), ()).changes == []
+    with pytest.raises(PlanError, match="the rows of AlarmEventTag are not the ones"):
+        plan(p, (), (), [alarm_event(20)])
 
 
 def test_plan_updates_keep_the_keys_and_match_cmores_update() -> None:
@@ -976,6 +1069,16 @@ def test_push_refuses_invalid_records_and_writes_nothing(run: Run) -> None:
     code, result = run("push", str(run.workspace))
     assert (code, result["error"]["code"]) == (EXIT_REFUSED, "invalid")
     assert run.db.writes == []
+
+
+def test_push_refuses_a_taken_event_number_and_writes_nothing(run: Run) -> None:
+    renumber(run.db, 1, 5, 5)
+    run("pull", str(run.workspace))
+    run.edit(tags=SYNC_TAGS, events=[alarm_event(20)])
+    code, result = run("push", str(run.workspace))
+    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "invalid")
+    assert len(result["error"]["details"]) == 2  # EventID and ActionID
+    assert run.db.writes == [] and run.system.posted == []
 
 
 def test_push_refuses_a_workspace_of_another_project(run: Run) -> None:

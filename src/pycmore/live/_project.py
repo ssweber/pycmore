@@ -3,8 +3,9 @@
 `read_project` turns the rows into pycmore's records: `Tag`, `Message` and `Event`. `plan`
 checks records against the database and returns the SQL statements that add or update
 them. The statements write the rows that C-more's own import writes for the same records.
-tests/test_cli_live.py checks this. It compares every row of the six tables after a push
-with the rows after C-more 9.03 imports the same records. The rows are these:
+tests/test_cli_live.py checks this. It compares every row of the device, tag, message and
+event tables after a push with the rows after C-more 9.03 imports the same records. The rows
+are these:
 
 - An added tag gets the next `TagID` after the largest. Its `Ref` is 0, and its `Bit` and
   `Flag` are 255. The statements split a CLICK address into its letters (`MemoryType`) and
@@ -13,11 +14,16 @@ with the rows after C-more 9.03 imports the same records. The rows are these:
 - An added message fills `String1` to `String9`, with "" for an empty text, and leaves
   `String10` to `String32` null. Its `TextFontID` and `LogWriteTo` are 0.
 - An added event is one row each in `Alarm`, `AlarmEventTag` and `AlarmActionAlarm`.
-  `AlarmID` is the event number. `EventID` is one more than the largest in
-  `AlarmEventTag`. `ActionID` is one more than the largest in `AlarmActionAlarm`.
-  `Action` is `0 <ActionID> 1`. `AlarmState` is True only for the state ON. `ExprString` is
-  `1` for Inside Range and `0` for every other state. `AlarmSaveTo` is 255 when
-  `save_to_sd` is set, and 0 when it is not. `Text10` to `Text32` are "".
+  `AlarmID` is the event number. `EventID` is one more than the number of rows in
+  `AlarmEventTag`, and `ActionID` one more than the number of rows in `AlarmActionAlarm`.
+  C-more numbers each trigger table and each action table on its own, so two tables can hold
+  the same number. `Action` is `0 <ActionID> 1`. `AlarmState` is True only for the state ON.
+  `ExprString` is `1` for Inside Range and `0` for every other state. `AlarmSaveTo` is 255
+  when `save_to_sd` is set, and 0 when it is not. `Text10` to `Text32` are "".
+- C-more's import also numbers the rows of every other event again, from 1 in each table, in
+  the order of `AlarmID`. A push leaves those rows as they are. If the number that C-more
+  would give an added event is already in the same table, `plan` refuses to add events.
+  tests/fixtures/cmore/v9.03/event-ids/README.md describes the runs that showed these rules.
 - An event update keeps `EventID` and `ActionID`, and sets `Alarm.Enable` to True. C-more's
   import does the same. It enables an event that was disabled. An update that sets
   `save_to_sd` writes `AlarmSaveTo` 255.
@@ -87,12 +93,28 @@ CLICK_BANKS: dict[str, tuple[frozenset[TagDataType], tuple[tuple[int, int], ...]
 _ADDRESS = re.compile(r"^([A-Z]+)([0-9]+)$")
 #: `Alarm.EventType` of an event whose trigger is one tag.
 TAG_EVENT = 0
-#: `Alarm.EventType` of an event whose trigger combines several tags. C-more's Event Manager
-#: shows the type "Tag" for this one too, and its trigger is in `AlarmEventTagComb`.
-TAG_COMBINATION_EVENT = 3
-#: The action types of `Alarm.Action` that pycmore can name. No file in this repository shows
-#: the number of any other action type.
-ACTION_KINDS = {0: "Alarm", 3: "Sound", 9: "Message Box"}
+#: Why pycmore does not show an event with another `Alarm.EventType`. C-more's Event Manager
+#: shows the type "Tag" for a combination of tags too. Its trigger is in `AlarmEventTagComb`.
+TRIGGER_REASONS = {
+    1: "its trigger is a date and time",
+    2: "its trigger is a screen",
+    3: "its trigger is a combination of tags",
+}
+#: The action type of an Alarm action.
+ALARM_ACTION = 0
+#: The action types of `Alarm.Action`. No run in this repository shows the numbers of the Mail
+#: and FTP actions.
+ACTION_KINDS = {
+    0: "Alarm",
+    1: "Tag",
+    2: "Tag Copy",
+    3: "Sound",
+    4: "Screen Capture",
+    7: "Backlight",
+    8: "Screen Change",
+    9: "Message Box",
+    10: "Math",
+}
 # C-more stores an embedded value in a message or alarm text as these control characters,
 # where its export shows `<!<...!>`. pycmore cannot convert between the two forms.
 _EMBEDDED_CHARS = re.compile(r"[\x07\x0b\x1b]")
@@ -213,7 +235,10 @@ class Project:
     `tags`, `messages` and `events` hold the records that pycmore can show and write, in
     database order. `skipped` maps a kind to the keys that pycmore read but cannot show, with
     the reason. `hashes` holds a hash of each kind's rows (`KINDS`). `guards` holds the
-    queries behind the hashes, with the hash of each result as read.
+    queries behind the hashes, with the hash of each result as read. `event_ids` holds the
+    `EventID` of each row of `AlarmEventTag`, and `action_ids` the `ActionID` of each row of
+    `AlarmActionAlarm`. `unmatched_rows` names each of these two tables whose rows are not
+    the ones that `Alarm` lists.
     """
 
     devices: dict[str, Device]
@@ -226,8 +251,9 @@ class Project:
     skipped: dict[str, dict[str, str]]
     hashes: dict[str, str]
     max_tag_id: int
-    max_event_id: int
-    max_action_id: int
+    event_ids: tuple[int, ...]
+    action_ids: tuple[int, ...]
+    unmatched_rows: tuple[str, ...]
     guards: list[Guard]
 
 
@@ -256,9 +282,20 @@ def _trigger_reason(event_type: Any) -> str | None:
     """Return why pycmore does not show an event with this `Alarm.EventType`, or None."""
     if event_type == TAG_EVENT:
         return None
-    if event_type == TAG_COMBINATION_EVENT:
-        return "its trigger is a combination of tags"
+    if event_type in TRIGGER_REASONS:
+        return TRIGGER_REASONS[event_type]
     return f"its trigger has the EventType {event_type}, which pycmore does not know"
+
+
+def _action_steps(action: str) -> list[tuple[int, int, int]] | None:
+    """Return the type, `ActionID` and check box of each action in an `Alarm.Action`.
+
+    Return None if *action* is not a list of actions that pycmore can read.
+    """
+    steps = [part.split() for part in action.split(",")] if action.strip() else []
+    if any(len(step) != 3 or not all(n.isdecimal() for n in step) for step in steps):
+        return None
+    return [(int(kind), int(action_id), int(checked)) for kind, action_id, checked in steps]
 
 
 def _action_reason(action: str) -> str | None:
@@ -269,16 +306,40 @@ def _action_reason(action: str) -> str | None:
     """
     if not action.strip():
         return "it has no action"
-    steps = [part.split() for part in action.split(",")]
-    if any(len(step) != 3 or not all(n.isdecimal() for n in step) for step in steps):
+    steps = _action_steps(action)
+    if steps is None:
         return f"pycmore cannot read its list of actions, {action!r}"
-    types = [int(step[0]) for step in steps]
+    types = [kind for kind, _, _ in steps]
     if types == [0]:
         return None
     kinds = [ACTION_KINDS.get(t, f"type {t}") for t in types]
     if len(kinds) == 1:
         return f"its action is {kinds[0]}, not Alarm"
     return f"its actions are {', '.join(kinds[:-1])} and {kinds[-1]}, not one Alarm"
+
+
+def _unmatched_rows(tables: dict[str, Table]) -> tuple[str, ...]:
+    """Return which of `AlarmEventTag` and `AlarmActionAlarm` does not hold exactly the rows
+    that `Alarm` lists. An event whose `Alarm.EventID` is null makes `AlarmEventTag` one of
+    them."""
+    triggers: list[tuple[int, int]] = []
+    actions: list[tuple[int, int]] = []
+    for row in tables["Alarm"].dicts():
+        number = int(row["AlarmID"])
+        if row["EventType"] == TAG_EVENT:
+            event_id = row["EventID"]
+            triggers.append((number, -1 if event_id is None else int(event_id)))
+        steps = _action_steps(str(row["Action"] or "")) or []
+        actions += [(number, action_id) for kind, action_id, _ in steps if kind == ALARM_ACTION]
+    return tuple(
+        name
+        for name, column, listed in (
+            ("AlarmEventTag", "EventID", triggers),
+            ("AlarmActionAlarm", "ActionID", actions),
+        )
+        if sorted((int(r["AlarmID"]), int(r[column])) for r in tables[name].dicts())
+        != sorted(listed)
+    )
 
 
 def _has_embedded(texts: Iterable[str]) -> bool:
@@ -378,8 +439,6 @@ def project_from_tables(tables: dict[str, Table]) -> Project:
     alarms = {
         (int(r["AlarmID"]), int(r["ActionID"])): r for r in tables["AlarmActionAlarm"].dicts()
     }
-    max_event_id = max((int(r["EventID"]) for r in triggers.values()), default=0)
-    max_action_id = max((key[1] for key in alarms), default=0)
     events: dict[int, Event] = {}
     event_rows: dict[int, EventRow] = {}
     disabled: list[int] = []
@@ -456,8 +515,9 @@ def project_from_tables(tables: dict[str, Table]) -> Project:
         skipped=skipped,
         hashes=hashes,
         max_tag_id=max_tag_id,
-        max_event_id=max_event_id,
-        max_action_id=max_action_id,
+        event_ids=tuple(int(r["EventID"]) for r in tables["AlarmEventTag"].dicts()),
+        action_ids=tuple(int(r["ActionID"]) for r in tables["AlarmActionAlarm"].dicts()),
+        unmatched_rows=_unmatched_rows(tables),
         guards=guards,
     )
 
@@ -718,6 +778,40 @@ def _check_messages(project: Project, messages: dict[int, Message], problems: li
         _check_text(owner, message.texts, problems)
 
 
+def added_ids(used: Sequence[int], count: int) -> list[int]:
+    """Return the ids that C-more's import gives *count* added rows of a table.
+
+    *used* holds the id of each row that the table has. C-more numbers those rows again from 1
+    and gives the next numbers to the added ones.
+    """
+    return [len(used) + n for n in range(1, count + 1)]
+
+
+def _check_added_ids(project: Project, numbers: list[int], problems: list[str]) -> None:
+    """Check that the events *numbers* can be added with the ids that C-more would give."""
+    if not numbers:
+        return
+    owner = f"Event{'s' if len(numbers) > 1 else ''} {', '.join(map(str, numbers))}"
+    for table, column, used in (
+        ("AlarmEventTag", "EventID", project.event_ids),
+        ("AlarmActionAlarm", "ActionID", project.action_ids),
+    ):
+        if table in project.unmatched_rows:
+            problems.append(
+                f"{owner}: pycmore cannot add events, because the rows of {table} are not the "
+                "ones that the project's Alarm table lists. Add the events in C-more."
+            )
+            continue
+        taken = sorted(set(used) & set(added_ids(used, len(numbers))))
+        if taken:
+            problems.append(
+                f"{owner}: pycmore cannot add events yet, because {column} {taken[0]} is already "
+                f"in {table}. Import one event with C-more's Event Manager, with Overwrite "
+                "Existing Event Manager on. C-more then numbers the rows again. Pull again after "
+                "that."
+            )
+
+
 def _check_events(
     project: Project, tags: dict[str, Tag], events: dict[int, Event], problems: list[str]
 ) -> None:
@@ -729,6 +823,10 @@ def _check_events(
         format_events_xls(events)
     except (TypeError, ValueError) as err:
         problems.append(str(err))
+    added = [
+        n for n in events if n not in project.events and str(n) not in project.skipped["events"]
+    ]
+    _check_added_ids(project, sorted(added), problems)
     for number, event in events.items():
         owner = f"Event {number}"
         if number < 1:
@@ -997,7 +1095,9 @@ def plan(
                 Change("messages", str(number), "update", field_changes(old_message, message))
             )
 
-    next_event, next_action = project.max_event_id, project.max_action_id
+    added = len([n for n in events_in if n not in project.events])
+    event_ids = iter(added_ids(project.event_ids, added))
+    action_ids = iter(added_ids(project.action_ids, added))
     for number, event in sorted(events_in.items()):
         old_event = project.events.get(number)
         if old_event == event:
@@ -1012,8 +1112,7 @@ def plan(
         assert old_alarm is None or isinstance(old_alarm, AlarmAction)
         alarm_params = _alarm_params(alarm, _save_to(alarm, old_alarm, stored))
         if old_event is None:
-            next_event += 1
-            next_action += 1
+            event_id, action_id = next(event_ids), next(action_ids)
             alarm_id = _p("SmallInt", number)
             result.statements += [
                 insert(
@@ -1022,8 +1121,8 @@ def plan(
                         "AlarmID": alarm_id,
                         "Enable": _p("Boolean", True),
                         "EventType": _p("UnsignedTinyInt", 0),
-                        "EventID": _p("Integer", next_event),
-                        "Action": _p("VarWChar", f"0 {next_action} 1"),
+                        "EventID": _p("Integer", event_id),
+                        "Action": _p("VarWChar", f"0 {action_id} 1"),
                         "EventName": _p("VarWChar", event.name),
                     },
                 ),
@@ -1032,7 +1131,7 @@ def plan(
                     {
                         "AlarmID": alarm_id,
                         "Enable": _p("Boolean", True),
-                        "EventID": _p("Integer", next_event),
+                        "EventID": _p("Integer", event_id),
                         "TagID": trigger_params["TagID"],
                         "AlarmState": trigger_params["AlarmState"],
                         "UseExpr": _p("Boolean", False),
@@ -1045,7 +1144,7 @@ def plan(
                     "AlarmActionAlarm",
                     {
                         "AlarmID": alarm_id,
-                        "ActionID": _p("Integer", next_action),
+                        "ActionID": _p("Integer", action_id),
                         **{c: alarm_params[c] for c in _TEXTS[:LANGUAGES]},
                         **{c: _p("VarWChar", "") for c in _TEXTS[LANGUAGES:]},
                         **{c: alarm_params[c] for c in _ALARM_FIELDS},
