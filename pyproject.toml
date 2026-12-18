@@ -105,6 +105,8 @@ ignore = [
 
 [tool.ty.environment]
 python-version = "3.11"
+# Check as on Windows everywhere: the live commands and devtools/ call Windows-only ctypes.
+python-platform = "win32"
 root = ["./src", "./tests", "./devtools"]
 
 [tool.ty.src]
