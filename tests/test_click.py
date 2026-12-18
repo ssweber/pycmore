@@ -14,6 +14,7 @@ from .click_candidates import build_candidate_records  # noqa: E402
 
 GO_NO_GO = Path(__file__).parent / "fixtures" / "cmore" / "v9.03" / "go-no-go"
 NICKNAMES = GO_NO_GO / "q2_click_nicknames.csv"
+FULL_EXPORT = Path(__file__).parent / "fixtures" / "click" / "NicknameExportTxtSpecials.csv"
 AFTER = GO_NO_GO / "q2_tags_after.CSV"
 
 
@@ -90,6 +91,37 @@ def test_raises_for_a_bank_that_no_file_shows(address: str) -> None:
 
 def test_an_unshown_bank_without_a_nickname_is_not_an_error() -> None:
     assert tags_from_nicknames([pyclickplc.AddressRecord.from_address("SC1", comment="c")]) == []
+
+
+def test_a_full_click_export_gives_the_tags_of_the_user() -> None:
+    records = pyclickplc.read_csv(FULL_EXPORT)
+    system = [r for r in records.values() if r.memory_type in ("SC", "SD") and r.nickname]
+    assert len(system) == 357
+    tags = tags_from_nicknames(records)
+    assert len(tags) == 15
+    assert {t.tag_name for t in tags} == {
+        r.nickname for r in records.values() if r.nickname and r not in system
+    }
+
+
+def test_an_old_system_nickname_of_click_is_skipped() -> None:
+    catalog = pyclickplc.AUTOMATIONDIRECT_SYSTEM_NICKNAMES
+    old = [
+        pyclickplc.AddressRecord.from_address(f"{bank}{number}", nickname=name)
+        for (bank, number), guidance in catalog.items()
+        for name in guidance.repair_from
+    ]
+    assert old
+    assert tags_from_nicknames(old) == []
+
+
+@pytest.mark.parametrize(
+    ("address", "nickname"), [("SC1", "My Bit"), ("SC2", "_Always_ON"), ("SD160", "_Always_ON")]
+)
+def test_any_other_nickname_at_a_system_address_raises(address: str, nickname: str) -> None:
+    record = pyclickplc.AddressRecord.from_address(address, nickname=nickname)
+    with pytest.raises(ValueError, match=address[:2]):
+        tags_from_nicknames([record])
 
 
 def test_device_name_and_protocol_id_are_keyword_arguments() -> None:

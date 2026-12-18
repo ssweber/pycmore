@@ -259,7 +259,7 @@ def test_push_matches_cmores_import_and_screenshot_is_not_blank(tmp_path: Path) 
 
         code, result = cli(desktop, "pull", str(workspace), "--pid", str(pid))
         assert code == 0, result
-        assert result["not_pulled"]["messages"] == {
+        assert result["left_out"]["messages"] == {
             "5": "a text holds an embedded value",
             "12": "a text holds an embedded value",
         }
@@ -271,7 +271,7 @@ def test_push_matches_cmores_import_and_screenshot_is_not_blank(tmp_path: Path) 
         merge(workspace / "events.json", format_events_json(CANDIDATE_EVENTS), "events")
         code, listed = cli(desktop, "list", "events", "--pid", str(pid))
         assert code == 0, listed
-        assert listed["not_shown"] == {"4": "its actions are Alarm and Sound, not one Alarm"}
+        assert listed["left_out"] == {"4": "its actions are Alarm and Sound, not one Alarm"}
 
         code, diff = cli(desktop, "diff", str(workspace), "--pid", str(pid))
         assert code == 0, diff

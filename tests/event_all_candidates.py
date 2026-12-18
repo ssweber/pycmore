@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import time
 
 from pycmore import (
-    LANGUAGES,
+    LANGUAGE_COUNT,
     AlarmAction,
     BacklightAction,
     Color,
@@ -48,7 +48,7 @@ def build_all_tags() -> list[Tag]:
 
 
 def _languages(*texts: str) -> tuple[str, ...]:
-    return texts + ("",) * (LANGUAGES - len(texts))
+    return texts + ("",) * (LANGUAGE_COUNT - len(texts))
 
 
 _BIT = TagTrigger("Ev Bit")
@@ -97,7 +97,7 @@ def build_candidate_events_all() -> list[Event]:
             [
                 MessageBoxAction(
                     "ERROR",
-                    _languages(*(f"Title {n}" for n in range(1, LANGUAGES + 1))),
+                    _languages(*(f"Title {n}" for n in range(1, LANGUAGE_COUNT + 1))),
                     _languages('Text, with "quotes"', "", "Текст"),
                 ),
                 ScreenChangeAction(SpecialScreen.PREVIOUS),

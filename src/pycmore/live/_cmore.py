@@ -78,7 +78,7 @@ class Target:
 
     def describe(self) -> str:
         project = self.project or "no project open"
-        return f"EA-PGM pid {self.pid}, window {self.main.hwnd:#x}: {project}"
+        return f"C-more pid {self.pid}, window {self.main.hwnd:#x}: {project}"
 
 
 def is_main(window: Window) -> bool:
@@ -138,7 +138,7 @@ def select_target(
     """
     targets, hidden = find_targets(system)
     found = [t.describe() for t in targets] + [
-        f"EA-PGM pid {p}: no main window on this desktop" for p in hidden
+        f"C-more pid {p}: no main window on this desktop" for p in hidden
     ]
     if hwnd is not None or pid is not None:
         chosen = [
@@ -156,20 +156,20 @@ def select_target(
                 if part
             )
             raise TargetError(
-                f"Found {len(chosen)} EA-PGM main windows with {wanted}. Pick one from the list.",
+                f"Found {len(chosen)} C-more main windows with {wanted}. Pick one from the list.",
                 found,
             )
         target = chosen[0]
     elif not targets and not hidden:
-        raise TargetError("C-more (EA-PGM) is not running. Open your project in C-more first.")
+        raise TargetError("C-more is not running. Open your project in C-more first.")
     elif len(targets) > 1:
         raise TargetError(
-            "More than one EA-PGM runs. Pick one with --hwnd or --pid.",
+            "More than one C-more runs. Pick one with --hwnd or --pid.",
             found,
         )
     elif not targets:
         raise TargetError(
-            "EA-PGM runs, but shows no main window on this desktop. Open your project in C-more "
+            "C-more runs, but shows no main window on this desktop. Open your project in C-more "
             "on this desktop.",
             found,
         )
@@ -218,13 +218,13 @@ def window_reasons(system: System, target: Target, *, tooltips: bool = True) -> 
     reasons = []
     mains = [w for w in system.windows(target.pid) if w.hwnd == target.main.hwnd]
     if not mains:
-        return [f"EA-PGM's main window {target.main.hwnd:#x} is gone."]
+        return [f"C-more's main window {target.main.hwnd:#x} is gone."]
     if not mains[0].enabled:
-        reasons.append("EA-PGM's main window is disabled, so a dialog is probably open.")
+        reasons.append("C-more's main window is disabled, so a dialog is probably open.")
     for window in _other_windows(system, target):
         if not tooltips and is_tooltip(window):
             continue
-        reasons.append(f"EA-PGM shows the window {window.title!r} ({window.cls}).")
+        reasons.append(f"C-more shows the window {window.title!r} ({window.cls}).")
     return reasons
 
 
@@ -281,7 +281,7 @@ def send_command(system: System, target: Target, command_id: int) -> str:
     """
     name = ALLOWED_COMMANDS.get(command_id)
     if name is None:
-        raise ValueError(f"pycmore never sends the command {command_id} to EA-PGM.")
+        raise ValueError(f"pycmore never sends the command {command_id} to C-more.")
     system.post_command(target.main.hwnd, command_id)
     return name
 

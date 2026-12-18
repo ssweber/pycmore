@@ -56,6 +56,30 @@ _DATA_TYPES: Mapping[str, TagDataType] = MappingProxyType(
     }
 )
 
+#: System nicknames that CLICK wrote in an export and that pyclickplc 0.13.1 does not list.
+#: The export is `tests/fixtures/click/NicknameExportTxtSpecials.csv`.
+_MORE_SYSTEM_NICKNAMES: Mapping[tuple[str, int], str] = MappingProxyType(
+    {
+        ("SC", 160): "_S0_P1_Full_Send_Ready",
+        ("SC", 161): "_S0_P1_Full_Rcv_Ready",
+        ("SC", 162): "_S0_P1_Full_Rcv_Buff_CLR",
+        ("SC", 163): "_S0_P2_Full_Send_Ready",
+        ("SC", 164): "_S0_P2_Full_Rcv_Ready",
+        ("SC", 165): "_S0_P2_Full_Rcv_Buff_CLR",
+        ("SC", 166): "_S1_P1_Full_Send_Ready",
+        ("SC", 167): "_S1_P1_Full_Rcv_Ready",
+        ("SC", 168): "_S1_P1_Full_Rcv_Buff_CLR",
+        ("SC", 169): "_S1_P2_Full_Send_Ready",
+        ("SC", 170): "_S1_P2_Full_Rcv_Ready",
+        ("SC", 171): "_S1_P2_Full_Rcv_Buff_CLR",
+        ("SD", 150): "_RemotePLC_Connect_Cnt",
+        ("SD", 160): "_S0_P1_Full_Rcv_Buff",
+        ("SD", 161): "_S0_P2_Full_Rcv_Buff",
+        ("SD", 162): "_S1_P1_Full_Rcv_Buff",
+        ("SD", 163): "_S1_P2_Full_Rcv_Buff",
+    }
+)
+
 _BANK_ORDER = MappingProxyType({bank: index for index, bank in enumerate(_DATA_TYPES)})
 
 
@@ -100,6 +124,28 @@ def click_tag(
     )
 
 
+def is_system_nickname(record: AddressRecord) -> bool:
+    """Return whether the nickname of *record* is one that CLICK itself gives the address.
+
+    CLICK exports these nicknames with the user's own. An old name that pyclickplc lists for
+    the address counts too, because a CLICK project can keep it after an update of CLICK.
+
+    Raises:
+        ImportError: pyclickplc is not installed. Install `pycmore[click]`.
+    """
+    bank, number, nickname = record.memory_type, record.address, record.nickname
+    if _MORE_SYSTEM_NICKNAMES.get((bank, number)) == nickname:
+        return True
+    try:
+        from pyclickplc import canonicalize_system_nickname, is_canonical_system_nickname
+    except ImportError as err:
+        raise ImportError(
+            f"tags_from_nicknames needs pyclickplc. Install pycmore[click]. {err}"
+        ) from err
+    current = canonicalize_system_nickname(bank, number, nickname)
+    return is_canonical_system_nickname(bank, number, current)
+
+
 def tags_from_nicknames(
     records: Mapping[int, AddressRecord] | Iterable[AddressRecord],
     *,
@@ -109,14 +155,16 @@ def tags_from_nicknames(
     """Return the tags that C-more's CLICK preset creates from *records*.
 
     *records* is a pyclickplc `AddressRecordMap`, or any iterable of its `AddressRecord`
-    objects. A record with an empty nickname is skipped, because a tag needs a name. Each
-    other record becomes the tag that `click_tag` returns for its nickname and address, with
+    objects. A record with an empty nickname is skipped, because a tag needs a name. A
+    record with one of CLICK's own system nicknames, such as `_Always_ON` at SC1, is skipped
+    too. CLICK puts them in every full export. Each other record becomes the tag that
+    `click_tag` returns for its nickname and address, with
     *device_name* and *protocol_id*. The comment, the initial value and the record's own
     retentive flag are dropped. The tags are in bank order and then address order, the order
     that pyclickplc writes its CSV in.
 
     Raises:
-        ValueError: If a record with a nickname is in a bank that no C-more-written file
+        ValueError: If a record with any other nickname is in a bank that no C-more file
             shows (CT, SC, DH, XD, YD, TD, CTD and SD). The message names the address.
     """
     record_iter = records.values() if isinstance(records, Mapping) else records
@@ -131,7 +179,7 @@ def tags_from_nicknames(
             ),
         )
         for record in record_iter
-        if record.nickname
+        if record.nickname and not is_system_nickname(record)
     ]
     pairs.sort(key=lambda pair: (_BANK_ORDER[pair[0].memory_type], pair[0].address))
     return [tag for _, tag in pairs]

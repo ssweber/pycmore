@@ -64,6 +64,8 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 - It sends one `WM_COMMAND`, the Tag Name Database (40396), and presses only the OK button of a dialog that appeared after the command. It checks the button through MSAA first, presses it through MSAA's default action, and never sets the foreground window. Any window that it does not expect stops it.
 - It never saves the project. Sam saves in C-more.
 
+`pull` and `restore` never destroy a record that only the workspace files hold, also with `--force`. If a record would be lost, or a file cannot be read, they first copy the three files to `.pycmore/edits/<UTC time>`. They keep the last 20 of those copies. They never touch `.pycmore/backups`, the copies of `EA_.mdb`. `restore` does not need C-more.
+
 `screenshot --screen` and `screenshot --all` switch between the screens of the open project. They keep these rules:
 
 - They refuse while C-more is busy. They use the check that `push` uses, but a tooltip does not count. They also refuse while C-more's window, or a screen window inside it, is minimized. They check that C-more is not busy again before each message that they send.

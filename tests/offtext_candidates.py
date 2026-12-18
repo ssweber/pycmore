@@ -23,7 +23,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from pycmore import (
-    LANGUAGES,
+    LANGUAGE_COUNT,
     format_events_xls,
     format_language_xls,
     format_messages_xls,
@@ -35,7 +35,7 @@ SCREEN = "Screen 1"
 LAMP = "Lamp_Run"
 
 #: Language2 to Language9 of `pipeline_language_offtext`'s OffText row.
-_OTHERS = ("Lampe aus", *(f"Sprache {n}" for n in range(3, LANGUAGES + 1)))
+_OTHERS = ("Lampe aus", *(f"Sprache {n}" for n in range(3, LANGUAGE_COUNT + 1)))
 
 
 def _row(prop: str, *texts: str) -> LanguageRow:
@@ -51,7 +51,7 @@ CASES: dict[str, tuple[LanguageRow, bool]] = {
     # Language1 keeps the fixture's text, and Language2 to Language9 change.
     "offtext_others": (_row("OffText", "Idle", *_OTHERS), False),
     # Every text is empty.
-    "offtext_empty": (_row("OffText", *[""] * LANGUAGES), True),
+    "offtext_empty": (_row("OffText", *[""] * LANGUAGE_COUNT), True),
     # The fixture's texts, unchanged.
     "offtext_same": (_row("OffText", "Idle", *["Off"] * 8), False),
     # The LabelText's Language1 changes.

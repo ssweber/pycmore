@@ -18,7 +18,7 @@ from ._common import (
     FILL,
     FILL_WIDTH,
     GREY,
-    LANGUAGES,
+    LANGUAGE_COUNT,
     MARKER,
     OPT_OUT,
     check_bool,
@@ -33,7 +33,6 @@ from ._xls import Cell, build_xls, read_xls
 from .colors import Color
 
 __all__ = [
-    "MAX_MESSAGES_PER_OBJECT",
     "Message",
     "format_messages_xls",
     "read_messages_xls",
@@ -55,7 +54,7 @@ _HEADER: list[str] = [
     "Sound",
     "SoundFile",
     "SoundRepeat",
-    *[f"String{n}" for n in range(1, LANGUAGES + 1)],
+    *[f"String{n}" for n in range(1, LANGUAGE_COUNT + 1)],
 ]
 _COLUMNS = len(_HEADER)
 
@@ -79,7 +78,7 @@ class Message:
     """
 
     number: int
-    texts: Sequence[str] = ("",) * LANGUAGES
+    texts: Sequence[str] = ("",) * LANGUAGE_COUNT
     text_color: Color = BLACK
     text_blink: bool = False
     back_color: Color = GREY
@@ -135,7 +134,7 @@ def _marker_row() -> list[Cell]:
         "",
         "",
         MARKER.ljust(FILL_WIDTH, "*"),
-        *[FILL] * (LANGUAGES - 1),
+        *[FILL] * (LANGUAGE_COUNT - 1),
     ]
 
 
@@ -244,7 +243,7 @@ def _parse_message(row: Sequence[Cell], where: str) -> Message:
     try:
         return Message(
             number=whole("MsgID"),
-            texts=tuple(text(f"String{n}") for n in range(1, LANGUAGES + 1)),
+            texts=tuple(text(f"String{n}") for n in range(1, LANGUAGE_COUNT + 1)),
             text_color=Color.from_cmore(whole("TextForeColor")),
             text_blink=flag("TextForeBlink"),
             back_color=Color.from_cmore(whole("TextBackColor")),
@@ -275,7 +274,7 @@ def read_messages_xls(path: str | Path) -> dict[int, Message]:
         raise ValueError(f"{name} has the sheet {sheet!r}. A Message Database file has {SHEET!r}.")
     if not rows or rows[0] != _HEADER:
         raise ValueError(f"{name} does not start with the header row {','.join(_HEADER)}.")
-    marker = rows[1][len(_HEADER) - LANGUAGES] if len(rows) > 1 else None
+    marker = rows[1][len(_HEADER) - LANGUAGE_COUNT] if len(rows) > 1 else None
     if not isinstance(marker, str) or marker.rstrip("*") != MARKER:
         raise ValueError(f"{name} has no {MARKER!r} row under the header.")
     messages: dict[int, Message] = {}

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from pycmore import (
-    LANGUAGES,
+    LANGUAGE_COUNT,
     AlarmAction,
     BacklightAction,
     Color,
@@ -52,7 +52,7 @@ MAIL = FIXTURES / "events-all" / "mail_import_export.XLS"
 
 
 def _languages(*texts: str) -> tuple[str, ...]:
-    return texts + ("",) * (LANGUAGES - len(texts))
+    return texts + ("",) * (LANGUAGE_COUNT - len(texts))
 
 
 def _sample_alarm(text: str, colors: tuple[int, int], **flags: bool) -> AlarmAction:

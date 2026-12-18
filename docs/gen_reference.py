@@ -80,7 +80,6 @@ PAGES: tuple[ReferencePage, ...] = (
             "read_messages_xls",
             "write_messages_xls",
             "format_messages_xls",
-            "MAX_MESSAGES_PER_OBJECT",
         ),
     ),
     ReferencePage(
@@ -100,7 +99,7 @@ PAGES: tuple[ReferencePage, ...] = (
             "MESSAGE_SCREEN",
             "ALARM_SCREEN",
             "MESSAGE_BOX_SCREEN",
-            "LANGUAGES",
+            "LANGUAGE_COUNT",
         ),
     ),
     ReferencePage(

@@ -16,26 +16,28 @@ pycmore works on the tags, on the messages, and on the events whose trigger is o
 | `pycmore list tags` | List the tags of the open project. Also `list messages` and `list events`. |
 | `pycmore get tag NAME` | Show one tag. Also `get message N` and `get event N`. |
 | `pycmore pull DIR` | Write the project's records to the workspace `DIR`. |
+| `pycmore restore DIR` | Put back workspace files that `pull` replaced. See [Backups of your edits](#backups-of-your-edits). |
 | `pycmore diff DIR` | Show what `push DIR` would add and update. |
 | `pycmore push DIR` | Write the workspace into the open project. |
 | `pycmore add-nicknames CSV DIR` | Add the tags of a CLICK nickname CSV to the workspace `DIR`. See [CLICK nicknames](nicknames.md). |
 | `pycmore screenshot OUT.png` | Save the screen that C-more shows as a PNG file. See [Screen pictures](screenshots.md). |
 
-Only `push` changes the project. `add-nicknames` changes the workspace and does not need C-more.
+Only `push` changes the project. `add-nicknames` and `restore` change the workspace and do not need C-more.
 
 | Option | Commands | What it does |
 |---|---|---|
-| `--force` | `pull` | Discard the edits in the workspace. Without it, `pull` refuses to overwrite files that you edited and have not pushed. |
-| `--dry-run` | `push`, `add-nicknames` | Show the changes and write nothing. |
+| `--force` | `pull` | Replace files that you edited and have not pushed. Without it, `pull` refuses. |
+| `--dry-run` | `push`, `add-nicknames` | Show the changes and write nothing. `push --dry-run` fails if a push would refuse now. |
 | `--backup-dir DIR` | `push` | Put the backup in this folder, not in the workspace. |
 | `--device NAME` | `add-nicknames` | Name the CLICK device that the nicknames belong to. |
 | `--screen N`, `--all DIR`, `--full` | `screenshot` | Save screen `N`, every screen, or the canvas with the grey area. |
 | `--json` | every command | Print one JSON object instead of text. |
 | `--hwnd HWND`, `--pid PID` | every command | Pick one C-more when several are open. |
+| `--version` | none | Print the version of pycmore. |
 
 You can put `--json`, `--hwnd` and `--pid` before or after the command name. Run `pycmore --help`, or `pycmore push --help`, for the same list.
 
-pycmore calls C-more by its program name, EA-PGM. If more than one EA-PGM shows its main window on your desktop and you give neither `--hwnd` nor `--pid`, pycmore stops and lists them. An EA-PGM with no main window on your desktop does not count.
+If more than one C-more shows its main window on your desktop and you give neither `--hwnd` nor `--pid`, pycmore stops and lists them. A C-more with no main window on your desktop does not count. In the Task Manager, the process of C-more is `EA-PGM.exe`.
 
 ## The workspace
 
@@ -46,11 +48,12 @@ plant/
   events.json
   .pycmore/base.json
   .pycmore/backups/
+  .pycmore/edits/
 ```
 
-Edit the first three files. Leave `.pycmore` alone. `base.json` records what the project held at the pull. `push` uses it to see whether someone changed the project in C-more after the pull. `push` puts its backups in `backups`.
+Edit the first three files. Leave `.pycmore` alone. `base.json` records what the project held at the pull. `push` uses it to see whether someone changed the project in C-more after the pull. `push` puts its backups of the project's database in `backups`. `edits` holds [backups of the three files](#backups-of-your-edits).
 
-Keep the encoding of each file when you save it. `tags.csv` is in Windows-1252, as C-more's export is. `messages.json` and `events.json` are in UTF-8 without a byte-order mark. If your editor saves `tags.csv` as UTF-8, a letter such as `ü` in a tag name becomes other characters.
+Keep the encoding of each file when you save it. `tags.csv` is in Windows-1252, as C-more's export is. `messages.json` and `events.json` are in UTF-8 without a byte-order mark. pycmore refuses a file that starts with a byte-order mark and says which encoding to save it in. If your editor saves `tags.csv` as UTF-8 without one, pycmore cannot tell, and a letter such as `ü` in a tag name becomes other characters.
 
 `tags.csv` is in the format of C-more's Tag Name Database export. `pull` writes the same bytes that C-more's export writes for the project, without the tags that it leaves out. You can open the file in a spreadsheet or import it in C-more. [Tags](../formats/tags.md#columns) describes the columns.
 
@@ -101,6 +104,42 @@ C-more's Event Manager shows the type "Tag" for two kinds of event: one whose tr
 
 `push` refuses to change a record that `pull` left out. Change such a record in C-more.
 
+### Backups of your edits
+
+`pull` replaces the three files. If they hold a record that the project does not hold with the same values, `pull` first copies them to a new folder in `.pycmore/edits`. It prints the folder and lists those records. It also makes the copy if it cannot read one of the files. If the copy fails, `pull` replaces nothing and exits with 1.
+
+For example, C-more closes without saving after a push. The next `pull` then backs up the records that you pushed. A record that somebody changed or deleted in C-more since the last `pull` is backed up too.
+
+`restore` puts the files back:
+
+```bash
+pycmore restore plant
+pycmore restore plant list
+pycmore restore plant 20261217T093000Z
+```
+
+The first command uses the newest backup. The second lists the backups, the newest first, with their local time. The third uses an older one. The name of a backup is a time in UTC.
+
+**Run `pycmore diff plant` after `restore`, before you push.** The files hold old values. If somebody has changed a record in C-more since then, `diff` lists it as an update, or as an addition if it was deleted. A push would undo that change. Edit the files to keep what C-more holds.
+
+- If the workspace holds a record that the backup does not, `restore` backs up the workspace's files first. That backup is then the newest, so a second `pycmore restore plant` puts them back.
+- `restore` puts back every file of the backup, or none if one cannot be replaced.
+- `restore` changes only the three files. It does not undo a push: see [Undo a push](../limits.md#undo-a-push).
+- pycmore keeps the last 20 of these backups and deletes older ones. It makes no second backup of the same files. If a backup already holds them, pycmore renames it to the current time. The old name then no longer works, so run `pycmore restore plant list`. It never deletes a backup in `.pycmore/backups`.
+
+`pull --json` and `restore --json` give the backup that they made in `edits_backup`, which is `null` if they made none:
+
+```json
+{
+  "name": "20261217T093000Z",
+  "folder": "plant\\.pycmore\\edits\\20261217T093000Z",
+  "records": {"tags": ["Tank High"], "messages": ["8"]},
+  "unreadable": []
+}
+```
+
+`records` holds the tag names and the message and event numbers, as text. `unreadable` lists the files that pycmore could not read. `restore --json` also gives the name of the backup that it used in `restored`, and the files that it replaced in `files`. `restore DIR list --json` gives `backups`.
+
 ## What `diff` shows
 
 ```text
@@ -122,7 +161,9 @@ events: 0 to add, 1 to update, 0 unchanged
 
 `+` is a record that `push` would add, and `~` is one that it would update. For an update, `diff` lists each field that changes. For an added record, it lists the fields that say which record it is or what the operator sees, and each other field that does not hold its default. `--json` lists every field.
 
-If the project holds a record that the workspace does not, `diff` lists it after the words "not deleted (v1)". `push` leaves it in the project.
+If the project holds a record that the workspace does not, `diff` lists it after the words "not deleted". `push` leaves it in the project.
+
+If the project changed since the pull, or pycmore cannot use the backup folder, the last line of `diff` says that `push` will refuse, and why. `diff` still exits with 0. `--json` gives the reason in `push_refusal`, which is `null` if `diff` found none. `diff` does not check whether C-more is busy. `pycmore push DIR --dry-run` makes the checks that `push` makes before it writes, and fails with the same error and exit code. It makes no backup, so it cannot see that you may not write to the backup folder or that the disk is full. It also cannot see that the database will refuse the write.
 
 ## What `push` does
 
@@ -148,7 +189,7 @@ Save the project in C-more to keep the changes.
 
 C-more is busy while it shows a dialog or another window of its own, while its main window is disabled, while the file `EA_.ldb` exists, or while a program holds `EA_.mdb` open. A tooltip counts as a window.
 
-After a push, the workspace matches the project. You can edit it and push again without a pull. If you close the project without saving it, or C-more crashes before you save, copy the workspace's three files to another folder before you pull. `pull` replaces files that you have pushed, and does not ask for `--force`.
+After a push, the workspace matches the project. You can edit it and push again without a pull. If you close the project without saving it, or C-more crashes before you save, the project may not hold the records that you pushed. Run `pull`, which [backs them up](#backups-of-your-edits). Then run `restore`, `diff` and `push`.
 
 `push` never deletes a record. To delete one, delete it in C-more, then run `pull` again.
 
@@ -207,9 +248,8 @@ Language Edit finds the text of an alarm by the number of its action, and these 
 
 `push` refuses if someone changed a tag, a message or an event in C-more after the pull. `diff` says so too. To go on:
 
-1. Copy your edited files to another folder.
-2. Run `pycmore pull plant --force`. It discards the edits in the workspace.
-3. Make your edits again and push.
+1. Run `pycmore pull plant --force`. It [backs up your edited files](#backups-of-your-edits) if they hold a record that the project does not.
+2. Make your edits again and push.
 
 ## Exit codes
 
@@ -218,7 +258,7 @@ Language Edit finds the text of an alarm by the number of its action, and these 
 | 0 | The command did what it says. |
 | 1 | pycmore refused the input or the request, and wrote nothing to the project. |
 | 2 | The command line is not valid. |
-| 3 | pycmore found no single EA-PGM 9.03 with a project open, or C-more is busy. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. |
+| 3 | pycmore found no single C-more 9.03 with a project open, or C-more is busy. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. |
 | 4 | `push` wrote to the project, or cannot tell whether it did, and a step failed. |
 | 5 | pycmore could not read the database, or the database refused the write and rolled it back. pycmore wrote nothing to the project. |
 
@@ -256,11 +296,12 @@ Every object has `ok`, `command` and `exit_code`. When the command fails, `error
 | `written` | When |
 |---|---|
 | `true` | `push` wrote the records. A later step may still have failed. |
-| `false` | There was nothing to push, the backup failed, a row changed just before the write, or the database refused the write. |
+| `false` | `push` did not change the project. It refused, the database refused the write, there was nothing to push, or you gave `--dry-run`. |
 | `null` | pycmore cannot tell. The program that writes to the database stopped or sent no valid answer. |
-| missing | `push` refused before the write for another reason, such as a busy C-more, a backup file that already exists, a record that is not valid or a project that changed since the pull. It wrote nothing. `--dry-run` leaves `written` out too. |
 
-`status --json` lists each EA-PGM that pycmore found, with its window handle and pid, and under `hidden` the pid of each one without a main window. When `status` fails, `error.details` lists them.
+`list --json` and `pull --json` give the records that they leave out, with the reasons, in `left_out`.
+
+`status --json` lists each C-more that pycmore found, with its window handle and pid, and under `hidden` the pid of each one without a main window. When `status` fails, `error.details` lists them.
 
 ## How pycmore reaches the project
 

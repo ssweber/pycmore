@@ -38,6 +38,15 @@ TAG_CASES = [
     pytest.param(_ascii(2), _ascii(1), id="ascii-one"),
     pytest.param(_ascii(128), _ascii(3), id="ascii-odd"),
     pytest.param(_ascii(128), _ascii(129), id="ascii-max"),
+    pytest.param(
+        Tag("T", "Discrete", "C1", "DEV001", 113), Tag("T", "Discrete", "C1"), id="no-device"
+    ),
+    pytest.param(Tag("T", "Discrete"), Tag("T", "Discrete", "C1", "DEV001"), id="protocol-0"),
+    pytest.param(
+        Tag("T", "Discrete"),
+        Tag("T", "Discrete", "C1", protocol_id=113),
+        id="internal-with-protocol",
+    ),
 ]
 
 
@@ -105,6 +114,8 @@ def test_errors_name_the_record_field_size_and_limit() -> None:
         format_tags_csv([Tag("b" * 129, "Signed_int_16")])
     with pytest.raises(ValueError, match=r"Tag 'Text': data_count is 3\."):
         format_tags_csv([_ascii(3)])
+    with pytest.raises(ValueError, match=r"Tag 'T' has the address 'C1' but no device_name"):
+        format_tags_csv([Tag("T", "Discrete", "C1")])
     with pytest.raises(ValueError, match=r"Message 7: String2 has 201 characters\. .* 200\."):
         format_messages_xls([_message(7, "a" * 201, 2)])
     with pytest.raises(ValueError, match=r"Message 1000: number is 1000\. .* above 999\."):

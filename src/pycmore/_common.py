@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import re
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from enum import StrEnum
@@ -9,8 +10,12 @@ from typing import Any, TypeVar
 
 from .colors import Color
 
-LANGUAGES = 9
+LANGUAGE_COUNT = 9
 """The number of languages that C-more holds for each text."""
+
+#: The bytes at the start of a file that an editor saved in UTF-8 or UTF-16 with a byte-order
+#: mark.
+BYTE_ORDER_MARKS = (codecs.BOM_UTF8, codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 
 #: The first cell of the row under the header in the Event Manager, Message Database and
 #: Language Edit files.
@@ -32,24 +37,26 @@ _NO_KEY = object()
 
 
 def texts(value: object, owner: str) -> tuple[str, ...]:
-    """Return *value* as a tuple of `LANGUAGES` strings, padded with "" at the end.
+    """Return *value* as a tuple of `LANGUAGE_COUNT` strings, padded with "" at the end.
 
     *owner* names the record in the error messages.
 
     Raises:
         TypeError: *value* is a single string, is not a sequence, or holds something other
             than a string.
-        ValueError: *value* holds more than `LANGUAGES` texts.
+        ValueError: *value* holds more than `LANGUAGE_COUNT` texts.
     """
     if isinstance(value, str) or not isinstance(value, Sequence):
         raise TypeError(f"{owner} has texts {value!r}. Pass a sequence of up to nine strings.")
     result = tuple(value)
-    if len(result) > LANGUAGES:
-        raise ValueError(f"{owner} has {len(result)} texts. C-more holds {LANGUAGES} languages.")
+    if len(result) > LANGUAGE_COUNT:
+        raise ValueError(
+            f"{owner} has {len(result)} texts. C-more holds {LANGUAGE_COUNT} languages."
+        )
     for number, text in enumerate(result, 1):
         if not isinstance(text, str):
             raise TypeError(f"{owner}, language {number} is {text!r}. Pass a string.")
-    return result + ("",) * (LANGUAGES - len(result))
+    return result + ("",) * (LANGUAGE_COUNT - len(result))
 
 
 #: The end of each limit error. It tells the caller how to write the value anyway.

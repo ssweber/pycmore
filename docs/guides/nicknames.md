@@ -16,8 +16,8 @@ Pull the project, add the nicknames to the workspace, look at the changes, and p
 > pycmore pull plant
 Pulled plant.cmpv into plant:
   4 tags
-  1 messages
-  1 events
+  1 message
+  1 event
 > pycmore add-nicknames nicknames.csv plant
 tags: 1 to add, 1 to update, 1 unchanged, 1 skipped (device DEV001)
   ~ tag Tank Level
@@ -45,6 +45,8 @@ Then save the project in C-more.
 ## Choose the nicknames
 
 The command uses every row that has a nickname. To choose the tags, choose the rows that you export. ClickNick's Address Editor can export only the rows that its filter shows.
+
+A full export of CLICK also holds CLICK's own system nicknames, such as `_Always_ON` at SC1. The command leaves them out and prints one line with their number.
 
 The command uses the CLICK device that the workspace's tags use. If they use none, it uses the project's only CLICK device. If there is more than one to choose from, name the device with `--device NAME`.
 
@@ -113,7 +115,7 @@ The command skips a nickname in the cases below. It lists each one with the reas
 - The name differs from another tag or nickname only in case.
 - The project has a tag with the name, but `tags.csv` does not. It can be a system tag or a tag that `pull` left out.
 - The tag is an internal tag or belongs to another device.
-- The address is in the CT, SC, DH, XD, YD, TD, CTD or SD bank. Nobody has checked what C-more's CLICK import does with these banks. You can add a CT, DH, TD or CTD address to `tags.csv` yourself. A tag that the workspace already has can still move to one of these four if the bank can hold the tag's data type.
+- The address is in the CT, SC, DH, XD, YD, TD, CTD or SD bank, and the nickname is not one of CLICK's system nicknames. Nobody has checked what C-more's CLICK import does with these banks. You can add a CT, DH, TD or CTD address to `tags.csv` yourself. A tag that the workspace already has can still move to one of these four if the bank can hold the tag's data type.
 - The tag is at the same address, but the bank cannot hold the data type that the tag has in `tags.csv`.
 - The new address changes the data type of a tag that the project or an event uses.
 - The name holds a character that `tags.csv` cannot hold, or it holds only spaces.
@@ -124,7 +126,7 @@ The command writes nothing and exits with 1 in these cases:
 - The CSV has the same nickname on two addresses, or an address with a nickname on two rows.
 - It cannot tell which CLICK device to use.
 
-`--json` lists the changes as `diff --json` does, and the skipped nicknames in `skipped`, each with a `code` and a `reason`.
+`--json` lists the changes as `diff --json` does, and the skipped nicknames in `skipped`, each with a `code` and a `reason`. `counts.tags.system` is the number of system nicknames that the command left out.
 
 ## From Python
 
@@ -140,6 +142,6 @@ tags = tags_from_nicknames(records)
 write_tags_csv("tags.csv", tags)
 ```
 
-The tags belong to the device `DEV001` unless you pass `device_name`. `tags_from_nicknames` skips records without a nickname, and raises `ValueError` for an address in one of the eight banks above. `click_tag` builds one tag from a nickname and an address.
+The tags belong to the device `DEV001` unless you pass `device_name`. `tags_from_nicknames` skips records without a nickname and CLICK's system nicknames. It raises `ValueError` for any other nickname in one of the eight banks above. `click_tag` builds one tag from a nickname and an address.
 
 C-more can also import a nickname CSV itself, without pycmore: choose CSV Format CLICK in the Tag Name Database import. [The CLICK notes](../formats/click.md) describe that import.

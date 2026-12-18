@@ -441,7 +441,7 @@ def test_a_dialog_stops_the_run_and_pycmore_sends_nothing_more(run: Run, step) -
     run.system.hooks[step] = lambda: run.system.extra.append(DIALOG)
     code, result = run.all()
     assert (code, result["error"]["code"]) == (EXIT_CMORE, "stopped")
-    assert "EA-PGM shows the window 'Error' (#32770)." in result["error"]["details"]
+    assert "C-more shows the window 'Error' (#32770)." in result["error"]["details"]
     assert run.system.steps[-1] == step
     assert any("could not go back" in d for d in result["error"]["details"])
 

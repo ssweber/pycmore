@@ -49,10 +49,9 @@ EXPECTED: dict[str, object] = {
         "(address: 'str' = 'No.1', file: 'str' = 'Log Message of Message Database', "
         "enabled: 'bool' = True) -> None"
     ),
-    "LANGUAGES": 9,
+    "LANGUAGE_COUNT": 9,
     "LanguageKey": "(screen: 'str', name: 'str', property: 'str') -> None",
     "LanguageRow": "(key: 'LanguageKey', texts: 'Sequence[str]') -> None",
-    "MAX_MESSAGES_PER_OBJECT": 255,
     "MESSAGE_BOX_SCREEN": "<AlarmActionMsgBox>",
     "MESSAGE_SCREEN": "<Message>",
     "MailAction": (

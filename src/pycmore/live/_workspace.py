@@ -17,13 +17,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import shutil
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .._common import BYTE_ORDER_MARKS
 from ..colors import Color
 from ..events import AlarmAction, Event, TagTrigger
 from ..messages import Message
@@ -186,8 +189,15 @@ def format_events_json(events: Iterable[Event]) -> bytes:
 
 
 def _load(path: Path, kind: str, parse: Callable[[Any, int], Any]) -> list:
+    content = path.read_bytes()
+    if content.startswith(BYTE_ORDER_MARKS):
+        raise WorkspaceError(
+            [f"{path.name} starts with a byte-order mark. Save it in UTF-8 without one."]
+        )
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = json.loads(content.decode("utf-8"))
+    except UnicodeDecodeError as err:
+        raise WorkspaceError([f"{path.name} is not UTF-8 text: {err}. Save it in UTF-8."]) from err
     except json.JSONDecodeError as err:
         raise WorkspaceError([f"{path.name} is not valid JSON: {err}."]) from err
     if not isinstance(document, dict) or not isinstance(document.get(kind), list):
@@ -254,6 +264,21 @@ def file_hashes(folder: Path) -> dict[str, str]:
     }
 
 
+def _check_base(data: Any) -> None:
+    """Raise TypeError if a value in the snapshot *data* does not have the type that pycmore
+    writes."""
+    if not isinstance(data, dict):
+        raise TypeError("it holds no JSON object")
+    for types, names in (
+        (str, ("project", "pulled_at")),
+        (dict, ("hashes", "files", "skipped", "devices", "project_tags")),
+        (list, ("disabled_events", "used_tags")),
+    ):
+        for name in names:
+            if name in data and not isinstance(data[name], types):
+                raise TypeError(f"{name!r} is {type(data[name]).__name__}, not {types.__name__}")
+
+
 def read_base(folder: Path) -> Base:
     """Read the snapshot of the workspace *folder*.
 
@@ -266,7 +291,14 @@ def read_base(folder: Path) -> Base:
             [f"{folder} has no {BASE_FILE.as_posix()}. Run pycmore pull {folder} first."]
         )
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        content = path.read_bytes()
+    except OSError as err:
+        raise WorkspaceError(
+            [f"pycmore cannot read {path}: {err}. Check that no program has it open."]
+        ) from err
+    try:
+        data = json.loads(content.decode("utf-8"))
+        _check_base(data)
         return Base(
             project=data["project"],
             hashes=data["hashes"],
@@ -285,7 +317,7 @@ def read_base(folder: Path) -> Base:
             ),
             used_tags=frozenset(data.get("used_tags", ())),
         )
-    except (AttributeError, KeyError, TypeError, ValueError) as err:
+    except (AttributeError, KeyError, RecursionError, TypeError, ValueError) as err:
         raise WorkspaceError(
             [f"{path} is not valid ({err}). Run pycmore pull {folder} --force."]
         ) from err
@@ -327,10 +359,57 @@ def edited_files(folder: Path) -> list[str]:
     return [name for name in FILES.values() if now.get(name) != base.files.get(name)]
 
 
+def replace_files(folder: Path, contents: dict[str, bytes]) -> None:
+    """Write *contents*, the bytes of each file by name, to the workspace *folder*.
+
+    If one file cannot be replaced, put back the ones that were.
+
+    Raises:
+        OSError: A file could not be written or replaced. The message names each file that
+            could not be put back.
+    """
+    staging = folder / ".pycmore" / f".replacing-{os.getpid()}"
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+    clean = True
+    try:
+        for name, data in contents.items():
+            (staging / name).write_bytes(data)
+            if (folder / name).is_file():
+                shutil.copyfile(folder / name, staging / f"{name}.old")
+        replaced: list[str] = []
+        try:
+            for name in contents:
+                os.replace(staging / name, folder / name)
+                replaced.append(name)
+        except OSError as err:
+            stuck = []
+            for name in replaced:
+                old = staging / f"{name}.old"
+                try:
+                    if old.exists():
+                        os.replace(old, folder / name)
+                    else:
+                        (folder / name).unlink()
+                except OSError:
+                    stuck.append(name)
+            if stuck:
+                clean = False
+                raise OSError(
+                    f"{err}. pycmore could not put back {', '.join(stuck)}. The files from "
+                    f"before are in {staging}"
+                ) from err
+            raise
+    finally:
+        if clean:
+            shutil.rmtree(staging, ignore_errors=True)
+
+
 def pull(folder: Path, project_name: str, project: Project) -> dict[str, str]:
     """Write the records of *project* and its snapshot to *folder*, and return the paths.
 
-    The caller checks `edited_files` first. This function writes over every file.
+    The caller checks `edited_files` and calls `keep_edits` first. This function replaces every
+    file, or none if one cannot be replaced.
     """
     folder.mkdir(parents=True, exist_ok=True)
     contents = {
@@ -338,10 +417,22 @@ def pull(folder: Path, project_name: str, project: Project) -> dict[str, str]:
         MESSAGES_FILE: format_messages_json(project.messages.values()),
         EVENTS_FILE: format_events_json(project.events.values()),
     }
-    for name, data in contents.items():
-        (folder / name).write_bytes(data)
+    replace_files(folder, contents)
     write_base(folder, project_name, project, {n: _sha(d) for n, d in contents.items()})
     return {name: str(folder / name) for name in contents}
+
+
+def read_file(folder: Path, kind: str) -> list[Any]:
+    """Return the records of the file of *kind* in the workspace *folder*.
+
+    Raises:
+        ValueError: The file does not hold valid records.
+        TypeError: A record holds a value of a type that its field does not take.
+    """
+    path = folder / FILES[kind]
+    if kind == "tags":
+        return list(read_tags_csv(path).values())
+    return _load(path, kind, message_from_json if kind == "messages" else event_from_json)
 
 
 def read_workspace(folder: Path) -> Records:
@@ -358,15 +449,13 @@ def read_workspace(folder: Path) -> Records:
         )
     problems: list[str] = []
     records = Records()
-    try:
-        records.tags = list(read_tags_csv(folder / TAGS_FILE).values())
-    except (TypeError, ValueError) as err:
-        problems.append(f"{TAGS_FILE}: {err}")
-    for kind, parse in (("messages", message_from_json), ("events", event_from_json)):
+    for kind in KINDS:
         try:
-            setattr(records, kind, _load(folder / FILES[kind], kind, parse))
+            setattr(records, kind, read_file(folder, kind))
         except WorkspaceError as err:
             problems += err.problems
+        except (OSError, TypeError, ValueError) as err:
+            problems.append(f"{FILES[kind]}: {err}")
     if problems:
         raise WorkspaceError(problems)
     return records

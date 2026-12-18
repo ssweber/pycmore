@@ -17,7 +17,7 @@ write_tags_csv("tags.csv", tags)  # returns 20, the number of tags written
 
 ## File
 
-- Encoding cp1252, no byte order mark. `Température` is the single byte 0xE9.
+- Encoding cp1252, no byte order mark. `Température` is the single byte 0xE9. `read_tags_csv` refuses a file that starts with a byte order mark.
 - Lines end in CRLF, and the last row ends in CRLF.
 - The first row is the header. There is no framing row, no `End Of Record` row and no `_DO NOT MODIFY THIS ROW_` row. A project without user tags gives the header only.
 - A text cell is quoted. A number cell is not. A double quote inside a text cell is doubled.
@@ -66,4 +66,4 @@ The round trips of issue #16 showed these limits on both CM5-T4W and CM5-T7W pro
 
 In one other test, C-more's import dropped the address of an internal tag. It imported an internal tag with the address `C10`, wrote no line in the import log, and exported the tag with an empty address.
 
-`format_tags_csv` and `write_tags_csv` raise `ValueError` for a tag past the name limit or the `Ascii_String` limit, and nothing is written. Pass `check_limits=False` to write the tag anyway. The writers do not check `Retentive`. `format_tags_csv` also raises `ValueError` for a character that cp1252 does not have and for a line break in a text cell, because no C-more file holds one. Which characters outside cp1252 C-more replaces is not known.
+`format_tags_csv` and `write_tags_csv` raise `ValueError` for a tag past the name limit or the `Ascii_String` limit, and nothing is written. They also refuse a tag that has an address if its `device_name` is `<INTERNAL>` or its `protocol_id` is 0. No file that C-more wrote holds such a tag. Pass `check_limits=False` to write the tag anyway. The writers do not check `Retentive`. `format_tags_csv` also raises `ValueError` for a character that cp1252 does not have and for a line break in a text cell, because no C-more file holds one. Which characters outside cp1252 C-more replaces is not known.

@@ -27,7 +27,7 @@ count = write_tags_csv("tags.csv", [pump_fault, tank_level, batch_count])
 print(count)  # 3
 ```
 
-A tag of a PLC needs the name of its device in the C-more project, and the protocol number of that device. 113 is AutomationDirect CLICK Ethernet. For another PLC, export the Tag Name Database of a project that uses it, and copy the number. No test has imported a tag of another PLC.
+A tag of a PLC needs the name of its device in the C-more project, and the protocol number of that device. 113 is AutomationDirect CLICK Ethernet. For another PLC, export the Tag Name Database of a project that uses it, and copy the number. No test has imported a tag of another PLC. If you give an address but leave out the device or the protocol number, `write_tags_csv` raises `ValueError`.
 
 `Tag` accepts a data type as text or as a `TagDataType` member, and raises `ValueError` for any other text. The other classes treat their fixed choices in the same way.
 
