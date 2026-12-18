@@ -1,0 +1,1012 @@
+"""Read the tags, messages and events of an open project's `EA_.mdb`, and plan a write.
+
+`read_project` turns the rows into pycmore's records: `Tag`, `Message` and `Event`. `plan`
+checks records against the database and returns the SQL statements that add or update
+them. The statements write the rows that C-more's own import writes for the same records.
+tests/test_cli_live.py checks this. It compares every row of the six tables after a push
+with the rows after C-more 9.03 imports the same records. The rows are these:
+
+- An added tag gets the next `TagID` after the largest. Its `Ref` is 0, and its `Bit` and
+  `Flag` are 255. The statements split a CLICK address into its letters (`MemoryType`) and
+  the rest (`Address`), as the user wrote it. `X001` becomes `X` and `001`. `X1` becomes
+  `X` and `1`. An update keeps `TagID`, `Ref`, `Bit` and `Flag`.
+- An added message fills `String1` to `String9`, with "" for an empty text, and leaves
+  `String10` to `String32` null. Its `TextFontID` and `LogWriteTo` are 0.
+- An added event is one row each in `Alarm`, `AlarmEventTag` and `AlarmActionAlarm`.
+  `AlarmID` is the event number. `EventID` is one more than the largest in
+  `AlarmEventTag`. `ActionID` is one more than the largest in `AlarmActionAlarm`.
+  `Action` is `0 <ActionID> 1`. `AlarmState` is True only for the state ON. `ExprString` is
+  `1` for Inside Range and `0` for every other state. `AlarmSaveTo` is 255 when
+  `save_to_sd` is set, and 0 when it is not. `Text10` to `Text32` are "".
+- An event update keeps `EventID` and `ActionID`, and sets `Alarm.Enable` to True. C-more's
+  import does the same. It enables an event that was disabled. An update that sets
+  `save_to_sd` writes `AlarmSaveTo` 255.
+- An update that leaves `save_to_sd` as it was keeps the stored `AlarmSaveTo`. No test has
+  compared this with C-more's import for a stored value other than 0 or 255.
+
+The statements never write `Tag.Ref` of a tag that exists. C-more sets `Ref` when its Tag
+Name Database closes with OK.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field, fields
+from typing import Any
+
+from .._common import LANGUAGES
+from ..colors import Color
+from ..events import (
+    AlarmAction,
+    Event,
+    TagTrigger,
+    TriggerDataType,
+    TriggerState,
+    format_events_xls,
+)
+from ..events import _data_type_for as trigger_type_for
+from ..messages import Message, format_messages_xls
+from ..tags import INTERNAL_DEVICE, Tag, TagDataType, format_tags_csv
+from ._jet import Guard, JetDatabase, Param, Statement, Table
+
+#: `Tag.DataType` holds the index of the data type in this tuple.
+DATA_TYPES = tuple(TagDataType)
+#: In the fixture project, the system tags have the TagIDs 1 to 655 and the first user tag
+#: has 10001. pycmore takes every tag below this number to be a system tag.
+FIRST_USER_TAG_ID = 10001
+#: The CLICK driver's protocol number in the tag CSV and in `Device.Protocol`.
+CLICK_PROTOCOL = 113
+#: `Tag.Bit` and `Tag.Flag` of every tag that C-more's import wrote.
+NO_BIT = 255
+#: The kinds of record that the live commands read and write. Each has a hash of its tables.
+KINDS = ("tags", "messages", "events")
+
+# The CLICK banks that a C-more file has shown, the data types that each one held, and
+# CLICK's address ranges (pyclickplc's BANKS).
+_XY_RANGES = ((1, 16), (21, 36), *((100 * slot + 1, 100 * slot + 16) for slot in range(1, 9)))
+CLICK_BANKS: dict[str, tuple[frozenset[TagDataType], tuple[tuple[int, int], ...]]] = {
+    "X": (frozenset({TagDataType.DISCRETE}), _XY_RANGES),
+    "Y": (frozenset({TagDataType.DISCRETE}), _XY_RANGES),
+    "C": (frozenset({TagDataType.DISCRETE}), ((1, 2000),)),
+    "T": (frozenset({TagDataType.DISCRETE}), ((1, 500),)),
+    "CT": (frozenset({TagDataType.DISCRETE}), ((1, 250),)),
+    "DS": (frozenset({TagDataType.SIGNED_INT_16, TagDataType.BCD_INT_16}), ((1, 4500),)),
+    "DD": (
+        frozenset({TagDataType.SIGNED_INT_32, TagDataType.UNSIGNED_INT_32, TagDataType.BCD_INT_32}),
+        ((1, 1000),),
+    ),
+    "DH": (frozenset({TagDataType.UNSIGNED_INT_16}), ((1, 500),)),
+    "DF": (frozenset({TagDataType.FLOATING_PT_32}), ((1, 500),)),
+    "TD": (frozenset({TagDataType.SIGNED_INT_16}), ((1, 500),)),
+    "CTD": (frozenset({TagDataType.SIGNED_INT_32}), ((1, 250),)),
+    "TXT": (frozenset({TagDataType.ASCII_STRING}), ((1, 1000),)),
+}
+_ADDRESS = re.compile(r"^([A-Z]+)([0-9]+)$")
+# C-more stores an embedded value in a message or alarm text as these control characters,
+# where its export shows `<!<...!>`. pycmore cannot convert between the two forms.
+_EMBEDDED_CHARS = re.compile(r"[\x07\x0b\x1b]")
+
+_TAG_COLUMNS = (
+    "TagID",
+    "DeviceID",
+    "TagName",
+    "Ref",
+    "DataType",
+    "DataCount",
+    "Retentive",
+    "MemoryType",
+    "Address",
+    "Bit",
+    "Flag",
+    "ArrayStart",
+    "ArrayEnd",
+)
+_STRINGS = tuple(f"String{n}" for n in range(1, LANGUAGES + 1))
+_MESSAGE_COLUMNS = (
+    "MsgID",
+    "TextForeColor",
+    "TextForeBlink",
+    "TextBackColor",
+    "TextBackBlink",
+    "TextFontID",
+    "TextSize",
+    "Log",
+    "LogWriteTo",
+    "Sound",
+    "SoundFile",
+    "SoundRepeat",
+    *_STRINGS,
+)
+_TEXTS = tuple(f"Text{n}" for n in range(1, 33))
+_ALARM_FIELDS = (
+    "Log",
+    "Confirmation",
+    "AlarmSave",
+    "AlarmSaveTo",
+    "AlarmDisplay",
+    "AlarmTextColor",
+    "AlarmBackColor",
+    "AlarmTextBlink",
+    "AlarmBackBlink",
+)
+_QUERIES = {
+    "Device": "SELECT [DeviceID], [DeviceName], [Protocol] FROM [Device] ORDER BY [DeviceID]",
+    # C-more's tag export lists the tags in this order.
+    "Tag": "SELECT " + ", ".join(f"[{c}]" for c in _TAG_COLUMNS) + " FROM [Tag] "
+    "ORDER BY [DeviceID], [TagID]",
+    "Message": "SELECT " + ", ".join(f"[{c}]" for c in _MESSAGE_COLUMNS) + " FROM [Message] "
+    "ORDER BY [MsgID]",
+    "Alarm": "SELECT [AlarmID], [Enable], [EventType], [EventID], [Action], [EventName] "
+    "FROM [Alarm] ORDER BY [AlarmID]",
+    "AlarmEventTag": "SELECT [AlarmID], [Enable], [EventID], [TagID], [AlarmState], [UseExpr], "
+    "[LimitMin], [LimitMax], [ExprString] FROM [AlarmEventTag] ORDER BY [AlarmID], [EventID]",
+    "AlarmActionAlarm": "SELECT [AlarmID], [ActionID], "
+    + ", ".join(f"[{c}]" for c in (*_TEXTS, *_ALARM_FIELDS))
+    + " FROM [AlarmActionAlarm] ORDER BY [AlarmID], [ActionID]",
+    # The tags without `Ref`. C-more changes `Ref` when its Tag Name Database closes, and
+    # when it exports the Event Manager. Neither is a change that a push could overwrite.
+    "TagGuard": "SELECT "
+    + ", ".join(f"[{c}]" for c in _TAG_COLUMNS if c != "Ref")
+    + " FROM [Tag] ORDER BY [TagID]",
+}
+# The queries behind each kind's hash. A push's write runs the same queries as guards.
+_KIND_TABLES = {
+    "tags": ("Device", "TagGuard"),
+    "messages": ("Message",),
+    "events": ("Alarm", "AlarmEventTag", "AlarmActionAlarm"),
+}
+
+
+class PlanError(ValueError):
+    """Raised when records cannot be written. *problems* lists every reason, one per line."""
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("\n".join(problems))
+        self.problems = problems
+
+
+@dataclass(frozen=True)
+class Device:
+    """A row of the `Device` table."""
+
+    device_id: int
+    name: str
+    protocol: int
+
+
+@dataclass(frozen=True)
+class TagRow:
+    """A tag as the database holds it: the record and the columns that it does not show."""
+
+    tag_id: int
+    ref: int
+    tag: Tag | None
+    system: bool
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class EventRow:
+    """The ids of an event's rows, and the columns that `Event` does not show."""
+
+    event_id: int
+    action_id: int
+    enabled: bool
+    save_to: int
+
+
+@dataclass
+class Project:
+    """What `read_project` read from `EA_.mdb`.
+
+    `tags`, `messages` and `events` hold the records that pycmore can show and write, in
+    database order. `skipped` maps a kind to the keys that pycmore read but cannot show, with
+    the reason. `hashes` holds a hash of each kind's rows (`KINDS`). `guards` holds the
+    queries behind the hashes, with the hash of each result as read.
+    """
+
+    devices: dict[str, Device]
+    tag_rows: dict[str, TagRow]
+    tags: dict[str, Tag]
+    messages: dict[int, Message]
+    events: dict[int, Event]
+    event_rows: dict[int, EventRow]
+    disabled_events: list[int]
+    skipped: dict[str, dict[str, str]]
+    hashes: dict[str, str]
+    max_tag_id: int
+    max_event_id: int
+    max_action_id: int
+    guards: list[Guard]
+
+
+def _hash(tables: Iterable[Table]) -> str:
+    """Return one hash of the hashes that the worker computed for *tables*."""
+    return hashlib.sha256("".join(t.hash for t in tables).encode("ascii")).hexdigest()
+
+
+def _limit(value: Any, data_type: TriggerDataType) -> int | float:
+    number = float(value)
+    if data_type == TriggerDataType.FLOATING_PT_32:
+        return number
+    return int(number) if number.is_integer() else number
+
+
+def _fits_cp1252(*texts: Any) -> bool:
+    try:
+        for text in texts:
+            str(text or "").encode("cp1252")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _has_embedded(texts: Iterable[str]) -> bool:
+    return any(_EMBEDDED_CHARS.search(text) for text in texts)
+
+
+def read_tables(db: JetDatabase) -> dict[str, Table]:
+    """Return the tables that `read_project` reads, by name, in one request."""
+    names = list(_QUERIES)
+    return dict(zip(names, db.query_many([_QUERIES[n] for n in names]), strict=True))
+
+
+def project_from_tables(tables: dict[str, Table]) -> Project:
+    """Return the records that the rows of *tables* hold.
+
+    *tables* is what `read_tables` returns. A test passes rows of its own.
+    """
+    hashes = {kind: _hash(tables[t] for t in names) for kind, names in _KIND_TABLES.items()}
+    guards = [
+        Guard(_QUERIES[name], tables[name].hash)
+        for names in _KIND_TABLES.values()
+        for name in names
+    ]
+    skipped: dict[str, dict[str, str]] = {kind: {} for kind in KINDS}
+    devices_by_id: dict[int, Device] = {}
+    for row in tables["Device"].dicts():
+        device = Device(int(row["DeviceID"]), str(row["DeviceName"]), int(row["Protocol"]))
+        devices_by_id[device.device_id] = device
+
+    tag_rows: dict[str, TagRow] = {}
+    tags: dict[str, Tag] = {}
+    by_id: dict[int, TagRow] = {}
+    max_tag_id = 0
+    for row in tables["Tag"].dicts():
+        tag_id = int(row["TagID"])
+        max_tag_id = max(max_tag_id, tag_id)
+        name = str(row["TagName"])
+        system = tag_id < FIRST_USER_TAG_ID
+        device = devices_by_id.get(int(row["DeviceID"]))
+        reason = ""
+        tag: Tag | None = None
+        if device is None:
+            reason = f"its DeviceID {row['DeviceID']} is not in the Device table"
+        elif row["Bit"] != NO_BIT or row["Flag"] != NO_BIT:
+            reason = "it uses a bit of a word, which pycmore cannot write"
+        elif not 0 <= int(row["DataType"]) < len(DATA_TYPES):
+            reason = f"its DataType {row['DataType']} is not one that pycmore knows"
+        elif not _fits_cp1252(name, row["MemoryType"], row["Address"]):
+            reason = "its name or address holds a character that a tag CSV (cp1252) cannot hold"
+        else:
+            address = ""
+            if device.name != INTERNAL_DEVICE:
+                address = f"{row['MemoryType'] or ''}{row['Address'] or ''}"
+            tag = Tag(
+                tag_name=name,
+                data_type=DATA_TYPES[int(row["DataType"])],
+                address=address,
+                device_name=device.name,
+                protocol_id=device.protocol,
+                data_count=int(row["DataCount"]),
+                retentive=bool(row["Retentive"]),
+                array_start=int(row["ArrayStart"]),
+                array_end=int(row["ArrayEnd"]),
+            )
+        tag_row = TagRow(tag_id, int(row["Ref"] or 0), tag, system, reason)
+        tag_rows[name] = tag_row
+        by_id[tag_id] = tag_row
+        if system:
+            continue
+        if tag is None:
+            skipped["tags"][name] = reason
+        else:
+            tags[name] = tag
+
+    messages: dict[int, Message] = {}
+    for row in tables["Message"].dicts():
+        number = int(row["MsgID"])
+        texts = tuple(row[c] or "" for c in _STRINGS)
+        if _has_embedded(texts):
+            skipped["messages"][str(number)] = "a text holds an embedded value"
+            continue
+        messages[number] = Message(
+            number=number,
+            texts=texts,
+            text_color=Color.from_cmore(int(row["TextForeColor"])),
+            text_blink=bool(row["TextForeBlink"]),
+            back_color=Color.from_cmore(int(row["TextBackColor"])),
+            back_blink=bool(row["TextBackBlink"]),
+            text_size=int(row["TextSize"]),
+            log=bool(row["Log"]),
+            sound=bool(row["Sound"]),
+            sound_file=row["SoundFile"] or "",
+            sound_repeat=int(row["SoundRepeat"]),
+        )
+
+    triggers = {int(r["AlarmID"]): r for r in tables["AlarmEventTag"].dicts()}
+    alarms = {
+        (int(r["AlarmID"]), int(r["ActionID"])): r for r in tables["AlarmActionAlarm"].dicts()
+    }
+    max_event_id = max((int(r["EventID"]) for r in triggers.values()), default=0)
+    max_action_id = max((key[1] for key in alarms), default=0)
+    events: dict[int, Event] = {}
+    event_rows: dict[int, EventRow] = {}
+    disabled: list[int] = []
+    for row in tables["Alarm"].dicts():
+        number = int(row["AlarmID"])
+        key = str(number)
+        if not row["Enable"]:
+            disabled.append(number)
+        if row["EventType"] != 0:
+            skipped["events"][key] = "its trigger is not a tag"
+            continue
+        steps = [part.split() for part in str(row["Action"] or "").split(",")]
+        if len(steps) != 1 or len(steps[0]) != 3 or steps[0][0] != "0":
+            skipped["events"][key] = "it has an action other than one Alarm"
+            continue
+        action_id, enabled = int(steps[0][1]), steps[0][2] == "1"
+        trigger_row = triggers.get(number)
+        alarm_row = alarms.get((number, action_id))
+        if trigger_row is None or alarm_row is None:
+            skipped["events"][key] = "its trigger or alarm row is missing"
+            continue
+        trigger_tag = by_id.get(int(trigger_row["TagID"]))
+        if trigger_tag is None or trigger_tag.tag is None:
+            skipped["events"][key] = "its trigger tag is missing or cannot be shown"
+            continue
+        if trigger_row["UseExpr"]:
+            skipped["events"][key] = "its trigger uses an expression"
+            continue
+        texts = tuple(alarm_row[c] or "" for c in _TEXTS[:LANGUAGES])
+        if _has_embedded(texts):
+            skipped["events"][key] = "an alarm text holds an embedded value"
+            continue
+        data_type = trigger_type_for(trigger_tag.tag)
+        if data_type == TriggerDataType.DISCRETE:
+            state = TriggerState.ON if trigger_row["AlarmState"] else TriggerState.OFF
+        elif str(trigger_row["ExprString"]) == "1":
+            state = TriggerState.INSIDE_RANGE
+        else:
+            state = TriggerState.OUTSIDE_RANGE
+        trigger = TagTrigger(
+            trigger_tag.tag.tag_name,
+            data_type,
+            state,
+            _limit(trigger_row["LimitMin"], data_type),
+            _limit(trigger_row["LimitMax"], data_type),
+        )
+        alarm = AlarmAction(
+            texts=texts,
+            enabled=enabled,
+            show_in_list=bool(alarm_row["Log"]),
+            require_confirmation=bool(alarm_row["Confirmation"]),
+            save_to_sd=bool(alarm_row["AlarmSave"]),
+            show_banner=bool(alarm_row["AlarmDisplay"]),
+            text_color=Color.from_cmore(int(alarm_row["AlarmTextColor"])),
+            back_color=Color.from_cmore(int(alarm_row["AlarmBackColor"])),
+            text_blink=bool(alarm_row["AlarmTextBlink"]),
+            back_blink=bool(alarm_row["AlarmBackBlink"]),
+        )
+        events[number] = Event(number, str(row["EventName"] or ""), trigger, (alarm,))
+        event_rows[number] = EventRow(
+            int(trigger_row["EventID"]),
+            action_id,
+            bool(row["Enable"]),
+            int(alarm_row["AlarmSaveTo"] or 0),
+        )
+
+    return Project(
+        devices={d.name: d for d in devices_by_id.values()},
+        tag_rows=tag_rows,
+        tags=tags,
+        messages=messages,
+        events=events,
+        event_rows=event_rows,
+        disabled_events=disabled,
+        skipped=skipped,
+        hashes=hashes,
+        max_tag_id=max_tag_id,
+        max_event_id=max_event_id,
+        max_action_id=max_action_id,
+        guards=guards,
+    )
+
+
+def read_project(db: JetDatabase) -> Project:
+    """Read the tags, messages and events of *db*."""
+    return project_from_tables(read_tables(db))
+
+
+# ---------------------------------------------------------------------------- the plan
+
+
+@dataclass(frozen=True)
+class Change:
+    """One record that a write adds or updates.
+
+    `fields` lists each field that changes, with its old and new value as text. An added
+    record lists every field. `notes` says what else happens to the record.
+    """
+
+    kind: str
+    key: str
+    action: str
+    fields: tuple[tuple[str, str, str], ...] = ()
+    notes: tuple[str, ...] = ()
+
+
+@dataclass
+class Plan:
+    """The changes that a write makes, and the statements that make them, in order."""
+
+    changes: list[Change] = field(default_factory=list)
+    statements: list[Statement] = field(default_factory=list)
+    unchanged: dict[str, int] = field(default_factory=dict)
+    not_deleted: dict[str, list[str]] = field(default_factory=dict)
+    tags: dict[str, Tag] = field(default_factory=dict)
+    messages: dict[int, Message] = field(default_factory=dict)
+    events: dict[int, Event] = field(default_factory=dict)
+
+
+def _text(value: Any) -> str:
+    if isinstance(value, Color):
+        return color_text(value)
+    if isinstance(value, tuple) and all(isinstance(v, str) for v in value):
+        return json.dumps(list(value), ensure_ascii=False)
+    if hasattr(value, "value") and isinstance(value.value, str):
+        return value.value
+    return str(value)
+
+
+def color_text(color: Color) -> str:
+    """Return *color* as `#RRGGBB`, or `#AARRGGBB` if it is not opaque."""
+    if color.alpha == 255:
+        return f"#{color.red:02X}{color.green:02X}{color.blue:02X}"
+    return f"#{color.alpha:02X}{color.red:02X}{color.green:02X}{color.blue:02X}"
+
+
+def _flatten(record: Any, prefix: str = "") -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for f in fields(record):
+        value = getattr(record, f.name)
+        name = f"{prefix}{f.name}"
+        if hasattr(value, "__dataclass_fields__") and not isinstance(value, Color):
+            result.update(_flatten(value, f"{name}."))
+        elif isinstance(value, tuple) and value and hasattr(value[0], "__dataclass_fields__"):
+            for index, item in enumerate(value):
+                result.update(_flatten(item, f"{name}[{index}]."))
+        else:
+            result[name] = value
+    return result
+
+
+def field_changes(old: Any, new: Any) -> tuple[tuple[str, str, str], ...]:
+    """Return each field of the records *old* and *new* that differs, with both values as
+    text. With *old* None, return every field of *new*."""
+    after = _flatten(new)
+    before = _flatten(old) if old is not None else {}
+    return tuple(
+        (name, _text(before[name]) if name in before else "", _text(value))
+        for name, value in after.items()
+        if old is None or name not in before or before[name] != value
+    )
+
+
+def check_address(tag: Tag) -> str | None:
+    """Return why C-more's CLICK driver would not take the address of *tag*, or None."""
+    match = _ADDRESS.match(tag.address)
+    if match is None:
+        return f"the address {tag.address!r} is not a CLICK address such as C100 or DS5"
+    bank, digits = match.groups()
+    known = CLICK_BANKS.get(bank)
+    if known is None:
+        return (
+            f"pycmore writes only the CLICK banks that a C-more file has shown "
+            f"({', '.join(CLICK_BANKS)}), not {bank}"
+        )
+    types, ranges = known
+    if tag.data_type not in types:
+        names = ", ".join(sorted(t.value for t in types))
+        return f"a {bank} address holds {names}, not {TagDataType(tag.data_type).value}"
+    number = int(digits)
+    if not any(low <= number <= high for low, high in ranges):
+        return f"{tag.address} is outside CLICK's {bank} addresses"
+    return None
+
+
+def _check_text(owner: str, texts: Iterable[str], problems: list[str]) -> None:
+    for text in texts:
+        if "<!<" in text or _EMBEDDED_CHARS.search(text):
+            problems.append(
+                f"{owner}: a text holds an embedded value. pycmore cannot write one yet. "
+                "Add it in C-more."
+            )
+            return
+
+
+def _check_tags(project: Project, tags: dict[str, Tag], problems: list[str]) -> None:
+    """Check *tags*, the tags that a push adds or changes."""
+    try:
+        format_tags_csv(tags)
+    except (TypeError, ValueError) as err:
+        problems.append(str(err))
+    folded: dict[str, str] = {}
+    for name in project.tag_rows:
+        folded.setdefault(name.casefold(), name)
+    added = [name for name in tags if name not in project.tag_rows]
+    for name in added:
+        other = folded.get(name.casefold())
+        if other is not None:
+            problems.append(
+                f"Tag {name!r}: its name differs from the tag {other!r} only in case. Rename "
+                "it, or use the name that the project holds."
+            )
+        folded.setdefault(name.casefold(), name)
+    for name, tag in tags.items():
+        owner = f"Tag {name!r}"
+        row = project.tag_rows.get(name)
+        if row is not None and row.system:
+            problems.append(f"{owner} is a system tag. pycmore does not change system tags.")
+            continue
+        if name in project.skipped["tags"]:
+            problems.append(f"{owner}: pycmore cannot change it, because {row and row.reason}.")
+            continue
+        device = project.devices.get(tag.device_name)
+        if device is None:
+            known = ", ".join(sorted(project.devices))
+            problems.append(f"{owner}: the project has no device {tag.device_name!r} ({known}).")
+            continue
+        if tag.protocol_id != device.protocol:
+            problems.append(
+                f"{owner}: ProtocolID is {tag.protocol_id}, but the device {device.name!r} has "
+                f"the protocol {device.protocol}."
+            )
+        if tag.is_internal:
+            if tag.address:
+                problems.append(f"{owner}: an internal tag has no address.")
+        elif device.protocol != CLICK_PROTOCOL:
+            problems.append(
+                f"{owner}: pycmore knows the addresses of the CLICK driver only "
+                f"(protocol {CLICK_PROTOCOL}), not protocol {device.protocol}."
+            )
+        else:
+            why = check_address(tag)
+            if why:
+                problems.append(f"{owner}: {why}.")
+        old = project.tags.get(name)
+        if old is not None and old.data_type != tag.data_type and row is not None:
+            users = [
+                n
+                for n, e in project.events.items()
+                if isinstance(e.trigger, TagTrigger) and e.trigger.tag_name == name
+            ]
+            if row.ref or users:
+                problems.append(
+                    f"{owner}: its data type changes, and the project uses it "
+                    f"(Ref {row.ref}, events {users}). Change it in C-more."
+                )
+
+
+def _check_messages(project: Project, messages: dict[int, Message], problems: list[str]) -> None:
+    """Check *messages*, the messages that a push adds or changes."""
+    try:
+        format_messages_xls(messages)
+    except (TypeError, ValueError) as err:
+        problems.append(str(err))
+    for number, message in messages.items():
+        owner = f"Message {number}"
+        if number < 1:
+            problems.append(f"{owner}: C-more numbers messages from 1.")
+        if str(number) in project.skipped["messages"]:
+            problems.append(
+                f"{owner}: pycmore cannot change it, because a text holds an embedded value."
+            )
+        _check_text(owner, message.texts, problems)
+
+
+def _check_events(
+    project: Project, tags: dict[str, Tag], events: dict[int, Event], problems: list[str]
+) -> None:
+    """Check *events*, the events that a push adds or changes.
+
+    A trigger tag is looked up first in *tags*, every tag of the push, then in the project.
+    """
+    try:
+        format_events_xls(events)
+    except (TypeError, ValueError) as err:
+        problems.append(str(err))
+    for number, event in events.items():
+        owner = f"Event {number}"
+        if number < 1:
+            problems.append(f"{owner}: pycmore numbers events from 1.")
+        reason = project.skipped["events"].get(str(number))
+        if reason:
+            problems.append(f"{owner}: pycmore cannot change it, because {reason}.")
+            continue
+        trigger = event.trigger
+        if not isinstance(trigger, TagTrigger):
+            problems.append(
+                f"{owner}: pycmore writes only events with a tag trigger, not "
+                f"{type(trigger).__name__}."
+            )
+            continue
+        if len(event.actions) != 1 or not isinstance(event.actions[0], AlarmAction):
+            kinds = ", ".join(type(a).__name__ for a in event.actions) or "no action"
+            problems.append(
+                f"{owner}: pycmore writes only events with one Alarm action, not {kinds}."
+            )
+            continue
+        alarm = event.actions[0]
+        if not alarm.enabled:
+            problems.append(
+                f"{owner}: its Alarm action is unchecked. C-more refuses an event with no "
+                "checked action."
+            )
+        _check_text(owner, (event.name, *alarm.texts), problems)
+        tag = tags.get(trigger.tag_name)
+        if tag is None:
+            row = project.tag_rows.get(trigger.tag_name)
+            tag = row.tag if row is not None else None
+        if tag is None:
+            problems.append(
+                f"{owner}: the trigger tag {trigger.tag_name!r} is neither in the project nor "
+                "in the tags that this push writes."
+            )
+            continue
+        expected = trigger_type_for(tag)
+        if trigger.data_type != expected:
+            problems.append(
+                f"{owner}: the trigger's data type is {TriggerDataType(trigger.data_type).value}, "
+                f"but the tag {tag.tag_name!r} is {TagDataType(tag.data_type).value} "
+                f"({expected.value})."
+            )
+            continue
+        discrete = expected == TriggerDataType.DISCRETE
+        if expected == TriggerDataType.ASCII_STRING:
+            problems.append(f"{owner}: pycmore does not write a trigger on a string tag.")
+        elif discrete and trigger.state not in (TriggerState.ON, TriggerState.OFF):
+            problems.append(f"{owner}: a Discrete trigger is ON or OFF.")
+        elif not discrete and trigger.state not in (
+            TriggerState.OUTSIDE_RANGE,
+            TriggerState.INSIDE_RANGE,
+        ):
+            problems.append(f"{owner}: a trigger on a word tag is Outside or Range.")
+        if expected != TriggerDataType.FLOATING_PT_32:
+            for name in ("limit_min", "limit_max"):
+                value = getattr(trigger, name)
+                if isinstance(value, float) and not value.is_integer():
+                    problems.append(f"{owner}: {name} is {value}. The tag holds whole numbers.")
+
+
+def _p(kind: str, value: Any) -> Param:
+    return Param(kind, value)
+
+
+def _tag_params(project: Project, tag: Tag) -> dict[str, Param]:
+    device = project.devices[tag.device_name]
+    memory, address = "", ""
+    if not tag.is_internal:
+        match = _ADDRESS.match(tag.address)
+        assert match is not None
+        memory, address = match.groups()
+    return {
+        "DeviceID": _p("UnsignedTinyInt", device.device_id),
+        "DataType": _p("UnsignedTinyInt", DATA_TYPES.index(TagDataType(tag.data_type))),
+        "DataCount": _p("SmallInt", tag.data_count),
+        "Retentive": _p("Boolean", tag.retentive),
+        "MemoryType": _p("VarWChar", memory),
+        "Address": _p("VarWChar", address),
+        "ArrayStart": _p("SmallInt", tag.array_start),
+        "ArrayEnd": _p("SmallInt", tag.array_end),
+    }
+
+
+def _message_params(message: Message) -> dict[str, Param]:
+    params = {
+        "TextForeColor": _p("Integer", message.text_color.to_cmore()),
+        "TextForeBlink": _p("Boolean", message.text_blink),
+        "TextBackColor": _p("Integer", message.back_color.to_cmore()),
+        "TextBackBlink": _p("Boolean", message.back_blink),
+        "TextSize": _p("SmallInt", message.text_size),
+        "Log": _p("Boolean", message.log),
+        "Sound": _p("Boolean", message.sound),
+        "SoundFile": _p("VarWChar", message.sound_file),
+        "SoundRepeat": _p("UnsignedTinyInt", message.sound_repeat),
+    }
+    for column, text in zip(_STRINGS, message.texts, strict=True):
+        params[column] = _p("LongVarWChar", text)
+    return params
+
+
+def _trigger_params(trigger: TagTrigger, tag_id: int) -> dict[str, Param]:
+    return {
+        "TagID": _p("Integer", tag_id),
+        "AlarmState": _p("Boolean", trigger.state == TriggerState.ON),
+        "LimitMin": _p("Double", float(trigger.limit_min)),
+        "LimitMax": _p("Double", float(trigger.limit_max)),
+        "ExprString": _p("VarWChar", "1" if trigger.state == TriggerState.INSIDE_RANGE else "0"),
+    }
+
+
+def _save_to(alarm: AlarmAction, old: AlarmAction | None, stored: int | None) -> int:
+    """Return the `AlarmSaveTo` to write.
+
+    An update keeps the stored value unless Save to SD changes. Otherwise the value is 255
+    when the alarm is saved and 0 when it is not. C-more's import wrote the same values in
+    tests/test_cli_live.py.
+    """
+    if old is not None and stored is not None and old.save_to_sd == alarm.save_to_sd:
+        return stored
+    return 255 if alarm.save_to_sd else 0
+
+
+def _alarm_params(alarm: AlarmAction, save_to: int) -> dict[str, Param]:
+    params = {
+        column: _p("VarWChar", text)
+        for column, text in zip(_TEXTS[:LANGUAGES], alarm.texts, strict=True)
+    }
+    params.update(
+        {
+            "Log": _p("Boolean", alarm.show_in_list),
+            "Confirmation": _p("Boolean", alarm.require_confirmation),
+            "AlarmSave": _p("Boolean", alarm.save_to_sd),
+            "AlarmSaveTo": _p("UnsignedTinyInt", save_to),
+            "AlarmDisplay": _p("Boolean", alarm.show_banner),
+            "AlarmTextColor": _p("Integer", alarm.text_color.to_cmore()),
+            "AlarmBackColor": _p("Integer", alarm.back_color.to_cmore()),
+            "AlarmTextBlink": _p("Boolean", alarm.text_blink),
+            "AlarmBackBlink": _p("Boolean", alarm.back_blink),
+        }
+    )
+    return params
+
+
+def insert(table: str, params: dict[str, Param]) -> Statement:
+    """Return an INSERT of one row into *table* with the columns and values of *params*."""
+    columns = ", ".join(f"[{c}]" for c in params)
+    marks = ", ".join("?" for _ in params)
+    return Statement(f"INSERT INTO [{table}] ({columns}) VALUES ({marks})", tuple(params.values()))
+
+
+def update(table: str, params: dict[str, Param], where: dict[str, Param]) -> Statement:
+    """Return an UPDATE of the one row of *table* that *where* names."""
+    sets = ", ".join(f"[{c}] = ?" for c in params)
+    keys = " AND ".join(f"[{c}] = ?" for c in where)
+    return Statement(
+        f"UPDATE [{table}] SET {sets} WHERE {keys}", (*params.values(), *where.values())
+    )
+
+
+def plan(
+    project: Project,
+    tags: Sequence[Tag] | dict[str, Tag] = (),
+    messages: Sequence[Message] | dict[int, Message] = (),
+    events: Sequence[Event] | dict[int, Event] = (),
+) -> Plan:
+    """Check *tags*, *messages* and *events* against *project*, and return the write.
+
+    A record that the project already holds unchanged is counted in `Plan.unchanged` and
+    not written. A record of the project that the input leaves out is listed in
+    `Plan.not_deleted`. pycmore never deletes.
+
+    Raises:
+        PlanError: Any record is not valid. The error lists every problem, and nothing may
+            be written.
+    """
+    problems: list[str] = []
+
+    def keyed(records: Any, key: Any, noun: str) -> dict:
+        result: dict = {}
+        for record in records.values() if isinstance(records, dict) else records:
+            k = key(record)
+            if k in result:
+                problems.append(f"Two {noun} have the key {k!r}.")
+            result[k] = record
+        return result
+
+    tags_in = keyed(tags, lambda t: t.tag_name, "tags")
+    messages_in = keyed(messages, lambda m: m.number, "messages")
+    events_in = keyed(events, lambda e: e.number, "events")
+    # Only the records that the push changes are checked. A record that the project holds
+    # as it is stays as C-more keeps it, even if pycmore would not write it.
+    _check_tags(project, {n: t for n, t in tags_in.items() if project.tags.get(n) != t}, problems)
+    _check_messages(
+        project,
+        {n: m for n, m in messages_in.items() if project.messages.get(n) != m},
+        problems,
+    )
+    _check_events(
+        project,
+        tags_in,
+        {n: e for n, e in events_in.items() if project.events.get(n) != e},
+        problems,
+    )
+    if problems:
+        raise PlanError(problems)
+
+    result = Plan(tags=tags_in, messages=messages_in, events=events_in)
+    result.unchanged = {kind: 0 for kind in KINDS}
+    result.not_deleted = {
+        "tags": [n for n in project.tags if n not in tags_in],
+        "messages": [str(n) for n in project.messages if n not in messages_in],
+        "events": [str(n) for n in project.events if n not in events_in],
+    }
+    tag_ids = {name: row.tag_id for name, row in project.tag_rows.items()}
+    next_tag = project.max_tag_id
+    for name, tag in tags_in.items():
+        old = project.tags.get(name)
+        if old == tag:
+            result.unchanged["tags"] += 1
+            continue
+        params = _tag_params(project, tag)
+        if old is None:
+            next_tag += 1
+            tag_ids[name] = next_tag
+            row = {
+                "TagID": _p("Integer", next_tag),
+                "DeviceID": params["DeviceID"],
+                "TagName": _p("VarWChar", name),
+                "Ref": _p("SmallInt", 0),
+                **{c: params[c] for c in ("DataType", "DataCount", "Retentive")},
+                "MemoryType": params["MemoryType"],
+                "Address": params["Address"],
+                "Bit": _p("UnsignedTinyInt", NO_BIT),
+                "Flag": _p("UnsignedTinyInt", NO_BIT),
+                "ArrayStart": params["ArrayStart"],
+                "ArrayEnd": params["ArrayEnd"],
+            }
+            result.statements.append(insert("Tag", row))
+            result.changes.append(Change("tags", name, "add", field_changes(None, tag)))
+        else:
+            where = {"TagID": _p("Integer", project.tag_rows[name].tag_id)}
+            result.statements.append(update("Tag", params, where))
+            result.changes.append(Change("tags", name, "update", field_changes(old, tag)))
+
+    for number, message in messages_in.items():
+        old_message = project.messages.get(number)
+        if old_message == message:
+            result.unchanged["messages"] += 1
+            continue
+        params = _message_params(message)
+        if old_message is None:
+            row = {"MsgID": _p("SmallInt", number), **params}
+            row["TextFontID"] = _p("SmallInt", 0)
+            row["LogWriteTo"] = _p("UnsignedTinyInt", 0)
+            result.statements.append(insert("Message", row))
+            result.changes.append(
+                Change("messages", str(number), "add", field_changes(None, message))
+            )
+        else:
+            where = {"MsgID": _p("SmallInt", number)}
+            result.statements.append(update("Message", params, where))
+            result.changes.append(
+                Change("messages", str(number), "update", field_changes(old_message, message))
+            )
+
+    next_event, next_action = project.max_event_id, project.max_action_id
+    for number, event in sorted(events_in.items()):
+        old_event = project.events.get(number)
+        if old_event == event:
+            result.unchanged["events"] += 1
+            continue
+        trigger = event.trigger
+        alarm = event.actions[0]
+        assert isinstance(trigger, TagTrigger) and isinstance(alarm, AlarmAction)
+        trigger_params = _trigger_params(trigger, tag_ids[trigger.tag_name])
+        old_alarm = old_event.actions[0] if old_event is not None else None
+        stored = project.event_rows[number].save_to if old_event is not None else None
+        assert old_alarm is None or isinstance(old_alarm, AlarmAction)
+        alarm_params = _alarm_params(alarm, _save_to(alarm, old_alarm, stored))
+        if old_event is None:
+            next_event += 1
+            next_action += 1
+            alarm_id = _p("SmallInt", number)
+            result.statements += [
+                insert(
+                    "Alarm",
+                    {
+                        "AlarmID": alarm_id,
+                        "Enable": _p("Boolean", True),
+                        "EventType": _p("UnsignedTinyInt", 0),
+                        "EventID": _p("Integer", next_event),
+                        "Action": _p("VarWChar", f"0 {next_action} 1"),
+                        "EventName": _p("VarWChar", event.name),
+                    },
+                ),
+                insert(
+                    "AlarmEventTag",
+                    {
+                        "AlarmID": alarm_id,
+                        "Enable": _p("Boolean", True),
+                        "EventID": _p("Integer", next_event),
+                        "TagID": trigger_params["TagID"],
+                        "AlarmState": trigger_params["AlarmState"],
+                        "UseExpr": _p("Boolean", False),
+                        "LimitMin": trigger_params["LimitMin"],
+                        "LimitMax": trigger_params["LimitMax"],
+                        "ExprString": trigger_params["ExprString"],
+                    },
+                ),
+                insert(
+                    "AlarmActionAlarm",
+                    {
+                        "AlarmID": alarm_id,
+                        "ActionID": _p("Integer", next_action),
+                        **{c: alarm_params[c] for c in _TEXTS[:LANGUAGES]},
+                        **{c: _p("VarWChar", "") for c in _TEXTS[LANGUAGES:]},
+                        **{c: alarm_params[c] for c in _ALARM_FIELDS},
+                    },
+                ),
+            ]
+            result.changes.append(Change("events", str(number), "add", field_changes(None, event)))
+        else:
+            ids = project.event_rows[number]
+            alarm_id = _p("SmallInt", number)
+            result.statements += [
+                update(
+                    "Alarm",
+                    {
+                        "Enable": _p("Boolean", True),
+                        "Action": _p("VarWChar", f"0 {ids.action_id} 1"),
+                        "EventName": _p("VarWChar", event.name),
+                    },
+                    {"AlarmID": alarm_id},
+                ),
+                update(
+                    "AlarmEventTag",
+                    trigger_params,
+                    {"AlarmID": alarm_id, "EventID": _p("Integer", ids.event_id)},
+                ),
+                update(
+                    "AlarmActionAlarm",
+                    alarm_params,
+                    {"AlarmID": alarm_id, "ActionID": _p("Integer", ids.action_id)},
+                ),
+            ]
+            notes = ()
+            if not ids.enabled:
+                notes = (
+                    "The event is disabled in C-more. C-more's import enables it, and so does this push.",
+                )
+            result.changes.append(
+                Change("events", str(number), "update", field_changes(old_event, event), notes)
+            )
+    return result
+
+
+def read_back(project: Project, written: Plan) -> list[str]:
+    """Return each record of *written* whose rows in *project* do not hold it.
+
+    *project* is the database as `read_project` read it after the write.
+    """
+    problems = []
+    for change in written.changes:
+        if change.kind == "tags":
+            want: Any = written.tags[change.key]
+            got: Any = project.tags.get(change.key)
+        elif change.kind == "messages":
+            want = written.messages[int(change.key)]
+            got = project.messages.get(int(change.key))
+        else:
+            want = written.events[int(change.key)]
+            got = project.events.get(int(change.key))
+        if got != want:
+            problems.append(
+                f"{change.kind[:-1].capitalize()} {change.key}: the database holds {got!r} "
+                f"after the write, not {want!r}."
+            )
+    return problems

@@ -13,6 +13,7 @@
 ## Layout
 
 - `src/pycmore/`: one module per C-more file format (`tags.py`, `events.py`, `messages.py`, `language.py`), plus shared helpers (`_xls.py`, `_common.py`, `colors.py`) and the CLICK preset (`click.py`).
+- `src/pycmore/cli.py` and `src/pycmore/live/`: the `pycmore` command, which reads and changes the project that is open in C-more. [docs/cli.md](docs/cli.md) describes it.
 - `devtools/`: the runner that drives C-more (`cmore_desktop.py`, `cmore_runner.py`). It is a development tool, Windows only, and not part of the package.
 - `tests/fixtures/cmore/v9.03/`: files C-more wrote. Ground truth.
 - `spike/`: the first experiments and `spike/FINDINGS.md`. Reference only; ruff and ty skip it.
@@ -39,6 +40,28 @@
 - Any dialog it does not expect stops the run and dumps every window (JSON + PNG).
 - It refuses to run any EA-PGM but 9.03 (file version), and records the version, the git SHA, the import options and the hashes of the base project and the candidate in `result.json`.
 - Only one EA-PGM at a time, through the lock file the runner takes (`../pycmore-wt/.bob/cmore.lock`). If the lock is held, work on something else; do not wait in a loop.
+
+## The pycmore command
+
+The `pycmore` command is a product that Sam runs, not a development tool. On 2026-12-17 Sam approved two things that the runner never does. The command writes into the working `EA_.mdb` of a project that he has open in C-more. It also presses OK in his Tag Name Database. An agent may run every command, `push` included, and the command asks for no confirmation. The runner's rules above still hold for `devtools/`.
+
+`push` keeps these rules:
+
+- It works on one EA-PGM 9.03 (file version). If none runs, or more than one runs and neither `--hwnd` nor `--pid` picks one, it refuses and lists them.
+- It refuses while C-more is busy: a window of EA-PGM other than the main window, a disabled main window, an `EA_.ldb` file, or a process that holds `EA_.mdb` open. It checks before it reads the project, again before the write, and again before the OK step.
+- It refuses if the project changed since the pull. The write's transaction reads the tables again first, and rolls back if any row changed since `push` read them.
+- It checks every record that it adds or changes before it writes. If one of them is not valid, it writes nothing.
+- It copies `EA_.mdb` before the write, to the workspace or to `--backup-dir`. The backup never goes into C-more's working folder.
+- It adds and updates records in one transaction, by key, with the rows that C-more's own import writes. It never deletes.
+- It writes only events with a tag trigger and one Alarm action.
+- It reads every changed record back and compares it with the input.
+- Any failure after the write, or a write whose result it cannot tell, ends with exit 4 and names the backup.
+- It sends one `WM_COMMAND`, the Tag Name Database (40396), and presses only the OK button of a dialog that appeared after the command. It checks the button through MSAA first, presses it through MSAA's default action, and never sets the foreground window. Any window that it does not expect stops it.
+- It never saves the project. Sam saves in C-more.
+
+`pycmore.live` reaches `EA_.mdb` through Jet 4.0 in the 32-bit Windows PowerShell, so the package needs no Python dependency for it. The `.xls` writers stay pure Python.
+
+`tests/test_cli.py` tests the command with fakes of EA-PGM and of `EA_.mdb` (`tests/live_fakes.py`). `tests/test_jet_worker.py` tests the Jet worker on a scratch `.mdb` on Windows. `tests/test_cli_live.py` is marked `cmore`. It runs the command on the runner's hidden desktop against a copy of `fixture.cmpv`. Then it compares the rows of six tables of `EA_.mdb`, and C-more's exports, after a push with those after C-more's own import of the same records.
 
 ## Round trips
 

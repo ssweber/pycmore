@@ -1,0 +1,347 @@
+"""Keep a workspace folder of an open project's tags, messages and events.
+
+A workspace holds three files and a snapshot:
+
+- `tags.csv`: the tags in C-more's Tag Name Database CSV format, as its export writes them.
+- `messages.json` and `events.json`: the messages and events as JSON, one object per record,
+  in the order of the database.
+- `.pycmore/base.json`: what the project held at the pull. It keeps a hash of each kind's
+  tables, the hash of each file as pulled, and the records that pycmore did not pull.
+
+`push` compares the project's hashes with the snapshot, so it can refuse to write over a
+change that someone made in C-more after the pull.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field, fields
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from ..colors import Color
+from ..events import AlarmAction, Event, TagTrigger
+from ..messages import Message
+from ..tags import Tag, format_tags_csv, read_tags_csv
+from ._project import KINDS, Project, color_text
+
+TAGS_FILE = "tags.csv"
+MESSAGES_FILE = "messages.json"
+EVENTS_FILE = "events.json"
+FILES = {"tags": TAGS_FILE, "messages": MESSAGES_FILE, "events": EVENTS_FILE}
+BASE_FILE = Path(".pycmore") / "base.json"
+FORMAT_VERSION = 1
+
+_COLOR = re.compile(r"^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")
+
+
+class WorkspaceError(ValueError):
+    """Raised when a workspace file is missing or does not hold valid records.
+
+    *problems* lists every reason, one per line.
+    """
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("\n".join(problems))
+        self.problems = problems
+
+
+# ---------------------------------------------------------------------------- JSON
+
+
+def _texts(texts: Iterable[str]) -> list[str]:
+    result = list(texts)
+    while result and result[-1] == "":
+        result.pop()
+    return result
+
+
+def _plain(value: Any) -> Any:
+    if isinstance(value, Color):
+        return color_text(value)
+    if isinstance(value, str):
+        return str(value)  # A StrEnum becomes its text.
+    if isinstance(value, tuple):
+        return _texts(value)
+    return value
+
+
+def tag_json(tag: Tag) -> dict[str, Any]:
+    """Return *tag* as a JSON object."""
+    return {f.name: _plain(getattr(tag, f.name)) for f in fields(tag)}
+
+
+def message_json(message: Message) -> dict[str, Any]:
+    """Return *message* as a JSON object. Empty texts at the end are left out."""
+    return {f.name: _plain(getattr(message, f.name)) for f in fields(message)}
+
+
+def event_json(event: Event) -> dict[str, Any]:
+    """Return *event*, which has a tag trigger and Alarm actions, as a JSON object."""
+    trigger = event.trigger
+    assert isinstance(trigger, TagTrigger)
+    actions = []
+    for action in event.actions:
+        assert isinstance(action, AlarmAction)
+        actions.append(
+            {"type": "alarm", **{f.name: _plain(getattr(action, f.name)) for f in fields(action)}}
+        )
+    return {
+        "number": event.number,
+        "name": event.name,
+        "trigger": {
+            "type": "tag",
+            **{f.name: _plain(getattr(trigger, f.name)) for f in fields(trigger)},
+        },
+        "actions": actions,
+    }
+
+
+def _color(owner: str, name: str, value: Any) -> Color:
+    if not isinstance(value, str) or not _COLOR.match(value):
+        raise ValueError(f"{owner}: {name} is {value!r}. Write a color as #RRGGBB or #AARRGGBB.")
+    digits = value[1:]
+    alpha = int(digits[:2], 16) if len(digits) == 8 else 255
+    rgb = digits[-6:]
+    return Color(int(rgb[0:2], 16), int(rgb[2:4], 16), int(rgb[4:6], 16), alpha)
+
+
+def _record(owner: str, cls: Any, data: Any, extra: Iterable[str] = ()) -> Any:
+    if not isinstance(data, dict):
+        raise ValueError(f"{owner} is {type(data).__name__}, not a JSON object.")
+    known = {f.name: f for f in fields(cls)}
+    unknown = sorted(set(data) - set(known) - set(extra))
+    if unknown:
+        raise ValueError(f"{owner} has the keys {unknown}, which {cls.__name__} does not have.")
+    values: dict[str, Any] = {}
+    for name in known:
+        if name not in data:
+            continue
+        value = data[name]
+        if name.endswith("color"):
+            value = _color(owner, name, value)
+        elif isinstance(value, list):
+            value = tuple(value)
+        values[name] = value
+    return cls(**values)
+
+
+def message_from_json(data: Any, index: int) -> Message:
+    """Return the message that the JSON object *data* holds. A key left out takes the
+    default of `Message`."""
+    owner = f"messages.json, record {index}"
+    if isinstance(data, dict) and "number" in data:
+        owner = f"Message {data['number']!r}"
+    return _record(owner, Message, data)
+
+
+def event_from_json(data: Any, index: int) -> Event:
+    """Return the event that the JSON object *data* holds. A key left out takes the default
+    of `Event`, `TagTrigger` or `AlarmAction`."""
+    owner = f"events.json, record {index}"
+    if not isinstance(data, dict):
+        raise ValueError(f"{owner} is {type(data).__name__}, not a JSON object.")
+    if "number" in data:
+        owner = f"Event {data['number']!r}"
+    unknown = sorted(set(data) - {"number", "name", "trigger", "actions"})
+    if unknown:
+        raise ValueError(f"{owner} has the keys {unknown}, which an event does not have.")
+    trigger_data = data.get("trigger")
+    if not isinstance(trigger_data, dict) or trigger_data.get("type") != "tag":
+        raise ValueError(f'{owner}: pycmore writes only events whose trigger has "type": "tag".')
+    trigger = _record(f"{owner}, trigger", TagTrigger, trigger_data, ("type",))
+    actions_data = data.get("actions", [{"type": "alarm"}])
+    if not isinstance(actions_data, list):
+        raise ValueError(f"{owner}: actions is not a list.")
+    actions = []
+    for number, action in enumerate(actions_data, 1):
+        if not isinstance(action, dict) or action.get("type") != "alarm":
+            raise ValueError(
+                f'{owner}, action {number}: pycmore writes only actions with "type": "alarm".'
+            )
+        actions.append(_record(f"{owner}, action {number}", AlarmAction, action, ("type",)))
+    if "number" not in data or "name" not in data:
+        raise ValueError(f"{owner} needs a number and a name.")
+    return Event(data["number"], data["name"], trigger, tuple(actions))
+
+
+def _dump(kind: str, records: list[dict[str, Any]]) -> bytes:
+    document = {"format": f"pycmore.{kind}", "version": FORMAT_VERSION, kind: records}
+    return (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def format_messages_json(messages: Iterable[Message]) -> bytes:
+    """Return the bytes of a `messages.json` that holds *messages*."""
+    return _dump("messages", [message_json(m) for m in messages])
+
+
+def format_events_json(events: Iterable[Event]) -> bytes:
+    """Return the bytes of an `events.json` that holds *events*."""
+    return _dump("events", [event_json(e) for e in events])
+
+
+def _load(path: Path, kind: str, parse: Callable[[Any, int], Any]) -> list:
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as err:
+        raise WorkspaceError([f"{path.name} is not valid JSON: {err}."]) from err
+    if not isinstance(document, dict) or not isinstance(document.get(kind), list):
+        raise WorkspaceError([f'{path.name} holds no list "{kind}".'])
+    if document.get("version") != FORMAT_VERSION:
+        raise WorkspaceError(
+            [f"{path.name} has the version {document.get('version')!r}, not {FORMAT_VERSION}."]
+        )
+    records, problems = [], []
+    for index, data in enumerate(document[kind], 1):
+        try:
+            records.append(parse(data, index))
+        except (TypeError, ValueError) as err:
+            problems.append(str(err))
+    if problems:
+        raise WorkspaceError(problems)
+    return records
+
+
+# ---------------------------------------------------------------------------- workspace
+
+
+@dataclass
+class Records:
+    """The records of a workspace."""
+
+    tags: list[Tag] = field(default_factory=list)
+    messages: list[Message] = field(default_factory=list)
+    events: list[Event] = field(default_factory=list)
+
+
+@dataclass
+class Base:
+    """What `.pycmore/base.json` holds."""
+
+    project: str
+    hashes: dict[str, str]
+    files: dict[str, str]
+    skipped: dict[str, dict[str, str]]
+    disabled_events: list[int]
+    pulled_at: str
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_hashes(folder: Path) -> dict[str, str]:
+    """Return the hash of each workspace file in *folder* that exists."""
+    return {
+        name: _sha((folder / name).read_bytes())
+        for name in FILES.values()
+        if (folder / name).is_file()
+    }
+
+
+def read_base(folder: Path) -> Base:
+    """Read the snapshot of the workspace *folder*.
+
+    Raises:
+        WorkspaceError: The folder has no snapshot, or the snapshot is not valid.
+    """
+    path = folder / BASE_FILE
+    if not path.is_file():
+        raise WorkspaceError(
+            [f"{folder} has no {BASE_FILE.as_posix()}. Run pycmore pull {folder} first."]
+        )
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return Base(
+            project=data["project"],
+            hashes=data["hashes"],
+            files=data["files"],
+            skipped=data["skipped"],
+            disabled_events=data["disabled_events"],
+            pulled_at=data["pulled_at"],
+        )
+    except (json.JSONDecodeError, KeyError, TypeError) as err:
+        raise WorkspaceError(
+            [f"{path} is not valid ({err}). Run pycmore pull {folder} --force."]
+        ) from err
+
+
+def write_base(folder: Path, project_name: str, project: Project, files: dict[str, str]) -> None:
+    """Write the snapshot of *project* to the workspace *folder*."""
+    path = folder / BASE_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {
+        "version": FORMAT_VERSION,
+        "project": project_name,
+        "pulled_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "hashes": project.hashes,
+        "files": files,
+        "skipped": project.skipped,
+        "disabled_events": project.disabled_events,
+    }
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def edited_files(folder: Path) -> list[str]:
+    """Return the workspace files in *folder* that differ from the pull, or that exist with
+    no snapshot."""
+    try:
+        base = read_base(folder)
+    except WorkspaceError:
+        return [name for name in FILES.values() if (folder / name).exists()]
+    now = file_hashes(folder)
+    return [name for name in FILES.values() if now.get(name) != base.files.get(name)]
+
+
+def pull(folder: Path, project_name: str, project: Project) -> dict[str, str]:
+    """Write the records of *project* and its snapshot to *folder*, and return the paths.
+
+    The caller checks `edited_files` first. This function writes over every file.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    contents = {
+        TAGS_FILE: format_tags_csv(project.tags.values()).encode("cp1252"),
+        MESSAGES_FILE: format_messages_json(project.messages.values()),
+        EVENTS_FILE: format_events_json(project.events.values()),
+    }
+    for name, data in contents.items():
+        (folder / name).write_bytes(data)
+    write_base(folder, project_name, project, {n: _sha(d) for n, d in contents.items()})
+    return {name: str(folder / name) for name in contents}
+
+
+def read_workspace(folder: Path) -> Records:
+    """Read the records of the workspace *folder*.
+
+    Raises:
+        WorkspaceError: A file is missing or holds a record that is not valid. The error lists
+            every problem.
+    """
+    missing = [name for name in FILES.values() if not (folder / name).is_file()]
+    if missing:
+        raise WorkspaceError(
+            [f"{folder} has no {', '.join(missing)}. Run pycmore pull {folder} first."]
+        )
+    problems: list[str] = []
+    records = Records()
+    try:
+        records.tags = list(read_tags_csv(folder / TAGS_FILE).values())
+    except (TypeError, ValueError) as err:
+        problems.append(f"{TAGS_FILE}: {err}")
+    for kind, parse in (("messages", message_from_json), ("events", event_from_json)):
+        try:
+            setattr(records, kind, _load(folder / FILES[kind], kind, parse))
+        except WorkspaceError as err:
+            problems += err.problems
+    if problems:
+        raise WorkspaceError(problems)
+    return records
+
+
+def changed_kinds(base: Base, project: Project) -> list[str]:
+    """Return the kinds whose tables changed in the project since the pull."""
+    return [kind for kind in KINDS if base.hashes.get(kind) != project.hashes.get(kind)]
