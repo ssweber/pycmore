@@ -664,7 +664,6 @@ def test_select_target_finds_the_one_ea_pgm_and_its_working_folder(tmp_path: Pat
     ("change", "message"),
     [
         (lambda s: setattr(s, "pids", []), "is not running"),
-        (lambda s: setattr(s, "pids", [42, 43]), "More than one EA-PGM runs"),
         (lambda s: setattr(s, "pids", [43]), "shows no main window on this desktop"),
         (lambda s: setattr(s, "version", (9, 2, 0, 0)), "has the file version 9.2.0.0"),
         (
@@ -682,10 +681,30 @@ def test_select_target_refuses_and_says_why(tmp_path: Path, change, message) -> 
         select_target(system)
 
 
-def test_select_target_takes_hwnd_or_pid_when_more_than_one_runs(tmp_path: Path) -> None:
-    system = FakeSystem(tmp_path, pids=(42, 43))
+class TwoMainWindows(FakeSystem):
+    """EA-PGMs 42 and 43, and both show a main window."""
+
+    def __init__(self, temp: Path) -> None:
+        super().__init__(temp, pids=(42, 43))
+
+    def windows(self, pid: int) -> list[Window]:
+        if pid == 43:
+            return [Window(MAIN.hwnd + 1, MAIN.cls, MAIN.title, 0, True)]
+        return super().windows(pid)
+
+
+def test_select_target_refuses_to_choose_between_two_main_windows(tmp_path: Path) -> None:
+    system = TwoMainWindows(tmp_path)
+    with pytest.raises(TargetError, match="More than one EA-PGM runs") as error:
+        select_target(system)
+    assert len(error.value.found) == 2
     assert select_target(system, hwnd=MAIN.hwnd).pid == 42
     assert select_target(system, pid=42).pid == 42
+
+
+def test_select_target_ignores_an_ea_pgm_without_a_main_window(tmp_path: Path) -> None:
+    system = FakeSystem(tmp_path, pids=(43, 42))
+    assert select_target(system).pid == 42
     with pytest.raises(TargetError, match="Found 0 EA-PGM main windows with pid 43"):
         select_target(system, pid=43)
 

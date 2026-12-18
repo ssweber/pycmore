@@ -128,8 +128,8 @@ def select_target(
 ) -> Target:
     """Return the one EA-PGM to work on.
 
-    With *hwnd* or *pid*, return the main frame that matches. Without them, there must be
-    exactly one EA-PGM, and it must show its main frame on this desktop.
+    With *hwnd* or *pid*, return the main frame that matches. Without them, exactly one EA-PGM
+    must show its main frame on this desktop. One that shows none does not count.
 
     Raises:
         TargetError: No EA-PGM matches, more than one could be meant, its file version is
@@ -162,14 +162,15 @@ def select_target(
         target = chosen[0]
     elif not targets and not hidden:
         raise TargetError("C-more (EA-PGM) is not running. Open your project in C-more first.")
-    elif len(targets) + len(hidden) > 1:
+    elif len(targets) > 1:
         raise TargetError(
             "More than one EA-PGM runs. Pick one with --hwnd or --pid.",
             found,
         )
     elif not targets:
         raise TargetError(
-            "EA-PGM runs, but shows no main window on this desktop. Pick it with --hwnd.",
+            "EA-PGM runs, but shows no main window on this desktop. Open your project in C-more "
+            "on this desktop.",
             found,
         )
     else:

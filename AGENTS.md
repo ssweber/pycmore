@@ -50,7 +50,7 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 
 `push` keeps these rules:
 
-- It works on one EA-PGM 9.03 (file version). If none runs, or more than one runs and neither `--hwnd` nor `--pid` picks one, it refuses and lists them.
+- It works on one EA-PGM 9.03 (file version) that shows its main window on the user's desktop. If there is none, or more than one and neither `--hwnd` nor `--pid` picks one, it refuses and lists them. An EA-PGM with no main window there, such as the runner's, does not count.
 - It refuses while C-more is busy: a window of EA-PGM other than the main window, a disabled main window, an `EA_.ldb` file, or a process that holds `EA_.mdb` open. It checks before it reads the project, again before the write, and again before the OK step.
 - It refuses if the project changed since the pull. The write's transaction reads the tables again first, and rolls back if any row changed since `push` read them.
 - It checks every record that it adds or changes before it writes. If one of them is not valid, it writes nothing.
