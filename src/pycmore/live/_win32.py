@@ -20,6 +20,7 @@ from typing import Any
 # MSAA state bits and roles (oleacc.h).
 STATE_UNAVAILABLE = 0x1
 STATE_INVISIBLE = 0x8000
+ROLE_LISTITEM = 34
 ROLE_PUSHBUTTON = 43
 
 
@@ -63,6 +64,16 @@ class Accessible:
     @property
     def invisible(self) -> bool:
         return bool(self.state & STATE_INVISIBLE)
+
+
+@dataclass(frozen=True)
+class ListItem:
+    """What MSAA reports for one item of a list view. *rect* is in screen coordinates, as
+    (left, top, right, bottom)."""
+
+    name: str | None
+    role: int | None
+    rect: tuple[int, int, int, int]
 
 
 @dataclass(frozen=True)
@@ -127,13 +138,71 @@ class System(ABC):
     def temp_root(self) -> Path:
         """Return the user's temp folder, in its long form."""
 
+    @abstractmethod
+    def minimized(self, hwnd: int) -> bool:
+        """Return whether *hwnd* is minimized. It can be a top-level window or an MDI child."""
+
+    @abstractmethod
+    def client_area(self, hwnd: int) -> tuple[int, int, int, int] | None:
+        """Return the client area of *hwnd* in screen coordinates, or None if Windows does
+        not say."""
+
+    @abstractmethod
+    def list_items(self, hwnd: int) -> list[ListItem] | None:
+        """Return what MSAA reports for each item of the list view *hwnd*, or None if MSAA
+        cannot read every item."""
+
+    @abstractmethod
+    def list_item(self, hwnd: int, index: int) -> ListItem | None:
+        """Return the item at *index*, from 0, of the list view *hwnd*, or None if MSAA cannot
+        read it."""
+
+    @abstractmethod
+    def list_item_at(self, hwnd: int, x: int, y: int) -> int | None:
+        """Return the index, from 0, of the item that the list view *hwnd* finds at the screen
+        coordinates *x*, *y*, or None if it finds none there.
+
+        The rectangle of an item can be larger than the picture and the text that the list view
+        counts as the item.
+        """
+
+    @abstractmethod
+    def scroll_to_item(self, hwnd: int, index: int) -> None:
+        """Send LVM_ENSUREVISIBLE for the item at *index*, from 0, to the list view *hwnd*."""
+
+    @abstractmethod
+    def post_double_click(self, hwnd: int, x: int, y: int) -> None:
+        """Post the messages of a double-click at the screen coordinates *x*, *y* to *hwnd*.
+
+        The mouse does not move.
+        """
+
+    @abstractmethod
+    def activate_mdi_child(self, client: int, child: int) -> None:
+        """Send WM_MDIACTIVATE for the window *child* to the MDI client window *client*.
+
+        If the window does not answer in time, it can still act on the message later.
+        """
+
+    @abstractmethod
+    def post_close(self, hwnd: int) -> None:
+        """Post WM_CLOSE to *hwnd*."""
+
 
 # ---------------------------------------------------------------------------- Win32
 
 WM_NULL = 0x0000
 WM_GETTEXT = 0x000D
 WM_GETTEXTLENGTH = 0x000E
+WM_CLOSE = 0x0010
 WM_COMMAND = 0x0111
+WM_LBUTTONDOWN = 0x0201
+WM_LBUTTONUP = 0x0202
+WM_LBUTTONDBLCLK = 0x0203
+WM_MDIACTIVATE = 0x0222
+LVM_GETITEMCOUNT = 0x1004
+LVM_ENSUREVISIBLE = 0x1013
+MK_LBUTTON = 0x0001
 SMTO_ABORTIFHUNG = 0x0002
 GW_OWNER = 4
 PW_RENDERFULLCONTENT = 0x2
@@ -245,6 +314,8 @@ _RELEASE = 2
 _GET_ACC_NAME = 10
 _GET_ACC_ROLE = 13
 _GET_ACC_STATE = 14
+_ACC_LOCATION = 22
+_ACC_HIT_TEST = 24
 _ACC_DO_DEFAULT_ACTION = 25
 _COINIT_APARTMENTTHREADED = 0x2
 
@@ -268,7 +339,7 @@ class Win32System(System):
         u.EnumChildWindows.argtypes = [w.HWND, self.WNDENUMPROC, w.LPARAM]
         u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
         u.GetWindowThreadProcessId.restype = w.DWORD
-        for name in ("IsWindowVisible", "IsWindowEnabled", "IsWindow"):
+        for name in ("IsWindowVisible", "IsWindowEnabled", "IsWindow", "IsIconic"):
             getattr(u, name).argtypes = [w.HWND]
             getattr(u, name).restype = w.BOOL
         u.GetClassNameW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
@@ -277,6 +348,11 @@ class Win32System(System):
         u.GetParent.argtypes = [w.HWND]
         u.GetParent.restype = w.HWND
         u.GetWindowRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
+        u.GetClientRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
+        u.GetClientRect.restype = w.BOOL
+        for name in ("ClientToScreen", "ScreenToClient"):
+            getattr(u, name).argtypes = [w.HWND, ctypes.POINTER(w.POINT)]
+            getattr(u, name).restype = w.BOOL
         u.SendMessageTimeoutW.argtypes = [
             w.HWND,
             w.UINT,
@@ -428,6 +504,33 @@ class Win32System(System):
         prototype = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)
         return prototype(vtable[0][index])
 
+    def _take_bstr(self, bstr: ctypes.c_void_p) -> str | None:
+        """Return the text of *bstr* and free it."""
+        if not bstr.value:
+            return None
+        text = ctypes.wstring_at(bstr.value, self.oleaut32.SysStringLen(bstr.value))
+        self.oleaut32.SysFreeString(bstr.value)
+        return text
+
+    def _read_list_item(self, obj: int, index: int) -> ListItem | None:
+        child = _Variant(vt=VT_I4, value=index + 1)
+        left, top, width, height = (ctypes.c_long() for _ in range(4))
+        longs = [ctypes.POINTER(ctypes.c_long)] * 4
+        locate = self._method(obj, _ACC_LOCATION, *longs, _Variant)
+        pointers = [ctypes.byref(n) for n in (left, top, width, height)]
+        if locate(obj, *pointers, child) != 0:
+            return None
+        bstr = ctypes.c_void_p()
+        get_name = self._method(obj, _GET_ACC_NAME, _Variant, ctypes.POINTER(ctypes.c_void_p))
+        name = self._take_bstr(bstr) if get_name(obj, child, ctypes.byref(bstr)) == 0 else None
+        role_out = _Variant()
+        get_role = self._method(obj, _GET_ACC_ROLE, _Variant, ctypes.POINTER(_Variant))
+        ok = get_role(obj, child, ctypes.byref(role_out)) == 0
+        role = role_out.value & 0xFFFFFFFF if ok and role_out.vt == VT_I4 else None
+        self.oleaut32.VariantClear(ctypes.byref(role_out))
+        x, y = left.value, top.value
+        return ListItem(name, role, (x, y, x + width.value, y + height.value))
+
     # ------------------------------------------------------------------ System
 
     def ea_pgm_processes(self) -> list[int]:
@@ -561,9 +664,8 @@ class Win32System(System):
             bstr = ctypes.c_void_p()
             get_name = self._method(obj, _GET_ACC_NAME, _Variant, ctypes.POINTER(ctypes.c_void_p))
             name = None
-            if get_name(obj, self_child, ctypes.byref(bstr)) == 0 and bstr.value:
-                name = ctypes.wstring_at(bstr.value, self.oleaut32.SysStringLen(bstr.value))
-                self.oleaut32.SysFreeString(bstr.value)
+            if get_name(obj, self_child, ctypes.byref(bstr)) == 0:
+                name = self._take_bstr(bstr)
             return Accessible(name=name, role=role, state=state)
         finally:
             self.oleaut32.VariantClear(ctypes.byref(out))
@@ -671,3 +773,80 @@ class Win32System(System):
         if self.kernel32.GetLongPathNameW(path, long, 32768):
             path = long.value
         return Path(os.path.normpath(path))
+
+    def minimized(self, hwnd: int) -> bool:
+        return bool(self.user32.IsIconic(hwnd))
+
+    def client_area(self, hwnd: int) -> tuple[int, int, int, int] | None:
+        rect, origin = self._w.RECT(), self._w.POINT(0, 0)
+        if not self.user32.GetClientRect(hwnd, ctypes.byref(rect)):
+            return None
+        if not self.user32.ClientToScreen(hwnd, ctypes.byref(origin)):
+            return None
+        return origin.x, origin.y, origin.x + rect.right, origin.y + rect.bottom
+
+    def list_items(self, hwnd: int) -> list[ListItem] | None:
+        obj = self._accessible_object(hwnd)
+        if obj is None:
+            return None
+        try:
+            # MSAA's own count includes the column header.
+            count = self._send(hwnd, LVM_GETITEMCOUNT)
+            if count is None:
+                return None
+            items = [self._read_list_item(obj, index) for index in range(count)]
+        finally:
+            self._method(obj, _RELEASE)(obj)
+        found = [item for item in items if item is not None]
+        return found if len(found) == len(items) else None
+
+    def list_item(self, hwnd: int, index: int) -> ListItem | None:
+        obj = self._accessible_object(hwnd)
+        if obj is None:
+            return None
+        try:
+            return self._read_list_item(obj, index)
+        finally:
+            self._method(obj, _RELEASE)(obj)
+
+    def list_item_at(self, hwnd: int, x: int, y: int) -> int | None:
+        obj = self._accessible_object(hwnd)
+        if obj is None:
+            return None
+        child = _Variant()
+        try:
+            long = ctypes.c_long
+            hit_test = self._method(obj, _ACC_HIT_TEST, long, long, ctypes.POINTER(_Variant))
+            if hit_test(obj, x, y, ctypes.byref(child)) != 0 or child.vt != VT_I4:
+                return None
+            number = ctypes.c_long(child.value & 0xFFFFFFFF).value
+            return number - 1 if number > 0 else None  # 0 is the list itself.
+        finally:
+            self.oleaut32.VariantClear(ctypes.byref(child))
+            self._method(obj, _RELEASE)(obj)
+
+    def scroll_to_item(self, hwnd: int, index: int) -> None:
+        self._send(hwnd, LVM_ENSUREVISIBLE, index, 0)
+
+    def post_double_click(self, hwnd: int, x: int, y: int) -> None:
+        point = self._w.POINT(x, y)
+        if not self.user32.ScreenToClient(hwnd, ctypes.byref(point)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        where = (point.y & 0xFFFF) << 16 | (point.x & 0xFFFF)
+        for message, buttons in (
+            (WM_LBUTTONDOWN, MK_LBUTTON),
+            (WM_LBUTTONUP, 0),
+            (WM_LBUTTONDBLCLK, MK_LBUTTON),
+            (WM_LBUTTONUP, 0),
+        ):
+            self._post(hwnd, message, buttons, where)
+
+    def activate_mdi_child(self, client: int, child: int) -> None:
+        self._send(client, WM_MDIACTIVATE, child)
+
+    def post_close(self, hwnd: int) -> None:
+        self._post(hwnd, WM_CLOSE)
+
+    def _post(self, hwnd: int, message: int, wparam: int = 0, lparam: int = 0) -> None:
+        if not self.user32.PostMessageW(hwnd, message, wparam, lparam):
+            raise ctypes.WinError(ctypes.get_last_error())

@@ -23,6 +23,8 @@ project. Then you save the project in C-more. pycmore never saves the project fo
 | `list tags`, `list messages`, `list events` | List the records of the open project. |
 | `get tag NAME`, `get message N`, `get event N` | Show one record. |
 | `screenshot OUT.png` | Save the screen that EA-PGM shows as a PNG file. |
+| `screenshot OUT.png --screen N` | Save the screen with the number `N`. |
+| `screenshot --all DIR` | Save every screen of the project, one PNG file each. |
 | `pull DIR` | Write the project's records to the workspace `DIR`. |
 | `diff DIR` | Show what `push DIR` would add and update. |
 | `push DIR` | Write the workspace into the open project. |
@@ -40,7 +42,8 @@ Every command accepts these options, before or after its name:
 `--full`. `add-nicknames` takes `--device NAME` and `--dry-run`.
 
 Only `push` changes the project. `status`, `list`, `get`, `screenshot`, `pull` and `diff`
-read it. `add-nicknames` changes the workspace and does not use the project.
+read it. `screenshot --screen` and `screenshot --all` also switch the screen that C-more shows,
+and switch back at the end. `add-nicknames` changes the workspace and does not use the project.
 
 ## Exit codes
 
@@ -49,7 +52,7 @@ read it. `add-nicknames` changes the workspace and does not use the project.
 | 0 | The command did what it says. |
 | 1 | pycmore refused the input or the request, and wrote nothing to the project. |
 | 2 | The command line is not valid. |
-| 3 | pycmore found no single EA-PGM 9.03 with a project open, or C-more is busy. |
+| 3 | pycmore found no single EA-PGM 9.03 with a project open, or C-more is busy. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. |
 | 4 | pycmore wrote to the project, or cannot tell whether it did, and a step failed. |
 | 5 | pycmore could not read the database, or the database refused the write and rolled it back. pycmore wrote nothing to the project. |
 
@@ -337,6 +340,73 @@ uncertain crop.
 If every pixel of the canvas has the same color, the output says that the capture is blank,
 and `--json` sets `"blank": true`. The exit code is 0 in all of these cases.
 
+### Screens that C-more does not show
+
+```console
+$ pycmore screenshot --all pictures
+Saved 480x272 of plant.cmpv - #1 Main to pictures\1 - Main.png.
+Saved 480x272 of plant.cmpv - #2 Settings to pictures\2 - Settings.png.
+2 screens
+$ pycmore screenshot settings.png --screen 2
+Saved 480x272 of plant.cmpv - #2 Settings to settings.png.
+```
+
+`--all` makes the folder if it is missing, and replaces a picture that has the same file name.
+A file name is the screen's number and name. Each of the characters `< > : " / \ | ? *` in the
+name becomes `_`.
+
+C-more draws only the screen that it shows. So pycmore switches C-more to each screen, saves
+the picture, and goes back to the screen that C-more showed at the start. It opens a screen
+that is not open, and closes it again. Screens that you had open stay open, in the same order.
+C-more remembers the last 12 screens that it showed, also those that are closed again. To show
+another one, it closes the screen that it showed longest ago. So pycmore switches to each of your
+open screens before it opens others, again after some of them, and at the end. C-more then closes
+none of yours if you do not work in C-more during the run.
+
+You see the screens change if C-more is in view. pycmore does not move the mouse and does not
+bring C-more to the front.
+
+Do not work in C-more while the command runs. Before you start it:
+
+- Close any dialog of C-more. pycmore refuses while C-more is busy, as `push` does. Here, a
+  tooltip does not count.
+- Restore C-more's window if it is minimized. It can stay behind other windows. Also restore or
+  close a screen window that is minimized inside C-more.
+- Choose the Screen tab of C-more's Navigation panel. pycmore opens screens from the Screen
+  List there. It can scroll the list and select an item in it. `--screen N` does not need the
+  list if screen `N` is already open.
+- If 12 screens are open and you want a picture of one that is not, close one first. C-more keeps
+  at most 12 screens open, and closes another one without a message when it opens one more. So
+  pycmore exits with 3 and changes nothing in C-more. It still saves screens that are already
+  open.
+
+If the project has no screen `N`, pycmore exits with 1 and lists the screens.
+
+pycmore saves a picture once C-more shows the right screen and the picture has stopped
+changing. If the picture is the same as the one of an earlier screen, pycmore waits 2 seconds
+longer. If it is still the same, pycmore saves it and says so.
+
+If C-more does not show a screen as expected, or opens a dialog, pycmore stops. It closes the
+screens that it opened and goes back to the first screen, unless a dialog prevents that. Then
+it exits with 3. The output lists the pictures that it saved, and everything that it could not
+put back. If it could not put C-more back after a file error, it exits with 3 too.
+
+Before pycmore opens a screen, it checks that the open screens are still those of the start. If
+you opened or closed one during the run, pycmore opens no more screens, goes back to the first
+screen and exits with 3. A screen that you opened stays open. pycmore cannot see a screen that
+you opened and closed again between two checks. C-more remembers that screen too, so it can then
+close one of yours.
+
+You can stop the command with Ctrl+C. pycmore then closes the screens that it opened, goes back
+to the first screen and exits with 3. This can take some seconds. If you press Ctrl+C again,
+pycmore stops at once, and the output lists the screens that stay open.
+
+With `--screen`, `--json` adds `screen`, with the `number` and the `name`, and `same_as`. If the
+picture is the same as one that pycmore read earlier in the run, `same_as` holds the number of
+that screen. Otherwise it is `null`. With `--all`, `--json` prints the `folder` and a list
+`screens`. Each entry has the keys that `--screen` prints. When the command fails, `saved` lists
+the pictures in the same form.
+
 ## How pycmore reaches the project
 
 C-more keeps the open project in a working folder,
@@ -355,6 +425,11 @@ default place. These cases have not been tested:
 
 - EA-PGM on your own screen, with other windows over it or with EA-PGM minimized. That
   includes `screenshot` and the OK step of `push`.
+- The pictures of screens that look different, in the live test. Its 21 screens look the same, so
+  it checks each screen's window title and not its picture. In a trial by hand on a project with
+  six screens, five of them different, the pictures matched the screens' names.
+- `screenshot --screen` and `screenshot --all` in the views of C-more's Screen List other than
+  thumbnails.
 - `screenshot` with C-more's zoom at another value than 100%, or with the view scrolled.
 - Panes or screens of EA-PGM that you moved out of its main window. `push` counts every
   visible window of EA-PGM other than its main window as busy, including a tooltip. A
