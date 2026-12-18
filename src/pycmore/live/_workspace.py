@@ -6,7 +6,8 @@ A workspace holds three files and a snapshot:
 - `messages.json` and `events.json`: the messages and events as JSON, one object per record,
   in the order of the database.
 - `.pycmore/base.json`: what the project held at the pull. It keeps a hash of each kind's
-  tables, the hash of each file as pulled, and the records that pycmore did not pull.
+  tables, the hash of each file as pulled, and the records that pycmore did not pull. It
+  also lists the project's devices and tags, for `add-nicknames`.
 
 `push` compares the project's hashes with the snapshot, so it can refuse to write over a
 change that someone made in C-more after the pull.
@@ -220,7 +221,14 @@ class Records:
 
 @dataclass
 class Base:
-    """What `.pycmore/base.json` holds."""
+    """What `.pycmore/base.json` holds.
+
+    `devices` maps each device of the project to its protocol id. `project_tags` maps the name
+    of every tag of the project to its device and address. It includes the system tags and the
+    tags that pycmore did not pull. The device and address are "" for a tag that pycmore cannot
+    show. Both are None if the file does not list them. `used_tags` lists the tags whose data
+    type `push` refuses to change.
+    """
 
     project: str
     hashes: dict[str, str]
@@ -228,6 +236,9 @@ class Base:
     skipped: dict[str, dict[str, str]]
     disabled_events: list[int]
     pulled_at: str
+    devices: dict[str, int] | None = None
+    project_tags: dict[str, tuple[str, str]] | None = None
+    used_tags: frozenset[str] = frozenset()
 
 
 def _sha(data: bytes) -> str:
@@ -263,8 +274,18 @@ def read_base(folder: Path) -> Base:
             skipped=data["skipped"],
             disabled_events=data["disabled_events"],
             pulled_at=data["pulled_at"],
+            devices=data.get("devices"),
+            project_tags=(
+                {
+                    name: (device, address)
+                    for name, (device, address) in data["project_tags"].items()
+                }
+                if "project_tags" in data
+                else None
+            ),
+            used_tags=frozenset(data.get("used_tags", ())),
         )
-    except (json.JSONDecodeError, KeyError, TypeError) as err:
+    except (AttributeError, KeyError, TypeError, ValueError) as err:
         raise WorkspaceError(
             [f"{path} is not valid ({err}). Run pycmore pull {folder} --force."]
         ) from err
@@ -274,6 +295,9 @@ def write_base(folder: Path, project_name: str, project: Project, files: dict[st
     """Write the snapshot of *project* to the workspace *folder*."""
     path = folder / BASE_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
+    triggers = {
+        e.trigger.tag_name for e in project.events.values() if isinstance(e.trigger, TagTrigger)
+    }
     data = {
         "version": FORMAT_VERSION,
         "project": project_name,
@@ -282,6 +306,12 @@ def write_base(folder: Path, project_name: str, project: Project, files: dict[st
         "files": files,
         "skipped": project.skipped,
         "disabled_events": project.disabled_events,
+        "devices": {d.name: d.protocol for d in project.devices.values()},
+        "project_tags": {
+            name: [row.tag.device_name, row.tag.address] if row.tag else ["", ""]
+            for name, row in project.tag_rows.items()
+        },
+        "used_tags": [n for n, row in project.tag_rows.items() if row.ref or n in triggers],
     }
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
