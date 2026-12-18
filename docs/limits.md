@@ -60,7 +60,7 @@ pycmore never saves your project. C-more may save a pushed change before you do.
 
 ## Undo a push
 
-pycmore has no undo. `push` copies the project's database, `EA_.mdb`, before it writes, and prints the path of the copy. pycmore has no command that puts the copy back, and nobody has tested how to do it by hand.
+pycmore has no undo command. There are three ways back by hand. pycmore's live test tried them on a small project in C-more 9.03. Each time, the tables of the project's database and C-more's exports were the same as before the push.
 
 ### Before you pull, make a copy
 
@@ -74,11 +74,65 @@ Do not make the copy with C-more's Save Project As. C-more then has the copy ope
 
 First copy `tags.csv`, `messages.json` and `events.json` from the workspace to another folder. After a push, pycmore no longer counts your changes as edits. The next `pull` replaces the files without asking for `--force`. The same is true if C-more crashes before you save the project.
 
-Then go back to the project from before the push:
+Then choose a way back:
 
-- If C-more has not saved the project since the push, close the project without saving it and open it again. Nobody has tested this after a push.
-- If C-more has saved it, close the project and open your copy of the `.cmpv` file.
-- If you have no copy, look for `Documents\AutomationDirect\C-moreCM5\Backup\<name>.cmbk`. C-more's Save Project writes this file from the project as it was before the save. It holds the project from before the push only if C-more has saved once since the push. Copy the file to another folder before you save the project again, because the next save may replace it. Nobody has tested how to restore a project from it.
+- **You have not saved since the push, and can lose everything else that you changed since the last save.** Close the project, answer No when C-more asks to save the changes, and open it again. Then look for one record of the push. If it is still there, C-more had saved the project, so use another way. If C-more does not ask, it sees nothing to save: it may have saved the project already, or the last step of `push` failed. Look for the record in that case too.
+- **You have a copy of the `.cmpv` file from before the push.** Close the project and open the copy. It holds nothing that you changed after you made it.
+- **You want to keep the work that you did on screens since the push, or you have no copy.** Put back the backup of the database. You can do this before or after a save.
+
+### Put back the backup of the database
+
+`push` copies the project's database, `EA_.mdb`, before it writes. The database holds these records, and the backup replaces all of them, also those that you changed in C-more since the push:
+
+- devices
+- tags
+- messages
+- events, with their triggers and actions
+- the mail address book and the FTP address book
+
+The screens are not in the database, so they stay as they are. If an object on a screen uses a tag that was added since the push, the tag is gone afterwards. Nobody has tested what C-more does then.
+
+Step 7 opens the Tag Name Database. If you imported a change to an OffText, read [Language Edit can crash C-more](#language-edit-can-crash-c-more) before you start.
+
+1. Copy the project's `.cmpv` file to another folder in File Explorer. The copy holds the project as C-more last saved it.
+2. Open the project in C-more if it is not open, and close every dialog. From here to step 6, do not close or restart C-more. Its working folder changes with each start.
+3. Run `pycmore status`. If more than one C-more is open, add `--pid` to choose the one with your project. Check that the output names your project and says `idle: pycmore may push.` Note the path after `working folder:`.
+
+    If two open projects have the same name, show a different screen in each C-more. Then run `pycmore status --pid` for each one. The line `screen:` tells you which one is yours. If you cannot tell them apart, stop here.
+
+4. Find the backup. `push` printed its path. Without `--backup-dir`, it is in `.pycmore\backups` in the workspace, and its name holds the project's name and the time of the push. Use only a backup of this project. To undo several pushes, use the backup of the first one.
+5. In PowerShell, copy the database as it is now to a folder that exists. Replace the paths with your own, and use a new file name each time:
+
+    ```powershell
+    Copy-Item -LiteralPath "WORKING FOLDER\EA_.mdb" -Destination "OTHER FOLDER\EA_after_push.mdb" -ErrorAction Stop
+    ```
+
+    Check in File Explorer that `EA_after_push.mdb` is there. If it is not, stop here.
+
+6. Put the backup in place:
+
+    ```powershell
+    Copy-Item -LiteralPath "BACKUP.mdb" -Destination "WORKING FOLDER\EA_.mdb" -ErrorAction Stop
+    ```
+
+7. Open the Tag Name Database in C-more and press OK. Without this step, C-more may close the project without asking you to save it.
+8. Look at the devices, tags, messages, events and both address books in C-more.
+9. Save the project with Save Project As, under a new name. Run `pycmore pull` before you push again.
+
+**A sound file may be missing.** If the push took a sound file off the last message that played it, and C-more has saved since, the project no longer holds the sound. The backup brings back only its name. Choose the file again in the Message Database. Nobody has tested that. C-more drops the sound in the same way after its own import into the Message Database.
+
+### If you have neither a copy nor a backup
+
+Look for `Documents\AutomationDirect\C-moreCM5\Backup\<name>.cmbk`. C-more's Save Project writes this file from the project as it was before the save. It holds the project from before the push only if C-more has saved once since the push. Copy the file to another folder before you save the project again, because the next save may replace it. Nobody has tested how to restore a project from it.
+
+### What the undo test did not cover
+
+- Save Project. The test saved only with Save Project As.
+- C-more on your own screen. The test ran it on a desktop that you cannot see.
+- The backup put back after C-more was closed and started again. The test closed and opened the project in the same C-more.
+- Changes made in C-more between the push and the way back, on screens or in the database.
+- The restored project on a panel.
+- A crash of C-more after the push, or a push that ended with an error.
 
 ## Language Edit can crash C-more
 
