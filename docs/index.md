@@ -1,25 +1,16 @@
 # pycmore
 
-Change the tags, messages and alarm events of an AutomationDirect C-more project as text, while the project is open in C-more Programming Software 9.03. Save pictures of its screens. Read and write C-more's import and export files from Python.
+**Edit your C-more project as text.** Pull the tags, messages and alarms out of the project that you have open, change them in any editor or with an AI agent, and push them back.
 
-pycmore works on the C-more panel. [ClickNick](https://pyrung.com/clicknick/) and [pyrung](https://pyrung.com/pyrung/) work on the CLICK PLC's program. ClickNick adds tools to the CLICK software, and pyrung lets you write the ladder logic in Python. pycmore adds the tags that you choose from that program to the panel's project. [CLICK nicknames](guides/nicknames.md) shows how.
+It can also bring your CLICK nicknames over as tags, and save a picture of every screen. From Python, it reads and writes the files that C-more imports and exports.
 
-pycmore is a separate project. AutomationDirect did not make it and does not support it.
+You stay in charge: pycmore never saves your project. You check the changes in C-more, and save when you're happy.
 
-## Is it for you?
-
-| You want to | What you need |
-|---|---|
-| Use the `pycmore` command on a project that is open in C-more | Windows, Python 3.11 or later, and C-more Programming Software 9.03. pycmore refuses any other C-more version. |
-| Write PLC tags with the command | A CLICK PLC. The command refuses to add or change a tag of any other PLC. |
-| Add CLICK nicknames as C-more tags | The `click` extra: `uv tool install "pycmore[click]"` |
-| Read and write C-more's import and export files from Python | Python 3.11 or later, on any system. C-more does not have to run. |
-
-pycmore cannot open a `.cmpv` project file, and it cannot add or change the objects on a screen. [Known limits](limits.md) lists the rest.
+pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clicknick/), which adds tools to the CLICK software, and [pyrung](https://pyrung.com/pyrung/), which lets you write and test ladder logic in Python. [CLICK nicknames](guides/nicknames.md) shows how to add the tags of your PLC to the panel.
 
 ## Start here
 
-The [quickstart](getting-started/quickstart.md) adds a tag and an alarm to an open project.
+The [quickstart](getting-started/quickstart.md) adds a tag and an alarm to an open project. You need C-more Programming Software 9.03 on Windows.
 
 ## Guides
 
@@ -32,12 +23,14 @@ The [quickstart](getting-started/quickstart.md) adds a tag and an alarm to an op
 
 ## Reference
 
-- [Known limits](limits.md): what pycmore does not do, problems in C-more 9.03, and what nobody has tested.
 - [File formats](formats/index.md): the columns and limits of each C-more file.
 - [API reference](reference/index.md): every public function and class.
+- [Known limits](limits.md): what pycmore does not do, and how to undo a push.
 
 ## API stability
 
 In 0.1, only the names in `pycmore.__all__` are stable. If a release renames or removes one, the [changelog](https://github.com/ssweber/pycmore/blob/main/CHANGELOG.md) lists it under Breaking changes.
 
 The keys of the `--json` output, the error codes and the files of the workspace may still change in any release.
+
+pycmore is an independent project, not affiliated with or endorsed by AutomationDirect.

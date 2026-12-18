@@ -1,6 +1,6 @@
 # Quickstart
 
-Add a tag and an alarm to a project that is open in C-more. You need Windows and C-more Programming Software 9.03. Use a copy of a project the first time.
+Add a tag and an alarm to a project that is open in C-more. You need C-more Programming Software 9.03 on Windows. Try it on a copy of a project first.
 
 ## Install
 
@@ -30,8 +30,6 @@ Valve Open	Discrete	C3
 ```
 
 Only `push` changes the project. If pycmore cannot find the project, the message says why. `pycmore status` shows which C-more and which project pycmore found.
-
-pycmore has no undo. Before you go on, save the project in C-more and copy its `.cmpv` file in File Explorer. [Undo a push](../limits.md#undo-a-push) says how to go back.
 
 ## Pull the project into a folder
 
@@ -107,9 +105,9 @@ Save the project in C-more to keep the changes.
 
 You see C-more's Tag Name Database open and close. pycmore does that so that C-more asks you to save the project.
 
-Check the new tag and the new event in C-more, then save the project there. pycmore never saves it. C-more may save a pushed change before you do: see [C-more may save by itself](../limits.md#c-more-may-save-by-itself).
+Check the new tag and the new event in C-more, then save the project there. Changed your mind? See [Undo a push](../limits.md#undo-a-push).
 
-`push` never deletes a record. To delete or rename one, do it in C-more, then run `pull` again.
+Removing a line from a file deletes nothing in the project. To delete a record or rename a tag, do it in C-more, then run `pull` again.
 
 ## Next steps
 
