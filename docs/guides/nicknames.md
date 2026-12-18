@@ -44,7 +44,7 @@ Then save the project in C-more.
 
 ## Choose the nicknames
 
-The command uses every row that has a nickname. To choose the tags, choose the rows that you export. ClickNick's Address Editor can export only the rows that its filter shows.
+The command uses every row that has a nickname. To choose the tags, choose the rows that you export. In ClickNick, you can export just [the tags that you marked as public](#put-only-the-public-tags-on-the-panel), or just the rows that a filter shows.
 
 A full export of CLICK also holds CLICK's own system nicknames, such as `_Always_ON` at SC1. The command leaves them out and prints one line with their number.
 
@@ -54,13 +54,17 @@ The command uses the CLICK device that the workspace's tags use. If they use non
 
 In [pyrung](https://pyrung.com/pyrung/), you can mark a tag as public. The mark is in the comment of the tag's CLICK address, for example `[public] Run lamp` or `[readonly, public] Tank level`. You can write the same mark in an address comment yourself. Then give `add-nicknames` a CSV with only those tags.
 
-By hand, in [ClickNick](https://pyrung.com/clicknick/)'s Address Editor:
+With the CLICK project open in [ClickNick](https://pyrung.com/clicknick/), run:
 
-1. Turn on Filter and type `public`.
-2. Look at the rows that are left. The filter also finds "public" in a nickname or in other text of a comment.
-3. Choose File, Export to CSV, and turn on "Export only visible rows". ClickNick then exports the rows of the current tab only. Save the file as `public.csv`.
+```bash
+clicknick-cli tag export --file public.csv --flag public
+```
 
-By script, with pyrung installed (`pip install pyrung pyclickplc`):
+This command needs a ClickNick version newer than 0.30.0. The file also holds the edits in ClickNick that CLICK does not have yet.
+
+In an older ClickNick, turn on Filter in the Address Editor and type `public`. Check the rows that are left, because the filter also finds "public" in a nickname or in other comment text. Then choose File, Export to CSV, turn on "Export only visible rows", and save the file as `public.csv`. ClickNick exports the rows of the current tab only.
+
+Without ClickNick, use a script. It needs pyrung (`pip install pyrung pyclickplc`):
 
 ```python
 import pyclickplc
