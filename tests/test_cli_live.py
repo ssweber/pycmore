@@ -228,7 +228,7 @@ def test_push_matches_cmores_import_and_screenshot_is_not_blank(tmp_path: Path) 
         merge(workspace / "events.json", format_events_json(CANDIDATE_EVENTS), "events")
         code, listed = cli(desktop, "list", "events", "--pid", str(pid))
         assert code == 0, listed
-        assert listed["not_shown"] == {"4": "it has an action other than one Alarm"}
+        assert listed["not_shown"] == {"4": "its actions are Alarm and Sound, not one Alarm"}
 
         code, diff = cli(desktop, "diff", str(workspace), "--pid", str(pid))
         assert code == 0, diff
@@ -259,6 +259,8 @@ def test_push_matches_cmores_import_and_screenshot_is_not_blank(tmp_path: Path) 
         code, shot = cli(desktop, "screenshot", str(out / "screen.png"), "--pid", str(pid))
         assert code == 0, shot
         assert shot["blank"] is False
+        # fixture.cmpv is a CM5-T7W project.
+        assert (shot["width"], shot["height"], shot["cropped"]) == (800, 480, True)
         assert len(png_pixels(out / "screen.png")) > 1
 
         for kind in EXPORTS:
