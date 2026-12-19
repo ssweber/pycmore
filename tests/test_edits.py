@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.cli import EXIT_OK, EXIT_PARTIAL, EXIT_REFUSED, Env, main
+from pycmore.cli import EXIT_DATABASE, EXIT_OK, EXIT_PARTIAL, EXIT_REFUSED, Env, main
 from pycmore.live import _edits
 from pycmore.live import _workspace as workspace
 from pycmore.messages import Message
@@ -545,6 +545,86 @@ def test_no_order_of_steps_loses_a_record_of_the_workspace(
         work |= held(run.workspace)
         saved = held(run.workspace).union(*(held(b.folder) for b in _edits.backups(run.workspace)))
         assert work <= saved, (steps, work - saved)
+
+
+@pytest.mark.parametrize("answer", ["push", "push with a lost answer"])
+@pytest.mark.parametrize(
+    "pulled",
+    [
+        "nothing",
+        "the project",
+        "other rows, same name",
+        "other rows, other name",
+        "same rows, other name",
+        "a change that is taken back",
+    ],
+)
+def test_push_accepts_only_the_state_that_the_files_come_from(
+    run: Edits, answer: str, pulled: str
+) -> None:
+    """Push, pull one state into the same folder, go back to the project, and undo. Then `push`
+    must accept the workspace if, and only if, C-more shows the state that the files come from."""
+
+    def state() -> tuple[str, dict[str, Any]]:
+        tables = copy.deepcopy(run.db.tables)
+        for row in tables["Tag"]:
+            del row["Ref"]
+        return run.system.main.title, tables
+
+    def accepts() -> bool:
+        return run("push", run.ws, "--dry-run")[0] == EXIT_OK
+
+    before_push = copy.deepcopy(run.db.tables)
+    source = state()
+    run.edit(tags=[named("T1")], messages=[Message(9, ("Edited",))])
+    run.db.lost_answer = answer != "push"
+    code = run("push", run.ws)[0]
+    run.db.lost_answer = False
+    if code == EXIT_OK:
+        source = state()
+    run.tick()
+    if pulled != "nothing":
+        main, tables = run.system.main, run.db.tables
+        run.db.tables = copy.deepcopy(before_push if "other rows" in pulled else tables)
+        if "other rows" in pulled:
+            run.db.tables["Message"][0]["String1"] = "of another project"
+        if "change" in pulled:
+            run.db.tables["Message"][1]["TextSize"] = 98
+        if "other name" in pulled:
+            title = "C-more HMI (Ver9.03) - [other.cmpv - #1 S]"
+            run.system.main = replace(main, title=title)
+        assert run("pull", run.ws, "--force")[0] == EXIT_OK
+        source = state()
+        run.system.main, run.db.tables = main, tables
+    accepted = accepts()
+    assert accepted == (source == state())
+    assert run("undo", run.ws)[0] == EXIT_OK
+    if accepted:
+        # The files now hold edits of the state that the undo left.
+        source = state()
+    assert accepts() == (source == state())
+
+
+def test_push_does_not_take_a_change_in_cmore_for_its_own(run: Edits) -> None:
+    run.edit(messages=[Message(9, ("Edited",))])
+    run.system.on_ok = lambda: run.db.tables["Message"][0].update(String1="typed in C-more")
+    assert run("push", run.ws)[0] == EXIT_OK
+    run.system.on_ok = None
+    run.edit(messages=[Message(9, ("Edited again",))])
+    code, result = run("push", run.ws)
+    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "changed_since_pull")
+
+
+def test_a_refused_undo_keeps_the_snapshot_that_another_pull_wrote(run: Edits) -> None:
+    run.edit(messages=[Message(9, ("Edited",))])
+    assert run("push", run.ws)[0] == EXIT_OK
+    run.tick()
+    base = run.workspace / ".pycmore" / "base.json"
+    of_another_pull = base.read_bytes().replace(b"plant.cmpv", b"other.cmpv")
+    run.db.before_write = lambda: base.write_bytes(of_another_pull)
+    run.db.fail_write = "Jet refused it"
+    assert run("undo", run.ws)[0] == EXIT_DATABASE
+    assert base.read_bytes() == of_another_pull
 
 
 # ---------------------------------------------------------------------------- restore

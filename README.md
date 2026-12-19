@@ -57,7 +57,7 @@ C-more's Tag Name Database opened and closed with OK.
 Save the project in C-more to keep the changes.
 ```
 
-Look it over in C-more, then save there. Changed your mind? See [Undo a push](https://pyrung.com/pycmore/limits/#undo-a-push). The [quickstart](https://pyrung.com/pycmore/getting-started/quickstart/) adds an alarm too.
+Look it over in C-more, then save there. Changed your mind? `pycmore undo plant` takes the push back out. The [quickstart](https://pyrung.com/pycmore/getting-started/quickstart/) adds an alarm too.
 
 ## From Python
 

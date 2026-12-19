@@ -8,7 +8,9 @@ object instead of text. The exit codes are:
 - 2: The command line is not valid.
 - 3: pycmore found no single C-more 9.03 with a project open, C-more is busy, or `screenshot`
   could not show a screen or could not put C-more back as it was. `screenshot` also exits with
-  3 if you stop it with Ctrl+C.
+  3 if you stop it with Ctrl+C. `undo` exits with 3 if C-more could not count the uses of the
+  tags, before it wrote anything. `push` and `undo` exit with 3 if you stop them with Ctrl+C
+  before the write.
 - 4: pycmore wrote to the project, or cannot tell whether it did, and a step failed. The
   output says which step, and names the backup.
 - 5: pycmore could not read the database, or the database refused the write and rolled it
@@ -18,6 +20,7 @@ object instead of text. The exit codes are:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import json
 import os
@@ -37,6 +40,7 @@ if TYPE_CHECKING:
     from .live._jet import JetDatabase
     from .live._project import Change, Plan, Project
     from .live._screens import ScreenTimes
+    from .live._undo import State, Undo, UndoError
     from .live._win32 import System
 
 EXIT_OK = 0
@@ -48,6 +52,11 @@ EXIT_DATABASE = 5
 
 KIND_NAMES = {"tags": "tag", "messages": "message", "events": "event"}
 SAVE_REMINDER = "Save the project in C-more to keep the changes."
+ASK_TO_SAVE = (
+    "C-more may not ask you to save this change when you close the project. To make it ask, open "
+    "the Tag Name Database and close it with OK."
+)
+UNDO_GUIDE = "https://pyrung.com/pycmore/limits/#undo-a-push"
 
 
 class Failure(Exception):
@@ -199,7 +208,7 @@ def _change_lines(changes: Sequence[Change]) -> list[str]:
 
     lines = []
     for change in changes:
-        mark = "+" if change.action == "add" else "~"
+        mark = {"add": "+", "remove": "-"}.get(change.action, "~")
         lines.append(f"  {mark} {KIND_NAMES[change.kind]} {change.key}")
         for name, old, new in listed_fields(change):
             lines.append(
@@ -650,7 +659,9 @@ def _backup_folder(args: argparse.Namespace) -> Path:
 
 def _backup_path(env: Env, args: argparse.Namespace, target: Target) -> Path:
     stamp = env.now().strftime("%Y%m%d-%H%M%S")
-    return _backup_folder(args) / f"{Path(target.project or 'project').stem}-EA_-{stamp}.mdb"
+    stem = Path(target.project or "project").stem
+    suffix = "-before-undo" if args.command == "undo" else ""
+    return _backup_folder(args) / f"{stem}-EA_-{stamp}{suffix}.mdb"
 
 
 def _long_paths() -> bool:
@@ -698,7 +709,7 @@ def _backup(env: Env, args: argparse.Namespace, target: Target) -> Path:
             EXIT_REFUSED,
             "backup_exists",
             f"The backup {path} exists already, so pycmore wrote nothing. Wait a second, then "
-            "push again.",
+            f"run {args.command} again.",
         )
     if args.dry_run:
         with target.database.open("rb"):
@@ -708,73 +719,40 @@ def _backup(env: Env, args: argparse.Namespace, target: Target) -> Path:
     return path
 
 
-def cmd_push(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
-    from .live._jet import JetError
-
-    target, project, result, changed = _prepare(env, args, idle=True)
-    data: dict[str, Any] = {
-        "target": _target_json(target),
-        "counts": _counts(result),
-        "changes": _changes_json(result.changes),
-        "not_deleted": result.not_deleted,
-        "written": False,
-    }
-    if changed:
-        raise _changed_since_pull(args, changed, data)
-    if not result.changes:
-        return data, ["Nothing to push: the project holds every record of the workspace."]
+def _backup_or_refuse(
+    env: Env, args: argparse.Namespace, target: Target, data: dict[str, Any]
+) -> Path:
+    """Make the backup, and refuse if that fails."""
     try:
-        backup = _backup(env, args, target)
+        return _backup(env, args, target)
     except OSError as err:
         raise Failure(
             EXIT_REFUSED,
             "backup",
             f"pycmore could not back up {target.database}: {err}. It wrote nothing. Check "
-            "the backup folder, then push again.",
+            f"the backup folder, then run {args.command} again.",
             data=data,
         ) from err
-    # C-more may have opened a dialog during the read and the backup.
-    _require_idle(env, target)
-    if args.dry_run:
-        return data, [*_plan_text(result), "This was a dry run, so pycmore wrote nothing."]
-    data["backup"] = str(backup)
-    database = env.open_database(target.database)
+
+
+def _finish(
+    done: str, backup: Path, data: dict[str, Any], steps: Callable[[], list[str]]
+) -> list[str]:
+    """Run the *steps* after a committed write, and turn any error of them into exit 4.
+
+    *done* says what the write did, for the message. The message also says how to make C-more
+    ask to save, or that the user has to save.
+    """
     try:
-        # The guards run the queries of the read in the write's transaction. The write
-        # rolls back if any rows changed since the read.
-        database.write(result.statements, project.guards)
-    except JetError as err:
-        if err.code == "guard":
-            raise _changed_since_pull(args, [], data) from err
-        if err.nothing_written:
-            raise Failure(
-                EXIT_DATABASE,
-                "write_failed",
-                f"The database refused the write and rolled it back, so pycmore wrote "
-                f"nothing: {err}",
-                data=data,
-            ) from err
-        data["written"] = None
-        raise Failure(
-            EXIT_PARTIAL,
-            "write_unknown",
-            f"pycmore cannot tell whether the write reached the database: {err} Run pycmore "
-            f"diff {args.dir} to see what the project holds. The backup of EA_.mdb from "
-            f"before the write is {backup}.",
-            data=data,
-        ) from err
-    data["written"] = True
-    try:
-        lines = _written_text(target, project, result)
-        lines += _after_write(env, args, target, result, data, backup)
+        return steps()
     except Failure as failure:
         if failure.exit_code == EXIT_PARTIAL:
             raise
         raise Failure(
             EXIT_PARTIAL,
             failure.code,
-            f"pycmore wrote the records, but a later step failed: {failure.message} The "
-            f"backup of EA_.mdb from before the write is {backup}.",
+            f"{done}, but a later step failed: {failure.message} The "
+            f"backup of EA_.mdb from before the write is {backup}. {_save_hint(data)}",
             failure.details,
             data,
         ) from failure
@@ -782,11 +760,134 @@ def cmd_push(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
         raise Failure(
             EXIT_PARTIAL,
             "after_write",
-            f"pycmore wrote the records, but a later step failed: {type(err).__name__}: "
-            f"{err}. The backup of EA_.mdb from before the write is {backup}.",
+            f"{done}, but a later step failed: {type(err).__name__}: "
+            f"{err}. The backup of EA_.mdb from before the write is {backup}. {_save_hint(data)}",
             data=data,
         ) from err
-    return data, lines
+
+
+def _save_hint(data: dict[str, Any]) -> str:
+    """Return what the user must do to keep a write. `_mark_changed` sets "tag_name_database"
+    when C-more knows of the change."""
+    return SAVE_REMINDER if "tag_name_database" in data else ASK_TO_SAVE
+
+
+def _interrupted(args: argparse.Namespace, data: dict[str, Any], err: KeyboardInterrupt) -> Failure:
+    """Return the result of a `push` or an `undo` that the user stopped with Ctrl+C.
+
+    `written` in *data* says how far it got, as in the JSON output. The notes of *err* become
+    the details.
+    """
+    if data["written"] is False:
+        text = f"You stopped pycmore {args.command} with Ctrl+C. It wrote nothing to the project."
+        if args.command == "undo":
+            text += " If C-more shows its Tag Name Database, close it."
+        return Failure(EXIT_CMORE, "interrupted", text, data=data)
+    if data["written"]:
+        state = "after it wrote to the project"
+    else:
+        state = "during the write, so it cannot tell whether the write reached the project"
+    return Failure(
+        EXIT_PARTIAL,
+        "interrupted",
+        f"You stopped pycmore {args.command} with Ctrl+C {state}. {_save_hint(data)} Run pycmore "
+        f"diff {args.dir} to see what the project holds. The backup of EA_.mdb from before "
+        f"the write is {data['backup']}.",
+        getattr(err, "__notes__", []),
+        data,
+    )
+
+
+def cmd_push(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    data: dict[str, Any] = {"written": False}
+    try:
+        return data, _push(env, args, data)
+    except KeyboardInterrupt as err:
+        raise _interrupted(args, data, err) from err
+
+
+def _push(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]:
+    """Run `push`, put the JSON output into *data* and return the lines of text.
+
+    `data["written"]` is None from just before the write until its result is known.
+    """
+    from .live._jet import JetError
+    from .live._undo import RECORD_FILE, save_record
+
+    target, project, result, changed = _prepare(env, args, idle=True)
+    data.update(
+        target=_target_json(target),
+        counts=_counts(result),
+        changes=_changes_json(result.changes),
+        not_deleted=result.not_deleted,
+    )
+    if changed:
+        raise _changed_since_pull(args, changed, data)
+    if not result.changes:
+        return ["Nothing to push: the project holds every record of the workspace."]
+    backup = _backup_or_refuse(env, args, target, data)
+    # C-more may have opened a dialog during the read and the backup.
+    _require_idle(env, target)
+    if args.dry_run:
+        return [*_plan_text(result), "This was a dry run, so pycmore wrote nothing."]
+    data["backup"] = str(backup)
+    folder = Path(args.dir)
+    try:
+        forget = save_record(
+            folder,
+            target.project or "",
+            env.now().isoformat(sep=" ", timespec="seconds"),
+            backup,
+            result.rows,
+        )
+    except OSError as err:
+        raise Failure(
+            EXIT_REFUSED,
+            "record",
+            f"pycmore could not write {folder / RECORD_FILE}, which undo needs: {err}. It wrote "
+            "nothing to the project. Check that the folder can be written, then push again.",
+            data=data,
+        ) from err
+    database = env.open_database(target.database)
+    statements = result.statements
+    data["written"] = None
+    try:
+        # The guards run the queries of the read in the write's transaction. The write
+        # rolls back if any rows changed since the read.
+        database.write(statements, project.guards)
+    except Exception as err:
+        if isinstance(err, JetError) and err.nothing_written:
+            data["written"] = False
+            # If this fails, undo finds that the project holds nothing of this push.
+            with contextlib.suppress(OSError):
+                forget()
+            if err.code == "guard":
+                raise _changed_since_pull(args, [], data) from err
+            raise Failure(
+                EXIT_DATABASE,
+                "write_failed",
+                f"The database refused the write and rolled it back, so pycmore wrote "
+                f"nothing: {err}",
+                data=data,
+            ) from err
+        raise Failure(
+            EXIT_PARTIAL,
+            "write_unknown",
+            f"pycmore cannot tell whether the write reached the database: {err} Run pycmore "
+            f"diff {args.dir} to see what the project holds. If it holds the records: "
+            f"{ASK_TO_SAVE} The backup of EA_.mdb from before the write is {backup}.",
+            data=data,
+        ) from err
+    data["written"] = True
+    return _finish(
+        "pycmore wrote the records",
+        backup,
+        data,
+        lambda: [
+            *_written_text(target, project, result),
+            *_after_write(env, args, target, result, data, backup),
+        ],
+    )
 
 
 def _changed_since_pull(
@@ -811,11 +912,10 @@ def _after_write(
     data: dict[str, Any],
     backup: Path,
 ) -> list[str]:
-    """Check the write, refresh the snapshot and make C-more see the change.
+    """Check the write, make C-more see the change and refresh the snapshot.
 
-    Any error here comes after a committed write. `cmd_push` turns it into exit 4.
+    Any error here comes after a committed write. `_finish` turns it into exit 4.
     """
-    from .live._cmore import StepError, mark_changed
     from .live._project import read_back
     from .live._workspace import file_hashes, write_base
 
@@ -826,34 +926,303 @@ def _after_write(
             EXIT_PARTIAL,
             "read_back",
             f"pycmore wrote the records, but the database does not hold all of them. The "
-            f"backup of EA_.mdb from before the write is {backup}.",
+            f"backup of EA_.mdb from before the write is {backup}. {ASK_TO_SAVE}",
             problems,
             data,
         )
-    # The snapshot follows the write, so that a failed step below does not make the next
-    # push refuse.
     folder = Path(args.dir)
-    write_base(folder, target.project or "", after, file_hashes(folder))
-    try:
-        step = mark_changed(env.get_system(), target, env.step_times)
-    except StepError as err:
-        raise Failure(
-            EXIT_PARTIAL,
-            "tag_name_database",
-            f"pycmore wrote the records, but {err} C-more will not ask to save the project "
-            "until you open the Tag Name Database and close it with OK.",
-            err.windows,
-            data,
-        ) from err
-    data["tag_name_database"] = {"dialog": step.dialog, "seconds": step.seconds}
+
+    def refresh(project: Project) -> None:
+        write_base(folder, target.project or "", project, file_hashes(folder))
+
+    _mark_changed(env, target, data, "pycmore wrote the records", lambda: refresh(after))
     final = _read(env, target)
-    write_base(folder, target.project or "", final, file_hashes(folder))
+    if final.hashes == after.hashes:
+        # C-more's new counts change which tags the snapshot lists as used. Any other change is
+        # not pycmore's: the snapshot leaves it out, so `diff` shows it and `push` refuses.
+        refresh(final)
     data["reminder"] = SAVE_REMINDER
     return [
         f"Backup of EA_.mdb: {backup}",
         "C-more's Tag Name Database opened and closed with OK.",
         SAVE_REMINDER,
     ]
+
+
+def _mark_changed(
+    env: Env, target: Target, data: dict[str, Any], done: str, files: Callable[[], None]
+) -> None:
+    """Open C-more's Tag Name Database after a write and close it with OK. Then run *files*.
+
+    *files* writes files of the workspace. It runs also if the step in C-more fails or the user
+    presses Ctrl+C, so that the next command knows of the write. It runs second, so that its own
+    failure cannot keep C-more from asking to save.
+    """
+    from .live._cmore import StepError, mark_changed
+
+    def files_failed() -> list[str]:
+        """Run *files* and return a line about its error, if it fails."""
+        try:
+            files()
+        except Exception as err:
+            return [f"Another step failed too: {type(err).__name__}: {err}"]
+        return []
+
+    try:
+        step = mark_changed(env.get_system(), target, env.step_times)
+    except KeyboardInterrupt as err:
+        for line in files_failed():
+            err.add_note(line)
+        raise
+    except Exception as err:
+        details = [*(err.windows if isinstance(err, StepError) else []), *files_failed()]
+        raise Failure(
+            EXIT_PARTIAL,
+            "tag_name_database",
+            f"{done}, but the last step in C-more failed: {err} {ASK_TO_SAVE}",
+            details,
+            data,
+        ) from err
+    data["tag_name_database"] = {"dialog": step.dialog, "seconds": step.seconds}
+    files()
+
+
+def _undo_refusal(err: UndoError, data: dict[str, Any] | None = None) -> Failure:
+    return Failure(
+        EXIT_REFUSED,
+        err.code,
+        f"pycmore did not undo the push, and changed no record. {err} To go back by hand, see "
+        f"{UNDO_GUIDE}.",
+        err.details,
+        data,
+    )
+
+
+def _undo_counts(changes: Sequence[Change]) -> dict[str, dict[str, int]]:
+    return {
+        kind: {
+            action: sum((c.kind, c.action) == (kind, action) for c in changes)
+            for action in ("remove", "revert")
+        }
+        for kind in KIND_NAMES
+    }
+
+
+def _undo_text(pushed_at: str, target: Target, undo: Undo, *, dry_run: bool) -> list[str]:
+    """Return what an undo does, or with *dry_run* what it would do."""
+    parts = [
+        f"{_count(number, kind)} {verb}"
+        for kind, count in _undo_counts(undo.changes).items()
+        for verb, number in (("removed", count["remove"]), ("put back", count["revert"]))
+        if number
+    ]
+    first = "Would undo" if dry_run else "Undid"
+    return [
+        f"{first} the push of {pushed_at} to {target.project}: {', '.join(parts)}.",
+        *_change_lines(undo.changes),
+        *undo.warnings,
+    ]
+
+
+def cmd_undo(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    data: dict[str, Any] = {"written": False}
+    try:
+        return data, _undo(env, args, data)
+    except KeyboardInterrupt as err:
+        raise _interrupted(args, data, err) from err
+
+
+def _undo(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]:
+    """Run `undo`, put the JSON output into *data* and return the lines of text.
+
+    `data["written"]` is None from just before the write until its result is known.
+    """
+    from .live._cmore import StepError, mark_changed
+    from .live._jet import JetError
+    from .live._undo import (
+        UndoError,
+        check_uses,
+        count_files_as_edited,
+        delete_record,
+        differences,
+        prove,
+        read_backup,
+        read_record,
+        read_state,
+    )
+    from .live._workspace import base_matches, pulled_hashes, write_base
+
+    folder = Path(args.dir)
+    try:
+        record = read_record(folder)
+    except UndoError as err:
+        raise _undo_refusal(err) from err
+    target = _target(env, args)
+    data["target"] = _target_json(target)
+    if target.project != record.project:
+        raise _undo_refusal(
+            UndoError(
+                "other_project",
+                f"The last push from {folder} went to {record.project}, but C-more has "
+                f"{target.project} open. If that is another project, open {record.project} and "
+                "run undo again. If you saved the project under a new name, save it as "
+                f"{record.project} in another folder and run undo again.",
+            ),
+            data,
+        )
+    _require_idle(env, target)
+    database = env.open_database(target.database)
+
+    def proved(*, counted: bool) -> tuple[State, Undo]:
+        """Read the open project, and prove that the undo takes back exactly the push."""
+        now = read_state(database)
+        undo = prove(record, before, now)
+        data["counts"] = _undo_counts(undo.changes)
+        data["changes"] = _changes_json(undo.changes)
+        data["warnings"] = undo.warnings
+        check_uses(undo.tags, counted=counted)
+        return now, undo
+
+    try:
+        before = read_backup(record, env.open_database)
+        now, undo = proved(counted=False)
+        backup = _backup_or_refuse(env, args, target, data)
+        # C-more may have opened a dialog during the read and the backup.
+        _require_idle(env, target)
+        if args.dry_run:
+            lines = _undo_text(record.pushed_at, target, undo, dry_run=True)
+            if undo.tags:
+                lines.append(
+                    "Before it writes, undo has C-more count again how often the project uses "
+                    "the tags. It still refuses if the count is too high."
+                )
+            return [*lines, "This was a dry run, so pycmore wrote nothing."]
+        data["backup"] = str(backup)
+        if undo.tags:
+            # OK makes C-more count the uses of each tag again.
+            try:
+                mark_changed(env.get_system(), target, env.step_times)
+            except StepError as err:
+                raise Failure(
+                    EXIT_CMORE,
+                    "tag_name_database",
+                    "pycmore did not undo the push, and changed no record. C-more has to count "
+                    f"first how often the project uses the tags. {err} Close what is open in "
+                    "C-more, then run undo again.",
+                    err.windows,
+                    data,
+                ) from err
+            now, undo = proved(counted=True)
+    except UndoError as err:
+        raise _undo_refusal(err, data) from err
+    except (JetError, OSError) as err:
+        raise Failure(
+            EXIT_DATABASE,
+            "database",
+            f"pycmore could not read {target.database} or the backup {record.backup}: {err}. It "
+            "changed no record.",
+            data=data,
+        ) from err
+    try:
+        # A snapshot of another project or another state stays as it is, so that push still
+        # refuses. Else the snapshot never takes the edits in the workspace files for pushed
+        # ones from here on, also if pycmore is stopped after the write.
+        known = base_matches(folder, target.project, now.project)
+        put_back = count_files_as_edited(folder, before.project) if known else lambda: None
+    except OSError as err:
+        raise Failure(
+            EXIT_REFUSED,
+            "file",
+            f"pycmore could not write to the workspace {folder}: {err}. It did not undo the push. "
+            "Check that the folder can be written, then run undo again.",
+            data=data,
+        ) from err
+    try:
+        _require_idle(env, target)
+        data["written"] = None
+        # The guards read every table again in the write's transaction, with `Tag.Ref`.
+        database.write(undo.statements, now.guards)
+    except (Failure, KeyboardInterrupt):
+        if data["written"] is False:
+            with contextlib.suppress(OSError):
+                put_back()
+        raise
+    except Exception as err:
+        if isinstance(err, JetError) and err.nothing_written:
+            data["written"] = False
+            with contextlib.suppress(OSError):
+                put_back()
+            if err.code == "guard":
+                raise _undo_refusal(
+                    UndoError("changed_since_push", "The project changed while pycmore read it."),
+                    data,
+                ) from err
+            raise Failure(
+                EXIT_DATABASE,
+                "write_failed",
+                "The database refused the write and rolled it back, so the push is still in the "
+                f"project: {err}",
+                data=data,
+            ) from err
+        raise Failure(
+            EXIT_PARTIAL,
+            "write_unknown",
+            f"pycmore cannot tell whether the undo reached the database: {err} Run pycmore undo "
+            f"{args.dir} again. It undoes the push if the project still holds it, and refuses if "
+            f"the push is gone. If it is gone: {ASK_TO_SAVE} The backup of EA_.mdb from before the "
+            f"write is {backup}.",
+            data=data,
+        ) from err
+    data["written"] = True
+
+    def steps() -> list[str]:
+        after = read_state(database)
+        if wrong := differences(before.rows, after.rows):
+            raise Failure(
+                EXIT_PARTIAL,
+                "read_back",
+                "pycmore undid the push, but the project is not as it was before the push. The "
+                f"backup of EA_.mdb from before the undo is {backup}. {ASK_TO_SAVE} The list below "
+                "names the records that differ.",
+                wrong,
+                data,
+            )
+
+        def files(old: Project, new: Project) -> None:
+            """Change the snapshot from *old* to *new*, if it matched before the undo and
+            matches *old* now."""
+            if known and base_matches(folder, target.project, old):
+                write_base(folder, target.project or "", new, pulled_hashes(new))
+
+        def first_files() -> None:
+            files(now.project, after.project)
+            delete_record(folder)
+
+        _mark_changed(env, target, data, "pycmore undid the push", first_files)
+        final = _read(env, target)
+        if final.hashes == after.project.hashes:
+            # C-more's new counts change which tags the snapshot lists as used.
+            files(after.project, final)
+        data["reminder"] = SAVE_REMINDER
+        if known:
+            about_files = (
+                f"The files in {folder} keep your edits. Run pycmore diff {folder} to see what a "
+                "push would write again."
+            )
+        else:
+            about_files = (
+                f"pycmore has no record that the files in {folder} belong to the project as it "
+                f"was before the undo, so run pycmore diff {folder} before you push."
+            )
+        return [
+            *_undo_text(record.pushed_at, target, undo, dry_run=False),
+            f"Backup of EA_.mdb from before the undo: {backup}",
+            "C-more's Tag Name Database opened and closed with OK.",
+            about_files,
+            SAVE_REMINDER,
+        ]
+
+    return _finish("pycmore undid the push", backup, data, steps)
 
 
 def cmd_add_nicknames(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
@@ -966,7 +1335,9 @@ def _parser() -> argparse.ArgumentParser:
         help="replace files that hold edits, which restore can put back",
     )
     p = commands.add_parser(
-        "restore", parents=[common], help="put back workspace files that pull or restore replaced"
+        "restore",
+        parents=[common],
+        help="put back workspace files that pull or restore replaced, not the project",
     )
     p.add_argument("dir")
     p.add_argument(
@@ -982,6 +1353,20 @@ def _parser() -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         help="check the push and show the changes, but write nothing",
+    )
+    p.add_argument(
+        "--backup-dir", help="folder for the backup of EA_.mdb (default: DIR/.pycmore/backups)"
+    )
+    p = commands.add_parser(
+        "undo",
+        parents=[common],
+        help="take the last push back out of the project, not out of the workspace files",
+    )
+    p.add_argument("dir")
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="check the undo and show the changes, but write nothing",
     )
     p.add_argument(
         "--backup-dir", help="folder for the backup of EA_.mdb (default: DIR/.pycmore/backups)"
@@ -1007,6 +1392,7 @@ COMMANDS = {
     "restore": cmd_restore,
     "diff": cmd_diff,
     "push": cmd_push,
+    "undo": cmd_undo,
     "add-nicknames": cmd_add_nicknames,
 }
 
@@ -1032,7 +1418,7 @@ def main(argv: Sequence[str] | None = None, env: Env | None = None) -> int:
             **failure.data,
         }
         lines = [failure.message] + [f"  {d}" for d in failure.details]
-    if args.command == "push":
+    if args.command in ("push", "undo"):
         # A refusal before the write sets no value.
         result.setdefault("written", False)
     result["exit_code"] = code

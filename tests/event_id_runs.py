@@ -229,7 +229,7 @@ CASES: dict[str, tuple[str, list[Step]]] = {
 
 def _id_tables(db: JetDatabase) -> dict[str, str]:
     """Return the id column of each event table that has one, by table name."""
-    names = sorted(n for n in db.tables() if n.startswith(("AlarmEvent", "AlarmAction")))
+    names = sorted(n for n in db.table_names() if n.startswith(("AlarmEvent", "AlarmAction")))
     results = db.query_many([f"SELECT * FROM [{n}]" for n in names])
     columns = {}
     for name, table in zip(names, results, strict=True):

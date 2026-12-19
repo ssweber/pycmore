@@ -187,6 +187,14 @@ _QUERIES = {
     + ", ".join(f"[{c}]" for c in _TAG_COLUMNS if c != "Ref")
     + " FROM [Tag] ORDER BY [TagID]",
 }
+#: The columns that name one row, for each table that a push writes.
+KEY_COLUMNS = {
+    "Tag": ("TagID",),
+    "Message": ("MsgID",),
+    "Alarm": ("AlarmID",),
+    "AlarmEventTag": ("AlarmID", "EventID"),
+    "AlarmActionAlarm": ("AlarmID", "ActionID"),
+}
 # The queries behind each kind's hash. A push's write runs the same queries as guards.
 _KIND_TABLES = {
     "tags": ("Device", "TagGuard"),
@@ -550,17 +558,50 @@ class Change:
     notes: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class RowWrite:
+    """One row that a push inserts or updates.
+
+    `action` is "insert" or "update". `key` names the row by the `KEY_COLUMNS` of its table, and
+    `values` holds the columns that the push writes. For an insert, they include the key.
+    """
+
+    table: str
+    action: str
+    key: dict[str, Param]
+    values: dict[str, Param]
+
+    def statement(self) -> Statement:
+        """Return the INSERT or the UPDATE of the row."""
+        if self.action == "insert":
+            columns = ", ".join(f"[{c}]" for c in self.values)
+            marks = ", ".join("?" for _ in self.values)
+            sql = f"INSERT INTO [{self.table}] ({columns}) VALUES ({marks})"
+            return Statement(sql, tuple(self.values.values()))
+        sets = ", ".join(f"[{c}] = ?" for c in self.values)
+        keys = " AND ".join(f"[{c}] = ?" for c in self.key)
+        return Statement(
+            f"UPDATE [{self.table}] SET {sets} WHERE {keys}",
+            (*self.values.values(), *self.key.values()),
+        )
+
+
 @dataclass
 class Plan:
-    """The changes that a write makes, and the statements that make them, in order."""
+    """The changes that a write makes, and the rows that it writes, in order."""
 
     changes: list[Change] = field(default_factory=list)
-    statements: list[Statement] = field(default_factory=list)
+    rows: list[RowWrite] = field(default_factory=list)
     unchanged: dict[str, int] = field(default_factory=dict)
     not_deleted: dict[str, list[str]] = field(default_factory=dict)
     tags: dict[str, Tag] = field(default_factory=dict)
     messages: dict[int, Message] = field(default_factory=dict)
     events: dict[int, Event] = field(default_factory=dict)
+
+    @property
+    def statements(self) -> list[Statement]:
+        """The statements that write `rows`."""
+        return [row.statement() for row in self.rows]
 
 
 def _text(value: Any) -> str:
@@ -979,20 +1020,14 @@ def _alarm_params(alarm: AlarmAction, save_to: int) -> dict[str, Param]:
     return params
 
 
-def insert(table: str, params: dict[str, Param]) -> Statement:
-    """Return an INSERT of one row into *table* with the columns and values of *params*."""
-    columns = ", ".join(f"[{c}]" for c in params)
-    marks = ", ".join("?" for _ in params)
-    return Statement(f"INSERT INTO [{table}] ({columns}) VALUES ({marks})", tuple(params.values()))
+def insert(table: str, params: dict[str, Param]) -> RowWrite:
+    """Return the insert of one row into *table* with the columns and values of *params*."""
+    return RowWrite(table, "insert", {c: params[c] for c in KEY_COLUMNS[table]}, params)
 
 
-def update(table: str, params: dict[str, Param], where: dict[str, Param]) -> Statement:
-    """Return an UPDATE of the one row of *table* that *where* names."""
-    sets = ", ".join(f"[{c}] = ?" for c in params)
-    keys = " AND ".join(f"[{c}] = ?" for c in where)
-    return Statement(
-        f"UPDATE [{table}] SET {sets} WHERE {keys}", (*params.values(), *where.values())
-    )
+def update(table: str, params: dict[str, Param], where: dict[str, Param]) -> RowWrite:
+    """Return the update of the one row of *table* that *where* names."""
+    return RowWrite(table, "update", where, params)
 
 
 def plan(
@@ -1005,7 +1040,7 @@ def plan(
 
     A record that the project already holds unchanged is counted in `Plan.unchanged` and
     not written. A record of the project that the input leaves out is listed in
-    `Plan.not_deleted`. pycmore never deletes.
+    `Plan.not_deleted`. A push never deletes.
 
     Raises:
         PlanError: Any record is not valid. The error lists every problem, and nothing may
@@ -1073,11 +1108,11 @@ def plan(
                 "ArrayStart": params["ArrayStart"],
                 "ArrayEnd": params["ArrayEnd"],
             }
-            result.statements.append(insert("Tag", row))
+            result.rows.append(insert("Tag", row))
             result.changes.append(Change("tags", name, "add", field_changes(None, tag)))
         else:
             where = {"TagID": _p("Integer", project.tag_rows[name].tag_id)}
-            result.statements.append(update("Tag", params, where))
+            result.rows.append(update("Tag", params, where))
             result.changes.append(Change("tags", name, "update", field_changes(old, tag)))
 
     for number, message in messages_in.items():
@@ -1090,13 +1125,13 @@ def plan(
             row = {"MsgID": _p("SmallInt", number), **params}
             row["TextFontID"] = _p("SmallInt", 0)
             row["LogWriteTo"] = _p("UnsignedTinyInt", 0)
-            result.statements.append(insert("Message", row))
+            result.rows.append(insert("Message", row))
             result.changes.append(
                 Change("messages", str(number), "add", field_changes(None, message))
             )
         else:
             where = {"MsgID": _p("SmallInt", number)}
-            result.statements.append(update("Message", params, where))
+            result.rows.append(update("Message", params, where))
             result.changes.append(
                 Change("messages", str(number), "update", field_changes(old_message, message))
             )
@@ -1120,7 +1155,7 @@ def plan(
         if old_event is None:
             event_id, action_id = next(event_ids), next(action_ids)
             alarm_id = _p("SmallInt", number)
-            result.statements += [
+            result.rows += [
                 insert(
                     "Alarm",
                     {
@@ -1161,7 +1196,7 @@ def plan(
         else:
             ids = project.event_rows[number]
             alarm_id = _p("SmallInt", number)
-            result.statements += [
+            result.rows += [
                 update(
                     "Alarm",
                     {

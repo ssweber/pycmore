@@ -57,12 +57,19 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 - It refuses if the project changed since the pull. The write's transaction reads the tables again first, and rolls back if any row changed since `push` read them.
 - It checks every record that it adds or changes before it writes. If one of them is not valid, it writes nothing.
 - It copies `EA_.mdb` before the write, to the workspace or to `--backup-dir`. The backup never goes into C-more's working folder.
-- It adds and updates records in one transaction, by key, with the rows that C-more's own import writes. It never deletes.
+- It adds and updates records in one transaction, by key, with the rows that C-more's own import writes. It never deletes. Only `undo` does.
 - It writes only events with a tag trigger and one Alarm action.
 - It reads every changed record back and compares it with the input.
 - Any failure after the write, or a write whose result it cannot tell, ends with exit 4 and names the backup.
 - It sends one `WM_COMMAND`, the Tag Name Database (40396), and presses only the OK button of a dialog that appeared after the command. It checks the button through MSAA first, presses it through MSAA's default action, and never sets the foreground window. Any window that it does not expect stops it.
 - It never saves the project. Sam saves in C-more.
+
+`undo` takes the last push back out of the open project. On 2026-12-18 Sam approved that it deletes records, and that an agent may run it without a confirmation, as with `push`. It keeps these rules:
+
+- It deletes only records that the last push added, and never changes `tags.csv`, `messages.json` or `events.json`.
+- It writes only if the backup of the push plus the rows in `.pycmore/last_push.json` gives every row of every table of the open project. Only `Tag.Ref`, C-more's count of the uses of a tag, may differ. A change on a screen does not count. Otherwise it refuses and changes no record.
+- Before it deletes a tag or changes a data type back, it presses OK in the Tag Name Database, so that C-more counts the uses again. It refuses if the count shows a use besides those of the push.
+- It keeps the other rules of `push`: a backup first, never while C-more is busy, one transaction, a comparison after the write, only the OK button of the Tag Name Database, and never a save.
 
 `pull` and `restore` never destroy a record that only the workspace files hold, also with `--force`. If a record would be lost, or a file cannot be read, they first copy the three files to `.pycmore/edits/<UTC time>`. They keep the last 20 of those copies. They never touch `.pycmore/backups`, the copies of `EA_.mdb`. `restore` does not need C-more.
 

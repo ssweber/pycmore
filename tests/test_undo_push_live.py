@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -76,7 +77,7 @@ def working_database(desktop: cd.Desktop, pid: int) -> Path:
 def read_tables(path: Path) -> Tables:
     """Return every row of every table of the `.mdb` at *path*, one JSON text per row, sorted."""
     database = JetDatabase(path)
-    names = sorted(database.tables())
+    names = sorted(database.table_names())
     results = database.query_many([f"SELECT * FROM [{name}]" for name in names])
     return {
         name: sorted(
@@ -107,6 +108,24 @@ def session(desktop: cd.Desktop, pid: int, out: Path) -> cr.Session:
     s = cr.Session(desktop, pid, out, cr.Settings())
     s.start()
     return s
+
+
+def open_project(s: cr.Session, project: Path) -> None:
+    """Open *project*, and wait until C-more is idle.
+
+    C-more can show a window of its own for a moment after it has opened a project. pycmore
+    refuses while the window is there.
+    """
+    from pycmore.live._cmore import busy_reasons, select_target
+
+    s.open(project)
+    system = live_system(s.desktop)
+    end = time.monotonic() + 30
+    while reasons := on_desktop(
+        s.desktop, lambda: busy_reasons(system, select_target(system, pid=s.pid))
+    ):
+        assert time.monotonic() < end, reasons
+        time.sleep(0.5)
 
 
 def push_candidates(s: cr.Session, workspace: Path) -> Path:
@@ -186,7 +205,7 @@ def before(tmp_path_factory: pytest.TempPathFactory) -> State:
     shutil.copyfile(FIXTURE, project)
     with cd.cmore_session("undo of a push: the project before") as (desktop, pid):
         s = session(desktop, pid, out)
-        s.open(project)
+        open_project(s, project)
         return read_state(s, "before")
 
 
@@ -195,11 +214,11 @@ def test_closing_without_saving_undoes_a_push(tmp_path: Path, before: State) -> 
     shutil.copyfile(FIXTURE, project)
     with cd.cmore_session("undo of a push: close without saving") as (desktop, pid):
         s = session(desktop, pid, tmp_path)
-        s.open(project)
+        open_project(s, project)
         push_candidates(s, tmp_path / "workspace")
         assert close(s), "C-more did not ask to save the pushed changes."
         assert project.read_bytes() == FIXTURE.read_bytes()
-        s.open(project)
+        open_project(s, project)
         assert read_state(s, "reopened") == before
 
 
@@ -208,21 +227,21 @@ def test_a_copy_from_before_the_push_undoes_it_after_a_save(tmp_path: Path, befo
     shutil.copyfile(FIXTURE, project)
     with cd.cmore_session("undo of a push: open a copy") as (desktop, pid):
         s = session(desktop, pid, tmp_path)
-        s.open(project)
+        open_project(s, project)
         # The user copies the file in File Explorer while the project is open.
         shutil.copyfile(project, copy)
         push_candidates(s, tmp_path / "workspace")
         pushed = read_tables(working_database(desktop, pid))
         s.save_as(tmp_path / "saved.cmpv")
         s.close()
-        s.open(tmp_path / "saved.cmpv")
+        open_project(s, tmp_path / "saved.cmpv")
         saved = read_state(s, "saved")
         assert saved.tables == pushed
         # The exports show the push, so a way back that did nothing would fail the tests.
         for kind in ("tags", "messages", "events-simple", "events-all"):
             assert saved.exports[kind] != before.exports[kind], kind
         s.close()
-        s.open(copy)
+        open_project(s, copy)
         assert read_state(s, "copy") == before
 
 
@@ -243,15 +262,15 @@ def test_the_backup_of_the_database_undoes_a_push(tmp_path: Path, before: State)
 
     with cd.cmore_session("undo of a push: put the backup back") as (desktop, pid):
         s = session(desktop, pid, tmp_path)
-        s.open(project)
+        open_project(s, project)
         restore(s, replace_file, push_candidates(s, tmp_path / "workspace_1"), "before_save")
-        s.open(project)
+        open_project(s, project)
         backup = push_candidates(s, tmp_path / "workspace_2")
         pushed = read_tables(working_database(desktop, pid))
         s.save_as(saved)
         restore(s, replace_file, backup, "after_save")
         for name, how in (("reopened_file", replace_file), ("reopened_rows", replace_rows)):
-            s.open(saved)
+            open_project(s, saved)
             assert read_tables(working_database(desktop, pid)) == pushed
             restore(s, how, backup, name)
         assert prompts(s, "save_as") == {"Save As dialog"}
@@ -260,7 +279,7 @@ def test_the_backup_of_the_database_undoes_a_push(tmp_path: Path, before: State)
     with cd.cmore_session("undo of a push: open the restored projects") as (desktop, pid):
         s = session(desktop, pid, tmp_path)
         for name in names:
-            s.open(tmp_path / f"{name}.cmpv")
+            open_project(s, tmp_path / f"{name}.cmpv")
             states[name] = read_state(s, name)
             s.close()
         # C-more showed no message about the restored database.
@@ -289,7 +308,7 @@ def test_cmores_own_import_also_drops_an_unused_sound(tmp_path: Path) -> None:
     messages.write_bytes(format_messages_xls([m for m in CANDIDATE_MESSAGES if m.number == 8]))
     with cd.cmore_session("undo of a push: C-more's own import") as (desktop, pid):
         s = session(desktop, pid, tmp_path)
-        s.open(project)
+        open_project(s, project)
         outcome = cr.import_file(
             s, "import", cr.KINDS["messages"], messages, True, tmp_path / "log.csv"
         )
