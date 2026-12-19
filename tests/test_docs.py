@@ -38,6 +38,7 @@ TRANSCRIPT_PAGES = [
     "README.md",
     "docs/getting-started/quickstart.md",
     "docs/guides/command.md",
+    "docs/guides/command-details.md",
     "docs/guides/nicknames.md",
     "docs/guides/screenshots.md",
 ]

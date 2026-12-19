@@ -317,7 +317,7 @@ def test_plan_refuses_an_added_event_whose_number_is_taken(
     p = project(db)
     with pytest.raises(PlanError, match=problem) as error:
         plan(p, (), (), [alarm_event(n) for n in added])
-    assert "guides/command/#if-an-event-number-is-already-taken" in str(error.value)
+    assert "guides/command-details/#if-an-event-number-is-already-taken" in str(error.value)
     assert "Overwrite replaces all actions of that event" in str(error.value)
     assert len(error.value.problems) == 1
     # An update keeps its ids, so it needs no free number.

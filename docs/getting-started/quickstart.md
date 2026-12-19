@@ -91,7 +91,7 @@ events: 1 to add, 0 to update, 1 unchanged
       actions[0].show_banner: True
 ```
 
-`diff` changes nothing. If it says that pycmore cannot add events yet, see [If an event number is already taken](../guides/command.md#if-an-event-number-is-already-taken).
+`diff` changes nothing. If it says that pycmore cannot add events yet, see [If an event number is already taken](../guides/command-details.md#if-an-event-number-is-already-taken).
 
 ## Push, then save in C-more
 
@@ -111,7 +111,7 @@ Removing a line from a file deletes nothing in the project. To delete a record o
 
 ## Next steps
 
-- [The pycmore command](../guides/command.md): every command and option, and what `push` checks
+- [The pycmore command](../guides/command.md): every command, and how to take a push back
 - [CLICK nicknames](../guides/nicknames.md): add the tags of a whole CLICK program
 - [Screen pictures](../guides/screenshots.md): save each screen as a PNG file
 - [Files from Python](../guides/files.md): write files that you import in C-more yourself

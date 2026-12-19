@@ -16,7 +16,7 @@ The [quickstart](getting-started/quickstart.md) adds a tag and an alarm to an op
 
 | | |
 |---|---|
-| [The pycmore command](guides/command.md) | Every command, the workspace files, what `push` checks, exit codes |
+| [The pycmore command](guides/command.md) | Every command, the workspace files, how to take a push back |
 | [CLICK nicknames](guides/nicknames.md) | Add and move C-more tags from a CLICK nickname CSV |
 | [Screen pictures](guides/screenshots.md) | Save one screen or every screen as PNG files |
 | [Files from Python](guides/files.md) | Write files that C-more imports, and read the files that it exports |
