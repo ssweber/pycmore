@@ -167,8 +167,9 @@ def read_nicknames(path: Path) -> Nicknames:
     except ImportError as err:
         raise NicknamesError(
             "no_pyclickplc",
-            "add-nicknames needs pyclickplc, which is not installed. Run: "
-            'pip install "pycmore[click]"',
+            "add-nicknames needs pyclickplc, which is not installed. Run "
+            'uv tool install "pycmore[click]", or pip install "pycmore[click]" if you installed '
+            "pycmore with pip.",
         ) from err
     try:
         named = [r for r in read_csv(path).values() if r.nickname]
