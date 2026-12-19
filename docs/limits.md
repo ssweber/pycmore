@@ -36,7 +36,7 @@ What pycmore does not do, what C-more 9.03 does that can surprise you, and what 
 
 Use [C-more's import files](guides/files.md) for events with other triggers and actions.
 
-`push` refuses to add events to some projects, because an event already has a number that C-more would give to the new one. [If an event number is already taken](guides/command.md#if-an-event-number-is-already-taken) says what to do.
+`push` refuses to add events to some projects, because an event already has a number that C-more would give to the new one. [If an event number is already taken](guides/command-details.md#if-an-event-number-is-already-taken) says what to do.
 
 ## Sizes
 
@@ -60,7 +60,7 @@ pycmore never saves your project. C-more may save a pushed change before you do.
 
 ## Undo a push
 
-`pycmore undo DIR` takes the last push from the workspace `DIR` back out of the open project. It works before and after a save, and it keeps your work on screens. [What `undo` does](guides/command.md#what-undo-does) describes it. Use it first.
+`pycmore undo DIR` takes the last push from the workspace `DIR` back out of the open project. It works before and after a save, and it keeps your work on screens. [What `undo` does](guides/command-details.md#what-undo-does) describes it. Use it first.
 
 `undo` refuses if it cannot tell the push from other changes. Then go back by hand. There are three ways. pycmore's live tests tried `undo` and all three on a small project in C-more 9.03. Each time, the tables of the project's database and C-more's exports were the same as before the push.
 
@@ -88,7 +88,7 @@ Do not make the copy with C-more's Save Project As. C-more then has the copy ope
 
 Run `pycmore undo`. If it refuses, go back by hand.
 
-First copy `tags.csv`, `messages.json` and `events.json` from the workspace to another folder. After a push, pycmore no longer counts your changes as edits. The next `pull` replaces the files without asking for `--force`. The same is true if C-more crashes before you save the project. If the files hold a record that the project does not hold with the same values, `pull` [backs them up](guides/command.md#backups-of-your-edits) first. `pycmore restore` puts back only those three files. It does not undo a push.
+First copy `tags.csv`, `messages.json` and `events.json` from the workspace to another folder. After a push, pycmore no longer counts your changes as edits. The next `pull` replaces the files without asking for `--force`. The same is true if C-more crashes before you save the project. If the files hold a record that the project does not hold with the same values, `pull` [backs them up](guides/command-details.md#backups-of-your-edits) first. `pycmore restore` puts back only those three files. It does not undo a push.
 
 Then choose a way back:
 

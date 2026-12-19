@@ -70,7 +70,7 @@ NO_BIT = 255
 #: The section of the guide for an added event whose number is taken.
 TAKEN_NUMBER_GUIDE = (
     '"If an event number is already taken" in the guide '
-    "(https://pyrung.com/pycmore/guides/command/#if-an-event-number-is-already-taken)"
+    "(https://pyrung.com/pycmore/guides/command-details/#if-an-event-number-is-already-taken)"
 )
 #: The kinds of record that the live commands read and write. Each has a hash of its tables.
 KINDS = ("tags", "messages", "events")

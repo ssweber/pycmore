@@ -13,6 +13,7 @@ nav:
       - Quickstart: getting-started/quickstart.md
   - Guides:
       - The pycmore command: guides/command.md
+      - Command details: guides/command-details.md
       - CLICK nicknames: guides/nicknames.md
       - Screen pictures: guides/screenshots.md
       - Files from Python: guides/files.md

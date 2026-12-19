@@ -20,6 +20,7 @@ EXPECTED_AUTHORED_SOURCES = {
     PurePosixPath("index.md"),
     PurePosixPath("getting-started/quickstart.md"),
     PurePosixPath("guides/command.md"),
+    PurePosixPath("guides/command-details.md"),
     PurePosixPath("guides/nicknames.md"),
     PurePosixPath("guides/screenshots.md"),
     PurePosixPath("guides/files.md"),
