@@ -29,7 +29,7 @@ Valve Open	Discrete	C3
 4 tags
 ```
 
-Only `push` changes the project. If pycmore cannot find the project, the message says why. `pycmore status` shows which C-more and which project pycmore found.
+Only `push` and `undo` change the project. If pycmore cannot find the project, the message says why. `pycmore status` shows which C-more and which project pycmore found.
 
 ## Pull the project into a folder
 
@@ -105,7 +105,7 @@ Save the project in C-more to keep the changes.
 
 You see C-more's Tag Name Database open and close. pycmore does that so that C-more asks you to save the project.
 
-Check the new tag and the new event in C-more, then save the project there. Changed your mind? See [Undo a push](../limits.md#undo-a-push).
+Check the new tag and the new event in C-more, then save the project there. Changed your mind? `pycmore undo plant` takes the push back out. If it refuses, see [Undo a push](../limits.md#undo-a-push).
 
 Removing a line from a file deletes nothing in the project. To delete a record or rename a tag, do it in C-more, then run `pull` again.
 

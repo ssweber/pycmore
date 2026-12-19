@@ -314,7 +314,8 @@ def mark_changed(
     """Open the Tag Name Database on the target and close it with OK.
 
     A write to `EA_.mdb` alone does not make C-more ask to save the project. Closing the Tag
-    Name Database with OK does. The dialog also reads the tags again when it opens.
+    Name Database with OK does. The dialog also reads the tags again when it opens. When it
+    closes with OK, C-more counts the uses of each tag again and writes the count to `Tag.Ref`.
 
     The step posts the command only while C-more is not busy. It accepts only a dialog
     window that appeared after the post. It presses only the OK button of that dialog, and
@@ -336,7 +337,7 @@ def mark_changed(
     reasons = busy_reasons(system, target)
     if reasons:
         raise StepError(
-            "C-more was busy after the write, so pycmore did not open the Tag Name Database.",
+            "C-more was busy, so pycmore did not open the Tag Name Database.",
             reasons,
         )
     before = {w.hwnd for w in system.windows(target.pid)}

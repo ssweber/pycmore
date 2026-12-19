@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import struct
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -59,6 +60,16 @@ class Param:
     value: Any
 
 
+def _wire_value(param: Param) -> Any:
+    """Return the value of *param* as the worker expects it.
+
+    The worker takes a Double as the 64 bits of the number, so that no conversion changes it.
+    """
+    if param.kind != "Double" or param.value is None:
+        return param.value
+    return struct.unpack("<q", struct.pack("<d", param.value))[0]
+
+
 @dataclass(frozen=True)
 class Statement:
     """One SQL statement with `?` placeholders, and the rows that it must change.
@@ -74,7 +85,7 @@ class Statement:
     def to_json(self) -> dict[str, Any]:
         return {
             "sql": self.sql,
-            "params": [[p.kind, p.value] for p in self.params],
+            "params": [[p.kind, _wire_value(p)] for p in self.params],
             "expect": self.expect,
         }
 
@@ -118,7 +129,7 @@ class JetDatabase:
     def _request(self, op: str, **payload: Any) -> dict[str, Any]:
         return run_worker({"op": op, "path": str(self.path), **payload}, timeout=self.timeout)
 
-    def tables(self) -> list[str]:
+    def table_names(self) -> list[str]:
         """Return the names of the database's tables."""
         return list(self._request("tables")["tables"])
 

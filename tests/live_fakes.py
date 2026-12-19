@@ -1,8 +1,9 @@
 """Fakes of the window and database layers of `pycmore.live`, for the unit tests.
 
 `FakeDatabase` holds a small project, shaped as the fixture project's `EA_.mdb` (the
-TagIDs, EventIDs and ActionIDs follow on from the fixture's), and runs the SELECT, INSERT
-and UPDATE statements that `pycmore.live` sends. `FakeSystem` plays one EA-PGM whose Tag
+TagIDs, EventIDs and ActionIDs follow on from the fixture's), and runs the SELECT, INSERT,
+UPDATE and DELETE statements that `pycmore.live` sends. It keeps its rows in the
+`EA_.mdb` of `FakeSystem` too, so a copy of the file is a backup of the rows. `FakeSystem` plays one EA-PGM whose Tag
 Name Database opens on command 40396 and closes when its OK button is pressed. `FakeScreens`
 is a `FakeSystem` whose project has several screens.
 """
@@ -181,12 +182,17 @@ def shared_number_tables() -> dict[str, list[dict[str, Any]]]:
     return tables
 
 
-_SELECT = re.compile(r"^SELECT (?P<columns>.+) FROM \[(?P<table>\w+)\] ORDER BY (?P<order>.+)$")
+_SELECT = re.compile(
+    r"^SELECT (?P<columns>.+) FROM \[(?P<table>\w+)\](?: ORDER BY (?P<order>.+))?$"
+)
 _INSERT = re.compile(
     r"^INSERT INTO \[(?P<table>\w+)\] \((?P<columns>.+)\) VALUES \((?P<marks>.+)\)$"
 )
 _UPDATE = re.compile(r"^UPDATE \[(?P<table>\w+)\] SET (?P<sets>.+) WHERE (?P<where>.+)$")
+_DELETE = re.compile(r"^DELETE FROM \[(?P<table>\w+)\] WHERE (?P<where>.+)$")
 _NAME = re.compile(r"\[(\w+)\]")
+#: The columns of each table, also of one with no rows.
+_COLUMNS = {name: tuple(rows[0]) for name, rows in project_tables().items()}
 
 
 class FakeDatabase:
@@ -195,7 +201,8 @@ class FakeDatabase:
     `writes` records each call of `write`. Set `fail_write` to make the next write raise
     `JetError`, with nothing changed. Set `lost_answer` to make it change the rows and then
     raise `JetError` as a worker that died before it answered. `before_write` runs before
-    the guards, as a change by C-more between the read and the write.
+    the guards, as a change by C-more between the read and the write. `object_uses` holds the
+    TagID of each object on a screen that uses a tag, for `count_uses`.
     """
 
     def __init__(self, tables: dict[str, list[dict[str, Any]]] | None = None) -> None:
@@ -205,9 +212,31 @@ class FakeDatabase:
         self.lost_answer = False
         self.before_write: Callable[[], None] | None = None
         self.on_write: Callable[[], None] | None = None
+        self.object_uses: list[int] = []
+        self.path: Path | None = None
 
     def __call__(self, path: Path) -> FakeDatabase:
+        """Open the database *path*: this one, or a copy of its file."""
+        if path.name != "EA_.mdb":
+            return FakeDatabase(json.loads(path.read_bytes()))
+        self.path = path
+        self.save()
         return self
+
+    def save(self) -> None:
+        """Write the rows to the file of the open project."""
+        if self.path is not None:
+            self.path.write_text(json.dumps(self.tables), encoding="utf-8")
+
+    def count_uses(self) -> None:
+        """Set each `Tag.Ref`, as C-more does when its Tag Name Database closes with OK."""
+        used = [*self.object_uses, *(row["TagID"] for row in self.tables["AlarmEventTag"])]
+        for row in self.tables["Tag"]:
+            row["Ref"] = used.count(row["TagID"])
+        self.save()
+
+    def table_names(self) -> list[str]:
+        return list(self.tables)
 
     def query_many(self, sqls: Sequence[str]) -> list[Table]:
         return [self.query(sql) for sql in sqls]
@@ -215,9 +244,13 @@ class FakeDatabase:
     def query(self, sql: str) -> Table:
         match = _SELECT.match(sql)
         assert match, sql
+        rows = self.tables[match["table"]]
         columns = tuple(_NAME.findall(match["columns"]))
-        order = _NAME.findall(match["order"])
-        rows = sorted(self.tables[match["table"]], key=lambda r: [r[c] for c in order])
+        if match["columns"] == "*":
+            columns = tuple(rows[0]) if rows else _COLUMNS[match["table"]]
+        if match["order"]:
+            order = _NAME.findall(match["order"])
+            rows = sorted(rows, key=lambda r: [r[c] for c in order])
         values = tuple(tuple(r[c] for c in columns) for r in rows)
         text = json.dumps([columns, values], default=str)
         return Table(
@@ -246,8 +279,18 @@ class FakeDatabase:
             values = [p.value for p in statement.params]
             if match := _INSERT.match(statement.sql):
                 columns = _NAME.findall(match["columns"])
-                copy[match["table"]].append(dict(zip(columns, values, strict=True)))
+                # Jet stores null in a column that an INSERT does not name.
+                row = dict.fromkeys(_COLUMNS[match["table"]])
+                copy[match["table"]].append({**row, **dict(zip(columns, values, strict=True))})
                 counts.append(1)
+            elif match := _DELETE.match(statement.sql):
+                keys = _NAME.findall(match["where"])
+                rows = copy[match["table"]]
+                kept = [
+                    r for r in rows if any(r[k] != v for k, v in zip(keys, values, strict=True))
+                ]
+                copy[match["table"]] = kept
+                counts.append(len(rows) - len(kept))
             else:
                 match = _UPDATE.match(statement.sql)
                 assert match, statement.sql
@@ -267,6 +310,7 @@ class FakeDatabase:
         self.tables = copy
         if self.on_write:
             self.on_write()
+        self.save()
         if self.lost_answer:
             raise JetError("The Jet worker did not answer within 60 s.")
         return counts
@@ -288,7 +332,7 @@ class FakeSystem(System):
     `extra` holds more top-level windows of EA-PGM. `dialog_opens` decides whether command
     40396 shows the Tag Name Database, and `ok_closes` whether OK closes it. `on_post` and
     `after_ok` hold windows that appear when a command is posted and when OK is pressed.
-    `press_works` False makes the MSAA press fail.
+    `press_works` False makes the MSAA press fail. `on_ok` runs when OK closes the dialog.
     """
 
     def __init__(self, temp: Path, *, pids: Sequence[int] = (42,)) -> None:
@@ -304,6 +348,7 @@ class FakeSystem(System):
         self.after_ok: list[Window] = []
         self.on_post: list[Window] = []
         self.press_works = True
+        self.on_ok: Callable[[], None] | None = None
         self.ok_state = Accessible("OK", ROLE_PUSHBUTTON, 0)
         self.posted: list[int] = []
         self.clicked: list[int] = []
@@ -365,6 +410,8 @@ class FakeSystem(System):
             return False
         if hwnd == OK.hwnd and self.ok_closes:
             self.dialog = False
+            if self.on_ok:
+                self.on_ok()
         self.extra += self.after_ok
         return True
 

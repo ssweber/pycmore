@@ -8,6 +8,8 @@
 #   {"op": "query", "path": P, "sql": [S, ...]}  (each S is a SELECT, read in one connection)
 #   {"op": "write", "path": P, "guards": [{"sql": S, "hash": H}, ...],
 #    "statements": [{"sql": S, "params": [[TYPE, VALUE], ...], "expect": N}, ...]}
+# The VALUE of a Double is the 64 bits of the number as a signed integer. ConvertFrom-Json reads
+# a number with a fraction as a decimal, and the conversion to a double can change the last bit.
 # Each query result carries "hash", the SHA-256 of the result's JSON. A write first runs each
 # guard SELECT inside its transaction and compares the hash. Then it runs every statement.
 # If a guard's hash differs, a statement changes a number of rows other than its "expect",
@@ -122,6 +124,9 @@ try {
                     $parameter = $command.CreateParameter()
                     $parameter.OleDbType = [System.Data.OleDb.OleDbType]$param[0]
                     if ($null -eq $param[1]) { $parameter.Value = [DBNull]::Value }
+                    elseif ($param[0] -eq 'Double') {
+                        $parameter.Value = [BitConverter]::Int64BitsToDouble([long]$param[1])
+                    }
                     else { $parameter.Value = $param[1] }
                     [void]$command.Parameters.Add($parameter)
                 }

@@ -1,6 +1,6 @@
 """Keep a workspace folder of an open project's tags, messages and events.
 
-A workspace holds three files and a snapshot:
+A workspace holds these files:
 
 - `tags.csv`: the tags in C-more's Tag Name Database CSV format, as its export writes them.
 - `messages.json` and `events.json`: the messages and events as JSON, one object per record,
@@ -8,6 +8,8 @@ A workspace holds three files and a snapshot:
 - `.pycmore/base.json`: what the project held at the pull. It keeps a hash of each kind's
   tables, the hash of each file as pulled, and the records that pycmore did not pull. It
   also lists the project's devices and tags, for `add-nicknames`.
+- `.pycmore/last_push.json`: the rows that the last push wrote, for `undo`. `_undo.py`
+  describes it.
 
 `push` compares the project's hashes with the snapshot, so it can refuse to write over a
 change that someone made in C-more after the pull.
@@ -405,6 +407,20 @@ def replace_files(folder: Path, contents: dict[str, bytes]) -> None:
             shutil.rmtree(staging, ignore_errors=True)
 
 
+def _pulled_files(project: Project) -> dict[str, bytes]:
+    """Return the bytes of each workspace file that a pull of *project* writes, by name."""
+    return {
+        TAGS_FILE: format_tags_csv(project.tags.values()).encode("cp1252"),
+        MESSAGES_FILE: format_messages_json(project.messages.values()),
+        EVENTS_FILE: format_events_json(project.events.values()),
+    }
+
+
+def pulled_hashes(project: Project) -> dict[str, str]:
+    """Return the hash of each workspace file that a pull of *project* writes."""
+    return {name: _sha(data) for name, data in _pulled_files(project).items()}
+
+
 def pull(folder: Path, project_name: str, project: Project) -> dict[str, str]:
     """Write the records of *project* and its snapshot to *folder*, and return the paths.
 
@@ -412,11 +428,7 @@ def pull(folder: Path, project_name: str, project: Project) -> dict[str, str]:
     file, or none if one cannot be replaced.
     """
     folder.mkdir(parents=True, exist_ok=True)
-    contents = {
-        TAGS_FILE: format_tags_csv(project.tags.values()).encode("cp1252"),
-        MESSAGES_FILE: format_messages_json(project.messages.values()),
-        EVENTS_FILE: format_events_json(project.events.values()),
-    }
+    contents = _pulled_files(project)
     replace_files(folder, contents)
     write_base(folder, project_name, project, {n: _sha(d) for n, d in contents.items()})
     return {name: str(folder / name) for name in contents}
@@ -464,3 +476,15 @@ def read_workspace(folder: Path) -> Records:
 def changed_kinds(base: Base, project: Project) -> list[str]:
     """Return the kinds whose tables changed in the project since the pull."""
     return [kind for kind in KINDS if base.hashes.get(kind) != project.hashes.get(kind)]
+
+
+def base_matches(folder: Path, project_name: str | None, project: Project) -> bool:
+    """Return whether the snapshot of *folder* names *project_name* and the tables of *project*.
+
+    If it does not, or pycmore cannot read it, `push` refuses to write to the project.
+    """
+    try:
+        base = read_base(folder)
+    except WorkspaceError:
+        return False
+    return base.project == project_name and not changed_kinds(base, project)

@@ -786,7 +786,7 @@ def test_mark_changed_posts_nothing_while_c_more_is_busy(tmp_path: Path) -> None
     system = FakeSystem(tmp_path)
     target = select_target(system)
     system.extra = [Window(0x5000, "#32770", "Error", MAIN.hwnd, True)]
-    with pytest.raises(StepError, match="busy after the write") as error:
+    with pytest.raises(StepError, match="busy, so pycmore did not open") as error:
         mark_changed(system, target, FAST)
     assert error.value.windows == ["C-more shows the window 'Error' (#32770)."]
     assert (system.posted, system.clicked) == ([], [])
@@ -882,6 +882,7 @@ class Run:
     def __init__(self, tmp_path: Path) -> None:
         self.system = FakeSystem(tmp_path / "temp")
         self.db = FakeDatabase()
+        self.system.on_ok = lambda: self.db.count_uses()
         self.workspace = tmp_path / "ws"
 
     def __call__(self, *argv: str) -> tuple[int, dict[str, Any]]:
@@ -997,12 +998,13 @@ def test_push_writes_backs_up_reads_back_and_marks_the_project_changed(run: Run)
     assert code == EXIT_OK
     assert diff["counts"]["tags"] == {"add": 4, "update": 0, "unchanged": 6, "not_deleted": 0}
     assert run.db.writes == []
+    before = json.dumps(run.db.tables)
     code, result = run("push", str(run.workspace))
     assert code == EXIT_OK, result
     assert result["written"] is True
     backup = run.workspace / ".pycmore" / "backups" / "plant-EA_-20261217-093000.mdb"
     assert Path(result["backup"]) == backup
-    assert backup.read_bytes() == b"the project's database"
+    assert backup.read_text(encoding="utf-8") == before != json.dumps(run.db.tables)
     # The working folder holds only C-more's files.
     assert [p.name for p in (run.system.temp / "CMv9 (00001000)").iterdir()] == ["EA_.mdb"]
     assert run.system.posted == [40396] and run.system.clicked == [OK.hwnd]
@@ -1309,6 +1311,7 @@ def test_push_reports_a_failed_read_back_as_exit_4(run: Run) -> None:
     run.db.on_write = lose_the_tag
     code, result = run("push", str(run.workspace))
     assert (code, result["error"]["code"]) == (EXIT_PARTIAL, "read_back")
+    assert cli.ASK_TO_SAVE in result["error"]["message"]
     assert run.system.posted == []
 
 
@@ -1400,6 +1403,7 @@ def test_push_reports_a_write_of_unknown_state_as_exit_4(run: Run) -> None:
     run.db.lost_answer = True
     code, result = run("push", str(run.workspace))
     assert (code, result["error"]["code"]) == (EXIT_PARTIAL, "write_unknown")
+    assert cli.ASK_TO_SAVE in result["error"]["message"]
     assert result["written"] is None
     assert result["backup"] in result["error"]["message"]
     assert run.system.posted == []

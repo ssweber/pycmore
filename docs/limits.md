@@ -14,7 +14,7 @@ What pycmore does not do, what C-more 9.03 does that can surprise you, and what 
 
 `push` adds and updates tags, messages and events. Do the following in C-more, then run `pull` again:
 
-- Delete a tag, a message or an event. `push` never deletes.
+- Delete a tag, a message or an event. `push` never deletes, and `undo` deletes only what the last push added.
 - Rename a tag. If you change a name in `tags.csv`, `push` adds a second tag and keeps the first.
 - Add or change an object on a screen.
 - Change a tag's data type while an event or an object uses the tag.
@@ -60,7 +60,21 @@ pycmore never saves your project. C-more may save a pushed change before you do.
 
 ## Undo a push
 
-pycmore has no undo command. There are three ways back by hand. pycmore's live test tried them on a small project in C-more 9.03. Each time, the tables of the project's database and C-more's exports were the same as before the push.
+`pycmore undo DIR` takes the last push from the workspace `DIR` back out of the open project. It works before and after a save, and it keeps your work on screens. [What `undo` does](guides/command.md#what-undo-does) describes it. Use it first.
+
+`undo` refuses if it cannot tell the push from other changes. Then go back by hand. There are three ways. pycmore's live tests tried `undo` and all three on a small project in C-more 9.03. Each time, the tables of the project's database and C-more's exports were the same as before the push.
+
+### When `undo` refuses
+
+| What `undo` says | What you can do |
+|---|---|
+| The project is not exactly as the last push left it. | Somebody changed a tag, a message, an event, a device or an address book after the push. Change the records back in C-more if you know how they were, then run `undo` again. If you do not, put back the backup of the database. |
+| An object on a screen, or something else, uses a tag of the push. | Take the tag off the object. Open the Tag Name Database and close it with OK. Then run `undo` again. |
+| The project holds nothing of the last push. | You closed the project without saving it, or the push failed. An earlier push may still be in the project. To take that one back, go back by hand. |
+| The last push went to another project. | Open that project, then run `undo` again. If you saved it under a new name, use Save Project As with the old name in another folder, then run `undo` again. |
+| The folder holds no push that pycmore can undo. | Go back by hand. `undo` takes back one push, the last one, and it needs the file `.pycmore/last_push.json` that `push` writes. |
+| The folder's record of the last push is damaged. | Go back by hand. |
+| The backup is missing, or is not the one that the push made. | Open a copy of the project from before the push. |
 
 ### Before you pull, make a copy
 
@@ -71,6 +85,8 @@ pycmore has no undo command. There are three ways back by hand. pycmore's live t
 Do not make the copy with C-more's Save Project As. C-more then has the copy open, and `push` changes the copy. If the copy has another name, `push` refuses, because the workspace was pulled from a project with the old name.
 
 ### After a push that you do not want
+
+Run `pycmore undo`. If it refuses, go back by hand.
 
 First copy `tags.csv`, `messages.json` and `events.json` from the workspace to another folder. After a push, pycmore no longer counts your changes as edits. The next `pull` replaces the files without asking for `--force`. The same is true if C-more crashes before you save the project. If the files hold a record that the project does not hold with the same values, `pull` [backs them up](guides/command.md#backups-of-your-edits) first. `pycmore restore` puts back only those three files. It does not undo a push.
 
@@ -125,12 +141,14 @@ Step 7 opens the Tag Name Database. If you imported a change to an OffText, read
 
 Look for `Documents\AutomationDirect\C-moreCM5\Backup\<name>.cmbk`. C-more's Save Project writes this file from the project as it was before the save. It holds the project from before the push only if C-more has saved once since the push. Copy the file to another folder before you save the project again, because the next save may replace it. Nobody has tested how to restore a project from it.
 
-### What the undo test did not cover
+### What the undo tests did not cover
 
-- Save Project. The test saved only with Save Project As.
-- C-more on your own screen. The test ran it on a desktop that you cannot see.
+- Save Project. The tests saved only with Save Project As.
+- C-more on your own screen. The tests ran it on a desktop that you cannot see.
+- A tag that you put on an object in C-more's screen editor. The test of `undo` pushed a tag with the internal number that a button already used.
+- A use of a tag outside screens, events and messages, such as in the panel's settings. `undo` relies on C-more's own count of the uses. Nobody has tested whether the count includes these.
 - The backup put back after C-more was closed and started again. The test closed and opened the project in the same C-more.
-- Changes made in C-more between the push and the way back, on screens or in the database.
+- Changes made in C-more between the push and a way back by hand, on screens or in the database.
 - The restored project on a panel.
 - A crash of C-more after the push, or a push that ended with an error.
 
@@ -140,7 +158,7 @@ This is a fault of C-more 9.03. It happens without pycmore too.
 
 File, Import, Language Edit can change language 1 of an object's OffText, the text that a button or indicator shows while it is off. C-more applies the change. After such an import, C-more 9.03 crashed when the Tag Name Database was opened and exported. In some tests it crashed after OK was pressed in the Tag Name Database. After an import that emptied the text, C-more ended or stopped working at the next import into the Message Database. The crash also followed a file that C-more had exported.
 
-**`pycmore push` opens the Tag Name Database and presses OK, so it may set off this crash.** After an import that changes language 1 of an OffText, do these steps first. Until then, do not run `pycmore push`, and do not open the Tag Name Database or the Message Database.
+**`pycmore push` and `pycmore undo` open the Tag Name Database and press OK, so they may set off this crash.** After an import that changes language 1 of an OffText, do these steps first. Until then, do not run `pycmore push` or `pycmore undo`, and do not open the Tag Name Database or the Message Database.
 
 1. Save the project with Save Project As.
 2. Close C-more and start it again.
@@ -166,7 +184,7 @@ C-more refused every FTP action that pycmore's tests imported. `write_events_all
 
 pycmore's live test runs C-more on a desktop that you cannot see, with each screen window at its default place. These cases have not been tested:
 
-- C-more on your own screen, with other windows over it or minimized. That includes `screenshot` and the last step of `push`, which closes the Tag Name Database with OK.
+- C-more on your own screen, with other windows over it or minimized. That includes `screenshot` and the steps of `push` and `undo` that close the Tag Name Database with OK.
 - The pictures of screens that look different, in the live test. Its 21 screens look the same, so it checks each screen's window title and not its picture. In a trial by hand on a project with six screens, five of them different, the pictures matched the screens' names.
 - `screenshot --screen` and `screenshot --all` in the views of C-more's Screen List other than thumbnails.
 - `screenshot` with C-more's zoom at another value than 100%, or with the view scrolled.

@@ -24,6 +24,9 @@ from pycmore.live._jet import (
     encoded_script,
     powershell_path,
 )
+from pycmore.live._project import insert as insert_row
+from pycmore.live._project import update as update_row
+from pycmore.live._undo import undo_statements
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
 
@@ -140,3 +143,59 @@ def test_write_refuses_when_a_guard_sees_a_change(db: JetDatabase) -> None:
         db.write([insert(6, "six")], [Guard(SELECT, stale)])
     assert (error.value.code, error.value.nothing_written) == ("guard", True)
     assert [row[0] for row in db.query(SELECT).rows] == [1, 5]
+
+
+@windows
+def test_write_stores_every_bit_of_a_double(db: JetDatabase) -> None:
+    values = [975.9752197265625, 0.1, -1234.5678901234567, 3.4028234663852886e38, 5.0, 0.0]
+    db.write([Statement("CREATE TABLE [D] ([ID] INTEGER, [Limit] DOUBLE)", expect=None)])
+    db.write(
+        [
+            Statement(
+                "INSERT INTO [D] ([ID], [Limit]) VALUES (?, ?)",
+                (Param("Integer", number), Param("Double", value)),
+            )
+            for number, value in enumerate([*values, None])
+        ]
+    )
+    rows = db.query("SELECT [Limit] FROM [D] ORDER BY [ID]").rows
+    assert [row[0] for row in rows] == [*values, None]
+
+
+@windows
+def test_undo_deletes_and_reverts_only_the_rows_that_it_names(db: JetDatabase) -> None:
+    """Run the statements of an undo on a table with the key columns of `Tag`."""
+    columns = ("TagID", "TagName", "Ref", "Address")
+    db.write(
+        [
+            Statement(
+                "CREATE TABLE [Tag] ([TagID] INTEGER, [TagName] TEXT(50), [Ref] SMALLINT, "
+                "[Address] TEXT(50))",
+                expect=None,
+            )
+        ]
+    )
+
+    def row(number: int, name: str, address: str) -> dict[str, Param]:
+        kinds = ("Integer", "VarWChar", "SmallInt", "VarWChar")
+        values = (number, name, 0, address)
+        return {c: Param(k, v) for c, k, v in zip(columns, kinds, values, strict=True)}
+
+    kept, changed, added = row(1, "a", "C1"), row(2, "b", "C2"), row(3, "c", "C3")
+    db.write([insert_row("Tag", r).statement() for r in (kept, changed)])
+    select = "SELECT * FROM [Tag] ORDER BY [TagID]"
+    before = db.query(select)
+    writes = [
+        update_row("Tag", {"Address": Param("VarWChar", "C20")}, {"TagID": changed["TagID"]}),
+        insert_row("Tag", added),
+    ]
+    db.write([w.statement() for w in writes])
+    after = db.query(select)
+    undo = undo_statements(writes, {"Tag": before.dicts()}, {"Tag": after.dicts()})
+    assert [s.sql.split()[0] for s in undo] == ["DELETE", "UPDATE"]
+    stale = [Guard(select, before.hash)]
+    with pytest.raises(JetError, match="changed since pycmore read it"):
+        db.write(undo, stale)
+    assert db.query(select).hash == after.hash
+    db.write(undo, [Guard(select, after.hash)])
+    assert db.query(select).hash == before.hash
