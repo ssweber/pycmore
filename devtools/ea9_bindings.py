@@ -1,0 +1,323 @@
+"""Make the table of the settings of each EA9 object type from the installed editor.
+
+    uv run python devtools/ea9_bindings.py dump     write devtools/ea9_settings.json
+    uv run python devtools/ea9_bindings.py check    compare that file with the editor
+
+``check`` exits with 1 if the file and the editor differ. Both commands need the EA9 editor
+6.80 and refuse any other version. They read the files in its folder, start no EA-PGM and
+change nothing there.
+
+The table has these sources:
+
+- ``EZCTL_FindProperty`` in ``EA<Kind>.dll`` lists the property IDs of an object type. This list
+  says which settings exist.
+- ``PPGLIB_Managed.dll`` names the constants of the IDs. An ID can have several names, or none.
+- ``Manage_PropertyList.dll`` builds the tree that the editor's Property List shows. Its nodes
+  have the labels, choices and limits. Some settings have no node.
+- The sample projects of the editor show which IDs occur in a real file.
+
+A setting has a row if any of these sources has its ID. ``in_dll`` and ``in_samples`` say whether
+the DLL of the type and the samples have it.
+
+Nobody edits the table by hand. Each gap stays visible in it: a setting with no node, a drop-down
+with no choices, a dialog whose settings the tree does not show, a tree that stopped early, and a
+DLL that did not load. ``find_holes`` lists the gaps of one object type.
+
+The tree belongs to an object that is not in a project and has no tag. In the editor, some
+choices and limits depend on the tag, such as the choices of Data Type and the largest number of
+Total Digits. The table has the values that the tree starts with. The same is true of ``index``:
+a node such as a text of StepSwitch can move to another index when the user selects one.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import ctypes
+import json
+import os
+import subprocess
+import sys
+from collections import defaultdict
+from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+import cmore_desktop as cd
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "spike" / "eap9"))
+
+import eap9
+from survey import flat
+
+TABLE = HERE / "ea9_settings.json"
+PROCESSES = 6  # The largest number of PowerShell processes at the same time.
+TIME_LIMIT = 50.0  # Seconds for one PowerShell process.
+
+# Bits 12 to 14 of a property ID are the type of its value, and bit 15 marks an array.
+TYPES = {1: "bool", 2: "byte", 3: "int16", 4: "int32", 5: "double", 6: "string"}
+PASSWORD = 5147  # The ID of the Password node.
+
+
+def run_script(script: str, *args: str) -> tuple[list[str], str | None]:
+    """Run a script of this folder in the 32-bit PowerShell.
+
+    Return the lines that it printed, and why it failed, or None if it did not.
+    """
+    root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    shell = root / "SysWOW64" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    options = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]
+    try:
+        done = subprocess.run(
+            [str(shell), *options, str(HERE / script), *args],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=TIME_LIMIT,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except subprocess.TimeoutExpired:
+        return [], f"no end after {TIME_LIMIT:.0f} s"
+    lines = done.stdout.decode("utf-8").splitlines()
+    if done.returncode:
+        return lines, f"exit {done.returncode & 0xFFFFFFFF:#x}"
+    return lines, None if lines else "no output"
+
+
+@contextlib.contextmanager
+def no_crash_dialogs() -> Generator[None]:
+    """Keep Windows from showing a dialog when a child process crashes or cannot load a DLL."""
+    kernel32 = ctypes.WinDLL("kernel32")
+    # SEM_FAILCRITICALERRORS and SEM_NOGPFAULTERRORBOX. A child process inherits the mode.
+    before = kernel32.SetErrorMode(0x1 | 0x2)
+    kernel32.SetErrorMode(before | 0x1 | 0x2)
+    try:
+        yield
+    finally:
+        kernel32.SetErrorMode(before)
+
+
+def read_ids(dll: Path) -> list[int] | str:
+    """Return the property IDs that *dll* names, or why there are none."""
+    lines, failure = run_script("ea9_native.ps1", str(dll))
+    return failure or json.loads(lines[0]) or "an empty list"
+
+
+def read_names(folder: Path) -> dict[int, list[str]]:
+    """Return the names of each property ID, without the prefix of the constants."""
+    lines, failure = run_script("ea9_managed.ps1", str(folder))
+    if failure:
+        raise RuntimeError(f"Could not read the constants of PPGLIB_Managed.dll: {failure}")
+    names = defaultdict(list)
+    for name, number in json.loads(lines[0]):
+        names[number].append(name.removeprefix("DISPID_").removeprefix("EZ_"))
+    return {number: sorted(found) for number, found in names.items()}
+
+
+def read_tree(folder: Path, kind: str, *options: str) -> dict[str, Any]:
+    """Return the class, the nodes and the stop of the Property List tree of *kind*.
+
+    If the process fails, ``stopped`` says how, and the class is None unless the process printed
+    it first.
+    """
+    lines, failure = run_script("ea9_managed.ps1", str(folder), kind, *options)
+    tree = {"class": json.loads(lines[0]) if lines else None, "stopped": failure, "nodes": []}
+    if failure is None:
+        tree |= json.loads(lines[1])
+    return tree
+
+
+def read_trees(folder: Path, kind: str) -> list[dict[str, Any]]:
+    """Return the tree of *kind*, and a second one if the first stopped at the password group.
+
+    The names of the password groups come from the open project. With no project, the first tree
+    stops just after its Password node. The second tree leaves that group out.
+    """
+    trees = [read_tree(folder, kind)]
+    if stopped_at_password(trees[0]):
+        trees.append(read_tree(folder, kind, "-NoPassword"))
+    return trees
+
+
+def stopped_at_password(tree: dict[str, Any]) -> bool:
+    nodes = tree["nodes"]
+    return bool(tree["stopped"] and nodes and nodes[-1]["id"] == PASSWORD)
+
+
+def read_samples(folder: Path) -> dict[str, set[int]]:
+    """Return the property IDs that the objects of each type have in the sample projects."""
+    used = defaultdict(set)
+    for path in sorted(folder.glob("*.eap9")):
+        for record in eap9.split(path.read_bytes())[1]:
+            for obj in flat(eap9.read_screen(record).objects):
+                used[obj.kind].update(number for number, _ in eap9.read_properties(obj.props))
+    if not used:
+        raise RuntimeError(f"{folder} has no sample projects.")
+    return dict(used)
+
+
+def make_kind(
+    ids: list[int], trees: list[dict[str, Any]], names: dict[int, list[str]], used: set[int]
+) -> dict[str, Any]:
+    """Return the table entry of one object type.
+
+    *ids* come from the type's DLL, *trees* from ``read_trees`` and *used* from the samples. The
+    entry has a row for every ID that any of the three has.
+    """
+    nodes: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    dialogs = set()
+    for tree in trees:
+        for found in tree["nodes"]:
+            node = dict(found)
+            number, effect = node.pop("id"), node.pop("effect", 0)
+            if node.pop("dialog", False) and not number:
+                dialogs.add(node["path"])
+            if "values" in node:
+                node["values"] = {str(value): text for value, text in node["values"]}
+            if node.get("no_fill") is False:
+                del node["no_fill"]
+            if number and node not in nodes[number]:
+                nodes[number].append(node)
+            if effect:
+                node = {key: node[key] for key in ("path", "index", "element")}
+                node["role"] = "effect"
+                if node not in nodes[effect]:
+                    nodes[effect].append(node)
+    settings = [
+        {
+            "id": number,
+            "names": names.get(number, []),
+            "type": TYPES[number >> 12 & 7],
+            "array": bool(number >> 15),
+            "in_dll": number in ids,
+            "in_samples": number in used,
+            "nodes": sorted(
+                nodes.get(number, []), key=lambda n: (n["path"], n["index"], n["element"])
+            ),
+        }
+        for number in sorted({*ids, *used, *(n for n, found in nodes.items() if found)})
+    ]
+    return {
+        "class": trees[0]["class"],
+        # The second tree has everything but the password group, whose ID then has no node.
+        "tree_stopped": trees[-1]["stopped"],
+        "dialogs": sorted(dialogs),
+        "settings": settings,
+    }
+
+
+def build_table(exe: Path = cd.EA9.exe) -> dict[str, Any]:
+    """Read the installed editor and return the table.
+
+    Raise VersionError unless *exe* is the EA-PGM.exe of version 6.80.
+    """
+    version = cd.read_file_version(exe)
+    cd.check_version(exe, version, cd.EA9)
+    assert version is not None
+    folder = exe.parent
+    kinds = sorted(path.stem.removeprefix("EA") for path in folder.glob("EA[A-Z]*.dll"))
+    samples = read_samples(folder / "Project")
+    with no_crash_dialogs(), ThreadPoolExecutor(PROCESSES) as pool:
+        names = pool.submit(read_names, folder)
+        lists: dict[str, list[int]] = {}
+        not_loaded = {kind: "no DLL" for kind in samples if kind not in kinds}
+        answers = pool.map(read_ids, [folder / f"EA{kind}.dll" for kind in kinds])
+        for kind, answer in zip(kinds, answers, strict=True):
+            if isinstance(answer, str):
+                not_loaded[kind] = answer
+            else:
+                lists[kind] = answer
+        trees = pool.map(lambda kind: read_trees(folder, kind), lists)
+        entries = {
+            kind: make_kind(ids, found, names.result(), samples.get(kind, set()))
+            for (kind, ids), found in zip(lists.items(), trees, strict=True)
+        }
+    return {
+        "editor": ".".join(map(str, version)),
+        "kinds": entries,
+        "not_loaded": dict(sorted(not_loaded.items())),
+    }
+
+
+def format_table(table: dict[str, Any]) -> str:
+    """Return the JSON text of *table*, with each setting on a line of its own."""
+
+    def dump(value: object) -> str:
+        return json.dumps(value, ensure_ascii=False)
+
+    kinds = []
+    for kind, entry in table["kinds"].items():
+        fields = [f"   {dump(k)}: {dump(v)}" for k, v in entry.items() if k != "settings"]
+        rows = ",\n".join(f"    {dump(row)}" for row in entry["settings"])
+        fields.append(f'   "settings": [\n{rows}\n   ]')
+        kinds.append(f"  {dump(kind)}: {{\n" + ",\n".join(fields) + "\n  }")
+    return (
+        f'{{\n "editor": {dump(table["editor"])},\n "kinds": {{\n'
+        + ",\n".join(kinds)
+        + f'\n }},\n "not_loaded": {dump(table["not_loaded"])}\n}}\n'
+    )
+
+
+def find_holes(entry: dict[str, Any]) -> list[str]:
+    """Return a text for each thing that the table entry of one object type does not know."""
+    holes = [f"dialog: {path}" for path in entry["dialogs"]]
+    if entry["tree_stopped"]:
+        holes.append(f"tree stopped: {entry['tree_stopped']}")
+    for row in entry["settings"]:
+        if not row["in_dll"]:
+            holes.append(f"not in the DLL: {row['id']}")
+        if not row["nodes"]:
+            holes.append(f"no node: {row['id']}")
+        for node in row["nodes"]:
+            if node.get("values") == {}:
+                holes.append(f"no choices: {row['id']} {node['path']}")
+    return holes
+
+
+def compare_tables(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
+    """Return a line for each part that differs between two tables."""
+    lines = [f"{key} differs" for key in ("editor", "not_loaded") if old[key] != new[key]]
+    for kind in sorted({*old["kinds"], *new["kinds"]}):
+        a, b = old["kinds"].get(kind), new["kinds"].get(kind)
+        if a is None or b is None:
+            lines.append(f"{kind} is only in the {'editor' if a is None else 'file'}")
+            continue
+        lines += [
+            f"{kind}: {key} differs"
+            for key in ("class", "tree_stopped", "dialogs")
+            if a[key] != b[key]
+        ]
+        rows = [{row["id"]: row for row in entry["settings"]} for entry in (a, b)]
+        changed = [n for n in sorted({*rows[0], *rows[1]}) if rows[0].get(n) != rows[1].get(n)]
+        if changed:
+            lines.append(f"{kind}: settings {', '.join(map(str, changed))} differ")
+    return lines
+
+
+def main(argv: list[str] | None = None) -> int:
+    assert __doc__ is not None
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("command", choices=["dump", "check"])
+    command = parser.parse_args(argv).command
+    try:
+        table = build_table()
+    except cd.VersionError as error:
+        print(error, file=sys.stderr)
+        return 2
+    if command == "dump":
+        TABLE.write_text(format_table(table), encoding="utf-8", newline="\n")
+        for kind, entry in table["kinds"].items():
+            rows = entry["settings"]
+            shown = sum(bool(row["nodes"]) for row in rows)
+            stop = f", tree stopped: {entry['tree_stopped']}" if entry["tree_stopped"] else ""
+            print(f"{kind}: {len(rows)} settings, {shown} with a node{stop}")
+        print(f"Not loaded: {table['not_loaded']}")
+        return 0
+    differences = compare_tables(json.loads(TABLE.read_text(encoding="utf-8")), table)
+    print("\n".join(differences) or f"{TABLE.name} equals the installed editor.")
+    return 1 if differences else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

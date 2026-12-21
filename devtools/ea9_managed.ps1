@@ -1,0 +1,114 @@
+param(
+    [Parameter(Mandatory)][string]$Folder,  # The folder of the EA9 editor.
+    [string]$Kind,                          # An object type as an .eap9 file names it.
+    [switch]$NoPassword                     # Build the tree without its password group.
+)
+# Without -Kind, print the names of the property IDs in PPGLIB_Managed.dll as one line of JSON.
+# With -Kind, print two lines of JSON. The first is the name of the class that the editor uses
+# for that type. The second has the nodes of the Property List tree that this class builds, and
+# the exception that stopped it, or null. This starts no EA-PGM and opens no project.
+# devtools/ea9_bindings.py runs it in the 32-bit PowerShell, because the DLLs are 32-bit.
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+# The editor formats some labels, such as "0.5 Sec", with the culture of the thread.
+[Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::InvariantCulture
+$env:PATH = "$Folder;$env:PATH"
+$library = [Reflection.Assembly]::LoadFrom("$Folder\PPGLIB_Managed.dll")
+
+if (-not $Kind) {
+    $names = foreach ($field in $library.GetType('PPGLIB_Managed.ConstValue').GetFields()) {
+        if ($field.IsLiteral -and $field.Name.StartsWith('DISPID_')) {
+            , @($field.Name, [int]$field.GetRawConstantValue())
+        }
+    }
+    ConvertTo-Json -Compress -InputObject @($names)
+    exit
+}
+
+$propertyList = [Reflection.Assembly]::LoadFrom("$Folder\Manage_PropertyList.dll")
+$instance = [Reflection.BindingFlags]'Instance,Public,NonPublic'
+$types = @{}
+foreach ($name in 'IntCombo', 'BoolToggle', 'NumericSpin', 'Text', 'LanguageText', 'Alignment',
+    'Keypad', 'Tag', 'Color', 'Button') {
+    $types[$name] = $propertyList.GetType("Manage_PropertyList.PropertyElement_$name", $true)
+}
+$objDefine = $propertyList.GetType('Manage_PropertyList.ObjDefine', $true)
+
+# The tree draws icons of this height. The editor sets it when it shows its grid.
+$propertyList.GetType('Manage_PropertyList.UIPropertyGrid', $true).
+    GetProperty('IconHeight_Static').SetValue($null, 16, $null)
+
+function Get-RootCause($exception) {
+    while ($exception.InnerException) { $exception = $exception.InnerException }
+    $method = $exception.TargetSite
+    $where = if ($method) { " in $($method.DeclaringType.Name).$($method.Name)" }
+    "$($exception.GetType().Name)$where"
+}
+
+function Read-Element($element, $path) {
+    $node = [ordered]@{
+        id = [int]$element.DispID; path = $path; index = $element.Index
+        element = $element.GetType().Name -replace '^PropertyElement_?', ''
+    }
+    if ($types.IntCombo.IsInstanceOfType($element)) {
+        $node.values = @(for ($i = 0; $i -lt $element.ValueList.Count; $i++) {
+                , @($element.ValueList[$i], $element.TextList[$i])
+            })
+    }
+    if ($types.BoolToggle.IsInstanceOfType($element)) {
+        $texts = @($element.BoolFormat, '', '')
+        $null = $types.BoolToggle.GetMethod('GetBoolString').Invoke($null, $texts)
+        $node.values = @(@(0, $texts[2]), @(1, $texts[1]))
+    }
+    if ($types.NumericSpin.IsInstanceOfType($element)) {
+        $node.min = $element.Min; $node.max = $element.Max
+    }
+    if ($types.Text.IsInstanceOfType($element) -or $types.LanguageText.IsInstanceOfType($element)) {
+        $node.max_length = $element.MaxLength
+    }
+    if ($types.Alignment.IsInstanceOfType($element)) { $node.mode = "$($element.Mode)" }
+    if ($types.Keypad.IsInstanceOfType($element)) { $node.keypad = "$($element.KeypadType)" }
+    if ($types.Tag.IsInstanceOfType($element)) {
+        $node.tag_group = "$($element.SelectableTagGroup)"
+        $node.tag_access = "$($element.SelectableTagIOType)"
+    }
+    if ($types.Color.IsInstanceOfType($element)) {
+        $node.no_fill = $element.UseNoFill; $node.effect = [int]$element.DispID_Effect
+    }
+    if ($types.Button.IsInstanceOfType($element)) { $node.dialog = $true }
+    $node
+}
+
+function Read-Tree($parent, $prefix) {
+    foreach ($element in $parent.Children) {
+        $path = $prefix + $element.Name
+        Read-Element $element $path
+        Read-Tree $element "$path/"
+    }
+}
+
+# The constructor of ManagedLibrary looks for the host program, so this object skips it.
+$managed = [Runtime.Serialization.FormatterServices]::GetUninitializedObject(
+    $library.GetType('PPGLIB_Managed.ManagedLibrary', $true))
+# Without this line PowerShell takes about two seconds longer to end.
+[GC]::SuppressFinalize($managed)
+$make = $objDefine.GetMethod('MakeObjDefine')
+$info = [Activator]::CreateInstance($make.GetParameters()[1].ParameterType)
+$info.ControlName = $Kind
+$made = $make.Invoke($null, @($managed, $info))
+ConvertTo-Json -Compress -InputObject $made.GetType().Name
+[Console]::Out.Flush()
+
+# With no object behind it, the class reads no property values while it builds its tree.
+$define = $made.GetType().GetConstructors($instance)[0].Invoke(@($managed, $null))
+# MakeObjDefine turns some groups off after it calls the constructor.
+foreach ($name in 'DisplayFrame', 'Description', 'Visibility', 'Password') {
+    $property = $objDefine.GetProperty("IsUse$name")
+    $on = $property.GetValue($made, $null) -and -not ($NoPassword -and $name -eq 'Password')
+    $property.GetSetMethod($true).Invoke($define, @($on))
+}
+$stopped = $null
+try { $null = $made.GetType().GetMethod('LoadDefine', $instance).Invoke($define, $null) }
+catch { $stopped = Get-RootCause $_.Exception }
+$nodes = @(Read-Tree $define.RootElement '')
+ConvertTo-Json -Compress -Depth 5 -InputObject @{ stopped = $stopped; nodes = $nodes }

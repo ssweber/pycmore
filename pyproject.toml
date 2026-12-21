@@ -141,4 +141,5 @@ python_functions = ["test_*"]
 testpaths = ["src", "tests"]
 markers = [
     "cmore: drives C-more 9.03 (EA-PGM). Skipped unless PYCMORE_LIVE=1 and C-more is installed.",
+    "ea9: reads the DLLs of the EA9 editor 6.80. Skipped unless it is installed. Starts no EA-PGM.",
 ]
