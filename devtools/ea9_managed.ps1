@@ -29,10 +29,16 @@ $propertyList = [Reflection.Assembly]::LoadFrom("$Folder\Manage_PropertyList.dll
 $instance = [Reflection.BindingFlags]'Instance,Public,NonPublic'
 $types = @{}
 foreach ($name in 'IntCombo', 'BoolToggle', 'NumericSpin', 'Text', 'LanguageText', 'Alignment',
-    'Keypad', 'Tag', 'Color', 'Button') {
+    'Keypad', 'Tag', 'Color', 'Button', 'Numeric') {
     $types[$name] = $propertyList.GetType("Manage_PropertyList.PropertyElement_$name", $true)
 }
 $objDefine = $propertyList.GetType('Manage_PropertyList.ObjDefine', $true)
+$tagGroup = $propertyList.GetType('Manage_PropertyList.PropertyElementGroup_TagAssociated', $true)
+$formatAlignment = $library.GetType('PPGLIB_Managed.PrintFormat', $true).GetMethod('Format_Alignment')
+# A Numeric element with this range type may not have been given a range yet.
+$defaultRange = [Activator]::CreateInstance($types.Numeric).RangeDataType
+# The elements of the groups whose limits the editor sets from the tag of the object.
+$tagElements = New-Object 'Collections.Generic.HashSet[object]'
 
 # The tree draws icons of this height. The editor sets it when it shows its grid.
 $propertyList.GetType('Manage_PropertyList.UIPropertyGrid', $true).
@@ -43,6 +49,27 @@ function Get-RootCause($exception) {
     $method = $exception.TargetSite
     $where = if ($method) { " in $($method.DeclaringType.Name).$($method.Name)" }
     "$($exception.GetType().Name)$where"
+}
+
+function Add-TagElement($parent) {
+    foreach ($element in $parent.Children) {
+        $null = $tagElements.Add($element)
+        Add-TagElement $element
+    }
+}
+
+# Return the choices of an alignment. In a mode with three choices, the editor gives each other
+# value the label of one of the three. So a value is a choice if its label is the one that it has
+# in the mode with all nine.
+function Read-Alignment($mode) {
+    $all = [Enum]::ToObject($mode.GetType(), 0)
+    $enum = $types.Alignment.GetProperty('Value').PropertyType
+    foreach ($value in [Enum]::GetValues($enum)) {
+        $label = $formatAlignment.Invoke($null, @([int]$value, $mode))
+        if ($label -ceq $formatAlignment.Invoke($null, @([int]$value, $all))) {
+            , @([int]$value, $label)
+        }
+    }
 }
 
 function Read-Element($element, $path) {
@@ -60,13 +87,22 @@ function Read-Element($element, $path) {
         $null = $types.BoolToggle.GetMethod('GetBoolString').Invoke($null, $texts)
         $node.values = @(@(0, $texts[2]), @(1, $texts[1]))
     }
-    if ($types.NumericSpin.IsInstanceOfType($element)) {
-        $node.min = $element.Min; $node.max = $element.Max
+    $spin = $types.NumericSpin.IsInstanceOfType($element)
+    $numeric = $types.Numeric.IsInstanceOfType($element)
+    if (($spin -or $numeric) -and $tagElements.Contains($element)) { $node.limits = 'tag' }
+    elseif ($spin) { $node.min = $element.Min; $node.max = $element.Max }
+    elseif ($numeric -and $element.RangeDataType -ne $defaultRange) {
+        $range = @($element.RangeDataType)
+        $node.range_type = "$range"
+        $node.min = $managed.GetType().GetMethod('TagMinValue_Static').Invoke($null, $range)
+        $node.max = $managed.GetType().GetMethod('TagMaxValue_Static').Invoke($null, $range)
     }
     if ($types.Text.IsInstanceOfType($element) -or $types.LanguageText.IsInstanceOfType($element)) {
         $node.max_length = $element.MaxLength
     }
-    if ($types.Alignment.IsInstanceOfType($element)) { $node.mode = "$($element.Mode)" }
+    if ($types.Alignment.IsInstanceOfType($element)) {
+        $node.mode = "$($element.Mode)"; $node.values = @(Read-Alignment $element.Mode)
+    }
     if ($types.Keypad.IsInstanceOfType($element)) { $node.keypad = "$($element.KeypadType)" }
     if ($types.Tag.IsInstanceOfType($element)) {
         $node.tag_group = "$($element.SelectableTagGroup)"
@@ -110,5 +146,8 @@ foreach ($name in 'DisplayFrame', 'Description', 'Visibility', 'Password') {
 $stopped = $null
 try { $null = $made.GetType().GetMethod('LoadDefine', $instance).Invoke($define, $null) }
 catch { $stopped = Get-RootCause $_.Exception }
+foreach ($group in $objDefine.GetField('elementGroupList', $instance).GetValue($define)) {
+    if ($tagGroup.IsInstanceOfType($group)) { Add-TagElement $group.RootElement }
+}
 $nodes = @(Read-Tree $define.RootElement '')
 ConvertTo-Json -Compress -Depth 5 -InputObject @{ stopped = $stopped; nodes = $nodes }

@@ -3,9 +3,9 @@
     uv run python devtools/ea9_bindings.py dump     write devtools/ea9_settings.json
     uv run python devtools/ea9_bindings.py check    compare that file with the editor
 
-``check`` exits with 1 if the file and the editor differ. Both commands need the EA9 editor
-6.80 and refuse any other version. They read the files in its folder, start no EA-PGM and
-change nothing there.
+``check`` exits with 1 if the file and the editor differ. Both commands exit with 2 if they could
+not read the editor or the file. They need the EA9 editor 6.80 and refuse any other version. They
+read the files in its folder, start no EA-PGM and change nothing there.
 
 The table has these sources:
 
@@ -14,30 +14,48 @@ The table has these sources:
 - ``PPGLIB_Managed.dll`` names the constants of the IDs. An ID can have several names, or none.
 - ``Manage_PropertyList.dll`` builds the tree that the editor's Property List shows. Its nodes
   have the labels, choices and limits. Some settings have no node.
+- ``image/Frame/frame.ini`` lists the choices of Frame Type.
 - The sample projects of the editor show which IDs occur in a real file.
 
 A setting has a row if any of these sources has its ID. ``in_dll`` and ``in_samples`` say whether
-the DLL of the type and the samples have it.
+the DLL of the type and the samples have it. An object type whose DLL did not load is in
+``not_loaded``, with the reason and a row for each ID that the samples have for it.
+
+``value`` of a node says what kind of value the setting has:
+
+- ``choice``: a number of the list in ``values``.
+- ``on/off``: a bool.
+- ``number``: a number from ``min`` to ``max``. ``range_type`` is the tag data type that has these
+  limits. ``"limits": "tag"`` means that the editor sets the limits from the object's tag.
+- ``text``: a text of at most ``max_length`` characters.
+- ``tag``, ``picture``, ``sound``, ``keypad``, ``recipe sheet`` and ``font``: the number or the name
+  of such a thing in the project.
+- ``color``, ``fill effect`` and ``RGB color``: a color of the palette, an effect of the editor's
+  Fill Effects, and a Windows color.
+
+A node has no ``value`` if the generator does not know its element class.
 
 Nobody edits the table by hand. Each gap stays visible in it: a setting with no node, a drop-down
-with no choices, a dialog whose settings the tree does not show, a tree that stopped early, and a
+with no choices, a number with no limits, a value of an unknown kind, a dialog whose settings the tree does not show, a tree that stopped early, and a
 DLL that did not load. ``find_holes`` lists the gaps of one object type.
 
-The tree belongs to an object that is not in a project and has no tag. In the editor, some
-choices and limits depend on the tag, such as the choices of Data Type and the largest number of
-Total Digits. The table has the values that the tree starts with. The same is true of ``index``:
+The tree belongs to an object that is not in a project and has no tag. The table has the choices
+and limits that the tree starts with. The editor can change some of them later, such as the
+largest number of buttons of a RadioButton. The same is true of ``index``:
 a node such as a text of StepSwitch can move to another index when the user selects one.
 """
 
 from __future__ import annotations
 
 import argparse
+import configparser
 import contextlib
 import ctypes
 import json
 import os
 import subprocess
 import sys
+import traceback
 from collections import defaultdict
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
@@ -59,6 +77,32 @@ TIME_LIMIT = 50.0  # Seconds for one PowerShell process.
 # Bits 12 to 14 of a property ID are the type of its value, and bit 15 marks an array.
 TYPES = {1: "bool", 2: "byte", 3: "int16", 4: "int32", 5: "double", 6: "string"}
 PASSWORD = 5147  # The ID of the Password node.
+
+# The kind of value that each element class of the Property List has. The docstring explains the
+# kinds. A class that is not listed counts as unknown, also if it extends a listed one.
+VALUES = {
+    "Alignment": "choice",
+    "Bitmap": "picture",
+    "BitmapTextFontInfo": "font",
+    "Bool": "on/off",
+    "BoolCombo": "choice",
+    "Color": "color",
+    "DisplayFrameEx": "choice",
+    "EmbeddedText": "text",
+    "FontInfo": "font",
+    "FontSize": "font",
+    "IntCombo": "choice",
+    "Keypad": "keypad",
+    "LanguageText": "text",
+    "MultiRecipeSheet": "recipe sheet",
+    "Numeric": "number",
+    "NumericSpin": "number",
+    "ObjectStyle": "choice",
+    "SoundFile": "sound",
+    "Tag": "tag",
+    "Text": "text",
+    "TransparentColor": "RGB color",
+}
 
 
 def run_script(script: str, *args: str) -> tuple[list[str], str | None]:
@@ -157,13 +201,64 @@ def read_samples(folder: Path) -> dict[str, set[int]]:
     return dict(used)
 
 
+def read_frames(ini: Path) -> dict[str, str]:
+    """Return the number and the label of each choice of Frame Type, in the editor's order.
+
+    A line of the section reads ``number=position,label,picture,group``. The result is empty if
+    the file or the section is missing, and then Frame Type has no choices in the table.
+    """
+    parser = configparser.RawConfigParser(allow_no_value=True, strict=False)
+    # Another section of the file has text in an unknown encoding.
+    parser.read(ini, encoding="latin-1")
+    if not parser.has_section("FrameDefine"):
+        return {}
+    found = []
+    for number, text in parser.items("FrameDefine"):
+        parts = (text or "").split(",")
+        if number.isdigit() and len(parts) >= 4 and parts[0].isdigit():
+            found.append((int(parts[0]), number, parts[1]))
+    return {number: label for _, number, label in sorted(found)}
+
+
+def make_row(
+    number: int,
+    names: dict[int, list[str]],
+    nodes: list[dict[str, Any]],
+    *,
+    in_dll: bool,
+    in_samples: bool,
+) -> dict[str, Any]:
+    return {
+        "id": number,
+        "names": names.get(number, []),
+        "type": TYPES[number >> 12 & 7],
+        "array": bool(number >> 15),
+        "in_dll": in_dll,
+        "in_samples": in_samples,
+        "nodes": sorted(nodes, key=lambda n: (n["path"], n["index"], n["element"])),
+    }
+
+
+def find_value(number: int, element: str) -> str | None:
+    """Return the kind of value of a setting with an *element* node, or None if it is unknown."""
+    # The editor has check boxes for some int16 IDs. The tree does not say which numbers they write.
+    if element == "Bool" and TYPES[number >> 12 & 7] != "bool":
+        return None
+    return VALUES.get(element)
+
+
 def make_kind(
-    ids: list[int], trees: list[dict[str, Any]], names: dict[int, list[str]], used: set[int]
+    ids: list[int],
+    trees: list[dict[str, Any]],
+    names: dict[int, list[str]],
+    used: set[int],
+    frames: dict[str, str],
 ) -> dict[str, Any]:
     """Return the table entry of one object type.
 
-    *ids* come from the type's DLL, *trees* from ``read_trees`` and *used* from the samples. The
-    entry has a row for every ID that any of the three has.
+    *ids* come from the type's DLL, *trees* from ``read_trees``, *used* from the samples and
+    *frames* from ``read_frames``. The entry has a row for every ID that the DLL, a tree or a
+    sample has.
     """
     nodes: dict[int, list[dict[str, Any]]] = defaultdict(list)
     dialogs = set()
@@ -175,27 +270,27 @@ def make_kind(
                 dialogs.add(node["path"])
             if "values" in node:
                 node["values"] = {str(value): text for value, text in node["values"]}
+            if node["element"] == "DisplayFrameEx":
+                node["values"] = frames
+            if number and (value := find_value(number, node["element"])):
+                node["value"] = value
             if node.get("no_fill") is False:
                 del node["no_fill"]
             if number and node not in nodes[number]:
                 nodes[number].append(node)
             if effect:
                 node = {key: node[key] for key in ("path", "index", "element")}
-                node["role"] = "effect"
+                node |= {"role": "effect", "value": "fill effect"}
                 if node not in nodes[effect]:
                     nodes[effect].append(node)
     settings = [
-        {
-            "id": number,
-            "names": names.get(number, []),
-            "type": TYPES[number >> 12 & 7],
-            "array": bool(number >> 15),
-            "in_dll": number in ids,
-            "in_samples": number in used,
-            "nodes": sorted(
-                nodes.get(number, []), key=lambda n: (n["path"], n["index"], n["element"])
-            ),
-        }
+        make_row(
+            number,
+            names,
+            nodes.get(number, []),
+            in_dll=number in ids,
+            in_samples=number in used,
+        )
         for number in sorted({*ids, *used, *(n for n, found in nodes.items() if found)})
     ]
     return {
@@ -218,6 +313,7 @@ def build_table(exe: Path = cd.EA9.exe) -> dict[str, Any]:
     folder = exe.parent
     kinds = sorted(path.stem.removeprefix("EA") for path in folder.glob("EA[A-Z]*.dll"))
     samples = read_samples(folder / "Project")
+    frames = read_frames(folder / "image" / "Frame" / "frame.ini")
     with no_crash_dialogs(), ThreadPoolExecutor(PROCESSES) as pool:
         names = pool.submit(read_names, folder)
         lists: dict[str, list[int]] = {}
@@ -230,13 +326,22 @@ def build_table(exe: Path = cd.EA9.exe) -> dict[str, Any]:
                 lists[kind] = answer
         trees = pool.map(lambda kind: read_trees(folder, kind), lists)
         entries = {
-            kind: make_kind(ids, found, names.result(), samples.get(kind, set()))
+            kind: make_kind(ids, found, names.result(), samples.get(kind, set()), frames)
             for (kind, ids), found in zip(lists.items(), trees, strict=True)
         }
     return {
         "editor": ".".join(map(str, version)),
         "kinds": entries,
-        "not_loaded": dict(sorted(not_loaded.items())),
+        "not_loaded": {
+            kind: {
+                "reason": reason,
+                "settings": [
+                    make_row(number, names.result(), [], in_dll=False, in_samples=True)
+                    for number in sorted(samples.get(kind, ()))
+                ],
+            }
+            for kind, reason in sorted(not_loaded.items())
+        },
     }
 
 
@@ -252,10 +357,11 @@ def format_table(table: dict[str, Any]) -> str:
         rows = ",\n".join(f"    {dump(row)}" for row in entry["settings"])
         fields.append(f'   "settings": [\n{rows}\n   ]')
         kinds.append(f"  {dump(kind)}: {{\n" + ",\n".join(fields) + "\n  }")
+    missing = ",\n".join(f"  {dump(k)}: {dump(v)}" for k, v in table["not_loaded"].items())
     return (
         f'{{\n "editor": {dump(table["editor"])},\n "kinds": {{\n'
         + ",\n".join(kinds)
-        + f'\n }},\n "not_loaded": {dump(table["not_loaded"])}\n}}\n'
+        + f'\n }},\n "not_loaded": {{\n{missing}\n }}\n}}\n'
     )
 
 
@@ -270,8 +376,15 @@ def find_holes(entry: dict[str, Any]) -> list[str]:
         if not row["nodes"]:
             holes.append(f"no node: {row['id']}")
         for node in row["nodes"]:
-            if node.get("values") == {}:
-                holes.append(f"no choices: {row['id']} {node['path']}")
+            value, where = node.get("value"), f"{row['id']} {node['path']}"
+            if value is None:
+                holes.append(f"unknown kind of value: {where} ({node['element']})")
+            elif value == "choice" and not node.get("values"):
+                holes.append(f"no choices: {where}")
+            elif value == "number" and not {"min", "max"} <= set(node):
+                holes.append(f"no limits: {where}")
+            elif value == "text" and not node.get("max_length"):
+                holes.append(f"no limits: {where}")
     return holes
 
 
@@ -301,20 +414,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("command", choices=["dump", "check"])
     command = parser.parse_args(argv).command
     try:
+        old = json.loads(TABLE.read_text(encoding="utf-8")) if command == "check" else None
         table = build_table()
     except cd.VersionError as error:
         print(error, file=sys.stderr)
         return 2
-    if command == "dump":
+    except Exception:
+        # Python would exit with 1, which means here that the table and the editor differ.
+        traceback.print_exc()
+        return 2
+    if old is None:
         TABLE.write_text(format_table(table), encoding="utf-8", newline="\n")
         for kind, entry in table["kinds"].items():
             rows = entry["settings"]
             shown = sum(bool(row["nodes"]) for row in rows)
             stop = f", tree stopped: {entry['tree_stopped']}" if entry["tree_stopped"] else ""
             print(f"{kind}: {len(rows)} settings, {shown} with a node{stop}")
-        print(f"Not loaded: {table['not_loaded']}")
+        for kind, entry in table["not_loaded"].items():
+            print(f"{kind}: not loaded, {entry['reason']}, {len(entry['settings'])} sample IDs")
         return 0
-    differences = compare_tables(json.loads(TABLE.read_text(encoding="utf-8")), table)
+    differences = compare_tables(old, table)
     print("\n".join(differences) or f"{TABLE.name} equals the installed editor.")
     return 1 if differences else 0
 

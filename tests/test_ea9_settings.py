@@ -1,7 +1,7 @@
 """Tests of the table of EA9 settings, devtools/ea9_settings.json, and of its generator.
 
 Most tests read only the committed files. The test marked ``ea9`` reads the DLLs of the installed
-EA9 editor. It is skipped on a computer without that editor. It starts no EA-PGM.
+EA9 editor. It runs only with ``PYCMORE_EA9=1`` set. It starts no EA-PGM.
 """
 
 from __future__ import annotations
@@ -92,6 +92,96 @@ def test_find_holes_reports_every_sort_of_hole() -> None:
     }
 
 
+def test_each_node_says_which_kind_of_value_it_has() -> None:
+    unknown = {
+        (kind, hole.removeprefix("unknown kind of value: "))
+        for kind, entry in TABLE["kinds"].items()
+        for hole in eb.find_holes(entry)
+        if hole.startswith("unknown kind of value: ")
+    }
+    # Each of these is a check box for an ID whose type is not bool.
+    assert unknown == {
+        ("Circle", "14010 General/Fill (Bool)"),
+        ("DataChart", "12583 X-Axis/Divisions/Tick Text/Tick Text Color (Bool)"),
+        ("DataChart", "47160 Y-Axis 1/Divisions/Tick Text/Tick Text Color (Bool)"),
+        ("DataChart", "47160 Y-Axis 2/Divisions/Tick Text/Tick Text Color (Bool)"),
+        ("Line", "14010 General/Line Color (Bool)"),
+        ("Rectangle", "14010 General/Fill (Bool)"),
+        ("Triangle", "14010 General/Fill (Bool)"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("node", "holes"),
+    [
+        ({"element": "Novel"}, ["unknown kind of value: 9853 A (Novel)"]),
+        # A choice of an unknown class stays a hole, also if the script read values for it.
+        (
+            {"element": "NovelCombo", "values": [[0, "A"]]},
+            ["unknown kind of value: 9853 A (NovelCombo)"],
+        ),
+        ({"element": "Bool"}, ["unknown kind of value: 9853 A (Bool)"]),
+        ({"element": "Alignment"}, ["no choices: 9853 A"]),
+        ({"element": "DisplayFrameEx"}, ["no choices: 9853 A"]),
+        ({"element": "Numeric"}, ["no limits: 9853 A"]),
+        ({"element": "NumericSpin", "limits": "tag"}, ["no limits: 9853 A"]),
+        ({"element": "NumericSpin", "min": 0, "max": 0}, []),
+        ({"element": "Text"}, ["no limits: 9853 A"]),
+        ({"element": "Tag"}, []),
+    ],
+)
+def test_a_value_that_the_generator_does_not_know_is_a_hole(
+    node: dict[str, Any], holes: list[str]
+) -> None:
+    tree = make_tree({"id": 9853, "path": "A", "index": 0, **node})
+    assert eb.find_holes(eb.make_kind([9853], [tree], {}, set(), {})) == holes
+
+
+def test_read_frames_takes_the_frames_in_the_order_of_the_editor(tmp_path: Path) -> None:
+    ini = tmp_path / "frame.ini"
+    ini.write_bytes(
+        b"[Group]\n0=Basic\n[FrameDefine]\n0=0,None,a.bmp,0\n2=200,Aqua,b.bmp,2\n"
+        b"25=100,3D1,c.bmp,1\n3=broken\n'\x82\xdc\n[Frame]\n13=Emboss2,d.bmp,Emboss Frame\n"
+    )
+    frames = eb.read_frames(ini)
+    assert list(frames.items()) == [("0", "None"), ("25", "3D1"), ("2", "Aqua")]
+    assert eb.read_frames(tmp_path / "missing.ini") == {}
+
+
+def test_an_alignment_with_three_choices_has_only_those() -> None:
+    choices = {
+        (node["mode"], tuple(node["values"]))
+        for _, row in rows()
+        for node in row["nodes"]
+        if node["element"] == "Alignment"
+    }
+    assert choices == {("MODE_3WAY", ("3", "4", "5")), ("MODE_9WAY", tuple("012345678"))}
+
+
+def test_a_kind_that_did_not_load_keeps_its_sample_ids() -> None:
+    group = TABLE["not_loaded"]["Group"]
+    assert group["reason"] == "no DLL"
+    assert [(row["id"], row["in_dll"], row["in_samples"]) for row in group["settings"]] == [
+        (25078, False, True)
+    ]
+
+
+@pytest.mark.parametrize("command", ["dump", "check"])
+def test_a_failed_read_does_not_exit_like_a_difference(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail() -> dict[str, Any]:
+        raise RuntimeError("no sample projects")
+
+    monkeypatch.setattr(eb, "build_table", fail)
+    assert eb.main([command]) == 2
+
+
+def test_check_exits_with_1_for_a_difference(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(eb, "build_table", lambda: {**TABLE, "editor": "6.80.0.1"})
+    assert eb.main(["check"]) == 1
+
+
 def make_node(number: int, path: str, **more: Any) -> dict[str, Any]:
     return {"id": number, "path": path, "index": 0, "element": "Bool", **more}
 
@@ -115,7 +205,7 @@ def test_the_second_tree_adds_what_follows_the_password_group(
     monkeypatch.setattr(eb, "read_tree", read_tree)
     trees = eb.read_trees(Path(), "Test")
     assert calls == [(), ("-NoPassword",)]
-    entry = eb.make_kind([4606, 5097, 5147, 9245], trees, {4606: ["LOCK"]}, {4606})
+    entry = eb.make_kind([4606, 5097, 5147, 9245], trees, {4606: ["LOCK"]}, {4606}, {})
     assert entry["tree_stopped"] is None
     assert [(row["id"], len(row["nodes"])) for row in entry["settings"]] == [
         (4606, 1),
@@ -130,28 +220,34 @@ def test_a_tree_that_stops_elsewhere_stays_stopped(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(eb, "read_tree", lambda *args: stopped)
     trees = eb.read_trees(Path(), "Test")
     assert len(trees) == 1
-    assert eb.make_kind([4606], trees, {}, set())["tree_stopped"] == "NullReferenceException"
+    assert eb.make_kind([4606], trees, {}, set(), {})["tree_stopped"] == "NullReferenceException"
 
 
 def test_a_crashed_process_costs_one_kind(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(eb, "run_script", lambda *args: (['"ObjDefine_X"'], "exit 0xc0000005"))
-    entry = eb.make_kind([4606], eb.read_trees(Path(), "X"), {}, set())
+    entry = eb.make_kind([4606], eb.read_trees(Path(), "X"), {}, set(), {})
     assert entry["class"] == "ObjDefine_X"
     assert eb.find_holes(entry) == ["tree stopped: exit 0xc0000005", "no node: 4606"]
 
 
 def test_make_kind_keeps_effects_dialogs_and_ids_that_the_dll_lacks() -> None:
     tree = make_tree(
-        make_node(12527, "Label/Back Color", effect=12891),
+        make_node(12527, "Label/Back Color", element="Color", effect=12891),
         make_node(0, "General/Edit", dialog=True),
         make_node(0, "Position/Left"),
-        make_node(9853, "Data Type", values=[]),
+        make_node(9853, "Data Type", element="IntCombo", values=[]),
     )
-    entry = eb.make_kind([12527, 12891], [tree], {}, {9860})
+    entry = eb.make_kind([12527, 12891], [tree], {}, {9860}, {})
     by_id = {row["id"]: row for row in entry["settings"]}
     assert list(by_id) == [9853, 9860, 12527, 12891]
     assert by_id[12891]["nodes"] == [
-        {"path": "Label/Back Color", "index": 0, "element": "Bool", "role": "effect"}
+        {
+            "path": "Label/Back Color",
+            "index": 0,
+            "element": "Color",
+            "role": "effect",
+            "value": "fill effect",
+        }
     ]
     assert eb.find_holes(entry) == [
         "dialog: General/Edit",
