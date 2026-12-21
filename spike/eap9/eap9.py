@@ -166,6 +166,44 @@ def read_screen(data: bytes) -> Screen:
     return Screen(data[:start], objects)
 
 
+SIZES = {1: 0, 2: 1, 3: 2, 4: 4, 5: 8}  # Bytes of a value of each type. Type 6 is a string.
+WIDE = 0x731  # The one key whose array has a 16-bit index.
+
+
+def read_properties(data: bytes) -> list[tuple[int, list[tuple[int | None, bytes | str]]]]:
+    """Return each property's 16-bit ID with its values. A value has an index in an array only.
+
+    Bit 15 of the ID marks an array, bits 12 to 14 are the type, and the rest is the key.
+    """
+    pos = 0
+    result = []
+    while word := struct.unpack_from("<H", data, pos)[0]:
+        pos += 2
+        kind, array, values = word >> 12 & 7, word >> 15, []
+        form, last = ("<H", 0xFFFF) if word & 0xFFF == WIDE else ("<B", 0xFF)
+        while True:
+            index = None
+            if array:
+                index = struct.unpack_from(form, data, pos)[0]
+                pos += struct.calcsize(form)
+                if index == last:
+                    break
+            if kind == 6:
+                value, pos = get_string(data, pos)
+            else:
+                value = data[pos : pos + SIZES[kind]]
+                if len(value) != SIZES[kind]:
+                    raise ValueError(f"The value of {word:#x} is cut off.")
+                pos += SIZES[kind]
+            values.append((index, value))
+            if not array:
+                break
+        result.append((word, values))
+    if pos + 2 != len(data):
+        raise ValueError(f"{len(data) - pos - 2} bytes follow the last property.")
+    return result
+
+
 def _write(objects: tuple[Object, ...], pos: int) -> bytes:
     out = bytearray(struct.pack("<H", len(objects)))
     for obj in objects:

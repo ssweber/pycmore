@@ -1,4 +1,4 @@
-"""Drive EA-PGM 9.03 on a hidden desktop: open a copy of a project, or round-trip files.
+"""Drive EA-PGM on a hidden desktop: open a copy of a project, or round-trip files.
 
     uv run python devtools/cmore_runner.py open PROJECT --out DIR [--save-as NAME] [--record]
         [--editor cm5|ea9]
@@ -12,8 +12,9 @@
 at startup and while it opens or converts a project. With ``--save-as NAME`` it saves the
 project as DIR/NAME. Then it closes the project without saving and ends EA-PGM. With
 ``--editor ea9``, ``open`` runs C-more 6.80, which opens and saves ``.eap9`` projects. Without
-that option it runs C-more 9.03. DIR must be empty or not exist yet. The runner writes nothing outside DIR, except for the temp folder
-that it makes for EA-PGM and deletes at the end.
+that option it runs C-more 9.03, as the other commands always do. DIR must be empty or not
+exist yet. The runner writes nothing outside DIR, except for the temp folder that it makes for
+EA-PGM and deletes at the end.
 
 ``roundtrip`` opens a copy of PROJECT in the same way. It imports each ``--pre`` file, in the
 order given. Then it exports KIND to DIR/before.XLS, imports a copy of CANDIDATE and exports

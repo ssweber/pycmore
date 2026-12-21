@@ -26,9 +26,9 @@ anything:
 ends EA-PGM with its child processes and frees the lock. It does so also on an error.
 
 A session may run while the user has C-more open. Sam ruled so on 2026-12-18. The session's
-EA-PGM gets a temp folder of its own, so that its working folder ``CMv9 (<hwnd>)`` is not next
-to the one that holds the user's open project. ``cmore_session`` checks that the working folder
-appeared there before it yields. The runner ends only processes that it launched, and sends
+EA-PGM gets a temp folder of its own, so that its working folder is not next to the one that
+holds the user's open project. That folder is ``CMv9 (<hwnd>)`` for 9.03 and ``EA9 (<hwnd>)`` for
+6.80. ``cmore_session`` checks that the working folder appeared there before it yields. The runner ends only processes that it launched, and sends
 messages only to their windows.
 
 This module sends no control-specific message to a control unless the caller asks for it. A
@@ -100,11 +100,14 @@ EA9 = Editor(
 )
 EDITORS = {"cm5": CM5, "ea9": EA9}
 
-# EA-PGM's command ids. Except for the two Language Edit ids, each is in EA-PGM.exe's string
-# table under the name in ALLOWED_COMMANDS. The ids are the same in 9.03 and in 6.80.
+# EA-PGM's command ids. Except for Import Project Data and the two Language Edit ids, each is
+# in EA-PGM.exe's string table, with the same id in 9.03 and in 6.80. No run has sent those
+# three ids to 6.80.
 OPEN_PROJECT = 40362
 CLOSE_PROJECT = 40363
-IMPORT_PROJECT_DATA = 40297  # File > Import > Project Data.
+# From the File menu in the resources of EA-PGM.exe 9.03. A run in December 2026 opened the
+# dialog with it.
+IMPORT_PROJECT_DATA = 40297
 SAVE_PROJECT = 40364
 SAVE_PROJECT_AS = 40365
 TAG_NAME_DATABASE = 40396
@@ -944,9 +947,10 @@ def cmore_session(
     raises CmoreRunningError instead, and nothing starts.
 
     EA-PGM gets a new folder as its ``%TEMP%``, and ``temp_folder`` of the desktop is its path.
-    Before the session yields, it waits for EA-PGM's working folder ``CMv9 (<hwnd>)`` to appear
-    there. If it does not appear, the session ends EA-PGM and raises IsolationError. This check
-    comes after EA-PGM has started, so it cannot undo what EA-PGM did to the user's ``%TEMP%``.
+    Before the session yields, it waits for EA-PGM's working folder, such as ``CMv9 (<hwnd>)``,
+    to appear there. If it does not appear, the session ends EA-PGM and raises IsolationError.
+    This check comes after EA-PGM has started, so it cannot undo what EA-PGM did to the user's
+    ``%TEMP%``.
     The session deletes the folder once EA-PGM has ended. If EA-PGM could not be ended, or if
     Python itself is ended, the folder stays.
 

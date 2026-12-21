@@ -12,8 +12,9 @@ expect its file format to stay as it is.
 
 These results come from `spike/eap9/` and from C-more 9.03 on December 21, 2026.
 
-- `eap9.py` splits all nine sample projects of the EA9 V6 editor (file version 6.80) and
-  rebuilds them byte for byte. It sets the checksum, which is a 16-bit XOR.
+- The EA9 editor 6.80 installs nine sample projects, which have the layout of version 6.52.
+  `survey.py` splits all nine and rebuilds them byte for byte. `eap9.py` sets the checksum,
+  which is a 16-bit XOR.
 - Every property of the 342 objects in those samples decodes. The samples use 27 object
   types and 149 properties.
 - `PPGLIB_Managed.dll` of the EA9 editor names all 149. It names about 1,000 properties.
