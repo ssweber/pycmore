@@ -27,9 +27,9 @@ ends EA-PGM with its child processes and frees the lock. It does so also on an e
 
 A session may run while the user has C-more open. Sam ruled so on 2026-12-18. The session's
 EA-PGM gets a temp folder of its own, so that its working folder is not next to the one that
-holds the user's open project. That folder is ``CMv9 (<hwnd>)`` for 9.03 and ``EA9 (<hwnd>)`` for
-6.80. ``cmore_session`` checks that the working folder appeared there before it yields. The runner ends only processes that it launched, and sends
-messages only to their windows.
+holds the user's open project. That folder is ``CMv9 (<hwnd>)`` for 9.03 and ``EA9 (<hwnd>)``
+for 6.80. ``cmore_session`` checks that the working folder appeared there before it yields. The
+runner ends only processes that it launched, and sends messages only to their windows.
 
 This module sends no control-specific message to a control unless the caller asks for it. A
 live run in December 2026 crashed EA-PGM twice while a script sent combo box and list box
