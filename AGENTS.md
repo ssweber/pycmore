@@ -6,7 +6,7 @@
 
 - **Install**: `uv sync --all-extras --dev`
 - **All (install + lint + test)**: `make`
-- **Test**: `make test` (`uv run pytest`). Tests marked `cmore` drive C-more. They run only with `PYCMORE_LIVE=1` set, on a machine with C-more 9.03 installed. The test marked `ea9` reads the DLLs of the EA9 editor and takes about 40 seconds. It runs on every machine that has that editor. To leave it out, run `uv run pytest -m "not ea9"`.
+- **Test**: `make test` (`uv run pytest`). Tests marked `cmore` drive C-more. They run only with `PYCMORE_LIVE=1` set, on a machine with C-more 9.03 installed. The test marked `ea9` reads the DLLs of the installed EA9 editor 6.80 and takes about 40 seconds. It runs only with `PYCMORE_EA9=1` set. Run it after a change to `devtools/ea9_*`. Three of its helper processes crash each time, and Windows logs that.
 - **Lint**: `make lint` (`ruff check --fix`, `ruff format`, `ty check`). It edits files.
 - **Docs**: `make docs-check` builds the site in strict mode and checks it. `make docs-serve` shows it on your computer. `tests/test_docs.py` runs the commands and the Python examples of the docs.
 - **Multi-branch work**: the bob plugin's `/bob` skill. This repo's settings for it are in `.claude/bob/`.

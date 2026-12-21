@@ -183,7 +183,6 @@ def test_compare_tables_names_what_differs() -> None:
 
 
 @pytest.mark.ea9
-@pytest.mark.skipif(not cd.EA9.exe.is_file(), reason="the EA9 editor is not installed")
 def test_the_table_equals_the_installed_editor(capsys: pytest.CaptureFixture[str]) -> None:
     code = eb.main(["check"])
     assert code == 0, capsys.readouterr()
