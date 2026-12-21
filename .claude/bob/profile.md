@@ -9,8 +9,9 @@ This file holds the repo-specific settings that the bob plugin's skill and agent
 - Worktrees `../pycmore-wt/<name>` on `bob/<name>` (`run.py worktree new <name>`).
 - Job notes (`<jobs>`, `jobs_dir` in config.toml): `../pycmore-wt/.bob/jobs/<name>/`
   (`BRIEF.md`, `HANDOFF.md`, `REVIEW.md`, `PR.md`) and `../pycmore-wt/.bob/jobs/<arc>/LEDGER.md`.
-- The plan of record is the GitHub issues of milestone "Phase 1" and `docs/prd.md`. A branch
-  that closes an issue says `Closes #N` in its pull request.
+- GitHub issues track open work across all milestones, including issues without a milestone.
+  Read the issue before starting. Check for duplicates before opening one. The pull request
+  that finishes the work says `Closes #N`. See `docs/prd.md` for the original design.
 
 ## Environment (put in every builder and reviewer brief)
 

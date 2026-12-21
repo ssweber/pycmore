@@ -1,6 +1,6 @@
 # pycmore Agent Guidance
 
-`pycmore` reads and writes the files that AutomationDirect C-more Programming Software (CM5, v9.03) imports and exports: the tag name database, the Event Manager database, the message database and Language Edit. pyrung will consume it. The plan is [docs/prd.md](docs/prd.md) and the GitHub issues of milestone "Phase 1".
+`pycmore` reads and writes the files that AutomationDirect C-more Programming Software (CM5, v9.03) imports and exports: the tag name database, the Event Manager database, the message database and Language Edit. pyrung will consume it. GitHub issues track current work. See [docs/prd.md](docs/prd.md) for the original design.
 
 ## Commands
 
