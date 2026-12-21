@@ -40,11 +40,18 @@
 - It never presses a control that is disabled or hidden (MSAA state), and reads every press back. Win32 `BM_GETCHECK` is wrong for WinForms controls; use MSAA.
 - It checks results by exporting and diffing files, not by reading the screen.
 - Any dialog it does not expect stops the run and dumps every window (JSON + PNG).
-- It refuses to run any EA-PGM but 9.03 (file version), and records the version, the git SHA, the import options and the hashes of the base project and the candidate in `result.json`.
+- It runs two versions of EA-PGM (file version): 9.03 for CM5 projects and 6.80 for EA9 projects (`.eap9`). `EDITORS` in `devtools/cmore_desktop.py` lists them. It refuses any other version. Sam approved 6.80 on 2026-12-21. The runner records the version, the git SHA, the import options and the hashes of the base project and the candidate in `result.json`.
 - Only one run of the runner at a time, through the lock file that it takes (`../pycmore-wt/.bob/cmore.lock`). If the lock is held, work on something else; do not wait in a loop.
 - It may run while Sam has C-more open. Sam ruled so on 2026-12-18. Nothing that the runner does may change, remove or lock a file of an EA-PGM that it did not start, and it ends only processes that it started. No message or document may tell a reader to end an EA-PGM without naming the pid of one that the runner started. `visible_probe.py` still refuses while another EA-PGM runs, because it uses Sam's screen.
-- Each session gives its EA-PGM a new temp folder (`TEMP` and `TMP`), so its working folder `CMv9 (<hwnd>)` is not next to the one that holds Sam's open project. The session sends no command until that folder has appeared there, and deletes the temp folder after EA-PGM has ended. Code that needs the working folder looks in `desktop.temp_folder`, never in `%TEMP%`. `tests/test_isolation_live.py` checks only the working folders. Two EA-PGMs still share other things, such as settings and the clipboard, and no test checks those. [spike/tempfolder/NOTES.md](spike/tempfolder/NOTES.md), "What two EA-PGMs share", lists them.
+- Each session gives its EA-PGM a new temp folder (`TEMP` and `TMP`), so its working folder, `CMv9 (<hwnd>)` for 9.03 and `EA9 (<hwnd>)` for 6.80, is not next to the one that holds Sam's open project. The session sends no command until that folder has appeared there, and deletes the temp folder after EA-PGM has ended. Code that needs the working folder looks in `desktop.temp_folder`, never in `%TEMP%`. `tests/test_isolation_live.py` checks only the working folders. Two EA-PGMs still share other things, such as settings and the clipboard, and no test checks those. [spike/tempfolder/NOTES.md](spike/tempfolder/NOTES.md), "What two EA-PGMs share", lists them.
 - `other_ea_pgm` in `result.json` says whether another EA-PGM ran at the start or the end of a session.
+
+## EA9 projects
+
+`spike/eap9/` writes `.eap9` projects in Python, and C-more 9.03 converts them to CM5. [docs/research/ea9-architecture.md](docs/research/ea9-architecture.md) holds the plan.
+
+- pycmore writes only the layout of EA9 6.52. A file that 6.80 saved ends with a signature. pycmore reads such a file but never makes or changes a signature.
+- Decompiled code of C-more stays outside the repo. Never commit it or quote it. Facts such as a setting's ID and its allowed values may go into the repo.
 
 ## The pycmore command
 

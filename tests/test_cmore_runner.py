@@ -864,3 +864,34 @@ def test_error_text_holds_the_note_about_a_failed_cleanup() -> None:
     assert cr.error_text(error) == (
         "ValueError: the real error The session's cleanup failed too. DesktopError: pid 11"
     )
+
+
+# ---------------------------------------------------------------- the EA9 editor
+
+
+def test_main_title_for_names_the_editor_and_the_file() -> None:
+    assert cr.main_title_for("a.cmpv") == "C-more HMI (Ver9.03) - [a.cmpv - "
+    assert (
+        cr.main_title_for("a.eap9", cd.EA9) == "C-more Programming Software (Ver6.80) - [a.eap9 - "
+    )
+
+
+def test_the_ea9_editor_never_saves_changes_or_makes_a_copy() -> None:
+    prompts = cr.prompts_for(cd.EA9)
+    assert [p.button for p in prompts["close"]] == ["&No"]
+    assert cr.EA9_OLDER_VERSION in prompts["open"]
+    assert cr.EA9_OLDER_VERSION.button == "&No"
+
+
+def test_check_paths_takes_the_suffix_of_the_editor(project: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    assert cr.check_paths(project, out, "s.eap9", ".eap9") == (out / "p.cmpv", out / "s.eap9")
+    with pytest.raises(cr.RunnerError, match="ends in .eap9"):
+        cr.check_paths(project, out, "s.cmpv", ".eap9")
+
+
+def test_the_ea9_editor_refuses_a_cm5_project(project: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    with pytest.raises(cr.RunnerError, match="opens only .eap9 projects"):
+        cr.open_project(project, out, editor=cd.EA9)
+    assert not out.exists()

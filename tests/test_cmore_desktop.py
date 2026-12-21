@@ -35,6 +35,7 @@ class FakeDesktop(cd.Desktop):
     Every hwnd belongs to the launched process 4242 unless *owners* says otherwise. Its class
     is "Button" unless *classes* says otherwise. *shutdown_error* is raised by ``shutdown``.
     If *isolated* is False, the launched process makes no working folder in its temp folder.
+    *folder* is the start of the name of that working folder.
     """
 
     def __init__(
@@ -48,8 +49,10 @@ class FakeDesktop(cd.Desktop):
         classes: dict[int, str] | None = None,
         shutdown_error: Exception | None = None,
         isolated: bool = True,
+        folder: str = "CMv9",
     ) -> None:
         self.version = version
+        self.folder = folder
         self.running = running or []
         self.states = dict(states or {})
         self.after = after or {}
@@ -75,7 +78,7 @@ class FakeDesktop(cd.Desktop):
     def _launch(self, exe: Path, temp: Path) -> int:
         self.started.append(exe)
         if self.isolated:
-            (temp / "CMv9 (00000100)" / "Panel").mkdir(parents=True)
+            (temp / f"{self.folder} (00000100)" / "Panel").mkdir(parents=True)
         return 4242
 
     def _post_command(self, hwnd: int, command_id: int) -> None:
@@ -493,6 +496,21 @@ def test_launch_refuses_another_version(
     assert desktop.started == []
 
 
+def test_launch_starts_the_ea9_editor(tmp_path: Path) -> None:
+    desktop = FakeDesktop(version=(6, 80, 0, 0))
+    assert desktop.launch(cd.EA9.exe, tmp_path, cd.EA9) == 4242
+
+
+@pytest.mark.parametrize("version", [(9, 3, 0, 111), (6, 52, 0, 0), (6, 8, 0, 0), None])
+def test_launch_refuses_another_version_for_the_ea9_editor(
+    tmp_path: Path, version: tuple[int, int, int, int] | None
+) -> None:
+    desktop = FakeDesktop(version=version)
+    with pytest.raises(cd.VersionError, match="only EA-PGM 6.80"):
+        desktop.launch(cd.EA9.exe, tmp_path, cd.EA9)
+    assert desktop.started == []
+
+
 # ---------------------------------------------------------------- the lock
 
 
@@ -643,6 +661,23 @@ def test_session_gives_ea_pgm_a_new_temp_folder_and_deletes_only_that(
     assert used[0] != used[1]
     assert [p.name for p in temp_root.iterdir()] == ["CMv9 (00ABCDEF)"]
     assert theirs.read_bytes() == b"the user's project"
+
+
+def test_session_waits_for_the_working_folder_of_its_editor(
+    tmp_path: Path, temp_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cd, "_ISOLATION_TIMEOUT", 0.0)
+
+    def run(folder: str) -> list[Path]:
+        fake = FakeDesktop(version=(6, 80, 0, 0), folder=folder)
+        with cd.cmore_session(
+            "tester", lock_path=tmp_path / "lock", editor=cd.EA9, desktop_factory=lambda: fake
+        ):
+            return fake.started
+
+    assert run("EA9") == [cd.EA9.exe]
+    with pytest.raises(cd.IsolationError, match="made no EA9 folder"):
+        run("CMv9")
 
 
 @pytest.mark.parametrize("running", [[], [99]])
