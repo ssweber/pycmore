@@ -104,6 +104,7 @@ EDITORS = {"cm5": CM5, "ea9": EA9}
 # table under the name in ALLOWED_COMMANDS. The ids are the same in 9.03 and in 6.80.
 OPEN_PROJECT = 40362
 CLOSE_PROJECT = 40363
+IMPORT_PROJECT_DATA = 40297  # File > Import > Project Data.
 SAVE_PROJECT = 40364
 SAVE_PROJECT_AS = 40365
 TAG_NAME_DATABASE = 40396
@@ -120,6 +121,7 @@ LANGUAGE_EXPORT = 40376
 ALLOWED_COMMANDS = {
     OPEN_PROJECT: "Open Project",
     CLOSE_PROJECT: "Close Project",
+    IMPORT_PROJECT_DATA: "Import Project Data",
     # Not Save Project: it also copies the project as it was before the save to
     # Documents\AutomationDirect\C-moreCM5\Backup\<name>.cmbk, outside --out. Save Project As
     # left no .cmbk after the pipeline runs.

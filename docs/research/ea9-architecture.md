@@ -29,6 +29,27 @@ These results come from `spike/eap9/` and from C-more 9.03 on December 21, 2026.
   header has 16 section slots instead of 11, and the file ends with a 64-byte signature.
   Both editors open the 6.52 layout, so pycmore writes that one. It never makes a signature.
 
+## Import into an existing project
+
+File > Import > Project Data of C-more 9.03 adds our screens to a CM5 project. The source must be
+a `.cmpv`, because C-more refuses an `.eap9` there. So C-more converts our project first.
+
+`spike/eap9/import_screens.py` ran the import on copies of `fixture.cmpv` on December 21, 2026.
+Our three screens became screens 2, 3 and 4. The objects of screen 1 and the 19 tags of the
+project did not change.
+
+| Tag Name Database | A tag with that name in the project | Result |
+| --- | --- | --- |
+| Ticked | None | C-more adds the tag with its address |
+| Ticked | Same address | C-more uses the tag that is there |
+| Ticked | Another address | C-more adds `Pump1_Cmd(1)` with the new address and uses it on the new screen |
+| Not ticked | None | C-more adds an internal tag with no address |
+| Not ticked | A CLICK tag | C-more adds an internal tag `Pump1_Cmd(1)` with no address |
+
+C-more showed only "Import Completed." in every case. So pycmore must tick Tag Name Database. It
+must also compare its tags with the project's before the import, and report each name that has
+another address.
+
 ## Dataclasses are the format
 
 Frozen dataclasses describe the screens, as they do for tags and events. SVG is an output.
@@ -186,15 +207,14 @@ Screen are the same in both editors' string tables. No run has sent those to the
 | 4 | Three pump screens from dataclasses | C-more 9.03 converts them, and tags, text and layout match |
 | 5 | Test sheets and coverage page | Sheets cover the settings of those three object types |
 | 6 | More object types | We add them in the order that Sam needs them |
-| 7 | Screens into an existing project | C-more imports our screens into a CM5 project that already exists |
+| 7 (proven in a spike) | Screens into an existing project | pycmore checks the tags first, then C-more imports the screens |
 
 Step 4 tests the whole design with three object types before we widen it.
 
 ## Open questions
 
-- **Existing projects.** AutomationDirect's help describes importing screens from another
-  project. If step 7 fails, each generated project is a new one. We should try it by hand
-  soon, because the answer affects how useful this is.
+- **Replacing a screen.** An import always adds screens. We do not know how to update a screen
+  that an earlier import added, except to delete the old one in C-more.
 - **CLICK.** The conversion accepted C and DS tags. No one has tested the project on a panel.
 - **Conversion losses.** C-more turns EA9 types into CM5 types, such as `PushButton` into
   Button/Indicator. We need a table of the settings that change.
