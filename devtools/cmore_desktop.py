@@ -1,14 +1,16 @@
 """Define the desktop calls that the C-more runner makes, and their Win32 version.
 
-The runner drives EA-PGM (C-more Programming Software 9.03) only through ``Desktop``. Tests
-can then check the runner's rules against a fake. The Win32 version (``Win32Desktop``) is thin:
-each method makes a few Win32 calls and decides nothing.
+The runner drives EA-PGM only through ``Desktop``. EA-PGM is the program of C-more Programming
+Software. ``EDITORS`` lists the two versions that the runner accepts: C-more 9.03 for CM5
+projects, and C-more 6.80 for EA9 projects. Tests can then check the runner's rules against a
+fake. The Win32 version (``Win32Desktop``) is thin: each method makes a few Win32 calls and
+decides nothing.
 
 ``Win32Desktop`` starts EA-PGM on a desktop of its own that no one sees. It never shows a
 window on the user's screen. ``Desktop`` checks these rules before ``Win32Desktop`` sends
 anything:
 
-- ``Desktop.launch`` refuses an EA-PGM whose file version is not 9.03.
+- ``Desktop.launch`` refuses an EA-PGM whose file version is not that of its ``Editor``.
 - ``Desktop.command`` sends a ``WM_COMMAND`` only if its id is in ``ALLOWED_COMMANDS``.
 - ``Desktop.press`` presses only a push button, split button, check box or radio button that
   MSAA reports as available and visible.
@@ -24,10 +26,10 @@ anything:
 ends EA-PGM with its child processes and frees the lock. It does so also on an error.
 
 A session may run while the user has C-more open. Sam ruled so on 2026-12-18. The session's
-EA-PGM gets a temp folder of its own, so that its working folder ``CMv9 (<hwnd>)`` is not next
-to the one that holds the user's open project. ``cmore_session`` checks that the working folder
-appeared there before it yields. The runner ends only processes that it launched, and sends
-messages only to their windows.
+EA-PGM gets a temp folder of its own, so that its working folder is not next to the one that
+holds the user's open project. That folder is ``CMv9 (<hwnd>)`` for 9.03 and ``EA9 (<hwnd>)``
+for 6.80. ``cmore_session`` checks that the working folder appeared there before it yields. The
+runner ends only processes that it launched, and sends messages only to their windows.
 
 This module sends no control-specific message to a control unless the caller asks for it. A
 live run in December 2026 crashed EA-PGM twice while a script sent combo box and list box
@@ -64,10 +66,48 @@ EA_PGM = Path(r"C:\Program Files (x86)\AutomationDirect\C-more HMI Ver9.03\EA-PG
 # EA-PGM.exe of C-more 9.03 has the file version 9.3.0.111. The runner accepts any build of 9.3.
 SUPPORTED_VERSION = (9, 3)
 
-# EA-PGM's command ids. Except for the two Language Edit ids, each is in EA-PGM.exe's string
-# table under the name in ALLOWED_COMMANDS.
+
+@dataclass(frozen=True)
+class Editor:
+    """A version of EA-PGM that the runner accepts."""
+
+    name: str
+    exe: Path
+    version: tuple[int, int]  # The first two numbers of the file version.
+    title: str  # The main frame's title with no project open.
+    open_title: str  # The start of that title while a project is open.
+    folder: str  # The start of the name of its working folder in %TEMP%.
+    suffix: str  # The suffix of the projects that it saves.
+
+
+CM5 = Editor(
+    "EA-PGM 9.03",
+    EA_PGM,
+    SUPPORTED_VERSION,
+    "C-more HMI (Ver9.03)",
+    "C-more HMI (Ver9.03)",
+    "CMv9",
+    ".cmpv",
+)
+EA9 = Editor(
+    "EA-PGM 6.80",
+    Path(r"C:\Program Files (x86)\AutomationDirect\C-more_EA9_V6\EA-PGM.exe"),
+    (6, 80),
+    "C-more",
+    "C-more Programming Software (Ver6.80)",
+    "EA9",
+    ".eap9",
+)
+EDITORS = {"cm5": CM5, "ea9": EA9}
+
+# EA-PGM's command ids. Except for Import Project Data and the two Language Edit ids, each is
+# in EA-PGM.exe's string table, with the same id in 9.03 and in 6.80. No run has sent those
+# three ids to 6.80.
 OPEN_PROJECT = 40362
 CLOSE_PROJECT = 40363
+# From the File menu in the resources of EA-PGM.exe 9.03. A run in December 2026 opened the
+# dialog with it.
+IMPORT_PROJECT_DATA = 40297
 SAVE_PROJECT = 40364
 SAVE_PROJECT_AS = 40365
 TAG_NAME_DATABASE = 40396
@@ -84,6 +124,7 @@ LANGUAGE_EXPORT = 40376
 ALLOWED_COMMANDS = {
     OPEN_PROJECT: "Open Project",
     CLOSE_PROJECT: "Close Project",
+    IMPORT_PROJECT_DATA: "Import Project Data",
     # Not Save Project: it also copies the project as it was before the save to
     # Documents\AutomationDirect\C-moreCM5\Backup\<name>.cmbk, outside --out. Save Project As
     # left no .cmbk after the pipeline runs.
@@ -147,7 +188,7 @@ class SelectRefusedError(RuntimeError):
 
 
 class VersionError(RuntimeError):
-    """Raised for an EA-PGM whose file version is not 9.03."""
+    """Raised for an EA-PGM whose file version is not that of the session's ``Editor``."""
 
 
 class LockHeldError(RuntimeError):
@@ -186,14 +227,18 @@ def check_command(command_id: int) -> str:
     return name
 
 
-def check_version(exe: Path, version: tuple[int, int, int, int] | None) -> None:
-    """Raise VersionError unless *version*, the file version of *exe*, is 9.3.x.x."""
+def check_version(
+    exe: Path, version: tuple[int, int, int, int] | None, editor: Editor = CM5
+) -> None:
+    """Raise VersionError unless *version*, the file version of *exe*, is that of *editor*."""
+    wanted = ".".join(map(str, editor.version))
     if version is None:
-        raise VersionError(f"{exe} has no file version. The runner drives only EA-PGM 9.03.")
-    if version[:2] != SUPPORTED_VERSION:
+        raise VersionError(f"{exe} has no file version. This run drives only {editor.name}.")
+    if version[:2] != editor.version:
         shown = ".".join(str(part) for part in version)
         raise VersionError(
-            f"{exe} has the file version {shown}. The runner drives only EA-PGM 9.03 (9.3.x.x)."
+            f"{exe} has the file version {shown}. This run drives only {editor.name} "
+            f"({wanted}.x.x)."
         )
 
 
@@ -392,12 +437,13 @@ class Desktop(ABC):
     #: or when it ended. It is None if the session could not look.
     other_ea_pgm: bool | None = None
 
-    def launch(self, exe: Path, temp: Path) -> int:
+    def launch(self, exe: Path, temp: Path, editor: Editor = CM5) -> int:
         """Start *exe* on the hidden desktop with *temp* as its ``%TEMP%`` and return its pid.
 
-        Raise VersionError, before anything starts, if the file version of *exe* is not 9.03.
+        Raise VersionError, before anything starts, if the file version of *exe* is not that
+        of *editor*.
         """
-        check_version(exe, self.file_version(exe))
+        check_version(exe, self.file_version(exe), editor)
         self.temp_folder = temp
         return self._launch(exe, temp)
 
@@ -787,8 +833,8 @@ class CmoreLock:
             error.add_note(f"The C-more lock {self.path} was not freed: {exc}")
 
 
-# The start of the name of a session's temp folder. It must not start with "CMv9", because
-# EA-PGM may delete such folders in the user's %TEMP% when it starts.
+# The start of the name of a session's temp folder. It must not start with the ``folder`` of an
+# Editor, because EA-PGM may delete such folders in the user's %TEMP% when it starts.
 _TEMP_PREFIX = "pycmore-ea-"
 # How long a session waits for EA-PGM to make its working folder, and how long it tries to
 # delete the temp folder after EA-PGM has ended, in seconds.
@@ -809,18 +855,18 @@ def _find_other_ea_pgms(desktop: Desktop, pid: int | None = None) -> list[int]:
     return others
 
 
-def _wait_isolated(desktop: Desktop, pid: int, temp: Path) -> None:
-    """Wait until EA-PGM has made its working folder ``CMv9 (<hwnd>)`` in *temp*.
+def _wait_isolated(desktop: Desktop, pid: int, temp: Path, editor: Editor = CM5) -> None:
+    """Wait until EA-PGM has made its working folder in *temp*, such as ``CMv9 (<hwnd>)``.
 
     Raise IsolationError if EA-PGM ends first, or if the folder does not appear within
     ``_ISOLATION_TIMEOUT`` seconds.
     """
     end = time.monotonic() + _ISOLATION_TIMEOUT
-    while not any(path.is_dir() for path in temp.glob("CMv9 (*)")):
+    while not any(path.is_dir() for path in temp.glob(f"{editor.folder} (*)")):
         if not desktop.alive(pid):
             why = "EA-PGM ended before it made its working folder."
         elif time.monotonic() >= end:
-            why = f"EA-PGM made no CMv9 folder in {temp} within {_ISOLATION_TIMEOUT} s."
+            why = f"EA-PGM made no {editor.folder} folder in {temp} within {_ISOLATION_TIMEOUT} s."
         else:
             time.sleep(0.1)
             continue
@@ -883,11 +929,14 @@ def cmore_session(
     owner: str,
     *,
     lock_path: Path | None = None,
-    exe: Path = EA_PGM,
+    exe: Path | None = None,
+    editor: Editor = CM5,
     desktop_factory: Callable[[], Desktop] | None = None,
     held: CmoreLock | None = None,
 ) -> Generator[tuple[Desktop, int]]:
-    """Take the C-more lock, launch *exe* on a hidden desktop, and yield the desktop and pid.
+    """Take the C-more lock, launch *editor* on a hidden desktop, and yield the desktop and pid.
+
+    *exe* is the program to launch, if it is not at ``editor.exe``.
 
     *owner* is the text that the lock file shows to other runs. When the ``with`` block ends,
     also by an exception, the session ends every process that it launched and then frees the
@@ -898,9 +947,10 @@ def cmore_session(
     raises CmoreRunningError instead, and nothing starts.
 
     EA-PGM gets a new folder as its ``%TEMP%``, and ``temp_folder`` of the desktop is its path.
-    Before the session yields, it waits for EA-PGM's working folder ``CMv9 (<hwnd>)`` to appear
-    there. If it does not appear, the session ends EA-PGM and raises IsolationError. This check
-    comes after EA-PGM has started, so it cannot undo what EA-PGM did to the user's ``%TEMP%``.
+    Before the session yields, it waits for EA-PGM's working folder, such as ``CMv9 (<hwnd>)``,
+    to appear there. If it does not appear, the session ends EA-PGM and raises IsolationError.
+    This check comes after EA-PGM has started, so it cannot undo what EA-PGM did to the user's
+    ``%TEMP%``.
     The session deletes the folder once EA-PGM has ended. If EA-PGM could not be ended, or if
     Python itself is ended, the folder stays.
 
@@ -932,8 +982,8 @@ def cmore_session(
                 )
             # resolve() also turns a short 8.3 path into the long one.
             temp = Path(tempfile.mkdtemp(prefix=_TEMP_PREFIX)).resolve()
-            pid = desktop.launch(exe, temp)
-            _wait_isolated(desktop, pid, temp)
+            pid = desktop.launch(exe or editor.exe, temp, editor)
+            _wait_isolated(desktop, pid, temp, editor)
             yield desktop, pid
         except BaseException as exc:
             error = exc

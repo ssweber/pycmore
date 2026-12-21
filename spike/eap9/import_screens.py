@@ -1,0 +1,132 @@
+"""Import every screen of a CM5 project into a copy of another one, on the hidden desktop.
+
+uv run python spike/eap9/import_screens.py BASE.cmpv SOURCE.cmpv --out DIR [--no-tags]
+
+The script uses File > Import > Project Data of C-more 9.03. It ticks Tag Name Database unless you
+give --no-tags. It saves DIR/merged.cmpv and then checks that the project gained one screen file for
+each screen of SOURCE. If it did not, the script stops with an error and writes no result.json.
+DIR/result.json lists the screens, the user tags that the import added, and the user tags that it
+changed or removed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "devtools"))
+
+import cmore_desktop as cd
+import cmore_runner as cr
+
+from pycmore.live._jet import JetDatabase
+
+TITLE = "Import Project Data"
+OK, SCREENS, SELECT_ALL = 1, 1308, 1225  # Control ids in the dialog.
+COMPLETED = cr.Prompt(
+    "Import completed", cr.MAIN_TITLE, "OK", exact=True, text="Import Completed."
+)
+
+
+def user_tags(s: cr.Session, label: str) -> set[tuple]:
+    """Return the user tags in EA-PGM's working database. Read a copy of it."""
+    source = next(s.desktop.temp_folder.glob("CMv9 (*)/**/EA_.mdb"))
+    copy = s.out / f"{label}.mdb"
+    shutil.copyfile(source, copy)
+    query = (
+        "SELECT [TagID], [DeviceID], [TagName], [DataType], [MemoryType], [Address] "
+        "FROM [Tag] WHERE [TagID] >= 10001"
+    )
+    return set(JetDatabase(copy).query(query).rows)
+
+
+def screen_files(s: cr.Session) -> set[str]:
+    """Return the names of the screen files in EA-PGM's working folder.
+
+    EA-PGM writes the file of an imported screen when it saves the project.
+    """
+    return {path.name for path in s.desktop.temp_folder.glob("CMv9 (*)/**/Scr*.kescr")}
+
+
+def import_screens(s: cr.Session, source: Path, tags: bool) -> list[str]:
+    """Import every screen of *source* and return their names as the dialog lists them."""
+    s.command(cd.IMPORT_PROJECT_DATA)
+    s.file_dialog("import", "Open", source)
+    window = s.settle("import", (), target=lambda w: w.title == TITLE and w.enabled)
+    # C-more reports a completed import also when it loses the addresses of the tags. So read
+    # both options back.
+    s.set_check("import", window, "Screen Data", True)
+    s.set_check("import", window, "Tag Name Database", tags)
+    time.sleep(0.5)
+
+    def handles() -> dict[int, cd.Control]:
+        return {c.id: c for c in s.desktop.controls(window.hwnd) if c.visible}
+
+    listed = s.desktop.list_box(handles()[SCREENS].hwnd)
+    if listed is None or not listed[0]:
+        raise cr.RunnerError("The dialog lists no screens.")
+    s.desktop.press(handles()[SELECT_ALL].hwnd)
+    time.sleep(0.5)
+    if not handles()[OK].enabled:
+        raise cr.RunnerError("OK stays disabled after the script selected the screens.")
+    s.desktop.press(handles()[OK].hwnd)
+    # The dialog stays open behind the box that reports the end of the import.
+    s.settle(
+        "import",
+        (COMPLETED,),
+        finished=lambda m: m.enabled,
+        background=lambda w: w.hwnd == window.hwnd,
+    )
+    return listed[0]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("base", type=Path)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--no-tags", action="store_true")
+    args = parser.parse_args()
+    for project in (args.base, args.source):
+        if project.suffix.lower() != ".cmpv" or not project.is_file():
+            parser.error(f"{project} is not a .cmpv file.")
+    out = args.out.resolve()
+    out.mkdir(parents=True)
+    base, source = out / "base.cmpv", out / "source.cmpv"
+    shutil.copyfile(args.base, base)
+    shutil.copyfile(args.source, source)
+    result = {
+        "git": cr.git_state(),
+        "tag_name_database": not args.no_tags,
+        "base": cr.sha256(base),
+        "source": cr.sha256(source),
+    }
+    with cd.cmore_session("import screens") as (desktop, pid):
+        result["ea_pgm"] = desktop.file_version(cd.CM5.exe)
+        s = cr.Session(desktop, pid, out, cr.Settings(timeout=25))
+        s.start()
+        s.open(base)
+        files = screen_files(s)
+        before = user_tags(s, "before")
+        result["screens"] = import_screens(s, source, not args.no_tags)
+        after = user_tags(s, "after")
+        s.save_as(out / "merged.cmpv")
+        added = screen_files(s) - files
+        if len(added) != len(result["screens"]):
+            raise cr.RunnerError(
+                f"SOURCE has {len(result['screens'])} screens. The project gained {len(added)}."
+            )
+        s.close()
+    result["tags_added"] = sorted(after - before)
+    result["tags_changed_or_removed"] = sorted(before - after)
+    text = json.dumps(result, indent=1)
+    (out / "result.json").write_text(text + "\n", encoding="utf-8")
+    print(text)
+
+
+if __name__ == "__main__":
+    main()

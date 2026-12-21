@@ -1,6 +1,7 @@
-"""Drive EA-PGM 9.03 on a hidden desktop: open a copy of a project, or round-trip files.
+"""Drive EA-PGM on a hidden desktop: open a copy of a project, or round-trip files.
 
     uv run python devtools/cmore_runner.py open PROJECT --out DIR [--save-as NAME] [--record]
+        [--editor cm5|ea9]
     uv run python devtools/cmore_runner.py roundtrip KIND CANDIDATE --project PROJECT --out DIR
         [--pre KIND FILE]... [--overwrite] [--expect FILE] [--record]
     uv run python devtools/cmore_runner.py pipeline --project PROJECT --out DIR
@@ -9,9 +10,11 @@
 
 ``open`` copies PROJECT into DIR and opens the copy. It answers the prompts that EA-PGM shows
 at startup and while it opens or converts a project. With ``--save-as NAME`` it saves the
-project as DIR/NAME. Then it closes the project without saving and ends EA-PGM. DIR must be
-empty or not exist yet. The runner writes nothing outside DIR, except for the temp folder
-that it makes for EA-PGM and deletes at the end.
+project as DIR/NAME. Then it closes the project without saving and ends EA-PGM. With
+``--editor ea9``, ``open`` runs C-more 6.80, which opens and saves ``.eap9`` projects. Without
+that option it runs C-more 9.03, as the other commands always do. DIR must be empty or not
+exist yet. The runner writes nothing outside DIR, except for the temp folder that it makes for
+EA-PGM and deletes at the end.
 
 ``roundtrip`` opens a copy of PROJECT in the same way. It imports each ``--pre`` file, in the
 order given. Then it exports KIND to DIR/before.XLS, imports a copy of CANDIDATE and exports
@@ -88,7 +91,7 @@ T = TypeVar("T")
 
 # The main frame's title with no project open. The version prompt and the "Save changes"
 # prompt have the same title, so the runner tells them apart by class and by text.
-MAIN_TITLE = "C-more HMI (Ver9.03)"
+MAIN_TITLE = cd.CM5.title
 # The file types that EA-PGM's Open dialog lists.
 PROJECT_SUFFIXES = {".cmpv", ".cppv", ".eapv", ".eppv", ".eap9", ".epp9"}
 
@@ -163,6 +166,11 @@ PANEL_RESOLUTION = Prompt("Panel Resolution Difference", "Panel Resolution Diffe
 PROJECT_READING = Prompt("Project Reading", "Project Reading", None)
 # Its title is "EA9 to CM5 Ver9 Conversion Results" for an EA9 project.
 CONVERSION_RESULTS = Prompt("Conversion Results", "EA9 to CM5 Ver9 Conversion Results", "OK")
+# "All objects have been converted from EA9 to CM5 Ver9. Would you like to check the conversion
+# results?" C-more shows it instead of Conversion Results if it has nothing to report.
+ALL_CONVERTED = Prompt(
+    "All objects converted", MAIN_TITLE, "&No", exact=True, text="All objects have been converted"
+)
 SAVE_CHANGES = Prompt("Save changes", MAIN_TITLE, "&No", exact=True, text="Save changes to")
 
 STARTUP_PROMPTS = (WHATS_NEW,)
@@ -173,22 +181,51 @@ OPEN_PROMPTS = (
     PANEL_RESOLUTION,
     PROJECT_READING,
     CONVERSION_RESULTS,
+    ALL_CONVERTED,
 )
 SAVE_PROMPTS = (WHATS_NEW, PROJECT_READING)
 CLOSE_PROMPTS = (WHATS_NEW, SAVE_CHANGES)
 
 
-def is_main(window: cd.Window) -> bool:
+# The EA9 editor's prompts that the runner knows. Each has the title that the main
+# frame starts with while a project is open.
+EA9_SAVE_CHANGES = Prompt(
+    "Save changes", cd.EA9.open_title, "&No", exact=True, text="Save changes to"
+)
+
+# The runner already works on a copy, so it answers No to "Do you want to make a copy of your
+# original project?".
+EA9_OLDER_VERSION = Prompt(
+    "Older version",
+    cd.EA9.open_title,
+    "&No",
+    exact=True,
+    text="This project has been saved with an earlier version of EA9 software",
+)
+
+
+def prompts_for(editor: cd.Editor) -> dict[str, tuple[Prompt, ...]]:
+    """Return the prompts that the runner answers when *editor* opens, saves and closes."""
+    if editor == cd.EA9:
+        return {
+            "open": (EA9_OLDER_VERSION, PROJECT_READING),
+            "save": (PROJECT_READING,),
+            "close": (EA9_SAVE_CHANGES,),
+        }
+    return {"open": OPEN_PROMPTS, "save": SAVE_PROMPTS, "close": CLOSE_PROMPTS}
+
+
+def is_main(window: cd.Window, editor: cd.Editor = cd.CM5) -> bool:
     """Return whether *window* is EA-PGM's main frame (an MFC ``Afx:`` window)."""
-    return window.cls.startswith("Afx:") and window.title.startswith(MAIN_TITLE)
+    return window.cls.startswith("Afx:") and window.title.startswith(editor.title)
 
 
-def main_title_for(file_name: str) -> str:
+def main_title_for(file_name: str, editor: cd.Editor = cd.CM5) -> str:
     """Return the start of the main frame's title while the project *file_name* is open.
 
     The title goes on with the screen: ``C-more HMI (Ver9.03) - [base_T4W.cmpv - #1 Screen 1]``.
     """
-    return f"{MAIN_TITLE} - [{file_name} - "
+    return f"{editor.open_title} - [{file_name} - "
 
 
 def scrub(text: str, out: Path) -> str:
@@ -252,6 +289,7 @@ class Session:
     out: Path
     settings: Settings = field(default_factory=Settings)
     record: bool = False
+    editor: cd.Editor = cd.CM5
     main: cd.Window | None = None
     answered: list[dict[str, Any]] = field(default_factory=list)
     dumps: list[str] = field(default_factory=list)
@@ -331,7 +369,7 @@ class Session:
             if (
                 target is None
                 and self.main is not None
-                and any(is_main(w) for w in windows)
+                and any(is_main(w, self.editor) for w in windows)
                 and (finished is None or finished(self.main))
             ):
                 return self.main
@@ -367,10 +405,10 @@ class Session:
         while True:
             now = time.monotonic()
             windows = self._windows()
-            mains = [w for w in windows if is_main(w)]
+            mains = [w for w in windows if is_main(w, self.editor)]
             if mains:
                 self.main = mains[0]
-            others = [w for w in windows if not is_main(w) and not allowed(w)]
+            others = [w for w in windows if not is_main(w, self.editor) and not allowed(w)]
             known: list[tuple[cd.Window, Prompt]] = []
             unknown: list[cd.Window] = []
             for window in others:
@@ -616,7 +654,9 @@ class Session:
         )
         self.answer("startup", start, START_A_PROJECT)
         self.settle(
-            "startup", STARTUP_PROMPTS, finished=lambda m: m.enabled and m.title == MAIN_TITLE
+            "startup",
+            STARTUP_PROMPTS,
+            finished=lambda m: m.enabled and m.title == self.editor.title,
         )
         self._maybe_dump("startup_done")
 
@@ -626,8 +666,10 @@ class Session:
         self.file_dialog("open", "Open", project)
         self.settle(
             "open",
-            OPEN_PROMPTS,
-            finished=lambda m: m.enabled and m.title.startswith(main_title_for(project.name)),
+            prompts_for(self.editor)["open"],
+            finished=lambda m: (
+                m.enabled and m.title.startswith(main_title_for(project.name, self.editor))
+            ),
         )
         self._maybe_dump("open_done")
 
@@ -637,8 +679,10 @@ class Session:
         self.file_dialog("save_as", "Save As", path)
         self.settle(
             "save_as",
-            SAVE_PROMPTS,
-            finished=lambda m: m.enabled and m.title.startswith(main_title_for(path.name)),
+            prompts_for(self.editor)["save"],
+            finished=lambda m: (
+                m.enabled and m.title.startswith(main_title_for(path.name, self.editor))
+            ),
         )
         if not path.is_file():
             raise self._fail(
@@ -649,7 +693,12 @@ class Session:
     def close(self) -> None:
         """Close the project. If EA-PGM asks to save the changes, answer No."""
         self.command(cd.CLOSE_PROJECT)
-        self.settle("close", CLOSE_PROMPTS, finished=lambda m: m.enabled and m.title == MAIN_TITLE)
+        self.settle(
+            "close",
+            prompts_for(self.editor)["close"],
+            # The EA9 editor shows its version in the title after the first project.
+            finished=lambda m: m.enabled and m.title in (self.editor.title, self.editor.open_title),
+        )
         self._maybe_dump("close_done")
 
     def check_alive(self, step: str) -> None:
@@ -733,14 +782,16 @@ def other_ea_pgm(desktops: list[cd.Desktop]) -> bool | None:
     return any(seen) if seen else None
 
 
-def check_paths(project: Path, out: Path, save_as: str | None) -> tuple[Path, Path | None]:
+def check_paths(
+    project: Path, out: Path, save_as: str | None, suffix: str = ".cmpv"
+) -> tuple[Path, Path | None]:
     """Check the arguments of ``open`` and return the paths of the copy and of the Save As.
 
     Raise RunnerError, before anything is written, in these cases:
 
     - *project* is not a file with a suffix that EA-PGM opens.
     - *out* is a file, or a folder that is not empty.
-    - *save_as* is not a bare file name ending in ``.cmpv``, or it is the copy's name.
+    - *save_as* is not a bare file name ending in *suffix*, or it is the copy's name.
     """
     if not project.is_file():
         raise RunnerError(f"{project} is not a file.")
@@ -764,8 +815,8 @@ def check_paths(project: Path, out: Path, save_as: str | None) -> tuple[Path, Pa
             or any(c in save_as for c in "\\/:")
         ):
             raise RunnerError(f"--save-as takes a file name, not a path: {save_as!r}.")
-        if Path(save_as).suffix.lower() != ".cmpv":
-            raise RunnerError(f"--save-as needs a name that ends in .cmpv: {save_as!r}.")
+        if Path(save_as).suffix.lower() != suffix:
+            raise RunnerError(f"--save-as needs a name that ends in {suffix}: {save_as!r}.")
         if save_as.casefold() == project.name.casefold():
             raise RunnerError(
                 f"--save-as {save_as!r} is the name of the copy. Give the saved project another "
@@ -783,7 +834,8 @@ def open_project(
     record: bool = False,
     settings: Settings | None = None,
     lock_path: Path | None = None,
-    exe: Path = cd.EA_PGM,
+    exe: Path | None = None,
+    editor: cd.Editor = cd.CM5,
     desktop_factory: Callable[[], cd.Desktop] | None = None,
 ) -> dict[str, Any]:
     """Run ``open`` and return what ``result.json`` holds. Write it to *out* as well.
@@ -794,7 +846,10 @@ def open_project(
     """
     project = project.resolve()
     out = out.resolve()
-    copy, target = check_paths(project, out, save_as)
+    exe = exe or editor.exe
+    if editor == cd.EA9 and project.suffix.lower() != editor.suffix:
+        raise RunnerError(f"{editor.name} opens only {editor.suffix} projects: {project}.")
+    copy, target = check_paths(project, out, save_as, editor.suffix)
     settings = settings or Settings()
     started = time.monotonic()
     since = datetime.now(UTC)
@@ -808,6 +863,7 @@ def open_project(
         "ea_pgm": {"path": str(exe), "version": None},
         "other_ea_pgm": None,
         "git": git_state(),
+        "editor": editor.name,
         "options": {"save_as": save_as, "record": record, "timeout": settings.timeout},
         "project": {"file": project.name, "sha256": sha256(project)},
         "copy": None,
@@ -825,11 +881,12 @@ def open_project(
             f"cmore_runner open {project.name}",
             lock_path=lock_path,
             exe=exe,
+            editor=editor,
             desktop_factory=recording_factory(desktop_factory, desktops),
         ) as (desktop, pid):
             version = desktop.file_version(exe)
             result["ea_pgm"]["version"] = ".".join(map(str, version)) if version else None
-            session = Session(desktop, pid, out, settings, record)
+            session = Session(desktop, pid, out, settings, record, editor)
             session.start()
             session.open(copy)
             if target is not None:
@@ -1819,7 +1876,15 @@ def main(argv: list[str] | None = None) -> int:
     opener.add_argument(
         "--out", type=Path, required=True, help="a new or empty folder for the copy and results"
     )
-    opener.add_argument("--save-as", metavar="NAME", help="save the project as OUT/NAME (.cmpv)")
+    opener.add_argument(
+        "--save-as", metavar="NAME", help="save the project as OUT/NAME (.cmpv or .eap9)"
+    )
+    opener.add_argument(
+        "--editor",
+        choices=sorted(cd.EDITORS),
+        default="cm5",
+        help="the C-more version to run: cm5 is 9.03, ea9 is 6.80 (default %(default)s)",
+    )
     tripper = commands.add_parser(
         "roundtrip",
         help="import a file into a copy of a project and compare it with what the import changed",
@@ -1901,6 +1966,7 @@ def main(argv: list[str] | None = None) -> int:
                 save_as=args.save_as,
                 record=args.record,
                 settings=Settings(timeout=args.timeout),
+                editor=cd.EDITORS[args.editor],
             )
         elif args.command == "pipeline":
             result = pipeline(

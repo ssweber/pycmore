@@ -1,0 +1,225 @@
+# Write C-more screens through EA9 projects: architecture
+
+Draft, December 21, 2026. Sam chose this route. Nothing here is in the package yet.
+
+## What pycmore will do
+
+You describe a panel's screens in Python. pycmore writes an EA9 project file (`.eap9`).
+C-more 9.03 opens it and converts it to a CM5 project. EA9 is an older product line, so we
+expect its file format to stay as it is.
+
+## What we know
+
+These results come from `spike/eap9/` and from C-more 9.03 on December 21, 2026.
+
+- The EA9 editor 6.80 installs nine sample projects, which have the layout of version 6.52.
+  `survey.py` splits all nine and rebuilds them byte for byte. `eap9.py` sets the checksum,
+  which is a 16-bit XOR.
+- Every property of the 342 objects in those samples decodes. The samples use 27 object
+  types and 149 properties.
+- `PPGLIB_Managed.dll` of the EA9 editor names all 149. It names about 1,000 properties.
+- `Manage_PropertyList.dll` defines most object types: the label, property ID, type and
+  allowed values of each setting.
+- C-more 9.03 accepted files from Python in which we moved, resized, renamed, retagged,
+  reworded and added an object. We compared the objects again after a save and a reopen.
+
+- `pumps.py` writes a CLICK project for a 7 inch panel with three pump screens. Each screen has
+  a button, a lamp and a numeric entry. C-more 9.03 converted all nine objects with no
+  conversion warning. Their positions and tags match what Python wrote.
+- The EA9 editor 6.80 saves a different layout from the samples, which are version 6.52. The
+  header has 16 section slots instead of 11, and the file ends with a 64-byte signature.
+  Both editors open the 6.52 layout, so pycmore writes that one. It never makes a signature.
+
+## Import into an existing project
+
+File > Import > Project Data of C-more 9.03 adds our screens to a CM5 project. The source must be
+a `.cmpv`, because C-more refuses an `.eap9` there. So C-more converts our project first.
+
+`spike/eap9/import_screens.py` ran the import on copies of `fixture.cmpv` on December 21, 2026.
+Our three screens became screens 2, 3 and 4. The objects of screen 1 and the 19 tags of the
+project did not change.
+
+| Tag Name Database | A tag with that name in the project | Result |
+| --- | --- | --- |
+| Ticked | None | C-more adds the tag with its address |
+| Ticked | Same address | C-more uses the tag that is there |
+| Ticked | Another address | C-more adds `Pump1_Cmd(1)` with the new address and uses it on the new screen |
+| Not ticked | None | C-more adds an internal tag with no address |
+| Not ticked | A CLICK tag | C-more adds an internal tag `Pump1_Cmd(1)` with no address |
+
+C-more showed only "Import Completed." in every case. So pycmore must tick Tag Name Database. It
+must also compare its tags with the project's before the import, and report each name that has
+another address.
+
+## Dataclasses are the format
+
+Frozen dataclasses describe the screens, as they do for tags and events. SVG is an output.
+
+| Need | Dataclasses | SVG with hidden text |
+| --- | --- | --- |
+| Check a tag, a range or an option before writing | Types and validation | Text that we parse and check ourselves |
+| Repeat a screen for three pumps | A loop | A template language |
+| Nested options and lists | Nested dataclasses | An encoding that we invent |
+| See the layout | Needs a preview | Any browser |
+| Survive an edit in Inkscape | Does not apply | Hidden data can be lost |
+
+`to_svg(screen)` can draw a preview for you, for a review or for an agent. A later function
+could read positions back from an edited SVG, matched by object name. It would read only
+rectangles. The options stay in Python.
+
+```python
+def pump(n: int) -> Screen:
+    return Screen(
+        number=n,
+        name=f"Pump {n}",
+        objects=(
+            PushButton("PB_Pump", Rect(96, 64, 264, 144), tag=f"Pump{n}_Cmd",
+                       label=Label("Pump"), action=ButtonAction.TOGGLE),
+            IndicatorLight("Lamp_Run", Rect(96, 272, 264, 144), tag=f"Pump{n}_Run",
+                           on=StateText("Running"), off=StateText("Stopped")),
+            NumericEntry("NE_Speed", Rect(440, 272, 264, 144), tag=f"Pump{n}_Speed",
+                         digits=Digits(4), limits=Range(0, 1800)),
+        ),
+    )
+
+write_ea9("pumps.eap9", base="click_7in.eap9", tags=tags, screens=[pump(n) for n in (1, 2, 3)])
+```
+
+The names in this example are a proposal.
+
+## A builder on top
+
+Most people should not type rectangles. A builder module turns a layout into the dataclasses
+above. Its style follows [bootstack](https://github.com/israel-dryer/bootstack), a Python GUI
+library by the author of ttkbootstrap. Sam suggested it.
+
+```python
+with Screen(1, "Pumps", size=PANEL_7IN, padding=16):
+    with Grid(columns=3, gap=16):
+        for p in pumps:
+            with Column(gap=16):
+                Text(p.name, font="heading")
+                Button("Run", tag=p.cmd, accent="success")
+                Lamp("Running", tag=p.run)
+                NumericEntry("Speed", tag=p.speed, limits=(0, 1800))
+```
+
+- Nested `with` blocks show the layout, as rungs do in pyrung.
+- `Row`, `Column` and `Grid` calculate each rectangle from `gap`, `padding` and the panel size.
+- `accent="danger"` names a meaning. A theme maps it to colors and fonts in one place.
+- The builder returns the same `Screen` that `read_ea9` returns. It never touches the file.
+- The builder has no signals or events. A panel's tags do that job.
+
+We build it after step 4, when the three dataclasses that it needs are proven.
+
+## Generated bindings
+
+A script in `devtools/` reads the installed DLLs and lists each object type's settings: ID,
+type, label, allowed values and group. The list is a draft for the schema rows, the enums and
+the dataclasses. We design the public dataclasses by hand, because the editor splits one idea,
+such as a label, over several settings. A test checks that each listed setting is either in
+the schema or in a list of known gaps.
+
+## Five layers
+
+Each layer uses only the ones above it in this table.
+
+| Layer | Module in `pycmore/ea9/` | Knows about | Changes when |
+| --- | --- | --- | --- |
+| 1. Container | `_container.py` | Sections, offsets, checksum | Almost never |
+| 2. Records | `_records.py` | Screens, objects and property streams, with no meaning | Almost never |
+| 3. Schema | `_schema.py` | One table row per known property | We learn a property |
+| 4. Objects | `objects.py` | The public dataclasses | We support an object type |
+| 5. Project | `project.py` | Tags, fonts, colors, images, the base project | We support a shared resource |
+
+### The schema is data
+
+A row links a Python field to a property.
+
+```python
+Prop("tag", key=0x065, kind=U16, codec=TagRef(IO.READ_WRITE, DISCRETE), evidence="click_basic")
+```
+
+One generic encoder and one generic decoder read the rows. To support another setting, you
+add a row, a dataclass field and a test. You do not write parsing code. Settings that many
+objects share are groups of rows with one nested dataclass each: `Label`, `Visibility`,
+`Font`, `Range` and `Scaling`.
+
+### pycmore never drops what it does not know
+
+- The reader puts a property with no row into the object's `extra`, with its raw bytes. The
+  writer writes `extra` back.
+- The reader returns an object type that has no dataclass as a `RawObject`.
+- The writer leaves out a setting that equals its default, as the editor appears to do.
+
+So `read_ea9` can open any project from the first day, and an unknown setting survives an edit.
+
+### References are names
+
+Objects refer to tags, fonts, colors and images by number in the file. In Python you use the
+tag's name and a `Font` or `Color` value. Layer 5 replaces them with numbers and raises an
+error for a tag that does not exist.
+
+### Every project starts from a base
+
+A project also holds panel settings, a network section and a Jet database. We will not build
+these from nothing. The writer copies a base project, then replaces the screens and adds the
+tags. The base must have the 6.52 layout, so a project that 6.80 saved cannot be the base.
+`pumps.py` starts from a sample in the installed editor and changes its panel and its PLC. The
+package needs a blank base of our own, which the EA9 editor 6.52 could save.
+
+The tag rows go into the Jet database. pycmore can already write Jet on Windows through
+`pycmore.live._jet`. Layers 1 to 4 stay pure Python.
+
+## How we learn a property
+
+Generating beats clicking. Python writes a test sheet: one project with many copies of an
+object, each with one setting changed. One editor run then checks all of them.
+
+1. Take the ID, type and allowed values from the decompiled DLL. This is a hypothesis.
+2. Write the test sheet with Python.
+3. Open it in the hidden EA9 editor. Read each object's Property List and compare.
+4. Convert it in C-more 9.03. Compare the exported objects and the pictures.
+5. Add the schema row and name the fixture that proves it.
+
+A row without a fixture is not public. Decompiled code stays outside the repo. The repo
+holds only our own table of the facts that a run confirmed.
+
+A generated coverage page lists each object type and setting as confirmed, named or unknown.
+It shows which holes are left.
+
+## One runner, two editors
+
+`devtools/cmore_desktop.py` has an `Editor` profile for each version: the path, file version,
+window titles and name of the working folder. The rules in `AGENTS.md` are the same for both
+editors: hidden desktop, copies only, one lock and an allowlist.
+
+`cmore_runner.py open --editor ea9` opens, saves and closes a project in the EA9 editor. The
+command IDs for the Tag Name Database, Message Database, Event Manager, Language and Duplicate
+Screen are the same in both editors' string tables. No run has sent those to the EA9 editor.
+
+## Steps
+
+| Step | Result | Done when |
+| --- | --- | --- |
+| 1 (done) | EA9 runner | It opens a copy of a sample hidden, saves it under a new name and closes |
+| 2 | Base project | A blank CLICK project and one with a button, a lamp and a numeric entry are fixtures |
+| 3 | Layers 1 and 2 in the package | The fixtures rebuild byte for byte, and each field-mapping test passes |
+| 4 | Three pump screens from dataclasses | C-more 9.03 converts them, and tags, text and layout match |
+| 5 | Test sheets and coverage page | Sheets cover the settings of those three object types |
+| 6 | More object types | We add them in the order that Sam needs them |
+| 7 (proven in a spike) | Screens into an existing project | pycmore checks the tags first, then C-more imports the screens |
+
+Step 4 tests the whole design with three object types before we widen it.
+
+## Open questions
+
+- **Replacing a screen.** An import always adds screens. We do not know how to update a screen
+  that an earlier import added, except to delete the old one in C-more.
+- **CLICK.** The conversion accepted C and DS tags. No one has tested the project on a panel.
+- **Conversion losses.** C-more turns EA9 types into CM5 types, such as `PushButton` into
+  Button/Indicator. We need a table of the settings that change.
+- **Defaults.** The editor leaves out settings. We have not confirmed the default of each.
+- **Fonts and images.** The font list appears to be in the first section and images in the
+  fourth. We have not decoded either.
+- **Objects that only CM5 has.** EA9 cannot describe them.
