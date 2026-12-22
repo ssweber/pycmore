@@ -49,6 +49,19 @@ project did not change.
 | Not ticked | None | C-more adds an internal tag with no address |
 | Not ticked | A CLICK tag | C-more adds an internal tag `Pump1_Cmd(1)` with no address |
 
+C-more gives an imported screen another number if its own is taken, also by an earlier screen of the
+same import. It then changes the targets of our screen buttons too, so each button still shows the
+same screen. We checked this on December 21, 2026 with three projects in which each screen has a
+button to every screen. The project that we imported into had only a screen 1.
+
+| Our screens | Their numbers after the import | Targets after the import |
+| --- | --- | --- |
+| 1, 2, 3, 4, 5 | 2, 3, 4, 5, 6 | 2, 3, 4, 5, 6 |
+| 1, 2, 5 | 2, 3, 5 | 2, 3, 5 |
+| 1, 11, 12, 13 | 2, 11, 12, 13 | 2, 11, 12, 13 |
+
+A PLC can also change the screen by its number. We did not check what an import means for that.
+
 C-more showed only "Import Completed." in every case. So pycmore must tick Tag Name Database. It
 must also compare its tags with the project's before the import, and report each name that has
 another address.
