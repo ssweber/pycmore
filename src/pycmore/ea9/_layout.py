@@ -120,7 +120,7 @@ _ALIGN = ("horizontal", "vertical")
 _ALIGN_DEFAULT = ("left", "center")
 # A size that everything fits in, for the checks of an item that has no usable position.
 _ROOMY = 1_000_000
-# The control characters other than a tab and a line break.
+# The ASCII control characters other than a tab and a line break.
 _CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 

@@ -781,6 +781,8 @@ def tag_problems(tag: Tag, devices: dict[str, Device]) -> list[str]:
     if not lacks_device(tag):  # The device checks say what is wrong with such a tag.
         # Only the texts and the length of a string matter here. The other numbers are checked
         # below, and Python cannot turn a very long one into text for a CSV row.
+        # format_tags_csv also refuses an address with protocol 0, so 0 stays 0 and any other
+        # protocol becomes 1.
         is_string = tag.data_type == TagDataType.ASCII_STRING
         texts = replace(
             tag,
