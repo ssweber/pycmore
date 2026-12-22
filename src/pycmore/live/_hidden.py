@@ -21,6 +21,7 @@ from contextlib import suppress
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 EA_PGM = Path(r"C:\Program Files (x86)\AutomationDirect\C-more HMI Ver9.03\EA-PGM.exe")
@@ -51,6 +52,12 @@ CM5 = Editor(
     ".cmpv",
 )
 
+# EA-PGM's command ids, from the string table of EA-PGM.exe. They are the same in 9.03 and in
+# 6.80.
+OPEN_PROJECT = 40362
+CLOSE_PROJECT = 40363
+SAVE_PROJECT_AS = 40365
+
 # MSAA state bits (oleacc.h)
 STATE_UNAVAILABLE = 0x1
 STATE_SELECTED = 0x2
@@ -69,7 +76,8 @@ PRESSABLE_ROLES = {ROLE_PUSHBUTTON, ROLE_CHECKBUTTON, ROLE_RADIOBUTTON, ROLE_SPL
 
 
 class ForbiddenCommandError(RuntimeError):
-    """Raised for a WM_COMMAND outside ALLOWED_COMMANDS, or to a window of another process."""
+    """Raised for a WM_COMMAND outside ``Desktop.allowed_commands``, or to a window of another
+    process."""
 
 
 class PressRefusedError(RuntimeError):
@@ -188,6 +196,15 @@ class Pressed:
 class Desktop(ABC):
     """What the runner may do on the desktop."""
 
+    #: The commands that ``command`` may send, by id, with their names. A subclass can replace
+    #: the whole list. Nothing can add to this one.
+    allowed_commands: Mapping[int, str] = MappingProxyType(
+        {
+            OPEN_PROJECT: "Open Project",
+            CLOSE_PROJECT: "Close Project",
+            SAVE_PROJECT_AS: "Save Project As",
+        }
+    )
     #: Whether ``cmore_session`` refuses to start while another EA-PGM runs.
     refuses_other_ea_pgm = False
     #: The folder that EA-PGM uses as its ``%TEMP%``, or None before ``launch``.
@@ -205,6 +222,23 @@ class Desktop(ABC):
         check_version(exe, self.file_version(exe), editor)
         self.temp_folder = temp
         return self._launch(exe, temp)
+
+    def command(self, hwnd: int, command_id: int) -> str:
+        """Post WM_COMMAND *command_id* to *hwnd* and return the command's name.
+
+        This is the only way that pycmore sends a command. Before it sends anything, it raises
+        ForbiddenCommandError in two cases: the command is not in ``allowed_commands``, or
+        *hwnd* belongs to a process that this desktop did not launch.
+        """
+        name = self.allowed_commands.get(command_id)
+        if name is None:
+            raise ForbiddenCommandError(
+                f"pycmore refused to send WM_COMMAND {command_id}. It sends only these "
+                f"commands: {', '.join(self.allowed_commands.values())}."
+            )
+        self._check_owner(hwnd, ForbiddenCommandError, f"send WM_COMMAND {command_id} to")
+        self._post_command(hwnd, command_id)
+        return name
 
     def press(self, hwnd: int, timeout: float = 5.0) -> Pressed:
         """Send BM_CLICK to *hwnd*, wait up to *timeout* seconds, and read its state back.

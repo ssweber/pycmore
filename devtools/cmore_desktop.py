@@ -64,6 +64,7 @@ from pycmore.live import _hidden
 from pycmore.live._hidden import (  # noqa: F401
     _TEMP_PREFIX,
     BM_CLICK,
+    CLOSE_PROJECT,
     CM5,
     COINIT_MULTITHREADED,
     CREATE_SUSPENDED,
@@ -75,12 +76,14 @@ from pycmore.live._hidden import (  # noqa: F401
     JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     OBJID_CLIENT,
+    OPEN_PROJECT,
     PRESSABLE_ROLES,
     PW_RENDERFULLCONTENT,
     ROLE_CHECKBUTTON,
     ROLE_PUSHBUTTON,
     ROLE_RADIOBUTTON,
     ROLE_SPLITBUTTON,
+    SAVE_PROJECT_AS,
     SMTO_ABORTIFHUNG,
     STATE_CHECKED,
     STATE_INVISIBLE,
@@ -129,14 +132,11 @@ EDITORS = {"cm5": CM5, "ea9": EA9}
 
 # EA-PGM's command ids. Except for Import Project Data and the two Language Edit ids, each is
 # in EA-PGM.exe's string table, with the same id in 9.03 and in 6.80. No run has sent those
-# three ids to 6.80.
-OPEN_PROJECT = 40362
-CLOSE_PROJECT = 40363
+# three ids to 6.80. The ids of Open Project, Close Project and Save Project As are in _hidden.
 # From the File menu in the resources of EA-PGM.exe 9.03. A run in December 2026 opened the
 # dialog with it.
 IMPORT_PROJECT_DATA = 40297
 SAVE_PROJECT = 40364
-SAVE_PROJECT_AS = 40365
 TAG_NAME_DATABASE = 40396
 MESSAGE_DATABASE = 40397
 EVENT_MANAGER = 40398
@@ -324,17 +324,15 @@ def application_crashes(since: datetime) -> list[Crash]:
 class Desktop(_hidden.Desktop):
     """What the runner may do on the desktop."""
 
+    allowed_commands = ALLOWED_COMMANDS
+
     def command(self, hwnd: int, command_id: int) -> str:
         """Post WM_COMMAND *command_id* to *hwnd* and return the command's name.
 
-        This is the only way the runner sends a command. Before it sends anything, it raises
-        ForbiddenCommandError in two cases: the command is outside ALLOWED_COMMANDS, or *hwnd*
-        belongs to a process that this desktop did not launch.
+        ``check_command`` comes first, because its message names the command that it refuses.
         """
-        name = check_command(command_id)
-        self._check_owner(hwnd, ForbiddenCommandError, f"send WM_COMMAND {command_id} to")
-        self._post_command(hwnd, command_id)
-        return name
+        check_command(command_id)
+        return super().command(hwnd, command_id)
 
     def select(self, hwnd: int, text: str, notification: int = CBN_SELCHANGE) -> Selected:
         """Select the item *text* in the combo box *hwnd* and read the box back.
