@@ -6,9 +6,10 @@ from pathlib import Path
 import pytest
 
 FOLDER = Path(r"C:\Program Files (x86)\AutomationDirect")
+EA_PGM = FOLDER / "C-more HMI Ver9.03" / "EA-PGM.exe"
 # The marker, the variable that asks for its tests, what they do, and the program that they need.
 MARKS = (
-    ("cmore", "PYCMORE_LIVE", "drive C-more", FOLDER / "C-more HMI Ver9.03" / "EA-PGM.exe"),
+    ("cmore", "PYCMORE_LIVE", "drive C-more", EA_PGM),
     ("ea9", "PYCMORE_EA9", "read the EA9 editor", FOLDER / "C-more_EA9_V6" / "EA-PGM.exe"),
 )
 
