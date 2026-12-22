@@ -2,6 +2,12 @@
 
 <!-- Entries follow the CHANGELOG rule in the bob plugin's `writing` skill. -->
 
+## Unreleased
+
+### Fixed
+
+- `pycmore push` now lists every tag that it refuses. 0.1.0 named only the first one. `push` also names a tag that has no name, and one with a string length or an array number above 32767. In 0.1.0 such a number ended in a database error that did not name the tag.
+
 ## 0.1.0 - 2026-12-18
 
 The first release. Edit the tags, messages and alarms of the project that you have open in C-more 9.03 as text. The [quickstart](https://pyrung.com/pycmore/getting-started/quickstart/) shows how.

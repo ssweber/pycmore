@@ -123,7 +123,7 @@ def test_svg_has_the_size_of_the_panel():
 
 
 def test_objects_are_drawn_in_the_order_of_the_screen():
-    group = RawObject(ObjectRecord("Group", (1, 2, 30, 40), (), b"", ()))
+    group = RawObject(ObjectRecord("Group", (1, 2, 30, 40), (), ()))
     root = draw(
         StaticText("T", RECT),
         PushButton("B", RECT),
@@ -521,7 +521,7 @@ def test_static_text_with_nothing_to_show_is_outlined(obj: StaticText):
     ],
 )
 def test_object_outside_the_panel_is_marked_at_the_nearest_edge(rect: Rect, corner: tuple):
-    raw = ObjectRecord("Meter", (rect.x, rect.y, rect.right, rect.bottom), (), b"")
+    raw = ObjectRecord("Meter", (rect.x, rect.y, rect.right, rect.bottom), ())
     root = draw(PushButton("B", rect, frame=16), RawObject(raw))
     assert [(float(o.get("x", "0")), float(o.get("y", "0"))) for o in outlines(root)] == [
         corner
@@ -544,14 +544,14 @@ def test_names_of_marks_past_the_same_corner_do_not_cover_each_other():
 
 
 def test_name_on_an_outline_at_the_right_edge_stays_in_the_panel():
-    raw = ObjectRecord("Meter", (790, 10, 840, 40), (Property(0x61F6, "a long name"),), b"")
+    raw = ObjectRecord("Meter", (790, 10, 840, 40), (Property(0x61F6, "a long name"),))
     [item] = draw(RawObject(raw)).findall(f"{NS}text")
     assert float(item.get("x", "0")) < 800 - 80
 
 
 def test_name_of_an_outline_is_on_top_of_later_objects():
     root = draw(
-        RawObject(ObjectRecord("Meter", (0, 0, 90, 90), (), b"")),
+        RawObject(ObjectRecord("Meter", (0, 0, 90, 90), ())),
         StaticText("T", Rect(0, 0, 800, 480), content=Caption(back_color=1)),
     )
     assert [child.tag for child in root][-1] == f"{NS}text"
@@ -561,14 +561,14 @@ def test_name_of_an_outline_is_on_top_of_later_objects():
 @pytest.mark.parametrize(
     ("record", "what"),
     [
-        (ObjectRecord("Group", (10, 20, 30, 40), (Property(0x61F6, "G"),), b"", ()),
+        (ObjectRecord("Group", (10, 20, 30, 40), (Property(0x61F6, "G"),), ()),
          "Group G with 0 children"),
-        (ObjectRecord("Group", (10, 20, 30, 40), (), b"",
-                      (ObjectRecord("Meter", (10, 20, 30, 40), (), b""),)),
+        (ObjectRecord("Group", (10, 20, 30, 40), (),
+                      (ObjectRecord("Meter", (10, 20, 30, 40), ()),)),
          "Group with 1 child"),
-        (ObjectRecord("Meter", (10, 20, 30, 40), (), b""), "Meter"),
-        (ObjectRecord("PushButton", (30, 40, 30, 40), (), b""), "PushButton"),
-        (ObjectRecord("PushButton", (30, 40, 10, 20), (), b""), "PushButton"),
+        (ObjectRecord("Meter", (10, 20, 30, 40), ()), "Meter"),
+        (ObjectRecord("PushButton", (30, 40, 30, 40), ()), "PushButton"),
+        (ObjectRecord("PushButton", (30, 40, 10, 20), ()), "PushButton"),
     ],
 )  # fmt: skip
 def test_raw_object_is_an_outline_with_its_type_and_name(record: ObjectRecord, what: str):
@@ -644,7 +644,7 @@ def test_texts_and_names_with_many_characters_give_well_formed_xml():
         text = text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
         objects.append(lamp(off=Caption(text=text[:40]), description=text))
         objects.append(StaticText(text[:40], RECT, content=Caption(text=text, font=Font(text, 9))))
-        record = ObjectRecord("Meter", (0, 0, 9, 9), (Property(0x61F6, text),), b"")
+        record = ObjectRecord("Meter", (0, 0, 9, 9), (Property(0x61F6, text),))
         objects.append(RawObject(record))
     assert len(groups(draw(*objects))) == len(objects)
 
