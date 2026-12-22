@@ -102,8 +102,8 @@ def test_the_package_refuses_every_other_command(command_id: int) -> None:
     with pytest.raises(_hidden.ForbiddenCommandError) as caught:
         desktop.command(1, command_id)
     assert str(caught.value) == (
-        f"pycmore refused to send WM_COMMAND {command_id}. It sends only these commands: "
-        "Open Project, Close Project, Save Project As."
+        f"pycmore refused to send WM_COMMAND {command_id}. To the C-more that it starts itself, "
+        "it sends only these commands: Open Project, Close Project, Save Project As."
     )
     assert desktop.commands == []
 
@@ -115,7 +115,7 @@ def test_the_package_refuses_a_command_to_a_window_of_another_process() -> None:
     assert desktop.commands == []
 
 
-def test_each_desktop_has_the_list_of_its_own_side() -> None:
+def test_the_package_and_the_runner_each_keep_their_own_list() -> None:
     for ours in (_hidden.Desktop, _hidden.Win32Desktop):
         assert ours.allowed_commands == COMMANDS
     for runners in (cd.Desktop, cd.Win32Desktop, vp.VisibleDesktop):

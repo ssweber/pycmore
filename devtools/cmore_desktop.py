@@ -62,8 +62,8 @@ from xml.etree import ElementTree
 
 from pycmore.live import _hidden
 
-# The scripts that import this module find these names in it. The timeouts and _delete_tree are
-# not in the list. A test that replaces one of them must replace it in _hidden, where it is read.
+# Scripts read these names from this module, so it imports them all. It does not import the
+# timeouts or _delete_tree: a test must replace those in _hidden, where the code reads them.
 from pycmore.live._hidden import (  # noqa: F401
     BM_CLICK,
     CLOSE_PROJECT,
@@ -115,7 +115,6 @@ from pycmore.live._hidden import (  # noqa: F401
     _on_desktop_thread,
     check_version,
     environment_block,
-    hidden_session,
     read_file_version,
 )
 
@@ -596,8 +595,8 @@ def cmore_session(
 ) -> Generator[tuple[Desktop, int]]:
     """Take the C-more lock, launch *editor* on a hidden desktop, and yield the desktop and pid.
 
-    The session is that of ``hidden_session``, which describes *exe* and what happens to the
-    temp folder and to EA-PGM. *desktop_factory* is ``Win32Desktop`` if you leave it out.
+    It runs the session through ``_hidden.hidden_session``. See that function for *exe*, the
+    temp folder and how EA-PGM ends. *desktop_factory* is ``Win32Desktop`` if you leave it out.
 
     *owner* is the text that the lock file shows to other runs. When the ``with`` block ends,
     also by an exception, the session ends every process that it launched and then frees the
@@ -614,7 +613,7 @@ def cmore_session(
         lock: AbstractContextManager[object] = nullcontext()
     else:
         lock = CmoreLock(lock_path if lock_path is not None else default_lock_path(), owner)
-    with lock, hidden_session(factory, exe=exe, editor=editor) as session:
+    with lock, _hidden.hidden_session(factory, exe=exe, editor=editor) as session:
         yield session
 
 

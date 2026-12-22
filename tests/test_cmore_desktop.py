@@ -799,9 +799,12 @@ def test_a_desktop_that_needs_to_be_alone_refuses_while_ea_pgm_runs(tmp_path: Pa
     path = tmp_path / "cmore.lock"
     fake = FakeDesktop(running=[99])
     fake.refuses_other_ea_pgm = True
-    with pytest.raises(cd.CmoreRunningError, match="pid 99"):
+    with pytest.raises(cd.CmoreRunningError, match="pid 99") as caught:
         with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fake):
             pytest.fail("the session started")
+    # The EA-PGM is not the runner's, so the message must not ask the reader to end it.
+    assert "did not start it" in str(caught.value)
+    assert "close" not in str(caught.value).casefold()
     assert fake.started == []
     assert fake.shutdowns == 1
     assert not path.exists()

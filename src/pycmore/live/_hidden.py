@@ -1,7 +1,8 @@
 """Start EA-PGM on a hidden desktop, drive its windows and end it.
 
-EA-PGM is the program of C-more Programming Software. This module sends nothing to an EA-PGM
-that it did not start, and does not end it. ``_win32.py`` has the calls for the EA-PGM that the
+EA-PGM is the program of C-more Programming Software. This module ends only an EA-PGM that it
+started. ``command``, ``press`` and ``set_text`` refuse a window of any other process. The calls
+that read a window do not check whose it is. ``_win32.py`` has the calls for the EA-PGM that the
 user has open.
 
 ``Desktop`` defines the calls, so that tests can check its rules against a fake.
@@ -246,15 +247,15 @@ class Desktop(ABC):
     def command(self, hwnd: int, command_id: int) -> str:
         """Post WM_COMMAND *command_id* to *hwnd* and return the command's name.
 
-        This is the only way that pycmore sends a command. Before it sends anything, it raises
+        No other method of this class sends a command. Before it sends anything, it raises
         ForbiddenCommandError in two cases: the command is not in ``allowed_commands``, or
         *hwnd* belongs to a process that this desktop did not launch.
         """
         name = self.allowed_commands.get(command_id)
         if name is None:
             raise ForbiddenCommandError(
-                f"pycmore refused to send WM_COMMAND {command_id}. It sends only these "
-                f"commands: {', '.join(self.allowed_commands.values())}."
+                f"pycmore refused to send WM_COMMAND {command_id}. To the C-more that it starts "
+                f"itself, it sends only these commands: {', '.join(self.allowed_commands.values())}."
             )
         self._check_owner(hwnd, ForbiddenCommandError, f"send WM_COMMAND {command_id} to")
         self._post_command(hwnd, command_id)
@@ -265,7 +266,7 @@ class Desktop(ABC):
 
         ``Win32Desktop`` waits 30 seconds at most, whatever *timeout* is.
 
-        This is the only way that pycmore presses a control. Before it sends anything, it raises
+        No other method of this class presses a control. Before it sends anything, it raises
         PressRefusedError in these cases:
 
         - *hwnd* belongs to a process that this desktop did not launch.
@@ -492,6 +493,8 @@ def hidden_session(
     When the ``with`` block ends, also by an exception, the session ends every process that it
     launched.
 
+    It does not take the C-more lock. Code in ``devtools/`` uses ``cmore_session``, which does.
+
     The session may run while another EA-PGM runs, such as the user's. ``other_ea_pgm`` of the
     desktop says whether one did. If the desktop's ``refuses_other_ea_pgm`` is True, the session
     raises CmoreRunningError instead, and nothing starts.
@@ -516,7 +519,8 @@ def hidden_session(
         if running and desktop.refuses_other_ea_pgm:
             raise CmoreRunningError(
                 f"EA-PGM already runs on this machine (pid {', '.join(map(str, running))}). "
-                "This run needs to be the only one. Close C-more and run again."
+                "pycmore did not start it and leaves it alone. This run can start only while no "
+                "other EA-PGM runs. Run it again after the user of that C-more has finished there."
             )
         # resolve() also turns a short 8.3 path into the long one.
         temp = Path(tempfile.mkdtemp(prefix=_TEMP_PREFIX)).resolve()
