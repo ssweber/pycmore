@@ -187,14 +187,24 @@ def _name_of(tag: object) -> str | None:
 
 @dataclass(frozen=True)
 class Make:
-    """An object that waits for its rectangle and its name."""
+    """An object that waits for its rectangle, its name and its look.
+
+    The look waits because a text and a label have the color of the area that they lie on.
+    """
 
     obj: StyledObject | None  # None if the arguments have a problem.
     stem: str
+    theme: Theme
+    role: str
+    #: The pixels to leave free at the left and right, and at the top, of the rectangle.
+    inset: tuple[int, int] = (0, 0)
 
-    def __call__(self, rect: Rect) -> StyledObject:
+    def __call__(self, rect: Rect, theme: Theme | None = None) -> StyledObject:
+        """Return the object in *rect* with the look of *theme*, or of its own theme."""
         assert self.obj is not None
-        return replace(self.obj, rect=rect)
+        side, top = self.inset
+        rect = Rect(rect.x + side, rect.y + top, rect.width - 2 * side, rect.height - top)
+        return (theme or self.theme).style(replace(self.obj, rect=rect), self.role)
 
 
 class Call:
@@ -331,12 +341,14 @@ class Call:
         *,
         size: tuple[int | None, int | None] | None = None,
         parts: tuple[int, int] = (1, 1),
+        spans: int | None = None,
     ) -> None:
         """Add the object with the look of *role* to the open block.
 
         *size* is the standard size of this call, if it depends on the arguments, such as on the
         number of states. *parts* is the number of columns and rows of buttons in the object. The
-        layout checks that each button is large enough for a finger.
+        layout checks that each button is large enough for a finger. *spans* is for an object, such
+        as a line, that fills the space across its row or column. `_layout.Leaf` describes it.
         """
         common: dict[str, Any] = dict(self._common)
         name, visible = common.pop("name", None), common.pop("visible", None)
@@ -354,9 +366,6 @@ class Call:
             obj = self._with_settings(obj, settings)
         if role not in self.cls.ROLES:
             self.wrong("role", role, f"Pass one of {', '.join(self.cls.ROLES)}.")
-        elif not self.problems:
-            # `look` can need a field that an argument with a problem did not set.
-            obj = current_theme().style(obj, str(role))
         kind = KINDS[self.function]
         words = self._shown if isinstance(self._shown, str) else ""
         words = re.sub(r"[^A-Za-z0-9]+", "_", words).strip("_")
@@ -364,6 +373,8 @@ class Call:
             Make(
                 None if self.problems else obj,
                 f"{kind.prefix}_{words}"[:NAME_LENGTH].rstrip("_"),
+                current_theme(),
+                str(role),
             ),
             kind=self.function,
             size=size or kind.size,
@@ -373,6 +384,8 @@ class Call:
             tag=self._tag,
             name=name,
             problems=tuple(self.problems),
+            spans=spans,
+            shape=self.cls.SHAPE,
             depth=2,
             **common,
         )

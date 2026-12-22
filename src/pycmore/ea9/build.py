@@ -15,10 +15,10 @@
     hmi.screens  # a tuple of `pycmore.ea9.objects.Screen`
 
 You choose no color, font or position. The theme of the panel sets the colors and fonts of
-each role. `row`, `column`, `grid` and `spacer` place the objects. `pycmore.ea9._layout`
-describes the rules. The functions that add an object, and `row`, `column` and `grid`, also
-accept these options: ``width=``, ``height=``, ``grow=``, ``at=``, ``horizontal=``,
-``vertical=`` and ``on_top=``.
+each role. `row`, `column`, `grid` and `spacer` place the objects. `group` is a column with a
+panel behind its objects and a label. `pycmore.ea9._layout` describes the rules. The functions that
+add an object, and `row`, `column`, `grid` and `group`, also accept these options: ``width=``,
+``height=``, ``grow=``, ``at=``, ``horizontal=``, ``vertical=`` and ``on_top=``.
 
 Every function that adds an object also accepts ``visible=``, ``name=`` and ``settings=``::
 
@@ -29,6 +29,9 @@ Every function that adds an object also accepts ``visible=``, ``name=`` and ``se
 ``visible=`` says when the object shows: while the bit of a Discrete tag is on, or while a
 condition of `when` is true. ``settings=`` sets a field of the object's dataclass that no
 argument decides, by its path. The dataclasses are in `pycmore.ea9.kinds`.
+
+A text or a label that lies on a `group`, a `box` or a `circle` gets the color of that area. It must
+lie on it with its whole object.
 
 Each screen gets the page color of the theme behind all objects, and a title bar across its
 top. You place your objects in the area below the bar. On a screen with a title bar, ``at=``
@@ -46,6 +49,7 @@ problem, with the line of your code.
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from typing import Any
 
@@ -60,13 +64,15 @@ from ._calls import (
     when,
     wrong,
 )
+from ._draw import text_lines
 from ._layout import PANEL_4IN, PANEL_7IN, LayoutError, PanelSize, column, grid, row, spacer
-from ._object import Caption
+from ._object import Caption, StyledObject
 from ._rect import Rect
-from ._schema import LAST_SCREEN, ButtonAction
+from ._schema import LAST_SCREEN, Alignment, ButtonAction
 from ._values import character_problem, shown
 from .kinds import *
 from .kinds import FUNCTIONS
+from .kinds.shapes import Rectangle
 from .kinds.texts import StaticText
 from .objects import Screen, ScreenObject
 from .themes import CLASSIC, PLANT_DARK, PLANT_LIGHT, PLANT_LIGHT_PLAIN_BUTTONS, Theme
@@ -84,6 +90,7 @@ __all__ = [
     "Theme",
     "column",
     "grid",
+    "group",
     "panel",
     "row",
     "screen",
@@ -94,6 +101,8 @@ __all__ = [
 
 #: The height of the title bar of a screen, in pixels.
 TITLE_HEIGHT = 52
+#: The space inside the edge of a group, in pixels.
+GROUP_PADDING = 12
 _PAGE_NAME = "ST_Page"
 _TITLE_NAME = "ST_Title"
 # The editor may show a text of its own for a text that is not set.
@@ -191,6 +200,94 @@ def screen(
     )
 
 
+def group(
+    label: str,
+    *,
+    gap: int | None = None,
+    padding: int | tuple[int, int] = GROUP_PADDING,
+    width: int | None = None,
+    height: int | None = None,
+    grow: int | None = None,
+    at: tuple[int, int, int, int] | None = None,
+    horizontal: str | None = None,
+    vertical: str | None = None,
+    on_top: bool = False,
+) -> _layout._Container:
+    """Place the objects of the block from top to bottom on a panel, with *label* above them::
+
+        with row():
+            for n in (1, 2):
+                with group(f"Pump {n}", grow=1):
+                    lamp("Running", tag=f"Pump{n}_Run")
+                    button("Start", tag=f"Pump{n}_Start")
+
+    A group accepts the options of `column`. In a row it is as wide as its widest object or its
+    label. A group can be in another group.
+
+    C-more gets a Rectangle for the panel and a StaticText for the label. The panel comes before the
+    objects, so C-more draws it behind them. A group has no ``visible=``, because that would hide
+    the panel and leave the objects.
+    """
+    source = _layout._source(1, "group")
+    theme = current_theme()
+    font = theme.button_font
+    problems: list[str] = []
+    held = held_text("label", label, problems)
+    if held is not None and not held.strip():
+        reason = (
+            "Pass a text. For a panel without a label, place a box() with at= and call it first."
+        )
+        problems.append(wrong("label", label, reason))
+    caption = Caption(text=held, font=font, alignment=Alignment.LEFT)
+    title = apply(
+        StaticText("?", NO_RECT),
+        "label",
+        label,
+        lambda old: replace(old, content=caption),
+        problems,
+    )
+    lines = text_lines(held, font)
+
+    # Without padding, the label would cover the edge of the panel.
+    across, down = _layout._sides(padding) or (GROUP_PADDING, GROUP_PADDING)
+    inset = (int(across == 0), int(down == 0))
+    # Three pixels are free on each side of a text.
+    wide = max(int(lines.width(each)[0]) for each in lines.lines) + 7 + 2 * inset[0]
+    label_height = lines.line_height * len(lines.lines) + 4 + inset[1]
+
+    def leaf(
+        make: tuple[StyledObject, str, str], high: int | None, faults: list[str], *inset: int
+    ) -> _layout.Leaf:
+        obj, prefix, role = make
+        words = re.sub(r"[^A-Za-z0-9]+", "_", held or "").strip("_")
+        return _layout.Leaf(
+            Make(
+                obj,
+                f"{prefix}_{words}"[:NAME_LENGTH].rstrip("_"),
+                theme,
+                role,
+                (inset[0], inset[1]) if inset else (0, 0),
+            ),
+            "group",
+            (None, high),
+            pressable=False,
+            text=held,
+            source=source,
+            problems=tuple(faults),
+            spans=wide,
+        )
+
+    return _layout._Container(
+        "group",
+        _layout.Options(width, height, grow, at, horizontal, vertical, on_top),
+        source,
+        gap,
+        padding,
+        backdrop=leaf((Rectangle("?", NO_RECT), "GR", "panel"), None, []),
+        first=(leaf((title, "ST", "label"), label_height, problems, *inset),),
+    )
+
+
 def _check_screen(number: object, title: object, title_bar: bool, problems: list[str]) -> str:
     """Add to *problems* what a screen of the project cannot hold. Return the title to write."""
     held = held_text("title", title, problems)
@@ -223,15 +320,42 @@ def _objects(placed: tuple[_layout.Placed, ...], behind: list[str]) -> list[Scre
         assert isinstance(item.node, _layout.Leaf)
         if item.node.name is not None:
             taken.add(item.node.name.casefold())
-    made: dict[int, ScreenObject] = {}
+    names: dict[int, str] = {}
     # The names follow the order of the calls, so that the same code gives the same names.
     for item in leaves:
         assert isinstance(item.node, _layout.Leaf) and isinstance(item.node.make, Make)
-        obj = item.node.make(item.rect)
         if item.node.name is None:
-            obj = replace(obj, name=_free_name(item.node.make.stem, taken))
-        made[id(item)] = obj
-    return [made[id(item)] for item in _layout.drawing_order(placed) if id(item) in made]
+            names[id(item)] = _free_name(item.node.make.stem, taken)
+    drawn: list[tuple[StyledObject, str]] = []  # Each object with its role.
+    for item in _layout.drawing_order(leaves):
+        assert isinstance(item.node, _layout.Leaf) and isinstance(item.node.make, Make)
+        make = item.node.make
+        obj = make(item.rect, _theme_below(make, item.rect, drawn))
+        if id(item) in names:
+            obj = replace(obj, name=names[id(item)])
+        drawn.append((obj, make.role))
+    return [obj for obj, _ in drawn]
+
+
+def _theme_below(make: Make, rect: Rect, drawn: list[tuple[StyledObject, str]]) -> Theme | None:
+    """Return the theme for the object of *make* on the area below *rect*, or None.
+
+    *drawn* is the objects below it, the lowest first. The highest area counts. But one that shows
+    under another condition than the object can be hidden while the object shows, so an area below it
+    comes first.
+    """
+    assert make.obj is not None
+    areas = [
+        (color, role, below.visibility)
+        for below, role in reversed(drawn)
+        if (color := below.surface(rect)) is not None
+    ]
+    if not areas:
+        return None
+    seen = make.obj.visibility
+    fitting = (area for area in areas if not area[2].enabled or area[2] == seen)
+    color, role, _ = next(fitting, areas[0])
+    return make.theme.on(color, role)
 
 
 def _free_name(stem: str, taken: set[str]) -> str:

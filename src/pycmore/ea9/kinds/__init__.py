@@ -48,6 +48,7 @@ from .buttons import *
 from .lamps import *
 from .numbers import *
 from .screen_buttons import *
+from .shapes import *
 from .texts import *
 
 CLASSES: dict[str, type[StyledObject]] = {

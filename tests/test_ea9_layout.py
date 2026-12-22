@@ -1308,7 +1308,10 @@ def test_overlap():
     (problem,) = problems_of(build)
     assert problem.startswith(f'Screen 1 "Test": lamp at {HERE}:')
     assert 'overlaps text "Pump 1" at' in problem
-    assert problem.endswith("by 144 x 48 pixels. Move one of them, or set on_top=True on the lamp.")
+    assert problem.endswith(
+        "by 144 x 48 pixels. Move one of them. If visible= never shows both "
+        "at the same time, set on_top=True on the lamp."
+    )
 
 
 @pytest.mark.parametrize(

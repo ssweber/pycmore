@@ -74,9 +74,11 @@ def test_an_object_that_no_dataclass_holds_is_not_complete() -> None:
     no_name = ObjectRecord("PushButton", (0, 0, 10, 10), (), None)
     properties = (Property(NAME, "Secret name"), Property(FRAME, 1))
     reversed_rect = ObjectRecord("PushButton", (10, 10, 0, 0), properties, None)
-    read = ec.read_project("p", project((no_name, reversed_rect, obj("PushButton"), obj("Line"))))
+    read = ec.read_project(
+        "p", project((no_name, reversed_rect, obj("PushButton"), obj("Triangle")))
+    )
     raw = ec.ObjectUse("PushButton", raw=True)
-    assert read.objects == (raw, raw, ec.ObjectUse("PushButton"), ec.ObjectUse("Line"))
+    assert read.objects == (raw, raw, ec.ObjectUse("PushButton"), ec.ObjectUse("Triangle"))
     lines = ec.report([read], {}).splitlines()
     (complete,) = [line for line in lines if line.startswith("Every property has a field")]
     assert complete.split()[5] == "25.0%"
@@ -86,20 +88,20 @@ def test_an_object_that_no_dataclass_holds_is_not_complete() -> None:
 
 
 def test_the_objects_in_a_group_count() -> None:
-    group = obj("Group", children=(obj("PushButton"), obj("Group", children=(obj("Line"),))))
+    group = obj("Group", children=(obj("PushButton"), obj("Group", children=(obj("Triangle"),))))
     read = ec.read_project("p", project((group,)))
-    assert [use.type_name for use in read.objects] == ["Group", "PushButton", "Group", "Line"]
+    assert [use.type_name for use in read.objects] == ["Group", "PushButton", "Group", "Triangle"]
 
 
 def test_each_project_counts_the_same() -> None:
-    large, small = counted("a", PushButton=99, Line=1), counted("b", Line=1)
+    large, small = counted("a", PushButton=99, Triangle=1), counted("b", Triangle=1)
     text = ec.report([large, small], {})
     assert "The type is supported           49.5%" in text
     assert "Every property has a field" not in text
 
 
 def test_a_screen_is_complete_if_all_its_objects_are() -> None:
-    good, bad = obj("PushButton"), obj("Line")
+    good, bad = obj("PushButton"), obj("Triangle")
     read = ec.read_project("p", project((good,), (good, bad), (good, good), (bad,)))
     lines = ec.report([read], {}).splitlines()
     (line,) = [line for line in lines if line.startswith("The type is supported")]
@@ -107,17 +109,17 @@ def test_a_screen_is_complete_if_all_its_objects_are() -> None:
 
 
 def test_the_next_types_are_in_the_order_of_what_they_add() -> None:
-    projects = [counted("a", PushButton=1, Line=3), counted("b", Line=1, Circle=1, Frame=2)]
+    projects = [counted("a", PushButton=1, Triangle=3), counted("b", Triangle=1, Cube=1, Frame=2)]
     steps = ec.next_types(projects, {"PushButton"})
     assert [(s.type_name, round(s.share, 3), s.whole) for s in steps] == [
-        ("Line", 0.625, 1),
+        ("Triangle", 0.625, 1),
         ("Frame", 0.875, 1),
-        ("Circle", 1.0, 2),
+        ("Cube", 1.0, 2),
     ]
 
 
 def test_the_report_marks_each_goal_once() -> None:
-    projects = [counted("a", PushButton=70, Line=26, Circle=3, Frame=1)]
+    projects = [counted("a", PushButton=70, Triangle=26, Cube=3, Frame=1)]
     lines = ec.report(projects, {}).splitlines()
     assert [line.split("%", 1)[1].split()[1:] for line in lines if "reached" in line] == [
         ["80%,", "95%", "reached"],
@@ -132,14 +134,14 @@ def test_the_report_marks_each_goal_once() -> None:
         ("[]", "pass {"),
         ('{"Secret": 3}', "project 1: pass the number"),
         ('{"Secret": {}}', "project 1: pass the number"),
-        ('{"Secret": {"Line": 1, "Hidden": 1}}', "entry 2 is not the name"),
-        ('{"Secret": {"Line": true}}', "entry 1 must be 1 or more"),
-        ('{"Secret": {"Line": 0}}', "entry 1 must be 1 or more"),
+        ('{"Secret": {"Triangle": 1, "Hidden": 1}}', "entry 2 is not the name"),
+        ('{"Secret": {"Triangle": true}}', "entry 1 must be 1 or more"),
+        ('{"Secret": {"Triangle": 0}}', "entry 1 must be 1 or more"),
     ],
 )
 def test_a_wrong_file_of_counts_is_refused_without_its_names(text: str, message: str) -> None:
     with pytest.raises(ValueError, match="counts.json") as error:
-        ec.read_counts("counts.json", text, {"Line"})
+        ec.read_counts("counts.json", text, {"Triangle"})
     assert message in str(error.value)
     assert "Secret" not in str(error.value) and "Hidden" not in str(error.value)
 

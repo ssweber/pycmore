@@ -28,14 +28,15 @@ count as growing, at any depth:
 - an object with no standard size in that direction, such as a text for the width
 - a grid that has no size in that direction
 - a spacer with no size, along its own row or column
-- a row or column that holds items with ``at=``, and no other item that asks for space in that
-  direction
+- a row or column that holds items with ``at=``, or a line, and no other item that asks for space
+  in that direction
 
 An item with ``at=`` does not count towards the size of its row or column.
 
 These items ask for no space in a direction:
 
 - a spacer, across its row or column
+- a line, across its row or column. It fills that direction.
 - a row or column with no size and no ``grow``, if none of its items asks for space in that
   direction
 
@@ -65,8 +66,8 @@ container.
 
 **on_top.** You can set ``on_top=True`` on an object and on a container. Two objects may
 overlap if one of them has an ``on_top=True``, its own or a container's, that the other does
-not have. C-more draws a later object above an earlier one, so ``on_top`` also changes the
-order of the objects of a screen:
+not have. A shape and a group cannot use it to lie over a control or a text. C-more draws a later
+object above an earlier one, so ``on_top`` also changes the order of the objects of a screen:
 
 - The objects with no ``on_top=True`` on them or around them come first.
 - Then each outermost object or container that has ``on_top=True`` follows, with everything in
@@ -74,17 +75,26 @@ order of the objects of a screen:
 
 In each group the order is that of the calls.
 
+**A shape behind objects.** A shape, such as a box, may lie behind other objects if you place the
+shape itself with ``at=`` and call it before them. A shape without ``at=`` may not. A shape
+may never lie over a control or a text, not even with ``on_top=True``.
+
+**group.** A group is a column with a panel behind its objects and a label as its first item. The
+panel fills the rectangle of the group. The objects inside do not overlap the panel. For an object
+outside, the group counts as one object. A group may never lie over a control or a text, not even
+with ``on_top=True``.
+
 **gap and padding.** ``gap`` is the space between two neighbors. ``padding`` is the space
 inside the edge of a container. It is one number, or two: left and right, then top and
 bottom.
 
-**with.** Use each call to `panel`, `screen`, `row`, `column` or `grid` in one ``with``
+**with.** Use each call to `panel`, `screen`, `row`, `column`, `group` or `grid` in one ``with``
 statement. When a screen or a panel closes, it reports each call in it that had no ``with``
 statement. It also reports each block in it that was still open, that ended because its
 generator was closed, or that ended before a block that was opened after it. If your own
 exception ends a block, the block and everything in it are left out, and nothing is reported.
-`row`, `column` and `grid` raise at once if no screen is open. If you call `screen` or `panel`
-outside every block and forget ``with``, nothing reports it.
+`row`, `column`, `group` and `grid` raise at once if no screen is open. If you call `screen` or
+`panel` outside every block and forget ``with``, nothing reports it.
 """
 
 from __future__ import annotations
@@ -170,6 +180,9 @@ class Leaf:
     name that the caller chose, which no other object of the screen may have. `problems` are
     the faults of the arguments that only the function that called `place` can find. `parts` is the
     number of columns and rows of buttons in the object, so that each one can be checked for touch.
+    `spans` is for an object that fills the space across its row or column, but asks for only this
+    number of pixels there. For a line it is 0. `shape` is for an object that may lie behind others,
+    if it has `at`.
     """
 
     make: Callable[[Rect], object]
@@ -183,6 +196,8 @@ class Leaf:
     name: str | None = None
     problems: tuple[str, ...] = ()
     parts: tuple[int, int] = (1, 1)
+    spans: int | None = None
+    shape: bool = False
 
 
 @dataclass(frozen=True)
@@ -195,7 +210,10 @@ class Spacer:
 
 @dataclass(frozen=True)
 class Box:
-    """A screen, row, column or grid. `columns` and `rows` are for a grid only."""
+    """A screen, row, column, group or grid.
+
+    `columns` and `rows` are for a grid only. `backdrop` is the object behind the items of a group.
+    """
 
     kind: str
     children: tuple[Leaf | Spacer | Box, ...] = ()
@@ -205,6 +223,7 @@ class Box:
     rows: int | Sequence[int | str] | None = None
     options: Options = field(default_factory=Options)
     source: str = "?"
+    backdrop: Leaf | None = None
 
 
 Node = Leaf | Spacer | Box
@@ -253,6 +272,10 @@ class _Found:
     sound: bool
     #: `Placed.on_top` of the item.
     tops: tuple[int, ...]
+    #: The position in the tree of each group that the item is in, the outermost first.
+    groups: tuple[int, ...]
+    #: "panel" for the panel of a group, "label" for its label, and "" for every other item.
+    part: str = ""
 
 
 def arrange(
@@ -275,7 +298,7 @@ def arrange(
     """
     solver = _Solver(touch)
     area = ((rect.x, rect.y), (rect.width, rect.height))
-    solver.box(box, area, sound=True, tops=())
+    solver.box(box, area, sound=True, tops=(), groups=())
     solver.check_overlaps()
     solver.check_names(reserved)
     if solver.problems:
@@ -324,12 +347,51 @@ def _name(node: Node) -> str:
         if node.tag:
             words.append(f"({_one_line(node.tag)})")
         return f"{' '.join(words)} at {node.source}"
+    if isinstance(node, Box) and node.backdrop is not None:
+        return _name(node.backdrop)
     kind = node.kind if isinstance(node, Box) else "spacer"
     return f"the {kind} at {node.source}"
 
 
+def _is_background(node: Node) -> bool:
+    """Return True if *node* is a shape that the caller placed with `at`."""
+    return isinstance(node, Leaf) and node.shape and node.options.at is not None
+
+
+def _is_shape(found: _Found) -> bool:
+    """Return True for a shape and for the panel of a group."""
+    return found.part == "panel" or (isinstance(found.node, Leaf) and found.node.shape)
+
+
+def _overlap_advice(lower: _Found, upper: _Found, first: Node, *, covers: bool) -> str:
+    """Return what to do about two objects that overlap.
+
+    The advice never leads to a shape or a group over a control. *first* is the object that the
+    message names first. *covers* says that *upper* is a shape or a group that hides *lower*.
+    """
+    shape = upper if covers else lower
+    if shape.part != "panel" and _is_shape(shape):
+        assert isinstance(shape.node, Leaf)
+        kind = shape.node.kind
+        steps = [] if _is_background(shape.node) else [f"place the {kind} itself with at="]
+        if covers:
+            steps.append(f"call {kind}() first")
+        if covers and upper.tops != lower.tops:
+            steps.append("remove on_top=True")
+        *some, last = steps
+        listed = f"{', '.join(some)} and {last}" if some else last
+        return f"Move one of them. Or {listed}, so that the {kind} lies behind."
+    if _is_shape(lower) or _is_shape(upper):
+        return "Move one of them."
+    assert isinstance(first, Leaf)
+    return (
+        "Move one of them. If visible= never shows both at the same time, set on_top=True on the "
+        f"{first.kind}."
+    )
+
+
 def _main_axis(box: Box) -> int | None:
-    """Return 0 for a row, 1 for a column or a screen, and None for a grid."""
+    """Return 0 for a row, None for a grid, and 1 for a column, a group or a screen."""
     return {"row": 0, "grid": None}.get(box.kind, 1)
 
 
@@ -376,6 +438,8 @@ def _extent(node: Node, axis: int, main: int) -> _Spec | None:
     if grow:
         return None, grow
     if isinstance(node, Leaf):
+        if node.spans is not None and axis != main:
+            return (node.spans, 0) if node.spans else None
         standard = _standard(node, axis)
         return (None, 1) if standard is None else (standard, 0)
     own = _main_axis(node)
@@ -384,8 +448,9 @@ def _extent(node: Node, axis: int, main: int) -> _Spec | None:
     flow = [child for child in node.children if child.options.at is None]
     extents = [found for child in flow if (found := _extent(child, axis, own)) is not None]
     if not extents:
-        # An item with `at` needs a container that has a place.
-        return (None, 1) if len(flow) < len(node.children) else None
+        # An object, and an item with `at`, needs a container that has a place.
+        needed = len(flow) < len(node.children) or any(isinstance(item, Leaf) for item in flow)
+        return (None, 1) if needed else None
     sizes = [size for size, _ in extents if size is not None]
     if len(sizes) < len(extents):
         return None, 1
@@ -429,7 +494,15 @@ class _Solver:
     def report(self, problem: str) -> None:
         self.problems.append(problem)
 
-    def box(self, box: Box, area: _Area, *, sound: bool, tops: tuple[int, ...]) -> None:
+    def box(
+        self,
+        box: Box,
+        area: _Area,
+        *,
+        sound: bool,
+        tops: tuple[int, ...],
+        groups: tuple[int, ...],
+    ) -> None:
         for child in box.children:
             self.check_options(child, box)
         flow = [child for child in box.children if child.options.at is None]
@@ -452,7 +525,17 @@ class _Solver:
                     # Check the values inside it, in a space that everything fits in.
                     exact = ((0, 0), (_ROOMY, _ROOMY)), False
                 child_area, fits = exact
-            self.item(child, child_area, area, sound=sound and fits, tops=tops)
+            # The label of a group is its first item.
+            part = "label" if box.backdrop is not None and child is box.children[0] else ""
+            self.item(
+                child,
+                child_area,
+                area,
+                sound=sound and fits,
+                tops=tops,
+                groups=groups,
+                part=part,
+            )
 
     def left_out(self, box: Box) -> None:
         """Check the values of a row or column that takes no space, and of what is in it.
@@ -475,14 +558,34 @@ class _Solver:
         return 0
 
     def item(
-        self, node: Node, area: _Area, inside: _Area, *, sound: bool, tops: tuple[int, ...]
+        self,
+        node: Node,
+        area: _Area,
+        inside: _Area,
+        *,
+        sound: bool,
+        tops: tuple[int, ...],
+        groups: tuple[int, ...],
+        part: str,
     ) -> None:
         if node.options.on_top is True:
             # The number of items before this one is its position in the tree.
             tops = (*tops, len(self.found))
-        self.found.append(_Found(node, area, inside, sound, tops))
+        position = len(self.found)
+        self.found.append(_Found(node, area, inside, sound, tops, groups, part))
+        if part == "label" and sound:
+            assert isinstance(node, Leaf) and node.spans is not None
+            if node.spans > area[1][0]:
+                self.report(
+                    f"{_name(node)} has a label that needs {node.spans} pixels of width, and there "
+                    f"are {area[1][0]}. Make the group wider, or make the label shorter or break "
+                    "it into lines."
+                )
         if isinstance(node, Box):
-            self.box(node, area, sound=sound, tops=tops)
+            if node.backdrop is not None:
+                self.found.append(_Found(node.backdrop, area, inside, sound, tops, groups, "panel"))
+                groups = (*groups, position)
+            self.box(node, area, sound=sound, tops=tops, groups=groups)
         elif isinstance(node, Leaf) and node.pressable:
             width, height = area[1]
             columns, rows = node.parts
@@ -831,10 +934,33 @@ class _Solver:
                 taken[key] = _name(node)
 
     def check_overlaps(self) -> None:
-        leaves = [f for f in self.found if f.sound and isinstance(f.node, Leaf)]
-        for index, later in enumerate(leaves):
-            for earlier in leaves[:index]:
-                if set(earlier.tops) ^ set(later.tops):
+        leaves = [
+            # The panel of a group stands for the group, whose position is one lower.
+            (found, (*found.groups, index - (found.part == "panel")))
+            for index, found in enumerate(self.found)
+            if found.sound and isinstance(found.node, Leaf)
+        ]
+        pairs = [
+            (earlier, later, chain, other)
+            for index, (later, chain) in enumerate(leaves)
+            for earlier, other in leaves[:index]
+        ]
+        reported: set[tuple[int, int]] = set()
+        # A group that overlaps an object has one problem, so its panel is compared first.
+        for inside in (True, False):
+            for earlier, later, chain, other_chain in pairs:
+                if (earlier.groups == later.groups) is not inside:
+                    continue
+                # As in `drawing_order`.
+                lower, upper = sorted((earlier, later), key=lambda found: found.tops)
+                covers = _is_shape(upper) and (lower.part == "panel" or not _is_shape(lower))
+                if not inside:
+                    # With on_top, an object of a group can come above one that the panel is below.
+                    own = chain[-1] in earlier.groups or other_chain[-1] in later.groups
+                    done = any((a, b) in reported for a in other_chain for b in chain)
+                    if not covers or own or done:
+                        continue
+                elif not covers and (earlier.tops != later.tops or _is_background(lower.node)):
                     continue
                 over = [
                     min(
@@ -846,14 +972,26 @@ class _Solver:
                 ]
                 if min(over) <= 0:
                     continue
+                reported.add((other_chain[-1], chain[-1]))
+                size = f"{over[0]} x {over[1]} pixels"
+                if "label" in (lower.part, upper.part):
+                    label, other = (lower, upper) if lower.part == "label" else (upper, lower)
+                    advice = "Move it below the label."
+                    if other.node.options.at is not None:
+                        end = label.area[0][1] + label.area[1][1] - other.inside[0][1]
+                        advice = f"Use a y of {end} or more in at=."
+                    self.report(
+                        f"{_name(other.node)} covers {size} of the label of {_name(label.node)}. "
+                        f"{advice}"
+                    )
+                    continue
                 # Name the object with `at` first, because the caller can move it.
                 first, second = later.node, earlier.node
                 if first.options.at is None and second.options.at is not None:
                     first, second = second, first
-                assert isinstance(first, Leaf)
                 self.report(
-                    f"{_name(first)} overlaps {_name(second)} by {over[0]} x {over[1]} pixels. "
-                    f"Move one of them, or set on_top=True on the {first.kind}."
+                    f"{_name(first)} overlaps {_name(second)} by {size}. "
+                    f"{_overlap_advice(lower, upper, first, covers=covers)}"
                 )
 
 
@@ -944,6 +1082,12 @@ def context() -> object:
 def screen_number() -> object:
     """Return the number of the open screen, or None if no screen is open."""
     return next((block.number for block in _STACK.get() if block.kind == "screen"), None)
+
+
+def container() -> str | None:
+    """Return the kind of the innermost open block, such as "row", or None."""
+    stack = _STACK.get()
+    return stack[-1].kind if stack else None
 
 
 def _innermost(call: str, source: str) -> _Open:
@@ -1186,6 +1330,9 @@ class _Container(_Block):
         padding: int | tuple[int, int],
         columns: int | Sequence[int | str] = 1,
         rows: int | Sequence[int | str] | None = None,
+        *,
+        backdrop: Leaf | None = None,
+        first: tuple[Leaf, ...] = (),
     ) -> None:
         # A call in the wrong place raises here, as the call for an object does.
         _innermost(kind, source)
@@ -1195,6 +1342,8 @@ class _Container(_Block):
         self.padding = padding
         self.columns = columns
         self.rows = rows
+        self.backdrop = backdrop
+        self.first = first
 
     def __enter__(self) -> None:
         self._claim()
@@ -1236,13 +1385,14 @@ class _Container(_Block):
         self._parent.children.append(
             Box(
                 self.name,
-                tuple(block.children),
+                (*self.first, *block.children),
                 gap=block.gap if self.gap is None else self.gap,
                 padding=self.padding,
                 columns=self.columns,
                 rows=self.rows,
                 options=self.options,
                 source=self.source,
+                backdrop=self.backdrop,
             )
         )
 
@@ -1425,19 +1575,35 @@ def place(
     name: str | None = None,
     problems: tuple[str, ...] = (),
     parts: tuple[int, int] = (1, 1),
+    spans: int | None = None,
+    shape: bool = False,
     depth: int = 1,
 ) -> None:
     """Add an object to the open block.
 
     A function such as ``button()`` calls this. *kind* is its name. `Leaf` describes *make*,
-    *size*, *name*, *problems* and *parts*. *pressable* says that an operator presses the object.
-    Error messages show *text*, *tag* and the line that called the function. *depth* is the
-    number of functions between that line and `place`.
+    *size*, *name*, *problems*, *parts*, *spans* and *shape*. *pressable* says that an operator
+    presses the object. Error messages show *text*, *tag* and the line that called the function.
+    *depth* is the number of functions between that line and `place`.
 
     Raises:
         LayoutError: no `screen` block is open.
     """
     source = _source(depth + 1, kind)
     options = Options(width, height, grow, at, horizontal, vertical, on_top)
-    leaf = Leaf(make, kind, size, pressable, text, tag, options, source, name, problems, parts)
+    leaf = Leaf(
+        make,
+        kind,
+        size,
+        pressable,
+        text,
+        tag,
+        options,
+        source,
+        name,
+        problems,
+        parts,
+        spans,
+        shape,
+    )
     _innermost(kind, source).children.append(leaf)

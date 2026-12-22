@@ -12,6 +12,7 @@ from typing import TypeVar
 
 from ._fonts import Font
 from ._object import StyledObject, colored, get_field, with_fields
+from ._palette import contrast
 from ._schema import FRAME
 from ._values import shown
 
@@ -48,6 +49,8 @@ class Theme:
     start: Colors
     stop: Colors
     reset: Colors
+    panel: Colors  # A quiet area behind other objects, and the texts and labels on it.
+    border: int  # The color of a line, and of the edge of a shape or a group.
     frame: int
     pressed: Colors | None = None  # The ON state of a button, instead of its role's colors.
     # The button of the screen that is shown. None gives it the colors of the title bar.
@@ -66,6 +69,8 @@ class Theme:
                     raise ValueError(
                         f"The frame of a theme is {shown(value)}. It is not a frame type."
                     )
+            elif item.name == "border":
+                Colors(value, value)
             elif item.name.endswith("_font"):
                 if not isinstance(value, Font):
                     raise TypeError(f"Pass {item.name} of a theme as a Font.")
@@ -104,6 +109,17 @@ class Theme:
         }
         return with_fields(obj, unset)
 
+    def on(self, back: int, role: str) -> Theme:
+        """Return the theme for the objects on an area with the color *back*.
+
+        Its texts and labels have that back color. *role* is the role of the area. If *back* is not
+        a color of that role, the texts are black or white, whichever is easier to read.
+        """
+        known = (self.colors(role), self.idle, self.label)
+        found = next((colors for colors in known if colors.back == back), None)
+        text = max(0, 15, key=lambda color: contrast(color, back))
+        return replace(self, label=found or Colors(text, back))
+
     def colors(self, role: str) -> Colors:
         """Return the colors of *role*."""
         return getattr(self, role) or self.title  # Only `current` can be None.
@@ -126,6 +142,8 @@ PLANT_LIGHT = Theme(
     start=Colors(0, 33),
     stop=Colors(15, 18),
     reset=Colors(15, 53),
+    panel=Colors(2, 14),
+    border=8,
     frame=16,
 )
 """The default theme: light gray, a soft green running lamp, green Start and red Stop."""
@@ -147,6 +165,8 @@ PLANT_DARK = Theme(
     start=Colors(0, 33),
     stop=Colors(0, 16),
     reset=Colors(15, 53),
+    panel=Colors(14, 3),
+    border=7,
     frame=16,
     # The title bar is as dark as the page, so it cannot mark a button.
     current=Colors(0, 13),
@@ -166,5 +186,7 @@ CLASSIC = Theme(
     start=Colors(0, 33),
     stop=Colors(15, 18),
     reset=Colors(15, 51),
+    panel=Colors(0, 13),
+    border=7,
     frame=25,
 )

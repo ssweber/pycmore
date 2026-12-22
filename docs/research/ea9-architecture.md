@@ -250,6 +250,37 @@ The types with several pictures:
 C-more's editor shows only one state of these types. No one has checked the other states on a
 panel or in the simulator.
 
+## Shapes and frames
+
+C-more 9.03 showed these facts on 2026-12-22, when it converted probe projects.
+
+| Setting | Value |
+| --- | --- |
+| EXTENSION (0x11FA), "Advanced" | Without it, C-more takes no color from a tag and turns the visibility off |
+| FILL (0x36BA) of a `Rectangle` or a `Circle` | 0: no fill. Without the setting, C-more fills the shape, and with red if it has no color |
+| FILL of a `Line` | With EXTENSION, the line takes its color from the tag unless FILL is 0 |
+| ONFILLCOLOR, OFFFILLCOLOR (0x30D7, 0x30D8) | The colors for a tag that is on and off. Without EXTENSION, C-more uses the first one |
+| LINECOLOR (0x30D6) | Without it, the edge of a shape is black and a `Line` is red |
+| LINEWIDTH (0x26B8) | 1 without the setting |
+| OBJECTSTYLE (0x2674) of a `Rectangle` | 0 rectangle, 1 rounded, 2 trapezoid, 3 parallelogram, 4 polygon with POLYGON (0x26BD) sides |
+| RATIOOFFSET (0x56C1) | The radius of a rounded corner in pixels, or the slope of styles 2 and 3 as a part of the width |
+| OBJECTSTYLE of a `Line` | The arrows: 0 none, 1 at the end, 2 at the start, 3 at both |
+| TURN (0x2452) of a `Line` | The corner where the line starts: 0 top left, 1 top right, 2 bottom left, 3 bottom right |
+| ELLIPSE (0x1453) of a `Circle` | On: it fills its rectangle. Off: a circle in the middle of it |
+
+- A `Line` goes from corner to corner of its rectangle, so a rectangle that is 2 pixels high gives a
+  tilted line. A horizontal line needs a height of 1, whatever its LINEWIDTH.
+- C-more draws a dashed or dotted edge of a `Rectangle` or a `Circle` 1 pixel wide if the shape has
+  EXTENSION, and it changes LINEWIDTH to 1. A `Line` keeps its width. `write_ea9` refuses a wider edge.
+- C-more removes the ANGLE of a `Line` that has DRAWFIX (0x16B7). `write_ea9` refuses such a line.
+- C-more keeps an ANGLE of 180 and draws the shape upside down inside its rectangle. `box` accepts
+  180 and refuses an angle that turns the shape out of its rectangle.
+- The file holds a negative ANGLE (0x36B9) as its 16-bit two's complement: -30 is 65506.
+- C-more turns each `Frame` into a Grid object and lists it in the window "Conversion Results".
+  `convert_ea9` refuses such a project. So pycmore has no `Frame`, and `group` uses a `Rectangle`.
+- No one has checked on a panel which color a shape has if it has EXTENSION and a fill but no tag.
+  pycmore writes the same color for on and off.
+
 ## One runner, two editors
 
 `devtools/cmore_desktop.py` has an `Editor` profile for each version: the path, file version,

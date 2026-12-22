@@ -1,0 +1,492 @@
+"""The boxes, lines and circles.
+
+C-more uses the condition of `visible=` and the colors of a bit only if `advanced` is set.
+`write_ea9` sets it for them.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+from dataclasses import KW_ONLY, dataclass, replace
+from enum import IntEnum
+from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
+
+from .. import _layout
+from .._calls import Call, Common, adds
+from .._draw import Canvas, decimal, hex_color
+from .._object import ProjectContents, StyledObject
+from .._schema import (
+    COLOR,
+    DISCRETE,
+    END,
+    FLAG,
+    NAME,
+    NUMBER,
+    ON_OFF,
+    UNKNOWN,
+    VISIBILITY,
+    Choice,
+    Int,
+    OnOff,
+    Prop,
+    TagRef,
+    choice,
+    rows,
+)
+
+if TYPE_CHECKING:
+    from .._rect import Rect
+    from ..themes import Theme
+
+__all__ = [
+    "Circle",
+    "Line",
+    "LineEnds",
+    "LineStyle",
+    "Rectangle",
+    "RectangleStyle",
+    "box",
+    "circle",
+    "line",
+]
+
+_STATES = ("run", "warning", "fault")
+# C-more uses these for a color that is not in the file.
+_BLACK, _RED = 0, 16
+
+
+class RectangleStyle(IntEnum):
+    """The form of a rectangle.
+
+    `Rectangle.corner` is the radius of a rounded corner in pixels. For a trapezoid and a
+    parallelogram it is a part of the width, such as 0.25. `Rectangle.sides` is for a polygon.
+    """
+
+    RECTANGLE = 0
+    ROUNDED = 1
+    TRAPEZOID = 2
+    PARALLELOGRAM = 3
+    POLYGON = 4
+
+
+class LineStyle(IntEnum):
+    """How a line is drawn."""
+
+    SOLID = 0
+    DASH = 1
+    DOT = 2
+
+
+class LineEnds(IntEnum):
+    """The arrows of a line. `Line.turn` says where the line starts."""
+
+    NONE = 0
+    END = 1
+    START = 2
+    BOTH = 3
+
+
+@dataclass(frozen=True)
+class _OnOffNumber(OnOff):
+    """An `OnOff` that the file holds as the number 1 or 0."""
+
+    def encode(self, value: Any) -> int:
+        return int(value)
+
+    def decode(self, stored: Any) -> Any:
+        return bool(stored) if type(stored) is int and stored in (0, 1) else UNKNOWN
+
+
+#: The thickness of a line that has no `line_width` of its own, in pixels.
+_LINE_WIDTH = 2
+
+
+@dataclass(frozen=True)
+class _Angle(Int):
+    """An angle in degrees. The file holds a negative one as its 16-bit two's complement."""
+
+    def encode(self, value: Any) -> int:
+        return int(value) % 0x10000
+
+    def decode(self, stored: Any) -> Any:
+        if type(stored) is not int:
+            return UNKNOWN
+        value = stored - 0x10000 if stored >= 0x8000 else stored
+        return UNKNOWN if self.check(value) else value
+
+
+_ADVANCED = rows(("advanced", 0x11FA, FLAG))
+_LINE = rows(
+    ("line_width", 0x26B8, Int(1, 4)),
+    ("line_color", 0x30D6, COLOR),
+    ("line_style", 0x26B6, choice(LineStyle)),
+)
+_ANGLE = rows(("angle", 0x36B9, _Angle(-360, 360)))
+_FILL = rows(
+    ("fill", 0x36BA, _OnOffNumber()),
+    ("tag", 0x3076, TagRef(DISCRETE)),
+    ("on_color", 0x30D7, COLOR),
+    ("off_color", 0x30D8, COLOR),
+)
+
+
+@dataclass(frozen=True)
+class _Shape(StyledObject):
+    """What the three shapes have in common. It is not a type of the editor."""
+
+    ROLES: ClassVar[tuple[str, ...]] = ("panel", *_STATES)
+    SHAPE: ClassVar[bool] = True
+    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({"advanced"})
+    DRAWN: ClassVar[frozenset[str]] = frozenset(
+        {"line_width", "line_color", "line_style", "fill", "on_color", "off_color"}
+    )
+
+    _: KW_ONLY
+    advanced: bool = False
+    line_width: int | None = None
+    line_color: int | None = None
+    line_style: LineStyle | None = None
+    angle: int | None = None
+    fill: bool | None = None
+    tag: str | None = None
+    on_color: int | None = None
+    off_color: int | None = None
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        if self.tag is not None and self.fill is False:
+            yield f"tag is {self.tag!r} and fill is False. Set fill to True, or remove the tag."
+
+    def fitted(self, project: ProjectContents) -> Self:
+        if self.tag is not None:
+            return replace(self, advanced=True)
+        if not self.advanced and not self.visibility.enabled:
+            return self
+        # C-more converts an advanced shape to one that has a color for each state of a bit. Without
+        # a tag there is no bit, so both colors are the same.
+        return replace(self, advanced=True, off_color=self.on_color)
+
+    def _fill_color(self, state: str) -> int:
+        """Return the color of the area, or of a line with a tag."""
+        color = self.off_color if self.tag is not None and state == "off" else self.on_color
+        return _RED if color is None else color
+
+    def _stroke(self, color: int) -> str:
+        width = self.line_width or 1
+        dashes = {LineStyle.DASH: "6 3", LineStyle.DOT: "2 2"}.get(
+            self.line_style or LineStyle.SOLID
+        )
+        dashed = f' stroke-dasharray="{dashes}"' if dashes else ""
+        return f'stroke="{hex_color(color)}" stroke-width="{width}"{dashed}'
+
+
+class _Area(_Shape):
+    """What a rectangle and a circle have in common."""
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().problems(project)
+        width, style = self.line_width or 1, self.line_style or LineStyle.SOLID
+        if width > 1 and style is not LineStyle.SOLID and self.fitted(project).advanced:
+            yield (
+                f"line_width is {width} and line_style is {style.name}. C-more draws a dashed or "
+                "dotted edge 1 pixel wide if the shape has a tag or a condition, or if advanced is "
+                "True. Set line_width to 1 or line_style to SOLID."
+            )
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        color = theme.colors(role).back
+        return {
+            "line_color": theme.border,
+            "fill": True,
+            "on_color": color,
+            # Without a tag, `fitted` sets this color if the file needs it.
+            "off_color": None if self.tag is None else theme.idle.back,
+        }
+
+    def _holds(self, rect: Rect) -> bool:
+        """Return True if the area covers all of *rect*."""
+        own = self.rect
+        return (
+            own.x <= rect.x
+            and own.y <= rect.y
+            and rect.right <= own.right
+            and rect.bottom <= own.bottom
+        )
+
+    def surface(self, rect: Rect) -> int | None:
+        if self.fill is False or (self.angle or 0) % 180 or not self._holds(rect):
+            return None
+        # One color cannot match both states of a bit. The texts match the area while it is off.
+        return self._fill_color("off")
+
+    def _paint(self, state: str) -> str:
+        inside = "none" if self.fill is False else hex_color(self._fill_color(state))
+        edge = _BLACK if self.line_color is None else self.line_color
+        return f'fill="{inside}" {self._stroke(edge)}'
+
+
+@dataclass(frozen=True)
+class Rectangle(_Area):
+    """A rectangle, or another form of `RectangleStyle`.
+
+    If `tag` is set, the area has `on_color` while the bit is on, and `off_color` while it is off.
+    Without a tag it has `on_color`. If `fill` is None, C-more fills the area. If an advanced
+    rectangle has no tag, `write_ea9` writes `on_color` in place of its `off_color`.
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *_ADVANCED,
+        *_LINE,
+        *rows(
+            ("object_style", 0x2674, choice(RectangleStyle)),
+            ("sides", 0x26BD, Choice(frozenset({4, 5, 6, 8}))),
+        ),
+        *_ANGLE,
+        *_FILL,
+        *VISIBILITY,
+        *END,
+        *rows(("corner", 0x56C1, NUMBER)),
+    )
+
+    _: KW_ONLY
+    object_style: RectangleStyle | None = None
+    sides: int | None = None
+    corner: float | None = None
+
+    def _holds(self, rect: Rect) -> bool:
+        whole = (None, RectangleStyle.RECTANGLE, RectangleStyle.ROUNDED)
+        return self.object_style in whole and super()._holds(rect)
+
+    def draw(self, canvas: Canvas, state: str) -> None:
+        inset = (self.line_width or 1) / 2
+        rect = self.rect
+        canvas.out.append(
+            f'<rect x="{decimal(rect.x + inset)}" y="{decimal(rect.y + inset)}" '
+            f'width="{decimal(max(0, rect.width - 2 * inset))}" '
+            f'height="{decimal(max(0, rect.height - 2 * inset))}" {self._paint(state)}/>'
+        )
+
+
+@dataclass(frozen=True)
+class Circle(_Area):
+    """A circle or an ellipse. The colors are those of a `Rectangle`."""
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *_ADVANCED,
+        *_LINE,
+        *rows(("ellipse", 0x1453, ON_OFF)),
+        *_ANGLE,
+        *_FILL,
+        *VISIBILITY,
+        *END,
+    )
+    DRAWN: ClassVar[frozenset[str]] = _Shape.DRAWN | {"ellipse"}
+
+    _: KW_ONLY
+    ellipse: bool | None = None
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        return {"ellipse": True, **super().look(theme, role)}
+
+    def _holds(self, rect: Rect) -> bool:
+        own = self.rect
+        across, down = own.width, own.height
+        if not self.ellipse:
+            across = down = min(across, down)
+        # Twice the distance from the middle, so that the numbers are whole.
+        x = max(abs(2 * edge - 2 * own.x - own.width) for edge in (rect.x, rect.right))
+        y = max(abs(2 * edge - 2 * own.y - own.height) for edge in (rect.y, rect.bottom))
+        return (x * down) ** 2 + (y * across) ** 2 <= (across * down) ** 2
+
+    def draw(self, canvas: Canvas, state: str) -> None:
+        inset = (self.line_width or 1) / 2
+        rect = self.rect
+        across, down = rect.width, rect.height
+        if not self.ellipse:
+            across = down = min(across, down)
+        canvas.out.append(
+            f'<ellipse cx="{decimal(rect.x + rect.width / 2)}" '
+            f'cy="{decimal(rect.y + rect.height / 2)}" rx="{decimal(max(0, across / 2 - inset))}" '
+            f'ry="{decimal(max(0, down / 2 - inset))}" {self._paint(state)}/>'
+        )
+
+
+@dataclass(frozen=True)
+class Line(_Shape):
+    """A line from one corner of its rectangle to the opposite one.
+
+    A rectangle that is 1 pixel high holds a horizontal line, and one that is 1 pixel wide a
+    vertical line. `turn` is the corner where the line starts: 0 top left, 1 top right, 2 bottom
+    left and 3 bottom right. `fixed` is a flag of the editor. A line that has it cannot have an
+    `angle`. If `tag` is set, the line has `on_color` while the bit is on, and `off_color` while it
+    is off. Otherwise it has `line_color`. If an advanced line has no tag, `write_ea9` writes
+    `on_color` in place of its `off_color`, and a `fill` of False.
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *_ADVANCED,
+        *_LINE,
+        *rows(("ends", 0x2674, choice(LineEnds)), ("fixed", 0x16B7, FLAG)),
+        *_ANGLE,
+        *_FILL,
+        *VISIBILITY,
+        *END,
+        *rows(("turn", 0x2452, Int(0, 3))),
+    )
+    DRAWN: ClassVar[frozenset[str]] = _Shape.DRAWN | {"turn"}
+
+    _: KW_ONLY
+    ends: LineEnds | None = None
+    fixed: bool = False
+    turn: int | None = None
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        colors = theme.colors(role)
+        color = theme.border if role == "panel" else colors.back
+        found: dict[str, Any] = {"line_width": _LINE_WIDTH, "line_color": color}
+        if self.tag is not None:
+            found |= {"fill": True, "on_color": color, "off_color": theme.border}
+        return found
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().problems(project)
+        if self.fixed and self.angle:
+            yield (
+                f"fixed is True and angle is {self.angle}. C-more removes the angle of a fixed "
+                "line. Set fixed to False, or remove the angle."
+            )
+
+    def fitted(self, project: ProjectContents) -> Self:
+        obj = super().fitted(project)
+        # With `advanced`, C-more takes the color from a bit unless the file has a fill of False.
+        return replace(obj, fill=False) if obj.tag is None and obj.advanced else obj
+
+    def draw(self, canvas: Canvas, state: str) -> None:
+        rect = self.rect
+        color = _RED if self.line_color is None else self.line_color
+        if self.tag is not None:
+            color = self._fill_color(state)
+        x, right = rect.x + 0.5, rect.right - 0.5
+        y, bottom = rect.y + 0.5, rect.bottom - 0.5
+        if self.turn in (1, 2):
+            y, bottom = bottom, y
+        canvas.out.append(
+            f'<line x1="{decimal(x)}" y1="{decimal(y)}" x2="{decimal(right)}" '
+            f'y2="{decimal(bottom)}" {self._stroke(color)}/>'
+        )
+
+
+def _role(call: Call, tag: object, role: str | None, common: Common) -> str:
+    """Set the tag of a shape, and return its role.
+
+    Report a role that does not fit the tag, and a setting that would make the shape show something
+    else than the call says.
+    """
+    settings = common.get("settings")
+    angle = settings.get("angle") if isinstance(settings, Mapping) else None
+    # The layout checks only the rectangle. A box that is upside down stays inside it.
+    if type(angle) is int and angle % (180 if call.cls is Rectangle else 360):
+        reason = "The turned shape could leave its rectangle and cover other objects."
+        if call.cls is Rectangle:
+            reason += " Pass 180 to turn it upside down, or remove the angle."
+        elif call.cls is Line:
+            reason = (
+                "The angle of a line must be 0. For a slanted line, pass at= with a width and a "
+                "height."
+            )
+        else:
+            reason = "The angle of a circle must be 0. For an ellipse, pass width= and height=."
+        call.wrong("settings['angle']", angle, reason)
+    # Only `tag=` chooses between one color and two.
+    call.decide("tag", "tag", "off_color" if tag is None else "fill")
+    if call.cls is Line and tag is None:
+        call.decide("tag", "fill", "on_color")
+    if tag is None:
+        return "panel" if role is None else role
+    call.tag(tag)
+    if role == "panel":
+        call.wrong("role", role, f"With tag=, pass one of {', '.join(_STATES)}.")
+    return "run" if role is None else role
+
+
+@adds(Rectangle, size=(160, 80), prefix="BX")
+def box(*, tag: object = None, role: str | None = None, **common: Unpack[Common]) -> None:
+    """Add a filled rectangle.
+
+    Without *tag*, it is a panel, a quiet area behind other objects. To put it behind them, call it
+    first and place it with ``at=``. A text or a label then gets the color of the box, if its whole
+    object lies on the box. `group` does all this for you, with a label.
+
+    With *tag*, a Discrete tag, it shows the bit. It has the color of *role* while the bit is on,
+    and the color of a lamp that is off while the bit is off.
+
+    *role* is ``panel``, ``run``, ``warning`` or ``fault``. Without *role*, a box with a tag gets
+    ``run``. Any other box gets ``panel``.
+
+    A box can have another form and be upside down. This one is a hopper::
+
+        box(settings={"object_style": RectangleStyle.TRAPEZOID, "angle": 180})
+    """
+    call = Call("box", None, common)
+    call.place(_role(call, tag, role, common))
+
+
+@adds(Circle, size=(80, 80), prefix="CI")
+def circle(*, tag: object = None, role: str | None = None, **common: Unpack[Common]) -> None:
+    """Add a filled circle. It becomes an ellipse if its width and height differ.
+
+    *tag* and *role* are those of `box`.
+    """
+    call = Call("circle", None, common)
+    call.place(_role(call, tag, role, common))
+
+
+def _check_slope(call: Call, common: Common) -> None:
+    """Report an `at` that gives a slightly tilted line, because its height is the thickness."""
+    at, settings = common.get("at"), common.get("settings")
+    if not (isinstance(at, tuple) and len(at) == 4 and all(type(side) is int for side in at)):
+        return
+    thick = settings.get("line_width") if isinstance(settings, Mapping) else None
+    thick = thick if type(thick) is int else _LINE_WIDTH
+    width, height = at[2:]
+    if width != height and 2 <= min(width, height) <= max(thick, _LINE_WIDTH):
+        side = "height" if height < width else "width"
+        call.wrong(
+            "at",
+            at,
+            f"The line would be tilted, because it goes from corner to corner. Pass a {side} of 1. "
+            "The setting line_width sets the thickness.",
+        )
+
+
+@adds(Line, size=(None, 1), prefix="LN")
+def line(*, tag: object = None, role: str | None = None, **common: Unpack[Common]) -> None:
+    """Add a line that divides its container.
+
+    In a row the line is vertical. In every other container it is horizontal. It fills the space in
+    its direction, unless you give a vertical line ``height=`` or a horizontal line ``width=``.
+    With ``at=(x, y, width, height)``, the line goes from the top left corner of that rectangle to
+    the bottom right corner. A height of 1 gives a horizontal line, and a width of 1 a vertical one.
+
+    The line is 2 pixels thick, also with a height of 1. ``settings={"line_width": 4}`` changes
+    that.
+
+    *tag* and *role* are those of `box`. While the bit is off, the line looks like one with no tag.
+    """
+    call = Call("line", None, common)
+    kind = _layout.container()
+    vertical = kind == "row"
+    way, along, across = ("vertical", "height", "width")
+    if not vertical:
+        way, along, across = ("horizontal", "width", "height")
+    options: Mapping[str, object] = common
+    for option in (across, "grow"):
+        if options.get("at") is None and options.get(option) is not None:
+            reason = (
+                f"In a {kind}, a line is {way}. Remove {option}=, or set its length with {along}=."
+            )
+            call.wrong(option, options[option], reason)
+    _check_slope(call, common)
+    call.place(_role(call, tag, role, common), size=(1, None) if vertical else (None, 1), spans=0)
