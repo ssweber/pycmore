@@ -40,7 +40,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
 from .._common import LANGUAGE_COUNT, OPT_OUT, shown
@@ -779,8 +779,18 @@ def tag_problems(tag: Tag, devices: dict[str, Device]) -> list[str]:
     owner = f"Tag {tag.tag_name!r}"
     problems = [] if tag.tag_name else [f"{owner}: its name is empty."]
     if not lacks_device(tag):  # The device checks say what is wrong with such a tag.
+        # Only the texts and the length of a string matter here. The other numbers are checked
+        # below, and Python cannot turn a very long one into text for a CSV row.
+        is_string = tag.data_type == TagDataType.ASCII_STRING
+        texts = replace(
+            tag,
+            protocol_id=int(tag.protocol_id != 0),
+            data_count=tag.data_count if is_string else 1,
+            array_start=0,
+            array_end=0,
+        )
         try:
-            format_tags_csv([tag])
+            format_tags_csv([texts])
         except ValueError as err:
             problems.append(str(err).removesuffix(OPT_OUT).rstrip())
     numbers = ("data_count", "array_start", "array_end")

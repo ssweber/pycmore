@@ -410,7 +410,13 @@ def test_extra_cannot_have_the_property_of_a_field(tmp_path: Path, cls: type) ->
         cases.append(((Property(prop.id, fits),) * copies, f"Set the field {prop.path} instead."))
         if cannot is not None:
             assert prop.rule.decode(cannot) is UNKNOWN, prop
-            cases.append(((Property(prop.id, cannot),), f"The field {prop.path} cannot hold "))
+            words = f"The field {prop.path} cannot hold "
+            if isinstance(prop.rule, Flag):
+                words = f"The field {prop.path} is False without it."
+            elif isinstance(prop.rule, LanguageText):
+                # The field takes one string. Only the property needs nine texts.
+                words = f"Set the field {prop.path} instead."
+            cases.append(((Property(prop.id, cannot),), words))
         for extra, words in cases:
             obj = _bare(cls, "x", extra)
             with pytest.raises(ValueError) as caught:
@@ -544,8 +550,11 @@ def test_a_number_too_long_to_print_is_named_in_words(make: Any) -> None:
 @pytest.mark.parametrize("field", ["data_count", "array_start", "array_end", "protocol_id"])
 def test_a_tag_number_too_long_to_print_is_named_in_words(tmp_path: Path, field: str) -> None:
     for tag in (_bit("a"), Tag("a", TagDataType.ASCII_STRING, data_count=2)):
-        with pytest.raises(ValueError, match="Tag 'a': .*<a number with over 4300 digits>"):
+        with pytest.raises(ValueError) as caught:
             write_ea9(tmp_path / "p.eap9", _screens(NOTE), [replace(tag, **{field: 10**5000})])
+        for line in str(caught.value).splitlines():
+            assert line.startswith("Tag 'a': ")
+            assert "<a number with over 4300 digits>" in line
 
 
 def test_the_plain_numbers_hold_no_tag_or_font() -> None:

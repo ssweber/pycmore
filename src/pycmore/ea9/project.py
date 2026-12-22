@@ -205,8 +205,8 @@ def write_ea9(
 
     For the same reason, it refuses `sound=SoundType.SOUND_LIBRARY`.
 
-    A text cannot have half of a surrogate pair, or a control character other than a tab and a
-    line break. This rule also covers `extra`.
+    A text cannot have half of a surrogate pair, or an ASCII control character other than a tab
+    and a line break. This rule also covers `extra`.
 
     These rules are pycmore's. Both editors accept a file that breaks them:
 
@@ -413,6 +413,11 @@ def _field_problem(prop: Prop, value: object) -> str:
     # The number of a tag or a font is right only in its own project, so the field takes the
     # name of the tag, or the font.
     if isinstance(prop.rule, TagRef | FontRef) or prop.rule.decode(value) is not UNKNOWN:
+        return f"Set the field {prop.path} instead."
+    if value is False:
+        return f"The field {prop.path} is False without it."
+    # The property holds a text in nine languages, and the field also takes one string.
+    if isinstance(value, str) and prop.rule.check(value) is None:
         return f"Set the field {prop.path} instead."
     reason = character_problem(value) if isinstance(value, str) else None
     return f"The field {prop.path} cannot hold {_cut(shown(value))}. {reason or prop.rule.accepts}"

@@ -8,8 +8,8 @@ from .._common import shown
 
 __all__ = ["character_problem", "shown"]
 
-# The characters that no text can show. A tab, a line feed and a carriage return are not
-# in it.
+# The ASCII control characters and halves of surrogate pairs. A tab, a line feed and a carriage
+# return are allowed.
 _UNWRITABLE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]")
 
 
