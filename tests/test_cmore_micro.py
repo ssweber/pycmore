@@ -6,6 +6,7 @@ import dataclasses
 import gzip
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -443,6 +444,10 @@ def test_a_launch_stops_the_redirection_and_sees_a_child(
         finally:
             child.kill()
             child.communicate()
+        # On a loaded PC, the job can list a process for a moment after it has ended.
+        end = time.monotonic() + 10
+        while child.pid in desktop._job_pids() and time.monotonic() < end:
+            time.sleep(0.01)
         # A process that has ended still counts.
         desktop._children = frozenset()
         with pytest.raises(cd.ExtraProcessError, match="that ended before"):
