@@ -142,7 +142,9 @@ Look at `diff` before you push. The files hold old values, and a push would undo
 
 **This is early work.** The Python module that writes `.eap9` files, `pycmore.ea9`, is not public yet and can change.
 
-When you import screens, C-more imports their tags too. If your project has a tag with the same name and another address, C-more adds a second tag without a message, and the imported screens use the second one. `add-screens` finds such tags before you import. Pull first, then run it:
+When you import screens, C-more imports their tags too. If your project has a tag with the same name and another address, C-more adds a second tag without a message, and the imported screens use the second one. `add-screens` finds such tags before you import.
+
+Pull first. When you write the `.eap9` file in Python, pass the workspace: `write_ea9("station.eap9", screens, tags, workspace="plant")`. The file then has the CLICK of your project, so the import adds no second CLICK and can find your tags. Then run `add-screens`:
 
 ```text
 > pycmore add-screens station.eap9 plant

@@ -223,12 +223,14 @@ C-more imports every tag of the file, also a tag that no screen uses. It uses th
 - A tag that is internal on one side and a CLICK tag on the other.
 - A tag whose name differs from one of the project only in case.
 - A tag with the name of a system tag.
-- A tag on a CLICK that the import cannot use. C-more compares the number that it gives each device, not the name. The CLICK in the file of pycmore has the number 2. In the project that was tested, its only CLICK had that number. If your project has several CLICKs, the message says which one the import can use.
+- A tag on a CLICK that the import cannot use. C-more compares the number that it gives each device, not the name. If you pass `workspace` to `write_ea9`, the file has the CLICK of your project with its number. Without `workspace`, the file has the CLICK `DEV001` with the number 2. If your project has several CLICKs, the message says which one the import can use.
+- A tag that the project lacks, if its CLICK is on the serial port. `push` does not add such a tag. Add it in C-more and pull again.
 
 It also refuses these tags, because nobody has tested what C-more does with them:
 
 - An array, in the file or in the project.
-- A tag on a PLC that is not a CLICK, and a CLICK tag if the project has a PLC of another type with the name `DEV001`. Case does not count.
+- A tag on a PLC that is not a CLICK, and a CLICK tag if the project has a PLC of another type with the name of the CLICK in the file. Case does not count.
+- A tag of a CLICK on Ethernet, if the CLICK of the project is on the serial port, or the other way round.
 - A tag whose name the project has twice, in different case.
 - A tag with the name of one that `pull` leaves out, because pycmore cannot compare it.
 
@@ -241,7 +243,7 @@ It prints a note, and does not refuse, in these cases:
 - Another tag has the address of a tag that it adds.
 - The added tags go to a CLICK that has no other tags, and another CLICK has some.
 - The project has a tag such as `Pump1_Cmd(1)`. An earlier import may have added it.
-- The project has no device with the name of the CLICK in the file, `DEV001`. The import adds a CLICK with that name, also if the file has only internal tags. The screens do not use it.
+- The project has no device with the name of the CLICK in the file. The import adds a CLICK with that name, also if the file has only internal tags. The screens do not use it. If you pass `workspace` to `write_ea9`, this does not happen.
 
 If `tags.csv` changes while the command runs, `add-screens` writes nothing and asks you to run it again.
 

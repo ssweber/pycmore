@@ -45,8 +45,8 @@ the project's own `Hex Word`, DH11, used that tag although `Hex Word(1)` existed
 ## Devices
 
 C-more compares the `DeviceID` of a tag in the file with that of the project's tag. It does not
-compare the names of the devices. In a file from `write_ea9`, the CLICK has the `DeviceID` 2. In the
-fixture, `DEV001` has 2. The project got `PLC9` as 3 and `PLC7` as 4 from the imports.
+compare the names of the devices. In the files of these runs, the CLICK has the `DeviceID` 2. In
+the fixture, `DEV001` has 2. The project got `PLC9` as 3 and `PLC7` as 4 from the imports.
 
 | The tag of the screens | The project has | What C-more did |
 | --- | --- | --- |
@@ -58,6 +58,15 @@ fixture, `DEV001` has 2. The project got `PLC9` as 3 and `PLC7` as 4 from the im
 
 So C-more puts an added tag on the device with the name in the file, but it finds an existing tag by
 the number. A second import of the same file can therefore add its tags again.
+
+`DeviceID` is one byte. Jet stored 255 when a script wrote 32767 to it, and reported no error.
+
+`write_ea9` with `workspace=` writes the name and the `DeviceID` of the project's CLICK into the
+file. `tests/test_ea9_click_live.py` imports such files. Its projects have a CLICK with another
+name and number than `DEV001` and 2, on Ethernet and on the serial port. The test expects no
+added device, no added tag and no change in the rows of the devices.
+`write_ea9` made the projects with a CLICK on the serial port and with the number 7. C-more only
+converted them.
 
 ## Only internal tags
 
@@ -76,6 +85,7 @@ from the EA9 editor. Its `DEV001` has the protocol 100, so it is not a CLICK.
 - A PLC that is not a CLICK.
 - A project that has a name twice, in different case.
 - The `DeviceID` that C-more gives a CLICK that you add in the Protocol Manager.
+- A CLICK on the serial port that you add in C-more.
 
 ## The panel size
 

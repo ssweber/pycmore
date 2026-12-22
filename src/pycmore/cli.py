@@ -1399,55 +1399,33 @@ def _conflict_lines(conflict: Conflict, source: str) -> list[str]:
     return lines
 
 
-def _choice(fix: str, conflict: Conflict, folder: Path) -> str:
-    """Return what *fix* of *conflict* means for the user."""
-    again = "write the .eap9 file again"
-    tags_csv = folder / "tags.csv"
-    usable, other = conflict.usable, conflict.other
-    where = "in C-more and pull again" if conflict.project else f"in {tags_csv}"
-    device = f", with the device {usable}" if usable and not conflict.yours.is_internal else ""
-    match = f"tags.csv: change the tag in your code to match {tags_csv}, and {again}."
-    if conflict.edited is None:
-        match = f"The project: change the tag in your code to match, and {again}."
-    return {
-        "match_project": match,
-        "drop_edit": f"The project: give the tag in {tags_csv} the values that it has in the "
-        "project.",
-        "edit_tag": f"Your code: give the tag in {tags_csv} the values of your file{device}. Then "
-        f"run pycmore push {folder}. If push refuses, change the tag in C-more and run "
-        f"pycmore pull {folder} --force. That replaces all your edits, and keeps a copy of them.",
-        "rename_code": "Both tags: give the tag in your code a name that the project does not have "
-        f"in any case, and {again}.",
-        "match_name": f"The project: use the name {other} in your code, and {again}.",
-        "rename_project": f"Your spelling: rename {other} to {conflict.name} {where}.",
-        "rename_other": f"This tag: rename {other} {where}.",
-        "no_array": f"Your code: use a tag that is not an array, and {again}.",
-        "add_on": f"An import can use only the tags of {usable}. If that is the right CLICK, add "
-        f"the tag to {tags_csv} with the device {usable}, and run pycmore push {folder}.",
-        "add_click": "Add the CLICK in C-more and pull again. Then add-screens says whether an "
-        "import can use its tags.",
-        "rename_device": f"Rename the device {conflict.device} in C-more and pull again.",
-        "internal": "An import cannot use the tags of another CLICK or PLC. To import the screens "
-        "all the same, use internal tags in your code, with names that the project does not have, "
-        f"and {again}. After the import, give the objects their tags in C-more.",
-    }[fix]
-
-
-def _choices(conflicts: list[Conflict], folder: Path) -> list[str]:
+def _choices(conflicts: list[Conflict], folder: Path, unpushed: bool) -> list[str]:
     """Return what the user can do about *conflicts*. Tags with the same choices share them."""
-    groups: dict[tuple[str, ...], list[str]] = {}
+    from .live._add_screens import choice, choice_values
+
+    groups: dict[tuple[str, ...], list[Conflict]] = {}
     for conflict in conflicts:
-        choices = tuple(_choice(fix, conflict, folder) for fix in conflict.fixes)
-        groups.setdefault(choices, []).append(conflict.name)
+        texts = tuple(choice(f, conflict, folder, unpushed, below=True) for f in conflict.fixes)
+        groups.setdefault(texts, []).append(conflict)
     lines = ["Choose what is right for each tag. Then run add-screens again."]
-    for choices, names in groups.items():
-        lines += [f"For {', '.join(names)}:", *(f"  - {choice}" for choice in choices)]
+    for texts, group in groups.items():
+        names = ", ".join(c.name for c in group)
+        if len(group) > 1:
+            names = f"each of {f'the {len(group)} tags' if len(groups) == 1 else names}"
+        lines.append(f"For {names}:")
+        for fix, text in zip(group[0].fixes, texts, strict=True):
+            values = [choice_values(fix, c) for c in group]
+            if len(set(values)) == 1:
+                lines.append(f"  - {choice(fix, group[0], folder, unpushed)}")
+            else:
+                lines.append(f"  - {text}")
+                lines += [f"      {c.name}: {v}" for c, v in zip(group, values, strict=True)]
     return lines
 
 
 def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     from .ea9._source import SourceError, read_source
-    from .live._add_screens import check_tags, panel_size
+    from .live._add_screens import check_tags, choice, panel_size
     from .live._jet import JetError
     from .live._project import Change, field_changes
     from .live._workspace import TAGS_FILE
@@ -1463,13 +1441,14 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
             EXIT_DATABASE, "database", f"pycmore could not read the tags of {path}: {err}"
         ) from err
     tags_file = folder / TAGS_FILE
-    _, records, read = _read_workspace(folder)
+    base, records, read = _read_workspace(folder)
     # This refuses a workspace that push would refuse.
     target, project, _, changed = _prepare(env, args)
     if changed:
         raise _changed_since_pull(args, changed)
     edits = records.tags
     check = check_tags(source.tags, source.devices, project, edits)
+    unpushed = read != base.files
     right = max(screen.right for screen in source.screens)
     bottom = max(screen.bottom for screen in source.screens)
     panel = panel_size(system, target)
@@ -1506,7 +1485,7 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
                 "uses": c.uses,
                 "events": list(c.events),
                 "second_name": c.second or None,
-                "choices": [_choice(fix, c, folder) for fix in c.fixes],
+                "choices": [choice(fix, c, folder, unpushed) for fix in c.fixes],
             }
             for c in check.conflicts
         ],
@@ -1532,7 +1511,7 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
             what.append(f"{_count(number, 'tags')} of {path.name} would go wrong in an import")
             for conflict in check.conflicts:
                 details += _conflict_lines(conflict, path.name)
-            details += _choices(check.conflicts, folder)
+            details += _choices(check.conflicts, folder, unpushed)
         if too_large:
             what.append("the screens do not fit on the panel")
             details.append(size)

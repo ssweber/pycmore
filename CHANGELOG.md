@@ -7,6 +7,7 @@
 ### Added
 
 - `pycmore add-screens` checks the tags of an `.eap9` file against the project that is open in C-more, before you import its screens. It lists every tag for which C-more would add a second one, such as `Pump1_Cmd(1)`. It adds the tags that the project lacks to the workspace. [Guide](https://pyrung.com/pycmore/guides/command/#check-screens-before-an-import)
+- `write_ea9` of `pycmore.ea9` accepts `workspace=`, the folder of `pycmore pull`. The `.eap9` file then has the CLICK of your project, so an import adds no second CLICK. If an older pycmore wrote the workspace, pull again first.
 - `pycmore convert-screens` makes a `.cmpv` file from an `.eap9` file that pycmore wrote. You can import its screens and tags into your project with C-more 9.03. The Python module that writes `.eap9` files, `pycmore.ea9`, is not public yet and can change. [Guide](https://pyrung.com/pycmore/guides/command/#convert-screens)
 
 ### Fixed

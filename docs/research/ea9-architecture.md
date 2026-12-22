@@ -112,6 +112,31 @@ write_ea9("pumps.eap9", [pump(n) for n in (1, 2, 3)], tags)
 `write_ea9` raises an error, and writes no file, if a screen uses a tag that `tags` does not have
 or if an object is not inside the 800 x 480 panel. It can write tags only on Windows.
 
+### The CLICK of the file
+
+C-more matches the tags of an import by the number of their device, and it adds a device if
+the project has none with that name. So the file needs the CLICK of the target project. Pass
+the folder that `pycmore pull` wrote for that project:
+
+```python
+write_ea9("pumps.eap9", hmi.screens, tags, workspace="plant")
+```
+
+`write_ea9` reads the name, the number and the protocol of the CLICK from
+`.pycmore/base.json`. If the project has several CLICKs, the tags choose one by their
+`device_name`. If a tag is on a device that is not a CLICK of the project, the error says
+which `device_name` and `protocol_id` the tags need. One file has one CLICK.
+
+Without a workspace, you can pass the name, the number and the protocol yourself:
+
+```python
+from pycmore.ea9.project import Click, write_ea9
+
+write_ea9("pumps.eap9", hmi.screens, tags, click=Click("Mixer", 3, 107))
+```
+
+The default is `DEV001`, 2 and 113.
+
 ## A builder on top
 
 Most people should not type rectangles. `build.py` turns a layout into the dataclasses
