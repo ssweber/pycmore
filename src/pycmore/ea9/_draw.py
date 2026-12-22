@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from ._fonts import Font
+from ._images import Picture, data_address, drawn_size
 from ._palette import PALETTE
 from ._rect import Rect
 from ._schema import Alignment, LabelAlignment, LabelPosition
@@ -284,6 +285,46 @@ class Canvas:
 
 
 @dataclass(frozen=True)
+class ShownPicture:
+    """A picture in the face of an object.
+
+    `stretch` and `keep_ratio` are those of `drawn_size`. The pixels with the color
+    `Picture.transparent` are clear. `angle` turns the picture clockwise.
+    """
+
+    picture: Picture
+    stretch: bool = False
+    keep_ratio: bool = False
+    alignment: Alignment = Alignment.MIDDLE
+    angle: int = 0
+
+
+def picture_element(box: Box, shown: ShownPicture) -> str:
+    """Return *shown* in *box*, without the parts that do not fit."""
+    width, height = drawn_size(
+        shown.picture,
+        box.width,
+        box.height,
+        stretch=shown.stretch,
+        keep_ratio=shown.keep_ratio,
+        cut=True,
+    )
+    column, row = shown.alignment % 3, shown.alignment // 3
+    # C-more 9.03 rounds half a pixel toward zero. For a picture that is too large, the number is
+    # negative, and `//` would round it away from zero.
+    x, y = int((box.width - width) * column / 2), int((box.height - height) * row / 2)
+    image = (
+        f'<svg x="{box.x}" y="{box.y}" width="{box.width}" height="{box.height}">'
+        f'<image x="{x}" y="{y}" width="{width}" height="{height}" preserveAspectRatio="none" '
+        f'href="{data_address(shown.picture)}"/></svg>'
+    )
+    if not shown.angle:
+        return image
+    middle = f"{decimal(box.x + box.width / 2)} {decimal(box.y + box.height / 2)}"
+    return f'<g transform="rotate({shown.angle} {middle})">{image}</g>'
+
+
+@dataclass(frozen=True)
 class Face:
     """What the preview draws inside the frame of an object, for one state of the bits."""
 
@@ -296,6 +337,7 @@ class Face:
     """True if the 3D frame has a groove around the face, as on a lamp."""
     unused: frozenset[str] = frozenset()
     """The groups of fields that this state does not use, such as `on`."""
+    picture: ShownPicture | None = None
 
     @property
     def back(self) -> int | None:
@@ -385,6 +427,9 @@ def draw_control(
             out.append(rect_element(inside, hex_color(back)))
         if frame != FRAME_NONE:
             out.append(stroke_element(box, "#808080"))
+    room = between_sides(inside, frame)
+    if face.picture is not None and min(room.width, room.height) > 0:
+        out.append(picture_element(room, face.picture))
     if frame == FRAME_SIMPLE and label is not None:
         edge = LIGHT_GRAY if label.back_color is None else label.back_color
         out.append(stroke_element(box, shade(edge, -0.5)))
@@ -397,4 +442,4 @@ def draw_control(
         color = _TEXT if label.text_color is None else label.text_color
         side = LabelAlignment.MIDDLE if label.alignment is None else label.alignment
         add_text(canvas, text_lines(label.text, label.font), label_box, color, side)
-    return between_sides(inside, frame)
+    return room

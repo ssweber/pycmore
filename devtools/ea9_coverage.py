@@ -49,6 +49,7 @@ from pathlib import Path
 
 from pycmore.ea9._convert import screen_from_record
 from pycmore.ea9._fonts import add_fonts
+from pycmore.ea9._images import Picture, parse_images
 from pycmore.ea9._records import ObjectRecord, ProjectRecord, parse_project
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.objects import RawObject
@@ -57,6 +58,7 @@ SAMPLES = Path(r"C:\Program Files (x86)\AutomationDirect\C-more_EA9_V6\Project")
 SETTINGS = Path(__file__).with_name("ea9_settings.json")
 GOALS = (80, 95, 99)
 """The shares, in percent, that the list of types marks."""
+_IMAGES = 3  # The section with the pictures.
 _GROUP = "Group"  # The one type of object that ea9_settings.json does not have.
 
 Gap = tuple[str, int, bool]
@@ -107,10 +109,15 @@ def read_project(name: str, project: ProjectRecord) -> Project:
     fonts = {} if section is None else add_fonts(section, [])[1]
     # The names of the tags are in a Jet database. Any name tells whether a field holds the number.
     tags = {f"tag {number}": number for number in range(0x10000)}
+    # The same goes for the pictures, so do not decode them.
+    images = project.sections[_IMAGES]
+    stored = () if images is None else parse_images(images).pictures
+    pictures = {Picture(1, 1, item.number.to_bytes(3)): item.number for item in stored}
+    maps = {"tags": tags, "fonts": fonts, "pictures": pictures}
     screens = []
     for record in project.screens:
         records = tuple(flat(record.objects))
-        read = screen_from_record(replace(record, objects=records), tags=tags, fonts=fonts)
+        read = screen_from_record(replace(record, objects=records), **maps)
         uses = []
         for item, obj in zip(records, read.objects, strict=True):
             if isinstance(obj, RawObject):

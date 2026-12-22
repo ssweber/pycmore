@@ -10,9 +10,12 @@ leads the work, so do not add one only to pass the test.
 
 from __future__ import annotations
 
+import functools
 import inspect
+import operator
 import re
 import sys
+import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
 from pathlib import Path
@@ -26,6 +29,7 @@ from pycmore.ea9._calls import KINDS, Call, Common, adds
 from pycmore.ea9._convert import screen_from_record
 from pycmore.ea9._draw import Face, text_lines
 from pycmore.ea9._fonts import _font_map, _read_list
+from pycmore.ea9._images import Picture, data_address, parse_images, read_picture
 from pycmore.ea9._layout import PANEL_7IN, LayoutError
 from pycmore.ea9._object import (
     Caption,
@@ -60,6 +64,8 @@ from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
 
+from .test_ea9_images import png
+
 THEMES = {
     "light": PLANT_LIGHT,
     "plain": PLANT_LIGHT_PLAIN_BUTTONS,
@@ -68,9 +74,17 @@ THEMES = {
 }
 LONG = "x" * 501
 SCREENS = frozenset(range(1, 100))
-FIXTURES = Path(__file__).parent / "fixtures" / "cmore" / "v9.03"
-_IMAGES = FIXTURES / "go-no-go"
-PICTURES = (str(_IMAGES / "q1_lamp_run_after.png"), str(_IMAGES / "q1_tagdb_after.png"))
+_FOLDER = tempfile.TemporaryDirectory(prefix="pycmore-")  # Python deletes it at the end.
+
+
+def _picture(name: str, color: tuple[int, int, int]) -> str:
+    """Write a picture of 64 x 48 pixels and return its path."""
+    path = Path(_FOLDER.name) / name
+    path.write_bytes(png(64, 48, 8, 2, (b"\0" + bytes(color) * 64) * 48))
+    return str(path)
+
+
+PICTURES = (_picture("pump.png", (0, 128, 0)), _picture("tank.png", (0, 0, 128)))
 POSITIONAL = {"text", "label", "file"}
 
 # The functions whose object shows the texts of *on* and *off* side by side. Its picture points at
@@ -81,6 +95,8 @@ SHOWS_BOTH_TEXTS = {"switch"}
 # The words that a function can require. Any other argument needs a default.
 REQUIRED = {"label", "text", "file", "tag", "tags", "states", "to", "limits", "feedback"}
 REQUIRED |= {"step", "values", "interval", "language"}
+# The words that only a form can require. Without a form they need a default.
+IN_A_FORM = {"on", "off"}
 
 
 @dataclass(frozen=True)
@@ -113,11 +129,16 @@ WORDS = {
         },
         (5, ()),
     ),
-    # The text of each state of a bit, and of each value of a number.
-    "on": Word({str: ("ON", "OPEN")}, (5, LONG)),
-    "off": Word({str: ("OFF", "SHUT")}, (5, "a\tb")),
+    # What the object shows in each state of a bit, and for each value of a number: its text, or for a
+    # picture its file.
+    "on": Word({str: ("ON", "OPEN"), str | Path: PICTURES}, (5, LONG)),
+    "off": Word({str: ("OFF", "SHUT"), str | Path: PICTURES}, (5, "a\tb")),
     "states": Word(
-        {Mapping[int, str]: ({1: "Hand", 2: "Auto"}, {1: "Hand", 2: "Off", 4: "Auto"})}, (5, {})
+        {
+            Mapping[int, str]: ({1: "Hand", 2: "Auto"}, {1: "Hand", 2: "Off", 4: "Auto"}),
+            Mapping[int, str | Path]: (dict(enumerate(PICTURES)), {0: PICTURES[1]}),
+        },
+        (5, {}),
     ),
     # The screen that a press shows, or several.
     "to": Word({int: (1, 2), Sequence[int]: ((1,), (1, 2))}, ("2", 1000)),
@@ -175,7 +196,8 @@ def _annotation(function: str, parameter: inspect.Parameter) -> Any:
     """Return the annotation of *parameter*, without the None of a default that is None."""
     annotation = get_type_hints(KINDS[function].function)[parameter.name]
     if parameter.default is None and NoneType in get_args(annotation):
-        (annotation,) = [item for item in get_args(annotation) if item is not NoneType]
+        items = [item for item in get_args(annotation) if item is not NoneType]
+        annotation = functools.reduce(operator.or_, items)
     return annotation
 
 
@@ -210,7 +232,8 @@ def _good_with(function: str, argument: str) -> dict[str, Any]:
 def _add(function: str, arguments: dict[str, Any], theme: str = "light") -> Any:
     """Return the object of a screen that only *function* fills."""
     adds = KINDS[function].function
-    first = [arguments[p.name] for p in _parameters(function) if p.kind is not p.KEYWORD_ONLY]
+    positional = [p.name for p in _parameters(function) if p.kind is not p.KEYWORD_ONLY]
+    first = [arguments[name] for name in positional if name in arguments]
     rest = {k: v for k, v in arguments.items() if k not in POSITIONAL}
     with build.panel(PANEL_7IN, THEMES[theme]) as hmi:
         with build.screen(1, "Test", title_bar=False):
@@ -250,14 +273,14 @@ def _written(path: Path, screens: list[Screen], tags: list[Tag]) -> list[Any]:
     """Return the objects of the project that `write_ea9` writes."""
     write_ea9(path, screens, tags)
     file = parse_project(path.read_bytes())
-    assert file.sections[0] is not None
-    fonts = _font_map(_read_list(file.sections[0])[0])
-    numbers = {tag.tag_name: n for n, tag in enumerate(tags, 1)}
-    return [
-        obj
-        for record in file.screens
-        for obj in screen_from_record(record, tags=numbers, fonts=fonts).objects
-    ]
+    first, images = file.sections[0], file.sections[3]
+    assert first is not None and images is not None
+    maps: dict[str, Any] = {
+        "tags": {tag.tag_name: n for n, tag in enumerate(tags, 1)},
+        "fonts": _font_map(_read_list(first)[0]),
+        "pictures": {item.picture(): item.number for item in parse_images(images).pictures},
+    }
+    return [obj for record in file.screens for obj in screen_from_record(record, **maps).objects]
 
 
 @pytest.fixture
@@ -291,7 +314,8 @@ def check_signature(function: str) -> None:
         if p.name in in_forms:
             assert p.default is None, "An argument of a form needs the default None."
         if p.name in in_forms or p.default is p.empty:
-            assert p.name in REQUIRED, f"{p.name} needs a default that works."
+            words = REQUIRED | (IN_A_FORM if p.name in in_forms else set())
+            assert p.name in words, f"{p.name} needs a default that works."
     # Every function gets the same common arguments, and none has a default of its own.
     (rest,) = [name for name in hints if name not in {p.name for p in parameters} | {"return"}]
     assert hints[rest] == Unpack[Common]
@@ -325,21 +349,36 @@ def check_effect(function: str, argument: str, folder: Path) -> None:
 
 
 def _displayed(obj: StyledObject, state: str) -> set[str]:
+    """Return the texts of the preview and the addresses of its pictures."""
     svg = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN, state=state)
-    return set(re.findall(r"<text[^>]*>([^<]*)</text>", svg))
+    return {*re.findall(r"<text[^>]*>([^<]*)</text>", svg), *re.findall('href="([^"]*)"', svg)}
+
+
+def _held(value: str) -> str | Picture:
+    """Return what an object has for *value* of an argument: the text, or the picture of a file."""
+    return read_picture(value) if value in PICTURES else value
+
+
+def _seen(value: str) -> str:
+    """Return what `_displayed` has for *value* of an argument."""
+    held = _held(value)
+    return data_address(held) if isinstance(held, Picture) else held
 
 
 def check_text(function: str, form: int) -> None:
     """Check that the operator sees the first argument, and the text of each state of a bit."""
     arguments = _good(function, form)
     obj = _add(function, arguments)
-    for word in {"text", "label"} & arguments.keys():
-        assert arguments[word] in _displayed(obj, "off"), f"The preview does not show {word}."
-    states = [p.name for p in _parameters(function) if p.name in ("on", "off")]
-    for state in states:
-        value = WORDS[state].good[str][1]
+    for word in POSITIONAL & arguments.keys():
+        assert _seen(arguments[word]) in _displayed(obj, "off"), (
+            f"The preview does not show {word}."
+        )
+    other_forms = {name for group in _forms(function) for name in group} - arguments.keys()
+    states = [p for p in _parameters(function) if p.name in {"on", "off"} - other_forms]
+    for state, annotation in ((p.name, _annotation(function, p)) for p in states):
+        value = WORDS[state].good[annotation][1]
         obj = _add(function, arguments | {state: value})
-        shown = [name for name in ("off", "on") if value in _displayed(obj, name)]
+        shown = [name for name in ("off", "on") if _seen(value) in _displayed(obj, name)]
         expected = ["off", "on"] if function in SHOWS_BOTH_TEXTS else [state]
         assert shown == expected, f"The text of {state} shows in the states {shown}."
 
@@ -352,10 +391,11 @@ def check_tags(function: str, form: int) -> None:
     for word in ("tags", "values"):
         expected |= set(arguments.get(word, ()))
     assert {name for _, name, _ in obj.used_tags()} == expected
-    texts = {value for _, _, value in obj.items() if isinstance(value, str)}
+    held = {value for _, _, value in obj.items() if isinstance(value, str | Picture)}
     for word in ("tags", "states"):
         if isinstance(mapping := arguments.get(word), Mapping):
-            assert set(mapping.values()) <= texts, f"The object does not have the texts of {word}."
+            wanted = {_held(value) for value in mapping.values()}
+            assert wanted <= held, f"The object does not have the texts or pictures of {word}."
 
 
 @pytest.mark.parametrize("function", FUNCTIONS)
@@ -460,11 +500,11 @@ def test_a_project_with_every_function_has_its_tags(tmp_path: Path) -> None:
     assert written == [_fitted(obj, whole) for screen in screens for obj in screen.objects]
 
 
-@pytest.mark.parametrize("function", FUNCTIONS)
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
 def test_an_object_shows_while_a_condition_is_true(
-    function: str, tmp_path: Path, without_jet: None
+    function: str, form: int, tmp_path: Path, without_jet: None
 ) -> None:
-    good = _good(function)
+    good = _good(function, form)
     bit = _add(function, good | {"visible": "Shown"})
     number = _add(function, good | {"visible": when("Step", ">=", 3)})
 

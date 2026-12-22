@@ -8,11 +8,12 @@ file. Neither names a type.
 To write another type for C-more Micro, add its row to `TYPES`. `devtools/micro_bindings.py` prints the
 settings of a type. If EA9 needs a setting that EA1-PGM does not have, `MicroType.values` can say so. If a
 setting decides what a press does or when an object shows, find out first what its numbers mean in EA1-PGM.
-`_UNPROVEN` is for a setting for which nobody knows it. A row is not enough for two things:
+`_UNPROVEN` is for a setting for which nobody knows it. A row is not enough for three things:
 
 - A setting that EA1-PGM needs and that no EA9 object has. `micro_record` must calculate it.
 - A setting whose values in an array have other numbers in C-more Micro. `values` is only for a setting
   with one value.
+- A picture. `pycmore.ea9._images` cannot read the section with the pictures of an `.mgp` file.
 
 Nobody has written a type with an array setting for C-more Micro yet.
 """

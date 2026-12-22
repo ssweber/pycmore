@@ -520,9 +520,17 @@ def test_a_sound_from_the_library_is_refused() -> None:
     assert "0x23bd, SOUNDLIBRARY. A sound from the library" in problem
 
 
-@pytest.mark.parametrize(("key", "name"), [(0x63BE, "sound"), (0x241D, "password group")])
-def test_a_name_from_another_project_is_refused(key: int, name: str) -> None:
-    value = "x" if key >> 12 == 6 else 1
+@pytest.mark.parametrize(
+    ("key", "value", "name"),
+    [
+        (0x63BE, "x", "sound"),
+        (0x241D, 1, "password group"),
+        (0xE194, ((0, "<4>"),), "picture"),
+        (0x6192, "<4>", "picture"),
+        (0x6193, "<4>", "picture"),
+    ],
+)
+def test_a_name_from_another_project_is_refused(key: int, value: Any, name: str) -> None:
     (problem,) = _problems(_screens(replace(GO, extra=(Property(key, value),))), [])
     assert f"It can name a {name} of another project." in problem
 
@@ -662,7 +670,7 @@ def test_a_read_button_cannot_go_to_another_target(
         (
             _screens(RawObject(ObjectRecord("Triangle", (0, 0, 9, 9), (Property(0x61F6, "T"),)))),
             [],
-            "Screen 4 'Pumps': Triangle 'T' is a RawObject",
+            "Screen 4 'Pumps': Triangle 'T' is a RawObject. Its tags, fonts and pictures are",
         ),
         (
             _screens(replace(BUTTON, tag=None, extra=(Property(0x3065, 9),))),

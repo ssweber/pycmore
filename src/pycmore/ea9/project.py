@@ -38,8 +38,9 @@ from ..live._project import (
 from ..tags import Tag, TagDataType, _unique_tags
 from ._click import DEFAULT_CLICK, Click, workspace_click
 from ._container import EA9, Container, Format, format_container, parse_container
-from ._convert import screen_fonts, screen_to_record
+from ._convert import screen_fonts, screen_pictures, screen_to_record
 from ._fonts import _read_list, add_fonts
+from ._images import Picture, add_pictures
 from ._object import ProjectContents, StyledObject
 from ._records import Kind, ScreenRecord, _cut, format_screen, parse_screen
 from ._schema import (
@@ -58,6 +59,7 @@ from .objects import RawObject, Screen, ScreenObject
 PANEL_WIDTH, PANEL_HEIGHT = 800, 480
 
 _BASE = Path(__file__).with_name("base_t7cl.eap9.gz")
+_PICTURES = 3  # The section that holds the pictures.
 _DATABASE = 6  # The section that holds the Jet database.
 _DATABASE_HEAD = 48  # The bytes before the database in that section. They are six dates.
 _FIRST_SYSTEM_TAG = 30001  # User tags count from 1, and the system tags follow at 30001.
@@ -92,6 +94,9 @@ _OTHER_PROJECT_IDS = {
     0x1748: _EXPRESSION,  # CALCSTR, which turns the expression on
     0x63BE: "It can name a sound of another project.",  # SOUNDNAME
     0x241D: "It can name a password group of another project.",  # PASSWORDGROUP
+    0xE194: "It can name a picture of another project.",  # BMPNAMEARRAY
+    0x6192: "It can name a picture of another project.",  # ONBMPNAME
+    0x6193: "It can name a picture of another project.",  # OFFBMPNAME
 }
 _PASSWORDS = (0x141B, 0x141C)  # PASSWORD and PASSWORDMASTER
 _SOUND = 0x23BD  # SOUNDLIBRARY. Some types have a field for it.
@@ -435,8 +440,8 @@ def _screen_problems(
         for obj in screen.objects:
             if isinstance(obj, RawObject):
                 yield (
-                    f"{where}: {obj.record.type_name} {obj.name!r} is a RawObject. Its tags and "
-                    "fonts are numbers of another project."
+                    f"{where}: {obj.record.type_name} {obj.name!r} is a RawObject. Its tags, "
+                    "fonts and pictures are numbers of another project."
                 )
                 continue
             owner = f"{where}, {type(obj).__name__} {obj.name!r}"
@@ -513,8 +518,8 @@ def _build(
     form: Format = EA9,
     convert: Callable[[Screen, ScreenRecord], ScreenRecord] = lambda screen, record: record,
 ) -> Container:
-    """Return *base* with *screens* and *click* instead of its own, and with their fonts and
-    *tags*.
+    """Return *base* with *screens* and *click* instead of its own, and with their fonts, their
+    pictures and *tags*.
 
     With `DEFAULT_CLICK`, the CLICK of *base* stays as it is. *base* has the format *form*. *convert*
     returns the record to write for a screen and its record for EA9.
@@ -527,10 +532,21 @@ def _build(
         project, (font for screen in screens for font in screen_fonts(screen)), form
     )
     sections[0] = _list_screens(project, [screen.number for screen in screens])
+    pictures: dict[Picture, int] = {}
+    if shown := [picture for screen in screens for picture in screen_pictures(screen)]:
+        # `add_pictures` reads only the section of an `.eap9` file. `write_micro` refuses pictures.
+        images = sections[_PICTURES]
+        assert images is not None  # The base has it.
+        sections[_PICTURES], pictures = add_pictures(images, shown)
     numbers = {name: number for number, name in enumerate(tags, 1)}
     records = tuple(
         format_screen(
-            convert(screen, screen_to_record(screen, tags=numbers, fonts=fonts, template=template)),
+            convert(
+                screen,
+                screen_to_record(
+                    screen, tags=numbers, fonts=fonts, pictures=pictures, template=template
+                ),
+            ),
             form,
         )
         for screen in screens

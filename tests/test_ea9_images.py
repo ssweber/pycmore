@@ -5,6 +5,7 @@ The tests build each section, PNG and BMP from their own bytes, without `pycmore
 
 from __future__ import annotations
 
+import base64
 import struct
 import tracemalloc
 import zlib
@@ -18,9 +19,12 @@ from pycmore.ea9._images import (
     MAX_SIDE,
     ImageSection,
     Picture,
+    PictureFile,
     StoredPicture,
     add_pictures,
     color_number,
+    data_address,
+    decode_file,
     decode_picture,
     drawn_size,
     format_images,
@@ -217,6 +221,24 @@ def test_the_number_of_a_color() -> None:
     assert color_number((1, 2, 3)) == 0x030201
     with pytest.raises(ValueError, match="each 0 to 255"):
         color_number((1, 2, 256))
+
+
+@pytest.mark.parametrize(
+    ("own", "room", "rounded", "cut"),
+    [
+        # C-more 9.03 drew these two with the size in the last column.
+        ((160, 120), (101, 90), (101, 76), (101, 75)),
+        ((60, 40), (100, 80), (100, 67), (100, 66)),
+        ((40, 60), (80, 100), (67, 100), (66, 100)),
+        ((2000, 1), (50, 50), (50, 1), (50, 1)),
+    ],
+)
+def test_cmore_cuts_a_part_of_a_pixel_and_the_editor_rounds_it(
+    own: tuple[int, int], room: tuple[int, int], rounded: tuple[int, int], cut: tuple[int, int]
+) -> None:
+    picture = Picture(*own, bytes(3 * own[0] * own[1]))
+    assert drawn_size(picture, *room, stretch=True, keep_ratio=True) == rounded
+    assert drawn_size(picture, *room, stretch=True, keep_ratio=True, cut=True) == cut
 
 
 @pytest.mark.parametrize(
@@ -596,6 +618,58 @@ INSIDE = "pixels start inside its header, its masks or its palette"
 def test_a_bmp_that_pycmore_does_not_read(data: bytes, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         decode_picture(data)
+
+
+# ---------------------------------------------------------------- the file on an area
+
+
+def _file(width: int, height: int, *pixels: tuple[int, int, int, int]) -> PictureFile:
+    return decode_file(png(width, height, 8, 6, b"".join(
+        b"\0" + flat(*pixels[at : at + width]) for at in range(0, len(pixels), width)
+    )))  # fmt: skip
+
+
+def test_a_file_keeps_how_opaque_each_pixel_is() -> None:
+    file = _file(2, 1, (1, 2, 3, 255), (4, 5, 6, 77))
+    assert file == PictureFile(2, 1, bytes(range(1, 7)), bytes((255, 77)))
+    assert _file(1, 1, (1, 2, 3, 255)).alpha is None
+
+
+def test_a_partly_clear_pixel_is_mixed_and_a_clear_one_stays_clear() -> None:
+    file = _file(3, 1, (200, 100, 0, 128), (9, 9, 9, 0), (1, 2, 3, 255))
+    # (200 * 128 + 50 * 127) / 255 is 125.3, and so on.
+    assert file.on((50, 100, 255)) == Picture(
+        3, 1, flat((125, 100, 127), (255, 0, 255), (1, 2, 3)), (255, 0, 255)
+    )
+
+
+def test_a_reduced_picture_has_the_mean_of_each_area() -> None:
+    file = PictureFile(4, 2, flat(*((10 * n, n, 0) for n in range(8))))
+    # The pixel at the left has the mean of 0, 1, 4 and 5.
+    assert file.on((0, 0, 0), (2, 1)) == Picture(2, 1, flat((25, 3, 0), (45, 5, 0)))
+    # Each pixel of the result covers one and a third pixels.
+    row = PictureFile(4, 1, flat((90, 0, 0), (60, 0, 0), (30, 0, 0), (0, 0, 0)))
+    assert row.on((0, 0, 0), (3, 1)).pixels[::3] == bytes((83, 45, 8))
+    # In an enlarged picture, a pixel covers a part of one.
+    assert row.on((0, 0, 0), (8, 1)).pixels[::3] == bytes((90, 90, 60, 60, 30, 30, 0, 0))
+
+
+def test_a_clear_pixel_gives_no_color_to_a_reduced_picture() -> None:
+    file = _file(4, 1, (200, 0, 0, 255), (0, 255, 0, 0), (7, 7, 7, 0), (8, 8, 8, 0))
+    # Half of the first area is clear, so its color is half red and half the area below.
+    assert file.on((0, 0, 100), (2, 1)) == Picture(
+        2, 1, flat((100, 0, 50), (255, 0, 255)), (255, 0, 255)
+    )
+
+
+def test_the_data_address_holds_the_picture() -> None:
+    clear = replace(SMALL, transparent=COLORS[4])
+    for picture in (SMALL, clear):
+        start, _, data = data_address(picture).partition(",")
+        assert start == "data:image/png;base64"
+        file = decode_file(base64.b64decode(data, validate=True))
+        assert (file.width, file.height, file.pixels) == (3, 2, SMALL.pixels)
+        assert file.alpha == (None if picture is SMALL else b"\xff\xff\xff\xff\0\xff")
 
 
 # ---------------------------------------------------------------- files

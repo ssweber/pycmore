@@ -40,15 +40,17 @@ from the tables and names no type. The modules in `kinds/` do not change. A type
 table is refused.
 
 To add a type, add its row. The rectangle, the circle and the line needed only their rows. A row is not
-enough in two cases:
+enough in three cases:
 
 - EA1-PGM needs a setting that no EA9 object has. The function must then calculate it.
 - The values in an array have other numbers in C-more Micro. The table can translate only a setting with
   one value.
+- The type shows a picture. `_images.py` cannot read the section with the pictures of an `.mgp` file,
+  because that section does not end with the four zero bytes of an `.eap9` file.
 
 No type with an array, such as a radio button, has a row yet. These functions are errors on a C-more
 Micro: `selector`, `screen_list`, `switch`, `lamp_button`, `slider`, `stepper`, `thumbwheel`, `bar`,
-`gauge`, `message`, `alarm_list`, `text_display`, `text_entry`, `clock` and `language_button`.
+`gauge`, `message`, `alarm_list`, `text_display`, `text_entry`, `clock`, `language_button` and `picture`.
 
 The function calculates these settings of EA1-PGM:
 

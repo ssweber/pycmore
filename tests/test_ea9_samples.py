@@ -19,9 +19,9 @@ import pytest
 from pycmore.ea9._container import format_container, parse_container
 from pycmore.ea9._convert import screen_from_record, screen_to_record
 from pycmore.ea9._fonts import add_fonts
-from pycmore.ea9._images import add_pictures, drawn_size, format_images, parse_images
+from pycmore.ea9._images import Picture, add_pictures, drawn_size, format_images, parse_images
 from pycmore.ea9._object import StyledObject
-from pycmore.ea9._records import ObjectRecord, format_project, parse_project
+from pycmore.ea9._records import ObjectRecord, ProjectRecord, format_project, parse_project
 
 SAMPLES = Path(r"C:\Program Files (x86)\AutomationDirect\C-more_EA9_V6\Project")
 HASHES: dict[str, str] = {
@@ -90,6 +90,12 @@ def test_the_records_rebuild(folder: Path, name: str) -> None:
     assert format_project(parse_project(data)) == data
 
 
+def _pictures(project: ProjectRecord) -> dict[Picture, int]:
+    """Return the number of each picture of *project*."""
+    data = project.sections[_IMAGES]
+    return {} if data is None else {i.picture(): i.number for i in parse_images(data).pictures}
+
+
 @pytest.mark.parametrize("name", sorted(HASHES))
 def test_the_screens_keep_every_property_through_the_dataclasses(folder: Path, name: str) -> None:
     project = parse_project(_sample(folder, name))
@@ -97,10 +103,11 @@ def test_the_screens_keep_every_property_through_the_dataclasses(folder: Path, n
     assert first is not None
     section, fonts = add_fonts(first, [])
     assert section == first
+    pictures = _pictures(project)
     for record in project.screens:
-        screen = screen_from_record(record, fonts=fonts)
-        written = screen_to_record(screen, fonts=fonts)
-        assert screen_from_record(written, fonts=fonts) == screen
+        screen = screen_from_record(record, fonts=fonts, pictures=pictures)
+        written = screen_to_record(screen, fonts=fonts, pictures=pictures)
+        assert screen_from_record(written, fonts=fonts, pictures=pictures) == screen
         # The writer has its own order of the properties.
         assert [_without_order(obj) for obj in written.objects] == [
             _without_order(obj) for obj in record.objects
@@ -116,7 +123,7 @@ def test_no_object_of_a_sample_has_a_setting_that_pycmore_calls_ignored(
     assert first is not None
     _, fonts = add_fonts(first, [])
     for record in project.screens:
-        for obj in screen_from_record(record, fonts=fonts).objects:
+        for obj in screen_from_record(record, fonts=fonts, pictures=_pictures(project)).objects:
             if isinstance(obj, StyledObject):
                 assert list(obj.ignored_problems()) == []
 
