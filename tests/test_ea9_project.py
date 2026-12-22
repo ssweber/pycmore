@@ -58,6 +58,7 @@ from pycmore.ea9.objects import (
     NumericDisplay,
     NumericEntry,
     PushButton,
+    Range,
     RawObject,
     Scaling,
     Screen,
@@ -277,6 +278,7 @@ def test_the_numbers_of_the_tags_follow_their_order(monkeypatch: pytest.MonkeyPa
 
 WORD = Tag("Word", TagDataType.SIGNED_INT_16)
 ENTRY = NumericEntry("NE", RECT, tag="Word")
+SCALED = Scaling(True, 0, 4095, -40, 200)
 
 
 def _screens(*objects: Any, number: int = 4) -> list[Screen]:
@@ -288,6 +290,50 @@ def _problems(screens: list[Screen], tags: list[Tag]) -> list[str]:
     pages = {screen.number: screen for screen in screens}
     records = {tag.tag_name: tag for tag in tags}
     return list(project._screen_problems(pages.values(), records))
+
+
+@pytest.mark.parametrize(
+    ("data_type", "low", "high", "fields", "message"),
+    [
+        (TagDataType.SIGNED_INT_16, -32768, 32767, {}, None),
+        (TagDataType.SIGNED_INT_16, 0, 40000, {}, "range.maximum is 40000.*holds -32768 to 32767"),
+        (TagDataType.UNSIGNED_INT_16, -1, 5, {}, "range.minimum is -1.*holds 0 to 65535"),
+        (TagDataType.BCD_INT_16, 0, 10000, {}, "range.maximum is 10000.*holds 0 to 9999"),
+        (TagDataType.SIGNED_INT_16, 0, 2.5, {}, "range.maximum is 2.5.*Pass a whole number"),
+        # C-more shows a whole number with a point, so a limit can have a fraction.
+        (TagDataType.SIGNED_INT_16, 0, 2.5, {"fractional_digits": 1}, None),
+        (TagDataType.SIGNED_INT_16, 0, 40000, {"fractional_digits": 1}, "holds -32768 to 32767"),
+        (TagDataType.FLOATING_PT_32, 0, 2.5, {"keypad": 11404}, None),
+        (TagDataType.SIGNED_INT_16, 5, 5, {}, "range.minimum is 5. It must be less than"),
+        (TagDataType.SIGNED_INT_16, 5, None, {}, "range.maximum is None"),
+        # With scaling, the operator enters the scaled number. The tag then has another one.
+        (TagDataType.UNSIGNED_INT_16, -40, 200, {"scaling": SCALED}, None),
+        (TagDataType.SIGNED_INT_16, 0, 40000.5, {"scaling": SCALED}, None),
+        (TagDataType.SIGNED_INT_16, 5, 5, {"scaling": SCALED}, "range.minimum is 5. It must be"),
+        (TagDataType.SIGNED_INT_16, 5, None, {"scaling": SCALED}, "range.maximum is None"),
+        (
+            TagDataType.UNSIGNED_INT_16,
+            -40,
+            200,
+            {"scaling": replace(SCALED, enabled=False)},
+            "range.minimum is -40",
+        ),
+    ],
+)
+def test_the_limits_of_an_entry_must_fit_its_tag(
+    data_type: TagDataType, low: Any, high: Any, fields: dict[str, Any], message: str | None
+) -> None:
+    entry = replace(ENTRY, range=Range(True, low, high), **fields)
+    found = _problems(_screens(entry), [Tag("Word", data_type)])
+
+    if message is None:
+        assert found == []
+    else:
+        (problem,) = found
+        assert re.search(message, problem)
+        assert problem.endswith("In pycmore.ea9.build, that is limits=.")
+    off = replace(entry, range=replace(entry.range, enabled=False))
+    assert _problems(_screens(off), [Tag("Word", data_type)]) == []
 
 
 FLOAT = Tag("Level", TagDataType.FLOATING_PT_32)

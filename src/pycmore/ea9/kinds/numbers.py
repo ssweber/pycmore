@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
-from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeGuard, Unpack
 
 from ...tags import Tag, TagDataType
 from .._calls import Call, Common, adds
@@ -29,6 +29,7 @@ from .._schema import (
     PASSWORD,
     STYLE,
     VISIBILITY,
+    WHOLE_NUMBERS,
     Condition,
     Int,
     Justify,
@@ -41,6 +42,7 @@ from .._schema import (
     rows,
     tag_row,
 )
+from .._values import shown
 
 if TYPE_CHECKING:
     from ..themes import Theme
@@ -158,7 +160,7 @@ _NO_LOOK = {"decimal_point_tag", *(prop.path for prop in SCALING)}
 # The most digits of a number of each data type, as the editor's Total Digits allows. The
 # limits are those of SetTotalFractMinMax and Define_TotalFract in the editor's
 # Manage_PropertyList.dll.
-_TYPE_DIGITS = {
+TYPE_DIGITS = {
     TagDataType.SIGNED_INT_16: 5,
     TagDataType.SIGNED_INT_32: 10,
     TagDataType.UNSIGNED_INT_16: 5,
@@ -237,7 +239,7 @@ class _Number(StyledObject):
         digits = getattr(self, path)
         name = self.shown_tag()
         tag = project.tags.get(name or "")
-        most = None if tag is None else _TYPE_DIGITS.get(tag.data_type)
+        most = None if tag is None else TYPE_DIGITS.get(tag.data_type)
         if digits is None or tag is None or most is None:
             return
         shown_as = next((item.value for item in self.extra if item.id == _DATATYPE), None)
@@ -279,7 +281,7 @@ class NumericEntry(_Number):
     The defaults of `keypad`, `total_digits` and `scaling` are those of a project that
     C-more 9.03 converted. The role `reading` changes only how the object looks.
 
-    `write_ea9` refuses these. The property list of the editor does not allow the first two, and
+    `write_ea9` refuses these. The property list of the editor does not allow the first three, and
     nobody has tested whether the editors accept a file with them. Both editors accept a file with
     the other two:
 
@@ -289,6 +291,10 @@ class NumericEntry(_Number):
       DATATYPE (0x267D) in `extra` shows an unsigned integer as octal, the most is 6 for 16
       bits and 11 for 32 bits. As hex, it is 4 and 8.
     - `fractional_digits` is more than that limit, if `total_digits` is None.
+    - `range` is on, and a limit is missing or outside the data type of `tag`, or the lowest one is
+      not below the highest one. A limit with a fraction does not fit a whole number, unless
+      `fractional_digits` or `decimal_point_tag` changes how the number is shown. If `scaling` is
+      on, the operator enters the scaled number, so the limits do not have to fit the data type.
     - `keypad` is not one of the editor's keypads for numbers: 11001 to 11004 or 11401 to 11404.
     - `keypad` is not 11004, 11404 or the default, and the tag is a Floating_PT_32. C-more 9.03
       converted a file with keypad 11403 on such a tag.
@@ -360,6 +366,11 @@ class NumericEntry(_Number):
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         yield from super().problems(project)
+        if self.range.enabled:
+            # The limits are those of the scaled number, which can be outside the type of the tag.
+            tag = None if self.scaling.enabled else project.tags.get(self.tag or "")
+            has_point = bool(self.fractional_digits or self.use_decimal_point_tag)
+            yield from range_problems(self.range, tag, fractions=has_point)
         if self.keypad is None:
             return
         if self.keypad not in _KEYPADS:
@@ -404,10 +415,91 @@ class NumericDisplay(_Number):
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"NUMERIC DISPLAY"})
 
 
-def _is_number(value: object) -> bool:
+def is_number(value: object) -> bool:
     if isinstance(value, float):
         return math.isfinite(value)
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def are_limits(value: object) -> TypeGuard[Sequence[float]]:
+    """Return True if *value* is a pair of numbers with the lowest first."""
+    return (
+        isinstance(value, Sequence)
+        and len(value) == 2
+        and all(is_number(limit) for limit in value)
+        and value[0] < value[1]
+    )
+
+
+LIMITS_WANTED = "Pass (lowest, highest), two numbers with the lowest first."
+
+
+def set_limits(call: Call, limits: object, more: Mapping[str, Any] | None = None) -> bool:
+    """Set `range` to *limits*, and the fields of *more*. Return False if they are not valid."""
+    if not are_limits(limits):
+        call.wrong("limits", limits, LIMITS_WANTED)
+        return False
+    low, high = limits
+    call.set("limits", limits, {"range.minimum": low, "range.maximum": high, **(more or {})})
+    return True
+
+
+# The highest number, without its sign, that the editor allows for a Floating_PT_32 tag.
+_FLOAT_LIMIT = 1e10
+
+
+def in_build(argument: str) -> str:
+    """Return a sentence with the argument that sets a field in `pycmore.ea9.build`."""
+    return f" In pycmore.ea9.build, that is {argument}=."
+
+
+def number_problem(
+    path: str, value: float | None, tag: Tag | None, argument: str, *, fractions: bool = False
+) -> str | None:
+    """Return why the number at *path* does not fit the data type of *tag*, or None.
+
+    *argument* sets the number in `pycmore.ea9.build`. With *fractions*, a tag that holds whole
+    numbers can have a number with a fraction, because the object shows its number in another way.
+    """
+    if value is None or tag is None:
+        return None
+    if tag.data_type == TagDataType.FLOATING_PT_32:
+        low, high = -_FLOAT_LIMIT, _FLOAT_LIMIT
+    elif tag.data_type in WHOLE_NUMBERS:
+        low, high = WHOLE_NUMBERS[tag.data_type]
+        if value != int(value) and not fractions:
+            return (
+                f"{path} is {shown(value)}. The tag {tag.tag_name!r} is of the type "
+                f"{tag.data_type}, which holds whole numbers. Pass a whole number."
+                f"{in_build(argument)}"
+            )
+    else:
+        return None
+    if low <= value <= high:
+        return None
+    return (
+        f"{path} is {shown(value)}. The tag {tag.tag_name!r} is of the type {tag.data_type}, "
+        f"which holds {low:.0f} to {high:.0f}. Pass a number in that range, or change the tag."
+        f"{in_build(argument)}"
+    )
+
+
+def range_problems(limits: Range, tag: Tag | None, *, fractions: bool = False) -> Iterator[str]:
+    """Yield why *limits* are not complete, do not fit together, or do not fit *tag*.
+
+    If *tag* is None, any numbers fit it.
+    """
+    low, high = limits.minimum, limits.maximum
+    for path, value in (("range.minimum", low), ("range.maximum", high)):
+        if value is None:
+            yield f"{path} is None. Pass the lowest and the highest number.{in_build('limits')}"
+        elif problem := number_problem(path, value, tag, "limits", fractions=fractions):
+            yield problem
+    if low is not None and high is not None and low >= high:
+        yield (
+            f"range.minimum is {shown(low)}. It must be less than range.maximum, {shown(high)}."
+            f"{in_build('limits')}"
+        )
 
 
 def _set_digits(call: Call, limits: object, digits: object, decimals: object) -> None:
@@ -434,14 +526,8 @@ def _set_digits(call: Call, limits: object, digits: object, decimals: object) ->
         return
     needed, bounds = None, None
     if limits is not None:
-        if not (
-            isinstance(limits, Sequence)
-            and len(limits) == 2
-            and all(_is_number(limit) for limit in limits)
-            and limits[0] < limits[1]
-        ):
-            reason = "Pass (lowest, highest), two numbers with the lowest first."
-            call.wrong("limits", limits, reason)
+        if not are_limits(limits):
+            call.wrong("limits", limits, LIMITS_WANTED)
             return
         if any(abs(limit) >= 10**MAX_DIGITS for limit in limits):
             reason = f"These limits need more digits than an entry can have. {most}"

@@ -1,0 +1,1017 @@
+"""What a slider, a bar and a gauge have in common: a range, divisions and a number in digits."""
+
+from __future__ import annotations
+
+import math
+from bisect import bisect_left
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import KW_ONLY, dataclass, field
+from enum import IntEnum
+from fractions import Fraction
+from itertools import combinations
+from typing import TYPE_CHECKING, Any, ClassVar, Self
+
+from ...tags import Tag, TagDataType
+from .._draw import (
+    DEFAULT_FONT,
+    LIGHT_GRAY,
+    WHITE,
+    Box,
+    Canvas,
+    Face,
+    Lines,
+    add_text,
+    draw_control,
+    hex_color,
+    rect_element,
+    stroke_element,
+)
+from .._fonts import Font
+from .._layout import PANEL_7IN
+from .._object import (
+    Label,
+    ProjectContents,
+    StyledObject,
+    ValueStyle,
+    get_field,
+    with_fields,
+)
+from .._rect import Rect
+from .._schema import (
+    COLOR,
+    FONT,
+    ON_OFF,
+    WHOLE_NUMBERS,
+    Int,
+    Justify,
+    Prop,
+    Rule,
+    choice,
+    group,
+)
+from .._values import shown
+from .numbers import (
+    MAX_DIGITS,
+    RANGE,
+    SCALING,
+    TYPE_DIGITS,
+    Range,
+    Scaling,
+    in_build,
+    range_problems,
+)
+
+if TYPE_CHECKING:
+    from ..themes import Theme
+
+__all__ = ["NO_FILL", "DigitalDisplay", "DivisionPosition", "Divisions"]
+
+
+class DivisionPosition(IntEnum):
+    """The side of a slider or a bar that has the divisions."""
+
+    LEFT_TOP = 0
+    RIGHT_BOTTOM = 1
+
+
+NO_FILL = 255
+"""The color number of an area that the editor does not fill."""
+
+
+@dataclass(frozen=True)
+class FillColor(Rule):
+    """A color, or `NO_FILL`."""
+
+    @property
+    def accepts(self) -> str:
+        return f"It takes 0 to 127, or {NO_FILL} for no fill."
+
+    def check(self, value: object) -> str | None:
+        if isinstance(value, int) and not isinstance(value, bool):
+            if 0 <= value <= 127 or value == NO_FILL:
+                return None
+        return f"It must be 0 to 127, or {NO_FILL} for no fill."
+
+
+FILL_COLOR = FillColor()
+
+
+@dataclass(frozen=True)
+class Divisions:
+    """The marks along the range of a slider, a bar or a gauge.
+
+    `major` is the number of large parts of the range, and `minor` the number of small parts of each
+    large one. If `major` is None, `write_ea9` calculates it from the range.
+
+    `decimals` is only for a Floating_PT_32 tag. C-more then gives the digits as many digits after
+    the point as these numbers, so `write_ea9` writes one number for `decimals` and for
+    `DigitalDisplay.fractional_digits`. If both are None, it calculates that number.
+    """
+
+    shown: bool | None = None
+    position: DivisionPosition | None = None
+    major: int | None = None
+    minor: int | None = None
+    color: int | None = None
+    tick_numbers: bool | None = None
+    decimals: int | None = None
+    font: Font | None = None
+
+
+@dataclass(frozen=True)
+class DigitalDisplay:
+    """The number that a slider, a bar or a gauge shows in digits.
+
+    The help of C-more says that it leaves out the first digits of a number that has more than
+    `total_digits`. So if `total_digits` is None, `write_ea9` writes the most that the data type of
+    the tag has. If the file has no such number, C-more uses 5. It uses the same limit for the
+    numbers next to the divisions, so it shows ##### for 100000. `Divisions` describes
+    `fractional_digits` for a Floating_PT_32 tag.
+
+    In a number from a tag that holds whole numbers, `fractional_digits` only puts a point. So 1000
+    becomes 100.0, which is right for a tag that counts in tenths. C-more puts the point into the
+    numbers next to the divisions too.
+    """
+
+    shown: bool | None = None
+    justify: Justify | None = None
+    total_digits: int | None = None
+    fractional_digits: int | None = None
+    text_color: int | None = None
+    back_color: int | None = None
+    font: Font | None = None
+
+
+def division_rows(
+    shown: int, major: int, minor: int, decimals: int, position: int | None = None
+) -> tuple[Prop, ...]:
+    """Return the rows of `Divisions` with these property IDs. A gauge has no *position*."""
+    places = () if position is None else (("position", position, choice(DivisionPosition)),)
+    return group(
+        "divisions",
+        ("shown", shown, ON_OFF),
+        *places,
+        ("major", major, Int(1, 20)),
+        ("minor", minor, Int(0, 20)),
+        ("color", 0x30CD, COLOR),
+        ("tick_numbers", 0x1693, ON_OFF),
+        ("decimals", decimals, Int(0, 7)),
+        ("font", 0x3134, FONT),
+    )
+
+
+def display_rows(
+    shown: int, justify: int, text_color: int, back: tuple[tuple[str, int, Rule], ...]
+) -> tuple[Prop, ...]:
+    """Return the rows of `DigitalDisplay` with these property IDs. *back* has 0 or 1 rows."""
+    return group(
+        "display",
+        ("shown", shown, ON_OFF),
+        ("justify", justify, choice(Justify)),
+        ("total_digits", 0x2684, Int(1, MAX_DIGITS)),
+        ("fractional_digits", 0x2685, Int(0, MAX_DIGITS)),
+        ("text_color", text_color, COLOR),
+        *back,
+        ("font", 0x3135, FONT),
+    )
+
+
+# A slider, a bar and a gauge always have a range, so they have no setting that turns it on.
+LIMITS = tuple(prop for prop in RANGE if prop.path != "range.enabled")
+
+BUTTON = (60, 30)
+"""The largest size of the buttons Enter and Cancel of a slider or a thumbwheel in C-more."""
+SLIDER_TRACK = 20
+"""The thickness of the track of a slider in pixels. C-more draws it so at every size."""
+
+_MOST_DECIMALS = 7  # The most digits after the point of a number next to a division.
+_SIGNED = {TagDataType.SIGNED_INT_16, TagDataType.SIGNED_INT_32, TagDataType.FLOATING_PT_32}
+
+
+def _exact(value: float) -> Fraction:
+    """Return the number that Python writes for *value*, so that 0.1 is one tenth."""
+    return Fraction(str(value))
+
+
+def _places(value: Fraction) -> int | None:
+    """Return how many digits after the point *value* needs, or None if they are too many."""
+    return next(
+        (n for n in range(_MOST_DECIMALS + 1) if (value * 10**n).denominator == 1),
+        None,
+    )
+
+
+def _tick_places(low: float, high: float, major: int) -> int | None:
+    """Return the digits after the point that the numbers next to *major* divisions need.
+
+    Return None if they need more than C-more can show.
+    """
+    first = _places(_exact(low))
+    step = _places((_exact(high) - _exact(low)) / major)
+    return None if first is None or step is None else max(first, step)
+
+
+def _major(low: float, high: float, *, whole: bool, room: int) -> int:
+    """Return a number of large divisions, so that the numbers next to them are short.
+
+    With *whole*, each of these numbers is a whole number. Otherwise they have at most *room* digits
+    after the point where that is possible. If 0 is between the limits, one of the numbers is 0
+    where that is possible.
+    """
+    start, span = _exact(low), _exact(high) - _exact(low)
+
+    def score(count: int) -> tuple[bool, bool, float]:
+        needed = _tick_places(low, high, count)
+        # One division has only the two limits, so it is the last choice.
+        return needed is None or needed > room, count == 1, length(count)
+
+    def length(count: int) -> float:
+        step = span / count
+        if (places := _places(step)) is None:
+            return 1000
+        digits = str(int(step * 10**places)).strip("0")
+        nice = digits in ("1", "2", "5")
+        zero = low < 0 < high and (start / step).denominator != 1
+        # Few parts say little, and the numbers of many parts need much space.
+        cost = {5: 0, 4: 0, 6: 0, 3: 0.5, 2: 3}.get(count, 3.5)
+        return len(digits) * 2 - nice + cost + 100 * zero
+
+    # `min` returns the first of equal ones, so 5 parts come before 4 and 6.
+    counts = (5, 4, 6, 3, 2, 10, 8, 7, 9, 1)
+    fitting = [n for n in counts if not whole or (span / n).denominator == 1]
+    return min(fitting, key=score, default=1)
+
+
+def _whole_digits(low: float, high: float) -> int:
+    """Return the most digits before the point of the numbers from *low* to *high*."""
+    return max(len(str(int(abs(limit)))) for limit in (low, high))
+
+
+def _joined(names: Sequence[str]) -> str:
+    """Return *names* with commas, and with "and" before the last one."""
+    *others, last = names
+    return f"{', '.join(others)} and {last}" if others else last
+
+
+def _choices(*choices: str) -> str:
+    """Return a sentence that lets the reader choose one of *choices*."""
+    *others, last = choices
+    text = f"{', '.join(others)}, or {last}" if others else last
+    return f"{text[0].upper()}{text[1:]}."
+
+
+@dataclass(frozen=True)
+class Room:
+    """The space that an object of a certain size leaves for one of its parts."""
+
+    part: str
+    left: tuple[int, int]
+    """The pixels that are left in the width and in the height of the object."""
+    least: tuple[int, int]
+    """The pixels that the part needs in the width and in the height of the object."""
+    together: bool = False
+    """True if the part has one size, such as a radius, that both sides of the object limit."""
+    why: str = ""
+    """Why the part needs so much, as the end of a sentence, or nothing."""
+
+    def fits(self, side: int) -> bool:
+        """Return True if the part fits the width of the object (0) or its height (1)."""
+        return self.left[side] >= self.least[side]
+
+    def problem(self) -> str:
+        if self.together:
+            left, least = str(min(self.left)), str(max(self.least))
+        else:
+            left, least = (f"{width} x {height}" for width, height in (self.left, self.least))
+        why = f" {self.why}" if self.why else ""
+        start = f"Its label, its frame and its numbers leave {left} pixels for the {self.part}"
+        if max(self.least) >= _HIGHEST:
+            return f"{start}, and no size leaves enough{why}."
+        return f"{start}, and at least {least} are needed{why}."
+
+
+@dataclass(frozen=True)
+class TickNumber:
+    """A number next to a large division, with its center and its size in the preview."""
+
+    text: str
+    x: float
+    y: float
+    width: float
+    height: int
+
+    @property
+    def box(self) -> Box:
+        """The box that the preview centers the number in."""
+        width = math.ceil(self.width) + 2
+        left, top = round(self.x - width / 2), round(self.y - self.height / 2)
+        return Box(left, top, width, self.height)
+
+    def touches(self, other: TickNumber) -> bool:
+        """Return True if an operator could read the two numbers as one."""
+        # A line of text has free space above and below its digits, and none beside them.
+        return (
+            abs(self.x - other.x) < (self.width + other.width) / 2 + 3
+            and abs(self.y - other.y) < (self.height + other.height) / 2 * 0.8
+        )
+
+
+def least_size(least: int, numbers: Callable[[int], Sequence[TickNumber]]) -> int:
+    """Return the size, from *least*, at which no two of the numbers that it has touch.
+
+    *numbers* returns the numbers next to the divisions of a scale with that size.
+    """
+
+    def clear(size: int) -> bool:
+        return not any(one.touches(two) for one, two in combinations(numbers(size), 2))
+
+    return least + bisect_left(range(least, _HIGHEST), True, key=clear)
+
+
+NO_OVERLAP = "so that the numbers next to the divisions do not overlap"
+
+
+@dataclass(frozen=True)
+class Widest:
+    """The widest number that the digits of an object have to show."""
+
+    text: str
+    width: float
+    """The width of the text in the preview."""
+    box: tuple[int, int]
+    """The size of the box around it."""
+    size: int
+    """The font size in pixels."""
+
+    def __str__(self) -> str:
+        parts = [f"{sum(char.isdigit() for char in self.text)} digits"]
+        parts += [
+            name for char, name in ((".", "a point"), ("-", "a minus sign")) if char in self.text
+        ]
+        *first, last = parts
+        return f"{', '.join(first)} and {last}" if first else last
+
+
+@dataclass(frozen=True)
+class Track:
+    """Where the parts of a slider or of a straight bar are in the preview.
+
+    The preview draws the parts from here, and the check of the size measures them here.
+    """
+
+    bar: Box
+    lying: bool
+    digits: Box | None
+    marks: tuple[Box, ...]
+    """The marks of the divisions."""
+    numbers: tuple[TickNumber, ...]
+    free: tuple[int, int]
+    """The size of the space that the track, its divisions and the digits share."""
+    along: Callable[[int], tuple[TickNumber, ...]]
+    """Returns the numbers next to the divisions of a track with another length."""
+
+    def rooms(self, part: str, least: tuple[int, int], widest: Widest | None) -> list[Room]:
+        """Return what is left for the bar, which is called *part*, and for the digits.
+
+        *least* is the least length of the bar and its least thickness.
+        """
+        length = least_size(least[0], self.along)
+        now = self.bar.width if self.lying else self.bar.height
+        why = NO_OVERLAP if length > max(least[0], now) else ""
+        needed = (length, least[1]) if self.lying else (least[1], length)
+        rooms = [Room(part, (self.bar.width, self.bar.height), needed, why=why)]
+        if widest is not None:
+            rooms.append(Room("digits", self.free, widest.box, why=f"for {widest}"))
+        return rooms
+
+
+_MARK = 8  # The length of the mark of a large division.
+_HIGHEST = 4000  # More pixels than a side of any panel has.
+_LONGER = (
+    "C-more writes a longer number next to a division with an exponent, such as 1.00e+02. No one "
+    "has seen how it shows a longer number in the digits."
+)
+
+
+@dataclass(frozen=True)
+class Scale(StyledObject):
+    """The fields that a slider, a bar and a gauge have in common."""
+
+    DRAWN: ClassVar[frozenset[str]] = frozenset(
+        {
+            "back_color",
+            *(f"divisions.{name}" for name in ("shown", "position", "major", "minor", "color")),
+            *(f"divisions.{name}" for name in ("tick_numbers", "decimals", "font")),
+            *(f"display.{name}" for name in ("shown", "justify", "total_digits")),
+            *(f"display.{name}" for name in ("fractional_digits", "text_color", "back_color")),
+            "display.font",
+            "range.minimum",
+            "range.maximum",
+        }
+    )
+    SUNKEN: ClassVar[bool] = True
+    """True if the 3D frame has a groove, as on an object that only shows a number."""
+    # Scaling changes the number, not how it is drawn.
+    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(prop.path for prop in SCALING)
+
+    _: KW_ONLY
+    tag: str | None = None
+    back_color: int | None = None
+    divisions: Divisions = field(
+        default_factory=lambda: Divisions(shown=True, minor=2, tick_numbers=True)
+    )
+    display: DigitalDisplay = field(
+        default_factory=lambda: DigitalDisplay(shown=True, justify=Justify.LEADING_SPACES)
+    )
+    range: Range = field(default_factory=Range)
+    label: Label = field(default_factory=Label)
+    scaling: Scaling = field(default_factory=Scaling)
+    given: frozenset[str] | None = field(default=None, compare=False, repr=False)
+    """The paths in ``settings=`` of the function that added the object, such as `bar`.
+
+    `write_ea9` then checks the size of the object with the data type of its tag. None is for an
+    object that you build yourself. The file does not hold this field.
+    """
+
+    def common_look(self, theme: Theme) -> dict[str, Any]:
+        """Return the look of the fields of this class that is the same for each role."""
+        return {
+            "frame": theme.frame,
+            "back_color": theme.label.back,
+            "divisions.color": theme.label.text,
+            "divisions.font": theme.note_font,
+            "display.font": theme.button_font,
+        }
+
+    def limits(self) -> tuple[float, float] | None:
+        """Return the range, or None if it is not complete."""
+        low, high = self.range.minimum, self.range.maximum
+        return None if low is None or high is None or low >= high else (low, high)
+
+    def completed(self, data_type: str | None) -> Self:
+        """Return the object with the fields that depend on its range and on *data_type*.
+
+        The preview does not know the data type, and passes None. `_looks_whole` then decides.
+        """
+        if (limits := self.limits()) is None:
+            return self
+        low, high = limits
+        whole = self._looks_whole() if data_type is None else data_type in WHOLE_NUMBERS
+        values: dict[str, Any] = {}
+        ticks, digits = self._shows_tick_numbers(), self._shows_digits()
+        # C-more takes the digits after the point from one of these two settings. Which one depends
+        # on what the object shows, so give both the same number.
+        paths = ("divisions.decimals", "display.fractional_digits")
+        given = [places for path in paths if (places := get_field(self, path)) is not None]
+        total = self.display.total_digits
+        if self.divisions.shown is not False and self.divisions.major is None:
+            room = _MOST_DECIMALS
+            if ticks and not whole:
+                # One digit before the point stays free in the digits, as in `_fraction`.
+                most = TYPE_DIGITS[TagDataType.FLOATING_PT_32] if total is None else total
+                room = given[0] if given else most - _whole_digits(low, high) - digits
+            values["divisions.major"] = _major(low, high, whole=whole, room=room)
+        if not ticks and not digits:
+            return with_fields(self, values)
+        if total is None and data_type in TYPE_DIGITS:
+            total = values["display.total_digits"] = TYPE_DIGITS[TagDataType(data_type)]
+        if whole:
+            if digits and self.display.fractional_digits is None:
+                values["display.fractional_digits"] = 0
+            return with_fields(self, values)
+        if not given:
+            needed = [self._fraction(total)] if digits else []
+            if ticks:
+                major = values.get("divisions.major", self.divisions.major)
+                places = _tick_places(low, high, major)
+                needed.append(_MOST_DECIMALS if places is None else places)
+            given = [max(needed)]
+        values |= {path: given[0] for path in paths if get_field(self, path) is None}
+        return with_fields(self, values)
+
+    def _fraction(self, total: int | None) -> int:
+        """Return how many digits after the point show about a hundredth of the range.
+
+        One digit before the point stays free, for a number above the range.
+        """
+        low, high = self.limits() or (0, 100)
+        written = [_places(_exact(limit)) for limit in (low, high)]
+        needed = max(_MOST_DECIMALS if places is None else places for places in written)
+        needed = max(needed, math.ceil(2 - math.log10(high - low) - 1e-9))
+        room = TYPE_DIGITS[TagDataType.FLOATING_PT_32] if total is None else total
+        return max(0, min(needed, room - _whole_digits(low, high) - 1))
+
+    def fitted(self, project: ProjectContents) -> Self:
+        tag = project.tags.get(self.tag or "")
+        return self if tag is None else self.completed(tag.data_type)
+
+    def compared(self, tag: Tag | None) -> Tag | None:
+        """Return the tag whose data type the range must fit, or None if any range fits.
+
+        With `scaling`, the range can be that of the scaled number.
+        """
+        return None if self.scaling.enabled else tag
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        tag = project.tags.get(self.tag or "")
+        found = [*range_problems(self.range, self.compared(tag)), *self._scaling_problems()]
+        yield from found
+        if found or tag is None:
+            return
+        if [*self._shown_problems(tag, ())]:
+            yield from self._shown_problems(tag, self._ways_out(tag))
+        elif self.given is not None and tag.data_type in TYPE_DIGITS:
+            # The layout has checked the size without the data type of the tag.
+            if problem := self.size_problem(self.rect, tag.data_type):
+                yield (
+                    f"it is {self.rect.width} x {self.rect.height} pixels, and its tag "
+                    f"{tag.tag_name!r} is of the type {tag.data_type}. {problem}"
+                )
+
+    def _ways_out(self, tag: Tag) -> list[str]:
+        """Return the changes of settings that make the object show the right numbers.
+
+        Each of them is enough, so that the reader does not get the next problem after it.
+        """
+        changes: list[tuple[str, dict[str, Any]]] = []
+        pairs = [("divisions.decimals", "display.fractional_digits")]
+        for paths in (*pairs, ("display.total_digits",), ("divisions.major",)):
+            if given := [path for path in paths if get_field(self, path) is not None]:
+                changes.append((f"leave out {' and '.join(given)}", dict.fromkeys(given)))
+        for path in ("divisions.tick_numbers", "display.shown"):
+            if get_field(self, path) is not False:
+                changes.append(self._hidden(path))
+
+        def works(fields: dict[str, Any]) -> bool:
+            return not [*with_fields(self, fields)._shown_problems(tag, ())]
+
+        if found := [text for text, fields in changes if works(fields)]:
+            return found
+        return [
+            f"{first} and {second}"
+            for (first, one), (second, two) in combinations(changes, 2)
+            if works(one | two)
+        ]
+
+    def _hidden(self, *paths: str) -> tuple[str, dict[str, Any]]:
+        """Return the words for the change that sets *paths* to False, and its fields."""
+        # Without the digits, `settings=` refuses their other settings.
+        others = sorted(
+            path
+            for path in self.given or ()
+            if path.startswith("display.") and path != "display.shown" and "display.shown" in paths
+        )
+        text = f"set {_joined(paths)} to False"
+        if others:
+            text = f"leave out {_joined(others)} and {text}"
+        # The look of the theme stays, because it has no effect without the digits.
+        numbers = [path for path in others if path.endswith("_digits")]
+        return text, dict.fromkeys(numbers) | dict.fromkeys(paths, False)
+
+    def _shown_problems(self, tag: Tag, ways: Sequence[str]) -> Iterator[str]:
+        """Yield why C-more would show wrong numbers. *ways* are the changes that prevent it."""
+        found: list[str] = []
+        obj = self.completed(tag.data_type)
+        ticks, digits = obj._shows_tick_numbers(), obj._shows_digits()
+        places = {obj.divisions.decimals, obj.display.fractional_digits}
+        whole = tag.data_type in WHOLE_NUMBERS
+        if (ticks or digits) and not whole and len(places) > 1:
+            yield (
+                f"divisions.decimals is {obj.divisions.decimals}, and display.fractional_digits is "
+                f"{obj.display.fractional_digits}. C-more uses one of them for both. Pass only one."
+            )
+            return
+        if ticks:
+            found.extend(obj._tick_problems(tag, ways))
+        # For a Floating_PT_32 tag, both can complain about the same number of decimals.
+        if digits and (whole or not found):
+            found.extend(obj._digit_problems(tag, ways))
+        yield from found or (obj._length_problems(tag, ways) if ticks else ())
+
+    # Without a flag in the file, C-more shows the divisions with their numbers, and no digits.
+
+    def _shows_tick_numbers(self) -> bool:
+        return self.divisions.shown is not False and self.divisions.tick_numbers is not False
+
+    def _shows_digits(self) -> bool:
+        return bool(self.display.shown)
+
+    def _scaling_problems(self) -> Iterator[str]:
+        scaling = self.scaling
+        if not scaling.enabled:
+            return
+        for name in ("plc1", "plc2", "display1", "display2"):
+            if getattr(scaling, name) is None:
+                yield f"scaling.{name} is None. Pass a number, or turn off scaling.enabled."
+        if scaling.plc1 is not None and scaling.plc1 == scaling.plc2:
+            yield f"scaling.plc2 is {shown(scaling.plc2)}. It must differ from scaling.plc1."
+        if scaling.display1 is not None and scaling.display1 == scaling.display2:
+            yield (
+                f"scaling.display2 is {shown(scaling.display2)}. It must differ from "
+                "scaling.display1."
+            )
+        if self._shows_digits() or self._shows_tick_numbers():
+            hide, _ = self._hidden("display.shown", "divisions.tick_numbers")
+            yield (
+                "scaling.enabled is True. No one has tested whether C-more compares the range with "
+                "the number of the tag or with the scaled number, so the digits and the numbers "
+                "next to the divisions could be wrong. "
+                f"{_choices(hide, 'scale the number in the PLC')}"
+            )
+
+    def _tick_problems(self, tag: Tag, ways: Sequence[str]) -> Iterator[str]:
+        """Yield why C-more would show a rounded number next to a division."""
+        divisions = self.divisions
+        low, high = self.limits() or (0, 100)
+        major, decimals = divisions.major or 1, divisions.decimals or 0
+        needed = _tick_places(low, high, major)
+        parts = f"With {major} large divisions from {shown(low)} to {shown(high)},"
+        if tag.data_type in WHOLE_NUMBERS:
+            if decimals:
+                yield (
+                    f"divisions.decimals is {decimals}. The tag {tag.tag_name!r} is of the type "
+                    f"{tag.data_type}, which holds whole numbers. Leave out divisions.decimals."
+                )
+            elif needed != 0:
+                yield (
+                    f"divisions.major is {major}. {parts} the numbers next to them are not whole "
+                    f"numbers, and C-more rounds them for a tag of the type {tag.data_type}. Leave "
+                    "out divisions.major, or set divisions.tick_numbers to False."
+                )
+        elif needed is None:
+            yield (
+                f"divisions.decimals can be at most {_MOST_DECIMALS}. {parts} the numbers next to "
+                f"them need more. {_choices(*ways, 'pass a range with fewer digits')}"
+                f"{in_build('limits')}"
+            )
+        elif decimals < needed:
+            yield (
+                f"divisions.decimals is {decimals}. {parts} the numbers next to them need {needed}. "
+                f"{_choices(*ways, 'pass a range with fewer digits')}{in_build('limits')}"
+            )
+
+    def _length_problems(self, tag: Tag, ways: Sequence[str]) -> Iterator[str]:
+        """Yield why C-more would not write a number next to a division in full."""
+        low, high = self.limits() or (0, 100)
+        total, decimals = self.display.total_digits or 0, self.divisions.decimals or 0
+        if (length := _whole_digits(low, high) + decimals) > total:
+            whole = tag.data_type in WHOLE_NUMBERS
+            instead = "#" * total if whole else "a number with an exponent, such as 1.00e+02,"
+            yield (
+                f"display.total_digits is {total}. The numbers next to the divisions, from "
+                f"{shown(low)} to {shown(high)}, need {length} digits, and C-more shows {instead} "
+                f"for a longer number. {_choices(*ways, 'pass a range with fewer digits')}"
+                f"{in_build('limits')}"
+            )
+
+    def _digit_problems(self, tag: Tag, ways: Sequence[str]) -> Iterator[str]:
+        """Yield why the digits could show another number than the tag has."""
+        low, high = self.limits() or (0, 100)
+        total, part = self.display.total_digits or 0, self.display.fractional_digits or 0
+        most = TYPE_DIGITS[TagDataType(tag.data_type)]
+        what = f"The tag {tag.tag_name!r} is of the type {tag.data_type}"
+        # With display.total_digits in `settings=`, display.shown cannot be False.
+        in_settings = "display.total_digits" in (self.given or ())
+        hide = "" if in_settings else f", or {self._hidden('display.shown')[0]}"
+        if total > most:
+            yield (
+                f"display.total_digits is {total}. {what}, and its number has at most {most} "
+                "digits. Leave out display.total_digits."
+            )
+        elif tag.data_type in WHOLE_NUMBERS:
+            if part > total:
+                yield (
+                    f"display.fractional_digits is {part}. It must be at most "
+                    f"display.total_digits, which is {total}."
+                )
+            elif total < most:
+                yield (
+                    f"display.total_digits is {total}. {what}, and its number can have {most} "
+                    "digits. The help of C-more says that it leaves out the first digits of a "
+                    f"longer number. Leave out display.total_digits{hide}."
+                )
+        elif not part and total <= _whole_digits(low, high):
+            yield (
+                f"display.total_digits is {total}. A number above the range, {shown(low)} to "
+                f"{shown(high)}, can need more digits. {_LONGER} "
+                f"{_choices(*ways, 'pass a smaller range')}{in_build('limits')}"
+            )
+        elif total - part <= _whole_digits(low, high):
+            yield (
+                f"display.total_digits is {total}, with {part} after the point. A number above the "
+                f"range, {shown(low)} to {shown(high)}, can need more digits before the point. "
+                f"{_LONGER} {_choices(*ways, 'pass a range with fewer digits')}{in_build('limits')}"
+            )
+        elif Fraction(1, 10**part) > (_exact(high) - _exact(low)) / 10:
+            yield (
+                f"display.fractional_digits is {part}. The digits then show less than 10 steps of "
+                f"the range, {shown(low)} to {shown(high)}. "
+                f"{_choices(*ways, 'pass a larger range')}{in_build('limits')}"
+            )
+
+    # The preview shows the number in the middle of the range.
+
+    def draw_digits(
+        self, canvas: Canvas, box: Box, *, fill: bool = True, padded: bool = True
+    ) -> None:
+        """Draw the number in the middle of *box*. With *fill*, draw its background too.
+
+        Without *padded*, leave out the spaces of the digits that the number does not use.
+        """
+        display = self.display
+        back = WHITE if display.back_color is None else display.back_color
+        if fill and back != NO_FILL:
+            canvas.out.append(rect_element(box, hex_color(back)))
+        text = self._digits_text() if padded else self._digits_text().strip()
+        add_text(canvas, Lines((text,), display.font or DEFAULT_FONT), box, display.text_color or 0)
+
+    def _digits_text(self) -> str:
+        """Return the number in the middle of the range, with the zeros or spaces of the digits."""
+        display = self.display
+        low, high = self.limits() or (0, 100)
+        places = display.fractional_digits or 0
+        middle = low + (high - low) / 2
+        if self._looks_whole():
+            middle = int(middle) / 10**places
+        text = f"{middle:.{places}f}"
+        length = (display.total_digits or 0) + (1 if places else 0)
+        if display.justify == Justify.LEADING_ZEROS:
+            return text.zfill(length)
+        if display.justify == Justify.TRAILING_SPACES:
+            return text.ljust(length)
+        return text.rjust(length)
+
+    def _looks_whole(self) -> bool:
+        """Return True if the preview takes the tag for one that holds whole numbers.
+
+        The preview does not know the data type of the tag. `write_ea9` sets `total_digits` to 7 and
+        `divisions.decimals` only for a Floating_PT_32 tag.
+        """
+        display = self.display
+        return (
+            all(limit == int(limit) for limit in self.limits() or ())
+            and display.total_digits != TYPE_DIGITS[TagDataType.FLOATING_PT_32]
+            and self.divisions.decimals is None
+        )
+
+    def guess(self) -> str | None:
+        notes = []
+        if self._shows_digits() and self.display.fractional_digits and self._looks_whole():
+            notes.append(
+                "The numbers are those of a tag that holds whole numbers. For a Floating_PT_32 "
+                "tag, C-more shows other numbers."
+            )
+        if self._numbers_reach_outside():
+            notes.append(
+                "The numbers next to the divisions reach outside the object. In the one case that "
+                "was tried, C-more moved the last number inside."
+            )
+        return " ".join(notes) or None
+
+    def _numbers_reach_outside(self) -> bool:
+        """Return True if the first or the last number does not fit the width of the object."""
+        obj = self.completed(None)
+        track = obj.straight(obj._inside(Canvas(), self.rect))
+        if track is None or not track.lying:
+            return False
+        return any(
+            number.x - number.width / 2 < self.rect.x
+            or number.x + number.width / 2 > self.rect.right
+            for number in track.numbers
+        )
+
+    def straight(self, box: Box) -> Track | None:
+        """Return the track of a completed object in *box*, or None if its scale is an arc."""
+        return None
+
+    def room(self, box: Box, widest: Widest | None) -> Sequence[Room]:
+        """Return what a completed object leaves in *box* for each part with a least size.
+
+        *widest* is the widest number of its digits, or None if it shows none.
+        """
+        raise NotImplementedError
+
+    def widest(self, data_type: str | None) -> Widest | None:
+        """Return the widest number that the digits have to show, or None if they are hidden.
+
+        If *data_type* is None, that is the widest number of the type with the fewest digits that
+        the range fits.
+        """
+        if not self._shows_digits():
+            return None
+        display, (low, _) = self.display, self.limits() or (0, 100)
+        total = display.total_digits
+        if data_type is not None:
+            signed, total = data_type in _SIGNED, total or TYPE_DIGITS[TagDataType(data_type)]
+        else:
+            signed = low < 0
+            fitting = [
+                n for t, n in TYPE_DIGITS.items() if not [*range_problems(self.range, Tag("", t))]
+            ]
+            total = total or min(fitting or TYPE_DIGITS.values())
+        places = min(total, display.fractional_digits or 0)
+        text = "-" * signed + "8" * (total - places) + ("." + "8" * places if places else "")
+        lines = Lines((text,), display.font or DEFAULT_FONT)
+        return Widest(text, lines.width(text)[0], self._digits_size(text), lines.size)
+
+    def _rooms(self, width: int, height: int, data_type: str | None) -> list[Room]:
+        inside = self._inside(Canvas(), Rect(0, 0, width, height))
+        if data_type is not None:
+            obj = self.completed(data_type)
+            return [*obj.room(inside, obj.widest(data_type))]
+        # The data type of the tag is not known here. It decides how wide the numbers next to the
+        # divisions are, so measure the object with each kind of number. The digits of a type can
+        # need much more space than those of another one, so `problems` checks them again.
+        kinds = (TagDataType.SIGNED_INT_16, TagDataType.FLOATING_PT_32)
+        widest = self.widest(None)
+        return [room for kind in kinds for room in self.completed(kind).room(inside, widest)]
+
+    def size_problem(self, rect: Rect, data_type: str | None = None) -> str | None:
+        """Return why the object cannot have the size of *rect*, or None.
+
+        *data_type* is that of its tag. If it is None, the numbers next to the divisions must fit
+        for each type, and the digits only for the type with the fewest.
+        """
+
+        def missing(obj: Scale) -> list[Room]:
+            rooms = obj._rooms(rect.width, rect.height, data_type)
+            return [room for room in rooms if not (room.fits(0) and room.fits(1))]
+
+        def enough(obj: Scale) -> bool:
+            """Return True if *obj* fits, and `write_ea9` finds nothing else wrong with it."""
+            if missing(obj):
+                return False
+            return data_type is None or not [*obj._shown_problems(Tag("", data_type), ())]
+
+        if not (found := missing(self)):
+            return None
+        # The width does not depend on the height, so find the least of each alone.
+        sizes = range(1, _HIGHEST)
+
+        def least(side: int) -> int:
+            def fits(size: int) -> bool:
+                both = (_HIGHEST, size) if side else (size, _HIGHEST)
+                return all(room.fits(side) for room in self._rooms(*both, data_type))
+
+            return bisect_left(sizes, True, key=fits) + 1
+
+        width, height = least(0), least(1)
+        width, height = max(rect.width, width), max(rect.height, height)
+        ways = self._ways_smaller(enough)
+        # A size that is larger than the panel helps only if nothing else does.
+        on_panel = width <= PANEL_7IN.width and height <= PANEL_7IN.height
+        if not ways and not on_panel:
+            ways = self._ways_larger()
+        if on_panel or (not ways and max(width, height) < _HIGHEST):
+            ways.insert(0, f"make it at least {width} x {height} pixels")
+        same = [room for room in found if room.part == found[0].part]
+        problem = max(same, key=lambda room: max(room.least)).problem()
+        return f"{problem} {_choices(*ways)}" if ways else problem
+
+    def _ways_larger(self) -> list[str]:
+        """Return a change of settings that helps only together with a larger size."""
+        return []
+
+    def _ways_smaller(self, works: Callable[[Scale], bool]) -> list[str]:
+        """Return the changes of settings that make the object fit its size.
+
+        *works* returns True if the changed object fits and shows the right numbers.
+        """
+        hidden = ("display.shown", "divisions.tick_numbers")
+        changes = [self._hidden(*paths) for paths in ((hidden[0],), (hidden[1],), hidden)]
+        ways = [text for text, fields in changes if works(with_fields(self, fields))]
+        # The last way is both changes together. It is of use only if neither is enough.
+        ways = ways[:-1] or ways
+        major, (low, high) = self.completed(None).divisions.major or 1, self.limits() or (0, 100)
+        whole = low == int(low) and high == int(high)
+        for fewer in range(major - 1, 0, -1):
+            places = _tick_places(low, high, fewer)
+            if places is None or (whole and places):
+                continue
+            if works(with_fields(self, {"divisions.major": fewer})):
+                return [f"set divisions.major to {fewer}", *ways]
+        return ways
+
+    def ticks(self) -> Iterator[tuple[float, str | None]]:
+        """Yield where each division is, from 0 to 1, and the number of a large one or None."""
+        low, high = self.limits() or (0, 100)
+        major, minor = self.divisions.major or 1, max(1, self.divisions.minor or 1)
+        places = self.divisions.decimals or 0
+        if self._shows_digits() and self._looks_whole():
+            # C-more puts the point of the digits into these numbers too.
+            places = self.display.fractional_digits or 0
+            low, high = low / 10**places, high / 10**places
+        for n in range(major * minor + 1):
+            at = n / (major * minor)
+            number = f"{low + at * (high - low):.{places}f}" if n % minor == 0 else None
+            yield at, number
+
+    def _inside(self, canvas: Canvas, rect: Rect) -> Box:
+        """Draw the label, the frame and the background. Return the box for the scale."""
+        back = LIGHT_GRAY if self.back_color is None else self.back_color
+        style = ValueStyle(back_color=None if back == NO_FILL else back)
+        face = Face(Lines((), DEFAULT_FONT), style, empty=None, sunken=self.SUNKEN)
+        box = draw_control(canvas, rect, self.shown_frame(), self.shown_label(), face)
+        return box.inset(4, 4, 4, 4)
+
+    def draw(self, canvas: Canvas, state: str) -> None:
+        self.completed(None).draw_inside(canvas, self._inside(canvas, self.rect))
+
+    def draw_inside(self, canvas: Canvas, box: Box) -> None:
+        """Draw the scale of a completed object in *box*."""
+        raise NotImplementedError
+
+    def _digits_size(self, text: str) -> tuple[int, int]:
+        """Return the size of the box that C-more draws around the digits *text*."""
+        lines = Lines((text,), self.display.font or DEFAULT_FONT)
+        return int(lines.width(text)[0]) + 6, lines.line_height + 7
+
+    def digits_box(self, box: Box, bottom: int) -> Box:
+        """Return the box of the digits in the middle of *box*, with its lower edge at *bottom*."""
+        width, height = self._digits_size(self._digits_text())
+        return Box(box.x + (box.width - width) // 2, bottom - height, width, height)
+
+    def tick_number(self, text: str, x: float, y: float) -> TickNumber:
+        """Return the number *text* next to a division, with its center at (*x*, *y*)."""
+        lines = Lines((text,), self.divisions.font or DEFAULT_FONT)
+        return TickNumber(text, x, y, lines.width(text)[0], lines.line_height)
+
+    def widest_number(self) -> int:
+        """Return the width of the widest number next to a division, or 0 if they are hidden."""
+        if not self._shows_tick_numbers():
+            return 0
+        lines = Lines(("",), self.divisions.font or DEFAULT_FONT)
+        return max(int(lines.width(text)[0]) + 2 for _, text in self.ticks() if text)
+
+    def track(self, box: Box, *, lying: bool, forward: bool, slider: bool = False) -> Track:
+        """Return where the parts of a slider or of a straight bar are in *box*.
+
+        With *forward*, the number goes up to the right or down, and otherwise to the left or up.
+        The sizes are those of pictures of C-more. The track of a slider is always 20 pixels thick.
+        It is in the middle of the free space, together with the divisions.
+        """
+        divisions, digits, whole = self.divisions, None, (box.width, box.height)
+        if self._shows_digits():
+            digits = self.digits_box(box, box.bottom)
+            box = box.inset(0, 0, 0, digits.height)
+        line_height = Lines(("",), divisions.font or DEFAULT_FONT).line_height
+        widest, gap = self.widest_number(), 7 if slider else 3
+        space = 0 if divisions.shown is False else _MARK + gap
+        if widest:
+            space += line_height if lying else widest
+        across = box.height if lying else box.width
+        # The handle of a slider is 3 pixels wider than the track on each side.
+        over = 3 if slider else 0
+        free = max(0, across - space - over)
+        thick = min(SLIDER_TRACK, free) if slider else free
+        first = divisions.position != DivisionPosition.RIGHT_BOTTOM
+        start = (free - thick) // 2 + (space if first else over)
+        after = max(0, across - start - thick)
+        ends = 24 if lying and not slider else 8
+        if widest and not lying:
+            # Half of the first and of the last number stands beyond the end of the track.
+            ends = max(ends, math.ceil(line_height / 2))
+        bar = box.inset(ends, start, ends, after) if lying else box.inset(start, ends, after, ends)
+
+        def beside(at: float, reach: float, size: int) -> tuple[float, float]:
+            """Return the point *reach* pixels beside the track, at *at* of its length *size*."""
+            along = (at if forward else 1 - at) * max(0, size - 1)
+            if lying:
+                return bar.x + along, bar.y - reach if first else bar.bottom + reach
+            return bar.x - reach if first else bar.right + reach, bar.y + along
+
+        ticks = [] if divisions.shown is False else [*self.ticks()]
+
+        def numbers(size: int) -> tuple[TickNumber, ...]:
+            reach = gap + _MARK + (line_height if lying else widest) / 2
+            return tuple(
+                self.tick_number(text, *beside(at, reach, size))
+                for at, text in ticks
+                if text is not None and self._shows_tick_numbers()
+            )
+
+        marks = []
+        for at, text in ticks:
+            length = _MARK // 2 if text is None else _MARK
+            # The mark starts at the point that is nearest to the left or the top.
+            x, y = beside(at, gap + length if first else gap, bar.width if lying else bar.height)
+            marks.append(Box(round(x), round(y), *((1, length) if lying else (length, 1))))
+        size = bar.width if lying else bar.height
+        return Track(bar, lying, digits, tuple(marks), numbers(size), whole, numbers)
+
+    def draw_track(self, canvas: Canvas, track: Track, color: int) -> None:
+        """Draw the digits, the divisions and the bar of *track*, which gets *color*."""
+        if track.digits is not None:
+            self.draw_digits(canvas, track.digits)
+            canvas.out.append(stroke_element(track.digits, "#000000"))
+        canvas.out.append(rect_element(track.bar, hex_color(color)))
+        canvas.out.append(stroke_element(track.bar, "#808080"))
+        self.draw_numbers(canvas, track.numbers)
+        for mark in track.marks:
+            canvas.out.append(rect_element(mark, hex_color(self.divisions.color or 0)))
+
+    def draw_numbers(self, canvas: Canvas, numbers: Sequence[TickNumber]) -> None:
+        """Draw the numbers next to the divisions."""
+        font = self.divisions.font or DEFAULT_FONT
+        for number in numbers:
+            add_text(canvas, Lines((number.text,), font), number.box, self.divisions.color or 0)

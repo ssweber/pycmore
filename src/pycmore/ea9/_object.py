@@ -350,6 +350,14 @@ class StyledObject:
         """
         return box_inside(rect, self.shown_frame(), self.shown_label())
 
+    def size_problem(self, rect: Rect) -> str | None:
+        """Return why the object cannot have the size of *rect*, or None.
+
+        The layout calls this for an object with the look of its theme. A type overrides this if
+        C-more draws a part of it at a fixed size.
+        """
+        return None
+
     def fitted(self, project: ProjectContents) -> Self:
         """Return the object as `write_ea9` writes it to *project*.
 
@@ -372,6 +380,21 @@ class StyledObject:
         if face is None:
             raise NotImplementedError(f"{type(self).__name__} needs `face` or its own `draw`.")
         draw_control(canvas, self.rect, self.shown_frame(), self.shown_label(), face)
+
+    def guess(self) -> str | None:
+        """Return a sentence about what the preview could show wrong, or None.
+
+        The preview does not know the project. A type overrides this if the data type of its tag can
+        change the picture so much that a reader would be misled. The object then gets a mark.
+        """
+        return None
+
+    def remark(self) -> str | None:
+        """Return a sentence for the tooltip of the preview, or None.
+
+        The object gets no mark. `guess` is for a picture that needs one.
+        """
+        return None
 
     def shown_label(self) -> Label | None:
         """Return the label that the object shows, or None."""

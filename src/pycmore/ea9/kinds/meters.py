@@ -1,0 +1,827 @@
+"""The meters, which show a number as a position: bars and gauges."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import KW_ONLY, dataclass, field, replace
+from enum import IntEnum
+from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
+
+from ...tags import TagDataType
+from .._calls import Call, Common, adds, current_theme
+from .._draw import (
+    DEFAULT_FONT,
+    WHITE,
+    Box,
+    Canvas,
+    Lines,
+    hex_color,
+    rect_element,
+    stroke_element,
+)
+from .._object import ProjectContents, with_fields
+from .._palette import contrast
+from .._schema import (
+    COLOR,
+    EFFECT,
+    END,
+    FLAG,
+    FRAME_TYPE,
+    LABEL,
+    NAME,
+    NUMBER,
+    NUMERIC,
+    ON_OFF,
+    VISIBILITY,
+    Int,
+    Prop,
+    TagRef,
+    choice,
+    group,
+    rows,
+    tag_row,
+)
+from .._values import shown
+from ._scales import (
+    FILL_COLOR,
+    LIMITS,
+    NO_FILL,
+    NO_OVERLAP,
+    Room,
+    Scale,
+    TickNumber,
+    Track,
+    Widest,
+    display_rows,
+    division_rows,
+    least_size,
+)
+from .numbers import LIMITS_WANTED, SCALING, are_limits, in_build, number_problem, set_limits
+
+if TYPE_CHECKING:
+    from ..themes import Theme
+
+__all__ = [
+    "AnalogMeter",
+    "Band",
+    "BandSource",
+    "BarMeter",
+    "BarStyle",
+    "Bipolar",
+    "Movement",
+    "NeedleStyle",
+    "bar",
+    "gauge",
+]
+
+
+class BarStyle(IntEnum):
+    """The shape of a bar meter.
+
+    `write_ea9` gives a ring its start: `CIRCLE_1` and `CIRCLE_2` start at the top, and `CIRCLE_3`
+    and `CIRCLE_4` start at the bottom.
+    """
+
+    UP = 0
+    DOWN = 1
+    RIGHT = 2
+    LEFT = 3
+    CIRCLE_1 = 4  # The number goes up clockwise.
+    CIRCLE_2 = 5  # Counter-clockwise.
+    CIRCLE_3 = 6  # Clockwise.
+    CIRCLE_4 = 7  # Counter-clockwise.
+
+
+class Movement(IntEnum):
+    """The direction in which the needle of a gauge moves when the number goes up."""
+
+    CLOCKWISE = 0
+    COUNTER_CLOCKWISE = 1
+
+
+class NeedleStyle(IntEnum):
+    """The needle of a gauge."""
+
+    THIN_LINE = 0
+    NEEDLE = 1
+
+
+class BandSource(IntEnum):
+    """Where the value of a band of a gauge comes from."""
+
+    STATIC = 0
+    TAG = 1
+
+
+# pycmore chose this number. A bar or an arc of 20 pixels is still easy to read.
+_LEAST = 20  # The least length and thickness of a bar, and the least radius of an arc.
+_LEAST_RING = 5  # The least thickness of a ring in pixels, also chosen by pycmore.
+_RING_GAP = 3  # The pixels between the line around a ring and the ring.
+_RING_WIDTH = 60  # The part of the radius that the ring has in C-more without `bar_width`.
+_BUILD_RING_WIDTH = 25  # The part of the radius that the ring has if `bar` adds it.
+
+
+@dataclass(frozen=True)
+class Bipolar:
+    """Starts the bar at `value` and not at the lowest number."""
+
+    enabled: bool | None = None
+    value: float | None = None
+
+
+@dataclass(frozen=True)
+class Band:
+    """A part at an end of the range of a gauge, with its own color.
+
+    C-more shows a band whose `enabled` is None. Pass False for a gauge without the band.
+
+    `value` is the edge of the band that is nearest to the middle of the range. If `source` is
+    `BandSource.TAG`, the edge comes from `tag`.
+    """
+
+    enabled: bool | None = None
+    color: int | None = None
+    source: BandSource | None = None
+    value: float | None = None
+    tag: str | None = None
+
+
+def _band(
+    name: str, enabled: int, color: int, source: int, value: int, tag: int
+) -> tuple[Prop, ...]:
+    return group(
+        name,
+        ("enabled", enabled, ON_OFF),
+        ("color", color, COLOR),
+        ("source", source, choice(BandSource)),
+        ("value", value, NUMBER),
+        ("tag", tag, TagRef(NUMERIC)),
+    )
+
+
+@dataclass(frozen=True)
+class BarMeter(Scale):
+    """A bar, or a ring, that shows a number.
+
+    For a ring, `write_ea9` writes the angles of the editor if `start_angle` or `sweep` is None.
+
+    `write_ea9` checks the range, the numbers and the digits as those of a `Slider`. It also refuses
+    `bipolar` on a Floating_PT_32 tag, because the editor does not offer it there, and a
+    `bipolar.value` outside the range.
+
+    `bar_width` is the thickness of a ring in percent of its radius. The digits stand in the hole.
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *tag_row(NUMERIC),
+        *rows(
+            ("object_style", 0x2674, choice(BarStyle)),
+            ("bar_color", 0x30D1, COLOR),
+            ("bar_effect", 0x36B0, EFFECT),
+            ("bar_blink", 0x16AF, FLAG),
+            ("track_color", 0x30D0, COLOR),
+            ("track_blink", 0x16AD, FLAG),
+            ("back_color", 0x30C9, FILL_COLOR),
+            ("back_blink", 0x1687, FLAG),
+            ("start_angle", 0x3360, Int(0, 360)),
+            ("sweep", 0x3361, Int(1, 360)),
+            ("bar_width", 0x37DE, Int(1, 100)),
+        ),
+        *group("bipolar", ("enabled", 0x1359, ON_OFF), ("value", 0x535A, NUMBER)),
+        *division_rows(0x16F6, 0x26F7, 0x26F8, 0x26F9, 0x26FE),
+        *display_rows(0x16FA, 0x26FB, 0x311B, (("back_color", 0x311C, FILL_COLOR),)),
+        *LABEL,
+        *LIMITS,
+        *SCALING,
+        *VISIBILITY,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = ("reading",)
+    DRAWN: ClassVar[frozenset[str]] = Scale.DRAWN | {
+        *("object_style", "bar_color", "track_color", "start_angle", "sweep", "bar_width")
+    }
+    EXTRA_NAMES: ClassVar[Mapping[int, str]] = {
+        0x1712: "METER",
+        0x1715: "BACKGROUND",
+        0x619A: "METERBMPNAME",
+        0x619B: "BACKGROUNDBMPNAME",
+    }
+    REFUSED_EXTRA: ClassVar[Mapping[int, str]] = dict.fromkeys(
+        (0x1712, 0x1715, 0x619A, 0x619B),
+        "It uses a picture of the project, and pycmore writes none for a bar.",
+    )
+
+    _: KW_ONLY
+    object_style: BarStyle | None = BarStyle.RIGHT
+    bar_color: int | None = None
+    bar_effect: int | None = None
+    bar_blink: bool = False
+    track_color: int | None = None
+    track_blink: bool = False
+    back_blink: bool = False
+    start_angle: int | None = None
+    sweep: int | None = None
+    bar_width: int | None = None
+    bipolar: Bipolar = field(default_factory=Bipolar)
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        colors = theme.colors(role)
+        return {
+            **self.common_look(theme),
+            "bar_color": colors.text,
+            "track_color": colors.back,
+            "display.text_color": colors.text,
+            "display.back_color": colors.back,
+        }
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().problems(project)
+        if not self.bipolar.enabled:
+            return
+        tag, value, limits = project.tags.get(self.tag or ""), self.bipolar.value, self.limits()
+        if tag is not None and tag.data_type == TagDataType.FLOATING_PT_32:
+            yield (
+                f"bipolar.enabled is True. The tag {tag.tag_name!r} is of the type "
+                f"{tag.data_type}, and the editor has no such bar for it. Pass False."
+            )
+        elif value is None:
+            yield "bipolar.value is None. Pass the number at which the bar starts."
+        elif limits is not None and not limits[0] <= value <= limits[1]:
+            yield (
+                f"bipolar.value is {shown(value)}. It must be in the range, {shown(limits[0])} to "
+                f"{shown(limits[1])}."
+            )
+        elif value != int(value) and not self.scaling.enabled:
+            yield f"bipolar.value is {shown(value)}. Pass a whole number."
+
+    def completed(self, data_type: str | None) -> Self:
+        obj = super().completed(data_type)
+        style = self.object_style
+        if style is None or style <= BarStyle.LEFT:
+            return obj
+        values: dict[str, Any] = {}
+        if self.start_angle is None:
+            # The angles that the editor sets for a ring.
+            values["start_angle"] = 90 if style <= BarStyle.CIRCLE_2 else 270
+        if self.sweep is None:
+            values["sweep"] = 360
+        return with_fields(obj, values)
+
+    def straight(self, box: Box) -> Track | None:
+        style = BarStyle.UP if self.object_style is None else self.object_style
+        if style > BarStyle.LEFT:
+            return None
+        lying, forward = style in (BarStyle.RIGHT, BarStyle.LEFT), self._forward()
+        return self.track(box, lying=lying, forward=forward)
+
+    def _forward(self) -> bool:
+        """Return True if a straight bar grows to the right or down."""
+        return self.object_style in (BarStyle.RIGHT, BarStyle.DOWN)
+
+    def _ring(self, box: Box) -> _Dial:
+        # The start angle of a ring counts from the left, and that of a gauge from the top.
+        start = (90 if self.start_angle is None else self.start_angle) - 90
+        backward = self.object_style in (BarStyle.CIRCLE_2, BarStyle.CIRCLE_4)
+        return _dial(self, box, start, self.sweep or 360, backward=backward)
+
+    def _hole(self) -> float:
+        """Return the radius of the hole of a ring, as a part of the radius of the ring."""
+        return 1 - (_RING_WIDTH if self.bar_width is None else self.bar_width) / 100
+
+    def room(self, box: Box, widest: Widest | None) -> Sequence[Room]:
+        if (track := self.straight(box)) is not None:
+            return track.rooms("bar", (_LEAST, _LEAST), widest)
+        hole = self._hole()
+        needs = [(_RING_GAP + _LEAST_RING / (1 - hole), "so that its ring is not too thin")]
+        if widest is not None:
+            # Only the digits are in the hole, without a box. A digit is 0.72 times the font size.
+            inside = math.hypot(widest.width, widest.size * 0.72) / 2 + 2
+            size = _RING_GAP + inside / hole if hole else math.inf
+            needs.append((size, f"so that {widest} fit in its hole"))
+        return (self._ring(box).room(needs),)
+
+    def _ways_smaller(self, works: Callable[[Scale], bool]) -> list[str]:
+        ways = super()._ways_smaller(works)
+        if self.object_style is None or self.object_style <= BarStyle.LEFT:
+            return ways
+        width = _RING_WIDTH if self.bar_width is None else self.bar_width
+        for other in sorted(range(1, 101), key=lambda other: abs(other - width)):
+            if works(replace(self, bar_width=other)):
+                return [f"set bar_width to {other}", *ways]
+        return ways
+
+    def _ways_larger(self) -> list[str]:
+        ring = self.object_style is not None and self.object_style > BarStyle.LEFT
+        if not ring or self.bar_width == _BUILD_RING_WIDTH:
+            return []
+        return [f"set bar_width to {_BUILD_RING_WIDTH} and make it larger"]
+
+    def draw_inside(self, canvas: Canvas, box: Box) -> None:
+        track = 0 if self.track_color is None else self.track_color
+        fill = WHITE if self.bar_color is None else self.bar_color
+        if (parts := self.straight(box)) is not None:
+            self.draw_track(canvas, parts, track)
+            half = _half(parts.bar, parts.lying, self._forward())
+            canvas.out.append(rect_element(half, hex_color(fill)))
+            return
+        dial = self._ring(box)
+        color = hex_color(self.divisions.color or 0)
+        canvas.out.append(
+            f'<circle cx="{dial.x:.1f}" cy="{dial.y:.1f}" r="{dial.radius:.1f}" fill="none" '
+            f'stroke="{color}"/>'
+            if dial.sweep == 360
+            else dial.arc(0, 1, dial.radius, 1, color)
+        )
+        outer = max(1.0, dial.radius - _RING_GAP)
+        depth = outer * (1 - self._hole())
+        canvas.out.append(dial.arc(0, 1, outer, depth, hex_color(track)))
+        canvas.out.append(dial.arc(0, 0.5, outer, depth, hex_color(fill)))
+        dial.draw_ticks(canvas, dial.radius, dial.radius + 4)
+        if self._shows_digits():
+            back = WHITE if self.display.back_color is None else self.display.back_color
+            if back != NO_FILL:
+                canvas.out.append(
+                    f'<circle cx="{dial.x:.1f}" cy="{dial.y:.1f}" r="{outer - depth:.1f}" '
+                    f'fill="{hex_color(back)}"/>'
+                )
+            digits = self.digits_box(box, 0)
+            middle = round(dial.y) - digits.height // 2
+            self.draw_digits(canvas, replace(digits, y=middle), fill=False, padded=False)
+
+
+def _half(box: Box, lying: bool, forward: bool) -> Box:
+    """Return the half of *box* from the lowest number to the middle."""
+    if lying:
+        half = box.width // 2
+        return box.inset(0, 0, box.width - half, 0) if forward else box.inset(half, 0, 0, 0)
+    half = box.height // 2
+    return box.inset(0, 0, 0, box.height - half) if forward else box.inset(0, half, 0, 0)
+
+
+@dataclass(frozen=True)
+class _Dial:
+    """The arc of *scale* around (`x`, `y`). An angle of 0 is at the top, and it goes up clockwise.
+
+    The arc is drawn from *start*. With *backward*, it goes counter-clockwise. The preview draws the
+    arc and what is next to it from here, and the check of the size measures them here.
+    """
+
+    scale: Scale
+    x: float
+    y: float
+    free: tuple[float, float]
+    """The largest radius that fits the width of the object, and the one that fits its height."""
+    start: float
+    sweep: float
+    backward: bool = False
+
+    @property
+    def radius(self) -> float:
+        return max(1.0, min(self.free))
+
+    def room(self, needs: Iterable[tuple[float, str]]) -> Room:
+        """Return what is left for the radius.
+
+        *needs* has each radius that a part of the object needs, and why it needs it.
+        """
+        width, height = (max(0, int(radius)) for radius in self.free)
+        numbers = least_size(_LEAST, self.numbers)
+        least, why = max([(_LEAST, ""), (numbers, NO_OVERLAP), *needs], key=lambda need: need[0])
+        least = _NO_RADIUS if least >= _NO_RADIUS else math.ceil(least)
+        why = "" if least == _LEAST else why
+        part = "radius of its arc"
+        return Room(part, (width, height), (least, least), together=True, why=why)
+
+    def point(self, at: float, radius: float) -> tuple[float, float]:
+        """Return the point at *at*, from 0 to 1 along the arc, on a circle with *radius*."""
+        x, y = _on_circle(self.start + (-at if self.backward else at) * self.sweep)
+        return self.x + x * radius, self.y + y * radius
+
+    def polygon(self, points: list[tuple[float, float]], color: str) -> str:
+        text = " ".join(f"{x:.1f},{y:.1f}" for x, y in points)
+        return f'<polygon points="{text}" fill="{color}"/>'
+
+    def arc(self, first: float, last: float, radius: float, depth: float, color: str) -> str:
+        """Return the ring from *first* to *last*, with its outer edge at *radius*."""
+        steps = max(2, round(abs(last - first) * self.sweep / 5))
+        along = [first + (last - first) * n / steps for n in range(steps + 1)]
+        outer = [self.point(at, radius) for at in along]
+        inner = [self.point(at, radius - depth) for at in reversed(along)]
+        return self.polygon(outer + inner, color)
+
+    def numbers(self, radius: float) -> list[TickNumber]:
+        """Return the numbers next to the divisions of an arc with *radius*."""
+        divisions = self.scale.divisions
+        if divisions.shown is False or divisions.tick_numbers is False:
+            return []
+        found = []
+        for at, text in self.scale.ticks():
+            if text is None or (self.sweep == 360 and at == 1):
+                continue
+            # The number stands outside the arc, next to the end of its mark.
+            x, y = self.point(at, radius + _DIAL_MARK)
+            right, down = self.point(at, 1)
+            number = self.scale.tick_number(text, x, y)
+            x += (right - self.x) * number.width / 2
+            y += (down - self.y) * number.height / 2
+            found.append(replace(number, x=x, y=y))
+        return found
+
+    def draw_ticks(self, canvas: Canvas, inner: float, outer: float) -> None:
+        """Draw the divisions with their numbers.
+
+        The mark of a small division goes from the radius *inner* to *outer*.
+        """
+        divisions = self.scale.divisions
+        if divisions.shown is False:
+            return
+        for at, text in self.scale.ticks():
+            x1, y1 = self.point(at, inner)
+            x2, y2 = self.point(at, outer if text is None else self.radius + _DIAL_MARK)
+            canvas.out.append(
+                f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
+                f'stroke="{hex_color(divisions.color or 0)}"/>'
+            )
+        self.scale.draw_numbers(canvas, self.numbers(self.radius))
+
+
+_DIAL_MARK = 8  # How far the mark of a large division reaches out of an arc.
+_NO_RADIUS = 4000  # A radius that no panel has room for.
+
+
+def _dial(scale: Scale, box: Box, start: float, sweep: float, *, backward: bool = False) -> _Dial:
+    """Return the arc of *scale* in *box*, with room for the numbers around it.
+
+    The sizes are those of pictures of C-more. The center is in the middle of the box, or near its
+    lower edge if no part of the arc is below the center.
+    """
+    ends = [start, start - sweep if backward else start + sweep]
+    first, last = min(ends), max(ends)
+    angles = [*ends, *(n * 90 for n in range(-9, 9) if first < n * 90 < last)]
+    below = any(_on_circle(angle)[1] > 1e-9 for angle in angles)
+    # At the sides, C-more uses the free space around *box* too.
+    side, top = -5.5, 4
+    if scale.divisions.shown is not False:
+        side += _DIAL_MARK
+        top += _DIAL_MARK
+        if widest := scale.widest_number():
+            side += widest - 2  # C-more leaves no space beside the number.
+            top += Lines(("",), scale.divisions.font or DEFAULT_FONT).line_height
+    x, y = box.x + box.width / 2, box.y + box.height / 2
+    room = box.height / 2 - top
+    if not below:
+        y = box.bottom - 10
+        room = box.height - 10 - top
+    return _Dial(scale, x, y, (box.width / 2 - side, room), start, sweep, backward)
+
+
+def _on_circle(angle: float) -> tuple[float, float]:
+    radians = math.radians(angle)
+    return math.sin(radians), -math.cos(radians)
+
+
+_BANDS = ("low_low", "low", "high", "high_high")
+
+
+_NOT_IN_A_GAUGE = {"divisions.position", "display.back_color"}
+
+
+_NORMAL_COLOR = 8  # A gray that stands out from the page in each theme.
+_BAND = 1 / 8  # The thickness of the arc of a gauge, as a part of its radius.
+_DIGITS_UP = 12  # The pixels between the center of a gauge and the box of its digits.
+_NEEDLE = 0.95  # The length of the needle, as a part of the radius of the arc.
+_LEAST_TIP = 8  # The least length of the needle that the digits leave free. pycmore chose it.
+
+
+ZONE_ROLES = ("run", "warning", "fault")
+"""The roles that a zone of a gauge can have."""
+
+
+@dataclass(frozen=True)
+class AnalogMeter(Scale):
+    """A gauge with a needle.
+
+    The scale has a normal part and up to four bands: `low_low` and `low` below the normal part, and
+    `high` and `high_high` above it.
+
+    `write_ea9` checks the range, the numbers and the digits as those of a `Slider`. It also refuses
+    these bands:
+
+    - A band has no value, or its value is outside the range or does not fit the tag. If `scaling`
+      is on, the value does not have to fit the tag.
+    - The values do not go up from `low_low` to `high_high`.
+    - The tag of a band has another data type than the tag of the gauge.
+    - A band with a tag has no `tag`.
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *tag_row(NUMERIC),
+        *rows(
+            ("object_style", 0x2674, Int(0, 7)),
+            ("movement", 0x2698, choice(Movement)),
+            ("needle_style", 0x2362, choice(NeedleStyle)),
+            ("needle_color", 0x30CE, COLOR),
+            ("back_color", 0x30C9, FILL_COLOR),
+            ("back_effect", 0x3686, EFFECT),
+            ("fill_effect", 0x26C8, Int(0, 2)),
+            ("start_angle", 0x3360, Int(0, 360)),
+            ("sweep", 0x3361, Int(1, 360)),
+        ),
+        *division_rows(0x168F, 0x3691, 0x3692, 0x3694),
+        *display_rows(0x1695, 0x2683, 0x30D9, ()),
+        *LABEL,
+        *LIMITS,
+        *SCALING,
+        *rows(("normal_color", 0x30E9, COLOR)),
+        *_band("low_low", 0x1321, 0x30EA, 0x2322, 0x5323, 0x3077),
+        *_band("low", 0x1324, 0x30EB, 0x2325, 0x5326, 0x3078),
+        *_band("high", 0x1327, 0x30EC, 0x2328, 0x5329, 0x3079),
+        *_band("high_high", 0x132A, 0x30ED, 0x232B, 0x532C, 0x307A),
+        *VISIBILITY,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = ("reading",)
+    DRAWN: ClassVar[frozenset[str]] = Scale.DRAWN - _NOT_IN_A_GAUGE | {
+        *("movement", "needle_style", "needle_color", "start_angle", "sweep", "normal_color"),
+        *(f"{band}.{name}" for band in _BANDS for name in ("enabled", "color", "source", "value")),
+    }
+
+    _: KW_ONLY
+    object_style: int | None = None
+    movement: Movement | None = None
+    needle_style: NeedleStyle | None = NeedleStyle.NEEDLE
+    needle_color: int | None = None
+    back_effect: int | None = None
+    fill_effect: int | None = None
+    start_angle: int | None = 270
+    sweep: int | None = 180
+    normal_color: int | None = None
+    low_low: Band = field(default_factory=lambda: Band(enabled=False))
+    low: Band = field(default_factory=lambda: Band(enabled=False))
+    high: Band = field(default_factory=lambda: Band(enabled=False))
+    high_high: Band = field(default_factory=lambda: Band(enabled=False))
+
+    def bands(self) -> dict[str, Band]:
+        """Return the bands that C-more shows, from the lowest to the highest, by their fields."""
+        found = {name: getattr(self, name) for name in _BANDS}
+        return {name: band for name, band in found.items() if band.enabled is not False}
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        normal = _NORMAL_COLOR if self.normal_color is None else self.normal_color
+        # C-more paints the digits on the color of the band that the number is in.
+        behind = [normal, *(band.color for band in self.bands().values())]
+
+        def worst(color: int) -> float:
+            return min(contrast(color, back) for back in behind if back is not None)
+
+        return {
+            **self.common_look(theme),
+            "needle_color": theme.label.text,
+            "normal_color": _NORMAL_COLOR,
+            "display.text_color": max((0, WHITE), key=worst),
+        }
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().problems(project)
+        tag, limits = project.tags.get(self.tag or ""), self.limits()
+        before: tuple[str, float] | None = None
+        for name, band in self.bands().items():
+            if band.source == BandSource.TAG:
+                edge = project.tags.get(band.tag or "")
+                if band.tag is None:
+                    yield f"{name}.tag is None. Pass the tag with the edge of the band."
+                elif tag is not None and edge is not None and edge.data_type != tag.data_type:
+                    yield (
+                        f"{name}.tag is {band.tag!r}, a tag of the type {edge.data_type}. Pass a "
+                        f"tag of the type of {tag.tag_name!r}, {tag.data_type}."
+                    )
+                continue
+            path, value = f"{name}.value", band.value
+            if value is None:
+                yield f"{path} is None. Pass the edge of the band.{in_build('zones')}"
+                continue
+            if limits is not None and not limits[0] <= value <= limits[1]:
+                yield (
+                    f"{path} is {shown(value)}. It must be in the range, {shown(limits[0])} to "
+                    f"{shown(limits[1])}."
+                )
+            elif problem := number_problem(path, value, self.compared(tag), "zones"):
+                yield problem
+            if before is not None and value <= before[1]:
+                yield (
+                    f"{path} is {shown(value)}. It must be more than {before[0]}, which is "
+                    f"{shown(before[1])}."
+                )
+            before = (path, value)
+
+    def _parts(self) -> Iterator[tuple[float, float, int]]:
+        """Yield the start, the end and the color of each part of the scale, from 0 to 1."""
+        low, high = self.limits() or (0, 100)
+        normal = _NORMAL_COLOR if self.normal_color is None else self.normal_color
+        yield 0, 1, normal
+        bands = {n: b for n, b in self.bands().items() if b.value is not None}
+        # The outer bands are drawn last, on top of the inner ones.
+        for name in ("low", "low_low", "high", "high_high"):
+            if (band := bands.get(name)) is not None and band.value is not None:
+                at = (band.value - low) / (high - low)
+                color = normal if band.color is None else band.color
+                yield (0, at, color) if name.startswith("low") else (at, 1, color)
+
+    def _arc(self, box: Box) -> _Dial:
+        start = 270 if self.start_angle is None else self.start_angle
+        sweep = 180 if self.sweep is None else self.sweep
+        backward = self.movement == Movement.COUNTER_CLOCKWISE
+        return _dial(self, box, start, sweep, backward=backward)
+
+    def room(self, box: Box, widest: Widest | None) -> Sequence[Room]:
+        needs = []
+        if widest is not None:
+            # The digits stand above the center and must not reach the arc. C-more draws them on top
+            # of the needle. They hide most of it when it points at an upper corner of their box.
+            width, height = widest.box[0], widest.box[1] + _DIGITS_UP
+            corner = math.hypot(width / 2, height)
+            least = max(corner / (1 - _BAND), (corner + _LEAST_TIP) / _NEEDLE)
+            needs.append((least, f"so that {widest} fit inside it"))
+        return (self._arc(box).room(needs),)
+
+    def draw_inside(self, canvas: Canvas, box: Box) -> None:
+        dial = self._arc(box)
+        middle = _NORMAL_COLOR
+        for first, last, color in self._parts():
+            if last > first:
+                depth = dial.radius * _BAND
+                canvas.out.append(dial.arc(first, last, dial.radius, depth, hex_color(color)))
+            if first <= 0.5 <= last:
+                middle = color
+        dial.draw_ticks(canvas, dial.radius * (1 - _BAND), dial.radius)
+        needle = hex_color(0 if self.needle_color is None else self.needle_color)
+        tip = dial.point(0.5, dial.radius * _NEEDLE)
+        half = 4 if self.needle_style == NeedleStyle.NEEDLE else 0.7
+        x, y = _on_circle(dial.start + (-dial.sweep if dial.backward else dial.sweep) / 2 + 90)
+        sides = [(dial.x + side * x * half, dial.y + side * y * half) for side in (-1, 1)]
+        canvas.out.append(dial.polygon([tip, *sides], needle))
+        canvas.out.append(f'<circle cx="{dial.x:.1f}" cy="{dial.y:.1f}" r="8" fill="{needle}"/>')
+        if self._shows_digits():
+            # C-more draws the digits on top of the needle.
+            digits = self.digits_box(box, round(dial.y) - _DIGITS_UP)
+            canvas.out.append(rect_element(digits, hex_color(middle)))
+            self.draw_digits(canvas, digits, fill=False)
+            canvas.out.append(stroke_element(digits, "#000000"))
+
+
+@adds(BarMeter, size=(320, 160), prefix="BM")
+def bar(
+    label: str,
+    *,
+    tag: object,
+    limits: tuple[float, float],
+    **common: Unpack[Common],
+) -> None:
+    """Add a bar that shows a number, with *label* above it.
+
+    *limits* is the number at each end, the lowest first. The bar grows to the right. For an
+    upright bar, such as the level of a tank, pass ``settings={"object_style": BarStyle.UP}``.
+
+    With a style such as ``BarStyle.CIRCLE_1``, the bar is a ring with the digits in its hole. The
+    ring takes a quarter of the radius. ``settings={"bar_width": 40}`` makes it 40 % of the radius,
+    and its hole smaller.
+
+    `write_ea9` refuses a bar that is too small for the longest number of its tag, such as
+    -2147483648 for the type Signed_int_32. The error names the size and the settings that help.
+
+    A bar has one color. To show which part of the range is a warning or a fault, use `gauge`.
+    """
+    call = Call("bar", label, common)
+    call.default("given", call.given)
+    call.label(label)
+    set_limits(call, limits)
+    call.tag(tag)
+    size, style = (288, 288), call.setting("object_style", BarStyle.RIGHT)
+    if style in (None, BarStyle.UP, BarStyle.DOWN):
+        size = (168, 320)
+    elif style in (BarStyle.RIGHT, BarStyle.LEFT):
+        size = None
+    else:
+        # The hole of a thicker ring has no room for the digits of a tag with 32 bits.
+        call.default("bar_width", _BUILD_RING_WIDTH)
+    call.place("reading", size=size)
+
+
+@adds(AnalogMeter, size=(280, 200), prefix="AM")
+def gauge(
+    label: str,
+    *,
+    tag: object,
+    limits: tuple[float, float],
+    zones: Mapping[str, tuple[float, float] | tuple[tuple[float, float], ...]] | None = None,
+    **common: Unpack[Common],
+) -> None:
+    """Add a gauge with a needle that shows a number, with *label* above it.
+
+    *limits* is the number at each end, the lowest first. *zones* colors parts of the scale::
+
+        gauge("Pressure", tag="Pressure", limits=(0, 200),
+              zones={"warning": (150, 180), "fault": (180, 200)})
+
+    The role of a zone is ``run``, ``warning`` or ``fault``. It has the color of a lamp with that
+    role. A role can have several zones, such as ``"warning": ((20, 40), (160, 180))``. The rest of
+    the scale is gray. The zones must be inside *limits*, and they cannot overlap. A scale has at
+    most five parts, and each gray part counts.
+
+    `write_ea9` refuses a gauge that is too small for the longest number of its tag, such as
+    -2147483648 for the type Signed_int_32. The error names the size and the settings that help.
+    """
+    call = Call("gauge", label, common)
+    call.default("given", call.given)
+    call.label(label)
+    valid = set_limits(call, limits)
+    if zones is not None:
+        _set_zones(call, zones, limits if valid else None)
+    call.tag(tag)
+    start, sweep = call.setting("start_angle", 270), call.setting("sweep", 180)
+    # An arc that goes below its center needs more height.
+    call.place("reading", size=None if (start, sweep) == (270, 180) else (288, 288))
+
+
+def _set_zones(call: Call, zones: object, limits: tuple[float, float] | None) -> None:
+    """Set the bands of a gauge to *zones*. Without valid *limits*, check only each zone."""
+    if not isinstance(zones, Mapping) or not zones:
+        example = '{"warning": (150, 180), "fault": (180, 200)}'
+        call.wrong("zones", zones, f"Pass a mapping from a role to its limits, as {example}.")
+        return
+    count = len(call.problems)
+    spans: list[tuple[float, float, str]] = []
+    for role, value in zones.items():
+        if role not in ZONE_ROLES:
+            reason = f"{shown(role)} is not a role of a zone. Use {', '.join(ZONE_ROLES)}."
+            call.wrong("zones", zones, reason)
+            continue
+        several = isinstance(value, Sequence) and value and not are_limits(value)
+        several = several and all(isinstance(item, Sequence) for item in value)
+        for span in value if several else (value,):
+            if not are_limits(span):
+                call.problems.append(
+                    f"zones[{role!r}] is {shown(value)}. {LIMITS_WANTED} For several zones, pass a "
+                    "tuple of such pairs."
+                )
+                break
+            if limits is not None and not limits[0] <= span[0] < span[1] <= limits[1]:
+                call.problems.append(
+                    f"zones[{role!r}] is {shown(value)}. It must be inside limits, which is "
+                    f"{shown(tuple(limits))}."
+                )
+                break
+            spans.append((span[0], span[1], role))
+    if limits is None or len(call.problems) > count:
+        return
+    parts: list[tuple[float, float, str | None]] = []
+    at = limits[0]
+    for low, high, role in sorted(spans):
+        if low < at:
+            call.problems.append(
+                f"zones[{role!r}] starts at {shown(low)}, and the zone before it ends at "
+                f"{shown(at)}. Two zones cannot overlap. Start this one at {shown(at)}."
+            )
+            return
+        if low > at:
+            parts.append((at, low, None))
+        elif parts and parts[-1][2] == role:
+            # Two zones of one role that touch are one part of the scale.
+            low = parts.pop()[0]
+        parts.append((low, high, role))
+        at = high
+    if at < limits[1]:
+        parts.append((at, limits[1], None))
+    if len(parts) > len(_BANDS) + 1:
+        reason = (
+            f"With the parts between them, the scale has {len(parts)} parts, and a gauge has at "
+            "most 5. Let two zones touch each other, or leave one out."
+        )
+        call.wrong("zones", zones, reason)
+        return
+    theme = current_theme()
+
+    def color(role: str | None) -> int:
+        return _NORMAL_COLOR if role is None else theme.colors(role).back
+
+    # C-more has up to two bands on each side of the normal part. Any part can be the normal one,
+    # because a band only has a color. A part without a role is the best choice, then `run`.
+    middle = [n for n in range(len(parts)) if n <= 2 and len(parts) - 1 - n <= 2]
+    normal = min(middle, key=lambda n: {None: 0, "run": 1}.get(parts[n][2], 2))
+    bands = {name: Band(enabled=False) for name in _BANDS}
+    for name, n in zip(("low", "low_low"), range(normal - 1, -1, -1), strict=False):
+        bands[name] = Band(True, color(parts[n][2]), BandSource.STATIC, parts[n][1])
+    for name, n in zip(("high", "high_high"), range(normal + 1, len(parts)), strict=False):
+        bands[name] = Band(True, color(parts[n][2]), BandSource.STATIC, parts[n][0])
+    fields: dict[str, Any] = {"normal_color": color(parts[normal][2])}
+    for name, band in bands.items():
+        fields[f"{name}.enabled"] = band.enabled
+        if band.enabled:
+            fields |= {f"{name}.color": band.color, f"{name}.source": band.source}
+            fields[f"{name}.value"] = band.value
+    call.set("zones", zones, fields)

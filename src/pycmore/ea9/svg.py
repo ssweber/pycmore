@@ -280,6 +280,8 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
 
     Other marks:
 
+    - A slider, a bar or a gauge has the magenta outline too if its numbers depend on the data type
+      of its tag, or if the numbers of its scale reach outside it. The `<title>` says which.
     - A `RawObject` is an outline with its type and name. A group does not show its children.
     - A static text with no text, no background and no frame is an outline.
     - An object outside the panel is a small outline at the nearest edge, with its type and name.
@@ -288,6 +290,8 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
 
     These have no mark:
 
+    - A thumbwheel without a number of wheels shows 5. For a tag of the type BCD_int_16, C-more
+      shows 4. The `<title>` says so.
     - The picture shows the first of the nine languages of a text. The `<title>` says so if
       another language has a text of its own. A text that the editor puts there itself, such as
       `On` or `STATIC TEXT`, does not count.
@@ -344,9 +348,13 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
         face = obj.face(state)
         if differences := _differences(obj, face):
             notes.append(f"Not shown: {', '.join(differences)}.")
+        if guess := obj.guess():
+            notes.append(guess)
         if _nothing_to_show(obj, face):
             notes.append("Nothing to show.")
         outlined = len(notes) > shown_while
+        if remark := obj.remark():
+            notes.append(remark)
         if _languages_differ(obj, face):
             notes.append("The other languages differ from the first.")
         title = f"{what}. {' '.join(notes)}" if notes else what
