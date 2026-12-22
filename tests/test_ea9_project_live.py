@@ -156,7 +156,7 @@ def tag_row(tag: Tag, uses: int) -> tuple[Any, ...]:
     return (
         tag.tag_name,
         tag.device_name,
-        DATA_TYPES.index(tag.data_type),  # ty: ignore[invalid-argument-type]
+        DATA_TYPES.index(tag.data_type),
         tag.data_count,
         tag.retentive,
         bank,
