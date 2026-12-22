@@ -53,7 +53,7 @@ HEAD = b"EA-SCR  \0\0" + struct.pack("<H", 0x0634) + bytes(n % 256 for n in rang
 SETTINGS = bytes(range(11))
 RECT = Rect(10, 20, 200, 90)
 # The fields that are not one setting of the Property List.
-NOT_SETTINGS = {"rect", "extra", "visibility.bit", "visibility.from_when"}
+NOT_SETTINGS = {"rect", "extra", "given", "visibility.bit", "visibility.from_when"}
 
 Row = tuple[str, Any, str]
 
@@ -191,13 +191,14 @@ def check_settings(cls: type, without_a_field: set[str]) -> None:
     """Check the IDs, limits and choices of `SETTINGS`.
 
     *without_a_field* has the editor's names of the settings that *cls* has no field for. They
-    survive in `extra`.
+    survive in `extra`. A setting without a name has its ID, such as ``0x4719``.
     """
     rows = {row["id"]: row for row in TABLE["kinds"][cls.__name__]["settings"]}
     settings = vars(cls)["SETTINGS"]
     ids = [prop.id for prop in settings]
     assert len(ids) == len(set(ids))
-    assert {row["names"][0] for row in rows.values() if row["id"] not in ids} == without_a_field
+    left = [row for row in rows.values() if row["id"] not in ids]
+    assert {(row["names"] or [f"{row['id']:#06x}"])[0] for row in left} == without_a_field
     for prop in settings:
         row = rows[prop.id]
         assert isinstance(prop.rule, Each) == row["array"], prop.path

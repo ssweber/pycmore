@@ -1,0 +1,654 @@
+"""The controls that change a number without a keypad: steppers and thumbwheels."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+from dataclasses import KW_ONLY, dataclass, field, replace
+from enum import IntEnum
+from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
+
+from ...tags import Tag, TagDataType
+from .._calls import Call, Common, adds
+from .._draw import (
+    DEFAULT_FONT,
+    LIGHT_GRAY,
+    WHITE,
+    Box,
+    Canvas,
+    Face,
+    Lines,
+    add_text,
+    between_sides,
+    draw_control,
+    hex_color,
+    rect_element,
+    shade,
+    stroke_element,
+    text_lines,
+)
+from .._fonts import Font
+from .._object import (
+    Caption,
+    Label,
+    ProjectContents,
+    StyledObject,
+    ValueStyle,
+    colored,
+    with_fields,
+)
+from .._rect import Rect
+from .._schema import (
+    COLOR,
+    EFFECT,
+    END,
+    FLAG,
+    FONT,
+    FRAME_TYPE,
+    LABEL,
+    NAME,
+    NO_INTERLOCK,
+    NUMBER,
+    NUMERIC,
+    ON_OFF,
+    PASSWORD,
+    VISIBILITY,
+    Int,
+    Prop,
+    TagRef,
+    TagTypes,
+    choice,
+    content_rows,
+    group,
+    rows,
+    tag_row,
+)
+from .._values import shown
+from ._scales import BUTTON
+from .numbers import RANGE, Range, in_build, is_number, number_problem, range_problems, set_limits
+
+if TYPE_CHECKING:
+    from ..themes import Theme
+
+__all__ = [
+    "IncDecValue",
+    "NumberArea",
+    "NumberFormat",
+    "StepOperation",
+    "StepperStyle",
+    "Thumbwheel",
+    "ThumbwheelStyle",
+    "WheelArea",
+    "WheelFrame",
+    "WheelMark",
+    "stepper",
+    "thumbwheel",
+]
+
+
+class StepperStyle(IntEnum):
+    """The buttons of a stepper."""
+
+    ONE_BUTTON = 0
+    UP_DOWN = 1
+
+
+class StepOperation(IntEnum):
+    """What the button of a stepper with one button does."""
+
+    ADD = 0
+    SUBTRACT = 1
+
+
+class NumberFormat(IntEnum):
+    """How a stepper or a thumbwheel reads and writes the number of its tag."""
+
+    SIGNED = 0
+    UNSIGNED = 1
+    OCTAL = 2
+    HEX = 3
+    BCD = 4
+    FLOATING_POINT = 5
+
+
+class ThumbwheelStyle(IntEnum):
+    """How an operator uses a thumbwheel."""
+
+    POPUP = 0  # A press opens a larger one with Enter and Cancel.
+    ENTER = 1  # The wheels turn in place, with Enter and Cancel.
+    DIRECT = 2  # Each press on a wheel writes the number.
+
+
+class WheelMark(IntEnum):
+    """The marks on the buttons of a thumbwheel."""
+
+    TRIANGLE = 0
+    PLUS_MINUS = 1
+
+
+class WheelFrame(IntEnum):
+    """The frame of a part of a thumbwheel."""
+
+    FRAME = 0
+    LINE = 1
+    NONE = 2
+
+
+@dataclass(frozen=True)
+class WheelArea:
+    """The upper or the lower buttons of a thumbwheel."""
+
+    mark_color: int | None = None
+    back_color: int | None = None
+    back_effect: int | None = None
+    frame: WheelFrame | None = None
+    frame_color: int | None = None
+
+
+@dataclass(frozen=True)
+class NumberArea:
+    """The digits of a thumbwheel."""
+
+    text_color: int | None = None
+    back_color: int | None = None
+    back_effect: int | None = None
+    font: Font | None = None
+    text_blink: bool = False
+    frame: WheelFrame | None = None
+    frame_color: int | None = None
+
+
+# How C-more reads the number of a tag of each data type.
+_FORMATS = {
+    TagDataType.SIGNED_INT_16: NumberFormat.SIGNED,
+    TagDataType.SIGNED_INT_32: NumberFormat.SIGNED,
+    TagDataType.UNSIGNED_INT_16: NumberFormat.UNSIGNED,
+    TagDataType.UNSIGNED_INT_32: NumberFormat.UNSIGNED,
+    TagDataType.BCD_INT_16: NumberFormat.BCD,
+    TagDataType.BCD_INT_32: NumberFormat.BCD,
+    TagDataType.FLOATING_PT_32: NumberFormat.FLOATING_POINT,
+}
+
+
+def _format_problem(data_type: NumberFormat | None, tag: Tag | None) -> str | None:
+    """Return why the field `data_type` does not fit *tag*, or None."""
+    fitting = _FORMATS.get(tag.data_type) if tag is not None else None
+    if tag is None or data_type is None or fitting is None or data_type == fitting:
+        return None
+    if fitting == NumberFormat.UNSIGNED and data_type in (NumberFormat.OCTAL, NumberFormat.HEX):
+        return None
+    return (
+        f"data_type is {data_type.name}. The tag {tag.tag_name!r} is of the type {tag.data_type}. "
+        f"Leave out data_type, or pass NumberFormat.{fitting.name}."
+    )
+
+
+@dataclass(frozen=True)
+class IncDecValue(StyledObject):
+    """Two buttons that add to a number and subtract from it, or one button that does one of them.
+
+    C-more adds to the number of `read_tag` and writes the sum to `write_tag`. If `read_tag` is
+    None, `write_ea9` writes `write_tag` for both. If `data_type` is None, `write_ea9` writes the
+    one that fits the tag.
+
+    With two buttons, C-more draws black triangles on light gray. Of `content`, only `back_effect`
+    and `back_blink` then have an effect.
+
+    With a `rollover` of False, C-more turns both of its rollover options off. With True, it turns
+    on only the one for a number that goes up. With None, it turns on both.
+
+    `write_ea9` refuses these:
+
+    - The two tags have different data types, or `data_type` does not fit them.
+    - An amount is not above 0, or does not fit the data type.
+    - The range is on, and it has no numbers, or they do not fit the data type.
+    - An interlock is in `extra`, because C-more drops it.
+
+    `write_ea9` refuses every `password`, because pycmore cannot set the password group yet.
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *rows(
+            ("read_tag", 0x306A, TagRef(NUMERIC)),
+            ("write_tag", 0x306B, TagRef(NUMERIC)),
+            ("object_style", 0x2674, choice(StepperStyle)),
+            ("data_type", 0x267D, choice(NumberFormat)),
+            ("operation", 0x267E, choice(StepOperation)),
+            ("add_amount", 0x567F, NUMBER),
+            ("subtract_amount", 0x5680, NUMBER),
+            ("rollover", 0x1749, ON_OFF),
+        ),
+        *content_rows(40),
+        *LABEL,
+        *RANGE,
+        *VISIBILITY,
+        *PASSWORD,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
+    REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
+    PRESSABLE: ClassVar[bool] = True
+    DRAWN: ClassVar[frozenset[str]] = frozenset({"object_style"})
+    # The tags, and what a press does to the number. A stepper does not show the number.
+    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(
+        {"read_tag", "write_tag", "data_type", "add_amount", "subtract_amount", "rollover"}
+        | {prop.path for prop in RANGE}
+    )
+
+    _: KW_ONLY
+    read_tag: str | None = None
+    write_tag: str | None = None
+    object_style: StepperStyle | None = StepperStyle.UP_DOWN
+    data_type: NumberFormat | None = None
+    operation: StepOperation | None = None
+    add_amount: float | None = 1
+    subtract_amount: float | None = 1
+    rollover: bool | None = False
+    content: Caption = field(default_factory=Caption)
+    label: Label = field(default_factory=Label)
+    range: Range = field(default_factory=Range)
+    password: bool = False
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        return {
+            "frame": theme.frame,
+            **colored("content", theme.colors(role), theme.button_font),
+        }
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        tag = project.tags.get(self.write_tag or "")
+        read = project.tags.get(self.read_tag or "")
+        if tag is not None and read is not None and tag.data_type != read.data_type:
+            yield (
+                f"read_tag is {self.read_tag!r}, a tag of the type {read.data_type}. Pass a tag of "
+                f"the type of {tag.tag_name!r}, {tag.data_type}."
+            )
+        if problem := _format_problem(self.data_type, tag):
+            yield problem
+        amounts = {"add_amount": self.add_amount, "subtract_amount": self.subtract_amount}
+        if self.add_amount == self.subtract_amount:
+            del amounts["subtract_amount"]  # One problem is enough for the same number.
+        for path, value in amounts.items():
+            if value is not None and value <= 0:
+                yield f"{path} is {shown(value)}. Pass a number above 0.{in_build('step')}"
+            elif problem := number_problem(path, value, tag, "step"):
+                yield problem
+        if self.range.enabled:
+            yield from range_problems(self.range, tag)
+
+    def fitted(self, project: ProjectContents) -> Self:
+        values: dict[str, Any] = {}
+        if self.read_tag is None and self.write_tag is not None:
+            values["read_tag"] = self.write_tag
+        tag = project.tags.get(self.write_tag or "")
+        if self.data_type is None and tag is not None:
+            values["data_type"] = _FORMATS.get(tag.data_type)
+        return with_fields(self, values)
+
+    def ignored(self) -> dict[str, str]:
+        if self.object_style != StepperStyle.UP_DOWN:
+            return {}
+        reason = "C-more draws two buttons with black triangles on light gray."
+        names = ("text", "text_color", "back_color", "font", "alignment", "text_blink")
+        return super().ignored() | {f"content.{name}": reason for name in names}
+
+    def pressed_box(self, rect: Rect) -> Box:
+        return between_sides(super().pressed_box(rect), self.shown_frame())
+
+    def draw(self, canvas: Canvas, state: str) -> None:
+        content = self.content
+        single = self.object_style != StepperStyle.UP_DOWN
+        if not single:
+            content = replace(content, text_color=0, back_color=LIGHT_GRAY)
+        lines = text_lines(content.text if single else None, content.font)
+        face = Face(lines, content, content.alignment)
+        box = draw_control(canvas, self.rect, self.shown_frame(), self.shown_label(), face)
+        if single:
+            return
+        half = box.width // 2
+        canvas.out.append(rect_element(Box(box.x + half, box.y, 1, box.height), "#808080"))
+        for x, sign in ((box.x, -1), (box.x + half, 1)):
+            button = Box(x, box.y, half, box.height)
+            canvas.out.append(_triangle(button, sign, 0, 0.3))
+
+
+def _triangle(box: Box, sign: int, color: int, part: float = 0.2) -> str:
+    """Return a triangle in the middle of *box* that points up if *sign* is -1, and down if 1.
+
+    *part* is half of its height, as a part of the smaller side of *box*.
+    """
+    size = min(box.width, box.height) * part
+    x, y = box.x + box.width / 2, box.y + box.height / 2
+    points = [(x, y + sign * size), (x - size, y - sign * size), (x + size, y - sign * size)]
+    text = " ".join(f"{px:.1f},{py:.1f}" for px, py in points)
+    return f'<polygon points="{text}" fill="{hex_color(color)}"/>'
+
+
+# The most wheels for each data type of the tag, as the editor's property list allows.
+_WHEELS = {TagDataType.UNSIGNED_INT_16: 5, TagDataType.BCD_INT_16: 4}
+
+
+_DECIMAL_WHEELS = max(_WHEELS.values())
+_FORMAT_WHEELS = {NumberFormat.OCTAL: 6, NumberFormat.HEX: 4, NumberFormat.BCD: 4}
+
+
+_WHEEL_TAGS = TagTypes(
+    frozenset(_WHEELS),
+    f"Pass a tag of the type {TagDataType.UNSIGNED_INT_16} or {TagDataType.BCD_INT_16}. For a tag "
+    "of another type, use numeric_entry.",
+)
+
+
+def _wheels_of(data_type: object) -> int:
+    """Return the most wheels for the format *data_type*, or for a decimal number."""
+    if isinstance(data_type, int) and data_type in _FORMAT_WHEELS:
+        return _FORMAT_WHEELS[NumberFormat(data_type)]
+    return _DECIMAL_WHEELS
+
+
+def _wheel_area(
+    name: str, mark: int, back: int, effect: int, frame: int, line: int
+) -> tuple[Prop, ...]:
+    return group(
+        name,
+        ("mark_color", mark, COLOR),
+        ("back_color", back, COLOR),
+        ("back_effect", effect, EFFECT),
+        ("frame", frame, choice(WheelFrame)),
+        ("frame_color", line, COLOR),
+    )
+
+
+@dataclass(frozen=True)
+class Thumbwheel(StyledObject):
+    """A number with a button above and below each digit.
+
+    An `object_style` of None is `ThumbwheelStyle.DIRECT` in C-more. If `data_type` is None,
+    `write_ea9` writes the one that fits the tag.
+
+    `write_ea9` refuses a `data_type` that does not fit the tag. It also refuses more `wheels` than
+    the editor allows. These are 5 for Unsigned_int_16 and 4 for BCD_int_16. For Unsigned_int_16 as
+    octal the most is 6, and as hex it is 4. If `wheels` is None, `write_ea9` writes the most.
+
+    With fewer wheels, C-more can show and write a number without its first digits. The help says
+    so for the digits of other objects, and no one has tested it for a thumbwheel.
+
+    `write_ea9` refuses an interlock in `extra`, because C-more drops it. It also refuses every
+    `password`, because pycmore cannot set the password group yet.
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *tag_row(_WHEEL_TAGS),
+        *rows(
+            ("object_style", 0x2674, choice(ThumbwheelStyle)),
+            ("wheels", 0x367C, Int(1, 6)),
+            ("data_type", 0x267D, choice(NumberFormat)),
+            ("back_color", 0x30DA, COLOR),
+            ("back_effect", 0x328D, EFFECT),
+            ("back_blink", 0x128E, FLAG),
+            ("mark", 0x27F3, choice(WheelMark)),
+            ("rollover", 0x1749, ON_OFF),
+        ),
+        *_wheel_area("up", 0x37F5, 0x37F6, 0x37F7, 0x27F9, 0x37FA),
+        *group(
+            "number",
+            ("text_color", 0x30D9, COLOR),
+            ("back_color", 0x3806, COLOR),
+            ("back_effect", 0x3807, EFFECT),
+            ("font", 0x312D, FONT),
+            ("text_blink", 0x128C, FLAG),
+            ("frame", 0x2803, choice(WheelFrame)),
+            ("frame_color", 0x3804, COLOR),
+        ),
+        *_wheel_area("down", 0x37FC, 0x37FD, 0x37FE, 0x2800, 0x3801),
+        *LABEL,
+        *VISIBILITY,
+        *PASSWORD,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = ("setpoint",)
+    REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
+    PRESSABLE: ClassVar[bool] = True
+    DRAWN: ClassVar[frozenset[str]] = frozenset(
+        {"object_style", "wheels", "back_color", "mark"}
+        | {f"{a}.{b}" for a in ("up", "down") for b in ("mark_color", "back_color")}
+        | {f"{a}.{b}" for a in ("up", "down", "number") for b in ("frame", "frame_color")}
+        | {"number.text_color", "number.back_color", "number.font"}
+    )
+    # What a press does to a digit, and how C-more reads the tag.
+    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({"rollover", "data_type"})
+    PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"THUMBWHEEL"})
+
+    _: KW_ONLY
+    tag: str | None = None
+    object_style: ThumbwheelStyle | None = ThumbwheelStyle.POPUP
+    wheels: int | None = None
+    data_type: NumberFormat | None = None
+    back_color: int | None = None
+    back_effect: int | None = None
+    back_blink: bool = False
+    mark: WheelMark | None = WheelMark.PLUS_MINUS
+    rollover: bool | None = True
+    up: WheelArea = field(default_factory=lambda: WheelArea(frame=WheelFrame.FRAME))
+    number: NumberArea = field(default_factory=lambda: NumberArea(frame=WheelFrame.LINE))
+    down: WheelArea = field(default_factory=lambda: WheelArea(frame=WheelFrame.FRAME))
+    label: Label = field(default_factory=Label)
+    password: bool = False
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        colors = theme.colors(role)
+        return {
+            "frame": theme.frame,
+            "back_color": theme.label.back,
+            **{f"{area}.mark_color": theme.neutral.text for area in ("up", "down")},
+            **{f"{area}.back_color": theme.neutral.back for area in ("up", "down")},
+            "number.text_color": colors.text,
+            "number.back_color": colors.back,
+            "number.frame_color": theme.label.text,
+            "number.font": theme.value_font,
+        }
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        tag = project.tags.get(self.tag or "")
+        if problem := _format_problem(self.data_type, tag):
+            yield problem
+            return
+        most = self._most_wheels(tag)
+        if tag is not None and most is not None and self.wheels is not None and self.wheels > most:
+            yield (
+                f"wheels is {self.wheels}. The tag {tag.tag_name!r} is of the type "
+                f"{tag.data_type}, and its thumbwheel has at most {most} wheels. Pass wheels of at "
+                f"most {most}.{in_build('digits')}"
+            )
+
+    def _most_wheels(self, tag: Tag | None) -> int | None:
+        """Return the most wheels for *tag* and `data_type`, or None for another type of tag."""
+        most = None if tag is None else _WHEELS.get(tag.data_type)
+        if most is None or self.data_type is None:
+            return most
+        return _FORMAT_WHEELS.get(self.data_type, most)
+
+    def fitted(self, project: ProjectContents) -> Self:
+        tag = project.tags.get(self.tag or "")
+        if tag is None:
+            return self
+        values: dict[str, Any] = {}
+        if self.data_type is None:
+            values["data_type"] = _FORMATS.get(tag.data_type)
+        if self.wheels is None:
+            values["wheels"] = self._most_wheels(tag)
+        return with_fields(self, values)
+
+    def remark(self) -> str | None:
+        if self.wheels is not None or self.data_type is not None:
+            return None
+        unsigned, bcd = TagDataType.UNSIGNED_INT_16, TagDataType.BCD_INT_16
+        return (
+            f"The picture has {_WHEELS[unsigned]} wheels, as for a tag of the type {unsigned}. For "
+            f"{bcd}, C-more shows {_WHEELS[bcd]}."
+        )
+
+    def _inside(self, canvas: Canvas, rect: Rect) -> Box:
+        """Draw the label, the frame and the background. Return the box for the wheels."""
+        back = LIGHT_GRAY if self.back_color is None else self.back_color
+        face = Face(Lines((), DEFAULT_FONT), ValueStyle(back_color=back))
+        box = draw_control(canvas, rect, self.shown_frame(), self.shown_label(), face)
+        return box.inset(3, 3, 3, 3)
+
+    def _button_height(self, box: Box) -> int:
+        """Return the height of a button above or below a digit in *box*.
+
+        In pictures of C-more, it is about a fifth of the height of the wheels. The digits have at
+        least their line height.
+        """
+        digit = Lines(("0",), self.number.font or DEFAULT_FONT).line_height
+        return max(0, min(box.height // 5, (box.height - digit) // 2))
+
+    def _enter_height(self, box: Box) -> int:
+        """Return the height of the buttons Enter and Cancel in *box*, or 0 if it has none."""
+        return min(BUTTON[1], box.height // 8) if self.object_style == ThumbwheelStyle.ENTER else 0
+
+    def _wheels_box(self, box: Box) -> Box:
+        """Return the part of *box* above the buttons Enter and Cancel."""
+        height = self._enter_height(box)
+        return box.inset(0, 0, 0, height + 8) if height else box
+
+    def pressed_box(self, rect: Rect) -> Box:
+        box = self._inside(Canvas(), rect)
+        if self.object_style == ThumbwheelStyle.POPUP:
+            return box
+        # The buttons above and below the digits. Enter and Cancel are smaller at every size.
+        return Box(box.x, box.y, box.width, 2 * self._button_height(self._wheels_box(box)))
+
+    def draw(self, canvas: Canvas, state: str) -> None:
+        box = self._inside(canvas, self.rect)
+        if height := self._enter_height(box):
+            left, top = box.x + box.width // 2 - BUTTON[0] - 5, box.bottom - height - 3
+            for x, text in ((left, "Enter"), (left + BUTTON[0] + 10, "Cancel")):
+                button = Box(x, top, BUTTON[0], height)
+                canvas.out.append(rect_element(button, hex_color(LIGHT_GRAY)))
+                canvas.out.append(stroke_element(button, "#808080"))
+                add_text(canvas, Lines((text,), Font("Arial", 8)), button, 0)
+            box = self._wheels_box(box)
+        # The preview does not know the data type of the tag, so it shows the most wheels.
+        wheels = self.wheels or _wheels_of(self.data_type)
+        width, quarter = box.width // wheels, self._button_height(box)
+        number = self.number
+        for n in range(wheels):
+            x = box.x + n * width
+            middle = Box(x, box.y + quarter, width, box.height - 2 * quarter)
+            fill = WHITE if number.back_color is None else number.back_color
+            _draw_area(canvas, middle, fill, number.frame, number.frame_color)
+            digit = Lines((str((n + 1) % 10),), number.font or DEFAULT_FONT)
+            add_text(canvas, digit, middle, number.text_color or 0)
+            for area, y, sign in ((self.up, box.y, -1), (self.down, middle.bottom, 1)):
+                button = Box(x, y, width, quarter)
+                fill = LIGHT_GRAY if area.back_color is None else area.back_color
+                _draw_area(canvas, button, fill, area.frame, area.frame_color)
+                color = area.mark_color or 0
+                if self.mark == WheelMark.PLUS_MINUS:
+                    canvas.out.extend(_plus_minus(button, sign, color))
+                else:
+                    canvas.out.append(_triangle(button, sign, color))
+
+
+def _draw_area(
+    canvas: Canvas, box: Box, fill: int, frame: WheelFrame | None, line: int | None
+) -> None:
+    """Draw a part of a wheel. A frame of None counts as `WheelFrame.FRAME`."""
+    canvas.out.append(rect_element(box, hex_color(fill)))
+    if frame == WheelFrame.LINE:
+        canvas.out.append(stroke_element(box, hex_color(line or 0)))
+    elif frame != WheelFrame.NONE:
+        canvas.out.append(stroke_element(box, shade(fill, -0.5)))
+
+
+def _plus_minus(box: Box, sign: int, color: int) -> list[str]:
+    """Return a plus in the middle of *box* if *sign* is -1, or a minus if it is 1."""
+    size = min(box.width, box.height) // 4
+    x, y = box.x + box.width // 2, box.y + box.height // 2
+    parts = [rect_element(Box(x - size, y - 1, 2 * size, 2), hex_color(color))]
+    if sign == -1:
+        parts.append(rect_element(Box(x - 1, y - size, 2, 2 * size), hex_color(color)))
+    return parts
+
+
+@adds(IncDecValue, size=(200, 120), prefix="ID")
+def stepper(
+    label: str,
+    *,
+    tag: object,
+    step: float,
+    limits: tuple[float, float] | None = None,
+    **common: Unpack[Common],
+) -> None:
+    """Add two buttons that change a number by *step*, with *label* above them.
+
+    One button adds *step* to the number, and the other one subtracts it. *limits* is the lowest and
+    the highest number that the buttons can set. No one has tested what a button does at the end of
+    the data type of the tag, so pass *limits*. The number changes again and again while the
+    operator holds the button.
+
+    A stepper does not show the number. Put a `numeric_display` of the same tag next to it::
+
+        with row():
+            stepper("Speed", tag="Speed", step=10, limits=(0, 1800))
+            numeric_display("Speed, rpm", tag="Speed")
+    """
+    call = Call("stepper", label, common)
+    call.label(label)
+    valid = limits is not None and set_limits(call, limits, {"range.enabled": True})
+    if not is_number(step) or step <= 0:
+        call.wrong("step", step, "Pass a number above 0.")
+    elif valid and limits is not None and step > limits[1] - limits[0]:
+        call.wrong("step", step, f"It is larger than the distance between limits, {shown(limits)}.")
+    else:
+        call.set("step", step, {"add_amount": step, "subtract_amount": step})
+    call.tag(tag, path="write_tag")
+    double = call.setting("object_style", StepperStyle.UP_DOWN) == StepperStyle.UP_DOWN
+    call.place("neutral", parts=(2, 1) if double else (1, 1))
+
+
+@adds(Thumbwheel, size=(200, 136), prefix="TW")
+def thumbwheel(
+    label: str,
+    *,
+    tag: object,
+    digits: int | None = None,
+    **common: Unpack[Common],
+) -> None:
+    """Add a number that the operator changes digit by digit, with *label* above it.
+
+    *tag* must be of the type Unsigned_int_16 or BCD_int_16. For another type, or for limits, use
+    `numeric_entry`. *digits* is the number of wheels. Without it, the thumbwheel has 5 for
+    Unsigned_int_16 and 4 for BCD_int_16, which are the most. Pass fewer only if the PLC keeps the
+    number that short. We assume that 4 wheels show 12345 as 2345, and that Enter then writes 2345.
+    No one has tested it.
+
+    A press opens a larger thumbwheel with Enter and Cancel. For wheels that turn in place, pass
+    ``settings={"object_style": ThumbwheelStyle.DIRECT}``. Each press then writes the number at
+    once. The buttons above and below each digit must be large enough for a finger, so the
+    thumbwheel is then larger. With `ThumbwheelStyle.ENTER`, the operator presses Enter to write.
+    C-more draws the buttons Enter and Cancel at most 60 x 30 pixels. That is too small for a gloved
+    finger.
+    """
+    call = Call("thumbwheel", label, common)
+    call.label(label)
+    if digits is not None:
+        call.set("digits", digits, {"wheels": digits})
+    call.tag(tag)
+    size, parts = None, (1, 1)
+    style = call.setting("object_style", ThumbwheelStyle.POPUP)
+    if style != ThumbwheelStyle.POPUP:
+        given = call.setting("wheels") if digits is None else digits
+        # A wrong number of wheels has its own problem.
+        fits = type(given) is int and 0 < given <= max(_FORMAT_WHEELS.values())
+        wheels = given if fits else _wheels_of(call.setting("data_type"))
+        # Each button above or below a digit has a finger's size. The rest is for the digits, the
+        # label, the frames, and the buttons Enter and Cancel.
+        height = 400 if style == ThumbwheelStyle.ENTER else 368
+        size, parts = (wheels * 64 + 48, height), (wheels, 2)
+    call.place("setpoint", size=size, parts=parts)

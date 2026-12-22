@@ -237,10 +237,20 @@ class Call:
         self._arguments: list[tuple[str, object, dict[str, Any]]] = []
         self._tag: str | None = None
 
-    def setting(self, path: str) -> object:
-        """Return the value that the caller gave *path* in `settings=`, or None."""
+    def setting(self, path: str, default: object = None) -> object:
+        """Return the value that the caller gave *path* in `settings=`, or *default*."""
         settings = self._common.get("settings")
-        return settings.get(path) if isinstance(settings, Mapping) else None
+        return settings.get(path, default) if isinstance(settings, Mapping) else default
+
+    @property
+    def given(self) -> frozenset[str]:
+        """The paths that the caller set in `settings=`."""
+        settings = self._common.get("settings")
+        return frozenset(settings) if isinstance(settings, Mapping) else frozenset()
+
+    def default(self, path: str, value: object) -> None:
+        """Set the field at *path* to *value*, unless an argument or `settings=` sets it."""
+        self._defaults[path] = value
 
     @property
     def shows_label(self) -> bool:
@@ -404,6 +414,7 @@ class Call:
             size=(width, height),
             parts=parts,
             inside=partial(_pressed, styled) if checked_inside and not self.problems else None,
+            fault=None if self.problems else partial(_fault, styled),
             pressable=self.cls.PRESSABLE,
             text=self._shown if isinstance(self._shown, str) else None,
             tag=self._tag,
@@ -524,6 +535,11 @@ def _pressed(obj: StyledObject, width: int, height: int) -> tuple[int, int]:
     """Return the size that *obj* leaves for its buttons if it is *width* x *height* pixels."""
     box = obj.pressed_box(Rect(0, 0, width, height))
     return box.width, box.height
+
+
+def _fault(obj: StyledObject, width: int, height: int) -> str | None:
+    """Return why *obj* cannot be *width* x *height* pixels, or None."""
+    return obj.size_problem(Rect(0, 0, width, height))
 
 
 def _switch(path: str, paths: Collection[str]) -> str | None:

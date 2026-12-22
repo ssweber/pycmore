@@ -12,6 +12,8 @@ To add a type:
    - `tag_types` says which tags a field accepts, if that depends on another setting.
    - `problems` checks what the type needs from the project, such as the screens.
    - `draw` replaces the preview of a control, for a shape or a picture.
+   - `pressed_box` returns what an operator can press, if that is less than the part inside the label
+     and the frame. `size_problem` checks a part that C-more draws at a fixed size.
    - `NO_LOOK`, `EXTRA_NAMES` and `REFUSED_EXTRA` describe the settings that have no field.
 
 3. Write the function, with `adds` above it. Start it with `Call`, pass each argument to `text`,
@@ -44,12 +46,16 @@ from __future__ import annotations
 
 from .._calls import KINDS
 from .._object import StyledObject
+from ._scales import *
 from .buttons import *
 from .lamps import *
+from .meters import *
 from .numbers import *
 from .screen_buttons import *
 from .selectors import *
 from .shapes import *
+from .sliders import *
+from .steppers import *
 from .texts import *
 
 CLASSES: dict[str, type[StyledObject]] = {

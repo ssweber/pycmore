@@ -130,9 +130,14 @@ WORDS = {
     "decimals": Word({int: (1, 2)}, ("1", -1)),
     "suffix": Word({str: ("rpm", "bar")}, (5, "x" * 9)),
     "step": Word({float: (1, 5)}, ("a", 0)),
-    # Parts of `limits`, each with a role.
+    # Parts of `limits` for each role, one or several.
     "zones": Word(
-        {Mapping[str, tuple[float, float]]: ({"warning": (80, 100)}, {"fault": (90, 100)})},
+        {
+            Mapping[str, tuple[float, float] | tuple[tuple[float, float], ...]]: (
+                {"warning": (80, 100)},
+                {"warning": ((0, 10), (80, 100))},
+            )
+        },
         (5, {"no such role": (0, 1)}),
     ),
     # What a press writes to each of several tags.
