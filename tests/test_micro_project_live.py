@@ -31,7 +31,7 @@ import cmore_runner as cr  # noqa: E402
 
 from pycmore.ea9 import micro  # noqa: E402
 from pycmore.ea9._container import MICRO  # noqa: E402
-from pycmore.ea9._fonts import Font  # noqa: E402
+from pycmore.ea9._fonts import Font, _read_list  # noqa: E402
 from pycmore.ea9._records import parse_project  # noqa: E402
 from pycmore.ea9._rect import Rect  # noqa: E402
 from pycmore.ea9.micro import write_micro  # noqa: E402
@@ -82,6 +82,21 @@ def test_ea1_pgm_draws_the_screen(tmp_path: Path, screen: Screen) -> None:
         (tmp_path / f"expected{number}.txt").write_text(lines + "\n", encoding="utf-8")
         _saved(tmp_path, project, f"out{number}")
         assert list((tmp_path / f"out{number}" / "record").glob("*.png"))
+
+
+def test_ea1_pgm_draws_and_keeps_each_font(tmp_path: Path) -> None:
+    for number, page in enumerate(candidates.font_pages(), 1):
+        project = tmp_path / f"page{number}.mgp"
+        write_micro(project, [page], [], click="serial")
+        lines = "\n".join(candidates.expected(page))
+        (tmp_path / f"expected{number}.txt").write_text(lines + "\n", encoding="utf-8")
+        saved = _saved(tmp_path, project, f"out{number}")
+        written, kept = (
+            [(font.name, font.charset, font.size, font.flags) for font in _read_list(section)[0]]
+            for file in (project.read_bytes(), saved)
+            if (section := parse_project(file, MICRO).sections[0]) is not None
+        )
+        assert set(written) <= set(kept)
 
 
 def test_an_import_brings_the_screens_and_tags(tmp_path: Path) -> None:

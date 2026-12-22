@@ -28,7 +28,14 @@ Every function that adds an object also accepts ``visible=``, ``name=`` and ``se
 
 ``visible=`` says when the object shows: while the bit of a Discrete tag is on, or while a
 condition of `when` is true. ``settings=`` sets a field of the object's dataclass that no
-argument decides, by its path. The dataclasses are in `pycmore.ea9.kinds`.
+argument decides, by its path. The dataclasses are in `pycmore.ea9.kinds`. A font is such a field,
+and its path ends in ``font``. `FontName` lists the fonts of each kind of panel::
+
+    text("Line 3", height=40, settings={"content.font": Font(FontName.VERDANA, 24)})
+
+To change a font on every screen, change the theme::
+
+    panel(PANEL_7IN, replace(PLANT_LIGHT, label_font=Font(FontName.VERDANA, 11)))
 
 A text or a label that lies on a `group`, a `box` or a `circle` gets the color of that area. It must
 lie on it with its whole object.
@@ -48,8 +55,9 @@ problem, with the line of your code.
 
 The panel `PANEL_EA3_4IN` is the EA3-T4CL, a C-more Micro in landscape. Write its screens with
 `pycmore.ea9.micro.write_micro`. The code of a screen is the same as for the other panels. A type, a
-setting or a value that C-more Micro does not have is a problem of the screen. So is an object that
-lies over a control or a text, also with ``on_top=True``. A screen needs a title of 1 to 32 characters.
+setting, a value or a font that C-more Micro does not have is a problem of the screen. So is an object
+that lies over a control or a text, also with ``on_top=True``. A screen needs a title of 1 to 32
+characters.
 
 On a C-more Micro, pycmore refuses a filled shape behind other objects. So `group` draws only a frame there,
 and the texts and labels in it have the colors of the page. To place a `box` behind objects, remove its
@@ -61,7 +69,7 @@ fill::
 from __future__ import annotations
 
 import re
-from dataclasses import replace
+from dataclasses import fields, replace
 from typing import Any
 
 from . import _layout
@@ -76,6 +84,7 @@ from ._calls import (
     wrong,
 )
 from ._draw import text_lines
+from ._fonts import Font, FontName, panel_fonts
 from ._layout import (
     PANEL_4IN,
     PANEL_7IN,
@@ -108,6 +117,8 @@ __all__ = [
     "PLANT_LIGHT",
     "PLANT_LIGHT_PLAIN_BUTTONS",
     "ButtonAction",
+    "Font",
+    "FontName",
     "LayoutError",
     "PanelSize",
     "Theme",
@@ -164,12 +175,21 @@ def panel(
     area below the title bar.
 
     Raises:
-        LayoutError: a value is not allowed.
+        LayoutError: a value is not allowed, or the panel does not have a font of *theme*.
     """
+    source = _layout._source(1, "panel")
     if not isinstance(theme, Theme):
-        source = _layout._source(1, "panel")
         raise LayoutError([f"panel() at {source} has theme={shown(theme)}. Pass a Theme."])
-    return _Panel(_layout.panel(size, gap=gap, padding=padding, context=theme, depth=2))
+    block = _layout.panel(size, gap=gap, padding=padding, context=theme, depth=2)
+    problems = [
+        f"panel() at {source}: {item.name} of the theme is not valid. {problem}"
+        for item in fields(theme)
+        if isinstance(font := getattr(theme, item.name), Font)
+        and (problem := panel_fonts(size.micro).missing(font))
+    ]
+    if problems:
+        raise LayoutError(problems)
+    return _Panel(block)
 
 
 def _static(name: str, value: str, role: str, theme: Theme, width: int, height: int) -> StaticText:

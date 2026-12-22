@@ -698,7 +698,7 @@ def test_a_group_of_the_wrong_class_is_refused() -> None:
             NumericEntry("N", RECT, notification=Notification(tag="missing")),
             "NumericEntry 'N': notification.tag",
         ),
-        (StaticText("T", RECT, content=Caption(font=Font("Other", 9))), "T': content.font"),
+        (StaticText("T", RECT, content=Caption(font=Font("Verdana", 9))), "T': content.font"),
         (PushButton("PB", RECT, extra=(Property(0x3065, 1),)), "Set the field tag"),
     ],
 )
@@ -760,7 +760,7 @@ def test_add_fonts_appends_only_the_fonts_that_the_list_does_not_have() -> None:
         (4, "Arial", 0, 16, 0),
         (7, "Ms", 128, 9, 0),
         (8, "Arial", 0, 20, 1),
-        (9, "Arial", 0, 11, 0x10),
+        (9, "Arial", 0, 11, 0),
     )
     assert add_fonts(result, wanted) == (result, numbers)
 

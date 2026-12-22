@@ -170,6 +170,9 @@ C-more after the import.
 - A project has at most 2046 tags in use.
 - A screen has at most 255 texts and shapes, and at most 64 objects of the other types.
 - Each object lies inside 480 x 272 pixels.
+- A font is Arial or one that C-more Micro 4.51 ships: the 13 KOYO fonts and the 8 DSEG fonts.
+  C-more Micro does not ship Arial, but most computers have it. `Font` accepts one size for a KOYO
+  font, the one that draws it with the pixels in its name.
 
 It does not check the 32 KB of tag memory. The help asks for capital letters in a tag name, but EA1-PGM
 keeps small letters, so pycmore accepts them.
@@ -189,6 +192,11 @@ list on December 22, 2026.
 - `fractional_digits` is the number of decimals. With 6 digits and 2 decimals, the picture shows 1234.51.
 - The saved file has the comparison and the value of each condition as pycmore wrote them. EA1-PGM leaves
   out "equal" and the value 1, which are the defaults. No picture shows a condition.
+- EA1-PGM draws the 22 fonts that `write_micro` accepts, and keeps their names, sizes and flags in the
+  saved file. Each KOYO font has the pixels in its name.
+- It draws Arial with about 4/3 pixels for each point, which is more than C-more 9.03. The layout
+  calculates with the size of C-more 9.03. So on a C-more Micro, a text in Arial is wider than the layout
+  expects: about 13 percent at 11 points, the size of the labels, and 3 percent at 22.
 - The picture shows a button and a lamp as they are while the bit is on.
 - EA1-PGM turns a line around its middle.
 - EA1-PGM calculates the edges of the area inside the frame, 0x3772 to 0x3775. pycmore does not write them.

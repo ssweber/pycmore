@@ -15,7 +15,7 @@ import pytest
 from pycmore.ea9 import build, themes
 from pycmore.ea9._draw import Lines
 from pycmore.ea9._draw import clean as _clean
-from pycmore.ea9._fonts import Font
+from pycmore.ea9._fonts import Font, stored_font
 from pycmore.ea9._layout import PANEL_7IN, PanelSize
 from pycmore.ea9._palette import PALETTE
 from pycmore.ea9._records import ObjectRecord, Property
@@ -272,7 +272,23 @@ def test_font_name_and_style():
     item = next(draw(lamp(off=Caption(text="x", font=font))).iter(f"{NS}text"))
     assert item.get("font-family", "").startswith("'Courier New', ")
     assert (item.get("font-weight"), item.get("font-style")) == ("bold", "italic")
-    assert item.get("textLength") is None
+
+
+@pytest.mark.parametrize(
+    ("font", "length"),
+    [
+        (Font("Arial", 12), "7.5"),
+        (Font("Courier New", 12), "9.6"),
+        (Font("KOYO32x16LO", 12), "32"),
+        (Font("Georgia", 12), None),
+        # pycmore does not know the widths of these.
+        (stored_font("Calibri", 12), None),
+        (stored_font("Webdings", 12), None),
+    ],
+)
+def test_a_line_has_a_length_if_each_width_is_known(font: Font, length: str | None):
+    item = next(draw(lamp(off=Caption(text="x", font=font))).iter(f"{NS}text"))
+    assert item.get("textLength") == length
 
 
 @pytest.mark.parametrize(
@@ -754,7 +770,7 @@ def test_texts_and_names_with_many_characters_give_well_formed_xml():
         # can have them.
         whole = "".join(c for c in text if not character_problem(c)) or "x"
         objects.append(lamp(off=Caption(text=whole[:40]), description=whole))
-        content = Caption(text=whole, font=Font(whole, 9))
+        content = Caption(text=whole, font=stored_font(whole, 9))
         objects.append(StaticText(whole[:40], RECT, content=content))
         record = ObjectRecord("Meter", (0, 0, 9, 9), (Property(0x61F6, text),))
         objects.append(RawObject(record))
@@ -764,7 +780,7 @@ def test_texts_and_names_with_many_characters_give_well_formed_xml():
 def test_text_cannot_become_markup():
     text = "</text><script>\"x\" & 'y'</script>]]>"
     root = draw(
-        IndicatorLight(text[:40], RECT, off=Caption(text=text, font=Font(text, 9))),
+        IndicatorLight(text[:40], RECT, off=Caption(text=text, font=stored_font(text, 9))),
         NumericEntry("N", RECT, prefix="<a>&", suffix='"/>'),
     )
     assert {item.tag for item in root.iter()} <= {

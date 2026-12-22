@@ -1,0 +1,508 @@
+"""Check which fonts a caller can name on each kind of panel, and what pycmore writes for them."""
+
+from __future__ import annotations
+
+import copy
+import re
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from pycmore.ea9 import build
+from pycmore.ea9._calls import KINDS, _switch
+from pycmore.ea9._container import MICRO, parse_container
+from pycmore.ea9._convert import screen_from_record, screen_to_record
+from pycmore.ea9._draw import Lines, between_sides
+from pycmore.ea9._fonts import (
+    EA9_FONTS,
+    MICRO_FONTS,
+    Font,
+    FontName,
+    PanelFonts,
+    _font_map,
+    _read_list,
+    add_fonts,
+    cell,
+    stored_font,
+)
+from pycmore.ea9._layout import PanelSize
+from pycmore.ea9._micro import TYPES
+from pycmore.ea9._object import Caption, ProjectContents, get_field
+from pycmore.ea9._records import parse_screen
+from pycmore.ea9._rect import Rect
+from pycmore.ea9._schema import FontRef
+from pycmore.ea9.build import (
+    PANEL_7IN,
+    PANEL_EA3_4IN,
+    PLANT_LIGHT,
+    LayoutError,
+    group,
+    panel,
+    row,
+    screen,
+    text,
+)
+from pycmore.ea9.kinds.strings import DynamicText
+from pycmore.ea9.kinds.texts import StaticText
+from pycmore.ea9.micro import write_micro
+from pycmore.ea9.objects import Screen
+from pycmore.ea9.project import _base, _font_problems, write_ea9
+from pycmore.tags import Tag, TagDataType
+from tests.micro_candidates import KOYO_SIZES
+from tests.test_ea9_feel import SHORTEST, _good
+
+PROGRAMS = Path(r"C:\Program Files (x86)\AutomationDirect")
+EA9_NAMES = (
+    "Arial, Arial Black, Comic Sans MS, Courier New, Georgia, Impact, Kino MT, Tahoma, "
+    "Times New Roman, Trebuchet MS, Verdana"
+)
+MICRO_NAMES = (
+    "Arial, KOYO4x6LO, KOYO6x6LO, KOYO6x6LOB, KOYO6x8LO, KOYO8x16LO, KOYO8x32LO, KOYO8x64LO, "
+    "KOYO16x16LO, KOYO16x32LO, KOYO16x64LO, KOYO32x16LO, KOYO32x32LO, KOYO32x64LO, DSEG7 Classic, "
+    "DSEG7 Classic Mini, DSEG7 Modern, DSEG7 Modern Mini, DSEG14 Classic, DSEG14 Classic Mini, "
+    "DSEG14 Modern, DSEG14 Modern Mini"
+)
+ON_EA9 = f"is not a font of C-more EA9 or CM5. Use one of these: {EA9_NAMES}."
+ON_MICRO = f"is not a font of C-more Micro. Use one of these: {MICRO_NAMES}."
+CHOICE = (
+    f"For C-more EA9 or CM5, use one of these: {EA9_NAMES}. "
+    f"For C-more Micro, use one of these: {MICRO_NAMES}."
+)
+CALIBRI = stored_font("Calibri", 16)
+SEGMENTS = Font(FontName.DSEG7_CLASSIC, 20)
+VERDANA = Font(FontName.VERDANA, 11)
+
+
+def _size(name: str) -> int:
+    """Return a size that the font *name* can have."""
+    pixels = cell(name)
+    return 16 if pixels is None else KOYO_SIZES[pixels[1]]
+
+
+def _first_section() -> bytes:
+    section = _base().sections[0]
+    assert section is not None
+    return section
+
+
+def _note(font: Font) -> StaticText:
+    return StaticText("Note", Rect(10, 20, 200, 90), content=Caption(text="Hello", font=font))
+
+
+# What a caller can name
+
+
+@pytest.mark.parametrize("name", FontName)
+def test_a_font_name_and_its_text_are_the_same_font(name: FontName) -> None:
+    font = Font(name, _size(name))
+    assert font == Font(name.value, _size(name))
+    assert repr(font) == repr(Font(name.value, _size(name)))
+    assert type(font.name) is str
+
+
+@pytest.mark.parametrize("name", FontName)
+@pytest.mark.parametrize("bold", [False, True])
+@pytest.mark.parametrize("italic", [False, True])
+def test_every_font_can_have_every_style(name: str, bold: bool, italic: bool) -> None:
+    font = Font(name, _size(name), bold, italic)
+    assert (font.bold, font.italic) == (bold, italic)
+
+
+@pytest.mark.parametrize(
+    ("make", "message"),
+    [
+        (lambda: Font("Calibri", 16), f"'Calibri' is not a font of C-more. {CHOICE}"),
+        (lambda: Font("Arial Narrow", 16), f"'Arial Narrow' is not a font of C-more. {CHOICE}"),
+        (
+            lambda: Font("Veranda", 16),
+            f"'Veranda' is not a font of C-more. Did you mean 'Verdana'? {CHOICE}",
+        ),
+        (
+            lambda: Font("courier new ", 16),
+            f"'courier new ' is not a font of C-more. Did you mean 'Courier New'? {CHOICE}",
+        ),
+        (
+            lambda: Font("KOYO6x8", 6),
+            f"'KOYO6x8' is not a font of C-more. Did you mean 'KOYO6x8LO'? {CHOICE}",
+        ),
+        (
+            lambda: Font("Arial Bold", 16),
+            "'Arial Bold' is a style of Arial. Write Font(\"Arial\", 16, bold=True).",
+        ),
+        (
+            lambda: Font("times new roman bold italic", 9),
+            "'times new roman bold italic' is a style of Times New Roman. "
+            'Write Font("Times New Roman", 9, bold=True, italic=True).',
+        ),
+        (
+            lambda: Font("Tahoma Italic", 9, bold=True),
+            "'Tahoma Italic' is a style of Tahoma. "
+            'Write Font("Tahoma", 9, bold=True, italic=True).',
+        ),
+        (
+            lambda: Font("Arial Regular", 16),
+            "'Arial Regular' is a style of Arial. Write Font(\"Arial\", 16).",
+        ),
+        (lambda: replace(CALIBRI, size=9), f"'Calibri' is not a font of C-more. {CHOICE}"),
+        *(
+            (
+                lambda name=name: Font(name, 16),
+                f"pycmore cannot write the font {name!r}. {CHOICE}",
+            )
+            for name in EA9_FONTS.other
+        ),
+        (lambda: Font("Arial", 501), "The size of a font is 501. It must be 1 to 500."),
+        (
+            lambda: Font("KOYO8x16LO", 16),
+            "The size of KOYO8x16LO is 16. Pass 12. This font has no other size, because each "
+            "character has 8 x 16 pixels.",
+        ),
+    ],
+)
+def test_a_font_that_no_panel_has_is_refused(make: Any, message: str) -> None:
+    with pytest.raises(ValueError) as caught:
+        make()
+    assert str(caught.value) == message
+
+
+# What each panel has
+
+PANELS = [
+    pytest.param(PANEL_7IN, VERDANA, SEGMENTS, ON_EA9, id="EA9 or CM5"),
+    pytest.param(PANEL_EA3_4IN, SEGMENTS, VERDANA, ON_MICRO, id="Micro"),
+]
+
+
+def _paths(function: str) -> list[str]:
+    """Return the path of each font of the object that *function* adds."""
+    return [p.path for p in KINDS[function].cls.SETTINGS if isinstance(p.rule, FontRef)]
+
+
+def _add(size: PanelSize, function: str, form: int, settings: dict[str, object]) -> Any:
+    """Return the object of a screen that only *function* fills."""
+    arguments = _good(function, form)
+    first = [arguments.pop(name) for name in ("text", "label", "file") if name in arguments]
+    with panel(size) as hmi, screen(1, "Test", title_bar=False), row():
+        KINDS[function].function(*first, **arguments, settings=settings)
+    return hmi.screens[0].objects[-1]
+
+
+@pytest.mark.parametrize(("size", "good", "bad", "problem"), PANELS)
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
+def test_each_object_names_a_font_in_the_same_way(
+    function: str, form: int, size: PanelSize, good: Font, bad: Font, problem: str
+) -> None:
+    cls = KINDS[function].cls
+    if size.micro and cls.__name__ not in TYPES:
+        pytest.skip(f"C-more Micro has no {cls.__name__}.")
+    rules = {prop.path: prop.rule for prop in cls.SETTINGS}
+    accepted = set()
+    for path in _paths(function):
+        with pytest.raises(LayoutError) as caught:
+            _add(size, function, form, {path: bad})
+        (line,) = caught.value.problems
+        assert f": {function} " in line and "test_ea9_fonts.py" in line
+        assert line.endswith(f"settings['{path}'] is not valid. {bad.name!r} {problem}")
+
+        settings: dict[str, object] = {}
+        switch = _switch(path, rules)
+        if switch is not None and not (path == "label.font" and "label" in _good(function, form)):
+            settings[switch] = True
+        for font in (good, Font("Arial", 11)):
+            try:
+                obj = _add(size, function, form, settings | {path: font})
+            except LayoutError as error:
+                # Some objects show no text at first, such as a stepper with two buttons.
+                assert all("has no effect" in line for line in error.problems)
+            else:
+                assert get_field(obj, path) == font
+                accepted.add(path)
+    assert accepted or not _paths(function)
+
+
+@pytest.mark.parametrize(("size", "good", "bad", "problem"), PANELS)
+def test_a_theme_can_have_only_the_fonts_of_the_panel(
+    size: PanelSize, good: Font, bad: Font, problem: str
+) -> None:
+    with panel(size, replace(PLANT_LIGHT, title_font=good)) as hmi, screen(1, "Test"):
+        text("A")
+    (bar,) = (obj for obj in hmi.screens[0].objects if obj.name == "ST_Title")
+    assert isinstance(bar, StaticText)
+    assert bar.content.font == good
+
+    with pytest.raises(LayoutError) as caught:
+        panel(size, replace(PLANT_LIGHT, title_font=bad, note_font=bad))
+    lines = caught.value.problems
+    assert [re.sub(r"at \S+:\d+", "at HERE", line) for line in lines] == [
+        f"panel() at HERE: {name} of the theme is not valid. {bad.name!r} {problem}"
+        for name in ("title_font", "note_font")
+    ]
+
+
+# What pycmore writes
+
+
+def test_a_font_that_pycmore_adds_has_only_the_flags_of_its_styles() -> None:
+    styles = [(False, False), (True, False), (False, True), (True, True)]
+    section, _ = add_fonts(_first_section(), [Font("Verdana", 16, *style) for style in styles])
+    assert [entry.flags for entry in _read_list(section)[0]] == [0, 1, 2, 3]
+
+
+def test_a_font_that_no_panel_has_is_read_and_written_back() -> None:
+    section, numbers = add_fonts(_first_section(), [CALIBRI])
+    assert _font_map(_read_list(section)[0]) == {CALIBRI: 0}
+    assert add_fonts(section, [CALIBRI]) == (section, numbers)
+
+    template = parse_screen(_base().screens[0])
+    record = screen_to_record(Screen(1, "", (_note(CALIBRI),)), fonts=numbers, template=template)
+    read = screen_from_record(record, fonts=numbers)
+    (note,) = read.objects
+    assert isinstance(note, StaticText)
+    assert note.content.font == CALIBRI == copy.deepcopy(note).content.font
+    assert screen_to_record(read, fonts=numbers) == record
+
+
+@pytest.mark.parametrize("font", [CALIBRI, SEGMENTS])
+def test_a_new_ea9_project_has_only_its_own_fonts(tmp_path: Path, font: Font) -> None:
+    message = (
+        f"Screen 1 'Pumps', StaticText 'Note': content.font is not valid. {font.name!r} {ON_EA9}"
+    )
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        write_ea9(tmp_path / "p.eap9", [Screen(1, "Pumps", (_note(font),))], [])
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("font", [CALIBRI, VERDANA])
+def test_a_new_micro_project_has_only_its_own_fonts(tmp_path: Path, font: Font) -> None:
+    message = (
+        f"Screen 1 'Pumps', StaticText 'Note': content.font is not valid. {font.name!r} {ON_MICRO}"
+    )
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        write_micro(tmp_path / "p.mgp", [Screen(1, "Pumps", (_note(font),))], [], click="serial")
+    assert not list(tmp_path.iterdir())
+
+
+def test_a_new_project_can_have_a_c_more_font_that_only_a_file_can_name(tmp_path: Path) -> None:
+    classic = stored_font("Classic", 1)
+    write_ea9(tmp_path / "p.eap9", [Screen(1, "", (_note(classic),))], [])
+    section = parse_container((tmp_path / "p.eap9").read_bytes()).sections[0]
+    assert section is not None
+    assert _font_map(_read_list(section)[0]) == {classic: 0}
+
+
+@pytest.mark.parametrize("name", MICRO_FONTS.text)
+def test_a_micro_project_has_the_font_that_the_caller_named(tmp_path: Path, name: str) -> None:
+    font = Font(name, _size(name))
+    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Test", title_bar=False):
+        text("12.5", height=80, settings={"content.font": font})
+    write_micro(tmp_path / "p.mgp", hmi.screens, [], click="serial")
+    section = parse_container((tmp_path / "p.mgp").read_bytes(), MICRO).sections[0]
+    assert section is not None
+    (entry,) = _read_list(section)[0]
+    assert (entry.name, entry.charset, entry.size, entry.flags) == (name, 0, _size(name), 0)
+
+
+def test_a_problem_names_the_fonts_of_the_panel() -> None:
+    fonts = PanelFonts("C-more Test", ("Arial", "DSEG7 Classic"))
+    objects = (_note(Font("Arial", 9)), replace(_note(VERDANA), name="Other"))
+    (problem,) = _font_problems([Screen(1, "", objects)], fonts)
+    assert problem == (
+        "Screen 1 '', StaticText 'Other': content.font is not valid. "
+        "'Verdana' is not a font of C-more Test. Use one of these: Arial, DSEG7 Classic."
+    )
+    assert fonts.missing(SEGMENTS) is None
+
+
+# How wide a text is
+
+
+@pytest.mark.parametrize(
+    ("font", "line", "width"),
+    [
+        # The factor of each family. At 15 points, Arial and Verdana have 19 pixels, and the others 20.
+        (Font("Arial", 15), "8888", 4 * 0.556 * 19),
+        (Font("Verdana", 15), "8888", 4 * 0.556 * 1.14 * 19),
+        (Font("Verdana", 15, bold=True), "8888", 4 * 0.556 * 1.28 * 19),
+        (Font("Verdana", 15), "MM", 2 * 0.833 * 1.11 * 19),
+        (Font("Kino MT", 15), "MM", 2 * 0.833 * 0.74 * 20),
+        # Fonts with characters of the same width.
+        (Font("Courier New", 15), "iiMM", 4 * 12),
+        (Font("DSEG7 Classic", 15), "12.5", 3 * 0.816 * 20),
+        (Font("KOYO6x8LO", 6), "iiMM", 4 * 6),
+        (Font("KOYO32x16LO", 12), "iiMM", 4 * 32),
+        (Font("KOYO32x16LO", 12), "25 \xb0C", 5 * 32),
+        (Font("KOYO8x64LO", 48), "\xb5\xb0\xe9", 3 * 8),
+        # In the three smallest fonts, the space and the signs have 3 pixels, and the letters with
+        # accents have 6.
+        (Font("KOYO4x6LO", 5), "25 \xb0C", 3 * 4 + 2 * 3),
+        (Font("KOYO6x6LOB", 5), "\xb5\xe9", 3 + 6),
+        # A font that pycmore does not know counts as Arial.
+        (CALIBRI, "8888", 4 * 0.556 * 20),
+    ],
+)
+def test_the_width_of_a_text_depends_on_its_font(font: Font, line: str, width: float) -> None:
+    assert Lines((line,), font).width(line)[0] == pytest.approx(width)
+
+
+# The width in pixels of the ink of each text in pictures of C-more 9.03, at 12 points: regular and bold.
+TEXTS = ("Pump 1 Running", "Tank Level", "EMERGENCY STOP", "12345.67")
+DRAWN = {
+    "Arial": ((110, 72, 140, 60), (118, 77, 140, 61)),
+    "Arial Black": ((140, 95, 165, 78), (141, 96, 165, 79)),
+    "Comic Sans MS": ((110, 78, 144, 68), (118, 81, 148, 74)),
+    "Courier New": ((131, 93, 133, 73), (133, 94, 134, 74)),
+    "Georgia": ((117, 77, 144, 62), (136, 89, 162, 71)),
+    "Impact": ((102, 67, 108, 58), (103, 68, 109, 58)),
+    "Kino MT": ((82, 57, 101, 46), (82, 58, 101, 47)),
+    "Tahoma": ((114, 75, 131, 64), (130, 85, 146, 74)),
+    "Times New Roman": ((105, 71, 138, 56), (110, 73, 144, 55)),
+    "Trebuchet MS": ((113, 77, 126, 63), (120, 81, 132, 69)),
+    "Verdana": ((122, 80, 138, 69), (136, 89, 151, 77)),
+}
+
+
+@pytest.mark.parametrize("name", EA9_FONTS.text)
+@pytest.mark.parametrize("bold", [False, True])
+def test_a_text_is_not_much_wider_than_the_estimate(name: str, bold: bool) -> None:
+    font = Font(name, 12, bold)
+    for text_, drawn in zip(TEXTS, DRAWN[name][bold], strict=True):
+        ratio = Lines((text_,), font).width(text_)[0] / drawn
+        # Kino MT has a 0 that is much wider than the digits of this number.
+        highest = 1.53 if (name, text_) == ("Kino MT", "12345.67") else 1.26
+        assert 0.98 <= ratio < highest, text_
+
+
+# The same at 14 points. Each text is the name of the font, and in the second column also " bold".
+DRAWN_14 = {
+    "Arial": (32, 78),
+    "Verdana": (69, 124),
+    "Georgia": (62, 118),
+    "Courier New": (111, 173),
+    "Comic Sans MS": (126, 176),
+    "Impact": (51, 88),
+    "Tahoma": (63, 115),
+}
+
+
+@pytest.mark.parametrize("name", DRAWN_14)
+def test_the_estimate_is_near_the_picture_at_another_size(name: str) -> None:
+    for line, bold in ((name, False), (f"{name} bold", True)):
+        ratio = Lines((line,), Font(name, 14, bold)).width(line)[0] / DRAWN_14[name][bold]
+        # The factor is an average, and the letters of the word Impact are wider in Impact.
+        assert (0.94 if name == "Impact" else 0.99) < ratio < 1.08, line
+
+
+# The width in pixels that C-more 9.03 gives the 26 capitals at 12 points: regular, bold, italic and bold
+# italic. It is their width in the font file for the size that the pictures show. If a family has no file
+# for its italics, their widths are those of the upright styles.
+CAPITALS = {
+    "Arial": (264, 270, 265, 281),
+    "Arial Black": (321, 323, 321, 323),
+    "Comic Sans MS": (290, 292, 290, 292),
+    "Courier New": (249, 249, 248, 249),
+    "Georgia": (282, 320, 281, 320),
+    "Impact": (212, 214, 212, 214),
+    "Kino MT": (196, 198, 196, 198),
+    "Tahoma": (253, 287, 253, 287),
+    "Times New Roman": (270, 278, 257, 272),
+    "Trebuchet MS": (245, 257, 245, 264),
+    "Verdana": (268, 298, 268, 299),
+}
+
+
+@pytest.mark.parametrize("name", EA9_FONTS.text)
+@pytest.mark.parametrize("bold", [False, True])
+@pytest.mark.parametrize("italic", [False, True])
+@pytest.mark.parametrize("width", [200, 360, 700])
+def test_a_text_display_accepts_only_what_fits_in_its_font(
+    name: str, bold: bool, italic: bool, width: int
+) -> None:
+    font = Font(name, 12, bold, italic)
+    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+        settings = {"value.font": font}
+        build.text_display("Recipe", tag="Name", width=width, height=50, settings=settings)
+    obj = hmi.screens[0].objects[-1]
+    assert isinstance(obj, DynamicText)
+    accepted, _, lines = obj.room()
+    assert lines == 1
+    for count in (accepted, accepted + 1):
+        tags = {"Name": Tag("Name", TagDataType.ASCII_STRING, data_count=count)}
+        assert len(list(obj.problems(ProjectContents(tags, {1})))) == count - accepted
+
+    space = between_sides(obj.pressed_box(obj.rect), obj.shown_frame()).width
+    fitting = space / (CAPITALS[name][bold + 2 * italic] / 26)
+    # A picture gives a width in whole pixels, so the sizes in CAPITALS can be 0.5 percent too large.
+    assert 0.76 * fitting <= accepted <= 1.005 * fitting
+
+
+@pytest.mark.parametrize(
+    ("font", "height"),
+    [
+        (Font("Arial", 16), 23),
+        (Font("Comic Sans MS", 16), 29),
+        (Font("DSEG7 Classic", 16), 23),
+        (Font("KOYO8x32LO", 24), 32),
+    ],
+)
+def test_the_height_of_a_line_depends_on_its_font(font: Font, height: int) -> None:
+    assert Lines(("A",), font).line_height == height
+
+
+def test_a_group_has_room_for_a_label_in_a_wide_font() -> None:
+    widths = []
+    for name in ("Kino MT", "Arial", "Verdana"):
+        theme = replace(PLANT_LIGHT, button_font=Font(name, 16, bold=True))
+        with panel(PANEL_7IN, theme) as hmi, screen(1, "Test", title_bar=False), row():
+            with group("Conveyor motor overload"):
+                build.lamp("On", tag="A", width=40)
+        title = hmi.screens[0].objects[2]
+        assert isinstance(title, StaticText) and title.content.text == "Conveyor motor overload"
+        widths.append(title.rect.width)
+    assert widths == sorted(set(widths))
+
+
+# The installed programs. These tests start none of them.
+
+
+def _fonts_of(program: str, section: str) -> dict[str, str]:
+    """Return the entries of *section* in the `EA_.ini` of *program*."""
+    path = PROGRAMS / program / "EA_.ini"
+    if not path.is_file():
+        pytest.skip(f"There is no {path}.")
+    entries: dict[str, str] = {}
+    inside = False
+    for line in path.read_text("latin-1").splitlines():
+        if line.startswith("["):
+            inside = line.strip() == f"[{section}]"
+        elif inside and "=" in line and not line.startswith(";"):
+            key, value = line.split("=", 1)
+            entries[key.strip()] = value.strip()
+    assert entries, f"{path} has no fonts in [{section}]."
+    return entries
+
+
+@pytest.mark.parametrize("program", ["C-more_EA9_V6", "C-more HMI Ver9.03"])
+@pytest.mark.parametrize("name", EA9_FONTS.text)
+def test_the_editor_offers_the_font_and_has_its_file(program: str, name: str) -> None:
+    assert name in _fonts_of(program, "Font English").values()
+    file = _fonts_of(program, "Panel Font")[name]
+    assert (PROGRAMS / program / "Font" / file).is_file()
+
+
+@pytest.mark.parametrize("program", ["C-more_EA9_V6", "C-more HMI Ver9.03"])
+def test_pycmore_knows_every_font_of_the_editor(program: str) -> None:
+    names = {re.sub("( Bold)?( Italic)?$", "", name) for name in _fonts_of(program, "Panel Font")}
+    assert names == {*EA9_FONTS.text, *EA9_FONTS.other}
+
+
+def test_pycmore_knows_every_font_of_c_more_micro() -> None:
+    koyo = _fonts_of("C-more micro", "Panel Font")
+    # The list has the names of the DSEG files, such as `DSEG7ClassicMini-Regular`.
+    segments = {k: v for k, v in _fonts_of("C-more micro", "Tool Font").items() if "DSEG" in k}
+    names = {name: f"{name.replace(' ', '')}-Regular" for name in MICRO_FONTS.text if " " in name}
+    assert set(MICRO_FONTS.text) == {"Arial", *koyo, *names}
+    assert set(names.values()) == set(segments)
+    for file in (*koyo.values(), *segments.values()):
+        assert (PROGRAMS / "C-more micro" / "Font" / file).is_file()

@@ -16,6 +16,7 @@ from typing import Any, TypedDict, TypeVar
 
 from . import _layout
 from ._draw import label_growth
+from ._fonts import Font, panel_fonts
 from ._micro import BEHIND, may_lie_behind, missing, only_fill_hides, refusals
 from ._object import StyledObject, get_field, reason_for, with_fields
 from ._rect import Rect
@@ -515,6 +516,9 @@ class Call:
                 unset = value is None and rule.unset is None
                 if not unset and (problem := rule.check(value)):
                     self.problems.append(_refused(where, settings[path], problem))
+                elif isinstance(value, Font):
+                    if problem := panel_fonts(_layout.is_micro()).missing(value):
+                        self.problems.append(f"{where} is not valid. {problem}")
                 fields[path] = value
         if len(self.problems) > count:
             return obj

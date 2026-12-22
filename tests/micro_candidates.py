@@ -17,8 +17,8 @@ from typing import Any
 
 from pycmore.ea9 import _micro, build
 from pycmore.ea9._container import MICRO
-from pycmore.ea9._draw import hex_color
-from pycmore.ea9._fonts import Font, _read_list
+from pycmore.ea9._draw import Lines, hex_color
+from pycmore.ea9._fonts import MICRO_FONTS, Font, _read_list, cell
 from pycmore.ea9._object import get_field
 from pycmore.ea9._records import ObjectRecord, ProjectRecord, parse_project
 from pycmore.ea9._rect import Rect
@@ -93,6 +93,8 @@ TAGS = [
     Tag("INTERNAL WORD", T.UNSIGNED_INT_16),
     click("TXT TEXT", T.ASCII_STRING, "TXT1", 40),
 ]
+# The only size in points of each KOYO font, by the height of its characters in pixels.
+KOYO_SIZES = {6: 5, 8: 6, 16: 12, 32: 24, 64: 48}
 WHEN = Visibility(enabled=True, tag="DS SIGNED", condition=Condition.LESS_OR_EQUAL, value=7.0)
 
 
@@ -415,6 +417,27 @@ def pages(screen: Screen) -> list[Screen]:
         moved = (replace(o, rect=replace(o.rect, x=max(o.rect.x - shift, 0))) for o in here)
         found.append(replace(screen, number=1, objects=tuple(moved)))
     return found
+
+
+def font_pages() -> list[Screen]:
+    """Return screens that show each font of C-more Micro, in the part that a picture shows.
+
+    The text of a KOYO font is its size in pixels, so the picture shows whether each character has it.
+    """
+    found: list[list[StaticText]] = [[]]
+    y = 4
+    for name in MICRO_FONTS.text:
+        pixels = cell(name)
+        font = Font(name, 20 if pixels is None else KOYO_SIZES[pixels[1]])
+        text = f"{pixels[0]}x{pixels[1]}" if pixels else "12.5"
+        height = Lines((text,), font).line_height + 12
+        if y + height > 260:
+            found.append([])
+            y = 4
+        caption = Caption(text=text, text_color=0, back_color=15, font=font)
+        found[-1].append(StaticText(name, Rect(4, y, 236, height), content=caption))
+        y += height + 4
+    return [Screen(1, "Fonts", tuple(objects)) for objects in found]
 
 
 # The names of the frames in EA1-PGM, if their numbers follow the list in its dialog.

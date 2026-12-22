@@ -17,7 +17,7 @@ from pycmore.ea9 import _micro, build, micro
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._container import MICRO, parse_container
 from pycmore.ea9._draw import hex_color
-from pycmore.ea9._fonts import Font, _read_list
+from pycmore.ea9._fonts import MICRO_FONTS, Font, _read_list
 from pycmore.ea9._records import (
     ObjectRecord,
     ProjectRecord,
@@ -831,6 +831,15 @@ def test_the_pages_have_each_object_once_and_at_the_left() -> None:
         assert sorted(obj.name for obj in found) == sorted(obj.name for obj in each.objects)
         assert all(obj.rect.right <= 240 + 4 or obj.rect.width > 240 for obj in found)
         assert {page.number for page in pages} == {1}
+
+
+def test_the_font_pages_have_each_font_once(tmp_path: Path) -> None:
+    pages = candidates.font_pages()
+    found = [obj for page in pages for obj in page.objects]
+    assert [obj.name for obj in found] == list(MICRO_FONTS.text)
+    assert all(obj.rect.right <= 240 and obj.rect.bottom <= 260 for obj in found)
+    for page in pages:
+        write_micro(tmp_path / "p.mgp", [page], [], click="serial")
 
 
 def test_the_list_has_only_what_a_picture_can_show() -> None:

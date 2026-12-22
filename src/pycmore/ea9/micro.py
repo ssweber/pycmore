@@ -22,6 +22,7 @@ from ..live._project import CLICK_PROTOCOL
 from ..tags import Tag, TagDataType, _unique_tags
 from ._click import DEFAULT_CLICK, PLC_DEVICE
 from ._container import MICRO, Container, format_container, parse_container
+from ._fonts import MICRO_FONTS
 from ._layout import PANEL_EA3_4IN
 from ._micro import (
     BEHIND,
@@ -45,6 +46,7 @@ from .project import (
     _build,
     _count_uses,
     _fitted,
+    _font_problems,
     _replace_file,
     _screen_problems,
     _tag_names,
@@ -79,7 +81,7 @@ def write_micro(
 
     This function refuses what `write_ea9` refuses. It also refuses these:
 
-    - An object type, a setting or a value that C-more Micro does not have.
+    - An object type, a setting, a value or a font that C-more Micro does not have.
     - A press delay or a release delay. EA1-PGM does not show them, so nobody knows what a
       panel does with them.
     - An object outside 480 x 272 pixels.
@@ -193,6 +195,7 @@ def _check(
             tags,
             (PANEL_EA3_4IN.width, PANEL_EA3_4IN.height),
         ),
+        *_font_problems(kept, MICRO_FONTS),
         *_micro_problems(screens, fitted),
     ]
     if problems:
