@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 import cmore_desktop as cd  # noqa: E402
 import cmore_runner as cr  # noqa: E402
 
-from pycmore.live import _hidden  # noqa: E402
+from pycmore.live import _hidden, _session  # noqa: E402
 
 MAIN = cr.MAIN_TITLE
 FAST = cr.Settings(
@@ -37,7 +37,7 @@ BASE_T4W = FIXTURES / "base" / "base_T4W.cmpv"
 class FakeCmore(FakeDesktop):
     """A model of EA-PGM's windows from startup to Close Project.
 
-    It shows "Start a Project" at launch. The Open and Save As dialogs open, save and close as
+    It shows "Start a Project" at launch, unless *start_dialog* is False. The Open and Save As dialogs open, save and close as
     EA-PGM's do. If *older* is set, the project goes through the four conversion prompts and
     is modified afterwards, so Close Project asks whether to save it. *hooks* maps an event
     name ("opened", "older", "closed") to a function that runs at that event.
@@ -48,11 +48,13 @@ class FakeCmore(FakeDesktop):
         *,
         older: bool = False,
         whats_new: bool = False,
+        start_dialog: bool = True,
         hooks: dict[str, Callable[[FakeCmore], None]] | None = None,
     ) -> None:
         super().__init__()
         self.older = older
         self.whats_new = whats_new
+        self.start_dialog = start_dialog
         self.hooks = hooks or {}
         self.numbers = itertools.count(0x100)
         self.shown: dict[int, cd.Window] = {}
@@ -215,11 +217,18 @@ class FakeCmore(FakeDesktop):
         )
         if self.whats_new:
             self.show("What's New", cls="WebView2Host", buttons={"Close": (1, None)})
+        if self.start_dialog:
+            self.show_start_dialog()
+        else:
+            self.set_main(MAIN)
+        return 4242
+
+    def show_start_dialog(self) -> None:
+        self.set_main(MAIN, enabled=False)
         self.show(
             "Start a Project : Version 9.03 ",
             buttons={"OK": (1, None), "Cancel": (2, lambda: self.set_main(MAIN))},
         )
-        return 4242
 
     def _post_command(self, hwnd: int, command_id: int) -> None:
         self.commands.append((hwnd, command_id))
@@ -447,6 +456,76 @@ def test_open_closes_whats_new(tmp_path: Path) -> None:
     assert result["status"] == "ok", result["error"]
     assert prompts(result)[0] == "What's New"
     assert "What's New: Close" in fake.events
+
+
+def test_open_starts_without_the_start_dialog(tmp_path: Path) -> None:
+    fake = FakeCmore(start_dialog=False)
+    result, out = run(
+        tmp_path, fake, save_as="saved.cmpv", settings=dataclasses.replace(FAST, no_dialog=0.05)
+    )
+    assert result["status"] == "ok", result["error"]
+    assert prompts(result) == ["Open dialog", "Save As dialog"]
+    assert (out / "saved.cmpv").read_bytes() == b"saved by the fake"
+
+
+def test_start_answers_whats_new_without_the_start_dialog(tmp_path: Path) -> None:
+    fake = FakeCmore(start_dialog=False, whats_new=True)
+    result, _ = run(tmp_path, fake, settings=dataclasses.replace(FAST, no_dialog=0.05))
+    assert result["status"] == "ok", result["error"]
+    assert prompts(result) == ["What's New", "Open dialog"]
+
+
+def test_start_cancels_a_start_dialog_that_comes_late(tmp_path: Path) -> None:
+    # The main frame is enabled and alone for ten polls. That is less than no_dialog.
+    def poll(fake: FakeCmore) -> None:
+        if fake.windows_calls == 10:
+            fake.show_start_dialog()
+
+    fake = FakeCmore(start_dialog=False, hooks={"poll": poll})
+    result, _ = run(tmp_path, fake)
+    assert result["status"] == "ok", result["error"]
+    assert prompts(result) == ["Start a Project", "Open dialog"]
+
+
+@pytest.mark.parametrize(
+    "gap",
+    [
+        pytest.param(lambda f: f.show("", cls="WindowsForms10.Window.8.app.0.1"), id="window"),
+        pytest.param(lambda f: f.set_main(MAIN, enabled=False), id="disabled"),
+        pytest.param(lambda f: f.set_main(f"{MAIN} - [x.cmpv - #1 Screen 1]"), id="title"),
+    ],
+)
+def test_a_gap_restarts_the_wait_for_the_start_dialog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gap: Callable[[FakeCmore], None]
+) -> None:
+    # Each poll takes one second. The gap starts at second 4 and is over at second 7, so the
+    # start ends five seconds later.
+    clock = [0.0]
+    monkeypatch.setattr(_session.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(_session.time, "sleep", lambda seconds: None)
+
+    def poll(fake: FakeCmore) -> None:
+        clock[0] += 1
+        if clock[0] == 4:
+            gap(fake)
+        if clock[0] == 7:
+            fake.shown = {fake.main: fake.shown[fake.main]}
+            fake.set_main(MAIN)
+
+    fake = FakeCmore(start_dialog=False, hooks={"poll": poll})
+    pid = fake.launch(Path("EA-PGM.exe"), tmp_path)
+    session = cr.Session(fake, pid, tmp_path, cr.Settings())
+    session.start()
+    assert clock[0] == 12
+    assert session.answered == []
+
+
+def test_start_stops_if_the_main_frame_stays_disabled(tmp_path: Path) -> None:
+    fake = FakeCmore(start_dialog=False)
+    fake.hooks["poll"] = lambda fake: fake.set_main(MAIN, enabled=False)
+    result, _ = run(tmp_path, fake, settings=dataclasses.replace(FAST, timeout=0.2, no_dialog=0.0))
+    assert result["error"].startswith("StepTimeoutError: 'startup' did not finish")
+    assert fake.commands == []
 
 
 def test_result_json_records_version_git_and_hashes(tmp_path: Path) -> None:

@@ -148,12 +148,18 @@ class Settings:
     for a moment. Live runs saw a WinForms window with no title for a few seconds after a
     project opened. *poll* is the time between two looks at the windows. *press_timeout* is how
     long a button may take to answer a press.
+
+    A user can turn "Start a Project" off in C-more. So a session starts without that dialog once
+    the main frame has been enabled for *no_dialog* seconds with no other window. In live runs
+    of 9.03 and 6.80 with the dialog, the main frame was disabled until pycmore pressed Cancel.
+    Only tests with a fake cover a start without the dialog.
     """
 
     timeout: float = 120.0
     grace: float = 10.0
     poll: float = 0.25
     press_timeout: float = 5.0
+    no_dialog: float = 5.0
 
 
 SettingsT = TypeVar("SettingsT", bound=Settings)
@@ -285,6 +291,7 @@ class Session(Generic[DesktopT, SettingsT]):
         done: Callable[[list[Window]], T | None],
         *,
         allowed: Callable[[Window], bool],
+        steady: Callable[[T], float] = lambda _: 0.0,
     ) -> T:
         """Answer *prompts* until *done* returns something other than None, and return that.
 
@@ -292,14 +299,19 @@ class Session(Generic[DesktopT, SettingsT]):
         EA-PGM. A window that matches *allowed* may stay up: it is neither a prompt nor a
         window that pycmore does not know.
 
+        *steady* returns for how many seconds *done* must go on returning a result before this
+        one counts. The time starts again after a poll with a prompt, with a window that pycmore
+        does not know, or with None from *done*.
+
         Raise UnexpectedWindowError if a window that is neither the main frame, an allowed
         window nor one of *prompts* stays up for ``grace`` seconds. The session presses nothing
-        while such a window is up. Raise StepTimeoutError if *done* has returned None for
-        ``timeout`` seconds.
+        while such a window is up. Raise StepTimeoutError if there is no result that
+        counts within ``timeout`` seconds.
         """
         settings = self.settings
         end = time.monotonic() + settings.timeout
         unknown_since: dict[int, float] = {}
+        done_since: float | None = None
         while True:
             now = time.monotonic()
             windows = self._windows()
@@ -321,15 +333,21 @@ class Session(Generic[DesktopT, SettingsT]):
             for window in unknown:
                 if now - unknown_since[window.hwnd] >= settings.grace:
                     raise self._unexpected(step, window)
+            result: T | None = None
             if not unknown:
                 to_answer = [(w, p) for w, p in known if p.button is not None]
                 if to_answer:
                     self.answer(step, *to_answer[0])
+                    done_since = None
                     continue
                 if not known:
                     result = done(windows)
-                    if result is not None:
-                        return result
+            if result is None:
+                done_since = None
+            else:
+                done_since = now if done_since is None else done_since
+                if now - done_since >= steady(result):
+                    return result
             if now >= end:
                 shown = [(w.cls, w.title) for w in windows]
                 raise self._fail(
@@ -442,16 +460,30 @@ class Session(Generic[DesktopT, SettingsT]):
     # ------------------------------------------------------------------ steps
 
     def start(self) -> None:
-        """Wait for the main frame and cancel "Start a Project"."""
-        start = self.settle(
-            "startup", STARTUP_PROMPTS, target=lambda w: START_A_PROJECT.matches(w, lambda: [])
-        )
-        self.answer("startup", start, START_A_PROJECT)
-        self.settle(
+        """Wait for the main frame, and cancel "Start a Project" if EA-PGM shows it."""
+
+        def is_dialog(window: Window) -> bool:
+            return START_A_PROJECT.matches(window, lambda: [])
+
+        def is_ready(main: Window) -> bool:
+            return main.enabled and main.title == self.editor.title
+
+        def done(windows: list[Window]) -> Window | None:
+            dialogs = [w for w in windows if is_dialog(w)]
+            if dialogs:
+                return dialogs[0]
+            return next((w for w in windows if is_main(w, self.editor) and is_ready(w)), None)
+
+        found = self.watch(
             "startup",
             STARTUP_PROMPTS,
-            finished=lambda m: m.enabled and m.title == self.editor.title,
+            done,
+            allowed=is_dialog,
+            steady=lambda window: 0.0 if is_dialog(window) else self.settings.no_dialog,
         )
+        if is_dialog(found):
+            self.answer("startup", found, START_A_PROJECT)
+            self.settle("startup", STARTUP_PROMPTS, finished=is_ready)
         self._maybe_dump("startup_done")
 
     def open(self, project: Path) -> None:
