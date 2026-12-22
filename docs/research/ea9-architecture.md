@@ -1,7 +1,7 @@
 # Write C-more screens through EA9 projects: architecture
 
 Draft, December 21, 2026. Sam chose this route. The [five layers](#five-layers) are in the
-private package `pycmore.ea9`. The builder is not written yet.
+private package `pycmore.ea9`, and so is the [builder](#a-builder-on-top) in `build.py`.
 
 ## What pycmore will do
 
@@ -65,7 +65,7 @@ Frozen dataclasses describe the screens, as they do for tags and events. SVG is 
 | See the layout | Needs a preview | Any browser |
 | Survive an edit in Inkscape | Does not apply | Hidden data can be lost |
 
-`to_svg(screen)` can draw a preview for you, for a review or for an agent. A later function
+`to_svg(screen, size)` draws a preview for you, for a review or for an agent. A later function
 could read positions back from an edited SVG, matched by object name. It would read only
 rectangles. The options stay in Python.
 
@@ -98,29 +98,28 @@ or if an object is not inside the 800 x 480 panel. It can write tags only on Win
 
 ## A builder on top
 
-Most people should not type rectangles. A builder module turns a layout into the dataclasses
+Most people should not type rectangles. `build.py` turns a layout into the dataclasses
 above. Its style follows [bootstack](https://github.com/israel-dryer/bootstack), a Python GUI
 library by the author of ttkbootstrap. Sam suggested it.
 
 ```python
-with Screen(1, "Pumps", size=PANEL_7IN, padding=16):
-    with Grid(columns=3, gap=16):
-        for p in pumps:
-            with Column(gap=16):
-                Text(p.name, font="heading")
-                Button("Run", tag=p.cmd, role="start")
-                Lamp("Running", tag=p.run, role="run")
-                NumericEntry("Speed", tag=p.speed, limits=(0, 1800))
+with panel(PANEL_7IN) as hmi:
+    for n in (1, 2, 3):
+        with screen(n, f"Pump {n}"):
+            with row():
+                button("Start", tag=f"Pump{n}_Start", role="start")
+                lamp("Status", tag=f"Pump{n}_Run", on="RUNNING", off="STOPPED")
+            numeric_entry("Speed, rpm", tag=f"Pump{n}_Speed", limits=(0, 1800))
+
+write_ea9("pumps.eap9", hmi.screens, tags)
 ```
 
 - Nested `with` blocks show the layout, as rungs do in pyrung.
-- `Row`, `Column` and `Grid` calculate each rectangle from `gap`, `padding` and the panel size.
+- `row`, `column` and `grid` calculate each rectangle from `gap`, `padding` and the panel size.
 - `role="fault"` names a meaning. A theme maps it to colors, fonts and a frame.
-- The builder returns the same `Screen` that `screen_from_record` returns. It never touches
-  the file.
+- `hmi.screens` has the same `Screen` objects that `screen_from_record` returns. The builder
+  never touches the file.
 - The builder has no signals or events. A panel's tags do that job.
-
-We build it after step 4, when the three dataclasses that it needs are proven.
 
 ## Generated bindings
 

@@ -6,7 +6,7 @@
 
 ### Fixed
 
-- `pycmore push` now lists every tag that it refuses. 0.1.0 named only the first one. `push` also names a tag that has no name, and one with a string length or an array number above 32767. In 0.1.0 such a number ended in a database error that did not name the tag.
+- `pycmore push` now names every tag whose name or string length C-more would refuse. 0.1.0 named only the first of them. `push` now also refuses a tag with an empty name, and a `data_count` or an array number outside 0 to 32767. 0.1.0 did not check these.
 
 ## 0.1.0 - 2026-12-18
 
