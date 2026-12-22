@@ -5,15 +5,17 @@ from __future__ import annotations
 
 import io
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from pycmore import cli
 from pycmore.cli import EXIT_CMORE, EXIT_OK, EXIT_REFUSED, EXIT_USAGE, Env, main
 from pycmore.live._cmore import busy_reasons, select_target
-from pycmore.live._screens import Screen, file_name
+from pycmore.live._screens import Screen, ScreenTimes, file_name
 from pycmore.live._screenshot import png
 from pycmore.live._win32 import Capture, Window
 from tests.live_fakes import MAIN, FakeScreens, screen_picture
@@ -36,6 +38,7 @@ class Run:
         self.system = FakeScreens(tmp_path / "temp", SCREENS, [2, 1, 5])
         self.folder = tmp_path / "pictures"
         self.out = tmp_path / "s.png"
+        self.times: ScreenTimes | None = None
 
     def __call__(self, *argv: str) -> tuple[int, dict[str, Any]]:
         out = io.StringIO()
@@ -44,6 +47,7 @@ class Run:
             out=out,
             clock=self.system.clock,
             sleep=self.system.clock.sleep,
+            screen_times=self.times,
         )
         code = main(["screenshot", *argv, "--json"], env)
         return code, json.loads(out.getvalue()) if out.getvalue() else {}
@@ -450,13 +454,13 @@ def test_checks_that_cmore_is_idle_before_every_step(run: Run, monkeypatch) -> N
     from pycmore.live import _screens
 
     checks: list[int] = []
-    real: Callable[..., list[str]] = _screens.busy_reasons
+    real: Callable[..., list[str]] = _screens.database_reasons
 
-    def busy(*args: Any, **kwargs: Any) -> list[str]:
+    def busy(*args: Any) -> list[str]:
         checks.append(len(run.system.steps))
-        return real(*args, **kwargs)
+        return real(*args)
 
-    monkeypatch.setattr(_screens, "busy_reasons", busy)
+    monkeypatch.setattr(_screens, "database_reasons", busy)
     code, _ = run.all()
     assert code == EXIT_OK
     assert set(range(len(run.system.steps))) <= set(checks)
@@ -472,6 +476,321 @@ def test_a_short_busy_spell_during_the_run_does_not_stop_it(run: Run, monkeypatc
     monkeypatch.setattr(run.system, "users_of", users_of)
     code, result = run.all()
     assert code == EXIT_OK, result
+
+
+def test_a_cmore_that_stops_answering_after_the_double_click_and_opens_late(run: Run) -> None:
+    def stop_answering() -> None:
+        run.system.silent_until = run.system.clock() + 25
+
+    run.system.hooks[("open", 3)] = stop_answering
+    run.system.delays[("open", 3)] = 0.05
+    code, result = run.screen(3)
+    assert (code, result["error"]["code"]) == (EXIT_CMORE, "stopped")
+    assert result["error"]["message"] == "C-more did not answer in time, so pycmore stopped."
+    # C-more answers again on the way back, and pycmore closes the screen.
+    assert result["error"]["details"] == []
+    assert run.system.frames == [2, 1, 5]
+
+
+def test_a_screen_that_opens_after_its_time_limit_on_the_way_back_is_closed(run: Run) -> None:
+    run.system.delays[("open", 3)] = 20.5
+    run.system.delays[("activate", 5)] = 1
+    code, result = run.screen(3)
+    assert (code, result["error"]["code"]) == (EXIT_CMORE, "stopped")
+    assert "did not open screen #3 Alarms" in result["error"]["message"]
+    assert result["error"]["details"] == []
+    assert run.system.frames == [2, 1, 5]
+
+
+def test_a_switch_that_cmore_missed_is_not_asked_for_again(run: Run) -> None:
+    run.system.stuck = ("activate", 1)
+
+    def stop_answering() -> None:
+        run.system.silent_until = run.system.clock() + 25
+
+    run.system.hooks[("activate", 1)] = stop_answering
+    code, result = run.screen(1)
+    assert code == EXIT_CMORE
+    assert run.system.steps.count(("activate", 1)) == 1
+    assert run.system.frames[0] == 2
+    details = " ".join(result["error"]["details"])
+    assert details.count("pycmore did not see C-more switch to screen #1 Main") == 1
+
+
+def test_a_short_busy_spell_after_a_silence_does_not_stop_the_run(run: Run, monkeypatch) -> None:
+    scroll = run.system.scroll_to_item
+    busy: list[float] = []
+
+    def scroll_and_stop_answering(hwnd: int, index: int) -> None:
+        scroll(hwnd, index)
+        run.system.silent_until = run.system.clock() + 10
+        busy[:] = [run.system.silent_until + 1]
+
+    def users_of(path: Path) -> list[int]:
+        return [42] if busy and run.system.clock() < busy[0] else []
+
+    monkeypatch.setattr(run.system, "scroll_to_item", scroll_and_stop_answering)
+    monkeypatch.setattr(run.system, "users_of", users_of)
+    code, result = run.screen(3)
+    assert code == EXIT_OK, result
+
+
+#: Texts that are false if C-more only did not answer.
+FALSE_THEN = (
+    "None",
+    "gone",
+    "became busy",
+    "changed",
+    "does not name",
+    "does not show",
+    "found no place",
+    "no picture",
+    "stopped showing",
+    "with a title",
+)
+#: What a sweep runs, and the screens that are open at its start.
+SWEEPS = [("all", [2, 1]), (3, [2, 1]), (3, [2]), (1, [2, 1])]
+
+
+class Sweep:
+    """Runs one command again and again, against a project with the screens 1, 2 and 3.
+
+    Each run has a fake of its own. They share one folder, because folders take most of the time.
+    """
+
+    def __init__(self, folder: Path, argv: str | int, opened: list[int]) -> None:
+        self.runner = Run(folder)
+        self.temp = folder / "temp"
+        self.argv = argv
+        self.opened = opened
+        self.jobs = 3 if argv == "all" else 1
+
+    def run(self, before_read: Callable[[FakeScreens, int], None]) -> Case:
+        """Run the command. Before each read, *before_read* gets the fake and the read's number."""
+        run = self.runner
+        screens = {n: SCREENS[n] for n in (1, 2, 3)}
+        system = run.system = FakeScreens(self.temp, screens, self.opened)
+        run.times = ScreenTimes(settle=0.5, doubt=0.5, poll=0.5)  # Fewer reads that are the same.
+        # `ScreenTimes` names these limits, for the start, for each picture and for the way back.
+        count = len(self.opened)
+        end = 40 + self.jobs * (200 + 40 * count) + 480 + 120 * count + 5
+
+        def check_time(number: int) -> None:
+            assert system.clock() <= end, "pycmore did not stop in time"
+            before_read(system, number)
+
+        system.before_read = check_time
+        code, result = run.all() if self.argv == "all" else run.screen(int(self.argv))
+        case = Case(system, code, result, self.opened)
+        assert system.clock() <= end, case
+        assert not system.unheard, case
+        return case
+
+    def cases(self, happen: Callable[[FakeScreens], None]) -> Iterator[Case]:
+        """Do *happen* at the first read, then in the next run at the second, and so on."""
+        for at in range(1, 1000):
+
+            def before_read(system: FakeScreens, number: int, at: int = at) -> None:
+                if number == at:
+                    happen(system)
+
+            case = self.run(before_read)
+            if case.system.reads < at:
+                assert case.code == EXIT_OK, case
+                return
+            yield case
+
+
+@pytest.fixture
+def one_parser(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the parser of the command line once. A sweep runs the command hundreds of times."""
+    monkeypatch.setattr(cli, "_parser", cache(cli._parser))  # noqa: SLF001
+
+
+class Case:
+    """One run of a `Sweep`, and what pycmore said at its end."""
+
+    def __init__(
+        self, system: FakeScreens, code: int, result: dict[str, Any], opened: list[int]
+    ) -> None:
+        self.system = system
+        self.code = code
+        self.opened = opened
+        error = result.get("error", {"message": "", "details": []})
+        self.message = error["message"]
+        self.details = [d for d in error["details"] if not d.startswith("saved: ")]
+        self.text = " ".join([self.message, *self.details])
+
+    def __repr__(self) -> str:
+        system = self.system
+        return f"read {system.reads}, {system.clock()} s, {system.steps}, {self.code}, {self.text}"
+
+    def check_what_stays_open(self) -> None:
+        """Let C-more finish what pycmore asked for. The output must name what then stays open."""
+        system = self.system
+        system.before_read = lambda number: None
+        system.clock.now += 1e7
+        system.tick()
+        left = [n for n in system.frames if n not in self.opened]
+        assert all(f"screen #{n} " in self.text or f" - #{n} " in self.text for n in left), self
+        if self.code == EXIT_OK:
+            assert not left, self
+
+
+@pytest.mark.parametrize("stall", [2, 30, 1e6])
+@pytest.mark.usefixtures("one_parser")
+@pytest.mark.parametrize(("argv", "opened"), SWEEPS)
+def test_a_cmore_that_stops_answering_at_any_read(
+    tmp_path: Path, argv: str | int, opened: list[int], stall: float
+) -> None:
+    """Start a silence of *stall* seconds at each read in turn. pycmore waits for 20 seconds, and
+    then for up to 60 seconds to put C-more back."""
+    begun = 0.0
+
+    def stop_answering(system: FakeScreens) -> None:
+        nonlocal begun
+        begun = system.clock()
+        system.silent_until = begun + stall
+
+    for case in Sweep(tmp_path, argv, opened).cases(stop_answering):
+        assert not [false for false in FALSE_THEN if false in case.text], case
+        if "C-more pid 42 does not answer. Wait until it does" in case.text:
+            assert case.system.reads == 1  # pycmore looks for C-more, and does not wait.
+            continue
+        if stall < 20:
+            assert case.code == EXIT_OK, case
+        assert (case.code == EXIT_OK) or "did not answer" in case.message, case
+        if stall < 1000:  # C-more answered again before pycmore stopped waiting.
+            assert case.system.frames == opened, case
+            assert not case.details, case
+            continue
+        assert case.system.clock() < begun + 85, case
+        if not case.system.steps:  # There is nothing to put back.
+            assert not case.details and case.system.clock() < 25, case
+        case.check_what_stays_open()
+        if case.system.steps:
+            assert "At the start, it showed screen #2 Settings." in case.text, case
+
+
+@pytest.mark.parametrize("silence", [1, 15])
+@pytest.mark.usefixtures("one_parser")
+@pytest.mark.parametrize(("argv", "opened"), SWEEPS)
+def test_a_cmore_that_answers_only_now_and_then(
+    tmp_path: Path, argv: str | int, opened: list[int], silence: float
+) -> None:
+    """C-more stops answering for *silence* seconds after every few reads, for ever. `Sweep.run`
+    checks that pycmore stops in time."""
+    codes = set()
+    for every in (1, 2, 3, 4, 6, 9, 15, 40):
+
+        def before_read(system: FakeScreens, number: int, every: int = every) -> None:
+            if number > 1 and number % every == 0 and not system.silent:
+                system.silent_until = system.clock() + silence
+
+        case = Sweep(tmp_path, argv, opened).run(before_read)
+        assert not [false for false in FALSE_THEN if false in case.text], case
+        assert (case.code == EXIT_OK) == (not case.text), case
+        if case.code == EXIT_OK:
+            assert case.system.frames == opened, case
+        codes.add(case.code)
+        case.check_what_stays_open()
+    assert EXIT_CMORE in codes
+
+
+@pytest.mark.parametrize("opened", [[2, 1], [2, 1, *range(4, 13)]])
+def test_a_cmore_that_needs_19_seconds_for_each_step_is_not_too_slow(
+    run: Run, opened: list[int]
+) -> None:
+    """The time that the steps before took must not cut the wait for a step short."""
+    screens = {n: f"S{n}" for n in range(1, 15)}
+    run.system = FakeScreens(run.system.temp, screens, opened)
+    steps = ("activate", "open", "close")
+    run.system.delays = {(step, n): 19 for step in steps for n in screens}
+    code, result = run.screen(3)
+    assert code == EXIT_OK, result
+    assert run.system.frames == opened
+
+
+@pytest.mark.parametrize(
+    ("step", "did"),
+    [
+        (("activate", 1), "switch to screen #1 Main"),
+        (("open", 3), "open screen #3 Alarms"),
+        (("close", 3), "close screen #3 Alarms"),
+    ],
+)
+def test_a_step_that_takes_too_long_gets_all_of_its_time(run: Run, step, did: str) -> None:
+    run.system.delays = {("activate", 5): 15, ("activate", 2): 15, step: 25}
+    run.system.hooks[step] = lambda: run.system.delays.pop(step)  # Only the first one is slow.
+    code, result = run.screen(3)
+    assert (code, result["error"]["code"]) == (EXIT_CMORE, "stopped")
+    assert result["error"]["message"] == f"C-more did not {did} within 20 seconds."
+    assert not [d for d in result["error"]["details"] if not d.startswith("saved: ")]
+    assert run.system.frames == [2, 1, 5]
+
+
+def replace_canvas(system: FakeScreens) -> None:
+    system.canvas += 1
+
+
+def replace_list(system: FakeScreens) -> None:
+    system.list += 0x10
+
+
+def hide_list(system: FakeScreens) -> None:
+    system.list_shown = False
+
+
+def close_top_screen(system: FakeScreens) -> None:
+    system.close_by_user(system.frames[0])
+
+
+def end_cmore(system: FakeScreens) -> None:
+    system.alive = False
+
+
+@pytest.mark.parametrize(
+    ("happen", "allowed"),
+    [
+        (replace_canvas, []),
+        (replace_list, ["Screen List changed"]),
+        (hide_list, ["Screen List changed", "does not show the Screen List"]),
+        (
+            close_top_screen,
+            [
+                "changed during the run",
+                "is gone",
+                "no project open",
+                "shows no screen",
+                "stopped showing screen",
+                "did not open screen",
+                "did not switch to screen",
+                "could not leave C-more as it was",
+                "C-more opened screen",
+            ],
+        ),
+        (end_cmore, ["main window"]),
+    ],
+)
+@pytest.mark.usefixtures("one_parser")
+@pytest.mark.parametrize(("argv", "opened"), SWEEPS)
+def test_a_window_that_goes_away_at_any_read(
+    tmp_path: Path, argv: str | int, opened: list[int], happen, allowed: list[str]
+) -> None:
+    """C-more answers all the time, so the output must not say that it did not. *allowed* lists
+    the messages that can be true."""
+    for case in Sweep(tmp_path, argv, opened).cases(happen):
+        assert "answer" not in case.text, case
+        assert "None" not in case.text, case
+        assert (case.code == EXIT_OK) or any(a in case.text for a in allowed), case
+        if happen is end_cmore:
+            assert case.system.clock() < 10, case  # pycmore waits for nothing.
+            continue
+        if happen is not close_top_screen:
+            assert case.system.frames == opened, case
+            assert not case.details, case
+            assert case.system.clock() < 20, case
+        case.check_what_stays_open()
 
 
 def test_a_window_that_does_not_close_is_reported(run: Run) -> None:
@@ -553,7 +872,7 @@ def test_ctrl_c_goes_back_also_if_cmore_acts_late(run: Run, step, saved, delay: 
     ("step", "message"),
     [
         (("open", 3), "has not opened screen #3 Alarms yet, and it may still do so"),
-        (("activate", 5), "has not switched to screen #5"),
+        (("activate", 5), "did not see C-more switch to screen #5"),
     ],
 )
 def test_says_what_cmore_may_still_do_after_the_time_limit(
@@ -595,6 +914,28 @@ def test_a_second_ctrl_c_before_the_screen_opens_says_that_it_may_still_open(
     code, result = run.all()
     assert (code, result["error"]["code"]) == (EXIT_CMORE, "interrupted")
     assert "screen #3 Alarms yet, and it may still do so" in " ".join(result["error"]["details"])
+
+
+def test_ctrl_c_twice_while_cmore_does_not_answer_stops_at_once(run: Run, monkeypatch) -> None:
+    def stop_answering() -> None:
+        run.system.silent_until = 1e6
+
+    run.system.hooks[("open", 3)] = stop_answering
+    run.system.delays[("open", 3)] = 0.05
+    sleep = run.system.clock.sleep
+
+    def sleep_or_interrupt(seconds: float) -> None:
+        if run.system.silent:
+            interrupt()
+        sleep(seconds)
+
+    monkeypatch.setattr(run.system.clock, "sleep", sleep_or_interrupt)
+    code, result = run.all()
+    assert (code, result["error"]["code"]) == (EXIT_CMORE, "interrupted")
+    details = " ".join(result["error"]["details"])
+    assert "before it had put C-more back" in details
+    assert "pycmore double-clicked screen #3 Alarms" in details
+    assert "C-more did not answer in time" in details
 
 
 def test_ctrl_c_before_the_first_switch_prints_no_traceback(run: Run, monkeypatch) -> None:

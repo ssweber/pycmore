@@ -172,9 +172,17 @@ def _target_json(target: Target) -> dict[str, Any]:
 
 
 def _require_idle(env: Env, target: Target) -> None:
-    from .live._cmore import busy_reasons
+    from .live._cmore import NO_ANSWER, busy_reasons
 
     reasons = busy_reasons(env.get_system(), target)
+    if NO_ANSWER in reasons:
+        raise Failure(
+            EXIT_CMORE,
+            "busy",
+            "C-more does not answer, so pycmore wrote nothing. Wait until it does, then run the "
+            "command again.",
+            reasons,
+        )
     if reasons:
         raise Failure(
             EXIT_CMORE,
@@ -296,11 +304,17 @@ def cmd_status(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list
     from .live._cmore import busy_reasons, find_targets
 
     system = env.get_system()
-    targets, hidden = find_targets(system)
+    targets, hidden, silent = find_targets(system)
     found = [_target_json(t) for t in targets]
     target = _target(env, args, need_project=False)
     busy = busy_reasons(system, target) if target.project else []
-    data = {"target": _target_json(target), "found": found, "hidden": hidden, "busy": busy}
+    data = {
+        "target": _target_json(target),
+        "found": found,
+        "hidden": hidden,
+        "silent": list(silent),
+        "busy": busy,
+    }
     lines = [
         f"C-more {_target_json(target)['version']}, pid {target.pid}, window {target.main.hwnd:#x}",
         f"project: {target.project or 'none open'}",

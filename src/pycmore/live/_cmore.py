@@ -15,7 +15,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ._screenshot import crop, is_blank, png, screen_area
-from ._win32 import ROLE_PUSHBUTTON, Capture, Control, System, Window
+from ._win32 import (
+    ROLE_PUSHBUTTON,
+    Accessible,
+    Capture,
+    Control,
+    NoAnswer,
+    System,
+    Window,
+    WindowGone,
+)
 
 #: The start of the main frame's title. With a project open, the title goes on with the
 #: project and the screen: ``C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]``.
@@ -28,6 +37,9 @@ TAG_NAME_DATABASE_TITLE = "Tag Name Database"
 ALLOWED_COMMANDS = {TAG_NAME_DATABASE: "Tag Name Database"}
 #: Windows of these classes belong to Windows' input indicator, not to EA-PGM.
 IGNORED_CLASSES = frozenset({"UAC_InputIndicatorOverlayWnd", "UAC Input Indicator"})
+
+#: The first of the reasons in `reasons_in` if C-more does not answer.
+NO_ANSWER = "C-more does not answer. Wait until it does."
 
 TITLE = re.compile(r"^C-more HMI \(Ver[^)]*\) - \[(?P<project>.+?) - (?P<screen>#.*)\]\Z")
 
@@ -83,7 +95,8 @@ class Target:
 
 def is_main(window: Window) -> bool:
     """Return whether *window* is EA-PGM's main frame (an MFC ``Afx:`` window)."""
-    return window.cls.startswith("Afx:") and window.title.startswith(MAIN_TITLE)
+    title = window.title or ""
+    return window.cls.startswith("Afx:") and title.startswith(MAIN_TITLE)
 
 
 def version_text(version: tuple[int, ...] | None) -> str:
@@ -92,7 +105,7 @@ def version_text(version: tuple[int, ...] | None) -> str:
 
 def _target(system: System, pid: int, main: Window) -> Target:
     exe = system.exe_path(pid)
-    match = TITLE.match(main.title)
+    match = TITLE.match(main.title or "")
     return Target(
         pid=pid,
         main=main,
@@ -104,19 +117,27 @@ def _target(system: System, pid: int, main: Window) -> Target:
     )
 
 
-def find_targets(system: System) -> tuple[list[Target], list[int]]:
-    """Return each EA-PGM main frame on this desktop, and the pids of EA-PGMs that show none.
+def find_targets(system: System) -> tuple[list[Target], list[int], dict[int, list[int]]]:
+    """Return each EA-PGM main frame on this desktop, the pids of EA-PGMs that show none, and the
+    EA-PGMs that do not answer. The last is a dict from the pid to the handles of the windows that
+    can be the main frame.
 
-    An EA-PGM on another desktop, such as the runner's hidden one, shows no main frame here.
+    An EA-PGM on another desktop, such as the runner's hidden one, shows no main frame here. If an
+    EA-PGM does not answer, pycmore cannot tell whether one of its windows is the main frame.
     """
     targets: list[Target] = []
     hidden: list[int] = []
+    silent: dict[int, list[int]] = {}
     for pid in system.ea_pgm_processes():
-        mains = [w for w in system.windows(pid) if is_main(w)]
-        if not mains:
+        windows = system.windows(pid)
+        mains = [w for w in windows if is_main(w)]
+        unread = [w.hwnd for w in windows if w.cls.startswith("Afx:") and w.title is None]
+        if not mains and unread:
+            silent[pid] = unread
+        elif not mains:
             hidden.append(pid)
         targets += [_target(system, pid, main) for main in mains]
-    return targets, hidden
+    return targets, hidden, silent
 
 
 def pids_with_project(system: System, name: str) -> list[int]:
@@ -145,17 +166,34 @@ def select_target(
     """Return the one EA-PGM to work on.
 
     With *hwnd* or *pid*, return the main frame that matches. Without them, exactly one EA-PGM
-    must show its main frame on this desktop. One that shows none does not count.
+    must show its main frame on this desktop. One that shows none does not count. One that does
+    not answer counts, because pycmore cannot tell whether it shows a main frame.
 
     Raises:
-        TargetError: No EA-PGM matches, more than one could be meant, its file version is
-            not 9.3, its working folder holds no `EA_.mdb`, or (with *need_project*) it has
-            no project open. `found` lists every EA-PGM.
+        TargetError: No EA-PGM matches, more than one could be meant, one that could be meant does
+            not answer, its file version is not 9.3, its working folder holds no `EA_.mdb`, or
+            (with *need_project*) it has no project open. `found` lists every EA-PGM.
     """
-    targets, hidden = find_targets(system)
-    found = [t.describe() for t in targets] + [
-        f"C-more pid {p}: no main window on this desktop" for p in hidden
+    targets, hidden, silent = find_targets(system)
+    found = [t.describe() for t in targets]
+    found += [f"C-more pid {p}: no main window on this desktop" for p in hidden]
+    found += [
+        f"C-more pid {p}, window {h:#x}: does not answer"
+        for p, hwnds in silent.items()
+        for h in hwnds
     ]
+    unread = [
+        p
+        for p, hwnds in silent.items()
+        if (pid is None or p == pid) and (hwnd is None or hwnd in hwnds)
+    ]
+    if unread:
+        others = " Or pick another C-more with --hwnd or --pid." if targets and not hwnd else ""
+        raise TargetError(
+            f"C-more pid {unread[0]} does not answer. Wait until it does, then run the command "
+            f"again.{others if pid is None else ''}",
+            found,
+        )
     if hwnd is not None or pid is not None:
         chosen = [
             t
@@ -211,12 +249,15 @@ def select_target(
 # ---------------------------------------------------------------------------- busy
 
 
-def _other_windows(system: System, target: Target) -> list[Window]:
-    return [
-        w
-        for w in system.windows(target.pid)
-        if w.hwnd != target.main.hwnd and w.cls not in IGNORED_CLASSES
-    ]
+def _others(windows: list[Window], target: Target) -> list[Window]:
+    return [w for w in windows if w.hwnd != target.main.hwnd and w.cls not in IGNORED_CLASSES]
+
+
+def _title(window: Window) -> str:
+    """Return the title of *window* in quotes, or words that say that pycmore could not read it."""
+    return (
+        "with a title that pycmore could not read" if window.title is None else repr(window.title)
+    )
 
 
 def is_tooltip(window: Window) -> bool:
@@ -229,18 +270,26 @@ def window_reasons(system: System, target: Target, *, tooltips: bool = True) -> 
     """Return each reason why C-more is busy that its windows show.
 
     C-more is busy while it shows a window other than its main window, and while its main
-    window is disabled. With *tooltips* False, a tooltip does not count.
+    window is disabled. A C-more that does not answer counts as busy too, because pycmore cannot
+    tell what it does. With *tooltips* False, a tooltip does not count.
     """
+    return reasons_in(system.windows(target.pid), target, tooltips=tooltips)
+
+
+def reasons_in(windows: list[Window], target: Target, *, tooltips: bool = True) -> list[str]:
+    """Return what `window_reasons` returns, for the top-level windows *windows* of C-more."""
     reasons = []
-    mains = [w for w in system.windows(target.pid) if w.hwnd == target.main.hwnd]
+    mains = [w for w in windows if w.hwnd == target.main.hwnd]
     if not mains:
-        return [f"C-more's main window {target.main.hwnd:#x} is gone."]
+        return [f"C-more does not show its main window {target.main.hwnd:#x}."]
+    if any(w.title is None for w in [*mains, *_others(windows, target)]):
+        reasons.append(NO_ANSWER)
     if not mains[0].enabled:
         reasons.append("C-more's main window is disabled, so a dialog is probably open.")
-    for window in _other_windows(system, target):
+    for window in _others(windows, target):
         if not tooltips and is_tooltip(window):
             continue
-        reasons.append(f"C-more shows the window {window.title!r} ({window.cls}).")
+        reasons.append(f"C-more shows the window {_title(window)} ({window.cls}).")
     return reasons
 
 
@@ -250,7 +299,12 @@ def busy_reasons(system: System, target: Target, *, tooltips: bool = True) -> li
     C-more is busy for the reasons that `window_reasons` returns, while `EA_.ldb` exists, and
     while any program holds `EA_.mdb` open.
     """
-    reasons = window_reasons(system, target, tooltips=tooltips)
+    return window_reasons(system, target, tooltips=tooltips) + database_reasons(system, target)
+
+
+def database_reasons(system: System, target: Target) -> list[str]:
+    """Return each reason why C-more is busy that its database shows. It asks no window."""
+    reasons = []
     if target.lock_file.exists():
         reasons.append(f"{target.lock_file.name} exists, so a program has the database open.")
     try:
@@ -303,21 +357,28 @@ def send_command(system: System, target: Target, command_id: int) -> str:
 
 
 def _describe(windows: list[Window]) -> list[str]:
-    return [f"{w.title!r} ({w.cls}, {w.hwnd:#x})" for w in windows]
+    return [f"{_title(w)} ({w.cls}, {w.hwnd:#x})" for w in windows]
 
 
-def _ok_button(system: System, dialog: Window) -> Control:
+def _ok_button(system: System, dialog: Window) -> tuple[Control, Accessible | None]:
+    """Return the OK button of *dialog* and what MSAA reports for it.
+
+    Raises:
+        StepError: *dialog* does not show exactly one OK button.
+        NoAnswer: C-more does not answer.
+        WindowGone: *dialog* or one of its buttons is gone.
+    """
     buttons = [
         c
         for c in system.controls(dialog.hwnd)
         if c.visible
         and c.enabled
-        and c.text == "OK"
         and (c.cls.casefold() == "button" or c.cls.casefold().startswith("windowsforms10.button."))
+        and system.text(c.hwnd) == "OK"
     ]
     if len(buttons) != 1:
         raise StepError(f"The Tag Name Database shows {len(buttons)} OK buttons, not one.")
-    return buttons[0]
+    return buttons[0], system.accessible(buttons[0].hwnd)
 
 
 def mark_changed(
@@ -348,9 +409,17 @@ def mark_changed(
     start = clock()
 
     def windows() -> list[Window]:
-        return _other_windows(system, target)
+        return _others(system.windows(target.pid), target)
 
-    reasons = busy_reasons(system, target)
+    # C-more can stop answering for a moment, also right after pycmore wrote to its database.
+    while (reasons := busy_reasons(system, target)) == [NO_ANSWER]:
+        if clock() >= start + times.open_timeout:
+            raise StepError(
+                f"C-more did not answer within {times.open_timeout} s, so pycmore did not open the "
+                "Tag Name Database.",
+                reasons,
+            )
+        sleep(times.poll)
     if reasons:
         raise StepError(
             "C-more was busy, so pycmore did not open the Tag Name Database.",
@@ -359,41 +428,56 @@ def mark_changed(
     before = {w.hwnd for w in system.windows(target.pid)}
     record.command = send_command(system, target, TAG_NAME_DATABASE)
 
-    end = start + times.open_timeout
+    end = clock() + times.open_timeout
     unknown_since: dict[int, float] = {}
-    dialog: Window | None = None
-    while dialog is None:
+    while True:
         now = clock()
-        shown = windows()
+        every = system.windows(target.pid)
+        shown = _others(every, target)
         found = [w for w in shown if w.title == TAG_NAME_DATABASE_TITLE and w.hwnd not in before]
         others = [w for w in shown if w not in found]
-        unknown_since = {w.hwnd: unknown_since.get(w.hwnd, now) for w in others}
-        late = [w for w in others if now - unknown_since[w.hwnd] >= times.grace]
+        # A window without a title did not answer yet. It can be the Tag Name Database.
+        unknown = [w for w in others if w.title is not None]
+        unknown_since = {w.hwnd: unknown_since.get(w.hwnd, now) for w in unknown}
+        late = [w for w in unknown if now - unknown_since[w.hwnd] >= times.grace]
         if late:
             raise StepError(
                 "C-more showed a window that pycmore did not expect while the Tag Name "
                 "Database opened. pycmore pressed nothing. Close the window in C-more.",
                 _describe(shown),
             )
+        silent = any(w.title is None for w in every)
         if found and not others:
             dialog = found[0]
-            break
+            try:
+                button, state = _ok_button(system, dialog)
+                break
+            except NoAnswer:
+                silent = True
+            except WindowGone as err:
+                # The dialog can still be there if only a button is gone. Then look again.
+                if not system.exists(dialog.hwnd):
+                    raise StepError(
+                        "The Tag Name Database closed before pycmore pressed OK.",
+                        _describe(windows()),
+                    ) from err
         if now >= end:
+            did = "finish opening" if found else "show"
+            did = "answer" if silent else f"{did} the Tag Name Database"
             raise StepError(
-                f"C-more did not show the Tag Name Database within {times.open_timeout} s.",
+                f"C-more did not {did} within {times.open_timeout} s. pycmore pressed nothing. If "
+                "the Tag Name Database opens, press OK in it yourself.",
                 _describe(shown),
             )
         sleep(times.poll)
-    record.dialog = dialog.title
-    button = _ok_button(system, dialog)
-    state = system.accessible(button.hwnd)
+    record.dialog = dialog.title or ""
     if state is None or state.unavailable or state.invisible or state.role != ROLE_PUSHBUTTON:
         raise StepError(
             "MSAA does not report the OK button of the Tag Name Database as an available, "
             "visible push button. pycmore pressed nothing. Press OK in C-more yourself.",
             _describe(windows()),
         )
-    record.button = button.text or ""
+    record.button = "OK"
     record.msaa_name = state.name
     if not system.default_action(button.hwnd, times.press_timeout):
         raise StepError(
@@ -491,13 +575,15 @@ def canvas(system: System, target: Target) -> tuple[int, str]:
 
     Raises:
         TargetError: EA-PGM shows no screen.
+        NoAnswer: EA-PGM does not answer.
+        WindowGone: EA-PGM closed the window of the screen during the read.
     """
     controls = system.controls(target.main.hwnd)
     _, frames = mdi_windows(controls)
     if not frames:
         raise TargetError(f"{target.describe()} shows no screen.")
     found = canvas_in(controls, frames[0]) or frames[0]
-    return found.hwnd, frames[0].text or ""
+    return found.hwnd, system.text(frames[0].hwnd)
 
 
 def screenshot(system: System, target: Target, path: Path, *, full: bool = False) -> Shot:
@@ -509,10 +595,21 @@ def screenshot(system: System, target: Target, path: Path, *, full: bool = False
     The capture uses PrintWindow, so it works while EA-PGM is behind other windows.
 
     Raises:
-        TargetError: EA-PGM shows no screen, or Windows could not capture it.
+        TargetError: EA-PGM shows no screen or does not answer, or Windows could not capture the
+            screen.
     """
-    hwnd, title = canvas(system, target)
-    capture = system.capture(hwnd)
+    try:
+        hwnd, title = canvas(system, target)
+        capture = system.capture(hwnd)
+    except NoAnswer as err:
+        raise TargetError(
+            "C-more does not answer. Wait until it does, then run the command again."
+        ) from err
+    except WindowGone as err:
+        raise TargetError(
+            "C-more closed the window of the screen before pycmore had the picture. Run the "
+            "command again."
+        ) from err
     if capture is None:
         raise TargetError(f"Windows could not capture the screen of {target.describe()}.")
     return save_capture(capture, title, path, full=full)
