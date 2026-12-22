@@ -14,6 +14,7 @@ import opcode
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from contextlib import closing
@@ -394,18 +395,29 @@ class CtrlC:
         return self.trace
 
     def run(self, work: Callable[[], None]) -> BaseException | None:
-        """Call *work* and return what it raised."""
-        before = sys.gettrace()
-        # Python 3.12 traces instructions only if a frame asked for it before settrace.
-        sys._getframe().f_trace_opcodes = True
-        sys.settrace(self.trace)
-        try:
-            work()
-        except BaseException as error:
-            return error
-        finally:
-            sys.settrace(before)
-        return None
+        """Call *work* in a thread of its own and return what it raised.
+
+        If the Ctrl+C comes at the instruction that ends an ``except`` block, Python goes on
+        handling the block's exception in that thread. In the main thread, the exceptions of
+        later tests would have it as their ``__context__``.
+        """
+        raised: list[BaseException] = []
+
+        def traced() -> None:
+            # Python 3.12 traces instructions only if a frame asked for it before settrace.
+            sys._getframe().f_trace_opcodes = True
+            sys.settrace(self.trace)
+            try:
+                work()
+            except BaseException as error:
+                raised.append(error)
+            finally:
+                sys.settrace(None)
+
+        thread = threading.Thread(target=traced)
+        thread.start()
+        thread.join()
+        return raised[0] if raised else None
 
 
 SESSION_FILES = {_hidden.__file__, contextlib.__file__}
