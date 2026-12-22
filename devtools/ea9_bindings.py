@@ -29,8 +29,10 @@ the DLL of the type and the samples have it. An object type whose DLL did not lo
 - ``number``: a number from ``min`` to ``max``. ``range_type`` is the tag data type that has these
   limits. ``"limits": "tag"`` means that the editor sets the limits from the object's tag.
 - ``text``: a text of at most ``max_length`` characters.
-- ``tag``, ``picture``, ``sound``, ``keypad``, ``recipe sheet`` and ``font``: the number or the name
-  of such a thing in the project.
+- ``tag``, ``picture``, ``sound``, ``recipe sheet`` and ``font``: the number or the name of such a
+  thing. A user can add more of them.
+- ``keypad``: the number of a keypad of the editor or of the project. ``keypad`` of the node says
+  which sort of keypad the setting accepts. The table does not have the numbers.
 - ``color``: a color of the palette, from ``min`` to ``max``. If the node has ``no_fill``, the
   setting also accepts that number, and it means No Fill.
 - ``fill effect``: a number of the list that ``list`` names. ``lists`` of the table has it.
@@ -111,12 +113,12 @@ VALUES = {
     "TransparentColor": "RGB color",
 }
 
-# The kinds of value that need no choices and no limits. All but two refer to a thing in the
-# project. A bool has two values, and an RGB color can be any Windows color. A value of any other
-# kind is a gap until the table has its choices or limits.
+# The kinds of value that need no choices and no limits. A user can add fonts, pictures, recipe
+# sheets, sounds and tags, so the editor has no fixed list of them. A bool has two values, and an
+# RGB color can be any Windows color. A value of any other kind is a gap until the table has its
+# choices or limits.
 FREE = {
     "font",
-    "keypad",
     "on/off",
     "picture",
     "recipe sheet",
@@ -185,6 +187,9 @@ def read_library(folder: Path) -> tuple[dict[int, list[str]], dict[str, Any]]:
     colors, no_fill, effects = found["colors"], found["no_fill"], found["effects"]
     if not colors or colors != list(range(colors[0], colors[-1] + 1)):
         raise RuntimeError(f"The colors of the editor are not one range: {colors}")
+    # PowerShell reads a property that is missing as null, and null as the number 0.
+    if not all(label for _, label in effects) or len(dict(effects)) != len(effects):
+        raise RuntimeError(f"A fill effect has no label, or two have one number: {effects}")
     if len(no_fill) != 1 or not effects:
         raise RuntimeError(f"No number for No Fill, or no fill effects: {found}")
     palette = {
@@ -430,7 +435,8 @@ def find_holes(entry: dict[str, Any]) -> list[str]:
                 or node.get("max_length")
                 or {"min", "max"} <= set(node)
             ):
-                holes.append(f"no {'choices' if value == 'choice' else 'limits'}: {where}")
+                missing = "choices" if value in ("choice", "keypad") else "limits"
+                holes.append(f"no {missing}: {where}")
     return holes
 
 

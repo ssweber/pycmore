@@ -129,6 +129,7 @@ def test_each_node_says_which_kind_of_value_it_has() -> None:
         ({"element": "Text"}, ["no limits: 9853 A"]),
         ({"element": "Tag"}, []),
         ({"element": "Color"}, ["no limits: 9853 A"]),
+        ({"element": "Keypad", "keypad": "Numeric"}, ["no choices: 9853 A"]),
     ],
 )
 def test_a_value_that_the_generator_does_not_know_is_a_hole(
@@ -146,6 +147,29 @@ def test_a_new_kind_of_value_is_a_hole_until_the_table_has_its_limits(
     assert eb.find_holes(eb.make_kind([9853], [tree], {}, set(), {})) == ["no limits: 9853 A"]
     known = {"Novel": {"min": 0, "max": 3}}
     assert eb.find_holes(eb.make_kind([9853], [tree], {}, set(), known)) == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"effects": [[0, None], [0, None]]},
+        {"effects": [[0, "Solid"], [0, "Horizontal1"]]},
+        {"effects": []},
+        {"colors": []},
+        {"colors": [0, 2]},
+        {"no_fill": []},
+    ],
+)
+def test_a_palette_with_a_gap_is_refused(
+    change: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    palette = {"colors": [0, 1], "no_fill": [255], "effects": [[0, "Solid"], [16, "Horizontal1"]]}
+    lines = ['[["DISPID_EZ_LOCK", 4606]]', json.dumps(palette)]
+    monkeypatch.setattr(eb, "run_script", lambda *args: (lines, None))
+    assert eb.read_library(Path())[0] == {4606: ["LOCK"]}
+    lines[1] = json.dumps(palette | change)
+    with pytest.raises(RuntimeError):
+        eb.read_library(Path())
 
 
 def test_a_color_and_its_effect_have_the_numbers_of_the_pickers() -> None:

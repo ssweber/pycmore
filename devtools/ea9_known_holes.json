@@ -34,6 +34,7 @@
     "no node: 10119": "KEYPADPOSITION has no node in the Property List. Nobody has tested what it does.",
     "no node: 12411": "INTERLOCKTAGID has no node. It belongs to INTERLOCK (5101).",
     "no node: 12412": "SOUNDTAGID has no node in the Property List. Nobody has tested what it does.",
+    "no choices: 14025 General/Keypad": "The choices are the numeric keypads of the editor and the user keypads of the project. The running editor makes the list. The tree is built without it.",
     "no node: 14214": "TABINDEX has no node in the Property List. Nobody has tested what it does.",
     "no limits: 21332 Range/Min": "The editor sets the limits from the data type of the object's tag. The tree is built without a tag.",
     "no limits: 21333 Range/Max": "The editor sets the limits from the data type of the object's tag. The tree is built without a tag.",
