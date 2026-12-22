@@ -16,13 +16,14 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 from typing import Any, TypeVar
 
 import pytest
 
-from pycmore.live._screens import _Camera, _item_screen
-from pycmore.live._win32 import ROLE_LISTITEM, WM_NULL, Win32System
+from pycmore.live._screens import _click_point, _item_screen
+from pycmore.live._win32 import ROLE_LISTITEM, WM_NULL, NoAnswer, Win32System
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="needs Windows")
 
@@ -116,22 +117,24 @@ def test_the_double_click_reaches_the_item_in_each_view(
                     return "Its list view does not answer messages, so its thread is stuck."
                 return "Its list view answers messages."
 
-            def read(value: T | None, name: str) -> T:
+            def read(get: Callable[[], T | None], name: str) -> T:
+                try:
+                    value = get()
+                except NoAnswer:
+                    value = None
                 if value is None:
                     pytest.fail(f"pycmore could not read {name}. {state()}")
                 return value
 
-            items = read(system.list_items(hwnd), "the items")
+            items = read(lambda: system.list_items(hwnd), "the items")
             assert [i.role for i in items] == [ROLE_LISTITEM] * ROWS
             assert [i.name for i in items] == [f"{n} - S{n}" for n in range(1, ROWS + 1)]
-            camera = _Camera.__new__(_Camera)
-            camera.system = system
             for index in (0, 7, ROWS - 1, 3):
                 system.scroll_to_item(hwnd, index)
-                item = read(system.list_item(hwnd, index), f"item {index}")
+                item = read(partial(system.list_item, hwnd, index), f"item {index}")
                 assert _item_screen(item) is not None
-                point = camera._click_point(hwnd, index, item)  # noqa: SLF001
-                point = read(point, f"a point on item {index} at {item.rect}")
+                find = partial(_click_point, system, hwnd, index, item)
+                point = read(find, f"a point on item {index} at {item.rect}")
                 system.post_double_click(hwnd, *point)
                 clicked = int(host.line(f"the double-click on item {index}", state))
                 if clicked != index:

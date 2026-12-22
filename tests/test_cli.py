@@ -9,6 +9,7 @@ import re
 import struct
 import sys
 import zlib
+from dataclasses import replace
 from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -48,7 +49,14 @@ from pycmore.live._project import (
     project_from_tables,
 )
 from pycmore.live._screenshot import crop, is_blank, png, screen_area
-from pycmore.live._win32 import STATE_UNAVAILABLE, Accessible, Capture, Window
+from pycmore.live._win32 import (
+    STATE_UNAVAILABLE,
+    Accessible,
+    Capture,
+    NoAnswer,
+    Window,
+    WindowGone,
+)
 from pycmore.live._workspace import (
     WorkspaceError,
     event_from_json,
@@ -724,15 +732,29 @@ def test_select_target_refuses_and_says_why(tmp_path: Path, change, message) -> 
         select_target(system)
 
 
+def test_a_cmore_that_does_not_answer_is_not_called_hidden(tmp_path: Path) -> None:
+    system = FakeSystem(tmp_path)
+    system.main = replace(MAIN, title=None)
+    for hwnd, pid in ((None, None), (None, 42), (MAIN.hwnd, None), (MAIN.hwnd, 42)):
+        with pytest.raises(TargetError, match="C-more pid 42 does not answer") as error:
+            select_target(system, hwnd=hwnd, pid=pid)
+        assert error.value.found == ["C-more pid 42, window 0x1000: does not answer"]
+        assert "pick another" not in str(error.value)
+    with pytest.raises(TargetError, match="Found 0 C-more main windows with window 0x9"):
+        select_target(system, hwnd=9)
+
+
 class TwoMainWindows(FakeSystem):
     """EA-PGMs 42 and 43, and both show a main window."""
 
     def __init__(self, temp: Path) -> None:
         super().__init__(temp, pids=(42, 43))
 
+        self.other_title: str | None = MAIN.title
+
     def windows(self, pid: int) -> list[Window]:
         if pid == 43:
-            return [Window(MAIN.hwnd + 1, MAIN.cls, MAIN.title, 0, True)]
+            return [Window(MAIN.hwnd + 1, MAIN.cls, self.other_title, 0, True)]
         return super().windows(pid)
 
 
@@ -741,6 +763,18 @@ def test_select_target_refuses_to_choose_between_two_main_windows(tmp_path: Path
     with pytest.raises(TargetError, match="More than one C-more runs") as error:
         select_target(system)
     assert len(error.value.found) == 2
+    assert select_target(system, hwnd=MAIN.hwnd).pid == 42
+    assert select_target(system, pid=42).pid == 42
+
+
+def test_select_target_refuses_to_choose_while_another_cmore_does_not_answer(
+    tmp_path: Path,
+) -> None:
+    system = TwoMainWindows(tmp_path)
+    system.other_title = None
+    with pytest.raises(TargetError, match="pid 43 does not answer.*--hwnd or --pid") as error:
+        select_target(system)
+    assert error.value.found[1] == "C-more pid 43, window 0x1001: does not answer"
     assert select_target(system, hwnd=MAIN.hwnd).pid == 42
     assert select_target(system, pid=42).pid == 42
 
@@ -766,6 +800,33 @@ def test_busy_reasons_name_each_reason(tmp_path: Path) -> None:
         "EA_.ldb exists, so a program has the database open.",
         "The process with pid 77 holds EA_.mdb open.",
     ]
+
+
+def silence_main(system: FakeSystem) -> None:
+    system.main = replace(MAIN, title=None)
+
+
+def silence_dialog(system: FakeSystem) -> None:
+    system.extra = [replace(DIALOG, title=None)]
+
+
+@pytest.mark.parametrize(
+    ("silence", "message"),
+    [
+        (silence_main, "did not answer within 0.05 s, so pycmore did not open"),
+        (silence_dialog, "busy, so pycmore did not open"),
+    ],
+)
+def test_a_c_more_that_does_not_answer_counts_as_busy(
+    tmp_path: Path, silence, message: str
+) -> None:
+    system = FakeSystem(tmp_path)
+    target = select_target(system)
+    silence(system)
+    assert "C-more does not answer. Wait until it does." in busy_reasons(system, target)
+    with pytest.raises(StepError, match=message):
+        mark_changed(system, target, FAST)
+    assert system.posted == []
 
 
 def test_send_command_refuses_a_command_outside_the_allowlist(tmp_path: Path) -> None:
@@ -819,6 +880,126 @@ def test_mark_changed_stops_without_pressing_anything_else(
     with pytest.raises(StepError, match=message):
         mark_changed(system, target, FAST)
     assert system.clicked == clicked
+
+
+def test_mark_changed_waits_for_a_dialog_that_does_not_answer_yet(tmp_path: Path) -> None:
+    system = FakeSystem(tmp_path)
+    target = select_target(system)
+    system.dialog_opens = False
+    unread = Window(DIALOG.hwnd, DIALOG.cls, None, MAIN.hwnd, True)
+    system.on_post = [unread]
+    now = 0.0
+
+    def sleep(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+        if now >= 5 and unread in system.extra:
+            system.extra = []
+            system.dialog = True
+
+    record = mark_changed(system, target, StepTimes(), lambda: now, sleep)
+    assert (record.dialog, system.clicked) == ("Tag Name Database", [OK.hwnd])
+
+
+@pytest.mark.parametrize("read", ["text", "accessible"])
+@pytest.mark.parametrize("seconds", [5, 1000])
+def test_mark_changed_waits_for_a_button_that_does_not_answer_yet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read: str, seconds: float
+) -> None:
+    system = FakeSystem(tmp_path)
+    target = select_target(system)
+    real = getattr(system, read)
+    now = 0.0
+
+    def answer(hwnd: int) -> Any:
+        if now < seconds:
+            raise NoAnswer(hwnd)
+        return real(hwnd)
+
+    def sleep(time: float) -> None:
+        nonlocal now
+        now += time
+
+    monkeypatch.setattr(system, read, answer)
+    if seconds < 30:
+        mark_changed(system, target, StepTimes(), lambda: now, sleep)
+        assert system.clicked == [OK.hwnd]
+        return
+    with pytest.raises(StepError, match="did not answer within 30.0 s. pycmore pressed nothing"):
+        mark_changed(system, target, StepTimes(), lambda: now, sleep)
+    assert system.clicked == []
+
+
+def test_mark_changed_does_not_say_that_the_dialog_is_missing_if_another_window_is_silent(
+    tmp_path: Path,
+) -> None:
+    system = FakeSystem(tmp_path)
+    target = select_target(system)
+    system.on_post = [Window(0x5000, "#32770", None, MAIN.hwnd, True)]
+    with pytest.raises(StepError, match="did not answer within") as error:
+        mark_changed(system, target, FAST)
+    assert any("Tag Name Database" in window for window in error.value.windows)
+    assert system.clicked == []
+
+
+def test_mark_changed_waits_for_a_c_more_that_does_not_answer_after_the_write(
+    tmp_path: Path,
+) -> None:
+    system = FakeSystem(tmp_path)
+    target = select_target(system)
+    silence_main(system)
+    now = 0.0
+
+    def sleep(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+        if now >= 6:
+            system.main = MAIN
+
+    mark_changed(system, target, StepTimes(), lambda: now, sleep)
+    assert (system.posted, system.clicked) == ([40396], [OK.hwnd])
+    assert now >= 6
+
+
+@pytest.mark.parametrize("times", [1, 10**9])
+def test_mark_changed_looks_again_if_only_a_button_is_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, times: int
+) -> None:
+    system = FakeSystem(tmp_path)
+    target = select_target(system)
+    reads = 0
+
+    def text(hwnd: int) -> str:
+        nonlocal reads
+        reads += 1
+        if reads <= times:
+            raise WindowGone(hwnd)
+        return system.texts[hwnd]
+
+    monkeypatch.setattr(system, "text", text)
+    if times == 1:
+        mark_changed(system, target, FAST)
+        assert system.clicked == [OK.hwnd]
+        return
+    with pytest.raises(StepError, match="did not finish opening the Tag Name Database"):
+        mark_changed(system, target, FAST)
+    assert system.clicked == []
+
+
+def test_mark_changed_says_that_the_dialog_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    system = FakeSystem(tmp_path)
+    target = select_target(system)
+
+    def gone(hwnd: int) -> str:
+        raise WindowGone(hwnd)
+
+    monkeypatch.setattr(system, "text", gone)
+    monkeypatch.setattr(system, "exists", lambda hwnd: hwnd != DIALOG.hwnd)
+    with pytest.raises(StepError, match="closed before pycmore pressed OK"):
+        mark_changed(system, target, FAST)
+    assert system.clicked == []
 
 
 def test_mark_changed_posts_nothing_while_c_more_is_busy(tmp_path: Path) -> None:
@@ -1280,6 +1461,33 @@ def test_push_refuses_when_the_project_changed_since_the_pull(run: Run) -> None:
     assert run.db.writes == []
 
 
+@pytest.mark.parametrize("command", ["push", "undo"])
+def test_writes_nothing_if_cmore_stops_answering_during_the_command(
+    run: Run, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    run("pull", str(run.workspace))
+    run.edit(messages=[Message(8, ["Tank level very low"])])
+    if command == "undo":
+        assert run("push", str(run.workspace))[0] == EXIT_OK
+    writes = len(run.db.writes)
+    users_of = run.system.users_of
+    checks = 0
+
+    def users_then_silence(path: Path) -> list[int]:
+        nonlocal checks
+        checks += 1
+        if checks == 1:  # C-more answered the first check.
+            silence_main(run.system)
+        return users_of(path)
+
+    monkeypatch.setattr(run.system, "users_of", users_then_silence)
+    code, result = run(command, str(run.workspace))
+    assert (code, result["error"]["code"]) == (EXIT_CMORE, "busy")
+    assert result["error"]["message"].startswith("C-more does not answer, so pycmore wrote nothing")
+    assert result["error"]["details"] == ["C-more does not answer. Wait until it does."]
+    assert len(run.db.writes) == writes
+
+
 def test_push_refuses_while_cmore_is_busy(run: Run) -> None:
     run("pull", str(run.workspace))
     run.edit(tags=SYNC_TAGS[:1])
@@ -1366,6 +1574,31 @@ def test_screenshot_writes_a_png_and_says_if_it_is_blank(run: Run, tmp_path: Pat
 
 def png_size(path: Path) -> tuple[int, int]:
     return struct.unpack(">II", path.read_bytes()[16:24])
+
+
+@pytest.mark.parametrize("read", ["capture", "text"])
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (NoAnswer(0x3003), "C-more does not answer. Wait until it does"),
+        (WindowGone(0x3003), "C-more closed the window of the screen before pycmore had"),
+    ],
+)
+def test_screenshot_says_why_there_is_no_picture(
+    run: Run,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    read: str,
+    error: Exception,
+    message: str,
+) -> None:
+    def fail(hwnd: int) -> None:
+        raise error
+
+    monkeypatch.setattr(run.system, read, fail)
+    code, result = run("screenshot", str(tmp_path / "s.png"))
+    assert (code, result["error"]["code"]) == (EXIT_CMORE, "no_screen")
+    assert message in result["error"]["message"]
 
 
 def test_screenshot_saves_the_screen_and_full_saves_the_canvas(run: Run, tmp_path: Path) -> None:

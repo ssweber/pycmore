@@ -336,7 +336,7 @@ Every object has `ok`, `command` and `exit_code`. When the command fails, `error
 
 `list --json` and `pull --json` give the records that they leave out, with the reasons, in `left_out`.
 
-`status --json` lists each C-more that pycmore found, with its window handle and pid, and under `hidden` the pid of each one without a main window. When `status` fails, `error.details` lists them.
+`status --json` lists in `found` each C-more that pycmore found, with its window handle and pid. `hidden` lists the pid of each C-more without a main window. `silent` lists the pid of each C-more that does not answer. When `status` fails, `error.details` lists them.
 
 ## How pycmore reaches the project
 

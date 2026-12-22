@@ -30,7 +30,7 @@ The picture shows the screen as C-more's editor draws it. `screenshot` does not 
 
 C-more shows the screen that it showed at the start. Screens that you had open stay open, in the same order. pycmore closes the screens that it opened.
 
-You can stop the command with Ctrl+C. pycmore then closes the screens that it opened and goes back to the first screen. This can take some seconds. If you press Ctrl+C again, pycmore stops at once, and the output lists the screens that stay open.
+You can stop the command with Ctrl+C. pycmore then closes the screens that it opened and goes back to the first screen. This takes some seconds, or some minutes if C-more is slow. If you press Ctrl+C again, pycmore stops without putting C-more back, and the output lists the screens that stay open. If C-more does not answer, this can take some seconds.
 
 If C-more does not show a screen as expected, or opens a dialog, pycmore stops. It puts C-more back, unless a dialog prevents that. The output lists the pictures that it saved, and everything that it could not put back.
 
@@ -41,7 +41,7 @@ With `--screen` or `--all`, the exit code is 3 in these cases:
 - C-more is busy or minimized, or a screen window inside it is minimized.
 - C-more does not show the Screen List, and pycmore needs it.
 - 12 screens are open, and pycmore must open one more.
-- C-more did not show a screen as expected, or opened a dialog.
+- C-more did not show a screen as expected, did not answer in time, or opened a dialog.
 - You opened or closed a screen during the run.
 - You pressed Ctrl+C. The exit code is then 3 without these options too.
 - pycmore could not write a picture, and could not put C-more back as it was.
@@ -72,6 +72,12 @@ If every pixel of the canvas has the same color, the output says that the captur
 ## How pycmore waits for a screen
 
 pycmore saves a picture once C-more shows the right screen and the picture has stopped changing. If the picture is the same as the one of an earlier screen, pycmore waits 2 seconds longer. If it is still the same, pycmore saves it and says so.
+
+Usually, this takes some seconds for each screen. If C-more has not answered for 20 seconds, pycmore gives up. A slow C-more can take many minutes, because each step, such as opening a screen, may take 20 seconds.
+
+C-more can stop answering for a while, for example when the computer is busy. Until it answers, pycmore does not open, close or switch a screen. If pycmore gives up after it had switched to another screen, it waits up to a minute more to put C-more back. If C-more still does not answer, the output says which screens pycmore opened and which screen C-more showed at the start.
+
+pycmore does not wait if C-more does not answer when you start the command. It then stops at once and saves nothing.
 
 C-more remembers the last 12 screens that it showed, also those that are closed again. To show another one, it closes the screen that it showed longest ago. So pycmore switches to each of your open screens before it opens others, again after some of them, and at the end. C-more then closes none of yours if you do not work in C-more during the run.
 

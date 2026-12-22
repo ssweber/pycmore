@@ -22,7 +22,7 @@ from ._cmore import Target, TargetError, canvas
 from ._nicknames import _key as address_key
 from ._project import CLICK_PROTOCOL, Project
 from ._screenshot import is_blank, screen_area
-from ._win32 import System
+from ._win32 import NoAnswer, System, WindowGone
 
 
 @dataclass(frozen=True)
@@ -353,15 +353,15 @@ def panel_size(system: System, target: Target) -> tuple[int, int] | None:
     """Return the width and the height of the screen that C-more shows, or None.
 
     No plain file in C-more's working folder has the panel type. So this function measures the
-    picture of the screen, as `pycmore screenshot` does. It returns None if C-more shows no screen,
-    if there is no grey on the right of the screen and below it, or if the size is not that of a CM5
-    panel, such as at another zoom than 100%.
+    picture of the screen, as `pycmore screenshot` does. It returns None if C-more shows no screen
+    or does not answer, if there is no grey on the right of the screen and below it, or if the size
+    is not that of a CM5 panel, such as at another zoom than 100%.
     """
     try:
         hwnd, _ = canvas(system, target)
-    except TargetError:
+        capture = system.capture(hwnd)
+    except (TargetError, NoAnswer, WindowGone):
         return None
-    capture = system.capture(hwnd)
     if capture is None or is_blank(capture):
         return None
     area = screen_area(capture)

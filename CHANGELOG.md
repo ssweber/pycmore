@@ -14,6 +14,9 @@
 - If `pycmore add-nicknames` cannot write `tags.csv`, such as on a full disk, the file stays as it was. If you save the file while the command runs, the command writes nothing and asks you to run it again.
 - `pycmore push` and `diff` now name every tag whose name or string length C-more would refuse. 0.1.0 named only the first of them. They now also refuse a tag with an empty name, and a `data_count` or an array number outside 0 to 32767. 0.1.0 did not check these.
 - `pycmore push`, `diff` and `add-nicknames` now refuse a color with a line break after it, such as `"#112233\n"`. 0.1.0 accepted it and read another color.
+- `pycmore screenshot --screen` and `--all` now wait up to 20 seconds for a C-more that does not answer. Then they stop and say so. If C-more answers again within a minute, they put its screens back. 0.1.0 could stop at once and say that screens were gone or had changed. [How long a run can take](https://pyrung.com/pycmore/guides/screenshots/#how-pycmore-waits-for-a-screen)
+- `pycmore` commands that need an open project now say so if C-more does not answer. 0.1.0 said that C-more showed no main window. If two C-mores run and one does not answer, the commands now ask you to wait, or to pick the other one with `--hwnd` or `--pid`. 0.1.0 used the one that answered and did not tell you. `status --json` has a new key `silent`, which lists the pid of each C-more that does not answer.
+- `pycmore push` and `undo` now write nothing if C-more stops answering before the write.
 
 ## 0.1.0 - 2026-12-18
 

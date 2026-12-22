@@ -76,8 +76,8 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 
 `push` keeps these rules:
 
-- It works on one EA-PGM 9.03 (file version) that shows its main window on the user's desktop. If there is none, or more than one and neither `--hwnd` nor `--pid` picks one, it refuses and lists them. An EA-PGM with no main window there, such as the runner's, does not count.
-- It refuses while C-more is busy: a window of EA-PGM other than the main window, a disabled main window, an `EA_.ldb` file, or a process that holds `EA_.mdb` open. It checks before it reads the project, again before the write, and again before the OK step.
+- It works on one EA-PGM 9.03 (file version) that shows its main window on the user's desktop. If there is none, or more than one and neither `--hwnd` nor `--pid` picks one, it refuses and lists them. An EA-PGM with no main window there, such as the runner's, does not count. If an EA-PGM with a window there does not answer, `push` refuses, unless `--hwnd` or `--pid` picks another one.
+- It refuses while C-more is busy: a window of EA-PGM other than the main window, a disabled main window, an `EA_.ldb` file, or a process that holds `EA_.mdb` open. An EA-PGM that does not answer counts as busy. It checks before it reads the project, again before the write, and again before the OK step.
 - It refuses if the project changed since the pull. The write's transaction reads the tables again first, and rolls back if any row changed since `push` read them.
 - It checks every record that it adds or changes before it writes. If one of them is not valid, it writes nothing.
 - It copies `EA_.mdb` before the write, to the workspace or to `--backup-dir`. The backup never goes into C-more's working folder.
@@ -99,6 +99,9 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 
 `screenshot --screen` and `screenshot --all` switch between the screens of the open project. They keep these rules:
 
+- While C-more does not answer messages, they send it nothing that changes it. They wait up to a time limit, then stop and say that C-more did not answer in time.
+- A read has three results: a value, `WindowGone` if the window does not exist, and `NoAnswer` if C-more does not answer. Keep them apart. Never treat a silence as a closed window, an empty list or another screen, and never treat a closed window as a silence.
+- Each step has a time limit of its own (`step_timeout` of `ScreenTimes` in `_screens.py`). A silence does not extend it, and the time that other steps took does not shorten it. Never report a limit of pycmore as something that C-more did not do. The docstring of `ScreenTimes` names how long a run can take. If you add a step or change the limit, change that docstring and the limit in `tests/test_cli_screens.py` too.
 - They refuse while C-more is busy. They use the check that `push` uses, but a tooltip does not count. They also refuse while C-more's window, or a screen window inside it, is minimized. They check that C-more is not busy again before each message that they send.
 - To change what C-more shows, they send EA-PGM only these messages:
   - `WM_MDIACTIVATE` to the `MDIClient`, for a screen window in it.
@@ -133,7 +136,7 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 
 `pycmore.live` reaches `EA_.mdb` through Jet 4.0 in the 32-bit Windows PowerShell, so the package needs no Python dependency for it. The `.xls` writers stay pure Python.
 
-`tests/test_cli.py` tests the command with fakes of EA-PGM and of `EA_.mdb` (`tests/live_fakes.py`). `tests/test_jet_worker.py` tests the Jet worker on a scratch `.mdb` on Windows. `tests/test_cli_live.py` is marked `cmore`. It runs the command on the runner's hidden desktop against copies of `fixture.cmpv` and `base_T7W.cmpv`. Then it compares the rows of the device, tag, message and event tables of `EA_.mdb` after a push with those after C-more's own import of the same records. For `fixture.cmpv` it compares C-more's exports too. `tests/test_cli_add_screens.py` tests `add-screens` with the fakes, and `tests/test_cli_add_screens_live.py` compares what it says with what C-more's import does. `tests/test_cli_convert.py` tests `convert-screens` with a fake of the hidden C-more, and `tests/test_ea9_cmpv_live.py` runs it with C-more.
+`tests/test_cli.py` tests the command with fakes of EA-PGM and of `EA_.mdb` (`tests/live_fakes.py`). `tests/test_jet_worker.py` tests the Jet worker on a scratch `.mdb` on Windows. `tests/test_win32_reads.py` tests the reads of `Win32System` on invisible windows of its own process, on Windows. `tests/test_cli_live.py` is marked `cmore`. It runs the command on the runner's hidden desktop against copies of `fixture.cmpv` and `base_T7W.cmpv`. Then it compares the rows of the device, tag, message and event tables of `EA_.mdb` after a push with those after C-more's own import of the same records. For `fixture.cmpv` it compares C-more's exports too. `tests/test_cli_add_screens.py` tests `add-screens` with the fakes, and `tests/test_cli_add_screens_live.py` compares what it says with what C-more's import does. `tests/test_cli_convert.py` tests `convert-screens` with a fake of the hidden C-more, and `tests/test_ea9_cmpv_live.py` runs it with C-more.
 
 ## Round trips
 

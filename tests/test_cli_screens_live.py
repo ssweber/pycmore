@@ -45,7 +45,7 @@ def titles(desktop: cd.Desktop, pid: int) -> tuple[str, list[str]]:
         system = live_system(desktop)
         target = select_target(system, pid=pid)
         _, frames = mdi_windows(system.controls(target.main.hwnd))
-        return target.main.title, [f.text or "" for f in frames]
+        return target.main.title or "", [system.text(f.hwnd) for f in frames]
 
     return on_desktop(desktop, read)
 

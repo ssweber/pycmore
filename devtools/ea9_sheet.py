@@ -123,7 +123,7 @@ from pycmore.live._screens import Screen as ListedScreen
 from pycmore.live._screens import ScreenTimes, _Camera, _ScreenList
 from pycmore.live._screenshot import crop, png
 from pycmore.live._session import CONVERSION_RESULTS, PANEL_RESOLUTION, RunnerError
-from pycmore.live._win32 import Capture, System, Win32System
+from pycmore.live._win32 import Capture, NoAnswer, System, Win32System, WindowGone
 from pycmore.tags import Tag, TagDataType
 
 TABLE = Path(__file__).with_name("ea9_settings.json")
@@ -1219,13 +1219,20 @@ class _Reader:
                 return box.hwnd, items[1:]
         return None
 
+    def _page(self) -> Capture | None:
+        """Return the picture of the Property List, or None if there is none yet."""
+        try:
+            return self.system.capture(self.grid)
+        except (NoAnswer, WindowGone):
+            return None
+
     def _select(self, box: int, entry: str, number: int) -> Capture:
         """Select *entry* and return the Property List once it shows the object *number*."""
         self._check()
         self.desktop.select(box, entry)
 
         def shown() -> Capture | None:
-            page = self.system.capture(self.grid)
+            page = self._page()
             if page is None or read_object_number(page) != number or not is_top(page):
                 return None
             return page
@@ -1247,12 +1254,12 @@ class _Reader:
         notches = max((first.height // ROW - HEAD - OVERLAP) // WHEEL_ROWS, 1)
 
         def after(last: Capture) -> Capture | None:
-            page = self.system.capture(self.grid)
+            page = self._page()
             # The end of the mark can be some pixels off. Then the last page does not scroll.
             return page if page is not None and (page != last or is_end(page, 2)) else None
 
         def back() -> Capture | None:
-            page = self.system.capture(self.grid)
+            page = self._page()
             return page if page is not None and is_top(page) else None
 
         while not is_end(pages[-1]):

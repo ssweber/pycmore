@@ -13,9 +13,10 @@ import sys
 import tempfile
 import threading
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 # MSAA state bits and roles (oleacc.h).
 STATE_UNAVAILABLE = 0x1
@@ -23,27 +24,44 @@ STATE_INVISIBLE = 0x8000
 ROLE_LISTITEM = 34
 ROLE_PUSHBUTTON = 43
 
+T = TypeVar("T")
+
+
+class NoAnswer(Exception):
+    """Raised by a read if the window *hwnd* exists and did not answer in time."""
+
+    def __init__(self, hwnd: int) -> None:
+        super().__init__(f"The window {hwnd:#x} did not answer.")
+        self.hwnd = hwnd
+
+
+class WindowGone(Exception):
+    """Raised by a read if the window *hwnd* does not exist."""
+
+    def __init__(self, hwnd: int) -> None:
+        super().__init__(f"The window {hwnd:#x} is gone.")
+        self.hwnd = hwnd
+
 
 @dataclass(frozen=True)
 class Window:
-    """A visible top-level window."""
+    """A visible top-level window. *title* is None if the window exists and did not answer
+    WM_GETTEXT."""
 
     hwnd: int
     cls: str
-    title: str
+    title: str | None
     owner: int
     enabled: bool
 
 
 @dataclass(frozen=True)
 class Control:
-    """A child window of a top-level window, at any depth. *text* is None if the control did
-    not answer WM_GETTEXT."""
+    """A child window of a top-level window, at any depth. `System.text` reads its text."""
 
     hwnd: int
     parent: int
     cls: str
-    text: str | None
     visible: bool
     enabled: bool
     rect: tuple[int, int, int, int]
@@ -86,7 +104,14 @@ class Capture:
 
 
 class System(ABC):
-    """What the live commands may ask of Windows."""
+    """What the live commands may ask of Windows.
+
+    `controls`, `client_area` and each method that says so raise WindowGone if the window does not
+    exist. `text`, `accessible`, `capture`, `list_items`, `list_item` and `list_item_at` ask the
+    window, and raise NoAnswer if it does not answer in time. So if one of these returns None, the
+    window has no such thing, or Windows cannot read it. In a `Window`, a *title* of None means that
+    the window did not answer.
+    """
 
     @abstractmethod
     def ea_pgm_processes(self) -> list[int]:
@@ -113,12 +138,30 @@ class System(ABC):
         """
 
     @abstractmethod
+    def exists(self, hwnd: int) -> bool:
+        """Return whether the window *hwnd* exists. It sends no message."""
+
+    @abstractmethod
     def controls(self, hwnd: int) -> list[Control]:
-        """Return the child windows of *hwnd*, at any depth."""
+        """Return the child windows of *hwnd*, at any depth. It sends no message.
+
+        Raises:
+            WindowGone: *hwnd* does not exist.
+        """
+
+    @abstractmethod
+    def text(self, hwnd: int) -> str:
+        """Return the text of *hwnd*, which is its title if it has one.
+
+        Raises:
+            WindowGone: *hwnd* does not exist.
+            NoAnswer: *hwnd* did not answer in time.
+        """
 
     @abstractmethod
     def accessible(self, hwnd: int) -> Accessible | None:
-        """Return what MSAA reports for *hwnd*, or None if MSAA cannot read it."""
+        """Return what MSAA reports for *hwnd*, or None if MSAA cannot read it. Raise as `text`
+        does."""
 
     @abstractmethod
     def post_command(self, hwnd: int, command_id: int) -> None:
@@ -140,7 +183,8 @@ class System(ABC):
 
     @abstractmethod
     def capture(self, hwnd: int) -> Capture | None:
-        """Return the pixels that *hwnd* paints, or None if Windows could not capture them."""
+        """Return the pixels that *hwnd* paints, or None if Windows could not capture them.
+        Raise as `text` does."""
 
     @abstractmethod
     def temp_root(self) -> Path:
@@ -153,22 +197,22 @@ class System(ABC):
     @abstractmethod
     def client_area(self, hwnd: int) -> tuple[int, int, int, int] | None:
         """Return the client area of *hwnd* in screen coordinates, or None if Windows does
-        not say."""
+        not say. Raise WindowGone if *hwnd* does not exist."""
 
     @abstractmethod
     def list_items(self, hwnd: int) -> list[ListItem] | None:
         """Return what MSAA reports for each item of the list view *hwnd*, or None if MSAA
-        cannot read every item."""
+        cannot read every item. Raise as `text` does."""
 
     @abstractmethod
     def list_item(self, hwnd: int, index: int) -> ListItem | None:
         """Return the item at *index*, from 0, of the list view *hwnd*, or None if MSAA cannot
-        read it."""
+        read it. Raise as `text` does."""
 
     @abstractmethod
     def list_item_at(self, hwnd: int, x: int, y: int) -> int | None:
         """Return the index, from 0, of the item that the list view *hwnd* finds at the screen
-        coordinates *x*, *y*, or None if it finds none there.
+        coordinates *x*, *y*, or None if it finds none there. Raise as `text` does.
 
         The rectangle of an item can be larger than the picture and the text that the list view
         counts as the item.
@@ -219,6 +263,10 @@ TH32CS_SNAPPROCESS = 0x2
 OBJID_CLIENT = 0xFFFFFFFC
 VT_I4 = 3
 _MESSAGE_TIMEOUT_MS = 5000
+#: How long pycmore waits for a call that has no timeout of its own, in seconds.
+_CALL_TIMEOUT = 5.0
+#: The same for a read of a whole list, which asks for each item. A project can have hundreds.
+_LIST_TIMEOUT = 15.0
 _ULONG_PTR = ctypes.c_size_t
 _CCH_RM_SESSION_KEY = 33
 _ERROR_MORE_DATA = 234
@@ -328,6 +376,10 @@ _ACC_DO_DEFAULT_ACTION = 25
 _COINIT_APARTMENTTHREADED = 0x2
 
 
+class _Refused(Exception):
+    """Raised by a call to MSAA that failed."""
+
+
 class Win32System(System):
     """The real `System`, through `ctypes`.
 
@@ -374,6 +426,10 @@ class Win32System(System):
         u.SendMessageTimeoutW.restype = _ULONG_PTR
         u.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
         u.PostMessageW.restype = w.BOOL
+        u.GetThreadDesktop.argtypes = [w.DWORD]
+        u.GetThreadDesktop.restype = w.HANDLE
+        u.SetThreadDesktop.argtypes = [w.HANDLE]
+        u.SetThreadDesktop.restype = w.BOOL
         u.PrintWindow.argtypes = [w.HWND, w.HDC, w.UINT]
         u.PrintWindow.restype = w.BOOL
         u.GetDC.argtypes = [w.HWND]
@@ -494,18 +550,77 @@ class Win32System(System):
         )
         return result.value if answered else None
 
+    def _ask(self, hwnd: int, msg: int, wparam: int = 0, lparam: int = 0) -> int:
+        """Return what *hwnd* answers to *msg*. Raise WindowGone or NoAnswer if there is no
+        answer."""
+        result = self._send(hwnd, msg, wparam, lparam)
+        if result is None:
+            raise NoAnswer(hwnd) if self.exists(hwnd) else WindowGone(hwnd)
+        return result
+
+    def _limited(self, hwnd: int, call: Callable[[], T], seconds: float = _CALL_TIMEOUT) -> T:
+        """Return the result of *call*, which asks *hwnd* through a function without a timeout.
+
+        A window can stop answering between the check here and the call. So *call* runs on a thread
+        of its own. If it has not returned after *seconds*, the thread stays behind, and this
+        method raises NoAnswer.
+        """
+        self._ask(hwnd, WM_NULL)
+        desktop = self.user32.GetThreadDesktop(threading.get_native_id())
+        results: list[T] = []
+        errors: list[BaseException] = []
+
+        def run() -> None:
+            # A thread starts on the desktop of its process, and the caller can be on another one.
+            # COM can create a window, and SetThreadDesktop fails after that.
+            self.user32.SetThreadDesktop(desktop)
+            initialized = ctypes.windll.ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED) >= 0
+            try:
+                results.append(call())
+            except BaseException as err:  # The caller's thread raises it.
+                errors.append(err)
+            finally:
+                if initialized:
+                    ctypes.windll.ole32.CoUninitialize()
+
+        thread = threading.Thread(target=run, name="pycmore-read", daemon=True)
+        thread.start()
+        thread.join(seconds)
+        if errors:
+            raise errors[0]
+        if not results:
+            raise NoAnswer(hwnd) if self.exists(hwnd) else WindowGone(hwnd)
+        return results[0]
+
+    def _from_msaa(
+        self, hwnd: int, read: Callable[[int], T], seconds: float = _CALL_TIMEOUT
+    ) -> T | None:
+        """Return what *read* returns for the MSAA object of *hwnd*, or None if MSAA refuses.
+
+        MSAA can also refuse because the window did not answer for a moment. So after a refusal,
+        read a second time.
+        """
+
+        def call() -> T:
+            obj = self._accessible_object(hwnd)
+            if obj is None:
+                raise _Refused
+            try:
+                return read(obj)
+            finally:
+                self._method(obj, _RELEASE)(obj)
+
+        for _ in range(2):
+            try:
+                return self._limited(hwnd, call, seconds)
+            except _Refused:
+                continue
+        self._ask(hwnd, WM_NULL)
+        return None
+
     def _class_name(self, hwnd: int) -> str:
         buffer = ctypes.create_unicode_buffer(256)
         self.user32.GetClassNameW(hwnd, buffer, 256)
-        return buffer.value
-
-    def _text(self, hwnd: int) -> str | None:
-        length = self._send(hwnd, WM_GETTEXTLENGTH)
-        if length is None:
-            return None
-        buffer = ctypes.create_unicode_buffer(length + 1)
-        if self._send(hwnd, WM_GETTEXT, length + 1, ctypes.addressof(buffer)) is None:
-            return None
         return buffer.value
 
     def _method(self, obj: int, index: int, *argtypes: Any) -> Any:
@@ -521,14 +636,14 @@ class Win32System(System):
         self.oleaut32.SysFreeString(bstr.value)
         return text
 
-    def _read_list_item(self, obj: int, index: int) -> ListItem | None:
+    def _read_list_item(self, obj: int, index: int) -> ListItem:
         child = _Variant(vt=VT_I4, value=index + 1)
         left, top, width, height = (ctypes.c_long() for _ in range(4))
         longs = [ctypes.POINTER(ctypes.c_long)] * 4
         locate = self._method(obj, _ACC_LOCATION, *longs, _Variant)
         pointers = [ctypes.byref(n) for n in (left, top, width, height)]
         if locate(obj, *pointers, child) != 0:
-            return None
+            raise _Refused
         bstr = ctypes.c_void_p()
         get_name = self._method(obj, _GET_ACC_NAME, _Variant, ctypes.POINTER(ctypes.c_void_p))
         name = self._take_bstr(bstr) if get_name(obj, child, ctypes.byref(bstr)) == 0 else None
@@ -616,17 +731,38 @@ class Win32System(System):
 
     def windows(self, pid: int) -> list[Window]:
         u = self.user32
-        return [
-            Window(
-                hwnd=hwnd,
-                cls=self._class_name(hwnd),
-                title=self._text(hwnd) or "",
-                owner=u.GetWindow(hwnd, GW_OWNER) or 0,
-                enabled=bool(u.IsWindowEnabled(hwnd)),
+        silent: set[int] = set()
+        found = []
+        for hwnd in self._visible_windows(pid):
+            # A thread that does not answer for one window does not answer for its others.
+            thread = u.GetWindowThreadProcessId(hwnd, None)
+            title = None
+            try:
+                if thread not in silent:
+                    title = self.text(hwnd)
+            except WindowGone:
+                continue
+            except NoAnswer:
+                silent.add(thread)
+            found.append(
+                Window(
+                    hwnd=hwnd,
+                    cls=self._class_name(hwnd),
+                    title=title,
+                    owner=u.GetWindow(hwnd, GW_OWNER) or 0,
+                    enabled=bool(u.IsWindowEnabled(hwnd)),
+                )
             )
-            for hwnd in self._visible_windows(pid)
-            if u.IsWindow(hwnd)
-        ]
+        return found
+
+    def exists(self, hwnd: int) -> bool:
+        return bool(self.user32.IsWindow(hwnd))
+
+    def text(self, hwnd: int) -> str:
+        length = self._ask(hwnd, WM_GETTEXTLENGTH)
+        buffer = ctypes.create_unicode_buffer(length + 1)
+        self._ask(hwnd, WM_GETTEXT, length + 1, ctypes.addressof(buffer))
+        return buffer.value
 
     def controls(self, hwnd: int) -> list[Control]:
         u = self.user32
@@ -637,10 +773,10 @@ class Win32System(System):
             return True
 
         u.EnumChildWindows(hwnd, self.WNDENUMPROC(callback), 0)
+        if not self.exists(hwnd):
+            raise WindowGone(hwnd)
         result = []
         for child in hwnds:
-            if not u.IsWindow(child):
-                continue
             rect = self._w.RECT()
             u.GetWindowRect(child, ctypes.byref(rect))
             result.append(
@@ -648,7 +784,6 @@ class Win32System(System):
                     hwnd=child,
                     parent=u.GetParent(child) or 0,
                     cls=self._class_name(child),
-                    text=self._text(child),
                     visible=bool(u.IsWindowVisible(child)),
                     enabled=bool(u.IsWindowEnabled(child)),
                     rect=(rect.left, rect.top, rect.right, rect.bottom),
@@ -670,16 +805,16 @@ class Win32System(System):
         return pointer.value
 
     def accessible(self, hwnd: int) -> Accessible | None:
-        obj = self._accessible_object(hwnd)
-        if obj is None:
-            return None
+        return self._from_msaa(hwnd, self._read_accessible)
+
+    def _read_accessible(self, obj: int) -> Accessible:
         self_child = _Variant(vt=VT_I4, value=0)
         out = _Variant()
         role_out = _Variant()
         try:
             get_state = self._method(obj, _GET_ACC_STATE, _Variant, ctypes.POINTER(_Variant))
             if get_state(obj, self_child, ctypes.byref(out)) != 0 or out.vt != VT_I4:
-                return None
+                raise _Refused
             state = out.value & 0xFFFFFFFF
             get_role = self._method(obj, _GET_ACC_ROLE, _Variant, ctypes.POINTER(_Variant))
             ok = get_role(obj, self_child, ctypes.byref(role_out)) == 0
@@ -693,7 +828,6 @@ class Win32System(System):
         finally:
             self.oleaut32.VariantClear(ctypes.byref(out))
             self.oleaut32.VariantClear(ctypes.byref(role_out))
-            self._method(obj, _RELEASE)(obj)
 
     def post_command(self, hwnd: int, command_id: int) -> None:
         if not self.user32.PostMessageW(hwnd, WM_COMMAND, command_id, 0):
@@ -752,10 +886,13 @@ class Win32System(System):
             rm.RmEndSession(session)
 
     def capture(self, hwnd: int) -> Capture | None:
-        # PrintWindow sends the window a message and has no timeout. Ask first whether the
-        # window answers.
-        if self._send(hwnd, WM_NULL) is None:
-            return None
+        # PrintWindow sends the window a message and has no timeout.
+        result = self._limited(hwnd, lambda: self._print(hwnd))
+        if result is None:
+            self._ask(hwnd, WM_NULL)  # Raises if the window closed or stopped answering.
+        return result
+
+    def _print(self, hwnd: int) -> Capture | None:
         rect = self._w.RECT()
         self.user32.GetWindowRect(hwnd, ctypes.byref(rect))
         width, height = rect.right - rect.left, rect.bottom - rect.top
@@ -802,51 +939,41 @@ class Win32System(System):
 
     def client_area(self, hwnd: int) -> tuple[int, int, int, int] | None:
         rect, origin = self._w.RECT(), self._w.POINT(0, 0)
-        if not self.user32.GetClientRect(hwnd, ctypes.byref(rect)):
-            return None
-        if not self.user32.ClientToScreen(hwnd, ctypes.byref(origin)):
-            return None
-        return origin.x, origin.y, origin.x + rect.right, origin.y + rect.bottom
+        if self.user32.GetClientRect(hwnd, ctypes.byref(rect)) and self.user32.ClientToScreen(
+            hwnd, ctypes.byref(origin)
+        ):
+            return origin.x, origin.y, origin.x + rect.right, origin.y + rect.bottom
+        if not self.exists(hwnd):
+            raise WindowGone(hwnd)
+        return None
 
     def list_items(self, hwnd: int) -> list[ListItem] | None:
-        obj = self._accessible_object(hwnd)
-        if obj is None:
-            return None
-        try:
+        def read(obj: int) -> list[ListItem]:
             # MSAA's own count includes the column header.
-            count = self._send(hwnd, LVM_GETITEMCOUNT)
-            if count is None:
-                return None
-            items = [self._read_list_item(obj, index) for index in range(count)]
-        finally:
-            self._method(obj, _RELEASE)(obj)
-        found = [item for item in items if item is not None]
-        return found if len(found) == len(items) else None
+            count = self._ask(hwnd, LVM_GETITEMCOUNT)
+            return [self._read_list_item(obj, index) for index in range(count)]
+
+        return self._from_msaa(hwnd, read, _LIST_TIMEOUT)
 
     def list_item(self, hwnd: int, index: int) -> ListItem | None:
-        obj = self._accessible_object(hwnd)
-        if obj is None:
-            return None
-        try:
-            return self._read_list_item(obj, index)
-        finally:
-            self._method(obj, _RELEASE)(obj)
+        return self._from_msaa(hwnd, lambda obj: self._read_list_item(obj, index))
 
     def list_item_at(self, hwnd: int, x: int, y: int) -> int | None:
-        obj = self._accessible_object(hwnd)
-        if obj is None:
-            return None
-        child = _Variant()
-        try:
-            long = ctypes.c_long
-            hit_test = self._method(obj, _ACC_HIT_TEST, long, long, ctypes.POINTER(_Variant))
-            if hit_test(obj, x, y, ctypes.byref(child)) != 0 or child.vt != VT_I4:
-                return None
-            number = ctypes.c_long(child.value & 0xFFFFFFFF).value
-            return number - 1 if number > 0 else None  # 0 is the list itself.
-        finally:
-            self.oleaut32.VariantClear(ctypes.byref(child))
-            self._method(obj, _RELEASE)(obj)
+        def read(obj: int) -> int | None:
+            child = _Variant()
+            try:
+                long = ctypes.c_long
+                hit_test = self._method(obj, _ACC_HIT_TEST, long, long, ctypes.POINTER(_Variant))
+                if hit_test(obj, x, y, ctypes.byref(child)) < 0:
+                    raise _Refused
+                if child.vt != VT_I4:  # The point is outside the list.
+                    return None
+                number = ctypes.c_long(child.value & 0xFFFFFFFF).value
+                return number - 1 if number > 0 else None  # 0 is the list itself.
+            finally:
+                self.oleaut32.VariantClear(ctypes.byref(child))
+
+        return self._from_msaa(hwnd, read)
 
     def scroll_to_item(self, hwnd: int, index: int) -> None:
         self._send(hwnd, LVM_ENSUREVISIBLE, index, 0)

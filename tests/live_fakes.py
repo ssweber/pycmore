@@ -14,6 +14,7 @@ import hashlib
 import json
 import re
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -25,8 +26,10 @@ from pycmore.live._win32 import (
     Capture,
     Control,
     ListItem,
+    NoAnswer,
     System,
     Window,
+    WindowGone,
 )
 
 TEXTS = [f"Text{n}" for n in range(1, 33)]
@@ -320,10 +323,8 @@ MAIN = Window(
     0x1000, "Afx:00400000:b:00010003", "C-more HMI (Ver9.03) - [plant.cmpv - #1 Screen 1]", 0, True
 )
 DIALOG = Window(0x2000, "WindowsForms10.Window.8.app.0.1", "Tag Name Database", MAIN.hwnd, True)
-OK = Control(0x2001, DIALOG.hwnd, "WindowsForms10.BUTTON.app.0.1", "OK", True, True, (0, 0, 80, 24))
-CANCEL = Control(
-    0x2002, DIALOG.hwnd, "WindowsForms10.BUTTON.app.0.1", "Cancel", True, True, (0, 0, 80, 24)
-)
+OK = Control(0x2001, DIALOG.hwnd, "WindowsForms10.BUTTON.app.0.1", True, True, (0, 0, 80, 24))
+CANCEL = Control(0x2002, DIALOG.hwnd, "WindowsForms10.BUTTON.app.0.1", True, True, (0, 0, 80, 24))
 
 
 class FakeSystem(System):
@@ -356,19 +357,12 @@ class FakeSystem(System):
             2, 1, bytes([0, 0, 0, 255, 255, 255, 255, 255])
         )
         self.mdi: list[Control] = [
-            Control(0x3000, MAIN.hwnd, "MDIClient", "", True, True, (0, 0, 800, 600)),
-            Control(
-                0x3001,
-                0x3000,
-                "Afx:00400000:b",
-                "plant.cmpv - #1 Screen 1",
-                True,
-                True,
-                (0, 0, 800, 600),
-            ),
-            Control(0x3002, 0x3001, "AfxFrameOrView140u", "", True, True, (0, 0, 800, 600)),
-            Control(0x3003, 0x3002, "Qt51519QWindowIcon", "EA-PGM", True, True, (0, 0, 640, 480)),
+            Control(0x3000, MAIN.hwnd, "MDIClient", True, True, (0, 0, 800, 600)),
+            Control(0x3001, 0x3000, "Afx:00400000:b", True, True, (0, 0, 800, 600)),
+            Control(0x3002, 0x3001, "AfxFrameOrView140u", True, True, (0, 0, 800, 600)),
+            Control(0x3003, 0x3002, "Qt51519QWindowIcon", True, True, (0, 0, 640, 480)),
         ]
+        self.texts = {OK.hwnd: "OK", CANCEL.hwnd: "Cancel", 0x3001: "plant.cmpv - #1 Screen 1"}
         folder = temp / f"CMv9 ({MAIN.hwnd:08X})"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "EA_.mdb").write_bytes(b"the project's database")
@@ -389,7 +383,13 @@ class FakeSystem(System):
         return [main, *([DIALOG] if self.dialog else []), *self.extra]
 
     def titles(self, pid: int) -> list[tuple[str, str]]:
-        return [(window.cls, window.title) for window in self.windows(pid)]
+        return [(window.cls, window.title or "") for window in self.windows(pid)]
+
+    def exists(self, hwnd: int) -> bool:
+        return True
+
+    def text(self, hwnd: int) -> str:
+        return self.texts[hwnd]
 
     def controls(self, hwnd: int) -> list[Control]:
         if hwnd == DIALOG.hwnd and self.dialog:
@@ -492,6 +492,14 @@ class FakeScreens(FakeSystem):
     `clock` that C-more takes to do it. `minimized_windows` holds the handles of minimized
     windows. `recent` holds the `remembers` screens that C-more showed last, the latest first. To
     show another one, C-more drops the oldest from it and closes its window.
+
+    Until `clock` reaches `silent_until`, C-more does not answer. Its top-level windows then
+    have no title, and each read that asks a window raises NoAnswer, as in `Win32System`. C-more does each step
+    afterwards. `unheard` lists the steps that pycmore sent while C-more did not answer.
+
+    `reads` counts the reads of a window. `before_read` runs just before each of them, with the
+    number of the read. `canvas` and `list` are the handles of the canvas and of the Screen List.
+    A read of a handle that is not there raises WindowGone. If `alive` is False, C-more has ended.
     """
 
     def __init__(self, temp: Path, screens: dict[int, str], opened: Sequence[int]) -> None:
@@ -516,6 +524,13 @@ class FakeScreens(FakeSystem):
         self.clock = FakeClock()
         self.delays: dict[tuple[str, int], float] = {}
         self.late: list[tuple[float, Callable[[], None]]] = []
+        self.silent_until = 0.0
+        self.reads = 0
+        self.before_read: Callable[[int], None] = lambda number: None
+        self.canvas = 0x3003
+        self.list = LIST
+        self.alive = True
+        self.unheard: list[tuple[str, int]] = []
 
     def title(self, number: int) -> str:
         return f"plant.cmpv - #{number} {self.screens[number]}"
@@ -524,16 +539,53 @@ class FakeScreens(FakeSystem):
         """Record a step and do *effect*, at once or after the delay of the step. Then run the
         hook of the step."""
         self.steps.append((kind, number))
+        if self.silent:
+            self.unheard.append((kind, number))
         if self.stuck != (kind, number):
-            if delay := self.delays.get((kind, number)):
+            delay = self.delays.get((kind, number), 0)
+            if delay or self.silent:
                 self.late.append((self.clock() + delay, effect))
             else:
                 effect()
         if hook := self.hooks.pop((kind, number), None):
             hook()
 
+    def _read(self) -> bool:
+        """Count a read, and return whether C-more answers it."""
+        self.reads += 1
+        self.before_read(self.reads)
+        self.tick()
+        return not self.silent
+
+    def _read_window(self, hwnd: int) -> None:
+        """Count a read that asks the window *hwnd*. Raise as `Win32System` does."""
+        answers = self._read()
+        if not self.exists(hwnd):
+            raise WindowGone(hwnd)
+        if not answers:
+            raise NoAnswer(hwnd)
+
+    def exists(self, hwnd: int) -> bool:
+        there = {MAIN.hwnd, PANEL, self.list, *(0x3100 + number for number in self.frames)}
+        if self.frames:
+            there.add(self.canvas)
+        return self.alive and hwnd in there
+
+    def close_by_user(self, number: int) -> None:
+        """Close the screen *number*, as the user can."""
+        self.frames.remove(number)
+        if self.frames:
+            self._remember(self.frames[0])
+        self.unpainted = self.paint_delay
+
+    @property
+    def silent(self) -> bool:
+        return self.clock() < self.silent_until
+
     def tick(self) -> None:
-        """Do the delayed effects whose time has come."""
+        """Do the delayed effects whose time has come, if C-more answers."""
+        if self.silent:
+            return
         due = [effect for at, effect in self.late if at <= self.clock()]
         self.late = [(at, effect) for at, effect in self.late if at > self.clock()]
         for effect in due:
@@ -554,35 +606,42 @@ class FakeScreens(FakeSystem):
         self.frames = [n for n in self.frames if n not in forgotten]
 
     def windows(self, pid: int) -> list[Window]:
-        self.tick()
+        answers = self._read()
+        if not self.alive:
+            return []
         shown = f" - [{self.title(self.frames[0])}]" if self.frames else ""
         self.main = Window(MAIN.hwnd, MAIN.cls, f"C-more HMI (Ver9.03){shown}", 0, True)
-        return super().windows(pid)
+        windows = super().windows(pid)
+        return windows if answers else [replace(w, title=None) for w in windows]
+
+    def text(self, hwnd: int) -> str:
+        self._read_window(hwnd)
+        if hwnd == MAIN.hwnd:
+            return self.main.title or ""
+        return "Screen List" if hwnd == PANEL else self.title(hwnd - 0x3100)
 
     def controls(self, hwnd: int) -> list[Control]:
         if hwnd != MAIN.hwnd:
             return super().controls(hwnd)
-        self.tick()
+        self._read()
+        if not self.alive:
+            raise WindowGone(hwnd)
         area = (0, 0, 800, 600)
-        found = [Control(CLIENT, MAIN.hwnd, "MDIClient", "", True, True, area)]
+        found = [Control(CLIENT, MAIN.hwnd, "MDIClient", True, True, area)]
         for place, number in enumerate(self.frames):
             frame = 0x3100 + number
-            found.append(
-                Control(frame, CLIENT, "Afx:00400000:b", self.title(number), True, True, area)
-            )
+            found.append(Control(frame, CLIENT, "Afx:00400000:b", True, True, area))
             if place == 0:
-                found.append(
-                    Control(0x3003, frame, "Qt51519QWindowIcon", "EA-PGM", True, True, area)
-                )
+                found.append(Control(self.canvas, frame, "Qt51519QWindowIcon", True, True, area))
         shown = self.list_shown
-        found.append(Control(PANEL, MAIN.hwnd, "Afx:1", "Screen List", shown, True, area))
-        found.append(Control(LIST, PANEL, "SysListView32", "List1", shown, True, area))
+        found.append(Control(PANEL, MAIN.hwnd, "Afx:1", shown, True, area))
+        found.append(Control(self.list, PANEL, "SysListView32", shown, True, area))
         # Another list of C-more, outside the Screen List.
-        found.append(Control(0x4100, MAIN.hwnd, "SysListView32", "", True, True, area))
+        found.append(Control(0x4100, MAIN.hwnd, "SysListView32", True, True, area))
         return found
 
     def capture(self, hwnd: int) -> Capture | None:
-        assert hwnd == 0x3003
+        self._read_window(hwnd)
         if self.unpainted:
             self.unpainted -= 1
         else:
@@ -593,7 +652,8 @@ class FakeScreens(FakeSystem):
         return hwnd in self.minimized_windows
 
     def client_area(self, hwnd: int) -> tuple[int, int, int, int] | None:
-        assert hwnd == LIST
+        if not self.exists(hwnd):
+            raise WindowGone(hwnd)
         return (100, 200, 250, 200 + ROW * ROWS_SHOWN)
 
     def rows(self) -> list[str]:
@@ -602,46 +662,50 @@ class FakeScreens(FakeSystem):
         return [f"{number} - {name}" for number, name in sorted(self.screens.items())]
 
     def list_items(self, hwnd: int) -> list[ListItem] | None:
-        assert hwnd == LIST
-        items = [self.list_item(hwnd, index) for index in range(len(self.rows()))]
-        return [item for item in items if item is not None]
+        self._read_window(hwnd)
+        return [self._item(i) for i in range(len(self.rows()))]
 
     def list_item(self, hwnd: int, index: int) -> ListItem | None:
-        assert hwnd == LIST
+        self._read_window(hwnd)
+        return self._item(index) if index < len(self.rows()) else None
+
+    def _item(self, index: int) -> ListItem:
         top = 200 + ROW * (index - self.scrolled)
         return ListItem(self.rows()[index], ROLE_LISTITEM, (100, top, 400, top + ROW))
 
     def list_item_at(self, hwnd: int, x: int, y: int) -> int | None:
-        assert hwnd == LIST
+        self._read_window(hwnd)
+        return self._item_at(x, y)
+
+    def _item_at(self, x: int, y: int) -> int | None:
         index = self.scrolled + (y - 200) // ROW
         on_item = self.item_span[0] <= x - 100 < self.item_span[1]
         return index if on_item and 0 <= index < len(self.rows()) else None
 
     def scroll_to_item(self, hwnd: int, index: int) -> None:
-        assert hwnd == LIST
-        if self.scrolls:
+        if self.scrolls and self.exists(hwnd):
             self.scrolled = min(max(self.scrolled, index - ROWS_SHOWN + 1), index)
 
     def post_double_click(self, hwnd: int, x: int, y: int) -> None:
-        assert hwnd == LIST and 100 <= x < 250 and 200 <= y < 200 + ROW * ROWS_SHOWN
-        index = self.list_item_at(hwnd, x, y)
+        self._post_to(hwnd)
+        assert hwnd == self.list and 100 <= x < 250 and 200 <= y < 200 + ROW * ROWS_SHOWN
+        index = self._item_at(x, y)
         assert index is not None, "pycmore double-clicked beside the item"
         number = int(self.rows()[index].split(" - ")[0])
         self._do("open", number, lambda: self.show(number))
 
+    def _post_to(self, hwnd: int) -> None:
+        if not self.exists(hwnd):
+            raise OSError(22, "Invalid window handle")
+
     def activate_mdi_child(self, client: int, child: int) -> None:
-        assert client == CLIENT and child - 0x3100 in self.frames
+        assert client == CLIENT
         number = child - 0x3100
-        self._do("activate", number, lambda: self.show(number))
+        self._do("activate", number, lambda: self.show(number) if number in self.frames else None)
 
     def post_close(self, hwnd: int) -> None:
+        self._post_to(hwnd)
         number = hwnd - 0x3100
-        assert number in self.frames
-
-        def close() -> None:
-            self.frames.remove(number)
-            if self.frames:
-                self._remember(self.frames[0])
-            self.unpainted = self.paint_delay
-
-        self._do("close", number, close)
+        self._do(
+            "close", number, lambda: self.close_by_user(number) if number in self.frames else None
+        )
