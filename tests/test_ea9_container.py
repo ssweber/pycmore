@@ -93,6 +93,7 @@ _FIRST = 8 * 11 + 2 + 16  # Where the first section of `_file()` starts.
         (_patched(_file(), 0, struct.pack("<I", 0xFFFFFFFF)), "no section that starts"),
         (_patched(_file(), _FIRST + 10, b"\x00\x07"), "version 7.00 saved the file"),
         (_patched(_file(), 88, b"\x03\x00"), "a 6.52 header with 3 screens has 114 bytes"),
+        (_patched(_file(), 4, struct.pack("<I", 33)), "byte 4: the first section has 33 bytes"),
         (_patched(_file(), 8, struct.pack("<I", 9)), "byte 8: a part should start at byte 146"),
         (_patched(_file(), 16, struct.pack("<I", 1000)), "byte 16: a part should start"),
         (_patched(_file(), 12, struct.pack("<I", 0xFFFFFFFF)), "ends past the end of the file"),

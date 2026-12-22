@@ -120,6 +120,11 @@ def parse_container(data: bytes) -> Container:
     count_at = _PAIR * slots
     if count_at + 2 > len(data):
         raise ValueError(f"byte {len(data)}: the file ends inside its header.")
+    size = struct.unpack_from("<I", data, 4)[0]
+    if size < _SUMMED:
+        raise ValueError(
+            f"byte 4: the first section has {size} bytes. It must have at least {_SUMMED}."
+        )
     count = struct.unpack_from("<H", data, count_at)[0]
     header = count_at + 2 + _PAIR * count
     if first != header:

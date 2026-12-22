@@ -10,11 +10,13 @@ from __future__ import annotations
 import hashlib
 import os
 import struct
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from pycmore.ea9._container import format_container, parse_container
+from pycmore.ea9._records import ObjectRecord, format_project, parse_project
 
 SAMPLES = Path(r"C:\Program Files (x86)\AutomationDirect\C-more_EA9_V6\Project")
 HASHES: dict[str, str] = {
@@ -69,3 +71,27 @@ def test_a_cut_at_each_part_boundary_is_refused(folder: Path, name: str) -> None
             if size < len(data):
                 with pytest.raises(ValueError):
                     parse_container(data[:size])
+
+
+def _flat(objects: tuple[ObjectRecord, ...]) -> Iterator[ObjectRecord]:
+    for obj in objects:
+        yield obj
+        yield from _flat(obj.children or ())
+
+
+@pytest.mark.parametrize("name", sorted(HASHES))
+def test_the_records_rebuild(folder: Path, name: str) -> None:
+    data = _sample(folder, name)
+    assert format_project(parse_project(data)) == data
+
+
+def test_the_totals_of_the_nine_samples(folder: Path) -> None:
+    objects: list[ObjectRecord] = []
+    for name in HASHES:
+        for screen in parse_project(_sample(folder, name)).screens:
+            objects.extend(_flat(screen.objects))
+    ids = {item.id for obj in objects for item in obj.properties}
+    assert len(HASHES) == 9
+    assert len(objects) == 342
+    assert len({obj.type_name for obj in objects}) == 27
+    assert len(ids) == 149

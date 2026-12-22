@@ -1,4 +1,4 @@
-"""Read and write the records of an `.eap9` file, with no meaning.
+"""Read and write the screens of an `.eap9` file, with no meaning.
 
 A text is a size and that many bytes of UTF-16 and a zero byte. The size is one byte, or `ff`
 and a 16-bit word. An empty text is the single byte `00`.
@@ -8,7 +8,16 @@ a 16-bit ID. Bit 15 of the ID marks an array, bits 12 to 14 are the kind of the 
 0 to 11 are the key. An array has an index before each value and ends with the index 255. The
 array of key 0x731 has 16-bit indexes and ends with 0xFFFF.
 
-All integers are little-endian and unsigned. Sizes and offsets that a record holds are bytes.
+A screen record starts with 300 bytes that pycmore does not decode. They start with
+`EA-SCR  `, and the 16-bit word at byte 10 is the version of the editor. Then come the screen
+number, the title, the note, 11 bytes that pycmore does not decode and the objects.
+
+A list of objects is a 16-bit count and the objects. An object is its type name as a text, four
+signed 16-bit edges, a 32-bit end offset, its property stream, a 16-bit tail size and the tail.
+The end offset counts from the start of the record and points just past the zero word of the
+stream. A `Group` has its list of children after its tail.
+
+All integers are little-endian. They are unsigned except the edges of a rectangle.
 """
 
 from __future__ import annotations
@@ -17,6 +26,15 @@ import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import IntEnum
+
+from ._container import (
+    SLOTS,
+    Container,
+    first_difference,
+    format_container,
+    parse_container,
+    version_text,
+)
 
 
 class Kind(IntEnum):
@@ -38,6 +56,14 @@ _WIDE_KEY = 0x731  # The one key whose array has 16-bit indexes.
 _INTEGERS = {Kind.BYTE: "<B", Kind.WORD: "<H", Kind.DWORD: "<I"}
 _LONG = 0xFF  # The first byte of a text whose size is a 16-bit word.
 _MAX_TEXT = 0xFFFD  # The largest odd size below 0xFFFF, which no sample shows.
+_SCREEN = b"EA-SCR  "
+_HEAD = 300  # The bytes of a screen record before its number.
+_SETTINGS = 11  # The bytes between the note and the objects.
+_NAME = 0x61F6  # The ID of the property that holds an object's name.
+_GROUP = "Group"
+_MAX_LEVELS = 32
+_TOO_DEEP = f"Objects are nested more than {_MAX_LEVELS} levels deep."
+_NO_GRID = "pycmore has no sample of a Grid."
 
 
 def property_id(key: int, kind: Kind, *, array: bool = False) -> int:
@@ -270,3 +296,241 @@ def format_properties(properties: Sequence[Property]) -> bytes:
             assert not isinstance(item.value, tuple)
             out += _encode_value(item.kind, item.value)
     return bytes(out) + b"\0\0"
+
+
+@dataclass(frozen=True)
+class ObjectRecord:
+    """One object of a screen.
+
+    `rect` is (left, top, right, bottom). `children` is a tuple for a `Group` and None for
+    every other type.
+    """
+
+    type_name: str
+    rect: tuple[int, int, int, int]
+    properties: tuple[Property, ...]
+    tail: bytes
+    children: tuple[ObjectRecord, ...] | None = None
+
+    def __post_init__(self) -> None:
+        _check_type_name(self.type_name)
+        owner = f"A {self.type_name}"
+        if not isinstance(self.rect, tuple) or len(self.rect) != 4:
+            raise TypeError(f"{owner} has the rect {self.rect!r}. Pass a tuple of four integers.")
+        for edge in self.rect:
+            if isinstance(edge, bool) or not isinstance(edge, int):
+                raise TypeError(f"{owner} has the edge {edge!r}. Pass an integer.")
+            if not -0x8000 <= edge <= 0x7FFF:
+                raise ValueError(f"{owner} has the edge {edge}. It must be -32768 to 32767.")
+        _check_items(owner, "properties", self.properties, Property)
+        _check_bytes(owner, "tail", self.tail)
+        if len(self.tail) > 0xFFFF:
+            raise ValueError(f"{owner} has a tail of {len(self.tail)} bytes. The most is 65535.")
+        if (self.children is None) == (self.type_name == _GROUP):
+            raise ValueError(f"{owner}: a Group, and only a Group, has a tuple of children.")
+        if self.children is not None:
+            _check_items(owner, "children", self.children, ObjectRecord)
+            _check_count(owner, "children", self.children)
+            if _levels(self) > _MAX_LEVELS:
+                raise ValueError(_TOO_DEEP)
+
+    @property
+    def name(self) -> str | None:
+        """The value of property 0x61F6, or None if the object does not have it."""
+        for item in self.properties:
+            if item.id == _NAME:
+                assert isinstance(item.value, str)  # The ID says that it is one text.
+                return item.value
+        return None
+
+
+def _levels(obj: ObjectRecord) -> int:
+    """Return 1 for an object with no children, and 1 more for each level under it."""
+    return 1 + max((_levels(child) for child in obj.children or ()), default=0)
+
+
+def _check_type_name(type_name: object) -> None:
+    if not isinstance(type_name, str):
+        raise TypeError(f"The type of an object is {type_name!r}. Pass a string.")
+    if not (type_name.isascii() and type_name.isidentifier()):
+        raise ValueError(f"{type_name!r} is not the name of an object type.")
+    if type_name == "Grid":
+        raise ValueError(_NO_GRID)
+
+
+def _check_items(owner: str, name: str, items: object, kind: type) -> None:
+    if not isinstance(items, tuple) or not all(isinstance(item, kind) for item in items):
+        raise TypeError(f"{owner}: pass {name} as a tuple of {kind.__name__}.")
+
+
+def _check_count(owner: str, name: str, items: Sequence[object]) -> None:
+    if len(items) > 0xFFFF:
+        raise ValueError(f"{owner} has {len(items)} {name}. The most is 65535.")
+
+
+def _check_bytes(owner: str, name: str, value: object, size: int | None = None) -> None:
+    if not isinstance(value, bytes):
+        raise TypeError(f"{owner}: {name} is {type(value).__name__}. Pass bytes.")
+    if size is not None and len(value) != size:
+        raise ValueError(f"{owner}: {name} has {len(value)} bytes. It must have {size}.")
+
+
+@dataclass(frozen=True)
+class ScreenRecord:
+    """One screen. `head` and `settings` are the bytes that pycmore does not decode."""
+
+    head: bytes
+    number: int
+    title: str
+    note: str
+    settings: bytes
+    objects: tuple[ObjectRecord, ...]
+
+    def __post_init__(self) -> None:
+        owner = "A screen"
+        _check_bytes(owner, "head", self.head, _HEAD)
+        _check_head(self.head)
+        _check_range("The number of a screen", self.number, 0xFFFF)
+        _encode_text(self.title)
+        _encode_text(self.note)
+        _check_bytes(owner, "settings", self.settings, _SETTINGS)
+        _check_items(owner, "objects", self.objects, ObjectRecord)
+        _check_count(owner, "objects", self.objects)
+
+
+def _check_head(head: bytes) -> None:
+    if not head.startswith(_SCREEN):
+        raise ValueError("byte 0: a screen record starts with 'EA-SCR  '.")
+    version = struct.unpack_from("<H", head, 10)[0]
+    if version not in SLOTS:
+        raise ValueError(
+            f"byte 10: version {version_text(version)} saved the screen. pycmore reads 6.52 "
+            "and 6.80."
+        )
+
+
+@dataclass(frozen=True)
+class ProjectRecord:
+    """The sections and the screens of a project. pycmore does not decode the sections."""
+
+    sections: tuple[bytes | None, ...]
+    screens: tuple[ScreenRecord, ...]
+
+    def __post_init__(self) -> None:
+        _check_items("A project", "screens", self.screens, ScreenRecord)
+
+
+def _objects(cursor: _Cursor, level: int) -> tuple[ObjectRecord, ...]:
+    """Read a list of objects at *level*. The objects of a screen are at level 1."""
+    start = cursor.pos
+    count = cursor.number("<H")
+    if count and level > _MAX_LEVELS:
+        raise cursor.error(_TOO_DEEP, start)
+    return tuple(_object(cursor, level) for _ in range(count))
+
+
+def _object(cursor: _Cursor, level: int) -> ObjectRecord:
+    start = cursor.pos
+    type_name = cursor.text()
+    try:
+        _check_type_name(type_name)
+    except ValueError as error:
+        raise cursor.error(str(error), start) from None
+    left, top, right, bottom = struct.unpack("<4h", cursor.take(8))
+    at = cursor.pos
+    end = cursor.number("<I")
+    if not cursor.pos <= end <= cursor.end:
+        raise cursor.error(
+            f"the {type_name} has the end offset {end}. It must be {cursor.pos} to {cursor.end}.",
+            at,
+        )
+    # The properties end at the end offset, so no text in them can reach the next object.
+    stream = _Cursor(cursor.data, cursor.pos, end)
+    properties = _properties(stream)
+    if stream.pos != end:
+        raise stream.error(
+            f"the properties of the {type_name} end here, but its end offset is {end}."
+        )
+    cursor.pos = end
+    tail = cursor.take(cursor.number("<H"))
+    children = _objects(cursor, level + 1) if type_name == _GROUP else None
+    return ObjectRecord(type_name, (left, top, right, bottom), properties, tail, children)
+
+
+def parse_screen(data: bytes) -> ScreenRecord:
+    """Return the screen of the record *data*.
+
+    Raises:
+        TypeError: *data* is not bytes.
+        ValueError: The record is not one that pycmore understands. The message names the
+            byte of the record.
+    """
+    if not isinstance(data, bytes):
+        raise TypeError(f"Pass the screen record as bytes, not as {type(data).__name__}.")
+    cursor = _Cursor(data)
+    head = cursor.take(_HEAD)
+    _check_head(head)
+    number = cursor.number("<H")
+    title = cursor.text()
+    note = cursor.text()
+    settings = cursor.take(_SETTINGS)
+    objects = _objects(cursor, 1)
+    if cursor.pos != cursor.end:
+        raise cursor.error(f"{cursor.end - cursor.pos} bytes follow the last object.")
+    screen = ScreenRecord(head, number, title, note, settings, objects)
+    written = format_screen(screen)
+    if written != data:
+        raise cursor.error(
+            "pycmore would not write this screen back as it is.", first_difference(written, data)
+        )
+    return screen
+
+
+def _add_objects(out: bytearray, objects: tuple[ObjectRecord, ...]) -> None:
+    out += struct.pack("<H", len(objects))
+    for obj in objects:
+        out += _encode_text(obj.type_name) + struct.pack("<4h", *obj.rect)
+        at = len(out)
+        out += bytes(4) + format_properties(obj.properties)
+        struct.pack_into("<I", out, at, len(out))
+        out += struct.pack("<H", len(obj.tail)) + obj.tail
+        if obj.children is not None:
+            _add_objects(out, obj.children)
+
+
+def format_screen(screen: ScreenRecord) -> bytes:
+    """Return the record of *screen*, with the end offset of each object."""
+    out = bytearray(screen.head)
+    out += struct.pack("<H", screen.number)
+    out += _encode_text(screen.title) + _encode_text(screen.note)
+    out += screen.settings
+    _add_objects(out, screen.objects)
+    return bytes(out)
+
+
+def parse_project(data: bytes) -> ProjectRecord:
+    """Return the project in the `.eap9` file *data*.
+
+    Raises:
+        TypeError: *data* is not bytes.
+        ValueError: The file is not one that pycmore understands. The message names the byte
+            of the file, or the screen and the byte of its record.
+    """
+    container = parse_container(data)
+    screens = []
+    for number, record in enumerate(container.screens, 1):
+        try:
+            screens.append(parse_screen(record))
+        except ValueError as error:
+            raise ValueError(f"screen {number} of {len(container.screens)}: {error}") from None
+    return ProjectRecord(container.sections, tuple(screens))
+
+
+def format_project(project: ProjectRecord) -> bytes:
+    """Return the 6.52 file of *project*.
+
+    Raises:
+        ValueError: A section or a screen is from 6.80, or the project is too large.
+    """
+    screens = tuple(format_screen(screen) for screen in project.screens)
+    return format_container(Container(project.sections, screens))
