@@ -248,6 +248,22 @@ def test_a_run_that_changes_a_setting_fails_and_names_it(
     assert r"Key\Folder" in result["error"]
 
 
+def test_the_run_holds_its_slot_while_it_compares_the_files_of_the_user(
+    tmp_path: Path, user: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held: list[bool] = []
+    take = micro_state.take
+
+    def look() -> micro_state.State:
+        held.append((tmp_path / "cmore2.lock").exists())
+        return take()
+
+    monkeypatch.setattr(micro_state, "take", look)
+    result = _open(tmp_path, FakeMicro())
+    assert result["status"] == "ok", result["error"]
+    assert held == [True, True]
+
+
 def test_a_run_that_fails_also_names_a_changed_file(tmp_path: Path, user: Path) -> None:
     fake = FakeMicro()
 
@@ -433,6 +449,7 @@ def test_a_launch_stops_the_redirection_and_sees_a_child(
         desktop.launch(exe, tmp_path, editor)
         assert len(handles) == 1
         desktop.check_processes()
+        listed = set(desktop._job_pids())
         child = subprocess.Popen(
             [sys.executable, "-c", "input()"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL
         )
@@ -444,9 +461,10 @@ def test_a_launch_stops_the_redirection_and_sees_a_child(
         finally:
             child.kill()
             child.communicate()
-        # On a loaded PC, the job can list a process for a moment after it has ended.
+        # The Python of a venv starts another Python, which ends with it. On a loaded PC, the
+        # job can list both for a moment after they have ended.
         end = time.monotonic() + 10
-        while child.pid in desktop._job_pids() and time.monotonic() < end:
+        while set(desktop._job_pids()) - listed and time.monotonic() < end:
             time.sleep(0.01)
         # A process that has ended still counts.
         desktop._children = frozenset()

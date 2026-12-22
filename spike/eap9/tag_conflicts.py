@@ -235,7 +235,8 @@ def main() -> None:
     with cd.CmoreLock(cd.default_lock_path(), "tag_conflicts") as lock:
         for number, (name, used, unused, device) in enumerate(sources, 11):
             make_source(out / f"{name}.eap9", number, used, unused, device)
-            convert_ea9(out / f"{name}.eap9", out / f"{name}.cmpv")
+            with cd.StartTurn(lock.path):
+                convert_ea9(out / f"{name}.eap9", out / f"{name}.cmpv")
         with cd.cmore_session("tag_conflicts", held=lock) as (desktop, pid):
             result["ea_pgm"] = desktop.file_version(cd.CM5.exe)
             s = cr.Session(desktop, pid, out, cr.Settings(timeout=25))

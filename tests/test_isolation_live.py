@@ -7,7 +7,8 @@ Run them only while no EA-PGM runs:
 EA-PGM keeps the open project in `%TEMP%\\CMv9 (<main window handle>)`. After a new EA-PGM has
 started, the folder of an earlier one is gone. The runner gives its EA-PGM a temp folder of its
 own, and these tests check that this protects the other folders. Both tests fail, before
-anything starts, if an EA-PGM already runs.
+anything starts, if an EA-PGM already runs. They take every slot of the C-more lock, so no second
+run of the runner starts beside them.
 
 Each test also prints the WebView2 user data folders that the session's EA-PGM uses. Two
 EA-PGMs that use one such folder may share a browser process. Nothing is asserted about it.
@@ -39,8 +40,9 @@ class SoleDesktop(cd.Win32Desktop):
 
 @pytest.fixture
 def lock() -> Iterator[cd.CmoreLock]:
-    """Hold the C-more lock for the whole test, and check that no EA-PGM runs."""
-    with cd.CmoreLock(cd.default_lock_path(), "live test of the runner's isolation") as held:
+    """Hold every slot of the C-more lock for the whole test, and check that no EA-PGM runs."""
+    owner = "live test of the runner's isolation"
+    with cd.CmoreLock(cd.default_lock_path(), owner, alone=True) as held:
         assert _ea_pgm_pids() == set(), (
             "Another EA-PGM runs, and this test could harm its open project. Run the test when "
             "no EA-PGM runs."

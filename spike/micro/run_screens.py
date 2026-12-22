@@ -45,9 +45,10 @@ class Stopped(Exception):
 
 
 def check_lock(lock: Path) -> None:
-    """Raise Stopped if a run holds the C-more lock, or has left it behind."""
+    """Raise Stopped if a run holds the slot of the C-more lock that EA1-PGM needs, or has left it
+    behind."""
     try:
-        with cd.CmoreLock(lock, "run_screens.py checks the lock"):
+        with cd.CmoreLock(lock, "run_screens.py checks the lock", micro=True):
             pass
     except cd.LockHeldError as error:
         raise Stopped(str(error)) from None

@@ -32,6 +32,9 @@ anything:
 
 ``cmore_session`` takes the C-more lock, launches EA-PGM and, when the ``with`` block ends,
 ends EA-PGM with its child processes and frees the lock. It does so also on an error.
+The lock has two slots, so two runs may go on at the same time (``CMORE_LIMIT``). Only one of
+them may be a run of EA1-PGM. ``StartTurn`` lets only one run start EA-PGM at a time. See
+``CmoreLock`` for a run that needs C-more alone.
 
 A session may run while the user has C-more open. Sam ruled so on 2026-12-18. The session's
 EA-PGM gets a temp folder of its own, so that its working folder is not next to the one that
@@ -56,11 +59,13 @@ messages to every control of a dialog. ``Desktop.controls`` reads each control's
 from __future__ import annotations
 
 import ctypes
+import importlib
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from abc import abstractmethod
 from collections.abc import Callable, Generator
@@ -130,6 +135,7 @@ from pycmore.live._hidden import (  # noqa: F401
     is_class,
     read_file_version,
 )
+from pycmore.live._session import is_main
 
 EA9 = Editor(
     "EA-PGM 6.80",
@@ -253,7 +259,7 @@ class SelectRefusedError(RuntimeError):
 
 
 class LockHeldError(RuntimeError):
-    """Raised when another run holds the C-more lock."""
+    """Raised when other runs hold every slot of the C-more lock that this run could use."""
 
 
 def check_command(command_id: int, editor: Editor = CM5) -> str:
@@ -618,71 +624,209 @@ def _pid_runs(pid: int) -> bool:
     return True
 
 
+# How many runs may drive EA-PGM on this machine at the same time. A trial compared two runs with
+# single ones. Nobody has tried three.
+CMORE_LIMIT = 2
+# What a run writes into ``cmore.lock`` while it holds a slot.
+_SHARED_LINE = "cmore_desktop: cmore1.lock and cmore2.lock in this folder name the runs"
+# How long a run waits while another one takes or frees a slot, in seconds. That takes milliseconds.
+_SLOTS_TIMEOUT = 10.0
+# How long a run tries to delete one of its lock files, in seconds. Windows does not delete a file
+# that another process has open, such as a run that reads who holds the lock.
+_DELETE_TIMEOUT = 2.0
+
+
+def lock_slots(path: Path) -> list[Path]:
+    """Return the lock file of each slot, ``cmore1.lock`` and ``cmore2.lock`` for ``cmore.lock``.
+
+    There are ``CMORE_LIMIT`` slots.
+    """
+    return [path.with_name(f"{path.stem}{n}{path.suffix}") for n in range(1, CMORE_LIMIT + 1)]
+
+
+def _read_line(path: Path) -> str | None:
+    """Return the text of the lock file *path*, or None if it cannot be read."""
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+@contextmanager
+def _slots_locked(path: Path) -> Generator[None]:
+    """Keep other runs from taking or freeing a slot of the C-more lock *path*.
+
+    It is a system lock on ``cmore.slots``. The system frees it if the process ends. The empty
+    file stays, and does not mean that a run holds a slot.
+    """
+    file = path.with_suffix(".slots")
+    fd = os.open(file, os.O_RDWR | os.O_CREAT)
+    try:
+        end = time.monotonic() + _SLOTS_TIMEOUT
+        while not _try_lock(fd):
+            if time.monotonic() >= end:
+                raise TimeoutError(
+                    f"Another run has kept {file} for {_SLOTS_TIMEOUT:.0f} s, so this run could not "
+                    "take or free the C-more lock. Run it again later."
+                )
+            time.sleep(0.02)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _held_message(path: Path) -> str:
+    """Return the text that says who holds the lock file *path*."""
+    try:
+        holder = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        holder = "?"
+    message = f"C-more is in use: the lock {path} exists and says {holder!r}."
+    found = re.search(r"\(pid (\d+),", holder)
+    if found is None:
+        return f"{message} Run again once that run has ended. {_DELETE_LOCK}"
+    pid = int(found.group(1))
+    if _pid_runs(pid):
+        return f"{message} A process with pid {pid} runs. Run again once that run has ended."
+    return (
+        f"{message} No process with pid {pid} runs. That run has ended without freeing the lock. "
+        "Delete this file."
+    )
+
+
+def _delete_if(path: Path, line: str) -> None:
+    """Delete the lock file *path* if it holds *line*. Do nothing if the file does not exist.
+
+    If another process has the file open, try again for ``_DELETE_TIMEOUT`` seconds.
+    """
+    end = time.monotonic() + _DELETE_TIMEOUT
+    while True:
+        try:
+            if path.read_text(encoding="utf-8").strip() == line:
+                path.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            if time.monotonic() >= end:
+                raise
+        time.sleep(0.02)
+
+
 class CmoreLock:
-    """The lock file that lets only one run drive EA-PGM on this machine at a time.
+    """The lock that lets only ``CMORE_LIMIT`` runs drive EA-PGM on this machine at a time.
 
     It does not stop the user from running C-more.
 
-    ``acquire`` creates the file with a line that names *owner*. It raises LockHeldError if
-    the file already exists. ``release`` deletes the file, but only if it still holds that
-    line.
+    ``acquire`` creates the first file of ``lock_slots`` that does not exist, with a line that
+    names *owner*. It raises LockHeldError, which names every holder, if all of them exist.
+    ``release`` deletes the file, but only if it still holds that line. If Windows cannot delete
+    it, ``release`` raises an OSError and ``held`` stays True, so you can call it again.
+
+    With *alone*, ``acquire`` creates all the files, or raises LockHeldError if one exists. Use
+    it for a run that has two EA-PGMs open, or that fails if another run starts one.
+
+    With *micro*, ``acquire`` creates only the last file. A run of EA1-PGM needs it, so that no
+    two such runs go on at the same time. ``micro_state.guard`` compares the same files and
+    settings for each of them.
+
+    The file *path*, ``cmore.lock``, exists as long as a slot is taken. Older branches know only
+    that file and refuse to start while it exists. A script can also create it by hand. If its
+    text is not ``_SHARED_LINE``, its holder needs C-more alone, and ``acquire`` raises
+    LockHeldError.
+
+    If a run crashes, its files stay. LockHeldError names the file of the slot and says whether
+    the process of the run still exists.
     """
 
-    def __init__(self, path: Path, owner: str) -> None:
+    def __init__(self, path: Path, owner: str, *, alone: bool = False, micro: bool = False) -> None:
         self.path = path
         self.line = f"{owner} (pid {os.getpid()}, {datetime.now().isoformat(timespec='seconds')})"
-        self._held = False
+        self._alone = alone
+        self._micro = micro
+        self._taken: list[Path] = []
 
     def acquire(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        with _slots_locked(self.path):
+            try:
+                refused = self._take()
+            except BaseException:
+                self._free()
+                raise
+            if refused:
+                self._free()
+                raise LockHeldError(" ".join(refused))
+
+    def _take(self) -> list[str]:
+        """Create the lock files that this run needs. Return a text about each holder that is in
+        the way, or an empty list if the run has its files."""
+        if not self._create(self.path, _SHARED_LINE) and _read_line(self.path) != _SHARED_LINE:
+            return [_held_message(self.path)]
+        slots = lock_slots(self.path)
+        if self._micro and not self._alone:
+            slots = slots[-1:]
+        wanted = len(slots) if self._alone else 1
+        refused = []
+        for slot in slots:
+            if self._create(slot, self.line):
+                self._taken.append(slot)
+                if len(self._taken) == wanted:
+                    return []
+            else:
+                refused.append(_held_message(slot))
+        return refused
+
+    def _create(self, path: Path, line: str) -> bool:
+        """Create the lock file *path* with *line* in it, or return False if it exists."""
         try:
-            fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
-            raise LockHeldError(self._held_message()) from None
+            return False
         # If the line cannot be written, delete the file, so that no lock is left that no
         # run owns.
         try:
             file = os.fdopen(fd, "w", encoding="utf-8")
         except BaseException:
             os.close(fd)
-            self.path.unlink(missing_ok=True)
+            path.unlink(missing_ok=True)
             raise
         try:
             with file:
-                file.write(self.line + "\n")
+                file.write(line + "\n")
         except BaseException:
-            self.path.unlink(missing_ok=True)
+            path.unlink(missing_ok=True)
             raise
-        self._held = True
-
-    def _held_message(self) -> str:
-        try:
-            holder = self.path.read_text(encoding="utf-8").strip()
-        except OSError:
-            holder = "?"
-        message = f"C-more is in use: the lock {self.path} exists and says {holder!r}."
-        found = re.search(r"\(pid (\d+),", holder)
-        if found is None:
-            return f"{message} Run again once that run has ended. {_DELETE_LOCK}"
-        pid = int(found.group(1))
-        if _pid_runs(pid):
-            return f"{message} A process with pid {pid} runs. Run again once that run has ended."
-        return f"{message} No process with pid {pid} runs. {_DELETE_LOCK}"
+        return True
 
     def release(self) -> None:
-        if not self._held:
-            return
-        self._held = False
-        try:
-            if self.path.read_text(encoding="utf-8").strip() == self.line:
-                self.path.unlink()
-        except FileNotFoundError:
-            pass
+        if self._taken:
+            with _slots_locked(self.path):
+                self._free()
+
+    def _free(self) -> None:
+        """Delete the files of this run, and ``cmore.lock`` if no slot is taken any more."""
+        failed: OSError | None = None
+        for path in list(self._taken):
+            try:
+                _delete_if(path, self.line)
+                self._taken.remove(path)
+            except OSError as exc:  # Go on, so that the other files do not stay too.
+                failed = failed or exc
+        if not any(slot.exists() for slot in lock_slots(self.path)):
+            _delete_if(self.path, _SHARED_LINE)
+        if failed is not None:
+            raise failed
 
     @property
     def held(self) -> bool:
         """Whether this object has acquired the lock and not released it."""
-        return self._held
+        return bool(self._taken)
+
+    @property
+    def allows_micro(self) -> bool:
+        """Whether no other run can drive EA1-PGM while this object holds the lock."""
+        return self._alone or self._micro
 
     def __enter__(self) -> CmoreLock:
         self.acquire()
@@ -696,6 +840,160 @@ class CmoreLock:
             if error is None:
                 raise
             error.add_note(f"The C-more lock {self.path} was not freed: {exc}")
+
+
+# How long a run waits for its turn to start EA-PGM, in seconds. A run that converts a project
+# with ``convert_ea9`` keeps its turn until the conversion ends.
+_TURN_TIMEOUT = 300.0
+# The longest that the Desktop Window Manager may take for one call before EA-PGM starts. On
+# 2026-12-22 it took up to 0.5 s while the computer worked normally, and 1.6 s to 4 s around a
+# start of C-more that slowed it down.
+_SLOW_FRAME = 1.0
+# How long a run keeps its turn while EA-PGM does not finish its start, in seconds.
+_SHOWN_TIMEOUT = 60.0
+
+
+class StartTimeoutError(RuntimeError):
+    """Raised when a run may not start EA-PGM within ``_TURN_TIMEOUT`` seconds."""
+
+
+def _try_lock(fd: int) -> bool:
+    """Lock the open file *fd* for this process, or return False if another one has locked it.
+
+    The system frees such a lock when the process ends, however it ends.
+    """
+    try:
+        # ``os.name`` says which of the two modules Python has. The type checker knows only one.
+        if os.name == "nt":
+            msvcrt: Any = importlib.import_module("msvcrt")
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl: Any = importlib.import_module("fcntl")
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (BlockingIOError, PermissionError):
+        return False
+    return True
+
+
+def _frame_delay(timeout: float) -> float | None:
+    """Return how many seconds the Desktop Window Manager takes for one call about a window.
+
+    Return None if the call fails, or if it takes longer than *timeout* seconds. The window
+    belongs to this process, and nobody sees it. On other systems than Windows, return 0.
+    """
+    if sys.platform != "win32":
+        return 0.0
+    user32, dwmapi = ctypes.WinDLL("user32"), ctypes.WinDLL("dwmapi")
+    user32.CreateWindowExW.restype = wintypes.HWND
+    user32.CreateWindowExW.argtypes = [
+        wintypes.DWORD,
+        wintypes.LPCWSTR,
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        *[ctypes.c_int] * 4,
+        wintypes.HWND,
+        wintypes.HMENU,
+        wintypes.HINSTANCE,
+        wintypes.LPVOID,
+    ]
+    user32.DestroyWindow.argtypes = [wintypes.HWND]
+    dwmapi.DwmExtendFrameIntoClientArea.argtypes = [wintypes.HWND, ctypes.c_void_p]
+    dwmapi.DwmExtendFrameIntoClientArea.restype = ctypes.c_long
+    took: list[float] = []
+
+    def call() -> None:
+        margins = (ctypes.c_int * 4)()
+        window = user32.CreateWindowExW(
+            0, "STATIC", "pycmore", WS_OVERLAPPEDWINDOW, 0, 0, 50, 50, None, None, None, None
+        )
+        if not window:
+            return
+        begin = time.monotonic()
+        if dwmapi.DwmExtendFrameIntoClientArea(window, ctypes.byref(margins)) == 0:
+            took.append(time.monotonic() - begin)
+        user32.DestroyWindow(window)  # Only the thread that made a window can destroy it.
+
+    # The call has no timeout of its own. A daemon thread does not keep Python from ending.
+    thread = threading.Thread(target=call, daemon=True)
+    thread.start()
+    end = time.monotonic() + timeout
+    while thread.is_alive() and time.monotonic() < end:
+        thread.join(0.1)
+    return took[0] if took else None
+
+
+class StartTurn:
+    """The turn to start EA-PGM. Only one run on this machine has it at a time.
+
+    ``acquire`` waits until no other run has the turn and the Desktop Window Manager
+    (``dwm.exe``) answers quickly. It raises StartTimeoutError after ``_TURN_TIMEOUT`` seconds.
+    The turn is a system lock on ``cmore.start``, next to the C-more lock *lock_path*. The
+    system frees it if the process ends. The empty file stays, and does not mean that a run has
+    the turn.
+
+    ``cmore_session`` takes the turn itself. Code that starts EA-PGM in another way, such as
+    with ``convert_ea9``, runs in ``with StartTurn(lock.path)``.
+    """
+
+    def __init__(self, lock_path: Path) -> None:
+        self.path = lock_path.with_suffix(".start")
+        self._fd: int | None = None
+
+    def acquire(self) -> None:
+        end = time.monotonic() + _TURN_TIMEOUT
+        self._fd = os.open(self.path, os.O_RDWR | os.O_CREAT)
+        try:
+            while not _try_lock(self._fd):
+                if time.monotonic() >= end:
+                    raise StartTimeoutError(
+                        f"Another run kept the turn to start C-more ({self.path}) for "
+                        f"{_TURN_TIMEOUT:.0f} s. This run started nothing. Run it again later."
+                    )
+                time.sleep(0.25)
+            while True:
+                delay = _frame_delay(max(end - time.monotonic(), _SLOW_FRAME))
+                if delay is not None and delay <= _SLOW_FRAME:
+                    return
+                if time.monotonic() >= end:
+                    raise StartTimeoutError(
+                        "The Desktop Window Manager of Windows (dwm.exe) did not answer within "
+                        f"{_SLOW_FRAME:.0f} s, and this run tried for {_TURN_TIMEOUT:.0f} s. "
+                        "C-more can hang at its start then, so this run started nothing. Leave "
+                        "dwm.exe alone, and run again later."
+                    )
+                time.sleep(1.0)
+        except BaseException:
+            self.release()
+            raise
+
+    def release(self) -> None:
+        """Give the turn back. After the first call, another call does nothing."""
+        fd, self._fd = self._fd, None
+        if fd is not None:
+            os.close(fd)  # The system frees the lock with the file.
+
+    def __enter__(self) -> StartTurn:
+        self.acquire()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.release()
+
+
+def _wait_started(desktop: Desktop, pid: int, editor: Editor) -> None:
+    """Wait until EA-PGM shows its first dialog, or a main frame that the user could use.
+
+    Return also if EA-PGM has ended, or after ``_SHOWN_TIMEOUT`` seconds. The code that drives
+    the session then finds out what is wrong.
+    """
+    end = time.monotonic() + _SHOWN_TIMEOUT
+    while time.monotonic() < end and desktop.alive(pid):
+        for window in desktop.windows(pid):
+            if window.title.startswith(editor.start_dialog):
+                return
+            if window.enabled and is_main(window, editor):
+                return
+        time.sleep(0.25)
 
 
 @contextmanager
@@ -716,7 +1014,12 @@ def cmore_session(
     *owner* is the text that the lock file shows to other runs. When the ``with`` block ends,
     also by an exception, the session ends every process that it launched and then frees the
     lock. If Windows cannot end a process, the exception names its pid, and the lock is freed
-    all the same. It raises LockHeldError if another run holds the lock, and nothing starts.
+    all the same. It raises LockHeldError if other runs hold every slot of the lock, and nothing
+    starts.
+
+    Only one run at a time starts EA-PGM. The session waits for its ``StartTurn``, and gives it
+    back once EA-PGM shows its first dialog. If the turn does not come in time, it raises
+    StartTimeoutError, and nothing starts.
 
     Pass *held* to run more than one session under one lock. *held* is a ``CmoreLock`` that
     the caller has acquired. The session then neither takes the lock nor frees it, and
@@ -726,11 +1029,18 @@ def cmore_session(
     if held is not None:
         if not held.held:
             raise ValueError("cmore_session: the lock passed as held is not acquired.")
+        if editor == MICRO and not held.allows_micro:
+            raise ValueError("cmore_session: EA1-PGM needs a CmoreLock with micro=True.")
+        path = held.path
         lock: AbstractContextManager[object] = nullcontext()
     else:
-        lock = CmoreLock(lock_path if lock_path is not None else default_lock_path(), owner)
+        path = lock_path if lock_path is not None else default_lock_path()
+        lock = CmoreLock(path, owner, micro=editor == MICRO)
+    turn = StartTurn(path)
     session = _hidden.hidden_session(factory, exe=exe, editor=editor)
-    with lock, closing(session), session as started:
+    with lock, turn, closing(session), session as started:
+        _wait_started(*started, editor)
+        turn.release()
         yield started
         started[0].check_processes()
 
@@ -792,6 +1102,7 @@ LB_GETCOUNT = 0x018B
 GWL_STYLE = -16
 LBS_MULTIPLESEL, LBS_EXTENDEDSEL = 0x0008, 0x0800
 LVM_GETITEMCOUNT = 0x1004
+WS_OVERLAPPEDWINDOW = 0x00CF0000
 JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION = 1
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 ERROR_ACCESS_DENIED = 5

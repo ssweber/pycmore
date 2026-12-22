@@ -133,6 +133,27 @@ The runner may run while Sam has C-more open. It gives its EA-PGM a temp folder 
 was. The two EA-PGMs still share these things. No test checks what one of them does to the
 other through them.
 
+On 2026-12-22, a trial compared 75 runs beside a second EA-PGM or EA1-PGM with single runs, and
+found no difference. It compared the values under the registry keys of 9.03 and EA1-PGM, and the
+sizes and times of the files in the folders below, before and after each group of runs. Only the
+last folders of the imports and exports had changed. The trial did not use the clipboard. It
+listed the processes about every 4 seconds and saw no WebView2 process of its EA-PGMs.
+
+In an earlier round of the same day, 22 of 23 paired runs were equal. One sheet stopped because the
+Property List did not scroll. The cause is unknown. The same stop had come before while only one
+run was allowed. `devtools/ea9_sheet.py` has sent such a scroll again since then.
+
+The trial had six jobs: a small and a large sheet of `devtools/ea9_sheet.py`, one pipeline, one
+round trip of `events-simple`, `tests/test_ea9_project_live.py`, and one test in which EA1-PGM opens
+and saves a project. It did not cover these things:
+
+- EA-PGM 6.80.
+- `push`, `undo` and `add-screens`, and `screenshot` outside the project test.
+- The import of screens, and the live tests of dials, pictures and messages.
+- Anything else that EA1-PGM does.
+- The files that differ between two single runs. In a saved project they are `EA_.mdb`,
+  `CMRun.prj` and others, and for the pipeline also `CMRun.tag`, `CMRun.mes` and `CMRun.alm`.
+
 - The registry key `HKCU\Software\WinSystem\EA-PGM 9.3.0.111`, where C-more 9.03 keeps its
   settings. Its subkey `Settings\Import/Export` holds the last folder of each import and export,
   in the values `AlarmMessage Path`, `TagNameDB Path`, `MessageDB Path`, `LanguageEdit Path` and

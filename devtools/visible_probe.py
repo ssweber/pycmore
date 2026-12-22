@@ -12,7 +12,8 @@ desktop showed also happens on a visible one.
 The script refuses to start unless ``--probe`` names a probe in ``PROBES``. No option of
 ``cmore_runner`` starts EA-PGM on a visible desktop. The script adds ``"desktop": "visible"``
 and ``"probe"`` to the run's result.json. The run fails before EA-PGM starts if another EA-PGM
-runs.
+runs. It takes every slot of the C-more lock, so no other run of the runner can start one
+later.
 
 Do not touch the mouse or the keyboard while EA-PGM is on the screen. A click could change
 what the run does.
@@ -78,6 +79,7 @@ def main(argv: list[str] | None = None) -> int:
             [(kind, Path(path)) for kind, path in args.imports],
             [(kind, Path(path)) for kind, path in args.expect],
             settings=cr.Settings(timeout=args.timeout),
+            alone=True,
             desktop_factory=VisibleDesktop,
         )
     except cr.RunnerError as exc:

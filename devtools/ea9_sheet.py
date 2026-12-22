@@ -65,7 +65,8 @@ DIR gets these files:
   table. `changed_rows` in `result.json` has the number of each row that the script read and that
   differs, from 0.
 - `properties/1.png` and so on: what the script read of the Property List of each object.
-- `result.json`: the results, the versions and what the runner pressed.
+- `result.json`: the results, the versions and what the runner pressed. `scrolled_again` has an
+  entry for each scroll that the script sent again because the Property List did not move.
 - `record`: the windows of C-more if the run stopped, or if C-more showed one of the two windows
   below.
 
@@ -1110,6 +1111,9 @@ WM_MOUSEWHEEL = 0x020A
 WHEEL_DELTA = 120
 PATIENCE = 60  # The seconds that C-more may take to show something.
 GRACE = 10  # The seconds that a window may stay up that the script does not expect.
+# C-more sometimes answers a scroll and does not move the list. The cause is unknown. After this
+# many seconds without a change, the script sends the scroll again.
+SCROLL_AGAIN = 5
 
 
 class SheetDesktop(cd.Win32Desktop):
@@ -1182,6 +1186,8 @@ class _Reader:
         self.target = target
         self.out = out
         self.grid = 0
+        self.number = 0  # The object that the script selected last.
+        self.scrolled_again: list[dict[str, int]] = []
 
     def _check(self) -> None:
         """Raise RunnerError if C-more shows a window besides its main window for GRACE seconds,
@@ -1230,6 +1236,7 @@ class _Reader:
         """Select *entry* and return the Property List once it shows the object *number*."""
         self._check()
         self.desktop.select(box, entry)
+        self.number = number
 
         def shown() -> Capture | None:
             page = self._page()
@@ -1244,6 +1251,31 @@ class _Reader:
         if not self.desktop.scroll(self.grid, notches):
             raise RunnerError("The Property List did not answer.")
 
+    def _scroll_until(
+        self, notches: int, find: Callable[[Capture], Capture | None], problem: str
+    ) -> Capture:
+        """Scroll, and wait until *find* returns a picture of the Property List.
+
+        After each SCROLL_AGAIN seconds without one, scroll again and add an entry to
+        `scrolled_again`. After PATIENCE seconds, raise RunnerError with *problem*.
+        """
+        self._scroll(notches)
+        due = time.monotonic() + SCROLL_AGAIN
+
+        def found() -> Capture | None:
+            nonlocal due
+            page = self._page()
+            if page is None:
+                return None
+            wanted = find(page)
+            if wanted is None and time.monotonic() >= due:
+                self.scrolled_again.append({"object": self.number, "notches": notches})
+                self._scroll(notches)
+                due = time.monotonic() + SCROLL_AGAIN
+            return wanted
+
+        return self._wait(found, problem)
+
     def _more_pages(self, first: Capture) -> list[Capture]:
         """Return the pictures below *first*, and scroll back to the top.
 
@@ -1253,27 +1285,27 @@ class _Reader:
         # Two pages must have rows in common, or `join_pages` stops the run.
         notches = max((first.height // ROW - HEAD - OVERLAP) // WHEEL_ROWS, 1)
 
-        def after(last: Capture) -> Capture | None:
-            page = self._page()
+        def after(last: Capture, page: Capture) -> Capture | None:
             # The end of the mark can be some pixels off. Then the last page does not scroll.
-            return page if page is not None and (page != last or is_end(page, 2)) else None
+            return page if page != last or is_end(page, 2) else None
 
-        def back() -> Capture | None:
-            page = self._page()
-            return page if page is not None and is_top(page) else None
+        def back(page: Capture) -> Capture | None:
+            return page if is_top(page) else None
 
         while not is_end(pages[-1]):
             if len(pages) == MAX_PAGES:
                 raise RunnerError(f"The Property List has more than {MAX_PAGES} pages.")
-            self._scroll(notches)
-            page = self._wait(partial(after, pages[-1]), "The Property List did not scroll.")
+            page = self._scroll_until(
+                notches, partial(after, pages[-1]), "The Property List did not scroll."
+            )
             if page == pages[-1]:
                 break
             pages.append(page)
         join_pages(pages)
         if len(pages) > 1:
-            self._scroll(-notches * MAX_PAGES)
-            self._wait(back, "The Property List did not scroll back to the top.")
+            self._scroll_until(
+                -notches * MAX_PAGES, back, "The Property List did not scroll back to the top."
+            )
         return pages[1:]
 
     def _show(self, camera: _Camera, screen: ListedScreen, listed: _ScreenList) -> Capture:
@@ -1352,8 +1384,8 @@ def run_sheet(
     """Convert *sheet* in a hidden C-more 9.03 and return what `result.json` holds.
 
     *out* is an empty folder. The function writes `sheet.eap9`, `sheet.cmpv`, a picture of each
-    screen and `result.json` there. If another run holds the lock, it raises LockHeldError and
-    writes nothing, so that you can pass the same folder again.
+    screen and `result.json` there. If no slot of the lock is free, it raises
+    LockHeldError and writes nothing, so that you can pass the same folder again.
     """
     owner = f"ea9_sheet {len(sheet.items)} objects"
     with cd.CmoreLock(lock_path or cd.default_lock_path(), owner) as lock:
@@ -1361,10 +1393,18 @@ def run_sheet(
 
 
 def _convert(
-    session: _Session, desktop: SheetDesktop, sheet: Sheet, full: bool
+    session: _Session,
+    desktop: SheetDesktop,
+    sheet: Sheet,
+    full: bool,
+    scrolled_again: list[dict[str, int]],
 ) -> tuple[dict[int, Seen], dict[str, int]]:
     """Convert the `sheet.eap9` of *session*, and return what C-more shows of each object and how
-    often it counts each tag."""
+    often it counts each tag.
+
+    Add an entry to *scrolled_again* for each scroll that the script sent again. The caller has
+    them also if the run stops.
+    """
     source, saved = session.out / "sheet.eap9", session.out / "sheet.cmpv"
     session.start()
     session.open(source)
@@ -1379,7 +1419,9 @@ def _convert(
     mark_changed(system, target)
     rows = read_tag_rows(JetDatabase(target.database)).values()
     uses = {tag.tag_name: count for tag, count in rows if tag is not None}
-    seen = _Reader(desktop, system, target, session.out).read(sheet, full)
+    reader = _Reader(desktop, system, target, session.out)
+    reader.scrolled_again = scrolled_again
+    seen = reader.read(sheet, full)
     session.close()
     return seen, uses
 
@@ -1394,6 +1436,7 @@ def _run_sheet(sheet: Sheet, out: Path, full: bool, lock: cd.CmoreLock) -> dict[
         "git": cr.git_state(),
         "ea_pgm": None,
         "other_ea_pgm": None,
+        "scrolled_again": [],
         "objects": [],
     }
     session: _Session | None = None
@@ -1411,7 +1454,7 @@ def _run_sheet(sheet: Sheet, out: Path, full: bool, lock: cd.CmoreLock) -> dict[
             result["ea_pgm"] = ".".join(map(str, version)) if version else None
             session = _Session(desktop, pid, out)
             try:
-                seen, uses = _convert(session, desktop, sheet, full)
+                seen, uses = _convert(session, desktop, sheet, full, result["scrolled_again"])
             except Exception as exc:
                 # C-more ends with the block, so this is the last time to see its windows.
                 _dump(session, exc)

@@ -13,9 +13,11 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -27,6 +29,8 @@ import cmore_desktop as cd  # noqa: E402
 from pycmore.live import _hidden  # noqa: E402
 
 EXE = Path("EA-PGM.exe")
+# conftest.py replaces this function in every test that does not start C-more.
+ask_window_manager = cd._frame_delay
 ENABLED = cd.Accessible(name="OK", role=43, state=0)  # ROLE_SYSTEM_PUSHBUTTON
 
 
@@ -598,12 +602,17 @@ def test_launch_refuses_another_version_for_the_ea9_editor(
 # ---------------------------------------------------------------- the lock
 
 
-def test_lock_creates_and_deletes_its_file(tmp_path: Path) -> None:
+def lock_files(folder: Path) -> list[str]:
+    return sorted(p.name for p in folder.glob("*.lock"))
+
+
+def test_lock_creates_and_deletes_its_files(tmp_path: Path) -> None:
     path = tmp_path / ".bob" / "cmore.lock"
     with cd.CmoreLock(path, "tester") as lock:
-        assert path.read_text(encoding="utf-8") == lock.line + "\n"
+        assert lock_files(path.parent) == ["cmore.lock", "cmore1.lock"]
+        assert path.with_name("cmore1.lock").read_text(encoding="utf-8") == lock.line + "\n"
         assert lock.line.startswith("tester (pid ")
-    assert not path.exists()
+    assert lock_files(path.parent) == []
 
 
 def test_lock_refuses_when_held_and_leaves_the_file(tmp_path: Path) -> None:
@@ -618,8 +627,9 @@ def test_lock_refuses_when_held_and_leaves_the_file(tmp_path: Path) -> None:
 def test_lock_leaves_a_file_that_another_run_wrote(tmp_path: Path) -> None:
     path = tmp_path / "cmore.lock"
     with cd.CmoreLock(path, "tester"):
-        path.write_text("someone else\n", encoding="utf-8")
-    assert path.read_text(encoding="utf-8") == "someone else\n"
+        for name in ("cmore.lock", "cmore1.lock"):
+            (tmp_path / name).write_text("someone else\n", encoding="utf-8")
+    assert lock_files(tmp_path) == ["cmore.lock", "cmore1.lock"]
 
 
 def test_lock_names_a_holder_that_still_runs(tmp_path: Path) -> None:
@@ -644,9 +654,9 @@ def test_lock_deletes_its_file_when_the_line_cannot_be_written(tmp_path: Path) -
     lock = cd.CmoreLock(path, "\udcff")  # A lone surrogate has no UTF-8 form
     with pytest.raises(UnicodeEncodeError):
         lock.acquire()
-    assert not path.exists()
+    assert lock_files(tmp_path) == []
     lock.release()
-    assert not path.exists()
+    assert lock_files(tmp_path) == []
 
 
 def test_lock_deletes_its_file_when_it_cannot_be_opened(
@@ -665,6 +675,339 @@ def test_lock_deletes_its_file_when_it_cannot_be_opened(
 def test_default_lock_path_is_next_to_the_main_checkout() -> None:
     path = cd.default_lock_path()
     assert path.parts[-3:] == ("pycmore-wt", ".bob", "cmore.lock")
+
+
+def test_two_runs_hold_the_lock_and_a_third_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    with cd.CmoreLock(path, "run one"):
+        with cd.CmoreLock(path, "run two") as two:
+            assert lock_files(tmp_path) == ["cmore.lock", "cmore1.lock", "cmore2.lock"]
+            assert (tmp_path / "cmore2.lock").read_text(encoding="utf-8") == two.line + "\n"
+            with pytest.raises(cd.LockHeldError, match="run one.*run two"):
+                cd.CmoreLock(path, "run three").acquire()
+        assert lock_files(tmp_path) == ["cmore.lock", "cmore1.lock"]
+    assert lock_files(tmp_path) == []
+
+
+def test_runs_that_ask_at_the_same_time_never_share_a_slot(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    guard, active, most, taken = threading.Lock(), 0, 0, 0
+
+    def worker(number: int) -> None:
+        nonlocal active, most, taken
+        for _ in range(25):
+            try:
+                with cd.CmoreLock(path, f"run {number}"):
+                    with guard:
+                        active, taken = active + 1, taken + 1
+                        most = max(most, active)
+                        assert path.exists()
+                    time.sleep(0.001)
+                    with guard:
+                        active -= 1
+            except cd.LockHeldError:
+                pass
+
+    with ThreadPoolExecutor(4) as pool:
+        for done in [pool.submit(worker, number) for number in range(4)]:
+            done.result(timeout=60)
+    assert taken and 1 <= most <= 2
+    assert lock_files(tmp_path) == []
+
+
+def acquire_like_old_code(path: Path) -> None:
+    """Take the lock as branches do that know only ``cmore.lock``."""
+    os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+
+
+def test_old_code_cannot_start_while_a_slot_is_taken(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    first, second = cd.CmoreLock(path, "run one"), cd.CmoreLock(path, "run two")
+    first.acquire()
+    second.acquire()
+    first.release()  # The run in the second slot goes on alone.
+    with pytest.raises(FileExistsError):
+        acquire_like_old_code(path)
+    second.release()
+    acquire_like_old_code(path)
+
+
+@pytest.mark.parametrize("text", ["", "old run\n"])
+@pytest.mark.parametrize("kind", [{}, {"alone": True}, {"micro": True}])
+def test_no_run_starts_beside_old_code_or_a_lock_made_by_hand(
+    tmp_path: Path, text: str, kind: dict[str, bool]
+) -> None:
+    path = tmp_path / "cmore.lock"
+    acquire_like_old_code(path)
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(cd.LockHeldError, match="cmore.lock exists"):
+        cd.CmoreLock(path, "tester", **kind).acquire()
+    assert lock_files(tmp_path) == ["cmore.lock"]
+    assert path.read_text(encoding="utf-8") == text
+
+
+def test_a_run_that_must_be_alone_takes_every_slot_or_none(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    with cd.CmoreLock(path, "alone", alone=True):
+        assert lock_files(tmp_path) == ["cmore.lock", "cmore1.lock", "cmore2.lock"]
+        with pytest.raises(cd.LockHeldError):
+            cd.CmoreLock(path, "other").acquire()
+    assert lock_files(tmp_path) == []
+    with cd.CmoreLock(path, "other run", micro=True):  # It takes the second slot.
+        lock = cd.CmoreLock(path, "alone", alone=True)
+        with pytest.raises(cd.LockHeldError, match="'other run"):
+            lock.acquire()
+        assert not lock.held
+        assert lock_files(tmp_path) == ["cmore.lock", "cmore2.lock"]
+
+
+CRASH_WITH_A_SLOT = """
+import os, pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import cmore_desktop as cd
+cd.CmoreLock(pathlib.Path(sys.argv[2]), sys.argv[3]).acquire()
+os._exit(7)
+"""
+
+
+def test_a_crash_of_both_runs_leaves_two_slots_that_name_them(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    devtools = str(Path(cd.__file__).parent)
+    pids = []
+    for owner in ("run one", "run two"):
+        command = [sys.executable, "-c", CRASH_WITH_A_SLOT, devtools, str(path), owner]
+        assert subprocess.run(command).returncode == 7
+        pids.append((tmp_path / f"cmore{len(pids) + 1}.lock").read_text(encoding="utf-8"))
+    with pytest.raises(cd.LockHeldError) as caught:
+        cd.CmoreLock(path, "run three").acquire()
+    message = str(caught.value)
+    for number, line in enumerate(pids, start=1):
+        assert f"cmore{number}.lock exists and says {line.strip()!r}" in message
+    assert message.count("No process with pid") == 2
+    assert message.count("Delete this file") == 2
+    # The user deletes the file of one slot. The other slot still keeps old code out.
+    (tmp_path / "cmore1.lock").unlink()
+    with cd.CmoreLock(path, "run three"):
+        pass
+    assert lock_files(tmp_path) == ["cmore.lock", "cmore2.lock"]
+    (tmp_path / "cmore2.lock").unlink()
+    with cd.CmoreLock(path, "run four", alone=True):
+        pass
+    assert lock_files(tmp_path) == []
+
+
+def test_the_lock_gives_up_when_another_run_does_not_let_go(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "cmore.lock"
+    monkeypatch.setattr(cd, "_SLOTS_TIMEOUT", 0.0)
+    with cd._slots_locked(path):
+        with pytest.raises(TimeoutError, match="cmore.slots"):
+            cd.CmoreLock(path, "tester").acquire()
+    assert lock_files(tmp_path) == []
+
+
+def test_two_sessions_go_on_at_the_same_time_and_end_only_their_own_ea_pgm(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    one, two = FakeDesktop(), FakeDesktop()
+    session = partial(cd.cmore_session, lock_path=path, exe=EXE)
+    with session("run one", desktop_factory=lambda: one):
+        with session("run two", desktop_factory=lambda: two):
+            assert (len(one.started), len(two.started)) == (1, 1)
+            with pytest.raises(cd.LockHeldError, match="run one.*run two"):
+                with session("run three", desktop_factory=lambda: pytest.fail("a desktop")):
+                    pytest.fail("the session started")
+        assert (one.shutdowns, two.shutdowns) == (0, 1)
+    assert (one.shutdowns, two.shutdowns) == (1, 1)
+    assert lock_files(tmp_path) == []
+
+
+def test_only_one_run_of_ea1_pgm_gets_a_slot(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    fake = FakeDesktop(version=(4, 51, 0, 0), folder=cd.MICRO.folder)
+    session = partial(
+        cd.cmore_session, lock_path=path, editor=cd.MICRO, desktop_factory=lambda: fake
+    )
+    with cd.CmoreLock(path, "first micro run", micro=True):
+        with pytest.raises(cd.LockHeldError, match="first micro run"):
+            with session("second micro run"):
+                pytest.fail("the session started")
+        with cd.CmoreLock(path, "a run of 9.03") as held:
+            with pytest.raises(ValueError, match="micro=True"):
+                with session("micro", held=held):
+                    pytest.fail("the session started")
+    assert fake.started == []
+
+
+def test_a_lock_frees_its_other_slot_when_one_cannot_be_freed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, second = tmp_path / "cmore.lock", tmp_path / "cmore2.lock"
+    lock = cd.CmoreLock(path, "alone", alone=True)
+    lock.acquire()
+    second.unlink()
+    second.mkdir()  # Reading a folder as a file raises an OSError.
+    monkeypatch.setattr(cd, "_DELETE_TIMEOUT", 0.0)
+    with pytest.raises(OSError):
+        lock.release()
+    assert lock_files(tmp_path) == ["cmore.lock", "cmore2.lock"]
+    second.rmdir()
+    assert lock.held
+    lock.release()
+    assert lock_files(tmp_path) == [] and not lock.held
+
+
+@pytest.mark.parametrize("name", ["cmore1.lock", "cmore.lock"])
+def test_a_release_waits_while_another_process_reads_a_lock_file(tmp_path: Path, name: str) -> None:
+    lock = cd.CmoreLock(tmp_path / "cmore.lock", "tester")
+    lock.acquire()
+    file = (tmp_path / name).open(encoding="utf-8")
+    timer = threading.Timer(0.3, file.close)
+    timer.start()
+    try:
+        lock.release()
+    finally:
+        timer.join()
+    assert lock_files(tmp_path) == [] and not lock.held
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows keeps an open file")
+def test_a_release_that_failed_can_be_repeated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cd, "_DELETE_TIMEOUT", 0.1)
+    lock = cd.CmoreLock(tmp_path / "cmore.lock", "tester")
+    lock.acquire()
+    with (tmp_path / "cmore1.lock").open(encoding="utf-8"):
+        with pytest.raises(PermissionError):
+            lock.release()
+        assert lock.held
+    lock.release()
+    assert lock_files(tmp_path) == [] and not lock.held
+
+
+def test_the_refusal_tells_the_user_to_delete_only_the_slot_of_the_dead_run(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    command = [sys.executable, "-c", CRASH_WITH_A_SLOT, str(Path(cd.__file__).parent)]
+    assert subprocess.run([*command, str(path), "dead run"]).returncode == 7
+    with cd.CmoreLock(path, "live run"):
+        with pytest.raises(cd.LockHeldError) as caught:
+            cd.CmoreLock(path, "tester").acquire()
+    dead, live = str(caught.value).split(" C-more is in use: ")
+    assert "cmore1.lock" in dead and dead.endswith("without freeing the lock. Delete this file.")
+    assert "cmore2.lock" in live and "elete" not in live
+    assert "If no run is under way" not in dead
+
+
+# ---------------------------------------------------------------- the turn to start EA-PGM
+
+
+def test_only_one_run_has_the_turn_to_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "cmore.lock"
+    first, second = cd.StartTurn(path), cd.StartTurn(path)
+    first.acquire()
+    monkeypatch.setattr(cd, "_TURN_TIMEOUT", 0.0)
+    with pytest.raises(cd.StartTimeoutError, match="Another run kept the turn"):
+        second.acquire()
+    first.release()
+    first.release()
+    with second, pytest.raises(cd.StartTimeoutError):
+        first.acquire()
+
+
+def test_the_turn_of_a_process_that_ended_is_free(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    code = (
+        "import os, sys, pathlib; sys.path.insert(0, sys.argv[1]); import cmore_desktop as cd;"
+        "cd._frame_delay = lambda timeout: 0.0;"
+        "cd.StartTurn(pathlib.Path(sys.argv[2])).acquire(); os._exit(7)"
+    )
+    devtools = str(Path(cd.__file__).parent)
+    assert subprocess.run([sys.executable, "-c", code, devtools, str(path)]).returncode == 7
+    with cd.StartTurn(path):
+        pass
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="asks the Desktop Window Manager of Windows")
+def test_the_window_manager_answers_a_call_about_a_window() -> None:
+    delay = ask_window_manager(30.0)
+    assert delay is not None and 0 <= delay <= 30
+
+
+def test_a_run_waits_until_the_window_manager_answers_quickly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    delays = [None, 3.5, 0.002]
+    monkeypatch.setattr(cd, "_frame_delay", lambda timeout: delays.pop(0))
+    monkeypatch.setattr(cd.time, "sleep", lambda seconds: None)
+    with cd.StartTurn(tmp_path / "cmore.lock"):
+        assert delays == []
+
+
+def test_a_session_starts_nothing_while_the_window_manager_is_slow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "cmore.lock"
+    fake = FakeDesktop()
+    monkeypatch.setattr(cd, "_frame_delay", lambda timeout: None)
+    monkeypatch.setattr(cd, "_TURN_TIMEOUT", 0.0)
+    with pytest.raises(cd.StartTimeoutError, match="Desktop Window Manager"):
+        with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fake):
+            pytest.fail("the session started")
+    assert fake.started == [] and not path.exists()
+    monkeypatch.setattr(cd, "_frame_delay", lambda timeout: 0.0)
+    with cd.StartTurn(path):  # The session gave the turn back.
+        pass
+
+
+def _start_window(title: str, *, enabled: bool = True, cls: str = "Afx:1") -> cd.Window:
+    return cd.Window(hwnd=1, cls=cls, title=title, owner=0, enabled=enabled, rect=(0, 0, 1, 1))
+
+
+@pytest.mark.parametrize(
+    "last",
+    [_start_window("Start a Project : Version 9.03 ", cls="#32770"), _start_window(cd.CM5.title)],
+    ids=["dialog", "main frame"],
+)
+def test_a_session_keeps_its_turn_until_ea_pgm_has_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, last: cd.Window
+) -> None:
+    path = tmp_path / "cmore.lock"
+    fake = FakeDesktop()
+    # A splash window, and then the main frame before its first dialog.
+    shown = [[], [_start_window("")], [_start_window(cd.CM5.title, enabled=False)], [last]]
+    monkeypatch.setattr(cd, "_SHOWN_TIMEOUT", 60.0)
+    monkeypatch.setattr(cd.time, "sleep", lambda seconds: None)
+    taken = []
+
+    def windows(pid: int) -> list[cd.Window]:
+        fd = os.open(cd.StartTurn(path).path, os.O_RDWR)
+        try:
+            taken.append(not cd._try_lock(fd))
+        finally:
+            os.close(fd)
+        return shown.pop(0)
+
+    monkeypatch.setattr(fake, "windows", windows)
+    with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fake):
+        assert taken == [True] * 4 and shown == []
+        with cd.StartTurn(path):  # Another run can start its EA-PGM.
+            pass
+
+
+def test_a_session_does_not_wait_for_the_windows_of_an_ea_pgm_that_ended(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cd, "_SHOWN_TIMEOUT", 60.0)
+    fake = FakeDesktop()
+    monkeypatch.setattr(fake, "alive", lambda pid: False)
+    begin = time.monotonic()
+    with cd.cmore_session(
+        "tester", lock_path=tmp_path / "lock", exe=EXE, desktop_factory=lambda: fake
+    ):
+        assert time.monotonic() - begin < 30
 
 
 # ---------------------------------------------------------------- the session
@@ -1221,9 +1564,14 @@ def _windows_on_this_desktop(pid: int) -> list[int]:
 
 @pytest.mark.cmore
 def test_smoke_launches_ea_pgm_hidden_dumps_it_and_ends_it(tmp_path: Path) -> None:
-    lock = cd.default_lock_path()
-    with cd.cmore_session("cmore_desktop smoke test", lock_path=lock) as (desktop, pid):
-        assert lock.exists()
+    path = cd.default_lock_path()
+    # A second run may hold the other slot, so the test looks only at its own.
+    with (
+        cd.CmoreLock(path, "cmore_desktop smoke test") as lock,
+        cd.cmore_session("cmore_desktop smoke test", held=lock) as (desktop, pid),
+    ):
+        lines = [cd._read_line(slot) for slot in cd.lock_slots(path)]
+        assert lines.count(lock.line) == 1
         main = cd.wait_window(
             desktop,
             pid,
@@ -1269,4 +1617,4 @@ def test_smoke_launches_ea_pgm_hidden_dumps_it_and_ends_it(tmp_path: Path) -> No
         assert desktop.alive(pid)
     assert not desktop.alive(pid)
     assert pid not in desktop.cmore_processes()
-    assert not lock.exists()
+    assert lock.line not in [cd._read_line(slot) for slot in cd.lock_slots(path)]

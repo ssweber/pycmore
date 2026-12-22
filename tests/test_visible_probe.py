@@ -40,7 +40,7 @@ def test_the_probe_runs_pipeline_on_the_visible_desktop_and_says_so(
     calls = []
 
     def pipeline(project, out, imports, expect, **kwargs):
-        calls.append(kwargs["desktop_factory"])
+        calls.append((kwargs["desktop_factory"], kwargs["alone"]))
         out.mkdir()
         result = {"status": "ok", "verdict": cr.ACCEPTED, "error": None, "crashes": []}
         (out / "result.json").write_text(json.dumps(result), encoding="utf-8")
@@ -50,7 +50,7 @@ def test_the_probe_runs_pipeline_on_the_visible_desktop_and_says_so(
     monkeypatch.setitem(vp.PROBES, "test-probe", "A probe that only this test allows.")
     args = [a if a != "o" else str(tmp_path / "o") for a in ARGS]
     assert vp.main(["--probe", "test-probe", *args]) == 0
-    assert calls == [vp.VisibleDesktop]
+    assert calls == [(vp.VisibleDesktop, True)]
     saved = json.loads((tmp_path / "o" / "result.json").read_text(encoding="utf-8"))
     assert saved["desktop"] == "visible"
     assert saved["probe"] == "test-probe"

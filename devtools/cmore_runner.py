@@ -50,9 +50,10 @@ lock is freed in every case. DIR/result.json records what happened. It names eac
 name and sha256, and it writes ``<out>`` for DIR and ``~`` for your home folder. Its
 ``crashes`` lists each crash of the run's EA-PGM that Windows' Application log recorded: the
 time, the module that faulted, the offset and the exception code (``cmore_desktop.Crash``).
-Its ``other_ea_pgm`` is true if an EA-PGM that the session did not start, such as the
-user's, ran when a session started or ended. It is null if no session got as far as looking
-for one, for example because another run held the lock.
+Its ``other_ea_pgm`` is true if an EA-PGM or EA1-PGM that the session did not start ran when
+a session started or ended. It can be the user's, or that of a second run of the runner. The
+value does not say which. It is null if no session got as far as looking
+for one, for example because no slot of the lock was free.
 
 If you put DIR inside the repository, put it under ``tmp/``, which git ignores. The dumps
 hold window text, such as the paths in EA-PGM's dialogs.
@@ -519,6 +520,9 @@ def open_project(
     out.mkdir(parents=True, exist_ok=True)
     session: Session | None = None
     desktops: list[cd.Desktop] = []
+    owner = f"cmore_runner open {project.name}"
+    path = lock_path if lock_path is not None else cd.default_lock_path()
+    lock = cd.CmoreLock(path, owner, micro=editor == cd.MICRO)
     guard = micro_state.guard(result) if editor == cd.MICRO else nullcontext()
     try:
         if editor == cd.MICRO:
@@ -528,13 +532,14 @@ def open_project(
             shutil.copyfile(project, copy)
         result["copy"] = {"file": copy.name, "sha256": sha256(copy)}
         with (
+            lock,  # Around the guard, so that no other run of EA1-PGM changes what it compares.
             guard,
             cd.cmore_session(
-                f"cmore_runner open {project.name}",
-                lock_path=lock_path,
+                owner,
                 exe=exe,
                 editor=editor,
                 desktop_factory=recording_factory(desktop_factory, desktops),
+                held=lock,
             ) as (desktop, pid),
         ):
             version = desktop.file_version(exe)
@@ -1353,6 +1358,7 @@ def pipeline(
     record: bool = False,
     settings: Settings | None = None,
     lock_path: Path | None = None,
+    alone: bool = False,
     exe: Path = cd.EA_PGM,
     desktop_factory: Callable[[], cd.Desktop] | None = None,
 ) -> dict[str, Any]:
@@ -1366,6 +1372,8 @@ def pipeline(
     (``reopened``) and closes the project without saving. After each session's Close
     Project, it checks that EA-PGM is still running (``Session.check_alive``), so that a
     crash after the last step fails the run.
+
+    With *alone*, the run holds every slot of the lock, so no other run goes on beside it.
 
     For each kind of *expect*, ``compare`` checks the rows of the *expect* file against the
     ``start`` and ``imported`` exports, and against the ``start`` and ``reopened`` exports.
@@ -1442,8 +1450,9 @@ def pipeline(
             expect_copies[name] = out / f"expect_{name}{path.suffix}"
             shutil.copyfile(path, expect_copies[name])
         outcomes = []
-        # The two sessions run under one lock, so no other run starts EA-PGM between them.
-        held = cd.CmoreLock(lock_path if lock_path is not None else cd.default_lock_path(), owner)
+        # The two sessions run under one lock, so the run keeps its slot between them.
+        lock_path = lock_path if lock_path is not None else cd.default_lock_path()
+        held = cd.CmoreLock(lock_path, owner, alone=alone)
         with held:
             with cd.cmore_session(owner, exe=exe, desktop_factory=factory, held=held) as (
                 desktop,

@@ -30,6 +30,8 @@ OK, SCREENS, SELECT_ALL = 1, 1308, 1225  # Control ids in the dialog.
 COMPLETED = cr.Prompt(
     "Import completed", cr.MAIN_TITLE, "OK", exact=True, text="Import Completed."
 )
+# The progress window of the import. On a busy computer it stays up for longer than the grace time.
+IMPORTING = cr.Prompt("Import progress", "Project Import...", None, exact=True)
 
 
 def user_tags(s: cr.Session, label: str) -> set[tuple]:
@@ -77,7 +79,7 @@ def import_screens(s: cr.Session, source: Path, tags: bool) -> list[str]:
     # The dialog stays open behind the box that reports the end of the import.
     s.settle(
         "import",
-        (COMPLETED,),
+        (COMPLETED, IMPORTING),
         finished=lambda m: m.enabled,
         background=lambda w: w.hwnd == window.hwnd,
     )
