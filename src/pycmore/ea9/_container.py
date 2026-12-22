@@ -37,7 +37,7 @@ class Format:
 
     `array_bit` is the bit of a property ID that marks an array. If `wide_index` is True, the
     array of key 0x731 has 16-bit indexes. `prefix` starts the name of each object type but
-    `Group`.
+    `Group`. `regular` is the flags of a font that is not bold or italic.
     """
 
     suffix: str
@@ -46,6 +46,7 @@ class Format:
     array_bit: int
     wide_index: bool
     prefix: str
+    regular: int
 
     def versions(self, *, written: bool = False) -> str:
         """Return the versions that pycmore reads, or those that it writes, as a text."""
@@ -53,8 +54,10 @@ class Format:
         return " and ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else names[0]
 
 
-EA9 = Format(".eap9", SLOTS, (V6_80,), 0x8000, True, "")
-MICRO = Format(".mgp", {0x041F: 9, 0x0428: 9, 0x0433: 9}, (), 0x0800, False, "Tx")
+EA9 = Format(".eap9", SLOTS, (V6_80,), 0x8000, True, "", 0x10)
+# An import into another project replaced a font with the flags 0x10 by KOYO6x8LO. The samples of
+# C-more Micro have 0.
+MICRO = Format(".mgp", {0x041F: 9, 0x0428: 9, 0x0433: 9}, (), 0x0800, False, "Tx", 0)
 
 _PREFIX = b"EA-"
 _PROJECT = b"EA-PRJ  "

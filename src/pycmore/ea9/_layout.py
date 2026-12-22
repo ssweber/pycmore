@@ -66,7 +66,8 @@ container.
 
 **on_top.** You can set ``on_top=True`` on an object and on a container. Two objects may
 overlap if one of them has an ``on_top=True``, its own or a container's, that the other does
-not have. A shape and a group cannot use it to lie over a control or a text. C-more draws a later
+not have. A shape and a group cannot use it to lie over a control or a text. On a C-more Micro, no
+object may lie over a control or a text, also not with ``on_top=True``. C-more draws a later
 object above an earlier one, so ``on_top`` also changes the order of the objects of a screen:
 
 - The objects with no ``on_top=True`` on them or around them come first.
@@ -77,7 +78,8 @@ In each group the order is that of the calls.
 
 **A shape behind objects.** A shape, such as a box, may lie behind other objects if you place the
 shape itself with ``at=`` and call it before them. A shape without ``at=`` may not. A shape
-may never lie over a control or a text, not even with ``on_top=True``.
+may never lie over a control or a text, not even with ``on_top=True``. On a C-more Micro, a shape
+with a fill or a condition may not lie behind other objects.
 
 **group.** A group is a column with a panel behind its objects and a label as its first item. The
 panel fills the rectangle of the group. The objects inside do not overlap the panel. For an object
@@ -106,7 +108,8 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from operator import is_
 from types import FrameType
 from typing import Any
 
@@ -144,15 +147,22 @@ class LayoutError(ValueError):
 
 @dataclass(frozen=True)
 class PanelSize:
-    """The size of a panel in pixels, and the smallest size that an operator can press."""
+    """The size of a panel in pixels, and the smallest size that an operator can press.
+
+    `micro` says that the panel is a C-more Micro. Objects may not overlap there, also not with
+    ``on_top=True``. Only a group, or a shape without a fill or a condition, may lie behind
+    other objects.
+    """
 
     width: int
     height: int
     touch: int = TOUCH
+    micro: bool = False
 
 
 PANEL_4IN = PanelSize(480, 272)
 PANEL_7IN = PanelSize(800, 480)
+PANEL_EA3_4IN = PanelSize(480, 272, micro=True)
 
 
 # The records of the tree. `arrange` checks their values.
@@ -186,6 +196,10 @@ class Leaf:
     `inside` returns the width and height that an object of a given size leaves for its buttons. If
     it is None, the buttons have all of the object. `fault` returns what is wrong with an object of
     a given size, or None.
+    `in_front` is for an error about an object above this one. It says why ``on_top=True`` does not
+    allow that, and is empty if it does.
+    `refused` says that the panel does not have the kind, so the caller must remove the object.
+    `arrange` then reports `problems` and calculates the layout without the object.
     """
 
     make: Callable[[Rect], object]
@@ -203,6 +217,8 @@ class Leaf:
     shape: bool = False
     inside: Callable[[int, int], tuple[int, int]] | None = None
     fault: Callable[[int, int], str | None] | None = None
+    in_front: str = ""
+    refused: bool = False
 
 
 @dataclass(frozen=True)
@@ -290,18 +306,20 @@ def arrange(
     touch: int = TOUCH,
     screen: str = "",
     reserved: Sequence[str] = (),
+    micro: bool = False,
 ) -> tuple[Placed, ...]:
     """Return the rectangle of each item below *box*, which fills *rect*.
 
     The items are in the order of the calls, and a container comes before its items. A spacer
     with a size of 0 is left out, and so is a row or column that takes no space. *screen* starts
-    each problem message. No object may have a name of *reserved*.
+    each problem message. No object may have a name of *reserved*. *micro* is `PanelSize.micro`.
 
     Raises:
         LayoutError: the layout does not fit, or a value is not allowed. It lists every
             problem.
     """
-    solver = _Solver(touch)
+    solver = _Solver(touch, micro)
+    box = solver.without_refused(box)
     area = ((rect.x, rect.y), (rect.width, rect.height))
     solver.box(box, area, sound=True, tops=(), groups=())
     solver.check_overlaps()
@@ -386,6 +404,8 @@ def _overlap_advice(lower: _Found, upper: _Found, first: Node, *, covers: bool) 
         *some, last = steps
         listed = f"{', '.join(some)} and {last}" if some else last
         return f"Move one of them. Or {listed}, so that the {kind} lies behind."
+    if isinstance(lower.node, Leaf) and lower.node.in_front and not _is_shape(lower):
+        return f"Move one of them. {lower.node.in_front}"
     if _is_shape(lower) or _is_shape(upper):
         return "Move one of them."
     assert isinstance(first, Leaf)
@@ -491,13 +511,29 @@ def _pixels(track: object) -> int | None:
 
 
 class _Solver:
-    def __init__(self, touch: int) -> None:
+    def __init__(self, touch: int, micro: bool = False) -> None:
         self.touch = touch
+        self.micro = micro
         self.problems: list[str] = []
         self.found: list[_Found] = []
 
     def report(self, problem: str) -> None:
         self.problems.append(problem)
+
+    def without_refused(self, box: Box) -> Box:
+        """Report each object below *box* that has `refused`, and return a copy without them.
+
+        If there is none, return *box* itself.
+        """
+        children: list[Node] = []
+        for child in box.children:
+            if isinstance(child, Leaf) and child.refused:
+                for problem in child.problems:
+                    self.report(f"{_name(child)}: {problem}")
+            else:
+                children.append(self.without_refused(child) if isinstance(child, Box) else child)
+        same = len(children) == len(box.children) and all(map(is_, children, box.children))
+        return box if same else replace(box, children=tuple(children))
 
     def box(
         self,
@@ -970,13 +1006,17 @@ class _Solver:
                 # As in `drawing_order`.
                 lower, upper = sorted((earlier, later), key=lambda found: found.tops)
                 covers = _is_shape(upper) and (lower.part == "panel" or not _is_shape(lower))
+                # On a C-more Micro, `on_top` does not allow an object above a control or a text.
+                hidden = self.micro and earlier.tops != later.tops and not _is_shape(lower)
                 if not inside:
                     # With on_top, an object of a group can come above one that the panel is below.
                     own = chain[-1] in earlier.groups or other_chain[-1] in later.groups
                     done = any((a, b) in reported for a in other_chain for b in chain)
-                    if not covers or own or done:
+                    if own or done or not (covers or hidden):
                         continue
-                elif not covers and (earlier.tops != later.tops or _is_background(lower.node)):
+                elif not (covers or hidden) and (
+                    earlier.tops != later.tops or _is_background(lower.node)
+                ):
                     continue
                 over = [
                     min(
@@ -1093,6 +1133,12 @@ def context() -> object:
     """Return the *context* of the open panel, or None."""
     stack = _STACK.get()
     return stack[-1].context if stack else None
+
+
+def is_micro() -> bool:
+    """Return True if the open panel is a C-more Micro."""
+    stack = _STACK.get()
+    return bool(stack) and stack[-1].size.micro
 
 
 def screen_number() -> object:
@@ -1328,12 +1374,23 @@ class _Screen(_Block):
         else:
             area = Rect(0, self.top, size.width, size.height - self.top)
             try:
-                placed = arrange(box, area, touch=size.touch, screen=name, reserved=self.reserved)
+                placed = arrange(
+                    box,
+                    area,
+                    touch=size.touch,
+                    screen=name,
+                    reserved=self.reserved,
+                    micro=size.micro,
+                )
             except LayoutError as layout_error:
                 problems += layout_error.problems
         if problems:
             raise LayoutError(problems)
-        self._panel.screens.append(self.finish(self.number, self.title, placed, size))
+        try:
+            made = self.finish(self.number, self.title, placed, size)
+        except LayoutError as found:
+            raise LayoutError([f"{name}: {problem}" for problem in found.problems]) from None
+        self._panel.screens.append(made)
 
 
 class _Container(_Block):
@@ -1595,14 +1652,17 @@ def place(
     shape: bool = False,
     inside: Callable[[int, int], tuple[int, int]] | None = None,
     fault: Callable[[int, int], str | None] | None = None,
+    in_front: str = "",
+    refused: bool = False,
     depth: int = 1,
 ) -> None:
     """Add an object to the open block.
 
     A function such as ``button()`` calls this. *kind* is its name. `Leaf` describes *make*,
-    *size*, *name*, *problems*, *parts*, *spans*, *shape*, *inside* and *fault*. *pressable* says
-    that an operator presses the object. Error messages show *text*, *tag* and the line that called
-    the function. *depth* is the number of functions between that line and `place`.
+    *size*, *name*, *problems*, *parts*, *spans*, *shape*, *inside*, *fault*, *in_front* and
+    *refused*. *pressable* says that an operator presses the object. Error messages show *text*, *tag*
+    and the line that called the function. *depth* is the number of functions between that line and
+    `place`.
 
     Raises:
         LayoutError: no `screen` block is open.
@@ -1625,5 +1685,7 @@ def place(
         shape,
         inside,
         fault,
+        in_front,
+        refused,
     )
     _innermost(kind, source).children.append(leaf)

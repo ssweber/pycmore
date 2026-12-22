@@ -37,11 +37,11 @@ from ..live._project import (
 )
 from ..tags import Tag, TagDataType, _unique_tags
 from ._click import DEFAULT_CLICK, Click, workspace_click
-from ._container import Container, format_container, parse_container
+from ._container import EA9, Container, Format, format_container, parse_container
 from ._convert import screen_fonts, screen_to_record
 from ._fonts import _read_list, add_fonts
 from ._object import ProjectContents, StyledObject
-from ._records import Kind, _cut, format_screen, parse_screen
+from ._records import Kind, ScreenRecord, _cut, format_screen, parse_screen
 from ._schema import (
     LAST_SCREEN,
     LIBRARY_SOUND,
@@ -201,7 +201,7 @@ def write_ea9(
     fitted = tuple(_fitted(screen, contents) for screen in whole)
     if fitted != whole:
         _check(fitted, records, system, click)
-    _replace_file(path, format_container(_build(_base(), fitted, records, click)))
+    _replace_file(path, format_container(_build(_base(), fitted, records, click=click)))
 
 
 def _check(
@@ -210,6 +210,7 @@ def _check(
     """Raise `ValueError` with every problem of the project."""
     problems = [
         *_tag_problems(tags, _count_uses(screens), system, click),
+        *_click_problems(tags, click),
         *_screen_problems(screens, tags),
     ]
     if problems:
@@ -223,7 +224,12 @@ def _base() -> Container:
 @lru_cache(maxsize=1)
 def _system_tags() -> dict[str, str]:
     """Return the names of the tags that the base has, keyed by the name without case."""
-    section = _base().sections[_DATABASE]
+    return _tag_names(_base())
+
+
+def _tag_names(project: Container) -> dict[str, str]:
+    """Return the names of the tags of *project*, keyed by the name without case."""
+    section = project.sections[_DATABASE]
     assert section is not None
     with tempfile.TemporaryDirectory(prefix="pycmore-") as folder:
         mdb = Path(folder) / "tags.mdb"
@@ -268,15 +274,19 @@ def _tag_problems(
         other = folded.setdefault(name.casefold(), name)
         if other != name:
             yield f"{owner}: its name differs from the tag {other!r} only in case. Rename one."
-    known = {(device.name, device.protocol) for device in devices.values()}
+    if len(tags) >= _FIRST_SYSTEM_TAG:
+        yield f"There are {len(tags)} tags. A project holds at most {_FIRST_SYSTEM_TAG - 1}."
+
+
+def _click_problems(tags: Mapping[str, Tag], click: Click) -> Iterator[str]:
+    """Yield how to write the tags of another PLC than *click*, if there are any."""
+    known = {(device.name, device.protocol) for device in click.devices().values()}
     if any((t.device_name, t.protocol_id) not in known for t in tags.values() if not t.is_internal):
         yield (
             f"The CLICK of the file is {click.name!r} with the protocol {click.protocol}. If the "
             "tags are those of a project, pass the folder that pycmore pull wrote for it as "
             "workspace."
         )
-    if len(tags) >= _FIRST_SYSTEM_TAG:
-        yield f"There are {len(tags)} tags. A project holds at most {_FIRST_SYSTEM_TAG - 1}."
 
 
 def _type_problems(obj: StyledObject, tags: Mapping[str, Tag]) -> Iterator[str]:
@@ -403,7 +413,13 @@ def _field_problem(prop: Prop, value: object) -> str:
     return f"The field {prop.path} cannot hold {_cut(shown(value))}. {reason or prop.rule.accepts}"
 
 
-def _screen_problems(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iterator[str]:
+def _screen_problems(
+    screens: Iterable[Screen],
+    tags: Mapping[str, Tag],
+    size: tuple[int, int] = (PANEL_WIDTH, PANEL_HEIGHT),
+) -> Iterator[str]:
+    """Yield a problem for each thing that *screens* cannot have on a panel of *size* pixels."""
+    width, height = size
     screens = tuple(screens)
     if not screens:
         yield "There are no screens. Pass at least one."
@@ -431,10 +447,10 @@ def _screen_problems(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iter
                 )
             names.setdefault(folded, f"{type(obj).__name__} {obj.name!r}")
             rect = obj.rect
-            if min(rect.x, rect.y) < 0 or rect.right > PANEL_WIDTH or rect.bottom > PANEL_HEIGHT:
+            if min(rect.x, rect.y) < 0 or rect.right > width or rect.bottom > height:
                 yield (
                     f"{owner}: its rectangle goes from ({rect.x}, {rect.y}) to ({rect.right}, "
-                    f"{rect.bottom}). It must lie inside the {PANEL_WIDTH} x {PANEL_HEIGHT} panel."
+                    f"{rect.bottom}). It must lie inside the {width} x {height} panel."
                 )
             for path, name in _references(obj):
                 if name not in tags:
@@ -490,21 +506,31 @@ def _build(
     base: Container,
     screens: tuple[Screen, ...],
     tags: Mapping[str, Tag],
+    *,
     click: Click = DEFAULT_CLICK,
+    form: Format = EA9,
+    convert: Callable[[Screen, ScreenRecord], ScreenRecord] = lambda screen, record: record,
 ) -> Container:
     """Return *base* with *screens* and *click* instead of its own, and with their fonts and
-    *tags*."""
-    template = parse_screen(base.screens[0])
+    *tags*.
+
+    With `DEFAULT_CLICK`, the CLICK of *base* stays as it is. *base* has the format *form*. *convert*
+    returns the record to write for a screen and its record for EA9.
+    """
+    template = parse_screen(base.screens[0], form)
     sections = list(base.sections)
     project, database = sections[0], sections[_DATABASE]
     assert project is not None and database is not None  # The base has both.
     project, fonts = add_fonts(
-        project, (font for screen in screens for font in screen_fonts(screen))
+        project, (font for screen in screens for font in screen_fonts(screen)), form
     )
     sections[0] = _list_screens(project, [screen.number for screen in screens])
     numbers = {name: number for number, name in enumerate(tags, 1)}
     records = tuple(
-        format_screen(screen_to_record(screen, tags=numbers, fonts=fonts, template=template))
+        format_screen(
+            convert(screen, screen_to_record(screen, tags=numbers, fonts=fonts, template=template)),
+            form,
+        )
         for screen in screens
     )
     sections[_DATABASE] = _add_tags(database, tags, _count_uses(screens), click)

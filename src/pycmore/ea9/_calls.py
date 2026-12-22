@@ -16,6 +16,7 @@ from typing import Any, TypedDict, TypeVar
 
 from . import _layout
 from ._draw import label_growth
+from ._micro import BEHIND, may_lie_behind, missing, only_fill_hides, refusals
 from ._object import StyledObject, get_field, reason_for, with_fields
 from ._rect import Rect
 from ._schema import NUMBER, Condition, Each, LabelPosition, LanguageText, Rule, Text
@@ -391,6 +392,15 @@ class Call:
             obj = self._with_settings(obj, settings)
         if role not in self.cls.ROLES:
             self.wrong("role", role, f"Pass one of {', '.join(self.cls.ROLES)}.")
+        shape, in_front, refused = self.cls.SHAPE, "", False
+        if _layout.is_micro():
+            # `pycmore.ea9.build` checks what the theme sets, when it knows the look.
+            refused = self._check_micro(obj, settings)
+            shape, in_front = may_lie_behind(obj), BEHIND
+            if only_fill_hides(obj):
+                in_front += (
+                    f' To remove the fill of the {self.function}, pass settings={{"fill": False}}.'
+                )
         kind = KINDS[self.function]
         width, height = size or kind.size
         # `Make` sets the look later, because the colors depend on the area below the object. The
@@ -421,10 +431,30 @@ class Call:
             name=name,
             problems=tuple(self.problems),
             spans=spans,
-            shape=self.cls.SHAPE,
+            shape=shape,
+            in_front=in_front,
+            refused=refused,
             depth=2,
             **common,
         )
+
+    def _check_micro(self, obj: StyledObject, settings: object) -> bool:
+        """Report what C-more Micro does not have, with the argument that sets it.
+
+        Return True if it does not have the type.
+        """
+        for refusal in refusals(obj):
+            path = refusal.path
+            if path is None:
+                # The caller has to remove the object, so its other problems do not matter.
+                self.problems[:] = [str(refusal)]
+                return True
+            if path in self._decided:
+                refusal = replace(refusal, path=self._decided[path][1])
+            elif isinstance(settings, Mapping) and path in settings:
+                refusal = replace(refusal, path=f"settings[{path!r}]")
+            self.problems.append(str(refusal))
+        return False
 
     def _visible(self, visible: object) -> None:
         """Set the condition of `visible=`."""
@@ -466,6 +496,10 @@ class Call:
                 self.problems.append(f"{where} has no effect. Pass name= instead.")
             elif path in self._decided:
                 argument, instead = self._decided[path]
+                if _layout.is_micro() and (why := missing(self.cls, path)):
+                    # C-more Micro can lack *instead* too, such as the tag of a box.
+                    self.wrong(where, value, why)
+                    continue
                 self.problems.append(
                     f"{where} sets a field that {argument}= decides. Use {instead}= instead."
                 )
@@ -494,7 +528,11 @@ class Call:
                 self.problems.append(f"With these settings, {path} does not fit. {problem}")
             return obj
         reasons = changed.ignored()
+        # `place` reports these, and the advice here is only for C-more 9.03.
+        refused = {r.path for r in refusals(changed)} if _layout.is_micro() else set()
         for path, value in fields.items():
+            if path in refused:
+                continue
             reason = reason_for(path, reasons)
             # False turns the setting off, so the caller does not expect an effect.
             if reason is not None and rules[path].is_set(value) and value is not False:

@@ -20,11 +20,13 @@ from ._draw import (
     Face,
     Lines,
     clean,
+    hex_color,
     rect_element,
     stroke_element,
 )
 from ._fonts import Font
 from ._layout import PanelSize
+from ._micro import background
 from ._object import TEXT_GROUPS, StyledObject, get_field
 from ._records import ObjectRecord
 from ._schema import VISIBILITY, Condition
@@ -298,7 +300,9 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     - A color, a font or a frame that is None is a guess: black text, a light gray button,
       lamp and label, a white numeric entry or display, no background for a static text, Arial 12
       and a thin border. The white behind all objects is also a guess. A screen of
-      `pycmore.ea9.build` sets these on each object.
+      `pycmore.ea9.build` sets these on each object. On a C-more Micro, it sets the background color
+      of the screen, and the picture shows that color.
+    - For a C-more Micro, the frames are those of EA9. EA1-PGM draws its own frames.
     - A screen list shows "Screen 3" in place of the name of screen 3. All its buttons look as if
       another screen is open.
     - A switch is a simple drawing of the picture that C-more shows. It points at the same text.
@@ -322,10 +326,13 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     if state not in ("off", "on"):
         raise ValueError(f"state is {shown(state)}. Pass 'off' or 'on'.")
 
+    page = background(screen.settings) if size.micro else None
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{size.width}" height="{size.height}" '
         f'viewBox="0 0 {size.width} {size.height}" xml:space="preserve">',
-        rect_element(Box(0, 0, size.width, size.height), "#ffffff"),
+        rect_element(
+            Box(0, 0, size.width, size.height), "#ffffff" if page is None else hex_color(page)
+        ),
     ]
     marks: list[str] = []
     taken: list[Box] = []  # The names on the marks.

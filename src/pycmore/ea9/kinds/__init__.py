@@ -40,6 +40,9 @@ A tag has the rule `TagRef`, with the data types that it accepts. `Each` holds a
 for each button or state. `ON_OFF` is a flag that can be on when the file does not have it. A number
 from a list of the project, such as a picture, needs a `Ref` and a table of numbers in `Maps`. If a
 setting depends on the project, such as on the type of a tag, set it in `fitted`.
+
+`write_micro` refuses the type until `TYPES` in `pycmore.ea9._micro` has a row for it. The docstring of
+that module says when a row is not enough.
 """
 
 from __future__ import annotations
