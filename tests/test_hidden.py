@@ -143,6 +143,23 @@ def test_the_win32_desktop_of_the_package_refuses_the_runners_commands() -> None
         desktop.shutdown()
 
 
+# ---------------------------------------------------------------- the session
+
+
+def test_a_session_yields_the_desktop_of_its_factory_and_deletes_its_temp_folder() -> None:
+    fake = FakeHidden()
+    with _hidden.hidden_session(lambda: fake) as (desktop, pid):
+        assert desktop is fake
+        assert pid == PID
+        folder = fake.temp_folder
+        assert folder is not None and folder.name.startswith("pycmore-ea-")
+        assert (folder / "CMv9 (00000100)").is_dir()
+        assert fake.commands == []
+        assert fake.shutdowns == 0
+    assert fake.shutdowns == 1
+    assert not folder.exists()
+
+
 # ---------------------------------------------------------------- imports
 
 

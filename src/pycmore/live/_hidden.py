@@ -13,16 +13,17 @@ import os
 import shutil
 import stat
 import sys
+import tempfile
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, TypeVar
 
 EA_PGM = Path(r"C:\Program Files (x86)\AutomationDirect\C-more HMI Ver9.03\EA-PGM.exe")
 # EA-PGM.exe of C-more 9.03 has the file version 9.3.0.111. The runner accepts any build of 9.3.
@@ -365,6 +366,8 @@ class Desktop(ABC):
         """Save *hwnd* as a PNG at *path* (PrintWindow) and return whether it could."""
 
 
+DesktopT = TypeVar("DesktopT", bound=Desktop)
+
 # The start of the name of a session's temp folder. It must not start with the ``folder`` of an
 # Editor, because EA-PGM may delete such folders in the user's %TEMP% when it starts.
 _TEMP_PREFIX = "pycmore-ea-"
@@ -454,6 +457,69 @@ def _remove_temp_folder(folder: Path) -> None:
                 f"Could not delete the session's temp folder {folder}: {error}. Delete it by hand."
             )
         time.sleep(0.2)
+
+
+@contextmanager
+def hidden_session(
+    desktop_factory: Callable[[], DesktopT],
+    *,
+    exe: Path | None = None,
+    editor: Editor = CM5,
+) -> Generator[tuple[DesktopT, int]]:
+    """Launch *editor* on the desktop that *desktop_factory* makes, and yield the desktop and pid.
+
+    *exe* is the program to launch, if it is not at ``editor.exe``.
+
+    When the ``with`` block ends, also by an exception, the session ends every process that it
+    launched.
+
+    The session may run while another EA-PGM runs, such as the user's. ``other_ea_pgm`` of the
+    desktop says whether one did. If the desktop's ``refuses_other_ea_pgm`` is True, the session
+    raises CmoreRunningError instead, and nothing starts.
+
+    EA-PGM gets a new folder as its ``%TEMP%``, and ``temp_folder`` of the desktop is its path.
+    Before the session yields, it waits for EA-PGM's working folder, such as ``CMv9 (<hwnd>)``,
+    to appear there. If it does not appear, the session ends EA-PGM and raises IsolationError.
+    This check comes after EA-PGM has started, so it cannot undo what EA-PGM did to the user's
+    ``%TEMP%``.
+    The session deletes the folder once EA-PGM has ended. If EA-PGM could not be ended, or if
+    Python itself is ended, the folder stays.
+
+    If the session cannot end EA-PGM or delete the folder, it raises DesktopError. If another
+    exception already ends the session, it adds the failure to that exception as a note instead.
+    """
+    desktop = desktop_factory()
+    temp: Path | None = None
+    pid: int | None = None
+    error: BaseException | None = None
+    try:
+        running = _find_other_ea_pgms(desktop)
+        if running and desktop.refuses_other_ea_pgm:
+            raise CmoreRunningError(
+                f"EA-PGM already runs on this machine (pid {', '.join(map(str, running))}). "
+                "This run needs to be the only one. Close C-more and run again."
+            )
+        # resolve() also turns a short 8.3 path into the long one.
+        temp = Path(tempfile.mkdtemp(prefix=_TEMP_PREFIX)).resolve()
+        pid = desktop.launch(exe or editor.exe, temp, editor)
+        _wait_isolated(desktop, pid, temp, editor)
+        yield desktop, pid
+    except BaseException as exc:
+        error = exc
+        raise
+    finally:
+        # The user may have opened C-more during the session.
+        with suppress(Exception):
+            _find_other_ea_pgms(desktop, pid)
+        try:
+            desktop.shutdown()
+            # Not reached if shutdown raised, because EA-PGM may still use the folder then.
+            if temp is not None:
+                _remove_temp_folder(temp)
+        except Exception as exc:
+            if error is None:
+                raise
+            error.add_note(f"The session's cleanup failed too. {type(exc).__name__}: {exc}")
 
 
 def _survivors_message(processes: Mapping[int, str]) -> str:

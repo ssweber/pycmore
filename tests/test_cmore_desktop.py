@@ -593,7 +593,7 @@ def temp_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Stand in for the user's %TEMP%, where a session makes its temp folder."""
     root = tmp_path / "user temp"
     root.mkdir()
-    monkeypatch.setattr(cd.tempfile, "tempdir", str(root))
+    monkeypatch.setattr(_hidden.tempfile, "tempdir", str(root))
     return root
 
 

@@ -45,11 +45,10 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
 from abc import abstractmethod
 from collections.abc import Callable, Generator
-from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from ctypes import wintypes
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -62,7 +61,6 @@ from pycmore.live import _hidden
 # The scripts that import this module find these names in it. The timeouts and _delete_tree are
 # not in the list. A test that replaces one of them must replace it in _hidden, where it is read.
 from pycmore.live._hidden import (  # noqa: F401
-    _TEMP_PREFIX,
     BM_CLICK,
     CLOSE_PROJECT,
     CM5,
@@ -110,12 +108,10 @@ from pycmore.live._hidden import (  # noqa: F401
     PressRefusedError,
     VersionError,
     Window,
-    _find_other_ea_pgms,
     _on_desktop_thread,
-    _remove_temp_folder,
-    _wait_isolated,
     check_version,
     environment_block,
+    hidden_session,
     read_file_version,
 )
 
@@ -596,26 +592,12 @@ def cmore_session(
 ) -> Generator[tuple[Desktop, int]]:
     """Take the C-more lock, launch *editor* on a hidden desktop, and yield the desktop and pid.
 
-    *exe* is the program to launch, if it is not at ``editor.exe``.
+    The session is that of ``hidden_session``, which describes *exe* and what happens to the
+    temp folder and to EA-PGM. *desktop_factory* is ``Win32Desktop`` if you leave it out.
 
     *owner* is the text that the lock file shows to other runs. When the ``with`` block ends,
     also by an exception, the session ends every process that it launched and then frees the
     lock. It raises LockHeldError if another run holds the lock, and nothing starts.
-
-    The session may run while another EA-PGM runs, such as the user's. ``other_ea_pgm`` of the
-    desktop says whether one did. If the desktop's ``refuses_other_ea_pgm`` is True, the session
-    raises CmoreRunningError instead, and nothing starts.
-
-    EA-PGM gets a new folder as its ``%TEMP%``, and ``temp_folder`` of the desktop is its path.
-    Before the session yields, it waits for EA-PGM's working folder, such as ``CMv9 (<hwnd>)``,
-    to appear there. If it does not appear, the session ends EA-PGM and raises IsolationError.
-    This check comes after EA-PGM has started, so it cannot undo what EA-PGM did to the user's
-    ``%TEMP%``.
-    The session deletes the folder once EA-PGM has ended. If EA-PGM could not be ended, or if
-    Python itself is ended, the folder stays.
-
-    If the session cannot end EA-PGM or delete the folder, it raises DesktopError. If another
-    exception already ends the session, it adds the failure to that exception as a note instead.
 
     Pass *held* to run more than one session under one lock. *held* is a ``CmoreLock`` that
     the caller has acquired. The session then neither takes the lock nor frees it, and
@@ -628,39 +610,8 @@ def cmore_session(
         lock: AbstractContextManager[object] = nullcontext()
     else:
         lock = CmoreLock(lock_path if lock_path is not None else default_lock_path(), owner)
-    with lock:
-        desktop = factory()
-        temp: Path | None = None
-        pid: int | None = None
-        error: BaseException | None = None
-        try:
-            running = _find_other_ea_pgms(desktop)
-            if running and desktop.refuses_other_ea_pgm:
-                raise CmoreRunningError(
-                    f"EA-PGM already runs on this machine (pid {', '.join(map(str, running))}). "
-                    "This run needs to be the only one. Close C-more and run again."
-                )
-            # resolve() also turns a short 8.3 path into the long one.
-            temp = Path(tempfile.mkdtemp(prefix=_TEMP_PREFIX)).resolve()
-            pid = desktop.launch(exe or editor.exe, temp, editor)
-            _wait_isolated(desktop, pid, temp, editor)
-            yield desktop, pid
-        except BaseException as exc:
-            error = exc
-            raise
-        finally:
-            # The user may have opened C-more during the session.
-            with suppress(Exception):
-                _find_other_ea_pgms(desktop, pid)
-            try:
-                desktop.shutdown()
-                # Not reached if shutdown raised, because EA-PGM may still use the folder then.
-                if temp is not None:
-                    _remove_temp_folder(temp)
-            except Exception as exc:
-                if error is None:
-                    raise
-                error.add_note(f"The session's cleanup failed too. {type(exc).__name__}: {exc}")
+    with lock, hidden_session(factory, exe=exe, editor=editor) as session:
+        yield session
 
 
 def wait_window(
