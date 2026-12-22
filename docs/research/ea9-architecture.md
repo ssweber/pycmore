@@ -212,6 +212,44 @@ holds only our own table of the facts that a run confirmed.
 A generated coverage page lists each object type and setting as confirmed, named or unknown.
 It shows which holes are left.
 
+## Pictures
+
+The docstring of `_images.py` describes the section. An object refers to a picture with a text such
+as `<4>`. These settings go with it. "Samples" means that the samples of the EA9 editor show it, and
+"C-more" means that C-more 9.03 drew it that way on 2026-12-22.
+
+| Setting of a `StaticBitmap` | Value | Known from |
+| --- | --- | --- |
+| BMPNAMEARRAY (0xE194) | `((0, "<4>"),)` | Samples, C-more |
+| BMPBACKCOLORARRAY (0xB118) | 255 for no color. Without the setting, C-more fills the object with palette color 12 | C-more |
+| BMPSTRETCHARRAY (0x92D5) | On: the picture fills the object. Off: it has its own size | C-more |
+| BMPMAINTAINRATIOARRAY (0x92D4) | On, with stretch: the picture keeps its proportions | C-more |
+| BMPALIGNMENTARRAY (0xA2D6) | Where a smaller picture stands. 0 is top left. Without the setting it is in the middle | C-more |
+| BMPTRANSPARENTARRAY (0x92D9) | On: one color is not drawn | C-more |
+| ONTRANSPARENTCOLOR (0x473C) | That color. Without the setting it is white | C-more |
+| BITMAPSIZECX, BITMAPSIZECY (0x3458, 0x3459) | The size that the picture is drawn with, from `drawn_size`. C-more ignores a wrong value | Samples, C-more |
+
+- C-more drops the picture with the number 1 and reports no problem. The number 40000 works.
+- C-more ignores the alpha of a 32-bit picture and draws each pixel opaque.
+- At its own size, each pixel has the exact color of the source. C-more smooths a stretched
+  picture. At the edge of a stretched transparent picture, it mixes the picture with what is behind
+  it, and the transparent color does not show.
+- A larger picture is cut off at the edges of its object. The middle of the picture stays.
+
+The types with several pictures:
+
+- `DynamicBitmap` and `BitmapButton` have a set of settings for ON and one for OFF, such as
+  ONBMPNAME (0x6192) and OFFBMPNAME (0x6193).
+- `MultiStateBitmap` and `AnimationBitmap` have arrays with one entry for each state.
+  BMPNUMBERARRAY (0xC2D1) has the value of each state. DYNARR_LENGTH (0x32DC) has the number of
+  states. Without it, C-more keeps only the first picture and reports no problem.
+- An `AnimationBitmap` shows several pictures only with BITMAP (0x145A) on and a tag in BITMAPTAGID
+  (0x307E). This comes from the names of the settings in the editor. The samples have only one
+  picture for each.
+
+C-more's editor shows only one state of these types. No one has checked the other states on a
+panel or in the simulator.
+
 ## One runner, two editors
 
 `devtools/cmore_desktop.py` has an `Editor` profile for each version: the path, file version,
@@ -250,6 +288,6 @@ because C-more's screen files do not hold them as plain text.
 - **Conversion losses.** C-more turns EA9 types into CM5 types, such as `PushButton` into
   Button/Indicator. We need a table of the settings that change.
 - **Defaults.** The editor leaves out settings. We have not confirmed the default of each.
-- **Images.** They appear to be in the fourth section. We have not decoded them. `_fonts.py`
-  reads and extends the font list in the first section.
+- **Fonts and images.** `_fonts.py` reads and extends the font list in the first section, and
+  `_images.py` the pictures in the fourth. `write_ea9` does not add pictures yet.
 - **Objects that only CM5 has.** EA9 cannot describe them.
