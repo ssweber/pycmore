@@ -1,6 +1,6 @@
 """Live tests that a session's EA-PGM leaves the working folder of another EA-PGM alone.
 
-Run them only while C-more is closed:
+Run them only while no EA-PGM runs:
 
     PYCMORE_LIVE=1 uv run pytest tests/test_isolation_live.py
 
@@ -41,7 +41,10 @@ class SoleDesktop(cd.Win32Desktop):
 def lock() -> Iterator[cd.CmoreLock]:
     """Hold the C-more lock for the whole test, and check that no EA-PGM runs."""
     with cd.CmoreLock(cd.default_lock_path(), "live test of the runner's isolation") as held:
-        assert _ea_pgm_pids() == set(), "Close C-more first. This test could harm an open project."
+        assert _ea_pgm_pids() == set(), (
+            "Another EA-PGM runs, and this test could harm its open project. Run the test when "
+            "no EA-PGM runs."
+        )
         yield held
 
 
