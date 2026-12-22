@@ -77,6 +77,7 @@ import time
 import traceback
 from collections import Counter
 from collections.abc import Callable, Iterable
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -85,6 +86,8 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import cmore_desktop as cd  # noqa: E402
+import micro_folder  # noqa: E402
+import micro_state  # noqa: E402
 
 from pycmore._xls import Cell, read_xls  # noqa: E402
 
@@ -134,6 +137,19 @@ EA9_OLDER_VERSION = Prompt(
 )
 
 
+# EA1-PGM's prompts. The runner answers No to its offer to copy the project for the same reason.
+MICRO_SAVE_CHANGES = Prompt(
+    "Save changes", cd.MICRO.open_title, "&No", exact=True, text="Save changes to"
+)
+MICRO_OLDER_VERSION = Prompt(
+    "Older version",
+    cd.MICRO.open_title,
+    "&No",
+    exact=True,
+    text="This project has been saved with an earlier version of C-more micro software",
+)
+
+
 def prompts_for(editor: cd.Editor) -> dict[str, tuple[Prompt, ...]]:
     """Return the prompts that the runner answers when *editor* opens, saves and closes."""
     if editor == cd.EA9:
@@ -141,6 +157,12 @@ def prompts_for(editor: cd.Editor) -> dict[str, tuple[Prompt, ...]]:
             "open": (EA9_OLDER_VERSION, PROJECT_READING),
             "save": (PROJECT_READING,),
             "close": (EA9_SAVE_CHANGES,),
+        }
+    if editor == cd.MICRO:
+        return {
+            "open": (MICRO_OLDER_VERSION, PROJECT_READING),
+            "save": (PROJECT_READING,),
+            "close": (MICRO_SAVE_CHANGES,),
         }
     return {"open": OPEN_PROMPTS, "save": SAVE_PROMPTS, "close": CLOSE_PROMPTS}
 
@@ -200,6 +222,15 @@ class Session(_session.Session[cd.Desktop, Settings]):
 
     def prompts(self) -> dict[str, tuple[Prompt, ...]]:
         return prompts_for(self.editor)
+
+    def _windows(self) -> list[cd.Window]:
+        self.desktop.check_processes()
+        return super()._windows()
+
+    def open(self, project: Path) -> None:
+        if self.editor == cd.MICRO:
+            micro_folder.check_folder(project.read_bytes(), self.out)
+        super().open(project)
 
     # ------------------------------------------------------------------ dumps
 
@@ -410,10 +441,9 @@ def check_paths(
     """
     if not project.is_file():
         raise RunnerError(f"{project} is not a file.")
-    if project.suffix.lower() not in PROJECT_SUFFIXES:
-        raise RunnerError(
-            f"{project} is not a C-more project. EA-PGM opens {sorted(PROJECT_SUFFIXES)}."
-        )
+    suffixes = PROJECT_SUFFIXES | {suffix}
+    if project.suffix.lower() not in suffixes:
+        raise RunnerError(f"{project} is not a C-more project. EA-PGM opens {sorted(suffixes)}.")
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise RunnerError(
             f"{out} is not an empty folder. Give --out a new or empty folder. "
@@ -462,7 +492,7 @@ def open_project(
     project = project.resolve()
     out = out.resolve()
     exe = exe or editor.exe
-    if editor == cd.EA9 and project.suffix.lower() != editor.suffix:
+    if editor != cd.CM5 and project.suffix.lower() != editor.suffix:
         raise RunnerError(f"{editor.name} opens only {editor.suffix} projects: {project}.")
     copy, target = check_paths(project, out, save_as, editor.suffix)
     settings = settings or Settings()
@@ -489,16 +519,24 @@ def open_project(
     out.mkdir(parents=True, exist_ok=True)
     session: Session | None = None
     desktops: list[cd.Desktop] = []
+    guard = micro_state.guard(result) if editor == cd.MICRO else nullcontext()
     try:
-        shutil.copyfile(project, copy)
+        if editor == cd.MICRO:
+            folder = micro_folder.copy_project(project, copy, out)
+            result["stored_folder"] = scrub(folder, out)
+        else:
+            shutil.copyfile(project, copy)
         result["copy"] = {"file": copy.name, "sha256": sha256(copy)}
-        with cd.cmore_session(
-            f"cmore_runner open {project.name}",
-            lock_path=lock_path,
-            exe=exe,
-            editor=editor,
-            desktop_factory=recording_factory(desktop_factory, desktops),
-        ) as (desktop, pid):
+        with (
+            guard,
+            cd.cmore_session(
+                f"cmore_runner open {project.name}",
+                lock_path=lock_path,
+                exe=exe,
+                editor=editor,
+                desktop_factory=recording_factory(desktop_factory, desktops),
+            ) as (desktop, pid),
+        ):
             version = desktop.file_version(exe)
             result["ea_pgm"]["version"] = ".".join(map(str, version)) if version else None
             session = Session(desktop, pid, out, settings, record, editor)
@@ -522,6 +560,8 @@ def open_project(
         raise
     finally:
         result["other_ea_pgm"] = other_ea_pgm(desktops)
+        if "changed_outside" in result:
+            result["changed_outside"] = scrub_all(result["changed_outside"], out)
         if session is not None:
             result["answered"] = session.answered
             result["dumps"] = session.dumps
@@ -1492,13 +1532,14 @@ def main(argv: list[str] | None = None) -> int:
         "--out", type=Path, required=True, help="a new or empty folder for the copy and results"
     )
     opener.add_argument(
-        "--save-as", metavar="NAME", help="save the project as OUT/NAME (.cmpv or .eap9)"
+        "--save-as", metavar="NAME", help="save the project as OUT/NAME (.cmpv, .eap9 or .mgp)"
     )
     opener.add_argument(
         "--editor",
         choices=sorted(cd.EDITORS),
         default="cm5",
-        help="the C-more version to run: cm5 is 9.03, ea9 is 6.80 (default %(default)s)",
+        help="the program to run: cm5 is C-more 9.03, ea9 is C-more 6.80, micro is C-more Micro "
+        "4.51 (default %(default)s)",
     )
     tripper = commands.add_parser(
         "roundtrip",

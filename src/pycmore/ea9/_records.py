@@ -1,4 +1,4 @@
-"""Read and write the screens of an `.eap9` file.
+"""Read and write the screens of an `.eap9` or `.mgp` file.
 
 This module does not interpret the properties.
 
@@ -13,6 +13,11 @@ a 16-bit ID. Bit 15 of the ID marks an array, bits 12 to 14 are the kind of the 
 Key 0x731 is different. No sample has it in any form but 0xB731, an array of words with 16-bit
 indexes that ends with 0xFFFF. pycmore refuses the other IDs of that key, because it does not
 know the size of their indexes.
+
+An `.mgp` file differs in three points. Bit 11 of an ID marks an array, and the key is bits 0 to
+10. The indexes of key 0x731 are 8-bit. The name of each object type but `Group` starts with
+`Tx`. The records in memory have the IDs and the type names of an `.eap9` file for both formats,
+so 0x3885 in an `.mgp` file is 0xB085 in a `Property`, and `TxPushButton` is `PushButton`.
 
 A screen record starts with 300 bytes that pycmore does not decode. They start with
 `EA-SCR  `, and the 16-bit word at byte 10 is the version of the editor. Then come the screen
@@ -38,8 +43,10 @@ from dataclasses import dataclass
 from enum import IntEnum
 
 from ._container import (
-    SLOTS,
+    EA9,
+    MICRO,
     Container,
+    Format,
     first_difference,
     format_container,
     parse_container,
@@ -159,9 +166,30 @@ def _check_wide_key(word: int) -> None:
         )
 
 
-def _end_index(word: int) -> int:
+def _end_index(word: int, form: Format = EA9) -> int:
     """Return the index that ends the array of the property with the ID *word*."""
-    return 0xFFFF if word == _WIDE_ID else 0xFF
+    return 0xFFFF if word == _WIDE_ID and form.wide_index else 0xFF
+
+
+def _from_file(word: int, form: Format) -> int:
+    """Return the ID of a `Property` whose ID in a file of the format *form* is *word*.
+
+    Raise `ValueError` if the file uses bit 15 and arrays do not have that bit there.
+    """
+    if form.array_bit == _ARRAY:
+        return word
+    if word & _ARRAY:
+        raise ValueError(f"property {word:#06x} has bit 15, which no {form.suffix} sample has.")
+    return word ^ (form.array_bit | _ARRAY) if word & form.array_bit else word
+
+
+def _to_file(word: int, form: Format) -> int:
+    """Return the ID that the property *word* has in a file of the format *form*."""
+    if form.array_bit == _ARRAY:
+        return word
+    if word & form.array_bit:
+        raise ValueError(f"An {form.suffix} file cannot hold property {word:#06x}.")
+    return word ^ (form.array_bit | _ARRAY) if word & _ARRAY else word
 
 
 def _check_value(word: int, value: object) -> None:
@@ -253,7 +281,7 @@ def _value(cursor: _Cursor, kind: Kind) -> Value:
     return cursor.number(_INTEGERS[kind])
 
 
-def _properties(cursor: _Cursor) -> tuple[Property, ...]:
+def _properties(cursor: _Cursor, form: Format) -> tuple[Property, ...]:
     """Read properties up to and including the zero word."""
     result = []
     while True:
@@ -266,16 +294,17 @@ def _properties(cursor: _Cursor) -> tuple[Property, ...]:
             raise cursor.error(f"property {word:#06x} has the unknown kind {number}.", start)
         # Refuse before the value, because the size of an index would be a guess.
         try:
+            word = _from_file(word, form)
             _check_wide_key(word)
         except ValueError as error:
             raise cursor.error(str(error), start) from None
         kind = Kind(number)
         value: Value | tuple[tuple[int, Value], ...]
         if word & _ARRAY:
-            last = _end_index(word)
-            form = "<H" if last == 0xFFFF else "<B"
+            last = _end_index(word, form)
+            size = "<H" if last == 0xFFFF else "<B"
             entries = []
-            while (index := cursor.number(form)) != last:
+            while (index := cursor.number(size)) != last:
                 entries.append((index, _value(cursor, kind)))
             value = tuple(entries)
         else:
@@ -283,7 +312,7 @@ def _properties(cursor: _Cursor) -> tuple[Property, ...]:
         result.append(Property(word, value))
 
 
-def parse_properties(data: bytes) -> tuple[Property, ...]:
+def parse_properties(data: bytes, form: Format = EA9) -> tuple[Property, ...]:
     """Return the properties of the stream *data*, which ends with a zero word.
 
     A stream does not hold the values of its flags, so each flag is True.
@@ -297,10 +326,10 @@ def parse_properties(data: bytes) -> tuple[Property, ...]:
     if not isinstance(data, bytes):
         raise TypeError(f"Pass the property stream as bytes, not as {type(data).__name__}.")
     cursor = _Cursor(data)
-    result = _properties(cursor)
+    result = _properties(cursor, form)
     if cursor.pos != cursor.end:
         raise cursor.error(f"{cursor.end - cursor.pos} bytes follow the zero word of the stream.")
-    written = format_properties(result)
+    written = format_properties(result, form)
     if written != data:
         raise cursor.error(
             "pycmore would not write these properties back as they are.",
@@ -320,26 +349,28 @@ def _encode_value(kind: Kind, value: Value) -> bytes:
     return struct.pack(_INTEGERS[kind], value)
 
 
-def format_properties(properties: Sequence[Property]) -> bytes:
+def format_properties(properties: Sequence[Property], form: Format = EA9) -> bytes:
     """Return the property stream of *properties* with its zero word.
 
     The stream does not hold the values of the flags.
 
     Raises:
         TypeError: An item is not a `Property`.
+        ValueError: A file of the format *form* cannot hold a property or an index.
     """
     out = bytearray()
     for item in properties:
         if not isinstance(item, Property):
             raise TypeError(f"Expected a Property, got {_cut(shown(item))}.")
-        out += struct.pack("<H", item.id)
+        out += struct.pack("<H", _to_file(item.id, form))
         if item.is_array:
             assert isinstance(item.value, tuple)
-            last = _end_index(item.id)
-            form = "<H" if last == 0xFFFF else "<B"
+            last = _end_index(item.id, form)
+            size = "<H" if last == 0xFFFF else "<B"
             for index, value in item.value:
-                out += struct.pack(form, index) + _encode_value(item.kind, value)
-            out += struct.pack(form, last)
+                _check_range(f"An index of property {item.id:#06x}", index, last - 1)
+                out += struct.pack(size, index) + _encode_value(item.kind, value)
+            out += struct.pack(size, last)
         else:
             assert not isinstance(item.value, tuple)
             out += _encode_value(item.kind, item.value)
@@ -483,14 +514,16 @@ class ScreenRecord:
         _check_count(owner, "objects", self.objects)
 
 
-def _check_head(head: bytes) -> None:
+def _check_head(head: bytes, form: Format | None = None) -> None:
+    """Raise `ValueError` unless *head* starts a screen of the format *form*, or of any if None."""
     if not head.startswith(_SCREEN):
         raise ValueError("byte 0: a screen record starts with 'EA-SCR  '.")
     version = struct.unpack_from("<H", head, 10)[0]
-    if version not in SLOTS:
+    forms = (EA9, MICRO) if form is None else (form,)
+    if not any(version in item.slots for item in forms):
         raise ValueError(
-            f"byte 10: version {version_text(version)} saved the screen. pycmore reads 6.52 "
-            "and 6.80."
+            f"byte 10: version {version_text(version)} saved the screen. pycmore reads "
+            f"{' and '.join(item.versions() for item in forms)}."
         )
 
 
@@ -505,20 +538,39 @@ class ProjectRecord:
         _check_items("A project", "screens", self.screens, ScreenRecord)
 
 
-def _objects(cursor: _Cursor, level: int) -> tuple[ObjectRecord, ...]:
+def _type_in_file(type_name: str, form: Format) -> str:
+    """Return the name that the object type *type_name* has in a file of the format *form*."""
+    return type_name if type_name == _GROUP else form.prefix + type_name
+
+
+def _type_from_file(name: str, form: Format) -> str:
+    """Return the object type whose name in a file of the format *form* is *name*."""
+    if name != _GROUP and not name.startswith(form.prefix):
+        raise ValueError(
+            f"{_cut(repr(name))} is not an object type of an {form.suffix} file. Each of them "
+            f"starts with {form.prefix!r}."
+        )
+    type_name = name if name == _GROUP else name.removeprefix(form.prefix)
+    _check_type_name(type_name)
+    if _type_in_file(type_name, form) != name:
+        raise ValueError(f"{_cut(repr(name))} is not the name of an object type.")
+    return type_name
+
+
+def _objects(cursor: _Cursor, level: int, form: Format) -> tuple[ObjectRecord, ...]:
     """Read a list of objects at *level*. The objects of a screen are at level 1."""
     start = cursor.pos
     count = cursor.number("<H")
     if count and level > _MAX_LEVELS:
         raise cursor.error(_TOO_DEEP, start)
-    return tuple(_object(cursor, level) for _ in range(count))
+    return tuple(_object(cursor, level, form) for _ in range(count))
 
 
-def _object(cursor: _Cursor, level: int) -> ObjectRecord:
+def _object(cursor: _Cursor, level: int, form: Format) -> ObjectRecord:
     start = cursor.pos
     type_name = cursor.text()
     try:
-        _check_type_name(type_name)
+        type_name = _type_from_file(type_name, form)
     except ValueError as error:
         raise cursor.error(str(error), start) from None
     left, top, right, bottom = struct.unpack("<4h", cursor.take(8))
@@ -532,7 +584,7 @@ def _object(cursor: _Cursor, level: int) -> ObjectRecord:
         )
     # The properties end at the end offset, so no text in them can reach the next object.
     stream = _Cursor(cursor.data, cursor.pos, end)
-    properties = _properties(stream)
+    properties = _properties(stream, form)
     if stream.pos != end:
         raise stream.error(
             f"the properties of the {_cut(type_name)} end here, but its end offset is {end}."
@@ -548,12 +600,12 @@ def _object(cursor: _Cursor, level: int) -> ObjectRecord:
             "have one bit for each.",
             at,
         )
-    children = _objects(cursor, level + 1) if type_name == _GROUP else None
+    children = _objects(cursor, level + 1, form) if type_name == _GROUP else None
     return ObjectRecord(type_name, (left, top, right, bottom), properties, children)
 
 
-def parse_screen(data: bytes) -> ScreenRecord:
-    """Return the screen of the record *data*.
+def parse_screen(data: bytes, form: Format = EA9) -> ScreenRecord:
+    """Return the screen of the record *data*, which is from a file of the format *form*.
 
     Raises:
         TypeError: *data* is not bytes.
@@ -564,16 +616,16 @@ def parse_screen(data: bytes) -> ScreenRecord:
         raise TypeError(f"Pass the screen record as bytes, not as {type(data).__name__}.")
     cursor = _Cursor(data)
     head = cursor.take(_HEAD)
-    _check_head(head)
+    _check_head(head, form)
     number = cursor.number("<H")
     title = cursor.text()
     note = cursor.text()
     settings = cursor.take(_SETTINGS)
-    objects = _objects(cursor, 1)
+    objects = _objects(cursor, 1, form)
     if cursor.pos != cursor.end:
         raise cursor.error(f"{cursor.end - cursor.pos} bytes follow the last object.")
     screen = ScreenRecord(head, number, title, note, settings, objects)
-    written = format_screen(screen)
+    written = format_screen(screen, form)
     if written != data:
         raise cursor.error(
             "pycmore would not write this screen back as it is.", first_difference(written, data)
@@ -581,52 +633,59 @@ def parse_screen(data: bytes) -> ScreenRecord:
     return screen
 
 
-def _add_objects(out: bytearray, objects: tuple[ObjectRecord, ...]) -> None:
+def _add_objects(out: bytearray, objects: tuple[ObjectRecord, ...], form: Format) -> None:
     out += struct.pack("<H", len(objects))
     for obj in objects:
-        out += _encode_text(obj.type_name) + struct.pack("<4h", *obj.rect)
+        out += _encode_text(_type_in_file(obj.type_name, form)) + struct.pack("<4h", *obj.rect)
         at = len(out)
-        out += bytes(4) + format_properties(obj.properties)
+        out += bytes(4) + format_properties(obj.properties, form)
         struct.pack_into("<I", out, at, len(out))
         flags = _pack_flags(_flags(obj.properties))
         out += struct.pack("<H", len(flags)) + flags
         if obj.children is not None:
-            _add_objects(out, obj.children)
+            _add_objects(out, obj.children, form)
 
 
-def format_screen(screen: ScreenRecord) -> bytes:
-    """Return the record of *screen*, with the end offset of each object."""
+def format_screen(screen: ScreenRecord, form: Format = EA9) -> bytes:
+    """Return the record of *screen* for a file of the format *form*.
+
+    Raises:
+        ValueError: The screen is not from an editor of that format, or a file of the format
+            cannot hold one of its properties.
+    """
+    _check_head(screen.head, form)
     out = bytearray(screen.head)
     out += struct.pack("<H", screen.number)
     out += _encode_text(screen.title) + _encode_text(screen.note)
     out += screen.settings
-    _add_objects(out, screen.objects)
+    _add_objects(out, screen.objects, form)
     return bytes(out)
 
 
-def parse_project(data: bytes) -> ProjectRecord:
-    """Return the project in the `.eap9` file *data*.
+def parse_project(data: bytes, form: Format = EA9) -> ProjectRecord:
+    """Return the project in the file *data*, which has the format *form*.
 
     Raises:
         TypeError: *data* is not bytes.
         ValueError: The file is not one that pycmore understands. The message names the byte
             of the file, or the screen and the byte of its record.
     """
-    container = parse_container(data)
+    container = parse_container(data, form)
     screens = []
     for number, record in enumerate(container.screens, 1):
         try:
-            screens.append(parse_screen(record))
+            screens.append(parse_screen(record, form))
         except ValueError as error:
             raise ValueError(f"screen {number} of {len(container.screens)}: {error}") from None
     return ProjectRecord(container.sections, tuple(screens))
 
 
-def format_project(project: ProjectRecord) -> bytes:
-    """Return the 6.52 file of *project*.
+def format_project(project: ProjectRecord, form: Format = EA9) -> bytes:
+    """Return the file of *project* in the format *form*.
 
     Raises:
-        ValueError: A section or a screen is from 6.80, or the project is too large.
+        ValueError: pycmore cannot write a file of the project's version, a screen is from a
+            newer editor or from an editor of another format, or the project is too large.
     """
-    screens = tuple(format_screen(screen) for screen in project.screens)
-    return format_container(Container(project.sections, screens))
+    screens = tuple(format_screen(screen, form) for screen in project.screens)
+    return format_container(Container(project.sections, screens), form)

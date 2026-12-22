@@ -1,0 +1,67 @@
+"""Test the blank project that `devtools/micro_base.py` made from a file of EA1-PGM 4.51."""
+
+from __future__ import annotations
+
+import gzip
+import struct
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
+
+import micro_base  # noqa: E402
+
+from pycmore.ea9._container import MICRO, checksum, parse_container  # noqa: E402
+from pycmore.live._jet import JetDatabase, powershell_path  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def base() -> bytes:
+    return gzip.decompress(micro_base.BASE.read_bytes())
+
+
+def _changed(data: bytes, at: int, new: bytes) -> bytes:
+    """Return *data* with *new* at byte *at* of the first section, and with the right checksum."""
+    start = struct.unpack_from("<I", data)[0]
+    out = bytearray(data)
+    out[start + at : start + at + len(new)] = new
+    struct.pack_into("<H", out, start + 30, checksum(out[start + 34 :]))
+    return bytes(out)
+
+
+def test_the_base_is_blank_and_names_nobody(base: bytes) -> None:
+    micro_base.check_base(base)
+
+
+def test_a_file_that_names_the_user_is_refused(base: bytes) -> None:
+    folder = "C-more micro"
+    with pytest.raises(ValueError, match="private texts"):
+        micro_base.check_base(base, [folder])
+
+
+@pytest.mark.parametrize(
+    ("at", "new", "what"),
+    [
+        (10, b"\x28\x04", "version '4.40'"),
+        (micro_base.PANEL_AT, b"\x10", "panel type 16"),
+        (72, struct.pack("<4H", 1, 1, 1, 113), "lists of screens and protocols"),
+    ],
+)
+def test_another_project_is_refused(base: bytes, at: int, new: bytes, what: str) -> None:
+    with pytest.raises(ValueError, match=what):
+        micro_base.check_base(_changed(base, at, new))
+
+
+@pytest.mark.skipif(not powershell_path().is_file(), reason="Jet needs the 32-bit PowerShell.")
+def test_the_base_has_a_click_and_only_system_tags(base: bytes, tmp_path: Path) -> None:
+    section = parse_container(base, MICRO).sections[6]
+    assert section is not None
+    path = tmp_path / "tags.mdb"
+    path.write_bytes(section[48:])
+    devices, tags = JetDatabase(path).query_many(
+        ["SELECT DeviceID, DeviceName, Protocol FROM Device", "SELECT TagID FROM Tag"]
+    )
+    assert devices.rows == ((1, "<INTERNAL>", 0), (2, "DEV001", 107))
+    assert tags.rows == ((30001,), (30002,))
