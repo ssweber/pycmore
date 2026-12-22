@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import itertools
 import math
+import struct
 
 import pytest
 
@@ -171,3 +173,12 @@ def test_property_id_refuses(key: int, kind: Kind) -> None:
 def test_the_writer_wants_properties() -> None:
     with pytest.raises(TypeError, match="Expected a Property"):
         format_properties([(0x1001, True)])  # ty: ignore[invalid-argument-type]
+
+
+def test_surrogates_in_any_order_read_back() -> None:
+    units = (0x0041, 0xD800, 0xDBFF, 0xDC00, 0xDFFF)
+    for length in range(1, 5):
+        for text in itertools.product(units, repeat=length):
+            raw = struct.pack(f"<{length}H", *text) + b"\0"
+            data = b"\x01\x60" + bytes([len(raw)]) + raw + b"\0\0"
+            assert format_properties(parse_properties(data)) == data

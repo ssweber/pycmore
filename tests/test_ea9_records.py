@@ -49,7 +49,7 @@ def _object(
 def _screen(
     head: bytes = _HEAD, title: bytes = _text("Pumps"), note: bytes = _text("A note")
 ) -> bytes:
-    """A screen with a button and a group of a lamp and a text.
+    """Return a screen with a button and a group of a lamp and a text.
 
     *title* and *note* are the bytes of the two texts.
     """
@@ -331,7 +331,7 @@ def test_a_damaged_file_is_refused_or_reads_back() -> None:
 
 
 def test_a_damaged_file_with_a_right_checksum_is_refused_or_reads_back() -> None:
-    """A checksum refuses most damage, so damage the parts before the file gets one."""
+    """Damage a screen before `build` sets the checksum, which would refuse most damage."""
     rng = random.Random(10)
     good = parse_container(format_project(ProjectRecord(tuple(sections_6_52()), (_RECORD,))))
     for _ in range(3000):
