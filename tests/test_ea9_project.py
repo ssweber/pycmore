@@ -353,10 +353,15 @@ def test_extra_cannot_have_a_number_of_another_project(tmp_path: Path, cls: type
     expected |= settings.keys() & {prop.id for prop in SCHEMA[cls.__name__]}
     # EXPRSTRING, CALCSTR, SOUNDNAME and PASSWORDGROUP name things of a project.
     expected |= settings.keys() & {0x6747, 0x1748, 0x63BE, 0x241D}
+    # PASSWORD and PASSWORDMASTER protect nothing for sure without a password group.
+    expected |= settings.keys() & {0x141B, 0x141C}
     # SOUNDLIBRARY with the value 1 is a sound from the library.
     expected |= settings.keys() & {0x23BD}
     if cls is ChangeScreen:
         expected |= {0x26A4, 0x66A6}
+    if cls in (ChangeScreen, PushButton):
+        # C-more drops the interlock of these types.
+        expected |= {0x13ED, 0x23EF, 0x307B, 0x53F0}
     assert _refused(tmp_path, cls, settings) == expected
 
 

@@ -53,7 +53,7 @@ HEAD = b"EA-SCR  \0\0" + struct.pack("<H", 0x0634) + bytes(n % 256 for n in rang
 SETTINGS = bytes(range(11))
 RECT = Rect(10, 20, 200, 90)
 # The fields that are not one setting of the Property List.
-NOT_SETTINGS = {"rect", "extra", "visibility.bit"}
+NOT_SETTINGS = {"rect", "extra", "visibility.bit", "visibility.from_when"}
 
 Row = tuple[str, Any, str]
 

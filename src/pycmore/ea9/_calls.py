@@ -11,10 +11,12 @@ import difflib
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any, TypedDict, TypeVar
 
 from . import _layout
-from ._object import StyledObject, get_field, with_fields
+from ._draw import label_growth
+from ._object import StyledObject, get_field, reason_for, with_fields
 from ._rect import Rect
 from ._schema import NUMBER, Condition, Each, LabelPosition, LanguageText, Rule, Text
 from ._values import shown
@@ -77,7 +79,8 @@ class When:
 def when(tag: object, comparison: str = "==", value: float = 1) -> When:
     """Return a condition for ``visible=`` that compares *tag* with *value*.
 
-    The object shows while the comparison is true.
+    The object shows while the comparison is true. For a Discrete tag, *value* is 1 for on and 0 for
+    off, so ``when("Fault", "==", 0)`` and ``when("Fault", "!=", 1)`` mean the same.
     *comparison* is ``==``, ``!=``, ``<``, ``>``, ``<=`` or ``>=``. *tag* is the name of a tag, or
     an object with a `name`. The function that gets the condition reports a wrong value.
     """
@@ -234,6 +237,16 @@ class Call:
         self._arguments: list[tuple[str, object, dict[str, Any]]] = []
         self._tag: str | None = None
 
+    def setting(self, path: str) -> object:
+        """Return the value that the caller gave *path* in `settings=`, or None."""
+        settings = self._common.get("settings")
+        return settings.get(path) if isinstance(settings, Mapping) else None
+
+    @property
+    def shows_label(self) -> bool:
+        """Whether `settings=` adds a label. The object then needs a larger standard size."""
+        return self.setting("label.shown") is True
+
     def wrong(self, argument: str, value: object, reason: str) -> None:
         """Report that *argument* has the value *value*, because of *reason*."""
         self.problems.append(wrong(argument, value, reason))
@@ -346,9 +359,11 @@ class Call:
         """Add the object with the look of *role* to the open block.
 
         *size* is the standard size of this call, if it depends on the arguments, such as on the
-        number of states. *parts* is the number of columns and rows of buttons in the object. The
-        layout checks that each button is large enough for a finger. *spans* is for an object, such
-        as a line, that fills the space across its row or column. `_layout.Leaf` describes it.
+        number of states. Its height has room for a label with one line. A higher label adds to it
+        only if an operator presses the object and `StyledObject.PRESSED_INSIDE` is True. *parts* is
+        the number of columns and rows of buttons in the object. The layout checks that each button
+        is large enough for a finger. *spans* is for an object, such as a line, that fills the space
+        across its row or column. `_layout.Leaf` describes it.
         """
         common: dict[str, Any] = dict(self._common)
         name, visible = common.pop("name", None), common.pop("visible", None)
@@ -367,6 +382,15 @@ class Call:
         if role not in self.cls.ROLES:
             self.wrong("role", role, f"Pass one of {', '.join(self.cls.ROLES)}.")
         kind = KINDS[self.function]
+        width, height = size or kind.size
+        # `Make` sets the look later, because the colors depend on the area below the object. The
+        # frame and the fonts do not depend on it, so measure a copy with the look. `look` can fail
+        # if an argument has a problem. Then measure the object without the look.
+        styled = obj if self.problems else current_theme().style(obj, str(role))
+        label = styled.shown_label()
+        checked_inside = obj.PRESSABLE and obj.PRESSED_INSIDE
+        if checked_inside and label is not None and height is not None:
+            height += label_growth(label)
         words = self._shown if isinstance(self._shown, str) else ""
         words = re.sub(r"[^A-Za-z0-9]+", "_", words).strip("_")
         _layout.place(
@@ -377,8 +401,9 @@ class Call:
                 str(role),
             ),
             kind=self.function,
-            size=size or kind.size,
+            size=(width, height),
             parts=parts,
+            inside=partial(_pressed, styled) if checked_inside and not self.problems else None,
             pressable=self.cls.PRESSABLE,
             text=self._shown if isinstance(self._shown, str) else None,
             tag=self._tag,
@@ -411,6 +436,7 @@ class Call:
             "visibility.condition": COMPARISONS[comparison],
             "visibility.value": condition.value,
             "visibility.bit": condition is not visible,
+            "visibility.from_when": condition is visible,
         }
         self.set("visible", visible, fields)
 
@@ -456,7 +482,16 @@ class Call:
             else:
                 self.problems.append(f"With these settings, {path} does not fit. {problem}")
             return obj
-        for path in fields:
+        reasons = changed.ignored()
+        for path, value in fields.items():
+            reason = reason_for(path, reasons)
+            # False turns the setting off, so the caller does not expect an effect.
+            if reason is not None and rules[path].is_set(value) and value is not False:
+                self.problems.append(f"settings[{path!r}] has no effect, because {reason}")
+                continue
+            if path == "password" and (problem := changed.password_problem()):
+                self.wrong("settings['password']", value, problem)
+                continue
             switch = _switch(path, rules)
             if switch is not None and get_field(changed, switch) is not True:
                 self.problems.append(
@@ -483,6 +518,12 @@ class Call:
         if close:
             return f"Did you mean {' or '.join(map(repr, close))}?"
         return f"The class {self.cls.__name__} in {self.cls.__module__} has the settings."
+
+
+def _pressed(obj: StyledObject, width: int, height: int) -> tuple[int, int]:
+    """Return the size that *obj* leaves for its buttons if it is *width* x *height* pixels."""
+    box = obj.pressed_box(Rect(0, 0, width, height))
+    return box.width, box.height
 
 
 def _switch(path: str, paths: Collection[str]) -> str | None:

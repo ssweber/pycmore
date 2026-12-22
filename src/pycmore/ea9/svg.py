@@ -295,6 +295,9 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
       lamp and label, a white numeric entry or display, no background for a static text, Arial 12
       and a thin border. The white behind all objects is also a guess. A screen of
       `pycmore.ea9.build` sets these on each object.
+    - A screen list shows "Screen 3" in place of the name of screen 3. All its buttons look as if
+      another screen is open.
+    - A switch is a simple drawing of the picture that C-more shows. It points at the same text.
     - A number shows digits, such as 1234, and not the value of a tag. A `total_digits`
       of None counts as 4, or as `fractional_digits` if that is larger. How the editor writes
       more than four digits, the comma separator and a number with no digit before the

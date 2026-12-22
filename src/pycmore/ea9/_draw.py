@@ -299,31 +299,58 @@ class Face:
         return self.empty if self.style.back_color is None else self.style.back_color
 
 
+def box_inside(rect: Rect, frame: int | None, label: Label | None) -> Box:
+    """Return what the label and the frame around it leave of *rect* for the control.
+
+    A control without a label has all of *rect*. Its frame is then its own edge.
+    """
+    box = Box(rect.x, rect.y, rect.width, rect.height)
+    if label is None:
+        return box
+    strip = _strip_height(label)
+    # Below the strip are a black line and a white line. The 3D frame has one more row of strip.
+    edge, used = {FRAME_SIMPLE: (1, strip + 3), FRAME_3D: (9, strip + 11)}.get(
+        FRAME_NONE if frame is None else frame, (0, strip)
+    )
+    top, bottom = (edge, used) if label.position == LabelPosition.BOTTOM else (used, edge)
+    return box.inset(edge, top, edge, bottom)
+
+
+def between_sides(box: Box, frame: int | None) -> Box:
+    """Return *box* without the sides of the frame type *frame*."""
+    depth = {FRAME_SIMPLE: 1, FRAME_3D: 9}.get(FRAME_NONE if frame is None else frame, 0)
+    return box.inset(depth, depth, depth, depth)
+
+
+def label_growth(label: Label) -> int:
+    """Return how many pixels *label* is higher than a label with one line in a small font."""
+    return _strip_height(label) - _STRIP
+
+
+def _strip_height(label: Label) -> int:
+    caption = text_lines(label.text, label.font)
+    return max(_STRIP, caption.line_height * len(caption.lines))
+
+
 def draw_control(
     canvas: Canvas, rect: Rect, frame: int | None, label: Label | None, face: Face
-) -> None:
-    """Draw *face* in the frame type *frame*, with *label* above or below it."""
+) -> Box:
+    """Draw *face* in the frame type *frame*, with *label* above or below it.
+
+    Return the box between the sides of the frame, without the label.
+    """
     out = canvas.out
     box = Box(rect.x, rect.y, rect.width, rect.height)
     back = face.back
-    inside = box
-    strip = label_box = None
+    inside = box_inside(rect, frame, label)
+    label_box = None
     if label is not None:
-        caption = text_lines(label.text, label.font)
-        strip = max(_STRIP, caption.line_height * len(caption.lines))
+        strip = _strip_height(label)
         below = label.position == LabelPosition.BOTTOM
         label_back = LIGHT_GRAY if label.back_color is None else label.back_color
         margin = {FRAME_SIMPLE: 1, FRAME_3D: 8}.get(frame if frame is not None else -1, 0)
-        # The strip, a black line and a white line. The 3D frame has one more row of strip.
-        used = strip + 2 + (1 if frame == FRAME_3D else 0)
         inner = box.inset(margin, margin, margin, margin)
-        if frame == FRAME_SIMPLE:
-            inside = inner.inset(0, 0 if below else used, 0, used if below else 0)
-        elif frame == FRAME_3D:
-            inside = box.inset(9, 9 if below else 8 + used, 9, 8 + used if below else 9)
-        else:
-            inside = inner.inset(0, 0 if below else strip, 0, strip if below else 0)
-        height = used - 2 if frame in (FRAME_SIMPLE, FRAME_3D) else strip
+        height = strip + (1 if frame == FRAME_3D else 0)
         height = min(height, inner.height)
         y = inner.bottom - height if below else inner.y
         # The editor draws the text of a top label one pixel lower in the 3D frame.
@@ -366,3 +393,4 @@ def draw_control(
         color = _TEXT if label.text_color is None else label.text_color
         side = LabelAlignment.MIDDLE if label.alignment is None else label.alignment
         add_text(canvas, text_lines(label.text, label.font), label_box, color, side)
+    return between_sides(inside, frame)

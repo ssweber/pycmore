@@ -12,15 +12,17 @@ from __future__ import annotations
 
 import errno
 import gzip
+import operator
 import os
 import struct
 import sys
 import tempfile
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from .._common import unique_records
 from ..live._jet import JetDatabase, JetError
@@ -32,7 +34,7 @@ from ..live._project import (
     read_tag_rows,
     tag_problems,
 )
-from ..tags import INTERNAL_DEVICE, Tag, _unique_tags
+from ..tags import INTERNAL_DEVICE, Tag, TagDataType, _unique_tags
 from ._container import Container, format_container, parse_container
 from ._convert import screen_fonts, screen_to_record
 from ._fonts import _read_list, add_fonts
@@ -41,6 +43,7 @@ from ._records import Kind, _cut, format_screen, parse_screen
 from ._schema import (
     LAST_SCREEN,
     LIBRARY_SOUND,
+    NO_PASSWORD_GROUP,
     UNKNOWN,
     WHOLE_NUMBERS,
     Condition,
@@ -95,6 +98,7 @@ _OTHER_PROJECT_IDS = {
     0x63BE: "It can name a sound of another project.",  # SOUNDNAME
     0x241D: "It can name a password group of another project.",  # PASSWORDGROUP
 }
+_PASSWORDS = (0x141B, 0x141C)  # PASSWORD and PASSWORDMASTER
 _SOUND = 0x23BD  # SOUNDLIBRARY. Some types have a field for it.
 
 
@@ -125,6 +129,7 @@ def write_ea9(
     - EXPRSTRING (0x6747) and CALCSTR (0x1748). An expression can name tags.
     - SOUNDNAME (0x63BE) and PASSWORDGROUP (0x241D). They can name a sound and a password group
       of another project.
+    - PASSWORD (0x141B) and PASSWORDMASTER (0x141C), unless they are False.
     - SOUNDLIBRARY (0x23BD) with the value 1, a sound from the library.
     - A setting of `REFUSED_EXTRA` of the type, such as GOTOSCREEN of a `ChangeScreen`.
 
@@ -141,6 +146,14 @@ def write_ea9(
     the file. If a builder function got ``visible="N"``, the tag N must be Discrete. For a number,
     pass a condition of `when`. A comparison of `visibility` or `focus` that is always or never true
     for the type of its tag is refused too, and so is a fraction for a tag that holds whole numbers.
+
+    For a Discrete tag, C-more 9.03 shows only ON or OFF, and not the comparison. So this function
+    writes ``when("Fault", "!=", 1)`` as equal to 0. It refuses another comparison than equal that
+    does not come from `when`.
+
+    It refuses `password` for every object type. pycmore cannot set the password group yet, and nobody
+    knows whether a panel asks for a password without a group. Set the password in C-more after the
+    import.
 
     An object type can have more rules. The docstring of its class in `pycmore.ea9.kinds` lists
     them.
@@ -244,8 +257,18 @@ def _type_problems(obj: StyledObject, tags: Mapping[str, Tag]) -> Iterator[str]:
             yield f"{path} is {name!r}, a tag of the type {tag.data_type}. {types.choose}"
 
 
-def _comparison_problems(obj: StyledObject, tags: Mapping[str, Tag]) -> Iterator[str]:
-    """Yield a problem for each comparison of *obj* that is the same for every value of its tag.
+_COMPARE: dict[Condition, Callable[[float, float], bool]] = {
+    Condition.EQUAL: operator.eq,
+    Condition.NOT_EQUAL: operator.ne,
+    Condition.LESS: operator.lt,
+    Condition.GREATER: operator.gt,
+    Condition.LESS_OR_EQUAL: operator.le,
+    Condition.GREATER_OR_EQUAL: operator.ge,
+}
+
+
+def _comparisons(obj: StyledObject, tags: Mapping[str, Tag]) -> Iterator[tuple[str, Any, Tag]]:
+    """Yield the name, the group and the tag of each comparison of *obj* that is on.
 
     A comparison is a group with `tag`, `condition` and `value`, such as `visibility`.
     """
@@ -254,10 +277,42 @@ def _comparison_problems(obj: StyledObject, tags: Mapping[str, Tag]) -> Iterator
         if not all(hasattr(group, item) for item in ("enabled", "tag", "condition", "value")):
             continue
         tag = tags.get(group.tag or "")
-        value = group.value
-        if not group.enabled or tag is None or value is None or tag.data_type not in WHOLE_NUMBERS:
+        if group.enabled and tag is not None:
+            yield name, group, tag
+
+
+def _bit_value(group: Any) -> int | None:
+    """Return the one value of a bit, 0 or 1, for which the comparison of *group* is true, or None."""
+    compare = _COMPARE[Condition.EQUAL if group.condition is None else group.condition]
+    value = 1 if group.value is None else group.value
+    found = [bit for bit in (0, 1) if compare(bit, value)]
+    return found[0] if len(found) == 1 else None
+
+
+def _comparison_problems(obj: StyledObject, tags: Mapping[str, Tag]) -> Iterator[str]:
+    """Yield a problem for each comparison of *obj* that its tag does not allow.
+
+    Such a comparison is the same for every value of the tag, or C-more ignores it.
+    """
+    for name, group, tag in _comparisons(obj, tags):
+        if (
+            tag.data_type == TagDataType.DISCRETE
+            and group.condition not in (None, Condition.EQUAL)
+            and not getattr(group, "from_when", False)
+            and (bit := _bit_value(group)) is not None
+        ):
+            yield (
+                f"{name}.condition is {Condition(group.condition).name}. The tag {group.tag!r} is "
+                f"of the type {tag.data_type}, and C-more compares such a tag only with ON or OFF. "
+                f"Set {name}.condition to Condition.EQUAL and {name}.value to {bit}."
+            )
             continue
-        what = f"{name}.value is {shown(value)}. The tag {group.tag!r} is of the type"
+        value, known = group.value, shown(group.value)
+        if value is None and tag.data_type == TagDataType.DISCRETE:
+            value, known = 1, "None, and C-more then uses 1"
+        if value is None or tag.data_type not in WHOLE_NUMBERS:
+            continue
+        what = f"{name}.value is {known}. The tag {group.tag!r} is of the type"
         if value != int(value):
             yield f"{what} {tag.data_type}, which holds whole numbers. Pass a whole number."
             continue
@@ -282,9 +337,25 @@ def _fitted(screen: Screen, contents: ProjectContents) -> Screen:
     return replace(
         screen,
         objects=tuple(
-            obj if isinstance(obj, RawObject) else obj.fitted(contents) for obj in screen.objects
+            obj
+            if isinstance(obj, RawObject)
+            else _with_bit_values(obj.fitted(contents), contents.tags)
+            for obj in screen.objects
         ),
     )
+
+
+def _with_bit_values(obj: StyledObject, tags: Mapping[str, Tag]) -> StyledObject:
+    """Return *obj* with each comparison of `when` with a Discrete tag as equal to 0 or 1."""
+    changes = {}
+    for name, group, tag in _comparisons(obj, tags):
+        if (
+            tag.data_type == TagDataType.DISCRETE
+            and getattr(group, "from_when", False)
+            and (bit := _bit_value(group)) is not None
+        ):
+            changes[name] = replace(group, condition=Condition.EQUAL, value=bit)
+    return replace(obj, **changes)
 
 
 def _field_problem(prop: Prop, value: object) -> str:
@@ -340,8 +411,10 @@ def _screen_problems(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iter
                     yield f"{owner}: {path} is {name!r}. There is no tag with that name in tags."
             for problem in (*_type_problems(obj, tags), *_comparison_problems(obj, tags)):
                 yield f"{owner}: {problem}"
-            for problem in obj.problems(contents):
+            for problem in (*obj.problems(contents), *obj.ignored_problems()):
                 yield f"{owner}: {problem}"
+            if problem := obj.password_problem():
+                yield f"{owner}: password is True. {problem}"
             yield from _extra_problems(owner, obj)
 
 
@@ -365,7 +438,9 @@ def _extra_problems(owner: str, obj: StyledObject) -> Iterator[str]:
                 why = f"It has the key of the field {prop.path}. Set that field instead."
         elif item.id == _SOUND and item.value == SoundType.SOUND_LIBRARY:
             why = LIBRARY_SOUND
-        elif item.id in obj.REFUSED_EXTRA:
+        elif item.id in _PASSWORDS and item.value is not False:
+            why = NO_PASSWORD_GROUP
+        elif item.id in obj.REFUSED_EXTRA and item.value is not False:
             why = obj.REFUSED_EXTRA[item.id]
         elif item.id in _OTHER_PROJECT_IDS:
             why = _OTHER_PROJECT_IDS[item.id]

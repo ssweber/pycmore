@@ -183,6 +183,8 @@ class Leaf:
     `spans` is for an object that fills the space across its row or column, but asks for only this
     number of pixels there. For a line it is 0. `shape` is for an object that may lie behind others,
     if it has `at`.
+    `inside` returns the width and height that an object of a given size leaves for its buttons. If
+    it is None, the buttons have all of the object.
     """
 
     make: Callable[[Rect], object]
@@ -198,6 +200,7 @@ class Leaf:
     parts: tuple[int, int] = (1, 1)
     spans: int | None = None
     shape: bool = False
+    inside: Callable[[int, int], tuple[int, int]] | None = None
 
 
 @dataclass(frozen=True)
@@ -589,12 +592,20 @@ class _Solver:
         elif isinstance(node, Leaf) and node.pressable:
             width, height = area[1]
             columns, rows = node.parts
-            each = (width // columns, height // rows)
             # A size below 1 has its own problem.
-            if min(width, height) > 0 and min(each) < self.touch:
+            if min(width, height) <= 0:
+                return
+            pressed = node.inside(width, height) if node.inside else (width, height)
+            each = (pressed[0] // columns, pressed[1] // rows)
+            if min(each) < self.touch:
                 buttons = ""
-                if node.parts != (1, 1):
+                if pressed != (width, height):
                     buttons = (
+                        f" Its label, its frame and what it shows leave {pressed[0]} x "
+                        f"{pressed[1]} pixels to press."
+                    )
+                if node.parts != (1, 1):
+                    buttons += (
                         f" Each of its {columns * rows} buttons is {each[0]} x {each[1]} pixels."
                     )
                 self.report(
@@ -1577,14 +1588,15 @@ def place(
     parts: tuple[int, int] = (1, 1),
     spans: int | None = None,
     shape: bool = False,
+    inside: Callable[[int, int], tuple[int, int]] | None = None,
     depth: int = 1,
 ) -> None:
     """Add an object to the open block.
 
     A function such as ``button()`` calls this. *kind* is its name. `Leaf` describes *make*,
-    *size*, *name*, *problems*, *parts*, *spans* and *shape*. *pressable* says that an operator
-    presses the object. Error messages show *text*, *tag* and the line that called the function.
-    *depth* is the number of functions between that line and `place`.
+    *size*, *name*, *problems*, *parts*, *spans*, *shape* and *inside*. *pressable* says that an
+    operator presses the object. Error messages show *text*, *tag* and the line that called the
+    function. *depth* is the number of functions between that line and `place`.
 
     Raises:
         LayoutError: no `screen` block is open.
@@ -1605,5 +1617,6 @@ def place(
         parts,
         spans,
         shape,
+        inside,
     )
     _innermost(kind, source).children.append(leaf)

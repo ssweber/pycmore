@@ -2,33 +2,52 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, field
+from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Unpack
 
 from .._calls import Call, Common, adds
-from .._draw import Face, text_lines
-from .._object import Caption, Label, ProjectContents, StyledObject, colored
+from .._draw import (
+    Box,
+    Canvas,
+    Face,
+    add_text,
+    decimal,
+    draw_control,
+    rect_element,
+    stroke_element,
+    text_lines,
+)
+from .._object import Caption, Label, ProjectContents, StyledObject, ValueStyle, colored
 from .._schema import (
+    COLOR,
     DELAY_TIMES,
+    DELAYED_PASSWORD,
     DISCRETE,
     END,
     FLAG,
+    FONT,
     FRAME_TYPE,
     LABEL,
     LIBRARY_SOUND,
     NAME,
+    NO_INTERLOCK,
     OFF,
     ON,
     PASSWORD,
     STYLE,
     VISIBILITY,
+    Alignment,
     ButtonAction,
     Choice,
+    LanguageText,
     ObjectStyle,
     Prop,
     SoundType,
+    TagRef,
     choice,
+    group,
     rows,
     tag_row,
 )
@@ -36,50 +55,52 @@ from .._schema import (
 if TYPE_CHECKING:
     from ..themes import Theme
 
-__all__ = ["PushButton", "button"]
+__all__ = [
+    "IndicatorButton",
+    "PushButton",
+    "Switch",
+    "SwitchStyle",
+    "button",
+    "lamp_button",
+    "switch",
+]
+
+ACTION = rows(("action", 0x2673, choice(ButtonAction)))
+PRESS = rows(
+    ("press_delay", 0x13B9, FLAG),
+    ("press_delay_time", 0x23BA, Choice(DELAY_TIMES)),
+    ("release_delay", 0x13BB, FLAG),
+    ("release_delay_time", 0x23BC, Choice(DELAY_TIMES)),
+    ("sound", 0x23BD, choice(SoundType)),
+)
+_MOMENTARY = (ButtonAction.MOMENTARY_ON, ButtonAction.MOMENTARY_OFF)
+# SOUNDNAME, PASSWORDMASTER and PASSWORDGROUP. They have no field.
+_NO_FIELD = (0x63BE, 0x141C, 0x241D)
 
 
 @dataclass(frozen=True)
-class PushButton(StyledObject):
-    """A button that changes a discrete tag.
+class _Button(StyledObject):
+    """The fields that every button that changes a discrete tag has.
 
-    `write_ea9` refuses the sound `SoundType.SOUND_LIBRARY`, because pycmore cannot check its name.
+    `write_ea9` refuses these, because they have no effect:
+
+    - a release delay with an action that is not momentary
+    - the time of a delay that is not on
+
+    It also refuses a button with no `tag`, an interlock in `extra`, because C-more drops it, and
+    every `password`.
     """
 
-    SETTINGS: ClassVar[tuple[Prop, ...]] = (
-        *NAME,
-        *FRAME_TYPE,
-        *tag_row(DISCRETE),
-        *rows(("action", 0x2673, choice(ButtonAction))),
-        *STYLE,
-        *ON,
-        *OFF,
-        *LABEL,
-        *rows(
-            ("press_delay", 0x13B9, FLAG),
-            ("press_delay_time", 0x23BA, Choice(DELAY_TIMES)),
-            ("release_delay", 0x13BB, FLAG),
-            ("release_delay_time", 0x23BC, Choice(DELAY_TIMES)),
-            ("sound", 0x23BD, choice(SoundType)),
-        ),
-        *VISIBILITY,
-        *PASSWORD,
-        *END,
-    )
-    ROLES: ClassVar[tuple[str, ...]] = ("neutral", "start", "stop", "reset", "run")
     PRESSABLE: ClassVar[bool] = True
-    # What a press does and how long it takes, and the sound. SOUNDNAME, PASSWORDMASTER and
-    # PASSWORDGROUP have no field.
+    REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
+    # What a press does and how long it takes, and the sound.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(
-        {"action", "press_delay", "press_delay_time", "release_delay", "release_delay_time"}
-        | {"sound", 0x13B9, 0x23BA, 0x13BB, 0x23BC, 0x23BD, 0x63BE, 0x141C, 0x241D}
-    )
-    PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"PUSH BUTTON", "PUSHBUTTON", "On", "Off"})
+        item for prop in (*ACTION, *PRESS) for item in (prop.path, prop.id)
+    ) | frozenset(_NO_FIELD)
 
     _: KW_ONLY
     tag: str | None = None
     action: ButtonAction | None = None
-    object_style: ObjectStyle | None = None
     on: Caption = field(default_factory=Caption)
     off: Caption = field(default_factory=Caption)
     label: Label = field(default_factory=Label)
@@ -90,6 +111,78 @@ class PushButton(StyledObject):
     sound: SoundType | None = None
     password: bool = False
 
+    def ignored(self) -> dict[str, str]:
+        found = {}
+        if self.action in _MOMENTARY:
+            state = "ON" if self.action == ButtonAction.MOMENTARY_ON else "OFF"
+            found["password"] = (
+                f"action is MOMENTARY_{state}. C-more has no password for a momentary action, so "
+                "anyone could press the button. Leave password out. For a password, pass "
+                f"ButtonAction.SET_{state} or TOGGLE, and set the password in C-more after the "
+                f"import. With these actions, the tag stays {state.lower()} after the operator lets "
+                "go."
+            )
+        else:
+            if self.press_delay:
+                found["password"] = DELAYED_PASSWORD
+            found["release_delay"] = found["release_delay_time"] = (
+                "only the actions MOMENTARY_ON and MOMENTARY_OFF have a release delay. Leave it "
+                "out, or pass one of these actions. With these, the tag changes back after the "
+                "operator lets go."
+            )
+        return found
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        if self.tag is None:
+            yield "tag is None. Pass the name of a Discrete tag."
+        if self.sound == SoundType.SOUND_LIBRARY:
+            yield (
+                f"sound is SOUND_LIBRARY. {LIBRARY_SOUND} Pass SoundType.BEEP, or leave sound out."
+            )
+        ignored = self.ignored()
+        for path in ("press_delay", "release_delay"):
+            time = getattr(self, f"{path}_time")
+            if time is not None and not getattr(self, path) and f"{path}_time" not in ignored:
+                yield (
+                    f"{path}_time is {time}. It has no effect, because {path} is not on. Set "
+                    f"{path} to True."
+                )
+
+
+@dataclass(frozen=True)
+class PushButton(_Button):
+    """A button that changes a discrete tag and shows it.
+
+    `write_ea9` refuses the sound `SoundType.SOUND_LIBRARY`, because pycmore cannot check its name.
+    It also refuses a button with no `tag`, every `password`, and these settings, because they have no
+    effect:
+
+    - `release_delay` with an action that is not momentary
+    - an interlock in `extra`
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *tag_row(DISCRETE),
+        *ACTION,
+        *STYLE,
+        *ON,
+        *OFF,
+        *LABEL,
+        *PRESS,
+        *VISIBILITY,
+        *PASSWORD,
+        *END,
+    )
+    # A label comes only from `settings`. The standard size has no room for one in the 3D frame.
+    PRESSED_INSIDE: ClassVar[bool] = False
+    ROLES: ClassVar[tuple[str, ...]] = ("neutral", "start", "stop", "reset", "run")
+    PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"PUSH BUTTON", "PUSHBUTTON", "On", "Off"})
+
+    _: KW_ONLY
+    object_style: ObjectStyle | None = None
+
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         colors = theme.colors(role)
         return {
@@ -98,17 +191,27 @@ class PushButton(StyledObject):
             **colored("off", colors, theme.button_font),
         }
 
-    def problems(self, project: ProjectContents) -> Iterator[str]:
-        if self.sound == SoundType.SOUND_LIBRARY:
-            yield (
-                f"sound is SOUND_LIBRARY. {LIBRARY_SOUND} Pass SoundType.BEEP, or leave sound out."
-            )
-
     def face(self, state: str) -> Face:
         shown, other = (self.on, "off") if state == "on" else (self.off, "on")
         return Face(
             text_lines(shown.text, shown.font), shown, shown.alignment, unused=frozenset({other})
         )
+
+
+def _set_texts(call: Call, text: object, on: object) -> None:
+    """Set the texts of a button. Without *on*, both states have *text*."""
+    call.text("text", text, "off.text", "on.text")
+    if on is None:
+        call.decide("text", "on.text", instead="on")
+    else:
+        call.text("on", on, "on.text")
+
+
+def _set_action(call: Call, action: object) -> None:
+    if isinstance(action, ButtonAction):
+        call.set("action", action, {"action": action})
+    else:
+        call.wrong("action", action, "Pass a ButtonAction.")
 
 
 @adds(PushButton, size=(160, 80), prefix="PB")
@@ -131,14 +234,309 @@ def button(
     object with a `name`. *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``.
     """
     call = Call("button", text, common)
-    call.text("text", text, "off.text", "on.text")
-    if on is None:
-        call.decide("text", "on.text", instead="on")
-    else:
-        call.text("on", on, "on.text")
-    if isinstance(action, ButtonAction):
-        call.set("action", action, {"action": action})
-    else:
-        call.wrong("action", action, "Pass a ButtonAction.")
+    _set_texts(call, text, on)
+    _set_action(call, action)
     call.tag(tag)
     call.place(role)
+
+
+@dataclass(frozen=True)
+class IndicatorButton(_Button):
+    """A button that changes the discrete tag `tag`, and shows the discrete tag `feedback`.
+
+    The button has the text and the colors of `on` while `feedback` is on. `write_ea9` refuses a
+    button that has only one of the two tags. It also refuses the sound `SoundType.SOUND_LIBRARY`,
+    because pycmore cannot check its name, and the settings that `PushButton` refuses.
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *rows(
+            ("tag", 0x3067, TagRef(DISCRETE)),  # BUTTONTAGID
+            ("feedback", 0x3066, TagRef(DISCRETE)),  # INDICATORTAGID
+        ),
+        *ACTION,
+        *STYLE,
+        *ON,
+        *OFF,
+        *LABEL,
+        *PRESS,
+        *VISIBILITY,
+        *PASSWORD,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = ("run", "warning", "fault")
+    NO_LOOK: ClassVar[frozenset[str | int]] = _Button.NO_LOOK | {"feedback"}
+    PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"INDICATOR BUTTON", "On", "Off"})
+
+    _: KW_ONLY
+    feedback: str | None = None
+    object_style: ObjectStyle | None = None
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        return {
+            "frame": theme.frame,
+            **colored("on", theme.colors(role), theme.button_font),
+            **colored("off", theme.neutral, theme.button_font),
+        }
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().problems(project)
+        if self.feedback is None:
+            yield "feedback is None. Pass the name of a Discrete tag."
+
+    def face(self, state: str) -> Face:
+        shown, other = (self.on, "off") if state == "on" else (self.off, "on")
+        return Face(
+            text_lines(shown.text, shown.font), shown, shown.alignment, unused=frozenset({other})
+        )
+
+
+@adds(IndicatorButton, size=(160, 80), prefix="LB")
+def lamp_button(
+    text: str,
+    *,
+    tag: object,
+    feedback: object,
+    on: str | None = None,
+    role: str = "run",
+    action: ButtonAction = ButtonAction.MOMENTARY_ON,
+    **common: Unpack[Common],
+) -> None:
+    """Add a push button that changes the discrete tag *tag* and shows the discrete tag *feedback*.
+
+    Use it if the PLC decides whether a press has an effect. For example, *tag* is the command to
+    start a pump, and *feedback* is on while the pump runs. If the button shows the tag that it
+    changes, use `button`.
+
+    The panel shows *text* while *feedback* is off, and *on* while it is on. Without *on*, it shows
+    *text* in both states. *role* is ``run``, ``warning`` or ``fault``, as for `lamp`. It sets the
+    color of the button while *feedback* is on.
+
+    By default, *tag* is on while the operator presses the button. Pass
+    ``action=ButtonAction.TOGGLE`` to change it with each press. C-more has no password for a
+    momentary action. For a password, pass ``ButtonAction.SET_ON`` or ``TOGGLE``, and set the password
+    in C-more after the import. With these actions, the tag stays on after the operator lets go.
+    """
+    call = Call("lamp_button", text, common)
+    _set_texts(call, text, on)
+    _set_action(call, action)
+    name = call.tag(tag)
+    if call.tag(feedback, "feedback", "feedback") == name and name is not None:
+        call.wrong("feedback", feedback, "It is the same as tag. Use button().")
+    call.place(role, size=(160, 96) if call.shows_label else None)
+
+
+class SwitchStyle(IntEnum):
+    """The picture of a `Switch`. C-more calls them Switch 1 to Switch 7."""
+
+    ROTARY = 0
+    SLIDE_ACROSS = 1
+    SLIDE_UP = 2
+    LEVER_ACROSS = 3
+    LEVER_UP = 4
+    ROCKER_ACROSS = 5
+    ROCKER_UP = 6
+
+
+_ROCKERS = (SwitchStyle.ROCKER_ACROSS, SwitchStyle.ROCKER_UP)
+_SIDEWAYS = (SwitchStyle.SLIDE_ACROSS, SwitchStyle.LEVER_ACROSS)
+_UPRIGHT = (SwitchStyle.SLIDE_UP, SwitchStyle.LEVER_UP)
+# The standard sizes of the pictures that need more than the usual room for "ON" and "OFF". The 3D
+# frame leaves the least room of all themes. In a smaller switch, C-more 9.03 breaks "OFF" into two
+# lines or draws it over the picture.
+_SIZES = {
+    SwitchStyle.SLIDE_ACROSS: (256, 144),
+    SwitchStyle.LEVER_ACROSS: (240, 144),
+    SwitchStyle.SLIDE_UP: (160, 168),
+    SwitchStyle.LEVER_UP: (160, 168),
+}
+
+
+def _words(prefix: str, text: int, color: int, font: int, blink: int) -> tuple[Prop, ...]:
+    """Return the rows of a text of a switch. It has no back color and no alignment."""
+    return group(
+        prefix,
+        ("text", text, LanguageText(40)),
+        ("text_color", color, COLOR),
+        ("font", font, FONT),
+        ("text_blink", blink, FLAG),
+    )
+
+
+def _text_places(box: Box, style: SwitchStyle) -> tuple[tuple[Box, Alignment], ...]:
+    """Return where C-more draws the text of the off and of the on position in *box*.
+
+    A rocker shows no text. The boxes are estimates from pictures of C-more 9.03.
+    """
+    if style == SwitchStyle.ROTARY:
+        half = box.width // 2
+        off, on = box.inset(0, 0, half, 0), box.inset(half, 0, 0, 0)
+        return (off, Alignment.TOP_LEFT), (on, Alignment.TOP_RIGHT)
+    if style in _SIDEWAYS:
+        rest = box.width - int(box.width * 0.2)
+        off, on = box.inset(0, 0, rest, 0), box.inset(rest, 0, 0, 0)
+        return (off, Alignment.MIDDLE), (on, Alignment.MIDDLE)
+    if style in _UPRIGHT:
+        rest = box.height - box.height // 4
+        off, on = box.inset(0, rest, 0, 0), box.inset(0, 0, 0, rest)
+        return (off, Alignment.MIDDLE), (on, Alignment.MIDDLE)
+    return ()
+
+
+@dataclass(frozen=True)
+class Switch(_Button):
+    """A picture of a switch that changes a discrete tag and shows it.
+
+    The picture has the texts of both positions, `on` and `off`, except the two rockers. A rocker
+    shows no text, and the lamp in it is lit while the tag is on. A text has no back color, because
+    `back_color` is behind the whole picture.
+
+    `write_ea9` refuses the sound `SoundType.SOUND_LIBRARY`, because pycmore cannot check its name.
+    It also refuses the settings that `PushButton` refuses, and any text of a rocker except "ON" and
+    "OFF".
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *tag_row(DISCRETE),
+        *ACTION,
+        *rows(("object_style", 0x2674, choice(SwitchStyle)), ("back_color", 0x30C9, COLOR)),
+        *_words("on", 0x6290, 0x30DB, 0x312E, 0x1291),
+        *_words("off", 0x6295, 0x30DD, 0x312F, 0x1296),
+        *LABEL,
+        *PRESS,
+        *VISIBILITY,
+        *PASSWORD,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
+    EXTRA_NAMES: ClassVar[Mapping[int, str]] = {0x11FA: "EXTENSION"}
+    DRAWN: ClassVar[frozenset[str]] = frozenset({"object_style", "back_color"})
+    PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"SWITCH", "On", "Off"})
+
+    _: KW_ONLY
+    action: ButtonAction | None = ButtonAction.TOGGLE
+    object_style: SwitchStyle | None = None
+    back_color: int | None = None
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        colors = theme.colors(role)
+        return {
+            "frame": theme.frame,
+            "back_color": colors.back,
+            **{f"{state}.text_color": colors.text for state in ("on", "off")},
+            **{f"{state}.font": theme.button_font for state in ("on", "off")},
+        }
+
+    def ignored(self) -> dict[str, str]:
+        found = super().ignored()
+        if self.object_style in _ROCKERS:
+            for state, standard in (("on", "ON"), ("off", "OFF")):
+                paths = ["text_color", "font", "text_blink"]
+                # `switch` always sets a text, so its default is not a mistake of the caller.
+                if getattr(self, state).text != standard:
+                    paths.append("text")
+                found |= {
+                    f"{state}.{path}": "a rocker shows no text. Pass another object_style, or "
+                    "leave it out."
+                    for path in paths
+                }
+        return found
+
+    def draw(self, canvas: Canvas, state: str) -> None:
+        back = Face(text_lines("", None), ValueStyle(back_color=self.back_color))
+        box = draw_control(canvas, self.rect, self.shown_frame(), self.shown_label(), back)
+        style = SwitchStyle(self.object_style or 0)
+        _draw_switch(canvas, box, style, state == "on")
+        places = _text_places(box, style)
+        for text, (place, alignment) in zip((self.off, self.on), places, strict=False):
+            lines = text_lines(text.text, text.font)
+            add_text(canvas, lines, place, text.text_color or 0, alignment)
+
+
+_DARK, _METAL, _LIGHT = "#202020", "#b0b0b0", "#f0f0f0"
+_LAMP_ON, _LAMP_OFF = "#90ee20", "#4a7a28"
+
+
+def _draw_switch(canvas: Canvas, box: Box, style: SwitchStyle, on: bool) -> None:
+    """Draw the picture of a switch in the middle of *box*."""
+    out = canvas.out
+    if style == SwitchStyle.ROTARY:
+        x, y = box.x + box.width / 2, box.y + box.height / 2
+        across, down = box.width * 0.28, box.height * 0.33
+        size = f'cx="{decimal(x)}" cy="{decimal(y)}"'
+        for part, color in ((1, _METAL), (0.8, _DARK)):
+            radii = f'rx="{decimal(across * part)}" ry="{decimal(down * part)}"'
+            out.append(f'<ellipse {size} {radii} fill="{color}"/>')
+        # The bar points at the text of the position.
+        side = across * 0.5 if on else -across * 0.5
+        out.append(
+            f'<line x1="{decimal(x - side)}" y1="{decimal(y + down * 0.5)}" '
+            f'x2="{decimal(x + side)}" y2="{decimal(y - down * 0.5)}" '
+            f'stroke="{_LIGHT}" stroke-width="5"/>'
+        )
+        return
+    upright = style in (*_UPRIGHT, SwitchStyle.ROCKER_UP)
+    rocker = style in _ROCKERS
+    share = 0.05 if rocker else 0.25
+    across, down = int(box.width * share), int(box.height * share)
+    body = box.inset(across, down, across, down)
+    if body.width < 4 or body.height < 4:
+        return
+    # The on position is at the right, or at the top.
+    first = on == upright
+    if upright:
+        half = body.height // 2
+        part = Box(body.x, body.y if first else body.bottom - half, body.width, half)
+    else:
+        half = body.width // 2
+        part = Box(body.x if first else body.right - half, body.y, half, body.height)
+    out.append(rect_element(body, _METAL if rocker else _DARK))
+    out.append(rect_element(part, _LIGHT if rocker else _METAL))
+    out.append(stroke_element(body, _DARK))
+    if rocker:
+        x, y = (
+            (body.width // 2, body.height * 3 // 4)
+            if upright
+            else (
+                body.width * 3 // 4,
+                body.height // 2,
+            )
+        )
+        lamp = Box(body.x + x - 4, body.y + y - 4, 8, 8)
+        out.append(rect_element(lamp, _LAMP_ON if on else _LAMP_OFF))
+
+
+@adds(Switch, size=(160, 144), prefix="SW")
+def switch(
+    label: str,
+    *,
+    tag: object,
+    on: str = "ON",
+    off: str = "OFF",
+    **common: Unpack[Common],
+) -> None:
+    """Add a picture of a switch that changes a discrete tag, with *label* above it.
+
+    Each press changes the tag to its other state. The switch points at *off* or at *on*, so the
+    operator sees the state of the tag. Both texts are always visible.
+
+    Pass ``settings={"object_style": SwitchStyle.LEVER_UP}`` for another picture. `SwitchStyle`
+    has the pictures. `write_ea9` refuses *on* and *off* for a rocker, because it shows no text. In
+    ``SLIDE_ACROSS`` and ``LEVER_ACROSS``, C-more breaks a text that is longer than "OFF" into two
+    lines at the standard size.
+
+    With the theme `CLASSIC`, a text of four letters such as "STOP" touches the knob of the standard
+    picture. Use shorter texts there.
+    """
+    call = Call("switch", label, common)
+    call.label(label)
+    call.text("on", on, "on.text")
+    call.text("off", off, "off.text")
+    call.tag(tag)
+    style = call.setting("object_style")
+    size = next((size for known, size in _SIZES.items() if known == style), None)
+    call.place("neutral", size=size)

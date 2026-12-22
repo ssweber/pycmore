@@ -543,6 +543,28 @@ def test_the_standard_sizes():
     ]
 
 
+@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS])
+@pytest.mark.parametrize("label", ["Pump", "Pump\nmotor", "Pump\nmotor\ntwo"])
+def test_a_label_with_more_lines_does_not_change_these_standard_sizes(theme: Any, label: str):
+    shown = {"label.shown": True, "label.text": label}
+
+    def fill():
+        with row():
+            lamp(label, tag="T")
+            button("B", tag="T", settings=shown)
+        with row():
+            numeric_entry(label, tag="T")
+            numeric_display(label, tag="T")
+
+    objects = added(fill, theme=theme)
+    assert [(o.rect.width, o.rect.height) for o in objects] == [
+        (160, 80),
+        (160, 80),
+        (200, 96),
+        (200, 96),
+    ]
+
+
 def test_without_a_title_bar_the_screen_starts_at_the_top():
     result = one_screen(lambda: lamp("L", tag="T"), title_bar=False)
 

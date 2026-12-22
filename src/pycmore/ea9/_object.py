@@ -14,7 +14,7 @@ from functools import cache
 from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeVar, get_type_hints
 
 from ..tags import Tag
-from ._draw import Canvas, Face, draw_control
+from ._draw import Box, Canvas, Face, box_inside, draw_control
 from ._fonts import Font
 from ._records import ObjectRecord, Property
 from ._rect import Rect
@@ -22,6 +22,7 @@ from ._schema import (
     DISCRETE,
     END,
     FRAME_TYPE,
+    NO_PASSWORD_GROUP,
     SETTING_NAMES,
     UNKNOWN,
     VISIBILITY,
@@ -88,7 +89,13 @@ class Visibility:
     """Shows the object only while the comparison of a tag with `value` is true.
 
     `bit` is True if the caller gave only the tag, as in ``visible="Fault"``. While the comparison
-    is with 1, `write_ea9` then refuses a tag that is not Discrete. The file does not hold `bit`.
+    is with 1, `write_ea9` then refuses a tag that is not Discrete.
+
+    `from_when` is True if the condition comes from `when`. For a Discrete tag, C-more 9.03 shows only
+    the value, ON or OFF, and not the comparison. So `write_ea9` then writes the condition as equal to
+    ON or OFF. Without `from_when`, it refuses another comparison than equal for a Discrete tag.
+
+    The file does not hold `bit` and `from_when`.
     """
 
     enabled: bool = False
@@ -96,6 +103,7 @@ class Visibility:
     condition: Condition | None = None
     value: float | None = None
     bit: bool = field(default=False, compare=False, repr=False)
+    from_when: bool = field(default=False, compare=False, repr=False)
 
 
 TEXT_GROUPS = (Caption, ValueStyle, Label)
@@ -133,6 +141,8 @@ class StyledObject:
     """True if an operator presses the object, so that it must not be too small for a finger."""
     SHAPE: ClassVar[bool] = False
     """True if an object that is placed with ``at=`` may lie behind the objects that follow it."""
+    PRESSED_INSIDE: ClassVar[bool] = True
+    """False if the check for a finger counts the label and the frame around it too."""
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {}
     """The editor's names of settings with no field, by property ID, that `SETTING_NAMES` lacks."""
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = {}
@@ -300,6 +310,46 @@ class StyledObject:
         """
         yield from ()
 
+    def ignored(self) -> dict[str, str]:
+        """Return the settings that have no effect with the other settings of this object.
+
+        Each key is the path of a field, or of a group for all its fields. The value is the reason,
+        as the rest of a sentence that starts with "It has no effect, because". `write_ea9` refuses
+        an object that sets one of them, and so does `settings=` in `pycmore.ea9.build`.
+        """
+        return {}
+
+    def ignored_problems(self) -> Iterator[str]:
+        """Yield a problem for each setting of this object that `ignored` names.
+
+        A theme sets the colors and the font of each text. So they are not a problem. False is not a
+        problem either, because it turns a setting off. The EA9 editor writes such values itself.
+        """
+        reasons = self.ignored()
+        for prop in self.SETTINGS:
+            if prop.path.rpartition(".")[2] in ("text_color", "back_color", "font"):
+                continue
+            reason = reason_for(prop.path, reasons)
+            value = get_field(self, prop.path)
+            if reason is not None and prop.rule.is_set(value) and value is not False:
+                yield f"{prop.path} is {shown(value)}. It has no effect, because {reason}"
+
+    def password_problem(self) -> str | None:
+        """Return why the password of this object is refused, or None.
+
+        `ignored` gives the reason for a password that C-more ignores.
+        """
+        if getattr(self, "password", False) and reason_for("password", self.ignored()) is None:
+            return NO_PASSWORD_GROUP
+        return None
+
+    def pressed_box(self, rect: Rect) -> Box:
+        """Return what an operator can press if the object has the rectangle *rect*.
+
+        That is *rect* without the label and the frame around it.
+        """
+        return box_inside(rect, self.shown_frame(), self.shown_label())
+
     def fitted(self, project: ProjectContents) -> Self:
         """Return the object as `write_ea9` writes it to *project*.
 
@@ -337,6 +387,11 @@ class StyledObject:
             if item.id == frame.id and isinstance(item.value, int):
                 return item.value
         return None
+
+
+def reason_for(path: str, reasons: Mapping[str, str]) -> str | None:
+    """Return the reason that *reasons* has for the field at *path*, or for its group."""
+    return reasons.get(path) or reasons.get(path.partition(".")[0])
 
 
 @cache

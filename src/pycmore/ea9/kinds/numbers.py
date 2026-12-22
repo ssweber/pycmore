@@ -295,6 +295,8 @@ class NumericEntry(_Number):
 
     An entry on a Floating_PT_32 tag needs another keypad than the default (11401). If its keypad
     is the default or None, `write_ea9` writes the keypad 11404.
+
+    `write_ea9` refuses every `password`, because pycmore cannot set the password group yet.
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -318,6 +320,8 @@ class NumericEntry(_Number):
     )
     ROLES: ClassVar[tuple[str, ...]] = ("setpoint", "reading")
     PRESSABLE: ClassVar[bool] = True
+    # In the 3D frame, the standard size has less than 60 pixels below a label with two lines.
+    PRESSED_INSIDE: ClassVar[bool] = False
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(
         {
             *_NO_LOOK,

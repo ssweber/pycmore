@@ -2,20 +2,54 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field
+from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Unpack
 
 from .. import _layout
 from .._calls import Call, Common, adds
-from .._draw import Face, text_lines
-from .._object import Caption, ProjectContents, StyledObject, colored
-from .._schema import END, FRAME_TYPE, LAST_SCREEN, NAME, VISIBILITY, Int, Prop, content_rows, rows
+from .._draw import Box, Canvas, Face, draw_control, text_lines
+from .._object import Caption, Label, ProjectContents, StyledObject, ValueStyle, colored
+from .._rect import Rect
+from .._schema import (
+    COLOR,
+    EFFECT,
+    END,
+    FLAG,
+    FONT,
+    FRAME_TYPE,
+    LABEL,
+    LAST_SCREEN,
+    NAME,
+    NO_INTERLOCK,
+    ON_OFF,
+    VISIBILITY,
+    Alignment,
+    Each,
+    Int,
+    ObjectStyle,
+    Prop,
+    choice,
+    content_rows,
+    group,
+    rows,
+)
+from .._values import shown
 
 if TYPE_CHECKING:
     from ..themes import Theme
 
-__all__ = ["ChangeScreen", "screen_button"]
+__all__ = [
+    "ButtonOrder",
+    "ChangeScreen",
+    "ScreenListStyle",
+    "ScreenListText",
+    "ScreenListType",
+    "ScreenSelector",
+    "screen_button",
+    "screen_list",
+]
 
 _GOTOSCREEN, _SCREENNAME = 0x26A4, 0x66A6
 _OTHER_TARGET = "With it, the button can show another screen than `screen`."
@@ -29,7 +63,8 @@ class ChangeScreen(StyledObject):
     without the number. The editor leaves out the number 1. So such a button shows screen 1,
     unless its `extra` has GOTOSCREEN or SCREENNAME. With one of them, the button can go to
     another target, such as the previous screen or a screen by its name. `write_ea9` refuses
-    both settings. It also refuses a `screen` that is not in the project.
+    both settings. It also refuses a `screen` that is not in the project, and an interlock in `extra`,
+    because C-more drops it.
     """
 
     # The table has only the IDs of this type. Each rule is that of the same ID in PushButton,
@@ -47,6 +82,7 @@ class ChangeScreen(StyledObject):
     ROLES: ClassVar[tuple[str, ...]] = ("neutral", "current")
     PRESSABLE: ClassVar[bool] = True
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = {
+        **NO_INTERLOCK,
         _GOTOSCREEN: _OTHER_TARGET,
         _SCREENNAME: _OTHER_TARGET,
     }
@@ -103,3 +139,395 @@ def screen_button(
     if role is None:
         role = "current" if to == _layout.screen_number() else "neutral"
     call.place(role)
+
+
+class ScreenListType(IntEnum):
+    """Whether a `ScreenSelector` shows its buttons, or one button that opens the list."""
+
+    STATIC = 0
+    POPUP = 1
+
+
+class ScreenListText(IntEnum):
+    """What stands on the buttons of a `ScreenSelector`."""
+
+    SCREEN_NUMBER = 0
+    SCREEN_NAME = 1
+    SCREEN_NUMBER_AND_NAME = 2
+
+
+class ScreenListStyle(IntEnum):
+    """How a `ScreenSelector` places its buttons."""
+
+    ROW = 0
+    COLUMN = 1
+    GRID = 2
+
+
+class ButtonOrder(IntEnum):
+    """The direction in which C-more fills a grid with buttons."""
+
+    ACROSS = 0
+    DOWN = 1
+
+
+_MOST = 16
+"""The most buttons in a row or a column of a `ScreenSelector`."""
+_COLUMNS = 4  # The columns of a grid if nobody says how many.
+_BUTTON = (160, 64)  # The standard size of a button in a column or a grid.
+_POPUP = (160, 80)  # The standard size of the button that opens the list.
+_EDGE = 3  # The pixels between the edge of the list and its buttons.
+# What a label and its frame take of the height in the 3D frame. That is the most of all themes.
+_LABEL = 36
+
+
+@dataclass(frozen=True)
+class ScreenSelector(StyledObject):
+    """A list with a button for each of several screens.
+
+    The button of the screen that is shown has the look of `on`. The other buttons have the look of
+    `off`, with the font and the alignment of `on`. `content` is the text of the one button that a
+    `ScreenListType.POPUP` shows. In a `ScreenListType.STATIC` list, only its `back_color` and its
+    `back_effect` have an effect. C-more shows them behind the buttons. `write_ea9` also accepts its
+    `back_blink`, but nobody has seen on a panel whether that area then blinks.
+
+    C-more reads `button_columns` for a `ScreenListStyle.ROW`, `button_rows` for a
+    `ScreenListStyle.COLUMN`, and both for a `ScreenListStyle.GRID`. It uses 5 for one that is None.
+    It leaves out the screens that have no button.
+
+    `next_page` and `previous_page` add a button with an arrow for the rest of the list. C-more
+    shows these buttons unless the field is False.
+
+    Unless `all_screens` is False, C-more shows every screen and ignores `screens`.
+
+    `write_ea9` refuses these:
+
+    - a number in `screens` that is not a screen of the project
+    - `screens` if `all_screens` is not False, and a list with neither of the two
+    - a list with fewer buttons than screens, if `next_page` is False. If the list has the button for
+      the previous page and `rollover` is True, the operator can reach every screen, so it is accepted.
+    - a `ScreenListType.POPUP` with no text in `content`
+    - a setting that C-more ignores for this type or style, such as `button_order` for a row
+    - an interlock in `extra`, because C-more drops it
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *rows(
+            ("all_screens", 0x1730, ON_OFF),
+            ("screens", 0xB731, Each(Int(1, LAST_SCREEN), LAST_SCREEN, gaps=False)),
+            ("object_type", 0x2733, choice(ScreenListType)),
+            ("button_text", 0x2734, choice(ScreenListText)),
+            ("object_style", 0x2674, choice(ScreenListStyle)),
+            # The editor's names of these two are LISTROW and LISTCOLUMN. LISTROW is the number of
+            # buttons in a row, so it counts the columns.
+            ("button_columns", 0x2735, Int(1, _MOST)),
+            ("button_rows", 0x2736, Int(1, _MOST)),
+            ("button_order", 0x2737, choice(ButtonOrder)),
+            ("next_page", 0x1739, ON_OFF),
+            ("previous_page", 0x173A, ON_OFF),
+            ("rollover", 0x1749, ON_OFF),
+        ),
+        *group(
+            "on",
+            ("text_color", 0x30DB, COLOR),
+            ("back_color", 0x30DC, COLOR),
+            ("back_effect", 0x3292, EFFECT),
+            ("font", 0x312E, FONT),
+            ("alignment", 0x2294, choice(Alignment)),
+            ("text_blink", 0x1291, FLAG),
+            ("back_blink", 0x1293, FLAG),
+        ),
+        *group(
+            "off",
+            ("text_color", 0x30DD, COLOR),
+            ("back_color", 0x30DE, COLOR),
+            ("back_effect", 0x3297, EFFECT),
+        ),
+        *rows(("popup_style", 0x2738, choice(ObjectStyle))),
+        *content_rows(40),
+        *LABEL,
+        *VISIBILITY,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
+    PRESSABLE: ClassVar[bool] = True
+    REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
+    DRAWN: ClassVar[frozenset[str]] = frozenset(
+        {"object_type", "button_text", "object_style", "button_columns", "button_rows"}
+        | {"button_order", "all_screens", "screens", "next_page", "previous_page"}
+    )
+    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({"rollover"})
+    PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"SCREEN SELECTOR"})
+
+    _: KW_ONLY
+    all_screens: bool | None = None
+    screens: tuple[int, ...] | None = None
+    object_type: ScreenListType | None = None
+    button_text: ScreenListText | None = ScreenListText.SCREEN_NAME
+    object_style: ScreenListStyle | None = None
+    button_columns: int | None = None
+    button_rows: int | None = None
+    button_order: ButtonOrder | None = None
+    next_page: bool | None = None
+    previous_page: bool | None = None
+    rollover: bool | None = None
+    on: Caption = field(default_factory=Caption)
+    off: Caption = field(default_factory=Caption)
+    popup_style: ObjectStyle | None = None
+    content: Caption = field(default_factory=Caption)
+    label: Label = field(default_factory=Label)
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        colors = theme.colors(role)
+        return {
+            "frame": theme.frame,
+            **colored("on", theme.colors("current"), theme.button_font),
+            "off.text_color": colors.text,
+            "off.back_color": colors.back,
+            **colored("content", colors, theme.button_font),
+        }
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        missing = [str(n) for n in self.screens or () if n not in project.screens]
+        if missing:
+            if len(missing) == 1:
+                what = "screen with this number"
+            else:
+                what = "screens with these numbers"
+            yield f"screens has {', '.join(missing)}. The project has no {what}."
+        if self.screens and self.all_screens is not False:
+            yield (
+                f"all_screens is {self.all_screens}, so C-more ignores screens and shows every "
+                "screen. Set all_screens to False."
+            )
+        if not self.screens and self.all_screens is not True:
+            yield "screens is None. Pass the numbers of the screens, or set all_screens to True."
+
+        if self.object_type == ScreenListType.POPUP:
+            text = self.content.text
+            if not (text if isinstance(text, str) else "".join(text or ())).strip():
+                yield (
+                    f"content.text is {shown(text)}. Pass the text of the button that opens the "
+                    "list."
+                )
+            return
+        listed = sorted(project.screens) if self.all_screens is not False else self.screens or ()
+        columns, lines = self._shape()
+        # With rollover, the button for the previous page goes from the first page to the last one.
+        # This is what the help of C-more 9.03 says.
+        backwards = self.previous_page is not False and self.rollover is True
+        if self.next_page is False and not backwards and len(listed) > columns * lines:
+            left = ", ".join(map(str, listed[columns * lines :]))
+            yield (
+                f"The list has {columns * lines} buttons for {len(listed)} screens, and next_page "
+                f"is False. The operator cannot reach these screens: {left}. Set "
+                f"{self._count_paths()} to a larger number, or next_page to True."
+            )
+
+    def ignored(self) -> dict[str, str]:
+        if self.object_type == ScreenListType.POPUP:
+            paths = ("object_style", "button_order", "button_columns", "button_rows")
+            pages = ("next_page", "previous_page", "rollover")
+            return dict.fromkeys(
+                (*paths, *pages), "object_type is POPUP, and it is only for a STATIC list."
+            )
+        # C-more shows the back color and its effect behind the buttons. Nobody has seen on a panel
+        # whether back_blink makes that area blink.
+        texts = ("text", "text_color", "font", "alignment", "text_blink")
+        found = dict.fromkeys(
+            (*(f"content.{name}" for name in texts), "popup_style"),
+            "it is only for the button of a POPUP list. Set object_type to ScreenListType.POPUP, "
+            "or leave it out.",
+        )
+        if self.object_style != ScreenListStyle.GRID:
+            grid_only = "it is only for a grid. Set object_style to ScreenListStyle.GRID, or leave "
+            unused = "button_columns" if self.object_style else "button_rows"
+            found |= dict.fromkeys(("button_order", unused), f"{grid_only}it out.")
+        if self.next_page is False and self.previous_page is False:
+            found["rollover"] = "next_page and previous_page are False. Leave it out."
+        return found
+
+    def pressed_box(self, rect: Rect) -> Box:
+        box = super().pressed_box(rect)
+        return box if self.object_type == ScreenListType.POPUP else box.inset(*(_EDGE,) * 4)
+
+    def _shape(self) -> tuple[int, int]:
+        """Return the number of columns and of rows that C-more has room for."""
+        columns, lines = self.button_columns or 5, self.button_rows or 5
+        if self.object_style == ScreenListStyle.COLUMN:
+            return 1, lines
+        return columns, lines if self.object_style == ScreenListStyle.GRID else 1
+
+    def _count_paths(self) -> str:
+        if self.object_style == ScreenListStyle.GRID:
+            return "button_columns or button_rows"
+        return "button_rows" if self.object_style else "button_columns"
+
+    def _button_text(self, number: int) -> str:
+        """Return what the preview shows for the screen *number*, whose name it does not know."""
+        if self.button_text == ScreenListText.SCREEN_NAME:
+            return f"Screen {number}"
+        if self.button_text == ScreenListText.SCREEN_NUMBER_AND_NAME:
+            return f"{number} - Screen {number}"
+        return str(number)
+
+    def _lines(self) -> list[list[str]]:
+        """Return the texts of the buttons that the preview draws, line by line."""
+        columns, lines = self._shape()
+        texts = [self._button_text(n) for n in (self.screens or (1, 2, 3))[: columns * lines]]
+        texts += [""] * (columns * lines - len(texts))
+        if self.button_order == ButtonOrder.DOWN and self.object_style == ScreenListStyle.GRID:
+            found = [texts[line::lines] for line in range(lines)]
+        else:
+            found = [texts[n : n + columns] for n in range(0, len(texts), columns)]
+        before = [] if self.previous_page is False else ["<"]
+        after = [] if self.next_page is False else [">"]
+        if self.object_style in (None, ScreenListStyle.ROW):
+            return [[*before, *found[0], *after]]
+        return [*found, *filter(None, [[*before, *after]])]
+
+    def draw(self, canvas: Canvas, state: str) -> None:
+        frame, label = self.shown_frame(), self.shown_label()
+        if self.object_type == ScreenListType.POPUP:
+            text = self.content
+            face = Face(text_lines(text.text, text.font), text, text.alignment)
+            draw_control(canvas, self.rect, frame, label, face)
+            return
+        area = self.content
+        blank = Face(
+            text_lines("", None),
+            ValueStyle(back_color=area.back_color, back_effect=area.back_effect),
+        )
+        draw_control(canvas, self.rect, frame, label, blank)
+        box = self.pressed_box(self.rect)
+        lines = self._lines()
+        for line, texts in enumerate(lines):
+            top, bottom = (box.y + box.height * n // len(lines) for n in (line, line + 1))
+            for column, text in enumerate(texts):
+                left, right = (box.x + box.width * n // len(texts) for n in (column, column + 1))
+                if not text or right <= left or bottom <= top:
+                    continue
+                rect = Rect(left, top, right - left, bottom - top)
+                face = Face(text_lines(text, self.on.font), self.off, self.on.alignment)
+                draw_control(canvas, rect, frame, None, face)
+
+
+def _screen_numbers(call: Call, value: object) -> tuple[int, ...] | None:
+    """Return the numbers of ``to=``, or report what is wrong with them."""
+    if isinstance(value, str) or not isinstance(value, Sequence) or not value:
+        call.wrong("to", value, "Pass the numbers of the screens, such as (1, 2, 3).")
+        return None
+    numbers = tuple(value)
+    for number in numbers:
+        if problem := Int(1, LAST_SCREEN).check(number):
+            call.wrong("to", value, f"One of its numbers is {number!r}. {problem}")
+            return None
+    if len(set(numbers)) < len(numbers):
+        call.wrong("to", value, "It has a number two times. Pass each screen one time.")
+        return None
+    return numbers
+
+
+def _count(settings: Mapping[str, object], path: str, default: int) -> int:
+    """Return the number of buttons in `settings`. `Call.place` reports a wrong one."""
+    value = settings.get(path)
+    return value if type(value) is int and 1 <= value <= _MOST else default
+
+
+def _without_counts(settings: Mapping[str, object]) -> tuple[dict[str, object], list[str]]:
+    """Return *settings* without the counts that have no meaning for the list, and the problems.
+
+    A count of None is the same as no count.
+    """
+    kept, problems = dict(settings), []
+    for path in ("button_columns", "button_rows"):
+        if path not in kept:
+            continue
+        if kept[path] is None:
+            del kept[path]
+        elif (
+            kept.get("object_style") != ScreenListStyle.GRID
+            and kept.get("object_type") != ScreenListType.POPUP
+        ):
+            del kept[path]
+            problems.append(
+                f"settings[{path!r}] is only for a grid. A row or a column has a button for each "
+                "screen of to=. For a grid, add 'object_style': ScreenListStyle.GRID to settings."
+            )
+    return kept, problems
+
+
+@adds(ScreenSelector, size=(None, 80), prefix="SS")
+def screen_list(*, to: Sequence[int], **common: Unpack[Common]) -> None:
+    """Add a row with a button for each screen of *to*. A press shows that screen.
+
+    Each button shows the name of its screen. The button of the screen that is open has the look of
+    the role ``current``. So you can put the same list on every screen. `write_ea9` refuses the
+    project if it does not have all these screens. If you import the screens into a project where C-more
+    gives them other numbers, C-more changes the list too.
+
+    Pass ``settings={"object_style": ScreenListStyle.COLUMN}`` for a column of buttons, or
+    ``ScreenListStyle.GRID`` for a grid with 4 columns. ``button_columns`` and ``button_rows`` in
+    `settings` change the grid. A row and a column have at most 16 buttons.
+
+    Pass ``settings={"object_type": ScreenListType.POPUP, "content.text": "Screens"}`` for one button
+    that opens the list. `write_ea9` refuses such a button without a text.
+    """
+    given = common.get("settings")
+    settings: dict[str, object] = {}
+    problems: list[str] = []
+    if isinstance(given, Mapping):
+        settings, problems = _without_counts(given)
+        common["settings"] = settings
+    call = Call("screen_list", None, common)
+    call.problems += problems
+    width: int | None = None
+    height, parts = 80, (1, 1)
+    numbers = _screen_numbers(call, to)
+    if numbers is not None:
+        style, count = settings.get("object_style"), len(numbers)
+        fields: dict[str, Any] = {"screens": numbers, "all_screens": False}
+        columns, lines = count, 1
+        if style == ScreenListStyle.GRID:
+            columns = _count(settings, "button_columns", min(count, _COLUMNS))
+            lines = _count(settings, "button_rows", -(-count // columns))
+            height = lines * _BUTTON[1] + 2 * _EDGE
+        elif style == ScreenListStyle.COLUMN:
+            columns, lines = 1, count
+            width, height = _BUTTON[0], lines * _BUTTON[1] + 2 * _EDGE
+        if settings.get("object_type") == ScreenListType.POPUP:
+            width, height = _POPUP  # The list opens over the screen, and C-more places it.
+        else:
+            # Every screen of the list has a button, so the buttons that turn the page do nothing.
+            fields |= {"next_page": False, "previous_page": False}
+            needed = -(-count // columns)
+            if max(columns, lines) > _MOST:
+                more = " Set button_columns to a larger number." if columns < _MOST else ""
+                if style != ScreenListStyle.GRID:
+                    more = " Set object_style to ScreenListStyle.GRID."
+                reason = f"A row or a column has at most {_MOST} buttons.{more}"
+                call.wrong("to", to, f"It has {count} screens. {reason}")
+            elif columns * lines < count:
+                reason = f"It has {count} screens, and the grid has {columns} x {lines} buttons."
+                more = (
+                    f"Set button_rows to {needed} or more."
+                    if needed <= _MOST
+                    else "Set button_columns to a larger number."
+                )
+                call.wrong("to", to, f"{reason} {more}")
+            else:
+                counts = {"button_columns": columns, "button_rows": lines}
+                if style == ScreenListStyle.GRID:
+                    counts = {path: n for path, n in counts.items() if path not in settings}
+                else:
+                    del counts[
+                        "button_columns" if style == ScreenListStyle.COLUMN else "button_rows"
+                    ]
+                fields |= counts
+                parts = (columns, lines)
+        call.set("to", to, fields)
+    if call.shows_label:
+        height += _LABEL
+    call.place("neutral", size=(width, height), parts=parts)
