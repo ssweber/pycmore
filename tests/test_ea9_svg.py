@@ -387,6 +387,9 @@ NO_LOOK = set(
 """.split()
 )
 
+# The settings that do not change the look of one type.
+NO_LOOK_OF_TYPE = {("NumericEntry", "OBJECTSTYLE"), ("StaticText", "EXTENSION")}
+
 
 def _every_setting() -> list[Any]:
     """Return each setting that the editor has for each type, except the name."""
@@ -403,7 +406,7 @@ def test_every_setting_of_the_editor_is_drawn_marked_or_proven(kind: str, key: i
     path = next((prop.path for prop in SCHEMA[kind] if prop.id == key), "")
     state = "on" if path.startswith("on.") else "off"
     root = draw(_twice(kind, key, path), state=state)
-    no_look = editor in NO_LOOK or (kind, editor) == ("NumericEntry", "OBJECTSTYLE")
+    no_look = editor in NO_LOOK or (kind, editor) in NO_LOOK_OF_TYPE
     if not no_look and not path:
         assert editor in title(groups(root)[0]) or editor in ("TRANSPARENT", "DISPLAYFRAME")
     # TRANSPARENT is drawn. DISPLAYFRAME has no mark here, because the object has a frame type.
@@ -418,7 +421,6 @@ def test_every_setting_of_the_editor_is_drawn_marked_or_proven(kind: str, key: i
         PushButton("X", RECT, object_style=ObjectStyle.STYLE_1),
         IndicatorLight("X", RECT, object_style=ObjectStyle.STYLE_2),
         NumericEntry("X", RECT, use_decimal_point_tag=True),
-        StaticText("X", RECT, advanced=True),
         StaticText("X", RECT, visibility=Visibility(enabled=True)),
         lamp(off=Caption(back_effect=16)),
         lamp(off=Caption(text_blink=True)),
@@ -432,6 +434,11 @@ def test_setting_that_may_change_the_look_is_marked(obj: Any):
     root = draw(obj)
     assert len(outlines(root)) == 1
     assert "Not shown: " in title(groups(root)[0])
+
+
+def test_the_option_that_a_condition_needs_is_not_marked():
+    # C-more drew two texts equally that differ only in this option.
+    assert not outlines(draw(StaticText("X", RECT, advanced=True)))
 
 
 def test_solid_fill_effect_is_not_marked():

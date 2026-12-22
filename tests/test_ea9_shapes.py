@@ -266,6 +266,13 @@ def test_a_shape_with_a_tag_or_a_condition_is_advanced(cls: Any) -> None:
     assert ADVANCED in properties(replace(plain, tag="tag1").fitted(CONTENTS))
 
 
+def test_a_text_with_a_condition_is_advanced() -> None:
+    plain = StaticText("X", Rect(0, 0, 9, 9))
+
+    assert not plain.fitted(CONTENTS).advanced
+    assert replace(plain, visibility=SHOWN).fitted(CONTENTS).advanced
+
+
 def test_a_line_without_a_tag_does_not_take_its_color_from_a_bit() -> None:
     plain = Line("X", Rect(0, 0, 9, 1), visibility=SHOWN)
 

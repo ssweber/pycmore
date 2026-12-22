@@ -284,7 +284,7 @@ C-more 9.03 showed these facts on 2026-12-22, when it converted probe projects.
 
 | Setting | Value |
 | --- | --- |
-| EXTENSION (0x11FA), "Advanced" | Without it, C-more takes no color from a tag and turns the visibility off |
+| EXTENSION (0x11FA), "Advanced" | Without it, C-more takes no color from a tag and turns the visibility off. A `StaticText` also needs it for its visibility |
 | FILL (0x36BA) of a `Rectangle` or a `Circle` | 0: no fill. Without the setting, C-more fills the shape, and with red if it has no color |
 | FILL of a `Line` | With EXTENSION, the line takes its color from the tag unless FILL is 0 |
 | ONFILLCOLOR, OFFFILLCOLOR (0x30D7, 0x30D8) | The colors for a tag that is on and off. Without EXTENSION, C-more uses the first one |

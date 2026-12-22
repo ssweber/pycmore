@@ -269,7 +269,7 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
 
     - a fill effect other than Solid, blinking or interlock
     - `visibility.enabled` without a tag, or with a part of the condition that no field can hold
-    - `justify`, DATATYPE, `advanced` or a decimal point that comes from a tag
+    - `justify`, DATATYPE or a decimal point that comes from a tag
     - `object_style` of a button or a lamp
     - a frame type that the preview does not draw, and the Simple or the 3D frame of a static
       text without a back color

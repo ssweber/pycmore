@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import KW_ONLY, dataclass, field, replace
-from typing import TYPE_CHECKING, Any, ClassVar, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 
 from .._calls import Call, Common, adds
 from .._draw import Face, text_lines
-from .._object import Caption, StyledObject, colored
+from .._object import Caption, ProjectContents, StyledObject, colored
 from .._schema import END, FLAG, FRAME_TYPE, NAME, VISIBILITY, Prop, content_rows, rows
 
 if TYPE_CHECKING:
@@ -32,12 +32,16 @@ class StaticText(StyledObject):
     )
     ROLES: ClassVar[tuple[str, ...]] = ("label", "title", "page")
     # `face` uses TRANSPARENT.
-    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({_TRANSPARENT})
+    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({_TRANSPARENT, "advanced"})
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"STATIC TEXT"})
 
     _: KW_ONLY
     content: Caption = field(default_factory=Caption)
     advanced: bool = False
+
+    def fitted(self, project: ProjectContents) -> Self:
+        # Without `advanced`, C-more turns the condition off when it converts the text.
+        return replace(self, advanced=True) if self.visibility.enabled else self
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         fonts = {"title": theme.title_font, "page": theme.note_font, "label": theme.label_font}

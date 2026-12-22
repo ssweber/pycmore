@@ -361,6 +361,12 @@ def _shapes() -> Screen:
         # A shape with a condition and no tag.
         theme.style(Rectangle("Shown", _cell(16, 60), visibility=WHEN), "panel"),
         theme.style(Line("Shown line", Rect(206, 350, 186, 1), visibility=WHEN), "fault"),
+        theme.style(
+            StaticText(
+                "Shown text", Rect(206, 440, 186, 30), content=Caption(text="Low"), visibility=WHEN
+            ),
+            "label",
+        ),
     ]
     return Screen(21, "Shapes", tuple(objects))
 
