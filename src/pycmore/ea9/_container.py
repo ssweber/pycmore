@@ -1,4 +1,7 @@
-"""Split an `.eap9` file into its parts and join the parts again.
+"""Split an `.eap9` or `.mgp` file into its parts and join the parts again.
+
+`EA9` is the format of an `.eap9` file, and `MICRO` is that of an `.mgp` file of C-more Micro.
+They differ only in what `Format` lists.
 
 The file starts with a header. It has one pair of 32-bit offset and size for each section slot,
 then a 16-bit screen count and one pair for each screen. A section slot that is not used holds
@@ -16,11 +19,42 @@ cannot write such a file.
 from __future__ import annotations
 
 import struct
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 V6_52, V6_80 = 0x0634, 0x0650
 SLOTS = {V6_52: 11, V6_80: 16}
-"""The number of section slots in a file of each version."""
+"""The number of section slots in an `.eap9` file of each version."""
+
+
+@dataclass(frozen=True)
+class Format:
+    """What differs between the files of two editors.
+
+    `slots` is the number of section slots in a file of each version that pycmore reads. It
+    writes a version unless the version is in `signed`. A signed file ends with 64 more bytes,
+    and pycmore does not check its checksum.
+
+    `array_bit` is the bit of a property ID that marks an array. If `wide_index` is True, the
+    array of key 0x731 has 16-bit indexes. `prefix` starts the name of each object type but
+    `Group`.
+    """
+
+    suffix: str
+    slots: Mapping[int, int]
+    signed: tuple[int, ...]
+    array_bit: int
+    wide_index: bool
+    prefix: str
+
+    def versions(self, *, written: bool = False) -> str:
+        """Return the versions that pycmore reads, or those that it writes, as a text."""
+        names = [version_text(v) for v in self.slots if not (written and v in self.signed)]
+        return " and ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else names[0]
+
+
+EA9 = Format(".eap9", SLOTS, (V6_80,), 0x8000, True, "")
+MICRO = Format(".mgp", {0x041F: 9, 0x0428: 9, 0x0433: 9}, (), 0x0800, False, "Tx")
 
 _PREFIX = b"EA-"
 _PROJECT = b"EA-PRJ  "
@@ -33,10 +67,10 @@ _PAIR = 8
 
 @dataclass(frozen=True)
 class Container:
-    """The parts of an `.eap9` file.
+    """The parts of an `.eap9` or `.mgp` file.
 
-    A section is None if its slot is not used. In a container that `parse_container` read
-    from a 6.52 file, the two checksum bytes of the first section are zero.
+    A section is None if its slot is not used. If pycmore can write the version of the file,
+    `parse_container` sets the two checksum bytes of the first section to zero.
     """
 
     sections: tuple[bytes | None, ...]
@@ -90,11 +124,11 @@ def first_difference(a: bytes, b: bytes) -> int:
     return min(len(a), len(b))
 
 
-def parse_container(data: bytes) -> Container:
-    """Return the parts of the `.eap9` file in *data*.
+def parse_container(data: bytes, form: Format = EA9) -> Container:
+    """Return the parts of the file in *data*, which has the format *form*.
 
-    For a 6.52 file, check the checksum and set its two bytes in the first section to zero.
-    For a 6.80 file, check only that 64 bytes follow the last part, and drop them.
+    Check the checksum and set its two bytes in the first section to zero. For an `.eap9` file
+    of version 6.80, check only that 64 bytes follow the last part, and drop them.
 
     Raises:
         TypeError: *data* is not bytes.
@@ -108,15 +142,17 @@ def parse_container(data: bytes) -> Container:
     if first + _SUMMED > len(data) or data[first : first + len(_PROJECT)] != _PROJECT:
         raise ValueError(
             f"byte 0: the first section should start at byte {first}, and no section that "
-            "starts with 'EA-PRJ  ' is there. The file is cut off or is not an .eap9 file."
+            "starts with 'EA-PRJ  ' is there. The file is cut off or is not an "
+            f"{form.suffix} file."
         )
     version = struct.unpack_from("<H", data, first + _VERSION)[0]
-    if version not in SLOTS:
+    if version not in form.slots:
         raise ValueError(
             f"byte {first + _VERSION}: version {version_text(version)} saved the file. "
-            "pycmore reads 6.52 and 6.80."
+            f"pycmore reads {form.versions()}."
         )
-    slots = SLOTS[version]
+    slots = form.slots[version]
+    signed = version in form.signed
     count_at = _PAIR * slots
     if count_at + 2 > len(data):
         raise ValueError(f"byte {len(data)}: the file ends inside its header.")
@@ -157,15 +193,16 @@ def parse_container(data: bytes) -> Container:
         pos += size
 
     rest = len(data) - pos
-    if version == V6_80:
+    if signed:
         if rest != _SIGNATURE:
             raise ValueError(
-                f"byte {pos}: {rest} bytes follow the last part. A 6.80 file has {_SIGNATURE}."
+                f"byte {pos}: {rest} bytes follow the last part. A {version_text(version)} file "
+                f"has {_SIGNATURE}."
             )
     elif rest:
         raise ValueError(f"byte {pos}: {rest} bytes follow the last part.")
 
-    if version == V6_52:
+    if not signed:
         at = header + _CHECKSUM
         stored = struct.unpack_from("<H", data, at)[0]
         computed = checksum(data[header + _SUMMED :])
@@ -180,7 +217,7 @@ def parse_container(data: bytes) -> Container:
 
     screens = tuple(part for part in parts[slots:] if part is not None)
     container = Container(tuple(parts[:slots]), screens)
-    if version == V6_52:
+    if not signed:
         written = _assemble(container)
         if written != data:
             raise ValueError(
@@ -190,41 +227,51 @@ def parse_container(data: bytes) -> Container:
     return container
 
 
-def format_container(container: Container) -> bytes:
-    """Return the 6.52 file that holds the parts of *container*, with its checksum.
+def format_container(container: Container, form: Format = EA9) -> bytes:
+    """Return the file that holds the parts of *container*, with its checksum.
+
+    The file has the format *form* and the version of the container.
 
     Raises:
-        ValueError: The container is not of version 6.52, does not have 11 section slots,
-            holds a part that a newer editor saved, or is too large for the header.
+        ValueError: pycmore does not write files of the container's version, the container does
+            not have the number of section slots of that version, it holds a part that a newer
+            editor or the editor of the other format saved, or it is too large for the header.
     """
     version = container.version
-    if version != V6_52:
+    name = version_text(version)
+    if version not in form.slots or version in form.signed:
         raise ValueError(
-            f"The first section is of version {version_text(version)}. pycmore writes only "
-            "6.52 files."
+            f"The first section is of version {name}. pycmore writes only "
+            f"{form.versions(written=True)} files."
         )
-    if len(container.sections) != SLOTS[V6_52]:
+    if len(container.sections) != form.slots[version]:
         raise ValueError(
-            f"A 6.52 file has {SLOTS[V6_52]} section slots, and the container has "
+            f"A {name} file has {form.slots[version]} section slots, and the container has "
             f"{len(container.sections)}."
         )
     # Sections count from 0, as in `container.sections`. Screens count from 1.
     named = [(f"Section {n}", part) for n, part in enumerate(container.sections)]
     named += [(f"Screen {n}", part) for n, part in enumerate(container.screens, 1)]
-    for name, part in named:
+    for part_name, part in named:
         if part is None or not part.startswith(_PREFIX) or len(part) < _VERSION + 2:
             continue
         saved = struct.unpack_from("<H", part, _VERSION)[0]
-        if saved > V6_52:
+        other = next((f for f in (EA9, MICRO) if f != form and saved in f.slots), None)
+        if other is not None:
             raise ValueError(
-                f"{name} was saved by version {version_text(saved)}. pycmore cannot put it into "
-                "a 6.52 file."
+                f"{part_name} is of version {version_text(saved)}, which is a part of an "
+                f"{other.suffix} file. pycmore cannot put it into an {form.suffix} file."
+            )
+        if saved > version:
+            raise ValueError(
+                f"{part_name} was saved by version {version_text(saved)}. pycmore cannot put it "
+                f"into a {name} file."
             )
     return _assemble(container)
 
 
 def _assemble(container: Container) -> bytes:
-    """Return the header and the parts of a 6.52 *container*, and set the checksum."""
+    """Return the header and the parts of *container*, and set the checksum."""
     slots, count = len(container.sections), len(container.screens)
     if count > 0xFFFF:
         raise ValueError(f"The container has {count} screens. A file holds at most 65535.")

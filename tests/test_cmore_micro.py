@@ -1,0 +1,478 @@
+"""Test what the runner does differently for EA1-PGM, the program of C-more Micro."""
+
+from __future__ import annotations
+
+import dataclasses
+import gzip
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
+
+import cmore_desktop as cd  # noqa: E402
+import cmore_runner as cr  # noqa: E402
+import micro_base  # noqa: E402
+import micro_folder  # noqa: E402
+import micro_state  # noqa: E402
+
+from pycmore.ea9._container import (  # noqa: E402
+    MICRO,
+    Container,
+    format_container,
+    parse_container,
+)
+
+from .test_cmore_desktop import FakeDesktop  # noqa: E402
+from .test_cmore_runner import FAST, FakeCmore  # noqa: E402
+
+VERSION = (4, 51, 0, 0)
+
+
+@pytest.fixture
+def desktop(tmp_path: Path) -> FakeDesktop:
+    fake = FakeDesktop(version=VERSION)
+    assert fake.launch(cd.MICRO.exe, tmp_path, cd.MICRO) == 4242
+    return fake
+
+
+@pytest.mark.parametrize("version", [(4, 50, 0, 0), (4, 35, 0, 0), (9, 3, 0, 111), None])
+def test_launch_refuses_another_version(
+    tmp_path: Path, version: tuple[int, int, int, int] | None
+) -> None:
+    fake = FakeDesktop(version=version)
+    with pytest.raises(cd.VersionError, match="only EA1-PGM 4.51"):
+        fake.launch(cd.MICRO.exe, tmp_path, cd.MICRO)
+    assert fake.started == []
+
+
+@pytest.mark.parametrize("command_id", sorted(cd.MICRO_COMMANDS))
+def test_command_sends_the_commands_of_the_list(desktop: FakeDesktop, command_id: int) -> None:
+    assert desktop.command(1, command_id) == cd.MICRO_COMMANDS[command_id]
+    assert desktop.commands == [(1, command_id)]
+
+
+@pytest.mark.parametrize("command_id", sorted(cd._MICRO_NEVER))
+def test_command_refuses_a_panel_command_and_names_it(
+    desktop: FakeDesktop, command_id: int
+) -> None:
+    with pytest.raises(cd.ForbiddenCommandError, match=cd._MICRO_NEVER[command_id]):
+        desktop.command(1, command_id)
+    assert desktop.commands == []
+
+
+@pytest.mark.parametrize("command_id", sorted(set(cd.ALLOWED_COMMANDS) - set(cd.MICRO_COMMANDS)))
+def test_command_refuses_the_other_commands_of_ea_pgm(
+    desktop: FakeDesktop, command_id: int
+) -> None:
+    with pytest.raises(cd.ForbiddenCommandError, match="only the commands in MICRO_COMMANDS"):
+        desktop.command(1, command_id)
+    assert desktop.commands == []
+
+
+def test_no_forbidden_command_is_allowed() -> None:
+    assert not set(cd._MICRO_NEVER) & set(cd.MICRO_COMMANDS)
+
+
+def test_a_session_waits_for_the_working_folder_of_ea1_pgm(tmp_path: Path) -> None:
+    fake = FakeDesktop(version=VERSION, folder="C-more micro")
+    with cd.cmore_session(
+        "tester", lock_path=tmp_path / "lock", editor=cd.MICRO, desktop_factory=lambda: fake
+    ):
+        assert fake.started == [cd.MICRO.exe]
+
+
+def test_the_runner_never_saves_changes_or_makes_a_copy() -> None:
+    prompts = cr.prompts_for(cd.MICRO)
+    assert [p.button for p in prompts["close"]] == ["&No"]
+    assert cr.MICRO_OLDER_VERSION in prompts["open"]
+    assert cr.MICRO_OLDER_VERSION.button == "&No"
+
+
+def test_each_program_refuses_the_projects_of_the_other(tmp_path: Path) -> None:
+    micro, cm5 = tmp_path / "a.mgp", tmp_path / "a.cmpv"
+    micro.write_bytes(b"")
+    cm5.write_bytes(b"")
+    with pytest.raises(cr.RunnerError, match="opens only .mgp projects"):
+        cr.open_project(cm5, tmp_path / "out", editor=cd.MICRO)
+    with pytest.raises(cr.RunnerError, match="is not a C-more project"):
+        cr.open_project(micro, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+TITLE = "C-more micro (Ver4.51.0.0)"
+
+
+class FakeMicro(FakeCmore):
+    """A model of the windows of EA1-PGM when it opens a project of an earlier version.
+
+    The titles, the classes and the ids are those that a live run found. The file dialogs have
+    the older layout of Windows. Their list of files has the id of the button.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.version = VERSION
+        self.folder = "C-more micro"
+
+    def set_main(self, title: str, enabled: bool = True) -> None:
+        super().set_main(title.replace(cr.MAIN_TITLE, "C-more micro"), enabled)
+
+    def show_start_dialog(self) -> None:
+        self.set_main("C-more micro", enabled=False)
+        self.show("Step 1", buttons={"Cancel": (2, lambda: self.set_main("C-more micro"))})
+
+    def _file_dialog(self, title: str, button: str, opened: Callable[[Path], None]) -> None:
+        dialog = self.show(
+            title, edit_id=1152, buttons={button: (1, lambda: opened(Path(self.edit_text(dialog))))}
+        )
+        self.kids[dialog].insert(0, self._control(dialog, "SysListView32", 1, "FolderView"))
+
+    def _open_dialog(self) -> None:
+        def opened(path: Path) -> None:
+            self.modified = True
+            self.show("", cls="Internet Explorer_Hidden")
+            self.show(
+                TITLE,
+                texts=(
+                    "This project has been saved with an earlier version of C-more micro "
+                    "software and \nneeds to be converted to the new project format.",
+                ),
+                buttons={
+                    "&Yes": (6, None),
+                    "&No": (7, lambda: self.set_main(f"{TITLE} - [{path.name} - #1 Main]")),
+                },
+            )
+
+        self._file_dialog("Open", "&Open", opened)
+
+    def _save_as_dialog(self) -> None:
+        def saved(path: Path) -> None:
+            path.write_bytes(self.saved)
+            self.modified = False
+            self.set_main(f"{TITLE} - [{path.name} - #1 Main]")
+
+        self._file_dialog("Save As", "&Save", saved)
+
+
+def _project(folder: str | None = None) -> bytes:
+    """Return the blank base, with *folder* as its stored folder if it is given."""
+    data = gzip.decompress(micro_base.BASE.read_bytes())
+    if folder is None:
+        return data
+    container = parse_container(data, MICRO)
+    first, *others = container.sections
+    assert first is not None
+    sections = (micro_folder.with_folder(first, folder), *others)
+    return format_container(Container(sections, container.screens), MICRO)
+
+
+@pytest.fixture
+def user(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Return a folder that stands for all folders of the user. It holds one backup."""
+    folder = tmp_path / "user"
+    folder.mkdir()
+    (folder / "own.bak").write_bytes(b"a backup")
+    monkeypatch.setattr(micro_state, "user_folders", lambda: [folder])
+    monkeypatch.setattr(micro_state, "REGISTRY_KEY", r"Software\pycmore test: no such key")
+    return folder
+
+
+def _open(tmp_path: Path, fake: FakeMicro, data: bytes | None = None) -> dict[str, Any]:
+    project = tmp_path / "source.mgp"
+    project.write_bytes(_project() if data is None else data)
+    return cr.open_project(
+        project,
+        tmp_path / "out",
+        save_as="saved.mgp",
+        settings=FAST,
+        lock_path=tmp_path / "cmore.lock",
+        editor=cd.MICRO,
+        desktop_factory=lambda: fake,
+    )
+
+
+def test_open_saves_a_copy_under_a_new_name(tmp_path: Path, user: Path) -> None:
+    fake = FakeMicro()
+    result = _open(tmp_path, fake)
+    assert result["status"] == "ok", result["error"]
+    assert [(a["prompt"], a["button"]) for a in result["answered"]] == [
+        ("Start a Project", "Cancel"),
+        ("Open dialog", "&Open"),
+        ("Older version", "&No"),
+        ("Save As dialog", "&Save"),
+    ]
+    assert result["changed_outside"] == {"files": [], "registry": []}
+    assert (tmp_path / "out" / "saved.mgp").read_bytes() == fake.saved
+    assert result["stored_folder"] == micro_folder.NEUTRAL
+    assert (tmp_path / "source.mgp").read_bytes() == _project()
+
+
+# ---------------------------------------------------------------- nothing of the user's changes
+
+
+def _after_save(fake: FakeMicro, action: Callable[[], object]) -> None:
+    """Run *action* when *fake* opens its Save As dialog."""
+    show = fake._save_as_dialog
+
+    def both() -> None:
+        action()
+        show()
+
+    fake._save_as_dialog = both
+
+
+def test_a_run_that_changes_a_file_of_the_user_fails_and_names_it(
+    tmp_path: Path, user: Path
+) -> None:
+    fake = FakeMicro()
+    _after_save(fake, lambda: (user / "own.bak").write_bytes(b"another backup"))
+    result = _open(tmp_path, fake)
+    assert result["status"] == "failed"
+    assert "own.bak" in result["error"]
+    assert [Path(name).name for name in result["changed_outside"]["files"]] == ["own.bak"]
+
+
+def test_a_run_that_changes_a_setting_fails_and_names_it(
+    tmp_path: Path, user: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    values = iter([{("Key", "Folder"): "1"}, {("Key", "Folder"): "2"}])
+    monkeypatch.setattr(micro_state, "_registry", lambda key: next(values))
+    result = _open(tmp_path, FakeMicro())
+    assert result["status"] == "failed"
+    assert r"Key\Folder" in result["error"]
+
+
+def test_a_run_that_fails_also_names_a_changed_file(tmp_path: Path, user: Path) -> None:
+    fake = FakeMicro()
+
+    def change() -> None:
+        (user / "own.bak").unlink()
+        fake.show("Something else")
+
+    _after_save(fake, change)
+    result = _open(tmp_path, fake)
+    assert result["status"] == "failed"
+    assert "Something else" in result["error"]
+    assert "own.bak" in result["error"]
+
+
+def test_the_command_ends_with_1_after_a_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cr, "open_project", lambda *_, **__: {"status": "failed"})
+    argv = ["open", "a.mgp", "--editor", "micro", "--out", str(tmp_path)]
+    assert cr.main(argv) == 1
+
+
+@pytest.mark.parametrize("children", [{77: "VersionInfo.exe"}, {}])
+def test_a_second_process_stops_the_run(
+    tmp_path: Path, user: Path, children: dict[int, str]
+) -> None:
+    fake = FakeMicro()
+
+    def start() -> None:
+        fake.children, fake.children_started = children, 1
+
+    _after_save(fake, start)
+    result = _open(tmp_path, fake)
+    assert result["status"] == "failed"
+    assert "ExtraProcessError" in result["error"]
+    assert ("VersionInfo.exe (pid 77)" in result["error"]) == bool(children)
+    assert not (tmp_path / "out" / "saved.mgp").exists()
+
+
+def test_a_process_after_the_last_poll_fails_the_session(tmp_path: Path) -> None:
+    fake = FakeDesktop(version=VERSION, folder="C-more micro")
+    with (
+        pytest.raises(cd.ExtraProcessError, match="VersionInfo.exe"),
+        cd.cmore_session(
+            "tester", lock_path=tmp_path / "lock", editor=cd.MICRO, desktop_factory=lambda: fake
+        ),
+    ):
+        fake.children = {77: "VersionInfo.exe"}
+    assert fake.shutdowns
+
+
+def test_a_listed_process_may_run_and_end(
+    desktop: FakeDesktop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cd, "MICRO_CHILDREN", frozenset({"versioninfo.exe"}))
+    desktop.children, desktop.children_started = {77: "VersionInfo.exe"}, 1
+    desktop.check_processes()
+    desktop.children = {}
+    desktop.check_processes()
+
+
+def test_the_other_programs_may_start_processes(tmp_path: Path) -> None:
+    fake = FakeDesktop()
+    fake.launch(cd.CM5.exe, tmp_path)
+    fake.children = {77: "msedgewebview2.exe"}
+    fake.check_processes()
+
+
+# ---------------------------------------------------------------- the stored folder
+
+
+@pytest.mark.parametrize(
+    "folder",
+    [
+        r"C:\Users\Somebody\Documents\\",
+        r"\\server\share\Project\\",
+        "C:\\Program Files (x86)\\AutomationDirect\\C-more micro\\..\\Other\\",
+        "C:\\Program Files (x86)\\AutomationDirect\\C-more micro 2\\",
+        "Project\\",
+        "",
+    ],
+)
+def test_a_project_with_another_folder_is_refused(tmp_path: Path, user: Path, folder: str) -> None:
+    fake = FakeMicro()
+    result = _open(tmp_path, fake, _project(folder))
+    assert result["status"] == "failed"
+    assert "FolderRefusedError" in result["error"]
+    assert not fake.started
+    assert not (tmp_path / "out" / "source.mgp").exists()
+
+
+def test_a_folder_in_out_is_accepted(tmp_path: Path) -> None:
+    folder = f"{tmp_path}\\Backup\\"
+    assert micro_folder.check_folder(_project(folder), tmp_path) == folder
+
+
+def test_the_session_checks_the_folder_too(tmp_path: Path) -> None:
+    fake = FakeMicro()
+    fake.launch(cd.MICRO.exe, tmp_path, cd.MICRO)
+    project = tmp_path / "a.mgp"
+    project.write_bytes(_project("D:\\"))
+    session = cr.Session(fake, 4242, tmp_path, FAST, False, cd.MICRO)
+    with pytest.raises(micro_folder.FolderRefusedError):
+        session.open(project)
+    assert fake.commands == []
+
+
+def test_the_copy_of_a_sample_gets_a_folder_of_the_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    samples = tmp_path / "samples"
+    samples.mkdir()
+    sample, copy = samples / "Sample.mgp", tmp_path / "copy.mgp"
+    sample.write_bytes(_project("\\\\server\\share\\"))
+    monkeypatch.setattr(micro_folder, "SAMPLES", samples)
+    assert micro_folder.copy_project(sample, copy, tmp_path / "out") == micro_folder.NEUTRAL
+    assert copy.read_bytes() == _project()
+    assert micro_folder.stored_folder(sample.read_bytes()) == "\\\\server\\share\\"
+
+
+def test_a_file_without_a_readable_folder_is_refused(tmp_path: Path) -> None:
+    for data in (b"", b"a project", _project()[:200]):
+        with pytest.raises(micro_folder.FolderRefusedError, match="cannot read the folder"):
+            micro_folder.check_folder(data, tmp_path)
+
+
+# ---------------------------------------------------------------- the redirection of files
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows redirects files.")
+def test_stop_redirection_changes_the_process() -> None:
+    process = subprocess.Popen(
+        [sys.executable, "-c", "input()"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL
+    )
+    try:
+        handle = int(process._handle)  # ty: ignore[missing-attribute]
+        # Windows leaves it off for Python, so the test turns it on first.
+        assert cd._redirects(handle, on=True)
+        cd._stop_redirection(handle)
+        assert not cd._redirects(handle)
+    finally:
+        process.kill()
+        process.communicate()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows redirects files.")
+def test_stop_redirection_raises_if_it_cannot() -> None:
+    with pytest.raises(cd.DesktopError, match="OpenProcessToken"):
+        cd._stop_redirection(0)
+
+
+@pytest.mark.parametrize(
+    ("editor", "stopped"), [(cd.MICRO, [5]), (cd.CM5, []), (cd.EA9, [])], ids=lambda e: str(e)[:20]
+)
+def test_only_ea1_pgm_loses_the_redirection(
+    monkeypatch: pytest.MonkeyPatch, editor: cd.Editor, stopped: list[int]
+) -> None:
+    handles: list[int] = []
+    monkeypatch.setattr(cd, "_stop_redirection", handles.append)
+    desktop = object.__new__(cd.Win32Desktop)
+    desktop.editor = editor
+    desktop._prepare_process(5)
+    assert handles == stopped
+    # A hook with another name in the base class would never run.
+    assert "_prepare_process" in vars(cd._hidden.Win32Desktop)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows has a hidden desktop.")
+def test_a_launch_stops_the_redirection_and_sees_a_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Start the command prompt as if it were EA1-PGM. It opens no window that a user sees."""
+    exe = Path(r"C:\Windows\System32\cmd.exe")
+    handles: list[int] = []
+    stop = cd._stop_redirection
+    monkeypatch.setattr(cd, "_stop_redirection", lambda h: (handles.append(h), stop(h)))
+    desktop = cd.Win32Desktop()
+    try:
+        version = desktop.file_version(exe)
+        assert version is not None
+        editor = dataclasses.replace(cd.MICRO, exe=exe, version=version[:2])
+        monkeypatch.setattr(cd, "MICRO", editor)
+        desktop.launch(exe, tmp_path, editor)
+        assert len(handles) == 1
+        desktop.check_processes()
+        child = subprocess.Popen(
+            [sys.executable, "-c", "input()"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL
+        )
+        try:
+            handle = int(child._handle)  # ty: ignore[missing-attribute]
+            assert desktop._api.kernel32.AssignProcessToJobObject(desktop._job, handle)
+            with pytest.raises(cd.ExtraProcessError, match=rf"\(pid {child.pid}\)"):
+                desktop.check_processes()
+        finally:
+            child.kill()
+            child.communicate()
+        # A process that has ended still counts.
+        desktop._children = frozenset()
+        with pytest.raises(cd.ExtraProcessError, match="that ended before"):
+            desktop.check_processes()
+    finally:
+        desktop.shutdown()
+
+
+# ---------------------------------------------------------------- the state of the user's files
+
+
+def test_changes_lists_new_changed_and_deleted_files(tmp_path: Path) -> None:
+    folder = tmp_path / "Project"
+    folder.mkdir()
+    for name in ("same.bak", "changed.bak", "deleted.bak"):
+        (folder / name).write_text("1")
+    before = micro_state.take([tmp_path], key=r"Software\pycmore test: no such key")
+    (folder / "changed.bak").write_text("22")
+    (folder / "deleted.bak").unlink()
+    (folder / "new").mkdir()
+    after = micro_state.take([tmp_path], key=r"Software\pycmore test: no such key")
+    names = ["changed.bak", "deleted.bak", "new"]
+    assert micro_state.changes(before, before) == {"files": [], "registry": []}
+    assert micro_state.changes(before, after) == {
+        "files": [str(folder / name) for name in names],
+        "registry": [],
+    }
+
+
+def test_changes_names_a_registry_value_and_not_its_text() -> None:
+    before = micro_state.State({}, {("K", "path"): "'C:/a'", ("K", "same"): "1"})
+    after = micro_state.State({}, {("K", "path"): "'C:/b'", ("K", "same"): "1"})
+    assert micro_state.changes(before, after) == {"files": [], "registry": [r"K\path"]}

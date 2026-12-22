@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -81,6 +82,12 @@ class FakeDesktop(cd.Desktop):
         self.select_ignored = False
         # The box or its parent did not answer the selection in time.
         self.select_unanswered = False
+        # The items of a list box, or None for a list that does not answer.
+        self.lists: dict[int, list[str] | None] = {}
+        self.listed: set[tuple[int, int]] = set()
+        # The processes that the program started and that still run, and how many it started.
+        self.children: dict[int, str] = {}
+        self.children_started = 0
 
     def _launch(self, exe: Path, temp: Path) -> int:
         self.started.append(exe)
@@ -151,6 +158,18 @@ class FakeDesktop(cd.Desktop):
             self.combos[hwnd] = (box[0], index)
         return not self.select_unanswered
 
+    def _child_processes(self) -> tuple[dict[int, str], int]:
+        return dict(self.children), max(self.children_started, len(self.children))
+
+    def _select_in_list(self, hwnd: int, index: int) -> bool:
+        self.selects.append((hwnd, index))
+        if not self.select_ignored:
+            self.listed.add((hwnd, index))
+        return not self.select_unanswered
+
+    def _list_selected(self, hwnd: int, index: int) -> bool:
+        return (hwnd, index) in self.listed
+
     def _combo_box(self, hwnd: int) -> tuple[list[str], int] | None:
         self.reads.append(("combo", hwnd))
         if hwnd in self.combos:
@@ -160,6 +179,9 @@ class FakeDesktop(cd.Desktop):
 
     def _list_box(self, hwnd: int) -> tuple[list[str], int] | None:
         self.reads.append(("list", hwnd))
+        if hwnd in self.lists:
+            items = self.lists[hwnd]
+            return None if items is None else (list(items), -1)
         return ["a"], -1
 
     def _list_view_count(self, hwnd: int) -> int | None:
@@ -242,6 +264,7 @@ def test_win32_desktop_keeps_the_rules_of_desktop() -> None:
         "command",
         "press",
         "select",
+        "select_in_list",
         "set_text",
         "combo_box",
         "list_box",
@@ -451,6 +474,53 @@ def test_select_refuses_a_window_of_another_process(owner: int | None) -> None:
     desktop = _combo_desktop(owners={5: owner})
     with pytest.raises(cd.SelectRefusedError, match="did not launch"):
         desktop.select(5, "CSV")
+    assert desktop.selects == []
+
+
+LIST = cd.Accessible(name="", role=cd.ROLE_LIST, state=0)
+
+
+def _list_desktop(owners: dict[int, int | None] | None = None) -> FakeDesktop:
+    desktop = FakeDesktop(classes={6: "ListBox"}, states={6: LIST}, owners=owners)
+    desktop.lists[6] = ["001 - A", "002 - B"]
+    return desktop
+
+
+def test_select_in_list_selects_the_item_once() -> None:
+    desktop = _list_desktop()
+    assert desktop.select_in_list(6, "002 - B")
+    assert desktop.select_in_list(6, "002 - B")
+    assert desktop.selects == [(6, 1)]
+
+
+@pytest.mark.parametrize("fault", ["select_ignored", "select_unanswered"])
+def test_select_in_list_reports_a_list_that_did_not_take_the_item(fault: str) -> None:
+    desktop = _list_desktop()
+    setattr(desktop, fault, True)
+    assert not desktop.select_in_list(6, "002 - B")
+
+
+@pytest.mark.parametrize(
+    ("change", "match"),
+    [
+        (lambda d: d.classes.update({6: "ComboBox"}), "not a list box"),
+        (lambda d: d.states.update({6: COMBO}), "MSAA role"),
+        (lambda d: d.states.pop(6), "cannot read"),
+        (
+            lambda d: d.states.update({6: dataclasses.replace(LIST, state=cd.STATE_UNAVAILABLE)}),
+            "unavailable",
+        ),
+        (lambda d: d.lists.update({6: None}), "did not answer"),
+        (lambda d: d.lists.update({6: ["001 - A"]}), "lists it 0 times"),
+        (lambda d: d.lists.update({6: ["002 - B", "002 - B"]}), "lists it 2 times"),
+        (lambda d: d.owners.update({6: 99}), "did not launch"),
+    ],
+)
+def test_select_in_list_refuses(change: Callable[[FakeDesktop], object], match: str) -> None:
+    desktop = _list_desktop()
+    change(desktop)
+    with pytest.raises(cd.SelectRefusedError, match=match):
+        desktop.select_in_list(6, "002 - B")
     assert desktop.selects == []
 
 

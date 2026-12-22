@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Generic, TypeVar
 
@@ -33,11 +33,12 @@ MAIN_TITLE = CM5.title
 
 # Live runs found windows of these two classes in EA-PGM's process in every step. The class
 # names are those of Windows' input indicator, not of EA-PGM, so pycmore ignores them.
-_IGNORED_CLASSES = {"UAC_InputIndicatorOverlayWnd", "UAC Input Indicator"}
+_IGNORED_CLASSES = frozenset({"UAC_InputIndicatorOverlayWnd", "UAC Input Indicator"})
 
 # The file name box of the Open and Save As dialogs: an ``Edit`` inside the combo box 1148.
-# The Open dialog gives the edit the id 1148, and the Save As dialog gives it 1001.
-_FILE_NAME_IDS = (1148, 1001)
+# The Open dialog gives the edit the id 1148, and the Save As dialog gives it 1001. The two dialogs
+# of EA1-PGM have the older layout of Windows, where a plain ``Edit`` has the id 1152.
+_FILE_NAME_IDS = (1148, 1001, 1152)
 
 
 class RunnerError(RuntimeError):
@@ -195,7 +196,7 @@ class Session(Generic[DesktopT, SettingsT]):
         It is the first dialog that is enabled, or else another dialog, or else the main frame.
         Return the path of the picture, or None if EA-PGM shows no window or did not draw it.
         """
-        windows = [w for w in self.desktop.windows(self.pid) if w.cls not in _IGNORED_CLASSES]
+        windows = self._shown()
         if not windows:
             return None
         window = min(windows, key=lambda w: (is_main(w, self.editor), not w.enabled))
@@ -229,7 +230,12 @@ class Session(Generic[DesktopT, SettingsT]):
     def _windows(self) -> list[Window]:
         if not self.desktop.alive(self.pid):
             raise RunnerError(f"EA-PGM (pid {self.pid}) has ended.")
-        return [w for w in self.desktop.windows(self.pid) if w.cls not in _IGNORED_CLASSES]
+        return self._shown()
+
+    def _shown(self) -> list[Window]:
+        """Return the windows of EA-PGM, without those that pycmore ignores."""
+        ignored = _IGNORED_CLASSES | self.editor.ignored_classes
+        return [w for w in self.desktop.windows(self.pid) if w.cls not in ignored]
 
     def _texts(self, hwnd: int) -> Callable[[], list[str]]:
         def read() -> list[str]:
@@ -443,7 +449,15 @@ class Session(Generic[DesktopT, SettingsT]):
             ),
             None,
         )
-        ok = next((c for c in controls if c.visible and c.id == 1 and c.enabled), None)
+        # The list of files in the older dialog has the id 1 too.
+        ok = next(
+            (
+                c
+                for c in controls
+                if c.visible and c.id == 1 and c.enabled and is_class(c.cls, "button")
+            ),
+            None,
+        )
         if edit is None or ok is None:
             raise self._fail(
                 UnexpectedWindowError,
@@ -465,9 +479,10 @@ class Session(Generic[DesktopT, SettingsT]):
 
     def start(self) -> None:
         """Wait for the main frame, and cancel "Start a Project" if EA-PGM shows it."""
+        start_dialog = replace(START_A_PROJECT, title=self.editor.start_dialog)
 
         def is_dialog(window: Window) -> bool:
-            return START_A_PROJECT.matches(window, lambda: [])
+            return start_dialog.matches(window, lambda: [])
 
         def is_ready(main: Window) -> bool:
             return main.enabled and main.title == self.editor.title
@@ -486,7 +501,7 @@ class Session(Generic[DesktopT, SettingsT]):
             steady=lambda window: 0.0 if is_dialog(window) else self.settings.no_dialog,
         )
         if is_dialog(found):
-            self.answer("startup", found, START_A_PROJECT)
+            self.answer("startup", found, start_dialog)
             self.settle("startup", STARTUP_PROMPTS, finished=is_ready)
         self._maybe_dump("startup_done")
 

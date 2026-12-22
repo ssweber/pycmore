@@ -5,24 +5,28 @@ extends its ``Desktop`` and ``Win32Desktop`` with what only the runner needs: mo
 combo boxes, lists, crash records, the C-more lock and the dumps.
 
 The runner drives EA-PGM only through ``Desktop``. EA-PGM is the program of C-more Programming
-Software. ``EDITORS`` lists the two versions that the runner accepts: C-more 9.03 for CM5
-projects, and C-more 6.80 for EA9 projects. Tests can then check the runner's rules against a
-fake. The Win32 version (``Win32Desktop``) is thin: each method makes a few Win32 calls and
-decides nothing.
+Software. ``EDITORS`` lists the programs that the runner accepts: C-more 9.03 for CM5 projects,
+C-more 6.80 for EA9 projects, and EA1-PGM, the program of C-more Micro 4.51. Where this module
+says EA-PGM, it means all three. Tests can then check the runner's rules against a fake. The
+Win32 version (``Win32Desktop``) is thin: each method makes a few Win32 calls and decides
+nothing.
 
 ``Win32Desktop`` starts EA-PGM on a desktop of its own that no one sees. It never shows a
 window on the user's screen. ``Desktop`` checks these rules before ``Win32Desktop`` sends
 anything:
 
 - ``Desktop.launch`` refuses an EA-PGM whose file version is not that of its ``Editor``.
-- ``Desktop.command`` sends a ``WM_COMMAND`` only if its id is in ``ALLOWED_COMMANDS``.
+- ``Desktop.command`` sends a ``WM_COMMAND`` only if its id is in ``ALLOWED_COMMANDS``, or in
+  ``MICRO_COMMANDS`` for EA1-PGM. An id can mean another command there.
 - ``Desktop.press`` presses only a push button, split button, check box or radio button that
   MSAA reports as available and visible.
 - ``Desktop.select`` selects an item only in a combo box that MSAA reports as available and
   visible, and only an item that the box lists once. The WM_COMMAND that it sends to the
   box's parent holds a code from ``ALLOWED_NOTIFICATIONS``.
-- ``Desktop.command``, ``Desktop.press``, ``Desktop.select`` and ``Desktop.set_text`` refuse a
-  window of a process that the desktop did not launch.
+- ``Desktop.select_in_list`` keeps the same rules for a list box. Its only notification is
+  LBN_SELCHANGE.
+- ``Desktop.command``, ``Desktop.press``, ``Desktop.select``, ``Desktop.select_in_list`` and
+  ``Desktop.set_text`` refuse a window of a process that the desktop did not launch.
 - ``Desktop.combo_box``, ``Desktop.list_box`` and ``Desktop.list_view_count`` send their
   messages only to a window of the matching class.
 
@@ -31,9 +35,17 @@ ends EA-PGM with its child processes and frees the lock. It does so also on an e
 
 A session may run while the user has C-more open. Sam ruled so on 2026-12-18. The session's
 EA-PGM gets a temp folder of its own, so that its working folder is not next to the one that
-holds the user's open project. That folder is ``CMv9 (<hwnd>)`` for 9.03 and ``EA9 (<hwnd>)``
-for 6.80. ``cmore_session`` checks that the working folder appeared there before it yields. The
-runner ends only processes that it launched, and sends messages only to their windows.
+holds the user's open project. That folder is ``CMv9 (<hwnd>)`` for 9.03, ``EA9 (<hwnd>)``
+for 6.80 and ``C-more micro (<hwnd>)`` for EA1-PGM. ``cmore_session`` checks that the working
+folder appeared there before it yields. The runner ends only processes that it launched, and
+sends messages only to their windows.
+
+EA1-PGM has no manifest that names an execution level. So Windows redirects what it writes in
+its program folder to the user's ``VirtualStore`` folder, where the user's own EA1-PGM keeps
+backups of projects. ``Win32Desktop`` turns that redirection off for the EA1-PGM that it starts,
+before the process runs. Such a write then fails. Windows turns the redirection on again for a
+process that EA1-PGM starts. So ``Desktop.check_processes`` raises if there is one that
+``MICRO_CHILDREN`` does not list. It cannot undo what that process wrote before the check.
 
 This module sends no control-specific message to a control unless the caller asks for it. A
 live run in December 2026 crashed EA-PGM twice while a script sent combo box and list box
@@ -128,7 +140,20 @@ EA9 = Editor(
     "EA9",
     ".eap9",
 )
-EDITORS = {"cm5": CM5, "ea9": EA9}
+MICRO = Editor(
+    "EA1-PGM 4.51",
+    Path(r"C:\Program Files (x86)\AutomationDirect\C-more micro\EA1-PGM.exe"),
+    (4, 51),
+    "C-more micro",
+    "C-more micro (Ver4.51.0.0)",
+    "C-more micro",
+    ".mgp",
+    "Step 1",
+    # A window of Internet Explorer with no size, which it has while a project is open.
+    frozenset({"Internet Explorer_Hidden"}),
+)
+EDITORS = {"cm5": CM5, "ea9": EA9, "micro": MICRO}
+_PROGRAMS = {editor.exe.name.casefold() for editor in EDITORS.values()}
 
 # EA-PGM's command ids. Except for Import Project Data and the two Language Edit ids, each is
 # in EA-PGM.exe's string table, with the same id in 9.03 and in 6.80. No run has sent those
@@ -165,6 +190,16 @@ ALLOWED_COMMANDS = {
     LANGUAGE_EXPORT: "Language Edit Export",
 }
 
+# The commands for EA1-PGM. The ids are in the File menu of EA1-PGM.exe 4.51. Other ids of
+# ALLOWED_COMMANDS mean something else there: 40397 is its Tag Name Database, and 40396 is its Tag
+# Cross Reference.
+MICRO_COMMANDS = {
+    OPEN_PROJECT: "Open Project",
+    CLOSE_PROJECT: "Close Project",
+    IMPORT_PROJECT_DATA: "Import Project Data",
+    SAVE_PROJECT_AS: "Save Project As",
+}
+
 # The notification codes that ``Desktop.select`` may send to a combo box's parent in a
 # WM_COMMAND. ``ALLOWED_COMMANDS`` lists the menu commands, and this table lists the
 # notifications. CBN_SELCHANGE is the code that a combo box sends when a user picks an item.
@@ -182,30 +217,57 @@ _NEVER = {
     40445: "Read From Panel",
     40520: "Change Panel IP/Name",
 }
+# The same for EA1-PGM. The names are from its menus.
+_MICRO_NEVER = {
+    SAVE_PROJECT: "Save Project",
+    40244: "Update Firmware",
+    40292: "Save Project As Protected",
+    40302: "Project Transfer",
+    40324: "Simulation",
+    40423: "Panel Information",
+    40444: "Read From Panel",
+    40449: "Change Panel IP/Name",
+}
 
-# ``Desktop.select`` selects items only in a control with this role.
+# The code that a list box sends to its parent when a user picks an item.
+LBN_SELCHANGE = 1
+
+# ``Desktop.select`` selects items only in a control with the first role, and
+# ``Desktop.select_in_list`` only in a control with the second one.
 ROLE_COMBOBOX = 46
+ROLE_LIST = 33
+
+
+# The processes that EA1-PGM may start, by the name of the program in lower case. Add one only
+# after a run has shown that EA1-PGM needs it. Windows redirects the writes of such a process.
+MICRO_CHILDREN: frozenset[str] = frozenset()
+
+
+class ExtraProcessError(DesktopError):
+    """Raised when EA1-PGM started a process that ``MICRO_CHILDREN`` does not list."""
 
 
 class SelectRefusedError(RuntimeError):
-    """Raised when ``Desktop.select`` refuses to select an item."""
+    """Raised when ``Desktop.select`` or ``Desktop.select_in_list`` refuses to select an item."""
 
 
 class LockHeldError(RuntimeError):
     """Raised when another run holds the C-more lock."""
 
 
-def check_command(command_id: int) -> str:
-    """Return the name of *command_id* if the runner may send it.
+def check_command(command_id: int, editor: Editor = CM5) -> str:
+    """Return the name of *command_id* if the runner may send it to *editor*.
 
     Raise ForbiddenCommandError if not.
     """
-    name = ALLOWED_COMMANDS.get(command_id)
+    micro = editor == MICRO
+    name = (MICRO_COMMANDS if micro else ALLOWED_COMMANDS).get(command_id)
     if name is None:
-        what = _NEVER.get(command_id, "a command with no name in the runner")
+        never = _MICRO_NEVER if micro else _NEVER
+        what = never.get(command_id, "a command with no name in the runner")
         raise ForbiddenCommandError(
             f"The runner refused to send WM_COMMAND {command_id} ({what}). "
-            "It sends only the commands in ALLOWED_COMMANDS."
+            f"It sends only the commands in {'MICRO' if micro else 'ALLOWED'}_COMMANDS."
         )
     return name
 
@@ -315,13 +377,42 @@ class Desktop(_hidden.Desktop):
     """What the runner may do on the desktop."""
 
     allowed_commands = ALLOWED_COMMANDS
+    #: The program that ``launch`` started, or CM5 before ``launch``.
+    editor: Editor = CM5
+    _children: frozenset[int] = frozenset()
+
+    def launch(self, exe: Path, temp: Path, editor: Editor = CM5) -> int:
+        """Start *exe* as the base class does, and accept only the commands of *editor*."""
+        self.editor = editor
+        self.allowed_commands = MICRO_COMMANDS if editor == MICRO else ALLOWED_COMMANDS
+        return super().launch(exe, temp, editor)
+
+    def check_processes(self) -> None:
+        """Raise ExtraProcessError if EA1-PGM started a process that ``MICRO_CHILDREN`` does not
+        list, also if that process has ended. For the other programs, do nothing."""
+        if self.editor != MICRO:
+            return
+        running, started = self._child_processes()
+        self._children = self._children.union(running)
+        found = [
+            f"{name} (pid {pid})"
+            for pid, name in sorted(running.items())
+            if name.casefold() not in MICRO_CHILDREN
+        ]
+        if not found and started > len(self._children):
+            found = ["a process that ended before the runner could read its name"]
+        if found:
+            raise ExtraProcessError(
+                f"EA1-PGM started {', '.join(found)}. Windows can redirect what such a process "
+                "writes to the user's VirtualStore folder, so the run stops."
+            )
 
     def command(self, hwnd: int, command_id: int) -> str:
         """Post WM_COMMAND *command_id* to *hwnd* and return the command's name.
 
         ``check_command`` comes first, because its message names the command that it refuses.
         """
-        check_command(command_id)
+        check_command(command_id, self.editor)
         return super().command(hwnd, command_id)
 
     def select(self, hwnd: int, text: str, notification: int = CBN_SELCHANGE) -> Selected:
@@ -348,38 +439,8 @@ class Desktop(_hidden.Desktop):
                 f"Refused to select {text!r} in {hwnd:#x}: the notification code "
                 f"{notification} is not in ALLOWED_NOTIFICATIONS."
             )
-        self._check_owner(hwnd, SelectRefusedError, "select an item in")
-        if not is_class(self.class_name(hwnd), "combobox"):
-            raise SelectRefusedError(
-                f"Refused to select {text!r} in {hwnd:#x}: its class is "
-                f"{self.class_name(hwnd)!r}, not a combo box."
-            )
-        state = self.accessible(hwnd)
-        if state is None:
-            raise SelectRefusedError(
-                f"Refused to select {text!r} in {hwnd:#x}: MSAA cannot read it."
-            )
-        if state.unavailable or state.invisible:
-            why = "unavailable" if state.unavailable else "invisible"
-            raise SelectRefusedError(
-                f"Refused to select {text!r} in {hwnd:#x}: MSAA reports it {why}."
-            )
-        if state.role != ROLE_COMBOBOX:
-            raise SelectRefusedError(
-                f"Refused to select {text!r} in {hwnd:#x}: its MSAA role is {state.role}, "
-                "not a combo box."
-            )
-        box = self._combo_box(hwnd)
-        if box is None:
-            raise SelectRefusedError(
-                f"Refused to select {text!r} in {hwnd:#x}: the box did not answer."
-            )
-        items, before = box
-        if items.count(text) != 1:
-            raise SelectRefusedError(
-                f"Refused to select {text!r} in {hwnd:#x}: the box lists it "
-                f"{items.count(text)} times. Its items are {items}."
-            )
+        self._check_box(hwnd, text, "combobox", ROLE_COMBOBOX, "combo box")
+        items, before = self._check_items(hwnd, text, self._combo_box(hwnd))
         index = items.index(text)
         answered = True
         if before != index:
@@ -387,6 +448,54 @@ class Desktop(_hidden.Desktop):
         box = self._combo_box(hwnd)
         after = None if box is None else (box[1], self.read_text(hwnd))
         return Selected(items=tuple(items), before=before, answered=answered, after=after)
+
+    def select_in_list(self, hwnd: int, text: str) -> bool:
+        """Select the item *text* in the list box *hwnd* and return whether the list shows it as
+        selected.
+
+        In a list that allows more than one selection, the other items keep their state.
+        ``Win32Desktop`` sends the message that selects the item, and then the parent of the
+        list the WM_COMMAND with LBN_SELCHANGE. If *text* is already selected, it sends nothing.
+        The checks before that are those of ``select``, for a list box.
+        """
+        self._check_box(hwnd, text, "listbox", ROLE_LIST, "list box")
+        items, _ = self._check_items(hwnd, text, self._list_box(hwnd))
+        index = items.index(text)
+        if self._list_selected(hwnd, index):
+            return True
+        return self._select_in_list(hwnd, index) and self._list_selected(hwnd, index)
+
+    def _check_box(self, hwnd: int, text: str, cls: str, role: int, what: str) -> None:
+        """Raise SelectRefusedError unless *hwnd* is a usable *what* of a launched process."""
+        self._check_owner(hwnd, SelectRefusedError, "select an item in")
+        refused = f"Refused to select {text!r} in {hwnd:#x}: "
+        if not is_class(self.class_name(hwnd), cls):
+            raise SelectRefusedError(
+                f"{refused}its class is {self.class_name(hwnd)!r}, not a {what}."
+            )
+        state = self.accessible(hwnd)
+        if state is None:
+            raise SelectRefusedError(f"{refused}MSAA cannot read it.")
+        if state.unavailable or state.invisible:
+            why = "unavailable" if state.unavailable else "invisible"
+            raise SelectRefusedError(f"{refused}MSAA reports it {why}.")
+        if state.role != role:
+            raise SelectRefusedError(f"{refused}its MSAA role is {state.role}, not a {what}.")
+
+    @staticmethod
+    def _check_items(
+        hwnd: int, text: str, box: tuple[list[str], int] | None
+    ) -> tuple[list[str], int]:
+        """Return *box*, or raise SelectRefusedError unless it lists *text* exactly once."""
+        refused = f"Refused to select {text!r} in {hwnd:#x}: "
+        if box is None:
+            raise SelectRefusedError(f"{refused}the box did not answer.")
+        items, _ = box
+        if items.count(text) != 1:
+            raise SelectRefusedError(
+                f"{refused}the box lists it {items.count(text)} times. Its items are {items}."
+            )
+        return box
 
     def combo_box(self, hwnd: int) -> tuple[list[str], int] | None:
         """Return a combo box's items (CB_GETLBTEXT) and its selected index (CB_GETCURSEL, -1
@@ -419,6 +528,20 @@ class Desktop(_hidden.Desktop):
         if not is_class(self.class_name(hwnd), "syslistview32"):
             return None
         return self._list_view_count(hwnd)
+
+    @abstractmethod
+    def _child_processes(self) -> tuple[dict[int, str], int]:
+        """Return the pid and the program name of each process that runs in the job besides the
+        launched ones, and how many such processes the job has had, with those that ended."""
+
+    @abstractmethod
+    def _select_in_list(self, hwnd: int, index: int) -> bool:
+        """Select item *index* in the list box *hwnd*, send its parent the WM_COMMAND with
+        LBN_SELCHANGE, and return whether both answered."""
+
+    @abstractmethod
+    def _list_selected(self, hwnd: int, index: int) -> bool:
+        """Return whether item *index* of the list box *hwnd* is selected (LB_GETSEL)."""
 
     @abstractmethod
     def _select(self, hwnd: int, index: int, notification: int) -> bool:
@@ -608,6 +731,7 @@ def cmore_session(
     session = _hidden.hidden_session(factory, exe=exe, editor=editor)
     with lock, closing(session), session as started:
         yield started
+        started[0].check_processes()
 
 
 def wait_window(
@@ -657,11 +781,17 @@ CB_GETCURSEL = 0x0147
 CB_GETLBTEXT = 0x0148
 CB_GETLBTEXTLEN = 0x0149
 CB_SETCURSEL = 0x014E
+LB_SETSEL = 0x0185
+LB_SETCURSEL = 0x0186
+LB_GETSEL = 0x0187
 LB_GETCURSEL = 0x0188
 LB_GETTEXT = 0x0189
 LB_GETTEXTLEN = 0x018A
 LB_GETCOUNT = 0x018B
+GWL_STYLE = -16
+LBS_MULTIPLESEL, LBS_EXTENDEDSEL = 0x0008, 0x0800
 LVM_GETITEMCOUNT = 0x1004
+JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION = 1
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 ERROR_ACCESS_DENIED = 5
 STILL_ACTIVE = 259
@@ -676,28 +806,153 @@ def is_error(result: int) -> bool:
     return result & 0xFFFFFFFF == 0xFFFFFFFF
 
 
+TOKEN_QUERY = 0x0008
+TOKEN_ADJUST_DEFAULT = 0x0080
+TOKEN_VIRTUALIZATION_ENABLED = 24
+
+
+def _redirects(process: int, on: bool | None = None) -> bool:
+    """Return whether Windows redirects what the process with the handle *process* writes in
+    program folders to the user's ``VirtualStore`` folder. If *on* is given, set that first.
+
+    Raise DesktopError if Windows does not answer. The caller checks that a change worked.
+    """
+    if sys.platform != "win32":
+        raise DesktopError("Only Windows redirects files.")
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    advapi32.OpenProcessToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi32.SetTokenInformation.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    ]
+    advapi32.GetTokenInformation.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(
+        process, TOKEN_QUERY | TOKEN_ADJUST_DEFAULT, ctypes.byref(token)
+    ):
+        raise DesktopError(f"OpenProcessToken failed: {ctypes.WinError(ctypes.get_last_error())}")
+    try:
+        value, length = wintypes.DWORD(bool(on)), wintypes.DWORD()
+        size = ctypes.sizeof(value)
+        if on is not None:
+            advapi32.SetTokenInformation(
+                token, TOKEN_VIRTUALIZATION_ENABLED, ctypes.byref(value), size
+            )
+        read = advapi32.GetTokenInformation(
+            token, TOKEN_VIRTUALIZATION_ENABLED, ctypes.byref(value), size, ctypes.byref(length)
+        )
+        if not read:
+            error = ctypes.WinError(ctypes.get_last_error())
+            raise DesktopError(f"GetTokenInformation failed: {error}")
+        return bool(value.value)
+    finally:
+        kernel32.CloseHandle(token)
+
+
+def _stop_redirection(process: int) -> None:
+    """Turn the redirection of ``_redirects`` off for the process with the handle *process*.
+
+    Raise DesktopError if it is still on.
+    """
+    if _redirects(process, on=False):
+        raise DesktopError("Windows still redirects the files of the process.")
+
+
+class _JobAccounting(ctypes.Structure):
+    """JOBOBJECT_BASIC_ACCOUNTING_INFORMATION."""
+
+    _fields_ = [
+        ("times", ctypes.c_int64 * 4),
+        ("TotalPageFaultCount", wintypes.DWORD),
+        ("TotalProcesses", wintypes.DWORD),
+        ("ActiveProcesses", wintypes.DWORD),
+        ("TotalTerminatedProcesses", wintypes.DWORD),
+    ]
+
+
 class Win32Desktop(_hidden.Win32Desktop, Desktop):
     """The real desktop, with the runner's commands, combo boxes, lists and crash records."""
 
+    def cmore_processes(self) -> list[int]:
+        names = self._process_names()
+        return [pid for pid, name in names.items() if name.casefold() in _PROGRAMS]
+
+    def _prepare_process(self, handle: int) -> None:
+        if self.editor == MICRO:
+            _stop_redirection(handle)
+
+    def _child_processes(self) -> tuple[dict[int, str], int]:
+        if self._job is None:
+            return {}, 0
+        pids = self._job_pids() - self._launched
+        info = _JobAccounting()
+        if not self._api.kernel32.QueryInformationJobObject(
+            self._job,
+            JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION,
+            ctypes.byref(info),
+            ctypes.sizeof(info),
+            None,
+        ):
+            raise self._api.error()
+        names = self._process_names() if pids else {}
+        found = {pid: names.get(pid, "a process without a name") for pid in pids}
+        return found, info.TotalProcesses - len(self._launched)
+
     @_on_desktop_thread
     def _select(self, hwnd: int, index: int, notification: int) -> bool:
-        u = self._api.user32
         selected = self._send(hwnd, CB_SETCURSEL, index)
         if selected is None or is_error(selected):
             return False
+        # WinForms runs a ComboBox's SelectedIndexChanged when its parent reflects this
+        # notification back to the box. CB_SETCURSEL alone sends no notification.
+        return self._notify(hwnd, notification)
+
+    def _notify(self, hwnd: int, notification: int) -> bool:
+        """Send the parent of *hwnd* its notification, and return whether the parent answered."""
+        u = self._api.user32
         parent = u.GetParent(hwnd)
         if not parent:
             return False
-        # WinForms runs a ComboBox's SelectedIndexChanged when its parent reflects this
-        # notification back to the box. CB_SETCURSEL alone sends no notification.
         wparam = (notification << 16) | (u.GetDlgCtrlID(hwnd) & 0xFFFF)
         return self._send(parent, WM_COMMAND, wparam, hwnd) is not None
+
+    @_on_desktop_thread
+    def _select_in_list(self, hwnd: int, index: int) -> bool:
+        style = self._api.user32.GetWindowLongW(hwnd, GWL_STYLE)
+        # A list with several selections refuses LB_SETCURSEL, and a list with one refuses
+        # LB_SETSEL.
+        if style & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL):
+            selected = self._send(hwnd, LB_SETSEL, 1, index)
+        else:
+            selected = self._send(hwnd, LB_SETCURSEL, index)
+        if selected is None or is_error(selected):
+            return False
+        return self._notify(hwnd, LBN_SELCHANGE)
+
+    @_on_desktop_thread
+    def _list_selected(self, hwnd: int, index: int) -> bool:
+        state = self._send(hwnd, LB_GETSEL, index)
+        return state is not None and not is_error(state) and state > 0
 
     def crashes(self, pid: int, since: datetime) -> list[Crash]:
         return [
             crash
             for crash in application_crashes(since)
-            if crash.pid == pid and crash.app == "EA-PGM.exe"
+            if crash.pid == pid and crash.app.casefold() in _PROGRAMS
         ]
 
     def _items(

@@ -62,6 +62,9 @@ class Editor:
     open_title: str  # The start of that title while a project is open.
     folder: str  # The start of the name of its working folder in %TEMP%.
     suffix: str  # The suffix of the projects that it saves.
+    start_dialog: str = "Start a Project"  # The start of the title of its first dialog.
+    # Classes of windows that it has and that no session has to answer.
+    ignored_classes: frozenset[str] = frozenset()
 
 
 CM5 = Editor(
@@ -1353,6 +1356,13 @@ class Win32Desktop(Desktop):
             api.kernel32.CloseHandle(process.hThread)
             api.kernel32.CloseHandle(process.hProcess)
             raise DesktopError(f"AssignProcessToJobObject failed: {error}")
+        try:
+            self._prepare_process(process.hProcess)
+        except BaseException:
+            api.kernel32.TerminateProcess(process.hProcess, 1)
+            api.kernel32.CloseHandle(process.hThread)
+            api.kernel32.CloseHandle(process.hProcess)
+            raise
         self._processes[process.dwProcessId] = process.hProcess
         self._launched.add(process.dwProcessId)
         # ``shutdown`` sets _closed before it ends the job. If it set _closed before this
@@ -1365,6 +1375,10 @@ class Win32Desktop(Desktop):
         api.kernel32.ResumeThread(process.hThread)
         api.kernel32.CloseHandle(process.hThread)
         return process.dwProcessId
+
+    def _prepare_process(self, handle: int) -> None:
+        """Do nothing. A subclass can change the process *handle* here, before its first
+        instruction runs. If this method raises, the process ends."""
 
     @_on_desktop_thread
     def _post_command(self, hwnd: int, command_id: int) -> None:
