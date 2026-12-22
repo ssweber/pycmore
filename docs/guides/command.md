@@ -24,6 +24,7 @@ The [quickstart](../getting-started/quickstart.md) does this once from start to 
 | `pycmore undo DIR` | Take the last push back out of the open project. See [Take a push back](#take-a-push-back). |
 | `pycmore add-nicknames CSV DIR` | Add the tags of a CLICK nickname CSV to the workspace `DIR`. See [CLICK nicknames](nicknames.md). |
 | `pycmore screenshot OUT.png` | Save the screen that C-more shows as a PNG file. See [Screen pictures](screenshots.md). |
+| `pycmore convert-screens FILE.eap9` | Make a `.cmpv` file for C-more from an `.eap9` file that pycmore wrote. See [Convert screens](#convert-screens). |
 
 `--dry-run` shows what `push`, `undo` or `add-nicknames` would do, and writes nothing. `--json` prints one JSON object, for a script or an AI agent. `pycmore push --help` lists the options of a command.
 
@@ -135,3 +136,25 @@ pycmore diff plant
 ```
 
 Look at `diff` before you push. The files hold old values, and a push would undo what somebody changed in C-more since then. `pycmore restore plant list` shows the older copies. [Backups of your edits](command-details.md#backups-of-your-edits) has the details.
+
+## Convert screens
+
+**This is early work.** The Python module that writes `.eap9` files, `pycmore.ea9`, is not public yet and can change. Nobody has run a converted project on a panel.
+
+`convert-screens` makes a `.cmpv` file from an `.eap9` file that pycmore wrote. You can import the `.cmpv` file into your project:
+
+```text
+> pycmore convert-screens station.eap9
+Converted station.eap9 with C-more 9.3.0.111.
+screens: 1, 2
+Wrote station.cmpv.
+To import the screens into your project:
+  1. Open your project in C-more 9.03.
+  2. Choose File > Import > Project Data.
+  3. Import station.cmpv with Tag Name Database ticked. Without the tick, C-more makes internal tags without an address instead.
+If your project has a tag with the same name but another address, C-more adds a second tag, such as Pump1_Cmd(1). The imported screens use the second one.
+If the number of a screen is taken, C-more gives the screen another free number. It also changes the buttons that go to that screen.
+The screens and tags that your project has already stay as they are.
+```
+
+The command starts a C-more of its own on a desktop that you cannot see, and ends it afterwards. You can keep working in the C-more that you have open. If `station.cmpv` exists already, add `--force` to replace it. [What `convert-screens` does](command-details.md#what-convert-screens-does) has the details.

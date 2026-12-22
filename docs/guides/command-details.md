@@ -7,15 +7,18 @@ Every option, rule and exit code of the `pycmore` command. [The pycmore command]
 | Option | Commands | What it does |
 |---|---|---|
 | `--force` | `pull` | Replace files that you edited and have not pushed. Without it, `pull` refuses. |
+| `--force` | `convert-screens` | Replace the `.cmpv` file if it exists. Without it, `convert-screens` refuses. |
+| `--exe PATH` | `convert-screens` | Use this `EA-PGM.exe` of C-more 9.03. You need it only if C-more is not in its usual folder. |
+| `--timeout SECONDS` | `convert-screens` | Set the longest that one step in C-more may take. The default is 120. |
 | `--dry-run` | `push`, `undo`, `add-nicknames` | Show the changes and write nothing. `push --dry-run` fails if a push would refuse now. |
 | `--backup-dir DIR` | `push`, `undo` | Put the backup in this folder, not in the workspace. |
 | `--device NAME` | `add-nicknames` | Name the CLICK device that the nicknames belong to. |
 | `--screen N`, `--all DIR`, `--full` | `screenshot` | Save screen `N`, every screen, or the canvas with the grey area. |
 | `--json` | every command | Print one JSON object instead of text. |
-| `--hwnd HWND`, `--pid PID` | every command | Pick one C-more when several are open. |
+| `--hwnd HWND`, `--pid PID` | every command that uses the open C-more | Pick one C-more when several are open. |
 | `--version` | none | Print the version of pycmore. |
 
-You can put `--json`, `--hwnd` and `--pid` before or after the command name. Run `pycmore --help`, or `pycmore push --help`, for the same list.
+You can put `--json`, `--hwnd` and `--pid` before or after the command name. `restore`, `add-nicknames` and `convert-screens` ignore `--hwnd` and `--pid`, because they do not use the C-more that you have open. Run `pycmore --help`, or `pycmore push --help`, for the same list.
 
 If more than one C-more shows its main window on your desktop and you give neither `--hwnd` nor `--pid`, pycmore stops and lists them. A C-more with no main window on your desktop does not count. In the Task Manager, the process of C-more is `EA-PGM.exe`.
 
@@ -208,14 +211,39 @@ It lists each record that it deletes with `-`, and each one that it changes back
 
 `undo --dry-run` checks and lists the same, and writes nothing. It does not open the Tag Name Database. So it can miss a use of a tag that C-more has not counted yet.
 
+## What `convert-screens` does
+
+`pycmore convert-screens EAP9 [OUT]` converts the file `EAP9` and writes the result to `OUT`. Without `OUT`, the result goes next to `EAP9`, with the ending `.cmpv`. The command needs C-more 9.03 on this computer.
+
+1. It checks both paths. `EAP9` must have the layout that pycmore writes, which is that of version 6.52 of the C-more EA9 editor.
+2. It starts a C-more of its own on a desktop that you cannot see.
+3. That C-more opens a copy of `EAP9`, converts it and saves it as a `.cmpv` file in a temp folder.
+4. pycmore ends that C-more. Then it checks that the saved file has every screen. It does not compare the tags, positions and texts.
+5. It writes `OUT`.
+
+If a step fails, `OUT` stays as it was. If C-more reports that it changed an object or left one out, the conversion fails too. If C-more showed a window that stopped the conversion, pycmore saves a picture of the window. The error message names the picture.
+
+You can have your own C-more open. pycmore reads only the titles of its windows. If one of them shows a project with the file name of `OUT`, `convert-screens` refuses, because a later save there could replace the converted file. It cannot tell the folders apart, so it refuses also if that project is in another folder.
+
+If you press Ctrl+C, pycmore ends its C-more first. That can take some seconds. If you end pycmore itself, for example in the Task Manager, Windows ends that C-more too. A folder `pycmore-ea-...` and a folder `pycmore-convert-...` can then stay in your temp folder. You can delete them.
+
+With `--json`, the command prints these fields:
+
+- `path`: the full path of the `.cmpv` file.
+- `screens`: the numbers of the screens.
+- `version`: the file version of the C-more that converted the file.
+- `seconds`: how long the conversion took.
+
+If the command fails, `picture` is the path of the picture, or `null`.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | The command did what it says. |
-| 1 | pycmore refused the input or the request, and wrote nothing to the project. |
+| 1 | pycmore refused the input or the request, and wrote nothing to the project. `convert-screens` also exits with 1 if C-more did not convert everything in the file or showed an error, or if pycmore could not write the `.cmpv` file. |
 | 2 | The command line is not valid. |
-| 3 | pycmore found no single C-more 9.03 with a project open, or C-more is busy. `undo` also exits with 3 if C-more could not count the uses of the tags, before it wrote anything. `push` and `undo` also exit with 3 if you stop them with Ctrl+C before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. |
+| 3 | pycmore found no single C-more 9.03 with a project open, or C-more is busy. `undo` also exits with 3 if C-more could not count the uses of the tags, before it wrote anything. `push` and `undo` also exit with 3 if you stop them with Ctrl+C before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a project with the file name of the result open, or if you stopped it with Ctrl+C. It also exits with 3 if its own C-more ended, took too long or showed a window that pycmore does not know, or if the conversion failed for another reason. |
 | 4 | `push` or `undo` wrote to the project, or cannot tell whether it did, and a step failed or you stopped it with Ctrl+C. |
 | 5 | pycmore could not read the database, or the database refused the write and rolled it back. pycmore wrote nothing to the project. |
 

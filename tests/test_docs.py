@@ -1,19 +1,21 @@
 """Tests that run what the README and the docs site show.
 
 A ```text block whose commands start with `> pycmore` is a transcript. The test runs each
-command against the fakes of EA-PGM and `EA_.mdb`, and compares the output with the block. A
-```csv block is a line that the page tells the reader to add to `tags.csv`, and a ```json block
-before a transcript is an event for `events.json`. The ```python blocks of a page run in order,
-in one namespace.
+command against the fakes of EA-PGM and `EA_.mdb`, and compares the output with the block.
+`convert-screens` runs against a fake of the C-more that pycmore starts. A ```csv block is a line
+that the page tells the reader to add to `tags.csv`, and a ```json block before a transcript is an
+event for `events.json`. The ```python blocks of a page run in order, in one namespace.
 """
 
 from __future__ import annotations
 
+import functools
 import io
 import json
 import re
 import shlex
 import shutil
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -22,10 +24,13 @@ import pytest
 
 from pycmore import read_events_xls, read_tags_csv
 from pycmore.cli import EXIT_OK, Env, main
+from pycmore.ea9.objects import Screen
+from pycmore.ea9.project import write_ea9
 from pycmore.live._cmore import StepTimes
 from pycmore.live._win32 import Capture
 
 from .live_fakes import FakeDatabase, FakeScreens, FakeSystem, _event, _message, _tag
+from .test_ea9_cmpv import Bench, FakeConverter, UserCmore, archive
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -112,6 +117,17 @@ def edit_for_command_page(workspace: Path) -> None:
         path.write_text(text.replace(old, new), encoding="utf-8")
 
 
+def converter(folder: Path) -> Callable[..., Any]:
+    """Return a stand-in for `convert_ea9`, with a C-more that saves the screens 1 and 2."""
+    folder.mkdir()
+    exe = folder / "EA-PGM.exe"
+    exe.write_bytes(b"")
+    fake = FakeConverter()
+    fake.saved = archive("Scr1.kescr", "Scr2.kescr")
+    bench = Bench(folder, folder, exe, folder, UserCmore(folder / "user"))
+    return functools.partial(bench.run, fake=fake)
+
+
 def write_nicknames(path: Path) -> None:
     import pyclickplc
 
@@ -123,7 +139,12 @@ def write_nicknames(path: Path) -> None:
     pyclickplc.write_csv(path, records)
 
 
-def run(argv: list[str], system: FakeSystem, db: FakeDatabase) -> str:
+def run(
+    argv: list[str],
+    system: FakeSystem,
+    db: FakeDatabase,
+    convert: Callable[..., Any] | None = None,
+) -> str:
     """Run the command, check that it exits with 0 and return its output."""
     out = io.StringIO()
     times: dict[str, Any] = {}
@@ -134,6 +155,7 @@ def run(argv: list[str], system: FakeSystem, db: FakeDatabase) -> str:
         database=db,
         out=out,
         now=lambda: datetime(2026, 12, 17, 9, 30, 0),
+        convert=convert,
         step_times=StepTimes(open_timeout=0.05, close_timeout=0.05, grace=0.02, poll=0.001),
         **times,
     )
@@ -154,7 +176,10 @@ def test_commands_print_what_the_page_shows(
     workspace = tmp_path / "plant"
     system = FakeSystem(tmp_path / "temp")
     db = plant(enabled=name != "docs/guides/command.md")
+    convert = None
     if name.endswith("command.md"):
+        write_ea9("station.eap9", [Screen(1, "Main"), Screen(2, "Pumps")], [])
+        convert = converter(tmp_path / "converter")
         run(["pull", "plant"], system, db)
         edit_for_command_page(workspace)
     if name.endswith("nicknames.md"):
@@ -174,7 +199,7 @@ def test_commands_print_what_the_page_shows(
             add_event(workspace / "events.json", event)
         elif language == "text" and text.startswith(PROMPT):
             for command, shown in transcript(text):
-                printed = run(shlex.split(command), system, db)
+                printed = run(shlex.split(command), system, db, convert)
                 # pycmore prints the paths of the system that runs it.
                 assert printed.replace("\\", "/").splitlines() == [
                     line.replace("\\", "/") for line in shown

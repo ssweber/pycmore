@@ -4,13 +4,17 @@ Run `pycmore --help` for the commands. Every command takes `--json`, which print
 object instead of text. The exit codes are:
 
 - 0: The command did what it says.
-- 1: pycmore refused the input or the request, and wrote nothing to the project.
+- 1: pycmore refused the input or the request, and wrote nothing to the project. For
+  `convert-screens`, also: C-more did not convert every object, or pycmore could not write the
+  `.cmpv` file.
 - 2: The command line is not valid.
 - 3: pycmore found no single C-more 9.03 with a project open, C-more is busy, or `screenshot`
   could not show a screen or could not put C-more back as it was. `screenshot` also exits with
   3 if you stop it with Ctrl+C. `undo` exits with 3 if C-more could not count the uses of the
   tags, before it wrote anything. `push` and `undo` exit with 3 if you stop them with Ctrl+C
-  before the write.
+  before the write. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a
+  project with the name of the `.cmpv` file open, if you stop it with Ctrl+C, or if the conversion
+  failed for another reason.
 - 4: pycmore wrote to the project, or cannot tell whether it did, and a step failed. The
   output says which step, and names the backup.
 - 5: pycmore could not read the database, or the database refused the write and rolled it
@@ -23,6 +27,7 @@ import argparse
 import contextlib
 import io
 import json
+import math
 import os
 import shutil
 import sys
@@ -35,6 +40,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
 if TYPE_CHECKING:
+    from .ea9.cmpv import Conversion
     from .live._cmore import Shot, StepTimes, Target
     from .live._edits import Backup
     from .live._jet import JetDatabase
@@ -56,6 +62,26 @@ ASK_TO_SAVE = (
     "C-more may not ask you to save this change when you close the project. To make it ask, open "
     "the Tag Name Database and close it with OK."
 )
+# The codes of ConversionError that end `convert-screens` with EXIT_REFUSED. The others end it
+# with EXIT_CMORE.
+CONVERT_REFUSED = {
+    "source",
+    "target",
+    "target_exists",
+    "target_not_written",
+    "objects_changed",
+    "panel",
+    "cmore_error",
+    "not_reported",
+    "screens_missing",
+}
+# The advice of `convert_ea9` that names a Python argument, as advice that names an option.
+CONVERT_ADVICE = {
+    "target_exists": "Use --force to replace it, or name another file.",
+    "no_cmore": "Install C-more 9.03, or name its EA-PGM.exe with --exe.",
+    "version": "Name the EA-PGM.exe of C-more 9.03 with --exe.",
+    "timeout": "Try again with a higher --timeout.",
+}
 UNDO_GUIDE = "https://pyrung.com/pycmore/limits/#undo-a-push"
 
 
@@ -88,6 +114,7 @@ class Env:
     now: Callable[[], datetime] = datetime.now
     step_times: StepTimes | None = None
     screen_times: ScreenTimes | None = None
+    convert: Callable[..., Conversion] | None = None
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
 
@@ -1287,7 +1314,158 @@ def cmd_add_nicknames(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any
     return data, lines
 
 
+def cmd_convert_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    # What `convert_ea9` is about to write, and the file at the target just before that.
+    ready: list[tuple[Conversion, tuple[int, ...] | None]] = []
+    try:
+        return _convert_screens(env, args, ready)
+    except KeyboardInterrupt as err:
+        target = _convert_target(args)
+        if ready:
+            result, before = ready[0]
+            if _file_id(target) not in (None, before):
+                # The Ctrl+C came after the last step, so the file is complete.
+                return _converted(args, target, result)
+        errors = _earlier_errors(err)
+        pictures = [str(p) for e in errors if (p := getattr(e, "picture", None))]
+        details: list[str] = list(getattr(err, "__notes__", ()))
+        for text in map(_conversion_text, errors):
+            # `hidden_session` can have put the same error into a note already.
+            if not any(text in detail for detail in details):
+                details.append(text)
+        raise Failure(
+            EXIT_CMORE,
+            "interrupted",
+            f"You stopped pycmore convert-screens with Ctrl+C. It did not write {target}. Run it "
+            "again to convert the file.",
+            details,
+            {"picture": pictures[0] if pictures else None},
+        ) from err
+
+
+def _convert_target(args: argparse.Namespace) -> Path:
+    """Return the path of the `.cmpv` file, as the user gave it."""
+    return Path(args.eap9).with_suffix(".cmpv") if args.out is None else Path(args.out)
+
+
+def _file_id(path: Path) -> tuple[int, ...] | None:
+    """Return numbers that change when another file replaces *path*, or None without a file."""
+    try:
+        found = path.stat()
+    except OSError:
+        return None
+    return found.st_dev, found.st_ino, found.st_mtime_ns, found.st_size
+
+
+def _earlier_errors(err: BaseException) -> list[RuntimeError]:
+    """Return the errors that pycmore was handling when *err* came. One of them can name the pid
+    of a C-more that still runs."""
+    errors = []
+    earlier = err.__context__
+    while earlier is not None:
+        if isinstance(earlier, RuntimeError):
+            errors.append(earlier)
+        earlier = earlier.__context__
+    return errors
+
+
+def _conversion_text(err: Exception) -> str:
+    """Return the text of *err* with the options of the command, not the arguments of
+    `convert_ea9`."""
+    from .ea9.cmpv import ConversionError
+
+    if isinstance(err, ConversionError) and err.code in CONVERT_ADVICE:
+        return err.message(CONVERT_ADVICE[err.code])
+    return str(err)
+
+
+def _convert_screens(
+    env: Env,
+    args: argparse.Namespace,
+    ready: list[tuple[Conversion, tuple[int, ...] | None]],
+) -> tuple[dict[str, Any], list[str]]:
+    """Run `convert-screens`. Put the result into *ready* just before the `.cmpv` is written."""
+    source = Path(args.eap9)
+    if source.suffix.lower() != ".eap9":
+        # The path of the result comes from this name. Without this check, a wrong first
+        # argument could name the user's own .cmpv file as the target.
+        raise Failure(
+            EXIT_REFUSED,
+            "source",
+            f"{args.eap9!r} is not the name of an .eap9 file. Pass the .eap9 file that "
+            "pycmore wrote.",
+            data={"picture": None},
+        )
+    target = _convert_target(args)
+    from .ea9.cmpv import ConversionError, convert_ea9
+
+    try:
+        result = (env.convert or convert_ea9)(
+            source,
+            target,
+            overwrite=args.force,
+            exe=args.exe,
+            timeout=args.timeout,
+            before_write=lambda result: ready.append((result, _file_id(target))),
+        )
+    except ConversionError as err:
+        raise Failure(
+            EXIT_REFUSED if err.code in CONVERT_REFUSED else EXIT_CMORE,
+            err.code,
+            _conversion_text(err),
+            data={"picture": str(err.picture) if err.picture else None},
+        ) from err
+    except Exception as err:
+        raise Failure(
+            EXIT_CMORE,
+            "failed",
+            f"The conversion failed ({type(err).__name__}: {err}). pycmore did not write "
+            f"{target}. Check the paths, then try again.",
+            getattr(err, "__notes__", ()),
+            {"picture": None},
+        ) from err
+    return _converted(args, target, result)
+
+
+def _converted(
+    args: argparse.Namespace, target: Path, result: Conversion
+) -> tuple[dict[str, Any], list[str]]:
+    """Return the output for a conversion that is done."""
+    data = {
+        "path": str(result.path),
+        "screens": list(result.screens),
+        "version": result.version,
+        "seconds": result.seconds,
+    }
+    return data, [
+        f"Converted {args.eap9} with C-more {result.version}.",
+        f"screens: {', '.join(map(str, result.screens))}",
+        f"Wrote {target}.",
+        "To import the screens into your project:",
+        "  1. Open your project in C-more 9.03.",
+        "  2. Choose File > Import > Project Data.",
+        f"  3. Import {target.name} with Tag Name Database ticked. Without the tick, C-more makes "
+        "internal tags without an address instead.",
+        "If your project has a tag with the same name but another address, C-more adds a second "
+        "tag, such as Pump1_Cmd(1). The imported screens use the second one.",
+        "If the number of a screen is taken, C-more gives the screen another free number. It also "
+        "changes the buttons that go to that screen.",
+        "The screens and tags that your project has already stay as they are.",
+    ]
+
+
 # ---------------------------------------------------------------------------- main
+
+
+def _seconds(text: str) -> float:
+    """Return the number of seconds in *text*, an argument of the command line."""
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = 0.0
+    if not 0 < seconds < math.inf:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of seconds above 0")
+    return seconds
 
 
 def _common_options(**kwargs: Any) -> argparse.ArgumentParser:
@@ -1380,6 +1558,28 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("dir")
     p.add_argument("--device", metavar="NAME", help="the CLICK device that the nicknames belong to")
     p.add_argument("--dry-run", action="store_true", help="show the changes and write nothing")
+    p = commands.add_parser(
+        "convert-screens",
+        parents=[common],
+        help="convert an .eap9 file to a .cmpv file, which C-more can import",
+    )
+    p.add_argument("eap9", metavar="EAP9", help="the .eap9 file that pycmore wrote")
+    p.add_argument(
+        "out", metavar="OUT", nargs="?", help="the .cmpv file to write (default: next to EAP9)"
+    )
+    p.add_argument("--force", action="store_true", help="replace the .cmpv file if it exists")
+    p.add_argument(
+        "--exe",
+        metavar="PATH",
+        help="the EA-PGM.exe of C-more 9.03, if it is not in its usual folder",
+    )
+    p.add_argument(
+        "--timeout",
+        type=_seconds,
+        default=120.0,
+        metavar="SECONDS",
+        help="the longest that one step in C-more may take (default: 120)",
+    )
     return parser
 
 
@@ -1394,6 +1594,7 @@ COMMANDS = {
     "push": cmd_push,
     "undo": cmd_undo,
     "add-nicknames": cmd_add_nicknames,
+    "convert-screens": cmd_convert_screens,
 }
 
 

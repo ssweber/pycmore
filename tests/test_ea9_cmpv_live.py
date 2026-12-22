@@ -1,4 +1,4 @@
-"""Live tests of `convert_ea9`: what it leaves alone, and what it leaves behind.
+"""Live tests of `convert_ea9` and `pycmore convert-screens`: what they leave alone and behind.
 
 Run them only while C-more is closed, with PYCMORE_LIVE=1. Each test takes less than a minute.
 tests/test_ea9_project_live.py checks what the converted project contains.
@@ -10,9 +10,14 @@ registry key of C-more.
 from __future__ import annotations
 
 import _thread
+import io
+import json
+import os
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -20,6 +25,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.cli import EXIT_CMORE, EXIT_OK, Env, main
 from pycmore.ea9 import cmpv
 from pycmore.ea9.cmpv import ConversionError, convert_ea9
 from pycmore.ea9.project import write_ea9
@@ -187,3 +193,78 @@ def test_a_project_for_another_panel_is_refused_with_a_picture(
         picture.unlink()
     assert target.read_bytes() == b"old"
     assert [p.name for p in tmp_path.iterdir()] == ["sample.cmpv"]
+
+
+# ---------------------------------------------------------------- the command
+
+
+def start_command(temp: Path, *argv: str | Path) -> subprocess.Popen[str]:
+    """Start `pycmore convert-screens` in a process of its own, with *temp* as its %TEMP%."""
+    temp.mkdir()
+    return subprocess.Popen(
+        [sys.executable, "-m", "pycmore.cli", "convert-screens", *map(str, argv)],
+        env=os.environ | {"TEMP": str(temp), "TMP": str(temp)},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+
+
+def test_the_command_converts_a_file(tmp_path: Path, lock: cd.CmoreLock, source: Path) -> None:
+    settings = read_settings()
+    process = start_command(tmp_path / "temp", source, "--json")
+    out, _ = process.communicate(timeout=300)
+    assert process.returncode == EXIT_OK, out
+    result = json.loads(out)
+    target = tmp_path / "station.cmpv"
+    assert result["path"] == str(target.resolve())
+    assert result["screens"] == [screen.number for screen in build_ea9_project()[0]]
+    assert result["version"].startswith("9.3.")
+    with zipfile.ZipFile(target) as archive:
+        names = archive.namelist()
+    assert {f"Scr{number}.kescr" for number in result["screens"]} <= set(names)
+    assert list((tmp_path / "temp").iterdir()) == []
+    assert read_settings() == settings
+
+
+def test_ctrl_c_ends_the_c_more_of_the_command(
+    tmp_path: Path, lock: cd.CmoreLock, source: Path
+) -> None:
+    target = tmp_path / "station.cmpv"
+    target.write_bytes(b"old")
+    timer = threading.Timer(8.0, _thread.interrupt_main)
+    out = io.StringIO()
+    timer.start()
+    try:
+        code = main(["convert-screens", str(source), "--force", "--json"], Env(out=out))
+    finally:
+        timer.cancel()
+    assert (code, json.loads(out.getvalue())["error"]["code"]) == (EXIT_CMORE, "interrupted")
+    assert _ea_pgm_pids() == set()
+    assert target.read_bytes() == b"old"
+
+
+def test_the_c_more_of_a_killed_command_ends(
+    tmp_path: Path, lock: cd.CmoreLock, source: Path
+) -> None:
+    target = tmp_path / "station.cmpv"
+    target.write_bytes(b"old")
+    temp = tmp_path / "temp"
+    process = start_command(temp, source, "--force")
+    try:
+        end = time.monotonic() + 60
+        # The working folder of C-more is there once C-more has started.
+        while not list(temp.glob("pycmore-ea-*/CMv9 (*)")):
+            assert process.poll() is None, process.communicate()[0]
+            assert time.monotonic() < end
+            time.sleep(0.1)
+        assert len(_ea_pgm_pids()) == 1
+    finally:
+        process.kill()
+        process.communicate(timeout=30)
+    end = time.monotonic() + 30
+    while (pids := _ea_pgm_pids()) and time.monotonic() < end:
+        time.sleep(0.2)
+    assert pids == set()
+    assert target.read_bytes() == b"old"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["station.cmpv", "station.eap9", "temp"]

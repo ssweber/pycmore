@@ -133,8 +133,13 @@ The runner may run while Sam has C-more open. It gives its EA-PGM a temp folder 
 was. The two EA-PGMs still share these things. No test checks what one of them does to the
 other through them.
 
-- The registry. Nobody has looked for the keys that EA-PGM uses. `HKCU\Software\AutomationDirect`
-  did not exist on Sam's machine on 2026-12-18.
+- The registry key `HKCU\Software\WinSystem\EA-PGM 9.3.0.111`, where C-more 9.03 keeps its
+  settings. Its subkey `Settings\Import/Export` holds the last folder of each import and export,
+  in the values `AlarmMessage Path`, `TagNameDB Path`, `MessageDB Path`, `LanguageEdit Path` and
+  `ProjectData Path`. After import runs of the runner, all five held folders of tests. So a
+  file dialog in the user's C-more may start in such a folder. Nobody has tested that.
+  `convert_ea9` imports and exports nothing. `tests/test_ea9_cmpv_live.py` checks that a
+  conversion changes no value under the key.
 - `%APPDATA%\AutomationDirect\C-moreCM5\Setting`.
 - `Documents\AutomationDirect`, where Save Project writes its backup. The runner never sends
   Save Project.
