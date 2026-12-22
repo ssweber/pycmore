@@ -32,7 +32,7 @@ from tests.test_ea9_cmpv import (
 )
 from tests.test_hidden import CtrlC
 
-PYTHON_NAMES = ("overwrite", "as exe", "convert_ea9", "timeout=")
+PYTHON_NAMES = ("overwrite", "as exe", "convert_ea9", "write_ea9", "timeout=")
 
 
 @pytest.fixture
@@ -85,6 +85,7 @@ def test_it_writes_the_result_next_to_the_source(
     assert "File > Import > Project Data" in out
     assert "Import station.cmpv with Tag Name Database ticked." in out
     assert "another free number" in out
+    assert "adds a second tag" in out
     assert Path("station.cmpv").read_bytes() == GOOD
     assert sorted(p.name for p in Path().iterdir()) == ["station.cmpv", "station.eap9"]
     assert bench.target.read_bytes() == OLD
@@ -152,7 +153,7 @@ def test_a_source_must_end_in_eap9(bench: Bench, name: str) -> None:
     source = bench.target.with_name(name) if name == "station.cmpv" else name
     code, result = refused(bench, source, "--force")
     assert (code, result["error"]["code"]) == (EXIT_REFUSED, "source")
-    assert "does not end in .eap9" in result["error"]["message"]
+    assert "is not the name of an .eap9 file" in result["error"]["message"]
     assert bench.started == []
 
 

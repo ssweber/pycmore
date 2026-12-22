@@ -256,7 +256,9 @@ def test_it_refuses_an_existing_target_without_overwrite(bench: Bench) -> None:
 @pytest.mark.parametrize(
     ("name", "why"),
     [
-        ("station.eap9", "does not end in .cmpv"),
+        ("station.eap9", "station.eap9 is not the name of a .cmpv file"),
+        ("station", "Pass a name such as station.cmpv"),
+        (".cmpv", "Pass a name such as station.cmpv"),
         ("missing/station.cmpv", "There is no folder"),
         ("folder.cmpv", "is a folder"),
         ("source", "is a folder"),
@@ -412,7 +414,7 @@ def test_it_refuses_a_source_that_write_ea9_did_not_write(
     bench.source.write_bytes(changed)
     error = bench.refused()
     assert (error.code, bench.started) == ("source", [])
-    assert "is not a file from write_ea9" in str(error)
+    assert "is not an .eap9 file that pycmore wrote" in str(error)
 
 
 def test_an_error_in_a_screen_names_the_screen(

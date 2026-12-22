@@ -13,8 +13,8 @@ object instead of text. The exit codes are:
   3 if you stop it with Ctrl+C. `undo` exits with 3 if C-more could not count the uses of the
   tags, before it wrote anything. `push` and `undo` exit with 3 if you stop them with Ctrl+C
   before the write. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a
-  project with the name of the `.cmpv` file open, if C-more did not finish, or if you stop it with
-  Ctrl+C.
+  project with the name of the `.cmpv` file open, if you stop it with Ctrl+C, or if the conversion
+  failed for another reason.
 - 4: pycmore wrote to the project, or cannot tell whether it did, and a step failed. The
   output says which step, and names the backup.
 - 5: pycmore could not read the database, or the database refused the write and rolled it
@@ -1392,7 +1392,8 @@ def _convert_screens(
         raise Failure(
             EXIT_REFUSED,
             "source",
-            f"{args.eap9!r} does not end in .eap9. Name the .eap9 file that pycmore wrote.",
+            f"{args.eap9!r} is not the name of an .eap9 file. Pass the .eap9 file that "
+            "pycmore wrote.",
             data={"picture": None},
         )
     target = _convert_target(args)
@@ -1443,10 +1444,12 @@ def _converted(
         "To import the screens into your project:",
         "  1. Open your project in C-more 9.03.",
         "  2. Choose File > Import > Project Data.",
-        f"  3. Import {target.name} with Tag Name Database ticked. Without the tick, C-more does "
-        "not import the tags of the objects.",
-        "If your project has a screen with the same number, C-more gives the imported screen "
-        "another free number. It also changes the buttons that go to the imported screen.",
+        f"  3. Import {target.name} with Tag Name Database ticked. Without the tick, C-more makes "
+        "internal tags without an address instead.",
+        "If your project has a tag with the same name but another address, C-more adds a second "
+        "tag, such as Pump1_Cmd(1). The imported screens use the second one.",
+        "If the number of a screen is taken, C-more gives the screen another free number. It also "
+        "changes the buttons that go to that screen.",
         "The screens and tags that your project has already stay as they are.",
     ]
 

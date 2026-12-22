@@ -15,7 +15,7 @@ Every option, rule and exit code of the `pycmore` command. [The pycmore command]
 | `--device NAME` | `add-nicknames` | Name the CLICK device that the nicknames belong to. |
 | `--screen N`, `--all DIR`, `--full` | `screenshot` | Save screen `N`, every screen, or the canvas with the grey area. |
 | `--json` | every command | Print one JSON object instead of text. |
-| `--hwnd HWND`, `--pid PID` | every command | Pick one C-more when several are open. |
+| `--hwnd HWND`, `--pid PID` | every command that uses the open C-more | Pick one C-more when several are open. |
 | `--version` | none | Print the version of pycmore. |
 
 You can put `--json`, `--hwnd` and `--pid` before or after the command name. `restore`, `add-nicknames` and `convert-screens` ignore `--hwnd` and `--pid`, because they do not use the C-more that you have open. Run `pycmore --help`, or `pycmore push --help`, for the same list.
@@ -243,7 +243,7 @@ If the command fails, `picture` is the path of the picture, or `null`.
 | 0 | The command did what it says. |
 | 1 | pycmore refused the input or the request, and wrote nothing to the project. `convert-screens` also exits with 1 if C-more did not convert everything in the file or showed an error, or if pycmore could not write the `.cmpv` file. |
 | 2 | The command line is not valid. |
-| 3 | pycmore found no single C-more 9.03 with a project open, or C-more is busy. `undo` also exits with 3 if C-more could not count the uses of the tags, before it wrote anything. `push` and `undo` also exit with 3 if you stop them with Ctrl+C before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a project with the file name of the result open, or if you stopped it with Ctrl+C. It also exits with 3 if its own C-more ended, took too long or showed a window that pycmore does not know. |
+| 3 | pycmore found no single C-more 9.03 with a project open, or C-more is busy. `undo` also exits with 3 if C-more could not count the uses of the tags, before it wrote anything. `push` and `undo` also exit with 3 if you stop them with Ctrl+C before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a project with the file name of the result open, or if you stopped it with Ctrl+C. It also exits with 3 if its own C-more ended, took too long or showed a window that pycmore does not know, or if the conversion failed for another reason. |
 | 4 | `push` or `undo` wrote to the project, or cannot tell whether it did, and a step failed or you stopped it with Ctrl+C. |
 | 5 | pycmore could not read the database, or the database refused the write and rolled it back. pycmore wrote nothing to the project. |
 

@@ -182,7 +182,7 @@ C-more refused every FTP action that pycmore's tests imported. `write_events_all
 
 ## Untested
 
-Nobody has run a project from `pycmore convert-screens` on a panel. These cases of the command have been tested only with a stand-in for C-more:
+Nobody has run a project from `pycmore convert-screens` on a panel. The screens are for a panel of 800 x 480 pixels, and nobody has imported them into a project for a panel of another size. These cases of the command have been tested only with a stand-in for C-more:
 
 - You turned off the "Start a Project" window that C-more shows when it starts.
 - C-more shows its "What's New" window.

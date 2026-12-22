@@ -60,7 +60,7 @@
 
 ## The pycmore command
 
-The `pycmore` command is a product that Sam runs, not a development tool. On 2026-12-17 Sam approved two things that the runner never does. The command writes into the working `EA_.mdb` of a project that he has open in C-more. It also presses OK in his Tag Name Database. An agent may run every command except `convert-screens`, `push` included, and the command asks for no confirmation. Sam has not said yet whether an agent may run `convert-screens` without asking, so ask first. The live tests may run it on test files. The runner's rules above still hold for `devtools/`.
+The `pycmore` command is a product that Sam runs, not a development tool. On 2026-12-17 Sam approved two things that the runner never does. The command writes into the working `EA_.mdb` of a project that he has open in C-more. It also presses OK in his Tag Name Database. An agent may run every command, `push` included, and the command asks for no confirmation. The exception is `convert-screens`. Sam has not said yet whether an agent may run it without asking, so ask first. The live tests may run it on test files. The runner's rules above still hold for `devtools/`.
 
 `push` keeps these rules:
 
@@ -101,7 +101,7 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 - They save a picture only if the canvas is in the window of the expected screen and has stopped changing.
 - They leave C-more with the same active screen and the same screens open, in the same order. They never set the foreground window, move the mouse or change the project.
 
-`convert-screens` turns an `.eap9` file that pycmore wrote into a `.cmpv` file. Sam approved that it starts its own C-more 9.03 on a hidden desktop to convert. It keeps these rules:
+`convert-screens` makes a `.cmpv` file from an `.eap9` file that pycmore wrote. Sam approved that it starts its own C-more 9.03 on a hidden desktop to convert. It keeps these rules:
 
 - It never touches the C-more that Sam has open. It reads only the titles of its windows. If a title has the file name of the `.cmpv` file, it refuses.
 - It ends only the C-more that it started, also after an error or Ctrl+C. If the command itself is killed, Windows ends that C-more.

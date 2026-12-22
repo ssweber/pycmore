@@ -1,4 +1,4 @@
-"""Live tests of `convert_ea9` and `pycmore convert-screens`: what it leaves alone, and what it leaves behind.
+"""Live tests of `convert_ea9` and `pycmore convert-screens`: what they leave alone and behind.
 
 Run them only while C-more is closed, with PYCMORE_LIVE=1. Each test takes less than a minute.
 tests/test_ea9_project_live.py checks what the converted project contains.

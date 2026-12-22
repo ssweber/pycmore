@@ -1,10 +1,10 @@
 """Tests that run what the README and the docs site show.
 
 A ```text block whose commands start with `> pycmore` is a transcript. The test runs each
-command against the fakes of EA-PGM and `EA_.mdb`, and compares the output with the block. `convert-screens` runs against a fake of the C-more that pycmore starts. A
-```csv block is a line that the page tells the reader to add to `tags.csv`, and a ```json block
-before a transcript is an event for `events.json`. The ```python blocks of a page run in order,
-in one namespace.
+command against the fakes of EA-PGM and `EA_.mdb`, and compares the output with the block.
+`convert-screens` runs against a fake of the C-more that pycmore starts. A ```csv block is a line
+that the page tells the reader to add to `tags.csv`, and a ```json block before a transcript is an
+event for `events.json`. The ```python blocks of a page run in order, in one namespace.
 """
 
 from __future__ import annotations

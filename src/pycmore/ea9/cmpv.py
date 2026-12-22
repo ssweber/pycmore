@@ -77,7 +77,7 @@ _REFUSED = (
 _LOOK = "To see what C-more reports, open the .eap9 file in C-more yourself."
 _ADVICE = {
     "objects_changed": _LOOK,
-    "panel": "Write the .eap9 file again with write_ea9.",
+    "panel": "Write the .eap9 file again with pycmore.",
     "cmore_error": _LOOK,
     "unknown_window": _LOOK,
     "timeout": "Try again with a longer timeout.",
@@ -366,7 +366,8 @@ def _read_source(source: Path) -> tuple[bytes, tuple[int, ...]]:
     except ValueError as error:
         raise ConversionError(
             "source",
-            f"{source} is not a file from write_ea9: {error} Write it again with write_ea9.",
+            f"{source} is not an .eap9 file that pycmore wrote: {error} Write it again with "
+            "pycmore.",
         ) from error
     return data, screens
 
@@ -389,7 +390,8 @@ def _check_target(target: Path, overwrite: bool) -> None:
         raise ConversionError("target", f"{target} is a folder. Pass the path of a file.")
     if target.suffix.lower() != ".cmpv":
         raise ConversionError(
-            "target", f"{target.name!r} does not end in .cmpv. C-more needs that ending."
+            "target",
+            f"{target} is not the name of a .cmpv file. Pass a name such as station.cmpv.",
         )
     if match := _NOT_IN_A_NAME.search(target.name):
         raise ConversionError(

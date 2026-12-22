@@ -6,7 +6,7 @@
 
 ### Added
 
-- `pycmore convert-screens` converts an `.eap9` file that pycmore wrote into a `.cmpv` file. You can import its screens and tags into your project with C-more 9.03. The Python module that writes `.eap9` files, `pycmore.ea9`, is not public yet and can change. [Guide](https://pyrung.com/pycmore/guides/command/#convert-screens)
+- `pycmore convert-screens` makes a `.cmpv` file from an `.eap9` file that pycmore wrote. You can import its screens and tags into your project with C-more 9.03. The Python module that writes `.eap9` files, `pycmore.ea9`, is not public yet and can change. [Guide](https://pyrung.com/pycmore/guides/command/#convert-screens)
 
 ### Fixed
 
