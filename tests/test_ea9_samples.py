@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 import struct
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -18,6 +19,7 @@ import pytest
 from pycmore.ea9._container import format_container, parse_container
 from pycmore.ea9._convert import screen_from_record, screen_to_record
 from pycmore.ea9._fonts import add_fonts
+from pycmore.ea9._images import add_pictures, drawn_size, format_images, parse_images
 from pycmore.ea9._records import ObjectRecord, format_project, parse_project
 
 SAMPLES = Path(r"C:\Program Files (x86)\AutomationDirect\C-more_EA9_V6\Project")
@@ -119,3 +121,83 @@ def test_the_totals_of_the_nine_samples(folder: Path) -> None:
     assert len(objects) == 342
     assert len({obj.type_name for obj in objects}) == 27
     assert len(ids) == 149
+
+
+# How many pictures each sample has, by the bits of a pixel. The other samples have none.
+PICTURES = {
+    "sample multi_source_recipe_address_book.eap9": {32: 1},
+    "sample_ A-D K-Sequence.eap9": {24: 4, 8: 1},
+    "sample_alarms_events.eap9": {24: 2, 8: 1},
+    "sample_box_conveyor.eap9": {24: 8, 8: 2},
+    "sample_language.eap9": {24: 1, 8: 4, 4: 2},
+    "sample_single_source_recipe.eap9": {24: 4},
+}
+_IMAGES = 3  # The section with the pictures.
+_BITS = 14  # The offset of the bits of a pixel in a picture.
+
+
+@pytest.mark.parametrize("name", sorted(HASHES))
+def test_the_pictures_rebuild(folder: Path, name: str) -> None:
+    data = parse_container(_sample(folder, name)).sections[_IMAGES]
+    assert data is not None
+    section = parse_images(data)
+    assert format_images(section) == data
+    bits = Counter(item.dib[_BITS] for item in section.pictures)
+    assert bits == PICTURES.get(name, {})
+
+
+@pytest.mark.parametrize("name", sorted(PICTURES))
+def test_pycmore_writes_a_24_bit_picture_as_the_editor_does(folder: Path, name: str) -> None:
+    data = parse_container(_sample(folder, name)).sections[_IMAGES]
+    assert data is not None
+    stored = parse_images(data).pictures
+    written, numbers = add_pictures(data, [item.picture() for item in stored])
+    for item in stored:
+        # A picture gets its own number again only if pycmore writes the same bytes for it.
+        assert (numbers[item.picture()] == item.number) == (item.dib[_BITS] == 24)
+    new = {item.number: item for item in parse_images(written).pictures}
+    for item in stored:
+        assert new[numbers[item.picture()]].picture() == item.picture()
+
+
+@pytest.mark.parametrize("name", sorted(HASHES))
+def test_each_object_refers_to_a_picture_of_its_project(folder: Path, name: str) -> None:
+    project = parse_project(_sample(folder, name))
+    data = project.sections[_IMAGES]
+    assert data is not None
+    named = {0xE194, 0x6192, 0x6193}  # BMPNAMEARRAY, ONBMPNAME and OFFBMPNAME.
+    used = set()
+    for screen in project.screens:
+        for obj in _flat(screen.objects):
+            for item in obj.properties:
+                if item.id in named:
+                    entries = item.value if isinstance(item.value, tuple) else ((0, item.value),)
+                    used |= {text for _, text in entries}
+    assert used == {item.name for item in parse_images(data).pictures}
+
+
+@pytest.mark.parametrize("name", sorted(PICTURES))
+def test_the_drawn_size_of_a_picture(folder: Path, name: str) -> None:
+    project = parse_project(_sample(folder, name))
+    data = project.sections[_IMAGES]
+    assert data is not None
+    pictures = {item.name: item.picture() for item in parse_images(data).pictures}
+    checked = 0
+    for screen in project.screens:
+        for obj in _flat(screen.objects):
+            if obj.type_name not in ("StaticBitmap", "AnimationBitmap"):
+                continue
+            values = {item.id: item.value for item in obj.properties}
+            left, top, right, bottom = obj.rect
+            shown = values[0xE194]
+            assert isinstance(shown, tuple)
+            size = drawn_size(
+                pictures[str(shown[0][1])],
+                right - left,
+                bottom - top,
+                stretch=values.get(0x92D5) == ((0, True),),
+                keep_ratio=values.get(0x92D4) == ((0, True),),
+            )
+            assert size == (values[0x3458], values[0x3459]), obj.name
+            checked += 1
+    assert checked
