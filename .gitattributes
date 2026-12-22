@@ -3,3 +3,5 @@ tests/fixtures/** -text
 spike/captures/** -text
 *.xls binary
 *.XLS binary
+# The base project of pycmore.ea9 is compressed.
+*.gz binary

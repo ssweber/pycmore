@@ -1,8 +1,7 @@
 # Write C-more screens through EA9 projects: architecture
 
-Draft, December 21, 2026. Sam chose this route. Layers 1 to 4 of [Five layers](#five-layers)
-are in the private package `pycmore.ea9`. Layer 5, the project layer, is not, and neither is
-the builder.
+Draft, December 21, 2026. Sam chose this route. The [five layers](#five-layers) are in the
+private package `pycmore.ea9`, and so is the [builder](#a-builder-on-top) in `build.py`.
 
 ## What pycmore will do
 
@@ -22,9 +21,10 @@ These results come from `spike/eap9/` and from C-more 9.03 on December 21, 2026.
 - `PPGLIB_Managed.dll` of the EA9 editor names all 149. It names about 1,000 properties.
 - `Manage_PropertyList.dll` defines most object types: the label, property ID, type and
   allowed values of each setting.
+- An object keeps the values of its flags after its property stream, as one bit for each flag.
+  This holds for all 342 objects. If a bit is 0, both editors read the flag as off.
 - C-more 9.03 accepted files from Python in which we moved, resized, renamed, retagged,
   reworded and added an object. We compared the objects again after a save and a reopen.
-
 - `pumps.py` writes a CLICK project for a 7 inch panel with three pump screens. Each screen has
   a button, a lamp and a numeric entry. C-more 9.03 converted all nine objects with no
   conversion warning. Their positions and tags match what Python wrote.
@@ -65,7 +65,7 @@ Frozen dataclasses describe the screens, as they do for tags and events. SVG is 
 | See the layout | Needs a preview | Any browser |
 | Survive an edit in Inkscape | Does not apply | Hidden data can be lost |
 
-`to_svg(screen)` can draw a preview for you, for a review or for an agent. A later function
+`to_svg(screen, size)` draws a preview for you, for a review or for an agent. A later function
 could read positions back from an edited SVG, matched by object name. It would read only
 rectangles. The options stay in Python.
 
@@ -89,39 +89,37 @@ def pump(n: int) -> Screen:
     )
     return Screen(n, f"Pump {n}", objects)
 
-# `section` is the first section of the base project, and `base` is one of its screens.
-screen = pump(1)
-section, fonts = add_fonts(section, screen_fonts(screen))
-record = screen_to_record(screen, tags=tags, fonts=fonts, template=base)
+# `tags` has a `pycmore.Tag` for each tag name that the screens use.
+write_ea9("pumps.eap9", [pump(n) for n in (1, 2, 3)], tags)
 ```
 
-Writing the project file and its tags is layer 5.
+`write_ea9` raises an error, and writes no file, if a screen uses a tag that `tags` does not have
+or if an object is not inside the 800 x 480 panel. It can write tags only on Windows.
 
 ## A builder on top
 
-Most people should not type rectangles. A builder module turns a layout into the dataclasses
+Most people should not type rectangles. `build.py` turns a layout into the dataclasses
 above. Its style follows [bootstack](https://github.com/israel-dryer/bootstack), a Python GUI
 library by the author of ttkbootstrap. Sam suggested it.
 
 ```python
-with Screen(1, "Pumps", size=PANEL_7IN, padding=16):
-    with Grid(columns=3, gap=16):
-        for p in pumps:
-            with Column(gap=16):
-                Text(p.name, font="heading")
-                Button("Run", tag=p.cmd, role="start")
-                Lamp("Running", tag=p.run, role="run")
-                NumericEntry("Speed", tag=p.speed, limits=(0, 1800))
+with panel(PANEL_7IN) as hmi:
+    for n in (1, 2, 3):
+        with screen(n, f"Pump {n}"):
+            with row():
+                button("Start", tag=f"Pump{n}_Start", role="start")
+                lamp("Status", tag=f"Pump{n}_Run", on="RUNNING", off="STOPPED")
+            numeric_entry("Speed, rpm", tag=f"Pump{n}_Speed", limits=(0, 1800))
+
+write_ea9("pumps.eap9", hmi.screens, tags)
 ```
 
 - Nested `with` blocks show the layout, as rungs do in pyrung.
-- `Row`, `Column` and `Grid` calculate each rectangle from `gap`, `padding` and the panel size.
+- `row`, `column` and `grid` calculate each rectangle from `gap`, `padding` and the panel size.
 - `role="fault"` names a meaning. A theme maps it to colors, fonts and a frame.
-- The builder returns the same `Screen` that `screen_from_record` returns. It never touches
-  the file.
+- `hmi.screens` has the same `Screen` objects that `screen_from_record` returns. The builder
+  never touches the file.
 - The builder has no signals or events. A panel's tags do that job.
-
-We build it after step 4, when the three dataclasses that it needs are proven.
 
 ## Generated bindings
 
@@ -176,12 +174,13 @@ error for a tag that they do not have. A color is its number in the palette.
 
 A project also holds panel settings, a network section and a Jet database. We will not build
 these from nothing. The writer copies a base project, then replaces the screens and adds the
-tags. The base must have the 6.52 layout, so a project that 6.80 saved cannot be the base.
-`pumps.py` starts from a sample in the installed editor and changes its panel and its PLC. The
-package needs a blank base of our own, which the EA9 editor 6.52 could save.
+tags. The base is `src/pycmore/ea9/base_t7cl.eap9.gz`, a blank project for a 7 inch panel and a
+CLICK. The EA9 editor 6.80 made the project, and `devtools/ea9_base.py` changes it to the 6.52
+layout. The base has bytes that we have not decoded, such as most of the panel and network
+settings. `write_ea9` copies them.
 
 The tag rows go into the Jet database. pycmore can already write Jet on Windows through
-`pycmore.live._jet`. Layers 1 to 4 stay pure Python.
+`pycmore.live._jet`. Layers 1 to 4 are pure Python.
 
 ## How we learn a property
 
@@ -224,11 +223,17 @@ Screen are the same in both editors' string tables. No run has sent those to the
 
 Step 4 tests the whole design with three object types before we widen it.
 
+The blank project of step 2 is the base in the package. The project with three objects is not
+made. For step 4, `tests/test_ea9_project_live.py` converts four screens in C-more 9.03. It
+compares the tags, the rectangles, the numbers and the flags. It does not compare the texts,
+because C-more's screen files do not hold them as plain text.
+
 ## Open questions
 
 - **Replacing a screen.** An import always adds screens. We do not know how to update a screen
   that an earlier import added, except to delete the old one in C-more.
-- **CLICK.** The conversion accepted C and DS tags. No one has tested the project on a panel.
+- **CLICK.** The conversion kept the address and data type of a tag from each bank that pycmore
+  writes. No one has tested a project on a panel.
 - **Conversion losses.** C-more turns EA9 types into CM5 types, such as `PushButton` into
   Button/Indicator. We need a table of the settings that change.
 - **Defaults.** The editor leaves out settings. We have not confirmed the default of each.

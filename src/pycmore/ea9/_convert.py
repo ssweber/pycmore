@@ -91,7 +91,6 @@ def _object_record(obj: _ScreenObject, maps: Maps) -> ObjectRecord:
         type_name,
         (rect.x, rect.y, rect.right, rect.bottom),
         (*written, *obj.extra),
-        obj.tail,
     )
 
 
@@ -130,7 +129,7 @@ def _object(record: ObjectRecord, names: tuple[dict, dict]) -> ScreenObject:
         )
     rect = _record_rect(record)
     assert rect is not None
-    obj = _CLASSES[type_name](rect=rect, tail=record.tail, extra=tuple(extra), **arguments)
+    obj = _CLASSES[type_name](rect=rect, extra=tuple(extra), **arguments)
     assert isinstance(obj, ScreenObject)  # Each class of _CLASSES is one.
     return obj
 

@@ -27,7 +27,7 @@ from ._workspace import TAGS_FILE, Base, Records
 if TYPE_CHECKING:
     from pyclickplc import AddressRecord
 
-_ADDRESS = re.compile(r"^([A-Z]+)([0-9]+)$")
+_ADDRESS = re.compile(r"([A-Z]+)([0-9]+)\Z")
 
 # CLICK exports a Text initial value without quotes, even when the value is a comma, a double
 # quote or a line break. The first alternative finds such a row by its header's columns. The

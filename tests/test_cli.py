@@ -39,7 +39,14 @@ from pycmore.live._cmore import (
     send_command,
 )
 from pycmore.live._jet import JetError, Param, Statement, Table
-from pycmore.live._project import Plan, PlanError, listed_fields, plan, project_from_tables
+from pycmore.live._project import (
+    Plan,
+    PlanError,
+    check_address,
+    listed_fields,
+    plan,
+    project_from_tables,
+)
 from pycmore.live._screenshot import crop, is_blank, png, screen_area
 from pycmore.live._win32 import STATE_UNAVAILABLE, Accessible, Capture, Window
 from pycmore.live._workspace import (
@@ -453,6 +460,10 @@ def test_plan_skips_unchanged_records_and_lists_what_it_does_not_delete() -> Non
         ([Tag("A", TagDataType.DISCRETE, "X17", "DEV001", 113)], [], "outside CLICK's X"),
         ([Tag("A", TagDataType.SIGNED_INT_16, "C1", "DEV001", 113)], [], "a C address holds"),
         ([Tag("A", TagDataType.DISCRETE, "C 1", "DEV001", 113)], [], "not a CLICK address"),
+        ([Tag("", TagDataType.DISCRETE)], [], "Tag '': its name is empty"),
+        ([Tag("A", TagDataType.DISCRETE, data_count=40000)], [], "Tag 'A': data_count is 40000"),
+        ([Tag("A", TagDataType.DISCRETE, array_start=-1)], [], "Tag 'A': array_start is -1"),
+        ([Tag("A", TagDataType.DISCRETE, array_end=40000)], [], "Tag 'A': array_end is 40000"),
         ([Tag("A", TagDataType.DISCRETE, "C1")], [], "an internal tag has no address"),
         ([Tag("SYS Run", TagDataType.DISCRETE)], [], "is a system tag"),
         ([Tag("Bit of word", TagDataType.DISCRETE)], [], "bit of a word"),
@@ -545,6 +556,22 @@ def test_plan_checks_only_the_records_that_the_push_changes() -> None:
     renamed = Event(7, "Renamed", p.events[7].trigger, p.events[7].actions)
     with pytest.raises(PlanError, match="unchecked"):
         plan(p, (), (), [renamed])
+
+
+def test_an_address_with_a_line_break_is_not_a_click_address() -> None:
+    tag = Tag("A", TagDataType.DISCRETE, "C1\n", "DEV001", 113)
+    assert check_address(tag) == ("the address 'C1\\n' is not a CLICK address such as C100 or DS5")
+
+
+def test_plan_names_every_tag_that_a_csv_cannot_hold() -> None:
+    tags = [Tag(name, TagDataType.DISCRETE) for name in ("a\nb", "Насос", "n" * 129)]
+    with pytest.raises(PlanError) as error:
+        plan(project(), tags)
+    assert [line.split(":")[0].split(" has")[0] for line in error.value.problems] == [
+        f"Tag {tag.tag_name!r}" for tag in tags
+    ]
+    # A push has no option with that name.
+    assert "check_limits" not in str(error.value)
 
 
 @pytest.mark.parametrize(
