@@ -169,22 +169,22 @@ def _check_value(word: int, value: object) -> None:
     kind = Kind(word >> 12 & 7)
     if kind is Kind.FLAG:
         if not isinstance(value, bool):
-            raise TypeError(f"{what} is {_cut(repr(value))}. Pass True or False.")
+            raise TypeError(f"{what} is {_cut(shown(value))}. Pass True or False.")
     elif kind in _INTEGERS:
         _check_range(what, value, 256 ** struct.calcsize(_INTEGERS[kind]) - 1)
     elif kind is Kind.DOUBLE:
         if not isinstance(value, float):
-            raise TypeError(f"{what} is {_cut(repr(value))}. Pass a float.")
+            raise TypeError(f"{what} is {_cut(shown(value))}. Pass a float.")
     else:
         if not isinstance(value, str):
-            raise TypeError(f"{what} is {_cut(repr(value))}. Pass a string.")
+            raise TypeError(f"{what} is {_cut(shown(value))}. Pass a string.")
         _encode_text(value)
 
 
 def _encode_text(text: str) -> bytes:
     """Return *text* with its size before it and a zero byte after it."""
     if not isinstance(text, str):
-        raise TypeError(f"Pass a string, not {_cut(repr(text))}.")
+        raise TypeError(f"Pass a string, not {_cut(shown(text))}.")
     if not text:
         return b"\0"
     raw = text.encode("utf-16-le", "surrogatepass")
@@ -331,7 +331,7 @@ def format_properties(properties: Sequence[Property]) -> bytes:
     out = bytearray()
     for item in properties:
         if not isinstance(item, Property):
-            raise TypeError(f"Expected a Property, got {_cut(repr(item))}.")
+            raise TypeError(f"Expected a Property, got {_cut(shown(item))}.")
         out += struct.pack("<H", item.id)
         if item.is_array:
             assert isinstance(item.value, tuple)
@@ -399,13 +399,15 @@ class ObjectRecord:
         owner = f"A {_cut(self.type_name)}"
         if not isinstance(self.rect, tuple) or len(self.rect) != 4:
             raise TypeError(
-                f"{owner} has the rect {_cut(repr(self.rect))}. Pass a tuple of four integers."
+                f"{owner} has the rect {_cut(shown(self.rect))}. Pass a tuple of four integers."
             )
         for edge in self.rect:
             if isinstance(edge, bool) or not isinstance(edge, int):
-                raise TypeError(f"{owner} has the edge {_cut(repr(edge))}. Pass an integer.")
+                raise TypeError(f"{owner} has the edge {_cut(shown(edge))}. Pass an integer.")
             if not -0x8000 <= edge <= 0x7FFF:
-                raise ValueError(f"{owner} has the edge {edge}. It must be -32768 to 32767.")
+                raise ValueError(
+                    f"{owner} has the edge {_cut(shown(edge))}. It must be -32768 to 32767."
+                )
         _check_items(owner, "properties", self.properties, Property)
         if len(_flags(self.properties)) > 8 * 0xFFFF:
             raise ValueError(f"{owner} has more flags than the file can hold.")
@@ -434,7 +436,7 @@ def _levels(obj: ObjectRecord) -> int:
 
 def _check_type_name(type_name: object) -> None:
     if not isinstance(type_name, str):
-        raise TypeError(f"The type of an object is {_cut(repr(type_name))}. Pass a string.")
+        raise TypeError(f"The type of an object is {_cut(shown(type_name))}. Pass a string.")
     if not (type_name.isascii() and type_name.isidentifier()):
         raise ValueError(f"{_cut(repr(type_name))} is not the name of an object type.")
     if type_name == "Grid":

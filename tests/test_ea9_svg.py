@@ -26,6 +26,7 @@ from pycmore.ea9._schema import (
     Justify,
     ObjectStyle,
 )
+from pycmore.ea9._values import character_problem
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -677,8 +678,9 @@ def test_texts_and_names_with_many_characters_give_well_formed_xml():
         text = "".join(map(chr, codes[start : start + 30])).replace("\t", "")
         # A record refuses two surrogates that would be read back as one character.
         text = text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
-        # A dataclass refuses half of a surrogate pair. A record can have one.
-        whole = "".join(c for c in text if not "\ud800" <= c <= "\udfff") or "x"
+        # A dataclass refuses half of a surrogate pair and most control characters. A record
+        # can have them.
+        whole = "".join(c for c in text if not character_problem(c)) or "x"
         objects.append(lamp(off=Caption(text=whole[:40]), description=whole))
         content = Caption(text=whole, font=Font(whole, 9))
         objects.append(StaticText(whole[:40], RECT, content=content))

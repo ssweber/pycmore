@@ -6,8 +6,8 @@
 
 ### Fixed
 
-- `pycmore push` now names every tag whose name or string length C-more would refuse. 0.1.0 named only the first of them. `push` now also refuses a tag with an empty name, and a `data_count` or an array number outside 0 to 32767. 0.1.0 did not check these.
-- `pycmore push` now refuses a color with a line break after it, such as `"#112233\n"`. 0.1.0 accepted it and read another color.
+- `pycmore push`, `diff` and `add-nicknames` now name every tag whose name or string length C-more would refuse. 0.1.0 named only the first of them. They now also refuse a tag with an empty name, and a `data_count` or an array number outside 0 to 32767. 0.1.0 did not check these.
+- `pycmore push`, `diff` and `add-nicknames` now refuse a color with a line break after it, such as `"#112233\n"`. 0.1.0 accepted it and read another color.
 
 ## 0.1.0 - 2026-12-18
 

@@ -23,6 +23,7 @@ from ._common import (
     check_int,
     check_length,
     check_str,
+    shown,
     to_enum,
     unique_records,
 )
@@ -174,7 +175,7 @@ def _check_limits(tag: Tag) -> None:
         count % 2 or not MIN_STRING_CHARS <= count <= MAX_STRING_CHARS
     ):
         raise ValueError(
-            f"{owner}: data_count is {count}. C-more accepts an even number of characters "
+            f"{owner}: data_count is {shown(count)}. C-more accepts an even number of characters "
             f"from {MIN_STRING_CHARS} to {MAX_STRING_CHARS} for an Ascii_String tag. " + OPT_OUT
         )
 

@@ -91,6 +91,7 @@ from __future__ import annotations
 
 import contextlib
 import inspect
+import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -119,6 +120,8 @@ _ALIGN = ("horizontal", "vertical")
 _ALIGN_DEFAULT = ("left", "center")
 # A size that everything fits in, for the checks of an item that has no usable position.
 _ROOMY = 1_000_000
+# The control characters other than a tab and a line break.
+_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 class LayoutError(ValueError):
@@ -303,8 +306,10 @@ def _rect(area: _Area) -> Rect:
 
 
 def _one_line(text: object) -> str:
-    # Half of a surrogate pair cannot be printed, so it is shown as an escape.
+    # Half of a surrogate pair and a control character cannot be printed, so each is shown as
+    # an escape.
     printable = str(text).encode("utf-8", "backslashreplace").decode("utf-8")
+    printable = _CONTROLS.sub(lambda found: f"\\x{ord(found[0]):02x}", printable)
     return "\\n".join(printable.splitlines())
 
 

@@ -333,7 +333,7 @@ def test_an_entry_can_have_11_digits(arguments):
             {"limits": (0, 10**400)},
             "These limits need more digits than an entry can have. The most is 11.",
         ),
-        ({"limits": (0, 10**5000)}, "limits is a number with too many digits to show."),
+        ({"limits": (0, 10**5000)}, "limits is <a number with over 4300 digits>."),
         ({"limits": (0, 1.5), "decimals": 11}, "With decimals=11, the entry needs 12 digits."),
     ],
 )
@@ -773,16 +773,19 @@ def test_one_error_lists_the_problems_of_arguments_and_of_the_layout():
         (lambda: any_button("a\ud800", tag="T"), "text is 'a\\ud800'. It has half"),
         (lambda: any_button("a", tag="T", on="\udc00"), "on is '\\udc00'. It has half"),
         (lambda: lamp("\ud800", tag="T"), "label is '\\ud800'. It has half"),
+        (lambda: any_button("a\0b", tag="T"), 'button "a\\x00b" (T) at '),
+        (lambda: any_button("a\0b", tag="T"), "text is 'a\\x00b'. It has a control character"),
+        (lambda: any_button("a", tag="T", on="\f"), "It has a control character (U+000C)."),
         (lambda: any_button("a", tag="\ud800"), "tag is '\\ud800'. It has half"),
         (lambda: any_button("a", tag="T", name="\ud800"), "name is '\\ud800'. It has"),
         (
             lambda: numeric_entry("a", tag="T", suffix="\ud800"),
             "suffix is '\\ud800'. It has half",
         ),
-        (lambda: any_button("a", tag="T", width=10**5000), "too many digits"),
-        (lambda: any_button("a", tag="T", height=-(10**5000)), "too many digits"),
-        (lambda: any_button("a", tag="T", at=(0, 0, 10**5000, 80)), "too many digits"),
-        (lambda: screen_button("a", to=10**5000), "to is a number with too many digits"),
+        (lambda: any_button("a", tag="T", width=10**5000), "with over 4300 digits"),
+        (lambda: any_button("a", tag="T", height=-(10**5000)), "with over 4300 digits"),
+        (lambda: any_button("a", tag="T", at=(0, 0, 10**5000, 80)), "with over 4300 digits"),
+        (lambda: screen_button("a", to=10**5000), "to is <a number with over 4300 digits>"),
         (lambda: screen_button("a", to=1000), "to is 1000. It must be 1 to 999."),
     ],
 )
@@ -799,7 +802,7 @@ def test_a_value_that_cannot_be_written_or_shown_is_named_with_its_line(fill, wo
 @pytest.mark.parametrize(
     ("number", "title", "options", "words"),
     [
-        (10**5000, "", {}, "number is a number with too many digits to show."),
+        (10**5000, "", {}, "number is <a number with over 4300 digits>."),
         (1000, "", {}, "number is 1000. It must be 1 to 999."),
         (1, "\ud800", {}, "title is '\\ud800'. It has half"),
         (1, "\ud800", {"title_bar": False}, "title is '\\ud800'. It has half"),

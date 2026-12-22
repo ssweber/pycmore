@@ -4,20 +4,21 @@ from __future__ import annotations
 
 import re
 
-_SURROGATE = re.compile("[\ud800-\udfff]")
+from .._common import shown
+
+__all__ = ["character_problem", "shown"]
+
+# The characters that no text can show. A tab, a line feed and a carriage return are not
+# in it.
+_UNWRITABLE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]")
 
 
-def shown(value: object) -> str:
-    """Return `repr` of *value*, or words for a number too long for Python to turn into text."""
-    try:
-        return repr(value)
-    except ValueError:
-        return "a number with too many digits to show"
-
-
-def surrogate_problem(text: str) -> str | None:
-    """Return why *text* cannot be written if it has half of a surrogate pair, or None."""
-    found = _SURROGATE.search(text)
+def character_problem(text: str) -> str | None:
+    """Return why *text* cannot be written because of one of its characters, or None."""
+    found = _UNWRITABLE.search(text)
     if found is None:
         return None
-    return f"It has half of a surrogate pair (U+{ord(found[0]):04X}), which is not a character."
+    code = ord(found[0])
+    if code >= 0xD800:
+        return f"It has half of a surrogate pair (U+{code:04X}), which is not a character."
+    return f"It has a control character (U+{code:04X}). Remove it."

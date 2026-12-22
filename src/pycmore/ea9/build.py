@@ -47,7 +47,7 @@ from . import _layout
 from ._layout import PANEL_7IN, LayoutError, PanelSize, column, grid, row, spacer
 from ._rect import Rect
 from ._schema import LAST_SCREEN, MAX_DIGITS, ButtonAction
-from ._values import shown, surrogate_problem
+from ._values import character_problem, shown
 from .objects import (
     Caption,
     ChangeScreen,
@@ -300,7 +300,7 @@ def _check_screen(number: object, title: object, title_bar: bool, problems: list
         problems.append(_wrong("number", number, f"It must be 1 to {LAST_SCREEN}."))
     if held is None:
         return ""
-    if reason := surrogate_problem(held):
+    if reason := character_problem(held):
         problems.append(_wrong("title", title, reason))
         return held
     before = len(problems)
@@ -624,8 +624,8 @@ def screen_button(
     `write_ea9` refuses the project if it has no screen with that number.
 
     *role* is ``neutral`` or ``current``. Without *role*, a button whose *to* is its own screen
-    gets ``current``, which has the colors of the title bar, or the colors that the theme has
-    for it, as `PLANT_DARK` does. Any other button gets ``neutral``.
+    gets ``current``. Any other button gets ``neutral``. ``current`` has the colors of the title
+    bar, unless the theme sets its own. `PLANT_DARK` does.
     If each screen has the same row of buttons, the row therefore shows which screen is open.
     """
     problems: list[str] = []

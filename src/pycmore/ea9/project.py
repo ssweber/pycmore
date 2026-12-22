@@ -35,9 +35,18 @@ from ..tags import INTERNAL_DEVICE, Tag, TagDataType, _unique_tags
 from ._container import Container, format_container, parse_container
 from ._convert import screen_fonts, screen_to_record
 from ._fonts import _read_list, add_fonts
-from ._records import Kind, format_screen, parse_screen
-from ._schema import LAST_SCREEN, SCHEMA, SETTING_NAMES, TagRef
-from ._values import surrogate_problem
+from ._records import Kind, _cut, format_screen, parse_screen
+from ._schema import (
+    LAST_SCREEN,
+    SCHEMA,
+    SETTING_NAMES,
+    UNKNOWN,
+    FontRef,
+    Prop,
+    SoundType,
+    TagRef,
+)
+from ._values import character_problem, shown
 from .objects import (
     ChangeScreen,
     IndicatorLight,
@@ -65,6 +74,7 @@ _DEVICES = {
     PLC_DEVICE: Device(2, PLC_DEVICE, CLICK_PROTOCOL),
 }
 _FIRST_SYSTEM_TAG = 30001  # User tags count from 1, and the system tags follow at 30001.
+# `extra` can have only settings that have no field in the dataclass of the object.
 # A setting whose value is a 16-bit number has an ID of the kind `Kind.WORD`, such as 0x3065.
 # The numbers of tags, fonts, keypads and screens are such settings. So `write_ea9` refuses each
 # of them in `extra`, also one that pycmore does not know, except these.
@@ -96,11 +106,15 @@ _EXPRESSION = "An expression can name the tags of another project."
 _OTHER_PROJECT_IDS = {
     0x6747: _EXPRESSION,  # EXPRSTRING
     0x1748: _EXPRESSION,  # CALCSTR, which turns the expression on
-    0x63BE: "It names a sound of another project.",  # SOUNDNAME
-    0x241D: "It is the number of a password group of another project.",  # PASSWORDGROUP
+    0x63BE: "It can name a sound of another project.",  # SOUNDNAME
+    0x241D: "It can name a password group of another project.",  # PASSWORDGROUP
 }
-# The data types that each field accepts. They are the `tag_group` of the setting in
-# devtools/ea9_settings.json, which limits the tags that the editor offers for it.
+_SOUND = 0x23BD  # SOUNDLIBRARY, the property of `PushButton.sound`.
+_LIBRARY_SOUND = "A sound from the library has a name that pycmore cannot check."
+# The data types that each field accepts. devtools/ea9_settings.json has the `tag_group` of
+# each setting, which limits the tags that the editor offers for it. The bits of a group are
+# in the enum TagGroup of the editor's PPGLIB_Managed.dll. BT_NUM is 254, BT_VISIBLE is 127
+# and BT_BCD16_UINT16 is 40.
 _DISCRETE = frozenset({TagDataType.DISCRETE})
 _NUMBERS = frozenset(TagDataType) - {TagDataType.DISCRETE, TagDataType.ASCII_STRING}
 _DECIMAL_POINTS = frozenset({TagDataType.BCD_INT_16, TagDataType.UNSIGNED_INT_16})
@@ -125,7 +139,9 @@ _TAG_TYPES = {
     "notification.tag": _DISCRETE_TYPES,
     "notification.handshake_tag": _DISCRETE_TYPES,
 }
-# The most digits of a number of each data type, as the editor's Total Digits allows.
+# The most digits of a number of each data type, as the editor's Total Digits allows. The
+# limits are those of SetTotalFractMinMax and Define_TotalFract in the editor's
+# Manage_PropertyList.dll.
 _TYPE_DIGITS = {
     TagDataType.SIGNED_INT_16: 5,
     TagDataType.SIGNED_INT_32: 10,
@@ -170,6 +186,10 @@ def write_ea9(
     not decode. They are copied as they are, and they may refer to things of that file's
     project.
 
+    `extra` is for the settings that have no field in the dataclass of the object. This
+    function refuses the property of a field in `extra`, also with a value that the field
+    cannot hold. It also refuses a property that has the key of a field and another ID.
+
     A number of a tag, a font, a keypad or a screen is right only in its own project. So this
     function refuses every `RawObject`. It also refuses these settings in the `extra` of an
     object:
@@ -179,9 +199,14 @@ def write_ea9(
     - GOTOSCREEN (0x26A4) and SCREENNAME (0x66A6) of a `ChangeScreen`. With one of them, the
       button can show another screen than `screen`.
     - EXPRSTRING (0x6747) and CALCSTR (0x1748). An expression can name tags.
-    - SOUNDNAME (0x63BE) and PASSWORDGROUP (0x241D). They name a sound and a password group.
+    - SOUNDNAME (0x63BE) and PASSWORDGROUP (0x241D). They can name a sound and a password group
+      of another project.
+    - SOUNDLIBRARY (0x23BD) with the value 1, a sound from the library.
 
-    A text with half of a surrogate pair is refused too, also in `extra`.
+    For the same reason, it refuses `sound=SoundType.SOUND_LIBRARY`.
+
+    A text cannot have half of a surrogate pair, or a control character other than a tab and a
+    line break. This rule also covers `extra`.
 
     These rules are pycmore's. Both editors accept a file that breaks them:
 
@@ -203,10 +228,12 @@ def write_ea9(
     - `notification.tag` or `notification.handshake_tag` is not Discrete.
     - `total_digits` is more than the data type of the tag allows. The data type is that of
       `display_tag` if `use_display_tag` is True. The most is 4 for BCD_int_16, 5 for a 16-bit
-      integer, 7 for Floating_PT_32, 8 for BCD_int_32 and 10 for a 32-bit integer. An unsigned
-      integer shown as octal or hex in DATATYPE has another limit.
+      integer, 7 for Floating_PT_32, 8 for BCD_int_32 and 10 for a 32-bit integer. If
+      DATATYPE (0x267D) in `extra` shows an unsigned integer as octal, the most is 6 for 16
+      bits and 11 for 32 bits. As hex, it is 4 and 8.
+    - `fractional_digits` is more than that limit, if `total_digits` is None.
 
-    The property list of the editor does not allow the last five.
+    The property list of the editor does not allow the last six.
 
     If this function raises, it writes no file, and a file that is already at *path* stays as
     it was.
@@ -304,8 +331,13 @@ def _type_problems(obj: _ScreenObject, tags: Mapping[str, Tag]) -> Iterator[str]
 
 
 def _digits_problem(obj: _ScreenObject, tags: Mapping[str, Tag]) -> str | None:
-    """Return why the number of *obj* cannot have its total digits, or None."""
-    if not isinstance(obj, NumericEntry | NumericDisplay) or obj.total_digits is None:
+    """Return why the number of *obj* cannot have its digits, or None."""
+    if not isinstance(obj, NumericEntry | NumericDisplay):
+        return None
+    # A dataclass holds no more fractional than total digits. So the fraction needs its own
+    # check only without a total.
+    field = "total_digits" if obj.total_digits is not None else "fractional_digits"
+    if (digits := getattr(obj, field)) is None:
         return None
     name = obj.tag
     if isinstance(obj, NumericEntry) and obj.use_display_tag and obj.display_tag:
@@ -316,11 +348,16 @@ def _digits_problem(obj: _ScreenObject, tags: Mapping[str, Tag]) -> str | None:
     shown_as = next((item.value for item in obj.extra if item.id == _DATATYPE), None)
     if isinstance(shown_as, int):
         most = _FORMAT_DIGITS.get((tag.data_type, shown_as), most)
-    if obj.total_digits <= most:
+    if digits <= most:
         return None
+    build = (
+        " In pycmore.ea9.build, lower digits, decimals or limits."
+        if field == "total_digits"
+        else ""
+    )
     return (
-        f"total_digits is {obj.total_digits}. The tag {name!r} is of the type {tag.data_type}, "
-        f"and its number has at most {most} digits."
+        f"{field} is {digits}. The tag {name!r} is of the type {tag.data_type}, and its number "
+        f"has at most {most} digits. Pass {field} of at most {most}.{build}"
     )
 
 
@@ -360,6 +397,23 @@ def _keypad_problem(obj: _ScreenObject, tags: Mapping[str, Tag]) -> str | None:
     return f"keypad is {obj.keypad}. {why} Pass one of {', '.join(map(str, choices))}."
 
 
+def _sound_problem(obj: _ScreenObject) -> str | None:
+    """Return why *obj* cannot have its sound, or None."""
+    if not isinstance(obj, PushButton) or obj.sound != SoundType.SOUND_LIBRARY:
+        return None
+    return f"sound is SOUND_LIBRARY. {_LIBRARY_SOUND} Pass SoundType.BEEP, or leave sound out."
+
+
+def _field_problem(prop: Prop, value: object) -> str:
+    """Return what to say about the property of a field in `extra`, with the value *value*."""
+    # The number of a tag or a font is right only in its own project, so the field takes the
+    # name of the tag, or the font.
+    if isinstance(prop.rule, TagRef | FontRef) or prop.rule.decode(value) is not UNKNOWN:
+        return f"Set the field {prop.path} instead."
+    reason = character_problem(value) if isinstance(value, str) else None
+    return f"The field {prop.path} cannot hold {_cut(shown(value))}. {reason or prop.rule.accepts}"
+
+
 def _target_problem(obj: _ScreenObject, numbers: Collection[int]) -> str | None:
     """Return why the project cannot have the target of a `ChangeScreen`, or None."""
     if not isinstance(obj, ChangeScreen) or obj.screen in numbers:
@@ -379,7 +433,7 @@ def _screen_problems(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iter
         if not 1 <= screen.number <= LAST_SCREEN:
             yield f"{where}: number must be 1 to {LAST_SCREEN}."
         for field, value in (("title", screen.title), ("note", screen.note)):
-            if problem := surrogate_problem(value):
+            if problem := character_problem(value):
                 yield f"{where}: {field} is not valid. {problem}"
         names: dict[str, str] = {}
         for obj in screen.objects:
@@ -410,6 +464,7 @@ def _screen_problems(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iter
             for problem in (
                 _digits_problem(obj, tags),
                 _keypad_problem(obj, tags),
+                _sound_problem(obj),
                 _target_problem(obj, numbers),
             ):
                 if problem is not None:
@@ -419,17 +474,25 @@ def _screen_problems(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iter
 
 def _extra_problems(owner: str, obj: _ScreenObject) -> Iterator[str]:
     """Yield a problem for each setting in `extra` that the project cannot have."""
+    fields = {prop.id & 0xFFF: prop for prop in SCHEMA[type(obj).__name__]}
     for item in obj.extra:
         name = SETTING_NAMES.get(item.id)
         named = "" if name is None else f", {name}"
         what = f"{owner}: extra has the property {item.id:#06x}{named}."
         values = [v for _, v in item.value] if isinstance(item.value, tuple) else [item.value]
-        surrogates = [
+        characters = [
             problem
             for value in values
-            if isinstance(value, str) and (problem := surrogate_problem(value))
+            if isinstance(value, str) and (problem := character_problem(value))
         ]
-        if isinstance(obj, ChangeScreen) and item.id in _OTHER_TARGET_IDS:
+        if (prop := fields.get(item.key)) is not None:
+            if item.id == prop.id:
+                why = _field_problem(prop, item.value)
+            else:
+                why = f"It has the key of the field {prop.path}. Set that field instead."
+        elif item.id == _SOUND and item.value == SoundType.SOUND_LIBRARY:
+            why = _LIBRARY_SOUND
+        elif isinstance(obj, ChangeScreen) and item.id in _OTHER_TARGET_IDS:
             why = "With it, the button can show another screen than `screen`."
         elif item.id in _OTHER_PROJECT_IDS:
             why = _OTHER_PROJECT_IDS[item.id]
@@ -438,8 +501,8 @@ def _extra_problems(owner: str, obj: _ScreenObject) -> Iterator[str]:
                 f"Its value {item.value!r} can be the number of a tag, font, keypad or screen "
                 "of another project."
             )
-        elif surrogates:
-            why = surrogates[0]
+        elif characters:
+            why = characters[0]
         else:
             continue
         yield f"{what} {why} Remove it from extra."

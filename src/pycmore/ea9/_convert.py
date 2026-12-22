@@ -9,6 +9,7 @@ from typing import Any
 from ._fonts import Font
 from ._records import ObjectRecord, Property, ScreenRecord
 from ._schema import SCHEMA, UNKNOWN, FontRef, Maps, Prop, TagRef
+from ._values import shown
 from .objects import (
     _CLASSES,
     _GROUPS,
@@ -48,7 +49,7 @@ def _names(numbers: Mapping[Any, int], what: str) -> dict[int, Any]:
     for name, number in numbers.items():
         if type(number) is not int or not 0 <= number <= 0xFFFF:
             raise ValueError(
-                f"The number of the {what} {name!r} is {number!r}. It must be 0 to 65535."
+                f"The number of the {what} {name!r} is {shown(number)}. It must be 0 to 65535."
             )
         if number in result:
             raise ValueError(

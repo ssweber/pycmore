@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from ._records import _Cursor, _encode_text
-from ._values import shown, surrogate_problem
+from ._values import character_problem, shown
 
 _COUNT = 70  # The offset of the number of fonts.
 _SECTION = b"EA-PRJ  "
@@ -35,7 +35,7 @@ class Font:
                 f"The name of a font is {shown(self.name)}. Pass a name such as 'Arial'."
             )
         _encode_text(self.name)
-        if problem := surrogate_problem(self.name):
+        if problem := character_problem(self.name):
             raise ValueError(f"The name of a font is {self.name!r}. {problem}")
         if type(self.size) is not int or not 1 <= self.size <= 0xFFFF:
             raise ValueError(f"The size of a font is {shown(self.size)}. It must be 1 to 65535.")
@@ -74,15 +74,15 @@ def _font_map(entries: Iterable[_Entry]) -> dict[Font, int]:
     """Return the number of each font that a `Font` can name. For two equal fonts, return the first.
 
     A `Font` has no character set, so a font with one is left out. So is a font of size 0, a
-    font with a flag other than bold, italic and 0x10, and a font whose name has half of a
-    surrogate pair.
+    font with a flag other than bold, italic and 0x10, and a font whose name has a character
+    that `character_problem` refuses.
     """
     result: dict[Font, int] = {}
     for entry in entries:
         unknown = entry.flags & ~(_BOLD | _ITALIC | _REGULAR)
         if entry.charset or unknown or not entry.size or not entry.name:
             continue
-        if surrogate_problem(entry.name):
+        if character_problem(entry.name):
             continue
         font = Font(entry.name, entry.size, bool(entry.flags & _BOLD), bool(entry.flags & _ITALIC))
         result.setdefault(font, entry.number)
@@ -106,7 +106,7 @@ def add_fonts(section: bytes, fonts: Iterable[Font]) -> tuple[bytes, dict[Font, 
     count = len(entries)
     for font in fonts:
         if not isinstance(font, Font):
-            raise TypeError(f"Expected a Font, got {font!r}.")
+            raise TypeError(f"Expected a Font, got {shown(font)}.")
         if font in known:
             continue
         number += 1

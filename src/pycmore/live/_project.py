@@ -43,7 +43,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, fields
 from typing import Any
 
-from .._common import LANGUAGE_COUNT, OPT_OUT
+from .._common import LANGUAGE_COUNT, OPT_OUT, shown
 from ..colors import Color
 from ..events import (
     AlarmAction,
@@ -788,7 +788,7 @@ def tag_problems(tag: Tag, devices: dict[str, Device]) -> list[str]:
     for name in numbers[1:] if tag.data_type == TagDataType.ASCII_STRING else numbers:
         value = getattr(tag, name)
         if not 0 <= value <= MAX_SMALL_INT:
-            problems.append(f"{owner}: {name} is {value}. It must be 0 to {MAX_SMALL_INT}.")
+            problems.append(f"{owner}: {name} is {shown(value)}. It must be 0 to {MAX_SMALL_INT}.")
     device = devices.get(tag.device_name)
     if device is None:
         known = ", ".join(sorted(devices))
@@ -796,7 +796,7 @@ def tag_problems(tag: Tag, devices: dict[str, Device]) -> list[str]:
         return problems
     if tag.protocol_id != device.protocol:
         problems.append(
-            f"{owner}: ProtocolID is {tag.protocol_id}, but the device {device.name!r} has "
+            f"{owner}: ProtocolID is {shown(tag.protocol_id)}, but the device {device.name!r} has "
             f"the protocol {device.protocol}."
         )
     if tag.is_internal:

@@ -20,19 +20,34 @@ import pytest
 
 from pycmore.ea9 import project
 from pycmore.ea9._container import V6_52, V6_80, Container, parse_container, version_text
-from pycmore.ea9._convert import screen_from_record
-from pycmore.ea9._fonts import Font, _font_map, _read_list
+from pycmore.ea9._convert import screen_from_record, screen_to_record
+from pycmore.ea9._fonts import Font, _font_map, _read_list, add_fonts
 from pycmore.ea9._records import (
+    Kind,
     ObjectRecord,
     ProjectRecord,
     Property,
     ScreenRecord,
     _encode_text,
+    format_properties,
     parse_project,
     parse_screen,
 )
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import SCHEMA, FontRef, TagRef
+from pycmore.ea9._schema import (
+    SCHEMA,
+    UNKNOWN,
+    Choice,
+    Flag,
+    FontRef,
+    Int,
+    LanguageText,
+    Number,
+    Prop,
+    SoundType,
+    TagRef,
+    Text,
+)
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -66,6 +81,7 @@ windows = pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on W
 BASE = gzip.decompress(ea9_base.BASE.read_bytes())
 RECT = Rect(10, 20, 100, 50)
 HEAD = b"EA-SCR  \0\0\x34\x06".ljust(300, b"\0")
+BASE_SCREEN = parse_container(BASE).screens[0]
 RUN = Tag("Run", TagDataType.DISCRETE, "C1", "DEV001", 113)
 NOTE = StaticText("Note", RECT, content=Caption(text="Hello", font=Font("Arial", 30)))
 BUTTON = PushButton("PB", RECT, tag="Run")
@@ -266,7 +282,7 @@ def _screens(*objects: Any, number: int = 4) -> list[Screen]:
     return [Screen(number, "Pumps", objects)]
 
 
-def _problems(tmp_path: Path, screens: list[Screen], tags: list[Tag]) -> list[str]:
+def _problems(screens: list[Screen], tags: list[Tag]) -> list[str]:
     """Return the problems of the project without its tags, so that no Jet is needed."""
     pages = {screen.number: screen for screen in screens}
     records = {tag.tag_name: tag for tag in tags}
@@ -331,8 +347,12 @@ def test_extra_cannot_have_a_number_of_another_project(tmp_path: Path, cls: type
     settings = {s["id"]: _VALUES[s["type"]] for s in SETTINGS[cls.__name__]["settings"]}
     del settings[0x61F6]  # NAME. Every object sets its field, so `extra` cannot have it too.
     expected = {key for key in settings if key >> 12 == 3 and key not in PLAIN_NUMBERS}
+    # A setting with a field belongs in the field.
+    expected |= settings.keys() & {prop.id for prop in SCHEMA[cls.__name__]}
     # EXPRSTRING, CALCSTR, SOUNDNAME and PASSWORDGROUP name things of a project.
     expected |= settings.keys() & {0x6747, 0x1748, 0x63BE, 0x241D}
+    # SOUNDLIBRARY with the value 1 is a sound from the library.
+    expected |= settings.keys() & {0x23BD}
     if cls is ChangeScreen:
         expected |= {0x26A4, 0x66A6}
     assert _refused(tmp_path, cls, settings) == expected
@@ -342,6 +362,184 @@ def test_extra_cannot_have_a_number_of_another_project(tmp_path: Path, cls: type
 def test_extra_cannot_have_an_unknown_number(tmp_path: Path, cls: type) -> None:
     unknown = {0x3999: 1, 0xB999: ((0, 1),)}
     assert _refused(tmp_path, cls, unknown) == set(unknown)
+
+
+def _values_of(prop: Prop) -> tuple[Any, Any]:
+    """Return a property value that the field of *prop* can hold, and one that it cannot.
+
+    The second is None if every value of the property's kind fits.
+    """
+    rule, kind = prop.rule, Kind(prop.id >> 12 & 7)
+    if isinstance(rule, TagRef | FontRef):
+        return 1, None
+    if isinstance(rule, Flag):
+        return True, False
+    if isinstance(rule, Choice):
+        return min(rule.values), next(n for n in range(256) if n not in rule.values)
+    if isinstance(rule, Int):
+        largest = {Kind.BYTE: 0xFF, Kind.WORD: 0xFFFF, Kind.DWORD: 0xFFFFFFFF}[kind]
+        return rule.low, largest if largest > rule.high else None
+    if isinstance(rule, Number):
+        return 1.0, float("nan")
+    if isinstance(rule, LanguageText):
+        return "\t".join(["x"] * 9), "x"
+    assert isinstance(rule, Text)
+    return "x", "x" * (rule.limit + 1)
+
+
+def test_only_the_keypad_holds_every_value_of_its_property() -> None:
+    every = {
+        prop.path
+        for props in SCHEMA.values()
+        for prop in props
+        if not isinstance(prop.rule, TagRef | FontRef) and _values_of(prop)[1] is None
+    }
+    assert every == {"keypad"}
+
+
+@pytest.mark.parametrize("cls", SIX_TYPES)
+def test_extra_cannot_have_the_property_of_a_field(tmp_path: Path, cls: type) -> None:
+    for prop in SCHEMA[cls.__name__]:
+        if prop.path == "name":  # Every object sets it, so `extra` cannot have it too.
+            continue
+        fits, cannot = _values_of(prop)
+        cases = []
+        # Two copies of a value that fits, because the dataclass refuses one. The names of
+        # tags and fonts depend on the project, so one number is enough for them.
+        copies = 1 if isinstance(prop.rule, TagRef | FontRef) else 2
+        cases.append(((Property(prop.id, fits),) * copies, f"Set the field {prop.path} instead."))
+        if cannot is not None:
+            assert prop.rule.decode(cannot) is UNKNOWN, prop
+            cases.append(((Property(prop.id, cannot),), f"The field {prop.path} cannot hold "))
+        for extra, words in cases:
+            obj = _bare(cls, "x", extra)
+            with pytest.raises(ValueError) as caught:
+                write_ea9(tmp_path / "p.eap9", _screens(obj), [])
+            start = f"Screen 4 'Pumps', {cls.__name__} 'x': extra has the property {prop.id:#06x}"
+            lines = [line for line in str(caught.value).splitlines() if line.startswith(start)]
+            assert lines, (prop.path, str(caught.value))
+            assert all(words in line for line in lines), lines
+            assert lines[0].endswith("Remove it from extra.")
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("obj", "words"),
+    [
+        (
+            NumericDisplay("x", RECT, total_digits=None, extra=(Property(0x2684, 200),)),
+            "The field total_digits cannot hold 200. It takes 1 to 11.",
+        ),
+        (
+            replace(NOTE, name="x", extra=(Property(0x61F7, "d" * 600),)),
+            "It takes a string of at most 400 characters.",
+        ),
+        (
+            replace(NOTE, name="x", extra=(Property(0x61F7, "a\0b"),)),
+            "It has a control character (U+0000). Remove it.",
+        ),
+    ],
+)
+def test_the_message_says_what_the_field_accepts(obj: Any, words: str) -> None:
+    (problem,) = _problems(_screens(obj), [])
+    assert words in problem
+
+
+def test_extra_cannot_have_the_key_of_a_field_with_another_kind() -> None:
+    obj = NumericDisplay("x", RECT, total_digits=None, extra=(Property(0x4684, 200),))
+    (problem,) = _problems(_screens(obj), [])
+    assert "It has the key of the field total_digits. Set that field instead." in problem
+
+
+def test_a_sound_from_the_library_is_refused() -> None:
+    button = replace(BUTTON, sound=SoundType.SOUND_LIBRARY)
+    (problem,) = _problems(_screens(button), [RUN])
+    assert "PushButton 'PB': sound is SOUND_LIBRARY. " in problem
+    assert _problems(_screens(replace(BUTTON, sound=SoundType.BEEP)), [RUN]) == []
+    (problem,) = _problems(_screens(replace(GO, extra=(Property(0x23BD, 1),))), [])
+    assert "0x23bd, SOUNDLIBRARY. A sound from the library" in problem
+
+
+@pytest.mark.parametrize(("key", "name"), [(0x63BE, "sound"), (0x241D, "password group")])
+def test_a_name_from_another_project_is_refused(key: int, name: str) -> None:
+    value = "x" if key >> 12 == 6 else 1
+    (problem,) = _problems(_screens(replace(GO, extra=(Property(key, value),))), [])
+    assert f"It can name a {name} of another project." in problem
+
+
+@pytest.mark.parametrize("cls", [NumericEntry, NumericDisplay])
+def test_the_fraction_alone_is_checked_against_the_tag(cls: type) -> None:
+    tags = [Tag("N", TagDataType.BCD_INT_16)]
+    obj = cls("x", RECT, tag="N", total_digits=None, fractional_digits=4)
+    assert _problems(_screens(obj), tags) == []
+    (problem,) = _problems(_screens(replace(obj, fractional_digits=11)), tags)
+    assert problem.endswith("has at most 4 digits. Pass fractional_digits of at most 4.")
+
+
+@pytest.mark.parametrize("bad", ["\0", "\x08", "\x0b", "\x0c", "\x1b", "\x7f"])
+def test_a_control_character_is_not_written(tmp_path: Path, bad: str) -> None:
+    text = f"a{bad}b"
+    words = f"It has a control character (U+{ord(bad):04X}). Remove it."
+    for screen in (Screen(1, text), Screen(1, "", note=text)):
+        with pytest.raises(ValueError, match=re.escape(words)):
+            write_ea9(tmp_path / "p.eap9", [screen], [])
+    for make in (
+        lambda: StaticText(text, RECT),
+        lambda: StaticText("x", RECT, description=text),
+        lambda: StaticText("x", RECT, content=Caption(text=text)),
+        lambda: Font(text, 12),
+    ):
+        with pytest.raises(ValueError, match=re.escape(words)):
+            make()
+    assert not list(tmp_path.iterdir())
+
+
+def test_a_tab_and_a_line_break_are_written(tmp_path: Path) -> None:
+    note = replace(NOTE, content=Caption(text="a\r\nb"), description="a\tb")
+    screens = [Screen(1, "a\tb", (note,), note="a\r\nb")]
+    write_ea9(tmp_path / "a.eap9", screens, [])
+    assert _read(tmp_path / "a.eap9", []) == screens
+
+
+def test_a_control_character_of_a_file_is_still_read() -> None:
+    properties = (Property(0x61F6, "Note"), Property(0x61F7, "a\0b"))
+    record = ObjectRecord("StaticText", (0, 0, 9, 9), properties)
+    screen = screen_from_record(ScreenRecord(HEAD, 1, "a\0b", "", bytes(11), (record,)))
+    (note,) = screen.objects
+    assert isinstance(note, StaticText)
+    assert note.extra == properties[1:]
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda n: Property(0x1259, n),
+        lambda n: Property(0x53EC, n),
+        lambda n: Property(0x61F6, n),
+        lambda n: Property(0xE999, ((0, n),)),
+        lambda n: Screen(1, "", note=n),
+        lambda n: Screen(1, n),
+        lambda n: ObjectRecord("Line", n, ()),
+        lambda n: ObjectRecord("Line", (0, 0, 9, n), ()),
+        lambda n: ObjectRecord(n, (0, 0, 9, 9), ()),
+        lambda n: format_properties([n]),
+        lambda n: add_fonts(parse_container(BASE).sections[0] or b"", [n]),
+        lambda n: screen_to_record(
+            Screen(1, ""), tags={"a": n}, template=parse_screen(BASE_SCREEN)
+        ),
+    ],
+)
+def test_a_number_too_long_to_print_is_named_in_words(make: Any) -> None:
+    with pytest.raises((TypeError, ValueError)) as caught:
+        make(10**5000)
+    assert "Exceeds the limit" not in str(caught.value)
+
+
+@pytest.mark.parametrize("field", ["data_count", "array_start", "array_end", "protocol_id"])
+def test_a_tag_number_too_long_to_print_is_named_in_words(tmp_path: Path, field: str) -> None:
+    for tag in (_bit("a"), Tag("a", TagDataType.ASCII_STRING, data_count=2)):
+        with pytest.raises(ValueError, match="Tag 'a': .*<a number with over 4300 digits>"):
+            write_ea9(tmp_path / "p.eap9", _screens(NOTE), [replace(tag, **{field: 10**5000})])
 
 
 def test_the_plain_numbers_hold_no_tag_or_font() -> None:
@@ -400,7 +598,7 @@ def test_a_read_button_cannot_go_to_another_target(
         (
             _screens(replace(BUTTON, tag=None, extra=(Property(0x3065, 9),))),
             [RUN],
-            "PushButton 'PB': extra has the property 0x3065. Its value 9",
+            "PushButton 'PB': extra has the property 0x3065. Set the field tag instead.",
         ),
         (_screens(replace(NOTE, extra=(Property(0x307D, 9),))), [], "extra has the property"),
         (_screens(replace(BUTTON, extra=(Property(0x312E, 9),))), [RUN], "extra has the property"),
@@ -567,7 +765,7 @@ def test_each_field_accepts_only_the_tags_that_the_editor_offers(
     tmp_path: Path, obj: Any, path: str, accepted: list[TagDataType]
 ) -> None:
     for data_type, tag in _TYPE_OF.items():
-        found = _problems(tmp_path, _screens(obj(tag.tag_name)), [tag, WORD])
+        found = _problems(_screens(obj(tag.tag_name)), [tag, WORD])
         if data_type in accepted:
             assert found == [], data_type
         else:
@@ -599,22 +797,24 @@ def test_a_number_has_at_most_the_digits_of_its_tag(
     extra = () if datatype is None else (Property(0x267D, datatype),)
     for cls in (NumericEntry, NumericDisplay):
         fits = cls("x", RECT, tag="N", total_digits=most, extra=extra)
-        assert _problems(tmp_path, _screens(fits), [tag]) == []
+        assert _problems(_screens(fits), [tag]) == []
         if most == 11:
             continue
-        (problem,) = _problems(tmp_path, _screens(replace(fits, total_digits=most + 1)), [tag])
+        (problem,) = _problems(_screens(replace(fits, total_digits=most + 1)), [tag])
         assert problem == (
             f"Screen 4 'Pumps', {cls.__name__} 'x': total_digits is {most + 1}. The tag 'N' is "
-            f"of the type {data_type}, and its number has at most {most} digits."
+            f"of the type {data_type}, and its number has at most {most} digits. Pass "
+            f"total_digits of at most {most}. In pycmore.ea9.build, lower digits, decimals or "
+            "limits."
         )
 
 
 def test_the_display_tag_sets_the_digits_of_an_entry(tmp_path: Path) -> None:
     tags = [Tag("Long", TagDataType.SIGNED_INT_32), WORD]
     entry = replace(ENTRY, total_digits=9, display_tag="Long")
-    assert len(_problems(tmp_path, _screens(entry), tags)) == 1
+    assert len(_problems(_screens(entry), tags)) == 1
     used = replace(entry, use_display_tag=True)
-    assert _problems(tmp_path, _screens(used), tags) == []
+    assert _problems(_screens(used), tags) == []
 
 
 @pytest.mark.parametrize(

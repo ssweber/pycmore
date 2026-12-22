@@ -493,7 +493,7 @@ def test_a_number_has_at_most_11_digits(cls: Any, field: str, value: int, words:
     ],
 )
 def test_a_number_that_python_cannot_show_is_named(make: Any) -> None:
-    with pytest.raises(ValueError, match="too many digits to show"):
+    with pytest.raises(ValueError, match="with over 4300 digits"):
         make()
 
 
