@@ -57,8 +57,9 @@ for one, for example because another run held the lock.
 If you put DIR inside the repository, put it under ``tmp/``, which git ignores. The dumps
 hold window text, such as the paths in EA-PGM's dialogs.
 
-The rules about what the runner may send to EA-PGM live in ``cmore_desktop``. This module
-only decides which window to wait for and which button to press.
+The rules about what the runner may send to EA-PGM live in ``cmore_desktop``. The code that
+opens, saves and closes a project is in ``pycmore.live._session``. This module adds the imports,
+the exports and the dumps. Both only decide which window to wait for and which button to press.
 """
 
 from __future__ import annotations
@@ -166,7 +167,7 @@ def scrub_all(value: Any, out: Path) -> Any:
 
 def error_text(exc: BaseException) -> str:
     """Return the type, the message and the notes of *exc*. The session adds a note when its
-    cleanup fails after another error."""
+    cleanup fails after another error, and a note that names the dump of the windows."""
     return " ".join([f"{type(exc).__name__}: {exc}", *getattr(exc, "__notes__", ())])
 
 
@@ -210,6 +211,13 @@ class Session(_session.Session[cd.Desktop, Settings]):
         )
         self.dumps.append(path.relative_to(self.out).as_posix())
         return path
+
+    def _fail(self, error: type[RunnerError], message: str, label: str) -> RunnerError:
+        failure = super()._fail(error, message, label)
+        if failure.dump is not None:
+            name = failure.dump.relative_to(self.out).as_posix()
+            failure.add_note(f"The windows are in {name} in --out.")
+        return failure
 
     def click(self, step: str, window: cd.Window, text: str) -> cd.Pressed:
         """Press the button *text* in *window*, which stays up, and return the press.

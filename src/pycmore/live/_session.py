@@ -1,7 +1,8 @@
 """Drive an EA-PGM on a hidden desktop: start, open, save as and close.
 
 ``_hidden`` starts EA-PGM and has the rules about what may be sent to it. ``Session`` decides
-which window to wait for and which button to press. ``devtools/cmore_runner.py`` extends it.
+which window to wait for and which button to press. ``devtools/cmore_runner.py`` extends it
+for the runner, which answers more dialogs and records more.
 """
 
 from __future__ import annotations
@@ -27,11 +28,11 @@ from ._hidden import (
 T = TypeVar("T")
 
 # The main frame's title with no project open. The version prompt and the "Save changes"
-# prompt have the same title, so the runner tells them apart by class and by text.
+# prompt have the same title, so pycmore tells them apart by class and by text.
 MAIN_TITLE = CM5.title
 
 # Live runs found windows of these two classes in EA-PGM's process in every step. The class
-# names are those of Windows' input indicator, not of EA-PGM, so the runner ignores them.
+# names are those of Windows' input indicator, not of EA-PGM, so pycmore ignores them.
 _IGNORED_CLASSES = {"UAC_InputIndicatorOverlayWnd", "UAC Input Indicator"}
 
 # The file name box of the Open and Save As dialogs: an ``Edit`` inside the combo box 1148.
@@ -40,7 +41,10 @@ _FILE_NAME_IDS = (1148, 1001)
 
 
 class RunnerError(RuntimeError):
-    """Raised when a run cannot go on. *dump* is the JSON file of the windows, if any."""
+    """Raised when a session cannot go on. The runner raises it for its own errors too.
+
+    *dump* is the file that ``Session.dump`` wrote when the session stopped, or None.
+    """
 
     def __init__(self, message: str, dump: Path | None = None) -> None:
         super().__init__(message)
@@ -48,7 +52,7 @@ class RunnerError(RuntimeError):
 
 
 class UnexpectedWindowError(RunnerError):
-    """Raised when EA-PGM shows a window that the runner does not know."""
+    """Raised when EA-PGM shows a window that pycmore does not know."""
 
 
 class StepTimeoutError(RunnerError):
@@ -57,12 +61,12 @@ class StepTimeoutError(RunnerError):
 
 @dataclass(frozen=True)
 class Prompt:
-    """A dialog that EA-PGM shows, and the button that the runner presses in it.
+    """A dialog that EA-PGM shows, and the button that pycmore presses in it.
 
     The dialog matches if its title starts with *title* (or equals it, if *exact*), its class
     is *cls* (any class if None), and, if *text* is set, one of its controls has a text that
     starts with *text*. *button* is the text of the button to press. If *button* is None, the
-    dialog is a progress window, and the runner waits for it to close.
+    dialog is a progress window, and pycmore waits for it to close.
     """
 
     name: str
@@ -83,7 +87,7 @@ class Prompt:
 
 
 # Its title is "Start a Project : Version 9.03 ". If you open a project while it is up, the
-# Property List stays empty for the whole session, so the runner cancels it first.
+# Property List stays empty for the whole session, so pycmore cancels it first.
 START_A_PROJECT = Prompt("Start a Project", "Start a Project", "Cancel")
 # A WebView2 window. Live runs in December 2026 did not show it. The spike closed it with its
 # "Close" button.
@@ -137,12 +141,13 @@ def main_title_for(file_name: str, editor: Editor = CM5) -> str:
 
 @dataclass
 class Settings:
-    """How long the runner waits.
+    """How long a session waits.
 
-    *timeout* is the longest that one step may take. A window that the runner does not know
-    stops the run once it has been up for *grace* seconds. EA-PGM shows some windows only for
-    a moment. Live runs saw a WinForms window with no title for a few seconds after a project
-    opened.
+    *timeout* is the longest that one step may take. A window that pycmore does not know
+    stops the session once it has been up for *grace* seconds. EA-PGM shows some windows only
+    for a moment. Live runs saw a WinForms window with no title for a few seconds after a
+    project opened. *poll* is the time between two looks at the windows. *press_timeout* is how
+    long a button may take to answer a press.
     """
 
     timeout: float = 120.0
@@ -156,7 +161,12 @@ SettingsT = TypeVar("SettingsT", bound=Settings)
 
 @dataclass
 class Session(Generic[DesktopT, SettingsT]):
-    """One EA-PGM on the hidden desktop, and what the runner has done with it."""
+    """One EA-PGM on the hidden desktop, and what pycmore has done with it.
+
+    *out* is the folder where ``dump`` writes. If *record* is True, the session calls ``dump`` at
+    each step, and not only when it stops. *main* is the main frame, once it has appeared.
+    *answered* lists each button that the session pressed.
+    """
 
     desktop: DesktopT
     pid: int
@@ -173,9 +183,18 @@ class Session(Generic[DesktopT, SettingsT]):
 
     # ------------------------------------------------------------------ dumps
 
-    def dump(self, label: str) -> Path:
-        """Write the windows of EA-PGM to the out folder and return the path of the file."""
-        raise NotImplementedError
+    def dump(self, label: str) -> Path | None:
+        """Save a picture of one window as ``label.png`` in the out folder.
+
+        It is the first dialog that is enabled, or else another dialog, or else the main frame.
+        Return the path of the picture, or None if EA-PGM shows no window or did not draw it.
+        """
+        windows = [w for w in self.desktop.windows(self.pid) if w.cls not in _IGNORED_CLASSES]
+        if not windows:
+            return None
+        window = min(windows, key=lambda w: (is_main(w, self.editor), not w.enabled))
+        path = self.out / f"{label}.png"
+        return path if self.desktop.screenshot(window.hwnd, path) else None
 
     def _maybe_dump(self, label: str) -> None:
         if self.record:
@@ -183,13 +202,21 @@ class Session(Generic[DesktopT, SettingsT]):
 
     def _fail(self, error: type[RunnerError], message: str, label: str) -> RunnerError:
         try:
-            path: Path | None = self.dump(label)
+            path = self.dump(label)
         except Exception as exc:  # The dump is a help. The error is what matters.
             path = None
-            message += f" The runner could not dump the windows: {exc}"
-        if path is not None:
-            message += f" The windows are in {path.relative_to(self.out).as_posix()} in --out."
+            message += f" pycmore could not dump the windows: {exc}"
         return error(message, path)
+
+    def _unexpected(self, step: str, window: Window) -> RunnerError:
+        """Return the error for *window*, which pycmore does not know."""
+        text = " | ".join(self._texts(window.hwnd)())[:300]
+        return self._fail(
+            UnexpectedWindowError,
+            f"EA-PGM showed a window that pycmore does not know during '{step}': {window.cls!r} "
+            f"titled {window.title!r}, with the text {text!r}. The run stopped.",
+            f"{step}_unexpected",
+        )
 
     # ------------------------------------------------------------------ waiting
 
@@ -220,12 +247,12 @@ class Session(Generic[DesktopT, SettingsT]):
         when the main frame is the only window and *finished* returns True for it. The main
         frame is returned.
 
-        A window that matches *background* may stay up during the step. The runner does not
+        A window that matches *background* may stay up during the step. The session does not
         answer it, and it does not keep the step from ending. A database window, such as the
         Event Manager, stays up in this way while its Import dialog is open.
 
         Raise UnexpectedWindowError if a window that is neither the main frame, the target, a
-        background window nor one of *prompts* stays up for ``grace`` seconds. The runner
+        background window nor one of *prompts* stays up for ``grace`` seconds. The session
         presses nothing while such a window is up. Raise StepTimeoutError if the step is not
         over within ``timeout`` seconds.
         """
@@ -261,12 +288,12 @@ class Session(Generic[DesktopT, SettingsT]):
     ) -> T:
         """Answer *prompts* until *done* returns something other than None, and return that.
 
-        At each poll, once no prompt is up, the runner calls *done* with every window of
+        At each poll, once no prompt is up, the session calls *done* with every window of
         EA-PGM. A window that matches *allowed* may stay up: it is neither a prompt nor a
-        window that the runner does not know.
+        window that pycmore does not know.
 
         Raise UnexpectedWindowError if a window that is neither the main frame, an allowed
-        window nor one of *prompts* stays up for ``grace`` seconds. The runner presses nothing
+        window nor one of *prompts* stays up for ``grace`` seconds. The session presses nothing
         while such a window is up. Raise StepTimeoutError if *done* has returned None for
         ``timeout`` seconds.
         """
@@ -293,14 +320,7 @@ class Session(Generic[DesktopT, SettingsT]):
             unknown_since = {w.hwnd: unknown_since.get(w.hwnd, now) for w in unknown}
             for window in unknown:
                 if now - unknown_since[window.hwnd] >= settings.grace:
-                    text = " | ".join(self._texts(window.hwnd)())[:300]
-                    raise self._fail(
-                        UnexpectedWindowError,
-                        f"EA-PGM showed a window that the runner does not know during "
-                        f"'{step}': {window.cls!r} titled {window.title!r}, with the text "
-                        f"{text!r}. The run stopped.",
-                        f"{step}_unexpected",
-                    )
+                    raise self._unexpected(step, window)
             if not unknown:
                 to_answer = [(w, p) for w, p in known if p.button is not None]
                 if to_answer:
@@ -329,7 +349,7 @@ class Session(Generic[DesktopT, SettingsT]):
                 raise self._fail(
                     StepTimeoutError,
                     f"{window.title!r} did not close within {self.settings.timeout} s "
-                    f"after the runner pressed {what}.",
+                    f"after pycmore pressed {what}.",
                     f"{step}_not_closed",
                 )
             time.sleep(self.settings.poll)
@@ -371,7 +391,7 @@ class Session(Generic[DesktopT, SettingsT]):
 
     def command(self, command_id: int) -> None:
         if self.main is None:
-            raise RunnerError("The runner has not found EA-PGM's main frame.")
+            raise RunnerError("pycmore has not found EA-PGM's main frame.")
         self.desktop.command(self.main.hwnd, command_id)
 
     def file_dialog(
@@ -413,7 +433,7 @@ class Session(Generic[DesktopT, SettingsT]):
         if typed != str(path):
             raise self._fail(
                 RunnerError,
-                f"The file name box of {title!r} reads {typed!r} after the runner set it to "
+                f"The file name box of {title!r} reads {typed!r} after pycmore set it to "
                 f"{str(path)!r}.",
                 f"{step}_file_name",
             )
