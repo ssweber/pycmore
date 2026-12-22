@@ -70,15 +70,31 @@ Sam's.
 Agents do the C-more work in every issue, the ones labelled `sam` too. An issue that says only
 Sam can answer it waits for Sam.
 
+## Ask C-more before you build
+
+Only C-more can show what a file does. Ask it before the build. Only one agent at a time can run
+C-more, and each wrong guess needs another run.
+
+- Before a builder writes a new object type, Bob has C-more draw a sheet of samples of that type:
+  the default object, each style, a small and a large size, and the settings that the function
+  will offer. Bob can give the run to a separate agent. The brief for the build names the pictures.
+- `devtools/ea9_sheet.py` makes the sheets for the EA9 objects. Print the rows with
+  `--type TYPE --values 8 --rows`, add rows for the sizes, and run the edited file. Put the
+  largest size in a sheet of its own.
+- A sheet does not show whether pycmore refuses a valid call, or whether an error message helps
+  the user. The reviewer checks both. No sheet shows what a panel does.
+
 ## Models
 
-- Builders: Opus at `effort: medium` for the desktop layer, runner lifecycle, `roundtrip`, the
-  `.xls` reader and writer, and C-more probes; Sonnet for the formats' dataclasses, readers,
-  writers, tests and docs, Language Edit included.
-- Reviewers: Opus at `effort: low` for everything; Opus at `effort: medium` for `devtools/` and
-  for the files that drive a hidden C-more: `_hidden.py` and `_session.py` in
-  `src/pycmore/live/`, and `src/pycmore/ea9/cmpv.py`.
-- Read-only code questions: `bob:bob-investigator`, Sonnet.
+| Work | Builder | Reviewer |
+|---|---|---|
+| Code that works on the project that Sam has open, such as `push`, `undo`, `screenshot` and `add-screens`: `src/pycmore/cli.py`, `src/pycmore/ea9/_source.py` and `src/pycmore/live/`, without `_hidden.py` and `_session.py` | Opus, `effort: high` | Opus, `effort: high` |
+| Code that every EA9 object uses: all of `src/pycmore/ea9/`, without `cmpv.py`, `_source.py`, `_images.py` and `kinds/` | Opus, `effort: high` | Opus, `effort: high` |
+| A small job that has a file from C-more to match exactly | Sonnet | Opus, `effort: medium` |
+| Everything else, such as new object types, file formats, the runner and C-more probes | Opus, `effort: medium` | Opus, `effort: medium` |
+
+- If a branch fits several rows, the first of them applies.
+- Read-only code questions go to `bob:bob-investigator`, Sonnet.
 
 ## Machine budget
 
