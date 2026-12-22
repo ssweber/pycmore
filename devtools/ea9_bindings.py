@@ -31,8 +31,9 @@ the DLL of the type and the samples have it. An object type whose DLL did not lo
 - ``text``: a text of at most ``max_length`` characters.
 - ``tag``, ``picture``, ``sound``, ``recipe sheet`` and ``font``: the number or the name of such a
   thing. A user can add more of them.
-- ``keypad``: the number of a keypad of the editor or of the project. ``keypad`` of the node says
-  which sort of keypad the setting accepts. The table does not have the numbers.
+- ``keypad``: the number of a keypad. ``keypad`` of the node says which of the editor's own keypads
+  the setting accepts. It also accepts each user keypad of the project. The table does not have the
+  numbers.
 - ``color``: a color of the palette, from ``min`` to ``max``. If the node has ``no_fill``, the
   setting also accepts that number, and it means No Fill.
 - ``fill effect``: a number of the list that ``list`` names. ``lists`` of the table has it.
