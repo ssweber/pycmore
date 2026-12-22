@@ -361,12 +361,21 @@ def edited_files(folder: Path) -> list[str]:
     return [name for name in FILES.values() if now.get(name) != base.files.get(name)]
 
 
-def replace_files(folder: Path, contents: dict[str, bytes]) -> None:
+class FileChanged(Exception):
+    """Raised when a file changed after pycmore read it. Its text is the name of the file."""
+
+
+def replace_files(
+    folder: Path, contents: dict[str, bytes], read: dict[str, str] | None = None
+) -> None:
     """Write *contents*, the bytes of each file by name, to the workspace *folder*.
 
-    If one file cannot be replaced, put back the ones that were.
+    If one file cannot be replaced, put back the ones that were. *read* holds the hash of each file
+    when the caller read it, as `file_hashes` returns it. Files that are not in *read* are not
+    compared.
 
     Raises:
+        FileChanged: A file is not as the caller read it. Nothing was replaced.
         OSError: A file could not be written or replaced. The message names each file that
             could not be put back.
     """
@@ -379,6 +388,11 @@ def replace_files(folder: Path, contents: dict[str, bytes]) -> None:
             (staging / name).write_bytes(data)
             if (folder / name).is_file():
                 shutil.copyfile(folder / name, staging / f"{name}.old")
+        # Compare as late as possible, so that an edit in another program is not lost.
+        now = file_hashes(folder) if read else {}
+        for name, before in (read or {}).items():
+            if name in contents and now.get(name) != before:
+                raise FileChanged(name)
         replaced: list[str] = []
         try:
             for name in contents:

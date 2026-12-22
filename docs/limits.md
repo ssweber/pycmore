@@ -182,7 +182,7 @@ C-more refused every FTP action that pycmore's tests imported. `write_events_all
 
 ## Untested
 
-Nobody has run a project from `pycmore convert-screens` on a panel. The screens are for a panel of 800 x 480 pixels, and nobody has imported them into a project for a panel of another size. These cases of the command have been tested only with a stand-in for C-more:
+Nobody has run a project from `pycmore convert-screens` on a panel. The screens are for a panel of 800 x 480 pixels. C-more imports them into a project for a panel of another size without a message. [`pycmore add-screens`](guides/command-details.md#what-add-screens-checks) compares the sizes. These cases of the command have been tested only with a stand-in for C-more:
 
 - You turned off the "Start a Project" window that C-more shows when it starts.
 - C-more shows its "What's New" window.
@@ -194,7 +194,7 @@ pycmore's live test runs C-more on a desktop that you cannot see, with each scre
 - `screenshot --screen` and `screenshot --all` in the views of C-more's Screen List other than thumbnails.
 - `screenshot` with C-more's zoom at another value than 100%, or with the view scrolled.
 - Panes or screens of C-more that you moved out of its main window. `push` counts every visible window of C-more other than its main window as busy, including a tooltip. A tooltip that stays up during the last step ends `push` with exit 4, after the write.
-- A tag name that differs from another only in case. C-more's own handling of such names has not been measured. `push` refuses them.
+- A tag name that differs from another only in case. Nobody has tested what C-more does with one in a tag CSV. When it imports screens, it adds the tag under a name such as `pump(1)`. `push` refuses such a name.
 - An event update that leaves Save to SD as it was, on an event whose hidden `AlarmSaveTo` column holds a value other than 0 or 255. `push` keeps the stored value. Nobody has checked what C-more's import writes there.
 - An added event in a project that holds a Mail or FTP action. C-more numbers the rows of each action type that was tested on its own, and `push` assumes the same for these two.
 - A dialog that C-more opens while `push` writes. `push` checks that C-more is idle before the write and before the last step, and the write checks that no row changed. A dialog that opens between those checks has not been tried.

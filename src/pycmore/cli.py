@@ -32,7 +32,7 @@ import os
 import shutil
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from importlib.metadata import version
@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, Any, TextIO
 
 if TYPE_CHECKING:
     from .ea9.cmpv import Conversion
+    from .live._add_screens import Conflict
     from .live._cmore import Shot, StepTimes, Target
     from .live._edits import Backup
     from .live._jet import JetDatabase
@@ -48,6 +49,8 @@ if TYPE_CHECKING:
     from .live._screens import ScreenTimes
     from .live._undo import State, Undo, UndoError
     from .live._win32 import System
+    from .live._workspace import Base, Records
+    from .tags import Tag
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -598,6 +601,65 @@ def cmd_restore(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], lis
     ]
 
 
+def _read_workspace(folder: Path) -> tuple[Base, Records, dict[str, str]]:
+    """Return the snapshot and the records of the workspace *folder*, and the hash of each file
+    from before the read."""
+    from .live._workspace import WorkspaceError, file_hashes, read_base, read_workspace
+
+    try:
+        hashes = file_hashes(folder)
+        return read_base(folder), read_workspace(folder), hashes
+    except OSError as err:
+        raise Failure(
+            EXIT_REFUSED,
+            "file",
+            f"pycmore could not read a file of {folder}: {_os_reason(err)}",
+            [str(err.filename)] if err.filename else [],
+        ) from err
+    except WorkspaceError as err:
+        raise Failure(
+            EXIT_REFUSED, "workspace", "The workspace is not valid.", err.problems
+        ) from err
+
+
+def _os_reason(err: Exception) -> str:
+    """Return why a file could not be used, and what the user can do if a program holds it."""
+    reason = str(getattr(err, "strerror", None) or err).rstrip(".") + "."
+    if isinstance(err, PermissionError):
+        reason += " Close the program that has the file open, then run the command again."
+    return reason
+
+
+def _file_changed(path: Path, command: str) -> Failure:
+    return Failure(
+        EXIT_REFUSED,
+        "file_changed",
+        f"{path} changed while pycmore ran, so pycmore wrote nothing. Run {command} again.",
+    )
+
+
+def _write_tags(
+    folder: Path, tags: Iterable[Tag], read: dict[str, str], command: str, data: Any = None
+) -> None:
+    """Replace the `tags.csv` of the workspace *folder*, if it is still as in *read*."""
+    from .live._workspace import TAGS_FILE, FileChanged, replace_files
+    from .tags import CSV_ENCODING, format_tags_csv
+
+    path = folder / TAGS_FILE
+    try:
+        content = format_tags_csv(tags, check_limits=False).encode(CSV_ENCODING)
+        replace_files(folder, {TAGS_FILE: content}, {TAGS_FILE: read.get(TAGS_FILE, "")})
+    except FileChanged as err:
+        raise _file_changed(path, command) from err
+    except (OSError, ValueError) as err:
+        raise Failure(
+            EXIT_REFUSED,
+            "file",
+            f"pycmore could not write {path}, and the file is as it was: {_os_reason(err)}",
+            data=data,
+        ) from err
+
+
 def _prepare(
     env: Env, args: argparse.Namespace, *, idle: bool = False
 ) -> tuple[Target, Project, Plan, list[str]]:
@@ -605,16 +667,10 @@ def _prepare(
     in the project since the pull, too. With *idle*, refuse if C-more is busy before the
     read, so that the plan rests on rows that no open dialog of C-more is changing."""
     from .live._project import PlanError, plan
-    from .live._workspace import WorkspaceError, changed_kinds, read_base, read_workspace
+    from .live._workspace import changed_kinds
 
     folder = Path(args.dir)
-    try:
-        base = read_base(folder)
-        records = read_workspace(folder)
-    except WorkspaceError as err:
-        raise Failure(
-            EXIT_REFUSED, "workspace", "The workspace is not valid.", err.problems
-        ) from err
+    base, records, _ = _read_workspace(folder)
     target = _target(env, args)
     if target.project != base.project:
         raise Failure(
@@ -1254,17 +1310,10 @@ def _undo(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
 
 def cmd_add_nicknames(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     from .live._nicknames import NicknamesError, merge, read_nicknames
-    from .live._workspace import TAGS_FILE, WorkspaceError, read_base, read_workspace
-    from .tags import write_tags_csv
+    from .live._workspace import TAGS_FILE
 
     folder = Path(args.dir)
-    try:
-        base = read_base(folder)
-        records = read_workspace(folder)
-    except WorkspaceError as err:
-        raise Failure(
-            EXIT_REFUSED, "workspace", "The workspace is not valid.", err.problems
-        ) from err
+    base, records, read = _read_workspace(folder)
     try:
         nicknames = read_nicknames(Path(args.csv))
         result = merge(records, base, nicknames.records, args.device)
@@ -1273,12 +1322,9 @@ def cmd_add_nicknames(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any
     path = folder / TAGS_FILE
     written = bool(result.changes) and not args.dry_run
     if written:
-        try:
-            # `merge` checked the limits of each tag that it changed. The other tags stay as
-            # they are, and `push` checks them if they differ from the project.
-            write_tags_csv(path, result.tags, check_limits=False)
-        except (OSError, ValueError) as err:
-            raise Failure(EXIT_REFUSED, "file", f"pycmore could not write {path}: {err}") from err
+        # `merge` checked the limits of each tag that it changed. The other tags stay as they
+        # are, and `push` checks them if they differ from the project.
+        _write_tags(folder, result.tags, read, "add-nicknames")
     counts = {
         "add": sum(c.action == "add" for c in result.changes),
         "update": sum(c.action == "update" for c in result.changes),
@@ -1312,6 +1358,223 @@ def cmd_add_nicknames(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any
     else:
         lines.append(f"There is nothing to write, so {path} stays as it is.")
     return data, lines
+
+
+def _tag_or_none(tag: Tag | None) -> dict[str, Any] | None:
+    return None if tag is None else _record_json("tags", tag)
+
+
+def _conflict_lines(conflict: Conflict, source: str) -> list[str]:
+    """Return the lines about one tag that C-more would not use as the file *source* expects."""
+    from .live._add_screens import describe
+
+    lines = [f"{conflict.name}: {conflict.reason}."]
+    lines.append(f"    {source}: {describe(conflict.yours)}")
+    if conflict.project is not None:
+        uses = f"{conflict.uses} {'use' if conflict.uses == 1 else 'uses'}"
+        if conflict.events:
+            events = "event" if len(conflict.events) == 1 else "events"
+            uses += f", {events} {', '.join(map(str, conflict.events))}"
+        lines.append(f"    the project: {describe(conflict.project)} ({uses})")
+    if conflict.edited is not None:
+        lines.append(f"    tags.csv, not pushed: {describe(conflict.edited)}")
+    if not conflict.second and conflict.code != "device":
+        lines.append("    Nobody has tested what C-more does with such a tag in an import.")
+    if conflict.second:
+        lines.append(f"    C-more would add the tag {conflict.second} and use that one.")
+    return lines
+
+
+def _choice(fix: str, conflict: Conflict, folder: Path) -> str:
+    """Return what *fix* of *conflict* means for the user."""
+    again = "write the .eap9 file again"
+    tags_csv = folder / "tags.csv"
+    usable, other = conflict.usable, conflict.other
+    where = "in C-more and pull again" if conflict.project else f"in {tags_csv}"
+    device = f", with the device {usable}" if usable and not conflict.yours.is_internal else ""
+    match = f"tags.csv: change the tag in your code to match {tags_csv}, and {again}."
+    if conflict.edited is None:
+        match = f"The project: change the tag in your code to match, and {again}."
+    return {
+        "match_project": match,
+        "drop_edit": f"The project: give the tag in {tags_csv} the values that it has in the "
+        "project.",
+        "edit_tag": f"Your code: give the tag in {tags_csv} the values of your file{device}. Then "
+        f"run pycmore push {folder}. If push refuses, change the tag in C-more and run "
+        f"pycmore pull {folder} --force. That replaces all your edits, and keeps a copy of them.",
+        "rename_code": "Both tags: give the tag in your code a name that the project does not have "
+        f"in any case, and {again}.",
+        "match_name": f"The project: use the name {other} in your code, and {again}.",
+        "rename_project": f"Your spelling: rename {other} to {conflict.name} {where}.",
+        "rename_other": f"This tag: rename {other} {where}.",
+        "no_array": f"Your code: use a tag that is not an array, and {again}.",
+        "add_on": f"An import can use only the tags of {usable}. If that is the right CLICK, add "
+        f"the tag to {tags_csv} with the device {usable}, and run pycmore push {folder}.",
+        "add_click": "Add the CLICK in C-more and pull again. Then add-screens says whether an "
+        "import can use its tags.",
+        "rename_device": f"Rename the device {conflict.device} in C-more and pull again.",
+        "internal": "An import cannot use the tags of another CLICK or PLC. To import the screens "
+        "all the same, use internal tags in your code, with names that the project does not have, "
+        f"and {again}. After the import, give the objects their tags in C-more.",
+    }[fix]
+
+
+def _choices(conflicts: list[Conflict], folder: Path) -> list[str]:
+    """Return what the user can do about *conflicts*. Tags with the same choices share them."""
+    groups: dict[tuple[str, ...], list[str]] = {}
+    for conflict in conflicts:
+        choices = tuple(_choice(fix, conflict, folder) for fix in conflict.fixes)
+        groups.setdefault(choices, []).append(conflict.name)
+    lines = ["Choose what is right for each tag. Then run add-screens again."]
+    for choices, names in groups.items():
+        lines += [f"For {', '.join(names)}:", *(f"  - {choice}" for choice in choices)]
+    return lines
+
+
+def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    from .ea9._source import SourceError, read_source
+    from .live._add_screens import check_tags, panel_size
+    from .live._jet import JetError
+    from .live._project import Change, field_changes
+    from .live._workspace import TAGS_FILE
+
+    path, folder = Path(args.eap9), Path(args.dir)
+    system = env.get_system()
+    try:
+        source = read_source(path, env.open_database)
+    except SourceError as err:
+        raise Failure(EXIT_REFUSED, "source", str(err)) from err
+    except JetError as err:
+        raise Failure(
+            EXIT_DATABASE, "database", f"pycmore could not read the tags of {path}: {err}"
+        ) from err
+    tags_file = folder / TAGS_FILE
+    _, records, read = _read_workspace(folder)
+    # This refuses a workspace that push would refuse.
+    target, project, _, changed = _prepare(env, args)
+    if changed:
+        raise _changed_since_pull(args, changed)
+    edits = records.tags
+    check = check_tags(source.tags, source.devices, project, edits)
+    right = max(screen.right for screen in source.screens)
+    bottom = max(screen.bottom for screen in source.screens)
+    panel = panel_size(system, target)
+    if _read_workspace(folder)[2].get(TAGS_FILE) != read.get(TAGS_FILE):
+        raise _file_changed(tags_file, "add-screens")
+    too_large = panel is not None and (right > panel[0] or bottom > panel[1])
+
+    changes = [Change("tags", tag.tag_name, "add", field_changes(None, tag)) for tag in check.add]
+    data: dict[str, Any] = {
+        "target": _target_json(target),
+        "screens": [{"number": s.number, "title": s.title} for s in source.screens],
+        "area": {"width": right, "height": bottom},
+        "panel": {"width": panel[0], "height": panel[1]} if panel else None,
+        "counts": {
+            "tags": {
+                "add": len(check.add),
+                "waiting": len(check.waiting),
+                "unchanged": check.unchanged,
+                "conflicts": len(check.conflicts),
+            }
+        },
+        "changes": _changes_json(changes),
+        "waiting": check.waiting,
+        "notes": check.notes,
+        "conflicts": [
+            {
+                "code": c.code,
+                "tag": c.name,
+                "reason": c.reason,
+                "fields": list(c.fields),
+                "file": _tag_or_none(c.yours),
+                "project": _tag_or_none(c.project),
+                "workspace": _tag_or_none(c.edited),
+                "uses": c.uses,
+                "events": list(c.events),
+                "second_name": c.second or None,
+                "choices": [_choice(fix, c, folder) for fix in c.fixes],
+            }
+            for c in check.conflicts
+        ],
+        "written": False,
+        "ready": False,
+    }
+    size = ""
+    if panel is None and right and bottom:
+        size = (
+            f"pycmore could not tell the size of the project's panel. Your screens need {right} x "
+            f"{bottom} pixels. Check the panel, because C-more does not warn you if it is smaller."
+        )
+    elif too_large:
+        size = (
+            f"Your screens need {right} x {bottom} pixels, but the panel of {target.project} has "
+            f"{panel[0]} x {panel[1]}. C-more imports them all the same, and a part of them is "
+            "outside the panel."
+        )
+    if check.conflicts or (too_large and not args.force):
+        what = []
+        details = []
+        if number := len(check.conflicts):
+            what.append(f"{_count(number, 'tags')} of {path.name} would go wrong in an import")
+            for conflict in check.conflicts:
+                details += _conflict_lines(conflict, path.name)
+            details += _choices(check.conflicts, folder)
+        if too_large:
+            what.append("the screens do not fit on the panel")
+            details.append(size)
+            if not args.force:
+                details.append(
+                    "Write the .eap9 file for that panel. To import the screens as they are, run "
+                    "add-screens with --force."
+                )
+        details += check.notes
+        message = " and ".join(what)
+        raise Failure(
+            EXIT_REFUSED,
+            "conflicts" if check.conflicts else "panel",
+            f"{message[0].upper()}{message[1:]}, so pycmore wrote nothing.",
+            details,
+            data,
+        )
+
+    if check.add and not args.dry_run:
+        # `check_tags` and `write_ea9` checked the added tags. The others stay as they are.
+        _write_tags(folder, [*edits, *check.add], read, "add-screens", data)
+        data["written"] = True
+    data["ready"] = not check.add and not check.waiting
+
+    lines = [
+        f"tags: {len(check.add)} to add, {len(check.waiting)} in tags.csv and not pushed, "
+        f"{check.unchanged} unchanged",
+        *_change_lines(changes),
+        f"screens: {len(source.screens)} to import",
+        *(f"  #{s.number} {s.title}" for s in source.screens),
+        *check.notes,
+    ]
+    if size:
+        lines.append(size)
+    if data["written"]:
+        lines.append(f"Wrote {tags_file}.")
+    elif check.add:
+        lines.append("This was a dry run, so pycmore wrote nothing.")
+        return data, lines
+    if data["ready"]:
+        when = "after you have checked the panel" if size and not panel else "now"
+        lines.append(f"{target.project} has every tag of {path.name}, so you can import {when}:")
+        steps = ["Save the project in C-more."]
+    else:
+        lines.append("Next:")
+        steps = [
+            f"Run pycmore push {folder}. Until then, do not import.",
+            "Save the project in C-more.",
+        ]
+    steps += [
+        f"Run pycmore convert-screens {path}. It writes {path.with_suffix('.cmpv')}.",
+        "In C-more, choose File > Import > Project Data and open that .cmpv file.",
+        "Tick Screen Data and Tag Name Database, and nothing else. Select all screens and "
+        "press OK.",
+    ]
+    return data, [*lines, *(f"  {n}. {step}" for n, step in enumerate(steps, 1))]
 
 
 def cmd_convert_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
@@ -1447,7 +1710,8 @@ def _converted(
         f"  3. Import {target.name} with Tag Name Database ticked. Without the tick, C-more makes "
         "internal tags without an address instead.",
         "If your project has a tag with the same name but another address, C-more adds a second "
-        "tag, such as Pump1_Cmd(1). The imported screens use the second one.",
+        "tag, such as Pump1_Cmd(1). The imported screens use the second one. pycmore add-screens "
+        "finds such tags before the import.",
         "If the number of a screen is taken, C-more gives the screen another free number. It also "
         "changes the buttons that go to that screen.",
         "The screens and tags that your project has already stay as they are.",
@@ -1559,6 +1823,23 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--device", metavar="NAME", help="the CLICK device that the nicknames belong to")
     p.add_argument("--dry-run", action="store_true", help="show the changes and write nothing")
     p = commands.add_parser(
+        "add-screens",
+        parents=[common],
+        help="check the tags of an .eap9 file before you import its screens",
+    )
+    p.add_argument("eap9", metavar="EAP9", help="the .eap9 file that pycmore wrote")
+    p.add_argument(
+        "dir",
+        metavar="DIR",
+        nargs="?",
+        default=".",
+        help="the workspace of the project (default: the current folder)",
+    )
+    p.add_argument(
+        "--force", action="store_true", help="go on if the screens do not fit on the panel"
+    )
+    p.add_argument("--dry-run", action="store_true", help="check the file and write nothing")
+    p = commands.add_parser(
         "convert-screens",
         parents=[common],
         help="convert an .eap9 file to a .cmpv file, which C-more can import",
@@ -1594,6 +1875,7 @@ COMMANDS = {
     "push": cmd_push,
     "undo": cmd_undo,
     "add-nicknames": cmd_add_nicknames,
+    "add-screens": cmd_add_screens,
     "convert-screens": cmd_convert_screens,
 }
 
