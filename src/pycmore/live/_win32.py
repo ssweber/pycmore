@@ -105,6 +105,14 @@ class System(ABC):
         """Return the visible top-level windows of *pid* on this thread's desktop."""
 
     @abstractmethod
+    def titles(self, pid: int) -> list[tuple[str, str]]:
+        """Return the class and the title of each visible top-level window of *pid* on this
+        thread's desktop.
+
+        It sends no message. So it also works while the program does not answer.
+        """
+
+    @abstractmethod
     def controls(self, hwnd: int) -> list[Control]:
         """Return the child windows of *hwnd*, at any depth."""
 
@@ -342,7 +350,8 @@ class Win32System(System):
         for name in ("IsWindowVisible", "IsWindowEnabled", "IsWindow", "IsIconic"):
             getattr(u, name).argtypes = [w.HWND]
             getattr(u, name).restype = w.BOOL
-        u.GetClassNameW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
+        for name in ("GetClassNameW", "GetWindowTextW"):
+            getattr(u, name).argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
         u.GetWindow.argtypes = [w.HWND, w.UINT]
         u.GetWindow.restype = w.HWND
         u.GetParent.argtypes = [w.HWND]
@@ -581,7 +590,8 @@ class Win32System(System):
         ms, ls = info.dwFileVersionMS, info.dwFileVersionLS
         return ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF
 
-    def windows(self, pid: int) -> list[Window]:
+    def _visible_windows(self, pid: int) -> list[int]:
+        """Return the handle of each visible top-level window of *pid* on this desktop."""
         u = self.user32
         hwnds: list[int] = []
 
@@ -593,6 +603,19 @@ class Win32System(System):
             return True
 
         u.EnumWindows(self.WNDENUMPROC(callback), 0)
+        return hwnds
+
+    def titles(self, pid: int) -> list[tuple[str, str]]:
+        found = []
+        for hwnd in self._visible_windows(pid):
+            # For a window of another process, GetWindowTextW reads the title that Windows keeps.
+            buffer = ctypes.create_unicode_buffer(1024)
+            self.user32.GetWindowTextW(hwnd, buffer, len(buffer))
+            found.append((self._class_name(hwnd), buffer.value))
+        return found
+
+    def windows(self, pid: int) -> list[Window]:
+        u = self.user32
         return [
             Window(
                 hwnd=hwnd,
@@ -601,7 +624,7 @@ class Win32System(System):
                 owner=u.GetWindow(hwnd, GW_OWNER) or 0,
                 enabled=bool(u.IsWindowEnabled(hwnd)),
             )
-            for hwnd in hwnds
+            for hwnd in self._visible_windows(pid)
             if u.IsWindow(hwnd)
         ]
 

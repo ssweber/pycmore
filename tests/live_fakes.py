@@ -388,6 +388,9 @@ class FakeSystem(System):
         main = Window(self.main.hwnd, self.main.cls, self.main.title, 0, not self.dialog)
         return [main, *([DIALOG] if self.dialog else []), *self.extra]
 
+    def titles(self, pid: int) -> list[tuple[str, str]]:
+        return [(window.cls, window.title) for window in self.windows(pid)]
+
     def controls(self, hwnd: int) -> list[Control]:
         if hwnd == DIALOG.hwnd and self.dialog:
             return [OK, CANCEL]

@@ -30,20 +30,21 @@ import ctypes
 import functools
 import itertools
 import os
+import secrets
 import shutil
 import stat
 import sys
 import tempfile
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, suppress
+from contextlib import suppress
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, TypeVar
+from typing import Any, Generic, TypeVar
 
 EA_PGM = Path(r"C:\Program Files (x86)\AutomationDirect\C-more HMI Ver9.03\EA-PGM.exe")
 # EA-PGM.exe of C-more 9.03 has the file version 9.3.0.111. pycmore accepts any build of 9.3.
@@ -114,7 +115,14 @@ class CmoreRunningError(RuntimeError):
 
 
 class IsolationError(RuntimeError):
-    """Raised when EA-PGM did not make its working folder in the session's own temp folder."""
+    """Raised when EA-PGM did not make its working folder in the session's own temp folder.
+
+    *timed_out* is True if EA-PGM still ran when its time was over.
+    """
+
+    def __init__(self, message: str, *, timed_out: bool = False) -> None:
+        super().__init__(message)
+        self.timed_out = timed_out
 
 
 class ForeignWindowError(RuntimeError):
@@ -168,6 +176,16 @@ class Control:
     visible: bool
     enabled: bool
     rect: tuple[int, int, int, int]
+
+
+def is_class(cls: str, base: str) -> bool:
+    """Return whether the window class *cls* is the common control *base* or its WinForms form.
+
+    *base* is in lower case, for example ``"combobox"``. WinForms names its classes like
+    ``WindowsForms10.COMBOBOX.app.0.2bf8098_r6_ad1``.
+    """
+    name = cls.casefold()
+    return name == base or name.startswith(f"windowsforms10.{base}.")
 
 
 @dataclass(frozen=True)
@@ -356,8 +374,15 @@ class Desktop(ABC):
     def shutdown(self) -> None:
         """End every process that this desktop launched, with their child processes.
 
-        Raise DesktopError if one of them still runs afterwards. Calling it again does nothing.
+        Raise DesktopError if one of them still runs afterwards. If a call raised, or if Ctrl+C
+        stopped it, the next call does what is left. After a call that returned, another call
+        does nothing.
         """
+
+    @abstractmethod
+    def all_ended(self) -> bool:
+        """Return whether every process that this desktop launched, and every child process of
+        one, is known to have ended. It is also True if the desktop launched none."""
 
     @abstractmethod
     def windows(self, pid: int) -> list[Window]:
@@ -410,18 +435,26 @@ def _find_other_ea_pgms(desktop: Desktop, pid: int | None = None) -> list[int]:
     return others
 
 
-def _wait_isolated(desktop: Desktop, pid: int, temp: Path, editor: Editor = CM5) -> None:
+def _wait_isolated(
+    desktop: Desktop,
+    pid: int,
+    temp: Path,
+    editor: Editor = CM5,
+    timeout: float | None = None,
+) -> None:
     """Wait until EA-PGM has made its working folder in *temp*, such as ``CMv9 (<hwnd>)``.
 
-    Raise IsolationError if EA-PGM ends first, or if the folder does not appear within
-    ``_ISOLATION_TIMEOUT`` seconds.
+    Raise IsolationError if EA-PGM ends first, or if the folder does not appear within *timeout*
+    seconds. *timeout* is ``_ISOLATION_TIMEOUT`` if it is None.
     """
-    end = time.monotonic() + _ISOLATION_TIMEOUT
-    while not any(path.is_dir() for path in temp.glob(f"{editor.folder} (*)")):
-        if not desktop.alive(pid):
+    timeout = _ISOLATION_TIMEOUT if timeout is None else timeout
+    end = time.monotonic() + timeout
+    while not [path for path in temp.glob(f"{editor.folder} (*)") if path.is_dir()]:
+        ended = not desktop.alive(pid)
+        if ended:
             why = "EA-PGM ended before it made its working folder."
         elif time.monotonic() >= end:
-            why = f"EA-PGM made no {editor.folder} folder in {temp} within {_ISOLATION_TIMEOUT} s."
+            why = f"EA-PGM made no {editor.folder} folder in {temp} within {timeout} s."
         else:
             time.sleep(0.1)
             continue
@@ -429,10 +462,12 @@ def _wait_isolated(desktop: Desktop, pid: int, temp: Path, editor: Editor = CM5)
             _find_other_ea_pgms(desktop, pid)
         if desktop.other_ea_pgm:
             why += (
-                " Another EA-PGM runs, and this one may have changed its working folder. "
+                " Another EA-PGM runs, and pycmore's own may have changed its working folder. "
                 "Check the project that is open there."
             )
-        raise IsolationError(f"{why} pycmore sent it no command and ended it.")
+        raise IsolationError(
+            f"pycmore sent its own EA-PGM no command and ended it. {why}", timed_out=not ended
+        )
 
 
 def _remove_read_only(remove: Callable[..., Any], path: str, _: object) -> None:
@@ -455,13 +490,12 @@ def _delete_tree(folder: Path) -> None:
         shutil.rmtree(folder, onerror=_remove_read_only)
 
 
-def _remove_temp_folder(folder: Path) -> None:
+def _remove_temp_folder(folder: Path, end: float) -> None:
     """Delete *folder*, which a session made for its EA-PGM.
 
-    Windows can keep a file in use for a moment after its process has ended, so try again for
-    ``_REMOVE_TIMEOUT`` seconds. Raise DesktopError if the folder is still there then.
+    Windows can keep a file in use for a moment after its process has ended, so try again until
+    ``time.monotonic()`` is *end*. Raise DesktopError if the folder is still there then.
     """
-    end = time.monotonic() + _REMOVE_TIMEOUT
     while True:
         try:
             _delete_tree(folder)
@@ -479,70 +513,242 @@ def _remove_temp_folder(folder: Path) -> None:
         time.sleep(0.2)
 
 
-@contextmanager
+def _describe(error: BaseException) -> str:
+    return f"{type(error).__name__}: {error}".removesuffix(": ")
+
+
+class HiddenSession(Generic[DesktopT]):
+    """One EA-PGM on a hidden desktop, from its start to its end. ``hidden_session`` makes it.
+
+    No other code ends the EA-PGM of a session or deletes its temp folder. ``__enter__``,
+    ``__exit__`` and ``close`` all call ``_end``, and ``_end`` keeps these promises:
+
+    - When the session returns or raises, its EA-PGM has ended, or the exception names its pid.
+      If Ctrl+C comes after the session has raised that exception, the exception is the
+      ``__context__`` of the KeyboardInterrupt. ``_end`` ends only processes that the desktop
+      launched.
+    - The temp folder is deleted only after every process of the session is known to have ended.
+      If the folder stays, the exception says where it is.
+    - The first error comes out, and later ones become notes on it. A KeyboardInterrupt always
+      comes out. An earlier error then becomes a note on it.
+    - A Ctrl+C stops only the step that runs. ``_end`` notes it and goes on until it is done.
+      This holds for one Ctrl+C at any moment. If one comes just before ``_end`` begins and a
+      second one just before ``close`` calls it again, nothing ends the EA-PGM.
+
+    Python can raise KeyboardInterrupt between the end of a ``with`` block and the first line of
+    ``__exit__``. ``_end`` does not run then. ``contextlib.closing`` calls ``close`` in that case,
+    so write the ``with`` statement like this::
+
+        session = hidden_session(Win32Desktop)
+        with closing(session), session as (desktop, pid):
+            ...
+
+    A session starts only one time.
+    """
+
+    def __init__(
+        self,
+        desktop_factory: Callable[[], DesktopT],
+        exe: Path | None,
+        editor: Editor,
+        timeout: float | None,
+    ) -> None:
+        self._factory = desktop_factory
+        self._exe = exe or editor.exe
+        self._editor = editor
+        self._timeout = timeout
+        self._desktop: DesktopT | None = None
+        self._temp: Path | None = None
+        self._pid: int | None = None
+        self._error: BaseException | None = None  # The exception that the session raises
+        self._started = False
+        # The steps that ``_end`` has finished.
+        self._searched = False
+        self._shut_down = False
+        self._ended = False  # Every process of the session is known to have ended.
+        self._remove_until: float | None = None
+        self._done = False
+
+    def __enter__(self) -> tuple[DesktopT, int]:
+        if self._started:
+            raise RuntimeError("This session was started before. Call hidden_session again.")
+        self._started = True
+        try:
+            return self._start()
+        except BaseException as exc:
+            error = self._end(exc)
+        assert error is not None  # ``_end`` returns the exception that it got, or another one.
+        raise error
+
+    def __exit__(self, kind: object, exc: BaseException | None, traceback: object) -> None:
+        error = self._end(exc)
+        if error is not None and error is not exc:
+            raise error
+
+    def close(self) -> None:
+        """End the session if ``__exit__`` has not done so."""
+        exc = sys.exception()
+        # Without an active exception, the caller has already handled the session's error.
+        if self._done and (self._error is None or exc is None):
+            return
+        # A Ctrl+C after the end of ``_end`` does not have the session's error as a note yet.
+        error = self._end(exc)
+        if error is not None and error is not exc:
+            raise error
+
+    def _start(self) -> tuple[DesktopT, int]:
+        # Each thing goes into its attribute before the next step, so that ``_end`` finds it.
+        desktop = self._desktop = self._factory()
+        running = _find_other_ea_pgms(desktop)
+        if running and desktop.refuses_other_ea_pgm:
+            raise CmoreRunningError(
+                f"EA-PGM already runs on this machine (pid {', '.join(map(str, running))}). "
+                "pycmore did not start it and leaves it alone. This run can start only while "
+                "no other EA-PGM runs. Run it again after the user of that C-more has finished "
+                "there."
+            )
+        # resolve() also turns a short 8.3 path into the long one. tempfile.mkdtemp would make
+        # the folder before the session knows its name.
+        root = Path(tempfile.gettempdir()).resolve()
+        self._temp = root / f"{_TEMP_PREFIX}{secrets.token_hex(8)}"
+        self._temp.mkdir(mode=0o700)
+        self._pid = desktop.launch(self._exe, self._temp, self._editor)
+        _wait_isolated(desktop, self._pid, self._temp, self._editor, self._timeout)
+        return desktop, self._pid
+
+    def _end(self, error: BaseException | None) -> BaseException | None:
+        """End EA-PGM, delete the temp folder, and return the exception that the session raises.
+
+        *error* is the exception that ends the session, or None. If ``_end`` has done its work
+        already, it does not do it again.
+        """
+        while True:
+            try:
+                if error is not None:
+                    self._keep(error)
+                self._take_steps()
+                return self._error
+            except BaseException as exc:  # A Ctrl+C. ``_take_steps`` catches every Exception.
+                error = exc
+
+    def _take_steps(self) -> None:
+        """Take the steps that are left. If a Ctrl+C stops a step, the next call repeats it."""
+        desktop = self._desktop
+        if desktop is None or self._done:
+            return
+        if not self._searched:
+            self._searched = True
+            # The user may have opened C-more during the session.
+            with suppress(Exception):
+                _find_other_ea_pgms(desktop, self._pid)
+        if not self._shut_down:
+            failure: Exception | None = None
+            ended = False
+            try:
+                desktop.shutdown()
+            except Exception as exc:
+                failure = exc
+            with suppress(Exception):
+                ended = desktop.all_ended()
+            if not ended:
+                failure = self._not_ended(desktop, failure)
+            if failure is not None:
+                self._keep(failure)
+            self._ended = ended
+            self._shut_down = True
+        if self._ended and self._temp is not None:
+            if self._remove_until is None:
+                self._remove_until = time.monotonic() + _REMOVE_TIMEOUT
+            try:
+                _remove_temp_folder(self._temp, self._remove_until)
+            except Exception as exc:
+                self._keep(exc)
+        self._done = True
+
+    def _not_ended(self, desktop: DesktopT, failure: Exception | None) -> DesktopError:
+        """Return the error for a session whose processes may still run. *failure* is what
+        ``shutdown`` raised, or None."""
+        parts = []
+        if failure is not None:
+            parts.append(str(failure) if isinstance(failure, DesktopError) else _describe(failure))
+        pids = [] if self._pid is None else [self._pid]
+        if not pids:  # A Ctrl+C came before the launch returned the pid.
+            with suppress(Exception):
+                pids = sorted(desktop.launched())
+        shown = f"pid {', '.join(map(str, pids))}" if pids else "its pid is not known"
+        parts.append(
+            f"The EA-PGM that pycmore started ({shown}), or a child process of it, may still run."
+        )
+        if self._temp is not None:
+            parts.append(
+                f"So pycmore kept its temp folder {self._temp}. Delete the folder by hand after "
+                "that EA-PGM has ended."
+            )
+        error = DesktopError(" ".join(parts))
+        error.__cause__ = failure
+        return error
+
+    def _keep(self, exc: BaseException) -> None:
+        """Make *exc* the exception that the session raises, or a note on that exception."""
+        first = self._error
+        if exc is first:
+            return
+        if first is None:
+            self._error = exc
+        elif isinstance(exc, KeyboardInterrupt) and not isinstance(first, KeyboardInterrupt):
+            _add_note(exc, f"Before the Ctrl+C, there was another error. {_describe(first)}")
+            for note in getattr(first, "__notes__", ()):
+                _add_note(exc, note)
+            self._error = exc
+        elif isinstance(exc, KeyboardInterrupt):
+            _add_note(first, "Ctrl+C came again while pycmore was ending its EA-PGM.")
+        elif str(exc) != str(first):  # A step that a Ctrl+C stopped can fail in the same way.
+            _add_note(first, f"The session's cleanup failed too. {_describe(exc)}")
+
+
+def _add_note(error: BaseException, note: str) -> None:
+    if note not in getattr(error, "__notes__", ()):
+        error.add_note(note)
+
+
 def hidden_session(
     desktop_factory: Callable[[], DesktopT],
     *,
     exe: Path | None = None,
     editor: Editor = CM5,
-) -> Generator[tuple[DesktopT, int]]:
-    """Launch *editor* on the desktop that *desktop_factory* makes, and yield the desktop and pid.
+    timeout: float | None = None,
+) -> HiddenSession[DesktopT]:
+    """Return a session that launches *editor* on the desktop that *desktop_factory* makes.
 
-    *exe* is the program to launch, if it is not at ``editor.exe``.
+    Use it in a ``with`` statement, as ``HiddenSession`` shows. The statement gets the desktop
+    and the pid of EA-PGM. ``HiddenSession`` also says how a session ends.
 
-    When the ``with`` block ends, also by an exception, the session ends every process that it
-    launched.
+    *exe* is the program to launch, if it is not at ``editor.exe``. *timeout* is how many seconds
+    EA-PGM may take to make its working folder. It is ``_ISOLATION_TIMEOUT`` if you leave it out.
 
-    It does not take the C-more lock. Code in ``devtools/`` uses ``cmore_session``, which does.
+    The session does not take the C-more lock. Code in ``devtools/`` uses ``cmore_session``,
+    which does.
 
     The session may run while another EA-PGM runs, such as the user's. ``other_ea_pgm`` of the
     desktop says whether one did. If the desktop's ``refuses_other_ea_pgm`` is True, the session
     raises CmoreRunningError instead, and nothing starts.
 
     EA-PGM gets a new folder as its ``%TEMP%``, and ``temp_folder`` of the desktop is its path.
-    Before the session yields, it waits for EA-PGM's working folder, such as ``CMv9 (<hwnd>)``,
-    to appear there. If it does not appear, the session ends EA-PGM and raises IsolationError.
+    The ``with`` block starts once EA-PGM's working folder, such as ``CMv9 (<hwnd>)``, has
+    appeared there. If it does not appear, the session ends EA-PGM and raises IsolationError.
     This check comes after EA-PGM has started, so it cannot undo what EA-PGM did to the user's
     ``%TEMP%``.
-    The session deletes the folder once EA-PGM has ended. If EA-PGM could not be ended, or if
-    Python itself is ended, the folder stays.
 
-    If the session cannot end EA-PGM or delete the folder, it raises DesktopError. If another
-    exception already ends the session, it adds the failure to that exception as a note instead.
+    The temp folder stays in these cases:
+
+    - pycmore does not know whether every process of the session has ended.
+    - Another program uses a file in the folder for more than ``_REMOVE_TIMEOUT`` seconds.
+    - Python itself is ended. Windows then ends EA-PGM.
+
+    In the first two cases, the session raises DesktopError. If another exception already ends
+    the session, the failure becomes a note on that exception.
     """
-    desktop = desktop_factory()
-    temp: Path | None = None
-    pid: int | None = None
-    error: BaseException | None = None
-    try:
-        running = _find_other_ea_pgms(desktop)
-        if running and desktop.refuses_other_ea_pgm:
-            raise CmoreRunningError(
-                f"EA-PGM already runs on this machine (pid {', '.join(map(str, running))}). "
-                "pycmore did not start it and leaves it alone. This run can start only while no "
-                "other EA-PGM runs. Run it again after the user of that C-more has finished there."
-            )
-        # resolve() also turns a short 8.3 path into the long one.
-        temp = Path(tempfile.mkdtemp(prefix=_TEMP_PREFIX)).resolve()
-        pid = desktop.launch(exe or editor.exe, temp, editor)
-        _wait_isolated(desktop, pid, temp, editor)
-        yield desktop, pid
-    except BaseException as exc:
-        error = exc
-        raise
-    finally:
-        # The user may have opened C-more during the session.
-        with suppress(Exception):
-            _find_other_ea_pgms(desktop, pid)
-        try:
-            desktop.shutdown()
-            # Not reached if shutdown raised, because EA-PGM may still use the folder then.
-            if temp is not None:
-                _remove_temp_folder(temp)
-        except Exception as exc:
-            if error is None:
-                raise
-            error.add_note(f"The session's cleanup failed too. {type(exc).__name__}: {exc}")
+    return HiddenSession(desktop_factory, exe, editor, timeout)
 
 
 def _survivors_message(processes: Mapping[int, str]) -> str:
@@ -591,6 +797,8 @@ JOB_OBJECT_BASIC_PROCESS_ID_LIST = 3
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 TH32CS_SNAPPROCESS = 0x2
 WAIT_OBJECT_0 = 0
+SYNCHRONIZE = 0x100000
+ERROR_INVALID_PARAMETER = 87
 PW_RENDERFULLCONTENT = 0x2
 OBJID_CLIENT = 0xFFFFFFFC  # -4 as a DWORD
 COINIT_MULTITHREADED = 0x0
@@ -901,6 +1109,8 @@ class _Win32Api:
         k.AssignProcessToJobObject.restype = wintypes.BOOL
         k.TerminateJobObject.argtypes = [H, wintypes.UINT]
         k.TerminateJobObject.restype = wintypes.BOOL
+        k.OpenProcess.argtypes = [D, wintypes.BOOL, D]
+        k.OpenProcess.restype = H
         k.TerminateProcess.argtypes = [H, wintypes.UINT]
         k.TerminateProcess.restype = wintypes.BOOL
         k.ResumeThread.argtypes = [H]
@@ -1024,9 +1234,12 @@ class Win32Desktop(Desktop):
         self._api = _Win32Api()
         self._call_timeout = _CALL_TIMEOUT
         self._name = f"pycmore-{os.getpid()}-{next(_desktop_numbers)}"
-        self._processes: dict[int, int] = {}  # pid: process handle, until the process ends
+        # The handle of each process by its pid, until ``shutdown`` sees that it has ended.
+        self._processes: dict[int, int] = {}
         self._launched: set[int] = set()
         self._closed = False
+        self._launching = False  # The desktop thread runs ``_launch``.
+        self._left_desktop = False  # The desktop thread has run ``_leave_desktop``.
         self._job = self._create_job()
         self._desktop = self._make_desktop()
         if not self._desktop:
@@ -1104,6 +1317,13 @@ class Win32Desktop(Desktop):
 
     @_on_desktop_thread
     def _launch(self, exe: Path, temp: Path) -> int:
+        self._launching = True
+        try:
+            return self._start_process(exe, temp)
+        finally:
+            self._launching = False
+
+    def _start_process(self, exe: Path, temp: Path) -> int:
         api = self._api
         if self._closed:
             raise DesktopError("The desktop has shut down. Create a new one to launch EA-PGM.")
@@ -1220,62 +1440,85 @@ class Win32Desktop(Desktop):
             raise self._api.error()
         return set(info.ProcessIdList[: info.NumberOfProcessIdsInList])
 
-    def shutdown(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        k = self._api.kernel32
-        end = time.monotonic() + _SHUTDOWN_TIMEOUT
-        survivors: set[int] = set()
-        names: dict[int, str] = {}
-        stopped = False
+    def all_ended(self) -> bool:
+        # A launch that the desktop thread still runs can start a process.
+        if self._launching:
+            return False
         try:
-            # Ending EA-PGM first also ends a call on the desktop thread that waits on it.
-            self._end_processes()
-            # Wait for the call that the desktop thread runs, such as a launch after a
-            # Ctrl+C. A process that such a launch started is in the job, or ended.
-            try:
-                self._thread.submit(lambda: None).result(timeout=_SHUTDOWN_TIMEOUT)
-                drained = True
-            except TimeoutError:
-                drained = False
-            self._end_processes()
-            for pid, handle in list(self._processes.items()):
-                left_ms = max(0, int((end - time.monotonic()) * 1000))
-                if k.WaitForSingleObject(handle, left_ms) == WAIT_OBJECT_0:
-                    k.CloseHandle(handle)
-                    del self._processes[pid]
-            # The job also holds the child processes, such as WebView2's.
-            while (survivors := self._job_pids()) and time.monotonic() < end:
-                time.sleep(0.1)
-            survivors |= set(self._processes)
-            if survivors:
-                with suppress(OSError):
-                    names = self._process_names()
-            if drained:
-                try:
-                    self._thread.submit(self._leave_desktop).result(timeout=_SHUTDOWN_TIMEOUT)
-                    stopped = True
-                except TimeoutError:
-                    pass
-        finally:
-            if self._job is not None:
-                k.CloseHandle(self._job)  # Closing the job ends any process that is left
-                self._job = None
-            self._thread.shutdown(wait=stopped)
-            if stopped:
-                # CloseDesktop fails while a thread of this process is on the desktop. The
-                # desktop thread has ended by now.
-                self._api.user32.CloseDesktop(self._desktop)
+            children = self._job_pids()
+        except OSError:
+            return False
+        return not children and not any(self.alive(pid) for pid in list(self._processes))
+
+    def shutdown(self) -> None:
+        # A Ctrl+C can stop this method at any line, and the next call then does what is left.
+        # So each step can run twice, and each handle leaves its attribute before it is closed.
+        self._closed = True
+        end = time.monotonic() + _SHUTDOWN_TIMEOUT
+        # Ending EA-PGM first also ends a call on the desktop thread that waits on it.
+        self._end_processes()
+        # Wait for the call that the desktop thread runs, such as a launch after a Ctrl+C. A
+        # process that such a launch started is in the job, or ended.
+        drained = self._left_desktop or self._finishes(lambda: None)
+        self._end_processes()
+        survivors = self._wait_for_processes(end)
+        job, self._job = self._job, None
+        if job is not None:
+            self._api.kernel32.CloseHandle(job)  # Closing the job ends any process that is left
+        if drained and not self._left_desktop:
+            self._finishes(self._leave_desktop_once)
+        if self._left_desktop:
+            # CloseDesktop fails while a thread of this process is on the desktop.
+            self._thread.shutdown(wait=True)
+            desktop, self._desktop = self._desktop, 0
+            if desktop:
+                self._api.user32.CloseDesktop(desktop)
         if survivors:
-            raise DesktopError(
-                _survivors_message({pid: names.get(pid, "name unknown") for pid in survivors})
-            )
-        if not stopped:
+            raise DesktopError(_survivors_message(survivors))
+        if not self._left_desktop:
             raise DesktopError(
                 f"The desktop thread did not stop within {_SHUTDOWN_TIMEOUT} s. "
                 f"The handle of the desktop {self._name} stays open until Python ends."
             )
+
+    def _finishes(self, work: Callable[[], None]) -> bool:
+        """Run *work* on the desktop thread and return whether it finished in time."""
+        try:
+            self._thread.submit(work).result(timeout=_SHUTDOWN_TIMEOUT)
+        except TimeoutError:
+            return False
+        return True
+
+    def _leave_desktop_once(self) -> None:
+        if not self._left_desktop:
+            self._leave_desktop()
+            self._left_desktop = True
+
+    def _wait_for_processes(self, end: float) -> dict[int, str]:
+        """Wait until every process of this desktop has ended, or ``time.monotonic()`` is *end*.
+
+        Return the pid and the program name of each process that still runs. Keep a handle to
+        each of them, so that a later call can tell when it has ended.
+        """
+        k = self._api.kernel32
+        for pid, handle in list(self._processes.items()):
+            left_ms = max(0, int((end - time.monotonic()) * 1000))
+            if k.WaitForSingleObject(handle, left_ms) == WAIT_OBJECT_0:
+                del self._processes[pid]
+                k.CloseHandle(handle)
+        # The job also holds the child processes, such as WebView2's.
+        while (children := self._job_pids()) and time.monotonic() < end:
+            time.sleep(0.1)
+        for pid in children - set(self._processes):
+            handle = k.OpenProcess(SYNCHRONIZE, False, pid)
+            # With the handle 0, the process counts as one that still runs.
+            if handle or ctypes.get_last_error() != ERROR_INVALID_PARAMETER:
+                self._processes[pid] = handle or 0
+        names: dict[int, str] = {}
+        if self._processes:
+            with suppress(OSError):
+                names = self._process_names()
+        return {pid: names.get(pid, "name unknown") for pid in self._processes}
 
     def _window_rect(self, hwnd: int) -> tuple[int, int, int, int]:
         rect = wintypes.RECT()

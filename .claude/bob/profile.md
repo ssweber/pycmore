@@ -76,7 +76,8 @@ Sam can answer it waits for Sam.
   `.xls` reader and writer, and C-more probes; Sonnet for the formats' dataclasses, readers,
   writers, tests and docs, Language Edit included.
 - Reviewers: Opus at `effort: low` for everything; Opus at `effort: medium` for `devtools/` and
-  for `src/pycmore/live/_hidden.py`.
+  for the files that drive a hidden C-more: `_hidden.py` and `_session.py` in
+  `src/pycmore/live/`, and `src/pycmore/ea9/cmpv.py`.
 - Read-only code questions: `bob:bob-investigator`, Sonnet.
 
 ## Machine budget

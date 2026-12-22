@@ -52,7 +52,7 @@ import sys
 import time
 from abc import abstractmethod
 from collections.abc import Callable, Generator
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from ctypes import wintypes
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -115,6 +115,7 @@ from pycmore.live._hidden import (  # noqa: F401
     _on_desktop_thread,
     check_version,
     environment_block,
+    is_class,
     read_file_version,
 )
 
@@ -207,16 +208,6 @@ def check_command(command_id: int) -> str:
             "It sends only the commands in ALLOWED_COMMANDS."
         )
     return name
-
-
-def is_class(cls: str, base: str) -> bool:
-    """Return whether the window class *cls* is the common control *base* or its WinForms form.
-
-    *base* is in lower case, for example ``"combobox"``. WinForms names its classes like
-    ``WindowsForms10.COMBOBOX.app.0.2bf8098_r6_ad1``.
-    """
-    name = cls.casefold()
-    return name == base or name.startswith(f"windowsforms10.{base}.")
 
 
 @dataclass(frozen=True)
@@ -600,7 +591,8 @@ def cmore_session(
 
     *owner* is the text that the lock file shows to other runs. When the ``with`` block ends,
     also by an exception, the session ends every process that it launched and then frees the
-    lock. It raises LockHeldError if another run holds the lock, and nothing starts.
+    lock. If Windows cannot end a process, the exception names its pid, and the lock is freed
+    all the same. It raises LockHeldError if another run holds the lock, and nothing starts.
 
     Pass *held* to run more than one session under one lock. *held* is a ``CmoreLock`` that
     the caller has acquired. The session then neither takes the lock nor frees it, and
@@ -613,8 +605,9 @@ def cmore_session(
         lock: AbstractContextManager[object] = nullcontext()
     else:
         lock = CmoreLock(lock_path if lock_path is not None else default_lock_path(), owner)
-    with lock, _hidden.hidden_session(factory, exe=exe, editor=editor) as session:
-        yield session
+    session = _hidden.hidden_session(factory, exe=exe, editor=editor)
+    with lock, closing(session), session as started:
+        yield started
 
 
 def wait_window(

@@ -12,6 +12,7 @@ import json
 import re
 import subprocess
 import sys
+import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -24,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 import cmore_desktop as cd  # noqa: E402
 import cmore_runner as cr  # noqa: E402
 
-from pycmore.live import _hidden  # noqa: E402
+from pycmore.live import _hidden, _session  # noqa: E402
 
 MAIN = cr.MAIN_TITLE
 FAST = cr.Settings(
@@ -34,25 +35,42 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "cmore" / "v9.03"
 BASE_T4W = FIXTURES / "base" / "base_T4W.cmpv"
 
 
+# Dialogs that follow each other: the title, the texts, and the id of each button by its text.
+Dialogs = tuple[tuple[str, tuple[str, ...], dict[str, int]], ...]
+
+
 class FakeCmore(FakeDesktop):
     """A model of EA-PGM's windows from startup to Close Project.
 
-    It shows "Start a Project" at launch. The Open and Save As dialogs open, save and close as
-    EA-PGM's do. If *older* is set, the project goes through the four conversion prompts and
-    is modified afterwards, so Close Project asks whether to save it. *hooks* maps an event
-    name ("opened", "older", "closed") to a function that runs at that event.
+    It shows "Start a Project" at launch, unless *start_dialog* is False. The Open and Save As
+    dialogs open, save and close as EA-PGM's do. If *older* is set, the project goes through the
+    four conversion prompts and is modified afterwards, so Close Project asks whether to save it.
+    *hooks* maps an event name ("opened", "older", "closed") to a function that runs at that
+    event.
+
+    A subclass can replace *conversion*, the dialogs that follow the version prompt, and
+    *saved*, the bytes that Save As writes. The first button of a dialog opens the next one.
     """
+
+    conversion: Dialogs = (
+        ("Project Conversion", (), {"OK": 1}),
+        ("Panel Resolution Difference", (), {"OK": 1}),
+        ("EA9 to CM5 Ver9 Conversion Results", (), {"OK": 1}),
+    )
+    saved = b"saved by the fake"
 
     def __init__(
         self,
         *,
         older: bool = False,
         whats_new: bool = False,
+        start_dialog: bool = True,
         hooks: dict[str, Callable[[FakeCmore], None]] | None = None,
     ) -> None:
         super().__init__()
         self.older = older
         self.whats_new = whats_new
+        self.start_dialog = start_dialog
         self.hooks = hooks or {}
         self.numbers = itertools.count(0x100)
         self.shown: dict[int, cd.Window] = {}
@@ -148,18 +166,18 @@ class FakeCmore(FakeDesktop):
                 return
             self.modified = True
             self.hook("older")
-            chain = [
-                ("Project Conversion", ()),
-                ("Panel Resolution Difference", ()),
-                ("EA9 to CM5 Ver9 Conversion Results", ()),
-            ]
 
             def step(index: int) -> None:
-                if index == len(chain):
+                if index == len(self.conversion):
                     self._project_open(path)
                     return
-                title, texts = chain[index]
-                self.show(title, texts=texts, buttons={"OK": (1, lambda: step(index + 1))})
+                title, texts, buttons = self.conversion[index]
+                first, *others = buttons.items()
+                actions: dict[str, tuple[int, Callable[[], None] | None]] = {
+                    first[0]: (first[1], lambda: step(index + 1))
+                }
+                actions |= {text: (control_id, None) for text, control_id in others}
+                self.show(title, texts=texts, buttons=actions)
 
             self.show(
                 MAIN,
@@ -176,7 +194,7 @@ class FakeCmore(FakeDesktop):
 
         def saved() -> None:
             path = Path(self.edit_text(dialog))
-            path.write_bytes(b"saved by the fake")
+            path.write_bytes(self.saved)
             self.modified = False
             self.events.append(f"save as {path.name}")
             self.set_main(f"{MAIN} - [{path.name} - #1 Screen 1]")
@@ -215,11 +233,18 @@ class FakeCmore(FakeDesktop):
         )
         if self.whats_new:
             self.show("What's New", cls="WebView2Host", buttons={"Close": (1, None)})
+        if self.start_dialog:
+            self.show_start_dialog()
+        else:
+            self.set_main(MAIN)
+        return 4242
+
+    def show_start_dialog(self) -> None:
+        self.set_main(MAIN, enabled=False)
         self.show(
             "Start a Project : Version 9.03 ",
             buttons={"OK": (1, None), "Cancel": (2, lambda: self.set_main(MAIN))},
         )
-        return 4242
 
     def _post_command(self, hwnd: int, command_id: int) -> None:
         self.commands.append((hwnd, command_id))
@@ -241,7 +266,10 @@ class FakeCmore(FakeDesktop):
         return True
 
     def alive(self, pid: int) -> bool:
-        return not self.dead and self.shutdowns == 0
+        return not self.dead and super().alive(pid)
+
+    def all_ended(self) -> bool:
+        return self.dead or super().all_ended()
 
     def windows(self, pid: int) -> list[cd.Window]:
         self.windows_calls += 1
@@ -374,6 +402,35 @@ def test_open_cancels_start_a_project_before_open_project(tmp_path: Path) -> Non
     )
 
 
+@pytest.mark.parametrize("slow", [{0}, {1}, {2}, {0, 1, 5}, set(range(100))])
+def test_a_slow_look_at_the_windows_is_no_steady_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, slow: set[int]
+) -> None:
+    clock = [100.0]
+    looks = [0]
+    slept = [0.0]
+
+    class Slow(FakeCmore):
+        def windows(self, pid: int) -> list[cd.Window]:
+            if looks[0] in slow:
+                clock[0] += 4.9
+            looks[0] += 1
+            return super().windows(pid)
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+        slept[0] += seconds
+
+    monkeypatch.setattr(
+        _session, "time", types.SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep)
+    )
+    fake = Slow(start_dialog=False)
+    pid = fake.launch(Path("EA-PGM.exe"), tmp_path)
+    settings = cr.Settings(no_dialog=5.0, poll=0.25, timeout=600.0)
+    cr.Session(fake, pid, tmp_path, settings).start()
+    assert slept[0] >= 5.0
+
+
 def test_the_fake_refuses_open_project_while_start_a_project_is_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -447,6 +504,79 @@ def test_open_closes_whats_new(tmp_path: Path) -> None:
     assert result["status"] == "ok", result["error"]
     assert prompts(result)[0] == "What's New"
     assert "What's New: Close" in fake.events
+
+
+def test_open_starts_without_the_start_dialog(tmp_path: Path) -> None:
+    fake = FakeCmore(start_dialog=False)
+    result, out = run(
+        tmp_path, fake, save_as="saved.cmpv", settings=dataclasses.replace(FAST, no_dialog=0.05)
+    )
+    assert result["status"] == "ok", result["error"]
+    assert prompts(result) == ["Open dialog", "Save As dialog"]
+    assert (out / "saved.cmpv").read_bytes() == b"saved by the fake"
+
+
+def test_start_answers_whats_new_without_the_start_dialog(tmp_path: Path) -> None:
+    fake = FakeCmore(start_dialog=False, whats_new=True)
+    result, _ = run(tmp_path, fake, settings=dataclasses.replace(FAST, no_dialog=0.05))
+    assert result["status"] == "ok", result["error"]
+    assert prompts(result) == ["What's New", "Open dialog"]
+
+
+def test_start_cancels_a_start_dialog_that_comes_late(tmp_path: Path) -> None:
+    # The main frame is enabled and alone for ten polls. That is less than no_dialog.
+    def poll(fake: FakeCmore) -> None:
+        if fake.windows_calls == 10:
+            fake.show_start_dialog()
+
+    fake = FakeCmore(start_dialog=False, hooks={"poll": poll})
+    result, _ = run(tmp_path, fake)
+    assert result["status"] == "ok", result["error"]
+    assert prompts(result) == ["Start a Project", "Open dialog"]
+
+
+@pytest.mark.parametrize(
+    "gap",
+    [
+        pytest.param(lambda f: f.show("", cls="WindowsForms10.Window.8.app.0.1"), id="window"),
+        pytest.param(lambda f: f.set_main(MAIN, enabled=False), id="disabled"),
+        pytest.param(lambda f: f.set_main(f"{MAIN} - [x.cmpv - #1 Screen 1]"), id="title"),
+    ],
+)
+def test_a_gap_restarts_the_wait_for_the_start_dialog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gap: Callable[[FakeCmore], None]
+) -> None:
+    # Each wait between two polls takes one second. The gap starts at second 4 and is over at
+    # second 7, so the start ends five seconds later.
+    clock = [0.0]
+    monkeypatch.setattr(_session.time, "monotonic", lambda: clock[0])
+
+    def sleep(seconds: float) -> None:
+        clock[0] += 1
+
+    monkeypatch.setattr(_session.time, "sleep", sleep)
+
+    def poll(fake: FakeCmore) -> None:
+        if clock[0] == 4:
+            gap(fake)
+        if clock[0] == 7:
+            fake.shown = {fake.main: fake.shown[fake.main]}
+            fake.set_main(MAIN)
+
+    fake = FakeCmore(start_dialog=False, hooks={"poll": poll})
+    pid = fake.launch(Path("EA-PGM.exe"), tmp_path)
+    session = cr.Session(fake, pid, tmp_path, cr.Settings())
+    session.start()
+    assert clock[0] == 12
+    assert session.answered == []
+
+
+def test_start_stops_if_the_main_frame_stays_disabled(tmp_path: Path) -> None:
+    fake = FakeCmore(start_dialog=False)
+    fake.hooks["poll"] = lambda fake: fake.set_main(MAIN, enabled=False)
+    result, _ = run(tmp_path, fake, settings=dataclasses.replace(FAST, timeout=0.2, no_dialog=0.0))
+    assert result["error"].startswith("StepTimeoutError: 'startup' did not finish")
+    assert fake.commands == []
 
 
 def test_result_json_records_version_git_and_hashes(tmp_path: Path) -> None:

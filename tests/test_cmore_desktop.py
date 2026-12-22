@@ -35,7 +35,10 @@ class FakeDesktop(cd.Desktop):
     *states* maps a hwnd to what MSAA reports for it before a press. After a press, MSAA
     reports *after* for that hwnd if it is set, and None if the press closed the control.
     Every hwnd belongs to the launched process 4242 unless *owners* says otherwise. Its class
-    is "Button" unless *classes* says otherwise. *shutdown_error* is raised by ``shutdown``.
+    is "Button" unless *classes* says otherwise.
+    ``shutdown`` ends the launched process. If *shutdown_error* is set, every call raises it, and
+    the process still runs. ``shutdown_faults`` lists exceptions that the first calls raise, one
+    for each call, and the process still runs after each of them.
     If *isolated* is False, the launched process makes no working folder in its temp folder.
     *folder* is the start of the name of that working folder.
     """
@@ -68,6 +71,8 @@ class FakeDesktop(cd.Desktop):
         self.commands: list[tuple[int, int]] = []
         self.clicks: list[int] = []
         self.shutdowns = 0
+        self.shutdown_faults: list[BaseException] = []
+        self.process_runs = False
         self.windows_shown: list[cd.Window] = []
         self.controls_shown: dict[int, list[cd.Control]] = {}
         # A combo box's items and selected index, or None for a box that does not answer.
@@ -79,6 +84,7 @@ class FakeDesktop(cd.Desktop):
 
     def _launch(self, exe: Path, temp: Path) -> int:
         self.started.append(exe)
+        self.process_runs = True
         if self.isolated:
             (temp / f"{self.folder} (00000100)" / "Panel").mkdir(parents=True)
         return 4242
@@ -108,12 +114,18 @@ class FakeDesktop(cd.Desktop):
         return self.classes.get(hwnd, "Button")
 
     def alive(self, pid: int) -> bool:
-        return self.shutdowns == 0
+        return self.process_runs
+
+    def all_ended(self) -> bool:
+        return not self.process_runs
 
     def shutdown(self) -> None:
         self.shutdowns += 1
+        if self.shutdown_faults:
+            raise self.shutdown_faults.pop(0)
         if self.shutdown_error is not None:
             raise self.shutdown_error
+        self.process_runs = False
 
     def windows(self, pid: int) -> list[cd.Window]:
         return list(self.windows_shown)
@@ -779,6 +791,10 @@ def test_a_failed_cleanup_does_not_replace_the_error_in_flight(
     assert caught.value is error
     [note] = error.__notes__
     assert ("still ran" if failing == "shutdown" else "Delete it by hand") in note
+    # Either way the folder is still there, and the note says where.
+    assert fake.temp_folder is not None and fake.temp_folder.is_dir()
+    assert str(fake.temp_folder) in note
+    assert ("pid 4242" in note) is (failing == "shutdown")
     assert not path.exists()
 
 
@@ -824,13 +840,15 @@ def test_session_refuses_another_version_and_frees_the_lock(tmp_path: Path) -> N
 def test_session_frees_the_lock_when_shutdown_fails(tmp_path: Path, temp_root: Path) -> None:
     path = tmp_path / "cmore.lock"
     fake = FakeDesktop(shutdown_error=cd.DesktopError("1 process(es) still run"))
-    with pytest.raises(cd.DesktopError, match="still run"):
+    with pytest.raises(cd.DesktopError, match="still run") as caught:
         with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fake):
             pass
     assert fake.shutdowns == 1
     assert not path.exists()
     # A process that still runs may use its temp folder, so the folder stays.
     assert fake.temp_folder is not None and fake.temp_folder.is_dir()
+    assert str(fake.temp_folder) in str(caught.value)
+    assert "pid 4242" in str(caught.value)
 
 
 def test_session_frees_the_lock_when_the_desktop_cannot_be_made(tmp_path: Path) -> None:

@@ -1,7 +1,7 @@
-"""Live test of `write_ea9` against EA-PGM 9.03 on the runner's hidden desktop.
+"""Live test of `write_ea9` and `convert_ea9` against EA-PGM 9.03 on a hidden desktop.
 
-C-more converts the project of `tests/ea9_candidates.py` and saves it as a `.cmpv`. A second
-session opens that file. The test compares its tags, screens and objects with the dataclasses.
+`convert_ea9` converts the project of `tests/ea9_candidates.py` to a `.cmpv`. The runner opens
+that file. The test compares its tags, screens and objects with the dataclasses.
 
 While a project is open, C-more keeps its tags in `EA_.mdb` and each screen in a file in its
 working folder. In a screen file, the numbers and flags of an object are plain. The texts are not,
@@ -13,7 +13,6 @@ The test runs only with PYCMORE_LIVE=1, as tests/test_cli_live.py does.
 from __future__ import annotations
 
 import json
-import shutil
 import struct
 import time
 from pathlib import Path
@@ -23,6 +22,7 @@ import pytest
 
 from pycmore.ea9._palette import PALETTE
 from pycmore.ea9._schema import COLOR, SCHEMA, Flag, FontRef, LanguageText, TagRef, Text
+from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.objects import (
     ChangeScreen,
     NumericDisplay,
@@ -250,24 +250,22 @@ def test_cmore_converts_the_project_and_keeps_its_tags_screens_and_objects(tmp_p
     screens, tags = build_ea9_project()
     source, converted = tmp_path / "project.eap9", tmp_path / "project.cmpv"
     write_ea9(source, screens, tags)
-    result = cr.open_project(source, tmp_path / "convert", save_as=converted.name)
-    assert result["status"] == "ok", result
-    # C-more says so in a box. It lists the objects in another window if it changed one.
-    assert "All objects converted" in [answer["prompt"] for answer in result["answered"]]
-    shutil.copyfile(tmp_path / "convert" / converted.name, converted)
-
     out = tmp_path / "reopened"
     out.mkdir()
-    with cd.cmore_session("live test of write_ea9") as (desktop, pid):
-        s = cr.Session(desktop, pid, out, cr.Settings())
-        s.start()
-        s.open(converted)
-        names = listed_objects(s, screens[0])
-        rows, by_id = project_rows(desktop, pid, out / "tables.json")
-        assert desktop.temp_folder is not None
-        files = {p.name: p.read_bytes() for p in desktop.temp_folder.rglob("Scr*.kescr")}
-        code, shots = cli(desktop, "screenshot", "--all", str(out / "shots"), "--pid", str(pid))
-        s.close()
+    # convert_ea9 takes no lock, so the test holds one for both sessions.
+    owner = "live test of write_ea9"
+    with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
+        assert convert_ea9(source, converted).screens == tuple(s.number for s in screens)
+        with cd.cmore_session(owner, held=lock) as (desktop, pid):
+            s = cr.Session(desktop, pid, out, cr.Settings())
+            s.start()
+            s.open(converted)
+            names = listed_objects(s, screens[0])
+            rows, by_id = project_rows(desktop, pid, out / "tables.json")
+            assert desktop.temp_folder is not None
+            files = {p.name: p.read_bytes() for p in desktop.temp_folder.rglob("Scr*.kescr")}
+            code, shots = cli(desktop, "screenshot", "--all", str(out / "shots"), "--pid", str(pid))
+            s.close()
 
     assert rows == [tag_row(tag, uses_of(screens, tag.tag_name)) for tag in tags]
     # The list starts with the object in front.
