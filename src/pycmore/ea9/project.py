@@ -468,6 +468,8 @@ def _extra_problems(owner: str, obj: StyledObject) -> Iterator[str]:
     """Yield a problem for each setting in `extra` that the project cannot have."""
     fields = {prop.id & 0xFFF: prop for prop in obj.SETTINGS}
     for item in obj.extra:
+        if item in obj.FIXED:
+            continue
         name = obj.setting_name(item.id)
         named = "" if name is None else f", {name}"
         what = f"{owner}: extra has the property {item.id:#06x}{named}."

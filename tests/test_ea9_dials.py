@@ -28,7 +28,9 @@ from pycmore.ea9.build import (
     gauge,
     group,
     panel,
+    row,
     screen,
+    selector,
     slider,
     stepper,
     thumbwheel,
@@ -1146,7 +1148,7 @@ def test_a_slider_has_a_standard_size(label: str, style: Any, input_type: Any, t
         slider(label, tag="S", limits=(-32768, 32767), settings=settings, **size)
 
     obj = built(add, theme)
-    assert obj.size_problem(obj.rect) is None
+    assert obj.room_problem(obj.rect, None) is None
     # C-more keeps the thickness of the track, and the track needs a length to drag the handle.
     for size in ({"width": 80}, {"height": 100}):
         with pytest.raises(
@@ -1172,7 +1174,62 @@ def test_the_standard_size_leaves_room_for_the_scale(
 ) -> None:
     obj = built(lambda: function(label, tag="S", limits=limits, settings=settings), theme)
 
-    assert obj.size_problem(obj.rect) is None
+    assert obj.room_problem(obj.rect, None) is None
+
+
+@pytest.mark.parametrize(("function", "count"), [(gauge, 2), (bar, 3), (slider, 3)])
+def test_the_layout_offers_to_let_an_object_with_a_scale_grow(function: Any, count: int) -> None:
+    def add(**size: int) -> None:
+        with panel(PANEL_7IN), screen(1, "Test"):
+            for n in range(count):
+                function(f"S{n}", tag="S", limits=(0, 100), **size)
+
+    hint = r"Remove \d+ pixels\. Or set grow=1 for \w+ \"S0\" .* and \w+ \"S1\""
+    with pytest.raises(LayoutError, match=hint):
+        add()
+    add(grow=1)
+
+
+@pytest.mark.parametrize(("function", "least"), [(slider, 112), (bar, 105), (gauge, 126)])
+def test_the_layout_offers_to_grow_only_in_a_row_that_is_high_enough(
+    function: Any, least: int
+) -> None:
+    def add(height: int, **size: int) -> None:
+        with panel(PANEL_7IN), screen(1, "Test"), row(height=height):
+            for n in range(3):
+                function(f"S{n}", tag="S", limits=(0, 100), **size)
+
+    def advised(height: int) -> list[bool]:
+        with pytest.raises(LayoutError) as caught:
+            add(height)
+        return ["Or set grow=1" in problem for problem in caught.value.problems]
+
+    # The first problem is that of the row, and its advice names all the objects.
+    assert advised(least)[0]
+    add(least, grow=1)
+    assert not any(advised(least - 1))
+    with pytest.raises(LayoutError, match=rf"Make it at least \d+ x {least} pixels"):
+        add(least - 1, grow=1)
+
+
+@pytest.mark.parametrize("states", [2, 4])
+def test_the_layout_offers_to_grow_only_if_a_neighbor_keeps_its_room(states: int) -> None:
+    def add(**size: Any) -> None:
+        with panel(PANEL_7IN), screen(1, "Test"), row():
+            for n in range(3):
+                slider(f"S{n}", tag="S", limits=(0, 100), **size)
+            selector("M", tag="S", states={1 << n: f"{n}" for n in range(states)}, grow=1)
+
+    with pytest.raises(LayoutError, match="Remove 241 pixels") as caught:
+        add()
+    # The selector gets 180 pixels if the sliders grow. That is enough for two buttons.
+    if states == 2:
+        assert "Or set grow=1 for slider" in str(caught.value)
+        add(grow=1)
+    else:
+        assert "grow=1" not in str(caught.value)
+        with pytest.raises(LayoutError, match="Each of its 4 buttons is 44 x"):
+            add(grow=1)
 
 
 def _least(function: Any, settings: dict[str, Any], theme: Any, **size: int) -> tuple[int, int]:
@@ -1614,7 +1671,7 @@ def test_the_size_of_a_slider_fits_each_type_of_tag() -> None:
     least = next(width for width in range(40, 200) if fits(width))
     obj = built(lambda: add(least))
     for kind in (T.SIGNED_INT_16, T.FLOATING_PT_32):
-        assert obj.fitted(_project(kind, "S")).size_problem(obj.rect) is None
+        assert obj.fitted(_project(kind, "S")).room_problem(obj.rect, None) is None
 
 
 def test_the_preview_takes_a_tag_with_whole_limits_for_whole_numbers() -> None:

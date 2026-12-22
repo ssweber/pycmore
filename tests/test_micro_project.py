@@ -421,12 +421,20 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "thumbwheel": partial(build.thumbwheel, "S", tag="W"),
     "bar": partial(build.bar, "S", tag="W", limits=(0, 9)),
     "gauge": partial(build.gauge, "S", tag="W", limits=(0, 9)),
+    "message": partial(build.message, "S", tag="W"),
+    "alarm_list": build.alarm_list,
+    "text_display": partial(build.text_display, "S", tag="A"),
+    "text_entry": partial(build.text_entry, "S", tag="A"),
+    "clock": partial(build.clock, "S"),
+    "language_button": partial(build.language_button, "S", language=2),
 }
 
 
 def test_each_function_without_a_row_is_tested() -> None:
     missing = {name for name, kind in KINDS.items() if kind.cls.__name__ not in _micro.TYPES}
     assert missing == WITHOUT_A_ROW.keys()
+    # No type is without a function, so the tests of the functions are for every type.
+    assert {kind.cls.__name__ for kind in KINDS.values()} == CLASSES.keys()
 
 
 @pytest.mark.parametrize("name", WITHOUT_A_ROW)
@@ -435,7 +443,10 @@ def test_a_type_without_a_row_is_named(name: str) -> None:
     with panel(PANEL_4IN) as hmi, screen(1, "Main", title_bar=False):
         add()
     obj: Any = replace(hmi.screens[0].objects[-1], rect=RECT)
-    tags = [BIT, Tag("B", T.DISCRETE), Tag("W", T.UNSIGNED_INT_16)]
+    tags = [
+        *(BIT, Tag("B", T.DISCRETE), Tag("W", T.UNSIGNED_INT_16)),
+        Tag("A", T.ASCII_STRING, data_count=4),
+    ]
     errors = [_problems(add), _refused(obj, tags=tags)]
     if any(prop.path == "password" for prop in obj.SETTINGS):
         # The advice for a password on the other panels is wrong here.
@@ -498,6 +509,48 @@ def test_the_layout_errors_are_those_after_the_removal() -> None:
     refused, wide = _problems(add)
     assert "cannot write a Switch" in refused
     assert 'button "Wide"' in wide and "needs 500 pixels of width" in wide
+
+
+@pytest.mark.parametrize("height", [59, 60])
+def test_the_advice_to_grow_does_not_count_a_refused_type(height: int) -> None:
+    def add(**size: Any) -> None:
+        with row(height=height):
+            WITHOUT_A_ROW["alarm_list"]()
+            button("A", tag="BIT", **size)
+
+    refused, high = _problems(add)
+    assert "cannot write an AlarmMessage2" in refused
+    assert high.endswith(" Or set grow=1.") is (height == 60)
+    # With the advice, only the refused type is left. A lower button is too small for a finger.
+    assert len(_problems(partial(add, grow=1))) == (1 if height == 60 else 2)
+
+
+def test_the_advice_to_grow_leads_to_no_object_behind_another() -> None:
+    def add(**size: Any) -> None:
+        with grid(columns=1, width=100, height=150):
+            button("A", tag="BIT", **size)
+            lamp("L", tag="BIT", at=(0, 120, 60, 30), on_top=True)
+
+    (wide,) = _problems(add)
+    assert wide.endswith("Remove 60 pixels.")
+    assert "On a C-more Micro, only a shape" in _problems(partial(add, grow=1))[0]
+    # On another panel, on_top allows the lamp above the button.
+    (wide,) = _problems(add, PANEL_4IN)
+    assert wide.endswith("Remove 60 pixels. Or set grow=1.")
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"object_style": ObjectStyle.STYLE_2, "keypad": 11401},
+        {"focus.enabled": True},
+    ],
+)
+def test_the_builder_gives_no_advice_for_a_style_that_is_missing(settings: Any) -> None:
+    # On the other panels, a keypad needs one style and a focus the other.
+    (found,) = _problems(lambda: numeric_entry("N", tag="N", settings=settings))
+    assert "in C-more Micro" in found or "In C-more Micro" in found
+    assert "STYLE_2, " not in found and "no effect" not in found
 
 
 @pytest.mark.parametrize("function", [box, circle])

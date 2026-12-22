@@ -102,6 +102,15 @@ class Notification:
     timeout: int | None = None
 
 
+FOCUS_NEEDS_STYLE_2 = (
+    "C-more has an object focus only for an entry with the style for an external input device, such "
+    "as a bar code reader. Set object_style to ObjectStyle.STYLE_2, or leave focus out. With "
+    "STYLE_2, a press opens no keypad."
+)
+"""Why the settings of `Focus` have no effect on an entry with a keypad."""
+NO_KEYPAD = "object_style is STYLE_2, and a press then opens no keypad. Leave it out."
+"""Why `keypad` has no effect on an entry for an input device."""
+
 VALUE = group(
     "value",
     ("font", 0x312D, FONT),
@@ -303,6 +312,11 @@ class NumericEntry(_Number):
     is the default or None, `write_ea9` writes the keypad 11404.
 
     `write_ea9` refuses every `password`, because pycmore cannot set the password group yet.
+
+    `write_ea9` also refuses these, because they have no effect:
+
+    - a `focus` without `ObjectStyle.STYLE_2` as `object_style`
+    - a `keypad` other than the default or 11404 with `ObjectStyle.STYLE_2`
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -357,6 +371,12 @@ class NumericEntry(_Number):
     notification: Notification = field(default_factory=Notification)
     password: bool = False
 
+    def ignored(self) -> dict[str, str]:
+        if self.object_style != ObjectStyle.STYLE_2:
+            return {"focus": FOCUS_NEEDS_STYLE_2}
+        # `fitted` sets this keypad itself.
+        return {} if self.keypad == _FLOAT_KEYPAD else {"keypad": NO_KEYPAD}
+
     def shown_tag(self) -> str | None:
         return self.display_tag if self.use_display_tag and self.display_tag else self.tag
 
@@ -371,7 +391,8 @@ class NumericEntry(_Number):
             tag = None if self.scaling.enabled else project.tags.get(self.tag or "")
             has_point = bool(self.fractional_digits or self.use_decimal_point_tag)
             yield from range_problems(self.range, tag, fractions=has_point)
-        if self.keypad is None:
+        # With STYLE_2, `ignored` refuses the keypad.
+        if self.keypad is None or self.object_style == ObjectStyle.STYLE_2:
             return
         if self.keypad not in _KEYPADS:
             why, choices = "The project has only the editor's keypads.", _KEYPADS

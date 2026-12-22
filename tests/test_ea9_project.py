@@ -43,6 +43,7 @@ from pycmore.ea9._schema import (
     Int,
     LanguageText,
     Number,
+    ObjectStyle,
     Prop,
     SoundType,
     TagRef,
@@ -816,7 +817,11 @@ _WHOLE_OR_BIT = [
             "visibility.tag",
             _WHOLE_OR_BIT,
         ),
-        (lambda name: replace(ENTRY, focus=Focus(tag=name)), "focus.tag", _WHOLE_OR_BIT),
+        (
+            lambda name: replace(ENTRY, object_style=ObjectStyle.STYLE_2, focus=Focus(tag=name)),
+            "focus.tag",
+            _WHOLE_OR_BIT,
+        ),
         (
             lambda name: replace(ENTRY, notification=Notification(tag=name)),
             "notification.tag",

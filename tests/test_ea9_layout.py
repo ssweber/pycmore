@@ -9,7 +9,8 @@ import random
 import re
 import threading
 from collections import Counter
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 
 import pytest
 
@@ -1228,6 +1229,91 @@ def test_an_object_that_does_not_fit_its_cell():
     assert problem.endswith("has 63. Remove 97 pixels. Or set grow=1.")
 
 
+def _sized(name, size, *, least=(1, 1), **options):
+    """Return an object with the standard size *size* that needs at least the size *least*."""
+
+    def fault(width, height, touch):
+        return None if width >= least[0] and height >= least[1] else "It has no room."
+
+    return Leaf(
+        lambda rect: rect, name, size, False, options=Options(**options), source="x:1", fault=fault
+    )
+
+
+def _advised(box: Box, width: int, height: int) -> list[bool]:
+    """Return for each problem of *box* whether it ends with the advice to set grow=1."""
+    with pytest.raises(LayoutError) as caught:
+        arrange(box, Rect(0, 0, width, height))
+    return ["Or set grow=1" in problem for problem in caught.value.problems]
+
+
+def test_the_advice_to_grow_counts_the_size_across():
+    low = [_sized(name, (300, 120), least=(100, 110)) for name in "ab"]
+    # Both objects are too wide, and each is too high. One alone would keep the width of the other.
+    assert _advised(Box("row", tuple(low)), 400, 110) == [True, False, False]
+    assert _advised(Box("row", tuple(low)), 400, 100) == [False, False, False]
+
+
+def test_the_advice_to_grow_counts_the_objects_that_grow_already():
+    def row_with(least: int) -> Box:
+        wide = _sized("wide", (500, 50), least=(100, 1))
+        return Box("row", (wide, _sized("other", (100, 50), least=(least, 1), grow=1)), gap=0)
+
+    assert _advised(row_with(200), 400, 100) == [True]
+    assert _advised(row_with(201), 400, 100) == [False]
+
+
+def test_the_advice_to_grow_counts_the_rest_of_the_screen():
+    narrow = Box("row", (_sized("wide", (400, 50)),))
+
+    def screen_with(least: int) -> Box:
+        return Box("column", (narrow, _sized("list", (100, 100), least=(1, least), grow=1)), gap=0)
+
+    # The row fills half of the screen if an object in it grows.
+    assert _advised(screen_with(100), 300, 200) == [True]
+    assert _advised(screen_with(101), 300, 200) == [False]
+
+
+def test_the_advice_to_grow_leads_to_no_overlap():
+    def grid_with(y: int) -> Box:
+        corner = _sized("corner", (50, 50), at=(50, y, 50, 50))
+        return Box("grid", (_sized("wide", (150, 50)), corner))
+
+    # The object is 50 pixels high. If it grows, it fills the 200 pixels of its cell.
+    assert _advised(grid_with(150), 100, 200) == [False]
+    assert _advised(Box("grid", (_sized("wide", (150, 50)),)), 100, 200) == [True]
+
+
+def test_all_the_advice_to_grow_works_together():
+    wide, narrow = _sized("wide", (400, 80), least=(300, 1)), _sized("narrow", (100, 80))
+
+    # Each advice works alone. If both objects grow, the wide one gets only half of the row.
+    assert _advised(Box("row", (narrow,), gap=0), 520, 60) == [True]
+    assert _advised(Box("row", (wide, narrow), gap=0), 520, 60) == [True, False]
+    assert _advised(Box("row", (narrow, wide), gap=0), 520, 60) == [True, False]
+    assert _advised(Box("row", (wide, narrow), gap=0), 600, 60) == [True, True]
+
+
+def test_the_advice_to_grow_is_not_for_an_object_with_another_problem():
+    wrong = replace(_sized("wide", (150, 50)), problems=("It has a wrong tag.",))
+    assert _advised(Box("grid", (wrong,)), 100, 200) == [False, False]
+
+
+def test_a_screen_with_many_objects_tries_only_some_advice(monkeypatch):
+    tried = []
+    works = _layout._Solver.works
+    monkeypatch.setattr(
+        _layout._Solver, "works", lambda *arguments: tried.append(1) or works(*arguments)
+    )
+    grown = _advised(
+        Box("grid", tuple(_sized("wide", (150, 5)) for _ in range(300)), columns=20, gap=0),
+        800,
+        480,
+    )
+    # One more layout follows all the advice together.
+    assert grown.count(True) == len(tried) - 1 == _layout._TRIAL_ITEMS // 300
+
+
 def test_more_objects_than_cells():
     def build():
         with grid(columns=2, rows=1):
@@ -1782,3 +1868,95 @@ def test_random_trees():
     assert ordered > 500
     assert extents["fitted"] > 100
     assert extents["left out"] > 100
+
+
+def _random_advice_node(rng: random.Random, depth: int, count: Iterator[int]):
+    """Return an object, often too large for its place, or a container of such objects."""
+    options: dict = {}
+    if depth < 3 and rng.random() < 0.35:
+        kind = rng.choice(["row", "row", "column", "grid"])
+        if rng.random() < 0.4:
+            options["width"] = rng.randrange(100, 700)
+        if rng.random() < 0.4:
+            options["height"] = rng.randrange(60, 300)
+        return replace(_random_advice_box(rng, depth + 1, kind, count), options=Options(**options))
+    if rng.random() < 0.25:
+        options["grow"] = rng.randrange(1, 3)
+    elif rng.random() < 0.2:
+        options[rng.choice(["width", "height"])] = rng.randrange(40, 200)
+    elif rng.random() < 0.1:
+        options["at"] = (rng.randrange(400), rng.randrange(300), 50, 50)
+    width, height = rng.randrange(60, 400), rng.randrange(60, 250)
+    least = (rng.randrange(20, width), rng.randrange(20, height))
+    node = _sized("lamp", (width, height), least=least, **options)
+    knows_size = rng.random() < 0.6
+    return replace(
+        node,
+        source=f"x:{next(count)}",
+        pressable=rng.random() < 0.3,
+        fault=node.fault if knows_size else None,
+    )
+
+
+def _random_advice_box(rng: random.Random, depth: int, kind: str, count: Iterator[int]) -> Box:
+    nodes = tuple(_random_advice_node(rng, depth, count) for _ in range(rng.randrange(1, 5)))
+    return Box(kind, nodes, gap=8, columns=rng.randrange(1, 4), source=f"x:{next(count)}")
+
+
+def _follow(box: Box, sources: set[str]) -> Box:
+    """Return *box* with grow=1 for each object whose place in the source is in *sources*."""
+
+    def followed(node):
+        if isinstance(node, Box):
+            return _follow(node, sources)
+        if node.source not in sources:
+            return node
+        return replace(node, options=replace(node.options, grow=1))
+
+    return replace(box, children=tuple(map(followed, box.children)))
+
+
+def _problems_and_advice(box: Box, rect: Rect) -> list[tuple[str, set[str]]]:
+    """Return each problem without its advice, and the objects that the advice names."""
+    try:
+        arrange(box, rect)
+    except LayoutError as error:
+        found = []
+        for whole in error.problems:
+            problem, _, names = whole.partition(" Or set grow=1")
+            sources = re.findall(r"x:\d+", names)
+            if names == ".":
+                # The advice is for the object that the problem names first.
+                sources = re.findall(r"x:\d+", problem)[:1]
+            found.append((problem, set(sources)))
+        return found
+    return []
+
+
+def test_random_advice_to_grow():
+    rng = random.Random(20261222)
+    rect = Rect(0, 0, 800, 480)
+    counts: Counter[str] = Counter()
+    for _ in range(600):
+        root = _random_advice_box(rng, 0, "column", itertools.count(1))
+        before = _problems_and_advice(root, rect)
+        advice = [sources for _, sources in before if sources]
+        for sources in [*advice, set().union(*advice)] if advice else []:
+            solved = [problem for problem, named in before if named and named <= sources]
+            after = [problem for problem, _ in _problems_and_advice(_follow(root, sources), rect)]
+            assert not Counter(after) - Counter(problem for problem, _ in before)
+            assert not set(solved) & set(after)
+            assert not any(re.match(rf"lamp at {source}\b", p) for source in sources for p in after)
+            counts["advice"] += 1
+            counts["no problem left"] += not after
+        for problem, named in before:
+            subject = re.match(r"lamp at (x:\d+) needs", problem)
+            if subject and not named:
+                counts["no advice"] += 1
+                # Advice that would solve every problem is left out only if other advice is there.
+                if not _problems_and_advice(_follow(root, {subject[1]}), rect):
+                    assert advice
+    # Enough trees have to have advice for the checks to mean something.
+    assert counts["advice"] > 150
+    assert counts["no problem left"] > 20
+    assert counts["no advice"] > 150

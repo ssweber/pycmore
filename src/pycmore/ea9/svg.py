@@ -150,6 +150,8 @@ def _differences(obj: StyledObject, face: Face | None) -> list[str]:
             continue
         found.append(prop.path)
     for item in obj.extra:
+        if item in obj.FIXED:
+            continue
         name = paths.get(item.id) or cls.setting_name(item.id) or f"property {item.id:#06x}"
         if not _used(name, unused):
             continue
@@ -302,7 +304,8 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
       and a thin border. The white behind all objects is also a guess. A screen of
       `pycmore.ea9.build` sets these on each object. On a C-more Micro, it sets the background color
       of the screen, and the picture shows that color.
-    - For a C-more Micro, the frames are those of EA9. EA1-PGM draws its own frames.
+    - For a C-more Micro, the frames are those of EA9. EA1-PGM draws its own frames. The size of the
+      letters is that of C-more 9.03. Nobody has measured the letters of EA1-PGM.
     - A screen list shows "Screen 3" in place of the name of screen 3. All its buttons look as if
       another screen is open.
     - A switch is a simple drawing of the picture that C-more shows. It points at the same text.

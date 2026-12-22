@@ -9,6 +9,7 @@ from __future__ import annotations
 import inspect
 import re
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -28,9 +29,11 @@ from pycmore.ea9.build import (
     panel,
     screen,
     text,
+    text_entry,
     when,
 )
 from pycmore.ea9.objects import LabelPosition, Screen, Visibility
+from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
 
 
@@ -250,7 +253,7 @@ def test_write_ea9_keeps_a_comparison_with_a_number() -> None:
 def test_a_dataclass_cannot_compare_a_bit_with_another_comparison_than_equal(
     condition: Condition, value: float | None, bit: int
 ) -> None:
-    (obj,) = added(lambda: numeric_entry("N", tag="N"))
+    (obj,) = added(lambda: numeric_entry("N", tag="N", settings={"object_style": 1}))
     group: dict[str, Any] = {"enabled": True, "tag": "B", "condition": condition, "value": value}
     obj = replace(obj, visibility=Visibility(**group), focus=replace(obj.focus, **group))
     tags = BITS | {"N": Tag("N", TagDataType.SIGNED_INT_16)}
@@ -270,7 +273,7 @@ def test_a_dataclass_cannot_compare_a_bit_with_another_comparison_than_equal(
 def test_a_comparison_with_a_bit_and_no_value_counts_as_one(
     condition: Condition, result: str
 ) -> None:
-    (obj,) = added(lambda: numeric_entry("N", tag="N"))
+    (obj,) = added(lambda: numeric_entry("N", tag="N", settings={"object_style": 1}))
     group: dict[str, Any] = {"enabled": True, "tag": "B", "condition": condition}
     obj = replace(obj, visibility=Visibility(**group), focus=replace(obj.focus, **group))
     tags = BITS | {"N": Tag("N", TagDataType.SIGNED_INT_16)}
@@ -283,7 +286,7 @@ def test_a_comparison_with_a_bit_and_no_value_counts_as_one(
 
 
 def test_the_comparison_of_a_focus_is_checked_while_it_is_on() -> None:
-    settings = {"focus.enabled": True, "focus.tag": "B", "focus.value": 2}
+    settings = {"object_style": 1, "focus.enabled": True, "focus.tag": "B", "focus.value": 2}
     (obj,) = added(lambda: numeric_entry("N", tag="N", settings=settings))
     off = replace(obj, focus=replace(obj.focus, enabled=False))
     tags = {"N": Tag("N", TagDataType.SIGNED_INT_16), "B": Tag("B", TagDataType.DISCRETE)}
@@ -477,9 +480,58 @@ def test_the_switch_of_a_group_can_come_from_an_argument_or_the_settings() -> No
 
 @pytest.mark.parametrize("path", ["range.maximum", "scaling.plc1", "focus.value"])
 def test_each_group_of_an_entry_has_its_switch(path: str) -> None:
-    (problem,) = problems(lambda: numeric_entry("N", tag="T", settings={path: 1}))
+    settings = {"object_style": 1, path: 1}
+    (problem,) = problems(lambda: numeric_entry("N", tag="T", settings=settings))
 
     assert f"because {path.partition('.')[0]}.enabled is not on" in problem
+
+
+@pytest.mark.parametrize("add", [numeric_entry, text_entry])
+def test_an_entry_with_a_keypad_has_no_focus(add: Any) -> None:
+    """C-more 9.03 shows the group Object Focus of such a text entry in gray."""
+    settings = {"focus.enabled": True, "focus.tag": "B"}
+    found = problems(lambda: add("N", tag="T", settings=settings))
+
+    assert len(found) == 2
+    assert all("Set object_style to ObjectStyle.STYLE_2" in problem for problem in found)
+    assert added(lambda: add("N", tag="T", settings={"focus.enabled": False}))
+    (obj,) = added(lambda: add("N", tag="T", settings=settings | {"object_style": 1}))
+    assert not list(obj.ignored_problems())
+    assert list(replace(obj, object_style=None).ignored_problems())
+
+
+@pytest.mark.parametrize("add", [numeric_entry, text_entry])
+def test_an_entry_for_an_input_device_has_no_keypad(add: Any) -> None:
+    keypad = 11005 if add is text_entry else 11402
+    assert added(lambda: add("N", tag="T", settings={"keypad": keypad}))
+    (obj,) = added(lambda: add("N", tag="T", settings={"object_style": 1}))
+    assert not list(obj.ignored_problems())
+    settings = {"object_style": 1, "keypad": keypad}
+    (problem,) = problems(lambda: add("N", tag="T", settings=settings))
+    assert "settings['keypad'] has no effect, because object_style is STYLE_2" in problem
+    assert list(replace(obj, keypad=keypad).ignored_problems())
+
+
+@pytest.mark.parametrize("kind", [TagDataType.FLOATING_PT_32, TagDataType.SIGNED_INT_16])
+@pytest.mark.parametrize("keypad", [0, 11004, 11402])
+def test_a_keypad_for_an_input_device_is_one_problem(
+    keypad: int, kind: TagDataType, tmp_path: Path
+) -> None:
+    (obj,) = added(lambda: numeric_entry("N", tag="T", settings={"object_style": 1}))
+    screens = [Screen(1, "One", (replace(obj, keypad=keypad),))]
+    with pytest.raises(ValueError, match=f"keypad is {keypad}. It has no effect") as caught:
+        write_ea9(tmp_path / "a.eap9", screens, [Tag("T", kind)])
+    assert str(caught.value).count("keypad is") == 1
+    assert "Pass one of" not in str(caught.value)
+
+
+def test_an_entry_for_an_input_device_on_a_float_tag_is_written() -> None:
+    """`write_ea9` gives it the keypad for such a tag, and must not refuse its own value."""
+    (obj,) = added(lambda: numeric_entry("N", tag="T", settings={"object_style": 1}))
+    tags = {"T": Tag("T", TagDataType.FLOATING_PT_32)}
+    fitted = obj.fitted(ProjectContents(tags, {1}))
+    assert fitted.keypad == 11404
+    assert not list(fitted.ignored_problems())
 
 
 def test_each_wrong_setting_is_a_problem() -> None:

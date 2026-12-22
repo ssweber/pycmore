@@ -80,7 +80,7 @@ SHOWS_BOTH_TEXTS = {"switch"}
 
 # The words that a function can require. Any other argument needs a default.
 REQUIRED = {"label", "text", "file", "tag", "tags", "states", "to", "limits", "feedback"}
-REQUIRED |= {"step", "values", "interval"}
+REQUIRED |= {"step", "values", "interval", "language"}
 
 
 @dataclass(frozen=True)
@@ -146,6 +146,8 @@ WORDS = {
     "interval": Word({float: (1, 5)}, ("a", 0)),
     # Past alarms, or the active ones.
     "history": Word({bool: (True, False)}, (1, None)),
+    # The number of characters of the longest text that a tag will hold.
+    "longest_text": Word({int: (8, 12)}, ("a", 0)),
     # The number of a language of the project.
     "language": Word({int: (1, 2)}, ("a", 10)),
 }
@@ -227,7 +229,11 @@ def _tags(obj: StyledObject) -> list[Tag]:
     types: dict[str, frozenset[TagDataType]] = {}
     for _, name, accepted in obj.used_tags():
         types[name] = types.get(name, accepted.types) & accepted.types
-    return [Tag(name, min(fitting)) for name, fitting in types.items()]
+    text = TagDataType.ASCII_STRING
+    return [
+        Tag(name, kind, data_count=12 if kind == text else 1)
+        for name, kind in ((name, min(fitting)) for name, fitting in types.items())
+    ]
 
 
 def _fitted(obj: Any, tags: list[Tag]) -> Any:
@@ -312,8 +318,9 @@ def check_effect(function: str, argument: str, folder: Path) -> None:
         obj = _add(function, _good_with(function, argument) | {argument: value})
         tags = _tags(obj)
         assert _written(folder / "a.eap9", _screens(obj), tags) == [_fitted(obj, tags)]
-        # The name comes from the text, so it does not count.
-        found.append(replace(obj, name="X"))
+        # The name comes from the text, so it does not count. `vars` also has a field that only the
+        # checks of `write_ea9` use, and that `==` leaves out.
+        found.append(vars(replace(obj, name="X")))
     assert found[0] != found[1], f"{argument} has no effect."
 
 

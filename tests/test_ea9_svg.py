@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import build, themes
+from pycmore.ea9._draw import Lines
 from pycmore.ea9._draw import clean as _clean
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._layout import PANEL_7IN, PanelSize
@@ -239,7 +240,7 @@ def test_colors_of_a_static_text_and_a_number():
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_font_sizes_are_points_times_one_and_a_quarter(theme: themes.Theme):
+def test_the_fonts_of_a_theme_have_the_sizes_that_cmore_draws(theme: themes.Theme):
     label = Label(shown=True, text="label")
     root = draw(
         theme.style(StaticText("T", RECT, content=Caption(text="title")), "title"),
@@ -247,7 +248,23 @@ def test_font_sizes_are_points_times_one_and_a_quarter(theme: themes.Theme):
         theme.style(NumericEntry("N", RECT), "setpoint"),
     )
     sizes = {item.text: item.get("font-size") for item in root.iter(f"{NS}text")}
-    assert sizes == {"title": "25", "label": "13", "button": "20", "1234": "27"}
+    assert sizes == {"title": "25", "label": "13", "button": "20", "1234": "28"}
+
+
+# The size of a font in points. Then, in a picture of C-more 9.03, the size of the letters and the
+# distance between two lines, both in pixels.
+FONT_SIZES = [
+    (7, 8, 9), (8, 9, 10), (9, 11, 13), (10, 12, 14), (11, 13, 15), (12, 15, 17), (13, 16, 18),
+    (14, 17, 20), (15, 19, 22), (16, 20, 23), (18, 23, 26), (20, 25, 29), (22, 28, 32),
+    (24, 31, 36), (26, 33, 38), (28, 36, 41), (30, 39, 45), (32, 41, 47), (36, 47, 54),
+    (40, 52, 60), (48, 63, 72),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("points", "pixels", "line_height"), FONT_SIZES)
+def test_a_font_has_the_size_that_cmore_draws(points: int, pixels: int, line_height: int):
+    lines = Lines(("",), Font("Arial", points))
+    assert (lines.size, lines.line_height) == (pixels, line_height)
 
 
 def test_font_name_and_style():

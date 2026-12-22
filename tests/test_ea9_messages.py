@@ -1,0 +1,659 @@
+"""Tests of the object types that show messages and alarms: `LookupText` and `AlarmMessage2`."""
+
+from __future__ import annotations
+
+import re
+import sys
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from pycmore.ea9 import project
+from pycmore.ea9._object import Label, Visibility, reason_for, with_fields
+from pycmore.ea9._rect import Rect
+from pycmore.ea9._schema import Alignment, Condition, LabelPosition
+from pycmore.ea9.build import (
+    CLASSIC,
+    PANEL_4IN,
+    PANEL_7IN,
+    PLANT_LIGHT,
+    LayoutError,
+    Theme,
+    alarm_list,
+    message,
+    numeric_entry,
+    panel,
+    screen,
+)
+from pycmore.ea9.kinds.messages import (
+    _STATES,
+    ALARM_BUTTONS,
+    AlarmButtons,
+    AlarmColors,
+    AlarmColumns,
+    AlarmFilter,
+    AlarmHeader,
+    AlarmMessage2,
+    AlarmRows,
+    AlarmSort,
+    AlarmView,
+    ClockTime,
+    LookupText,
+    SelectedRow,
+    SortItem,
+    SortOrder,
+    YearDate,
+)
+from pycmore.ea9.objects import Screen
+from pycmore.ea9.project import write_ea9
+from pycmore.ea9.svg import to_svg
+from pycmore.tags import Tag, TagDataType
+
+from .ea9_candidates import build_ea9_messages
+from .ea9_types import (
+    COMMON,
+    FONT,
+    LABEL,
+    RECT,
+    TABLE,
+    check_field,
+    check_fields_are_complete,
+    check_round_trip,
+    check_settings,
+    choices,
+)
+
+MESSAGE = [
+    *COMMON,
+    *LABEL,
+    ("tag", "tag2", "General/Tag Name"),
+    ("alignment", Alignment.RIGHT, "General/Align Message"),
+]
+
+
+def _colors(group: str, label: str, text: int) -> list[tuple[str, Any, str]]:
+    return [
+        (f"{group}.text_color", text, f"Alarm Message Format/{label} Text Color"),
+        (f"{group}.back_color", text + 1, f"Alarm Message Format/{label} Back Color"),
+        (f"{group}.text_blink", True, f"Alarm Message Format/{label} Text Blink"),
+    ]
+
+
+# A name in capital letters is the editor's name of a setting that has no label in the table.
+ALARMS = [
+    *COMMON,
+    ("view", 3, "General/Display Default Alarm Screen"),
+    ("summary", 4, "General/Summary Option"),
+    ("header.shown", True, "Header Format/Display Header"),
+    ("header.title", True, "Header Format/Display Title"),
+    ("header.text_color", 20, "Header Format/Header Text Color"),
+    ("header.back_color", 21, "Header Format/Header Back Color"),
+    ("header.font", FONT, "Header Format/Text Size"),
+    ("rows.back_color", 22, "List Format/List Back Color"),
+    ("rows.font", FONT, "Alarm Message Format/Text Size"),
+    ("rows.characters", 64, "Alarm Message Format/Characters"),
+    ("rows.auto_expand", True, "Alarm Message Format/Auto-Expand Message Cell"),
+    ("rows.grid", True, "List Format/Grid Line"),
+    ("rows.grid_color", 23, "List Format/Grid Line Color"),
+    ("rows.touch", True, "List Format/Enable List Touch Operation"),
+    ("rows.selected", 2, "List Format/Selected Row Style"),
+    ("rows.selected_text_color", 24, "List Format/Selected Row Style/Text Color"),
+    ("rows.selected_back_color", 25, "List Format/Selected Row Style/Back Color"),
+    *_colors("active", "Active", 30),
+    *_colors("active_confirmed", "Active Confirmed", 40),
+    *_colors("inactive", "Deactivated", 50),
+    *_colors("count", "Alarm Count", 60)[:2],
+    ("date_format", 7, "Date & Time Option/Activated/Use Date/Date"),
+    ("time_format", 2, "Date & Time Option/Activated/Use Time/Time"),
+    ("columns.cursor_icon", True, "AM2_SHOWCURSOLICON"),
+    ("columns.status_icon", True, "AM2_SHOWSTATUSICON"),
+    ("columns.row_number", True, "AM2_SHOWENTRYNUM"),
+    ("columns.alarm_number", True, "AM2_SHOWALARMNUM"),
+    ("columns.activated", True, "AM2_SHOWACTIVATEDTIME"),
+    ("columns.confirm_text", True, "AM2_SHOWCONFIRMREQ"),
+    ("columns.deactivated", True, "AM2_SHOWCLEAREDTIME"),
+    ("columns.confirmed", True, "AM2_SHOWCONFIRMTIME"),
+    ("column_order", (0, 1, 2, 5, 3, 4, 6, 7, 8), "AM2_DRAWORDERARRAY"),
+    ("buttons.shown", True, "Operation Buttons"),
+    ("buttons.each", (None, None, None, True, False), "Operation Buttons/Page Up/Down"),
+    ("buttons.font", FONT, "Operation Buttons/Text Size"),
+    ("sort.enabled", True, "Sort Option"),
+    ("sort.item", 5, "Sort Option/Default Sort Item"),
+    ("sort.order", 1, "Sort Option/Sort Order"),
+    ("sort.touch_header", True, "Sort Option/Sort by Touching Column Header"),
+]
+# The settings of a new object. A test of one field starts without them.
+BARE: dict[Any, dict[str, Any]] = {
+    AlarmMessage2: {
+        "header": AlarmHeader(None, None),
+        "rows": AlarmRows(auto_expand=None),
+        "date_format": None,
+        "time_format": None,
+        "columns": AlarmColumns(None, None, None, None, None, None),
+        "buttons": AlarmButtons(None, None),
+        "sort": AlarmSort(None, order=None),
+    }
+}
+FIELDS = {LookupText: MESSAGE, AlarmMessage2: ALARMS}
+WITHOUT_A_FIELD = {
+    LookupText: {"DISPLAYFRAME", "HIDE", "TEXTBACKCOLOR"},
+    AlarmMessage2: {
+        "DISPLAYFRAME", "HIDE", "INTERLOCK", "INTERLOCKCONDITION", "INTERLOCKTAGID",
+        "INTERLOCKVALUE", "DATE", "YEARDISP", "SECONDDISP", "ALARMNODISP", "AM2_ISCONFIRMONLIST",
+        "AM2_SELECTEDTEXTBLINK", "AM2_USEFILTER", "AM2_FILTERSTRING", "AM2_USEWRITEALARMNUM",
+        "AM2_WRITEALARMNUMTAG", "AM2_USEDATE_ACTIVATED", "AM2_USETIME_ACTIVATED",
+        "AM2_USEDATE_CONFIRM", "AM2_USETIME_CONFIRM", "AM2_DATEFORMAT_CONFIRM",
+        "AM2_TIMEFORMAT_CONFIRM", "AM2_USEDATE_CLEARED", "AM2_USETIME_CLEARED",
+        "AM2_DATEFORMAT_CLEARED", "AM2_TIMEFORMAT_CLEARED",
+    },
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("cls", FIELDS)
+def test_every_field_has_a_row(cls: Any) -> None:
+    check_fields_are_complete(cls, FIELDS[cls])
+
+
+@pytest.mark.parametrize(
+    ("cls", "path", "value", "label"), [(cls, *row) for cls in FIELDS for row in FIELDS[cls]]
+)
+def test_a_field_writes_the_property_of_its_label(
+    cls: Any, path: str, value: Any, label: str
+) -> None:
+    check_field(cls, path, value, label, BARE.get(cls))
+
+
+@pytest.mark.parametrize("cls", FIELDS)
+def test_the_settings_agree_with_the_table(cls: Any) -> None:
+    check_settings(cls, WITHOUT_A_FIELD[cls])
+
+
+@pytest.mark.parametrize("cls", FIELDS)
+def test_an_object_reads_back_as_it_was_written(cls: Any) -> None:
+    check_round_trip(cls, FIELDS[cls])
+
+
+@pytest.mark.parametrize(
+    ("enum", "path", "labels"),
+    [
+        (AlarmView, "General/Display Default Alarm Screen", None),
+        (AlarmFilter, "General/Summary Option", None),
+        (SelectedRow, "List Format/Selected Row Style", None),
+        (SortOrder, "Sort Option/Sort Order", None),
+        (
+            SortItem,
+            "Sort Option/Default Sort Item",
+            {
+                SortItem.ACTIVATED_DATE_TIME: "Activated Date/Time",
+                SortItem.ALARM_NO: "Alarm No",
+                SortItem.MESSAGE: "Message",
+                SortItem.CONFIRM_STATUS_TEXT: "Confirm Status Text",
+                SortItem.CONFIRMED_DATE_TIME: "Confirmed Date/Time",
+                SortItem.DEACTIVATED_DATE_TIME: "Deactivated Date/Time",
+            },
+        ),
+        (
+            ClockTime,
+            "Date & Time Option/Activated/Use Time/Time",
+            {
+                ClockTime.HOURS_24_SECONDS: "24H:MM:SS",
+                ClockTime.HOURS_24: "24H:MM",
+                ClockTime.HOURS_12_SECONDS: "12H:MM:SS",
+                ClockTime.HOURS_12: "12H:MM",
+            },
+        ),
+        (
+            YearDate,
+            "Date & Time Option/Activated/Use Date/Date",
+            {
+                YearDate.DD_MMM_YY: "dd-mmm-yy",
+                YearDate.YYYY_MM_DD: "yyyy-mm-dd",
+                YearDate.YY_MM_DD: "yy-mm-dd",
+                YearDate.MM_DD_YY: "mm-dd-yy",
+                YearDate.DD_MM_YY: "dd-mm-yy",
+                YearDate.MM_DD: "mm-dd",
+                YearDate.YYYY_MM_DD_SLASHES: "yyyy/mm/dd",
+                YearDate.YY_MM_DD_SLASHES: "yy/mm/dd",
+                YearDate.MM_DD_YY_SLASHES: "mm/dd/yy",
+                YearDate.DD_MM_YY_SLASHES: "dd/mm/yy",
+                YearDate.MM_DD_SLASHES: "mm/dd",
+            },
+        ),
+    ],
+)
+def test_a_member_of_an_enum_has_the_number_of_its_label(
+    enum: Any, path: str, labels: dict[Any, str] | None
+) -> None:
+    labels = labels or {member: member.name.replace("_", " ").title() for member in enum}
+    assert choices("AlarmMessage2", path) == {int(member): text for member, text in labels.items()}
+    assert set(labels) == set(enum)
+
+
+SHOWN = Visibility(True, "Shown", Condition.EQUAL, 1)
+
+
+def test_a_message_has_every_argument() -> None:
+    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+        message(
+            "Step",
+            tag="Step number",
+            at=(10, 20, 300, 100),
+            name="Step text",
+            visible="Shown",
+            settings={"alignment": Alignment.LEFT},
+        )
+    colors = PLANT_LIGHT.label
+    assert hmi.screens[0].objects[1] == LookupText(
+        "Step text",
+        Rect(10, 20, 300, 100),
+        frame=PLANT_LIGHT.frame,
+        visibility=SHOWN,
+        tag="Step number",
+        alignment=Alignment.LEFT,
+        label=Label(
+            shown=True,
+            text="Step",
+            text_color=colors.text,
+            back_color=colors.back,
+            font=PLANT_LIGHT.label_font,
+            position=LabelPosition.TOP,
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "kind", [TagDataType.DISCRETE, TagDataType.FLOATING_PT_32, TagDataType.ASCII_STRING]
+)
+def test_a_message_needs_a_whole_number(kind: TagDataType, tmp_path: Path) -> None:
+    obj = LookupText("Text", RECT, tag="Step")
+    tag = Tag("Step", kind, data_count=2 if kind == TagDataType.ASCII_STRING else 1)
+    with pytest.raises(ValueError, match="Pass a tag that holds a whole number"):
+        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [tag])
+
+
+def test_a_message_without_a_tag_is_refused(tmp_path: Path) -> None:
+    obj = LookupText("Text", RECT)
+    with pytest.raises(ValueError, match="tag is None. Pass a tag that holds a whole number"):
+        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
+
+
+def _alarms(**changes: Any) -> AlarmMessage2:
+    """Return the list that `_add` gets in the default theme, with *changes*."""
+    theme, font = PLANT_LIGHT, PLANT_LIGHT.label_font
+
+    def colors(role: str) -> AlarmColors:
+        pair = theme.colors(role)
+        return AlarmColors(pair.text, pair.back)
+
+    fields: dict[str, Any] = {
+        "name": "AL",
+        "rect": Rect(10, 20, 700, 300),
+        "frame": theme.frame,
+        "header": AlarmHeader(True, True, theme.title.text, theme.title.back, font),
+        "rows": AlarmRows(theme.reading.back, font, None, True, grid_color=theme.label.text),
+        "active": colors("fault"),
+        "active_confirmed": colors("warning"),
+        "inactive": colors("reading"),
+        "count": colors("reading"),
+        # Page Up/Down, Line Up/Down, Details and Confirm.
+        "buttons": AlarmButtons(True, (False,) * 3 + (True,) * 4 + (False,) * 3, font),
+        "date_format": YearDate.DD_MMM_YY,
+        "time_format": ClockTime.HOURS_24_SECONDS,
+        "sort": AlarmSort(True, None, SortOrder.DESCENDING),
+    }
+    return AlarmMessage2(**(fields | changes))
+
+
+_ACTIVE = AlarmColumns(True, True, False, False, True, False, False, False)
+_PAST = AlarmColumns(True, True, False, False, True, False, True, True)
+
+
+def _add(**arguments: Any) -> Any:
+    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+        alarm_list(at=(10, 20, 700, 300), **arguments)
+    return hmi.screens[0].objects[1]
+
+
+def test_an_alarm_list_shows_the_active_alarms() -> None:
+    assert _add() == _alarms(
+        view=AlarmView.ALARM_SUMMARY,
+        summary=AlarmFilter.SHOW_ACTIVE_ALARMS_ONLY,
+        columns=_ACTIVE,
+    )
+
+
+def test_an_alarm_list_with_every_argument() -> None:
+    found = _add(
+        history=True,
+        name="Past",
+        visible="Shown",
+        settings={"rows.characters": 60, "columns.confirmed": False, "sort.order": 0},
+    )
+    assert found == _alarms(
+        name="Past",
+        visibility=SHOWN,
+        view=AlarmView.HISTORICAL_ALARM_VIEW,
+        columns=replace(_PAST, confirmed=False),
+        rows=replace(_alarms().rows, characters=60),
+        sort=AlarmSort(True, None, SortOrder.ASCENDING),
+    )
+
+
+def test_the_button_that_clears_every_alarm_of_the_panel_is_off() -> None:
+    clear = ALARM_BUTTONS.index("Clear All")
+    for obj in (_add(), _add(history=True), AlarmMessage2("AL", RECT)):
+        assert obj.buttons.each is not None and obj.buttons.each[clear] is False
+
+
+def test_the_buttons_are_in_the_order_of_the_table() -> None:
+    (row,) = [row for row in TABLE["kinds"]["AlarmMessage2"]["settings"] if row["id"] == 0x97A6]
+    labels = {node["index"]: node["path"].partition("/")[2] for node in row["nodes"]}
+    assert labels == dict(enumerate(ALARM_BUTTONS[3:], 3))
+
+
+@pytest.mark.parametrize("history", [False, True])
+def test_settings_cannot_contradict_history(history: bool) -> None:
+    with pytest.raises(LayoutError, match=r"settings\['view'\] .* history= decides"):
+        _add(history=history, settings={"view": 1})
+
+
+@pytest.mark.parametrize("summary", AlarmFilter)
+def test_settings_choose_which_alarms_the_list_shows(summary: AlarmFilter) -> None:
+    only_active = summary == AlarmFilter.SHOW_ACTIVE_ALARMS_ONLY
+    obj = _add(settings={"summary": summary})
+    assert (obj.view, obj.summary) == (AlarmView.ALARM_SUMMARY, summary)
+    assert obj.columns.deactivated is not only_active
+
+
+ON = SelectedRow.FILL
+SEVEN = (False,) * 3 + (True,) * 5 + (False,) * 2
+IGNORED = [
+    (True, {"summary": 0}, "summary"),
+    (True, {"sort.item": SortItem.MESSAGE}, "sort.item"),
+    (False, {"count.text_color": 5}, "count.text_color"),
+    (True, {"count.back_color": 5}, "count.back_color"),
+    (False, {"inactive.text_color": 5}, "inactive.text_color"),
+    (False, {"inactive.text_blink": True}, "inactive.text_blink"),
+    (False, {"summary": 2, "active.text_blink": True}, "active.text_blink"),
+    (False, {"rows.grid": False, "rows.grid_color": 5}, "rows.grid_color"),
+    (False, {"rows.selected_text_color": 5}, "rows.selected_text_color"),
+    (False, {"rows.selected": 3, "rows.selected_back_color": 5}, "rows.selected_back_color"),
+    (False, {"summary": 3, "active.text_blink": True}, "active.text_blink"),
+    (False, {"summary": 4, "active_confirmed.text_color": 5}, "active_confirmed.text_color"),
+    (False, {"columns.activated": False, "date_format": 2}, "date_format"),
+    (False, {"columns.activated": False, "time_format": 2}, "time_format"),
+    (False, {"header.shown": False, "header.text_color": 5}, "header.text_color"),
+    (False, {"header.shown": False, "header.title": False}, "header.title"),
+    (False, {"buttons.shown": False, "buttons.each": SEVEN}, "buttons.each"),
+    (False, {"sort.enabled": False, "sort.order": 0}, "sort.order"),
+    (False, {"header.shown": False, "sort.touch_header": True}, "sort.touch_header"),
+]
+
+
+@pytest.mark.parametrize(("history", "settings", "path"), IGNORED)
+def test_a_setting_without_effect_is_refused(
+    history: bool, settings: dict[str, Any], path: str
+) -> None:
+    with pytest.raises(LayoutError) as caught:
+        _add(history=history, settings=settings)
+    (problem,) = caught.value.problems
+    assert f"settings['{path}'] has no effect, because" in problem
+
+
+@pytest.mark.parametrize(
+    ("history", "settings"),
+    [
+        (False, {}),
+        (True, {}),
+        (True, {"inactive.text_color": 5}),
+        (False, {"summary": 0, "inactive.text_blink": True}),
+        (False, {"sort.item": SortItem.MESSAGE, "inactive.text_blink": False}),
+        (False, {"rows.grid": False}),
+        (False, {"rows.selected": ON, "rows.selected_text_color": 5}),
+        (False, {"buttons.shown": False}),
+        (False, {"sort.touch_header": True}),
+        (False, {"header.shown": False, "sort.touch_header": False}),
+    ],
+)
+def test_write_ea9_accepts_a_list_of_the_function(
+    history: bool, settings: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(project, "_system_tags", dict)
+    monkeypatch.setattr(project, "_add_tags", lambda section, tags, uses, click: section)
+    obj = _add(history=history, settings=settings)
+    write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
+
+
+# The lists that show different things: views, filters, columns, and parts that are off.
+SHOWS: list[dict[str, Any]] = [
+    *({"view": view} for view in AlarmView),
+    *({"view": AlarmView.ALARM_SUMMARY, "summary": summary} for summary in AlarmFilter),
+    {"columns": AlarmColumns(activated=False, deactivated=False, confirmed=False)},
+    {"columns": AlarmColumns(activated=False, deactivated=False, confirmed=True)},
+    {"header.shown": False},
+    {"rows.grid": False},
+    {"buttons.shown": False},
+    {"sort.enabled": False},
+]
+DRAWN = {
+    **{f"{state}.{color}": 5 for state in _STATES for color in ("text_color", "back_color")},
+    **{f"columns.{name}": False for name in ("cursor_icon", "status_icon", "activated")},
+    **{f"columns.{name}": True for name in ("row_number", "alarm_number", "confirm_text")},
+    **{"date_format": YearDate.MM_DD, "time_format": ClockTime.HOURS_12, "rows.grid_color": 5},
+    **{"header.title": False, "header.text_color": 5, "header.back_color": 5},
+    **{"buttons.each": SEVEN, "sort.order": SortOrder.ASCENDING},
+}
+
+
+@pytest.mark.parametrize("shows", SHOWS, ids=str)
+def test_a_setting_has_no_effect_if_the_preview_does_not_show_it(shows: dict[str, Any]) -> None:
+    theme = _alarms()
+    obj = with_fields(theme, {"sort.touch_header": None} | shows)
+    screen_of = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+    rows = [text for text in _texts(obj) if text.startswith("Message-")]
+    for path, value in DRAWN.items():
+        changed = with_fields(obj, {path: value})
+        if changed == obj:
+            continue
+        seen = to_svg(Screen(1, "Test", (changed,)), PANEL_7IN) != screen_of
+        # The example has no alarm that ended unconfirmed, and the order needs two rows.
+        if path.startswith("inactive.") and obj.summary == 4:
+            seen = True
+        if path == "sort.order" and len(rows) == 1:
+            continue
+        ignored = reason_for(path, changed.ignored()) is not None
+        assert seen is not ignored, path
+
+
+@pytest.mark.parametrize(
+    ("each", "problem"),
+    [
+        (None, "Pass 10 values"),
+        ((False, False, False, True, True), "also Clear All"),
+        ((False,) * 8 + (None, False), "Pass 10 values"),
+        ((True, *SEVEN[1:]), "The first three must be False"),
+        ((*SEVEN[:8], True, False), "is the button Reset Count"),
+    ],
+)
+def test_buttons_that_the_list_would_not_show_are_refused(
+    each: Any, problem: str, tmp_path: Path
+) -> None:
+    with pytest.raises(LayoutError, match=rf"settings\['buttons.each'\] is .*{problem}"):
+        _add(settings={"buttons.each": each})
+    obj = replace(_add(), buttons=AlarmButtons(True, each))
+    with pytest.raises(ValueError, match=f"buttons.each is .*{problem}"):
+        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
+
+
+def _place(theme: Theme = PLANT_LIGHT, **arguments: Any) -> AlarmMessage2:
+    with panel(PANEL_7IN, theme) as hmi, screen(1, "Test", title_bar=False):
+        alarm_list(**arguments)
+    obj = hmi.screens[0].objects[-1]
+    assert isinstance(obj, AlarmMessage2)
+    return obj
+
+
+def _refused(theme: Theme = PLANT_LIGHT, **arguments: Any) -> str:
+    with pytest.raises(LayoutError) as caught:
+        _place(theme, **arguments)
+    (problem,) = caught.value.problems
+    return problem
+
+
+PAGES = (False,) * 3 + (True, False, False, True) + (False,) * 3
+
+
+@pytest.mark.parametrize(
+    ("theme", "settings", "least", "count"),
+    [
+        (PLANT_LIGHT, {}, 362, 6),
+        # The 3D frame has 9 pixels on each side.
+        (CLASSIC, {}, 378, 6),
+        (PLANT_LIGHT, {"buttons.each": SEVEN}, 422, 7),
+        (PLANT_LIGHT, {"buttons.each": PAGES}, 182, 3),
+    ],
+)
+def test_each_button_is_wide_enough_for_a_finger(
+    theme: Theme, settings: dict[str, Any], least: int, count: int
+) -> None:
+    problem = _refused(theme, width=least - 1, settings=settings)
+    assert f"Each of its {count} buttons is 59 pixels wide, and a finger needs 60" in problem
+    assert f"at least {least} pixels wide" in problem
+    assert _place(theme, width=least, settings=settings).rect.width == least
+
+
+def test_a_list_without_buttons_can_be_narrow() -> None:
+    assert _place(width=200, settings={"buttons.shown": False}).rect.width == 200
+
+
+@pytest.mark.parametrize(
+    ("theme", "settings", "least"),
+    [
+        (PLANT_LIGHT, {}, 136),
+        (CLASSIC, {}, 152),
+        (PLANT_LIGHT, {"header.title": False}, 117),
+        (PLANT_LIGHT, {"buttons.shown": False}, 97),
+    ],
+)
+def test_a_list_has_room_for_three_alarms(
+    theme: Theme, settings: dict[str, Any], least: int
+) -> None:
+    problem = _refused(theme, height=least - 1, settings=settings)
+    assert "no room for 3 alarms" in problem and f"at least {least} pixels high" in problem
+    # The example has two active alarms. The preview shows the third row of all alarms too.
+    obj = _place(theme, height=least, settings=settings | {"summary": 0})
+    assert [text for text in _texts(obj) if text.startswith("Message-")] == [
+        f"Message-{number}" for number in "321"
+    ]
+
+
+def test_a_list_that_other_objects_leave_no_room_for_is_refused() -> None:
+    with pytest.raises(LayoutError, match="needs [0-9]+ pixels of height"):
+        with panel(PANEL_7IN), screen(1, "Test"):
+            for name in "ABC":
+                numeric_entry(name, tag=name)
+            alarm_list()
+    # Three entries of 96 pixels and three gaps leave 112 pixels, too few for a list that grows.
+    assert _place().rect.height == 240
+    assert _place(grow=1).rect.height == 448
+
+
+def test_the_error_of_a_list_that_is_too_high_names_grow() -> None:
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_4IN), screen(1, "Test"):
+            alarm_list()
+    (problem,) = caught.value.problems
+    assert re.search(r"Remove 52 pixels\. Or set grow=1 for alarm_list at .*:\d+\.$", problem)
+    with pytest.raises(LayoutError, match=r"grow=1 for alarm_list at .* and alarm_list at"):
+        with panel(PANEL_7IN), screen(1, "Test"):
+            alarm_list()
+            alarm_list(history=True)
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN), screen(1, "Test"):
+            for name in "ABC":
+                numeric_entry(name, tag=name)
+            alarm_list()
+    assert "grow=1" not in str(caught.value)
+
+
+@pytest.mark.parametrize("order", [(5,), (0, 1, 2, 3, 4, 5, 6, 7, 7)])
+def test_an_order_without_each_column_is_refused(order: tuple[int, ...], tmp_path: Path) -> None:
+    obj = AlarmMessage2("AL", RECT, column_order=order)
+    with pytest.raises(ValueError, match="column_order is .* Pass each number from 0 to 8"):
+        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
+
+
+def _texts(obj: AlarmMessage2) -> list[str]:
+    svg = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+    assert "Not shown" not in svg
+    return re.findall(r"<text[^>]*>([^<]*)</text>", svg)
+
+
+def test_the_preview_shows_the_columns_the_rows_and_the_buttons() -> None:
+    buttons = ["Page Up", "Page Down", "Line Up", "Line Down", "Detail", "Confirm"]
+    time = "22-Dec-26 14:05:36"
+    active = _texts(_add())
+    assert active == [
+        *buttons, "Alarm Summary", "Message", "Activated",
+        "Message-2", time, "Message-1", time,
+    ]  # fmt: skip
+    past = _texts(_add(history=True))
+    assert past == [
+        *buttons, "Historical Alarm View", "Message", "Activated", "Confirmed", "Deactivated",
+        "Message-3", time, "Message-2", time, "Message-1", time,
+    ]  # fmt: skip
+
+
+def test_the_preview_shows_a_button_that_has_no_value() -> None:
+    buttons = AlarmButtons(True, (False, False, False, True, False))
+    assert _texts(_alarms(buttons=buttons))[:6] == [
+        "Page Up", "Page Down", "Detail", "Clear All", "Confirm", "Confirm All",
+    ]  # fmt: skip
+
+
+def test_the_preview_marks_columns_that_are_out_of_view() -> None:
+    def svg(width: int) -> str:
+        return to_svg(Screen(1, "Test", (_place(width=width, history=True),)), PANEL_7IN)
+
+    assert 'stroke="#ff0000"' not in svg(620)
+    narrow = svg(400)
+    assert 'stroke="#ff0000"' in narrow
+    assert "Message-1" in narrow and "Deactivated" not in narrow
+
+
+def test_the_preview_follows_the_settings() -> None:
+    changed = _texts(
+        _alarms(
+            header=AlarmHeader(True, False),
+            columns=replace(_ACTIVE, alarm_number=True),
+            column_order=(0, 1, 2, 5, 4, 3, 6, 7, 8),
+            date_format=YearDate.MM_DD,
+            time_format=ClockTime.HOURS_12,
+            sort=AlarmSort(order=SortOrder.ASCENDING),
+            summary=AlarmFilter.SHOW_ACTIVE_ALARMS_ONLY,
+            buttons=AlarmButtons(False),
+        )
+    )
+    time = "12-22 02:05 PM"
+    assert changed == [
+        "Message", "Event No", "Activated", "Message-1", "1", time, "Message-2", "2", time,
+    ]  # fmt: skip
+    assert _texts(_alarms(header=AlarmHeader(False), view=AlarmView.ALARM_COUNT))[-1] == "Message-1"
+
+
+@pytest.mark.parametrize(
+    ("summary", "numbers"),
+    [(None, "321"), (0, "321"), (1, "21"), (2, "3"), (3, "32"), (4, "1")],
+)
+def test_the_preview_follows_the_filter(summary: int | None, numbers: str) -> None:
+    kind = None if summary is None else AlarmFilter(summary)
+    found = [text for text in _texts(_alarms(summary=kind)) if text.startswith("Message-")]
+    assert found == [f"Message-{number}" for number in numbers]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
+def test_the_project_of_the_live_import_test_can_be_written(tmp_path: Path) -> None:
+    screens, tags = build_ea9_messages()
+    write_ea9(tmp_path / "a.eap9", screens, tags)

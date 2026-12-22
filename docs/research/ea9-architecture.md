@@ -49,6 +49,10 @@ project did not change.
 | Not ticked | None | C-more adds an internal tag with no address |
 | Not ticked | A CLICK tag | C-more adds an internal tag `Pump1_Cmd(1)` with no address |
 
+The project keeps its own messages and alarms if only Screen Data and Tag Name Database are ticked. A
+message object and an alarm list then show those. `tests/test_ea9_messages_live.py` compares every
+row of the message, event and tag tables before and after such an import.
+
 C-more showed only "Import Completed." in every case. So pycmore must tick Tag Name Database. It
 must also compare its tags with the project's before the import, and report each name that has
 another address.

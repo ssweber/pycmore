@@ -102,11 +102,12 @@ exception ends a block, the block and everything in it are left out, and nothing
 from __future__ import annotations
 
 import contextlib
+import copy
 import inspect
 import re
 import sys
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from operator import is_
@@ -133,6 +134,11 @@ _ALIGN = ("horizontal", "vertical")
 _ALIGN_DEFAULT = ("left", "center")
 # A size that everything fits in, for the checks of an item that has no usable position.
 _ROOMY = 1_000_000
+# `_Solver.add_advice` calculates the whole screen again for each advice that it tries. It tries at
+# most this number divided by the number of items on the screen: 100 for a screen with 100 items.
+# Checking the advice together can take as many layouts again. Without a limit, a screen with 300
+# objects that are all too large takes many seconds.
+_TRIAL_ITEMS = 10_000
 # The ASCII control characters other than a tab and a line break.
 _CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
@@ -194,8 +200,9 @@ class Leaf:
     number of pixels there. For a line it is 0. `shape` is for an object that may lie behind others,
     if it has `at`.
     `inside` returns the width and height that an object of a given size leaves for its buttons. If
-    it is None, the buttons have all of the object. `fault` returns what is wrong with an object of
-    a given size, or None.
+    it is None, the buttons have all of the object.
+    `fault` is for a type that knows the size that it needs. It gets a width, a height and the
+    smallest size for a finger, and returns why the object cannot have that size, or None.
     `in_front` is for an error about an object above this one. It says why ``on_top=True`` does not
     allow that, and is empty if it does.
     `refused` says that the panel does not have the kind, so the caller must remove the object.
@@ -216,7 +223,7 @@ class Leaf:
     spans: int | None = None
     shape: bool = False
     inside: Callable[[int, int], tuple[int, int]] | None = None
-    fault: Callable[[int, int], str | None] | None = None
+    fault: Callable[[int, int, int], str | None] | None = None
     in_front: str = ""
     refused: bool = False
 
@@ -299,6 +306,20 @@ class _Found:
     part: str = ""
 
 
+@dataclass(frozen=True)
+class _Advice:
+    """The advice to set grow=1 for *nodes*."""
+
+    nodes: tuple[Leaf, ...]
+    #: The position in `_Solver.problems` of each problem that the advice solves, and the text
+    #: that then ends the problem.
+    ends: list[tuple[int, str]] = field(default_factory=list)
+
+
+class _NewProblem(Exception):
+    """Raised when a layout that follows advice has a problem that it did not have before."""
+
+
 def arrange(
     box: Box,
     rect: Rect,
@@ -321,10 +342,9 @@ def arrange(
     solver = _Solver(touch, micro)
     box = solver.without_refused(box)
     area = ((rect.x, rect.y), (rect.width, rect.height))
-    solver.box(box, area, sound=True, tops=(), groups=())
-    solver.check_overlaps()
-    solver.check_names(reserved)
+    solver.solve(box, area, reserved)
     if solver.problems:
+        solver.add_advice(box, area, reserved)
         prefix = f"{screen}: " if screen else ""
         raise LayoutError([prefix + problem for problem in solver.problems])
     return tuple(
@@ -510,15 +530,100 @@ def _pixels(track: object) -> int | None:
         return None
 
 
+def _exchanged(box: Box, nodes: dict[int, Leaf]) -> Box:
+    """Return *box* with other objects. *nodes* has the new object for the `id` of an old one."""
+    return replace(
+        box,
+        children=tuple(
+            _exchanged(child, nodes) if isinstance(child, Box) else nodes.get(id(child), child)
+            for child in box.children
+        ),
+    )
+
+
 class _Solver:
     def __init__(self, touch: int, micro: bool = False) -> None:
         self.touch = touch
         self.micro = micro
+        # The answers of `Leaf.fault`, which is slow for a scale. `add_advice` asks again for many
+        # sizes that `solve` has asked for.
+        self.faults: dict[tuple[object, int, int], str | None] = {}
+        #: The problems that `report` accepts, and how many times. None accepts every problem.
+        self.allowed: Counter[str] | None = None
+        self.start()
+
+    def start(self) -> None:
+        """Forget the results of an earlier `solve`."""
         self.problems: list[str] = []
         self.found: list[_Found] = []
+        #: The `id` of each item with a problem in its own values, size or name.
+        self.refused: set[int] = set()
+        #: Advice that nobody has tried, by the `id` of its objects. `add_advice` tries it.
+        self.advice: dict[tuple[int, ...], _Advice] = {}
+
+    def solve(self, box: Box, area: _Area, reserved: Sequence[str]) -> None:
+        self.box(box, area, sound=True, tops=(), groups=())
+        self.check_overlaps()
+        self.check_names(reserved)
+
+    def add_advice(self, box: Box, area: _Area, reserved: Sequence[str]) -> None:
+        """Add the advice to set grow=1 to each problem that it solves.
+
+        Each advice that it adds works alone, and all of them also work together. On a screen
+        with many items it does not try all the advice, and leaves out the rest.
+        """
+        most = _TRIAL_ITEMS // max(len(self.found), 1)
+        tried = list(self.advice.values())[:most]
+        good = [advice for advice in tried if self.works([advice], box, area, reserved)]
+        if len(good) > 1 and not self.works(good, box, area, reserved):
+            together = good[:1]
+            for advice in good[1:]:
+                if self.works([*together, advice], box, area, reserved):
+                    together.append(advice)
+            good = together
+        for advice in good:
+            for problem, text in advice.ends:
+                self.problems[problem] += text
+
+    def works(
+        self, followed: Sequence[_Advice], box: Box, area: _Area, reserved: Sequence[str]
+    ) -> bool:
+        """Calculate the layout again as if the caller *followed* the advice.
+
+        Return True if the layout then accepts the objects that the advice names, and has no
+        problem that it does not have without the advice.
+        """
+        growing = {
+            id(node): replace(node, options=replace(node.options, grow=1))
+            for advice in followed
+            for node in advice.nodes
+        }
+        trial = copy.copy(self)
+        trial.start()
+        trial.allowed = Counter(self.problems)
+        trial.allowed.subtract(
+            self.problems[problem] for advice in followed for problem, _ in advice.ends
+        )
+        try:
+            trial.solve(_exchanged(box, growing), area, reserved)
+        except _NewProblem:
+            return False
+        named = {id(node) for node in growing.values()}
+        return not named & trial.refused and all(
+            found.sound for found in trial.found if id(found.node) in named
+        )
 
     def report(self, problem: str) -> None:
+        if self.allowed is not None:
+            self.allowed[problem] -= 1
+            if self.allowed[problem] < 0:
+                raise _NewProblem
         self.problems.append(problem)
+
+    def advise(self, nodes: Sequence[Leaf], text: str) -> None:
+        """Note advice for the last problem. *text* follows the problem if the advice works."""
+        advice = self.advice.setdefault(tuple(map(id, nodes)), _Advice(tuple(nodes)))
+        advice.ends.append((len(self.problems) - 1, text))
 
     def without_refused(self, box: Box) -> Box:
         """Report each object below *box* that has `refused`, and return a copy without them.
@@ -545,7 +650,10 @@ class _Solver:
         groups: tuple[int, ...],
     ) -> None:
         for child in box.children:
+            before = len(self.problems)
             self.check_options(child, box)
+            if len(self.problems) > before:
+                self.refused.add(id(child))
         flow = [child for child in box.children if child.options.at is None]
         if box.kind == "grid":
             areas = self.grid(box, flow, area)
@@ -632,9 +740,21 @@ class _Solver:
         # A size below 1 has its own problem.
         if not isinstance(node, Leaf) or min(width, height) <= 0:
             return
-        if node.fault is not None and (fault := node.fault(width, height)):
-            self.report(f"{_name(node)} is {width} x {height} pixels. {fault}")
-        if node.pressable:
+        for fault in self.size_faults(node, width, height):
+            self.refused.add(id(node))
+            self.report(f"{_name(node)} is {width} x {height} pixels.{fault}")
+
+    def size_faults(self, node: Leaf, width: int, height: int) -> Iterator[str]:
+        """Yield each reason why *node* cannot be *width* x *height* pixels."""
+        fault = None
+        if node.fault is not None:
+            key = (node.fault, width, height)
+            if key not in self.faults:
+                self.faults[key] = node.fault(width, height, self.touch)
+            fault = self.faults[key]
+        if fault:
+            yield f" {fault}"
+        elif node.pressable:
             columns, rows = node.parts
             pressed = node.inside(width, height) if node.inside else (width, height)
             each = (pressed[0] // columns, pressed[1] // rows)
@@ -649,9 +769,9 @@ class _Solver:
                     buttons += (
                         f" Each of its {columns * rows} buttons is {each[0]} x {each[1]} pixels."
                     )
-                self.report(
-                    f"{_name(node)} is {width} x {height} pixels.{buttons} An object that an "
-                    f"operator presses must be at least {self.touch} x {self.touch} on this panel."
+                yield (
+                    f"{buttons} An object that an operator presses must be at least {self.touch} x "
+                    f"{self.touch} on this panel."
                 )
 
     def check_options(self, node: Node, parent: Box) -> None:
@@ -804,6 +924,17 @@ class _Solver:
         flow = [child for child, keep in zip(flow, kept, strict=True) if keep]
         specs = [extent for extent in extents if extent is not None]
         lengths, fits = self.split(box, main, size[main], padding[main], gap, specs, "objects")
+        # The types that know the size that they need, such as a list of alarms, can shrink.
+        shrinking = [
+            node
+            for node, (length, _) in zip(flow, specs, strict=True)
+            if isinstance(node, Leaf)
+            and node.fault is not None
+            and length is not None
+            and _explicit(node, main) is None
+        ]
+        if shrinking and not fits:
+            self.advise(shrinking, f" Or set grow=1 for {' and '.join(map(_name, shrinking))}.")
         room = size[cross] - 2 * padding[cross]
         across = [_fixed(child, cross) for child in flow]
         needed = 2 * padding[cross] + (1 if None in across else 0)
@@ -841,15 +972,14 @@ class _Solver:
         if fixed is None:
             return start, room, True
         if fixed > room:
-            hint = ""
+            self.report(
+                f"{_name(node)} needs {shown(fixed)} pixels of {_SIDES[axis]} and {where} has "
+                f"{shown(room)}. Remove {shown(fixed - room)} pixels."
+            )
             # grow cannot go with a size along a row or column.
             sized_along = main is not None and _explicit(node, main) is not None
             if isinstance(node, Leaf) and _explicit(node, axis) is None and not sized_along:
-                hint = " Or set grow=1."
-            self.report(
-                f"{_name(node)} needs {shown(fixed)} pixels of {_SIDES[axis]} and {where} has "
-                f"{shown(room)}. Remove {shown(fixed - room)} pixels.{hint}"
-            )
+                self.advise([node], " Or set grow=1.")
             return start, fixed, False
         align = getattr(node.options, _ALIGN[axis]) or _ALIGN_DEFAULT[axis]
         if align == "center":
@@ -979,6 +1109,7 @@ class _Solver:
                 continue
             key = node.name.casefold()
             if key in taken:
+                self.refused.add(id(node))
                 self.report(
                     f"{_name(node)} has name={shown(node.name)}. That is the name of {taken[key]}."
                 )
@@ -1651,7 +1782,7 @@ def place(
     spans: int | None = None,
     shape: bool = False,
     inside: Callable[[int, int], tuple[int, int]] | None = None,
-    fault: Callable[[int, int], str | None] | None = None,
+    fault: Callable[[int, int, int], str | None] | None = None,
     in_front: str = "",
     refused: bool = False,
     depth: int = 1,

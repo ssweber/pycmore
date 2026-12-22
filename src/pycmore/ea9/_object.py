@@ -147,6 +147,11 @@ class StyledObject:
     """The editor's names of settings with no field, by property ID, that `SETTING_NAMES` lacks."""
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = {}
     """Why `write_ea9` refuses a setting in `extra`, by property ID."""
+    FIXED: ClassVar[tuple[Property, ...]] = ()
+    """Settings with no field that `write_ea9` gives every object of the type.
+
+    They are the same in every project, such as the number of a system tag.
+    """
     DRAWN: ClassVar[frozenset[str]] = frozenset()
     """The paths of the fields that `face` or `draw` uses, besides those of `TEXT_GROUPS`."""
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset()
@@ -319,15 +324,27 @@ class StyledObject:
 
         Each key is the path of a field, or of a group for all its fields. The value is the reason,
         as the rest of a sentence that starts with "It has no effect, because". `write_ea9` refuses
-        an object that sets one of them, and so does `settings=` in `pycmore.ea9.build`.
+        an object that sets one of them, and so does `settings=` in `pycmore.ea9.build`. `asks_for`
+        says which values count as set.
         """
         return {}
+
+    @classmethod
+    def asks_for(cls, prop: Prop, value: object) -> bool:
+        """Return whether a caller who sets the field of *prop* to *value* expects an effect.
+
+        False turns a setting off, and the EA9 editor writes such values itself. So it asks for
+        nothing, unless the default is True. `hours_24=False` asks for 12 hours.
+        """
+        if value is False:
+            return _defaults(cls)[prop.path] is True
+        return prop.rule.is_set(value)
 
     def ignored_problems(self) -> Iterator[str]:
         """Yield a problem for each setting of this object that `ignored` names.
 
-        A theme sets the colors and the font of each text. So they are not a problem. False is not a
-        problem either, because it turns a setting off. The EA9 editor writes such values itself.
+        A theme sets the colors and the font of each text. So they are not a problem. A default is
+        not a problem either, because the object has it whether the caller wants it or not.
         """
         reasons = self.ignored()
         for prop in self.SETTINGS:
@@ -335,7 +352,9 @@ class StyledObject:
                 continue
             reason = reason_for(prop.path, reasons)
             value = get_field(self, prop.path)
-            if reason is not None and prop.rule.is_set(value) and value is not False:
+            if reason is None or value == _defaults(type(self))[prop.path]:
+                continue
+            if self.asks_for(prop, value):
                 yield f"{prop.path} is {shown(value)}. It has no effect, because {reason}"
 
     def password_problem(self) -> str | None:
@@ -354,11 +373,13 @@ class StyledObject:
         """
         return box_inside(rect, self.shown_frame(), self.shown_label())
 
-    def size_problem(self, rect: Rect) -> str | None:
+    def size_problem(self, rect: Rect, *, touch: int) -> str | None:
         """Return why the object cannot have the size of *rect*, or None.
 
-        The layout calls this for an object with the look of its theme. A type overrides this if
-        C-more draws a part of it at a fixed size.
+        The layout calls this for an object with the look of its theme. *touch* is the smallest size
+        for a finger, in pixels. The layout itself checks the part that `pressed_box` returns. A type
+        overrides this if it needs room for something else, or if C-more draws a part of it at a
+        fixed size.
         """
         return None
 
@@ -369,7 +390,10 @@ class StyledObject:
         `write_ea9` calls this only if no object has a problem, so each tag is there and has a type
         that its field accepts. It checks the result again.
         """
-        return self
+        if not self.FIXED:
+            return self
+        others = tuple(item for item in self.extra if item not in self.FIXED)
+        return replace(self, extra=(*others, *self.FIXED))
 
     def face(self, state: str) -> Face | None:
         """Return what the preview draws inside the frame while the bits are *state*, on or off.
@@ -426,6 +450,13 @@ def _groups(cls: type[StyledObject]) -> dict[str, type]:
     names = dict.fromkeys(p.path.split(".")[0] for p in cls.SETTINGS if "." in p.path)
     hints = get_type_hints(cls)
     return {name: hints[name] for name in names}
+
+
+@cache
+def _defaults(cls: type[StyledObject]) -> dict[str, object]:
+    """Return the default of each field that has a setting, by path."""
+    plain = cls("?", Rect(0, 0, 1, 1))
+    return {prop.path: get_field(plain, prop.path) for prop in cls.SETTINGS}
 
 
 @cache
