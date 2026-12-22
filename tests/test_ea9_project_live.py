@@ -37,16 +37,13 @@ TYPES = {"StaticText": 50305, "NumericEntry": 50321, "PushButton": 50311, "Indic
 # The property that holds the tag of each type. An entry writes one tag and can show another.
 TAG_KEYS = {"PushButton": 0x67, "IndicatorLight": 0x66, "NumericEntry": 0x6C}
 # C-more leaves out a setting that has one of these values. They are the defaults that the EA9
-# editor leaves out too when it saves the project.
+# editor leaves out too when it saves the project. ButtonAction.TOGGLE is 0. C-more writes the
+# same for it as for a button with no action, so this test cannot show that a button toggles.
 DEFAULTS = {
     "action": 0,
     "object_style": 0,
     "label.position": 0,
     "label.alignment": 4,
-    "focus.condition": 0,
-    "focus.value": 1.0,
-    "scaling.plc1": 0.0,
-    "scaling.display1": 0.0,
     "total_digits": 5,
 }
 # C-more has one setting for a delay and its time. Its codes are one higher, and it has no flag.

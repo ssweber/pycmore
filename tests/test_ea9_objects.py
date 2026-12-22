@@ -498,8 +498,10 @@ def test_a_flag_that_is_false_in_the_file_stays_false() -> None:
     assert isinstance(obj, IndicatorLight)
     assert (obj.label.shown, obj.visibility.enabled, obj.extra) == (False, True, flags[:1])
     assert _read(_write(screen)) == screen
-    with pytest.raises(ValueError, match="Set the field label.shown instead"):
+    with pytest.raises(ValueError, match="Remove the property from extra"):
         replace(obj, label=Label(shown=True))
+    shown = replace(obj, label=Label(shown=True), extra=())
+    assert Property(0x1259, True) in _write(_screen(shown)).objects[0].properties
 
 
 def test_a_style_leaves_a_value_of_extra_alone() -> None:

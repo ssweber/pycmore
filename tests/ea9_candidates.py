@@ -6,6 +6,7 @@ The four screens have one theme each. Together they use:
 - each role of each object type
 - a label at each position and with each alignment, a prefix and a suffix
 - each field that can name a tag
+- each keypad that `write_ea9` accepts
 - each CLICK bank and data type that `check_address` accepts, and each internal data type
 
 A `TXT` tag and the internal string tag are in no object, because none of the four object types
@@ -159,6 +160,7 @@ def _numbers() -> Screen:
             f"NE {tag.tag_name}",
             _cell(n, 90),
             tag=tag.tag_name,
+            keypad=(11001, 11002, 11003, 11004, 11401, 11402, 11403, 11404)[n % 8],
             total_digits=6 if is_float else 4,
             fractional_digits=2 if is_float else None,
             label=Label(shown=True, text=tag.tag_name),
@@ -187,7 +189,7 @@ def _options() -> Screen:
                 prefix="Max ",
                 suffix=" rpm",
                 range=Range(enabled=True, minimum=-5.0, maximum=1800.0),
-                scaling=Scaling(True, 0.0, 4095.0, 0.0, 100.0),
+                scaling=Scaling(True, 10.0, 4095.0, 5.0, 100.0),
             ),
             "setpoint",
         ),
@@ -201,7 +203,7 @@ def _options() -> Screen:
                 display_tag="TD time",
                 use_decimal_point_tag=True,
                 decimal_point_tag="DH word",
-                focus=Focus(True, "Internal bit", Condition.EQUAL, 1.0),
+                focus=Focus(True, "Internal bit", Condition.GREATER, 3.0),
                 notification=Notification(True, "C bit", "Y bit", 5),
             ),
             "reading",

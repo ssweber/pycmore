@@ -31,6 +31,7 @@ from pycmore.ea9._records import (
 from pycmore.ea9._rect import Rect
 from pycmore.ea9.objects import (
     Caption,
+    IndicatorLight,
     NumericEntry,
     PushButton,
     RawObject,
@@ -247,8 +248,16 @@ def test_the_numbers_of_the_tags_follow_their_order(monkeypatch: pytest.MonkeyPa
 # What write_ea9 refuses
 
 
+WORD = Tag("Word", TagDataType.SIGNED_INT_16)
+ENTRY = NumericEntry("NE", RECT, tag="Word")
+
+
 def _screens(*objects: Any, number: int = 4) -> list[Screen]:
     return [Screen(number, "Pumps", objects)]
+
+
+def _bit(name: str) -> Tag:
+    return Tag(name, TagDataType.DISCRETE)
 
 
 @pytest.mark.parametrize(
@@ -283,23 +292,67 @@ def _screens(*objects: Any, number: int = 4) -> list[Screen]:
         (_screens(replace(BUTTON, extra=(Property(0x307B, 9),))), [RUN], "extra has the property"),
         (_screens(NOTE), [RUN, RUN], "'Run'"),
         (_screens(NOTE), [RUN, replace(RUN, tag_name="RUN")], "differs from the tag 'Run' only"),
-        (_screens(NOTE), [replace(RUN, tag_name="")], "Tag '': its name has 0 characters"),
+        (_screens(NOTE), [replace(RUN, tag_name="")], "Tag '': its name is empty"),
         (_screens(NOTE), [replace(RUN, tag_name="n" * 129)], "has 129 characters"),
         (_screens(NOTE), [replace(RUN, address="")], "Tag 'Run': the address '' is not a CLICK"),
         (_screens(NOTE), [replace(RUN, address="C2001")], "C2001 is outside CLICK's C addresses"),
         (_screens(NOTE), [replace(RUN, address="DS1")], "a DS address holds"),
-        (_screens(NOTE), [replace(RUN, protocol_id=100)], "'DEV001' with the protocol 100"),
-        (_screens(NOTE), [replace(RUN, device_name="PLC")], "its device is 'PLC'"),
-        (_screens(NOTE), [replace(RUN, device_name=INTERNAL_DEVICE)], "with the protocol 113"),
+        (_screens(NOTE), [replace(RUN, protocol_id=100)], "Tag 'Run': ProtocolID is 100, but"),
+        (_screens(NOTE), [replace(RUN, device_name="PLC")], "Tag 'Run': .* no device 'PLC'"),
+        (_screens(NOTE), [replace(RUN, device_name=INTERNAL_DEVICE)], "Tag 'Run': ProtocolID is"),
         (
             _screens(NOTE),
             [Tag("In", TagDataType.DISCRETE, "C1")],
-            "Tag 'In': it has the address 'C1'. An internal tag has none",
+            "Tag 'In': an internal tag has no address",
         ),
         (
             _screens(NOTE),
             [Tag("Text", TagDataType.ASCII_STRING, data_count=3)],
-            "Tag 'Text': data_count is 3",
+            r"Tag 'Text': data_count is 3\..* for an Ascii_String tag\.$",
+        ),
+        (_screens(NOTE), [_bit("\ud800")], r"Tag '\\ud800' has the character '\\ud800'"),
+        (_screens(NOTE), [_bit("Насос")], "Tag 'Насос' has the character 'Н'"),
+        (_screens(NOTE), [_bit("a\u200b")], r"Tag 'a\\u200b' has the character"),
+        (_screens(NOTE), [_bit("a\nb")], r"Tag 'a\\nb' has a line break"),
+        (_screens(NOTE), [replace(_bit("a"), data_count=40000)], "Tag 'a': data_count is 40000"),
+        (_screens(NOTE), [replace(_bit("a"), data_count=-1)], "Tag 'a': data_count is -1"),
+        (_screens(NOTE), [replace(_bit("a"), array_start=99999)], "Tag 'a': array_start is 99999"),
+        (_screens(NOTE), [replace(_bit("a"), array_end=99999)], "Tag 'a': array_end is 99999"),
+        (_screens(NOTE), [replace(RUN, address="C1\n")], r"Tag 'Run': the address 'C1\\n' is not"),
+        (
+            _screens(ENTRY, replace(NOTE, name="ne")),
+            [WORD],
+            "Screen 4 'Pumps', StaticText 'ne': it has the same name as the NumericEntry 'NE'",
+        ),
+        (_screens(BUTTON, BUTTON), [RUN], "PushButton 'PB': it has the same name as the PushB"),
+        (
+            _screens(replace(BUTTON, tag="Word")),
+            [WORD],
+            "PushButton 'PB': the tag 'Word' is of the type Signed_int_16. Pass a Discrete tag",
+        ),
+        (
+            _screens(IndicatorLight("Lamp", RECT, tag="Text")),
+            [Tag("Text", TagDataType.ASCII_STRING, data_count=2)],
+            "IndicatorLight 'Lamp': the tag 'Text' is of the type Ascii_String",
+        ),
+        (
+            _screens(replace(ENTRY, tag="Run")),
+            [RUN],
+            "NumericEntry 'NE': the tag 'Run' is of the type Discrete. Pass a tag that holds a n",
+        ),
+        (
+            _screens(replace(ENTRY, tag="Text")),
+            [Tag("Text", TagDataType.ASCII_STRING, data_count=2)],
+            "NumericEntry 'NE': the tag 'Text' is of the type Ascii_String",
+        ),
+        *(
+            (_screens(replace(ENTRY, keypad=n)), [WORD], f"NumericEntry 'NE': keypad is {n}")
+            for n in (0, 1, 11000, 11005, 11006, 11400, 11405)
+        ),
+        (
+            _screens(replace(ENTRY, keypad=None, extra=(Property(0x36C9, 1),) * 2)),
+            [WORD],
+            "NumericEntry 'NE': extra has the property 0x36c9",
         ),
     ],
 )
@@ -316,7 +369,7 @@ def test_a_wrong_project_is_refused_and_no_file_changes(
 
 
 def test_the_message_lists_every_problem(tmp_path: Path) -> None:
-    screens = [Screen(1, "A", (BUTTON,)), Screen(2, "B", (BUTTON, replace(BUTTON, tag="Gone")))]
+    screens = [Screen(1, "A", (BUTTON,)), Screen(2, "B", (replace(BUTTON, tag="Gone"),))]
     with pytest.raises(ValueError) as caught:
         write_ea9(tmp_path / "a.eap9", screens, [replace(RUN, address="C0")])
     assert str(caught.value).splitlines() == [
@@ -337,6 +390,21 @@ def test_an_item_of_another_type_is_refused(tmp_path: Path, screens: Any, tags: 
 def test_another_file_name_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="does not end in .eap9"):
         write_ea9(tmp_path / "a.cmpv", _screens(NOTE), [])
+
+
+def test_a_tag_with_too_many_uses_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(project, "MAX_SMALL_INT", 1)
+    buttons = [replace(BUTTON, name=name) for name in ("A", "B")]
+    with pytest.raises(ValueError, match="^Tag 'Run': 2 fields name it. The most is 1.$"):
+        write_ea9(tmp_path / "a.eap9", _screens(*buttons), [RUN])
+
+
+def test_an_object_name_may_be_on_two_screens(tmp_path: Path) -> None:
+    screens = [Screen(1, "A", (NOTE,)), Screen(2, "B", (NOTE,))]
+    write_ea9(tmp_path / "a.eap9", screens, [])
+    assert _read(tmp_path / "a.eap9", []) == screens
 
 
 def test_the_corners_of_the_panel_are_inside_it(tmp_path: Path) -> None:
@@ -430,10 +498,40 @@ def test_the_screens_of_a_project_with_tags_read_back(tmp_path: Path) -> None:
 
 
 @windows
-def test_the_name_of_a_system_tag_is_refused(tmp_path: Path) -> None:
-    tags = [RUN, Tag("sys bit on", TagDataType.DISCRETE)]
-    with pytest.raises(ValueError, match="Tag 'sys bit on': 'SYS Bit On' is a system tag"):
+def test_the_name_of_a_system_tag_is_refused_with_the_other_problems(tmp_path: Path) -> None:
+    tags = [RUN, _bit("sys bit on"), _bit("a\nb")]
+    with pytest.raises(ValueError) as caught:
         write_ea9(tmp_path / "a.eap9", _screens(BUTTON), tags)
+    system, line_break = str(caught.value).splitlines()
+    assert system == "Tag 'sys bit on': 'SYS Bit On' is a system tag. Rename the tag."
+    assert line_break.startswith("Tag 'a\\nb' has a line break")
+    assert os.listdir(tmp_path) == []
+
+
+@windows
+@pytest.mark.parametrize("change", [{"tag_name": "Rum"}, {"address": "C2"}, {"retentive": True}])
+def test_a_tag_that_the_database_changed_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: dict[str, Any]
+) -> None:
+    insert = project.insert_tag
+
+    def changed(tag_id: int, device_id: int, tag: Tag, ref: int) -> Any:
+        return insert(tag_id, device_id, replace(tag, **change), ref)
+
+    monkeypatch.setattr(project, "insert_tag", changed)
+    with pytest.raises(JetError, match="^Tag 'Run': the database holds .* after the write, not"):
+        write_ea9(tmp_path / "a.eap9", _screens(BUTTON), [RUN])
+    assert os.listdir(tmp_path) == []
+
+
+@windows
+def test_a_use_count_that_the_database_changed_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    insert = project.insert_tag
+    monkeypatch.setattr(project, "insert_tag", lambda n, device, tag, ref: insert(n, device, tag))
+    with pytest.raises(JetError, match="^Tag 'Run': the database holds"):
+        write_ea9(tmp_path / "a.eap9", _screens(BUTTON), [RUN])
     assert os.listdir(tmp_path) == []
 
 

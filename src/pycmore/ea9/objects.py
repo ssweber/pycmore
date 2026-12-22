@@ -220,7 +220,12 @@ class _ScreenObject:
             readable = not isinstance(prop.rule, TagRef | FontRef) and counts[item.id] == 1
             if readable:
                 readable = prop.rule.decode(item.value) is not UNKNOWN
-            if taken or readable:
+            if taken:
+                raise ValueError(
+                    f"{owner}: the field {prop.path} is set, and extra has its property "
+                    f"{item.id:#06x} too. Remove the property from extra."
+                )
+            if readable:
                 raise ValueError(
                     f"{owner}: extra has the property {item.id:#06x}. "
                     f"Set the field {prop.path} instead."
