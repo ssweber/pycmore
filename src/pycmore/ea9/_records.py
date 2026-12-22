@@ -5,8 +5,11 @@ and a 16-bit word. An empty text is the single byte `00`.
 
 A property stream is a list of properties that ends with a zero word. Each property starts with
 a 16-bit ID. Bit 15 of the ID marks an array, bits 12 to 14 are the kind of the value and bits
-0 to 11 are the key. An array has an index before each value and ends with the index 255. The
-array of key 0x731 has 16-bit indexes and ends with 0xFFFF.
+0 to 11 are the key. An array has an index before each value and ends with the index 255.
+
+Key 0x731 is different. No sample has it in any form but 0xB731, an array of words with 16-bit
+indexes that ends with 0xFFFF. pycmore refuses the other IDs of that key, because it does not
+know the size of their indexes.
 
 A screen record starts with 300 bytes that pycmore does not decode. They start with
 `EA-SCR  `, and the 16-bit word at byte 10 is the version of the editor. Then come the screen
@@ -52,7 +55,8 @@ Value = bool | int | float | str
 
 _ARRAY = 0x8000
 _KEY = 0x0FFF
-_WIDE_KEY = 0x731  # The one key whose array has 16-bit indexes.
+_WIDE_KEY = 0x731
+_WIDE_ID = 0xB731  # The one ID of that key that a sample has. Its indexes are 16-bit.
 _INTEGERS = {Kind.BYTE: "<B", Kind.WORD: "<H", Kind.DWORD: "<I"}
 _LONG = 0xFF  # The first byte of a text whose size is a 16-bit word.
 _MAX_TEXT = 0xFFFD  # The largest odd size below 0xFFFF, which no sample shows.
@@ -93,6 +97,7 @@ class Property:
         kind = self.id >> 12 & 7
         if kind not in Kind._value2member_map_:
             raise ValueError(f"Property {self.id:#06x} has the kind {kind}. A kind is 1 to 6.")
+        _check_wide_key(self.id)
         if not self.is_array:
             _check_value(self.id, self.value)
             return
@@ -129,9 +134,18 @@ def _check_range(what: str, value: object, last: int) -> None:
         raise ValueError(f"{what} is {value}. It must be 0 to {last}.")
 
 
+def _check_wide_key(word: int) -> None:
+    """Raise `ValueError` for an ID of key 0x731 that no sample has."""
+    if word & _KEY == _WIDE_KEY and word != _WIDE_ID:
+        raise ValueError(
+            f"pycmore cannot read or write property {word:#06x}, because it has no sample of "
+            f"one. It knows key {_WIDE_KEY:#05x} only as {_WIDE_ID:#06x}."
+        )
+
+
 def _end_index(word: int) -> int:
     """Return the index that ends the array of the property with the ID *word*."""
-    return 0xFFFF if word & _KEY == _WIDE_KEY else 0xFF
+    return 0xFFFF if word == _WIDE_ID else 0xFF
 
 
 def _check_value(word: int, value: object) -> None:
@@ -235,6 +249,11 @@ def _properties(cursor: _Cursor) -> tuple[Property, ...]:
         number = word >> 12 & 7
         if number not in Kind._value2member_map_:
             raise cursor.error(f"property {word:#06x} has the unknown kind {number}.", start)
+        # Refuse before the value, because the size of an index would be a guess.
+        try:
+            _check_wide_key(word)
+        except ValueError as error:
+            raise cursor.error(str(error), start) from None
         kind = Kind(number)
         value: Value | tuple[tuple[int, Value], ...]
         if word & _ARRAY:

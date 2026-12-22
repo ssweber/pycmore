@@ -78,12 +78,30 @@ def test_every_kind_reads_back(kind: Kind, array: bool) -> None:
     assert parse_properties(format_properties([given])) == (given,)
 
 
-def test_the_wide_key_has_16_bit_indexes_for_every_kind() -> None:
-    word = property_id(0x731, Kind.TEXT, array=True)
-    given = Property(word, ((0xFFFE, "a"), (0xFF, "b")))
+def test_the_array_of_key_0x731_has_16_bit_indexes() -> None:
+    word = property_id(0x731, Kind.WORD, array=True)
+    given = Property(word, ((0xFFFE, 1), (0xFF, 2)))
     data = format_properties([given])
-    assert data == bytes.fromhex("31 e7 fe ff 03 61 00 00 ff 00 03 62 00 00 ff ff 00 00")
+    assert data == bytes.fromhex("31 b7 fe ff 01 00 ff 00 02 00 ff ff 00 00")
     assert parse_properties(data) == (given,)
+
+
+_OTHER_WIDE = [
+    property_id(0x731, kind, array=array)
+    for kind in Kind
+    for array in (False, True)
+    if (kind, array) != (Kind.WORD, True)
+]
+
+
+@pytest.mark.parametrize("word", _OTHER_WIDE)
+def test_the_other_ids_of_key_0x731_are_refused(word: int) -> None:
+    message = f"cannot read or write property {word:#06x}, because it has no sample"
+    stream = struct.pack("<H", word) + bytes(8)
+    with pytest.raises(ValueError, match=f"byte 0: pycmore {message}"):
+        parse_properties(stream)
+    with pytest.raises(ValueError, match=message):
+        Property(word, True)
 
 
 def test_a_nan_keeps_its_bytes() -> None:
