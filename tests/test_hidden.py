@@ -16,7 +16,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from pathlib import Path
 from types import FrameType
@@ -476,7 +476,17 @@ on_windows = pytest.mark.skipif(
 
 
 class Charmap(_hidden.Win32Desktop):
-    """The real hidden desktop, with charmap.exe of Windows in place of EA-PGM."""
+    """The real hidden desktop, with charmap.exe of Windows in place of EA-PGM.
+
+    If `shared` is the name of a desktop that exists, CreateDesktop opens that one and makes
+    none. All other code runs as it does for a desktop of its own.
+    """
+
+    shared: str | None = None
+
+    def _make_desktop(self) -> int:
+        self._name = self.shared or self._name
+        return super()._make_desktop()
 
     def file_version(self, exe: Path) -> tuple[int, int, int, int] | None:
         return 9, 3, 0, 111
@@ -487,8 +497,41 @@ class Charmap(_hidden.Win32Desktop):
 
     def running(self) -> list[int]:
         """Return the pid of each charmap.exe that this desktop launched and that still runs."""
-        names = self._process_names()
-        return [pid for pid in self._launched if names.get(pid, "").casefold() == "charmap.exe"]
+        return [pid for pid in self._launched if not self._has_ended(pid)]
+
+    def _has_ended(self, pid: int) -> bool:
+        """Return whether the process *pid* has ended.
+
+        This method asks the process, because the process list of Windows can still name a
+        process for a moment after it has ended.
+        """
+        k = self._api.kernel32
+        handle = k.OpenProcess(_hidden.SYNCHRONIZE, False, pid)
+        if not handle:
+            return ctypes.get_last_error() == _hidden.ERROR_INVALID_PARAMETER
+        try:
+            return k.WaitForSingleObject(handle, 0) == _hidden.WAIT_OBJECT_0
+        finally:
+            k.CloseHandle(handle)
+
+
+@pytest.fixture(scope="module")
+def desktop_name() -> Iterator[str]:
+    """The name of one hidden desktop that exists until the last test of this module ends."""
+    owner = _hidden.Win32Desktop()
+    yield owner.name
+    owner.shutdown()
+
+
+@pytest.fixture
+def shared_desktop(desktop_name: str, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Make each Charmap of the test use one desktop. Return its name.
+
+    Windows draws every desktop with the same process, the Desktop Window Manager. Many
+    desktops in a row can stop it from answering, and then programs hang.
+    """
+    monkeypatch.setattr(Charmap, "shared", desktop_name)
+    return desktop_name
 
 
 def run_charmap(desktops: list[Charmap], body: Callable[[], None] = lambda: None) -> None:
@@ -516,6 +559,7 @@ def test_a_real_session_ends_its_process(temp_root: Path) -> None:
 
 
 @on_windows
+@pytest.mark.usefixtures("shared_desktop")
 @pytest.mark.parametrize(
     "step", ["_start_process", "_end_processes", "_wait_for_processes", "_job_pids", "all_ended"]
 )
@@ -541,7 +585,9 @@ def test_a_real_ctrl_c_in_a_step_of_the_session_ends_the_process(
 
 
 @on_windows
-def test_ctrl_c_at_any_line_of_the_real_shutdown_ends_the_process(temp_root: Path) -> None:
+def test_ctrl_c_at_any_line_of_the_real_shutdown_ends_the_process(
+    temp_root: Path, shared_desktop: str
+) -> None:
     at = 0
     while True:
         at += 1
@@ -554,6 +600,7 @@ def test_ctrl_c_at_any_line_of_the_real_shutdown_ends_the_process(temp_root: Pat
 
         raised = ctrl_c.run(lambda d=desktops, f=count_from_here: run_charmap(d, f))
         assert [desktop.running() for desktop in desktops] == [[]], at
+        assert [desktop.name for desktop in desktops] == [shared_desktop]
         assert list(temp_root.iterdir()) == [], at
         if ctrl_c.count < at:
             assert raised is None
@@ -563,6 +610,7 @@ def test_ctrl_c_at_any_line_of_the_real_shutdown_ends_the_process(temp_root: Pat
 
 
 @on_windows
+@pytest.mark.usefixtures("shared_desktop")
 def test_a_shutdown_that_failed_does_its_work_when_it_is_called_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -580,6 +628,7 @@ def test_a_shutdown_that_failed_does_its_work_when_it_is_called_again(
 
 
 @on_windows
+@pytest.mark.usefixtures("shared_desktop")
 def test_the_titles_of_a_process_that_does_not_answer(tmp_path: Path) -> None:
     desktop = Charmap()
     try:
