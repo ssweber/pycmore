@@ -39,13 +39,13 @@ def _object(
     type_name: str,
     rect: tuple[int, int, int, int],
     stream: bytes,
-    tail: bytes,
+    flags: bytes,
     children: int | None = None,
 ) -> bytes:
     """Return the object that starts at byte *pos*, and the count of its *children*."""
     start = _text(type_name) + struct.pack("<4h", *rect)
     end = pos + len(start) + 4 + len(stream)
-    result = start + struct.pack("<I", end) + stream + struct.pack("<H", len(tail)) + tail
+    result = start + struct.pack("<I", end) + stream + struct.pack("<H", len(flags)) + flags
     return result if children is None else result + struct.pack("<H", children)
 
 
@@ -59,9 +59,9 @@ def _screen(
     out = head + struct.pack("<H", 513) + title + note + _SETTINGS
     out += struct.pack("<H", 2)
     button = bytes.fromhex("f6 61 05 50 00 42 00 00  65 30 b5 75  00 00")
-    out += _object(len(out), "PushButton", (-2, 3, 400, 32767), button, b"\x01")
+    out += _object(len(out), "PushButton", (-2, 3, 400, 32767), button, b"")
     out += _object(len(out), "Group", (5, 6, 7, 8), b"\0\0", b"", children=2)
-    out += _object(len(out), "IndicatorLight", (9, 10, 11, 12), b"\x59\x12\0\0", b"tail")
+    out += _object(len(out), "IndicatorLight", (9, 10, 11, 12), b"\x59\x12\0\0", b"\x01")
     out += _object(
         len(out), "StaticText", (13, 14, 15, -32768), bytes.fromhex("8f 22 03 00 00"), b""
     )
@@ -79,16 +79,14 @@ _RECORD = ScreenRecord(
             "PushButton",
             (-2, 3, 400, 32767),
             (Property(0x61F6, "PB"), Property(0x3065, 0x75B5)),
-            b"\x01",
         ),
         ObjectRecord(
             "Group",
             (5, 6, 7, 8),
             (),
-            b"",
             (
-                ObjectRecord("IndicatorLight", (9, 10, 11, 12), (Property(0x1259, True),), b"tail"),
-                ObjectRecord("StaticText", (13, 14, 15, -32768), (Property(0x228F, 3),), b""),
+                ObjectRecord("IndicatorLight", (9, 10, 11, 12), (Property(0x1259, True),)),
+                ObjectRecord("StaticText", (13, 14, 15, -32768), (Property(0x228F, 3),)),
             ),
         ),
     ),
@@ -107,20 +105,55 @@ def test_each_field_of_a_screen_is_read_from_its_place() -> None:
     assert button.name == "PB"
     assert button.rect == (-2, 3, 400, 32767)
     assert button.properties == (Property(0x61F6, "PB"), Property(0x3065, 0x75B5))
-    assert button.tail == b"\x01"
     assert button.children is None
     assert (group.type_name, group.name, group.rect) == ("Group", None, (5, 6, 7, 8))
     assert group.children is not None
     lamp, text = group.children
-    assert (lamp.type_name, lamp.rect, lamp.tail) == ("IndicatorLight", (9, 10, 11, 12), b"tail")
+    assert (lamp.type_name, lamp.rect) == ("IndicatorLight", (9, 10, 11, 12))
     assert lamp.properties == (Property(0x1259, True),)
-    assert (text.type_name, text.rect, text.tail) == ("StaticText", (13, 14, 15, -32768), b"")
+    assert (text.type_name, text.rect) == ("StaticText", (13, 14, 15, -32768))
     assert text.properties == (Property(0x228F, 3),)
     assert screen == _RECORD
 
 
 def test_the_writer_matches_the_hand_written_record() -> None:
     assert format_screen(_RECORD) == _screen()
+
+
+def _one_object(stream: str, flags: str) -> bytes:
+    """Return a screen with one object that has these properties and these flag bytes."""
+    head = _HEAD + bytes(2) + b"\0\0" + bytes(11) + b"\x01\x00"
+    data = bytes.fromhex(stream)
+    return head + _object(len(head), "Line", (0, 0, 9, 9), data, bytes.fromhex(flags))
+
+
+@pytest.mark.parametrize(
+    ("stream", "flags", "values"),
+    [
+        ("f9 11 00 00", "00", [False]),
+        ("f9 11 59 12 e9 16 00 00", "06", [False, True, True]),
+        # A byte property between two flags has no bit.
+        ("f9 11 84 26 01 e9 13 00 00", "02", [False, 1, True]),
+        # An array has a bit for each entry.
+        ("d5 92 00 04 ff 59 12 00 00", "05", [((0, True), (4, False)), True]),
+        ("".join(f"{n:02x} 11 " for n in range(9)) + "00 00", "0101", [True, *[False] * 7, True]),
+    ],
+)
+def test_each_flag_has_one_bit_after_the_stream(stream: str, flags: str, values: list) -> None:
+    data = _one_object(stream, flags)
+    record = parse_screen(data)
+    assert [item.value for item in record.objects[0].properties] == values
+    assert format_screen(record) == data
+
+
+@pytest.mark.parametrize(
+    ("stream", "flags"),
+    [("00 00", "01"), ("f9 11 00 00", ""), ("f9 11 00 00", "02"), ("f9 11 00 00", "0100")],
+)
+def test_flag_bytes_that_do_not_fit_the_flags_are_refused(stream: str, flags: str) -> None:
+    at = len(_one_object(stream, flags)) - len(bytes.fromhex(flags)) - 2
+    with pytest.raises(ValueError, match=f"byte {at}: the Line has . flags, but the bytes"):
+        parse_screen(_one_object(stream, flags))
 
 
 def test_an_empty_screen() -> None:
@@ -206,9 +239,9 @@ def test_reader_refuses(data: bytes, message: str) -> None:
 
 
 def _groups(levels: int) -> ObjectRecord:
-    obj = ObjectRecord("Button", (0, 0, 1, 1), (), b"")
+    obj = ObjectRecord("Button", (0, 0, 1, 1), ())
     for _ in range(levels - 1):
-        obj = ObjectRecord("Group", (0, 0, 1, 1), (), b"", (obj,))
+        obj = ObjectRecord("Group", (0, 0, 1, 1), (), (obj,))
     return obj
 
 
@@ -250,8 +283,6 @@ def test_a_record_refuses_33_levels() -> None:
         ({"rect": (0, 0, 0, 1.0)}, TypeError),
         ({"properties": []}, TypeError),
         ({"properties": (1,)}, TypeError),
-        ({"tail": "x"}, TypeError),
-        ({"tail": bytes(0x10000)}, ValueError),
     ],
 )
 def test_an_object_record_refuses(changes: dict, error: type[Exception]) -> None:
@@ -403,7 +434,7 @@ def test_a_message_cuts_a_long_type_name(data: bytes) -> None:
     "changes",
     [
         {"type_name": _SPACED_NAME},
-        {"type_name": _LONG_NAME, "tail": "x"},
+        {"type_name": _LONG_NAME, "properties": "x"},
         {"rect": _SPACED_NAME},
         {"properties": (Property(0x6001, "a"),), "rect": (0, 0, 0, _SPACED_NAME)},
     ],

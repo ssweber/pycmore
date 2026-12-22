@@ -19,9 +19,13 @@ A screen record starts with 300 bytes that pycmore does not decode. They start w
 number, the title, the note, 11 bytes that pycmore does not decode and the objects.
 
 A list of objects is a 16-bit count and the objects. An object is its type name as a text, four
-signed 16-bit edges, a 32-bit end offset, its property stream, a 16-bit tail size and the tail.
-The end offset counts from the start of the record and points just past the zero word of the
-stream. A `Group` has its list of children after its tail.
+signed 16-bit edges, a 32-bit end offset, its property stream and the values of its flags. The
+end offset counts from the start of the record and points just past the zero word of the stream.
+A `Group` has its list of children last.
+
+A flag has no value in the property stream. After the stream come a 16-bit size and that many
+bytes. They have one bit for each flag of the object, in the order of the stream. The first flag
+is bit 0 of the first byte. An array has one flag for each of its entries.
 
 All integers are little-endian. They are unsigned except the edges of a rectangle.
 """
@@ -46,7 +50,7 @@ from ._container import (
 class Kind(IntEnum):
     """The kind of a property's value. It sets how many bytes the value has."""
 
-    FLAG = 1  # No bytes. The property is there, and its value is True.
+    FLAG = 1  # No bytes in the stream. The value is a bit after the stream.
     BYTE = 2
     WORD = 3
     DWORD = 4
@@ -164,9 +168,7 @@ def _check_value(word: int, value: object) -> None:
     kind = Kind(word >> 12 & 7)
     if kind is Kind.FLAG:
         if not isinstance(value, bool):
-            raise TypeError(f"{what} is {_cut(repr(value))}. Pass True.")
-        if not value:
-            raise ValueError(f"{what} is False. A flag is True, or the property is left out.")
+            raise TypeError(f"{what} is {_cut(repr(value))}. Pass True or False.")
     elif kind in _INTEGERS:
         _check_range(what, value, 256 ** struct.calcsize(_INTEGERS[kind]) - 1)
     elif kind is Kind.DOUBLE:
@@ -283,6 +285,8 @@ def _properties(cursor: _Cursor) -> tuple[Property, ...]:
 def parse_properties(data: bytes) -> tuple[Property, ...]:
     """Return the properties of the stream *data*, which ends with a zero word.
 
+    A stream does not hold the values of its flags, so each flag is True.
+
     Raises:
         TypeError: *data* is not bytes.
         ValueError: The stream is cut off, has an unknown kind, has bytes after its zero word
@@ -318,6 +322,8 @@ def _encode_value(kind: Kind, value: Value) -> bytes:
 def format_properties(properties: Sequence[Property]) -> bytes:
     """Return the property stream of *properties* with its zero word.
 
+    The stream does not hold the values of the flags.
+
     Raises:
         TypeError: An item is not a `Property`.
     """
@@ -339,6 +345,41 @@ def format_properties(properties: Sequence[Property]) -> bytes:
     return bytes(out) + b"\0\0"
 
 
+def _flags(properties: Sequence[Property]) -> list[bool]:
+    """Return the value of each flag, in the order of the stream."""
+    result = []
+    for item in properties:
+        if item.kind is Kind.FLAG:
+            entries = item.value if isinstance(item.value, tuple) else ((0, item.value),)
+            result += [value is True for _, value in entries]
+    return result
+
+
+def _pack_flags(flags: Sequence[bool]) -> bytes:
+    """Return one bit for each of *flags*. The first one is bit 0 of the first byte."""
+    bits = sum(1 << number for number, value in enumerate(flags) if value)
+    return bits.to_bytes((len(flags) + 7) // 8, "little")
+
+
+def _with_flags(properties: Sequence[Property], data: bytes) -> tuple[Property, ...]:
+    """Return *properties* with the values of the flags that `_pack_flags` put into *data*."""
+    bits = int.from_bytes(data, "little")
+    result = []
+    for item in properties:
+        if item.kind is Kind.FLAG:
+            if isinstance(item.value, tuple):
+                value: Value | tuple[tuple[int, Value], ...] = tuple(
+                    (index, bool(bits >> n & 1)) for n, (index, _) in enumerate(item.value)
+                )
+                bits >>= len(item.value)
+            else:
+                value = bool(bits & 1)
+                bits >>= 1
+            item = Property(item.id, value)
+        result.append(item)
+    return tuple(result)
+
+
 @dataclass(frozen=True)
 class ObjectRecord:
     """One object of a screen.
@@ -350,7 +391,6 @@ class ObjectRecord:
     type_name: str
     rect: tuple[int, int, int, int]
     properties: tuple[Property, ...]
-    tail: bytes
     children: tuple[ObjectRecord, ...] | None = None
 
     def __post_init__(self) -> None:
@@ -366,9 +406,8 @@ class ObjectRecord:
             if not -0x8000 <= edge <= 0x7FFF:
                 raise ValueError(f"{owner} has the edge {edge}. It must be -32768 to 32767.")
         _check_items(owner, "properties", self.properties, Property)
-        _check_bytes(owner, "tail", self.tail)
-        if len(self.tail) > 0xFFFF:
-            raise ValueError(f"{owner} has a tail of {len(self.tail)} bytes. The most is 65535.")
+        if len(_flags(self.properties)) > 8 * 0xFFFF:
+            raise ValueError(f"{owner} has more flags than the file can hold.")
         if (self.children is None) == (self.type_name == _GROUP):
             raise ValueError(f"{owner}: a Group, and only a Group, has a tuple of children.")
         if self.children is not None:
@@ -496,9 +535,18 @@ def _object(cursor: _Cursor, level: int) -> ObjectRecord:
             f"the properties of the {_cut(type_name)} end here, but its end offset is {end}."
         )
     cursor.pos = end
-    tail = cursor.take(cursor.number("<H"))
+    at = cursor.pos
+    data = cursor.take(cursor.number("<H"))
+    properties = _with_flags(properties, data)
+    count = len(_flags(properties))
+    if data != _pack_flags(_flags(properties)):
+        raise cursor.error(
+            f"the {_cut(type_name)} has {count} flags, but the bytes with their values do not "
+            "have one bit for each.",
+            at,
+        )
     children = _objects(cursor, level + 1) if type_name == _GROUP else None
-    return ObjectRecord(type_name, (left, top, right, bottom), properties, tail, children)
+    return ObjectRecord(type_name, (left, top, right, bottom), properties, children)
 
 
 def parse_screen(data: bytes) -> ScreenRecord:
@@ -537,7 +585,8 @@ def _add_objects(out: bytearray, objects: tuple[ObjectRecord, ...]) -> None:
         at = len(out)
         out += bytes(4) + format_properties(obj.properties)
         struct.pack_into("<I", out, at, len(out))
-        out += struct.pack("<H", len(obj.tail)) + obj.tail
+        flags = _pack_flags(_flags(obj.properties))
+        out += struct.pack("<H", len(flags)) + flags
         if obj.children is not None:
             _add_objects(out, obj.children)
 

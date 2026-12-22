@@ -106,7 +106,7 @@ def test_the_screens_keep_every_property_through_the_dataclasses(folder: Path, n
 
 def _without_order(obj: ObjectRecord) -> tuple[object, ...]:
     properties = sorted(obj.properties, key=lambda item: item.id)
-    return obj.type_name, obj.rect, properties, obj.tail, obj.children
+    return obj.type_name, obj.rect, properties, obj.children
 
 
 def test_the_totals_of_the_nine_samples(folder: Path) -> None:

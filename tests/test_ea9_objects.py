@@ -83,7 +83,7 @@ BARE: dict[str, dict[str, Any]] = {
     "NumericEntry": {"keypad": None, "total_digits": None, "scaling": Scaling()}
 }
 # The fields that are not one setting of the Property List.
-NOT_SETTINGS = {"rect", "tail", "extra"}
+NOT_SETTINGS = {"rect", "extra"}
 
 
 def _fonts() -> dict[Font, int]:
@@ -225,7 +225,7 @@ def _properties(obj: Any) -> dict[int, Any]:
 
 def _full(cls: type) -> Any:
     """Return an object of *cls* with every field set."""
-    obj = cls("Object", RECT, tail=b"\x02")
+    obj = cls("Object", RECT)
     for path, value, _ in FIELDS[cls.__name__]:
         obj = _set(obj, path, value)
     return obj
@@ -378,11 +378,6 @@ def test_a_wrong_value_is_named(make: Any, words: str) -> None:
         make()
 
 
-def test_a_tail_that_is_not_bytes_is_refused() -> None:
-    with pytest.raises(TypeError, match="PushButton 'PB': tail.*Pass bytes"):
-        PushButton("PB", RECT, tail=bytearray(b"1"))  # ty: ignore
-
-
 def test_a_subclass_of_a_screen_object_is_refused() -> None:
     class Mine(PushButton):
         pass
@@ -403,7 +398,7 @@ def test_a_styled_screen_reads_back_as_it_was_written(cls: type, role: str, them
 
 def test_a_screen_with_every_object_type_reads_back() -> None:
     group = ObjectRecord(
-        "Group", (0, 0, 9, 9), (), b"", (ObjectRecord("Line", (1, 2, 3, 4), (), b""),)
+        "Group", (0, 0, 9, 9), (), (ObjectRecord("Line", (1, 2, 3, 4), ()),)
     )
     screen = _screen(
         RawObject(group), *(cls(cls.__name__, RECT, tag="tag1") if cls is not StaticText
@@ -447,7 +442,7 @@ def test_a_role_that_does_not_fit_lists_the_roles_that_do(cls: type, role: str, 
 
 
 def test_a_raw_object_has_no_role() -> None:
-    record = ObjectRecord("Line", (0, 0, 9, 9), (), b"")
+    record = ObjectRecord("Line", (0, 0, 9, 9), ())
     with pytest.raises(TypeError, match="RawObject"):
         PLANT_LIGHT.style(RawObject(record), "run")  # ty: ignore
 
@@ -488,12 +483,25 @@ def test_a_property_without_a_field_stays_in_extra() -> None:
 )
 def test_a_value_that_no_field_can_hold_stays_as_it_is(item: Property) -> None:
     properties = (Property(0x61F6, "Old"), item)
-    record = ObjectRecord("IndicatorLight", (0, 0, 9, 9), properties, b"")
+    record = ObjectRecord("IndicatorLight", (0, 0, 9, 9), properties)
     screen = _read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
     (obj,) = screen.objects
     assert isinstance(obj, IndicatorLight)
     assert obj.extra == (item,)
     assert _write(screen).objects == (record,)
+
+
+def test_a_flag_that_is_false_in_the_file_stays_false() -> None:
+    """The field `label.shown` is False, and the file still has the property."""
+    flags = (Property(0x1259, False), Property(0x13E9, True))
+    record = ObjectRecord("IndicatorLight", (0, 0, 9, 9), (Property(0x61F6, "Old"), *flags))
+    screen = _read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
+    (obj,) = screen.objects
+    assert isinstance(obj, IndicatorLight)
+    assert (obj.label.shown, obj.visibility.enabled, obj.extra) == (False, True, flags[:1])
+    assert _read(_write(screen)) == screen
+    with pytest.raises(ValueError, match="Set the field label.shown instead"):
+        replace(obj, label=Label(shown=True))
 
 
 def test_a_style_leaves_a_value_of_extra_alone() -> None:
@@ -504,9 +512,9 @@ def test_a_style_leaves_a_value_of_extra_alone() -> None:
 
 
 def test_an_object_that_was_read_holds_what_the_file_holds() -> None:
-    record = ObjectRecord("PushButton", (0, 0, 9, 9), (Property(0x61F6, "Old"),), b"")
+    record = ObjectRecord("PushButton", (0, 0, 9, 9), (Property(0x61F6, "Old"),))
     screen = _read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
-    assert screen.objects == (PushButton("Old", Rect(0, 0, 9, 9), tail=b""),)
+    assert screen.objects == (PushButton("Old", Rect(0, 0, 9, 9)),)
     assert _write(screen).objects == (record,)
 
 
@@ -546,14 +554,13 @@ def test_a_screen_that_needs_a_template_says_so(missing: str) -> None:
 @pytest.mark.parametrize(
     "record",
     [
-        ObjectRecord("Line", (0, 0, 9, 9), (Property(0x61F6, "Line1"),), b""),
-        ObjectRecord("PushButton", (5, 0, 5, 9), (Property(0x61F6, "Flat"),), b""),
-        ObjectRecord("PushButton", (0, 0, 9, 9), (), b""),
+        ObjectRecord("Line", (0, 0, 9, 9), (Property(0x61F6, "Line1"),)),
+        ObjectRecord("PushButton", (5, 0, 5, 9), (Property(0x61F6, "Flat"),)),
+        ObjectRecord("PushButton", (0, 0, 9, 9), ()),
         ObjectRecord(
             "NumericEntry",
             (0, 0, 9, 9),
             (Property(0x61F6, "N"), Property(0x2684, 2), Property(0x2685, 3)),
-            b"",
         ),
     ],
 )
@@ -564,7 +571,7 @@ def test_an_object_that_no_dataclass_holds_is_a_raw_object(record: ObjectRecord)
 
 
 def test_a_raw_object_cannot_hide_a_button() -> None:
-    record = ObjectRecord("PushButton", (0, 0, 9, 9), (Property(0x61F6, "PB"),), b"")
+    record = ObjectRecord("PushButton", (0, 0, 9, 9), (Property(0x61F6, "PB"),))
     with pytest.raises(ValueError, match="PushButton"):
         RawObject(record)
 

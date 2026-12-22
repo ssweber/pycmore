@@ -154,7 +154,7 @@ def test_reader_refuses(literal: str, message: str) -> None:
         (0x7001, 1, ValueError),
         (0x10000, True, ValueError),
         (True, True, TypeError),
-        (0x1001, False, ValueError),
+        (0x1001, 0, TypeError),
         (0x1001, 1, TypeError),
         (0x2001, 256, ValueError),
         (0x2001, -1, ValueError),

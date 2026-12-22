@@ -169,7 +169,6 @@ class _ScreenObject:
     visibility: Visibility = field(default_factory=Visibility)
     locked: bool = False
     description: str | None = None
-    tail: bytes = b"\x01"
     extra: tuple[Property, ...] = ()
 
     def __post_init__(self) -> None:
@@ -203,10 +202,6 @@ class _ScreenObject:
                 continue
             if problem := prop.rule.check(value):
                 raise fail(prop.path, value, problem)
-        if not isinstance(self.tail, bytes):
-            raise fail("tail", self.tail, "Pass bytes.", TypeError)
-        if len(self.tail) > 0xFFFF:
-            raise fail("tail", self.tail, "Pass at most 65535 bytes.")
         self._check_extra(owner, fail)
 
     def _check_extra(self, owner: str, fail: Any) -> None:

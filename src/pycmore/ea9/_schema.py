@@ -138,6 +138,10 @@ class Flag(Rule):
     def check(self, value: object) -> str | None:
         return None if type(value) is bool else "Pass True or False."
 
+    def decode(self, stored: Any) -> Any:
+        # A field that is False has no property, so it cannot hold a property that is False.
+        return True if stored is True else UNKNOWN
+
 
 @dataclass(frozen=True)
 class Int(Rule):
