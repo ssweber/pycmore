@@ -1,0 +1,1117 @@
+"""Calculate the rectangles of a screen from rows, columns and grids.
+
+``with`` blocks collect a tree of frozen records. `arrange` turns the tree and a rectangle
+into the rectangle of each object::
+
+    with panel(PANEL_7IN) as hmi:
+        with screen(1, "Pumps"):
+            with row():
+                button("Run", grow=1)  # a function that calls `place`
+                spacer()
+
+    hmi.screens  # a tuple of `ScreenLayout`
+
+A screen stacks its objects from top to bottom, as `column` does. `row` places them from
+left to right, and `grid` places them in cells.
+
+**Size.** An object with no size has the standard size of its kind. ``grow=1`` or more makes
+it fill. Rows, columns and grids fill their space unless you give them ``width=`` or
+``height=``.
+
+**grow.** In a row or a column, ``grow`` divides the pixels that are left along the row or
+column. ``grow=2`` gets twice as many pixels as ``grow=1``. A growing object also fills the
+space across the row or column, unless you give it a size in that direction. So
+``button(grow=1)`` in a row is as high as the row, and ``button(grow=1, height=80)`` in a row
+is 80 pixels high. You cannot set both ``grow`` and the size along the row or column. In a
+grid, a growing object fills its cell. An object that does not grow sits at the left and top
+of its space. ``horizontal=`` and ``vertical=`` move it across a row or column, or inside a
+grid cell.
+
+Some kinds have no standard size in one direction. A text has no standard width, for
+example. Such an object fills that direction also with ``grow=0``.
+
+**at.** ``at=(x, y, width, height)`` places an object or a container at an exact position,
+counted from the corner of the container that it is in. The object takes no space in that
+container.
+
+**on_top.** You can set ``on_top=True`` on an object and on a container. Two objects may
+overlap if one of them has an ``on_top=True``, its own or a container's, that the other does
+not have. C-more draws a later object above an earlier one. A screen therefore lists its
+objects by the number of ``on_top=True`` on each object and its containers, from the lowest
+number to the highest. Objects with the same number stay in the order of their calls.
+
+**gap and padding.** ``gap`` is the space between two neighbors. ``padding`` is the space
+inside the edge of a container. It is one number, or two: left and right, then top and
+bottom.
+
+**with.** Use each call to `panel`, `screen`, `row`, `column` or `grid` in one ``with``
+statement. When a screen or a panel closes, it reports each call in it that had no ``with``
+statement. It also reports each block in it that did not end as a ``with`` block does, for
+example a block in a generator that did not run to its end. If your own exception ends a
+block, the block and its objects are left out, and nothing is reported. `row`, `column` and
+`grid` raise at once if no screen is open. A `screen` or `panel` call outside every block
+cannot be reported.
+"""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Callable, Sequence
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from types import FrameType
+from typing import Any
+
+from ._rect import Rect
+
+#: The space between two neighbors, in pixels.
+GAP = 16
+#: The space inside the edge of a screen, in pixels. Other containers have none.
+SCREEN_PADDING = 16
+#: The smallest width and height of an object that an operator presses, in pixels.
+TOUCH = 60
+
+_HORIZONTAL = ("left", "center", "right")
+_VERTICAL = ("top", "center", "bottom")
+_SIDES = ("width", "height")
+_AXES = ("x", "y")
+_ALIGN = ("horizontal", "vertical")
+# A size that everything fits in, for the checks of an item that has no usable position.
+_ROOMY = 1_000_000
+
+
+class LayoutError(ValueError):
+    """Raised when a layout does not fit, or a layout function is called in the wrong place."""
+
+    def __init__(self, problems: Sequence[str]) -> None:
+        self.problems = tuple(problems)
+        super().__init__("\n".join(self.problems))
+
+
+@dataclass(frozen=True)
+class PanelSize:
+    """The size of a panel in pixels, and the smallest size that an operator can press."""
+
+    width: int
+    height: int
+    touch: int = TOUCH
+
+
+PANEL_7IN = PanelSize(800, 480)
+
+
+# The records of the tree. `arrange` checks their values.
+
+
+@dataclass(frozen=True)
+class Options:
+    """What the caller said about the size and position of one item."""
+
+    width: int | None = None
+    height: int | None = None
+    grow: int | None = None
+    at: tuple[int, int, int, int] | None = None
+    horizontal: str | None = None
+    vertical: str | None = None
+    on_top: bool = False
+
+
+@dataclass(frozen=True)
+class Leaf:
+    """One object of a screen.
+
+    `make` returns the object for its rectangle. `size` is the standard width and height of
+    the kind. A side that is None has no standard size, and the object fills it.
+    """
+
+    make: Callable[[Rect], object]
+    kind: str
+    size: tuple[int | None, int | None]
+    pressable: bool
+    text: str | None = None
+    tag: str | None = None
+    options: Options = field(default_factory=Options)
+    source: str = "?"
+
+
+@dataclass(frozen=True)
+class Spacer:
+    """Empty space."""
+
+    options: Options = field(default_factory=Options)
+    source: str = "?"
+
+
+@dataclass(frozen=True)
+class Box:
+    """A screen, row, column or grid. `columns` and `rows` are for a grid only."""
+
+    kind: str
+    children: tuple[Leaf | Spacer | Box, ...] = ()
+    gap: int | tuple[int, int] = GAP
+    padding: int | tuple[int, int] = 0
+    columns: int | Sequence[int | str] = 1
+    rows: int | Sequence[int | str] | None = None
+    options: Options = field(default_factory=Options)
+    source: str = "?"
+
+
+Node = Leaf | Spacer | Box
+
+
+@dataclass(frozen=True)
+class Placed:
+    """An item of the tree, its rectangle and the rectangle of its container."""
+
+    node: Node
+    rect: Rect
+    inside: Rect
+    #: The number of `on_top=True` on the item and on its containers.
+    on_top: int = 0
+
+
+@dataclass(frozen=True)
+class ScreenLayout:
+    """The objects that the `make` functions of one `screen` block returned.
+
+    The objects are in the order of `drawing_order`.
+    """
+
+    number: int
+    title: str
+    objects: tuple[object, ...]
+
+
+# The calculation. It uses (x, y) and (width, height) pairs, because a layout that does not
+# fit has sizes that `Rect` refuses.
+
+_Pair = tuple[int, int]
+_Area = tuple[_Pair, _Pair]
+# A size in pixels, or None and the share of the pixels that are left.
+_Spec = tuple[int | None, int]
+
+
+@dataclass(frozen=True)
+class _Found:
+    node: Node
+    area: _Area
+    inside: _Area
+    #: False if a problem moved this item or one of its containers. The overlap check
+    #: skips the item, because its position means nothing.
+    sound: bool
+    #: The `id` of each item with `on_top` that is this item or one of its containers.
+    tops: frozenset[int]
+
+
+def arrange(box: Box, rect: Rect, *, touch: int = TOUCH, screen: str = "") -> tuple[Placed, ...]:
+    """Return the rectangle of each item below *box*, which fills *rect*.
+
+    The items are in the order of the calls, and a container comes before its items. A spacer
+    with a size of 0 is left out. *screen* starts each problem message.
+
+    Raises:
+        LayoutError: the layout does not fit, or a value is not allowed. It lists every
+            problem.
+    """
+    solver = _Solver(touch)
+    area = ((rect.x, rect.y), (rect.width, rect.height))
+    solver.box(box, area, sound=True, tops=frozenset())
+    solver.check_overlaps()
+    if solver.problems:
+        prefix = f"{screen}: " if screen else ""
+        raise LayoutError([prefix + problem for problem in solver.problems])
+    return tuple(
+        Placed(
+            found.node,
+            Rect(*found.area[0], *found.area[1]),
+            _rect(found.inside),
+            len(found.tops),
+        )
+        for found in solver.found
+        if min(found.area[1]) > 0
+    )
+
+
+def drawing_order(placed: Sequence[Placed]) -> list[Placed]:
+    """Return *placed* in the order that C-more draws, the lowest item first.
+
+    An item with an `on_top` that another item lacks, and with all of the other's, has the
+    higher `Placed.on_top`. It therefore comes after the other item.
+    """
+    # The sort keeps the order of the calls among items with the same number.
+    return sorted(placed, key=lambda item: item.on_top)
+
+
+def _rect(area: _Area) -> Rect:
+    return Rect(*area[0], *area[1])
+
+
+def _one_line(text: object) -> str:
+    return "\\n".join(str(text).splitlines())
+
+
+def _name(node: Node) -> str:
+    if isinstance(node, Leaf):
+        words = [node.kind]
+        if node.text is not None:
+            words.append(f'"{_one_line(node.text)}"')
+        if node.tag is not None:
+            words.append(f"({_one_line(node.tag)})")
+        return f"{' '.join(words)} at {node.source}"
+    kind = node.kind if isinstance(node, Box) else "spacer"
+    return f"the {kind} at {node.source}"
+
+
+def _main_axis(box: Box) -> int | None:
+    """Return 0 for a row, 1 for a column or a screen, and None for a grid."""
+    return {"row": 0, "grid": None}.get(box.kind, 1)
+
+
+def _is_whole(value: object, least: int) -> bool:
+    return type(value) is int and value >= least
+
+
+def _explicit(node: Node, axis: int) -> int | None:
+    value = getattr(node.options, _SIDES[axis])
+    # `_Solver.check_options` reports a value that is not allowed.
+    return value if _is_whole(value, 1) else None
+
+
+def _spec(node: Node, axis: int, main: int | None) -> _Spec:
+    """Return the size of *node* along *axis*, in a container whose direction is *main*."""
+    explicit = _explicit(node, axis)
+    if explicit is not None:
+        return explicit, 0
+    grow = node.options.grow if _is_whole(node.options.grow, 0) else None
+    if isinstance(node, Leaf):
+        standard = node.size[axis]
+        # `_Solver.check_options` reports a standard size that is not allowed.
+        if not _is_whole(standard, 1):
+            standard = None
+        if not grow and standard is not None:
+            return standard, 0
+    elif isinstance(node, Spacer) and grow == 0 and axis == main:
+        return 0, 0
+    return None, grow or 1
+
+
+class _Solver:
+    def __init__(self, touch: int) -> None:
+        self.touch = touch
+        self.problems: list[str] = []
+        self.found: list[_Found] = []
+
+    def report(self, problem: str) -> None:
+        self.problems.append(problem)
+
+    def box(self, box: Box, area: _Area, *, sound: bool, tops: frozenset[int]) -> None:
+        for child in box.children:
+            self.check_options(child, box)
+        flow = [child for child in box.children if child.options.at is None]
+        if box.kind == "grid":
+            areas = self.grid(box, flow, area)
+        else:
+            areas = self.line(box, flow, area)
+        flow_areas = iter(areas)
+        for child in box.children:
+            if child.options.at is None:
+                child_area, fits = next(flow_areas)
+            else:
+                exact = self.exact(child, box, area)
+                if exact is None:
+                    # Check the values inside it, in a space that everything fits in.
+                    exact = ((0, 0), (_ROOMY, _ROOMY)), False
+                child_area, fits = exact
+            self.item(child, child_area, area, sound=sound and fits, tops=tops)
+
+    def item(
+        self, node: Node, area: _Area, inside: _Area, *, sound: bool, tops: frozenset[int]
+    ) -> None:
+        if node.options.on_top is True:
+            tops = tops | {id(node)}
+        self.found.append(_Found(node, area, inside, sound, tops))
+        if isinstance(node, Box):
+            self.box(node, area, sound=sound, tops=tops)
+        elif isinstance(node, Leaf) and node.pressable:
+            width, height = area[1]
+            # A size below 1 has its own problem.
+            if min(width, height) > 0 and min(width, height) < self.touch:
+                self.report(
+                    f"{_name(node)} is {width} x {height} pixels. An object that an operator "
+                    f"presses must be at least {self.touch} x {self.touch} on this panel."
+                )
+
+    def check_options(self, node: Node, parent: Box) -> None:
+        options = node.options
+        name = _name(node)
+        for side in _SIDES:
+            value = getattr(options, side)
+            if value is not None and not _is_whole(value, 1):
+                self.report(f"{name} has {side}={value!r}. Use a whole number of 1 or more.")
+        grow = options.grow
+        if grow is not None and not _is_whole(grow, 0):
+            self.report(f"{name} has grow={grow!r}. Use a whole number of 0 or more.")
+            grow = None
+        if isinstance(node, Leaf):
+            for side, standard in zip(_SIDES, node.size, strict=True):
+                if standard is not None and not _is_whole(standard, 1):
+                    self.report(
+                        f"{name} has the standard {side} {standard!r}. Use None or a whole "
+                        "number of 1 or more."
+                    )
+        if type(options.on_top) is not bool:
+            self.report(f"{name} has on_top={options.on_top!r}. Use True or False.")
+        for axis, choices in enumerate((_HORIZONTAL, _VERTICAL)):
+            value = getattr(options, _ALIGN[axis])
+            if value is not None and value not in choices:
+                allowed = ", ".join(f'"{choice}"' for choice in choices)
+                self.report(f"{name} has {_ALIGN[axis]}={value!r}. Use one of {allowed}.")
+        if options.at is not None:
+            for key in ("width", "height", "grow", "horizontal", "vertical"):
+                if getattr(options, key) is not None:
+                    self.report(
+                        f"{name} has at= and {key}=. at= sets the position and the size. "
+                        f"Remove {key}=."
+                    )
+            return
+        if isinstance(node, Box) and grow == 0:
+            self.report(
+                f"{name} has grow=0. A row, column or grid always fills. To limit it, give it "
+                "width= or height=."
+            )
+        main = _main_axis(parent)
+        sized = [getattr(options, side) is not None for side in _SIDES]
+        if isinstance(node, Spacer):
+            unused = []
+            if main is None:
+                unused = [key for key in (*_SIDES, "grow") if getattr(options, key) is not None]
+            elif sized[1 - main]:
+                unused = [_SIDES[1 - main]]
+            for key in unused:
+                self.report(
+                    f"{name} has {key}={getattr(options, key)!r}, which has no effect in a "
+                    f"{parent.kind}. Remove {key}=."
+                )
+            if main is None:
+                return
+        elif grow and grow > 1 and main is None and not all(sized):
+            self.report(
+                f"{name} has grow={grow}. In a grid, {grow} has the same effect as 1. Use grow=1."
+            )
+        if grow and main is not None and sized[main]:
+            self.report(
+                f"{name} has grow={grow} and {_SIDES[main]}=. In a {parent.kind}, both set the "
+                f"{_SIDES[main]}. Remove one."
+            )
+        elif grow and all(sized):
+            self.report(
+                f"{name} has grow={grow}, width= and height=, so grow has no effect. Remove it."
+            )
+        for axis in (0, 1):
+            value = getattr(options, _ALIGN[axis])
+            if value is None:
+                continue
+            if axis == main:
+                way = "from left to right" if axis == 0 else "from top to bottom"
+                self.report(
+                    f"{name} has {_ALIGN[axis]}=. A {parent.kind} places its objects {way}. "
+                    "Use spacer() to move an object."
+                )
+            elif _spec(node, axis, main)[0] is None:
+                self.report(
+                    f"{name} fills the {_SIDES[axis]}, so {_ALIGN[axis]}= cannot move it. "
+                    f"Remove {_ALIGN[axis]}=."
+                )
+
+    def pair(self, box: Box, name: str, value: object) -> _Pair:
+        """Return *value*, a number or two numbers, as (horizontal, vertical)."""
+        values: tuple[Any, ...] = value if isinstance(value, tuple) else (value, value)
+        if len(values) == 2 and all(_is_whole(v, 0) for v in values):
+            return values[0], values[1]
+        self.report(
+            f"{_name(box)} has {name}={value!r}. Use a whole number of 0 or more, or two of them."
+        )
+        return 0, 0
+
+    def split(
+        self, box: Box, axis: int, has: int, padding: int, gap: int, specs: list[_Spec], what: str
+    ) -> tuple[list[int], bool]:
+        """Divide *has* pixels of *box*, and return the lengths and whether they fit."""
+        gaps = gap * max(len(specs) - 1, 0)
+        fixed = sum(1 if size is None else size for size, _ in specs)
+        need = fixed + gaps + 2 * padding
+        inner = has - gaps - 2 * padding
+        if need > has:
+            parts = [f"the {what} need {fixed}", f"the gaps need {gaps}"]
+            if padding:
+                parts.append(f"the padding needs {2 * padding}")
+            listed = f"{', '.join(parts[:-1])} and {parts[-1]}"
+            self.report(
+                f"{_name(box)} needs {need} pixels of {_SIDES[axis]} and has {has}. "
+                f"{listed[0].upper()}{listed[1:]}. Remove {need - has} pixels."
+            )
+            # A growing item gets all the space, so that its own items cause no more problems.
+            room = max(has, 1)
+            return [room if size is None else size for size, _ in specs], False
+        left = inner - sum(size for size, _ in specs if size is not None)
+        total = sum(weight for size, weight in specs if size is None)
+        lengths = [left * weight // total if size is None else size for size, weight in specs]
+        growing = [index for index, (size, _) in enumerate(specs) if size is None]
+        if growing:
+            rest = left - sum(lengths[index] for index in growing)
+            for index in growing[:rest]:
+                lengths[index] += 1
+            if any(lengths[index] < 1 for index in growing):
+                self.report(
+                    f"{_name(box)} has grow values that leave 0 pixels of {_SIDES[axis]} for one "
+                    "of its objects. Use grow values that are closer together."
+                )
+                return [max(length, 1) for length in lengths], False
+        return lengths, True
+
+    def line(self, box: Box, flow: list[Node], area: _Area) -> list[tuple[_Area, bool]]:
+        """Return the area of each item of a row, column or screen, and whether it fits."""
+        main = _main_axis(box)
+        assert main is not None
+        cross = 1 - main
+        origin, size = area
+        padding = self.pair(box, "padding", box.padding)
+        gap = box.gap
+        if not _is_whole(gap, 0):
+            self.report(f"{_name(box)} has gap={gap!r}. Use a whole number of 0 or more.")
+            gap = 0
+        assert isinstance(gap, int)
+        specs = [_spec(child, main, main) for child in flow]
+        lengths, fits = self.split(box, main, size[main], padding[main], gap, specs, "objects")
+        room = size[cross] - 2 * padding[cross]
+        across = [_spec(child, cross, main)[0] for child in flow]
+        needed = 2 * padding[cross] + (1 if None in across else 0)
+        if needed > size[cross]:
+            self.report(
+                f"{_name(box)} needs {needed} pixels of {_SIDES[cross]} and has {size[cross]}. "
+                f"Remove {needed - size[cross]} pixels."
+            )
+            room = max([1, size[cross], *(side for side in across if side is not None)])
+            fits = False
+        areas = []
+        position = origin[main] + padding[main]
+        for child, length, fixed in zip(flow, lengths, across, strict=True):
+            start, side, inside = self.across(
+                child, cross, main, origin[cross] + padding[cross], room, fixed, _name(box)
+            )
+            child_origin = (position, start) if main == 0 else (start, position)
+            child_size = (length, side) if main == 0 else (side, length)
+            areas.append(((child_origin, child_size), fits and inside))
+            position += length + gap
+        return areas
+
+    def across(
+        self,
+        node: Node,
+        axis: int,
+        main: int | None,
+        start: int,
+        room: int,
+        fixed: int | None,
+        where: str,
+    ) -> tuple[int, int, bool]:
+        """Return the position and size of *node* in *room* pixels, and whether it fits."""
+        if fixed is None:
+            return start, room, True
+        if fixed > room:
+            hint = ""
+            # grow cannot go with a size along a row or column.
+            sized_along = main is not None and _explicit(node, main) is not None
+            if isinstance(node, Leaf) and _explicit(node, axis) is None and not sized_along:
+                hint = " Or set grow=1."
+            self.report(
+                f"{_name(node)} needs {fixed} pixels of {_SIDES[axis]} and {where} has "
+                f"{room}. Remove {fixed - room} pixels.{hint}"
+            )
+            return start, fixed, False
+        align = getattr(node.options, _ALIGN[axis])
+        if align == "center":
+            start += (room - fixed) // 2
+        elif align in ("right", "bottom"):
+            start += room - fixed
+        return start, fixed, True
+
+    def tracks(self, box: Box, name: str, value: object, default: int) -> list[_Spec]:
+        """Return the columns or rows of a grid. *value* is a count or a list of tracks."""
+        if value is None:
+            return [(None, 1)] * default
+        if _is_whole(value, 1):
+            assert isinstance(value, int)
+            return [(None, 1)] * value
+        specs: list[_Spec] = []
+        if isinstance(value, list | tuple):
+            for track in value:
+                if _is_whole(track, 1):
+                    specs.append((None, track))
+                elif (
+                    isinstance(track, str)
+                    and track.endswith("px")
+                    and track[:-2].isdecimal()
+                    and int(track[:-2]) > 0
+                ):
+                    specs.append((int(track[:-2]), 0))
+                else:
+                    break
+            else:
+                if specs:
+                    return specs
+        self.report(
+            f"{_name(box)} has {name}={value!r}. Use a count of 1 or more, or a list such as "
+            '["120px", 1, 2].'
+        )
+        return [(None, 1)] * max(default, 1)
+
+    def grid(self, box: Box, flow: list[Node], area: _Area) -> list[tuple[_Area, bool]]:
+        """Return the area of each item of a grid, and whether it fits."""
+        origin, size = area
+        padding = self.pair(box, "padding", box.padding)
+        gap = self.pair(box, "gap", box.gap)
+        columns = self.tracks(box, "columns", box.columns, 1)
+        needed_rows = -(-len(flow) // len(columns))
+        rows = self.tracks(box, "rows", box.rows, needed_rows)
+        cells = len(columns) * len(rows)
+        if len(flow) > cells:
+            self.report(
+                f"{_name(box)} has {len(flow)} objects and {cells} cells. Add rows or columns, "
+                "or remove objects."
+            )
+        starts: list[list[int]] = []
+        lengths: list[list[int]] = []
+        fits = True
+        for axis, specs, what in ((0, columns, "columns"), (1, rows, "rows")):
+            length, inside = self.split(
+                box, axis, size[axis], padding[axis], gap[axis], specs, what
+            )
+            fits = fits and inside
+            position = origin[axis] + padding[axis]
+            start = []
+            for each in length:
+                start.append(position)
+                position += each + gap[axis]
+            starts.append(start)
+            lengths.append(length)
+        areas = []
+        for index, child in enumerate(flow):
+            # The grid has reported that it has too few cells. Each extra object goes into
+            # the last cell, so that its own values are still checked.
+            cell = min(index, cells - 1)
+            row, column = divmod(cell, len(columns))
+            found = [
+                self.across(
+                    child,
+                    axis,
+                    None,
+                    starts[axis][number],
+                    lengths[axis][number],
+                    _spec(child, axis, None)[0],
+                    f"its cell in {_name(box)}",
+                )
+                for axis, number in enumerate((column, row))
+            ]
+            child_area = ((found[0][0], found[1][0]), (found[0][1], found[1][1]))
+            sound = fits and found[0][2] and found[1][2] and index < cells
+            areas.append((child_area, sound))
+        return areas
+
+    def exact(self, node: Node, box: Box, area: _Area) -> tuple[_Area, bool] | None:
+        """Return the area of an item with `at`, and whether it is inside *box*."""
+        at = node.options.at
+        if not (
+            isinstance(at, tuple)
+            and len(at) == 4
+            and all(type(value) is int for value in at)
+            and min(at[2:]) >= 1
+        ):
+            self.report(
+                f"{_name(node)} has at={at!r}. Use (x, y, width, height) in whole pixels, with "
+                "a width and height of 1 or more."
+            )
+            return None
+        origin, size = area
+        fits = True
+        for axis in (0, 1):
+            start, end = at[axis], at[axis] + at[axis + 2]
+            if start < 0:
+                fits = False
+                self.report(
+                    f"{_name(node)} starts at {_AXES[axis]} = {start}. It must be 0 or more."
+                )
+            if end > size[axis]:
+                fits = False
+                extent = "wide" if axis == 0 else "high"
+                if box.kind == "screen":
+                    tail = f". The panel is {size[axis]} pixels {extent}."
+                else:
+                    tail = f" in {_name(box)}. The {box.kind} is {size[axis]} pixels {extent}."
+                self.report(f"{_name(node)} ends at {_AXES[axis]} = {end}{tail}")
+        return ((origin[0] + at[0], origin[1] + at[1]), (at[2], at[3])), fits
+
+    def check_overlaps(self) -> None:
+        leaves = [f for f in self.found if f.sound and isinstance(f.node, Leaf)]
+        for index, later in enumerate(leaves):
+            for earlier in leaves[:index]:
+                if earlier.tops ^ later.tops:
+                    continue
+                over = [
+                    min(
+                        earlier.area[0][axis] + earlier.area[1][axis],
+                        later.area[0][axis] + later.area[1][axis],
+                    )
+                    - max(earlier.area[0][axis], later.area[0][axis])
+                    for axis in (0, 1)
+                ]
+                if min(over) <= 0:
+                    continue
+                # Name the object with `at` first, because the caller can move it.
+                first, second = later.node, earlier.node
+                if first.options.at is None and second.options.at is not None:
+                    first, second = second, first
+                assert isinstance(first, Leaf)
+                self.report(
+                    f"{_name(first)} overlaps {_name(second)} by {over[0]} x {over[1]} pixels. "
+                    f"Move one of them, or set on_top=True on the {first.kind}."
+                )
+
+
+# The `with` blocks.
+
+
+@dataclass
+class _Open:
+    """A block that is open. `screens` is for a panel only."""
+
+    kind: str
+    size: PanelSize
+    gap: int
+    padding: int | tuple[int, int]
+    children: list[Node] = field(default_factory=list)
+    screens: list[ScreenLayout] = field(default_factory=list)
+    #: The calls in this block that no `with` statement has used.
+    unopened: list[_Block] = field(default_factory=list)
+    #: The blocks that a `with` statement opened in this one: the screens of a panel, or the
+    #: rows, columns and grids of a screen. The rows, columns and grids of a screen share
+    #: both lists with the screen.
+    opened: list[_Block] = field(default_factory=list)
+    #: The frame that has the `with screen()` statement, while the screen is open.
+    frame: FrameType | None = None
+
+
+_STACK: ContextVar[tuple[_Open, ...]] = ContextVar("pycmore_layout", default=())
+
+
+def _line(frame: FrameType) -> str:
+    return f"{frame.f_code.co_filename}:{frame.f_lineno}"
+
+
+def _source(up: int) -> str:
+    """Return ``file:line`` of the frame *up* levels above the caller of this function.
+
+    If a function that the body of the open screen called has that line, the result also
+    names the line in the body.
+    """
+    call = sys._getframe(up + 1)
+    body = next((block.frame for block in _STACK.get() if block.frame is not None), None)
+    frame = call
+    while frame is not None and frame is not body:
+        frame = frame.f_back
+    if frame is None or frame is call:
+        return _line(call)
+    return f"{_line(call)} (called from {_line(frame)})"
+
+
+def _innermost(call: str, source: str) -> _Open:
+    """Return the block that a call to *call* adds to."""
+    stack = _STACK.get()
+    if not stack or stack[-1].kind == "panel":
+        raise LayoutError([f"{call}() at {source} must be called inside a screen() block."])
+    return stack[-1]
+
+
+class _Block:
+    """One call that a `with` statement must use, once.
+
+    The `with` statement pushes an `_Open` on entry and removes it on exit.
+    """
+
+    def __init__(self, name: str, source: str) -> None:
+        self.name = name
+        self.source = source
+        self._open: _Open | None = None
+        #: None until the block ends, "" if it ended as a `with` block does, and otherwise
+        #: what went wrong.
+        self._fault: str | None = None
+        stack = _STACK.get()
+        # Outside every block, nothing closes that could report a missing `with`.
+        self._waiting = stack[-1].unopened if stack else None
+        if self._waiting is not None:
+            self._waiting.append(self)
+
+    def _claim(self) -> None:
+        """Note that a `with` statement uses the call, and refuse a second one."""
+        if self._waiting is not None and self in self._waiting:
+            self._waiting.remove(self)
+        if self._open is not None:
+            raise LayoutError(
+                [
+                    f"{self.name}() at {self.source} was already used in a with statement. Call "
+                    f"{self.name}() again for each with statement."
+                ]
+            )
+
+    def _push(self, block: _Open) -> None:
+        self._open = block
+        _STACK.set((*_STACK.get(), block))
+
+    def _end(self, kind: object, *, holds_blocks: bool) -> None:
+        """Remove the block from the stack, and note how it ended.
+
+        A screen or a panel *holds_blocks*. It also removes the blocks that are still open
+        inside it, and it reports them. A row, column or grid removes only itself, so that
+        the blocks of other code stay open.
+        """
+        stack = _STACK.get()
+        innermost = bool(stack) and stack[-1] is self._open
+        for index, block in enumerate(stack):
+            if block is self._open:
+                after = () if holds_blocks else stack[index + 1 :]
+                _STACK.set((*stack[:index], *after))
+        if isinstance(kind, type) and issubclass(kind, GeneratorExit):
+            self._fault = "was in a generator that was closed before the block ended"
+        elif not holds_blocks and not innermost:
+            self._fault = "ended while a block that was opened after it was still open"
+        else:
+            self._fault = ""
+
+    def _lost(self) -> list[str]:
+        """Return a problem for each call and block in this one that can lose objects."""
+        assert self._open is not None
+        problems = [
+            f'{call.name}() at {call.source} was never opened. Write "with {call.name}():".'
+            for call in self._open.unopened
+        ]
+        for block in self._open.opened:
+            if block._fault == "":
+                continue
+            fault = block._fault or f"was still open when the {self.name} closed"
+            problems.append(
+                f"{block.name}() at {block.source} {fault}. A generator that has a with "
+                "block must run to its end."
+            )
+        return problems
+
+
+class _Panel(_Block):
+    def __init__(
+        self, size: PanelSize, gap: int, padding: int | tuple[int, int], source: str
+    ) -> None:
+        super().__init__("panel", source)
+        self.size = size
+        self.gap = gap
+        self.padding = padding
+        self._screens: list[ScreenLayout] = []
+
+    @property
+    def screens(self) -> tuple[ScreenLayout, ...]:
+        """The screens whose `screen` block closed without an error."""
+        return tuple(self._screens)
+
+    def __enter__(self) -> _Panel:
+        self._claim()
+        if _STACK.get():
+            raise LayoutError([f"panel() at {self.source} cannot be inside another block."])
+        self._push(_Open("panel", self.size, self.gap, self.padding, screens=self._screens))
+        return self
+
+    def __exit__(self, kind: object, error: object, traceback: object) -> None:
+        self._end(kind, holds_blocks=True)
+        if kind is None and (problems := self._lost()):
+            raise LayoutError(problems)
+
+
+class _Screen(_Block):
+    def __init__(
+        self,
+        number: int,
+        title: str,
+        gap: int | None,
+        padding: int | tuple[int, int] | None,
+        source: str,
+    ) -> None:
+        super().__init__("screen", source)
+        self.number = number
+        self.title = title
+        self.gap = gap
+        self.padding = padding
+
+    def __enter__(self) -> None:
+        self._claim()
+        stack = _STACK.get()
+        if len(stack) != 1:
+            raise LayoutError(
+                [f"screen() at {self.source} must be called directly inside a panel() block."]
+            )
+        panel = stack[0]
+        self._panel = panel
+        panel.opened.append(self)
+        body = sys._getframe(1)
+        self._push(_Open("screen", panel.size, panel.gap, panel.padding, frame=body))
+
+    def __exit__(self, kind: object, error: object, traceback: object) -> None:
+        self._end(kind, holds_blocks=True)
+        block = self._open
+        assert block is not None
+        # The frame refers to this block through its local variables.
+        block.frame = None
+        if kind is not None:
+            return
+        title = f' "{_one_line(self.title)}"' if self.title else ""
+        name = f"Screen {self.number}{title}"
+        problems = [f"{name}: {problem}" for problem in self._lost()]
+        if not _is_whole(self.number, 1):
+            problems.append(
+                f"{name}: the screen at {self.source} has number={self.number!r}. Use a whole "
+                "number of 1 or more."
+            )
+        if any(other.number == self.number for other in self._panel.screens):
+            problems.append(
+                f"{name}: the screen at {self.source} has the number of an earlier screen."
+            )
+        box = Box(
+            "screen",
+            tuple(block.children),
+            gap=block.gap if self.gap is None else self.gap,
+            padding=block.padding if self.padding is None else self.padding,
+            source=self.source,
+        )
+        size = block.size
+        placed: tuple[Placed, ...] = ()
+        try:
+            placed = arrange(
+                box, Rect(0, 0, size.width, size.height), touch=size.touch, screen=name
+            )
+        except LayoutError as layout_error:
+            problems += layout_error.problems
+        if problems:
+            raise LayoutError(problems)
+        objects = tuple(
+            p.node.make(p.rect) for p in drawing_order(placed) if isinstance(p.node, Leaf)
+        )
+        self._panel.screens.append(ScreenLayout(self.number, self.title, objects))
+
+
+class _Container(_Block):
+    def __init__(
+        self,
+        kind: str,
+        options: Options,
+        source: str,
+        gap: int | tuple[int, int] | None,
+        padding: int | tuple[int, int],
+        columns: int | Sequence[int | str] = 1,
+        rows: int | Sequence[int | str] | None = None,
+    ) -> None:
+        # A call in the wrong place raises here, as the call for an object does.
+        _innermost(kind, source)
+        super().__init__(kind, source)
+        self.options = options
+        self.gap = gap
+        self.padding = padding
+        self.columns = columns
+        self.rows = rows
+
+    def __enter__(self) -> None:
+        self._claim()
+        parent = _innermost(self.name, self.source)
+        self._parent = parent
+        parent.opened.append(self)
+        self._push(
+            _Open(
+                self.name,
+                parent.size,
+                parent.gap,
+                parent.padding,
+                unopened=parent.unopened,
+                opened=parent.opened,
+            )
+        )
+
+    def __exit__(self, kind: object, error: object, traceback: object) -> None:
+        self._end(kind, holds_blocks=False)
+        if kind is not None:
+            return
+        block = self._open
+        assert block is not None
+        self._parent.children.append(
+            Box(
+                self.name,
+                tuple(block.children),
+                gap=block.gap if self.gap is None else self.gap,
+                padding=self.padding,
+                columns=self.columns,
+                rows=self.rows,
+                options=self.options,
+                source=self.source,
+            )
+        )
+
+
+def panel(
+    size: PanelSize, *, gap: int = GAP, padding: int | tuple[int, int] = SCREEN_PADDING
+) -> _Panel:
+    """Collect the screens of a panel.
+
+    *gap* is the gap of each screen, row, column and grid that is given none. *padding* is
+    the padding of each screen that is given none. It is one number, or two: left and right,
+    then top and bottom.
+
+    Raises:
+        LayoutError: a value is not allowed.
+    """
+    source = _source(1)
+    problems = [
+        f"panel() at {source} has a panel {name} of {value!r}. Use a whole number of "
+        f"{least} or more."
+        for name, value, least in (
+            ("width", size.width, 1),
+            ("height", size.height, 1),
+            ("touch size", size.touch, 0),
+        )
+        if not _is_whole(value, least)
+    ]
+    if not _is_whole(gap, 0):
+        problems.append(f"panel() at {source} has gap={gap!r}. Use a whole number of 0 or more.")
+    sides = padding if isinstance(padding, tuple) else (padding, padding)
+    if len(sides) != 2 or not all(_is_whole(side, 0) for side in sides):
+        problems.append(
+            f"panel() at {source} has padding={padding!r}. Use a whole number of 0 or more, "
+            "or two of them."
+        )
+    if problems:
+        raise LayoutError(problems)
+    return _Panel(size, gap, padding, source)
+
+
+def screen(
+    number: int,
+    title: str = "",
+    *,
+    gap: int | None = None,
+    padding: int | tuple[int, int] | None = None,
+) -> _Screen:
+    """Collect the objects of one screen, and calculate their rectangles when the block closes.
+
+    *gap* is between the objects that are directly on the screen. A row, column or grid on
+    the screen has the gap of the panel unless you give it one. *padding* is the space inside
+    the edge of the screen. It is one number, or two: left and right, then top and bottom.
+
+    Raises:
+        LayoutError: when the block closes, if the screen has a problem.
+    """
+    return _Screen(number, title, gap, padding, _source(1))
+
+
+def row(
+    *,
+    gap: int | None = None,
+    padding: int | tuple[int, int] = 0,
+    width: int | None = None,
+    height: int | None = None,
+    grow: int | None = None,
+    at: tuple[int, int, int, int] | None = None,
+    horizontal: str | None = None,
+    vertical: str | None = None,
+    on_top: bool = False,
+) -> _Container:
+    """Place the objects of the block from left to right."""
+    options = Options(width, height, grow, at, horizontal, vertical, on_top)
+    return _Container("row", options, _source(1), gap, padding)
+
+
+def column(
+    *,
+    gap: int | None = None,
+    padding: int | tuple[int, int] = 0,
+    width: int | None = None,
+    height: int | None = None,
+    grow: int | None = None,
+    at: tuple[int, int, int, int] | None = None,
+    horizontal: str | None = None,
+    vertical: str | None = None,
+    on_top: bool = False,
+) -> _Container:
+    """Place the objects of the block from top to bottom."""
+    options = Options(width, height, grow, at, horizontal, vertical, on_top)
+    return _Container("column", options, _source(1), gap, padding)
+
+
+def grid(
+    columns: int | Sequence[int | str],
+    rows: int | Sequence[int | str] | None = None,
+    *,
+    gap: int | tuple[int, int] | None = None,
+    padding: int | tuple[int, int] = 0,
+    width: int | None = None,
+    height: int | None = None,
+    grow: int | None = None,
+    at: tuple[int, int, int, int] | None = None,
+    horizontal: str | None = None,
+    vertical: str | None = None,
+    on_top: bool = False,
+) -> _Container:
+    """Place the objects of the block in cells, from left to right and then down.
+
+    *columns* is a number of equal columns, or a list such as ``["120px", 1, 2]``. A string
+    is a width in pixels, and numbers divide the pixels that are left. *rows* has the same
+    forms. If *rows* is None, the grid has as many equal rows as its objects need. *gap* can be
+    two numbers, between columns and then between rows.
+    """
+    options = Options(width, height, grow, at, horizontal, vertical, on_top)
+    return _Container("grid", options, _source(1), gap, padding, columns, rows)
+
+
+def spacer(*, width: int | None = None, height: int | None = None, grow: int | None = None) -> None:
+    """Add empty space to the open block.
+
+    A spacer with no size along its row or column fills like an object with ``grow=1``.
+    """
+    source = _source(1)
+    options = Options(width=width, height=height, grow=grow)
+    _innermost("spacer", source).children.append(Spacer(options, source))
+
+
+def place(
+    make: Callable[[Rect], object],
+    *,
+    kind: str,
+    size: tuple[int | None, int | None],
+    pressable: bool,
+    text: str | None = None,
+    tag: str | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    grow: int | None = None,
+    at: tuple[int, int, int, int] | None = None,
+    horizontal: str | None = None,
+    vertical: str | None = None,
+    on_top: bool = False,
+    depth: int = 1,
+) -> None:
+    """Add an object to the open block.
+
+    A function such as ``button()`` calls this. *kind* is its name. `Leaf` describes *make*
+    and *size*. *pressable* says that an operator presses the object. Error messages show
+    *text*, *tag* and the line that called the function. *depth* is the number of functions
+    between that line and `place`.
+
+    Raises:
+        LayoutError: no `screen` block is open.
+    """
+    source = _source(depth + 1)
+    options = Options(width, height, grow, at, horizontal, vertical, on_top)
+    leaf = Leaf(make, kind, size, pressable, text, tag, options, source)
+    _innermost(kind, source).children.append(leaf)

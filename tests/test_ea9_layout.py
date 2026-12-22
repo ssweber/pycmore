@@ -1,0 +1,1289 @@
+"""Test the rectangles that `pycmore.ea9._layout` calculates and the errors that it raises."""
+
+from __future__ import annotations
+
+import contextlib
+import inspect
+import itertools
+import random
+import re
+import threading
+from dataclasses import dataclass
+
+import pytest
+
+from pycmore.ea9 import _layout
+from pycmore.ea9._layout import (
+    PANEL_7IN,
+    Box,
+    LayoutError,
+    Leaf,
+    Options,
+    PanelSize,
+    Spacer,
+    arrange,
+    column,
+    grid,
+    panel,
+    place,
+    row,
+    screen,
+    spacer,
+)
+from pycmore.ea9._rect import Rect
+
+HERE = __file__
+
+
+@dataclass(frozen=True)
+class Thing:
+    kind: str
+    text: str | None
+    rect: Rect
+
+
+def _thing(kind, text, tag, size, pressable, layout):
+    place(
+        lambda rect: Thing(kind, text, rect),
+        kind=kind,
+        size=size,
+        pressable=pressable,
+        text=text,
+        tag=tag,
+        depth=2,
+        **layout,
+    )
+
+
+def button(text=None, *, tag=None, **layout):
+    _thing("button", text, tag, (160, 80), True, layout)
+
+
+def lamp(text=None, *, tag=None, **layout):
+    _thing("lamp", text, tag, (160, 80), False, layout)
+
+
+def entry(text=None, *, tag=None, **layout):
+    _thing("numeric_entry", text, tag, (160, 80), True, layout)
+
+
+def label(text, *, high=32, **layout):
+    # A text has a height from its font and no standard width.
+    _thing("text", text, None, (None, high), False, layout)
+
+
+def line() -> str:
+    """Return ``file:line`` of the caller."""
+    frame = inspect.currentframe()
+    assert frame is not None and frame.f_back is not None
+    return f"{HERE}:{frame.f_back.f_lineno}"
+
+
+def number_of(where: str) -> int:
+    """Return the line number of a result of `line`."""
+    return int(where.rsplit(":", 1)[1])
+
+
+def rects(objects) -> list[tuple[int, int, int, int]]:
+    return [(o.rect.x, o.rect.y, o.rect.width, o.rect.height) for o in objects]
+
+
+def layout_of(build, size=PANEL_7IN, **options):
+    """Return the rectangles of one screen that *build* fills."""
+    with panel(size) as hmi:
+        with screen(1, "Test", **options):
+            build()
+    return rects(hmi.screens[0].objects)
+
+
+def problems_of(build, size=PANEL_7IN, **options) -> tuple[str, ...]:
+    with pytest.raises(LayoutError) as caught:
+        layout_of(build, size, **options)
+    # The tests of the messages do not repeat the lines of the test helpers.
+    return tuple(re.sub(r" \(called from [^)]*\)", "", p) for p in caught.value.problems)
+
+
+# The two screens of the design.
+
+
+def test_screen_a():
+    with panel(PANEL_7IN) as hmi:
+        with screen(1, "Pump 1"):
+            label("Pump 1", high=48)
+            with row():
+                button("Run", grow=1)
+                with column():
+                    lamp("Running", grow=1)
+                    entry("Speed", grow=1)
+
+    (result,) = hmi.screens
+    assert (result.number, result.title) == (1, "Pump 1")
+    assert rects(result.objects) == [
+        (16, 16, 768, 48),
+        (16, 80, 376, 384),
+        (408, 80, 376, 184),
+        (408, 280, 376, 184),
+    ]
+
+
+def pump_tile(n):
+    with column(gap=8):
+        label(f"Pump {n}")
+        with row(gap=8):
+            button("Run", grow=1)
+            lamp("Running", grow=1)
+
+
+def nav_bar():
+    with row(gap=8, height=64):
+        for number in range(7):
+            button(f"Screen {number}", grow=1)
+
+
+def test_screen_b():
+    def build():
+        with grid(columns=3):
+            for n in range(1, 7):
+                pump_tile(n)
+        nav_bar()
+
+    found = layout_of(build)
+
+    top = [
+        [(16, 16, 246, 32), (16, 56, 119, 136), (143, 56, 119, 136)],
+        [(278, 16, 245, 32), (278, 56, 119, 136), (405, 56, 118, 136)],
+        [(539, 16, 245, 32), (539, 56, 119, 136), (666, 56, 118, 136)],
+    ]
+    bottom = [[(x, y + 192, w, h) for x, y, w, h in tile] for tile in top]
+    nav = [(x, 400, 103, 64) for x in (16, 127, 238, 349, 460, 571)] + [(682, 400, 102, 64)]
+    assert found == [rect for tile in top + bottom for rect in tile] + nav
+
+
+# Sizes and positions.
+
+
+def test_an_object_has_its_standard_size_until_it_grows():
+    def build():
+        button()
+        with row():
+            button()
+            button(width=100, height=90)
+
+    assert layout_of(build) == [(16, 16, 160, 80), (16, 112, 160, 80), (192, 112, 100, 90)]
+
+
+def test_grow_divides_and_fills():
+    def build():
+        with row(gap=0, height=100):
+            lamp(grow=1)
+            lamp(grow=2)
+            lamp(width=60, grow=0)
+        with row(height=120):
+            button(grow=1, height=70)
+        lamp(grow=1, width=200)
+
+    assert layout_of(build) == [
+        (16, 16, 236, 100),
+        (252, 16, 472, 100),
+        (724, 16, 60, 80),
+        (16, 132, 768, 70),
+        (16, 268, 200, 196),
+    ]
+
+
+def test_alignment_moves_an_object_across_and_inside_a_cell():
+    def build():
+        button(horizontal="center")
+        button(horizontal="right")
+        with row(height=100):
+            button(vertical="bottom")
+            button(vertical="center")
+        with grid(2):
+            button(horizontal="right", vertical="bottom")
+            button()
+
+    assert layout_of(build) == [
+        (320, 16, 160, 80),
+        (624, 112, 160, 80),
+        (16, 228, 160, 80),
+        (192, 218, 160, 80),
+        (232, 384, 160, 80),
+        (408, 324, 160, 80),
+    ]
+
+
+def test_a_spacer_fills_or_has_a_size():
+    def build():
+        with row():
+            spacer()
+            button()
+        spacer(height=20)
+        with row():
+            button()
+            spacer(width=40)
+            button(grow=1)
+
+    assert layout_of(build) == [(624, 16, 160, 80), (16, 266, 160, 80), (248, 266, 536, 198)]
+
+
+def test_padding_and_gap_of_the_panel_screen_and_container():
+    with panel(PANEL_7IN, gap=4, padding=10) as hmi:
+        with screen(1):
+            lamp()
+            lamp()
+        with screen(2, padding=(30, 20), gap=40):
+            with column(padding=5):
+                lamp()
+                lamp()
+
+    assert rects(hmi.screens[0].objects) == [(10, 10, 160, 80), (10, 94, 160, 80)]
+    # The column has the gap of the panel, not the gap of its screen.
+    assert rects(hmi.screens[1].objects) == [(35, 25, 160, 80), (35, 109, 160, 80)]
+
+
+def test_grid_tracks_and_pair_of_gaps():
+    def build():
+        with grid(columns=["120px", 1, 2], rows=["40px", 1], gap=(10, 20)):
+            for _ in range(5):
+                lamp(grow=1)
+
+    assert layout_of(build) == [
+        (16, 16, 120, 40),
+        (146, 16, 210, 40),
+        (366, 16, 418, 40),
+        (16, 76, 120, 388),
+        (146, 76, 210, 388),
+    ]
+
+
+def test_at_counts_from_the_corner_of_the_container_and_takes_no_space():
+    def build():
+        lamp()
+        with row(height=100):
+            lamp(at=(200, 10, 40, 30))
+            lamp()
+        with column(at=(500, 300, 200, 100)):
+            lamp(grow=1)
+        lamp()
+
+    assert layout_of(build) == [
+        (16, 16, 160, 80),
+        (216, 122, 40, 30),
+        (16, 112, 160, 80),
+        (500, 300, 200, 100),
+        (16, 228, 160, 80),
+    ]
+
+
+def test_on_top_allows_an_overlap():
+    def build():
+        label("Title", high=48)
+        lamp("Picture", at=(16, 16, 100, 100), on_top=True)
+        lamp(at=(20, 20, 30, 30))
+
+    # The last lamp overlaps the lamp that has on_top, and the text.
+    (problem,) = problems_of(build)
+    assert "overlaps text" in problem
+
+    def allowed():
+        lamp("Picture", at=(16, 16, 100, 100))
+        lamp(at=(20, 20, 30, 30), on_top=True)
+        with column(at=(16, 16, 100, 100), on_top=True):
+            lamp(grow=1)
+
+    assert len(layout_of(allowed)) == 3
+
+
+def test_on_top_of_a_container_does_not_allow_an_overlap_inside_it():
+    def build():
+        with column(at=(0, 0, 400, 300), on_top=True):
+            lamp("One", at=(0, 0, 100, 100))
+            lamp("Two", at=(50, 50, 100, 100))
+
+    (problem,) = problems_of(build)
+    assert 'lamp "Two"' in problem and 'overlaps lamp "One"' in problem
+
+
+def test_objects_on_top_come_last_in_the_order_of_their_calls():
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            lamp("first on top", on_top=True)
+            lamp("A")
+            with row(at=(400, 0, 400, 200), on_top=True):
+                lamp("in the row")
+                with column():
+                    lamp("in the column")
+            with row():
+                lamp("B")
+                lamp("last on top", on_top=True)
+            lamp("C")
+
+    assert [o.text for o in hmi.screens[0].objects if isinstance(o, Thing)] == [
+        "A",
+        "B",
+        "C",
+        "first on top",
+        "in the row",
+        "in the column",
+        "last on top",
+    ]
+
+
+# Calls without `with`, and calls used twice.
+
+
+def test_a_call_without_with_is_a_problem_of_its_screen():
+    where: list[str] = []
+
+    def build():
+        where.append(line())
+        row()
+        with column():
+            where.append(line())
+            grid(2)
+            lamp(width=900)
+        where.append(line())
+        column()
+        where.append(line())
+        screen(2)
+        where.append(line())
+        panel(PANEL_7IN)
+
+    problems = problems_of(build)
+
+    lines = [number_of(text) + 1 for text in where]
+    assert problems[:5] == tuple(
+        f'Screen 1 "Test": {name}() at {HERE}:{number} was never opened. Write "with {name}():".'
+        for name, number in zip(["row", "grid", "column", "screen", "panel"], lines, strict=True)
+    )
+    # The same error also lists the problem of the layout.
+    assert len(problems) == 6
+
+
+def test_a_call_without_with_is_a_problem_of_its_panel():
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN) as hmi:
+            screen(1)
+            panel(PANEL_7IN)
+            with screen(2):
+                lamp()
+
+    first, second = caught.value.problems
+    assert first.startswith(f"screen() at {HERE}:")
+    assert first.endswith('was never opened. Write "with screen():".')
+    assert second.startswith(f"panel() at {HERE}:")
+    assert len(hmi.screens) == 1
+
+
+@pytest.mark.parametrize("make", [row, column, lambda: grid(2)])
+def test_a_container_outside_a_screen_raises_at_the_call(make):
+    with panel(PANEL_7IN):
+        with pytest.raises(LayoutError, match="must be called inside a screen"):
+            make()
+
+
+@pytest.mark.parametrize("make", [row, column, lambda: grid(2)])
+def test_a_container_cannot_be_used_twice(make):
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            block = make()
+            with block:
+                lamp()
+                stack = _layout._STACK.get()
+                with pytest.raises(LayoutError, match="already used in a with statement"):
+                    with block:
+                        lamp()
+                assert _layout._STACK.get() == stack
+                lamp()
+            with pytest.raises(LayoutError, match="already used in a with statement"):
+                with block:
+                    lamp()
+            assert len(_layout._STACK.get()) == 2
+            lamp()
+
+    # Each object is there once, and the refused blocks added none.
+    assert len(hmi.screens[0].objects) == 3
+
+
+def test_a_screen_and_a_panel_cannot_be_used_twice():
+    hmi_block = panel(PANEL_7IN)
+    with hmi_block as hmi:
+        screen_block = screen(1)
+        with screen_block:
+            with pytest.raises(LayoutError, match="screen\\(\\) at .* was already used"):
+                with screen_block:
+                    pass
+            lamp()
+        with pytest.raises(LayoutError, match="screen\\(\\) at .* was already used"):
+            with screen_block:
+                pass
+        with pytest.raises(LayoutError, match="panel\\(\\) at .* was already used"):
+            with hmi_block:
+                pass
+    with pytest.raises(LayoutError, match="panel\\(\\) at .* was already used"):
+        with hmi_block:
+            pass
+
+    assert len(hmi.screens) == 1
+    assert len(hmi.screens[0].objects) == 1
+    assert _layout._STACK.get() == ()
+
+
+def test_an_exception_comes_before_the_problem_of_a_call_without_with():
+    # The caller sees its own exception, not the problem of the call without `with`.
+    with pytest.raises(KeyError):
+        with panel(PANEL_7IN):
+            screen(1)
+            raise KeyError
+
+
+# The order of objects with `on_top`.
+
+
+def test_an_object_on_top_inside_a_container_on_top_covers_its_neighbor():
+    def build():
+        with column(at=(100, 100, 300, 200), on_top=True):
+            lamp("Fault", at=(0, 0, 100, 50), on_top=True)
+            lamp("Picture", grow=1)
+
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            build()
+
+    assert [o.text for o in hmi.screens[0].objects if isinstance(o, Thing)] == ["Picture", "Fault"]
+
+
+def test_an_object_on_top_inside_a_plain_container_covers_a_later_object():
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            with row(at=(0, 0, 200, 100)):
+                lamp("Fault", on_top=True)
+            lamp("Picture", at=(0, 0, 200, 100))
+
+    assert [o.text for o in hmi.screens[0].objects if isinstance(o, Thing)] == ["Picture", "Fault"]
+
+
+# Blocks that lose objects.
+
+
+def tiles():
+    with row():
+        for n in range(3):
+            button(f"B{n}")
+            yield n
+
+
+def zipped():
+    for _, _name in zip(tiles(), ["a", "b"], strict=False):
+        pass
+    lamp("after")
+
+
+def broken_off():
+    for n in tiles():
+        if n == 1:
+            break
+    lamp("after")
+
+
+def left_open():
+    kept = tiles()
+    next(kept)
+    lamp("after")
+    return kept
+
+
+def entered_by_hand():
+    row().__enter__()
+    lamp("lost")
+
+
+@pytest.mark.parametrize(
+    ("build", "fault"),
+    [
+        (zipped, "was in a generator that was closed before the block ended"),
+        (broken_off, "was in a generator that was closed before the block ended"),
+        (left_open, "was still open when the screen closed"),
+        (entered_by_hand, "was still open when the screen closed"),
+    ],
+)
+def test_a_screen_reports_a_block_that_did_not_end(build, fault):
+    kept = []
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN) as hmi:
+            with screen(1):
+                kept.append(build())
+
+    (problem,) = caught.value.problems
+    assert problem.startswith(f"Screen 1: row() at {HERE}:")
+    assert problem.endswith(f"{fault}. A generator that has a with block must run to its end.")
+    assert hmi.screens == ()
+    assert _layout._STACK.get() == ()
+
+
+def pages():
+    for number in (1, 2):
+        with screen(number):
+            lamp()
+            yield number
+
+
+def test_a_panel_reports_a_screen_that_is_still_open():
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN) as hmi:
+            kept = pages()
+            for _ in zip(["A", "B"], kept, strict=False):
+                pass
+
+    (problem,) = caught.value.problems
+    assert problem.startswith(f"screen() at {HERE}:")
+    assert "was still open when the panel closed" in problem
+    assert [s.number for s in hmi.screens] == [1]
+    kept.close()
+
+
+def test_a_panel_reports_a_screen_of_a_generator_that_was_closed():
+    with pytest.raises(LayoutError, match="screen\\(\\) at .* was in a generator that was closed"):
+        with panel(PANEL_7IN):
+            for _ in pages():
+                break
+
+
+def test_a_generator_that_starts_in_one_screen_and_ends_in_the_next():
+    kept = tiles()
+    with panel(PANEL_7IN) as hmi:
+        with pytest.raises(LayoutError, match="row\\(\\) at .* was still open"):
+            with screen(1):
+                next(kept)
+        with screen(2):
+            lamp("two")
+            list(kept)
+
+    # The buttons after the first one land on the screen that was open.
+    (second,) = hmi.screens
+    assert [o.text for o in second.objects if isinstance(o, Thing)] == ["two", "B1", "B2"]
+
+
+def test_a_block_that_ends_before_a_block_inside_it():
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN):
+            with screen(1):
+                kept = tiles()
+                next(kept)
+                with column():
+                    # The row of the generator ends while this column is open.
+                    list(kept)
+                    lamp("lost with the row")
+
+    (problem,) = caught.value.problems
+    assert "row() at" in problem
+    assert "ended while a block that was opened after it was still open" in problem
+
+
+def test_a_generator_that_runs_to_its_end_and_a_helper_with_a_block():
+    @contextlib.contextmanager
+    def card():
+        with column(gap=0):
+            lamp("head")
+            yield
+
+    # Wide enough for six objects in one row.
+    with panel(PanelSize(1600, 480)) as hmi:
+        with screen(1):
+            for n in tiles():
+                lamp(f"L{n}")
+            with card():
+                lamp("body")
+            with contextlib.suppress(KeyError), card():
+                raise KeyError
+
+    texts = [o.text for o in hmi.screens[0].objects if isinstance(o, Thing)]
+    assert texts == ["B0", "L0", "B1", "L1", "B2", "L2", "head", "body"]
+
+
+# Other code around the blocks.
+
+
+def test_an_exception_of_make_reaches_the_caller():
+    def fail(rect):
+        raise KeyError("make")
+
+    with pytest.raises(KeyError, match="make"):
+        with panel(PANEL_7IN) as hmi:
+            with screen(1):
+                place(fail, kind="lamp", size=(10, 10), pressable=False)
+
+    assert hmi.screens == ()
+    assert _layout._STACK.get() == ()
+
+
+def test_threads_have_blocks_of_their_own():
+    together = threading.Barrier(2, timeout=10)
+    results: dict[str, list] = {}
+
+    def build(name):
+        with panel(PANEL_7IN) as hmi:
+            with screen(1):
+                with row():
+                    together.wait()
+                    lamp(name)
+                    together.wait()
+        results[name] = [o.text for o in hmi.screens[0].objects if isinstance(o, Thing)]
+
+    threads = [threading.Thread(target=build, args=(name,)) for name in ("one", "two")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert results == {"one": ["one"], "two": ["two"]}
+
+
+# The messages of the review.
+
+
+def test_an_error_from_a_helper_names_the_line_in_the_screen():
+    where: list[str] = []
+
+    def tile():
+        where.append(line())
+        lamp(width=900)
+
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN):
+            with screen(1):
+                where.append(line())
+                tile()
+                lamp(width=900)
+
+    first, second = caught.value.problems
+    body, helper = (number_of(text) + 1 for text in where)
+    assert f"lamp at {HERE}:{helper} (called from {HERE}:{body}) needs" in first
+    # The second lamp is in the body of the screen itself.
+    assert "called from" not in second
+
+
+def test_a_text_with_a_line_break_stays_on_one_line():
+    def build():
+        lamp("two\nlines", tag="a\r\nb", width=900)
+
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN):
+            with screen(1, "x\ny"):
+                build()
+
+    (problem,) = caught.value.problems
+    assert "\n" not in problem
+    assert 'lamp "two\\nlines" (a\\nb)' in problem
+    assert problem.startswith('Screen 1 "x\\ny": ')
+
+
+def test_a_wrong_at_hides_no_problem_inside():
+    def build():
+        with column(at=(1, 2)):  # ty: ignore[invalid-argument-type]
+            lamp(width=0)
+            with row(gap=-1):
+                lamp()
+
+    problems = problems_of(build)
+
+    assert [p.split(" has ")[1].split("=")[0] for p in problems] == ["at", "width", "gap"]
+
+
+def test_no_hint_about_grow_for_an_object_with_a_size_along_the_row():
+    def build():
+        with row(height=64):
+            button(width=100)
+
+    (problem,) = problems_of(build)
+    assert problem.endswith("Remove 16 pixels.")
+
+
+def test_grow_above_1_in_a_grid():
+    def build():
+        with grid(1):
+            lamp(grow=2)
+
+    (problem,) = problems_of(build)
+    assert problem.endswith("has grow=2. In a grid, 2 has the same effect as 1. Use grow=1.")
+
+
+@pytest.mark.parametrize(
+    ("block", "layout", "key"),
+    [
+        (column, {"width": 40}, "width"),
+        (row, {"height": 40}, "height"),
+        (lambda: grid(1), {"height": 40}, "height"),
+        (lambda: grid(1), {"grow": 1}, "grow"),
+    ],
+)
+def test_a_spacer_option_with_no_effect(block, layout, key):
+    def build():
+        with block():
+            spacer(**layout)
+
+    (problem,) = problems_of(build)
+    assert f"has {key}={layout[key]}, which has no effect in a " in problem
+
+
+@pytest.mark.parametrize("size", [(0, 32), (32, -1), (1.5, 3)])
+def test_a_standard_size_that_is_not_allowed(size):
+    def build():
+        place(lambda rect: rect, kind="lamp", size=size, pressable=False)
+
+    (problem,) = problems_of(build)
+    assert "has the standard " in problem
+
+
+@pytest.mark.parametrize(
+    ("size", "options", "message"),
+    [
+        (PanelSize(0, 480), {}, "has a panel width of 0."),
+        (PanelSize(800, 480, touch=-1), {}, "has a panel touch size of -1."),
+        (PANEL_7IN, {"gap": -1}, "has gap=-1."),
+        (PANEL_7IN, {"padding": (1, 2, 3)}, "has padding=(1, 2, 3)."),
+    ],
+)
+def test_a_value_of_a_panel_that_is_not_allowed(size, options, message):
+    where = line()
+    with pytest.raises(LayoutError) as caught:
+        panel(size, **options)
+
+    (problem,) = caught.value.problems
+    assert problem.startswith(f"panel() at {HERE}:{number_of(where) + 2} ")
+    assert message in problem
+
+
+# Errors.
+
+
+def test_does_not_fit_along_a_column():
+    def build():
+        nonlocal where
+        where = line()
+        with column(height=176):
+            for _ in range(3):
+                button(height=64)
+
+    where = ""
+    where_problems = problems_of(build)
+
+    assert where_problems == (
+        f'Screen 1 "Test": the column at {HERE}:{number_of(where) + 1} needs 224 pixels '
+        "of height and has 176. The objects need 192 and the gaps need 32. Remove 48 pixels.",
+    )
+
+
+def test_does_not_fit_with_padding():
+    def build():
+        with row(padding=50, width=100):
+            lamp(width=10)
+
+    (problem,) = problems_of(build)
+    assert problem.endswith(
+        "needs 110 pixels of width and has 100. The objects need 10, the gaps need 0 and the "
+        "padding needs 100. Remove 10 pixels."
+    )
+
+
+def test_padding_wider_than_the_cross_direction():
+    def build():
+        with row(padding=(0, 50), height=90):
+            lamp(grow=1)
+
+    (problem,) = problems_of(build)
+    assert "the row at" in problem
+    assert problem.endswith("needs 101 pixels of height and has 90. Remove 11 pixels.")
+
+
+def test_an_object_that_does_not_fit_across():
+    def build():
+        with row(height=64):
+            button("Run")
+            lamp(height=70)
+
+    first, second = problems_of(build)
+    assert first.startswith(f'Screen 1 "Test": button "Run" at {HERE}:')
+    assert "needs 80 pixels of height and the row at" in first
+    assert first.endswith("has 64. Remove 16 pixels. Or set grow=1.")
+    assert second.endswith("has 64. Remove 6 pixels.")
+
+
+def test_an_object_that_does_not_fit_its_cell():
+    def build():
+        with grid(columns=10):
+            button(tag="Pump1_Cmd")
+
+    (problem,) = problems_of(build)
+    assert f"button (Pump1_Cmd) at {HERE}:" in problem
+    assert "needs 160 pixels of width and its cell in the grid at" in problem
+    assert problem.endswith("has 63. Remove 97 pixels. Or set grow=1.")
+
+
+def test_more_objects_than_cells():
+    def build():
+        with grid(columns=2, rows=1):
+            for _ in range(3):
+                lamp()
+
+    (problem,) = problems_of(build)
+    assert problem.endswith("has 3 objects and 2 cells. Add rows or columns, or remove objects.")
+
+
+def test_grow_values_that_leave_no_pixel():
+    def build():
+        with row(width=20, gap=0):
+            lamp(grow=1000)
+            lamp(grow=1)
+
+    (problem,) = problems_of(build)
+    assert problem.endswith(
+        "has grow values that leave 0 pixels of width for one of its objects. Use grow values "
+        "that are closer together."
+    )
+
+
+def test_too_small_to_press():
+    where = ""
+
+    def build():
+        nonlocal where
+        with row(height=48):
+            where = line()
+            entry("Speed", tag="Pump1_Speed", grow=1, width=None)
+            lamp(height=1, width=1)
+
+    problems = problems_of(build)
+
+    assert problems == (
+        f'Screen 1 "Test": numeric_entry "Speed" (Pump1_Speed) at {HERE}:'
+        f"{number_of(where) + 1} is 751 x 48 pixels. An object that an operator presses "
+        "must be at least 60 x 60 on this panel.",
+    )
+
+
+def test_the_touch_size_comes_from_the_panel():
+    def build():
+        button(width=40, height=40)
+
+    assert layout_of(build, PanelSize(800, 480, touch=40)) == [(16, 16, 40, 40)]
+    assert "at least 60 x 60" in problems_of(build)[0]
+
+
+def test_outside_the_panel():
+    def build():
+        lamp("Fault", tag="Pump1_Fault", at=(700, 16, 144, 48))
+        lamp(at=(-4, 470, 20, 20))
+
+    first, second, third = problems_of(build)
+    assert first.startswith(f'Screen 1 "Test": lamp "Fault" (Pump1_Fault) at {HERE}:')
+    assert first.endswith("ends at x = 844. The panel is 800 pixels wide.")
+    assert second.endswith("starts at x = -4. It must be 0 or more.")
+    assert third.endswith("ends at y = 490. The panel is 480 pixels high.")
+
+
+def test_outside_a_container():
+    def build():
+        with column(width=300):
+            lamp(at=(200, 0, 144, 48))
+
+    (problem,) = problems_of(build)
+    assert "ends at x = 344 in the column at" in problem
+    assert problem.endswith("The column is 300 pixels wide.")
+
+
+def test_overlap():
+    def build():
+        lamp(at=(16, 16, 144, 48))
+        label("Pump 1", high=48)
+
+    (problem,) = problems_of(build)
+    assert problem.startswith(f'Screen 1 "Test": lamp at {HERE}:')
+    assert 'overlaps text "Pump 1" at' in problem
+    assert problem.endswith("by 144 x 48 pixels. Move one of them, or set on_top=True on the lamp.")
+
+
+@pytest.mark.parametrize(
+    ("layout", "message"),
+    [
+        ({"width": 0}, "has width=0. Use a whole number of 1 or more."),
+        ({"height": 1.5}, "has height=1.5. Use a whole number of 1 or more."),
+        ({"grow": -1}, "has grow=-1. Use a whole number of 0 or more."),
+        ({"grow": True}, "has grow=True. Use a whole number of 0 or more."),
+        ({"on_top": 1}, "has on_top=1. Use True or False."),
+        ({"horizontal": "middle"}, 'Use one of "left", "center", "right".'),
+        ({"at": (1, 2, 3)}, "has at=(1, 2, 3). Use (x, y, width, height) in whole pixels"),
+        ({"at": (1, 2, 0, 3)}, "with a width and height of 1 or more."),
+        ({"at": (0, 0, 9, 9), "width": 9}, "at= sets the position and the size. Remove width=."),
+        ({"grow": 1, "height": 80}, "and height=. In a screen, both set the height. Remove one."),
+        ({"vertical": "bottom"}, "from top to bottom. Use spacer() to move an object."),
+        (
+            {"grow": 1, "horizontal": "center"},
+            "fills the width, so horizontal= cannot move it. Remove horizontal=.",
+        ),
+    ],
+)
+def test_a_value_that_is_not_allowed(layout, message):
+    def build():
+        lamp(**layout)
+
+    (problem,) = problems_of(build)
+    assert problem.startswith(f'Screen 1 "Test": lamp at {HERE}:')
+    assert message in problem
+
+
+def test_grow_with_width_and_height_in_a_grid():
+    def build():
+        with grid(1):
+            lamp(grow=1, width=10, height=10)
+
+    (problem,) = problems_of(build)
+    assert problem.endswith("has grow=1, width= and height=, so grow has no effect. Remove it.")
+
+
+def test_a_container_cannot_have_grow_0():
+    def build():
+        with row(grow=0):
+            lamp()
+
+    (problem,) = problems_of(build)
+    assert "the row at" in problem
+    assert problem.endswith("To limit it, give it width= or height=.")
+
+
+@pytest.mark.parametrize(
+    ("build", "message"),
+    [
+        (lambda: row(gap=-1), "has gap=-1. Use a whole number of 0 or more."),
+        (lambda: row(gap=(1, 2)), "has gap=(1, 2). Use a whole number of 0 or more."),  # ty: ignore[invalid-argument-type]
+        (lambda: column(padding=(1, 2, 3)), "has padding=(1, 2, 3). Use a whole number"),  # ty: ignore[invalid-argument-type]
+        (lambda: grid(1, gap="8"), "has gap='8'. Use a whole number"),  # ty: ignore[invalid-argument-type]
+        (lambda: grid(0), "has columns=0. Use a count of 1 or more, or a list"),
+        (lambda: grid([]), "has columns=[]. Use a count"),
+        (lambda: grid(2, rows=["1em"]), "has rows=['1em']. Use a count"),
+    ],
+)
+def test_a_container_value_that_is_not_allowed(build, message):
+    def filled():
+        with build():
+            lamp()
+
+    (problem,) = problems_of(filled)
+    assert message in problem
+
+
+def test_screen_numbers():
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN):
+            with screen(0, "Zero"):
+                pass
+    assert 'Screen 0 "Zero": the screen at' in str(caught.value)
+    assert "has number=0. Use a whole number of 1 or more." in str(caught.value)
+
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN):
+            with screen(2):
+                pass
+            with screen(2):
+                pass
+    assert str(caught.value).startswith("Screen 2: the screen at")
+    assert str(caught.value).endswith("has the number of an earlier screen.")
+
+
+def test_one_error_lists_every_problem():
+    def build():
+        button(width=10)
+        with row(height=30):
+            lamp()
+        lamp(at=(900, 0, 10, 10))
+
+    with pytest.raises(LayoutError) as caught:
+        layout_of(build)
+
+    assert len(caught.value.problems) == 3
+    assert str(caught.value) == "\n".join(caught.value.problems)
+    assert all(p.startswith('Screen 1 "Test": ') for p in caught.value.problems)
+
+
+def test_a_container_that_does_not_fit_causes_no_other_problems():
+    def build():
+        with row(height=60):
+            button(height=60, width=900)
+            button("One", grow=1)
+            with column(padding=(10, 0)):
+                button("Two", grow=1)
+        with column(padding=300):
+            button("Three", grow=1)
+
+    problems = problems_of(build)
+
+    assert [p.split(" needs ")[0].split(" at ")[0].split(": ")[1] for p in problems] == [
+        "the row",
+        "the column",
+    ]
+
+
+# Blocks in the wrong place.
+
+
+@pytest.mark.parametrize(
+    ("call", "name"),
+    [
+        (lambda: button(), "button"),
+        (lambda: spacer(), "spacer"),
+        (lambda: row(), "row"),
+        (lambda: grid(2), "grid"),
+    ],
+)
+def test_outside_a_screen(call, name):
+    message = f"{name}\\(\\) at {re.escape(HERE)}:\\d+ must be called inside a screen\\(\\) block."
+    with pytest.raises(LayoutError, match=message):
+        call()
+    with panel(PANEL_7IN):
+        with pytest.raises(LayoutError, match=message):
+            call()
+
+
+def test_screen_and_panel_in_the_wrong_place():
+    with pytest.raises(LayoutError, match="must be called directly inside a panel"):
+        with screen(1):
+            pass
+    with panel(PANEL_7IN):
+        with screen(1):
+            with pytest.raises(LayoutError, match="must be called directly inside a panel"):
+                with screen(2):
+                    pass
+            with pytest.raises(LayoutError, match="cannot be inside another block"):
+                with panel(PANEL_7IN):
+                    pass
+
+
+def test_an_exception_closes_every_block_and_reaches_the_caller():
+    error = KeyError("mine")
+
+    with pytest.raises(KeyError) as caught:
+        with panel(PANEL_7IN) as hmi:
+            with screen(1):
+                with row():
+                    with grid(2):
+                        # This screen does not fit. The caller still sees the KeyError.
+                        lamp(width=5000)
+                        raise error
+
+    assert caught.value is error
+    assert hmi.screens == ()
+    assert _layout._STACK.get() == ()
+
+
+def test_a_block_that_the_caller_leaves_with_an_exception_adds_nothing():
+    def build():
+        try:
+            with row():
+                lamp()
+                raise KeyError
+        except KeyError:
+            pass
+        lamp()
+
+    assert layout_of(build) == [(16, 16, 160, 80)]
+
+
+def test_a_layout_error_closes_every_block():
+    with pytest.raises(LayoutError):
+        with panel(PANEL_7IN):
+            with screen(1):
+                lamp(width=5000)
+    assert _layout._STACK.get() == ()
+
+
+def test_the_caller_line_of_a_block_and_of_an_object():
+    where: list[str] = []
+
+    def build():
+        where.append(line())
+        with row(height=30):
+            where.append(line())
+            lamp()
+
+    (problem,) = problems_of(build)
+
+    lines = [number_of(text) + 1 for text in where]
+    assert f"lamp at {HERE}:{lines[1]} needs" in problem
+    assert f"the row at {HERE}:{lines[0]} has" in problem
+
+
+# Random trees.
+
+
+def _random_options(rng: random.Random, box: bool) -> Options:
+    values: dict = {}
+    if rng.random() < 0.08:
+        values["at"] = (
+            rng.randrange(-5, 300),
+            rng.randrange(-5, 200),
+            rng.randrange(1, 300),
+            rng.randrange(1, 200),
+        )
+        values["on_top"] = rng.random() < 0.3
+        return Options(**values)
+    values["on_top"] = rng.random() < 0.1
+    if rng.random() < 0.15:
+        values["width"] = rng.randrange(1, 200)
+    if rng.random() < 0.15:
+        values["height"] = rng.randrange(1, 150)
+    if rng.random() < (0.1 if box else 0.6):
+        values["grow"] = rng.randrange(1 if box else 0, 4)
+    if rng.random() < 0.05:
+        values["horizontal"] = rng.choice(["left", "center", "right"])
+    if rng.random() < 0.05:
+        values["vertical"] = rng.choice(["top", "center", "bottom"])
+    return Options(**values)
+
+
+def _random_tracks(rng: random.Random):
+    if rng.random() < 0.7:
+        return rng.randrange(1, 4)
+    return [
+        f"{rng.randrange(1, 120)}px" if rng.random() < 0.4 else rng.randrange(1, 4)
+        for _ in range(rng.randrange(1, 4))
+    ]
+
+
+def _random_node(rng: random.Random, depth: int):
+    chance = rng.random()
+    if depth < 3 and chance < 0.3:
+        return _random_box(rng, depth + 1, rng.choice(["row", "column", "grid"]))
+    if chance > 0.92:
+        size = rng.randrange(1, 40) if rng.random() < 0.3 else None
+        return Spacer(Options(width=size))
+    width = None if rng.random() < 0.15 else rng.randrange(1, 120)
+    return Leaf(
+        lambda rect: rect,
+        "lamp",
+        (width, rng.randrange(1, 80)),
+        rng.random() < 0.1,
+        options=_random_options(rng, box=False),
+    )
+
+
+def _random_box(rng: random.Random, depth: int, kind: str) -> Box:
+    return Box(
+        kind,
+        tuple(_random_node(rng, depth) for _ in range(rng.randrange(0, 5))),
+        gap=rng.choice([0, 1, 3, 8, 16]),
+        padding=rng.choice([0, 0, 0, 2, 16]),
+        columns=_random_tracks(rng),
+        rows=_random_tracks(rng) if rng.random() < 0.2 else None,
+        options=Options() if depth == 0 else _random_options(rng, box=True),
+    )
+
+
+def _within(inner: Rect, outer: Rect) -> bool:
+    return (
+        outer.x <= inner.x
+        and outer.y <= inner.y
+        and inner.right <= outer.right
+        and inner.bottom <= outer.bottom
+    )
+
+
+def _apart(a: Rect, b: Rect) -> bool:
+    return a.right <= b.x or b.right <= a.x or a.bottom <= b.y or b.bottom <= a.y
+
+
+def _on_top(box: Box, above: frozenset[int] = frozenset()):
+    """Yield each leaf below *box* with the items that have `on_top` around it."""
+    for child in box.children:
+        tops = above | {id(child)} if child.options.on_top else above
+        if isinstance(child, Box):
+            yield from _on_top(child, tops)
+        elif isinstance(child, Leaf):
+            yield child, tops
+
+
+def _check_grid_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
+    """Check that a growing item in the last column or row of a grid ends at the edge.
+
+    Return the number of items that were checked.
+    """
+    flow = [child for child in box.children if child.options.at is None]
+    padding = box.padding if isinstance(box.padding, int) else box.padding[0]
+    columns = _layout._Solver(0).tracks(box, "columns", box.columns, 1)
+    rows = _layout._Solver(0).tracks(box, "rows", box.rows, -(-len(flow) // len(columns)))
+    count = 0
+    for index, child in enumerate(flow):
+        row_number, column_number = divmod(index, len(columns))
+        for axis, number, tracks in ((0, column_number, columns), (1, row_number, rows)):
+            growing = any(size is None for size, _ in tracks)
+            fills = _layout._spec(child, axis, None)[0] is None
+            if growing and fills and number == len(tracks) - 1:
+                found = by_node[id(child)]
+                end = found.right if axis == 0 else found.bottom
+                edge = rect.right if axis == 0 else rect.bottom
+                assert end == edge - padding
+                count += 1
+    return count
+
+
+def _check_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
+    """Check that the last item of each row and column that has a growing item ends at the edge.
+
+    Return the number of rows and columns that were checked.
+    """
+    count = 0
+    for child in box.children:
+        if isinstance(child, Box):
+            count += _check_edges(child, by_node[id(child)], by_node)
+    if box.kind == "grid":
+        return count + _check_grid_edges(box, rect, by_node)
+    axis = 0 if box.kind == "row" else 1
+    flow = [child for child in box.children if child.options.at is None]
+    if not any(_layout._spec(child, axis, axis)[0] is None for child in flow):
+        return count
+    padding = box.padding if isinstance(box.padding, int) else box.padding[axis]
+    last = by_node[id(flow[-1])]
+    end = last.right if axis == 0 else last.bottom
+    edge = rect.right if axis == 0 else rect.bottom
+    assert end == edge - padding
+    return count + 1
+
+
+def test_random_trees():
+    rng = random.Random(20261221)
+    screen_rect = Rect(0, 0, 800, 480)
+    laid_out = checked_edges = leaves_seen = ordered = 0
+    for _ in range(6000):
+        root = _random_box(rng, 0, "column")
+        try:
+            placed = arrange(root, screen_rect)
+        except LayoutError as error:
+            assert error.problems
+            continue
+        laid_out += 1
+        by_node = {id(p.node): p.rect for p in placed}
+        for item in placed:
+            assert _within(item.rect, item.inside)
+            assert _within(item.inside, screen_rect)
+        tops = {id(leaf): above for leaf, above in _on_top(root)}
+        leaves = [p for p in placed if isinstance(p.node, Leaf)]
+        assert len(leaves) == len(tops)
+        leaves_seen += len(leaves)
+        order = [id(p.node) for p in _layout.drawing_order(placed) if isinstance(p.node, Leaf)]
+        for low, high in itertools.permutations(order, 2):
+            # `high` may cover `low` because of an `on_top` that only `high` has.
+            if tops[low] < tops[high]:
+                assert order.index(low) < order.index(high)
+                ordered += 1
+        for index, later in enumerate(leaves):
+            assert isinstance(later.node, Leaf)
+            if later.node.pressable:
+                assert min(later.rect.width, later.rect.height) >= 60
+            for earlier in leaves[:index]:
+                if not tops[id(earlier.node)] ^ tops[id(later.node)]:
+                    assert _apart(earlier.rect, later.rect)
+        checked_edges += _check_edges(root, screen_rect, by_node)
+    # Enough trees have to fit for the checks to mean something.
+    assert laid_out > 1000
+    assert leaves_seen > 1500
+    assert checked_edges > 500
+    assert ordered > 500
