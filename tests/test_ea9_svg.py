@@ -26,6 +26,7 @@ from pycmore.ea9._schema import (
     Justify,
     ObjectStyle,
 )
+from pycmore.ea9._values import character_problem
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -261,11 +262,10 @@ def test_font_name_and_style():
         ({}, "1234"),
         ({"total_digits": None}, "1234"),
         ({"total_digits": 6}, "123456"),
-        ({"total_digits": 12}, "123456789012"),
+        ({"total_digits": 11}, "12345678901"),
         ({"fractional_digits": 2}, "12.34"),
         ({"fractional_digits": 4}, ".1234"),
         ({"total_digits": None, "fractional_digits": 6}, ".123456"),
-        ({"total_digits": 0}, ""),
         ({"total_digits": 7, "fractional_digits": 2, "comma_separator": True}, "12,345.67"),
         ({"total_digits": 6, "comma_separator": True}, "123,456"),
         ({"prefix": "$", "suffix": " psi"}, "$1234 psi"),
@@ -678,8 +678,12 @@ def test_texts_and_names_with_many_characters_give_well_formed_xml():
         text = "".join(map(chr, codes[start : start + 30])).replace("\t", "")
         # A record refuses two surrogates that would be read back as one character.
         text = text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
-        objects.append(lamp(off=Caption(text=text[:40]), description=text))
-        objects.append(StaticText(text[:40], RECT, content=Caption(text=text, font=Font(text, 9))))
+        # A dataclass refuses half of a surrogate pair and most control characters. A record
+        # can have them.
+        whole = "".join(c for c in text if not character_problem(c)) or "x"
+        objects.append(lamp(off=Caption(text=whole[:40]), description=whole))
+        content = Caption(text=whole, font=Font(whole, 9))
+        objects.append(StaticText(whole[:40], RECT, content=content))
         record = ObjectRecord("Meter", (0, 0, 9, 9), (Property(0x61F6, text),))
         objects.append(RawObject(record))
     assert len(groups(draw(*objects))) == len(objects)

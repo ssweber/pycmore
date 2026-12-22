@@ -17,8 +17,11 @@ from typing import Any
 
 from ._fonts import Font
 from ._records import _encode_text
+from ._values import character_problem
 
 _LANGUAGES = 9  # A text that C-more can translate has one part for each language.
+MAX_DIGITS = 11
+"""The most digits that the editor allows for a number."""
 LAST_SCREEN = 999
 """The highest screen number. The editor refuses a number outside 1 to 999."""
 
@@ -134,7 +137,10 @@ class Justify(IntEnum):
 
 
 class SoundType(IntEnum):
-    """The sound of a button."""
+    """The sound of a button.
+
+    `write_ea9` refuses `SOUND_LIBRARY`, because it cannot check the name of the sound.
+    """
 
     BEEP = 0
     SOUND_LIBRARY = 1
@@ -167,8 +173,13 @@ class Rule:
     """Which values a field accepts, and how its property holds them.
 
     `check` returns what is wrong with a value, or None. `encode` returns the value of the
-    property. `decode` returns the value of the field, or `UNKNOWN`.
+    property. `decode` returns the value of the field, or `UNKNOWN`. `accepts` says which
+    values the field accepts, for a message about a property that `decode` cannot read.
     """
+
+    @property
+    def accepts(self) -> str:
+        raise NotImplementedError
 
     def check(self, value: object) -> str | None:
         raise NotImplementedError
@@ -182,6 +193,10 @@ class Rule:
 
 @dataclass(frozen=True)
 class Flag(Rule):
+    @property
+    def accepts(self) -> str:
+        return "It takes True or False, and False writes no property."
+
     def check(self, value: object) -> str | None:
         return None if type(value) is bool else "Pass True or False."
 
@@ -194,6 +209,10 @@ class Flag(Rule):
 class Int(Rule):
     low: int
     high: int
+
+    @property
+    def accepts(self) -> str:
+        return f"It takes {self.low} to {self.high}."
 
     def check(self, value: object) -> str | None:
         if isinstance(value, int) and not isinstance(value, bool):
@@ -209,6 +228,10 @@ class Int(Rule):
 class Choice(Rule):
     values: frozenset[int]
     enum: type[IntEnum] | None = None
+
+    @property
+    def accepts(self) -> str:
+        return f"It takes one of {', '.join(map(str, sorted(self.values)))}."
 
     def check(self, value: object) -> str | None:
         if isinstance(value, int) and not isinstance(value, bool) and value in self.values:
@@ -230,6 +253,10 @@ def choice(enum: type[IntEnum]) -> Choice:
 
 @dataclass(frozen=True)
 class Number(Rule):
+    @property
+    def accepts(self) -> str:
+        return "It takes a finite number that a double holds exactly."
+
     def check(self, value: object) -> str | None:
         if isinstance(value, int | float) and not isinstance(value, bool):
             try:
@@ -252,7 +279,7 @@ def _text_problem(text: object, limit: int) -> str | None:
         _encode_text(text)
     except ValueError as error:
         return str(error)
-    return None
+    return character_problem(text)
 
 
 @dataclass(frozen=True)
@@ -260,6 +287,10 @@ class Text(Rule):
     """A text in one language."""
 
     limit: int
+
+    @property
+    def accepts(self) -> str:
+        return f"It takes a string of at most {self.limit} characters."
 
     def check(self, value: object) -> str | None:
         return _text_problem(value, self.limit)
@@ -274,6 +305,13 @@ class LanguageText(Rule):
     """
 
     limit: int
+
+    @property
+    def accepts(self) -> str:
+        return (
+            "It takes a string, or a tuple of nine strings. Each has at most "
+            f"{self.limit} characters and no tab."
+        )
 
     def check(self, value: object) -> str | None:
         if isinstance(value, str):
@@ -309,7 +347,9 @@ class TagRef(Rule):
     """The name of a tag. The property holds the number of the tag."""
 
     def check(self, value: object) -> str | None:
-        return None if isinstance(value, str) and value else "Pass the name of a tag."
+        if not isinstance(value, str) or not value:
+            return "Pass the name of a tag."
+        return character_problem(value)
 
 
 @dataclass(frozen=True)
@@ -409,8 +449,8 @@ _VALUE = _group(
 )
 _DIGITS = _rows(
     ("justify", 0x2683, choice(Justify)),
-    ("total_digits", 0x2684, Int(0, 0xFF)),
-    ("fractional_digits", 0x2685, Int(0, 0xFF)),
+    ("total_digits", 0x2684, Int(1, MAX_DIGITS)),
+    ("fractional_digits", 0x2685, Int(0, MAX_DIGITS)),
     ("comma_separator", 0x16E9, FLAG),
     ("prefix", 0x66EA, Text(8)),
     ("suffix", 0x66EB, Text(8)),

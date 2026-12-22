@@ -32,6 +32,7 @@ from ._schema import (
     SoundType,
     TagRef,
 )
+from ._values import shown
 
 TextValue = str | tuple[str, ...]
 
@@ -173,14 +174,14 @@ class _ScreenObject:
 
     def __post_init__(self) -> None:
         type_name = type(self).__name__
-        owner = f"{type_name} {self.name!r}"
+        owner = f"{type_name} {shown(self.name)}"
         if type(self) not in _CLASSES.values():
             raise TypeError(f"{owner}: a subclass of a screen object is not supported.")
 
         def fail(path: str, value: object, problem: str, error: type = ValueError) -> Exception:
-            shown = repr(value)
-            shown = shown if len(shown) <= 40 else shown[:40] + "..."
-            exception = error(f"{owner}: {path} is {shown}. {problem}")
+            text = shown(value)
+            text = text if len(text) <= 40 else text[:40] + "..."
+            exception = error(f"{owner}: {path} is {text}. {problem}")
             # For a caller that names the value in its own way.
             vars(exception)["problem"] = problem
             return exception
@@ -480,7 +481,7 @@ class Screen:
             try:
                 ScreenRecord(**{**stand_in, name: value}, objects=())
             except (TypeError, ValueError) as error:
-                message = f"Screen {self.number!r}: {name} is not valid. {error}"
+                message = f"Screen {shown(self.number)}: {name} is not valid. {error}"
                 exception = type(error)(message)
                 vars(exception)["problem"] = str(error)
                 raise exception from None

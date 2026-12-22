@@ -12,6 +12,7 @@ from typing import Any, TypeVar
 
 from ._fonts import Font
 from ._schema import FRAME, SCHEMA
+from ._values import shown
 from .objects import (
     ChangeScreen,
     IndicatorLight,
@@ -43,7 +44,7 @@ class Colors:
     def __post_init__(self) -> None:
         for value in (self.text, self.back):
             if type(value) is not int or not 0 <= value <= 127:
-                raise ValueError(f"A color number is {value!r}. It must be 0 to 127.")
+                raise ValueError(f"A color number is {shown(value)}. It must be 0 to 127.")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -51,7 +52,7 @@ class Theme:
     """The colors of each role, the frame of the controls and the fonts."""
 
     page: Colors  # The background of a screen.
-    title: Colors  # The title bar, and the button of the screen that is shown.
+    title: Colors  # The title bar.
     label: Colors  # A text on the page, and the label of an object.
     idle: Colors  # A lamp that is off.
     neutral: Colors  # A button with no particular job.
@@ -65,6 +66,8 @@ class Theme:
     reset: Colors
     frame: int
     pressed: Colors | None = None  # The ON state of a button, instead of its role's colors.
+    # The button of the screen that is shown. None gives it the colors of the title bar.
+    current: Colors | None = None
     title_font: Font = Font("Arial", 20, bold=True)
     label_font: Font = Font("Arial", 11)
     value_font: Font = Font("Arial", 22, bold=True)
@@ -76,11 +79,15 @@ class Theme:
             value = getattr(self, item.name)
             if item.name == "frame":
                 if FRAME.check(value):
-                    raise ValueError(f"The frame of a theme is {value!r}. It is not a frame type.")
+                    raise ValueError(
+                        f"The frame of a theme is {shown(value)}. It is not a frame type."
+                    )
             elif item.name.endswith("_font"):
                 if not isinstance(value, Font):
                     raise TypeError(f"Pass {item.name} of a theme as a Font.")
-            elif not isinstance(value, Colors) and (item.name, value) != ("pressed", None):
+            elif not isinstance(value, Colors) and not (
+                value is None and item.name in ("pressed", "current")
+            ):
                 raise TypeError(f"Pass {item.name} of a theme as Colors.")
 
     def style(self, obj: _Object, role: str) -> _Object:
@@ -98,7 +105,8 @@ class Theme:
             raise TypeError(f"A {type_name} has no role.")
         if role not in obj.ROLES:
             raise ValueError(
-                f"{type_name} {obj.name!r}: role is {role!r}. Pass one of {', '.join(obj.ROLES)}."
+                f"{type_name} {obj.name!r}: role is {shown(role)}. "
+                f"Pass one of {', '.join(obj.ROLES)}."
             )
         ids = {prop.path: prop.id for prop in SCHEMA[type_name]}
         kept = {item.id for item in obj.extra}
@@ -116,7 +124,7 @@ class Theme:
 
     def _values(self, obj: StyledObject, role: str) -> dict[str, Any]:
         """Return the value that *role* gives each field that it styles."""
-        colors: Colors = self.title if role == "current" else getattr(self, role)
+        colors: Colors = getattr(self, role) or self.title  # Only `current` can be None.
         if isinstance(obj, StaticText):
             font = {"title": self.title_font, "page": self.note_font, "label": self.label_font}
             return {
@@ -190,6 +198,8 @@ PLANT_DARK = Theme(
     stop=Colors(0, 16),
     reset=Colors(15, 53),
     frame=16,
+    # The title bar is as dark as the page, so it cannot mark a button.
+    current=Colors(0, 13),
 )
 
 CLASSIC = Theme(

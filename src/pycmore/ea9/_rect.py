@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ._values import shown
+
 
 @dataclass(frozen=True)
 class Rect:
@@ -18,9 +20,11 @@ class Rect:
         for name in ("x", "y", "width", "height"):
             value = getattr(self, name)
             if type(value) is not int:
-                raise ValueError(f"{name} must be a whole number, not {value!r}.")
+                raise ValueError(f"{name} must be a whole number, not {shown(value)}.")
         if self.width < 1 or self.height < 1:
-            raise ValueError(f"The size {self.width} x {self.height} must be at least 1 x 1.")
+            raise ValueError(
+                f"The size {shown(self.width)} x {shown(self.height)} must be at least 1 x 1."
+            )
 
     @property
     def right(self) -> int:

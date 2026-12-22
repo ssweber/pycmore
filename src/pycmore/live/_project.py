@@ -40,10 +40,10 @@ import hashlib
 import json
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
-from .._common import LANGUAGE_COUNT, OPT_OUT
+from .._common import LANGUAGE_COUNT, OPT_OUT, shown
 from ..colors import Color
 from ..events import (
     AlarmAction,
@@ -779,8 +779,20 @@ def tag_problems(tag: Tag, devices: dict[str, Device]) -> list[str]:
     owner = f"Tag {tag.tag_name!r}"
     problems = [] if tag.tag_name else [f"{owner}: its name is empty."]
     if not lacks_device(tag):  # The device checks say what is wrong with such a tag.
+        # Only the texts and the length of a string matter here. The other numbers are checked
+        # below, and Python cannot turn a very long one into text for a CSV row.
+        # format_tags_csv also refuses an address with protocol 0, so 0 stays 0 and any other
+        # protocol becomes 1.
+        is_string = tag.data_type == TagDataType.ASCII_STRING
+        texts = replace(
+            tag,
+            protocol_id=int(tag.protocol_id != 0),
+            data_count=tag.data_count if is_string else 1,
+            array_start=0,
+            array_end=0,
+        )
         try:
-            format_tags_csv([tag])
+            format_tags_csv([texts])
         except ValueError as err:
             problems.append(str(err).removesuffix(OPT_OUT).rstrip())
     numbers = ("data_count", "array_start", "array_end")
@@ -788,7 +800,7 @@ def tag_problems(tag: Tag, devices: dict[str, Device]) -> list[str]:
     for name in numbers[1:] if tag.data_type == TagDataType.ASCII_STRING else numbers:
         value = getattr(tag, name)
         if not 0 <= value <= MAX_SMALL_INT:
-            problems.append(f"{owner}: {name} is {value}. It must be 0 to {MAX_SMALL_INT}.")
+            problems.append(f"{owner}: {name} is {shown(value)}. It must be 0 to {MAX_SMALL_INT}.")
     device = devices.get(tag.device_name)
     if device is None:
         known = ", ".join(sorted(devices))
@@ -796,7 +808,7 @@ def tag_problems(tag: Tag, devices: dict[str, Device]) -> list[str]:
         return problems
     if tag.protocol_id != device.protocol:
         problems.append(
-            f"{owner}: ProtocolID is {tag.protocol_id}, but the device {device.name!r} has "
+            f"{owner}: ProtocolID is {shown(tag.protocol_id)}, but the device {device.name!r} has "
             f"the protocol {device.protocol}."
         )
     if tag.is_internal:

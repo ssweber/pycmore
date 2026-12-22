@@ -46,7 +46,8 @@ from typing import Any, TypedDict, TypeVar, Unpack
 from . import _layout
 from ._layout import PANEL_7IN, LayoutError, PanelSize, column, grid, row, spacer
 from ._rect import Rect
-from ._schema import ButtonAction
+from ._schema import LAST_SCREEN, MAX_DIGITS, ButtonAction
+from ._values import character_problem, shown
 from .objects import (
     Caption,
     ChangeScreen,
@@ -114,7 +115,6 @@ _TITLE_NAME = "ST_Title"
 # The editor may show a text of its own for a text that is not set.
 _BLANK = " "
 _NO_RECT = Rect(0, 0, 1, 1)
-_MAX_DIGITS = 11  # The most digits that the editor allows for a number.
 # An argument as the caller wrote it, and the fields of the dataclass that it sets.
 _Argument = tuple[str, object, dict[str, Any]]
 
@@ -179,7 +179,7 @@ def panel(
     """
     if not isinstance(theme, Theme):
         source = _layout._source(1, "panel")
-        raise LayoutError([f"panel() at {source} has theme={theme!r}. Pass a Theme."])
+        raise LayoutError([f"panel() at {source} has theme={shown(theme)}. Pass a Theme."])
     return _Panel(_layout.panel(size, gap=gap, padding=padding, context=theme, depth=2))
 
 
@@ -256,16 +256,13 @@ _Held = TypeVar(
 # through `_apply`. Both name the argument as the caller wrote it.
 
 
-def _shown(value: object) -> str:
-    try:
-        shown = repr(value)
-    except ValueError:
-        return "a number with too many digits to show"
-    return shown if len(shown) <= 40 else shown[:40] + "..."
+def _cut(value: object) -> str:
+    text = shown(value)
+    return text if len(text) <= 40 else text[:40] + "..."
 
 
 def _wrong(argument: str, value: object, reason: str) -> str:
-    return f"{argument} is {_shown(value)}. {reason}"
+    return f"{argument} is {_cut(value)}. {reason}"
 
 
 def _apply(obj: _Held, argument: _Argument, problems: list[str]) -> _Held:
@@ -299,10 +296,13 @@ def _check_screen(number: object, title: object, title_bar: bool, problems: list
     held = _string("title", title, problems)
     screen = Screen(1, "")
     # `_layout` reports a number that is below 1 or is not a whole number.
-    if type(number) is int and number >= 1:
-        screen = _apply(screen, ("number", number, {"number": number}), problems)
+    if type(number) is int and number > LAST_SCREEN:
+        problems.append(_wrong("number", number, f"It must be 1 to {LAST_SCREEN}."))
     if held is None:
         return ""
+    if reason := character_problem(held):
+        problems.append(_wrong("title", title, reason))
+        return held
     before = len(problems)
     _apply(screen, ("title", title, {"title": held}), problems)
     if title_bar and len(problems) == before:
@@ -479,7 +479,7 @@ def _number_arguments(
     limits: object, digits: object, decimals: object, problems: list[str]
 ) -> list[_Argument]:
     """Return the arguments that set the digits of a number, and the limits of an entry."""
-    most = f"The most is {_MAX_DIGITS}."
+    most = f"The most is {MAX_DIGITS}."
     if not (isinstance(decimals, int) and not isinstance(decimals, bool) and decimals >= 0):
         problems.append(_wrong("decimals", decimals, "Use a whole number of 0 or more."))
         return []
@@ -489,7 +489,7 @@ def _number_arguments(
         problems.append(_wrong("digits", digits, "Use a whole number of 1 or more."))
         return []
     for argument, value in (("digits", digits), ("decimals", decimals)):
-        if value is not None and value > _MAX_DIGITS:
+        if value is not None and value > MAX_DIGITS:
             problems.append(_wrong(argument, value, most))
             return []
     if digits is not None and decimals > digits:
@@ -507,7 +507,7 @@ def _number_arguments(
             reason = "Pass (lowest, highest), two numbers with the lowest first."
             problems.append(_wrong("limits", limits, reason))
             return []
-        if any(abs(limit) >= 10**_MAX_DIGITS for limit in limits):
+        if any(abs(limit) >= 10**MAX_DIGITS for limit in limits):
             problems.append(
                 _wrong(
                     "limits",
@@ -525,7 +525,7 @@ def _number_arguments(
                 return []
         bounds = Range(enabled=True, minimum=limits[0], maximum=limits[1])
         needed = max(len(str(int(abs(limit)))) for limit in limits) + decimals
-        if needed > _MAX_DIGITS:
+        if needed > MAX_DIGITS:
             reason = f"With decimals={decimals}, the entry needs {needed} digits. {most}"
             problems.append(_wrong("limits", limits, reason))
             return []
@@ -534,7 +534,7 @@ def _number_arguments(
     total = digits if digits is not None else needed
     if total is None and decimals >= (NumericEntry.total_digits or 0):
         total = decimals + 1
-        if total > _MAX_DIGITS:
+        if total > MAX_DIGITS:
             reason = f"The number then needs {total} digits. {most}"
             problems.append(_wrong("decimals", decimals, reason))
             return []
@@ -575,7 +575,8 @@ def numeric_entry(
     the number of digits after the point, and *digits* the number of all digits. If you give
     no *digits*, the entry has as many as the limits and the decimals need. Without limits it
     has 4, or one more than *decimals* if that is larger. An entry has at most 11 digits.
-    *suffix* follows the number, such as a unit.
+    *suffix* follows the number, such as a unit. The data type of the tag can allow fewer
+    digits, and then `write_ea9` refuses the project.
     """
     problems: list[str] = []
     arguments = _number_arguments(limits, digits, decimals, problems)
@@ -598,7 +599,8 @@ def numeric_display(
 
     *decimals* is the number of digits after the point, and *digits* the number of all digits. If
     you give no *digits*, the number has 4, or one more than *decimals* if that is larger. A
-    number has at most 11 digits. *suffix* follows the number, such as a unit.
+    number has at most 11 digits. *suffix* follows the number, such as a unit. The data type of
+    the tag can allow fewer digits, and then `write_ea9` refuses the project.
     """
     problems: list[str] = []
     arguments = _number_arguments(None, digits, decimals, problems)
@@ -622,7 +624,8 @@ def screen_button(
     `write_ea9` refuses the project if it has no screen with that number.
 
     *role* is ``neutral`` or ``current``. Without *role*, a button whose *to* is its own screen
-    gets ``current``, which has the colors of the title bar. Any other button gets ``neutral``.
+    gets ``current``. Any other button gets ``neutral``. ``current`` has the colors of the title
+    bar, unless the theme sets its own. `PLANT_DARK` does.
     If each screen has the same row of buttons, the row therefore shows which screen is open.
     """
     problems: list[str] = []

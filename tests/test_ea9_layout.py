@@ -1366,8 +1366,12 @@ def test_a_container_cannot_have_grow_0():
         (lambda: row(gap=(1, 2)), "has gap=(1, 2). Use a whole number of 0 or more."),  # ty: ignore[invalid-argument-type]
         (lambda: column(padding=(1, 2, 3)), "has padding=(1, 2, 3). Use a whole number"),  # ty: ignore[invalid-argument-type]
         (lambda: grid(1, gap="8"), "has gap='8'. Use a whole number"),  # ty: ignore[invalid-argument-type]
-        (lambda: grid(0), "has columns=0. Use a count of 1 or more, or a list"),
+        (lambda: grid(0), "has columns=0. Use a count of 1 to 32767, or a list"),
         (lambda: grid([]), "has columns=[]. Use a count"),
+        (lambda: grid(32768), "has columns=32768. Use a count of 1 to 32767"),
+        (lambda: grid(10**5000), "has columns=<a number with over 4300 digits>."),
+        (lambda: grid(["9" * 5000 + "px"]), "has columns=['999"),
+        (lambda: grid(["9" * 100 + "px"]), "pixels"),
         (lambda: grid(2, rows=["1em"]), "has rows=['1em']. Use a count"),
     ],
 )

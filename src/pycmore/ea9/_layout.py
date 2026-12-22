@@ -91,6 +91,7 @@ from __future__ import annotations
 
 import contextlib
 import inspect
+import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -100,6 +101,7 @@ from types import FrameType
 from typing import Any
 
 from ._rect import Rect
+from ._values import shown
 
 #: The space between two neighbors, in pixels.
 GAP = 16
@@ -118,6 +120,8 @@ _ALIGN = ("horizontal", "vertical")
 _ALIGN_DEFAULT = ("left", "center")
 # A size that everything fits in, for the checks of an item that has no usable position.
 _ROOMY = 1_000_000
+# The ASCII control characters other than a tab and a line break.
+_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 class LayoutError(ValueError):
@@ -302,7 +306,11 @@ def _rect(area: _Area) -> Rect:
 
 
 def _one_line(text: object) -> str:
-    return "\\n".join(str(text).splitlines())
+    # Half of a surrogate pair and a control character cannot be printed, so each is shown as
+    # an escape.
+    printable = str(text).encode("utf-8", "backslashreplace").decode("utf-8")
+    printable = _CONTROLS.sub(lambda found: f"\\x{ord(found[0]):02x}", printable)
+    return "\\n".join(printable.splitlines())
 
 
 def _name(node: Node) -> str:
@@ -310,7 +318,7 @@ def _name(node: Node) -> str:
         words = [node.kind]
         if node.text is not None:
             words.append(f'"{_one_line(node.text)}"')
-        if node.tag is not None:
+        if node.tag:
             words.append(f"({_one_line(node.tag)})")
         return f"{' '.join(words)} at {node.source}"
     kind = node.kind if isinstance(node, Box) else "spacer"
@@ -399,6 +407,16 @@ def _fixed(node: Node, axis: int) -> int | None:
     return None
 
 
+def _pixels(track: object) -> int | None:
+    """Return the width of a track such as ``"120px"``, or None if it is not one."""
+    if not (isinstance(track, str) and track.endswith("px") and track[:-2].isdecimal()):
+        return None
+    try:
+        return int(track[:-2])
+    except ValueError:  # More digits than Python turns into a number.
+        return None
+
+
 class _Solver:
     def __init__(self, touch: int) -> None:
         self.touch = touch
@@ -450,7 +468,7 @@ class _Solver:
         gap = box.gap
         if isinstance(gap, int) and _is_whole(gap, 0):
             return gap
-        self.report(f"{_name(box)} has gap={gap!r}. Use a whole number of 0 or more.")
+        self.report(f"{_name(box)} has gap={shown(gap)}. Use a whole number of 0 or more.")
         return 0
 
     def item(
@@ -480,25 +498,25 @@ class _Solver:
         for side in _SIDES:
             value = getattr(options, side)
             if value is not None and not _is_whole(value, 1):
-                self.report(f"{name} has {side}={value!r}. Use a whole number of 1 or more.")
+                self.report(f"{name} has {side}={shown(value)}. Use a whole number of 1 or more.")
         grow = options.grow
         if grow is not None and not _is_whole(grow, 0):
-            self.report(f"{name} has grow={grow!r}. Use a whole number of 0 or more.")
+            self.report(f"{name} has grow={shown(grow)}. Use a whole number of 0 or more.")
             grow = None
         if isinstance(node, Leaf):
             for side, standard in zip(_SIDES, node.size, strict=True):
                 if standard is not None and not _is_whole(standard, 1):
                     self.report(
-                        f"{name} has the standard {side} {standard!r}. Use None or a whole "
+                        f"{name} has the standard {side} {shown(standard)}. Use None or a whole "
                         "number of 1 or more."
                     )
         if type(options.on_top) is not bool:
-            self.report(f"{name} has on_top={options.on_top!r}. Use True or False.")
+            self.report(f"{name} has on_top={shown(options.on_top)}. Use True or False.")
         for axis, choices in enumerate((_HORIZONTAL, _VERTICAL)):
             value = getattr(options, _ALIGN[axis])
             if value is not None and value not in choices:
                 allowed = ", ".join(f'"{choice}"' for choice in choices)
-                self.report(f"{name} has {_ALIGN[axis]}={value!r}. Use one of {allowed}.")
+                self.report(f"{name} has {_ALIGN[axis]}={shown(value)}. Use one of {allowed}.")
         if options.at is not None:
             for key in ("width", "height", "grow", "horizontal", "vertical"):
                 if getattr(options, key) is not None:
@@ -519,7 +537,7 @@ class _Solver:
                 unused = [_SIDES[1 - main]]
             for key in unused:
                 self.report(
-                    f"{name} has {key}={getattr(options, key)!r}, which has no effect in a "
+                    f"{name} has {key}={shown(getattr(options, key))}, which has no effect in a "
                     f"{parent.kind}. Remove {key}=."
                 )
             if main is None:
@@ -531,16 +549,17 @@ class _Solver:
                 )
         elif grow and grow > 1 and main is None and not all(sized):
             self.report(
-                f"{name} has grow={grow}. In a grid, {grow} has the same effect as 1. Use grow=1."
+                f"{name} has grow={shown(grow)}. In a grid, {shown(grow)} has the same effect as 1. "
+                "Use grow=1."
             )
         if grow and main is not None and sized[main]:
             self.report(
-                f"{name} has grow={grow} and {_SIDES[main]}=. In a {parent.kind}, both set the "
+                f"{name} has grow={shown(grow)} and {_SIDES[main]}=. In a {parent.kind}, both set the "
                 f"{_SIDES[main]}. Remove one."
             )
         elif grow and all(sized):
             self.report(
-                f"{name} has grow={grow}, width= and height=, so grow has no effect. Remove it."
+                f"{name} has grow={shown(grow)}, width= and height=, so grow has no effect. Remove it."
             )
         for axis in (0, 1):
             value = getattr(options, _ALIGN[axis])
@@ -563,7 +582,8 @@ class _Solver:
         if (sides := _sides(value)) is not None:
             return sides
         self.report(
-            f"{_name(box)} has {name}={value!r}. Use a whole number of 0 or more, or two of them."
+            f"{_name(box)} has {name}={shown(value)}. Use a whole number of 0 or more, or two of "
+            "them."
         )
         return 0, 0
 
@@ -576,13 +596,13 @@ class _Solver:
         need = fixed + gaps + 2 * padding
         inner = has - gaps - 2 * padding
         if need > has:
-            parts = [f"the {what} need {fixed}", f"the gaps need {gaps}"]
+            parts = [f"the {what} need {shown(fixed)}", f"the gaps need {shown(gaps)}"]
             if padding:
-                parts.append(f"the padding needs {2 * padding}")
+                parts.append(f"the padding needs {shown(2 * padding)}")
             listed = f"{', '.join(parts[:-1])} and {parts[-1]}"
             self.report(
-                f"{_name(box)} needs {need} pixels of {_SIDES[axis]} and has {has}. "
-                f"{listed[0].upper()}{listed[1:]}. Remove {need - has} pixels."
+                f"{_name(box)} needs {shown(need)} pixels of {_SIDES[axis]} and has {shown(has)}. "
+                f"{listed[0].upper()}{listed[1:]}. Remove {shown(need - has)} pixels."
             )
             # A growing item gets all the space, so that its own items cause no more problems.
             room = max(has, 1)
@@ -624,8 +644,8 @@ class _Solver:
         needed = 2 * padding[cross] + (1 if None in across else 0)
         if needed > size[cross]:
             self.report(
-                f"{_name(box)} needs {needed} pixels of {_SIDES[cross]} and has {size[cross]}. "
-                f"Remove {needed - size[cross]} pixels."
+                f"{_name(box)} needs {shown(needed)} pixels of {_SIDES[cross]} and has "
+                f"{shown(size[cross])}. Remove {shown(needed - size[cross])} pixels."
             )
             room = max([1, size[cross], *(side for side in across if side is not None)])
             fits = False
@@ -662,8 +682,8 @@ class _Solver:
             if isinstance(node, Leaf) and _explicit(node, axis) is None and not sized_along:
                 hint = " Or set grow=1."
             self.report(
-                f"{_name(node)} needs {fixed} pixels of {_SIDES[axis]} and {where} has "
-                f"{room}. Remove {fixed - room} pixels.{hint}"
+                f"{_name(node)} needs {shown(fixed)} pixels of {_SIDES[axis]} and {where} has "
+                f"{shown(room)}. Remove {shown(fixed - room)} pixels.{hint}"
             )
             return start, fixed, False
         align = getattr(node.options, _ALIGN[axis]) or _ALIGN_DEFAULT[axis]
@@ -677,29 +697,24 @@ class _Solver:
         """Return the columns or rows of a grid. *value* is a count or a list of tracks."""
         if value is None:
             return [(None, 1)] * default
-        if _is_whole(value, 1):
-            assert isinstance(value, int)
+        # More tracks than the largest panel has pixels cannot fit.
+        if isinstance(value, int) and _is_whole(value, 1) and value <= _MAX_SIDE:
             return [(None, 1)] * value
         specs: list[_Spec] = []
         if isinstance(value, list | tuple):
             for track in value:
                 if _is_whole(track, 1):
                     specs.append((None, track))
-                elif (
-                    isinstance(track, str)
-                    and track.endswith("px")
-                    and track[:-2].isdecimal()
-                    and int(track[:-2]) > 0
-                ):
-                    specs.append((int(track[:-2]), 0))
+                elif pixels := _pixels(track):
+                    specs.append((pixels, 0))
                 else:
                     break
             else:
                 if specs:
                     return specs
         self.report(
-            f"{_name(box)} has {name}={value!r}. Use a count of 1 or more, or a list such as "
-            '["120px", 1, 2].'
+            f"{_name(box)} has {name}={shown(value)}. Use a count of 1 to {_MAX_SIDE}, or a "
+            'list such as ["120px", 1, 2].'
         )
         return [(None, 1)] * max(default, 1)
 
@@ -765,7 +780,7 @@ class _Solver:
             and min(at[2:]) >= 1
         ):
             self.report(
-                f"{_name(node)} has at={at!r}. Use (x, y, width, height) in whole pixels, with "
+                f"{_name(node)} has at={shown(at)}. Use (x, y, width, height) in whole pixels, with "
                 "a width and height of 1 or more."
             )
             return None
@@ -776,7 +791,7 @@ class _Solver:
             if start < 0:
                 fits = False
                 self.report(
-                    f"{_name(node)} starts at {_AXES[axis]} = {start}. It must be 0 or more."
+                    f"{_name(node)} starts at {_AXES[axis]} = {shown(start)}. It must be 0 or more."
                 )
             if end > size[axis]:
                 fits = False
@@ -787,7 +802,7 @@ class _Solver:
                     tail = f". The panel is {size[axis]} pixels {extent}."
                 else:
                     tail = f" in {_name(box)}. The {box.kind} is {size[axis]} pixels {extent}."
-                self.report(f"{_name(node)} ends at {_AXES[axis]} = {end}{tail}")
+                self.report(f"{_name(node)} ends at {_AXES[axis]} = {shown(end)}{tail}")
         return ((origin[0] + at[0], origin[1] + at[1]), (at[2], at[3])), fits
 
     def check_names(self, reserved: Sequence[str]) -> None:
@@ -800,7 +815,7 @@ class _Solver:
             key = node.name.casefold()
             if key in taken:
                 self.report(
-                    f"{_name(node)} has name={node.name!r}. That is the name of {taken[key]}."
+                    f"{_name(node)} has name={shown(node.name)}. That is the name of {taken[key]}."
                 )
             else:
                 taken[key] = _name(node)
@@ -1113,11 +1128,12 @@ class _Screen(_Block):
         if kind is not None:
             return
         title = f' "{_one_line(self.title)}"' if self.title else ""
-        name = f"Screen {self.number}{title}"
+        # `_one_line` cannot take the `str` of a number with too many digits.
+        name = f"Screen {shown(self.number)}{title}"
         problems = [f"{name}: {problem}" for problem in self._lost()]
         if not _is_whole(self.number, 1):
             problems.append(
-                f"{name}: the screen at {self.source} has number={self.number!r}. Use a whole "
+                f"{name}: the screen at {self.source} has number={shown(self.number)}. Use a whole "
                 "number of 1 or more."
             )
         if any(other.number == self.number for other in self._panel.screens):
@@ -1242,10 +1258,10 @@ def panel(
     source = _source(depth, "panel")
     if not isinstance(size, PanelSize):
         raise LayoutError(
-            [f"panel() at {source} has size={size!r}. Pass a PanelSize, such as PANEL_7IN."]
+            [f"panel() at {source} has size={shown(size)}. Pass a PanelSize, such as PANEL_7IN."]
         )
     problems = [
-        f"panel() at {source} has size.{name}={value!r}. Use a whole number of {least} to "
+        f"panel() at {source} has size.{name}={shown(value)}. Use a whole number of {least} to "
         f"{_MAX_SIDE}."
         for name, value, least in (
             ("width", size.width, 1),
@@ -1255,11 +1271,13 @@ def panel(
         if not (_is_whole(value, least) and value <= _MAX_SIDE)
     ]
     if not _is_whole(gap, 0):
-        problems.append(f"panel() at {source} has gap={gap!r}. Use a whole number of 0 or more.")
+        problems.append(
+            f"panel() at {source} has gap={shown(gap)}. Use a whole number of 0 or more."
+        )
     sides = padding if isinstance(padding, tuple) else (padding, padding)
     if len(sides) != 2 or not all(_is_whole(side, 0) for side in sides):
         problems.append(
-            f"panel() at {source} has padding={padding!r}. Use a whole number of 0 or more, "
+            f"panel() at {source} has padding={shown(padding)}. Use a whole number of 0 or more, "
             "or two of them."
         )
     if problems:

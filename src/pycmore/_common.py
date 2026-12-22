@@ -85,6 +85,14 @@ def check_length(owner: str, name: str, text: str, limit: int, *, markup: bool =
         )
 
 
+def shown(value: object) -> str:
+    """Return `repr` of *value*, or words for a number too long for Python to turn into text."""
+    try:
+        return repr(value)
+    except ValueError:
+        return "<a number with over 4300 digits>"
+
+
 def check_int(owner: str, name: str, value: object) -> None:
     """Raise `TypeError` if *value* is not an `int`. A `bool` is not one."""
     if isinstance(value, bool) or not isinstance(value, int):
@@ -125,7 +133,7 @@ def to_enum(owner: str, name: str, value: object, kind: type[E]) -> E:
     except ValueError:
         known = ", ".join(member.value for member in kind)
         raise ValueError(
-            f"{owner}: {name} is {value!r}. pycmore knows only the values that a C-more file "
+            f"{owner}: {name} is {shown(value)}. pycmore knows only the values that a C-more file "
             f"has shown: {known}."
         ) from None
 
