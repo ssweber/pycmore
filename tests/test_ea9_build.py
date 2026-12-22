@@ -28,18 +28,22 @@ from pycmore.ea9.build import (
     column,
     grid,
     lamp,
+    numeric_display,
     numeric_entry,
     panel,
     row,
     screen,
+    screen_button,
     spacer,
     text,
 )
 from pycmore.ea9.objects import (
     Caption,
+    ChangeScreen,
     IndicatorLight,
     Label,
     LabelPosition,
+    NumericDisplay,
     NumericEntry,
     PushButton,
     Range,
@@ -209,7 +213,7 @@ def _random_object(rng: random.Random, n: int) -> None:
     if rng.random() < 0.2:
         options["name"] = f"Mine_{n}"
     words = rng.choice(["Run", "Speed, rpm", "", "Ü", "A" * 40, "two\nlines", "Pump 1 - on"])
-    kind = rng.choice([button, lamp, numeric_entry, text])
+    kind = rng.choice([button, lamp, numeric_display, numeric_entry, screen_button, text])
     if kind is button:
         kind(
             words,
@@ -221,6 +225,11 @@ def _random_object(rng: random.Random, n: int) -> None:
         )
     elif kind is lamp:
         kind(words, tag="Run", on="Yes", role=rng.choice(IndicatorLight.ROLES), **options)
+    elif kind is numeric_display:
+        kind(words, tag="Speed", decimals=rng.randrange(6), suffix="rpm", **options)
+    elif kind is screen_button:
+        role = rng.choice([None, *ChangeScreen.ROLES])
+        kind(words, to=rng.randrange(1, 1000), role=role, **options)
     elif kind is numeric_entry:
         decimals = rng.randrange(3)
         high = rng.choice([1, 99, 1800, 123456])
@@ -318,7 +327,7 @@ def test_an_entry_can_have_11_digits(arguments):
     [
         ({"digits": 12}, "digits is 12. The most is 11."),
         ({"decimals": 12}, "decimals is 12. The most is 11."),
-        ({"decimals": 11}, "decimals is 11. The entry then needs 12 digits."),
+        ({"decimals": 11}, "decimals is 11. The number then needs 12 digits."),
         ({"limits": (0, 10**11)}, "limits is (0, 100000000000). These limits need more digits"),
         (
             {"limits": (0, 10**400)},
@@ -410,6 +419,98 @@ def test_a_suffix_and_the_setpoint_role():
     assert result.value.back_color == PLANT_LIGHT.setpoint.back
 
 
+def test_a_numeric_display_is_a_reading():
+    (result,) = added(lambda: numeric_display("Speed, rpm", tag="S"))
+
+    assert result == PLANT_LIGHT.style(
+        NumericDisplay(
+            "ND_Speed_rpm",
+            Rect(16, 68, 200, 96),
+            tag="S",
+            label=_label("Speed, rpm"),
+        ),
+        "reading",
+    )
+    assert (result.value.text_color, result.value.back_color) == (0, 14)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "total", "fractional"),
+    [
+        ({}, 4, None),
+        ({"decimals": 1}, 4, 1),
+        ({"decimals": 4}, 5, 4),
+        ({"digits": 6, "decimals": 2}, 6, 2),
+    ],
+)
+def test_the_digits_of_a_display(arguments, total, fractional):
+    (result,) = added(lambda: numeric_display("Speed", tag="S", suffix=" l", **arguments))
+
+    assert (result.total_digits, result.fractional_digits) == (total, fractional)
+    assert result.suffix == " l"
+
+
+def test_a_screen_button_goes_to_its_screen():
+    (result,) = added(lambda: screen_button("Pump 2\nDetails", to=2))
+
+    assert result == PLANT_LIGHT.style(
+        ChangeScreen(
+            "SB_Pump_2_Details",
+            Rect(16, 68, 160, 80),
+            screen=2,
+            content=Caption(text="Pump 2\r\nDetails"),
+        ),
+        "neutral",
+    )
+    assert result.content.back_color == PLANT_LIGHT.neutral.back
+    assert (result.content.font, result.frame) == (PLANT_LIGHT.button_font, 16)
+
+
+def test_a_bar_of_screen_buttons_shows_the_open_screen():
+    with panel(PANEL_7IN) as hmi:
+        for number in (1, 2, 5):
+            with screen(number), row():
+                for to in (1, 2, 5):
+                    screen_button(f"Screen {to}", to=to)
+
+    for page in hmi.screens:
+        buttons = [o for o in page.objects if isinstance(o, ChangeScreen)]
+        assert [b.screen for b in buttons] == [1, 2, 5]
+        for item in buttons:
+            colors = PLANT_LIGHT.title if item.screen == page.number else PLANT_LIGHT.neutral
+            assert (item.content.text_color, item.content.back_color) == (colors.text, colors.back)
+
+
+def test_the_role_of_a_screen_button_can_be_given():
+    def fill():
+        with row():
+            screen_button("This", to=1, role="neutral")
+            screen_button("Other", to=2, role="current")
+
+    this, other = added(fill)
+
+    assert this.content.back_color == PLANT_LIGHT.neutral.back
+    assert other.content.back_color == PLANT_LIGHT.title.back
+
+
+def test_an_operator_must_be_able_to_press_a_screen_button():
+    (problem,) = problems_of(lambda: screen_button("Go", to=2, height=50))
+
+    assert "is 160 x 50 pixels. An object that an operator presses must be" in problem
+
+
+def test_a_text_in_a_row_is_level_with_the_middle_of_its_neighbors():
+    def fill():
+        with row(grow=1):
+            text("Pump 1")
+            lamp("Status", tag="T")
+            numeric_entry("Speed", tag="S")
+
+    middles = {o.rect.y + o.rect.height / 2 for o in added(fill)}
+
+    assert middles == {68 + 396 / 2}
+
+
 def test_a_text_is_32_high_and_as_wide_as_its_container():
     (result,) = added(lambda: text("Pumps", role="title"))
 
@@ -423,14 +524,19 @@ def test_the_standard_sizes():
         with row():
             button("B", tag="T")
             lamp("L", tag="T")
-            numeric_entry("N", tag="T")
             text("S", width=50)
+        with row():
+            numeric_entry("N", tag="T")
+            numeric_display("N", tag="T")
+            screen_button("S", to=1)
 
     assert [(o.rect.width, o.rect.height) for o in added(fill)] == [
         (160, 80),
         (160, 80),
-        (200, 96),
         (50, 32),
+        (200, 96),
+        (200, 96),
+        (160, 80),
     ]
 
 
@@ -539,6 +645,7 @@ def test_an_error_names_the_screen_the_object_its_tag_and_the_line():
 any_button: Any = button
 any_lamp: Any = lamp
 any_numeric_entry: Any = numeric_entry
+any_screen_button: Any = screen_button
 any_text: Any = text
 
 
@@ -616,6 +723,14 @@ any_text: Any = text
         (
             lambda: any_numeric_entry("S", tag="T", digits=300),
             "digits is 300. The most is 11.",
+        ),
+        (
+            lambda: any_screen_button("Go", to=None),
+            'screen_button "Go": to is None. Pass the number of a screen.',
+        ),
+        (
+            lambda: any_screen_button("Go", to=True),
+            'screen_button "Go": to is True. It must be 1 to 999.',
         ),
         (lambda: any_lamp("L", tag="T", name=""), "name is ''. Pass a name."),
         (lambda: any_lamp("L", tag="T", name="n" * 41), "It has 41 characters. The most is 40."),
@@ -746,6 +861,14 @@ def _call_numeric_entry(**kw):
     one_screen(lambda: numeric_entry(**_given(kw, {"label": "N", "tag": "T"})))
 
 
+def _call_numeric_display(**kw):
+    one_screen(lambda: numeric_display(**_given(kw, {"label": "N", "tag": "T"})))
+
+
+def _call_screen_button(**kw):
+    one_screen(lambda: screen_button(**_given(kw, {"text": "S", "to": 1})))
+
+
 def _call_text(**kw):
     one_screen(lambda: text(**_given(kw, {"text": "S"})))
 
@@ -830,6 +953,22 @@ _ARGUMENTS = {
         "name": (5, ""),
         **_OPTIONS,
     },
+    "numeric_display": {
+        "label": (None, _LONG),
+        "tag": (5, ""),
+        "digits": (1.5, 12),
+        "decimals": ("1", -1),
+        "suffix": (5, "x" * 9),
+        "name": (5, ""),
+        **_OPTIONS,
+    },
+    "screen_button": {
+        "text": (None, _LONG),
+        "to": ("2", 1000),
+        "role": (5, "start"),
+        "name": (5, ""),
+        **_OPTIONS,
+    },
     "text": {
         "text": (None, _LONG),
         "role": (None, "start"),
@@ -847,6 +986,8 @@ _CALLS = {
     "button": (_call_button, 1),
     "lamp": (_call_lamp, 1),
     "numeric_entry": (_call_numeric_entry, 1),
+    "numeric_display": (_call_numeric_display, 1),
+    "screen_button": (_call_screen_button, 1),
     "text": (_call_text, 1),
     "row": (_call_row, 2),
     "column": (_call_column, 2),

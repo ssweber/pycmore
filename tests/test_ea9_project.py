@@ -31,7 +31,9 @@ from pycmore.ea9._records import (
 from pycmore.ea9._rect import Rect
 from pycmore.ea9.objects import (
     Caption,
+    ChangeScreen,
     IndicatorLight,
+    NumericDisplay,
     NumericEntry,
     PushButton,
     RawObject,
@@ -256,6 +258,10 @@ def _screens(*objects: Any, number: int = 4) -> list[Screen]:
     return [Screen(number, "Pumps", objects)]
 
 
+FLOAT = Tag("Level", TagDataType.FLOATING_PT_32)
+GO = ChangeScreen("Go", RECT, screen=4)
+
+
 def _bit(name: str) -> Tag:
     return Tag(name, TagDataType.DISCRETE)
 
@@ -345,6 +351,36 @@ def _bit(name: str) -> Tag:
             [Tag("Text", TagDataType.ASCII_STRING, data_count=2)],
             "NumericEntry 'NE': the tag 'Text' is of the type Ascii_String",
         ),
+        (
+            _screens(NumericDisplay("ND", RECT, tag="Run")),
+            [RUN],
+            "NumericDisplay 'ND': the tag 'Run' is of the type Discrete. Pass a tag that holds a n",
+        ),
+        (
+            _screens(GO, replace(GO, name="Away", screen=5)),
+            [],
+            "^Screen 4 'Pumps', ChangeScreen 'Away': screen is 5. There is no screen with that "
+            "number in screens.$",
+        ),
+        (
+            _screens(replace(GO, screen=None)),
+            [],
+            "ChangeScreen 'Go': screen is None. Pass the number of a screen",
+        ),
+        (
+            _screens(replace(GO, screen=None, extra=(Property(0x36A5, 4),) * 2)),
+            [],
+            "ChangeScreen 'Go': screen is None",
+        ),
+        *(
+            (
+                _screens(replace(ENTRY, tag="Level", keypad=n)),
+                [FLOAT],
+                f"^Screen 4 'Pumps', NumericEntry 'NE': keypad is {n}. The tag 'Level' is of the "
+                "type Floating_PT_32. Pass one of 11004, 11404.$",
+            )
+            for n in (11001, 11002, 11003, 11402, 11403)
+        ),
         *(
             (_screens(replace(ENTRY, keypad=n)), [WORD], f"NumericEntry 'NE': keypad is {n}")
             for n in (0, 1, 11000, 11005, 11006, 11400, 11405)
@@ -405,6 +441,29 @@ def test_an_object_name_may_be_on_two_screens(tmp_path: Path) -> None:
     screens = [Screen(1, "A", (NOTE,)), Screen(2, "B", (NOTE,))]
     write_ea9(tmp_path / "a.eap9", screens, [])
     assert _read(tmp_path / "a.eap9", []) == screens
+
+
+def test_the_buttons_between_screens_keep_their_targets(tmp_path: Path) -> None:
+    screens = [
+        Screen(n, f"Screen {n}", tuple(replace(GO, name=f"To {to}", screen=to) for to in (1, 2, 5)))
+        for n in (1, 2, 5)
+    ]
+    write_ea9(tmp_path / "a.eap9", screens, [])
+    assert _read(tmp_path / "a.eap9", []) == screens
+    for record in parse_project((tmp_path / "a.eap9").read_bytes()).screens:
+        targets = [{p.id: p.value for p in obj.properties}[0x36A5] for obj in record.objects]
+        assert targets == [1, 2, 5]
+
+
+@windows
+def test_an_entry_on_a_float_tag_gets_the_keypad_for_it(tmp_path: Path) -> None:
+    given = {"A": 11401, "B": None, "C": 11404, "D": 11004}
+    entries = [replace(ENTRY, name=n, tag="Level", keypad=k) for n, k in given.items()]
+    other = [replace(ENTRY, name="E"), replace(ENTRY, name="F", keypad=None)]
+    write_ea9(tmp_path / "a.eap9", _screens(*entries, *other), [WORD, FLOAT])
+    (screen,) = _read(tmp_path / "a.eap9", [WORD, FLOAT])
+    keypads = {obj.name: obj.keypad for obj in screen.objects if isinstance(obj, NumericEntry)}
+    assert keypads == {"A": 11404, "B": 11404, "C": 11404, "D": 11004, "E": 11401, "F": None}
 
 
 def test_the_corners_of_the_panel_are_inside_it(tmp_path: Path) -> None:

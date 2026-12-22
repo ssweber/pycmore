@@ -16,7 +16,8 @@ import struct
 import sys
 import tempfile
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -35,9 +36,11 @@ from ._container import Container, format_container, parse_container
 from ._convert import screen_fonts, screen_to_record
 from ._fonts import _read_list, add_fonts
 from ._records import format_screen, parse_screen
-from ._schema import SCHEMA, FontRef, TagRef
+from ._schema import LAST_SCREEN, SCHEMA, FontRef, TagRef
 from .objects import (
+    ChangeScreen,
     IndicatorLight,
+    NumericDisplay,
     NumericEntry,
     PushButton,
     RawObject,
@@ -60,7 +63,6 @@ _DEVICES = {
     INTERNAL_DEVICE: Device(1, INTERNAL_DEVICE, 0),
     PLC_DEVICE: Device(2, PLC_DEVICE, CLICK_PROTOCOL),
 }
-_LAST_SCREEN = 999  # The editor refuses a screen number outside 1 to 999.
 _FIRST_SYSTEM_TAG = 30001  # User tags count from 1, and the system tags follow at 30001.
 # The settings that hold the number of a tag and that have no field: INTERLOCKTAGID and SOUNDTAGID.
 _OTHER_TAG_IDS = frozenset({0x307B, 0x307C})
@@ -70,6 +72,9 @@ _KEYPAD_ID = 0x36C9
 # digit 0 is for a password, 1 to 4 are for numbers and 5 is for a text. Any other number is a
 # keypad that a user drew, and the base has none of those.
 _KEYPADS = (*range(11001, 11005), *range(11401, 11405))
+# The help of the editor (CM098) says that the keypad for floating point tags ends in 4.
+_FLOAT_KEYPAD = 11404
+_FLOAT_KEYPADS = (11004, _FLOAT_KEYPAD)
 
 
 def write_ea9(
@@ -82,13 +87,18 @@ def write_ea9(
     file has every tag of *tags*, also those that no screen uses. This function refuses a tag
     that `pycmore push` refuses.
 
+    A `NumericEntry` on a Floating_PT_32 tag needs another keypad than `NumericEntry.keypad` has
+    by default. If its keypad is that default (11401) or None, the file has the keypad 11404.
+
     These rules are pycmore's. Both editors accept a file that breaks them:
 
     - Two objects of a screen cannot have the same name. Case does not count.
     - The tag of a `PushButton` or an `IndicatorLight` is Discrete.
-    - The tag of a `NumericEntry` is not Discrete and not an Ascii_String.
+    - The tag of a `NumericEntry` or a `NumericDisplay` is not Discrete and not an Ascii_String.
     - The keypad of a `NumericEntry` is one of the editor's keypads for numbers: 11001 to 11004
-      or 11401 to 11404.
+      or 11401 to 11404. On a Floating_PT_32 tag, any other keypad than 11004, 11404 and the
+      default is refused.
+    - The `screen` of a `ChangeScreen` is the number of one of *screens*.
 
     If this function raises, it writes no file, and a file that is already at *path* stays as
     it was.
@@ -114,7 +124,8 @@ def write_ea9(
     ]
     if problems:
         raise ValueError("\n".join(problems))
-    _replace_file(path, format_container(_build(_base(), tuple(pages.values()), records)))
+    fitted = tuple(_with_keypads(screen, records) for screen in pages.values())
+    _replace_file(path, format_container(_build(_base(), fitted, records)))
 
 
 def _base() -> Container:
@@ -174,20 +185,66 @@ def _type_problem(obj: _ScreenObject, tag: Tag) -> str | None:
     if isinstance(obj, PushButton | IndicatorLight):
         if tag.data_type != TagDataType.DISCRETE:
             return "Pass a Discrete tag."
-    elif isinstance(obj, NumericEntry):
+    elif isinstance(obj, NumericEntry | NumericDisplay):
         if tag.data_type in (TagDataType.DISCRETE, TagDataType.ASCII_STRING):
             return "Pass a tag that holds a number."
     return None
+
+
+def _is_on_float(obj: ScreenObject, tags: Mapping[str, Tag]) -> bool:
+    """Return True if *obj* is a numeric entry on a Floating_PT_32 tag."""
+    if not isinstance(obj, NumericEntry):
+        return False
+    tag = tags.get(obj.tag or "")
+    return tag is not None and tag.data_type == TagDataType.FLOATING_PT_32
+
+
+def _with_keypads(screen: Screen, tags: Mapping[str, Tag]) -> Screen:
+    """Return *screen* with the keypad for floating point tags on each entry that needs it."""
+    return replace(
+        screen,
+        objects=tuple(
+            replace(obj, keypad=_FLOAT_KEYPAD)
+            if isinstance(obj, NumericEntry)
+            and _is_on_float(obj, tags)
+            and obj.keypad in (None, NumericEntry.keypad)
+            else obj
+            for obj in screen.objects
+        ),
+    )
+
+
+def _keypad_problem(obj: _ScreenObject, tags: Mapping[str, Tag]) -> str | None:
+    """Return why *obj* cannot have its keypad, or None."""
+    if not isinstance(obj, NumericEntry) or obj.keypad is None:
+        return None
+    if obj.keypad not in _KEYPADS:
+        why, choices = "The project has only the editor's keypads.", _KEYPADS
+    elif _is_on_float(obj, tags) and obj.keypad not in (*_FLOAT_KEYPADS, NumericEntry.keypad):
+        why, choices = f"The tag {obj.tag!r} is of the type Floating_PT_32.", _FLOAT_KEYPADS
+    else:
+        return None
+    return f"keypad is {obj.keypad}. {why} Pass one of {', '.join(map(str, choices))}."
+
+
+def _target_problem(obj: _ScreenObject, numbers: Collection[int]) -> str | None:
+    """Return why the project cannot have the target of a `ChangeScreen`, or None."""
+    if not isinstance(obj, ChangeScreen) or obj.screen in numbers:
+        return None
+    if obj.screen is None:
+        return "screen is None. Pass the number of a screen."
+    return f"screen is {obj.screen}. There is no screen with that number in screens."
 
 
 def _screen_problems(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iterator[str]:
     screens = tuple(screens)
     if not screens:
         yield "There are no screens. Pass at least one."
+    numbers = {screen.number for screen in screens}
     for screen in screens:
         where = f"Screen {screen.number} {screen.title!r}"
-        if not 1 <= screen.number <= _LAST_SCREEN:
-            yield f"{where}: number must be 1 to {_LAST_SCREEN}."
+        if not 1 <= screen.number <= LAST_SCREEN:
+            yield f"{where}: number must be 1 to {LAST_SCREEN}."
         names: dict[str, str] = {}
         for obj in screen.objects:
             if isinstance(obj, RawObject):
@@ -215,12 +272,9 @@ def _screen_problems(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iter
             tag = tags.get(getattr(obj, "tag", None) or "")
             if tag is not None and (why := _type_problem(obj, tag)):
                 yield f"{owner}: the tag {tag.tag_name!r} is of the type {tag.data_type}. {why}"
-            keypad = getattr(obj, "keypad", None)
-            if keypad is not None and keypad not in _KEYPADS:
-                yield (
-                    f"{owner}: keypad is {keypad}. The project has only the editor's keypads. "
-                    f"Pass one of {', '.join(map(str, _KEYPADS))}."
-                )
+            for problem in (_keypad_problem(obj, tags), _target_problem(obj, numbers)):
+                if problem is not None:
+                    yield f"{owner}: {problem}"
             yield from _extra_problems(owner, obj)
 
 

@@ -19,6 +19,8 @@ from ._fonts import Font
 from ._records import _encode_text
 
 _LANGUAGES = 9  # A text that C-more can translate has one part for each language.
+LAST_SCREEN = 999
+"""The highest screen number. The editor refuses a number outside 1 to 999."""
 
 
 class ButtonAction(IntEnum):
@@ -350,6 +352,36 @@ _VISIBILITY = _group(
     ("value", 0x53EC, NUMBER),
 )
 _PASSWORD = _rows(("password", 0x141B, FLAG))
+_CONTENT = (0x628B, 0x30D9, 0x30DA, 0x328D, 0x312D, 0x228F, 0x128C, 0x128E)
+_VALUE = _group(
+    "value",
+    ("font", 0x312D, FONT),
+    ("text_color", 0x30D9, COLOR),
+    ("back_color", 0x30DA, COLOR),
+    ("back_effect", 0x328D, EFFECT),
+    ("text_blink", 0x128C, FLAG),
+    ("back_blink", 0x128E, FLAG),
+)
+_DIGITS = _rows(
+    ("justify", 0x2683, choice(Justify)),
+    ("total_digits", 0x2684, Int(0, 0xFF)),
+    ("fractional_digits", 0x2685, Int(0, 0xFF)),
+    ("comma_separator", 0x16E9, FLAG),
+    ("prefix", 0x66EA, Text(8)),
+    ("suffix", 0x66EB, Text(8)),
+)
+_DECIMAL_POINT = _rows(
+    ("use_decimal_point_tag", 0x1682, FLAG),
+    ("decimal_point_tag", 0x306D, TAG),
+)
+_SCALING = _group(
+    "scaling",
+    ("enabled", 0x1385, FLAG),
+    ("plc1", 0x5386, NUMBER),
+    ("plc2", 0x5387, NUMBER),
+    ("display1", 0x5388, NUMBER),
+    ("display2", 0x5389, NUMBER),
+)
 
 SCHEMA: dict[str, tuple[Prop, ...]] = {
     "PushButton": (
@@ -389,27 +421,10 @@ SCHEMA: dict[str, tuple[Prop, ...]] = {
         *_TAG,
         *_STYLE,
         *_rows(("keypad", 0x36C9, Int(0, 0xFFFF))),
-        *_group(
-            "value",
-            ("font", 0x312D, FONT),
-            ("text_color", 0x30D9, COLOR),
-            ("back_color", 0x30DA, COLOR),
-            ("back_effect", 0x328D, EFFECT),
-            ("text_blink", 0x128C, FLAG),
-            ("back_blink", 0x128E, FLAG),
-        ),
-        *_rows(
-            ("justify", 0x2683, choice(Justify)),
-            ("total_digits", 0x2684, Int(0, 0xFF)),
-            ("fractional_digits", 0x2685, Int(0, 0xFF)),
-            ("comma_separator", 0x16E9, FLAG),
-            ("prefix", 0x66EA, Text(8)),
-            ("suffix", 0x66EB, Text(8)),
-            ("use_display_tag", 0x1681, FLAG),
-            ("display_tag", 0x306C, TAG),
-            ("use_decimal_point_tag", 0x1682, FLAG),
-            ("decimal_point_tag", 0x306D, TAG),
-        ),
+        *_VALUE,
+        *_DIGITS,
+        *_rows(("use_display_tag", 0x1681, FLAG), ("display_tag", 0x306C, TAG)),
+        *_DECIMAL_POINT,
         *_LABEL,
         *_group(
             "range",
@@ -417,14 +432,7 @@ SCHEMA: dict[str, tuple[Prop, ...]] = {
             ("minimum", 0x5354, NUMBER),
             ("maximum", 0x5355, NUMBER),
         ),
-        *_group(
-            "scaling",
-            ("enabled", 0x1385, FLAG),
-            ("plc1", 0x5386, NUMBER),
-            ("plc2", 0x5387, NUMBER),
-            ("display1", 0x5388, NUMBER),
-            ("display2", 0x5389, NUMBER),
-        ),
+        *_SCALING,
         *_group(
             "focus",
             ("enabled", 0x13F1, FLAG),
@@ -443,12 +451,32 @@ SCHEMA: dict[str, tuple[Prop, ...]] = {
         *_PASSWORD,
         *_END,
     ),
+    "NumericDisplay": (
+        *_NAME,
+        *_FRAME,
+        *_TAG,
+        *_VALUE,
+        *_DIGITS,
+        *_DECIMAL_POINT,
+        *_LABEL,
+        *_SCALING,
+        *_VISIBILITY,
+        *_END,
+    ),
+    # The table has only the IDs of this type. Each rule is that of the same ID in another type.
+    # The EA9 editor 6.80 opened and saved a button with all of these settings, and it changed none.
+    "ChangeScreen": (
+        *_NAME,
+        *_FRAME,
+        *_rows(("screen", 0x36A5, Int(1, LAST_SCREEN))),
+        *_caption("content", *_CONTENT),
+        *_VISIBILITY,
+        *_END,
+    ),
     "StaticText": (
         *_NAME,
         *_FRAME,
-        *_caption(
-            "content", 0x628B, 0x30D9, 0x30DA, 0x328D, 0x312D, 0x228F, 0x128C, 0x128E, limit=500
-        ),
+        *_caption("content", *_CONTENT, limit=500),
         *_rows(("advanced", 0x11FA, FLAG)),
         *_VISIBILITY,
         *_END,

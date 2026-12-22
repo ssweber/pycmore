@@ -12,9 +12,25 @@ from typing import Any, TypeVar
 
 from ._fonts import Font
 from ._schema import FRAME, SCHEMA
-from .objects import IndicatorLight, NumericEntry, PushButton, StaticText
+from .objects import (
+    ChangeScreen,
+    IndicatorLight,
+    NumericDisplay,
+    NumericEntry,
+    PushButton,
+    StaticText,
+    StyledObject,
+)
 
-_Object = TypeVar("_Object", PushButton, IndicatorLight, NumericEntry, StaticText)
+_Object = TypeVar(
+    "_Object",
+    PushButton,
+    IndicatorLight,
+    NumericEntry,
+    NumericDisplay,
+    ChangeScreen,
+    StaticText,
+)
 
 
 @dataclass(frozen=True)
@@ -35,7 +51,7 @@ class Theme:
     """The colors of each role, the frame of the controls and the fonts."""
 
     page: Colors  # The background of a screen.
-    title: Colors  # The title bar.
+    title: Colors  # The title bar, and the button of the screen that is shown.
     label: Colors  # A text on the page, and the label of an object.
     idle: Colors  # A lamp that is off.
     neutral: Colors  # A button with no particular job.
@@ -78,7 +94,7 @@ class Theme:
             ValueError: *role* does not fit the type of *obj*.
         """
         type_name = type(obj).__name__
-        if not isinstance(obj, PushButton | IndicatorLight | NumericEntry | StaticText):
+        if not isinstance(obj, StyledObject):
             raise TypeError(f"A {type_name} has no role.")
         if role not in obj.ROLES:
             raise ValueError(
@@ -98,11 +114,9 @@ class Theme:
                 changes[name] = value
         return replace(obj, **changes)
 
-    def _values(
-        self, obj: PushButton | IndicatorLight | NumericEntry | StaticText, role: str
-    ) -> dict[str, Any]:
+    def _values(self, obj: StyledObject, role: str) -> dict[str, Any]:
         """Return the value that *role* gives each field that it styles."""
-        colors: Colors = getattr(self, role)
+        colors: Colors = self.title if role == "current" else getattr(self, role)
         if isinstance(obj, StaticText):
             font = {"title": self.title_font, "page": self.note_font, "label": self.label_font}
             return {
@@ -112,7 +126,12 @@ class Theme:
                 "content.font": font[role],
             }
         result: dict[str, Any] = {"frame": self.frame}
-        if isinstance(obj, NumericEntry):
+        if isinstance(obj, ChangeScreen):
+            result["content.text_color"] = colors.text
+            result["content.back_color"] = colors.back
+            result["content.font"] = self.button_font
+            return result
+        if isinstance(obj, NumericEntry | NumericDisplay):
             result["value.text_color"] = colors.text
             result["value.back_color"] = colors.back
             result["value.font"] = self.value_font

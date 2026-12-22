@@ -2,7 +2,8 @@
 
 `FIELDS` names, for each field, the label that the editor's Property List shows for it. The test
 of the field mapping looks up the property that a field wrote in `devtools/ea9_settings.json`,
-so it does not rest on the IDs of `pycmore.ea9._schema`.
+so it does not rest on the IDs of `pycmore.ea9._schema`. The table has no labels for a
+`ChangeScreen`, so `FIELDS` has the editor's names of its properties instead.
 """
 
 from __future__ import annotations
@@ -44,10 +45,12 @@ from pycmore.ea9._schema import (
 )
 from pycmore.ea9.objects import (
     Caption,
+    ChangeScreen,
     Focus,
     IndicatorLight,
     Label,
     Notification,
+    NumericDisplay,
     NumericEntry,
     PushButton,
     Range,
@@ -71,16 +74,20 @@ TABLE = json.loads(
     (Path(__file__).resolve().parents[1] / "devtools" / "ea9_settings.json").read_text("utf-8")
 )
 THEMES = [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS]
-CLASSES = {cls.__name__: cls for cls in (PushButton, IndicatorLight, NumericEntry, StaticText)}
+CLASSES = {
+    cls.__name__: cls
+    for cls in (PushButton, IndicatorLight, NumericEntry, NumericDisplay, ChangeScreen, StaticText)
+}
 ROLES = [(cls, role) for cls in CLASSES.values() for role in cls.ROLES]
 TAGS = {f"tag{n}": n for n in range(1, 10)}
 FONT = Font("Arial", 33, italic=True)
 HEAD = b"EA-SCR  \0\0" + struct.pack("<H", 0x0634) + bytes(n % 256 for n in range(300 - 12))
 SETTINGS = bytes(range(11))
 RECT = Rect(10, 20, 200, 90)
-# The settings of a new numeric entry. A test of one field starts without them.
+# The settings of a new numeric entry or display. A test of one field starts without them.
 BARE: dict[str, dict[str, Any]] = {
-    "NumericEntry": {"keypad": None, "total_digits": None, "scaling": Scaling()}
+    "NumericEntry": {"keypad": None, "total_digits": None, "scaling": Scaling()},
+    "NumericDisplay": {"total_digits": None, "scaling": Scaling()},
 }
 # The fields that are not one setting of the Property List.
 NOT_SETTINGS = {"rect", "extra"}
@@ -133,6 +140,27 @@ _LABEL = [
     ("label.alignment", 5, "Label/Alignment"),
     ("label.position", 1, "Label/Position"),
 ]
+_NUMBER = [
+    ("value.text_color", 105, "Font & Color/Text Color"),
+    ("value.back_color", 106, "Font & Color/Back Color"),
+    ("value.back_effect", 18, "Font & Color/Back Color effect"),
+    ("value.font", FONT, "Font & Color/Font"),
+    ("value.text_blink", True, "Font & Color/Text Blink"),
+    ("value.back_blink", True, "Font & Color/Back Blink"),
+    ("justify", 2, "Display Format/Justify"),
+    ("total_digits", 6, "Display Format/Total Digits"),
+    ("fractional_digits", 3, "Display Format/Fractional Digits"),
+    ("comma_separator", True, "Display Format/Comma Separator"),
+    ("prefix", "pre", "Display Format/Prefix"),
+    ("suffix", "suf", "Display Format/Suffix"),
+    ("use_decimal_point_tag", True, "General/Use Tag for Decimal Point"),
+    ("decimal_point_tag", "tag4", "General/Use Tag for Decimal Point/Decimal Point Tag"),
+    ("scaling.enabled", True, "Scaling"),
+    ("scaling.plc1", 1.0, "Scaling/Scale PLC1"),
+    ("scaling.plc2", 2.0, "Scaling/Scale PLC2"),
+    ("scaling.display1", 3.0, "Scaling/Scale Display1"),
+    ("scaling.display2", 4.0, "Scaling/Scale Display2"),
+]
 _LAMP = [*_caption("on", "On Text"), *_caption("off", "Off Text"), *_LABEL, *_STYLE]
 FIELDS: dict[str, list[tuple[str, Any, str]]] = {
     "PushButton": [
@@ -152,32 +180,14 @@ FIELDS: dict[str, list[tuple[str, Any, str]]] = {
         *_COMMON,
         *_STYLE,
         *_LABEL,
+        *_NUMBER,
         ("tag", "tag2", "General/Data Entry Tag"),
         ("keypad", 11402, "General/Keypad"),
-        ("value.text_color", 105, "Font & Color/Text Color"),
-        ("value.back_color", 106, "Font & Color/Back Color"),
-        ("value.back_effect", 18, "Font & Color/Back Color effect"),
-        ("value.font", FONT, "Font & Color/Font"),
-        ("value.text_blink", True, "Font & Color/Text Blink"),
-        ("value.back_blink", True, "Font & Color/Back Blink"),
-        ("justify", 2, "Display Format/Justify"),
-        ("total_digits", 6, "Display Format/Total Digits"),
-        ("fractional_digits", 3, "Display Format/Fractional Digits"),
-        ("comma_separator", True, "Display Format/Comma Separator"),
-        ("prefix", "pre", "Display Format/Prefix"),
-        ("suffix", "suf", "Display Format/Suffix"),
         ("use_display_tag", True, "General/Use Display Tag"),
         ("display_tag", "tag3", "General/Use Display Tag/Data Display Tag"),
-        ("use_decimal_point_tag", True, "General/Use Tag for Decimal Point"),
-        ("decimal_point_tag", "tag4", "General/Use Tag for Decimal Point/Decimal Point Tag"),
         ("range.enabled", True, "Range"),
         ("range.minimum", -5.0, "Range/Min"),
         ("range.maximum", 1800.0, "Range/Max"),
-        ("scaling.enabled", True, "Scaling"),
-        ("scaling.plc1", 1.0, "Scaling/Scale PLC1"),
-        ("scaling.plc2", 2.0, "Scaling/Scale PLC2"),
-        ("scaling.display1", 3.0, "Scaling/Scale Display1"),
-        ("scaling.display2", 4.0, "Scaling/Scale Display2"),
         ("focus.enabled", True, "Object Focus Option"),
         ("focus.tag", "tag5", "Object Focus Option/Tag Name"),
         ("focus.condition", 3, "Object Focus Option/Condition"),
@@ -187,6 +197,26 @@ FIELDS: dict[str, list[tuple[str, Any, str]]] = {
         ("notification.handshake_tag", "tag7", "Notification & Handshake Option/Handshake Tag"),
         ("notification.timeout", 600, "Notification & Handshake Option/Handshake Time out"),
         ("password", True, "Password"),
+    ],
+    "NumericDisplay": [*_COMMON, *_LABEL, *_NUMBER, ("tag", "tag2", "General/Data Display Tag")],
+    "ChangeScreen": [
+        ("name", "Other", "NAME"),
+        ("frame", 25, "DISPLAYFRAME_EX"),
+        ("locked", True, "LOCK"),
+        ("description", "About", "DESCRIPTION"),
+        ("visibility.enabled", True, "VISIBLE"),
+        ("visibility.tag", "tag1", "VISIBLETAGID"),
+        ("visibility.condition", 2, "VISIBLECONDITION"),
+        ("visibility.value", 7.5, "VISIBLEVALUE"),
+        ("screen", 12, "SCREENNUMBER"),
+        ("content.text", "Words", "TEXT"),
+        ("content.text_color", 101, "TEXTFORECOLOR"),
+        ("content.back_color", 102, "TEXTBACKCOLOR"),
+        ("content.back_effect", 16, "TEXTBACKEFFECT"),
+        ("content.font", FONT, "TEXTFONTID"),
+        ("content.alignment", Alignment.RIGHT, "TEXTALIGNMENT"),
+        ("content.text_blink", True, "TEXTFOREBLINK"),
+        ("content.back_blink", True, "TEXTBACKBLINK"),
     ],
     "StaticText": [
         *_COMMON,
@@ -268,7 +298,7 @@ def test_a_field_writes_the_property_of_its_label_and_no_other(
     assert len(ids) == 1
     rows = {row["id"]: row for row in TABLE["kinds"][name]["settings"]}
     row = rows[ids.pop()]
-    assert label in [_label_of(row, node) for node in row["nodes"]]
+    assert label in ([_label_of(row, node) for node in row["nodes"]] or row["names"])
     assert _read(_write(_screen(changed))).objects == (changed,)
 
 
@@ -284,6 +314,16 @@ WITHOUT_A_FIELD = {
         "AUTO_DECIMAL", "ONDELAYTIME", "OFFDELAYTIME", "SOUNDLIBRARY", "INTERLOCKCONDITION",
         "PASSWORDGROUP", "DATATYPE", "KEYPADPOSITION", "INTERLOCKTAGID", "SOUNDTAGID",
         "TABINDEX", "INTERLOCKVALUE",
+    },
+    "NumericDisplay": {
+        "DISPLAYFRAME", "HIDE", "FORMAT", "CALCSTR", "VISIBLEEDGE", "DATATYPE", "FORMATTEXT",
+        "EXPRSTRING",
+    },
+    "ChangeScreen": {
+        "DISPLAYFRAME", "HIDE", "LABEL", "INTERLOCK", "PASSWORD", "PASSWORDMASTER",
+        "LABELALIGNMENT", "LABELPOSITION", "INTERLOCKCONDITION", "PASSWORDGROUP", "OBJECTSTYLE",
+        "GOTOSCREEN", "INTERLOCKTAGID", "LABELFORECOLOR", "LABELBACKCOLOR", "LABELFONTID",
+        "LABELBACKEFFECT", "INTERLOCKVALUE", "LABELTEXT", "SCREENNAME",
     },
     "StaticText": {
         "DISPLAYFRAME", "HIDE", "TRANSPARENT", "SCROLL", "HORIZONTAL", "UPDATEINTERVAL",
@@ -312,6 +352,17 @@ def test_the_schema_agrees_with_the_table(name: str) -> None:
                 values = TABLE["lists"][node["list"]] if "list" in node else node.get("values")
                 if values:
                     assert rule.values == {int(key) for key in values}, prop.path
+
+
+def test_the_rules_of_a_screen_button_are_those_of_the_same_ids_elsewhere() -> None:
+    rules = {p.id: p.rule for name in SCHEMA if name != "ChangeScreen" for p in SCHEMA[name]}
+    own = {
+        prop.path for prop in SCHEMA["ChangeScreen"] if rules.get(prop.id, prop.rule) != prop.rule
+    }
+    # The editor allows 500 characters in a static text. Its limit for a screen button is not in
+    # the table, so pycmore uses the 40 characters of a push button.
+    assert own == {"content.text"}
+    assert {p.path for p in SCHEMA["ChangeScreen"] if p.id not in rules} == {"screen"}
 
 
 # Where the Property List shows the choices of each enum.
@@ -390,7 +441,8 @@ def test_a_subclass_of_a_screen_object_is_refused() -> None:
 @pytest.mark.parametrize(("cls", "role"), ROLES)
 def test_a_styled_screen_reads_back_as_it_was_written(cls: type, role: str, theme: Theme) -> None:
     plain = cls("Object", RECT)
-    shown = plain if cls is StaticText else replace(plain, label=Label(shown=True))
+    has_label = cls not in (StaticText, ChangeScreen)
+    shown = replace(plain, label=Label(shown=True)) if has_label else plain
     for obj in (plain, theme.style(plain, role), theme.style(shown, role), _full(cls)):
         screen = _screen(obj)
         assert _read(_write(screen)) == screen
@@ -399,7 +451,7 @@ def test_a_styled_screen_reads_back_as_it_was_written(cls: type, role: str, them
 def test_a_screen_with_every_object_type_reads_back() -> None:
     group = ObjectRecord("Group", (0, 0, 9, 9), (), (ObjectRecord("Line", (1, 2, 3, 4), ()),))
     screen = _screen(
-        RawObject(group), *(cls(cls.__name__, RECT, tag="tag1") if cls is not StaticText
+        RawObject(group), *(cls(cls.__name__, RECT, tag="tag1") if hasattr(cls, "tag")
         else cls(cls.__name__, RECT) for cls in CLASSES.values())
     )  # fmt: skip
     assert _read(_write(screen)) == screen
@@ -431,6 +483,8 @@ def test_a_style_sets_only_colors_fonts_and_the_frame(cls: type, role: str) -> N
         (PushButton, "fault", "neutral, start, stop, reset, run"),
         (IndicatorLight, "start", "run, warning, fault"),
         (NumericEntry, "run", "setpoint, reading"),
+        (NumericDisplay, "setpoint", "reading"),
+        (ChangeScreen, "start", "neutral, current"),
         (StaticText, "neutral", "label, title, page"),
     ],
 )
@@ -451,6 +505,24 @@ def test_a_button_has_the_colors_of_its_role_in_both_states() -> None:
         colors = getattr(PLANT_LIGHT, role)
         for state in (button.on, button.off):
             assert (state.text_color, state.back_color) == (colors.text, colors.back)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_the_button_of_the_open_screen_has_the_colors_of_the_title(theme: Theme) -> None:
+    for role, colors in (("neutral", theme.neutral), ("current", theme.title)):
+        content = theme.style(ChangeScreen("SB", RECT), role).content
+        assert (content.text_color, content.back_color) == (colors.text, colors.back)
+
+
+def test_a_screen_button_that_has_no_number_in_the_file_keeps_none() -> None:
+    record = ObjectRecord("ChangeScreen", (0, 0, 9, 9), (Property(0x61F6, "Old"),))
+    screen = _read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
+    assert screen.objects == (ChangeScreen("Old", Rect(0, 0, 9, 9), screen=None),)
+    assert _write(screen).objects == (record,)
+
+
+def test_a_screen_button_writes_its_number_also_for_screen_1() -> None:
+    assert _properties(ChangeScreen("SB", RECT, screen=1)) == {0x61F6: "SB", 0x36A5: 1}
 
 
 def test_the_on_state_of_a_button_has_the_pressed_color_of_the_theme() -> None:
@@ -562,6 +634,11 @@ def test_a_screen_that_needs_a_template_says_so(missing: str) -> None:
             (0, 0, 9, 9),
             (Property(0x61F6, "N"), Property(0x2684, 2), Property(0x2685, 3)),
         ),
+        ObjectRecord(
+            "NumericDisplay",
+            (0, 0, 9, 9),
+            (Property(0x61F6, "N"), Property(0x2684, 2), Property(0x2685, 3)),
+        ),
     ],
 )
 def test_an_object_that_no_dataclass_holds_is_a_raw_object(record: ObjectRecord) -> None:
@@ -636,6 +713,16 @@ def test_a_new_numeric_entry_has_the_values_that_c_more_converted() -> None:
         (lambda: NumericEntry("N", RECT, range=Range(maximum=float("nan"))), ("range.maximum",)),
         (lambda: NumericEntry("N", RECT, fractional_digits=5), ("N", "fractional_digits")),
         (lambda: NumericEntry("N", RECT, prefix="123456789"), ("N", "prefix")),
+        (
+            lambda: NumericDisplay("N", RECT, fractional_digits=5),
+            ("NumericDisplay 'N'", "fractional_digits"),
+        ),
+        (lambda: ChangeScreen("SB", RECT, screen=0), ("ChangeScreen 'SB'", "screen is 0")),
+        (lambda: ChangeScreen("SB", RECT, screen=1000), ("screen is 1000. It must be 1 to 999",)),
+        (
+            lambda: ChangeScreen("SB", RECT, extra=(Property(0x36A5, 3),)),
+            ("Set the field screen",),
+        ),
         (lambda: StaticText("T", RECT, visibility=Visibility(condition=6)), ("T", "visibility")),  # ty: ignore
     ],
 )

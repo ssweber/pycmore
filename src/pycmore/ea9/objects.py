@@ -52,7 +52,7 @@ class Caption:
 
 @dataclass(frozen=True)
 class ValueStyle:
-    """The colors and the font of the number that a numeric entry shows."""
+    """The colors and the font of the number of a `NumericEntry` or a `NumericDisplay`."""
 
     text_color: int | None = None
     back_color: int | None = None
@@ -301,12 +301,59 @@ class NumericEntry(_ScreenObject):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        total, part = self.total_digits, self.fractional_digits
-        if total is not None and part is not None and part > total:
-            raise ValueError(
-                f"NumericEntry {self.name!r}: fractional_digits is {part}. It must be at most "
-                f"total_digits, which is {total}."
-            )
+        _check_digits(self)
+
+
+@dataclass(frozen=True)
+class NumericDisplay(_ScreenObject):
+    """A number that the operator can only read.
+
+    The defaults of `total_digits` and `scaling` are those of `NumericEntry`.
+    """
+
+    ROLES: ClassVar[tuple[str, ...]] = ("reading",)
+
+    _: KW_ONLY
+    tag: str | None = None
+    value: ValueStyle = field(default_factory=ValueStyle)
+    justify: Justify | None = None
+    total_digits: int | None = 4
+    fractional_digits: int | None = None
+    comma_separator: bool = False
+    prefix: str | None = None
+    suffix: str | None = None
+    use_decimal_point_tag: bool = False
+    decimal_point_tag: str | None = None
+    label: Label = field(default_factory=Label)
+    scaling: Scaling = field(default_factory=lambda: Scaling(plc2=9999.0, display2=9999.0))
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _check_digits(self)
+
+
+def _check_digits(obj: NumericEntry | NumericDisplay) -> None:
+    total, part = obj.total_digits, obj.fractional_digits
+    if total is not None and part is not None and part > total:
+        raise ValueError(
+            f"{type(obj).__name__} {obj.name!r}: fractional_digits is {part}. It must be at "
+            f"most total_digits, which is {total}."
+        )
+
+
+@dataclass(frozen=True)
+class ChangeScreen(_ScreenObject):
+    """A button that shows another screen.
+
+    `screen` is the number of that screen. It is None for an object that was read from a file
+    without the number. The editor leaves out the number 1, so such a button shows screen 1.
+    """
+
+    ROLES: ClassVar[tuple[str, ...]] = ("neutral", "current")
+
+    _: KW_ONLY
+    screen: int | None = None
+    content: Caption = field(default_factory=Caption)
 
 
 @dataclass(frozen=True)
@@ -321,7 +368,15 @@ class StaticText(_ScreenObject):
 
 
 _CLASSES: dict[str, type[_ScreenObject]] = {
-    cls.__name__: cls for cls in (PushButton, IndicatorLight, NumericEntry, StaticText)
+    cls.__name__: cls
+    for cls in (
+        PushButton,
+        IndicatorLight,
+        NumericEntry,
+        NumericDisplay,
+        ChangeScreen,
+        StaticText,
+    )
 }
 
 
@@ -338,10 +393,10 @@ def _readable_name(record: ObjectRecord, props: tuple[Prop, ...]) -> bool:
 
 
 def _too_many_digits(record: ObjectRecord) -> bool:
-    """Return True if *record* is a numeric entry with more fractional than total digits."""
+    """Return True if *record* shows a number with more fractional than total digits."""
     values = {item.id: item.value for item in record.properties}
     total, part = values.get(0x2684), values.get(0x2685)
-    if record.type_name != "NumericEntry":
+    if record.type_name not in ("NumericEntry", "NumericDisplay"):
         return False
     return isinstance(total, int) and isinstance(part, int) and part > total
 
@@ -382,7 +437,11 @@ class RawObject:
         return self.record.name
 
 
-ScreenObject = PushButton | IndicatorLight | NumericEntry | StaticText | RawObject
+StyledObject = (
+    PushButton | IndicatorLight | NumericEntry | NumericDisplay | ChangeScreen | StaticText
+)
+"""An object with a dataclass. `Theme.style` accepts it."""
+ScreenObject = StyledObject | RawObject
 
 
 @dataclass(frozen=True)

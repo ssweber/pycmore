@@ -23,7 +23,16 @@ import pytest
 
 from pycmore.ea9._palette import PALETTE
 from pycmore.ea9._schema import COLOR, SCHEMA, Flag, FontRef, LanguageText, TagRef, Text
-from pycmore.ea9.objects import NumericEntry, PushButton, Screen, StaticText, _get, _is_set
+from pycmore.ea9.objects import (
+    ChangeScreen,
+    NumericDisplay,
+    NumericEntry,
+    PushButton,
+    Screen,
+    StaticText,
+    _get,
+    _is_set,
+)
 from pycmore.ea9.project import write_ea9
 from pycmore.live._project import DATA_TYPES
 from pycmore.tags import Tag
@@ -33,9 +42,30 @@ from tests.test_cmore_runner import cd, cr
 
 pytestmark = pytest.mark.cmore
 
-TYPES = {"StaticText": 50305, "NumericEntry": 50321, "PushButton": 50311, "IndicatorLight": 50311}
-# The property that holds the tag of each type. An entry writes one tag and can show another.
-TAG_KEYS = {"PushButton": 0x67, "IndicatorLight": 0x66, "NumericEntry": 0x6C}
+TYPES = {
+    "StaticText": 50305,
+    "NumericEntry": 50321,
+    "NumericDisplay": 50321,
+    "PushButton": 50311,
+    "IndicatorLight": 50311,
+    "ChangeScreen": 50350,
+}
+# C-more turns a numeric entry and a numeric display into the same type. It has one property for the
+# tag that the operator writes and one for the tag that it shows.
+WRITTEN_TAG, SHOWN_TAG = 0x6C, 0x65
+# The property that holds the tag of each type.
+TAG_KEYS = {
+    "PushButton": 0x67,
+    "IndicatorLight": 0x66,
+    "NumericEntry": WRITTEN_TAG,
+    "NumericDisplay": SHOWN_TAG,
+}
+# The settings of a type that have another key in C-more than in EA9.
+OTHER_KEYS = {
+    ("ChangeScreen", "content.back_color"): 0xC9,
+    ("ChangeScreen", "content.back_effect"): 0x686,
+    ("ChangeScreen", "content.back_blink"): 0x687,
+}
 # C-more leaves out a setting that has one of these values. They are the defaults that the EA9
 # editor leaves out too when it saves the project. ButtonAction.TOGGLE is 0. C-more writes the
 # same for it as for a button with no action, so this test cannot show that a button toggles.
@@ -45,6 +75,7 @@ DEFAULTS = {
     "label.position": 0,
     "label.alignment": 4,
     "total_digits": 5,
+    "screen": 1,
 }
 # C-more has one setting for a delay and its time. Its codes are one higher, and it has no flag.
 DELAYS = {"press_delay_time": 0x3BA, "release_delay_time": 0x3BC}
@@ -118,8 +149,12 @@ def object_problems(obj: Any, found: dict[str, Any], tags: dict[int, str]) -> li
     rect = obj.rect
     compare("type", found["type"], TYPES[type_name])
     compare("rect", found["rect"], (rect.x, rect.y, rect.right, rect.bottom))
+    if isinstance(obj, NumericDisplay):
+        # The operator must not be able to change the number.
+        compare("the tag that it writes", values.get(WRITTEN_TAG), None)
     for prop in SCHEMA[type_name]:
-        path, key, value = prop.path, prop.id & 0xFFF, _get(obj, prop.path)
+        path, value = prop.path, _get(obj, prop.path)
+        key = OTHER_KEYS.get((type_name, path), prop.id & 0xFFF)
         if isinstance(prop.rule, Text | LanguageText | FontRef):
             continue
         if path in DELAYS:
@@ -134,7 +169,7 @@ def object_problems(obj: Any, found: dict[str, Any], tags: dict[int, str]) -> li
             if path == "tag":
                 key = TAG_KEYS[type_name]
             elif path == "display_tag":
-                key = 0x65
+                key = SHOWN_TAG
             compare(path, tags.get(values.get(key)), value)
         elif prop.rule is COLOR:
             default = 0 if path.endswith("text_color") else 12
@@ -251,4 +286,4 @@ def test_cmore_converts_the_project_and_keeps_its_tags_screens_and_objects(tmp_p
             problems += object_problems(obj, item, by_id)
     assert problems == []
     kinds = {type(obj) for screen in screens for obj in screen.objects}
-    assert {PushButton, NumericEntry, StaticText} < kinds
+    assert {PushButton, NumericEntry, NumericDisplay, ChangeScreen, StaticText} < kinds
