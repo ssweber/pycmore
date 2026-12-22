@@ -150,6 +150,7 @@ SAMPLE = Path(r"C:\Program Files (x86)\AutomationDirect\C-more_EA9_V6\Project") 
 )
 
 
+@windows
 @pytest.mark.skipif(not SAMPLE.is_file(), reason="needs the samples of the EA9 editor")
 def test_a_serial_click_is_the_one_that_the_editor_wrote(tmp_path: Path) -> None:
     path = tmp_path / "a.eap9"

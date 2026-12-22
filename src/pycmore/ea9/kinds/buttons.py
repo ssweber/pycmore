@@ -22,7 +22,6 @@ from .._draw import (
 from .._object import Caption, Label, ProjectContents, StyledObject, ValueStyle, colored
 from .._schema import (
     COLOR,
-    DELAY_TIMES,
     DELAYED_PASSWORD,
     DISCRETE,
     END,
@@ -40,14 +39,15 @@ from .._schema import (
     VISIBILITY,
     Alignment,
     ButtonAction,
-    Choice,
     LanguageText,
     ObjectStyle,
     Prop,
+    Seconds,
     SoundType,
     TagRef,
     choice,
     group,
+    members,
     rows,
     tag_row,
 )
@@ -68,9 +68,9 @@ __all__ = [
 ACTION = rows(("action", 0x2673, choice(ButtonAction)))
 PRESS = rows(
     ("press_delay", 0x13B9, FLAG),
-    ("press_delay_time", 0x23BA, Choice(DELAY_TIMES)),
+    ("press_delay_seconds", 0x23BA, Seconds()),
     ("release_delay", 0x13BB, FLAG),
-    ("release_delay_time", 0x23BC, Choice(DELAY_TIMES)),
+    ("release_delay_seconds", 0x23BC, Seconds()),
     ("sound", 0x23BD, choice(SoundType)),
 )
 _MOMENTARY = (ButtonAction.MOMENTARY_ON, ButtonAction.MOMENTARY_OFF)
@@ -105,9 +105,9 @@ class _Button(StyledObject):
     off: Caption = field(default_factory=Caption)
     label: Label = field(default_factory=Label)
     press_delay: bool = False
-    press_delay_time: int | None = None
+    press_delay_seconds: float | None = None
     release_delay: bool = False
-    release_delay_time: int | None = None
+    release_delay_seconds: float | None = None
     sound: SoundType | None = None
     password: bool = False
 
@@ -125,7 +125,7 @@ class _Button(StyledObject):
         else:
             if self.press_delay:
                 found["password"] = DELAYED_PASSWORD
-            found["release_delay"] = found["release_delay_time"] = (
+            found["release_delay"] = found["release_delay_seconds"] = (
                 "only the actions MOMENTARY_ON and MOMENTARY_OFF have a release delay. Leave it "
                 "out, or pass one of these actions. With these, the tag changes back after the "
                 "operator lets go."
@@ -133,18 +133,17 @@ class _Button(StyledObject):
         return found
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
-        if self.tag is None:
-            yield "tag is None. Pass the name of a Discrete tag."
         if self.sound == SoundType.SOUND_LIBRARY:
             yield (
                 f"sound is SOUND_LIBRARY. {LIBRARY_SOUND} Pass SoundType.BEEP, or leave sound out."
             )
         ignored = self.ignored()
         for path in ("press_delay", "release_delay"):
-            time = getattr(self, f"{path}_time")
-            if time is not None and not getattr(self, path) and f"{path}_time" not in ignored:
+            name = f"{path}_seconds"
+            time = getattr(self, name)
+            if time is not None and not getattr(self, path) and name not in ignored:
                 yield (
-                    f"{path}_time is {time}. It has no effect, because {path} is not on. Set "
+                    f"{name} is {time}. It has no effect, because {path} is not on. Set "
                     f"{path} to True."
                 )
 
@@ -211,7 +210,7 @@ def _set_action(call: Call, action: object) -> None:
     if isinstance(action, ButtonAction):
         call.set("action", action, {"action": action})
     else:
-        call.wrong("action", action, "Pass a ButtonAction.")
+        call.wrong("action", action, f"Pass a member of {members(ButtonAction)}.")
 
 
 @adds(PushButton, size=(160, 80), prefix="PB")
@@ -253,8 +252,8 @@ class IndicatorButton(_Button):
         *NAME,
         *FRAME_TYPE,
         *rows(
-            ("tag", 0x3067, TagRef(DISCRETE)),  # BUTTONTAGID
-            ("feedback", 0x3066, TagRef(DISCRETE)),  # INDICATORTAGID
+            ("tag", 0x3067, TagRef(DISCRETE, needed=True)),  # BUTTONTAGID
+            ("feedback", 0x3066, TagRef(DISCRETE, needed=True)),  # INDICATORTAGID
         ),
         *ACTION,
         *STYLE,
@@ -280,11 +279,6 @@ class IndicatorButton(_Button):
             **colored("on", theme.colors(role), theme.button_font),
             **colored("off", theme.neutral, theme.button_font),
         }
-
-    def problems(self, project: ProjectContents) -> Iterator[str]:
-        yield from super().problems(project)
-        if self.feedback is None:
-            yield "feedback is None. Pass the name of a Discrete tag."
 
     def face(self, state: str) -> Face:
         shown, other = (self.on, "off") if state == "on" else (self.off, "on")

@@ -105,7 +105,7 @@ class ChangeScreen(StyledObject):
     def problems(self, project: ProjectContents) -> Iterator[str]:
         if self.screen is None:
             yield "screen is None. Pass the number of a screen."
-        elif self.screen not in project.screens:
+        elif project.screens is not None and self.screen not in project.screens:
             yield f"screen is {self.screen}. There is no screen with that number in screens."
 
     def face(self, state: str) -> Face:
@@ -290,7 +290,8 @@ class ScreenSelector(StyledObject):
         }
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
-        missing = [str(n) for n in self.screens or () if n not in project.screens]
+        there = self.screens or () if project.screens is None else project.screens
+        missing = [str(n) for n in self.screens or () if n not in there]
         if missing:
             if len(missing) == 1:
                 what = "screen with this number"
@@ -313,7 +314,7 @@ class ScreenSelector(StyledObject):
                     "list."
                 )
             return
-        listed = sorted(project.screens) if self.all_screens is not False else self.screens or ()
+        listed = sorted(there) if self.all_screens is not False else self.screens or ()
         columns, lines = self._shape()
         # With rollover, the button for the previous page goes from the first page to the last one.
         # This is what the help of C-more 9.03 says.

@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import project
+from pycmore.ea9._checks import needed_tag_problems
 from pycmore.ea9._draw import Canvas, hex_color
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._layout import PANEL_7IN, LayoutError, PanelSize
@@ -978,7 +979,10 @@ def test_the_start_of_a_bipolar_bar_must_fit(
             {"low": Band(True, value=50), "high": Band(True, value=50)},
             "high.value is 50. It must be more than low.value, which is 50",
         ),
-        ({"high": Band(True, source=BandSource.TAG)}, "high.tag is None"),
+        (
+            {"high": Band(True, source=BandSource.TAG)},
+            "high.source is BandSource.TAG, and high.tag is None. Pass",
+        ),
         (
             {"high": Band(True, source=BandSource.TAG, tag="F")},
             "high.tag is 'F', a tag of the type Floating_PT_32. Pass a tag of the type of 'S'",
@@ -989,7 +993,8 @@ def test_the_start_of_a_bipolar_bar_must_fit(
 )
 def test_the_bands_of_a_gauge_must_fit(bands: dict[str, Band], message: str | None) -> None:
     obj = _scale(AnalogMeter, 0, 100, **bands)
-    problems = [*obj.problems(_project(T.SIGNED_INT_16, "S", F=T.FLOATING_PT_32))]
+    project = _project(T.SIGNED_INT_16, "S", F=T.FLOATING_PT_32)
+    problems = [*needed_tag_problems(obj), *obj.problems(project)]
 
     if message is None:
         assert problems == []

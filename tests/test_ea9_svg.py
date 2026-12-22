@@ -21,10 +21,10 @@ from pycmore.ea9._palette import PALETTE
 from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
-    FRAMES,
     Alignment,
     ButtonAction,
     Condition,
+    Frame,
     Justify,
     ObjectStyle,
 )
@@ -148,7 +148,7 @@ def test_objects_are_drawn_in_the_order_of_the_screen():
     ]
 
 
-@pytest.mark.parametrize("frame", [None, *sorted(FRAMES)])
+@pytest.mark.parametrize("frame", [None, *Frame])
 @pytest.mark.parametrize("cls", CLASSES.values())
 def test_each_type_with_each_frame_is_drawn_at_its_rectangle(cls: type[Any], frame: int | None):
     obj = cls("X", RECT, frame=frame)

@@ -258,7 +258,7 @@ def _micro_problems(screens: Iterable[Screen], fitted: bool) -> Iterator[str]:
                 continue
             name = type(obj).__name__
             for refusal in refusals(obj, fitted=fitted):
-                yield f"{where}, {name} {obj.name!r}: {refusal}"
+                yield f"{where}, {obj.described()}: {refusal}"
             if name in TYPES:
                 counts[TYPES[name].static] += 1
         for static, most, what in (
@@ -282,7 +282,7 @@ def _overlap_problems(where: str, screen: Screen) -> Iterator[str]:
         if isinstance(obj, StyledObject) and type(obj).__name__ in TYPES
     ]
     for lower, above in overlaps(objects):
-        names = [f"{type(obj).__name__} {obj.name!r}" for obj in above[:3]]
+        names = [obj.described() for obj in above[:3]]
         if len(above) > 3:
             names.append(f"{len(above) - 3} more")
         listed = f"{', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else names[0]
@@ -291,10 +291,7 @@ def _overlap_problems(where: str, screen: Screen) -> Iterator[str]:
             advice = "Move one of them, or set its fill to False."
         if (lower.rect.width, lower.rect.height) == (PANEL_EA3_4IN.width, PANEL_EA3_4IN.height):
             advice = "To color the page, build the screen with panel(PANEL_EA3_4IN)."
-        yield (
-            f"{where}, {type(lower).__name__} {lower.name!r}: it lies behind {listed}. {BEHIND} "
-            f"{advice}"
-        )
+        yield f"{where}, {lower.described()}: it lies behind {listed}. {BEHIND} {advice}"
 
 
 def _converted(screen: Screen, record: ScreenRecord, tags: Mapping[str, Tag]) -> ScreenRecord:

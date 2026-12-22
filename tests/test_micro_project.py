@@ -310,10 +310,17 @@ def test_extra_can_choose_the_data_type(tmp_path: Path) -> None:
         ),
         (
             PushButton("X", RECT, tag="BIT", frame=4),
-            "frame is 4. In C-more Micro, it can be only one of",
+            "frame is Frame.CLASSIC. In C-more Micro, it can be only one of Frame: DEFAULT, THREE_D_1, "
+            "SIMPLE.",
         ),
-        (NumericEntry("X", RECT, keypad=11402), "keypad is 11402. In C-more Micro, it can be"),
-        (NumericEntry("X", RECT, object_style=ObjectStyle.STYLE_2), "it can be only 0."),
+        (
+            NumericEntry("X", RECT, tag="W", keypad=11402),
+            "keypad is 11402. In C-more Micro, it can be",
+        ),
+        (
+            NumericEntry("X", RECT, tag="W", object_style=ObjectStyle.STYLE_2),
+            "it can be only ObjectStyle.STYLE_1.",
+        ),
         (
             PushButton("X", RECT, tag="BIT", extra=(Property(0x141C, True),)),
             "It has the property 0x141c, PASSWORDMASTER. A PushButton does not have it",
@@ -323,7 +330,7 @@ def test_extra_can_choose_the_data_type(tmp_path: Path) -> None:
             "It has the property 0x2778. pycmore calculates it.",
         ),
         (
-            IndicatorLight("X", RECT, extra=(Property(0x3773, 1),)),
+            IndicatorLight("X", RECT, tag="BIT", extra=(Property(0x3773, 1),)),
             "It has the property 0x3773. EA1-PGM calculates it.",
         ),
         (
@@ -331,13 +338,16 @@ def test_extra_can_choose_the_data_type(tmp_path: Path) -> None:
             "It has the property 0x13ed, INTERLOCK. A ChangeScreen does not have it",
         ),
         (
-            IndicatorLight("X", RECT, extra=(Property(0x141C, True),)),
+            IndicatorLight("X", RECT, tag="BIT", extra=(Property(0x141C, True),)),
             "It has the property 0x141c, PASSWORDMASTER. An IndicatorLight does not have it",
         ),
-        (NumericEntry("X", RECT, password=True), "password is True. A NumericEntry does not have"),
+        (
+            NumericEntry("X", RECT, tag="W", password=True),
+            "password is True. A NumericEntry does not have",
+        ),
         (
             PushButton("X", RECT, tag="BIT", frame=0),
-            "frame is 0. In C-more Micro, it can be only one of 1,",
+            "frame is Frame.NONE. In C-more Micro, it can be only one of Frame: DEFAULT, ",
         ),
         (
             PushButton("X", RECT, tag="BIT", press_delay=True),
@@ -352,11 +362,11 @@ def test_extra_can_choose_the_data_type(tmp_path: Path) -> None:
             "nobody knows what a C-more Micro does with it. Leave it out.",
         ),
         (
-            PushButton("X", RECT, tag="BIT", release_delay_time=4),
-            "release_delay_time is 4. EA1-PGM does not show this delay in its dialog",
+            PushButton("X", RECT, tag="BIT", release_delay_seconds=4),
+            "release_delay_seconds is 4. EA1-PGM does not show this delay in its dialog",
         ),
         (
-            NumericEntry("X", RECT, extra=(Property(0x13B9, True),)),
+            NumericEntry("X", RECT, tag="W", extra=(Property(0x13B9, True),)),
             "It has the property 0x13b9, ONDELAY. EA1-PGM does not show this delay",
         ),
         (
@@ -366,14 +376,18 @@ def test_extra_can_choose_the_data_type(tmp_path: Path) -> None:
         (Circle("X", RECT, off_color=24), "off_color is 24. A Circle does not have this setting"),
         (Rectangle("X", RECT, tag="BIT"), "tag is 'BIT'. A Rectangle does not have this setting"),
         (Rectangle("X", RECT, angle=180), "angle is 180. A Rectangle does not have this setting"),
-        (Circle("X", RECT, line_style=LineStyle.DOT), "In C-more Micro, it can be only 0."),
         (
-            NumericEntry("X", RECT, label=Label(back_effect=16)),
-            "label.back_effect is 16. A NumericEntry does not have this setting",
+            Circle("X", RECT, line_style=LineStyle.DOT),
+            "In C-more Micro, it can be only LineStyle.SOLID.",
+        ),
+        (
+            NumericEntry("X", RECT, tag="W", label=Label(back_effect=16)),
+            "label.back_effect is FillEffect.HORIZONTAL_1. A NumericEntry does not have this setting",
         ),
         (
             StaticText("X", RECT, content=Caption(back_effect=112)),
-            "content.back_effect is 112. C-more Micro does not have this value.",
+            "content.back_effect is FillEffect.MIXED_1. In C-more Micro, it can be only one of "
+            "FillEffect: SOLID, HORIZONTAL_1, ",
         ),
         (Circle("X", RECT, tag="BIT"), "tag is 'BIT'. A Circle does not have this setting"),
         (Line("X", RECT, on_color=3), "on_color is 3. A Line does not have this setting"),
@@ -381,7 +395,7 @@ def test_extra_can_choose_the_data_type(tmp_path: Path) -> None:
     ],
 )
 def test_a_setting_or_value_that_is_missing_is_refused(obj: Any, problem: str) -> None:
-    (found,) = _refused(obj, tags=[BIT])
+    (found,) = _refused(obj, tags=[BIT, Tag("W", T.UNSIGNED_INT_16)])
     assert found.startswith(f"Screen 1 'Main', {type(obj).__name__} 'X': ")
     assert problem in found
 
@@ -574,11 +588,11 @@ def test_the_builder_does_not_send_the_second_color_to_tag(function: Any) -> Non
 
 
 @pytest.mark.parametrize(
-    "name", ["press_delay", "press_delay_time", "release_delay", "release_delay_time"]
+    "name", ["press_delay", "press_delay_seconds", "release_delay", "release_delay_seconds"]
 )
 def test_the_builder_refuses_a_delay(name: str) -> None:
     (found,) = _problems(
-        lambda: button("B", tag="BIT", settings={name: 3 if "time" in name else True})
+        lambda: button("B", tag="BIT", settings={name: 3 if "seconds" in name else True})
     )
     assert f"settings['{name}'] is " in found
     assert "EA1-PGM does not show this delay in its dialog" in found
@@ -627,7 +641,8 @@ def _problems(add: Callable[[], None], size: build.PanelSize = PANEL_EA3_4IN) ->
         ),
         (
             lambda: button("Go", tag="BIT", settings={"frame": 4}),
-            "settings['frame'] is 4. In C-more Micro, it can be only one of 1, 16, 25.",
+            "settings['frame'] is Frame.CLASSIC. In C-more Micro, it can be only one of Frame: "
+            "DEFAULT, THREE_D_1, SIMPLE.",
         ),
         (
             lambda: numeric_entry("N", tag="N", settings={"keypad": 11001}),
@@ -682,7 +697,8 @@ def test_the_page_text_of_another_panel_is_refused() -> None:
         for number in range(5):
             screen_button(str(number), to=1, grow=1)
     (problem,) = _named(hmi.screens[0].objects)
-    assert "StaticText 'ST_Page': it lies behind StaticText 'ST_Title', ChangeScreen " in problem
+    behind = "StaticText 'ST_Page': it lies behind StaticText 'ST_Title', screen_button \"0\" at "
+    assert behind in problem
     assert "and 3 more." in problem
     assert problem.endswith("build the screen with panel(PANEL_EA3_4IN).")
 
@@ -898,7 +914,9 @@ def test_a_theme_that_does_not_fit_is_named_once() -> None:
         screen_button("B", to=1)
     (problem,) = caught.value.problems
     assert problem.startswith('Screen 1 "Main": The theme does not fit screen_button "A" at ')
-    assert " and 1 more: frame is 5. In C-more Micro, it can be only one of 1, 16, 25." in problem
+    assert (
+        " and 1 more: frame is Frame.CLASSIC_2. In C-more Micro, it can be only one of " in problem
+    )
     assert problem.endswith("Change the theme.")
 
 

@@ -69,6 +69,8 @@ __all__ = [
     "BarMeter",
     "BarStyle",
     "Bipolar",
+    "GaugeEffect",
+    "GaugeStyle",
     "Movement",
     "NeedleStyle",
     "bar",
@@ -105,6 +107,27 @@ class NeedleStyle(IntEnum):
 
     THIN_LINE = 0
     NEEDLE = 1
+
+
+class GaugeStyle(IntEnum):
+    """The look of a gauge. The editor shows a picture of each style, and no name."""
+
+    STYLE_1 = 0
+    STYLE_2 = 1
+    STYLE_3 = 2
+    STYLE_4 = 3
+    STYLE_5 = 4
+    STYLE_6 = 5
+    STYLE_7 = 6
+    STYLE_8 = 7
+
+
+class GaugeEffect(IntEnum):
+    """The effect on the face of a gauge."""
+
+    NONE = 0
+    EFFECT_1 = 1
+    EFFECT_2 = 2
 
 
 class BandSource(IntEnum):
@@ -156,7 +179,7 @@ def _band(
         ("color", color, COLOR),
         ("source", source, choice(BandSource)),
         ("value", value, NUMBER),
-        ("tag", tag, TagRef(NUMERIC)),
+        ("tag", tag, TagRef(NUMERIC, f"{name}.source")),
     )
 
 
@@ -522,13 +545,13 @@ class AnalogMeter(Scale):
         *FRAME_TYPE,
         *tag_row(NUMERIC),
         *rows(
-            ("object_style", 0x2674, Int(0, 7)),
+            ("object_style", 0x2674, choice(GaugeStyle)),
             ("movement", 0x2698, choice(Movement)),
             ("needle_style", 0x2362, choice(NeedleStyle)),
             ("needle_color", 0x30CE, COLOR),
             ("back_color", 0x30C9, FILL_COLOR),
             ("back_effect", 0x3686, EFFECT),
-            ("fill_effect", 0x26C8, Int(0, 2)),
+            ("fill_effect", 0x26C8, choice(GaugeEffect)),
             ("start_angle", 0x3360, Int(0, 360)),
             ("sweep", 0x3361, Int(1, 360)),
         ),
@@ -552,12 +575,12 @@ class AnalogMeter(Scale):
     }
 
     _: KW_ONLY
-    object_style: int | None = None
+    object_style: GaugeStyle | None = None
     movement: Movement | None = None
     needle_style: NeedleStyle | None = NeedleStyle.NEEDLE
     needle_color: int | None = None
     back_effect: int | None = None
-    fill_effect: int | None = None
+    fill_effect: GaugeEffect | None = None
     start_angle: int | None = 270
     sweep: int | None = 180
     normal_color: int | None = None
@@ -570,6 +593,13 @@ class AnalogMeter(Scale):
         """Return the bands that C-more shows, from the lowest to the highest, by their fields."""
         found = {name: getattr(self, name) for name in _BANDS}
         return {name: band for name, band in found.items() if band.enabled is not False}
+
+    def is_on(self, path: str) -> bool:
+        name, _, field = path.partition(".")
+        if name in _BANDS and field == "source":
+            band = getattr(self, name)
+            return band.enabled is not False and band.source == BandSource.TAG
+        return super().is_on(path)
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         normal = _NORMAL_COLOR if self.normal_color is None else self.normal_color
@@ -593,9 +623,7 @@ class AnalogMeter(Scale):
         for name, band in self.bands().items():
             if band.source == BandSource.TAG:
                 edge = project.tags.get(band.tag or "")
-                if band.tag is None:
-                    yield f"{name}.tag is None. Pass the tag with the edge of the band."
-                elif tag is not None and edge is not None and edge.data_type != tag.data_type:
+                if tag is not None and edge is not None and edge.data_type != tag.data_type:
                     yield (
                         f"{name}.tag is {band.tag!r}, a tag of the type {edge.data_type}. Pass a "
                         f"tag of the type of {tag.tag_name!r}, {tag.data_type}."

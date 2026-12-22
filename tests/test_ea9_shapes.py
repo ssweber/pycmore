@@ -35,6 +35,7 @@ from pycmore.ea9.kinds.shapes import (
     Circle,
     Line,
     LineEnds,
+    LineStart,
     LineStyle,
     Rectangle,
     RectangleStyle,
@@ -905,7 +906,7 @@ def test_the_preview_shows_the_color_of_the_bit() -> None:
 def test_the_preview_draws_a_line_between_the_corners_of_its_turn() -> None:
     down = _svg(Line("L", Rect(10, 20, 30, 40)))
     assert 'x1="10.5" y1="20.5" x2="39.5" y2="59.5"' in down
-    for turn, same in ((0, True), (1, False), (2, False), (3, True)):
+    for turn, same in zip(LineStart, (True, False, False, True), strict=True):
         found = _svg(Line("L", Rect(10, 20, 30, 40), turn=turn))
         assert (found == down) is same
 

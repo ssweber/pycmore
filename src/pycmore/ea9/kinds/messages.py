@@ -44,6 +44,7 @@ from .._schema import (
     TagTypes,
     choice,
     group,
+    members,
     rows,
     tag_row,
 )
@@ -57,6 +58,7 @@ __all__ = [
     "ALARM_BUTTONS",
     "AlarmButtons",
     "AlarmColors",
+    "AlarmColumn",
     "AlarmColumns",
     "AlarmFilter",
     "AlarmHeader",
@@ -108,10 +110,6 @@ class LookupText(StyledObject):
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         return {"frame": theme.frame}
-
-    def problems(self, project: ProjectContents) -> Iterator[str]:
-        if self.tag is None:
-            yield f"tag is None. {WHOLE.choose}"
 
     def face(self, state: str) -> Face:
         return Face(Lines(("Message",), DEFAULT_FONT), ValueStyle(), self.alignment)
@@ -211,6 +209,20 @@ class SortItem(IntEnum):
 class SortOrder(IntEnum):
     ASCENDING = 0
     DESCENDING = 1
+
+
+class AlarmColumn(IntEnum):
+    """A column of the list, for `AlarmMessage2.column_order`."""
+
+    ROW_NUMBER = 0
+    CURSOR_ICON = 1
+    STATUS_ICON = 2
+    ACTIVATED = 3
+    ALARM_NUMBER = 4
+    MESSAGE = 5
+    CONFIRM_TEXT = 6
+    DEACTIVATED = 7
+    CONFIRMED = 8
 
 
 @dataclass(frozen=True)
@@ -319,18 +331,8 @@ _RESET_COUNT, _CLEAR_ALL = 8, 9
 # The order on the screen. Clear All is next to Details.
 _BUTTON_ORDER = (3, 4, 5, _CLEAR_ALL, 6, 7, _RESET_COUNT)
 _ROWS = 3  # A list with room for fewer alarms is refused.
-# The fields of `AlarmColumns` by the number that `column_order` uses. The message has no field.
-_COLUMNS = (
-    "row_number",
-    "cursor_icon",
-    "status_icon",
-    "activated",
-    "alarm_number",
-    "message",
-    "confirm_text",
-    "deactivated",
-    "confirmed",
-)
+# The fields of `AlarmColumns` by the number of each `AlarmColumn`. The message has no field.
+_COLUMNS = tuple(column.name.lower() for column in AlarmColumn)
 # The order that C-more 9.03 shows for a list without `column_order`.
 _DEFAULT_ORDER = (1, 0, 2, 4, 5, 6, 3, 8, 7)
 # What the preview shows. C-more 9.03 draws the buttons 39 pixels high, whatever the size of the
@@ -394,9 +396,8 @@ class AlarmMessage2(StyledObject):
     has `show_in_list` on. C-more calls that Show in Alarm Objects. `write_ea9` writes no alarms. The
     preview shows alarms that it makes up.
 
-    `column_order` has the column at each place from the left: 0 row number, 1 cursor icon, 2 status
-    icon, 3 activated, 4 alarm number, 5 message, 6 confirm text, 7 deactivated and 8 confirmed.
-    Every column with a time uses `date_format` and `time_format`.
+    `column_order` has the `AlarmColumn` at each place from the left. It names every column, also one
+    that the list does not show. Every column with a time uses `date_format` and `time_format`.
 
     `write_ea9` refuses a setting of something that the list does not show, such as the colors of a
     state that `summary` leaves out, or `date_format` if no column has a time. It also refuses an
@@ -450,7 +451,7 @@ class AlarmMessage2(StyledObject):
             ("deactivated", 0x17B4, ON_OFF),
             ("confirmed", 0x17B3, ON_OFF),
         ),
-        *rows(("column_order", 0xB7BA, Each(Int(0, 8), 9, gaps=False))),
+        *rows(("column_order", 0xB7BA, Each(choice(AlarmColumn), 9, gaps=False))),
         *group(
             "buttons",
             ("shown", 0x17A5, ON_OFF),
@@ -494,7 +495,7 @@ class AlarmMessage2(StyledObject):
     date_format: YearDate | None = YearDate.DD_MMM_YY
     time_format: ClockTime | None = ClockTime.HOURS_24_SECONDS
     columns: AlarmColumns = field(default_factory=AlarmColumns)
-    column_order: tuple[int, ...] | None = None
+    column_order: tuple[AlarmColumn, ...] | None = None
     buttons: AlarmButtons = field(default_factory=AlarmButtons)
     sort: AlarmSort = field(default_factory=AlarmSort)
 
@@ -527,8 +528,8 @@ class AlarmMessage2(StyledObject):
         order = self.column_order
         if order is not None and sorted(order) != list(range(len(_COLUMNS))):
             yield (
-                f"column_order is {shown(order)}. Pass each number from 0 to {len(_COLUMNS) - 1} "
-                "one time."
+                f"column_order is {shown(order)}. Pass each member of {members(AlarmColumn)}. Each "
+                "can be there only one time."
             )
         each = self.buttons.each
         if self.buttons.shown is not False and (problem := _button_problem(each, self._view())):

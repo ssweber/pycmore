@@ -45,6 +45,7 @@ from pycmore.ea9._schema import (
     Number,
     ObjectStyle,
     Prop,
+    Seconds,
     SoundType,
     TagRef,
     Text,
@@ -435,6 +436,8 @@ def _values_of(prop: Prop) -> tuple[Any, Any]:
         return rule.low, largest if largest > rule.high else None
     if isinstance(rule, Number):
         return 1.0, float("nan")
+    if isinstance(rule, Seconds):
+        return 0, 20
     if isinstance(rule, LanguageText):
         return "\t".join(["x"] * 9), "x"
     assert isinstance(rule, Text)
@@ -487,7 +490,9 @@ def test_extra_cannot_have_the_property_of_a_field(tmp_path: Path, cls: type) ->
     ("obj", "words"),
     [
         (
-            NumericDisplay("x", RECT, total_digits=None, extra=(Property(0x2684, 200),)),
+            NumericDisplay(
+                "x", RECT, tag="Word", total_digits=None, extra=(Property(0x2684, 200),)
+            ),
             "The field total_digits cannot hold 200. It takes 1 to 11.",
         ),
         (
@@ -501,13 +506,14 @@ def test_extra_cannot_have_the_property_of_a_field(tmp_path: Path, cls: type) ->
     ],
 )
 def test_the_message_says_what_the_field_accepts(obj: Any, words: str) -> None:
-    (problem,) = _problems(_screens(obj), [])
+    (problem,) = _problems(_screens(obj), [WORD])
     assert words in problem
 
 
 def test_extra_cannot_have_the_key_of_a_field_with_another_kind() -> None:
-    obj = NumericDisplay("x", RECT, total_digits=None, extra=(Property(0x4684, 200),))
-    (problem,) = _problems(_screens(obj), [])
+    extra = (Property(0x4684, 200),)
+    obj = NumericDisplay("x", RECT, tag="Word", total_digits=None, extra=extra)
+    (problem,) = _problems(_screens(obj), [WORD])
     assert "It has the key of the field total_digits. Set that field instead." in problem
 
 
@@ -811,7 +817,7 @@ _WHOLE_OR_BIT = [
             [TagDataType.UNSIGNED_INT_16, TagDataType.BCD_INT_16],
         ),
         (
-            lambda name: NumericDisplay("ND", RECT, decimal_point_tag=name),
+            lambda name: NumericDisplay("ND", RECT, tag="Word", decimal_point_tag=name),
             "decimal_point_tag",
             [TagDataType.UNSIGNED_INT_16, TagDataType.BCD_INT_16],
         ),

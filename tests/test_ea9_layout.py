@@ -600,13 +600,13 @@ def test_a_panel_reports_a_screen_of_a_generator_that_was_closed():
 
 def test_a_generator_that_starts_in_one_screen_and_ends_in_the_next():
     kept = tiles()
-    with panel(PANEL_7IN) as hmi:
-        with pytest.raises(LayoutError, match="row\\(\\) at .* was still open"):
+    with pytest.raises(LayoutError, match="row\\(\\) at .* was still open"):
+        with panel(PANEL_7IN) as hmi:
             with screen(1):
                 next(kept)
-        with screen(2):
-            lamp("two")
-            list(kept)
+            with screen(2):
+                lamp("two")
+                list(kept)
 
     # The buttons after the first one land on the screen that was open.
     (second,) = hmi.screens

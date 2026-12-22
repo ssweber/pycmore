@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -429,9 +430,12 @@ def test_the_call_names_a_setting_with_no_effect(settings: Any, reason: str) -> 
 @pytest.mark.parametrize("text", [None, "", " "])
 def test_a_popup_needs_a_text(tmp_path: Any, text: str | None) -> None:
     settings = {"object_type": ScreenListType.POPUP, "content.text": text}
-    obj = added(lambda: screen_list(to=(1, 2), settings=settings))
+    needs = "Pass the text of the button that opens the list."
+    assert needs in problem(lambda: screen_list(to=(1, 2), settings=settings))
 
-    assert "Pass the text of the button that opens the list." in _written(tmp_path, obj, 2)
+    popup = ScreenListType.POPUP
+    obj = ScreenSelector("S", RECT, screens=(1, 2), all_screens=False, object_type=popup)
+    assert needs in _written(tmp_path, replace(obj, content=Caption(text=text)), 2)
 
 
 @pytest.mark.parametrize("theme", THEMES)

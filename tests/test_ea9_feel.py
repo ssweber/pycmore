@@ -342,9 +342,9 @@ def check_effect(function: str, argument: str, folder: Path) -> None:
         obj = _add(function, _good_with(function, argument) | {argument: value})
         tags = _tags(obj)
         assert _written(folder / "a.eap9", _screens(obj), tags) == [_fitted(obj, tags)]
-        # The name comes from the text, so it does not count. `vars` also has a field that only the
-        # checks of `write_ea9` use, and that `==` leaves out.
-        found.append(vars(replace(obj, name="X")))
+        # The name and `added_by` come from the text, so they do not count. `vars` also has a field
+        # that only the checks of `write_ea9` use, and that `==` leaves out.
+        found.append(vars(replace(obj, name="X", added_by=None)))
     assert found[0] != found[1], f"{argument} has no effect."
 
 

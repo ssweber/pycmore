@@ -552,12 +552,10 @@ class DynamicBitmap(_Bitmap):
         return found
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
-        if self.tag is None:
-            yield "tag is None. Pass a Discrete tag."
         if self.on.picture is None and self.off.picture is None:
             yield "on.picture and off.picture are None. Pass a Picture for at least one of them."
         if problem := self._frame_problem(self.rect):
-            yield f"frame is {self.shown_frame()}. {problem}"
+            yield f"frame is {shown(self.shown_frame())}. {problem}"
         for state in ("on", "off"):
             for name, problem in getattr(self, state).problems():
                 yield f"{state}.{name} {problem}"
@@ -665,35 +663,7 @@ class MultiStateBitmap(_Bitmap):
         )
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
-        if self.tag is None:
-            yield "tag is None. Pass a tag that holds a whole number."
-        if self.pictures is None:
-            yield "pictures is None. Pass a Picture for each value."
-            return
-        count, uneven = len(self.pictures), False
-        for name in ("values", "keep_ratio", "stretch", "back_colors"):
-            uneven |= (found := len(getattr(self, name) or ())) != count
-            if found != count:
-                yield f"{name} has {found} entries, and there are {count} pictures. {_ENTRIES}"
-        for name in ("transparent", "transparent_colors"):
-            values = getattr(self, name)
-            if values is not None and len(values) != count:
-                uneven = True
-                yield (
-                    f"{name} has {len(values)} entries, and there are {count} pictures. {_ENTRIES}"
-                )
-        if self.count not in (None, count):
-            yield f"count is {self.count}, and there are {count} pictures. Remove count."
-        if problem := self._frame_problem(self.rect):
-            yield f"frame is {self.shown_frame()}. {problem}"
-        if uneven:
-            return
         values = self.values or ()
-        if list(values) != sorted(set(values)):
-            yield (
-                f"values is {_cut(values)}. Sort the values from low to high, with each one time, "
-                "and the pictures with them."
-            )
         tag = project.tags.get(self.tag or "")
         if tag is not None and tag.data_type in _INTEGER.types:
             _, high = WHOLE_NUMBERS[tag.data_type]
@@ -703,6 +673,32 @@ class MultiStateBitmap(_Bitmap):
                     f"{tag.data_type}, which holds at most {high}. Remove the value, or use "
                     "another tag."
                 )
+        if self.pictures is None:
+            yield "pictures is None. Pass a Picture for each value."
+            return
+        count, uneven = len(self.pictures), False
+        for name in ("values", "keep_ratio", "stretch", "back_colors"):
+            uneven |= (found := len(getattr(self, name) or ())) != count
+            if found != count:
+                yield f"{name} has {found} entries, and there are {count} pictures. {_ENTRIES}"
+        for name in ("transparent", "transparent_colors"):
+            entries = getattr(self, name)
+            if entries is not None and len(entries) != count:
+                uneven = True
+                yield (
+                    f"{name} has {len(entries)} entries, and there are {count} pictures. {_ENTRIES}"
+                )
+        if self.count not in (None, count):
+            yield f"count is {self.count}, and there are {count} pictures. Remove count."
+        if problem := self._frame_problem(self.rect):
+            yield f"frame is {shown(self.shown_frame())}. {problem}"
+        if uneven:
+            return
+        if list(values) != sorted(set(values)):
+            yield (
+                f"values is {_cut(values)}. Sort the values from low to high, with each one time, "
+                "and the pictures with them."
+            )
         for n in range(count):
             for name, problem in self._image(n).problems():
                 yield f"{name}[{n}] {problem}"

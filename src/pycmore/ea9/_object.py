@@ -14,7 +14,7 @@ from functools import cache
 from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeVar, get_type_hints
 
 from ..tags import Tag
-from ._draw import Box, Canvas, Face, box_inside, draw_control
+from ._draw import Box, Canvas, Face, box_inside, draw_control, label_growth
 from ._fonts import Font
 from ._records import ObjectRecord, Property
 from ._rect import Rect
@@ -112,10 +112,15 @@ TEXT_GROUPS = (Caption, ValueStyle, Label)
 
 @dataclass(frozen=True)
 class ProjectContents:
-    """What an object can refer to in the project that `write_ea9` writes."""
+    """What an object can refer to in the project that `write_ea9` writes.
+
+    The functions in `pycmore.ea9.build` check an object before there is a project. `tags` then has only
+    the tags that the caller passed as a `Tag`, and `screens` is None. So a type says nothing about a
+    tag that is not in `tags`. `write_ea9` reports that itself.
+    """
 
     tags: Mapping[str, Tag]
-    screens: Collection[int]
+    screens: Collection[int] | None
 
 
 def get_field(obj: object, path: str) -> Any:
@@ -173,6 +178,11 @@ class StyledObject:
     locked: bool = False
     description: str | None = None
     extra: tuple[Property, ...] = ()
+    added_by: str | None = field(default=None, compare=False, repr=False)
+    """The call that added the object and its line, for the errors of `write_ea9`.
+
+    It is None for an object that you build yourself. The file does not hold this field.
+    """
 
     def __post_init__(self) -> None:
         cls = type(self)
@@ -194,10 +204,27 @@ class StyledObject:
                 continue
             if problem := prop.rule.check(value):
                 raise self.refusal(prop.path, problem)
+            self._hold(prop, value)
         for path, unset in _absent(cls).items():
             if get_field(self, path) != unset:
                 raise self.refusal(path, f"{cls.__name__} does not have this setting.")
         self._check_extra()
+
+    def described(self) -> str:
+        """Return the call that added the object and its line, or else its type and name."""
+        return self.added_by or f"{type(self).__name__} {self.name!r}"
+
+    def _hold(self, prop: Prop, value: Any) -> None:
+        """Set the field of *prop* to *value* as its rule holds it.
+
+        So the methods of a type always get a member of an enum, also if the caller passed its number.
+        """
+        held = prop.rule.held(value)
+        if held is value:
+            return
+        name, _, last = prop.path.partition(".")
+        held = replace(getattr(self, name), **{last: held}) if last else held
+        object.__setattr__(self, name, held)
 
     def _owner(self) -> str:
         return f"{type(self).__name__} {shown(self.name)}"
@@ -278,6 +305,30 @@ class StyledObject:
                 types = self.tag_types(prop.path, rule.types)
                 for path, _, name in prop.rule.items(prop.path, value):
                     yield path, name, types
+
+    def is_on(self, path: str) -> bool:
+        """Return True if the setting at *path* is on, so that the object needs the tag for it.
+
+        `TagRef.needed` names the setting. A type overrides this for a setting that is not a flag.
+        """
+        return get_field(self, path) is True
+
+    def missing_tags(self) -> Iterator[tuple[str, str | None, TagTypes]]:
+        """Yield the path of each tag that the object needs and does not have.
+
+        The path of the setting that needs it follows, or None if the object always needs the tag, and
+        then the types of tag that the field accepts.
+        """
+        for prop in self.SETTINGS:
+            rule = prop.rule.rule if isinstance(prop.rule, Each) else prop.rule
+            if not isinstance(rule, TagRef) or not rule.needed or get_field(self, prop.path):
+                continue
+            switch = rule.needed if isinstance(rule.needed, str) else None
+            if switch is not None:
+                # `ignored_problems` reports a setting that has no effect.
+                if not self.is_on(switch) or reason_for(switch, self.ignored()):
+                    continue
+            yield prop.path, switch, self.tag_types(prop.path, rule.types)
 
     @classmethod
     def groups(cls) -> dict[str, type]:
@@ -372,6 +423,16 @@ class StyledObject:
         That is *rect* without the label and the frame around it.
         """
         return box_inside(rect, self.shown_frame(), self.shown_label())
+
+    def standard_height(self, height: int) -> int:
+        """Return the standard height for the label of the object. *height* has room for one line.
+
+        A higher label adds to it only if an operator presses the object and `PRESSED_INSIDE` is True.
+        """
+        label = self.shown_label()
+        if label is None or not (self.PRESSABLE and self.PRESSED_INSIDE):
+            return height
+        return height + label_growth(label)
 
     def size_problem(self, rect: Rect, *, touch: int) -> str | None:
         """Return why the object cannot have the size of *rect*, or None.

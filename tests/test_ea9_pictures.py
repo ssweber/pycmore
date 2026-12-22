@@ -823,7 +823,7 @@ def problem_of(tmp_path: Path, obj: Any, *tags: Tag) -> str:
         ),
         (
             DynamicBitmap("P", Rect(0, 0, 60, 18), frame=25, tag="Run", on=Image(ONE)),
-            "frame is 25. Each side of the frame is 9 pixels wide, so there is no room",
+            "frame is Frame.THREE_D_1. Each side of the frame is 9 pixels wide, so there is no room",
         ),
         (
             DynamicBitmap("P", RECT, tag="Run", on=Image(ONE, transparent_color=(1, 2, 3))),
@@ -839,7 +839,10 @@ def problem_of(tmp_path: Path, obj: Any, *tags: Tag) -> str:
             replace(MULTI, transparent=(True, False)),
             "transparent[0] is True, and the transparent color is not set.",
         ),
-        (replace(MULTI, rect=Rect(0, 0, 18, 60), frame=25), "frame is 25. Each side of the frame"),
+        (
+            replace(MULTI, rect=Rect(0, 0, 18, 60), frame=25),
+            "frame is Frame.THREE_D_1. Each side of the frame",
+        ),
         (replace(MULTI, values=(1, 0)), "values is (1, 0). Sort the values from low to high"),
         (replace(MULTI, values=(1, 1)), "values is (1, 1). Sort the values from low to high"),
         (replace(MULTI, values=(1,)), "values has 1 entries, and there are 2 pictures."),

@@ -97,8 +97,8 @@ DEFAULTS = {
     "screen": 1,
     "line_width": 2,
 }
-# C-more has one setting for a delay and its time. Its codes are one higher, and it has no flag.
-DELAYS = {"press_delay_time": 0x3BA, "release_delay_time": 0x3BC}
+# C-more has one setting for a delay and its time, in half seconds. It has no flag.
+DELAYS = {"press_delay_seconds": 0x3BA, "release_delay_seconds": 0x3BC}
 
 
 def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
@@ -199,7 +199,7 @@ def object_problems(obj: Any, found: dict[str, Any], tags: dict[int, str]) -> li
             expected = None if isinstance(obj, Line) or value is False else 1
             compare(path, values.get(key), expected)
         elif path in DELAYS:
-            compare(path, values.get(DELAYS[path]), None if value is None else value + 1)
+            compare(path, values.get(DELAYS[path]), None if value is None else value * 2)
         elif path in ("press_delay", "release_delay"):
             continue
         elif isinstance(prop.rule, Flag):

@@ -3,10 +3,21 @@
 from __future__ import annotations
 
 import re
+from enum import Enum
 
-from .._common import shown
+from .. import _common
 
 __all__ = ["character_problem", "shown"]
+
+
+def shown(value: object) -> str:
+    """Return *value* as a caller writes it, such as `ButtonAction.TOGGLE` for a member of an enum."""
+    if isinstance(value, Enum):
+        return f"{type(value).__name__}.{value.name}"
+    if isinstance(value, tuple) and any(isinstance(item, Enum) for item in value):
+        return f"({', '.join(map(shown, value))}{',' if len(value) == 1 else ''})"
+    return _common.shown(value)
+
 
 # The ASCII control characters and halves of surrogate pairs. A tab, a line feed and a carriage
 # return are allowed.

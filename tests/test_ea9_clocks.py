@@ -11,6 +11,7 @@ import pytest
 from pycmore.ea9._object import Label, ValueStyle, Visibility
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Condition, LabelPosition
+from pycmore.ea9._values import shown
 from pycmore.ea9.build import (
     CLASSIC,
     PANEL_7IN,
@@ -117,7 +118,8 @@ def test_a_clock_has_every_argument() -> None:
 
 @pytest.mark.parametrize("content", [None, *ClockStyle])
 @pytest.mark.parametrize(
-    ("path", "value"), [("hours_24", False), ("seconds", False), ("date_format", 2)]
+    ("path", "value"),
+    [("hours_24", False), ("seconds", False), ("date_format", ClockDate.MM_DD_YY)],
 )
 def test_a_setting_of_a_part_that_the_clock_does_not_show_is_refused(
     content: ClockStyle | None, path: str, value: Any, tmp_path: Path
@@ -131,7 +133,9 @@ def test_a_setting_of_a_part_that_the_clock_does_not_show_is_refused(
     if svg(changed) != svg(plain):
         assert not list(changed.ignored_problems())
         return
-    with pytest.raises(ValueError, match=f"{path} is {value}. It has no effect, because content"):
+    with pytest.raises(
+        ValueError, match=f"{path} is {shown(value)}. It has no effect, because content"
+    ):
         write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (changed,))], [])
     refused = rf"settings\['{path}'\] has no effect.*, or leave {path} out\."
     with pytest.raises(LayoutError, match=refused):

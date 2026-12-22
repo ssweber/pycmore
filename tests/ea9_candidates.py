@@ -42,6 +42,7 @@ from pycmore.ea9.objects import (
     Label,
     Line,
     LineEnds,
+    LineStart,
     LineStyle,
     Notification,
     NumericDisplay,
@@ -149,9 +150,9 @@ def _buttons() -> Screen:
         tag="C bit",
         action=ButtonAction.MOMENTARY_ON,
         press_delay=True,
-        press_delay_time=3,
+        press_delay_seconds=2.0,
         release_delay=True,
-        release_delay_time=4,
+        release_delay_seconds=2.5,
     )
     objects.append(theme.style(delayed, "stop"))
     return Screen(1, "Buttons", tuple(objects))
@@ -356,7 +357,7 @@ def _shapes() -> Screen:
             "Line Full",
             Rect(620, 350, 100, 50),
             ends=LineEnds.BOTH,
-            turn=2,
+            turn=LineStart.BOTTOM_LEFT,
             fixed=True,
             line_style=LineStyle.DASH,
             **fixed,

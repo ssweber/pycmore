@@ -1195,6 +1195,9 @@ class _Open:
     padding: int | tuple[int, int]
     children: list[Node] = field(default_factory=list)
     screens: list[Any] = field(default_factory=list)
+    #: The problems and the numbers of the screens that have closed. For a panel only.
+    problems: list[str] = field(default_factory=list)
+    numbers: list[object] = field(default_factory=list)
     #: What the function that called `panel` gave it.
     context: object = None
     #: The number that the caller gave the screen. For a screen only.
@@ -1406,8 +1409,16 @@ class _Panel(_Block):
 
     def __exit__(self, kind: object, error: object, traceback: object) -> None:
         self._end(kind, holds_blocks=True)
-        if kind is None and (problems := self._lost()):
-            raise LayoutError(problems)
+        assert self._open is not None
+        found = self._open.problems
+        if kind is None:
+            if problems := [*found, *self._lost()]:
+                raise LayoutError(problems)
+        elif found and isinstance(error, LayoutError):
+            # A call in the wrong place ended the panel. The caller fixes all in one round.
+            raise LayoutError([*found, *error.problems]) from error
+        elif found and isinstance(error, Exception):
+            error.add_note("\n".join(["The screens before this error have problems too:", *found]))
 
 
 Finish = Callable[[int, str, tuple[Placed, ...], PanelSize], object]
@@ -1483,10 +1494,11 @@ class _Screen(_Block):
                 f"{name}: the screen at {self.source} has number={shown(self.number)}. Use a whole "
                 "number of 1 or more."
             )
-        if any(other.number == self.number for other in self._panel.screens):
+        elif self.number in self._panel.numbers:
             problems.append(
                 f"{name}: the screen at {self.source} has the number of an earlier screen."
             )
+        self._panel.numbers.append(self.number)
         box = Box(
             "screen",
             tuple(block.children),
@@ -1515,13 +1527,13 @@ class _Screen(_Block):
                 )
             except LayoutError as layout_error:
                 problems += layout_error.problems
-        if problems:
-            raise LayoutError(problems)
-        try:
-            made = self.finish(self.number, self.title, placed, size)
-        except LayoutError as found:
-            raise LayoutError([f"{name}: {problem}" for problem in found.problems]) from None
-        self._panel.screens.append(made)
+        if not problems:
+            try:
+                self._panel.screens.append(self.finish(self.number, self.title, placed, size))
+            except LayoutError as found:
+                problems = [f"{name}: {problem}" for problem in found.problems]
+        # The panel reports the problems of all its screens when it closes.
+        self._panel.problems += problems
 
 
 class _Container(_Block):
@@ -1669,11 +1681,9 @@ def screen(
 
     The objects of the block are placed below the first *top* rows of the panel. *reserved*
     and *problems* are names that no object may have and faults to report with the screen.
-    When the block closes without a problem, the panel gets what *finish* returns. *depth* is
-    as for `place`.
-
-    Raises:
-        LayoutError: when the block closes, if the screen has a problem.
+    When the block closes without a problem, the panel gets what *finish* returns. If the screen has
+    a problem, the panel raises `LayoutError` when its own block closes, with the problems of all
+    screens. *depth* is as for `place`.
     """
     source = _source(depth, "screen")
     return _Screen(number, title, gap, padding, source, top, reserved, problems, finish)

@@ -210,8 +210,8 @@ class IncDecValue(StyledObject):
         *NAME,
         *FRAME_TYPE,
         *rows(
-            ("read_tag", 0x306A, TagRef(NUMERIC)),
-            ("write_tag", 0x306B, TagRef(NUMERIC)),
+            ("read_tag", 0x306A, TagRef(NUMERIC, needed=False)),
+            ("write_tag", 0x306B, TagRef(NUMERIC, needed=True)),
             ("object_style", 0x2674, choice(StepperStyle)),
             ("data_type", 0x267D, choice(NumberFormat)),
             ("operation", 0x267E, choice(StepOperation)),

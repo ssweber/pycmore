@@ -42,7 +42,7 @@ __all__ = ["DynamicText", "TextEntry", "text_display", "text_entry"]
 STRING = TagTypes(
     frozenset({TagDataType.ASCII_STRING}), f"Pass a tag of the type {TagDataType.ASCII_STRING}."
 )
-_STRING_TAG = rows(("tag", 0x3075, TagRef(STRING)), ("byte_swap", 0x16AC, FLAG))
+_STRING_TAG = rows(("tag", 0x3075, TagRef(STRING, needed=True)), ("byte_swap", 0x16AC, FLAG))
 _ALIGNMENT = rows(("alignment", 0x228F, choice(Alignment)))
 _SIZE = (360, 96)
 _LENGTH = Int(1, 0x7FFF)
@@ -88,10 +88,7 @@ class _String(StyledObject):
         return Face(lines, self.value, self.alignment, empty=WHITE)
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
-        if self.tag is None:
-            yield f"tag is None. Pass the name of a tag of the type {TagDataType.ASCII_STRING}."
-            return
-        tag = project.tags.get(self.tag)
+        tag = project.tags.get(self.tag or "")
         if tag is None or tag.data_type != TagDataType.ASCII_STRING:
             return
         longest = tag.data_count if self.longest_text is None else self.longest_text

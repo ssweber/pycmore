@@ -46,7 +46,7 @@ FIELDS = [
     ("on_texts", ("Hand on", "Auto on"), "Text Setting/On Text"),
     ("off_texts", ("Hand", "Auto"), "Text Setting/Off Text"),
     ("press_delay", True, "Option/Press Delay"),
-    ("press_delay_time", 4, "Option/Press Delay/Value"),
+    ("press_delay_seconds", 2.5, "Option/Press Delay/Value"),
     ("sound", 1, "Option/Sound/Sound Type"),
     ("password", True, "Password"),
 ]
@@ -275,8 +275,8 @@ BITS: dict[str, Any] = {"tag_option": TagOption.DISCRETE_TAGS}
             "password is True. It has no effect, because press_delay is on",
         ),
         (
-            {"tags": ("A", "B"), "button_count": 2, "press_delay_time": 3} | BITS,
-            "press_delay_time is 3. It has no effect, because press_delay is not on.",
+            {"tags": ("A", "B"), "button_count": 2, "press_delay_seconds": 3} | BITS,
+            "press_delay_seconds is 3. It has no effect, because press_delay is not on.",
         ),
         ({"button_count": 2} | WORD, "tags has 0 entries."),
         # C-more uses WORD_TAG for a list without a tag_option.

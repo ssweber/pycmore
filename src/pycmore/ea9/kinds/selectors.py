@@ -14,7 +14,6 @@ from .._object import Caption, Label, ProjectContents, StyledObject, ValueStyle,
 from .._rect import Rect
 from .._schema import (
     COLOR,
-    DELAY_TIMES,
     DELAYED_PASSWORD,
     DISCRETE,
     EFFECT,
@@ -30,11 +29,11 @@ from .._schema import (
     VISIBILITY,
     WHOLE_NUMBERS,
     Alignment,
-    Choice,
     Each,
     Int,
     LanguageText,
     Prop,
+    Seconds,
     SoundType,
     TagRef,
     TagTypes,
@@ -132,7 +131,8 @@ class RadioButton(StyledObject):
         *rows(
             ("tag_option", 0x2676, choice(TagOption)),
             ("button_count", 0x2675, Int(2, _MOST_BITS)),
-            ("tags", 0xB08D, Each(TagRef(_EITHER), _MOST_BITS)),
+            # `problems` compares the number of tags with that of the buttons.
+            ("tags", 0xB08D, Each(TagRef(_EITHER, needed=False), _MOST_BITS)),
             ("object_style", 0x2674, choice(SelectorStyle)),
             ("back_color", 0x30C9, COLOR),
             ("back_effect", 0x3686, EFFECT),
@@ -144,7 +144,7 @@ class RadioButton(StyledObject):
         *LABEL,
         *rows(
             ("press_delay", 0x13B9, FLAG),
-            ("press_delay_time", 0x23BA, Choice(DELAY_TIMES)),
+            ("press_delay_seconds", 0x23BA, Seconds()),
             ("sound", 0x23BD, choice(SoundType)),
         ),
         *VISIBILITY,
@@ -159,7 +159,16 @@ class RadioButton(StyledObject):
     )
     # What a press does, and SOUNDNAME, PASSWORDMASTER and PASSWORDGROUP.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(
-        {"tag_option", "tags", "press_delay", "press_delay_time", "sound", 0x63BE, 0x141C, 0x241D}
+        {
+            "tag_option",
+            "tags",
+            "press_delay",
+            "press_delay_seconds",
+            "sound",
+            0x63BE,
+            0x141C,
+            0x241D,
+        }
     )
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"RADIO BUTTON", "On", "Off"})
 
@@ -176,7 +185,7 @@ class RadioButton(StyledObject):
     off: Caption = field(default_factory=Caption)
     label: Label = field(default_factory=Label)
     press_delay: bool = False
-    press_delay_time: int | None = None
+    press_delay_seconds: float | None = None
     sound: SoundType | None = None
     password: bool = False
 
@@ -204,9 +213,9 @@ class RadioButton(StyledObject):
             yield (
                 f"sound is SOUND_LIBRARY. {LIBRARY_SOUND} Pass SoundType.BEEP, or leave sound out."
             )
-        if self.press_delay_time is not None and not self.press_delay:
+        if self.press_delay_seconds is not None and not self.press_delay:
             yield (
-                f"press_delay_time is {self.press_delay_time}. It has no effect, because "
+                f"press_delay_seconds is {self.press_delay_seconds}. It has no effect, because "
                 "press_delay is not on. Set press_delay to True."
             )
         count, tags = self.button_count, self.tags or ()

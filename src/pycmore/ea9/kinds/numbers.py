@@ -9,9 +9,10 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeGuard, Unpack
 
 from ...tags import Tag, TagDataType
 from .._calls import Call, Common, adds
-from .._draw import DEFAULT_FONT, WHITE, Face, Lines
+from .._draw import DEFAULT_FONT, WHITE, Face, Lines, between_sides, box_inside
 from .._object import Label, ProjectContents, StyledObject, ValueStyle, colored
 from .._records import ObjectRecord
+from .._rect import Rect
 from .._schema import (
     COLOR,
     COMPARED,
@@ -36,6 +37,7 @@ from .._schema import (
     ObjectStyle,
     Prop,
     TagRef,
+    TagTypes,
     Text,
     choice,
     group,
@@ -94,7 +96,12 @@ class Focus:
 
 @dataclass(frozen=True)
 class Notification:
-    """Sets a tag when the operator enters a number, and waits for a handshake tag."""
+    """Sets a tag when the operator enters a number, and waits for a handshake tag.
+
+    While `enabled` is True, the object needs both tags. The help of the EA9 editor says that C-more
+    waits for the handshake tag up to `timeout`, in milliseconds, and then shows an error. No test on a
+    panel has shown what C-more does without the tag.
+    """
 
     enabled: bool = False
     tag: str | None = None
@@ -110,6 +117,11 @@ FOCUS_NEEDS_STYLE_2 = (
 """Why the settings of `Focus` have no effect on an entry with a keypad."""
 NO_KEYPAD = "object_style is STYLE_2, and a press then opens no keypad. Leave it out."
 """Why `keypad` has no effect on an entry for an input device."""
+
+_HANDSHAKE = TagTypes(
+    DISCRETE.types,
+    "Pass a Discrete tag, because C-more waits for it after each entry and then shows a timeout error.",
+)
 
 VALUE = group(
     "value",
@@ -130,7 +142,7 @@ DIGITS = rows(
 )
 DECIMAL_POINT_TAG = rows(
     ("use_decimal_point_tag", 0x1682, FLAG),
-    ("decimal_point_tag", 0x306D, TagRef(DECIMAL_POINT)),
+    ("decimal_point_tag", 0x306D, TagRef(DECIMAL_POINT, "use_decimal_point_tag")),
 )
 RANGE = group(
     "range",
@@ -149,15 +161,15 @@ SCALING = group(
 FOCUS = group(
     "focus",
     ("enabled", 0x13F1, FLAG),
-    ("tag", 0x3092, TagRef(COMPARED)),
+    ("tag", 0x3092, TagRef(COMPARED, "focus.enabled")),
     ("condition", 0x23F2, choice(Condition)),
     ("value", 0x53F3, NUMBER),
 )
 NOTIFICATION = group(
     "notification",
     ("enabled", 0x1515, FLAG),
-    ("tag", 0x3083, TagRef(DISCRETE)),
-    ("handshake_tag", 0x3084, TagRef(DISCRETE)),
+    ("tag", 0x3083, TagRef(DISCRETE, "notification.enabled")),
+    ("handshake_tag", 0x3084, TagRef(_HANDSHAKE, "notification.enabled")),
     ("timeout", 0x4516, Int(0, 0xFFFF)),
 )
 _TOTAL, _FRACTION = 0x2684, 0x2685  # The IDs of `total_digits` and `fractional_digits`.
@@ -240,6 +252,30 @@ class _Number(StyledObject):
     def shown_tag(self) -> str | None:
         """Return the tag whose number the object shows."""
         return self.tag
+
+    def _edges(self, *, sides: bool) -> int:
+        """Return the height of the label and the frame around it, and with *sides* of the inner frame."""
+        # In a large rectangle, because a box that has no room has the size 0.
+        large = Rect(0, 0, 1000, 1000)
+        box = box_inside(large, self.shown_frame(), self.shown_label())
+        return large.height - (between_sides(box, self.shown_frame()) if sides else box).height
+
+    def _line_height(self) -> int:
+        return Lines(("0",), self.value.font or DEFAULT_FONT).line_height
+
+    def standard_height(self, height: int) -> int:
+        return max(height, self._edges(sides=True) + self._line_height())
+
+    def size_problem(self, rect: Rect, *, touch: int) -> str | None:
+        # The preview marks a number that is higher than this room.
+        edges, needed = self._edges(sides=False), self._line_height()
+        if rect.height >= edges + needed:
+            return None
+        return (
+            f"Its label and its frame leave {max(0, rect.height - edges)} pixels of height for the "
+            f"number, which needs {needed}. Make it at least {edges + needed} pixels high, or make the "
+            "label shorter."
+        )
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         # A dataclass holds no more fractional than total digits. So the fraction needs its own
@@ -327,7 +363,10 @@ class NumericEntry(_Number):
         *rows(("keypad", 0x36C9, Int(0, 0xFFFF))),
         *VALUE,
         *DIGITS,
-        *rows(("use_display_tag", 0x1681, FLAG), ("display_tag", 0x306C, TagRef(NUMERIC))),
+        *rows(
+            ("use_display_tag", 0x1681, FLAG),
+            ("display_tag", 0x306C, TagRef(NUMERIC, "use_display_tag")),
+        ),
         *DECIMAL_POINT_TAG,
         *LABEL,
         *RANGE,

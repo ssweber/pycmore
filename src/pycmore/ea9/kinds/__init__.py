@@ -10,7 +10,9 @@ To add a type:
    and methods. Override them only if the type needs them:
 
    - `tag_types` says which tags a field accepts, if that depends on another setting.
+   - `is_on` says when a setting that needs a tag is on, if the setting is not a flag.
    - `problems` checks what the type needs from the project, such as the screens.
+   - `standard_height` adds room to the standard size, if a part has no room under a high label.
    - `draw` replaces the preview of a control, for a shape or a picture.
    - `pressed_box` returns what an operator can press, if that is less than the part inside the label
      and the frame.
@@ -43,6 +45,10 @@ for each button or state, and `One` a single value that the file holds as an arr
 flag that can be on when the file does not have it. A number from a list of the project, such as a
 picture, needs a `Ref` and a table of numbers in `Maps`. If a setting depends on the project, such as
 on the type of a tag, set it in `fitted`.
+
+`TagRef.needed` says when an object needs the tag: always, never, or while an option is on. The type
+needs no other check for that. A choice from a list of C-more has the rule `choice` with an enum, and
+a time has the rule `Seconds`.
 
 `write_micro` refuses the type until `TYPES` in `pycmore.ea9._micro` has a row for it. The docstring of
 that module says when a row is not enough.

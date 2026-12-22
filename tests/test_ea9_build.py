@@ -53,6 +53,7 @@ from pycmore.ea9.objects import (
     Screen,
     StaticText,
 )
+from pycmore.ea9.svg import to_svg
 
 HERE = __file__
 
@@ -552,17 +553,33 @@ def test_a_label_with_more_lines_does_not_change_these_standard_sizes(theme: Any
         with row():
             lamp(label, tag="T")
             button("B", tag="T", settings=shown)
-        with row():
-            numeric_entry(label, tag="T")
-            numeric_display(label, tag="T")
 
     objects = added(fill, theme=theme)
-    assert [(o.rect.width, o.rect.height) for o in objects] == [
-        (160, 80),
-        (160, 80),
-        (200, 96),
-        (200, 96),
-    ]
+    assert [(o.rect.width, o.rect.height) for o in objects] == [(160, 80), (160, 80)]
+
+
+@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS])
+@pytest.mark.parametrize("add", [numeric_entry, numeric_display])
+def test_a_number_has_room_under_a_label_of_any_height(theme: Any, add: Any):
+    labels = ["\n".join(["Pump"] * lines) for lines in range(1, 6)]
+    objects = [added(lambda label=label: add(label, tag="T"), theme=theme)[0] for label in labels]
+
+    # A label of one line does not change the standard height, and a higher one adds what it needs.
+    assert objects[0].rect.height == 96
+    assert objects[-1].rect.height > 96
+    for obj in objects:
+        # The preview puts a red dashed rectangle around a text that has no room.
+        assert 'stroke="#ff0000"' not in to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+
+
+@pytest.mark.parametrize("add", [numeric_entry, numeric_display])
+def test_a_number_with_no_room_is_refused(add: Any):
+    (found,) = problems_of(lambda: add("Pump\nmotor\nspeed", tag="T", height=60))
+    assert "pixels of height for the number, which needs" in found
+    least = int(re.search(r"at least (\d+) pixels high", found)[1])  # ty: ignore[not-subscriptable]
+    one_screen(lambda: add("Pump\nmotor\nspeed", tag="T", height=least))
+    with pytest.raises(LayoutError):
+        one_screen(lambda: add("Pump\nmotor\nspeed", tag="T", height=least - 1))
 
 
 def test_without_a_title_bar_the_screen_starts_at_the_top():
@@ -679,7 +696,7 @@ any_text: Any = text
     [
         (
             lambda: any_button("Run", tag=5),
-            'button "Run": tag is 5. Pass the name of a tag, or an object with a name.',
+            'button "Run": tag is 5. Pass a Tag, or the name of a tag.',
         ),
         (
             lambda: any_button("Run", tag=""),
@@ -691,7 +708,7 @@ any_text: Any = text
         ),
         (
             lambda: any_button("Run", tag="T", action=None),
-            'button "Run" (T): action is None. Pass a ButtonAction.',
+            'button "Run" (T): action is None. Pass a member of ButtonAction: TOGGLE, ',
         ),
         (lambda: any_lamp("L", tag="T", on=None), 'lamp "L" (T): on is None. Pass a string.'),
         (lambda: any_lamp(None, tag="T"), "lamp (T): label is None. Pass a string."),

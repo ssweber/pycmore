@@ -42,6 +42,7 @@ __all__ = [
     "Circle",
     "Line",
     "LineEnds",
+    "LineStart",
     "LineStyle",
     "Rectangle",
     "RectangleStyle",
@@ -86,6 +87,15 @@ class LineEnds(IntEnum):
     BOTH = 3
 
 
+class LineStart(IntEnum):
+    """The corner of its rectangle where a line starts. It ends in the opposite corner."""
+
+    TOP_LEFT = 0
+    TOP_RIGHT = 1
+    BOTTOM_LEFT = 2
+    BOTTOM_RIGHT = 3
+
+
 @dataclass(frozen=True)
 class _OnOffNumber(OnOff):
     """An `OnOff` that the file holds as the number 1 or 0."""
@@ -124,7 +134,7 @@ _LINE = rows(
 _ANGLE = rows(("angle", 0x36B9, Angle(-360, 360)))
 _FILL = rows(
     ("fill", 0x36BA, _OnOffNumber()),
-    ("tag", 0x3076, TagRef(DISCRETE)),
+    ("tag", 0x3076, TagRef(DISCRETE, needed=False)),
     ("on_color", 0x30D7, COLOR),
     ("off_color", 0x30D8, COLOR),
 )
@@ -318,11 +328,10 @@ class Line(_Shape):
     """A line from one corner of its rectangle to the opposite one.
 
     A rectangle that is 1 pixel high holds a horizontal line, and one that is 1 pixel wide a
-    vertical line. `turn` is the corner where the line starts: 0 top left, 1 top right, 2 bottom
-    left and 3 bottom right. `fixed` is a flag of the editor. A line that has it cannot have an
-    `angle`. If `tag` is set, the line has `on_color` while the bit is on, and `off_color` while it
-    is off. Otherwise it has `line_color`. If an advanced line has no tag, `write_ea9` writes
-    `on_color` in place of its `off_color`, and a `fill` of False.
+    vertical line. `turn` is the corner where the line starts. `fixed` is a flag of the editor. A
+    line that has it cannot have an `angle`. If `tag` is set, the line has `on_color` while the bit
+    is on, and `off_color` while it is off. Otherwise it has `line_color`. If an advanced line has
+    no tag, `write_ea9` writes `on_color` in place of its `off_color`, and a `fill` of False.
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -334,14 +343,14 @@ class Line(_Shape):
         *_FILL,
         *VISIBILITY,
         *END,
-        *rows(("turn", 0x2452, Int(0, 3))),
+        *rows(("turn", 0x2452, choice(LineStart))),
     )
     DRAWN: ClassVar[frozenset[str]] = _Shape.DRAWN | {"turn"}
 
     _: KW_ONLY
     ends: LineEnds | None = None
     fixed: bool = False
-    turn: int | None = None
+    turn: LineStart | None = None
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         colors = theme.colors(role)
@@ -371,7 +380,7 @@ class Line(_Shape):
             color = self._fill_color(state)
         x, right = rect.x + 0.5, rect.right - 0.5
         y, bottom = rect.y + 0.5, rect.bottom - 0.5
-        if self.turn in (1, 2):
+        if self.turn in (LineStart.TOP_RIGHT, LineStart.BOTTOM_LEFT):
             y, bottom = bottom, y
         canvas.out.append(
             f'<line x1="{decimal(x)}" y1="{decimal(y)}" x2="{decimal(right)}" '
