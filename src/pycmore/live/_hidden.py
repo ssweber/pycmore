@@ -524,35 +524,45 @@ def hidden_session(
     temp: Path | None = None
     pid: int | None = None
     error: BaseException | None = None
+
+    def end() -> None:
+        desktop.shutdown()
+        # Not reached if shutdown raised, because EA-PGM may still use the folder then.
+        if temp is not None:
+            _remove_temp_folder(temp)
+
     try:
-        running = _find_other_ea_pgms(desktop)
-        if running and desktop.refuses_other_ea_pgm:
-            raise CmoreRunningError(
-                f"EA-PGM already runs on this machine (pid {', '.join(map(str, running))}). "
-                "pycmore did not start it and leaves it alone. This run can start only while no "
-                "other EA-PGM runs. Run it again after the user of that C-more has finished there."
-            )
-        # resolve() also turns a short 8.3 path into the long one.
-        temp = Path(tempfile.mkdtemp(prefix=_TEMP_PREFIX)).resolve()
-        pid = desktop.launch(exe or editor.exe, temp, editor)
-        _wait_isolated(desktop, pid, temp, editor)
-        yield desktop, pid
-    except BaseException as exc:
-        error = exc
-        raise
-    finally:
-        # The user may have opened C-more during the session.
-        with suppress(Exception):
-            _find_other_ea_pgms(desktop, pid)
         try:
-            desktop.shutdown()
-            # Not reached if shutdown raised, because EA-PGM may still use the folder then.
-            if temp is not None:
-                _remove_temp_folder(temp)
-        except Exception as exc:
-            if error is None:
-                raise
-            error.add_note(f"The session's cleanup failed too. {type(exc).__name__}: {exc}")
+            running = _find_other_ea_pgms(desktop)
+            if running and desktop.refuses_other_ea_pgm:
+                raise CmoreRunningError(
+                    f"EA-PGM already runs on this machine (pid {', '.join(map(str, running))}). "
+                    "pycmore did not start it and leaves it alone. This run can start only while "
+                    "no other EA-PGM runs. Run it again after the user of that C-more has finished "
+                    "there."
+                )
+            # resolve() also turns a short 8.3 path into the long one.
+            temp = Path(tempfile.mkdtemp(prefix=_TEMP_PREFIX)).resolve()
+            pid = desktop.launch(exe or editor.exe, temp, editor)
+            _wait_isolated(desktop, pid, temp, editor)
+            yield desktop, pid
+        except BaseException as exc:
+            error = exc
+            raise
+        finally:
+            # The user may have opened C-more during the session.
+            with suppress(Exception):
+                _find_other_ea_pgms(desktop, pid)
+            try:
+                end()
+            except Exception as exc:
+                if error is None:
+                    raise
+                error.add_note(f"The session's cleanup failed too. {type(exc).__name__}: {exc}")
+    finally:
+        # Ctrl+C can come before the call above has ended EA-PGM.
+        if pid is not None and desktop.alive(pid):
+            end()
 
 
 def _survivors_message(processes: Mapping[int, str]) -> str:

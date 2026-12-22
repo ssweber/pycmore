@@ -160,6 +160,24 @@ def test_a_session_yields_the_desktop_of_its_factory_and_deletes_its_temp_folder
     assert not folder.exists()
 
 
+def test_ctrl_c_at_the_start_of_the_cleanup_still_ends_ea_pgm() -> None:
+    class Interrupted(FakeHidden):
+        searches = 0
+
+        def cmore_processes(self) -> list[int]:
+            self.searches += 1
+            if self.searches == 2:  # The first search is at the start of the session.
+                raise KeyboardInterrupt
+            return []
+
+    fake = Interrupted()
+    with pytest.raises(KeyboardInterrupt):
+        with _hidden.hidden_session(lambda: fake):
+            assert fake.shutdowns == 0
+    assert fake.shutdowns == 1
+    assert fake.temp_folder is not None and not fake.temp_folder.exists()
+
+
 # ---------------------------------------------------------------- imports
 
 
