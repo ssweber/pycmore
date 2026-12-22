@@ -1,8 +1,7 @@
 """Draw a preview of a `Screen` as SVG.
 
 The preview is an approximation of what the editor draws. Use it to check the layout, the texts
-and the colors without C-more. Do not rely on it for the exact pixels, the exact font or the look
-of a setting that the preview ignores, such as `object_style` or blinking.
+and the colors without C-more. `to_svg` describes what the preview does not show.
 """
 
 from __future__ import annotations
@@ -10,13 +9,14 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from enum import Enum
 
 from ._fonts import Font
 from ._layout import PanelSize
 from ._palette import PALETTE
 from ._records import ObjectRecord
 from ._rect import Rect
-from ._schema import FRAMES, SCHEMA, Alignment, LabelAlignment, LabelPosition
+from ._schema import SCHEMA, Alignment, LabelAlignment, LabelPosition
 from .objects import (
     Caption,
     IndicatorLight,
@@ -34,6 +34,79 @@ __all__ = ["to_svg"]
 
 _Object = PushButton | IndicatorLight | NumericEntry | StaticText
 
+
+class _Shows(Enum):
+    """What the preview does with a setting."""
+
+    DRAWN = 1
+    NOT_DRAWN = 2  # The setting changes the look. The preview marks an object that uses it.
+    NO_LOOK = 3  # The setting does not change the look.
+
+
+# The groups of fields that hold a text, its colors and its font.
+_STYLES = ("on", "off", "content", "value", "label")
+_DRAWN_FIELDS = {"name", "frame", "label.shown", "label.position"}
+_DRAWN_FIELDS |= {"total_digits", "fractional_digits", "comma_separator", "prefix", "suffix"}
+_DRAWN_FIELDS |= {
+    f"{group}.{name}"
+    for group in _STYLES
+    for name in ("text", "text_color", "back_color", "font", "alignment")
+}
+_NOT_DRAWN_FIELDS = {"object_style", "use_decimal_point_tag", "visibility.enabled"}
+_NOT_DRAWN_FIELDS |= {
+    f"{group}.{name}" for group in _STYLES for name in ("back_effect", "text_blink", "back_blink")
+}
+
+_TRANSPARENT = 0x16A9
+_ALL = ("PushButton", "IndicatorLight", "NumericEntry", "StaticText")
+_TEXT_ONLY = ("StaticText",)
+_NUMBER_ONLY = ("NumericEntry",)
+_PRESSED = ("PushButton", "NumericEntry")
+
+# The settings that have no field in a dataclass: the ID, the editor's name and the types.
+_NO_FIELD: tuple[tuple[int, str, _Shows, tuple[str, ...]], ...] = (
+    (_TRANSPARENT, "TRANSPARENT", _Shows.DRAWN, _TEXT_ONLY),
+    (0x11FF, "HIDE", _Shows.NOT_DRAWN, _ALL),
+    (0x11F9, "DISPLAYFRAME", _Shows.NOT_DRAWN, _ALL),
+    (0x17E3, "SCROLL", _Shows.NOT_DRAWN, _TEXT_ONLY),
+    (0x17E4, "HORIZONTAL", _Shows.NOT_DRAWN, _TEXT_ONLY),
+    (0x1742, "AUTO_DECIMAL", _Shows.NOT_DRAWN, _NUMBER_ONLY),
+    (0x37E5, "UPDATEINTERVAL", _Shows.NO_LOOK, _TEXT_ONLY),
+    (0x37E6, "UPDATETIME", _Shows.NO_LOOK, _TEXT_ONLY),
+    (0x267D, "DATATYPE", _Shows.NO_LOOK, _NUMBER_ONLY),
+    (0x3786, "TABINDEX", _Shows.NO_LOOK, _NUMBER_ONLY),
+    (0x2787, "KEYPADPOSITION", _Shows.NO_LOOK, _NUMBER_ONLY),
+    (0x307C, "SOUNDTAGID", _Shows.NO_LOOK, _NUMBER_ONLY),
+    (0x13B9, "ONDELAY", _Shows.NO_LOOK, _NUMBER_ONLY),
+    (0x23BA, "ONDELAYTIME", _Shows.NO_LOOK, _NUMBER_ONLY),
+    (0x13BB, "OFFDELAY", _Shows.NO_LOOK, _NUMBER_ONLY),
+    (0x23BC, "OFFDELAYTIME", _Shows.NO_LOOK, _NUMBER_ONLY),
+    (0x23BD, "SOUNDLIBRARY", _Shows.NO_LOOK, _NUMBER_ONLY),
+    (0x63BE, "SOUNDNAME", _Shows.NO_LOOK, ("PushButton",)),
+    (0x307B, "INTERLOCKTAGID", _Shows.NO_LOOK, _PRESSED),
+    (0x13ED, "INTERLOCK", _Shows.NO_LOOK, _PRESSED),
+    (0x23EF, "INTERLOCKCONDITION", _Shows.NO_LOOK, _PRESSED),
+    (0x53F0, "INTERLOCKVALUE", _Shows.NO_LOOK, _PRESSED),
+    (0x141C, "PASSWORDMASTER", _Shows.NO_LOOK, _PRESSED),
+    (0x241D, "PASSWORDGROUP", _Shows.NO_LOOK, _PRESSED),
+)
+
+
+def _shows(path: str) -> _Shows:
+    if path in _DRAWN_FIELDS:
+        return _Shows.DRAWN
+    return _Shows.NOT_DRAWN if path in _NOT_DRAWN_FIELDS else _Shows.NO_LOOK
+
+
+# For each type, the name of each setting by its ID and what the preview does with it.
+_SETTINGS: dict[str, dict[int, tuple[str, _Shows]]] = {
+    kind: {
+        **{key: (name, shows) for key, name, shows, kinds in _NO_FIELD if kind in kinds},
+        **{prop.id: (prop.path, _shows(prop.path)) for prop in SCHEMA[kind]},
+    }
+    for kind in _ALL
+}
+
 _FRAME_NONE, _FRAME_SIMPLE, _FRAME_3D = 0, 16, 25
 
 # The preview uses these for a color or a font that is None. The editor's defaults are not known.
@@ -45,8 +118,10 @@ _FONT = Font("Arial", 12)
 _LINE = 1.15  # The height of a line of text, as a part of its font size in pixels.
 _PAD = 3  # The pixels between a text and the side of its box that it is aligned with.
 _STRIP = 16  # The smallest height of a label strip.
+_MARK = "#ff00ff"  # The color of the marks for what the preview does not draw.
+_NAME_FONT = Font("Arial", 9)  # The font of a type and name on a mark.
 
-# The advance widths of Arial for the characters 32 to 126, in thousandths of the font size.
+# These are the widths of the Arial characters 32 to 126, in thousandths of the font size.
 _REGULAR_WIDTHS = tuple(
     map(
         int,
@@ -70,7 +145,7 @@ _BOLD_WIDTHS = tuple(
     )
 )
 
-# The characters that XML 1.0 does not allow, or discourages.
+# XML 1.0 does not allow these characters, or advises against them.
 _NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\ufffe\uffff]")
 _NEW_LINE = re.compile("\r\n|\r|\n")
 
@@ -102,10 +177,10 @@ class _Box:
         return self.y + self.height
 
     def inset(self, left: int, top: int, right: int, bottom: int) -> _Box:
-        """Return the box with each side moved inward. The size is never below zero."""
+        """Return the box with each side moved inward. It stays inside this box."""
         return _Box(
-            self.x + left,
-            self.y + top,
+            min(self.x + left, self.right),
+            min(self.y + top, self.bottom),
             max(0, self.width - left - right),
             max(0, self.height - top - bottom),
         )
@@ -142,7 +217,8 @@ def _stroke(box: _Box, color: str, extra: str = "") -> str:
     )
 
 
-# A bevel is a list of bands from its outer edge inward. A band is a width and a `_shade` factor.
+# A side of a bevel is made of bands, listed from the outer edge inward. Each band is a width in
+# pixels and a factor for `_shade`.
 _Bands = tuple[tuple[int, float], ...]
 _RAISED_TOP: _Bands = ((1, -0.5), (4, 2 / 3), (1, 1 / 3), (1, 0.2), (1, 0.1))
 _RAISED_SIDE: _Bands = ((2, -0.5), (3, -0.2), (1, -0.125), (2, -0.05))
@@ -176,12 +252,11 @@ def _bevel(box: _Box, color: int, top: _Bands, side: _Bands, bottom: _Bands) -> 
     return result
 
 
-def _simple_face(box: _Box, color: int, *, top: bool = True) -> list[str]:
+def _simple_face(box: _Box, color: int) -> list[str]:
     """Return the face of the Simple frame: a dark edge, and a shade along the bottom."""
     result = [_rect(box, _color(color))]
     edge = _shade(color, -0.5)
-    if top:
-        result.append(_rect(_Box(box.x, box.y, box.width, min(1, box.height)), edge))
+    result.append(_rect(_Box(box.x, box.y, box.width, min(1, box.height)), edge))
     result.append(_rect(_Box(box.x, box.y, min(1, box.width), box.height), edge))
     result.append(_rect(_Box(box.right - 1, box.y, min(1, box.width), box.height), edge))
     factors = (-0.05, -0.125, -0.2, -0.25, -1 / 3)
@@ -241,8 +316,8 @@ def _text(
 ) -> None:
     """Add *content* to *out*, placed in *box* as *alignment* says.
 
-    A line that is wider than the box is not cut. It also gets a red dashed rectangle in
-    *marks*, which is drawn on top of all objects.
+    A text that is too wide or too tall for the box is not cut. It also gets a red dashed
+    rectangle in *marks*, which is drawn on top of all objects.
     """
     column, row = alignment % 3, alignment // 3
     height = content.line_height * len(content.lines)
@@ -254,10 +329,12 @@ def _text(
     style = (' font-weight="bold"' if font.bold else "") + (
         ' font-style="italic"' if font.italic else ""
     )
+    widest = 0.0
     for index, line in enumerate(content.lines):
         if not line.strip():
             continue
         width, exact = content.width(line)
+        widest = max(widest, width)
         baseline = top + index * content.line_height + content.line_height / 2
         baseline += 0.36 * content.size
         # Only for Arial: a viewer without it draws the line at the width of the estimate.
@@ -269,19 +346,17 @@ def _text(
             f"font-family=\"'{_clean(family)}', Arial, Helvetica, sans-serif\" "
             f'font-size="{content.size}"{style} fill="{_color(color)}"{length}>{_clean(line)}</text>'
         )
-        if width > box.width:
-            left = x - width * column / 2
-            marks.append(
-                f'<rect x="{_n(left)}" y="{_n(baseline - 0.8 * content.size)}" '
-                f'width="{_n(width)}" height="{content.line_height}" fill="none" '
-                'stroke="#ff0000" stroke-dasharray="3 2"/>'
-            )
+    if widest and (widest + 2 * _PAD > box.width or height > box.height):
+        marks.append(
+            f'<rect x="{_n(x - widest * column / 2)}" y="{_n(top)}" width="{_n(widest)}" '
+            f'height="{height}" fill="none" stroke="#ff0000" stroke-dasharray="3 2"/>'
+        )
 
 
 def _digits(entry: NumericEntry) -> str:
     """Return the number that the editor shows for *entry*, such as 12.34 for 4 and 2 digits."""
-    total = 4 if entry.total_digits is None else entry.total_digits
     part = entry.fractional_digits or 0
+    total = max(4, part) if entry.total_digits is None else entry.total_digits
     digits = "".join(str((index + 1) % 10) for index in range(total))
     whole, fraction = digits[: total - part], digits[total - part :]
     if entry.comma_separator:
@@ -293,7 +368,7 @@ def _digits(entry: NumericEntry) -> str:
 
 
 def _frame_of(obj: _Object) -> int | None:
-    """Return the frame of *obj*, also if it is a number that the `frame` field cannot hold."""
+    """Return the frame number of *obj* from its field or its `extra`, or None."""
     if obj.frame is not None:
         return obj.frame
     ids = {prop.path: prop.id for prop in SCHEMA[type(obj).__name__]}
@@ -303,45 +378,98 @@ def _frame_of(obj: _Object) -> int | None:
     return None
 
 
-def _cannot_draw(obj: _Object, state: str) -> bool:
-    """Return True if *obj* has a fill effect or a frame type that the preview cannot draw."""
-    frame = _frame_of(obj)
-    if frame is not None and frame not in FRAMES:
-        return True
-    if isinstance(obj, StaticText):
-        groups = ["content"]
-    elif isinstance(obj, NumericEntry):
-        groups = ["value"]
-    else:
-        groups = [state]
-    if not isinstance(obj, StaticText) and obj.label.shown:
-        groups.append("label")
-    paths = {f"{group}.back_effect" for group in groups}
-    for prop in SCHEMA[type(obj).__name__]:
-        if prop.path not in paths:
+def _transparent(obj: _Object) -> bool:
+    return isinstance(obj, StaticText) and any(
+        item.id == _TRANSPARENT and item.value for item in obj.extra
+    )
+
+
+def _differences(obj: _Object, state: str) -> list[str]:
+    """Return the settings of *obj* that the picture of *state* does not show."""
+    kind = type(obj).__name__
+    # The groups of fields that this picture does not use.
+    unused = set()
+    if isinstance(obj, PushButton | IndicatorLight):
+        unused.add("on" if state == "off" else "off")
+    if not isinstance(obj, StaticText) and not obj.label.shown:
+        unused.add("label")
+
+    def used(path: str) -> bool:
+        return path == "label.shown" or path.partition(".")[0] not in unused
+
+    found = []
+    for prop in SCHEMA[kind]:
+        value = _get(obj, prop.path)
+        if not used(prop.path):
             continue
-        if _get(obj, prop.path):
-            return True
-        if any(item.id == prop.id and item.value != 0 for item in obj.extra):
-            return True
-    return False
+        if _shows(prop.path) is _Shows.NOT_DRAWN and value:
+            found.append(prop.path)
+        elif prop.path.endswith(".text") and isinstance(value, tuple):
+            found.append(f"{prop.path} differs between languages")
+    for item in obj.extra:
+        name, shows = _SETTINGS[kind].get(item.id, (f"property {item.id:#06x}", None))
+        if not used(name):
+            continue
+        if shows is None or (shows is _Shows.NOT_DRAWN and item.value):
+            found.append(name)
+        elif shows is _Shows.DRAWN and item.id != _TRANSPARENT:
+            found.append(f"{name} (not read)")
+    frame = _frame_of(obj)
+    drawn = (None, _FRAME_NONE, _FRAME_SIMPLE, _FRAME_3D)
+    # A text with no background gets a thin border in place of its frame.
+    if frame not in drawn or (_transparent(obj) and frame not in (None, _FRAME_NONE)):
+        found.append(f"frame type {frame}")
+    return list(dict.fromkeys(found))
 
 
-def _outline(box: _Box, what: str) -> list[str]:
+def _nothing_to_show(obj: _Object) -> bool:
+    """Return True if *obj* is a static text with no text, no background and no border."""
+    if not isinstance(obj, StaticText) or _frame_of(obj) != _FRAME_NONE:
+        return False
+    if any(line.strip() for line in _lines(obj.content.text, obj.content.font).lines):
+        return False
+    return obj.content.back_color is None or _transparent(obj)
+
+
+def _outline(box: _Box) -> str:
+    """Return a thin dashed outline of *box*, at least 8 pixels wide and tall."""
     box = _Box(box.x, box.y, max(box.width, 8), max(box.height, 8))
-    return [
-        _stroke(box, "#ff00ff", ' stroke-dasharray="4 2"'),
-        f'<text x="{box.x + _PAD}" y="{box.y + 12}" font-family="Arial, Helvetica, sans-serif" '
-        'font-size="11" fill="#ff00ff" stroke="#ffffff" stroke-width="3" '
-        f'paint-order="stroke">{_clean(what)}</text>',
-    ]
+    return _stroke(box, _MARK, ' stroke-dasharray="4 2"')
+
+
+def _name_mark(what: str, box: _Box, size: PanelSize) -> str:
+    """Return *what* as a text at the top left of *box*, moved inside the panel."""
+    width, _ = _Lines((what,), _NAME_FONT).width(what)
+    x = max(0, min(box.x + _PAD, size.width - width - _PAD))
+    y = max(11, min(box.y + 12, size.height - _PAD))
+    return (
+        f'<text x="{_n(x)}" y="{y}" font-family="Arial, Helvetica, sans-serif" '
+        f'font-size="11" fill="{_MARK}" stroke="#ffffff" stroke-width="3" '
+        f'paint-order="stroke">{_clean(what)}</text>'
+    )
+
+
+def _outside(box: _Box, size: PanelSize) -> bool:
+    return box.x >= size.width or box.y >= size.height or box.right <= 0 or box.bottom <= 0
+
+
+def _edge_mark(what: str, box: _Box, size: PanelSize) -> list[str]:
+    """Return a mark at the edge of the panel that is nearest to *box*, with *what*."""
+    x = max(0, min(box.x, size.width - 8))
+    y = max(0, min(box.y, size.height - 8))
+    mark = _Box(x, y, 8, 8)
+    return [_outline(mark), _name_mark(what, mark, size)]
 
 
 def _raw(record: ObjectRecord) -> tuple[_Box, str]:
     left, top, right, bottom = record.rect
     box = _Box(min(left, right), min(top, bottom), abs(right - left), abs(bottom - top))
     name = record.name
-    return box, record.type_name if name is None else f"{record.type_name} {name}"
+    what = record.type_name if name is None else f"{record.type_name} {name}"
+    if record.children is not None:
+        count = len(record.children)
+        what += f" with {count} {'child' if count == 1 else 'children'}"
+    return box, what
 
 
 def _control(out: list[str], marks: list[str], obj: _Object, state: str) -> None:
@@ -366,6 +494,8 @@ def _control(out: list[str], marks: list[str], obj: _Object, state: str) -> None
         back = style.back_color
     else:
         back = _BACK if style.back_color is None else style.back_color
+    if _transparent(obj):
+        back = None
 
     label: Label | None = None
     if not isinstance(obj, StaticText) and obj.label.shown:
@@ -406,9 +536,10 @@ def _control(out: list[str], marks: list[str], obj: _Object, state: str) -> None
             black = face.bottom + 1 if below else face.y - 2
             white = face.bottom if below else face.y - 1
             out.append(_rect(_Box(line_x, black, line_width, 1), "#000000"))
-            white_x = face.x if frame == _FRAME_SIMPLE else line_x
-            white_width = face.width if frame == _FRAME_SIMPLE else line_width
-            out.append(_rect(_Box(white_x, white, white_width, 1), "#ffffff"))
+            if frame == _FRAME_SIMPLE:
+                out.append(_rect(_Box(face.x, white, face.width, 1), "#ffffff"))
+            else:
+                out.append(_rect(_Box(line_x, white, line_width, 1), "#ffffff"))
 
     if frame == _FRAME_SIMPLE and back is not None:
         out += _simple_face(face, back)
@@ -440,11 +571,38 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
 
     The picture shows the layout, the texts and the colors. It is not what the editor or the
     panel draws pixel for pixel. *state* is ``off`` or ``on``, and it chooses the texts and the
-    colors of the buttons and the lamps. A numeric entry shows digits, such as 1234.
+    colors of the buttons and the lamps.
 
-    A `RawObject`, an object with a fill effect and an object with an unknown frame type are
-    dashed outlines with their type and name. A line of text that is wider than its box is not
-    cut, and a red dashed rectangle marks it.
+    An object gets a magenta dashed outline on top of all objects if the picture does not show
+    one of its settings. The `<title>` of the object names the settings:
+
+    - a fill effect, blinking or visibility
+    - a frame type other than 0 (no frame), 16 (Simple) and 25 (the 3D frame of `CLASSIC`)
+    - `ObjectStyle.STYLE_2`, or a decimal point that comes from a tag
+    - the other eight languages of a text. The picture shows the first.
+    - HIDE, DISPLAYFRAME, SCROLL, HORIZONTAL or AUTO_DECIMAL
+    - a value in `extra` that the field cannot hold, such as a font number that was not in
+      the font map
+
+    Other marks:
+
+    - A `RawObject` is an outline with its type and name. A group does not show its children.
+    - A static text with no text, no background and no frame is an outline.
+    - An object outside the panel is a small outline at the nearest edge, with its type and name.
+    - A text that is too wide or too tall for its box is not cut. A red dashed rectangle marks
+      it. The preview does not wrap a long text, and the editor probably wraps a static text.
+
+    These have no mark:
+
+    - A color, a font or a frame that is None is a guess: black text, a light gray button,
+      lamp and label, a white numeric entry, no background for a static text, Arial 12 and a
+      thin border. So is the white behind all objects. A screen of `pycmore.ea9.build` sets
+      these on each object.
+    - A numeric entry shows digits, such as 1234, and not the value of a tag. `justify` and
+      `use_display_tag` do not change them. A `total_digits` of None counts as 4, or as
+      `fractional_digits` if that is larger. A `total_digits` of 0 shows no digits. How the
+      editor writes more than four digits, the comma separator and a number with no digit
+      before the point is an assumption.
 
     Raises:
         TypeError: *screen* is not a `Screen`, or *size* is not a `PanelSize`.
@@ -468,16 +626,28 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     for obj in screen.objects:
         if isinstance(obj, RawObject):
             box, what = _raw(obj.record)
-            out += [f"<g><title>{_clean(what)}</title>", *_outline(box, what), "</g>"]
+            out.append(f"<g><title>{_clean(what)}</title></g>")
+            if _outside(box, size):
+                marks += _edge_mark(what, box, size)
+            else:
+                marks += [_outline(box), _name_mark(what, box, size)]
             continue
+        rect = obj.rect
+        box = _Box(rect.x, rect.y, rect.width, rect.height)
         what = f"{type(obj).__name__} {obj.name}"
-        out.append(f"<g><title>{_clean(what)}</title>")
-        if _cannot_draw(obj, state):
-            rect = obj.rect
-            out += _outline(_Box(rect.x, rect.y, rect.width, rect.height), what)
-        else:
-            _control(out, marks, obj, state)
+        notes = []
+        if differences := _differences(obj, state):
+            notes.append(f"Not shown: {', '.join(differences)}.")
+        if _nothing_to_show(obj):
+            notes.append("Nothing to show.")
+        title = f"{what}. {' '.join(notes)}" if notes else what
+        out.append(f"<g><title>{_clean(title)}</title>")
+        _control(out, marks, obj, state)
         out.append("</g>")
+        if _outside(box, size):
+            marks += _edge_mark(what, box, size)
+        elif notes:
+            marks.append(_outline(box))
     out += marks
     out.append("</svg>")
     return "\n".join(out) + "\n"
