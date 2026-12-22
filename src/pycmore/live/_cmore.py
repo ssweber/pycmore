@@ -119,6 +119,22 @@ def find_targets(system: System) -> tuple[list[Target], list[int]]:
     return targets, hidden
 
 
+def pids_with_project(system: System, name: str) -> list[int]:
+    """Return the pid of each C-more that shows a project with the file name *name*.
+
+    It reads the titles of the main windows on this desktop and sends no message. The title has
+    the file name and not the folder. Upper and lower case count as the same.
+    """
+    title = re.compile(
+        rf"{re.escape(MAIN_TITLE)}[^)]*\) - \[?{re.escape(name)}(?: - |\]|\Z)", re.IGNORECASE
+    )
+    return [
+        pid
+        for pid in system.ea_pgm_processes()
+        if any(cls.startswith("Afx:") and title.match(text) for cls, text in system.titles(pid))
+    ]
+
+
 def select_target(
     system: System,
     *,
