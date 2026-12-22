@@ -1,5 +1,9 @@
 """Define the desktop calls that the C-more runner makes, and their Win32 version.
 
+The code that starts EA-PGM on a hidden desktop is in ``pycmore.live._hidden``. This module
+extends its ``Desktop`` and ``Win32Desktop`` with what only the runner needs: more commands,
+combo boxes, lists, crash records, the C-more lock and the dumps.
+
 The runner drives EA-PGM only through ``Desktop``. EA-PGM is the program of C-more Programming
 Software. ``EDITORS`` lists the two versions that the runner accepts: C-more 9.03 for CM5
 projects, and C-more 6.80 for EA9 projects. Tests can then check the runner's rules against a

@@ -1,7 +1,26 @@
-"""Start EA-PGM on a hidden desktop and drive its windows.
+"""Start EA-PGM on a hidden desktop, drive its windows and end it.
 
-EA-PGM is the program of C-more Programming Software. The runner in ``devtools/`` builds on
-this module.
+EA-PGM is the program of C-more Programming Software. This module sends nothing to an EA-PGM
+that it did not start, and does not end it. ``_win32.py`` has the calls for the EA-PGM that the
+user has open.
+
+``Desktop`` defines the calls, so that tests can check its rules against a fake.
+``Win32Desktop`` is the Win32 version. It starts EA-PGM on a desktop of its own that no one
+sees, and never shows a window on the user's screen. ``Desktop`` checks these rules before
+``Win32Desktop`` sends anything:
+
+- ``Desktop.launch`` refuses an EA-PGM whose file version is not that of its ``Editor``.
+- ``Desktop.command`` sends a ``WM_COMMAND`` only if its id is in ``Desktop.allowed_commands``.
+- ``Desktop.press`` presses only a push button, split button, check box or radio button that
+  MSAA reports as available and visible.
+- ``Desktop.command``, ``Desktop.press`` and ``Desktop.set_text`` refuse a window of a process
+  that the desktop did not launch.
+
+``hidden_session`` launches EA-PGM in a temp folder of its own, and ends EA-PGM with its child
+processes when the ``with`` block ends.
+
+``devtools/cmore_desktop.py`` extends ``Desktop`` and ``Win32Desktop`` for the runner, which
+sends more commands.
 """
 
 from __future__ import annotations
@@ -26,13 +45,13 @@ from types import MappingProxyType
 from typing import Any, TypeVar
 
 EA_PGM = Path(r"C:\Program Files (x86)\AutomationDirect\C-more HMI Ver9.03\EA-PGM.exe")
-# EA-PGM.exe of C-more 9.03 has the file version 9.3.0.111. The runner accepts any build of 9.3.
+# EA-PGM.exe of C-more 9.03 has the file version 9.3.0.111. pycmore accepts any build of 9.3.
 SUPPORTED_VERSION = (9, 3)
 
 
 @dataclass(frozen=True)
 class Editor:
-    """A version of EA-PGM that the runner accepts."""
+    """A version of EA-PGM that a desktop can launch."""
 
     name: str
     exe: Path
@@ -195,7 +214,7 @@ class Pressed:
 
 
 class Desktop(ABC):
-    """What the runner may do on the desktop."""
+    """What pycmore may do on the hidden desktop."""
 
     #: The commands that ``command`` may send, by id, with their names. A subclass can replace
     #: the whole list. Nothing can add to this one.
@@ -206,11 +225,11 @@ class Desktop(ABC):
             SAVE_PROJECT_AS: "Save Project As",
         }
     )
-    #: Whether ``cmore_session`` refuses to start while another EA-PGM runs.
+    #: Whether ``hidden_session`` refuses to start while another EA-PGM runs.
     refuses_other_ea_pgm = False
     #: The folder that EA-PGM uses as its ``%TEMP%``, or None before ``launch``.
     temp_folder: Path | None = None
-    #: Whether ``cmore_session`` saw an EA-PGM that it did not launch, when the session started
+    #: Whether ``hidden_session`` saw an EA-PGM that it did not launch, when the session started
     #: or when it ended. It is None if the session could not look.
     other_ea_pgm: bool | None = None
 
@@ -246,7 +265,7 @@ class Desktop(ABC):
 
         ``Win32Desktop`` waits 30 seconds at most, whatever *timeout* is.
 
-        This is the only way the runner presses a control. Before it sends anything, it raises
+        This is the only way that pycmore presses a control. Before it sends anything, it raises
         PressRefusedError in these cases:
 
         - *hwnd* belongs to a process that this desktop did not launch.
@@ -270,7 +289,7 @@ class Desktop(ABC):
         if before.role not in PRESSABLE_ROLES:
             raise PressRefusedError(
                 f"Refused to press {hwnd:#x} ({before.name!r}): its MSAA role is {before.role}. "
-                "The runner presses only push buttons, split buttons, check boxes and radio "
+                "pycmore presses only push buttons, split buttons, check boxes and radio "
                 "buttons."
             )
         answered = self._send_click(hwnd, timeout)
@@ -412,7 +431,7 @@ def _wait_isolated(desktop: Desktop, pid: int, temp: Path, editor: Editor = CM5)
                 " Another EA-PGM runs, and this one may have changed its working folder. "
                 "Check the project that is open there."
             )
-        raise IsolationError(f"{why} The runner sent it no command and ended it.")
+        raise IsolationError(f"{why} pycmore sent it no command and ended it.")
 
 
 def _remove_read_only(remove: Callable[..., Any], path: str, _: object) -> None:
@@ -523,14 +542,14 @@ def hidden_session(
 
 
 def _survivors_message(processes: Mapping[int, str]) -> str:
-    """Return the error text for *processes*, the pid and program name of each process that the
-    runner started and could not end."""
+    """Return the error text for *processes*, the pid and program name of each process that
+    pycmore started and could not end."""
     listed = ", ".join(f"pid {pid} ({name})" for pid, name in sorted(processes.items()))
     return (
-        f"These processes that the runner started still ran after {_SHUTDOWN_TIMEOUT} s: {listed}. "
-        "The runner then closed their job, which should end them. If one of these pids still "
+        f"These processes that pycmore started still ran after {_SHUTDOWN_TIMEOUT} s: {listed}. "
+        "pycmore then closed their job, which should end them. If one of these pids still "
         "runs under the same name, end it in Task Manager by its pid. Do not end any other "
-        "EA-PGM.exe or msedgewebview2.exe. The runner did not start it, and it may hold a "
+        "EA-PGM.exe or msedgewebview2.exe. pycmore did not start it, and it may hold a "
         "project that is open."
     )
 
@@ -772,7 +791,7 @@ def _on_desktop_thread(method: Callable[..., Any]) -> Callable[..., Any]:
             self._end_processes()
             raise DesktopError(
                 f"EA-PGM did not answer {call.__name__} within {self._call_timeout} s. "
-                "The runner ended EA-PGM."
+                "pycmore ended EA-PGM."
             ) from None
 
     return call
@@ -1118,7 +1137,7 @@ class Win32Desktop(Desktop):
         if self._closed:
             api.kernel32.TerminateProcess(process.hProcess, 1)
             api.kernel32.CloseHandle(process.hThread)
-            raise DesktopError("The desktop shut down while EA-PGM started. The runner ended it.")
+            raise DesktopError("The desktop shut down while EA-PGM started. pycmore ended it.")
         api.kernel32.ResumeThread(process.hThread)
         api.kernel32.CloseHandle(process.hThread)
         return process.dwProcessId
