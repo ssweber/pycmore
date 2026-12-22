@@ -8,6 +8,7 @@ import itertools
 import random
 import re
 import threading
+from collections import Counter
 from dataclasses import dataclass
 
 import pytest
@@ -223,7 +224,8 @@ def test_a_spacer_fills_or_has_a_size():
             spacer(width=40)
             button(grow=1)
 
-    assert layout_of(build) == [(624, 16, 160, 80), (16, 266, 160, 80), (248, 266, 536, 198)]
+    # The first row is as high as its button. The second grows with its last button.
+    assert layout_of(build) == [(624, 16, 160, 80), (16, 148, 160, 80), (248, 148, 536, 316)]
 
 
 def test_padding_and_gap_of_the_panel_screen_and_container():
@@ -463,6 +465,22 @@ def test_an_object_on_top_inside_a_plain_container_covers_a_later_object():
     assert [o.text for o in hmi.screens[0].objects if isinstance(o, Thing)] == ["Picture", "Fault"]
 
 
+def test_a_later_container_on_top_covers_all_of_an_earlier_one():
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            with column(at=(0, 0, 300, 300), on_top=True):
+                lamp("popup 1 lamp", at=(0, 0, 100, 50), on_top=True)
+                lamp("popup 1 back", grow=1)
+            with column(at=(0, 0, 300, 300), on_top=True):
+                lamp("popup 2 back", grow=1)
+
+    assert [o.text for o in hmi.screens[0].objects if isinstance(o, Thing)] == [
+        "popup 1 back",
+        "popup 1 lamp",
+        "popup 2 back",
+    ]
+
+
 # Blocks that lose objects.
 
 
@@ -516,7 +534,9 @@ def test_a_screen_reports_a_block_that_did_not_end(build, fault):
 
     (problem,) = caught.value.problems
     assert problem.startswith(f"Screen 1: row() at {HERE}:")
-    assert problem.endswith(f"{fault}. A generator that has a with block must run to its end.")
+    assert problem.endswith(
+        f"{fault}. Open each block with a with statement, and run a generator that has a with block to its end."
+    )
     assert hmi.screens == ()
     assert _layout._STACK.get() == ()
 
@@ -601,6 +621,34 @@ def test_a_generator_that_runs_to_its_end_and_a_helper_with_a_block():
     assert texts == ["B0", "L0", "B1", "L1", "B2", "L2", "head", "body"]
 
 
+def test_nothing_is_reported_inside_a_block_that_the_exception_of_the_caller_ends():
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            with contextlib.suppress(KeyError), row():
+                column()
+                with column():
+                    pass
+                for n in tiles():
+                    if n == 1:
+                        raise KeyError
+            lamp("after")
+
+    assert [o.text for o in hmi.screens[0].objects if isinstance(o, Thing)] == ["after"]
+
+
+def test_a_block_that_is_left_open_in_a_block_with_an_exception_is_reported():
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN):
+            with screen(1):
+                kept = tiles()
+                with contextlib.suppress(KeyError), row():
+                    next(kept)
+                    raise KeyError
+                lamp("goes into the row of the generator")
+
+    assert any("was still open" in problem for problem in caught.value.problems)
+
+
 # Other code around the blocks.
 
 
@@ -639,7 +687,7 @@ def test_threads_have_blocks_of_their_own():
     assert results == {"one": ["one"], "two": ["two"]}
 
 
-# The messages of the review.
+# Details of the messages.
 
 
 def test_an_error_from_a_helper_names_the_line_in_the_screen():
@@ -660,6 +708,45 @@ def test_an_error_from_a_helper_names_the_line_in_the_screen():
     body, helper = (number_of(text) + 1 for text in where)
     assert f"lamp at {HERE}:{helper} (called from {HERE}:{body}) needs" in first
     # The second lamp is in the body of the screen itself.
+    assert "called from" not in second
+
+
+def test_each_call_of_a_line_in_a_loop_has_its_number():
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN):
+            with screen(1):
+                where = line()
+                for _ in range(3):
+                    lamp(width=900)
+
+    first, second, third = (p.split(" needs ")[0] for p in caught.value.problems)
+    number = number_of(where) + 2
+    assert first.endswith(f"{HERE}:{number}")
+    assert second.endswith(f"{HERE}:{number} (call 2)")
+    assert third.endswith(f"{HERE}:{number} (call 3)")
+
+
+@contextlib.contextmanager
+def page(number):
+    with screen(number):
+        yield
+
+
+def test_a_screen_that_a_helper_opens_names_the_line_in_its_body():
+    where: list[str] = []
+
+    def tile():
+        lamp(width=900)
+
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN):
+            with page(1):
+                where.append(line())
+                tile()
+                lamp(width=900)
+
+    first, second = caught.value.problems
+    assert f"(called from {HERE}:{number_of(where[0]) + 1})" in first
     assert "called from" not in second
 
 
@@ -738,8 +825,8 @@ def test_a_standard_size_that_is_not_allowed(size):
 @pytest.mark.parametrize(
     ("size", "options", "message"),
     [
-        (PanelSize(0, 480), {}, "has a panel width of 0."),
-        (PanelSize(800, 480, touch=-1), {}, "has a panel touch size of -1."),
+        (PanelSize(0, 480), {}, "has size.width=0."),
+        (PanelSize(800, 480, touch=-1), {}, "has size.touch=-1."),
         (PANEL_7IN, {"gap": -1}, "has gap=-1."),
         (PANEL_7IN, {"padding": (1, 2, 3)}, "has padding=(1, 2, 3)."),
     ],
@@ -752,6 +839,277 @@ def test_a_value_of_a_panel_that_is_not_allowed(size, options, message):
     (problem,) = caught.value.problems
     assert problem.startswith(f"panel() at {HERE}:{number_of(where) + 2} ")
     assert message in problem
+
+
+# A row or a column with no size fits its items along the direction of its container.
+
+
+def after_it(build) -> int:
+    """Return the y of an object that follows what *build* adds to the screen."""
+
+    def both():
+        build()
+        lamp("after", width=10, height=10)
+
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            both()
+    return [o.rect.y for o in hmi.screens[0].objects if o.text == "after"][0]
+
+
+def test_a_row_on_a_screen_is_as_high_as_its_highest_object():
+    def build():
+        with row(padding=(0, 5)):
+            lamp()
+            lamp(height=100)
+
+    assert after_it(build) == 16 + 110 + 16
+
+
+def test_a_column_in_a_column_is_as_high_as_its_items_and_gaps():
+    def build():
+        with column(gap=4):
+            lamp()
+            spacer(height=6)
+            lamp()
+
+    assert after_it(build) == 16 + (80 + 4 + 6 + 4 + 80) + 16
+
+
+def test_a_column_in_a_row_is_as_wide_as_its_widest_object():
+    def build():
+        with row():
+            with column(padding=2):
+                lamp()
+                lamp(width=200)
+            lamp("next")
+
+    assert layout_of(build) == [(18, 18, 160, 80), (18, 114, 200, 80), (236, 16, 160, 80)]
+
+
+@pytest.mark.parametrize(
+    "inside",
+    [
+        lambda: lamp(grow=1),
+        lambda: _with(row(), lambda: _with(column(), lambda: lamp(grow=1))),
+        lambda: _with(row(grow=1), lamp),
+        lambda: _with(grid(1), lamp),
+        lambda: lamp(at=(0, 0, 10, 10)),
+    ],
+)
+def test_a_row_fills_the_height_if_something_in_it_grows(inside):
+    def build():
+        with row():
+            inside()
+        lamp("after", width=10, height=10)
+
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            build()
+
+    assert [o.rect.bottom for o in hmi.screens[0].objects if o.text == "after"] == [464]
+
+
+def _with(block, fill):
+    with block:
+        fill()
+
+
+def test_a_text_and_a_spacer_make_a_column_in_a_row_or_a_row_fill_the_width():
+    def build():
+        with row():
+            with column():
+                label("Title")
+            lamp()
+        with row():
+            with row():
+                lamp()
+                spacer()
+            lamp()
+
+    assert layout_of(build) == [
+        (16, 16, 592, 32),
+        (624, 16, 160, 80),
+        (16, 112, 160, 80),
+        (624, 112, 160, 80),
+    ]
+
+
+def test_a_size_of_a_row_comes_before_what_is_in_it():
+    def build():
+        with row(height=200):
+            lamp()
+        lamp("after", width=10, height=10)
+
+    assert layout_of(build)[1] == (16, 232, 10, 10)
+
+
+def test_a_row_that_is_too_high_for_the_screen():
+    def build():
+        for _ in range(5):
+            with row():
+                lamp()
+
+    (problem,) = problems_of(build)
+
+    assert "the screen at" in problem
+    assert "needs 496 pixels of height and has 480." in problem
+
+
+def _nothing():
+    with row():
+        pass
+
+
+def _a_loop_over_nothing():
+    with row():
+        for name in []:
+            lamp(name)
+
+
+def _only_a_spacer():
+    with row():
+        spacer()
+
+
+def _empty_blocks():
+    with column(padding=8):
+        with row():
+            pass
+        spacer(height=30)
+
+
+@pytest.mark.parametrize(
+    "block", [_nothing, _a_loop_over_nothing, _only_a_spacer], ids=lambda f: f.__name__
+)
+def test_a_row_with_nothing_to_place_takes_no_space_and_no_gap(block):
+    def build():
+        lamp("first")
+        block()
+        lamp("second")
+
+    assert layout_of(build) == [(16, 16, 160, 80), (16, 112, 160, 80)]
+
+
+def test_blocks_with_nothing_to_place_take_nothing_together():
+    def build():
+        with row():
+            _empty_blocks_in_a_row()
+            lamp()
+
+    def _empty_blocks_in_a_row():
+        with column():
+            with row():
+                pass
+
+    assert layout_of(build) == [(16, 16, 160, 80)]
+
+
+def test_an_empty_column_keeps_its_width_and_adds_no_height():
+    def build():
+        with row():
+            lamp()
+            with column(width=200):
+                pass
+            lamp("right")
+        lamp("below")
+
+    assert layout_of(build) == [(16, 16, 160, 80), (408, 16, 160, 80), (16, 112, 160, 80)]
+
+
+def test_an_empty_column_with_a_height_makes_its_row_that_high():
+    def build():
+        with column():
+            with row():
+                with column(height=200):
+                    pass
+        lamp()
+
+    assert layout_of(build) == [(16, 232, 160, 80)]
+
+
+def test_a_column_that_holds_a_spacer_makes_its_row_as_high():
+    def build():
+        with row():
+            lamp()
+            with column():
+                spacer(height=200)
+        lamp()
+
+    assert layout_of(build) == [(16, 16, 160, 80), (16, 232, 160, 80)]
+
+
+def test_a_row_with_a_spacer_in_a_row_grows_as_one_item():
+    def build():
+        with row():
+            lamp()
+            with row():
+                spacer(grow=2)
+            lamp()
+
+    assert layout_of(build) == [(16, 16, 160, 80), (624, 16, 160, 80)]
+
+
+def test_a_growing_spacer_shares_only_the_space_of_its_row():
+    def build():
+        with row(gap=0):
+            with row(gap=0):
+                spacer(grow=2)
+                lamp(width=60)
+                spacer()
+            spacer()
+
+    # The row and the last spacer get 384 each. In the row, the spacers divide 324.
+    assert layout_of(build) == [(16 + 216, 16, 60, 80)]
+
+
+def test_a_spacer_with_a_width_in_a_row_in_a_column_in_a_row_is_kept():
+    def build():
+        with row():
+            with column():
+                with row():
+                    spacer(width=40)
+            lamp()
+
+    assert layout_of(build) == [(16 + 40 + 16, 16, 160, 80)]
+
+
+def test_an_item_with_at_in_a_column_that_asks_for_no_width_is_kept():
+    def build():
+        with row():
+            with column():
+                spacer(height=200)
+                lamp(at=(0, 0, 60, 60))
+
+    assert layout_of(build) == [(16, 16, 60, 60)]
+
+
+def test_a_column_with_a_spacer_that_has_a_height_takes_it():
+    def build():
+        _empty_blocks()
+        lamp()
+
+    assert layout_of(build) == [(16, 16 + (30 + 16) + 16, 160, 80)]
+
+
+def test_an_empty_row_with_a_height_takes_it():
+    def build():
+        with row(height=30):
+            pass
+        lamp()
+
+    assert layout_of(build) == [(16, 62, 160, 80)]
+
+
+def test_an_empty_row_reports_its_values():
+    def build():
+        with row(gap=-1, padding=-1):
+            spacer(grow=-1)
+
+    problems = problems_of(build)
+
+    names = sorted(p.split(" has ")[1].split("=")[0] for p in problems)
+    assert names == ["gap", "grow", "padding"]
 
 
 # Errors.
@@ -948,7 +1306,7 @@ def test_a_container_cannot_have_grow_0():
 
     (problem,) = problems_of(build)
     assert "the row at" in problem
-    assert problem.endswith("To limit it, give it width= or height=.")
+    assert problem.endswith("has grow=0. Leave grow out, or use 1 or more to make it fill.")
 
 
 @pytest.mark.parametrize(
@@ -1155,7 +1513,10 @@ def _random_node(rng: random.Random, depth: int):
         return _random_box(rng, depth + 1, rng.choice(["row", "column", "grid"]))
     if chance > 0.92:
         size = rng.randrange(1, 40) if rng.random() < 0.3 else None
-        return Spacer(Options(width=size))
+        side = rng.choice(["width", "height"])
+        grow = 0 if size is None and rng.random() < 0.2 else None
+        values: dict = {side: size, "grow": grow}
+        return Spacer(Options(**values))
     width = None if rng.random() < 0.15 else rng.randrange(1, 120)
     return Leaf(
         lambda rect: rect,
@@ -1215,7 +1576,7 @@ def _check_grid_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
         row_number, column_number = divmod(index, len(columns))
         for axis, number, tracks in ((0, column_number, columns), (1, row_number, rows)):
             growing = any(size is None for size, _ in tracks)
-            fills = _layout._spec(child, axis, None)[0] is None
+            fills = _layout._fixed(child, axis) is None
             if growing and fills and number == len(tracks) - 1:
                 found = by_node[id(child)]
                 end = found.right if axis == 0 else found.bottom
@@ -1225,6 +1586,65 @@ def _check_grid_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
     return count
 
 
+_GROWS = "grows"
+
+
+def _wanted(node, axis: int, direction: int) -> int | str | None:
+    """Return a size in pixels, `_GROWS`, or None for no extent along *axis*.
+
+    *direction* is that of the row or column that *node* is in. This is a second form of
+    `_layout._extent`.
+    """
+    given = (node.options.width, node.options.height)[axis]
+    if given is not None:
+        return given
+    if isinstance(node, Spacer):
+        return _GROWS if axis == direction and node.options.grow != 0 else None
+    if node.options.grow:
+        return _GROWS
+    if isinstance(node, Leaf):
+        return _GROWS if node.size[axis] is None else node.size[axis]
+    if node.kind == "grid":
+        return _GROWS
+    own = 0 if node.kind == "row" else 1
+    found = [_wanted(c, axis, own) for c in node.children if c.options.at is None]
+    extents = [extent for extent in found if extent is not None]
+    if _GROWS in extents or (not extents and any(c.options.at for c in node.children)):
+        return _GROWS
+    if not extents:
+        return None
+    numbers = [extent for extent in extents if isinstance(extent, int)]
+    padding = node.padding if isinstance(node.padding, int) else node.padding[axis]
+    if axis == own:
+        return sum(numbers) + node.gap * (len(numbers) - 1) + 2 * padding
+    return max(numbers) + 2 * padding
+
+
+def _check_extents(box: Box, by_node: dict[int, Rect]) -> Counter[str]:
+    """Check each item of a row or column against what it asks for.
+
+    Return how many items fit their contents and how many were left out.
+    """
+    counts: Counter[str] = Counter()
+    own = {"row": 0, "grid": None}.get(box.kind, 1)
+    for child in box.children:
+        if own is not None and child.options.at is None:
+            extent = _wanted(child, own, own)
+            if extent is None:
+                assert id(child) not in by_node
+                if isinstance(child, Box):
+                    assert not list(_on_top(child))
+                    counts["left out"] += 1
+                continue
+            if isinstance(extent, int):
+                found = by_node[id(child)]
+                assert (found.width, found.height)[own] == extent
+                counts["fitted"] += isinstance(child, Box)
+        if isinstance(child, Box):
+            counts += _check_extents(child, by_node)
+    return counts
+
+
 def _check_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
     """Check that the last item of each row and column that has a growing item ends at the edge.
 
@@ -1232,13 +1652,18 @@ def _check_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
     """
     count = 0
     for child in box.children:
-        if isinstance(child, Box):
+        # A container that was left out has no rectangle.
+        if isinstance(child, Box) and id(child) in by_node:
             count += _check_edges(child, by_node[id(child)], by_node)
     if box.kind == "grid":
         return count + _check_grid_edges(box, rect, by_node)
     axis = 0 if box.kind == "row" else 1
-    flow = [child for child in box.children if child.options.at is None]
-    if not any(_layout._spec(child, axis, axis)[0] is None for child in flow):
+    flow = [
+        child
+        for child in box.children
+        if child.options.at is None and _wanted(child, axis, axis) is not None
+    ]
+    if all(_wanted(child, axis, axis) != _GROWS for child in flow):
         return count
     padding = box.padding if isinstance(box.padding, int) else box.padding[axis]
     last = by_node[id(flow[-1])]
@@ -1248,10 +1673,21 @@ def _check_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
     return count + 1
 
 
+def _check_together(box: Box, order: list[int]) -> None:
+    """Check that the leaves in each container with `on_top` are next to each other."""
+    for child in box.children:
+        if isinstance(child, Box):
+            _check_together(child, order)
+            positions = sorted(order.index(id(leaf)) for leaf, _ in _on_top(child))
+            if child.options.on_top and positions:
+                assert positions == list(range(positions[0], positions[-1] + 1))
+
+
 def test_random_trees():
     rng = random.Random(20261221)
     screen_rect = Rect(0, 0, 800, 480)
     laid_out = checked_edges = leaves_seen = ordered = 0
+    extents: Counter[str] = Counter()
     for _ in range(6000):
         root = _random_box(rng, 0, "column")
         try:
@@ -1274,6 +1710,8 @@ def test_random_trees():
             if tops[low] < tops[high]:
                 assert order.index(low) < order.index(high)
                 ordered += 1
+        _check_together(root, order)
+        extents += _check_extents(root, by_node)
         for index, later in enumerate(leaves):
             assert isinstance(later.node, Leaf)
             if later.node.pressable:
@@ -1287,3 +1725,5 @@ def test_random_trees():
     assert leaves_seen > 1500
     assert checked_edges > 500
     assert ordered > 500
+    assert extents["fitted"] > 100
+    assert extents["left out"] > 100
