@@ -43,7 +43,7 @@ _END = bytes(4)
 _FIRST = 2
 _HEADER = 40
 # The header sizes of a BMP that starts with the same 40 bytes. A longer one has the masks at byte
-# 40. OS/2 has headers of 12 and 64 bytes with other fields.
+# 40. The headers of OS/2, with 12 and 64 bytes, have other fields there or are shorter.
 _HEADERS = (_HEADER, 52, 56, 108, 124)
 _FIELDS = struct.Struct("<IiiHHIIiiII")
 _MASKS = struct.pack("<III", 0xFF0000, 0xFF00, 0xFF)  # Red, green and blue of 32 bits.
@@ -366,7 +366,7 @@ def _decode_dib(dib: bytes, start: int) -> tuple[int, int, bytes, bytes | None]:
     if start < header.end:
         raise ValueError(
             "The picture says that its pixels start inside its header, its masks or its palette. "
-            "The file is damaged."
+            f"The file is damaged. {_SAVE_AS}"
         )
     if start + size * rows > len(dib):
         raise ValueError("The picture ends inside its pixels.")
