@@ -1,0 +1,500 @@
+"""What the functions that add an object to a screen, such as `button`, have in common.
+
+Each function is in the module of its object type in `pycmore.ea9.kinds`. `adds` says what it adds,
+and a `Call` collects the arguments and their problems and then places the object. Every function
+accepts the arguments of `Common`.
+"""
+
+from __future__ import annotations
+
+import difflib
+import re
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import Any, TypedDict, TypeVar
+
+from . import _layout
+from ._object import StyledObject, get_field, with_fields
+from ._rect import Rect
+from ._schema import NUMBER, Condition, Each, LabelPosition, LanguageText, Rule, Text
+from ._values import shown
+from .themes import PLANT_LIGHT, Theme
+
+NO_RECT = Rect(0, 0, 1, 1)
+"""The rectangle of an object that waits for its place."""
+NAME_LENGTH = 40
+"""The longest name that the editor allows."""
+
+COMPARISONS = {
+    "==": Condition.EQUAL,
+    "!=": Condition.NOT_EQUAL,
+    "<": Condition.LESS,
+    ">": Condition.GREATER,
+    "<=": Condition.LESS_OR_EQUAL,
+    ">=": Condition.GREATER_OR_EQUAL,
+}
+
+
+class Common(TypedDict, total=False):
+    """The arguments that every function that adds an object accepts.
+
+    `pycmore.ea9._layout` describes those that place the object: ``width``, ``height``, ``grow``,
+    ``at``, ``horizontal``, ``vertical`` and ``on_top``.
+
+    ``name`` is the name in C-more. Without it, the object gets a name from its kind and its text.
+
+    ``visible`` says when the object shows. Pass a Discrete tag, and the object shows while the
+    bit is on. Or pass a condition, such as ``when("Step", ">=", 3)``.
+
+    ``settings`` sets fields of the dataclass that no argument sets, by their path, such as
+    ``{"press_delay": True, "on.text_blink": True}``. The theme does not change them.
+    """
+
+    width: int | None
+    height: int | None
+    grow: int | None
+    at: tuple[int, int, int, int] | None
+    horizontal: str | None
+    vertical: str | None
+    on_top: bool
+    name: str | None
+    visible: object
+    settings: Mapping[str, object] | None
+
+
+@dataclass(frozen=True)
+class When:
+    """A comparison of a tag with a number. `when` makes it."""
+
+    tag: object
+    comparison: str
+    value: float
+
+    def __repr__(self) -> str:
+        return f"when({self.tag!r}, {self.comparison!r}, {self.value!r})"
+
+
+def when(tag: object, comparison: str = "==", value: float = 1) -> When:
+    """Return a condition for ``visible=`` that compares *tag* with *value*.
+
+    The object shows while the comparison is true.
+    *comparison* is ``==``, ``!=``, ``<``, ``>``, ``<=`` or ``>=``. *tag* is the name of a tag, or
+    an object with a `name`. The function that gets the condition reports a wrong value.
+    """
+    return When(tag, comparison, value)
+
+
+@dataclass(frozen=True)
+class Kind:
+    """What a function that adds an object always uses."""
+
+    function: Callable[..., None]
+    cls: type[StyledObject]
+    size: tuple[int | None, int | None]
+    prefix: str
+    forms: tuple[tuple[str, ...], ...]
+
+
+KINDS: dict[str, Kind] = {}
+"""Each function that adds an object, by its name. `adds` fills it."""
+
+_Function = TypeVar("_Function", bound=Callable[..., None])
+
+
+def adds(
+    cls: type[StyledObject],
+    *,
+    size: tuple[int | None, int | None],
+    prefix: str,
+    forms: tuple[tuple[str, ...], ...] = (),
+) -> Callable[[_Function], _Function]:
+    """Register the function below this decorator as one that adds a *cls* to a screen.
+
+    *size* is the standard width and height. An object fills a side that is None. *prefix* starts
+    the name of each object that has no ``name=``.
+
+    *forms* is for a function that takes one of several groups of arguments, such as
+    ``(("tag", "states"), ("tags",))``. The default of each of these arguments is None. The function
+    passes them to `Call.form`.
+    """
+
+    def register(function: _Function) -> _Function:
+        name = getattr(function, "__name__", "")
+        KINDS[name] = Kind(function, cls, size, prefix, forms)
+        return function
+
+    return register
+
+
+# Every error about an argument goes through `wrong`, and every error of a dataclass goes through
+# `apply`. Both name the argument as the caller wrote it.
+
+
+def _cut(value: object) -> str:
+    text = shown(value)
+    return text if len(text) <= 40 else text[:40] + "..."
+
+
+def wrong(argument: str, value: object, reason: str) -> str:
+    """Return the problem that *argument* has the value *value*, because of *reason*."""
+    return f"{argument} is {_cut(value)}. {reason}"
+
+
+_Held = TypeVar("_Held")
+
+
+def apply(
+    obj: _Held, argument: str, value: object, change: Callable[[_Held], _Held], problems: list[str]
+) -> _Held:
+    """Return *change* of *obj*, or add why *value* of *argument* does not fit to *problems*."""
+    try:
+        return change(obj)
+    except (TypeError, ValueError, OverflowError) as error:
+        problems.append(_refused(argument, value, getattr(error, "problem", str(error))))
+        return obj
+
+
+def _refused(argument: str, value: object, reason: str) -> str:
+    if "characters" in reason and isinstance(value, str) and "\n" in value:
+        reason += " A line break counts as two characters."
+    return wrong(argument, value, reason)
+
+
+def _written(value: str) -> str:
+    """Return *value* with each line break as the editor writes it."""
+    return re.sub(r"\r\n|\r|\n", "\r\n", value)
+
+
+def held_text(argument: str, value: object, problems: list[str]) -> str | None:
+    """Return the text of *argument* as the project holds it, or None if it is not a string."""
+    if isinstance(value, str):
+        return _written(value)
+    problems.append(wrong(argument, value, "Pass a string."))
+    return None
+
+
+def current_theme() -> Theme:
+    """Return the theme of the open panel."""
+    found = _layout.context()
+    # Outside a panel, the layout function that follows raises.
+    return found if isinstance(found, Theme) else PLANT_LIGHT
+
+
+def _name_of(tag: object) -> str | None:
+    name = tag if isinstance(tag, str) else getattr(tag, "name", None)
+    return name if isinstance(name, str) else None
+
+
+@dataclass(frozen=True)
+class Make:
+    """An object that waits for its rectangle and its name."""
+
+    obj: StyledObject | None  # None if the arguments have a problem.
+    stem: str
+
+    def __call__(self, rect: Rect) -> StyledObject:
+        assert self.obj is not None
+        return replace(self.obj, rect=rect)
+
+
+class Call:
+    """One call of a function that adds an object.
+
+    The function first passes each argument to `set`, `text`, `label`, `tag` or a similar method, or
+    adds what is wrong with it to `problems`. Then it calls `place`. The panel reports the problems
+    when the screen closes.
+    """
+
+    def __init__(self, function: str, shown: object, common: Common) -> None:
+        """Start a call of *function*, whose first argument is *shown*, or None if it has none."""
+        unknown = sorted(set(common) - set(Common.__annotations__))
+        if unknown:
+            raise TypeError(f"{function}() got an unexpected keyword argument {unknown[0]!r}.")
+        self.function = function
+        #: The dataclass of the object. A function that adds one of several types can change it.
+        self.cls = KINDS[function].cls
+        self.problems: list[str] = []
+        self._shown = shown
+        self._common = common
+        self._defaults: dict[str, Any] = {}
+        # Each path that `settings` cannot set, with the argument that decides its value and the
+        # argument that the caller uses to change it.
+        self._decided: dict[str, tuple[str, str]] = {}
+        # Each argument as the caller wrote it, and the paths of the fields that it sets.
+        self._arguments: list[tuple[str, object, dict[str, Any]]] = []
+        self._tag: str | None = None
+
+    def wrong(self, argument: str, value: object, reason: str) -> None:
+        """Report that *argument* has the value *value*, because of *reason*."""
+        self.problems.append(wrong(argument, value, reason))
+
+    def set(
+        self, argument: str, value: object, fields: dict[str, Any], *, instead: str | None = None
+    ) -> None:
+        """Set *fields*, by their paths, for *argument*, which has the value *value*.
+
+        `settings` then cannot set them. *instead* is the argument that is meant for them, if that
+        is not *argument*.
+        """
+        self._arguments.append((argument, value, fields))
+        self.decide(argument, *fields, instead=instead)
+
+    def decide(self, argument: str, *paths: str, instead: str | None = None) -> None:
+        """Keep `settings` from setting the fields at *paths*, because *argument* decides them.
+
+        Call this for a value that the function uses in a calculation and does not set, such as a
+        default. *instead* is the argument that is meant for the fields, if that is not *argument*.
+        """
+        for path in paths:
+            self._decided[path] = (argument, instead or argument)
+
+    def text(self, argument: str, value: object, *paths: str) -> None:
+        """Set the text fields at *paths* to *value*."""
+        if (held := held_text(argument, value, self.problems)) is not None:
+            self.set(argument, value, dict.fromkeys(paths, held))
+
+    def texts(self, argument: str, values: Sequence[object], *paths: str) -> None:
+        """Set the arrays at *paths* to the texts *values*, one for each button or state."""
+        held = [held_text(argument, value, self.problems) for value in values]
+        if None not in held:
+            self.set(argument, values, dict.fromkeys(paths, tuple(held)))
+
+    def label(self, value: object) -> None:
+        """Set the label above the object to *value*."""
+        # `settings` can move the label, because no argument says where it is.
+        self._defaults["label.position"] = LabelPosition.TOP
+        if (held := held_text("label", value, self.problems)) is not None:
+            self.set("label", value, {"label.shown": True, "label.text": held})
+
+    def tag(
+        self, value: object, argument: str = "tag", path: str = "tag", *, array: bool = False
+    ) -> str | None:
+        """Set the field at *path* to the name of the tag *value*, and return the name.
+
+        With *array*, the field is an array, and the tag is its only one. Return None if *value* is
+        not a tag.
+        """
+        name = _name_of(value)
+        if name is None:
+            self.wrong(argument, value, "Pass the name of a tag, or an object with a name.")
+            return None
+        if argument == "tag":
+            self._tag = name
+        self.set(argument, value, {path: (name,) if array else name})
+        return name
+
+    def tags(self, value: object, path: str = "tags", *texts: str) -> tuple[str, ...] | None:
+        """Set the array at *path* to the names of the tags of ``tags=``, and return the names.
+
+        With *texts*, *value* must be a mapping from each tag to its text, and the texts go into the
+        arrays at those paths. Return None if *value* is not right.
+        """
+        pairs = isinstance(value, Mapping)
+        items = tuple(value) if isinstance(value, Mapping | Sequence) else ()
+        if isinstance(value, str) or not items or (texts and not pairs):
+            what = "a mapping from each tag to its text" if texts else "a sequence of tags"
+            self.wrong("tags", value, f"Pass {what}, with at least one.")
+            return None
+        names = [_name_of(item) for item in items]
+        for item, name in zip(items, names, strict=True):
+            if not name:
+                reason = "is not the name of a tag, or an object with a name."
+                self.problems.append(f"tags has {_cut(item)}, which {reason}")
+        found = tuple(name for name in names if name)
+        if len(found) < len(items):
+            return None
+        self._tag = ", ".join(found)
+        self.set("tags", value, {path: found})
+        if texts and isinstance(value, Mapping):
+            self.texts("tags", tuple(value.values()), *texts)
+        return found
+
+    def form(self, **values: object) -> tuple[str, ...] | None:
+        """Return the arguments of the form that the caller used, one of `Kind.forms`.
+
+        *values* has each argument of the forms, with None for one that the caller did not pass.
+        If the arguments are not those of one form, report the problem and return None.
+        """
+        forms = KINDS[self.function].forms
+        passed = [name for name, value in values.items() if value is not None]
+        for form in forms:
+            if set(form) == set(passed):
+                return form
+        choices = ", or ".join(_listed(form) for form in forms)
+        got = f"has {_listed(passed)}" if passed else "has none of them"
+        self.problems.append(f"Pass {choices}. This call {got}.")
+        return None
+
+    def place(
+        self,
+        role: object,
+        *,
+        size: tuple[int | None, int | None] | None = None,
+        parts: tuple[int, int] = (1, 1),
+    ) -> None:
+        """Add the object with the look of *role* to the open block.
+
+        *size* is the standard size of this call, if it depends on the arguments, such as on the
+        number of states. *parts* is the number of columns and rows of buttons in the object. The
+        layout checks that each button is large enough for a finger.
+        """
+        common: dict[str, Any] = dict(self._common)
+        name, visible = common.pop("name", None), common.pop("visible", None)
+        settings = common.pop("settings", None)
+        if name is not None:
+            self.set("name", name, {"name": name})
+        if visible is not None:
+            self._visible(visible)
+        obj = with_fields(self.cls("?", NO_RECT), self._defaults)
+        for argument, value, fields in self._arguments:
+            obj = apply(
+                obj, argument, value, lambda old, new=fields: with_fields(old, new), self.problems
+            )
+        if settings is not None:
+            obj = self._with_settings(obj, settings)
+        if role not in self.cls.ROLES:
+            self.wrong("role", role, f"Pass one of {', '.join(self.cls.ROLES)}.")
+        elif not self.problems:
+            # `look` can need a field that an argument with a problem did not set.
+            obj = current_theme().style(obj, str(role))
+        kind = KINDS[self.function]
+        words = self._shown if isinstance(self._shown, str) else ""
+        words = re.sub(r"[^A-Za-z0-9]+", "_", words).strip("_")
+        _layout.place(
+            Make(
+                None if self.problems else obj,
+                f"{kind.prefix}_{words}"[:NAME_LENGTH].rstrip("_"),
+            ),
+            kind=self.function,
+            size=size or kind.size,
+            parts=parts,
+            pressable=self.cls.PRESSABLE,
+            text=self._shown if isinstance(self._shown, str) else None,
+            tag=self._tag,
+            name=name,
+            problems=tuple(self.problems),
+            depth=2,
+            **common,
+        )
+
+    def _visible(self, visible: object) -> None:
+        """Set the condition of `visible=`."""
+        condition = visible if isinstance(visible, When) else When(visible, "==", 1)
+        name = _name_of(condition.tag)
+        comparison = condition.comparison
+        reason = None
+        if name is None:
+            reason = "Pass a tag, or a condition such as when('Step', '>=', 3)."
+        elif not isinstance(comparison, str) or comparison not in COMPARISONS:
+            reason = f"The comparison must be one of {', '.join(COMPARISONS)}."
+        elif problem := NUMBER.check(condition.value):
+            reason = f"The value is {_cut(condition.value)}. {problem}"
+        if reason is not None:
+            self.wrong("visible", visible, reason)
+            return
+        fields = {
+            "visibility.enabled": True,
+            "visibility.tag": name,
+            "visibility.condition": COMPARISONS[comparison],
+            "visibility.value": condition.value,
+            "visibility.bit": condition is not visible,
+        }
+        self.set("visible", visible, fields)
+
+    def _with_settings(self, obj: StyledObject, settings: object) -> StyledObject:
+        """Return *obj* with the fields of `settings=`, or report why they do not fit."""
+        if not isinstance(settings, Mapping):
+            example = '{"locked": True}'
+            self.wrong("settings", settings, f"Pass a mapping of paths to values, as {example}.")
+            return obj
+        rules = {prop.path: prop.rule for prop in self.cls.SETTINGS}
+        fields: dict[str, Any] = {}
+        count = len(self.problems)
+        for path, value in settings.items():
+            where = f"settings[{_cut(path)}]"
+            if path == "name":
+                self.problems.append(f"{where} has no effect. Pass name= instead.")
+            elif path in self._decided:
+                argument, instead = self._decided[path]
+                self.problems.append(
+                    f"{where} sets a field that {argument}= decides. Use {instead}= instead."
+                )
+            elif not isinstance(path, str) or path not in rules:
+                self.problems.append(f"{where} is not a setting. {self._advice(path)}")
+            else:
+                rule = rules[path]
+                if _is_text(rule):
+                    value = _with_line_breaks(value)
+                unset = value is None and rule.unset is None
+                if not unset and (problem := rule.check(value)):
+                    self.problems.append(_refused(where, settings[path], problem))
+                fields[path] = value
+        if len(self.problems) > count:
+            return obj
+        try:
+            changed = with_fields(obj, fields)
+        except ValueError as error:
+            # The values do not fit together, or not with the arguments.
+            path, problem = getattr(error, "path", None), getattr(error, "problem", str(error))
+            if path is None:
+                self.wrong("settings", settings, problem)
+            elif path in fields:
+                self.wrong(f"settings[{path!r}]", fields[path], problem)
+            else:
+                self.problems.append(f"With these settings, {path} does not fit. {problem}")
+            return obj
+        for path in fields:
+            switch = _switch(path, rules)
+            if switch is not None and get_field(changed, switch) is not True:
+                self.problems.append(
+                    f"settings[{path!r}] has no effect, because {switch} is not on. "
+                    f"Add {switch!r}: True to settings."
+                )
+        return changed
+
+    def _advice(self, path: object) -> str:
+        """Return what to pass instead of *path*, which is not the path of a setting."""
+        paths = [prop.path for prop in self.cls.SETTINGS if prop.path != "name"]
+        if path == "rect":
+            return "The layout sets the rectangle. Use width=, height= or at=."
+        if isinstance(path, str) and path in self.cls.groups():
+            inside = ", ".join(repr(p) for p in paths if p.startswith(f"{path}."))
+            return f"It is a group of settings. Set one of {inside}."
+        words = path if isinstance(path, str) else ""
+        close = difflib.get_close_matches(words, paths, n=3)
+        # The last part of the path can be right without its group, as in `text_blink`.
+        last = words.rpartition(".")[2]
+        ends = {p.rpartition(".")[2] for p in paths}
+        for end in difflib.get_close_matches(last, ends, n=1, cutoff=0.8):
+            close += [p for p in paths if p.rpartition(".")[2] == end and p not in close]
+        if close:
+            return f"Did you mean {' or '.join(map(repr, close))}?"
+        return f"The class {self.cls.__name__} in {self.cls.__module__} has the settings."
+
+
+def _switch(path: str, paths: Collection[str]) -> str | None:
+    """Return the path of the setting that turns the setting at *path* on, or None.
+
+    That is `enabled` or `shown` of its group, or for a time such as `press_delay_time` the setting
+    `press_delay`.
+    """
+    group, _, _ = path.rpartition(".")
+    switches = [f"{group}.enabled", f"{group}.shown"] if group else []
+    if path.endswith("_time"):
+        switches.append(path.removesuffix("_time"))
+    return next((s for s in switches if s in paths and s != path), None)
+
+
+def _listed(arguments: Sequence[str]) -> str:
+    *first, last = (f"{name}=" for name in arguments)
+    return f"{', '.join(first)} and {last}" if first else last
+
+
+def _is_text(rule: Rule) -> bool:
+    return isinstance(rule.rule if isinstance(rule, Each) else rule, Text | LanguageText)
+
+
+def _with_line_breaks(value: object) -> object:
+    if isinstance(value, tuple):
+        return tuple(_with_line_breaks(part) for part in value)
+    return _written(value) if isinstance(value, str) else value

@@ -7,22 +7,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from ._fonts import Font
+from ._object import StyledObject, get_field
 from ._records import ObjectRecord, Property, ScreenRecord
-from ._schema import SCHEMA, UNKNOWN, FontRef, Maps, Prop, TagRef
+from ._schema import UNKNOWN, FontRef, Maps, Names, Ref
 from ._values import shown
-from .objects import (
-    _CLASSES,
-    _GROUPS,
-    RawObject,
-    Screen,
-    ScreenObject,
-    _get,
-    _groups,
-    _is_readable,
-    _is_set,
-    _record_rect,
-    _ScreenObject,
-)
+from .kinds import CLASSES
+from .objects import RawObject, Screen, ScreenObject, is_readable, record_rect
 
 
 def screen_fonts(screen: Screen) -> tuple[Font, ...]:
@@ -34,14 +24,10 @@ def screen_fonts(screen: Screen) -> tuple[Font, ...]:
     for obj in screen.objects:
         if isinstance(obj, RawObject):
             continue
-        for prop in SCHEMA[type(obj).__name__]:
-            if isinstance(prop.rule, FontRef) and (font := _get(obj, prop.path)) is not None:
-                result[font] = None
+        for _, rule, value in obj.items():
+            if isinstance(rule, FontRef):
+                result[value] = None
     return tuple(result)
-
-
-def _numbers(maps: Maps, prop: Prop) -> Mapping[Any, int]:
-    return maps.tags if isinstance(prop.rule, TagRef) else maps.fonts
 
 
 def _names(numbers: Mapping[Any, int], what: str) -> dict[int, Any]:
@@ -59,34 +45,29 @@ def _names(numbers: Mapping[Any, int], what: str) -> dict[int, Any]:
     return result
 
 
-def _object_record(obj: _ScreenObject, maps: Maps) -> ObjectRecord:
+def _object_record(obj: StyledObject, maps: Maps, names: Names) -> ObjectRecord:
     type_name = type(obj).__name__
     owner = f"{type_name} {obj.name!r}"
-    props = SCHEMA[type_name]
+    props = obj.SETTINGS
     counts = Counter(item.id for item in obj.extra)
     for prop in props:
-        if isinstance(prop.rule, TagRef | FontRef) and counts[prop.id] == 1:
+        if prop.rule.refers and counts[prop.id] == 1:
             stored = next(item.value for item in obj.extra if item.id == prop.id)
-            if stored in _numbers(maps, prop).values():
+            if prop.rule.load(stored, names) is not UNKNOWN:
                 raise ValueError(
                     f"{owner}: extra has the property {prop.id:#06x}. "
                     f"Set the field {prop.path} instead."
                 )
-    written = []
-    for prop in props:
-        value = _get(obj, prop.path)
-        if not _is_set(value):
-            continue
-        if isinstance(prop.rule, TagRef | FontRef):
-            numbers = _numbers(maps, prop)
-            if value not in numbers:
-                what = "tags" if isinstance(prop.rule, TagRef) else "fonts"
-                raise ValueError(
-                    f"{owner}: {prop.path} is {value!r}. The {what} that you passed do not have it."
-                )
-            written.append(Property(prop.id, numbers[value]))
-        else:
-            written.append(Property(prop.id, prop.rule.encode(value)))
+    for path, rule, value in obj.items():
+        if isinstance(rule, Ref) and value not in maps.of(rule):
+            raise ValueError(
+                f"{owner}: {path} is {value!r}. The {rule.table} that you passed do not have it."
+            )
+    written = [
+        Property(prop.id, prop.rule.store(value, maps))
+        for prop in props
+        if prop.rule.is_set(value := get_field(obj, prop.path))
+    ]
     rect = obj.rect
     return ObjectRecord(
         type_name,
@@ -95,44 +76,35 @@ def _object_record(obj: _ScreenObject, maps: Maps) -> ObjectRecord:
     )
 
 
-def _object(record: ObjectRecord, names: tuple[dict, dict]) -> ScreenObject:
-    if not _is_readable(record):
+def _object(record: ObjectRecord, names: Names) -> ScreenObject:
+    if not is_readable(record):
         return RawObject(record)
-    type_name = record.type_name
-    props = SCHEMA[type_name]
+    cls = CLASSES[record.type_name]
+    props = cls.SETTINGS
     by_id = {prop.id: prop for prop in props}
     counts = Counter(item.id for item in record.properties)
-    values: dict[str, Any] = {prop.path: None for prop in props}
+    values: dict[str, Any] = {prop.path: prop.rule.unset for prop in props}
     extra = []
     for item in record.properties:
         prop = by_id.get(item.id)
         value = UNKNOWN
         if prop is not None and counts[item.id] == 1:
-            if isinstance(prop.rule, TagRef | FontRef):
-                value = names[isinstance(prop.rule, FontRef)].get(item.value, UNKNOWN)
-            else:
-                value = prop.rule.decode(item.value)
+            value = prop.rule.load(item.value, names)
         if value is UNKNOWN:
             extra.append(item)
         else:
             assert prop is not None
             values[prop.path] = value
 
-    for prop in props:
-        if values[prop.path] is None and prop.rule.check(False) is None:
-            values[prop.path] = False
-
     arguments: dict[str, Any] = {k: v for k, v in values.items() if "." not in k}
-    for group in _groups(type_name):
+    for group, group_class in cls.groups().items():
         start = f"{group}."
-        arguments[group] = _GROUPS[group](
+        arguments[group] = group_class(
             **{k.removeprefix(start): v for k, v in values.items() if k.startswith(start)}
         )
-    rect = _record_rect(record)
+    rect = record_rect(record)
     assert rect is not None
-    obj = _CLASSES[type_name](rect=rect, extra=tuple(extra), **arguments)
-    assert isinstance(obj, ScreenObject)  # Each class of _CLASSES is one.
-    return obj
+    return cls(rect=rect, extra=tuple(extra), **arguments)
 
 
 def screen_to_record(
@@ -163,10 +135,9 @@ def screen_to_record(
             "the base project."
         )
     maps = Maps(tags or {}, fonts or {})
-    _names(maps.tags, "tag")
-    _names(maps.fonts, "font")
+    names = {"tags": _names(maps.tags, "tag"), "fonts": _names(maps.fonts, "font")}
     objects = tuple(
-        obj.record if isinstance(obj, RawObject) else _object_record(obj, maps)
+        obj.record if isinstance(obj, RawObject) else _object_record(obj, maps, names)
         for obj in screen.objects
     )
     return ScreenRecord(head, screen.number, screen.title, screen.note, settings, objects)
@@ -182,7 +153,7 @@ def screen_from_record(
 
     A tag or font number that the maps do not have stays in the `extra` of its object.
     """
-    names = (_names(tags or {}, "tag"), _names(fonts or {}, "font"))
+    names = {"tags": _names(tags or {}, "tag"), "fonts": _names(fonts or {}, "font")}
     return Screen(
         record.number,
         record.title,

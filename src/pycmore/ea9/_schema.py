@@ -1,31 +1,33 @@
-"""The settings that have a field in a dataclass.
+"""The rules of the settings, and the rows of the settings that several object types share.
 
-Each row has the path of the field, the property ID and a rule.
+A row has the path of a field in a dataclass, the property ID and a rule. The dataclass of each
+type in `pycmore.ea9.kinds` lists its rows in `SETTINGS`.
 
 The IDs, choices and limits are those of the table `devtools/ea9_settings.json`. A rule says
-which values a field accepts and how the property holds them. A field that is None, or a flag
-that is False, has no property. The editor then uses its default.
+which values a field accepts and how the property holds them. A field with the value `Rule.unset`
+of its rule has no property. The editor then uses its default. That value is None, or False for a
+`Flag`.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Any
+from typing import Any, ClassVar
 
+from ..tags import TagDataType
 from ._fonts import Font
-from ._records import _encode_text
-from ._values import character_problem
+from ._records import _cut, _encode_text
+from ._values import character_problem, shown
 
 _LANGUAGES = 9  # A text that C-more can translate has one part for each language.
-MAX_DIGITS = 11
-"""The most digits that the editor allows for a number."""
 LAST_SCREEN = 999
 """The highest screen number. The editor refuses a number outside 1 to 999."""
 
-# The editor's names of the settings that have no field in a dataclass.
+# The editor's names of settings that have no field in at least one dataclass. A type adds its own
+# names in `EXTRA_NAMES`.
 SETTING_NAMES = {
     0x16A9: "TRANSPARENT",
     0x11F9: "DISPLAYFRAME",
@@ -146,6 +148,8 @@ class SoundType(IntEnum):
     SOUND_LIBRARY = 1
 
 
+LIBRARY_SOUND = "A sound from the library has a name that pycmore cannot check."
+
 # The numbers of the list "fill effects" in the table.
 EFFECTS = frozenset(
     {0, *range(16, 20), *range(32, 36), *range(48, 52), *range(64, 68), *range(80, 84)}
@@ -168,6 +172,14 @@ class Maps:
     tags: Mapping[str, int] = field(default_factory=dict)
     fonts: Mapping[Font, int] = field(default_factory=dict)
 
+    def of(self, rule: Ref) -> Mapping[Any, int]:
+        """Return the numbers for a field with *rule*."""
+        return getattr(self, rule.table)
+
+
+Names = Mapping[str, Mapping[int, Any]]
+"""The reverse of `Maps`: the name or font of each number, by the name of the field of `Maps`."""
+
 
 class Rule:
     """Which values a field accepts, and how its property holds them.
@@ -175,11 +187,36 @@ class Rule:
     `check` returns what is wrong with a value, or None. `encode` returns the value of the
     property. `decode` returns the value of the field, or `UNKNOWN`. `accepts` says which
     values the field accepts, for a message about a property that `decode` cannot read.
+
+    `store` and `load` do the same as `encode` and `decode`, with the numbers that the project uses
+    for the names of tags and for fonts.
     """
+
+    unset: ClassVar[bool | None] = None
+    """The value of a field that has no property."""
 
     @property
     def accepts(self) -> str:
         raise NotImplementedError
+
+    @property
+    def refers(self) -> bool:
+        """True if the property holds numbers that are right only in their own project."""
+        return False
+
+    def is_set(self, value: object) -> bool:
+        """Return True if a field with *value* has a property."""
+        return value is not self.unset
+
+    def items(self, path: str, value: Any) -> Iterator[tuple[str, Rule, Any]]:
+        """Yield the path, the rule and the value of each single value of a field that is set."""
+        yield path, self, value
+
+    def store(self, value: Any, maps: Maps) -> Any:
+        return self.encode(value)
+
+    def load(self, stored: Any, names: Names) -> Any:
+        return self.decode(stored)
 
     def check(self, value: object) -> str | None:
         raise NotImplementedError
@@ -193,6 +230,10 @@ class Rule:
 
 @dataclass(frozen=True)
 class Flag(Rule):
+    """A setting that is off when the file does not have it. False writes no property."""
+
+    unset: ClassVar[bool | None] = False
+
     @property
     def accepts(self) -> str:
         return "It takes True or False, and False writes no property."
@@ -203,6 +244,21 @@ class Flag(Rule):
     def decode(self, stored: Any) -> Any:
         # A field that is False has no property, so it cannot hold a property that is False.
         return True if stored is True else UNKNOWN
+
+
+@dataclass(frozen=True)
+class OnOff(Rule):
+    """A setting that can be on when the file does not have it. So False writes a property too.
+
+    A field that is None writes no property, and the editor uses its default.
+    """
+
+    @property
+    def accepts(self) -> str:
+        return "It takes True or False."
+
+    def check(self, value: object) -> str | None:
+        return None if type(value) is bool else "Pass True or False."
 
 
 @dataclass(frozen=True)
@@ -343,8 +399,72 @@ class LanguageText(Rule):
 
 
 @dataclass(frozen=True)
-class TagRef(Rule):
-    """The name of a tag. The property holds the number of the tag."""
+class TagTypes:
+    """The data types of the tags that a setting accepts, and what to tell the caller to pass."""
+
+    types: frozenset[TagDataType]
+    choose: str
+
+
+WHOLE_NUMBERS: dict[str, tuple[int, int]] = {
+    TagDataType.DISCRETE: (0, 1),
+    TagDataType.SIGNED_INT_16: (-(2**15), 2**15 - 1),
+    TagDataType.SIGNED_INT_32: (-(2**31), 2**31 - 1),
+    TagDataType.UNSIGNED_INT_16: (0, 2**16 - 1),
+    TagDataType.UNSIGNED_INT_32: (0, 2**32 - 1),
+    TagDataType.BCD_INT_16: (0, 9999),
+    TagDataType.BCD_INT_32: (0, 99999999),
+}
+"""The lowest and the highest number of each data type that holds whole numbers."""
+
+
+# `devtools/ea9_settings.json` has the `tag_group` of each setting, which limits the tags that the
+# editor offers for it. The bits of a group are in the enum TagGroup of the editor's
+# PPGLIB_Managed.dll. BT_NUM is 254, BT_VISIBLE is 127 and BT_BCD16_UINT16 is 40.
+DISCRETE = TagTypes(frozenset({TagDataType.DISCRETE}), "Pass a Discrete tag.")
+NUMERIC = TagTypes(
+    frozenset(TagDataType) - {TagDataType.DISCRETE, TagDataType.ASCII_STRING},
+    "Pass a tag that holds a number.",
+)
+DECIMAL_POINT = TagTypes(
+    frozenset({TagDataType.BCD_INT_16, TagDataType.UNSIGNED_INT_16}),
+    f"Pass a tag of the type {TagDataType.BCD_INT_16} or {TagDataType.UNSIGNED_INT_16}.",
+)
+COMPARED = TagTypes(
+    frozenset(TagDataType) - {TagDataType.FLOATING_PT_32, TagDataType.ASCII_STRING},
+    "Pass a Discrete tag, or a tag that holds a whole number.",
+)
+
+
+class Ref(Rule):
+    """A field whose property holds a number from a list of the project.
+
+    The number is right only in its own project. `table` is the name of the field of `Maps` with
+    the numbers.
+    """
+
+    table: ClassVar[str]
+
+    @property
+    def refers(self) -> bool:
+        return True
+
+    def store(self, value: Any, maps: Maps) -> int:
+        return maps.of(self)[value]
+
+    def load(self, stored: Any, names: Names) -> Any:
+        return names[self.table].get(stored, UNKNOWN)
+
+
+@dataclass(frozen=True)
+class TagRef(Ref):
+    """The name of a tag. The property holds the number of the tag.
+
+    `write_ea9` refuses a tag of another data type than those of `types`.
+    """
+
+    table: ClassVar[str] = "tags"
+    types: TagTypes
 
     def check(self, value: object) -> str | None:
         if not isinstance(value, str) or not value:
@@ -353,15 +473,90 @@ class TagRef(Rule):
 
 
 @dataclass(frozen=True)
-class FontRef(Rule):
+class FontRef(Ref):
     """A font. The property holds the number of the font in the font list."""
+
+    table: ClassVar[str] = "fonts"
 
     def check(self, value: object) -> str | None:
         return None if isinstance(value, Font) else "Pass a Font."
 
 
+@dataclass(frozen=True)
+class Each(Rule):
+    """A tuple with a value for each part of an object, such as each button or state.
+
+    The property is an array, and its index 0 belongs to the first part. None is a part that has no
+    entry. *rule* is the rule of each value, and *most* is the highest number of parts. If *gaps* is
+    False, each part needs an entry.
+    """
+
+    rule: Rule
+    most: int
+    gaps: bool = True
+
+    def __post_init__(self) -> None:
+        if self.rule.unset is not None:
+            raise TypeError("A Flag cannot be in an array. Use OnOff, because each entry counts.")
+
+    @property
+    def accepts(self) -> str:
+        return f"It takes a tuple of 1 to {self.most} values. For each value: {self.rule.accepts}"
+
+    @property
+    def refers(self) -> bool:
+        return self.rule.refers
+
+    def check(self, value: object) -> str | None:
+        if not isinstance(value, tuple) or not 1 <= len(value) <= self.most:
+            return f"Pass a tuple of 1 to {self.most} values."
+        for index, item in enumerate(value):
+            if item is not None and (problem := self.rule.check(item)):
+                return f"[{index}] is {_cut(shown(item))}. {problem}"
+        if not self.gaps and None in value:
+            return f"[{value.index(None)}] is None. Each value is needed."
+        if value[-1] is None:
+            return "The last value is None. Leave it out, because the file does not hold it."
+        return None
+
+    def items(self, path: str, value: Any) -> Iterator[tuple[str, Rule, Any]]:
+        for index, item in enumerate(value):
+            if item is not None:
+                yield from self.rule.items(f"{path}[{index}]", item)
+
+    def encode(self, value: Any) -> Any:
+        return tuple((n, self.rule.encode(v)) for n, v in enumerate(value) if v is not None)
+
+    def store(self, value: Any, maps: Maps) -> Any:
+        return tuple((n, self.rule.store(v, maps)) for n, v in enumerate(value) if v is not None)
+
+    def decode(self, stored: Any) -> Any:
+        return self._read(stored, self.rule.decode)
+
+    def load(self, stored: Any, names: Names) -> Any:
+        return self._read(stored, lambda item: self.rule.load(item, names))
+
+    def _read(self, stored: Any, read: Callable[[Any], Any]) -> Any:
+        """Return the tuple of the array *stored*, or `UNKNOWN` if one of its values is not known.
+
+        A tuple cannot hold an array whose indexes do not go up.
+        """
+        if not isinstance(stored, tuple) or not stored:
+            return UNKNOWN
+        indexes = [index for index, _ in stored]
+        if indexes != sorted(set(indexes)) or indexes[-1] >= self.most:
+            return UNKNOWN
+        result: list[Any] = [None] * (indexes[-1] + 1)
+        for index, item in stored:
+            result[index] = read(item)
+            if result[index] is UNKNOWN:
+                return UNKNOWN
+        value = tuple(result)
+        return UNKNOWN if self.check(value) else value
+
+
 FLAG = Flag()
-TAG = TagRef()
+ON_OFF = OnOff()
 FONT = FontRef()
 COLOR = Int(0, 127)
 EFFECT = Choice(EFFECTS)
@@ -378,15 +573,17 @@ class Prop:
     rule: Rule
 
 
-def _group(prefix: str, *rows: tuple[str, int, Rule]) -> tuple[Prop, ...]:
-    return tuple(Prop(f"{prefix}.{name}", key, rule) for name, key, rule in rows)
+def group(prefix: str, *items: tuple[str, int, Rule]) -> tuple[Prop, ...]:
+    """Return the rows of the group of fields with the name *prefix*."""
+    return tuple(Prop(f"{prefix}.{name}", key, rule) for name, key, rule in items)
 
 
-def _rows(*rows: tuple[str, int, Rule]) -> tuple[Prop, ...]:
-    return tuple(Prop(name, key, rule) for name, key, rule in rows)
+def rows(*items: tuple[str, int, Rule]) -> tuple[Prop, ...]:
+    """Return the rows of fields that are in no group."""
+    return tuple(Prop(name, key, rule) for name, key, rule in items)
 
 
-def _caption(
+def caption(
     prefix: str,
     text: int,
     fore: int,
@@ -398,7 +595,8 @@ def _caption(
     back_blink: int,
     limit: int = 40,
 ) -> tuple[Prop, ...]:
-    return _group(
+    """Return the rows of a `Caption`: its property IDs, and the most characters of its text."""
+    return group(
         prefix,
         ("text", text, LanguageText(limit)),
         ("text_color", fore, COLOR),
@@ -411,14 +609,14 @@ def _caption(
     )
 
 
-_NAME = _rows(("name", 0x61F6, Text(40)))
-_FRAME = _rows(("frame", 0x21FB, FRAME))
-_TAG = _rows(("tag", 0x3065, TAG))
-_STYLE = _rows(("object_style", 0x2674, choice(ObjectStyle)))
-_END = _rows(("locked", 0x11FE, FLAG), ("description", 0x61F7, Text(400)))
-_ON = _caption("on", 0x6290, 0x30DB, 0x30DC, 0x3292, 0x312E, 0x2294, 0x1291, 0x1293)
-_OFF = _caption("off", 0x6295, 0x30DD, 0x30DE, 0x3297, 0x312F, 0x2299, 0x1296, 0x1298)
-_LABEL = _group(
+# The rows that several types share. The order of the rows of a type is the order of the properties
+# in the file.
+NAME = rows(("name", 0x61F6, Text(40)))
+FRAME_TYPE = rows(("frame", 0x21FB, FRAME))
+STYLE = rows(("object_style", 0x2674, choice(ObjectStyle)))
+ON = caption("on", 0x6290, 0x30DB, 0x30DC, 0x3292, 0x312E, 0x2294, 0x1291, 0x1293)
+OFF = caption("off", 0x6295, 0x30DD, 0x30DE, 0x3297, 0x312F, 0x2299, 0x1296, 0x1298)
+LABEL = group(
     "label",
     ("shown", 0x1259, FLAG),
     ("text", 0x625A, LanguageText(40)),
@@ -429,143 +627,24 @@ _LABEL = _group(
     ("alignment", 0x225C, choice(LabelAlignment)),
     ("position", 0x225D, choice(LabelPosition)),
 )
-_VISIBILITY = _group(
+VISIBILITY = group(
     "visibility",
     ("enabled", 0x13E9, FLAG),
-    ("tag", 0x307D, TAG),
+    ("tag", 0x307D, TagRef(COMPARED)),
     ("condition", 0x23EB, choice(Condition)),
     ("value", 0x53EC, NUMBER),
 )
-_PASSWORD = _rows(("password", 0x141B, FLAG))
-_CONTENT = (0x628B, 0x30D9, 0x30DA, 0x328D, 0x312D, 0x228F, 0x128C, 0x128E)
-_VALUE = _group(
-    "value",
-    ("font", 0x312D, FONT),
-    ("text_color", 0x30D9, COLOR),
-    ("back_color", 0x30DA, COLOR),
-    ("back_effect", 0x328D, EFFECT),
-    ("text_blink", 0x128C, FLAG),
-    ("back_blink", 0x128E, FLAG),
-)
-_DIGITS = _rows(
-    ("justify", 0x2683, choice(Justify)),
-    ("total_digits", 0x2684, Int(1, MAX_DIGITS)),
-    ("fractional_digits", 0x2685, Int(0, MAX_DIGITS)),
-    ("comma_separator", 0x16E9, FLAG),
-    ("prefix", 0x66EA, Text(8)),
-    ("suffix", 0x66EB, Text(8)),
-)
-_DECIMAL_POINT = _rows(
-    ("use_decimal_point_tag", 0x1682, FLAG),
-    ("decimal_point_tag", 0x306D, TAG),
-)
-_SCALING = _group(
-    "scaling",
-    ("enabled", 0x1385, FLAG),
-    ("plc1", 0x5386, NUMBER),
-    ("plc2", 0x5387, NUMBER),
-    ("display1", 0x5388, NUMBER),
-    ("display2", 0x5389, NUMBER),
-)
+PASSWORD = rows(("password", 0x141B, FLAG))
+END = rows(("locked", 0x11FE, FLAG), ("description", 0x61F7, Text(400)))
 
-SCHEMA: dict[str, tuple[Prop, ...]] = {
-    "PushButton": (
-        *_NAME,
-        *_FRAME,
-        *_TAG,
-        *_rows(("action", 0x2673, choice(ButtonAction))),
-        *_STYLE,
-        *_ON,
-        *_OFF,
-        *_LABEL,
-        *_rows(
-            ("press_delay", 0x13B9, FLAG),
-            ("press_delay_time", 0x23BA, Choice(DELAY_TIMES)),
-            ("release_delay", 0x13BB, FLAG),
-            ("release_delay_time", 0x23BC, Choice(DELAY_TIMES)),
-            ("sound", 0x23BD, choice(SoundType)),
-        ),
-        *_VISIBILITY,
-        *_PASSWORD,
-        *_END,
-    ),
-    "IndicatorLight": (
-        *_NAME,
-        *_FRAME,
-        *_TAG,
-        *_STYLE,
-        *_ON,
-        *_OFF,
-        *_LABEL,
-        *_VISIBILITY,
-        *_END,
-    ),
-    "NumericEntry": (
-        *_NAME,
-        *_FRAME,
-        *_TAG,
-        *_STYLE,
-        *_rows(("keypad", 0x36C9, Int(0, 0xFFFF))),
-        *_VALUE,
-        *_DIGITS,
-        *_rows(("use_display_tag", 0x1681, FLAG), ("display_tag", 0x306C, TAG)),
-        *_DECIMAL_POINT,
-        *_LABEL,
-        *_group(
-            "range",
-            ("enabled", 0x1353, FLAG),
-            ("minimum", 0x5354, NUMBER),
-            ("maximum", 0x5355, NUMBER),
-        ),
-        *_SCALING,
-        *_group(
-            "focus",
-            ("enabled", 0x13F1, FLAG),
-            ("tag", 0x3092, TAG),
-            ("condition", 0x23F2, choice(Condition)),
-            ("value", 0x53F3, NUMBER),
-        ),
-        *_group(
-            "notification",
-            ("enabled", 0x1515, FLAG),
-            ("tag", 0x3083, TAG),
-            ("handshake_tag", 0x3084, TAG),
-            ("timeout", 0x4516, Int(0, 0xFFFF)),
-        ),
-        *_VISIBILITY,
-        *_PASSWORD,
-        *_END,
-    ),
-    "NumericDisplay": (
-        *_NAME,
-        *_FRAME,
-        *_TAG,
-        *_VALUE,
-        *_DIGITS,
-        *_DECIMAL_POINT,
-        *_LABEL,
-        *_SCALING,
-        *_VISIBILITY,
-        *_END,
-    ),
-    # The table has only the IDs of this type. Each rule is that of the same ID in another type of
-    # SCHEMA, with two exceptions. SCREENNUMBER is in no other type of SCHEMA. The limit of the
-    # text is not known, so pycmore uses the 40 characters of a push button.
-    # The EA9 editor 6.80 opened and saved a button with all of these settings, and it changed none.
-    "ChangeScreen": (
-        *_NAME,
-        *_FRAME,
-        *_rows(("screen", 0x36A5, Int(1, LAST_SCREEN))),
-        *_caption("content", *_CONTENT),
-        *_VISIBILITY,
-        *_END,
-    ),
-    "StaticText": (
-        *_NAME,
-        *_FRAME,
-        *_caption("content", *_CONTENT, limit=500),
-        *_rows(("advanced", 0x11FA, FLAG)),
-        *_VISIBILITY,
-        *_END,
-    ),
-}
+
+def content_rows(limit: int) -> tuple[Prop, ...]:
+    """Return the rows of the only text of an object, which has at most *limit* characters."""
+    return caption(
+        "content", 0x628B, 0x30D9, 0x30DA, 0x328D, 0x312D, 0x228F, 0x128C, 0x128E, limit=limit
+    )
+
+
+def tag_row(types: TagTypes) -> tuple[Prop, ...]:
+    """Return the row of the tag that an object shows or changes."""
+    return rows(("tag", 0x3065, TagRef(types)))

@@ -20,9 +20,11 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9._object import get_field as _get
 from pycmore.ea9._palette import PALETTE
-from pycmore.ea9._schema import COLOR, SCHEMA, Flag, FontRef, LanguageText, TagRef, Text
+from pycmore.ea9._schema import COLOR, Flag, FontRef, LanguageText, TagRef, Text
 from pycmore.ea9.cmpv import convert_ea9
+from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.objects import (
     ChangeScreen,
     NumericDisplay,
@@ -30,8 +32,6 @@ from pycmore.ea9.objects import (
     PushButton,
     Screen,
     StaticText,
-    _get,
-    _is_set,
 )
 from pycmore.ea9.project import write_ea9
 from pycmore.live._project import DATA_TYPES
@@ -42,6 +42,7 @@ from tests.test_cmore_runner import cd, cr
 
 pytestmark = pytest.mark.cmore
 
+SCHEMA = {name: cls.SETTINGS for name, cls in CLASSES.items()}
 TYPES = {
     "StaticText": 50305,
     "NumericEntry": 50321,
@@ -163,7 +164,7 @@ def object_problems(obj: Any, found: dict[str, Any], tags: dict[int, str]) -> li
             continue
         elif isinstance(prop.rule, Flag):
             compare(path, values.get(key, False), value)
-        elif not _is_set(value):
+        elif not prop.rule.is_set(value):
             continue
         elif isinstance(prop.rule, TagRef):
             if path == "tag":

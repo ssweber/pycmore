@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import build
+from pycmore.ea9._calls import Common
 from pycmore.ea9._convert import screen_fonts, screen_from_record, screen_to_record
 from pycmore.ea9._records import ScreenRecord
 from pycmore.ea9._rect import Rect
@@ -37,6 +38,7 @@ from pycmore.ea9.build import (
     spacer,
     text,
 )
+from pycmore.ea9.kinds import FUNCTIONS
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -977,6 +979,8 @@ _OPTIONS = {
     "vertical": (5, "middle"),
     "on_top": (None, 2),
 }
+# Both values of `settings` have a wrong type. `test_ea9_calls.py` tests its paths and values.
+_COMMON = {**_OPTIONS, "visible": (5, ""), "settings": ("a", 5)}
 _SPACE = {"gap": ("a", -1), "padding": ("a", -1)}
 _LONG = "x" * 501
 _ARGUMENTS = {
@@ -998,7 +1002,7 @@ _ARGUMENTS = {
         "role": ([], "go"),
         "action": ("toggle", None),
         "name": (5, ""),
-        **_OPTIONS,
+        **_COMMON,
     },
     "lamp": {
         "label": (None, _LONG),
@@ -1007,7 +1011,7 @@ _ARGUMENTS = {
         "off": (5, "a\tb"),
         "role": (None, "stop"),
         "name": (5, "n" * 41),
-        **_OPTIONS,
+        **_COMMON,
     },
     "numeric_entry": {
         "label": (None, _LONG),
@@ -1017,7 +1021,7 @@ _ARGUMENTS = {
         "decimals": ("1", -1),
         "suffix": (5, "x" * 9),
         "name": (5, ""),
-        **_OPTIONS,
+        **_COMMON,
     },
     "numeric_display": {
         "label": (None, _LONG),
@@ -1026,20 +1030,20 @@ _ARGUMENTS = {
         "decimals": ("1", -1),
         "suffix": (5, "x" * 9),
         "name": (5, ""),
-        **_OPTIONS,
+        **_COMMON,
     },
     "screen_button": {
         "text": (None, _LONG),
         "to": ("2", 1000),
         "role": (5, "start"),
         "name": (5, ""),
-        **_OPTIONS,
+        **_COMMON,
     },
     "text": {
         "text": (None, _LONG),
         "role": (None, "start"),
         "name": (5, ""),
-        **_OPTIONS,
+        **_COMMON,
     },
     "row": {**_SPACE, **_OPTIONS},
     "column": {**_SPACE, **_OPTIONS},
@@ -1067,10 +1071,13 @@ def test_the_table_of_arguments_is_complete(function):
     parameters = inspect.signature(getattr(build, function)).parameters.values()
     names = {p.name for p in parameters if p.kind is not p.VAR_KEYWORD}
     if any(p.kind is p.VAR_KEYWORD for p in parameters):
-        names |= set(build._Options.__annotations__)
+        names |= set(Common.__annotations__)
 
     assert set(_ARGUMENTS[function]) == names
-    assert set(_ARGUMENTS) == set(_CALLS) == {n for n in build.__all__ if n.islower()}
+    assert set(_ARGUMENTS) == set(_CALLS)
+    # `test_ea9_feel.py` tests the arguments of every function that adds an object. `when` reports
+    # nothing itself.
+    assert set(_ARGUMENTS) >= {n for n in build.__all__ if n.islower()} - {*FUNCTIONS, "when"}
 
 
 @pytest.mark.parametrize(

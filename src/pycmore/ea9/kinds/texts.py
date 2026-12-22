@@ -1,0 +1,68 @@
+"""The texts that do not change."""
+
+from __future__ import annotations
+
+from dataclasses import KW_ONLY, dataclass, field, replace
+from typing import TYPE_CHECKING, Any, ClassVar, Unpack
+
+from .._calls import Call, Common, adds
+from .._draw import Face, text_lines
+from .._object import Caption, StyledObject, colored
+from .._schema import END, FLAG, FRAME_TYPE, NAME, VISIBILITY, Prop, content_rows, rows
+
+if TYPE_CHECKING:
+    from ..themes import Theme
+
+__all__ = ["StaticText", "text"]
+
+_TRANSPARENT = 0x16A9
+
+
+@dataclass(frozen=True)
+class StaticText(StyledObject):
+    """A text that does not change."""
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *content_rows(500),
+        *rows(("advanced", 0x11FA, FLAG)),
+        *VISIBILITY,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = ("label", "title", "page")
+    # `face` uses TRANSPARENT.
+    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({_TRANSPARENT})
+    PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"STATIC TEXT"})
+
+    _: KW_ONLY
+    content: Caption = field(default_factory=Caption)
+    advanced: bool = False
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        fonts = {"title": theme.title_font, "page": theme.note_font, "label": theme.label_font}
+        return {"frame": 0, **colored("content", theme.colors(role), fonts[role])}
+
+    def face(self, state: str) -> Face:
+        content = self.content
+        if any(item.id == _TRANSPARENT and item.value for item in self.extra):
+            content = replace(content, back_color=None)
+        lines = text_lines(content.text, content.font)
+        return Face(lines, content, content.alignment, empty=None)
+
+
+@adds(StaticText, size=(None, 32), prefix="ST")
+def text(
+    text: str,
+    *,
+    role: str = "label",
+    **common: Unpack[Common],
+) -> None:
+    """Add a text that does not change.
+
+    It has no standard width, so it is as wide as its container unless you give it
+    ``width=``. *role* is ``label``, ``title`` or ``page``.
+    """
+    call = Call("text", text, common)
+    call.text("text", text, "content.text")
+    call.place(role)

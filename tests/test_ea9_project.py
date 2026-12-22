@@ -35,7 +35,6 @@ from pycmore.ea9._records import (
 )
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
-    SCHEMA,
     UNKNOWN,
     Choice,
     Flag,
@@ -48,6 +47,7 @@ from pycmore.ea9._schema import (
     TagRef,
     Text,
 )
+from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -298,6 +298,7 @@ def _bit(name: str) -> Tag:
 
 
 SIX_TYPES = (PushButton, IndicatorLight, NumericEntry, NumericDisplay, ChangeScreen, StaticText)
+SCHEMA = {cls.__name__: cls.SETTINGS for cls in SIX_TYPES}
 SETTINGS = json.loads((DEVTOOLS / "ea9_settings.json").read_text(encoding="utf-8"))["kinds"]
 # The colors and the fill effects, by the editor's table. A type whose tree the editor could not
 # build, such as ChangeScreen, has no nodes, so the nodes of every type count.
@@ -560,8 +561,8 @@ def test_a_tag_number_too_long_to_print_is_named_in_words(tmp_path: Path, field:
 def test_the_plain_numbers_hold_no_tag_or_font() -> None:
     references = {
         prop.id
-        for props in SCHEMA.values()
-        for prop in props
+        for cls in CLASSES.values()
+        for prop in cls.SETTINGS
         if isinstance(prop.rule, TagRef | FontRef)
     }
     assert project._PLAIN_NUMBERS <= PLAIN_NUMBERS

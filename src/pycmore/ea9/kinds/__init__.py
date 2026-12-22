@@ -1,0 +1,60 @@
+"""The object types that pycmore can write. Each module has one family of similar types.
+
+To add a type:
+
+1. Add a module here, or add the type to the module of its family. Give a module a plural name,
+   so that it differs from the name of a function.
+2. Write the dataclass. It extends `StyledObject`, and its name is that of the EA9 type. It has
+   a field for each setting, and the class attributes `SETTINGS` and `ROLES`. The methods `look`
+   and `face` say how a role and the preview look. `StyledObject` describes the other attributes
+   and methods. Override them only if the type needs them:
+
+   - `tag_types` says which tags a field accepts, if that depends on another setting.
+   - `problems` checks what the type needs from the project, such as the screens.
+   - `draw` replaces the preview of a control, for a shape or a picture.
+   - `NO_LOOK`, `EXTRA_NAMES` and `REFUSED_EXTRA` describe the settings that have no field.
+
+3. Write the function, with `adds` above it. Start it with `Call`, pass each argument to `text`,
+   `label`, `tag` or `set`, and end with `place`. Report a wrong value with `wrong`. A problem
+   that you add this way gets the line of the caller. The arguments of `Common` need no code. If
+   the function takes one of several groups of arguments, name them in `forms` of `adds`.
+   `settings=` must not contradict an argument. `set` keeps it from the fields that you set. If the
+   function uses a value in a calculation and does not set its field, call `decide` for the field.
+4. List the class and the function in `__all__` of the module, and add the module to the imports
+   below.
+5. Write `tests/test_ea9_<module>.py`. `tests/ea9_types.py` has the checks that compare the class
+   with `devtools/ea9_settings.json`. `tests/test_ea9_feel.py` finds the function itself. If it
+   refuses a word, that word is not in the table of the words that all functions share. Ask before
+   you add one.
+6. Add one test for each function that passes every argument with its own value, and that compares
+   the object with the whole object that you expect. The feel test cannot see that a function writes
+   *tag* and *feedback* into each other's fields, or the lowest limit into `range.maximum`.
+
+`SETTINGS` has rows of shared groups from `_schema`, such as `NAME` and `LABEL`, and own rows::
+
+    *rows(("action", 0x2673, choice(ButtonAction)))
+
+A tag has the rule `TagRef`, with the data types that it accepts. `Each` holds a tuple with a value
+for each button or state. `ON_OFF` is a flag that can be on when the file does not have it. A number
+from a list of the project, such as a picture, needs a `Ref` and a table of numbers in `Maps`. If a
+setting depends on the project, such as on the type of a tag, set it in `fitted`.
+"""
+
+from __future__ import annotations
+
+from .._calls import KINDS
+from .._object import StyledObject
+from .buttons import *
+from .lamps import *
+from .numbers import *
+from .screen_buttons import *
+from .texts import *
+
+CLASSES: dict[str, type[StyledObject]] = {
+    name: item
+    for name, item in list(globals().items())
+    if isinstance(item, type) and issubclass(item, StyledObject) and item is not StyledObject
+}
+"""The dataclass of each EA9 type, by the name of the type."""
+FUNCTIONS = tuple(KINDS)
+"""The names of the functions that add an object to a screen."""

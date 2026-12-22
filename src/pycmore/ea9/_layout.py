@@ -141,6 +141,7 @@ class PanelSize:
     touch: int = TOUCH
 
 
+PANEL_4IN = PanelSize(480, 272)
 PANEL_7IN = PanelSize(800, 480)
 
 
@@ -167,7 +168,8 @@ class Leaf:
     `make` returns the object for its rectangle. `size` is the standard width and height of
     the kind. A side that is None has no standard size, and the object fills it. `name` is the
     name that the caller chose, which no other object of the screen may have. `problems` are
-    the faults of the arguments that only the function that called `place` can find.
+    the faults of the arguments that only the function that called `place` can find. `parts` is the
+    number of columns and rows of buttons in the object, so that each one can be checked for touch.
     """
 
     make: Callable[[Rect], object]
@@ -180,6 +182,7 @@ class Leaf:
     source: str = "?"
     name: str | None = None
     problems: tuple[str, ...] = ()
+    parts: tuple[int, int] = (1, 1)
 
 
 @dataclass(frozen=True)
@@ -482,11 +485,18 @@ class _Solver:
             self.box(node, area, sound=sound, tops=tops)
         elif isinstance(node, Leaf) and node.pressable:
             width, height = area[1]
+            columns, rows = node.parts
+            each = (width // columns, height // rows)
             # A size below 1 has its own problem.
-            if min(width, height) > 0 and min(width, height) < self.touch:
+            if min(width, height) > 0 and min(each) < self.touch:
+                buttons = ""
+                if node.parts != (1, 1):
+                    buttons = (
+                        f" Each of its {columns * rows} buttons is {each[0]} x {each[1]} pixels."
+                    )
                 self.report(
-                    f"{_name(node)} is {width} x {height} pixels. An object that an operator "
-                    f"presses must be at least {self.touch} x {self.touch} on this panel."
+                    f"{_name(node)} is {width} x {height} pixels.{buttons} An object that an "
+                    f"operator presses must be at least {self.touch} x {self.touch} on this panel."
                 )
 
     def check_options(self, node: Node, parent: Box) -> None:
@@ -1414,12 +1424,13 @@ def place(
     on_top: bool = False,
     name: str | None = None,
     problems: tuple[str, ...] = (),
+    parts: tuple[int, int] = (1, 1),
     depth: int = 1,
 ) -> None:
     """Add an object to the open block.
 
     A function such as ``button()`` calls this. *kind* is its name. `Leaf` describes *make*,
-    *size*, *name* and *problems*. *pressable* says that an operator presses the object.
+    *size*, *name*, *problems* and *parts*. *pressable* says that an operator presses the object.
     Error messages show *text*, *tag* and the line that called the function. *depth* is the
     number of functions between that line and `place`.
 
@@ -1428,5 +1439,5 @@ def place(
     """
     source = _source(depth + 1, kind)
     options = Options(width, height, grow, at, horizontal, vertical, on_top)
-    leaf = Leaf(make, kind, size, pressable, text, tag, options, source, name, problems)
+    leaf = Leaf(make, kind, size, pressable, text, tag, options, source, name, problems, parts)
     _innermost(kind, source).children.append(leaf)

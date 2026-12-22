@@ -150,8 +150,8 @@ Each layer uses only the ones above it in this table.
 | --- | --- | --- | --- |
 | 1. Container | `_container.py` | Sections, offsets, checksum | Almost never |
 | 2. Records | `_records.py` | Screens, objects and property streams, with no meaning | Almost never |
-| 3. Schema | `_schema.py` | One table row per known property | We learn a property |
-| 4. Objects | `objects.py` | The public dataclasses | We support an object type |
+| 3. Schema | `_schema.py` | The rules of the properties, and the rows that several types share | We learn a kind of value |
+| 4. Objects | `kinds/`, `objects.py` | One module for each family of object types, and the screen | We support an object type |
 | 5. Project | `project.py` | Tags, fonts, colors, images, the base project | We support a shared resource |
 
 ### The schema is data
@@ -159,13 +159,13 @@ Each layer uses only the ones above it in this table.
 A row links a Python field to a property.
 
 ```python
-Prop("tag", 0x3065, TagRef())
+Prop("tag", 0x3065, TagRef(DISCRETE))
 ```
 
-One generic encoder and one generic decoder read the rows. To support another setting, you
-add a row, a dataclass field and a test. You do not write parsing code. Settings that many
-objects share are groups of rows with one nested dataclass each: `Label`, `Visibility`,
-`Caption`, `Range` and `Scaling`.
+One generic encoder and one generic decoder read the rows. Each dataclass has its rows in
+`SETTINGS`. To support another setting, you add a row, a dataclass field and a test. You do not
+write parsing code. Settings that many objects share are groups of rows with one nested dataclass
+each: `Label`, `Visibility`, `Caption`, `Range` and `Scaling`.
 
 ### pycmore never drops what it does not know
 
