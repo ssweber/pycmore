@@ -23,6 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
 import cmore_desktop as cd  # noqa: E402
 
+from pycmore.live import _hidden  # noqa: E402
+
 EXE = Path("EA-PGM.exe")
 ENABLED = cd.Accessible(name="OK", role=43, state=0)  # ROLE_SYSTEM_PUSHBUTTON
 
@@ -666,7 +668,7 @@ def test_session_gives_ea_pgm_a_new_temp_folder_and_deletes_only_that(
 def test_session_waits_for_the_working_folder_of_its_editor(
     tmp_path: Path, temp_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cd, "_ISOLATION_TIMEOUT", 0.0)
+    monkeypatch.setattr(_hidden, "_ISOLATION_TIMEOUT", 0.0)
 
     def run(folder: str) -> list[Path]:
         fake = FakeDesktop(version=(6, 80, 0, 0), folder=folder)
@@ -684,7 +686,7 @@ def test_session_waits_for_the_working_folder_of_its_editor(
 def test_session_ends_an_ea_pgm_that_is_not_isolated(
     tmp_path: Path, temp_root: Path, monkeypatch: pytest.MonkeyPatch, running: list[int]
 ) -> None:
-    monkeypatch.setattr(cd, "_ISOLATION_TIMEOUT", 0.0)
+    monkeypatch.setattr(_hidden, "_ISOLATION_TIMEOUT", 0.0)
     # A CMv9 folder in the user's %TEMP% is no proof of isolation.
     (temp_root / "CMv9 (00ABCDEF)").mkdir()
     path = tmp_path / "cmore.lock"
@@ -715,7 +717,7 @@ def test_session_stops_if_ea_pgm_ends_before_it_is_isolated(
 def test_session_retries_then_reports_a_temp_folder_that_it_cannot_delete(
     tmp_path: Path, temp_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    real = cd._delete_tree
+    real = _hidden._delete_tree
     failures = [PermissionError("in use")]
 
     def delete_tree(folder: Path) -> None:
@@ -723,14 +725,14 @@ def test_session_retries_then_reports_a_temp_folder_that_it_cannot_delete(
             raise failures.pop()
         real(folder)
 
-    monkeypatch.setattr(cd, "_delete_tree", delete_tree)
+    monkeypatch.setattr(_hidden, "_delete_tree", delete_tree)
     path = tmp_path / "cmore.lock"
     fakes = [FakeDesktop(), FakeDesktop()]
     with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fakes[0]):
         pass
     assert list(temp_root.iterdir()) == []
     failures = [PermissionError("in use")]
-    monkeypatch.setattr(cd, "_REMOVE_TIMEOUT", 0.0)
+    monkeypatch.setattr(_hidden, "_REMOVE_TIMEOUT", 0.0)
     with pytest.raises(cd.DesktopError, match="Delete it by hand"):
         with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fakes[1]):
             pass
@@ -768,8 +770,8 @@ def test_a_failed_cleanup_does_not_replace_the_error_in_flight(
     if failing == "shutdown":
         fake.shutdown_error = cd.DesktopError("still ran")
     else:
-        monkeypatch.setattr(cd, "_delete_tree", refuse)
-        monkeypatch.setattr(cd, "_REMOVE_TIMEOUT", 0.0)
+        monkeypatch.setattr(_hidden, "_delete_tree", refuse)
+        monkeypatch.setattr(_hidden, "_REMOVE_TIMEOUT", 0.0)
     path = tmp_path / "cmore.lock"
     with pytest.raises(kind, match="boom") as caught:
         with cd.cmore_session("tester", lock_path=path, exe=EXE, desktop_factory=lambda: fake):
@@ -909,7 +911,7 @@ time.sleep(60)
     out = tmp_path / "pids.txt"
     monkeypatch.setenv("PYTHONPATH", str(tmp_path))
     monkeypatch.setenv("PYCMORE_TEST_OUT", str(out))
-    monkeypatch.setattr(cd, "_SHUTDOWN_TIMEOUT", 1.0)
+    monkeypatch.setattr(_hidden, "_SHUTDOWN_TIMEOUT", 1.0)
     desktop = cd.Win32Desktop()
     try:
         pid = desktop._launch(Path(sys.executable), tmp_path)

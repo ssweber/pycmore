@@ -24,6 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 import cmore_desktop as cd  # noqa: E402
 import cmore_runner as cr  # noqa: E402
 
+from pycmore.live import _hidden  # noqa: E402
+
 MAIN = cr.MAIN_TITLE
 FAST = cr.Settings(
     timeout=2.0, grace=0.0, poll=0.001, press_timeout=0.1, after_close=0.0, crash_wait=0.0
@@ -335,7 +337,7 @@ def test_open_records_whether_another_ea_pgm_ran(tmp_path: Path, running: list[i
 def test_open_fails_and_sends_nothing_if_ea_pgm_is_not_isolated(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, running: list[int]
 ) -> None:
-    monkeypatch.setattr(cd, "_ISOLATION_TIMEOUT", 0.0)
+    monkeypatch.setattr(_hidden, "_ISOLATION_TIMEOUT", 0.0)
     fake = FakeCmore()
     fake.running = running
     fake.isolated = False
