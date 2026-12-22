@@ -1,0 +1,665 @@
+"""Check that every function that adds an object to a screen feels the same.
+
+Somebody who knows `button` and `lamp` must be able to guess the call of another function. The tests
+find the functions in `pycmore.ea9.kinds`, so a function that you add there needs no change here.
+
+`WORDS` has the arguments that the functions may have. A word means the same and has the same
+annotation in each function. A word that is not in the table needs a decision of the person who
+leads the work, so do not add one only to pass the test.
+"""
+
+from __future__ import annotations
+
+import inspect
+import re
+import sys
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import KW_ONLY, dataclass, field, replace
+from pathlib import Path
+from types import NoneType
+from typing import Any, ClassVar, Unpack, get_args, get_type_hints
+
+import pytest
+
+from pycmore.ea9 import build, project
+from pycmore.ea9._calls import KINDS, Call, Common, adds
+from pycmore.ea9._convert import screen_from_record
+from pycmore.ea9._draw import Face, text_lines
+from pycmore.ea9._fonts import _font_map, _read_list
+from pycmore.ea9._layout import PANEL_7IN, LayoutError
+from pycmore.ea9._object import (
+    Caption,
+    Label,
+    ProjectContents,
+    StyledObject,
+    colored,
+    get_field,
+    with_fields,
+)
+from pycmore.ea9._records import parse_project
+from pycmore.ea9._schema import (
+    DISCRETE,
+    END,
+    FRAME_TYPE,
+    LABEL,
+    NAME,
+    OFF,
+    ON,
+    VISIBILITY,
+    ButtonAction,
+    Condition,
+    Each,
+    Prop,
+    TagRef,
+    tag_row,
+)
+from pycmore.ea9.build import CLASSIC, PLANT_DARK, PLANT_LIGHT, PLANT_LIGHT_PLAIN_BUTTONS, when
+from pycmore.ea9.kinds import CLASSES, FUNCTIONS
+from pycmore.ea9.objects import NumericDisplay, Screen, Visibility
+from pycmore.ea9.project import write_ea9
+from pycmore.ea9.svg import to_svg
+from pycmore.tags import Tag, TagDataType
+
+THEMES = {
+    "light": PLANT_LIGHT,
+    "plain": PLANT_LIGHT_PLAIN_BUTTONS,
+    "dark": PLANT_DARK,
+    "classic": CLASSIC,
+}
+LONG = "x" * 501
+SCREENS = frozenset(range(1, 100))
+FIXTURES = Path(__file__).parent / "fixtures" / "cmore" / "v9.03"
+_IMAGES = FIXTURES / "go-no-go"
+PICTURES = (str(_IMAGES / "q1_lamp_run_after.png"), str(_IMAGES / "q1_tagdb_after.png"))
+POSITIONAL = {"text", "label", "file"}
+
+
+# The words that a function can require. Any other argument needs a default.
+REQUIRED = {"label", "text", "file", "tag", "tags", "states", "to", "limits", "feedback"}
+REQUIRED |= {"step", "values", "interval"}
+
+
+@dataclass(frozen=True)
+class Word:
+    """An argument: two good values for each annotation that it can have, and two bad values.
+
+    An annotation is without None. The two good values must give two different objects. The first
+    bad value has a wrong type.
+    """
+
+    good: dict[Any, tuple[Any, Any]]
+    bad: tuple[Any, Any]
+
+
+WORDS = {
+    # What the operator reads on the object or above it, or the picture that the operator sees. Only
+    # these can be positional.
+    "text": Word({str: ("Start", "Stop")}, (None, LONG)),
+    "label": Word({str: ("Speed", "Flow")}, (None, LONG)),
+    "file": Word({str | Path: PICTURES}, (5, "no such file.png")),
+    # The tag that the object shows or changes, a second tag that it shows, and several tags.
+    "tag": Word({object: ("The tag", "Another tag")}, (5, "")),
+    "feedback": Word({object: ("Feedback", "Other feedback")}, (5, "")),
+    # A mapping gives each tag its text.
+    "tags": Word(
+        {
+            Sequence[object]: (("The tag",), ("The tag", "Other")),
+            Mapping[Any, str]: ({"A": "Hand", "B": "Auto"}, {"A": "Hand", "C": "Off"}),
+            Sequence[object] | Mapping[Any, str]: (("The tag",), {"The tag": "Hand"}),
+        },
+        (5, ()),
+    ),
+    # The text of each state of a bit, and of each value of a number.
+    "on": Word({str: ("ON", "OPEN")}, (5, LONG)),
+    "off": Word({str: ("OFF", "SHUT")}, (5, "a\tb")),
+    "states": Word(
+        {Mapping[int, str]: ({1: "Hand", 2: "Auto"}, {1: "Hand", 2: "Off", 4: "Auto"})}, (5, {})
+    ),
+    # The screen that a press shows, or several.
+    "to": Word({int: (1, 2), Sequence[int]: ((1,), (1, 2))}, ("2", 1000)),
+    # `check_roles` passes each role of the type.
+    "role": Word({str: (None, None)}, (5, "no such role")),
+    "action": Word({ButtonAction: (ButtonAction.TOGGLE, ButtonAction.SET_ON)}, ("toggle", 7)),
+    # A number: its lowest and highest value, how it is written, and how much one press changes it.
+    "limits": Word({tuple[float, float]: ((0, 100), (0, 50))}, (5, (5, 5))),
+    "digits": Word({int: (4, 3)}, (1.5, 12)),
+    "decimals": Word({int: (1, 2)}, ("1", -1)),
+    "suffix": Word({str: ("rpm", "bar")}, (5, "x" * 9)),
+    "step": Word({float: (1, 5)}, ("a", 0)),
+    # Parts of `limits`, each with a role.
+    "zones": Word(
+        {Mapping[str, tuple[float, float]]: ({"warning": (80, 100)}, {"fault": (90, 100)})},
+        (5, {"no such role": (0, 1)}),
+    ),
+    # What a press writes to each of several tags.
+    "values": Word({Mapping[Any, float | bool | str]: ({"A": 1}, {"B": 1})}, (5, {})),
+    # The seconds between two points of a trend.
+    "interval": Word({float: (1, 5)}, ("a", 0)),
+    # Past alarms, or the active ones.
+    "history": Word({bool: (True, False)}, (1, None)),
+    # The number of a language of the project.
+    "language": Word({int: (1, 2)}, ("a", 10)),
+}
+COMMON_BAD = {
+    "width": ("a", 0),
+    "height": ("a", 0),
+    "grow": ("a", -1),
+    "at": (5, (0, 0, 0, 0)),
+    "horizontal": (5, "middle"),
+    "vertical": (5, "middle"),
+    "on_top": (None, 2),
+    "name": (5, "n" * 41),
+    "visible": (5, ""),
+    "settings": ("a", 5),
+}
+
+
+def _parameters(function: str) -> list[inspect.Parameter]:
+    """Return the arguments of *function* that not every function has."""
+    parameters = inspect.signature(KINDS[function].function).parameters.values()
+    return [p for p in parameters if p.kind is not p.VAR_KEYWORD]
+
+
+def _annotation(function: str, parameter: inspect.Parameter) -> Any:
+    """Return the annotation of *parameter*, without the None of a default that is None."""
+    annotation = get_type_hints(KINDS[function].function)[parameter.name]
+    if parameter.default is None and NoneType in get_args(annotation):
+        (annotation,) = [item for item in get_args(annotation) if item is not NoneType]
+    return annotation
+
+
+def _forms(function: str) -> tuple[tuple[str, ...], ...]:
+    """Return the groups of arguments of which each call needs one. Most functions have none."""
+    return KINDS[function].forms or ((),)
+
+
+# The shortest calls of each function: its name and the number of the form.
+SHORTEST = [
+    pytest.param(function, n, id=f"{function}-{'+'.join(form)}" if form else function)
+    for function in FUNCTIONS
+    for n, form in enumerate(_forms(function))
+]
+
+
+def _good(function: str, form: int = 0) -> dict[str, Any]:
+    """Return the arguments that *function* needs, with those of its form number *form*."""
+    return {
+        p.name: WORDS[p.name].good[_annotation(function, p)][0]
+        for p in _parameters(function)
+        if p.default is p.empty or p.name in _forms(function)[form]
+    }
+
+
+def _good_with(function: str, argument: str) -> dict[str, Any]:
+    """Return the arguments that *function* needs in the form that has *argument*, or the first."""
+    forms = _forms(function)
+    return _good(function, next((n for n, form in enumerate(forms) if argument in form), 0))
+
+
+def _add(function: str, arguments: dict[str, Any], theme: str = "light") -> Any:
+    """Return the object of a screen that only *function* fills."""
+    adds = KINDS[function].function
+    first = [arguments[p.name] for p in _parameters(function) if p.kind is not p.KEYWORD_ONLY]
+    rest = {k: v for k, v in arguments.items() if k not in POSITIONAL}
+    with build.panel(PANEL_7IN, THEMES[theme]) as hmi:
+        with build.screen(1, "Test", title_bar=False):
+            adds(*first, **rest)  # The call.
+    ((_, obj),) = [screen.objects for screen in hmi.screens]
+    return obj
+
+
+def _call_line() -> int:
+    lines, first = inspect.getsourcelines(_add)
+    return next(n for n, line in enumerate(lines, first) if line.endswith("# The call.\n"))
+
+
+def _tags(obj: StyledObject) -> list[Tag]:
+    """Return a tag of a type that fits for each tag that *obj* names."""
+    types: dict[str, frozenset[TagDataType]] = {}
+    for _, name, accepted in obj.used_tags():
+        types[name] = types.get(name, accepted.types) & accepted.types
+    return [Tag(name, min(fitting)) for name, fitting in types.items()]
+
+
+def _fitted(obj: Any, tags: list[Tag]) -> Any:
+    """Return *obj* as `write_ea9` writes it. A type can set a field that depends on its tag."""
+    return obj.fitted(ProjectContents({tag.tag_name: tag for tag in tags}, SCREENS))
+
+
+def _screens(obj: Any) -> list[Screen]:
+    """Return a screen with *obj*, and a second one that it can refer to."""
+    return [Screen(1, "Test", (obj,)), Screen(2, "Other")]
+
+
+def _written(path: Path, screens: list[Screen], tags: list[Tag]) -> list[Any]:
+    """Return the objects of the project that `write_ea9` writes."""
+    write_ea9(path, screens, tags)
+    file = parse_project(path.read_bytes())
+    assert file.sections[0] is not None
+    fonts = _font_map(_read_list(file.sections[0])[0])
+    numbers = {tag.tag_name: n for n, tag in enumerate(tags, 1)}
+    return [
+        obj
+        for record in file.screens
+        for obj in screen_from_record(record, tags=numbers, fonts=fonts).objects
+    ]
+
+
+@pytest.fixture
+def without_jet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let `write_ea9` leave the tags out of the database, so that it needs no Windows."""
+    monkeypatch.setattr(project, "_system_tags", dict)
+    monkeypatch.setattr(project, "_add_tags", lambda section, tags, uses: section)
+
+
+def test_the_functions_of_the_catalog_are_found() -> None:
+    known = {"button", "lamp", "numeric_display", "numeric_entry", "screen_button", "text"}
+    assert set(FUNCTIONS) >= known
+    assert set(FUNCTIONS) <= set(build.__all__)
+
+
+def check_signature(function: str) -> None:
+    """Check that the arguments of *function* are words that all functions share."""
+    hints = get_type_hints(KINDS[function].function)
+    parameters = _parameters(function)
+
+    assert re.fullmatch(r"[a-z]+(_[a-z]+)*", function)
+    assert inspect.getdoc(KINDS[function].function)
+    positional = [p for p in parameters if p.kind is not p.KEYWORD_ONLY]
+    assert len(positional) <= 1, "Only what the operator sees first is positional."
+    assert {p.name for p in positional} <= POSITIONAL
+    assert not POSITIONAL & {p.name for p in parameters if p not in positional}
+    in_forms = {name for form in _forms(function) for name in form}
+    for p in parameters:
+        assert p.name in WORDS, f"{p.name} is not a word that all functions share."
+        assert _annotation(function, p) in WORDS[p.name].good, p.name
+        if p.name in in_forms:
+            assert p.default is None, "An argument of a form needs the default None."
+        if p.name in in_forms or p.default is p.empty:
+            assert p.name in REQUIRED, f"{p.name} needs a default that works."
+    # Every function gets the same common arguments, and none has a default of its own.
+    (rest,) = [name for name in hints if name not in {p.name for p in parameters} | {"return"}]
+    assert hints[rest] == Unpack[Common]
+    assert not {p.name for p in parameters} & set(Common.__annotations__)
+
+
+def check_roles(function: str, theme: str) -> None:
+    """Check that each role of the type has a look in *theme*, and that ``role=`` gives it."""
+    good = _good(function)
+    plain = _add(function, good, theme)
+    for role in plain.ROLES:
+        look = plain.look(THEMES[theme], role)
+        with_fields(plain, look)  # Each value must fit its field.
+        if any(p.name == "role" for p in _parameters(function)):
+            obj = _add(function, good | {"role": role}, theme)
+            assert {path: get_field(obj, path) for path in look} == look, role
+
+
+def check_effect(function: str, argument: str, folder: Path) -> None:
+    """Check that two good values of *argument* work and give two different objects."""
+    (parameter,) = [p for p in _parameters(function) if p.name == argument]
+    found = []
+    for value in WORDS[argument].good[_annotation(function, parameter)]:
+        obj = _add(function, _good_with(function, argument) | {argument: value})
+        tags = _tags(obj)
+        assert _written(folder / "a.eap9", _screens(obj), tags) == [_fitted(obj, tags)]
+        # The name comes from the text, so it does not count.
+        found.append(replace(obj, name="X"))
+    assert found[0] != found[1], f"{argument} has no effect."
+
+
+def _displayed(obj: StyledObject, state: str) -> set[str]:
+    svg = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN, state=state)
+    return set(re.findall(r"<text[^>]*>([^<]*)</text>", svg))
+
+
+def check_text(function: str, form: int) -> None:
+    """Check that the operator sees the first argument, and the text of each state of a bit."""
+    arguments = _good(function, form)
+    obj = _add(function, arguments)
+    for word in {"text", "label"} & arguments.keys():
+        assert arguments[word] in _displayed(obj, "off"), f"The preview does not show {word}."
+    states = [p.name for p in _parameters(function) if p.name in ("on", "off")]
+    for state in states:
+        value = WORDS[state].good[str][1]
+        obj = _add(function, arguments | {state: value})
+        shown = [name for name in ("off", "on") if value in _displayed(obj, name)]
+        assert shown == [state], f"The text of {state} shows in the states {shown}."
+
+
+def check_tags(function: str, form: int) -> None:
+    """Check that the object has the tags of the caller and no other, and the texts of a mapping."""
+    arguments = _good(function, form)
+    obj = _add(function, arguments)
+    expected = {arguments[word] for word in ("tag", "feedback") if word in arguments}
+    for word in ("tags", "values"):
+        expected |= set(arguments.get(word, ()))
+    assert {name for _, name, _ in obj.used_tags()} == expected
+    texts = {value for _, _, value in obj.items() if isinstance(value, str)}
+    for word in ("tags", "states"):
+        if isinstance(mapping := arguments.get(word), Mapping):
+            assert set(mapping.values()) <= texts, f"The object does not have the texts of {word}."
+
+
+@pytest.mark.parametrize("function", FUNCTIONS)
+def test_the_signature_has_only_shared_words(function: str) -> None:
+    check_signature(function)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("function", FUNCTIONS)
+def test_each_role_has_a_look(function: str, theme: str) -> None:
+    check_roles(function, theme)
+
+
+@pytest.mark.parametrize(
+    ("function", "argument"),
+    [
+        pytest.param(function, p.name, id=f"{function}-{p.name}")
+        for function in FUNCTIONS
+        for p in _parameters(function)
+        if p.name != "role"
+    ],
+)
+def test_each_argument_has_an_effect(
+    function: str, argument: str, tmp_path: Path, without_jet: None
+) -> None:
+    check_effect(function, argument, tmp_path)
+
+
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
+def test_the_operator_sees_the_texts(function: str, form: int) -> None:
+    check_text(function, form)
+
+
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
+def test_the_object_has_the_tags_of_the_caller(function: str, form: int) -> None:
+    check_tags(function, form)
+
+
+@pytest.mark.parametrize("function", FUNCTIONS)
+def test_the_standard_size_and_the_prefix(function: str) -> None:
+    kind = KINDS[function]
+
+    assert all(side is None or side >= 1 for side in kind.size)
+    assert re.fullmatch(r"[A-Z]{2,3}", kind.prefix)
+    assert [k.prefix for k in KINDS.values()].count(kind.prefix) == 1
+    assert _add(function, _good(function)).name.startswith(kind.prefix)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
+def test_the_shortest_call_works(
+    function: str, form: int, theme: str, tmp_path: Path, without_jet: None
+) -> None:
+    obj = _add(function, _good(function, form), theme)
+
+    assert CLASSES[type(obj).__name__] is type(obj)
+    width, height = KINDS[function].size
+    # The object fills a side that has no standard size. The screen has a padding of 16. A call with
+    # several buttons can be larger than the standard size.
+    assert obj.rect.width >= (width or 768) and obj.rect.height >= (height or 448)
+    # The object has the look of its default role, or of one of its roles if it has no argument for
+    # it.
+    defaults = [p.default for p in _parameters(function) if p.name == "role" and p.default]
+    roles = defaults or obj.ROLES
+    looks = [obj.look(THEMES[theme], role) for role in roles]
+    assert any(all(get_field(obj, p) == v for p, v in look.items()) for look in looks)
+    for state in ("off", "on"):
+        svg = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN, state=state)
+        assert 'stroke="#ff0000"' not in svg, "A text does not fit the standard size."
+        assert "Not shown" not in svg and "Nothing to show" not in svg
+    tags = _tags(obj)
+    assert _written(tmp_path / "a.eap9", _screens(obj), tags) == [_fitted(obj, tags)]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows has Jet.")
+def test_a_project_with_every_function_has_its_tags(tmp_path: Path) -> None:
+    objects = [
+        _add(function, _good(function, form) | {"visible": f"Shown {function}"})
+        for function in FUNCTIONS
+        for form in range(len(_forms(function)))
+    ]
+    renamed = [_add(f, _good(f) | {"name": f"N {n}"}) for n, f in enumerate(FUNCTIONS)]
+    # Each object has its own tag of a type that fits.
+    tags: dict[str, Tag] = {}
+    screens = []
+    for n, obj in enumerate([*objects, *renamed], 1):
+        names = {tag.tag_name: f"{n} {tag.tag_name}" for tag in _tags(obj)}
+        changed: dict[str, Any] = {}
+        for prop in obj.SETTINGS:
+            value = get_field(obj, prop.path)
+            if isinstance(prop.rule, TagRef) and value is not None:
+                changed[prop.path] = names[value]
+            elif isinstance(prop.rule, Each) and isinstance(prop.rule.rule, TagRef) and value:
+                changed[prop.path] = tuple(None if name is None else names[name] for name in value)
+        obj = with_fields(obj, changed)
+        tags |= {tag.tag_name: tag for tag in _tags(obj)}
+        screens.append(Screen(n, "Test", (obj,)))
+
+    whole = list(tags.values())
+    written = _written(tmp_path / "a.eap9", screens, whole)
+
+    assert written == [_fitted(obj, whole) for screen in screens for obj in screen.objects]
+
+
+@pytest.mark.parametrize("function", FUNCTIONS)
+def test_an_object_shows_while_a_condition_is_true(
+    function: str, tmp_path: Path, without_jet: None
+) -> None:
+    good = _good(function)
+    bit = _add(function, good | {"visible": "Shown"})
+    number = _add(function, good | {"visible": when("Step", ">=", 3)})
+
+    assert bit.visibility == Visibility(True, "Shown", Condition.EQUAL, 1)
+    assert number.visibility == Visibility(True, "Step", Condition.GREATER_OR_EQUAL, 3)
+    tags = [t for t in _tags(number) if t.tag_name != "Step"]
+    screens = _screens(number)
+    whole = [*tags, Tag("Step", TagDataType.SIGNED_INT_16)]
+    assert _written(tmp_path / "a.eap9", screens, whole) == [_fitted(number, whole)]
+    with pytest.raises(ValueError, match="visibility.tag is 'Step', a tag of the type Floating"):
+        write_ea9(tmp_path / "b.eap9", screens, [*tags, Tag("Step", TagDataType.FLOATING_PT_32)])
+
+
+@pytest.mark.parametrize("function", FUNCTIONS)
+def test_settings_set_a_field_that_no_argument_sets(function: str) -> None:
+    obj = _add(function, _good(function) | {"settings": {"locked": True, "description": "a\nb"}})
+
+    assert (obj.locked, obj.description) == (True, "a\r\nb")
+
+
+def _bad_arguments() -> list[Any]:
+    cases = []
+    for function in FUNCTIONS:
+        words = {p.name: WORDS[p.name].bad for p in _parameters(function) if p.name in WORDS}
+        for argument, values in (words | COMMON_BAD).items():
+            for kind, value in zip(("type", "value"), values, strict=True):
+                case = pytest.param(function, argument, value, id=f"{function}-{argument}-{kind}")
+                cases.append(case)
+    return cases
+
+
+def test_every_common_argument_has_bad_values() -> None:
+    assert set(COMMON_BAD) == set(Common.__annotations__)
+
+
+@pytest.mark.parametrize(("function", "argument", "value"), _bad_arguments())
+def test_a_bad_argument_is_named_with_the_line_of_the_call(
+    function: str, argument: str, value: Any
+) -> None:
+    with pytest.raises(LayoutError) as caught:
+        _add(function, _good_with(function, argument) | {argument: value})
+
+    named = re.compile(rf"\b{argument}(\.\w+)?( is |=)")
+    where = f"{__file__}:{_call_line()}"
+    problems = caught.value.problems
+    assert any(named.search(p) and where in p for p in problems), problems
+
+
+@pytest.mark.parametrize("name", CLASSES)
+def test_each_class_describes_its_type(name: str) -> None:
+    cls = CLASSES[name]
+
+    assert cls.__name__ == name
+    assert cls.SETTINGS[0] is NAME[0]
+    assert cls.ROLES
+    paths = {prop.path for prop in cls.SETTINGS}
+    assert {path for path in cls.NO_LOOK if isinstance(path, str)} | cls.DRAWN <= paths
+    # `EXTRA_NAMES`, `REFUSED_EXTRA` and the IDs of `NO_LOOK` name settings, not misspelled ones.
+    for key in [*cls.REFUSED_EXTRA, *(key for key in cls.NO_LOOK if isinstance(key, int))]:
+        assert key in {prop.id for prop in cls.SETTINGS} or cls.setting_name(key), hex(key)
+
+
+def test_every_dataclass_of_a_type_is_in_the_list() -> None:
+    found = {
+        item
+        for module in {sys.modules[cls.__module__] for cls in CLASSES.values()}
+        for item in vars(module).values()
+        if isinstance(item, type) and issubclass(item, StyledObject) and "SETTINGS" in vars(item)
+    }
+    assert found == set(CLASSES.values())
+
+
+# The tests of the tests above. `glow` breaks one rule at a time, and `level` breaks three.
+
+FAULT = {"glow": ""}
+
+
+@dataclass(frozen=True)
+class Glow(StyledObject):
+    """A lamp."""
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *tag_row(DISCRETE),
+        *ON,
+        *OFF,
+        *LABEL,
+        *VISIBILITY,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = ("run", "fault")
+
+    _: KW_ONLY
+    tag: str | None = None
+    on: Caption = field(default_factory=Caption)
+    off: Caption = field(default_factory=Caption)
+    label: Label = field(default_factory=Label)
+
+    def look(self, theme: Any, role: str) -> dict[str, Any]:
+        colors = theme.colors(role)
+        return {
+            **colored("on", colors, theme.button_font),
+            **colored("off", theme.idle, theme.button_font),
+        }
+
+    def face(self, state: str) -> Face:
+        shown, other = (self.on, "off") if state == "on" else (self.off, "on")
+        text = None if FAULT["glow"] == "no text in the preview" else shown.text
+        return Face(text_lines(text, shown.font), shown, unused=frozenset({other}))
+
+
+def glow(
+    label: str,
+    *,
+    tag: object,
+    on: str = "ON",
+    off: str = "OFF",
+    role: str = "run",
+    **common: Unpack[Common],
+) -> None:
+    """Add a lamp."""
+    fault = FAULT["glow"]
+    call = Call("glow", label, common)
+    if fault == "hidden label":
+        call.set("label", label, {"label.text": label})
+    else:
+        call.label(label)
+    swapped = fault == "swapped texts"
+    call.text("on", on, "off.text" if swapped else "on.text")
+    call.text("off", off, "on.text" if swapped else "off.text")
+    call.tag("Another" if fault == "other tag" else tag)
+    call.place("run" if fault == "ignored role" else role)
+
+
+def level(
+    label: str, *, tag: object, digits: int, suffix: str | None = None, **common: Unpack[Common]
+) -> None:
+    """Add a number. This function requires digits, ignores them and refuses each suffix."""
+    call = Call("level", label, common)
+    call.label(label)
+    call.tag(tag)
+    if suffix is not None:
+        call.wrong("suffix", suffix, "Leave it out.")
+    call.place("reading")
+
+
+@pytest.fixture
+def bad_functions(monkeypatch: pytest.MonkeyPatch, without_jet: None) -> Iterator[None]:
+    monkeypatch.setitem(CLASSES, "Glow", Glow)
+    monkeypatch.setitem(FAULT, "glow", "")
+    adds(Glow, size=(160, 80), prefix="GL")(glow)
+    adds(NumericDisplay, size=(200, 96), prefix="LV")(level)
+    yield
+    del KINDS["glow"], KINDS["level"]
+
+
+def _check_glow(folder: Path) -> None:
+    check_signature("glow")
+    for theme in THEMES:
+        check_roles("glow", theme)
+    for argument in ("label", "tag", "on", "off"):
+        check_effect("glow", argument, folder)
+    check_text("glow", 0)
+    check_tags("glow", 0)
+
+
+def test_the_checks_accept_a_good_function(bad_functions: None, tmp_path: Path) -> None:
+    _check_glow(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("fault", "message"),
+    [
+        ("hidden label", "The preview does not show label"),
+        ("no text in the preview", "The text of on shows in the states"),
+        ("swapped texts", r"The text of on shows in the states \['off'\]"),
+        ("other tag", "tag has no effect"),
+        ("ignored role", "fault"),
+    ],
+)
+def test_the_checks_find_each_fault(
+    fault: str, message: str, bad_functions: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(FAULT, "glow", fault)
+
+    with pytest.raises(AssertionError, match=message):
+        _check_glow(tmp_path)
+
+
+def test_the_checks_find_a_tag_that_is_not_the_callers(
+    bad_functions: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(FAULT, "glow", "other tag")
+
+    with pytest.raises(AssertionError, match="Another"):
+        check_tags("glow", 0)
+
+
+def test_the_checks_find_a_role_that_no_theme_has(
+    bad_functions: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Glow, "ROLES", ("run", "glowing"))
+
+    with pytest.raises(AttributeError, match="glowing"):
+        check_roles("glow", "light")
+
+
+def test_the_checks_find_the_faults_of_an_argument(bad_functions: None, tmp_path: Path) -> None:
+    with pytest.raises(AssertionError, match="digits needs a default"):
+        check_signature("level")
+    with pytest.raises(AssertionError, match="digits has no effect"):
+        check_effect("level", "digits", tmp_path)
+    with pytest.raises(LayoutError, match="suffix is 'rpm'"):
+        check_effect("level", "suffix", tmp_path)

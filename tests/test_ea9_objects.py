@@ -2,46 +2,36 @@
 
 `FIELDS` names, for each field, the label that the editor's Property List shows for it. The test
 of the field mapping looks up the property that a field wrote in `devtools/ea9_settings.json`,
-so it does not rest on the IDs of `pycmore.ea9._schema`. The table has no labels for a
+so it does not rest on the IDs of `SETTINGS`. The table has no labels for a
 `ChangeScreen`, so `FIELDS` has the editor's names of its properties instead.
 """
 
 from __future__ import annotations
 
-import json
 import struct
-from collections.abc import Iterator
-from dataclasses import fields, is_dataclass, replace
-from pathlib import Path
+from dataclasses import fields, replace
 from typing import Any
 
 import pytest
 
-from pycmore.ea9._convert import screen_fonts, screen_from_record, screen_to_record
+from pycmore.ea9._convert import screen_fonts, screen_to_record
 from pycmore.ea9._fonts import Font, add_fonts
 from pycmore.ea9._palette import PALETTE, contrast
 from pycmore.ea9._records import (
     ObjectRecord,
     Property,
     ScreenRecord,
-    format_screen,
-    parse_screen,
 )
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
-    SCHEMA,
     Alignment,
     ButtonAction,
-    Choice,
     Condition,
-    Int,
     Justify,
     LabelAlignment,
     LabelPosition,
-    LanguageText,
     ObjectStyle,
     SoundType,
-    Text,
 )
 from pycmore.ea9.objects import (
     Caption,
@@ -70,76 +60,40 @@ from pycmore.ea9.themes import (
     Theme,
 )
 
-TABLE = json.loads(
-    (Path(__file__).resolve().parents[1] / "devtools" / "ea9_settings.json").read_text("utf-8")
+from .ea9_types import (
+    COMMON,
+    FONT,
+    FONTS,
+    HEAD,
+    LABEL,
+    RECT,
+    SETTINGS,
+    TABLE,
+    THEMES,
+    caption_rows,
+    check_field,
+    check_fields_are_complete,
+    check_round_trip,
+    check_settings,
+    full,
+    properties,
+    read,
+    screen_of,
+    write,
 )
-THEMES = [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS]
+
 CLASSES = {
     cls.__name__: cls
     for cls in (PushButton, IndicatorLight, NumericEntry, NumericDisplay, ChangeScreen, StaticText)
 }
+SCHEMA = {name: cls.SETTINGS for name, cls in CLASSES.items()}
 ROLES = [(cls, role) for cls in CLASSES.values() for role in cls.ROLES]
-TAGS = {f"tag{n}": n for n in range(1, 10)}
-FONT = Font("Arial", 33, italic=True)
-HEAD = b"EA-SCR  \0\0" + struct.pack("<H", 0x0634) + bytes(n % 256 for n in range(300 - 12))
-SETTINGS = bytes(range(11))
-RECT = Rect(10, 20, 200, 90)
 # The settings of a new numeric entry or display. A test of one field starts without them.
 BARE: dict[str, dict[str, Any]] = {
     "NumericEntry": {"keypad": None, "total_digits": None, "scaling": Scaling()},
     "NumericDisplay": {"total_digits": None, "scaling": Scaling()},
 }
-# The fields that are not one setting of the Property List.
-NOT_SETTINGS = {"rect", "extra"}
-
-
-def _fonts() -> dict[Font, int]:
-    themed = [
-        getattr(theme, item.name)
-        for theme in THEMES
-        for item in fields(Theme)
-        if item.name.endswith("_font")
-    ]
-    return {font: number for number, font in enumerate(dict.fromkeys([FONT, *themed]))}
-
-
-FONTS = _fonts()
-
-
-def _caption(prefix: str, group: str) -> list[tuple[str, Any, str]]:
-    return [
-        (f"{prefix}.text", "Words", f"{group}/Text"),
-        (f"{prefix}.text_color", 101, f"{group}/Text Color"),
-        (f"{prefix}.back_color", 102, f"{group}/Back Color"),
-        (f"{prefix}.back_effect", 16, f"{group}/Back Color effect"),
-        (f"{prefix}.font", FONT, f"{group}/Font"),
-        (f"{prefix}.alignment", Alignment.RIGHT, f"{group}/Alignment"),
-        (f"{prefix}.text_blink", True, f"{group}/Text Blink"),
-        (f"{prefix}.back_blink", True, f"{group}/Back Blink"),
-    ]
-
-
-_COMMON = [
-    ("name", "Other", "Name"),
-    ("frame", 25, "Misc/Frame Type"),
-    ("locked", True, "Lock"),
-    ("description", "About", "Misc/Description"),
-    ("visibility.enabled", True, "Visibility Option"),
-    ("visibility.tag", "tag1", "Visibility Option/Tag Name"),
-    ("visibility.condition", 2, "Visibility Option/Condition"),
-    ("visibility.value", 7.5, "Visibility Option/Value"),
-]
 _STYLE = [("object_style", 1, "General/Object Style")]
-_LABEL = [
-    ("label.shown", True, "Label"),
-    ("label.text", "Words", "Label/Text"),
-    ("label.text_color", 103, "Label/Text Color"),
-    ("label.back_color", 104, "Label/Back Color"),
-    ("label.back_effect", 17, "Label/Back Color effect"),
-    ("label.font", FONT, "Label/Font"),
-    ("label.alignment", 5, "Label/Alignment"),
-    ("label.position", 1, "Label/Position"),
-]
 _NUMBER = [
     ("value.text_color", 105, "Font & Color/Text Color"),
     ("value.back_color", 106, "Font & Color/Back Color"),
@@ -161,10 +115,10 @@ _NUMBER = [
     ("scaling.display1", 3.0, "Scaling/Scale Display1"),
     ("scaling.display2", 4.0, "Scaling/Scale Display2"),
 ]
-_LAMP = [*_caption("on", "On Text"), *_caption("off", "Off Text"), *_LABEL, *_STYLE]
+_LAMP = [*caption_rows("on", "On Text"), *caption_rows("off", "Off Text"), *LABEL, *_STYLE]
 FIELDS: dict[str, list[tuple[str, Any, str]]] = {
     "PushButton": [
-        *_COMMON,
+        *COMMON,
         *_LAMP,
         ("tag", "tag2", "General/Button Tag"),
         ("action", ButtonAction.SET_ON, "General/Object Type"),
@@ -175,11 +129,11 @@ FIELDS: dict[str, list[tuple[str, Any, str]]] = {
         ("sound", 1, "Option/Sound/Sound Type"),
         ("password", True, "Password"),
     ],
-    "IndicatorLight": [*_COMMON, *_LAMP, ("tag", "tag2", "General/Indicator Tag")],
+    "IndicatorLight": [*COMMON, *_LAMP, ("tag", "tag2", "General/Indicator Tag")],
     "NumericEntry": [
-        *_COMMON,
+        *COMMON,
         *_STYLE,
-        *_LABEL,
+        *LABEL,
         *_NUMBER,
         ("tag", "tag2", "General/Data Entry Tag"),
         ("keypad", 11402, "General/Keypad"),
@@ -198,7 +152,7 @@ FIELDS: dict[str, list[tuple[str, Any, str]]] = {
         ("notification.timeout", 600, "Notification & Handshake Option/Handshake Time out"),
         ("password", True, "Password"),
     ],
-    "NumericDisplay": [*_COMMON, *_LABEL, *_NUMBER, ("tag", "tag2", "General/Data Display Tag")],
+    "NumericDisplay": [*COMMON, *LABEL, *_NUMBER, ("tag", "tag2", "General/Data Display Tag")],
     "ChangeScreen": [
         ("name", "Other", "NAME"),
         ("frame", 25, "DISPLAYFRAME_EX"),
@@ -219,50 +173,12 @@ FIELDS: dict[str, list[tuple[str, Any, str]]] = {
         ("content.back_blink", True, "TEXTBACKBLINK"),
     ],
     "StaticText": [
-        *_COMMON,
-        *_caption("content", "Object Text"),
+        *COMMON,
+        *caption_rows("content", "Object Text"),
         ("advanced", True, "Misc/Advanced"),
     ],
 }
 CASES = [(name, *case) for name, cases in FIELDS.items() for case in cases]
-
-
-def _set(obj: Any, path: str, value: Any) -> Any:
-    head, _, rest = path.partition(".")
-    return replace(obj, **{head: _set(getattr(obj, head), rest, value) if rest else value})
-
-
-def _screen(*objects: Any) -> Screen:
-    return Screen(7, "Pumps", objects, head=HEAD, settings=SETTINGS, note="A note")
-
-
-def _write(screen: Screen, template: ScreenRecord | None = None) -> ScreenRecord:
-    """Return the record of *screen* after it went through its bytes."""
-    record = screen_to_record(screen, tags=TAGS, fonts=FONTS, template=template)
-    return parse_screen(format_screen(record))
-
-
-def _read(record: ScreenRecord) -> Screen:
-    return screen_from_record(record, tags=TAGS, fonts=FONTS)
-
-
-def _properties(obj: Any) -> dict[int, Any]:
-    (record,) = _write(_screen(obj)).objects
-    result = {item.id: item.value for item in record.properties}
-    assert len(result) == len(record.properties), "A property is there twice."
-    return result
-
-
-def _full(cls: type) -> Any:
-    """Return an object of *cls* with every field set."""
-    obj = cls("Object", RECT)
-    for path, value, _ in FIELDS[cls.__name__]:
-        obj = _set(obj, path, value)
-    return obj
-
-
-def _label_of(row: dict[str, Any], node: dict[str, Any]) -> str:
-    return node["path"] + (" effect" if node.get("role") == "effect" else "")
 
 
 def _value(obj: Any, path: str) -> Any:
@@ -271,35 +187,16 @@ def _value(obj: Any, path: str) -> Any:
     return obj
 
 
-def _leaves(obj: Any, prefix: str = "") -> Iterator[str]:
-    for item in fields(obj):
-        value = getattr(obj, item.name)
-        if is_dataclass(value) and not isinstance(value, Font | Rect):
-            yield from _leaves(value, f"{item.name}.")
-        else:
-            yield prefix + item.name
-
-
 @pytest.mark.parametrize("name", FIELDS)
 def test_every_field_has_a_case_in_the_field_mapping(name: str) -> None:
-    obj = CLASSES[name]("Object", RECT)
-    assert sorted(set(_leaves(obj)) - NOT_SETTINGS) == sorted(path for path, _, _ in FIELDS[name])
+    check_fields_are_complete(CLASSES[name], FIELDS[name])
 
 
 @pytest.mark.parametrize(("name", "path", "value", "label"), CASES)
 def test_a_field_writes_the_property_of_its_label_and_no_other(
     name: str, path: str, value: Any, label: str
 ) -> None:
-    base = CLASSES[name]("Object", RECT, **BARE.get(name, {}))
-    before = _properties(base)
-    changed = _set(base, path, value)
-    after = _properties(changed)
-    ids = {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
-    assert len(ids) == 1
-    rows = {row["id"]: row for row in TABLE["kinds"][name]["settings"]}
-    row = rows[ids.pop()]
-    assert label in ([_label_of(row, node) for node in row["nodes"]] or row["names"])
-    assert _read(_write(_screen(changed))).objects == (changed,)
+    check_field(CLASSES[name], path, value, label, BARE.get(name))
 
 
 # The settings of the table that have no field. They survive in `extra`.
@@ -334,24 +231,7 @@ WITHOUT_A_FIELD = {
 
 @pytest.mark.parametrize("name", SCHEMA)
 def test_the_schema_agrees_with_the_table(name: str) -> None:
-    rows = {row["id"]: row for row in TABLE["kinds"][name]["settings"]}
-    ids = [prop.id for prop in SCHEMA[name]]
-    assert len(ids) == len(set(ids))
-    assert {row["names"][0] for row in rows.values() if row["id"] not in ids} == (
-        WITHOUT_A_FIELD[name]
-    )
-    for prop in SCHEMA[name]:
-        row = rows[prop.id]
-        rule = prop.rule
-        for node in row["nodes"]:
-            if isinstance(rule, Text | LanguageText):
-                assert node.get("max_length", rule.limit) == rule.limit, prop.path
-            if isinstance(rule, Int) and "max" in node:
-                assert (rule.low, rule.high) == (node["min"], node["max"]), prop.path
-            if isinstance(rule, Choice):
-                values = TABLE["lists"][node["list"]] if "list" in node else node.get("values")
-                if values:
-                    assert rule.values == {int(key) for key in values}, prop.path
+    check_settings(CLASSES[name], WITHOUT_A_FIELD[name])
 
 
 def test_the_rules_of_a_screen_button_are_those_of_the_same_ids_elsewhere() -> None:
@@ -458,7 +338,7 @@ def test_a_record_with_half_of_a_surrogate_pair_is_read() -> None:
         (0, 0, 9, 9),
         (Property(0x61F6, "Old"), Property(0x61F7, "\ud800")),
     )
-    (obj,) = _read(ScreenRecord(HEAD, 1, "\ud800", "", SETTINGS, (record,))).objects
+    (obj,) = read(ScreenRecord(HEAD, 1, "\ud800", "", SETTINGS, (record,))).objects
     assert isinstance(obj, StaticText) and obj.description is None
     assert Property(0x61F7, "\ud800") in obj.extra
 
@@ -505,30 +385,24 @@ def test_a_subclass_of_a_screen_object_is_refused() -> None:
         Mine("PB", RECT)
 
 
-@pytest.mark.parametrize("theme", THEMES)
-@pytest.mark.parametrize(("cls", "role"), ROLES)
-def test_a_styled_screen_reads_back_as_it_was_written(cls: type, role: str, theme: Theme) -> None:
-    plain = cls("Object", RECT)
-    has_label = cls not in (StaticText, ChangeScreen)
-    shown = replace(plain, label=Label(shown=True)) if has_label else plain
-    for obj in (plain, theme.style(plain, role), theme.style(shown, role), _full(cls)):
-        screen = _screen(obj)
-        assert _read(_write(screen)) == screen
+@pytest.mark.parametrize("name", CLASSES)
+def test_a_styled_screen_reads_back_as_it_was_written(name: str) -> None:
+    check_round_trip(CLASSES[name], FIELDS[name])
 
 
 def test_a_screen_with_every_object_type_reads_back() -> None:
     group = ObjectRecord("Group", (0, 0, 9, 9), (), (ObjectRecord("Line", (1, 2, 3, 4), ()),))
-    screen = _screen(
+    screen = screen_of(
         RawObject(group), *(cls(cls.__name__, RECT, tag="tag1") if hasattr(cls, "tag")
         else cls(cls.__name__, RECT) for cls in CLASSES.values())
     )  # fmt: skip
-    assert _read(_write(screen)) == screen
+    assert read(write(screen)) == screen
 
 
 @pytest.mark.parametrize("theme", THEMES)
 @pytest.mark.parametrize(("cls", "role"), ROLES)
 def test_a_style_keeps_what_the_caller_set(cls: type, role: str, theme: Theme) -> None:
-    obj = _full(cls)
+    obj = full(cls, FIELDS[cls.__name__])
     assert theme.style(obj, role) == obj
 
 
@@ -589,13 +463,13 @@ def test_the_button_of_the_open_screen_has_the_colors_of_its_theme(theme: Theme)
 
 def test_a_screen_button_that_has_no_number_in_the_file_keeps_none() -> None:
     record = ObjectRecord("ChangeScreen", (0, 0, 9, 9), (Property(0x61F6, "Old"),))
-    screen = _read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
+    screen = read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
     assert screen.objects == (ChangeScreen("Old", Rect(0, 0, 9, 9), screen=None),)
-    assert _write(screen).objects == (record,)
+    assert write(screen).objects == (record,)
 
 
 def test_a_screen_button_writes_its_number_also_for_screen_1() -> None:
-    assert _properties(ChangeScreen("SB", RECT, screen=1)) == {0x61F6: "SB", 0x36A5: 1}
+    assert properties(ChangeScreen("SB", RECT, screen=1)) == {0x61F6: "SB", 0x36A5: 1}
 
 
 def test_the_on_state_of_a_button_has_the_pressed_color_of_the_theme() -> None:
@@ -610,8 +484,8 @@ def test_the_on_state_of_a_button_has_the_pressed_color_of_the_theme() -> None:
 def test_a_property_without_a_field_stays_in_extra() -> None:
     unknown = (Property(0x2FFF, 9), Property(0x13ED, True), Property(0xB085, ((0, 3),)))
     for cls in CLASSES.values():
-        screen = _screen(cls("Object", RECT, extra=unknown))
-        assert _read(_write(screen)) == screen
+        screen = screen_of(cls("Object", RECT, extra=unknown))
+        assert read(write(screen)) == screen
 
 
 @pytest.mark.parametrize(
@@ -627,47 +501,47 @@ def test_a_property_without_a_field_stays_in_extra() -> None:
 def test_a_value_that_no_field_can_hold_stays_as_it_is(item: Property) -> None:
     properties = (Property(0x61F6, "Old"), item)
     record = ObjectRecord("IndicatorLight", (0, 0, 9, 9), properties)
-    screen = _read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
+    screen = read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
     (obj,) = screen.objects
     assert isinstance(obj, IndicatorLight)
     assert obj.extra == (item,)
-    assert _write(screen).objects == (record,)
+    assert write(screen).objects == (record,)
 
 
 def test_a_flag_that_is_false_in_the_file_stays_false() -> None:
     """The field `label.shown` is False, and the file still has the property."""
     flags = (Property(0x1259, False), Property(0x13E9, True))
     record = ObjectRecord("IndicatorLight", (0, 0, 9, 9), (Property(0x61F6, "Old"), *flags))
-    screen = _read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
+    screen = read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
     (obj,) = screen.objects
     assert isinstance(obj, IndicatorLight)
     assert (obj.label.shown, obj.visibility.enabled, obj.extra) == (False, True, flags[:1])
-    assert _read(_write(screen)) == screen
+    assert read(write(screen)) == screen
     with pytest.raises(ValueError, match="Remove the property from extra"):
         replace(obj, label=Label(shown=True))
     shown = replace(obj, label=Label(shown=True), extra=())
-    assert Property(0x1259, True) in _write(_screen(shown)).objects[0].properties
+    assert Property(0x1259, True) in write(screen_of(shown)).objects[0].properties
 
 
 def test_a_style_leaves_a_value_of_extra_alone() -> None:
     lamp = IndicatorLight("Lamp", RECT, extra=(Property(0x30DC, 999),))
     styled = PLANT_LIGHT.style(lamp, "run")
     assert styled.on.back_color is None
-    assert _properties(styled)[0x30DC] == 999
+    assert properties(styled)[0x30DC] == 999
 
 
 def test_an_object_that_was_read_holds_what_the_file_holds() -> None:
     record = ObjectRecord("PushButton", (0, 0, 9, 9), (Property(0x61F6, "Old"),))
-    screen = _read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
+    screen = read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
     assert screen.objects == (PushButton("Old", Rect(0, 0, 9, 9)),)
-    assert _write(screen).objects == (record,)
+    assert write(screen).objects == (record,)
 
 
 @pytest.mark.parametrize("text", ["", "[pycmore role=run]", "Two\nlines"])
 def test_the_description_is_the_text_of_the_user(text: str) -> None:
-    screen = _screen(PLANT_LIGHT.style(PushButton("PB", RECT, description=text), "start"))
-    assert _read(_write(screen)) == screen
-    assert _properties(screen.objects[0])[0x61F7] == text
+    screen = screen_of(PLANT_LIGHT.style(PushButton("PB", RECT, description=text), "start"))
+    assert read(write(screen)) == screen
+    assert properties(screen.objects[0])[0x61F7] == text
 
 
 def _template() -> ScreenRecord:
@@ -678,20 +552,20 @@ def _template() -> ScreenRecord:
 def test_a_screen_without_head_and_settings_takes_them_from_the_template() -> None:
     template = _template()
     screen = Screen(3, "Pump 3", (PushButton("PB", RECT),))
-    record = _write(screen, template)
+    record = write(screen, template)
     assert (record.head, record.settings) == (template.head, template.settings)
     assert (record.number, record.title, record.note) == (3, "Pump 3", "")
-    assert _read(record) == replace(screen, head=template.head, settings=template.settings)
+    assert read(record) == replace(screen, head=template.head, settings=template.settings)
 
 
 def test_a_screen_keeps_its_own_bytes_over_the_template() -> None:
-    record = _write(_screen(), _template())
+    record = write(screen_of(), _template())
     assert (record.head, record.settings) == (HEAD, SETTINGS)
 
 
 @pytest.mark.parametrize("missing", ["head", "settings"])
 def test_a_screen_that_needs_a_template_says_so(missing: str) -> None:
-    screen = replace(_screen(), **{missing: None})
+    screen = replace(screen_of(), **{missing: None})
     with pytest.raises(ValueError, match=f"Screen 7: {missing} is None. Pass template"):
         screen_to_record(screen)
 
@@ -715,9 +589,9 @@ def test_a_screen_that_needs_a_template_says_so(missing: str) -> None:
     ],
 )
 def test_an_object_that_no_dataclass_holds_is_a_raw_object(record: ObjectRecord) -> None:
-    screen = _read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
+    screen = read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
     assert screen.objects == (RawObject(record),)
-    assert _write(screen).objects == (record,)
+    assert write(screen).objects == (record,)
 
 
 def test_a_raw_object_cannot_hide_a_button() -> None:
@@ -728,15 +602,15 @@ def test_a_raw_object_cannot_hide_a_button() -> None:
 
 def test_a_text_for_each_language_reads_back() -> None:
     words = tuple("abcdefghi")
-    screen = _screen(StaticText("T", RECT, content=Caption(words)))
-    assert _read(_write(screen)) == screen
-    assert _properties(screen.objects[0])[0x628B] == "\t".join(words)
+    screen = screen_of(StaticText("T", RECT, content=Caption(words)))
+    assert read(write(screen)) == screen
+    assert properties(screen.objects[0])[0x628B] == "\t".join(words)
 
 
 def test_the_classic_start_button_writes_the_values_that_c_more_converted() -> None:
     button = PushButton("PB_Start", RECT, tag="tag1", on=Caption("Start"), off=Caption("Start"))
     number = FONTS[Font("Arial", 16, bold=True)]
-    assert _properties(CLASSIC.style(button, "start")) == {
+    assert properties(CLASSIC.style(button, "start")) == {
         0x61F6: "PB_Start",
         0x21FB: 25,
         0x3065: 1,
@@ -752,13 +626,13 @@ def test_the_classic_start_button_writes_the_values_that_c_more_converted() -> N
 
 
 def test_a_lamp_that_is_off_is_gray_and_on_has_the_role() -> None:
-    written = _properties(PLANT_LIGHT.style(IndicatorLight("Lamp", RECT), "fault"))
+    written = properties(PLANT_LIGHT.style(IndicatorLight("Lamp", RECT), "fault"))
     assert (written[0x30DB], written[0x30DC]) == (15, 17)
     assert (written[0x30DD], written[0x30DE]) == (4, 12)
 
 
 def test_a_new_numeric_entry_has_the_values_that_c_more_converted() -> None:
-    written = _properties(NumericEntry("NE", RECT))
+    written = properties(NumericEntry("NE", RECT))
     assert written == {
         0x61F6: "NE",
         0x36C9: 11401,
@@ -830,16 +704,16 @@ def test_a_group_of_the_wrong_class_is_refused() -> None:
 )
 def test_the_writer_names_what_it_cannot_write(obj: Any, field: str) -> None:
     with pytest.raises(ValueError, match=field):
-        _write(_screen(obj))
+        write(screen_of(obj))
 
 
 def test_two_tags_cannot_have_the_same_number() -> None:
     with pytest.raises(ValueError, match="same tag number 1"):
-        screen_to_record(_screen(), tags={"a": 1, "b": 1})
+        screen_to_record(screen_of(), tags={"a": 1, "b": 1})
 
 
 def test_the_screen_fonts_are_the_ones_that_the_writer_needs() -> None:
-    screen = _screen(
+    screen = screen_of(
         PLANT_LIGHT.style(PushButton("PB", RECT, label=Label(shown=True)), "start"),
         PLANT_LIGHT.style(NumericEntry("N", RECT), "setpoint"),
         PLANT_LIGHT.style(StaticText("T", RECT, content=Caption(font=FONT)), "title"),
@@ -855,9 +729,9 @@ def test_the_screen_fonts_are_the_ones_that_the_writer_needs() -> None:
 
 
 def test_the_label_is_styled_only_while_it_is_shown() -> None:
-    hidden = _properties(PLANT_LIGHT.style(IndicatorLight("L", RECT), "run"))
+    hidden = properties(PLANT_LIGHT.style(IndicatorLight("L", RECT), "run"))
     lamp = IndicatorLight("L", RECT, label=Label(shown=True))
-    shown = _properties(PLANT_LIGHT.style(lamp, "run"))
+    shown = properties(PLANT_LIGHT.style(lamp, "run"))
     assert 0x30EE not in hidden and 0x3132 not in hidden
     assert (shown[0x30EE], shown[0x30EF]) == (2, 13)
 

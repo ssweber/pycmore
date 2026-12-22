@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import build, themes
+from pycmore.ea9._draw import clean as _clean
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._layout import PANEL_7IN, PanelSize
 from pycmore.ea9._palette import PALETTE
@@ -20,9 +21,9 @@ from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
     FRAMES,
-    SCHEMA,
     Alignment,
     ButtonAction,
+    Condition,
     Justify,
     ObjectStyle,
 )
@@ -44,7 +45,7 @@ from pycmore.ea9.objects import (
     ValueStyle,
     Visibility,
 )
-from pycmore.ea9.svg import _clean, to_svg
+from pycmore.ea9.svg import to_svg
 
 NS = "{http://www.w3.org/2000/svg}"
 RECT = Rect(16, 68, 186, 104)
@@ -54,6 +55,7 @@ CLASSES = {
     cls.__name__: cls
     for cls in (PushButton, IndicatorLight, NumericEntry, NumericDisplay, ChangeScreen, StaticText)
 }
+SCHEMA = {name: cls.SETTINGS for name, cls in CLASSES.items()}
 TABLE = json.loads(
     (Path(__file__).resolve().parents[1] / "devtools" / "ea9_settings.json").read_text("utf-8")
 )
@@ -510,9 +512,55 @@ def test_placeholder_of_a_screen_button_is_not_noted():
     assert title(groups(draw(button))[0]) == "ChangeScreen Go"
 
 
-def test_visibility_is_marked():
-    root = draw(StaticText("T", RECT, visibility=Visibility(enabled=True)))
+@pytest.mark.parametrize(
+    ("visibility", "extra"),
+    [
+        # The condition has no tag, or a part of it is in `extra`, because no field can hold it.
+        (Visibility(enabled=True, value=2), ()),
+        (Visibility(True, "N"), (Property(0x23EB, 9),)),
+        (Visibility(True), (Property(0x307D, 7),)),
+    ],
+)
+def test_a_condition_that_the_title_cannot_name_is_marked(visibility: Visibility, extra: Any):
+    root = draw(
+        StaticText("T", RECT, content=Caption(text="x"), visibility=visibility, extra=extra)
+    )
     assert title(groups(root)[0]) == "StaticText T. Not shown: visibility.enabled."
+    assert len(outlines(root)) == 1
+
+
+def test_a_condition_that_is_off_is_not_marked():
+    visibility = Visibility(tag="N", condition=Condition.LESS, value=2)
+    root = draw(StaticText("T", RECT, content=Caption(text="x"), visibility=visibility))
+    assert title(groups(root)[0]) == "StaticText T"
+    assert not outlines(root)
+
+
+@pytest.mark.parametrize(
+    ("visibility", "condition"),
+    [
+        (Visibility(True, "N"), "N == 1"),
+        (Visibility(True, "N", Condition.EQUAL, 1), "N == 1"),
+        (Visibility(True, "A & B", Condition.GREATER_OR_EQUAL, 3.0), "A & B >= 3"),
+        (Visibility(True, "N", Condition.NOT_EQUAL, -2.5), "N != -2.5"),
+        (Visibility(True, "N", Condition.LESS, 1e300), "N < 1e+300"),
+    ],
+)
+def test_the_title_has_the_condition_of_an_object(visibility: Visibility, condition: str):
+    plain = StaticText("T", RECT, content=Caption(text="x"))
+    root = draw(replace(plain, visibility=visibility))
+    assert title(groups(root)[0]) == f"StaticText T. Shown while {condition}."
+    assert not outlines(root)
+    texts = [item.text for item in root.iter(f"{NS}text")]
+    assert texts == [item.text for item in draw(plain).iter(f"{NS}text")]
+
+
+def test_an_object_with_a_condition_keeps_its_other_marks():
+    content = Caption(text="x", text_blink=True)
+    root = draw(StaticText("T", RECT, content=content, visibility=Visibility(True, "N")))
+    expected = "StaticText T. Shown while N == 1. Not shown: content.text_blink."
+    assert title(groups(root)[0]) == expected
+    assert len(outlines(root)) == 1
 
 
 def test_transparent_text_has_no_background():

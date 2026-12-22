@@ -8,30 +8,14 @@ role of a theme.
 from __future__ import annotations
 
 from dataclasses import dataclass, fields, replace
-from typing import Any, TypeVar
+from typing import TypeVar
 
 from ._fonts import Font
-from ._schema import FRAME, SCHEMA
+from ._object import StyledObject, colored, get_field, with_fields
+from ._schema import FRAME
 from ._values import shown
-from .objects import (
-    ChangeScreen,
-    IndicatorLight,
-    NumericDisplay,
-    NumericEntry,
-    PushButton,
-    StaticText,
-    StyledObject,
-)
 
-_Object = TypeVar(
-    "_Object",
-    PushButton,
-    IndicatorLight,
-    NumericEntry,
-    NumericDisplay,
-    ChangeScreen,
-    StaticText,
-)
+_Object = TypeVar("_Object", bound=StyledObject)
 
 
 @dataclass(frozen=True)
@@ -108,55 +92,21 @@ class Theme:
                 f"{type_name} {obj.name!r}: role is {shown(role)}. "
                 f"Pass one of {', '.join(obj.ROLES)}."
             )
-        ids = {prop.path: prop.id for prop in SCHEMA[type_name]}
+        values = obj.look(self, role)
+        if obj.shown_label() is not None:
+            values |= colored("label", self.label, self.label_font)
+        ids = {prop.path: prop.id for prop in obj.SETTINGS}
         kept = {item.id for item in obj.extra}
-        changes: dict[str, Any] = {}
-        for path, value in self._values(obj, role).items():
-            group, _, name = path.rpartition(".")
-            target = getattr(obj, group) if group else obj
-            if getattr(target, name) is not None or ids[path] in kept:
-                continue
-            if group:
-                changes[group] = replace(changes.get(group, target), **{name: value})
-            else:
-                changes[name] = value
-        return replace(obj, **changes)
+        unset = {
+            path: value
+            for path, value in values.items()
+            if get_field(obj, path) is None and ids[path] not in kept
+        }
+        return with_fields(obj, unset)
 
-    def _values(self, obj: StyledObject, role: str) -> dict[str, Any]:
-        """Return the value that *role* gives each field that it styles."""
-        colors: Colors = getattr(self, role) or self.title  # Only `current` can be None.
-        if isinstance(obj, StaticText):
-            font = {"title": self.title_font, "page": self.note_font, "label": self.label_font}
-            return {
-                "frame": 0,
-                "content.text_color": colors.text,
-                "content.back_color": colors.back,
-                "content.font": font[role],
-            }
-        result: dict[str, Any] = {"frame": self.frame}
-        if isinstance(obj, ChangeScreen):
-            result["content.text_color"] = colors.text
-            result["content.back_color"] = colors.back
-            result["content.font"] = self.button_font
-            return result
-        if isinstance(obj, NumericEntry | NumericDisplay):
-            result["value.text_color"] = colors.text
-            result["value.back_color"] = colors.back
-            result["value.font"] = self.value_font
-        else:
-            if isinstance(obj, IndicatorLight):
-                states = {"on": colors, "off": self.idle}
-            else:
-                states = {"on": self.pressed or colors, "off": colors}
-            for state, pair in states.items():
-                result[f"{state}.text_color"] = pair.text
-                result[f"{state}.back_color"] = pair.back
-                result[f"{state}.font"] = self.button_font
-        if obj.label.shown:
-            result["label.text_color"] = self.label.text
-            result["label.back_color"] = self.label.back
-            result["label.font"] = self.label_font
-        return result
+    def colors(self, role: str) -> Colors:
+        """Return the colors of *role*."""
+        return getattr(self, role) or self.title  # Only `current` can be None.
 
 
 WHITE_START = Colors(0, 15)

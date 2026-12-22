@@ -213,7 +213,7 @@ def _options() -> Screen:
                 display_tag="TD time",
                 use_decimal_point_tag=True,
                 decimal_point_tag="DH word",
-                focus=Focus(True, "Internal bit", Condition.GREATER, 3.0),
+                focus=Focus(True, "CTD count", Condition.GREATER, 3.0),
                 notification=Notification(True, "C bit", "Y bit", 5),
             ),
             "reading",

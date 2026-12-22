@@ -122,6 +122,12 @@ ignore = [
     "ISC002",
 ]
 
+# These modules export the classes and the functions of every object type.
+[tool.ruff.lint.per-file-ignores]
+"src/pycmore/ea9/kinds/__init__.py" = ["F403"]
+"src/pycmore/ea9/build.py" = ["F403"]
+"src/pycmore/ea9/objects.py" = ["F403"]
+
 [tool.ty.environment]
 python-version = "3.11"
 # Check as on Windows everywhere: the live commands and devtools/ call Windows-only ctypes.

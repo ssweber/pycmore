@@ -1,0 +1,546 @@
+"""The numbers that an operator reads or enters."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import KW_ONLY, dataclass, field, replace
+from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
+
+from ...tags import Tag, TagDataType
+from .._calls import Call, Common, adds
+from .._draw import DEFAULT_FONT, WHITE, Face, Lines
+from .._object import Label, ProjectContents, StyledObject, ValueStyle, colored
+from .._records import ObjectRecord
+from .._schema import (
+    COLOR,
+    COMPARED,
+    DECIMAL_POINT,
+    DISCRETE,
+    EFFECT,
+    END,
+    FLAG,
+    FONT,
+    FRAME_TYPE,
+    LABEL,
+    NAME,
+    NUMBER,
+    NUMERIC,
+    PASSWORD,
+    STYLE,
+    VISIBILITY,
+    Condition,
+    Int,
+    Justify,
+    ObjectStyle,
+    Prop,
+    TagRef,
+    Text,
+    choice,
+    group,
+    rows,
+    tag_row,
+)
+
+if TYPE_CHECKING:
+    from ..themes import Theme
+
+__all__ = [
+    "Focus",
+    "Notification",
+    "NumericDisplay",
+    "NumericEntry",
+    "Range",
+    "Scaling",
+    "numeric_display",
+    "numeric_entry",
+]
+
+MAX_DIGITS = 11
+"""The most digits that the editor allows for a number."""
+
+
+@dataclass(frozen=True)
+class Range:
+    """The lowest and the highest number that the operator can enter."""
+
+    enabled: bool = False
+    minimum: float | None = None
+    maximum: float | None = None
+
+
+@dataclass(frozen=True)
+class Scaling:
+    """Maps the number in the PLC to the number on the screen."""
+
+    enabled: bool = False
+    plc1: float | None = None
+    plc2: float | None = None
+    display1: float | None = None
+    display2: float | None = None
+
+
+@dataclass(frozen=True)
+class Focus:
+    """Gives the object the keypad focus while the comparison of a tag with `value` is true."""
+
+    enabled: bool = False
+    tag: str | None = None
+    condition: Condition | None = None
+    value: float | None = None
+
+
+@dataclass(frozen=True)
+class Notification:
+    """Sets a tag when the operator enters a number, and waits for a handshake tag."""
+
+    enabled: bool = False
+    tag: str | None = None
+    handshake_tag: str | None = None
+    timeout: int | None = None
+
+
+VALUE = group(
+    "value",
+    ("font", 0x312D, FONT),
+    ("text_color", 0x30D9, COLOR),
+    ("back_color", 0x30DA, COLOR),
+    ("back_effect", 0x328D, EFFECT),
+    ("text_blink", 0x128C, FLAG),
+    ("back_blink", 0x128E, FLAG),
+)
+DIGITS = rows(
+    ("justify", 0x2683, choice(Justify)),
+    ("total_digits", 0x2684, Int(1, MAX_DIGITS)),
+    ("fractional_digits", 0x2685, Int(0, MAX_DIGITS)),
+    ("comma_separator", 0x16E9, FLAG),
+    ("prefix", 0x66EA, Text(8)),
+    ("suffix", 0x66EB, Text(8)),
+)
+DECIMAL_POINT_TAG = rows(
+    ("use_decimal_point_tag", 0x1682, FLAG),
+    ("decimal_point_tag", 0x306D, TagRef(DECIMAL_POINT)),
+)
+RANGE = group(
+    "range",
+    ("enabled", 0x1353, FLAG),
+    ("minimum", 0x5354, NUMBER),
+    ("maximum", 0x5355, NUMBER),
+)
+SCALING = group(
+    "scaling",
+    ("enabled", 0x1385, FLAG),
+    ("plc1", 0x5386, NUMBER),
+    ("plc2", 0x5387, NUMBER),
+    ("display1", 0x5388, NUMBER),
+    ("display2", 0x5389, NUMBER),
+)
+FOCUS = group(
+    "focus",
+    ("enabled", 0x13F1, FLAG),
+    ("tag", 0x3092, TagRef(COMPARED)),
+    ("condition", 0x23F2, choice(Condition)),
+    ("value", 0x53F3, NUMBER),
+)
+NOTIFICATION = group(
+    "notification",
+    ("enabled", 0x1515, FLAG),
+    ("tag", 0x3083, TagRef(DISCRETE)),
+    ("handshake_tag", 0x3084, TagRef(DISCRETE)),
+    ("timeout", 0x4516, Int(0, 0xFFFF)),
+)
+_TOTAL, _FRACTION = 0x2684, 0x2685  # The IDs of `total_digits` and `fractional_digits`.
+
+# What does not change the look. CM278 is a topic of the help of C-more EA9 V6. It says that scaling
+# changes the number, not how it is drawn. The preview shows digits.
+_NO_LOOK = {"decimal_point_tag", *(prop.path for prop in SCALING)}
+
+# The most digits of a number of each data type, as the editor's Total Digits allows. The
+# limits are those of SetTotalFractMinMax and Define_TotalFract in the editor's
+# Manage_PropertyList.dll.
+_TYPE_DIGITS = {
+    TagDataType.SIGNED_INT_16: 5,
+    TagDataType.SIGNED_INT_32: 10,
+    TagDataType.UNSIGNED_INT_16: 5,
+    TagDataType.UNSIGNED_INT_32: 10,
+    TagDataType.BCD_INT_16: 4,
+    TagDataType.BCD_INT_32: 8,
+    TagDataType.FLOATING_PT_32: 7,
+}
+# DATATYPE (0x267D) says how an unsigned integer is shown: 2 is octal and 3 is hex.
+_DATATYPE = 0x267D
+_FORMAT_DIGITS = {
+    (TagDataType.UNSIGNED_INT_16, 2): 6,
+    (TagDataType.UNSIGNED_INT_16, 3): 4,
+    (TagDataType.UNSIGNED_INT_32, 2): 11,
+    (TagDataType.UNSIGNED_INT_32, 3): 8,
+}
+# The editor's own keypads for numbers. The files Keypad_*.scr of the EA9 editor 6.80 have the
+# numbers 11000 to 11005 (EA9 style) and 11400 to 11405 (Classic). Its help says that the last
+# digit 0 is for a password, 1 to 4 are for numbers and 5 is for a text. Any other number is a
+# keypad that a user drew, and the base project has none of those.
+_KEYPADS = (*range(11001, 11005), *range(11401, 11405))
+# The help of the editor (CM098) says that the keypad for floating point tags ends in 4.
+_FLOAT_KEYPAD = 11404
+_FLOAT_KEYPADS = (11004, _FLOAT_KEYPAD)
+
+
+@dataclass(frozen=True)
+class _Number(StyledObject):
+    """The fields that a numeric entry and a numeric display have in common."""
+
+    DRAWN: ClassVar[frozenset[str]] = frozenset(
+        {"total_digits", "fractional_digits", "comma_separator", "prefix", "suffix"}
+    )
+
+    _: KW_ONLY
+    tag: str | None = None
+    value: ValueStyle = field(default_factory=ValueStyle)
+    justify: Justify | None = None
+    total_digits: int | None = 4
+    fractional_digits: int | None = None
+    comma_separator: bool = False
+    prefix: str | None = None
+    suffix: str | None = None
+    use_decimal_point_tag: bool = False
+    decimal_point_tag: str | None = None
+    label: Label = field(default_factory=Label)
+    scaling: Scaling = field(default_factory=lambda: Scaling(plc2=9999.0, display2=9999.0))
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        total, part = self.total_digits, self.fractional_digits
+        if total is not None and part is not None and part > total:
+            problem = f"It must be at most total_digits, which is {total}."
+            raise self.refusal("fractional_digits", problem)
+
+    @classmethod
+    def can_hold(cls, record: ObjectRecord) -> bool:
+        values = {item.id: item.value for item in record.properties}
+        total, part = values.get(_TOTAL), values.get(_FRACTION)
+        return not (isinstance(total, int) and isinstance(part, int) and part > total)
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        return {
+            "frame": theme.frame,
+            **colored("value", theme.colors(role), theme.value_font),
+        }
+
+    def shown_tag(self) -> str | None:
+        """Return the tag whose number the object shows."""
+        return self.tag
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        # A dataclass holds no more fractional than total digits. So the fraction needs its own
+        # check only without a total.
+        path = "total_digits" if self.total_digits is not None else "fractional_digits"
+        digits = getattr(self, path)
+        name = self.shown_tag()
+        tag = project.tags.get(name or "")
+        most = None if tag is None else _TYPE_DIGITS.get(tag.data_type)
+        if digits is None or tag is None or most is None:
+            return
+        shown_as = next((item.value for item in self.extra if item.id == _DATATYPE), None)
+        if isinstance(shown_as, int):
+            most = _FORMAT_DIGITS.get((tag.data_type, shown_as), most)
+        if digits > most:
+            yield (
+                f"{path} is {digits}. The tag {name!r} is of the type {tag.data_type}, and its "
+                f"number has at most {most} digits. Pass {path} of at most {most}."
+            ) + (
+                " In pycmore.ea9.build, lower digits, decimals or limits."
+                if path == "total_digits"
+                else ""
+            )
+
+    def face(self, state: str) -> Face:
+        return Face(
+            Lines((self._digits(),), self.value.font or DEFAULT_FONT), self.value, empty=WHITE
+        )
+
+    def _digits(self) -> str:
+        """Return the digits that the preview shows: 12.34 for 4 digits, 2 after the point."""
+        part = self.fractional_digits or 0
+        total = max(4, part) if self.total_digits is None else self.total_digits
+        digits = "".join(str((index + 1) % 10) for index in range(total))
+        whole, fraction = digits[: total - part], digits[total - part :]
+        if self.comma_separator:
+            head = len(whole) % 3
+            groups = [whole[:head]] + [whole[i : i + 3] for i in range(head, len(whole), 3)]
+            whole = ",".join(filter(None, groups))
+        number = f"{whole}.{fraction}" if fraction else whole
+        return f"{self.prefix or ''}{number}{self.suffix or ''}"
+
+
+@dataclass(frozen=True)
+class NumericEntry(_Number):
+    """A number that the operator can change.
+
+    The defaults of `keypad`, `total_digits` and `scaling` are those of a project that
+    C-more 9.03 converted. The role `reading` changes only how the object looks.
+
+    `write_ea9` refuses these. The property list of the editor does not allow the first two, and
+    nobody has tested whether the editors accept a file with them. Both editors accept a file with
+    the other two:
+
+    - `total_digits` is more than the data type of the tag allows. The data type is that of
+      `display_tag` if `use_display_tag` is True. The most is 4 for BCD_int_16, 5 for a 16-bit
+      integer, 7 for Floating_PT_32, 8 for BCD_int_32 and 10 for a 32-bit integer. If
+      DATATYPE (0x267D) in `extra` shows an unsigned integer as octal, the most is 6 for 16
+      bits and 11 for 32 bits. As hex, it is 4 and 8.
+    - `fractional_digits` is more than that limit, if `total_digits` is None.
+    - `keypad` is not one of the editor's keypads for numbers: 11001 to 11004 or 11401 to 11404.
+    - `keypad` is not 11004, 11404 or the default, and the tag is a Floating_PT_32. C-more 9.03
+      converted a file with keypad 11403 on such a tag.
+
+    An entry on a Floating_PT_32 tag needs another keypad than the default (11401). If its keypad
+    is the default or None, `write_ea9` writes the keypad 11404.
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *tag_row(NUMERIC),
+        *STYLE,
+        *rows(("keypad", 0x36C9, Int(0, 0xFFFF))),
+        *VALUE,
+        *DIGITS,
+        *rows(("use_display_tag", 0x1681, FLAG), ("display_tag", 0x306C, TagRef(NUMERIC))),
+        *DECIMAL_POINT_TAG,
+        *LABEL,
+        *RANGE,
+        *SCALING,
+        *FOCUS,
+        *NOTIFICATION,
+        *VISIBILITY,
+        *PASSWORD,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = ("setpoint", "reading")
+    PRESSABLE: ClassVar[bool] = True
+    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(
+        {
+            *_NO_LOOK,
+            "display_tag",
+            "use_display_tag",
+            # The limits of what the operator can enter.
+            *(prop.path for prop in RANGE),
+            # CM278: the keypad opens when the operator presses the entry. Focus lets an input
+            # device enter data. Notification tells the PLC about an entry.
+            "keypad",
+            *(prop.path for prop in (*FOCUS, *NOTIFICATION)),
+            # CM278: the style chooses a popup keypad or an external input device.
+            "object_style",
+            # The settings of delays, sounds and passwords, which have no field.
+            *(0x13B9, 0x23BA, 0x13BB, 0x23BC, 0x23BD, 0x307C, 0x141C, 0x241D),
+        }
+    )
+    PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"NUMERIC ENTRY"})
+
+    _: KW_ONLY
+    object_style: ObjectStyle | None = None
+    keypad: int | None = 11401
+    use_display_tag: bool = False
+    display_tag: str | None = None
+    range: Range = field(default_factory=Range)
+    focus: Focus = field(default_factory=Focus)
+    notification: Notification = field(default_factory=Notification)
+    password: bool = False
+
+    def shown_tag(self) -> str | None:
+        return self.display_tag if self.use_display_tag and self.display_tag else self.tag
+
+    def _is_on_float(self, tags: Mapping[str, Tag]) -> bool:
+        tag = tags.get(self.tag or "")
+        return tag is not None and tag.data_type == TagDataType.FLOATING_PT_32
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().problems(project)
+        if self.keypad is None:
+            return
+        if self.keypad not in _KEYPADS:
+            why, choices = "The project has only the editor's keypads.", _KEYPADS
+        elif self._is_on_float(project.tags) and self.keypad not in (
+            *_FLOAT_KEYPADS,
+            NumericEntry.keypad,
+        ):
+            why, choices = f"The tag {self.tag!r} is of the type Floating_PT_32.", _FLOAT_KEYPADS
+        else:
+            return
+        yield f"keypad is {self.keypad}. {why} Pass one of {', '.join(map(str, choices))}."
+
+    def fitted(self, project: ProjectContents) -> Self:
+        if self._is_on_float(project.tags) and self.keypad in (None, NumericEntry.keypad):
+            return replace(self, keypad=_FLOAT_KEYPAD)
+        return self
+
+
+@dataclass(frozen=True)
+class NumericDisplay(_Number):
+    """A number that the operator can only read.
+
+    The defaults of `total_digits` and `scaling` are those of `NumericEntry`. `write_ea9` refuses
+    the same `total_digits` and `fractional_digits` as for a `NumericEntry`.
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *tag_row(NUMERIC),
+        *VALUE,
+        *DIGITS,
+        *DECIMAL_POINT_TAG,
+        *LABEL,
+        *SCALING,
+        *VISIBILITY,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = ("reading",)
+    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(_NO_LOOK)
+    PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"NUMERIC DISPLAY"})
+
+
+def _is_number(value: object) -> bool:
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _set_digits(call: Call, limits: object, digits: object, decimals: object) -> None:
+    """Set the digits of a number, and the limits of an entry."""
+    most = f"The most is {MAX_DIGITS}."
+    if decimals is None:
+        places = 0
+    elif isinstance(decimals, int) and not isinstance(decimals, bool) and decimals >= 0:
+        places = decimals
+    else:
+        call.wrong("decimals", decimals, "Use a whole number of 0 or more.")
+        return
+    if digits is not None and not (
+        isinstance(digits, int) and not isinstance(digits, bool) and digits >= 1
+    ):
+        call.wrong("digits", digits, "Use a whole number of 1 or more.")
+        return
+    for argument, value in (("digits", digits), ("decimals", places)):
+        if value is not None and value > MAX_DIGITS:
+            call.wrong(argument, value, most)
+            return
+    if digits is not None and places > digits:
+        call.wrong("decimals", decimals, f"It must be at most digits, which is {digits}.")
+        return
+    needed, bounds = None, None
+    if limits is not None:
+        if not (
+            isinstance(limits, Sequence)
+            and len(limits) == 2
+            and all(_is_number(limit) for limit in limits)
+            and limits[0] < limits[1]
+        ):
+            reason = "Pass (lowest, highest), two numbers with the lowest first."
+            call.wrong("limits", limits, reason)
+            return
+        if any(abs(limit) >= 10**MAX_DIGITS for limit in limits):
+            reason = f"These limits need more digits than an entry can have. {most}"
+            call.wrong("limits", limits, reason)
+            return
+        for limit in limits:
+            if round(limit, places) != limit:
+                call.problems.append(
+                    f"limits has {limit!r}, and decimals is {places}. Raise decimals, or "
+                    "round the limit."
+                )
+                return
+        bounds = {
+            "range.enabled": True,
+            "range.minimum": limits[0],
+            "range.maximum": limits[1],
+        }
+        needed = max(len(str(int(abs(limit)))) for limit in limits) + places
+        if needed > MAX_DIGITS:
+            reason = f"With decimals={places}, the entry needs {needed} digits. {most}"
+            call.wrong("limits", limits, reason)
+            return
+        if digits is not None and digits < needed:
+            call.problems.append(f"digits is {digits}. The limits need {needed} digits.")
+    total = digits if digits is not None else needed
+    if total is None and places >= (NumericEntry.total_digits or 0):
+        total = places + 1
+        if total > MAX_DIGITS:
+            call.wrong("decimals", decimals, f"The number then needs {total} digits. {most}")
+            return
+    # The total comes first, because a dataclass holds no more decimals than digits.
+    if digits is not None:
+        call.set("digits", digits, {"total_digits": total})
+    elif total is not None:
+        argument, value = ("decimals", decimals) if limits is None else ("limits", limits)
+        call.set(argument, value, {"total_digits": total}, instead="digits")
+    if places:
+        call.set("decimals", decimals, {"fractional_digits": places})
+    elif decimals is not None:
+        call.decide("decimals", "fractional_digits")
+    elif limits is not None:
+        # The number of digits is right only without decimals.
+        call.decide("limits", "fractional_digits", instead="decimals")
+    if bounds is not None:
+        call.set("limits", limits, bounds)
+
+
+def _set_suffix(call: Call, value: object) -> None:
+    """Set the text after a number to *value*."""
+    if value == "":
+        call.problems.append('suffix is "", which shows nothing. Leave suffix out.')
+    elif value is not None:
+        call.text("suffix", value, "suffix")
+
+
+@adds(NumericEntry, size=(200, 96), prefix="NE")
+def numeric_entry(
+    label: str,
+    *,
+    tag: object,
+    limits: tuple[float, float] | None = None,
+    digits: int | None = None,
+    decimals: int | None = None,
+    suffix: str | None = None,
+    **common: Unpack[Common],
+) -> None:
+    """Add a number that the operator can change, with *label* above it.
+
+    *limits* is the lowest and the highest number that the operator can enter. *decimals* is
+    the number of digits after the point, 0 by default, and *digits* the number of all digits. If
+    you give no *digits*, the entry has as many as the limits and the decimals need. Without limits
+    it has 4, or one more than *decimals* if that is larger. An entry has at most 11 digits.
+    *suffix* follows the number, such as a unit. The data type of the tag can allow fewer
+    digits, and then `write_ea9` refuses the project.
+    """
+    call = Call("numeric_entry", label, common)
+    _set_digits(call, limits, digits, decimals)
+    call.label(label)
+    _set_suffix(call, suffix)
+    call.tag(tag)
+    call.place("setpoint")
+
+
+@adds(NumericDisplay, size=(200, 96), prefix="ND")
+def numeric_display(
+    label: str,
+    *,
+    tag: object,
+    digits: int | None = None,
+    decimals: int | None = None,
+    suffix: str | None = None,
+    **common: Unpack[Common],
+) -> None:
+    """Add a number that the operator can only read, with *label* above it.
+
+    *decimals* is the number of digits after the point, 0 by default, and *digits* the number of all
+    digits. If you give no *digits*, the number has 4, or one more than *decimals* if that is
+    larger. A number has at most 11 digits. *suffix* follows the number, such as a unit. The data
+    type of the tag can allow fewer digits, and then `write_ea9` refuses the project.
+    """
+    call = Call("numeric_display", label, common)
+    _set_digits(call, None, digits, decimals)
+    call.label(label)
+    _set_suffix(call, suffix)
+    call.tag(tag)
+    call.place("reading")

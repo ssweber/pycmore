@@ -1,0 +1,368 @@
+"""The shapes that the SVG preview of the objects is made of.
+
+`draw_control` draws the frame, the label and the text of a control. A type with another look
+overrides `StyledObject.draw` and adds its own elements to the `Canvas`.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from ._fonts import Font
+from ._palette import PALETTE
+from ._rect import Rect
+from ._schema import Alignment, LabelAlignment, LabelPosition
+
+if TYPE_CHECKING:
+    from ._object import Caption, Label, ValueStyle
+
+FRAME_NONE, FRAME_SIMPLE, FRAME_3D = 0, 16, 25
+
+# The preview uses these for a color or a font that is None. The editor's defaults are not known.
+_TEXT = 0  # black
+LIGHT_GRAY = 13  # light gray, for a button, a lamp and a label
+WHITE = 15  # white, for a numeric entry and a numeric display
+DEFAULT_FONT = Font("Arial", 12)
+
+_LINE = 1.15  # A line of text is this many times as high as its font size in pixels.
+PAD = 3  # The pixels between a text and the side of its box that it is aligned with.
+_STRIP = 16  # The smallest height of a label strip.
+
+# These are the widths of the Arial characters 32 to 126, in thousandths of the font size.
+_REGULAR_WIDTHS = tuple(
+    map(
+        int,
+        "278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 "
+        "556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 "
+        "1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 "
+        "667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 "
+        "333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 "
+        "556 556 333 500 278 556 500 722 500 500 500 334 260 334 584".split(),
+    )
+)
+_BOLD_WIDTHS = tuple(
+    map(
+        int,
+        "278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 "
+        "556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 "
+        "975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 "
+        "667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 "
+        "333 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 "
+        "611 611 389 556 333 611 556 778 556 556 500 389 280 389 584".split(),
+    )
+)
+
+# XML 1.0 does not allow these characters, or advises against them.
+_NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\ufffe\uffff]")
+_NEW_LINE = re.compile("\r\n|\r|\n")
+
+
+def clean(text: str) -> str:
+    """Return *text* as XML content or as an attribute value in double quotes."""
+    text = _NOT_XML.sub("\ufffd", text)
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return text.replace('"', "&quot;").replace("\r", " ").replace("\n", " ")
+
+
+def decimal(value: float) -> str:
+    """Return *value* with at most two digits after the point."""
+    return f"{value:.2f}".rstrip("0").rstrip(".")
+
+
+@dataclass(frozen=True)
+class Box:
+    """A rectangle that can have a size of 0."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+    @property
+    def right(self) -> int:
+        return self.x + self.width
+
+    @property
+    def bottom(self) -> int:
+        return self.y + self.height
+
+    def inset(self, left: int, top: int, right: int, bottom: int) -> Box:
+        """Return the box with each side moved inward. It stays inside this box."""
+        return Box(
+            min(self.x + left, self.right),
+            min(self.y + top, self.bottom),
+            max(0, self.width - left - right),
+            max(0, self.height - top - bottom),
+        )
+
+
+def hex_color(number: int) -> str:
+    """Return color *number* of the palette, such as `#ff0000`."""
+    return "#" + PALETTE[number]
+
+
+def shade(number: int, factor: float) -> str:
+    """Return color *number* mixed with black if *factor* < 0, or with white if it is > 0.
+
+    A factor of -0.5 halves each channel. A factor of 0.5 moves each channel half way to 255.
+    """
+    parts = []
+    for start in (0, 2, 4):
+        part = int(PALETTE[number][start : start + 2], 16)
+        part = part * (1 + factor) if factor < 0 else part + (255 - part) * factor
+        parts.append(f"{int(part):02x}")
+    return "#" + "".join(parts)
+
+
+def rect_element(box: Box, fill: str) -> str:
+    """Return *box* filled with *fill*."""
+    return (
+        f'<rect x="{box.x}" y="{box.y}" width="{box.width}" height="{box.height}" fill="{fill}"/>'
+    )
+
+
+def stroke_element(box: Box, color: str, extra: str = "") -> str:
+    """Return a line one pixel wide on the outermost pixels of *box*."""
+    return (
+        f'<rect x="{decimal(box.x + 0.5)}" y="{decimal(box.y + 0.5)}" width="{max(0, box.width - 1)}" '
+        f'height="{max(0, box.height - 1)}" fill="none" stroke="{color}"{extra}/>'
+    )
+
+
+# A side of a bevel is made of bands, listed from the outer edge inward. Each band is a width in
+# pixels and a factor for `shade`.
+_Bands = tuple[tuple[int, float], ...]
+_RAISED_TOP: _Bands = ((1, -0.5), (4, 2 / 3), (1, 1 / 3), (1, 0.2), (1, 0.1))
+_RAISED_SIDE: _Bands = ((2, -0.5), (3, -0.2), (1, -0.125), (2, -0.05))
+# The groove around the face of a lamp. One list is for the top, one for the left and right
+# sides and one for the bottom.
+_LAMP_TOP: _Bands = ((1, -0.86), (4, -0.5), (1, -0.57), (1, -0.72), (1, -0.86), (1, -0.2))
+_LAMP_TOP += ((1, -0.125),)
+_LAMP_SIDE: _Bands = ((2, -0.86), (3, -0.72), (1, -0.57), (2, -0.5), (1, -0.2), (1, -0.125))
+_LAMP_BOTTOM: _Bands = ((2, -0.86), (3, -0.72), (1, -0.57), (2, -0.5), (2, 2 / 3))
+
+
+def bevel(box: Box, color: int, top: _Bands, side: _Bands, bottom: _Bands) -> list[str]:
+    """Return *box* filled with *color*, with mitered bands along its sides."""
+    result = [rect_element(box, hex_color(color))]
+    depth = sum(width for width, _ in top)
+    if min(box.width, box.height) < 2 * depth:
+        result.append(stroke_element(box, shade(color, -0.5)))
+        return result
+    x, y, r, b = box.x, box.y, box.right, box.bottom
+    corners = {
+        "top": lambda d, e: ((x + d, y + d), (r - d, y + d), (r - e, y + e), (x + e, y + e)),
+        "bottom": lambda d, e: ((x + d, b - d), (r - d, b - d), (r - e, b - e), (x + e, b - e)),
+        "left": lambda d, e: ((x + d, y + d), (x + d, b - d), (x + e, b - e), (x + e, y + e)),
+        "right": lambda d, e: ((r - d, y + d), (r - d, b - d), (r - e, b - e), (r - e, y + e)),
+    }
+    for where, bands in (("top", top), ("bottom", bottom), ("left", side), ("right", side)):
+        at = 0
+        for width, factor in bands:
+            points = " ".join(f"{px},{py}" for px, py in corners[where](at, at + width))
+            result.append(f'<polygon points="{points}" fill="{shade(color, factor)}"/>')
+            at += width
+    return result
+
+
+def _simple_face(box: Box, color: int) -> list[str]:
+    """Return the face of the Simple frame: a dark edge, and a shade along the bottom."""
+    result = [rect_element(box, hex_color(color))]
+    edge = shade(color, -0.5)
+    result.append(rect_element(Box(box.x, box.y, box.width, min(1, box.height)), edge))
+    result.append(rect_element(Box(box.x, box.y, min(1, box.width), box.height), edge))
+    result.append(rect_element(Box(box.right - 1, box.y, min(1, box.width), box.height), edge))
+    factors = (-0.05, -0.125, -0.2, -0.25, -1 / 3)
+    if box.height >= 4 * len(factors):
+        for index, factor in enumerate(factors):
+            y = box.bottom - 2 * (len(factors) - index)
+            result.append(rect_element(Box(box.x, y, box.width, 2), shade(color, factor)))
+    return result
+
+
+@dataclass(frozen=True)
+class Lines:
+    """The lines of a text with the font that they are in."""
+
+    lines: tuple[str, ...]
+    font: Font
+
+    @property
+    def size(self) -> int:
+        """The font size in pixels. C-more draws a point as 1.25 pixels."""
+        return max(1, self.font.size * 5 // 4)
+
+    @property
+    def line_height(self) -> int:
+        return int(self.size * _LINE + 0.5)
+
+    def width(self, line: str) -> tuple[float, bool]:
+        """Return the estimated width of *line*, and True if the table has every character."""
+        table = _BOLD_WIDTHS if self.font.bold else _REGULAR_WIDTHS
+        total, exact = 0, True
+        for char in line:
+            code = ord(char)
+            if 32 <= code <= 126:
+                total += table[code - 32]
+                continue
+            exact = False
+            if unicodedata.combining(char):
+                continue
+            total += 1000 if unicodedata.east_asian_width(char) in "WF" else 600
+        return total * self.size / 1000, exact
+
+
+def text_lines(text: str | tuple[str, ...] | None, font: Font | None) -> Lines:
+    """Return the lines of *text*. For a text in nine languages, return those of the first."""
+    if isinstance(text, tuple):
+        text = text[0]
+    return Lines(tuple(_NEW_LINE.split(text or "")), font or DEFAULT_FONT)
+
+
+def add_text(
+    canvas: Canvas,
+    content: Lines,
+    box: Box,
+    color: int,
+    alignment: int = Alignment.MIDDLE,
+) -> None:
+    """Draw *content* in *box*, placed as *alignment* says.
+
+    A text that is too wide or too tall for the box is not cut. It also gets a red dashed
+    rectangle in the marks of *canvas*, which are on top of all objects.
+    """
+    column, row = alignment % 3, alignment // 3
+    height = content.line_height * len(content.lines)
+    top = (box.y + PAD, box.y + (box.height - height) / 2, box.bottom - PAD - height)[row]
+    x = (box.x + PAD, box.x + box.width / 2, box.right - PAD)[column]
+    anchor = ("start", "middle", "end")[column]
+    font = content.font
+    family = "".join(c for c in font.name if c not in "'\\")
+    style = (' font-weight="bold"' if font.bold else "") + (
+        ' font-style="italic"' if font.italic else ""
+    )
+    widest = 0.0
+    for index, line in enumerate(content.lines):
+        if not line.strip():
+            continue
+        width, exact = content.width(line)
+        widest = max(widest, width)
+        baseline = top + index * content.line_height + content.line_height / 2
+        baseline += 0.36 * content.size
+        # Only for Arial: a viewer without it draws the line at the width of the estimate.
+        length = ""
+        if exact and font.name == "Arial":
+            length = f' textLength="{decimal(width)}" lengthAdjust="spacingAndGlyphs"'
+        canvas.out.append(
+            f'<text x="{decimal(x)}" y="{decimal(baseline)}" text-anchor="{anchor}" style="white-space:pre" '
+            f"font-family=\"'{clean(family)}', Arial, Helvetica, sans-serif\" "
+            f'font-size="{content.size}"{style} fill="{hex_color(color)}"{length}>{clean(line)}</text>'
+        )
+    # A centered text fills its box. A text at a side starts `PAD` pixels inside it.
+    too_wide = widest > box.width - (0 if column == 1 else PAD)
+    too_tall = height > box.height - (0 if row == 1 else PAD)
+    if widest and (too_wide or too_tall):
+        canvas.marks.append(
+            f'<rect x="{decimal(x - widest * column / 2)}" y="{decimal(top)}" width="{decimal(widest)}" '
+            f'height="{height}" fill="none" stroke="#ff0000" stroke-dasharray="3 2"/>'
+        )
+
+
+@dataclass(frozen=True)
+class Canvas:
+    """The elements of a picture. `marks` are on top of the elements of all objects."""
+
+    out: list[str] = field(default_factory=list)
+    marks: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Face:
+    """What the preview draws inside the frame of an object, for one state of the bits."""
+
+    lines: Lines
+    style: Caption | ValueStyle
+    alignment: Alignment | None = None
+    empty: int | None = LIGHT_GRAY
+    """The back color if `style` has none. None draws no background."""
+    sunken: bool = False
+    """True if the 3D frame has a groove around the face, as on a lamp."""
+    unused: frozenset[str] = frozenset()
+    """The groups of fields that this state does not use, such as `on`."""
+
+    @property
+    def back(self) -> int | None:
+        """The color of the background, or None if there is no background."""
+        return self.empty if self.style.back_color is None else self.style.back_color
+
+
+def draw_control(
+    canvas: Canvas, rect: Rect, frame: int | None, label: Label | None, face: Face
+) -> None:
+    """Draw *face* in the frame type *frame*, with *label* above or below it."""
+    out = canvas.out
+    box = Box(rect.x, rect.y, rect.width, rect.height)
+    back = face.back
+    inside = box
+    strip = label_box = None
+    if label is not None:
+        caption = text_lines(label.text, label.font)
+        strip = max(_STRIP, caption.line_height * len(caption.lines))
+        below = label.position == LabelPosition.BOTTOM
+        label_back = LIGHT_GRAY if label.back_color is None else label.back_color
+        margin = {FRAME_SIMPLE: 1, FRAME_3D: 8}.get(frame if frame is not None else -1, 0)
+        # The strip, a black line and a white line. The 3D frame has one more row of strip.
+        used = strip + 2 + (1 if frame == FRAME_3D else 0)
+        inner = box.inset(margin, margin, margin, margin)
+        if frame == FRAME_SIMPLE:
+            inside = inner.inset(0, 0 if below else used, 0, used if below else 0)
+        elif frame == FRAME_3D:
+            inside = box.inset(9, 9 if below else 8 + used, 9, 8 + used if below else 9)
+        else:
+            inside = inner.inset(0, 0 if below else strip, 0, strip if below else 0)
+        height = used - 2 if frame in (FRAME_SIMPLE, FRAME_3D) else strip
+        height = min(height, inner.height)
+        y = inner.bottom - height if below else inner.y
+        # The editor draws the text of a top label one pixel lower in the 3D frame.
+        y += 1 if frame == FRAME_3D and not below else 0
+        label_box = Box(inner.x, y, inner.width, height)
+
+        if frame == FRAME_3D:
+            out += bevel(box, label_back, _RAISED_TOP, _RAISED_SIDE, _RAISED_SIDE)
+        else:
+            out.append(rect_element(box, hex_color(label_back)))
+        if frame in (FRAME_SIMPLE, FRAME_3D) and inside.height:
+            black = inside.bottom + 1 if below else inside.y - 2
+            white = inside.bottom if below else inside.y - 1
+            # In the Simple frame, the black line is one pixel short on each side.
+            line = inside if frame == FRAME_3D else inside.inset(1, 0, 1, 0)
+            out.append(rect_element(Box(line.x, black, line.width, 1), "#000000"))
+            out.append(rect_element(Box(inside.x, white, inside.width, 1), "#ffffff"))
+
+    if frame == FRAME_SIMPLE and back is not None:
+        out += _simple_face(inside, back)
+    elif frame == FRAME_3D and back is not None:
+        if face.sunken:
+            out += bevel(inside, back, _LAMP_TOP, _LAMP_SIDE, _LAMP_BOTTOM)
+        else:
+            out += bevel(inside, back, _RAISED_TOP, _RAISED_SIDE, _RAISED_SIDE)
+    else:
+        if back is not None:
+            out.append(rect_element(inside, hex_color(back)))
+        if frame != FRAME_NONE:
+            out.append(stroke_element(box, "#808080"))
+    if frame == FRAME_SIMPLE and label is not None:
+        edge = LIGHT_GRAY if label.back_color is None else label.back_color
+        out.append(stroke_element(box, shade(edge, -0.5)))
+        out.append(rect_element(Box(box.x, box.bottom - 1, box.width, 1), shade(edge, -1 / 3)))
+
+    color = _TEXT if face.style.text_color is None else face.style.text_color
+    alignment = Alignment.MIDDLE if face.alignment is None else face.alignment
+    add_text(canvas, face.lines, inside, color, alignment)
+    if label is not None and label_box is not None:
+        color = _TEXT if label.text_color is None else label.text_color
+        side = LabelAlignment.MIDDLE if label.alignment is None else label.alignment
+        add_text(canvas, text_lines(label.text, label.font), label_box, color, side)

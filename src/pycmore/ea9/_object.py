@@ -1,0 +1,374 @@
+"""What the dataclass of each object type has in common.
+
+`StyledObject` is the base of the dataclasses in `pycmore.ea9.kinds`. A type overrides what is
+special about it. The other modules call these methods, so they need no list of the types. The
+groups of fields that several types share, such as `Caption` and `Label`, are here too.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Collection, Iterator, Mapping
+from dataclasses import KW_ONLY, dataclass, field, fields, replace
+from functools import cache
+from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeVar, get_type_hints
+
+from ..tags import Tag
+from ._draw import Canvas, Face, draw_control
+from ._fonts import Font
+from ._records import ObjectRecord, Property
+from ._rect import Rect
+from ._schema import (
+    DISCRETE,
+    END,
+    FRAME_TYPE,
+    SETTING_NAMES,
+    UNKNOWN,
+    VISIBILITY,
+    Alignment,
+    Condition,
+    Each,
+    LabelAlignment,
+    LabelPosition,
+    Prop,
+    Rule,
+    TagRef,
+    TagTypes,
+)
+from ._values import shown
+
+if TYPE_CHECKING:
+    from .themes import Colors, Theme
+
+TextValue = str | tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Caption:
+    """A text of an object with its colors and font."""
+
+    text: TextValue | None = None
+    text_color: int | None = None
+    back_color: int | None = None
+    back_effect: int | None = None
+    font: Font | None = None
+    alignment: Alignment | None = None
+    text_blink: bool = False
+    back_blink: bool = False
+
+
+@dataclass(frozen=True)
+class ValueStyle:
+    """The colors and the font of a value from the PLC."""
+
+    text_color: int | None = None
+    back_color: int | None = None
+    back_effect: int | None = None
+    font: Font | None = None
+    text_blink: bool = False
+    back_blink: bool = False
+
+
+@dataclass(frozen=True)
+class Label:
+    """The label of a control. The editor shows it only if `shown` is True."""
+
+    shown: bool = False
+    text: TextValue | None = None
+    text_color: int | None = None
+    back_color: int | None = None
+    back_effect: int | None = None
+    font: Font | None = None
+    alignment: LabelAlignment | None = None
+    position: LabelPosition | None = None
+
+
+@dataclass(frozen=True)
+class Visibility:
+    """Shows the object only while the comparison of a tag with `value` is true.
+
+    `bit` is True if the caller gave only the tag, as in ``visible="Fault"``. While the comparison
+    is with 1, `write_ea9` then refuses a tag that is not Discrete. The file does not hold `bit`.
+    """
+
+    enabled: bool = False
+    tag: str | None = None
+    condition: Condition | None = None
+    value: float | None = None
+    bit: bool = field(default=False, compare=False, repr=False)
+
+
+TEXT_GROUPS = (Caption, ValueStyle, Label)
+"""The groups that hold a text, its colors and its font."""
+
+
+@dataclass(frozen=True)
+class ProjectContents:
+    """What an object can refer to in the project that `write_ea9` writes."""
+
+    tags: Mapping[str, Tag]
+    screens: Collection[int]
+
+
+def get_field(obj: object, path: str) -> Any:
+    """Return the value of the field at *path*, such as `on.text`."""
+    for name in path.split("."):
+        obj = getattr(obj, name)
+    return obj
+
+
+# The settings that `StyledObject` has a field for. Some types of the editor lack one of them.
+_COMMON = (*FRAME_TYPE, *VISIBILITY, *END)
+
+
+@dataclass(frozen=True)
+class StyledObject:
+    """An object with a dataclass. The class has the name of the type in the EA9 editor."""
+
+    SETTINGS: ClassVar[tuple[Prop, ...]]
+    """A row for each field, in the order of the properties in the file."""
+    ROLES: ClassVar[tuple[str, ...]]
+    """The roles that `Theme.style` accepts for the type. There is at least one."""
+    PRESSABLE: ClassVar[bool] = False
+    """True if an operator presses the object, so that it must not be too small for a finger."""
+    EXTRA_NAMES: ClassVar[Mapping[int, str]] = {}
+    """The editor's names of settings with no field, by property ID, that `SETTING_NAMES` lacks."""
+    REFUSED_EXTRA: ClassVar[Mapping[int, str]] = {}
+    """Why `write_ea9` refuses a setting in `extra`, by property ID."""
+    DRAWN: ClassVar[frozenset[str]] = frozenset()
+    """The paths of the fields that `face` or `draw` uses, besides those of `TEXT_GROUPS`."""
+    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset()
+    """What gets no mark in the preview: the paths of fields and the IDs of settings in `extra`.
+
+    Each is proven not to change the look, or `face` or `draw` uses it.
+    """
+    PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset()
+    """The texts that the editor puts in the languages that the user did not write.
+
+    The preview looks for a text in capital letters in the objects of every type.
+    """
+
+    name: str
+    rect: Rect
+    _: KW_ONLY
+    frame: int | None = None
+    visibility: Visibility = field(default_factory=Visibility)
+    locked: bool = False
+    description: str | None = None
+    extra: tuple[Property, ...] = ()
+
+    def __post_init__(self) -> None:
+        cls = type(self)
+        if "SETTINGS" not in vars(cls):
+            raise TypeError(f"{self._owner()}: a subclass of a screen object is not supported.")
+        if not isinstance(self.name, str) or not self.name:
+            raise self.refusal("name", "Pass a name.")
+        if not isinstance(self.rect, Rect):
+            raise self.refusal("rect", "Pass a Rect.", TypeError)
+        edges = (self.rect.x, self.rect.y, self.rect.right, self.rect.bottom)
+        if not all(-0x8000 <= edge <= 0x7FFF for edge in edges):
+            raise self.refusal("rect", "Each edge must be -32768 to 32767.")
+        for name, group in cls.groups().items():
+            if type(getattr(self, name)) is not group:
+                raise self.refusal(name, f"Pass a {group.__name__}.", TypeError)
+        for prop in cls.SETTINGS:
+            value = get_field(self, prop.path)
+            if value is None and prop.rule.unset is None:
+                continue
+            if problem := prop.rule.check(value):
+                raise self.refusal(prop.path, problem)
+        for path, unset in _absent(cls).items():
+            if get_field(self, path) != unset:
+                raise self.refusal(path, f"{cls.__name__} does not have this setting.")
+        self._check_extra()
+
+    def _owner(self) -> str:
+        return f"{type(self).__name__} {shown(self.name)}"
+
+    def refusal(self, path: str, problem: str, error: type[Exception] = ValueError) -> Exception:
+        """Return the exception for the field at *path*, whose value has *problem*."""
+        text = shown(get_field(self, path))
+        text = text if len(text) <= 40 else text[:40] + "..."
+        exception = error(f"{self._owner()}: {path} is {text}. {problem}")
+        # For a caller that names the value in its own way.
+        vars(exception).update(path=path, problem=problem)
+        return exception
+
+    def _check_extra(self) -> None:
+        if not isinstance(self.extra, tuple) or not all(
+            isinstance(item, Property) for item in self.extra
+        ):
+            raise self.refusal("extra", "Pass a tuple of Property.", TypeError)
+        owner = self._owner()
+        props = {prop.id: prop for prop in self.SETTINGS}
+        counts = Counter(item.id for item in self.extra)
+        for item in self.extra:
+            if (prop := props.get(item.id)) is None:
+                continue
+            taken = prop.rule.is_set(get_field(self, prop.path))
+            # A reader puts a value in the field if the field can hold it. The names of tags
+            # and fonts depend on the maps, so the converter checks those.
+            readable = not prop.rule.refers and counts[item.id] == 1
+            if readable:
+                readable = prop.rule.decode(item.value) is not UNKNOWN
+            if taken:
+                raise ValueError(
+                    f"{owner}: the field {prop.path} is set, and extra has its property "
+                    f"{item.id:#06x} too. Remove the property from extra."
+                )
+            if readable:
+                raise ValueError(
+                    f"{owner}: extra has the property {item.id:#06x}. "
+                    f"Set the field {prop.path} instead."
+                )
+
+    def items(self) -> Iterator[tuple[str, Rule, Any]]:
+        """Yield the path, the rule and the value of each setting that has a property.
+
+        An array gives one item for each of its values, with a path such as `tags[0]`.
+        """
+        for prop in self.SETTINGS:
+            if prop.rule.is_set(value := get_field(self, prop.path)):
+                yield from prop.rule.items(prop.path, value)
+
+    def tag_types(self, path: str, types: TagTypes) -> TagTypes:
+        """Return the types of tag that the field at *path* accepts in this object.
+
+        *types* are those of its rule. A type overrides this if another setting decides them, such
+        as an option that says whether the tags are bits or one number. It narrows *types*, and
+        calls `super` for the other fields.
+        """
+        shown = self.visibility
+        if path == "visibility.tag" and shown.bit:
+            if shown.condition == Condition.EQUAL and shown.value == 1:
+                return TagTypes(
+                    DISCRETE.types,
+                    "Pass a Discrete tag. For a tag that holds a whole number, pass a condition, "
+                    f'such as when("{shown.tag}", "==", 1).',
+                )
+        return types
+
+    def used_tags(self) -> Iterator[tuple[str, str, TagTypes]]:
+        """Yield the path and the name of each tag, and the types of tag that the field accepts."""
+        for prop in self.SETTINGS:
+            rule = prop.rule.rule if isinstance(prop.rule, Each) else prop.rule
+            value = get_field(self, prop.path)
+            if isinstance(rule, TagRef) and value is not None:
+                types = self.tag_types(prop.path, rule.types)
+                for path, _, name in prop.rule.items(prop.path, value):
+                    yield path, name, types
+
+    @classmethod
+    def groups(cls) -> dict[str, type]:
+        """Return the class of each field that holds a group of settings, by the field's name."""
+        return _groups(cls)
+
+    @classmethod
+    def setting_name(cls, key: int) -> str | None:
+        """Return the editor's name of the setting *key*, which has no field, or None."""
+        return cls.EXTRA_NAMES.get(key) or SETTING_NAMES.get(key)
+
+    @classmethod
+    def can_hold(cls, record: ObjectRecord) -> bool:
+        """Return False if `__post_init__` would refuse the values of *record* together.
+
+        The reader puts a single value that a field refuses in `extra`, so do not check that here.
+        """
+        return True
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        """Return the value that *role* gives each field that it styles, by the path of the field.
+
+        `Theme.style` adds the colors and the font of the label.
+        """
+        raise NotImplementedError
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        """Yield why *project* cannot have the object, in sentences that name the field.
+
+        `write_ea9` checks the names and the data types of the tags itself.
+        """
+        yield from ()
+
+    def fitted(self, project: ProjectContents) -> Self:
+        """Return the object as `write_ea9` writes it to *project*.
+
+        A type can set a field here that depends on the project, such as the data type of its tag.
+        `write_ea9` calls this only if no object has a problem, so each tag is there and has a type
+        that its field accepts. It checks the result again.
+        """
+        return self
+
+    def face(self, state: str) -> Face | None:
+        """Return what the preview draws inside the frame while the bits are *state*, on or off.
+
+        Return None if the type has its own `draw`.
+        """
+        return None
+
+    def draw(self, canvas: Canvas, state: str) -> None:
+        """Draw the preview of the object on *canvas*."""
+        face = self.face(state)
+        if face is None:
+            raise NotImplementedError(f"{type(self).__name__} needs `face` or its own `draw`.")
+        draw_control(canvas, self.rect, self.shown_frame(), self.shown_label(), face)
+
+    def shown_label(self) -> Label | None:
+        """Return the label that the object shows, or None."""
+        label = getattr(self, "label", None)
+        return label if isinstance(label, Label) and label.shown else None
+
+    def shown_frame(self) -> int | None:
+        """Return the frame number of the object from its field or its `extra`, or None."""
+        if self.frame is not None:
+            return self.frame
+        (frame,) = FRAME_TYPE
+        for item in self.extra:
+            if item.id == frame.id and isinstance(item.value, int):
+                return item.value
+        return None
+
+
+@cache
+def _groups(cls: type[StyledObject]) -> dict[str, type]:
+    names = dict.fromkeys(p.path.split(".")[0] for p in cls.SETTINGS if "." in p.path)
+    hints = get_type_hints(cls)
+    return {name: hints[name] for name in names}
+
+
+@cache
+def _absent(cls: type[StyledObject]) -> dict[str, object]:
+    """Return the fields that *cls* has no setting for, by path, with their value when not set.
+
+    They are fields of `StyledObject`, or of a group that the type uses only in part.
+    """
+    found: dict[str, object] = {prop.path: prop.rule.unset for prop in _COMMON}
+    groups: dict[str, Any] = dict(cls.groups())
+    for name, group in groups.items():
+        found |= {f"{name}.{item.name}": item.default for item in fields(group) if item.compare}
+    paths = {prop.path for prop in cls.SETTINGS}
+    return {path: unset for path, unset in found.items() if path not in paths}
+
+
+_Object = TypeVar("_Object", bound=StyledObject)
+
+
+def with_fields(obj: _Object, values: Mapping[str, Any]) -> _Object:
+    """Return *obj* with the fields at the paths of *values* set."""
+    changes: dict[str, Any] = {}
+    for path, value in values.items():
+        group, _, name = path.rpartition(".")
+        if group:
+            changes[group] = replace(changes.get(group, getattr(obj, group)), **{name: value})
+        else:
+            changes[name] = value
+    return replace(obj, **changes)
+
+
+def colored(group: str, colors: Colors, font: Font) -> dict[str, Any]:
+    """Return the values of the two colors and the font of *group*, for `StyledObject.look`."""
+    return {
+        f"{group}.text_color": colors.text,
+        f"{group}.back_color": colors.back,
+        f"{group}.font": font,
+    }
