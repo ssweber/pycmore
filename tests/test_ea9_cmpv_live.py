@@ -1,0 +1,147 @@
+"""Live tests of `convert_ea9`: what it leaves alone, and what it leaves behind.
+
+Run them only while C-more is closed, with PYCMORE_LIVE=1. Each test takes less than a minute.
+tests/test_ea9_project_live.py checks what the converted project contains.
+
+`convert_ea9` takes no lock, so each test takes the runner's lock for it. The tests only read the
+registry key of C-more.
+"""
+
+from __future__ import annotations
+
+import _thread
+import sys
+import tempfile
+import threading
+import zipfile
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from pycmore.ea9.cmpv import ConversionError, convert_ea9
+from pycmore.ea9.project import write_ea9
+from tests.ea9_candidates import build_ea9_project
+from tests.test_cmore_runner import EA9_SAMPLE, _ea_pgm_pids, cd
+from tests.test_isolation_live import open_copy, settled_files, working_files
+
+pytestmark = pytest.mark.cmore
+
+SETTINGS = r"Software\WinSystem\EA-PGM 9.3.0.111"
+"""The registry key where C-more 9.03 keeps its settings."""
+
+
+def read_settings() -> dict[str, tuple[int, Any]]:
+    """Return the type and the data of each value under `SETTINGS`, by its path."""
+    assert sys.platform == "win32"
+    import winreg
+
+    found: dict[str, tuple[int, Any]] = {}
+
+    def read(path: str) -> None:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_READ) as key:
+            keys, values, _ = winreg.QueryInfoKey(key)
+            for n in range(values):
+                name, data, kind = winreg.EnumValue(key, n)
+                found[f"{path}\\{name}"] = (kind, data)
+            names = [winreg.EnumKey(key, n) for n in range(keys)]
+        for name in names:
+            read(f"{path}\\{name}")
+
+    read(SETTINGS)
+    return found
+
+
+def temp_names() -> set[str]:
+    """Return the names in %TEMP% that belong to C-more or to `convert_ea9`."""
+    starts = ("CMv9", "pycmore-ea-", "pycmore-convert-")
+    return {p.name for p in Path(tempfile.gettempdir()).iterdir() if p.name.startswith(starts)}
+
+
+@pytest.fixture
+def lock() -> Iterator[cd.CmoreLock]:
+    """Hold the C-more lock, and check that the test leaves no EA-PGM and no folder behind."""
+    with cd.CmoreLock(cd.default_lock_path(), "live test of convert_ea9") as held:
+        assert _ea_pgm_pids() == set(), "These tests run only while no C-more runs."
+        before = temp_names()
+        yield held
+        assert _ea_pgm_pids() == set()
+        assert temp_names() == before
+
+
+@pytest.fixture
+def source(tmp_path: Path) -> Path:
+    path = tmp_path / "station.eap9"
+    write_ea9(path, *build_ea9_project())
+    return path
+
+
+def test_a_conversion_leaves_another_c_more_and_the_settings_alone(
+    tmp_path: Path, lock: cd.CmoreLock, source: Path
+) -> None:
+    target = tmp_path / "station.cmpv"
+    with cd.cmore_session("convert_ea9 next to another C-more", held=lock) as (first, first_pid):
+        session = open_copy(first, first_pid, tmp_path / "first")
+        files = settled_files(first)
+        assert "EA_.mdb" in files
+        settings, names, windows = read_settings(), temp_names(), first.windows(first_pid)
+        assert settings
+
+        result = convert_ea9(source, target)
+
+        assert _ea_pgm_pids() == {first_pid}
+        assert working_files(first) == files
+        assert first.windows(first_pid) == windows
+        assert read_settings() == settings
+        assert temp_names() == names
+        session.close()
+        session.check_alive("Close Project")
+    numbers = [screen.number for screen in build_ea9_project()[0]]
+    assert (result.path, list(result.screens)) == (target.resolve(), numbers)
+    assert result.version.startswith("9.3.")
+    with zipfile.ZipFile(target) as archive:
+        assert {f"Scr{number}.kescr" for number in numbers} <= set(archive.namelist())
+
+
+def test_ctrl_c_ends_the_c_more_of_the_conversion(
+    tmp_path: Path, lock: cd.CmoreLock, source: Path
+) -> None:
+    target = tmp_path / "station.cmpv"
+    target.write_bytes(b"old")
+    seen: list[set[int]] = []
+
+    def interrupt() -> None:
+        seen.append(_ea_pgm_pids())
+        _thread.interrupt_main()
+
+    timer = threading.Timer(8.0, interrupt)  # C-more converts the file at that time.
+    timer.start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            convert_ea9(source, target, overwrite=True)
+    finally:
+        timer.cancel()
+    assert [len(pids) for pids in seen] == [1]
+    assert target.read_bytes() == b"old"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["station.cmpv", "station.eap9"]
+
+
+def test_a_project_for_another_panel_is_refused_with_a_picture(
+    tmp_path: Path, lock: cd.CmoreLock
+) -> None:
+    if not EA9_SAMPLE.is_file():
+        pytest.skip(f"{EA9_SAMPLE} is not installed")
+    target = tmp_path / "sample.cmpv"
+    target.write_bytes(b"old")
+    with pytest.raises(ConversionError) as caught:
+        convert_ea9(EA9_SAMPLE, target, overwrite=True)
+    picture = caught.value.picture
+    assert picture is not None
+    try:
+        assert caught.value.code == "panel"
+        assert picture.read_bytes().startswith(b"\x89PNG")
+    finally:
+        picture.unlink()
+    assert target.read_bytes() == b"old"
+    assert [p.name for p in tmp_path.iterdir()] == ["sample.cmpv"]
