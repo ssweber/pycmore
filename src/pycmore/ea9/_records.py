@@ -253,13 +253,23 @@ def parse_properties(data: bytes) -> tuple[Property, ...]:
     """Return the properties of the stream *data*, which ends with a zero word.
 
     Raises:
-        ValueError: The stream is cut off, has an unknown kind or has bytes after its zero
-            word. The message names the byte.
+        TypeError: *data* is not bytes.
+        ValueError: The stream is cut off, has an unknown kind, has bytes after its zero word
+            or has a form that `format_properties` would write differently. The message names
+            the byte.
     """
+    if not isinstance(data, bytes):
+        raise TypeError(f"Pass the property stream as bytes, not as {type(data).__name__}.")
     cursor = _Cursor(data)
     result = _properties(cursor)
     if cursor.pos != cursor.end:
         raise cursor.error(f"{cursor.end - cursor.pos} bytes follow the zero word of the stream.")
+    written = format_properties(result)
+    if written != data:
+        raise cursor.error(
+            "pycmore would not write these properties back as they are.",
+            first_difference(written, data),
+        )
     return result
 
 

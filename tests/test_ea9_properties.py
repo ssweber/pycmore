@@ -182,3 +182,23 @@ def test_surrogates_in_any_order_read_back() -> None:
             raw = struct.pack(f"<{length}H", *text) + b"\0"
             data = b"\x01\x60" + bytes([len(raw)]) + raw + b"\0\0"
             assert format_properties(parse_properties(data)) == data
+
+
+@pytest.mark.parametrize(
+    ("literal", "pos"),
+    [
+        # An empty text written with a size of 1.
+        ("e5 66 01 00 00 00", 2),
+        # A short text written in the long form.
+        ("e5 66 ff 03 00 61 00 00 00 00", 2),
+    ],
+)
+def test_reader_refuses_a_form_that_the_writer_does_not_write(literal: str, pos: int) -> None:
+    with pytest.raises(ValueError, match=f"byte {pos}: pycmore would not write these"):
+        parse_properties(bytes.fromhex(literal))
+
+
+@pytest.mark.parametrize("data", ["text", bytearray(2), memoryview(bytes(2)), None])
+def test_reader_wants_bytes(data: object) -> None:
+    with pytest.raises(TypeError, match="as bytes"):
+        parse_properties(data)  # ty: ignore[invalid-argument-type]
