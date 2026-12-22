@@ -319,8 +319,11 @@ def test_an_entry_can_have_11_digits(arguments):
         ({"digits": 12}, "digits is 12. The most is 11."),
         ({"decimals": 12}, "decimals is 12. The most is 11."),
         ({"decimals": 11}, "decimals is 11. The entry then needs 12 digits."),
-        ({"limits": (0, 10**11)}, "limits is (0, 100000000000). An entry has too few digits"),
-        ({"limits": (0, 10**400)}, "An entry has too few digits for it. The most is 11."),
+        ({"limits": (0, 10**11)}, "limits is (0, 100000000000). These limits need more digits"),
+        (
+            {"limits": (0, 10**400)},
+            "These limits need more digits than an entry can have. The most is 11.",
+        ),
         ({"limits": (0, 10**5000)}, "limits is a number with too many digits to show."),
         ({"limits": (0, 1.5), "decimals": 11}, "With decimals=11, the entry needs 12 digits."),
     ],

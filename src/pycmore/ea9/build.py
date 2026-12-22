@@ -19,8 +19,8 @@ Each screen gets the page color of the theme behind all objects, and a title bar
 top. You place your objects in the area below the bar. On a screen with a title bar, ``at=``
 counts from the lower edge of the bar.
 
-In every text you can write ``\\n`` for a new line. The project holds it as ``\\r\\n``, which
-counts as two characters of the longest length.
+In every text you can write ``\\n`` for a new line. The project file holds it as ``\\r\\n``,
+so it counts as two characters toward the limit of the text.
 
 Each object gets a name from its kind and its text, such as ``PB_Start``. Pass ``name=`` to
 choose it. To change another setting of an object, use `dataclasses.replace` on
@@ -396,7 +396,7 @@ def button(
     """Add a push button that changes a discrete tag.
 
     The panel shows *text* while the tag is off, and *on* while the tag is on. Without *on*, it
-    shows *text* in both states. The texts follow the tag, not the finger of the operator.
+    shows *text* in both states.
 
     By default, the tag is on while the operator presses the button. The editor's own default
     is Toggle. Pass ``action=ButtonAction.TOGGLE`` for it. *tag* is the name of a tag, or an
@@ -479,7 +479,13 @@ def _number_arguments(
             problems.append(_wrong("limits", limits, reason))
             return []
         if any(abs(limit) >= 10**_MAX_DIGITS for limit in limits):
-            problems.append(_wrong("limits", limits, f"An entry has too few digits for it. {most}"))
+            problems.append(
+                _wrong(
+                    "limits",
+                    limits,
+                    f"These limits need more digits than an entry can have. {most}",
+                )
+            )
             return []
         for limit in limits:
             if round(limit, decimals) != limit:

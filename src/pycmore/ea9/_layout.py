@@ -27,14 +27,18 @@ count as growing, at any depth:
 - an object or a row or column with ``grow=1`` or more
 - an object with no standard size in that direction, such as a text for the width
 - a grid that has no size in that direction
-- a spacer with no size, along its own row or column
-- a row or column that holds only items with ``at=``
+- a spacer with no size, along its own row or column, unless it has ``grow=0``
+- a row or column that holds items with ``at=``, and no other item that asks for space in that
+  direction
 
-An item with ``at=`` does not count.
+An item with ``at=`` does not count towards the size of its row or column.
 
-A row or column with no size and no ``grow`` that has nothing to place takes no space and no
-gap. It has nothing to place if it has no items, or only spacers with no size in the direction
-concerned. A row or column that holds only items with ``at=`` still fills.
+Some items ask for no space in a direction. They are a spacer across its row or column, a
+spacer with ``grow=0`` and no size, and a row or column with no size and no ``grow`` in which
+no item asks for space in that direction, such as an empty one. Along the direction of its
+screen, row or column, such an item is left out with its gap. So an empty row takes no space
+on a screen. Across that direction it adds nothing. So an empty ``column(width=200)`` keeps
+its width in a row, and does not change the height of the row.
 
 **grow.** In a row or a column, ``grow`` divides the pixels that are left along the row or
 column. ``grow=2`` gets twice as many pixels as ``grow=1``. A growing object also fills the
@@ -328,82 +332,63 @@ def _sides(value: object) -> _Pair | None:
     return None
 
 
-def _is_idle(node: Node, axis: int) -> bool:
-    """Return True if *node* is a row or column that takes no space along *axis*.
+def _grow(node: Node) -> int | None:
+    # `_Solver.check_options` reports a value that is not allowed.
+    return node.options.grow if _is_whole(node.options.grow, 0) else None
 
-    *axis* is the direction of the screen, row or column that *node* is in.
+
+def _standard(node: Leaf, axis: int) -> int | None:
+    # `_Solver.check_options` reports a standard size that is not allowed.
+    value = node.size[axis]
+    return value if _is_whole(value, 1) else None
+
+
+def _extent(node: Node, axis: int, main: int) -> _Spec | None:
+    """Return the space that *node* asks for along *axis*, or None if it asks for none.
+
+    *main* is the direction of the screen, row or column that *node* is in. The result is a
+    size in pixels, or None and the weight with which the item grows.
     """
-    if not isinstance(node, Box) or node.kind == "grid" or node.options.at is not None:
-        return False
-    if _explicit(node, axis) is not None or _is_whole(node.options.grow, 1):
-        return False
+    if (size := _explicit(node, axis)) is not None:
+        return size, 0
+    grow = _grow(node)
+    if isinstance(node, Spacer):
+        return (None, grow or 1) if axis == main and grow != 0 else None
+    if grow:
+        return None, grow
+    if isinstance(node, Leaf):
+        standard = _standard(node, axis)
+        return (None, 1) if standard is None else (standard, 0)
     own = _main_axis(node)
-    assert own is not None
-    return all(
-        _explicit(child, axis) is None if isinstance(child, Spacer) else _is_idle(child, own)
-        for child in node.children
-    )
-
-
-def _natural(box: Box, axis: int) -> int | None:
-    """Return the size along *axis* that fits the items of a row or column, or None.
-
-    None means that the row or column fills: something in it grows along *axis*, or nothing in
-    it has a size to fit.
-    """
-    own = _main_axis(box)
-    assert own is not None
-    flow = [
-        child for child in box.children if child.options.at is None and not _is_idle(child, own)
-    ]
-    sizes = []
-    for child in flow:
-        size = _explicit(child, axis)
-        if size is None:
-            if isinstance(child, Box):
-                grows = child.kind == "grid" or _is_whole(child.options.grow, 1)
-                size = None if grows else _natural(child, axis)
-            elif isinstance(child, Spacer) and axis != own:
-                # A spacer has no size to fit across its row or column.
-                continue
-            else:
-                size = _spec(child, axis, own)[0]
-        if size is None:
-            return None
-        sizes.append(size)
-    if not any(sizes):
-        return None
-    padding = _sides(box.padding)
+    if own is None:
+        return None, 1
+    flow = [child for child in node.children if child.options.at is None]
+    extents = [found for child in flow if (found := _extent(child, axis, own)) is not None]
+    if not extents:
+        # An item with `at` needs a container that has a place.
+        return (None, 1) if len(flow) < len(node.children) else None
+    sizes = [size for size, _ in extents if size is not None]
+    if len(sizes) < len(extents):
+        return None, 1
+    padding = _sides(node.padding)
     # `_Solver` reports a padding or a gap that is not allowed.
     edges = 0 if padding is None else 2 * padding[axis]
     if axis != own:
-        return max(sizes) + edges
-    gap = box.gap if isinstance(box.gap, int) and box.gap > 0 else 0
-    return sum(sizes) + gap * (len(flow) - 1) + edges
+        return max(sizes) + edges, 0
+    gap = node.gap if isinstance(node.gap, int) and node.gap > 0 else 0
+    return sum(sizes) + gap * (len(sizes) - 1) + edges, 0
 
 
-def _spec(node: Node, axis: int, main: int | None) -> _Spec:
-    """Return the size of *node* along *axis*, in a container whose direction is *main*."""
-    explicit = _explicit(node, axis)
-    if explicit is not None:
-        return explicit, 0
-    grow = node.options.grow if _is_whole(node.options.grow, 0) else None
-    if isinstance(node, Leaf):
-        standard = node.size[axis]
-        # `_Solver.check_options` reports a standard size that is not allowed.
-        if not _is_whole(standard, 1):
-            standard = None
-        if not grow and standard is not None:
-            return standard, 0
-    elif isinstance(node, Spacer) and grow == 0 and axis == main:
-        return 0, 0
-    elif isinstance(node, Box) and node.kind != "grid" and not grow and axis == main:
-        if _is_idle(node, axis):
-            return 0, 0
-        natural = _natural(node, axis)
-        if natural is not None:
-            return natural, 0
-    return None, grow or 1
+def _fixed(node: Node, axis: int) -> int | None:
+    """Return the size of *node* across its row or column, or in a grid cell.
+
+    None means that it fills the space.
+    """
+    if (size := _explicit(node, axis)) is not None:
+        return size
+    if isinstance(node, Leaf) and not _grow(node):
+        return _standard(node, axis)
+    return None
 
 
 class _Solver:
@@ -428,8 +413,8 @@ class _Solver:
             if child.options.at is None:
                 found = next(flow_areas)
                 if found is None:
-                    assert isinstance(child, Box)
-                    self.idle(child)
+                    if isinstance(child, Box):
+                        self.left_out(child)
                     continue
                 child_area, fits = found
             else:
@@ -440,14 +425,17 @@ class _Solver:
                 child_area, fits = exact
             self.item(child, child_area, area, sound=sound and fits, tops=tops)
 
-    def idle(self, box: Box) -> None:
-        """Check the values of a row or column that takes no space, and of what is in it."""
+    def left_out(self, box: Box) -> None:
+        """Check the values of a row or column that takes no space, and of what is in it.
+
+        Such a box holds no object.
+        """
         self.pair(box, "padding", box.padding)
         self.gap(box)
         for child in box.children:
             self.check_options(child, box)
             if isinstance(child, Box):
-                self.idle(child)
+                self.left_out(child)
 
     def gap(self, box: Box) -> int:
         """Return the gap of a row, column or screen."""
@@ -551,7 +539,7 @@ class _Solver:
                     f"{name} has {_ALIGN[axis]}=. A {parent.kind} places its objects {way}. "
                     "Use spacer() to move an object."
                 )
-            elif _spec(node, axis, main)[0] is None:
+            elif _fixed(node, axis) is None:
                 self.report(
                     f"{name} fills the {_SIDES[axis]}, so {_ALIGN[axis]}= cannot move it. "
                     f"Remove {_ALIGN[axis]}=."
@@ -613,11 +601,13 @@ class _Solver:
         origin, size = area
         padding = self.pair(box, "padding", box.padding)
         gap = self.gap(box)
-        items, flow = flow, [child for child in flow if not _is_idle(child, main)]
-        specs = [_spec(child, main, main) for child in flow]
+        extents = [_extent(child, main, main) for child in flow]
+        kept = [extent is not None for extent in extents]
+        flow = [child for child, keep in zip(flow, kept, strict=True) if keep]
+        specs = [extent for extent in extents if extent is not None]
         lengths, fits = self.split(box, main, size[main], padding[main], gap, specs, "objects")
         room = size[cross] - 2 * padding[cross]
-        across = [_spec(child, cross, main)[0] for child in flow]
+        across = [_fixed(child, cross) for child in flow]
         needed = 2 * padding[cross] + (1 if None in across else 0)
         if needed > size[cross]:
             self.report(
@@ -637,7 +627,7 @@ class _Solver:
             areas.append(((child_origin, child_size), fits and inside))
             position += length + gap
         placed = iter(areas)
-        return [None if _is_idle(child, main) else next(placed) for child in items]
+        return [next(placed) if keep else None for keep in kept]
 
     def across(
         self,
@@ -742,7 +732,7 @@ class _Solver:
                     None,
                     starts[axis][number],
                     lengths[axis][number],
-                    _spec(child, axis, None)[0],
+                    _fixed(child, axis),
                     f"its cell in {_name(box)}",
                 )
                 for axis, number in enumerate((column, row))

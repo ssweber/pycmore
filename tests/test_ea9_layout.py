@@ -8,6 +8,7 @@ import itertools
 import random
 import re
 import threading
+from collections import Counter
 from dataclasses import dataclass
 
 import pytest
@@ -1004,6 +1005,85 @@ def test_blocks_with_nothing_to_place_take_nothing_together():
     assert layout_of(build) == [(16, 16, 160, 80)]
 
 
+def test_an_empty_column_keeps_its_width_and_adds_no_height():
+    def build():
+        with row():
+            lamp()
+            with column(width=200):
+                pass
+            lamp("right")
+        lamp("below")
+
+    assert layout_of(build) == [(16, 16, 160, 80), (408, 16, 160, 80), (16, 112, 160, 80)]
+
+
+def test_an_empty_column_with_a_height_makes_its_row_that_high():
+    def build():
+        with column():
+            with row():
+                with column(height=200):
+                    pass
+        lamp()
+
+    assert layout_of(build) == [(16, 232, 160, 80)]
+
+
+def test_a_column_that_holds_a_spacer_makes_its_row_as_high():
+    def build():
+        with row():
+            lamp()
+            with column():
+                spacer(height=200)
+        lamp()
+
+    assert layout_of(build) == [(16, 16, 160, 80), (16, 232, 160, 80)]
+
+
+def test_a_row_with_a_spacer_in_a_row_grows_as_one_item():
+    def build():
+        with row():
+            lamp()
+            with row():
+                spacer(grow=2)
+            lamp()
+
+    assert layout_of(build) == [(16, 16, 160, 80), (624, 16, 160, 80)]
+
+
+def test_a_growing_spacer_shares_only_the_space_of_its_row():
+    def build():
+        with row(gap=0):
+            with row(gap=0):
+                spacer(grow=2)
+                lamp(width=60)
+                spacer()
+            spacer()
+
+    # The row and the last spacer get 384 each. In the row, the spacers divide 324.
+    assert layout_of(build) == [(16 + 216, 16, 60, 80)]
+
+
+def test_a_spacer_with_a_width_in_a_row_in_a_column_in_a_row_is_kept():
+    def build():
+        with row():
+            with column():
+                with row():
+                    spacer(width=40)
+            lamp()
+
+    assert layout_of(build) == [(16 + 40 + 16, 16, 160, 80)]
+
+
+def test_an_item_with_at_in_a_column_that_asks_for_no_width_is_kept():
+    def build():
+        with row():
+            with column():
+                spacer(height=200)
+                lamp(at=(0, 0, 60, 60))
+
+    assert layout_of(build) == [(16, 16, 60, 60)]
+
+
 def test_a_column_with_a_spacer_that_has_a_height_takes_it():
     def build():
         _empty_blocks()
@@ -1433,7 +1513,10 @@ def _random_node(rng: random.Random, depth: int):
         return _random_box(rng, depth + 1, rng.choice(["row", "column", "grid"]))
     if chance > 0.92:
         size = rng.randrange(1, 40) if rng.random() < 0.3 else None
-        return Spacer(Options(width=size))
+        side = rng.choice(["width", "height"])
+        grow = 0 if size is None and rng.random() < 0.2 else None
+        values: dict = {side: size, "grow": grow}
+        return Spacer(Options(**values))
     width = None if rng.random() < 0.15 else rng.randrange(1, 120)
     return Leaf(
         lambda rect: rect,
@@ -1493,7 +1576,7 @@ def _check_grid_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
         row_number, column_number = divmod(index, len(columns))
         for axis, number, tracks in ((0, column_number, columns), (1, row_number, rows)):
             growing = any(size is None for size, _ in tracks)
-            fills = _layout._spec(child, axis, None)[0] is None
+            fills = _layout._fixed(child, axis) is None
             if growing and fills and number == len(tracks) - 1:
                 found = by_node[id(child)]
                 end = found.right if axis == 0 else found.bottom
@@ -1503,80 +1586,63 @@ def _check_grid_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
     return count
 
 
-def _takes_nothing(node, axis: int) -> bool:
-    """Return True if *node* takes no space in a row or column along *axis*.
-
-    This is a second form of `_layout._is_idle`.
-    """
-    if not isinstance(node, Box) or node.kind == "grid" or node.options.at is not None:
-        return False
-    if (node.options.width, node.options.height)[axis] is not None or node.options.grow:
-        return False
-    own = 0 if node.kind == "row" else 1
-    for child in node.children:
-        if isinstance(child, Spacer):
-            if (child.options.width, child.options.height)[axis] is not None:
-                return False
-        elif not _takes_nothing(child, own):
-            return False
-    return True
+_GROWS = "grows"
 
 
-def _wanted(node, axis: int, direction: int) -> int | None:
-    """Return the size along *axis* that *node* asks for, or None if it grows.
+def _wanted(node, axis: int, direction: int) -> int | str | None:
+    """Return a size in pixels, `_GROWS`, or None for no extent along *axis*.
 
-    *direction* is that of its row or column. The result is 0 for an item with nothing to fit
-    across it. This is a second, simpler form of `_layout._natural`.
+    *direction* is that of the row or column that *node* is in. This is a second form of
+    `_layout._extent`.
     """
     given = (node.options.width, node.options.height)[axis]
     if given is not None:
         return given
     if isinstance(node, Spacer):
-        if axis != direction:
-            return 0
-        return 0 if node.options.grow == 0 else None
+        return _GROWS if axis == direction and node.options.grow != 0 else None
     if node.options.grow:
-        return None
+        return _GROWS
     if isinstance(node, Leaf):
-        return node.size[axis]
+        return _GROWS if node.size[axis] is None else node.size[axis]
     if node.kind == "grid":
-        return None
+        return _GROWS
     own = 0 if node.kind == "row" else 1
-    flow = [
-        child
-        for child in node.children
-        if child.options.at is None and not _takes_nothing(child, own)
-    ]
-    sizes = [_wanted(child, axis, own) for child in flow]
-    numbers = [size for size in sizes if size is not None]
-    if len(numbers) < len(sizes) or not any(numbers):
+    found = [_wanted(c, axis, own) for c in node.children if c.options.at is None]
+    extents = [extent for extent in found if extent is not None]
+    if _GROWS in extents or (not extents and any(c.options.at for c in node.children)):
+        return _GROWS
+    if not extents:
         return None
+    numbers = [extent for extent in extents if isinstance(extent, int)]
     padding = node.padding if isinstance(node.padding, int) else node.padding[axis]
     if axis == own:
-        return sum(numbers) + node.gap * (len(flow) - 1) + 2 * padding
+        return sum(numbers) + node.gap * (len(numbers) - 1) + 2 * padding
     return max(numbers) + 2 * padding
 
 
-def _check_natural(box: Box, by_node: dict[int, Rect]) -> int:
-    """Check the rows and columns that fit their items. Return how many there are."""
-    count = 0
+def _check_extents(box: Box, by_node: dict[int, Rect]) -> Counter[str]:
+    """Check each item of a row or column against what it asks for.
+
+    Return how many items fit their contents and how many were left out.
+    """
+    counts: Counter[str] = Counter()
     own = {"row": 0, "grid": None}.get(box.kind, 1)
     for child in box.children:
-        if not isinstance(child, Box):
-            continue
-        if own is not None and _takes_nothing(child, own):
-            assert id(child) not in by_node
-            continue
-        count += _check_natural(child, by_node)
-        if box.kind == "grid" or child.kind == "grid" or child.options.at is not None:
-            continue
-        axis = 0 if box.kind == "row" else 1
-        size = _wanted(child, axis, axis)
-        if size is not None:
-            found = by_node[id(child)]
-            assert (found.width, found.height)[axis] == size
-            count += 1
-    return count
+        if own is not None and child.options.at is None:
+            extent = _wanted(child, own, own)
+            if extent is None:
+                assert id(child) not in by_node
+                if isinstance(child, Box):
+                    assert not list(_on_top(child))
+                    counts["left out"] += 1
+                continue
+            if isinstance(extent, int):
+                found = by_node[id(child)]
+                assert (found.width, found.height)[own] == extent
+                counts["fitted"] += isinstance(child, Box)
+        if isinstance(child, Box):
+            counts += _check_extents(child, by_node)
+    return counts
 
 
 def _check_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
@@ -1585,9 +1651,9 @@ def _check_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
     Return the number of rows and columns that were checked.
     """
     count = 0
-    own = {"row": 0, "grid": None}.get(box.kind, 1)
     for child in box.children:
-        if isinstance(child, Box) and not (own is not None and _takes_nothing(child, own)):
+        # A container that was left out has no rectangle.
+        if isinstance(child, Box) and id(child) in by_node:
             count += _check_edges(child, by_node[id(child)], by_node)
     if box.kind == "grid":
         return count + _check_grid_edges(box, rect, by_node)
@@ -1595,9 +1661,9 @@ def _check_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
     flow = [
         child
         for child in box.children
-        if child.options.at is None and not _takes_nothing(child, axis)
+        if child.options.at is None and _wanted(child, axis, axis) is not None
     ]
-    if all(_wanted(child, axis, axis) is not None for child in flow):
+    if all(_wanted(child, axis, axis) != _GROWS for child in flow):
         return count
     padding = box.padding if isinstance(box.padding, int) else box.padding[axis]
     last = by_node[id(flow[-1])]
@@ -1620,7 +1686,8 @@ def _check_together(box: Box, order: list[int]) -> None:
 def test_random_trees():
     rng = random.Random(20261221)
     screen_rect = Rect(0, 0, 800, 480)
-    laid_out = checked_edges = leaves_seen = ordered = fitted = 0
+    laid_out = checked_edges = leaves_seen = ordered = 0
+    extents: Counter[str] = Counter()
     for _ in range(6000):
         root = _random_box(rng, 0, "column")
         try:
@@ -1644,7 +1711,7 @@ def test_random_trees():
                 assert order.index(low) < order.index(high)
                 ordered += 1
         _check_together(root, order)
-        fitted += _check_natural(root, by_node)
+        extents += _check_extents(root, by_node)
         for index, later in enumerate(leaves):
             assert isinstance(later.node, Leaf)
             if later.node.pressable:
@@ -1658,4 +1725,5 @@ def test_random_trees():
     assert leaves_seen > 1500
     assert checked_edges > 500
     assert ordered > 500
-    assert fitted > 100
+    assert extents["fitted"] > 100
+    assert extents["left out"] > 100
