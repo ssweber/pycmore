@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -583,12 +584,29 @@ def test_a_missing_pyclickplc_is_refused(nick: Nicknames, monkeypatch) -> None:
 
 
 def test_a_tags_csv_that_cannot_be_written_is_refused(nick: Nicknames, monkeypatch) -> None:
-    def fail(*_: Any, **__: Any) -> int:
-        raise PermissionError(13, "Permission denied")
+    write = Path.write_bytes
 
-    monkeypatch.setattr("pycmore.tags.write_tags_csv", fail)
+    def fail(self: Path, data: bytes) -> int:
+        write(self, data[:60])
+        raise OSError(28, "No space left on device")
+
     nick.write(("Pump Run", "Y001"))
+    monkeypatch.setattr(Path, "write_bytes", fail)
     assert nick.refuse()["code"] == "file"
+
+
+def test_an_edit_that_is_saved_during_the_command_is_kept(nick: Nicknames, monkeypatch) -> None:
+    copy = shutil.copyfile
+
+    def copy_and_edit(source: Path, target: Path) -> Any:
+        copy(source, target)
+        nick.tags_file.write_bytes(b"an edit")
+
+    nick.write(("Pump Run", "Y001"))
+    monkeypatch.setattr("pycmore.live._workspace.shutil.copyfile", copy_and_edit)
+    code, result = nick("add-nicknames", str(nick.csv), nick.ws)
+    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "file_changed")
+    assert nick.tags_file.read_bytes() == b"an edit"
 
 
 def test_a_snapshot_without_the_devices_needs_a_pull(nick: Nicknames) -> None:

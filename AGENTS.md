@@ -112,6 +112,16 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 - They save a picture only if the canvas is in the window of the expected screen and has stopped changing.
 - They leave C-more with the same active screen and the same screens open, in the same order. They never set the foreground window, move the mouse or change the project.
 
+`add-screens` compares the tags of an `.eap9` file with the open project before Sam imports its screens. It keeps these rules:
+
+- It sends no message that changes C-more, writes nothing to the project and never saves. It reads `EA_.mdb`, and it takes a picture of the open screen to measure the panel.
+- It writes only `tags.csv`, and only tags that the project and the file lack. If one tag would go wrong, it lists every problem and writes nothing.
+- It replaces `tags.csv` in one step, and only if the file did not change since the command read it. `add-nicknames` does the same.
+- It refuses if the project changed since the pull.
+- It says that the import can start only if a run of C-more 9.03 showed that such tags end up on the right tags of the project. It refuses what goes wrong and what no run covers, such as an array or a PLC that is not a CLICK.
+- It offers only choices that the user can carry out in that case. `docs/research/screen-import-tags.md` has the runs, and `spike/eap9/tag_conflicts.py` makes them.
+- `ea9/_source.py` reads the `.eap9` file without the dataclasses of the object types.
+
 `convert-screens` makes a `.cmpv` file from an `.eap9` file that pycmore wrote. Sam approved that it starts its own C-more 9.03 on a hidden desktop to convert. It keeps these rules:
 
 - It never touches the C-more that Sam has open. It reads only the titles of its windows. If a title has the file name of the `.cmpv` file, it refuses.
@@ -122,7 +132,7 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 
 `pycmore.live` reaches `EA_.mdb` through Jet 4.0 in the 32-bit Windows PowerShell, so the package needs no Python dependency for it. The `.xls` writers stay pure Python.
 
-`tests/test_cli.py` tests the command with fakes of EA-PGM and of `EA_.mdb` (`tests/live_fakes.py`). `tests/test_jet_worker.py` tests the Jet worker on a scratch `.mdb` on Windows. `tests/test_cli_live.py` is marked `cmore`. It runs the command on the runner's hidden desktop against copies of `fixture.cmpv` and `base_T7W.cmpv`. Then it compares the rows of the device, tag, message and event tables of `EA_.mdb` after a push with those after C-more's own import of the same records. For `fixture.cmpv` it compares C-more's exports too. `tests/test_cli_convert.py` tests `convert-screens` with a fake of the hidden C-more, and `tests/test_ea9_cmpv_live.py` runs it with C-more.
+`tests/test_cli.py` tests the command with fakes of EA-PGM and of `EA_.mdb` (`tests/live_fakes.py`). `tests/test_jet_worker.py` tests the Jet worker on a scratch `.mdb` on Windows. `tests/test_cli_live.py` is marked `cmore`. It runs the command on the runner's hidden desktop against copies of `fixture.cmpv` and `base_T7W.cmpv`. Then it compares the rows of the device, tag, message and event tables of `EA_.mdb` after a push with those after C-more's own import of the same records. For `fixture.cmpv` it compares C-more's exports too. `tests/test_cli_add_screens.py` tests `add-screens` with the fakes, and `tests/test_cli_add_screens_live.py` compares what it says with what C-more's import does. `tests/test_cli_convert.py` tests `convert-screens` with a fake of the hidden C-more, and `tests/test_ea9_cmpv_live.py` runs it with C-more.
 
 ## Round trips
 

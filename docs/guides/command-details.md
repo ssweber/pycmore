@@ -8,9 +8,10 @@ Every option, rule and exit code of the `pycmore` command. [The pycmore command]
 |---|---|---|
 | `--force` | `pull` | Replace files that you edited and have not pushed. Without it, `pull` refuses. |
 | `--force` | `convert-screens` | Replace the `.cmpv` file if it exists. Without it, `convert-screens` refuses. |
+| `--force` | `add-screens` | Go on if the screens do not fit on the panel. It does not skip the check of the tags. |
 | `--exe PATH` | `convert-screens` | Use this `EA-PGM.exe` of C-more 9.03. You need it only if C-more is not in its usual folder. |
 | `--timeout SECONDS` | `convert-screens` | Set the longest that one step in C-more may take. The default is 120. |
-| `--dry-run` | `push`, `undo`, `add-nicknames` | Show the changes and write nothing. `push --dry-run` fails if a push would refuse now. |
+| `--dry-run` | `push`, `undo`, `add-nicknames`, `add-screens` | Show the changes and write nothing. `push --dry-run` fails if a push would refuse now. |
 | `--backup-dir DIR` | `push`, `undo` | Put the backup in this folder, not in the workspace. |
 | `--device NAME` | `add-nicknames` | Name the CLICK device that the nicknames belong to. |
 | `--screen N`, `--all DIR`, `--full` | `screenshot` | Save screen `N`, every screen, or the canvas with the grey area. |
@@ -210,6 +211,53 @@ It lists each record that it deletes with `-`, and each one that it changes back
 - **The push added a tag.** Nobody has tested whether C-more counts uses outside screens, events and messages.
 
 `undo --dry-run` checks and lists the same, and writes nothing. It does not open the Tag Name Database. So it can miss a use of a tag that C-more has not counted yet.
+
+## What `add-screens` checks
+
+`pycmore add-screens EAP9 [DIR]` compares the tags of `EAP9`, an `.eap9` file that pycmore wrote, with the project that is open in C-more. `DIR` is the workspace of that project. Without `DIR`, it is the current folder. The command refuses if the project changed since the pull.
+
+C-more imports every tag of the file, also a tag that no screen uses. It uses the tag of the project only if all of these are the same: the name, the device, the address, the data type, the data count and the retentive setting. Otherwise it adds a second tag, such as `Pump1_Cmd(1)`, and the imported screens use that one. `add-screens` refuses these tags:
+
+- A tag with another address. `X1` and `X001` count as two addresses.
+- A tag with another data type, data count or retentive setting.
+- A tag that is internal on one side and a CLICK tag on the other.
+- A tag whose name differs from one of the project only in case.
+- A tag with the name of a system tag.
+- A tag on a CLICK that the import cannot use. C-more compares the number that it gives each device, not the name. The CLICK in the file of pycmore has the number 2. In the project that was tested, its only CLICK had that number. If your project has several CLICKs, the message says which one the import can use.
+
+It also refuses these tags, because nobody has tested what C-more does with them:
+
+- An array, in the file or in the project.
+- A tag on a PLC that is not a CLICK, and a CLICK tag if the project has a PLC of another type with the name `DEV001`. Case does not count.
+- A tag whose name the project has twice, in different case.
+- A tag with the name of one that `pull` leaves out, because pycmore cannot compare it.
+
+A tag that the project lacks goes to the CLICK that the import can use, whatever its name is. If another CLICK of the project has tags too, and the name in the file is not the name of that CLICK, `add-screens` refuses, because it cannot tell which one you mean.
+
+If `tags.csv` has an edit that you have not pushed, `add-screens` compares with the edited tag, because the next push writes it.
+
+It prints a note, and does not refuse, in these cases:
+
+- Another tag has the address of a tag that it adds.
+- The added tags go to a CLICK that has no other tags, and another CLICK has some.
+- The project has a tag such as `Pump1_Cmd(1)`. An earlier import may have added it.
+- The project has no device with the name of the CLICK in the file, `DEV001`. The import adds a CLICK with that name, also if the file has only internal tags. The screens do not use it.
+
+If `tags.csv` changes while the command runs, `add-screens` writes nothing and asks you to run it again.
+
+**The panel.** C-more imports screens for another panel size without a message. So `add-screens` measures the picture of the screen that C-more shows, and compares it with the area that your screens use. If they do not fit, it refuses, unless you add `--force`. It can measure only at a zoom of 100% and if C-more shows the whole screen with grey to its right and below it. Otherwise it prints the size that your screens need, and you must check the panel yourself. A screen with the same grey as C-more's own can measure too small. If you know that your screens fit, add `--force`.
+
+With `--json`, the command prints these fields:
+
+- `screens`: the number and the title of each screen.
+- `area` and `panel`: the size that the screens need and the size of the panel. `panel` is `null` if pycmore could not measure it.
+- `counts`: how many tags are to add, waiting for a push, unchanged and in conflict.
+- `changes`: the tags that it adds to `tags.csv`.
+- `waiting`: the tags that `tags.csv` has and the next push writes.
+- `conflicts`: each tag that would go wrong. It has the tag of the file, of the project and of `tags.csv`, the name of the tag that C-more would add, and what you can do. That name is `null` if nobody has tested the case.
+- `notes`: the notes.
+- `written`: whether it changed `tags.csv`.
+- `ready`: whether the project has every tag, so that you need no push before the import. It says nothing about the panel. If `panel` is `null`, check the size yourself.
 
 ## What `convert-screens` does
 

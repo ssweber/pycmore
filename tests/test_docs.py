@@ -24,12 +24,12 @@ import pytest
 
 from pycmore import read_events_xls, read_tags_csv
 from pycmore.cli import EXIT_OK, Env, main
-from pycmore.ea9.objects import Screen
-from pycmore.ea9.project import write_ea9
 from pycmore.live._cmore import StepTimes
 from pycmore.live._win32 import Capture
+from pycmore.tags import Tag, TagDataType
 
 from .live_fakes import FakeDatabase, FakeScreens, FakeSystem, _event, _message, _tag
+from .test_cli_add_screens import picture, write_screens
 from .test_ea9_cmpv import Bench, FakeConverter, UserCmore, archive
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -178,7 +178,12 @@ def test_commands_print_what_the_page_shows(
     db = plant(enabled=name != "docs/guides/command.md")
     convert = None
     if name.endswith("command.md"):
-        write_ea9("station.eap9", [Screen(1, "Main"), Screen(2, "Pumps")], [])
+        system.capture_result = picture(800, 480)
+        tags = [
+            Tag("Valve Open", TagDataType.DISCRETE, "C3", "DEV001", 113),
+            Tag("Pump1_Cmd", TagDataType.DISCRETE, "C150", "DEV001", 113),
+        ]
+        write_screens(tmp_path / "station.eap9", tags, titles=("Main", "Pumps"))
         convert = converter(tmp_path / "converter")
         run(["pull", "plant"], system, db)
         edit_for_command_page(workspace)

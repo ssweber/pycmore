@@ -24,9 +24,10 @@ The [quickstart](../getting-started/quickstart.md) does this once from start to 
 | `pycmore undo DIR` | Take the last push back out of the open project. See [Take a push back](#take-a-push-back). |
 | `pycmore add-nicknames CSV DIR` | Add the tags of a CLICK nickname CSV to the workspace `DIR`. See [CLICK nicknames](nicknames.md). |
 | `pycmore screenshot OUT.png` | Save the screen that C-more shows as a PNG file. See [Screen pictures](screenshots.md). |
+| `pycmore add-screens FILE.eap9 DIR` | Check the tags of an `.eap9` file before you import its screens, and add the missing ones to the workspace `DIR`. See [Check screens before an import](#check-screens-before-an-import). |
 | `pycmore convert-screens FILE.eap9` | Make a `.cmpv` file for C-more from an `.eap9` file that pycmore wrote. See [Convert screens](#convert-screens). |
 
-`--dry-run` shows what `push`, `undo` or `add-nicknames` would do, and writes nothing. `--json` prints one JSON object, for a script or an AI agent. `pycmore push --help` lists the options of a command.
+`--dry-run` shows what `push`, `undo`, `add-nicknames` or `add-screens` would do, and writes nothing. `--json` prints one JSON object, for a script or an AI agent. `pycmore push --help` lists the options of a command.
 
 If two C-more windows are open, pycmore lists them and stops. Pick one with `--pid` or `--hwnd`.
 
@@ -137,9 +138,49 @@ pycmore diff plant
 
 Look at `diff` before you push. The files hold old values, and a push would undo what somebody changed in C-more since then. `pycmore restore plant list` shows the older copies. [Backups of your edits](command-details.md#backups-of-your-edits) has the details.
 
+## Check screens before an import
+
+**This is early work.** The Python module that writes `.eap9` files, `pycmore.ea9`, is not public yet and can change.
+
+When you import screens, C-more imports their tags too. If your project has a tag with the same name and another address, C-more adds a second tag without a message, and the imported screens use the second one. `add-screens` finds such tags before you import. Pull first, then run it:
+
+```text
+> pycmore add-screens station.eap9 plant
+tags: 1 to add, 0 in tags.csv and not pushed, 1 unchanged
+  + tag Pump1_Cmd
+      data_type: Discrete
+      address: C150
+      device_name: DEV001
+      protocol_id: 113
+screens: 2 to import
+  #1 Main
+  #2 Pumps
+Wrote plant\tags.csv.
+Next:
+  1. Run pycmore push plant. Until then, do not import.
+  2. Save the project in C-more.
+  3. Run pycmore convert-screens station.eap9. It writes station.cmpv.
+  4. In C-more, choose File > Import > Project Data and open that .cmpv file.
+  5. Tick Screen Data and Tag Name Database, and nothing else. Select all screens and press OK.
+```
+
+It adds the tags that the project lacks to `tags.csv`. It changes nothing in C-more. When you run it again after the push, it says that you can import.
+
+If a tag would go wrong, `add-screens` writes nothing and lists every problem:
+
+```text
+1 tag of station.eap9 would go wrong in an import, so pycmore wrote nothing.
+  Valve Open: another address.
+      station.eap9: C4 on DEV001, Discrete
+      the project: C3 on DEV001, Discrete (0 uses)
+      C-more would add the tag Valve Open(1) and use that one.
+```
+
+Below the list, it says what you can do. [What `add-screens` checks](command-details.md#what-add-screens-checks) has every rule.
+
 ## Convert screens
 
-**This is early work.** The Python module that writes `.eap9` files, `pycmore.ea9`, is not public yet and can change. Nobody has run a converted project on a panel.
+**This is early work**, as `add-screens` is. Nobody has run a converted project on a panel.
 
 `convert-screens` makes a `.cmpv` file from an `.eap9` file that pycmore wrote. You can import the `.cmpv` file into your project:
 
@@ -152,7 +193,7 @@ To import the screens into your project:
   1. Open your project in C-more 9.03.
   2. Choose File > Import > Project Data.
   3. Import station.cmpv with Tag Name Database ticked. Without the tick, C-more makes internal tags without an address instead.
-If your project has a tag with the same name but another address, C-more adds a second tag, such as Pump1_Cmd(1). The imported screens use the second one.
+If your project has a tag with the same name but another address, C-more adds a second tag, such as Pump1_Cmd(1). The imported screens use the second one. pycmore add-screens finds such tags before the import.
 If the number of a screen is taken, C-more gives the screen another free number. It also changes the buttons that go to that screen.
 The screens and tags that your project has already stay as they are.
 ```
