@@ -29,7 +29,7 @@ ALLOWED_COMMANDS = {TAG_NAME_DATABASE: "Tag Name Database"}
 #: Windows of these classes belong to Windows' input indicator, not to EA-PGM.
 IGNORED_CLASSES = frozenset({"UAC_InputIndicatorOverlayWnd", "UAC Input Indicator"})
 
-TITLE = re.compile(r"^C-more HMI \(Ver[^)]*\) - \[(?P<project>.+?) - (?P<screen>#.*)\]$")
+TITLE = re.compile(r"^C-more HMI \(Ver[^)]*\) - \[(?P<project>.+?) - (?P<screen>#.*)\]\Z")
 
 
 class TargetError(RuntimeError):

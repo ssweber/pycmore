@@ -674,6 +674,18 @@ def test_json_takes_the_defaults_for_keys_left_out() -> None:
             },
             "#RRGGBB",
         ),
+        *(
+            (
+                {
+                    "number": 1,
+                    "name": "e",
+                    "trigger": {"type": "tag", "tag_name": "T"},
+                    "actions": [{"type": "alarm", "text_color": color}],
+                },
+                "#RRGGBB",
+            )
+            for color in ("#112233\n", "#80112233\n")
+        ),
         ({"name": "e", "trigger": {"type": "tag", "tag_name": "T"}}, "needs a number"),
     ],
 )

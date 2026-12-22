@@ -42,7 +42,7 @@ FILES = {"tags": TAGS_FILE, "messages": MESSAGES_FILE, "events": EVENTS_FILE}
 BASE_FILE = Path(".pycmore") / "base.json"
 FORMAT_VERSION = 1
 
-_COLOR = re.compile(r"^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")
+_COLOR = re.compile(r"#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})")
 
 
 class WorkspaceError(ValueError):
@@ -108,7 +108,7 @@ def event_json(event: Event) -> dict[str, Any]:
 
 
 def _color(owner: str, name: str, value: Any) -> Color:
-    if not isinstance(value, str) or not _COLOR.match(value):
+    if not isinstance(value, str) or not _COLOR.fullmatch(value):
         raise ValueError(f"{owner}: {name} is {value!r}. Write a color as #RRGGBB or #AARRGGBB.")
     digits = value[1:]
     alpha = int(digits[:2], 16) if len(digits) == 8 else 255
