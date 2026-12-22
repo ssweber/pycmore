@@ -346,7 +346,10 @@ class ChangeScreen(_ScreenObject):
     """A button that shows another screen.
 
     `screen` is the number of that screen. It is None for an object that was read from a file
-    without the number. The editor leaves out the number 1, so such a button shows screen 1.
+    without the number. The editor leaves out the number 1. So such a button shows screen 1,
+    unless its `extra` has GOTOSCREEN or SCREENNAME. With one of them, the button can go to
+    another target, such as the previous screen or a screen by its name. `write_ea9` refuses
+    both settings.
     """
 
     ROLES: ClassVar[tuple[str, ...]] = ("neutral", "current")

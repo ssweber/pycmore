@@ -498,6 +498,18 @@ def test_placeholder_of_the_editor_in_another_language_is_not_noted(rest: str):
     assert title(groups(root)[0]) == "IndicatorLight Lamp"
 
 
+@pytest.mark.parametrize("word", ["On", "Screen"])
+def test_a_word_that_the_editor_puts_in_another_type_is_noted(word: str):
+    content = Caption(text=("Pantalla", word) + ("Pantalla",) * 7)
+    root = draw(StaticText("T", RECT, content=content))
+    assert title(groups(root)[0]) == "StaticText T. The other languages differ from the first."
+
+
+def test_placeholder_of_a_screen_button_is_not_noted():
+    button = ChangeScreen("Go", RECT, screen=2, content=Caption(text=("a",) + ("Screen",) * 8))
+    assert title(groups(draw(button))[0]) == "ChangeScreen Go"
+
+
 def test_visibility_is_marked():
     root = draw(StaticText("T", RECT, visibility=Visibility(enabled=True)))
     assert title(groups(root)[0]) == "StaticText T. Not shown: visibility.enabled."

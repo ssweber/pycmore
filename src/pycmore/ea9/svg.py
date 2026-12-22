@@ -15,7 +15,7 @@ from ._layout import PanelSize
 from ._palette import PALETTE
 from ._records import ObjectRecord
 from ._rect import Rect
-from ._schema import SCHEMA, Alignment, LabelAlignment, LabelPosition
+from ._schema import SCHEMA, SETTING_NAMES, Alignment, LabelAlignment, LabelPosition
 from .objects import (
     Caption,
     ChangeScreen,
@@ -101,50 +101,6 @@ _NO_LOOK_OF_TYPE = {"NumericEntry": {"object_style"}}
 
 _TRANSPARENT = 0x16A9
 _DISPLAYFRAME = 0x11F9
-# The editor's names of the settings that have no field in a dataclass.
-_NAMES = {
-    _TRANSPARENT: "TRANSPARENT",
-    _DISPLAYFRAME: "DISPLAYFRAME",
-    0x11FF: "HIDE",
-    0x1259: "LABEL",
-    0x13B9: "ONDELAY",
-    0x13BB: "OFFDELAY",
-    0x13ED: "INTERLOCK",
-    0x141B: "PASSWORD",
-    0x141C: "PASSWORDMASTER",
-    0x16F0: "FORMAT",
-    0x1742: "AUTO_DECIMAL",
-    0x1748: "CALCSTR",
-    0x17E3: "SCROLL",
-    0x17E4: "HORIZONTAL",
-    0x225C: "LABELALIGNMENT",
-    0x225D: "LABELPOSITION",
-    0x23BA: "ONDELAYTIME",
-    0x23BC: "OFFDELAYTIME",
-    0x23BD: "SOUNDLIBRARY",
-    0x23EA: "VISIBLEEDGE",
-    0x23EF: "INTERLOCKCONDITION",
-    0x241D: "PASSWORDGROUP",
-    0x2674: "OBJECTSTYLE",
-    0x267D: "DATATYPE",
-    0x26A4: "GOTOSCREEN",
-    0x2787: "KEYPADPOSITION",
-    0x307B: "INTERLOCKTAGID",
-    0x307C: "SOUNDTAGID",
-    0x30EE: "LABELFORECOLOR",
-    0x30EF: "LABELBACKCOLOR",
-    0x3132: "LABELFONTID",
-    0x325B: "LABELBACKEFFECT",
-    0x3786: "TABINDEX",
-    0x37E5: "UPDATEINTERVAL",
-    0x37E6: "UPDATETIME",
-    0x53F0: "INTERLOCKVALUE",
-    0x625A: "LABELTEXT",
-    0x63BE: "SOUNDNAME",
-    0x66A6: "SCREENNAME",
-    0x66F1: "FORMATTEXT",
-    0x6747: "EXPRSTRING",
-}
 # The settings of each type that have no field and say what a press does, or are delays, sounds or
 # passwords.
 _NO_LOOK_IDS = {
@@ -158,14 +114,18 @@ _NO_LOOK_IDS = {
 _PLACEHOLDERS = {
     "",
     "STATIC TEXT",
-    "On",
-    "Off",
     "PUSH BUTTON",
     "PUSHBUTTON",
     "INDICATOR LIGHT",
     "NUMERIC ENTRY",
     "NUMERIC DISPLAY",
-    "Screen",
+}
+# These are ordinary words, which a user can write. So they count only for the types that the
+# editor puts them in.
+_PLACEHOLDERS_OF_TYPE = {
+    "PushButton": {"On", "Off"},
+    "IndicatorLight": {"On", "Off"},
+    "ChangeScreen": {"Screen"},
 }
 
 _FRAME_NONE, _FRAME_SIMPLE, _FRAME_3D = 0, 16, 25
@@ -488,7 +448,7 @@ def _differences(obj: StyledObject, state: str) -> list[str]:
             continue
         found.append(prop.path)
     for item in obj.extra:
-        name = paths.get(item.id) or _NAMES.get(item.id, f"property {item.id:#06x}")
+        name = paths.get(item.id) or SETTING_NAMES.get(item.id, f"property {item.id:#06x}")
         if not _used(name, unused):
             continue
         if name in _DRAWN or name in _SOLID:
@@ -519,11 +479,12 @@ def _languages_differ(obj: StyledObject, state: str) -> bool:
     A text that the editor put there, such as ``STATIC TEXT``, does not count.
     """
     unused = _unused_groups(obj, state)
+    placeholders = _PLACEHOLDERS | _PLACEHOLDERS_OF_TYPE.get(type(obj).__name__, set())
     for prop in SCHEMA[type(obj).__name__]:
         if not prop.path.endswith(".text") or not _used(prop.path, unused):
             continue
         value = _get(obj, prop.path)
-        if isinstance(value, tuple) and not set(value[1:]) <= _PLACEHOLDERS | {value[0]}:
+        if isinstance(value, tuple) and not set(value[1:]) <= placeholders | {value[0]}:
             return True
     return False
 
@@ -688,8 +649,9 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     These settings have no mark, because they do not change the look: the name, the description,
     the tags, the action, the screen that a button shows, the delays, the sound, the password, the
     lock, the keypad, the range, scaling, focus, notification, the parts of a visibility condition
-    and the style of a numeric entry. Every other setting that an object has is marked, also if its
-    value is 0. Examples are:
+    and the style of a numeric entry. The screen that a button shows includes GOTOSCREEN and
+    SCREENNAME in `extra`. `write_ea9` refuses those two. Every other setting that an object has is
+    marked, also if its value is 0. Examples are:
 
     - a fill effect other than Solid, blinking, visibility or interlock
     - `justify`, DATATYPE, `advanced` or a decimal point that comes from a tag

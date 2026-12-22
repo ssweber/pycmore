@@ -621,9 +621,9 @@ def screen_button(
 
     `write_ea9` refuses the project if it has no screen with that number.
 
-    *role* is ``neutral`` or ``current``. If you give none, a button to the screen that it is on
-    has the role ``current``, in the colors of the title bar. If each screen has the same row of
-    buttons, the row therefore shows which screen is open.
+    *role* is ``neutral`` or ``current``. Without *role*, a button whose *to* is its own screen
+    gets ``current``, which has the colors of the title bar. Any other button gets ``neutral``.
+    If each screen has the same row of buttons, the row therefore shows which screen is open.
     """
     problems: list[str] = []
     arguments: list[_Argument] = []

@@ -35,8 +35,8 @@ from ..tags import INTERNAL_DEVICE, Tag, TagDataType, _unique_tags
 from ._container import Container, format_container, parse_container
 from ._convert import screen_fonts, screen_to_record
 from ._fonts import _read_list, add_fonts
-from ._records import format_screen, parse_screen
-from ._schema import LAST_SCREEN, SCHEMA, FontRef, TagRef
+from ._records import Kind, format_screen, parse_screen
+from ._schema import LAST_SCREEN, SCHEMA, SETTING_NAMES, TagRef
 from .objects import (
     ChangeScreen,
     IndicatorLight,
@@ -64,9 +64,32 @@ _DEVICES = {
     PLC_DEVICE: Device(2, PLC_DEVICE, CLICK_PROTOCOL),
 }
 _FIRST_SYSTEM_TAG = 30001  # User tags count from 1, and the system tags follow at 30001.
-# The settings that hold the number of a tag and that have no field: INTERLOCKTAGID and SOUNDTAGID.
-_OTHER_TAG_IDS = frozenset({0x307B, 0x307C})
-_KEYPAD_ID = 0x36C9
+# A setting whose value is a 16-bit number has an ID of the kind `Kind.WORD`, such as 0x3065.
+# The numbers of tags, fonts, keypads and screens are such settings. So `write_ea9` refuses each
+# of them in `extra`, also one that pycmore does not know, except these.
+_PLAIN_NUMBERS = frozenset(
+    {
+        # Colors. Each is one of the 128 colors of the editor's palette, in every project.
+        0x30D9,  # TEXTFORECOLOR
+        0x30DA,  # TEXTBACKCOLOR
+        0x30DB,  # ONTEXTFORECOLOR
+        0x30DC,  # ONTEXTBACKCOLOR
+        0x30DD,  # OFFTEXTFORECOLOR
+        0x30DE,  # OFFTEXTBACKCOLOR
+        0x30EE,  # LABELFORECOLOR
+        0x30EF,  # LABELBACKCOLOR
+        # Fill effects. Each is a number of the list "fill effects" of the editor.
+        0x325B,  # LABELBACKEFFECT
+        0x328D,  # TEXTBACKEFFECT
+        0x3292,  # ONTEXTBACKEFFECT
+        0x3297,  # OFFTEXTBACKEFFECT
+    }
+)
+# TABINDEX, UPDATEINTERVAL and UPDATETIME are not in the list. Their names suggest plain numbers,
+# but devtools/ea9_settings.json does not show what they hold.
+# GOTOSCREEN and SCREENNAME of a `ChangeScreen` can send the button to another screen than
+# `screen`.
+_OTHER_TARGET_IDS = frozenset({0x26A4, 0x66A6})
 # The editor's own keypads for numbers. The files Keypad_*.scr of the EA9 editor 6.80 have the
 # numbers 11000 to 11005 (EA9 style) and 11400 to 11405 (Classic). Its help says that the last
 # digit 0 is for a password, 1 to 4 are for numbers and 5 is for a text. Any other number is a
@@ -90,15 +113,28 @@ def write_ea9(
     A `NumericEntry` on a Floating_PT_32 tag needs another keypad than `NumericEntry.keypad` has
     by default. If its keypad is that default (11401) or None, the file has the keypad 11404.
 
+    A number of a tag, a font, a keypad or a screen is right only in its own project. So this
+    function refuses every `RawObject`. It also refuses these settings in the `extra` of an
+    object:
+
+    - A setting whose value is a 16-bit number, with an ID such as 0x3065, unless it is a color
+      or a fill effect. This includes an ID that pycmore does not know.
+    - GOTOSCREEN (0x26A4) and SCREENNAME (0x66A6) of a `ChangeScreen`. With one of them, the
+      button can show another screen than `screen`.
+
     These rules are pycmore's. Both editors accept a file that breaks them:
 
     - Two objects of a screen cannot have the same name. Case does not count.
     - The tag of a `PushButton` or an `IndicatorLight` is Discrete.
-    - The tag of a `NumericEntry` or a `NumericDisplay` is not Discrete and not an Ascii_String.
+    - The tag of a `NumericEntry` is not Discrete and not an Ascii_String.
     - The keypad of a `NumericEntry` is one of the editor's keypads for numbers: 11001 to 11004
-      or 11401 to 11404. On a Floating_PT_32 tag, any other keypad than 11004, 11404 and the
-      default is refused.
-    - The `screen` of a `ChangeScreen` is the number of one of *screens*.
+      or 11401 to 11404.
+
+    pycmore refuses these too. Nobody has tested whether the editors accept such a file:
+
+    - The tag of a `NumericDisplay` is Discrete or an Ascii_String.
+    - The keypad of a `NumericEntry` on a Floating_PT_32 tag is not 11004, 11404 or the default.
+    - The `screen` of a `ChangeScreen` is not the number of one of *screens*.
 
     If this function raises, it writes no file, and a file that is already at *path* stays as
     it was.
@@ -279,22 +315,20 @@ def _screen_problems(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iter
 
 
 def _extra_problems(owner: str, obj: _ScreenObject) -> Iterator[str]:
-    """Yield a problem for each number in `extra` that refers to a tag, a font or a keypad."""
-    references = (
-        _OTHER_TAG_IDS
-        | {_KEYPAD_ID}
-        | {
-            prop.id
-            for prop in SCHEMA[type(obj).__name__]
-            if isinstance(prop.rule, TagRef | FontRef)
-        }
-    )
+    """Yield a problem for each setting in `extra` that the project cannot have."""
     for item in obj.extra:
-        if item.id in references:
-            yield (
-                f"{owner}: extra has the property {item.id:#06x}. Its value {item.value!r} is "
-                "the number of a tag, font or keypad of another project."
+        if isinstance(obj, ChangeScreen) and item.id in _OTHER_TARGET_IDS:
+            why = "With it, the button can show another screen than `screen`."
+        elif item.kind == Kind.WORD and item.id not in _PLAIN_NUMBERS:
+            why = (
+                f"Its value {item.value!r} can be the number of a tag, font, keypad or screen "
+                "of another project."
             )
+        else:
+            continue
+        name = SETTING_NAMES.get(item.id)
+        named = "" if name is None else f", {name}"
+        yield f"{owner}: extra has the property {item.id:#06x}{named}. {why} Remove it from extra."
 
 
 def _build(base: Container, screens: tuple[Screen, ...], tags: Mapping[str, Tag]) -> Container:

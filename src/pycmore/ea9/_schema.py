@@ -22,6 +22,51 @@ _LANGUAGES = 9  # A text that C-more can translate has one part for each languag
 LAST_SCREEN = 999
 """The highest screen number. The editor refuses a number outside 1 to 999."""
 
+# The editor's names of the settings that have no field in a dataclass.
+SETTING_NAMES = {
+    0x16A9: "TRANSPARENT",
+    0x11F9: "DISPLAYFRAME",
+    0x11FF: "HIDE",
+    0x1259: "LABEL",
+    0x13B9: "ONDELAY",
+    0x13BB: "OFFDELAY",
+    0x13ED: "INTERLOCK",
+    0x141B: "PASSWORD",
+    0x141C: "PASSWORDMASTER",
+    0x16F0: "FORMAT",
+    0x1742: "AUTO_DECIMAL",
+    0x1748: "CALCSTR",
+    0x17E3: "SCROLL",
+    0x17E4: "HORIZONTAL",
+    0x225C: "LABELALIGNMENT",
+    0x225D: "LABELPOSITION",
+    0x23BA: "ONDELAYTIME",
+    0x23BC: "OFFDELAYTIME",
+    0x23BD: "SOUNDLIBRARY",
+    0x23EA: "VISIBLEEDGE",
+    0x23EF: "INTERLOCKCONDITION",
+    0x241D: "PASSWORDGROUP",
+    0x2674: "OBJECTSTYLE",
+    0x267D: "DATATYPE",
+    0x26A4: "GOTOSCREEN",
+    0x2787: "KEYPADPOSITION",
+    0x307B: "INTERLOCKTAGID",
+    0x307C: "SOUNDTAGID",
+    0x30EE: "LABELFORECOLOR",
+    0x30EF: "LABELBACKCOLOR",
+    0x3132: "LABELFONTID",
+    0x325B: "LABELBACKEFFECT",
+    0x3786: "TABINDEX",
+    0x37E5: "UPDATEINTERVAL",
+    0x37E6: "UPDATETIME",
+    0x53F0: "INTERLOCKVALUE",
+    0x625A: "LABELTEXT",
+    0x63BE: "SOUNDNAME",
+    0x66A6: "SCREENNAME",
+    0x66F1: "FORMATTEXT",
+    0x6747: "EXPRSTRING",
+}
+
 
 class ButtonAction(IntEnum):
     """What a push button does to its tag."""
@@ -463,7 +508,9 @@ SCHEMA: dict[str, tuple[Prop, ...]] = {
         *_VISIBILITY,
         *_END,
     ),
-    # The table has only the IDs of this type. Each rule is that of the same ID in another type.
+    # The table has only the IDs of this type. Each rule is that of the same ID in another type of
+    # SCHEMA, with two exceptions. SCREENNUMBER is in no other type of SCHEMA. The limit of the
+    # text is not known, so pycmore uses the 40 characters of a push button.
     # The EA9 editor 6.80 opened and saved a button with all of these settings, and it changed none.
     "ChangeScreen": (
         *_NAME,
