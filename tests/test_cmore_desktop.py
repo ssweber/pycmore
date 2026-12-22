@@ -1244,19 +1244,21 @@ def test_smoke_launches_ea_pgm_hidden_dumps_it_and_ends_it(tmp_path: Path) -> No
         controls = desktop.controls(start.hwnd)
         # Start a Project disables OK until a panel type is chosen. C-more remembers the last
         # choice, so OK may start enabled. MSAA must agree with Win32 either way, and press
-        # must refuse OK when it is disabled. The test never presses an enabled OK.
-        [ok] = [c for c in controls if c.text == "OK" and c.id == 1 and c.visible]
-        state = desktop.accessible(ok.hwnd)
-        assert state is not None
-        assert state.unavailable == (not ok.enabled)
-        if state.unavailable:
-            with pytest.raises(cd.PressRefusedError, match="unavailable"):
-                desktop.press(ok.hwnd)
+        # must refuse OK when it is disabled. The test never presses an enabled OK. The page
+        # "Read From Panel" shows no OK.
+        for ok in [c for c in controls if c.text == "OK" and c.id == 1 and c.visible]:
+            state = desktop.accessible(ok.hwnd)
+            assert state is not None
+            assert state.unavailable == (not ok.enabled)
+            if state.unavailable:
+                with pytest.raises(cd.PressRefusedError, match="unavailable"):
+                    desktop.press(ok.hwnd)
 
-        # Cancel closes the dialog and leaves EA-PGM with no project.
-        [cancel] = [c for c in controls if c.text == "Cancel" and c.visible]
+        # Cancel closes the dialog and leaves EA-PGM with no project. The page "Read From Panel"
+        # has the button Close instead.
+        [cancel] = [c for c in controls if c.text in ("Cancel", "Close") and c.visible]
         pressed = desktop.press(cancel.hwnd)
-        assert pressed.before.name == "Cancel"
+        assert pressed.before.name == cancel.text
         assert not pressed.before.unavailable
         assert not pressed.before.invisible
         cd.wait_window(desktop, pid, lambda w: w.hwnd == main.hwnd, timeout=5)
