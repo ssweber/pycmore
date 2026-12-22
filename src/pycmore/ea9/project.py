@@ -39,7 +39,7 @@ from ..tags import Tag, TagDataType, _unique_tags
 from ._click import DEFAULT_CLICK, Click, workspace_click
 from ._container import EA9, Container, Format, format_container, parse_container
 from ._convert import screen_fonts, screen_pictures, screen_to_record
-from ._fonts import _read_list, add_fonts
+from ._fonts import EA9_FONTS, PanelFonts, _read_list, add_fonts
 from ._images import Picture, add_pictures
 from ._object import ProjectContents, StyledObject
 from ._records import Kind, ScreenRecord, _cut, format_screen, parse_screen
@@ -50,6 +50,7 @@ from ._schema import (
     UNKNOWN,
     WHOLE_NUMBERS,
     Condition,
+    FontRef,
     Prop,
     SoundType,
 )
@@ -217,6 +218,7 @@ def _check(
         *_tag_problems(tags, _count_uses(screens), system, click),
         *_click_problems(tags, click),
         *_screen_problems(screens, tags),
+        *_font_problems(screens, EA9_FONTS),
     ]
     if problems:
         raise ValueError("\n".join(problems))
@@ -469,6 +471,21 @@ def _screen_problems(
             yield from _extra_problems(owner, obj)
 
 
+def _font_problems(screens: Iterable[Screen], fonts: PanelFonts) -> Iterator[str]:
+    """Yield a problem for each font of *screens* that the panel of *fonts* does not have.
+
+    `Font` refuses the name of such a font, but a screen that pycmore read from a file can have it.
+    """
+    for screen in screens:
+        for obj in screen.objects:
+            if isinstance(obj, RawObject):
+                continue
+            for path, rule, value in obj.items():
+                if isinstance(rule, FontRef) and (problem := fonts.missing(value)):
+                    owner = f"Screen {screen.number} {screen.title!r}, {type(obj).__name__}"
+                    yield f"{owner} {obj.name!r}: {path} is not valid. {problem}"
+
+
 def _extra_problems(owner: str, obj: StyledObject) -> Iterator[str]:
     """Yield a problem for each setting in `extra` that the project cannot have."""
     fields = {prop.id & 0xFFF: prop for prop in obj.SETTINGS}
@@ -529,7 +546,7 @@ def _build(
     project, database = sections[0], sections[_DATABASE]
     assert project is not None and database is not None  # The base has both.
     project, fonts = add_fonts(
-        project, (font for screen in screens for font in screen_fonts(screen)), form
+        project, (font for screen in screens for font in screen_fonts(screen))
     )
     sections[0] = _list_screens(project, [screen.number for screen in screens])
     pictures: dict[Picture, int] = {}

@@ -11,7 +11,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ._fonts import Font
+from ._fonts import Font, cell
 from ._images import Picture, data_address, drawn_size
 from ._palette import PALETTE
 from ._rect import Rect
@@ -28,7 +28,6 @@ LIGHT_GRAY = 13  # light gray, for a button, a lamp and a label
 WHITE = 15  # white, for a numeric entry and a numeric display
 DEFAULT_FONT = Font("Arial", 12)
 
-_LINE = 1.15  # A line of text is this many times as high as its font size in pixels.
 PAD = 3  # The pixels between a text and the side of its box that it is aligned with.
 _STRIP = 16  # The smallest height of a label strip.
 
@@ -55,6 +54,48 @@ _BOLD_WIDTHS = tuple(
         "611 611 389 556 333 611 556 778 556 556 500 389 280 389 584".split(),
     )
 )
+
+# How the fonts of C-more 9.03 differ from Arial. The first number is the height of a line, in font sizes.
+# The others are factors for the widths of Arial: for a regular font those of the letters and of the
+# digits, and for a bold font the same two.
+#
+# The factor for the letters is the average over 37 labels of machine screens, in the font files. The
+# capitals would then be too narrow in the regular Times New Roman and in the bold Comic Sans MS, Georgia
+# and Times New Roman, so these factors are higher. The check of a `text_display` counts capitals. The
+# factor for the digits is that of the widest digit. In Kino MT that is the 0, and the other digits are
+# much narrower.
+_FAMILIES = {
+    "Arial": (1.15, 1, 1, 1, 1),
+    "Arial Black": (1.41, 1.22, 1.2, 1.14, 1.2),
+    "Comic Sans MS": (1.39, 1.04, 1.1, 1.02, 1.1),
+    "Courier New": (1.13, 1, 1, 1, 1),  # `_fixed_width` has its widths.
+    "Georgia": (1.14, 1.01, 1.1, 1.12, 1.26),
+    "Impact": (1.22, 0.89, 0.97, 0.83, 0.97),
+    "Kino MT": (1.13, 0.74, 1.07, 0.7, 1.07),
+    "Tahoma": (1.21, 0.97, 0.98, 1.05, 1.14),
+    "Times New Roman": (1.15, 0.96, 0.9, 0.97, 0.9),
+    "Trebuchet MS": (1.16, 0.99, 0.94, 0.97, 1.05),
+    "Verdana": (1.22, 1.11, 1.14, 1.17, 1.28),
+}
+# C-more 9.03 draws these one pixel smaller than the others.
+_SMALLER = {"Arial", "Verdana"}
+
+
+def _fixed_width(name: str, char: str) -> float | None:
+    """Return the width of *char* in a font whose characters are equally wide, or None.
+
+    The width is in thousandths of the font size.
+    """
+    if (pixels := cell(name)) is not None:
+        if pixels[1] == 6 and (char == " " or char > "~"):
+            # In the three smallest fonts, only the letters with accents, ¡ and ¿ are wide.
+            return 1000 if char == "\xa1" or "\xbf" <= char <= "\xff" else 500
+        return 1000 * pixels[0] / pixels[1]
+    if name.startswith("DSEG"):
+        # A point has no width, because it is drawn into the digit before it.
+        return {" ": 200, ":": 200, ".": 0}.get(char, 816)
+    return 600 if name == "Courier New" else None
+
 
 # XML 1.0 does not allow these characters, or advises against them.
 _NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\ufffe\uffff]")
@@ -195,25 +236,50 @@ class Lines:
     def size(self) -> int:
         """The font size in pixels.
 
-        C-more 9.03 draws a font one point smaller than its size, and a point is 4/3 pixels. This
-        was measured in pictures of 21 sizes from 7 to 48 points, normal and bold.
+        A point is 4/3 pixels, rounded down. C-more 9.03 draws Arial and Verdana one pixel smaller,
+        but not the bold italic Arial. The pictures have 21 sizes of Arial from 7 to 48 points,
+        regular and bold. They have every family at 12 points and six of the other ten at 14. That
+        the size is rounded down shows only at 14 points. A KOYO font has the height that is in its
+        name.
         """
-        return max(1, round((self.font.size - 1) * 4 / 3))
+        if (pixels := cell(self.font.name)) is not None:
+            return pixels[1]
+        name = self._name
+        larger = name == "Arial" and self.font.bold and self.font.italic
+        return max(1, self.font.size * 4 // 3 - (name in _SMALLER and not larger))
 
     @property
     def line_height(self) -> int:
-        return int(self.size * _LINE + 0.5)
+        name = self.font.name
+        if cell(name) is not None:
+            return self.size
+        line = 1.09 if name.startswith("DSEG") else _FAMILIES[self._name][0]
+        return int(self.size * line + 0.5)
+
+    @property
+    def _name(self) -> str:
+        """The name of the font, or Arial for one that C-more does not ship."""
+        name = self.font.name
+        return name if name in _FAMILIES or name.startswith("DSEG") else "Arial"
 
     def width(self, line: str) -> tuple[float, bool]:
-        """Return the estimated width of *line*, and True if the table has every character."""
-        table = _BOLD_WIDTHS if self.font.bold else _REGULAR_WIDTHS
-        total, exact = 0, True
+        """Return the estimated width of *line*, and True if the width of each character is known."""
+        name, bold = self.font.name, self.font.bold
+        table = _BOLD_WIDTHS if bold else _REGULAR_WIDTHS
+        family = _FAMILIES.get(name, _FAMILIES["Arial"])
+        letters, digits = family[3:] if bold else family[1:3]
+        total: float = 0
+        koyo = cell(name) is not None
+        exact = koyo or (name == self._name and letters == digits == 1)
         for char in line:
             code = ord(char)
-            if 32 <= code <= 126:
-                total += table[code - 32]
+            in_table = 32 <= code <= 126
+            exact = exact and in_table
+            if in_table or koyo:
+                fixed = _fixed_width(name, char)
+                factor = digits if "0" <= char <= "9" else letters
+                total += table[code - 32] * factor if fixed is None else fixed
                 continue
-            exact = False
             if unicodedata.combining(char):
                 continue
             total += 1000 if unicodedata.east_asian_width(char) in "WF" else 600
@@ -257,9 +323,9 @@ def add_text(
         widest = max(widest, width)
         baseline = top + index * content.line_height + content.line_height / 2
         baseline += 0.36 * content.size
-        # Only for Arial: a viewer without it draws the line at the width of the estimate.
+        # A viewer without the font then draws the line at the right width.
         length = ""
-        if exact and font.name == "Arial":
+        if exact:
             length = f' textLength="{decimal(width)}" lengthAdjust="spacingAndGlyphs"'
         canvas.out.append(
             f'<text x="{decimal(x)}" y="{decimal(baseline)}" text-anchor="{anchor}" style="white-space:pre" '

@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from pycmore.ea9._container import MICRO, format_container, parse_container, version_text
+from pycmore.ea9._fonts import add_fonts
 from pycmore.ea9._records import ObjectRecord, format_project, parse_project
 
 SAMPLES = Path(r"C:\Program Files (x86)\AutomationDirect\C-more micro\Project")
@@ -54,6 +55,14 @@ def test_a_sample_rebuilds(folder: Path, name: str) -> None:
     data = _sample(folder, name)
     assert format_container(parse_container(data, MICRO), MICRO) == data
     assert format_project(parse_project(data, MICRO), MICRO) == data
+
+
+def test_a_font_that_c_more_does_not_ship_is_read_and_stays(folder: Path) -> None:
+    section = parse_container(_sample(folder, "EA3-T4CL Example 3.mgp"), MICRO).sections[0]
+    assert section is not None
+    written, fonts = add_fonts(section, [])
+    assert written == section
+    assert [(f.size, f.bold) for f in fonts if f.name == "Calibri"] == [(10, False), (9, True)]
 
 
 def test_the_totals_of_the_five_samples(folder: Path) -> None:

@@ -156,7 +156,7 @@ def test_a_setting_with_several_values_accepts_json() -> None:
         ("DESCRIPTION", "Abc", "Abc"),
         ("LABELTEXT", "Abc", "\t".join(["Abc"] * 9)),
         ("LABELFONTID", "4", 4),
-        ("LABELFONTID", "Arial Narrow 24 Bold", Font("Arial Narrow", 24, bold=True)),
+        ("LABELFONTID", "Comic Sans MS 24 Bold", Font("Comic Sans MS", 24, bold=True)),
         ("TAGID", "", TagDataType.DISCRETE),
         ("TAGID", "Floating_PT_32", TagDataType.FLOATING_PT_32),
     ],

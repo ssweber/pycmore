@@ -215,6 +215,21 @@ Objects refer to tags and fonts by number in the file. In Python you use the tag
 `Font` value. `screen_to_record` replaces them with the numbers that you pass, and raises an
 error for a tag that they do not have. A color is its number in the palette.
 
+`Font` accepts the text fonts that C-more ships for EA9 and CM5 panels, those that C-more Micro
+ships, and Arial on every panel. `FontName` lists them. If a call names a font that the open panel does
+not have, the error gives the line of the call and lists the fonts that work. pycmore can read a file
+with any font, but `write_ea9` and `write_micro` refuse a screen with a font that the panel does not
+have.
+
+`Lines` in `_draw.py` calculates the size, the width and the line height of a text for the layout, the
+preview and the length check of a `text_display`. For Arial and the fonts with characters of one width,
+the widths are those of the font file. Each other family has average factors, so a single text can be
+wider than the estimate. "Off" in Comic Sans MS is 31 percent wider.
+
+We compared the estimate with four texts in 11 fonts and four styles, in pictures of C-more 9.03. It is
+0.95 to 1.25 of the drawn width. Only the number in Kino MT is outside that, with up to 1.52: pycmore
+gives each digit the width of the 0, which is much wider than the others.
+
 ### Every project starts from a base
 
 A project also holds panel settings, a network section and a Jet database. We will not build
