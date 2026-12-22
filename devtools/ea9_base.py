@@ -112,8 +112,11 @@ def private_texts(data: bytes, names: Iterable[str]) -> list[str]:
     The search ignores case. It finds a text with one or with two bytes for each character.
     """
     found = []
-    for text in (data.decode("latin-1"), data.decode("utf-16le", "replace"),
-                 data[1:].decode("utf-16le", "replace")):
+    for text in (
+        data.decode("latin-1"),
+        data.decode("utf-16le", "replace"),
+        data[1:].decode("utf-16le", "replace"),
+    ):
         lower = text.casefold()
         found += [name for name in names if name and name.casefold() in lower]
         found += re.findall(r"[\\/]users[\\/](?!public[\\/])[^\\/\0]{0,40}", lower)

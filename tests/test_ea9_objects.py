@@ -397,9 +397,7 @@ def test_a_styled_screen_reads_back_as_it_was_written(cls: type, role: str, them
 
 
 def test_a_screen_with_every_object_type_reads_back() -> None:
-    group = ObjectRecord(
-        "Group", (0, 0, 9, 9), (), (ObjectRecord("Line", (1, 2, 3, 4), ()),)
-    )
+    group = ObjectRecord("Group", (0, 0, 9, 9), (), (ObjectRecord("Line", (1, 2, 3, 4), ()),))
     screen = _screen(
         RawObject(group), *(cls(cls.__name__, RECT, tag="tag1") if cls is not StaticText
         else cls(cls.__name__, RECT) for cls in CLASSES.values())

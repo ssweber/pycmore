@@ -1,0 +1,257 @@
+"""Live test of `write_ea9` against EA-PGM 9.03 on the runner's hidden desktop.
+
+C-more converts the project of `tests/ea9_candidates.py` and saves it as a `.cmpv`. A second
+session opens that file. The test compares its tags, screens and objects with the dataclasses.
+
+While a project is open, C-more keeps its tags in `EA_.mdb` and each screen in a file in its
+working folder. In a screen file, the numbers and flags of an object are plain. The texts are not,
+so the test skips them. It compares the names of the objects of screen 1 with the Property List.
+
+The test runs only with PYCMORE_LIVE=1, as tests/test_cli_live.py does.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import struct
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from pycmore.ea9._palette import PALETTE
+from pycmore.ea9._schema import COLOR, SCHEMA, Flag, FontRef, LanguageText, TagRef, Text
+from pycmore.ea9.objects import NumericEntry, PushButton, Screen, StaticText, _get, _is_set
+from pycmore.ea9.project import write_ea9
+from pycmore.live._project import DATA_TYPES
+from pycmore.tags import Tag
+from tests.ea9_candidates import build_ea9_project
+from tests.test_cli_live import cli, dump_tables
+from tests.test_cmore_runner import cd, cr
+
+pytestmark = pytest.mark.cmore
+
+TYPES = {"StaticText": 50305, "NumericEntry": 50321, "PushButton": 50311, "IndicatorLight": 50311}
+# The property that holds the tag of each type. An entry writes one tag and can show another.
+TAG_KEYS = {"PushButton": 0x67, "IndicatorLight": 0x66, "NumericEntry": 0x6C}
+# C-more leaves out a setting that has one of these values. They are the defaults that the EA9
+# editor leaves out too when it saves the project.
+DEFAULTS = {
+    "action": 0,
+    "object_style": 0,
+    "label.position": 0,
+    "label.alignment": 4,
+    "focus.condition": 0,
+    "focus.value": 1.0,
+    "scaling.plc1": 0.0,
+    "scaling.display1": 0.0,
+    "total_digits": 5,
+}
+# C-more has one setting for a delay and its time. Its codes are one higher, and it has no flag.
+DELAYS = {"press_delay_time": 0x3BA, "release_delay_time": 0x3BC}
+
+
+def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
+    """Return the number and the objects of a screen file of C-more 9.03.
+
+    An object has its type, its rectangle and the value of each number and flag, by the key of
+    the property. The keys are those of EA9.
+    """
+    pos = 300
+
+    def number(size: int = 2) -> int:
+        nonlocal pos
+        pos += size
+        return int.from_bytes(data[pos - size : pos], "little")
+
+    def skip_text() -> None:
+        nonlocal pos
+        size = number(1)
+        size = number() if size == 255 else size
+        pos += size
+
+    screen = number()
+    skip_text()
+    skip_text()
+    pos += 18
+    objects = []
+    for _ in range(number()):
+        skip_text()
+        kind = number()
+        number()
+        rect = struct.unpack_from("<4h", data, pos)
+        pos += 8
+        end = number(4)
+        values: dict[int, Any] = {}
+        flags = []
+        while word := number(4):
+            key, form = word & 0xFFFF, word >> 16 & 0x7FFF
+            assert word < 0x80000000, f"The test does not know arrays: {word:#x}."
+            if form in (0x60, 0x460):
+                skip_text()
+            elif form & 0xFF == 0x10:
+                flags.append(key)
+            elif form & 0xFF == 0x50:
+                values[key] = struct.unpack_from("<d", data, pos)[0]
+                pos += 8
+            else:
+                values[key] = number({0x20: 1, 0x30: 2, 0x40: 4}[form & 0xFF])
+        assert pos == end
+        size = number()
+        assert size == (len(flags) + 7) // 8
+        bits = number(size)
+        values |= {key: bool(bits >> n & 1) for n, key in enumerate(flags)}
+        objects.append({"type": kind, "rect": rect, "values": values})
+    assert pos == len(data)
+    return screen, objects
+
+
+def object_problems(obj: Any, found: dict[str, Any], tags: dict[int, str]) -> list[str]:
+    """Return each setting of the converted object *found* that differs from *obj*."""
+    problems = []
+    type_name = type(obj).__name__
+    values = found["values"]
+
+    def compare(what: str, got: object, expected: object) -> None:
+        if got != expected:
+            problems.append(f"{obj.name}: {what} is {got!r}, not {expected!r}.")
+
+    rect = obj.rect
+    compare("type", found["type"], TYPES[type_name])
+    compare("rect", found["rect"], (rect.x, rect.y, rect.right, rect.bottom))
+    for prop in SCHEMA[type_name]:
+        path, key, value = prop.path, prop.id & 0xFFF, _get(obj, prop.path)
+        if isinstance(prop.rule, Text | LanguageText | FontRef):
+            continue
+        if path in DELAYS:
+            compare(path, values.get(DELAYS[path]), None if value is None else value + 1)
+        elif path in ("press_delay", "release_delay"):
+            continue
+        elif isinstance(prop.rule, Flag):
+            compare(path, values.get(key, False), value)
+        elif not _is_set(value):
+            continue
+        elif isinstance(prop.rule, TagRef):
+            if path == "tag":
+                key = TAG_KEYS[type_name]
+            elif path == "display_tag":
+                key = 0x65
+            compare(path, tags.get(values.get(key)), value)
+        elif prop.rule is COLOR:
+            default = 0 if path.endswith("text_color") else 12
+            stored = values.get(key)
+            shown = PALETTE[default] if stored is None else f"{stored & 0xFFFFFF:06x}"
+            compare(path, shown, PALETTE[value])
+        elif path == "frame" and value == 0:
+            compare(path, values.get(key, 0), 0)
+        else:
+            compare(path, values.get(key, DEFAULTS.get(path)), value)
+    return problems
+
+
+def tag_row(tag: Tag, uses: int) -> tuple[Any, ...]:
+    bank = tag.address.rstrip("0123456789")
+    return (
+        tag.tag_name,
+        tag.device_name,
+        DATA_TYPES.index(tag.data_type),  # ty: ignore[invalid-argument-type]
+        tag.data_count,
+        tag.retentive,
+        bank,
+        tag.address[len(bank) :],
+        uses,
+    )
+
+
+def uses_of(screens: list[Screen], tag: str) -> int:
+    return sum(
+        _get(obj, prop.path) == tag
+        for screen in screens
+        for obj in screen.objects
+        for prop in SCHEMA[type(obj).__name__]
+        if isinstance(prop.rule, TagRef)
+    )
+
+
+def project_rows(desktop: cd.Desktop, pid: int, path: Path) -> tuple[list[tuple], dict[int, str]]:
+    """Return the rows of the user tags in the open project, and the name of each tag."""
+    tables = dump_tables(desktop, pid, path)
+    devices = {}
+    for line in tables["Device"]:
+        row = json.loads(line)
+        devices[row["DeviceID"]] = row["DeviceName"]
+    tags = sorted((json.loads(line) for line in tables["Tag"]), key=lambda row: row["TagID"])
+    rows = [
+        (
+            row["TagName"],
+            devices[row["DeviceID"]],
+            row["DataType"],
+            row["DataCount"],
+            row["Retentive"],
+            row["MemoryType"],
+            row["Address"],
+            row["Ref"],
+        )
+        for row in tags
+        if row["TagID"] >= 10001
+    ]
+    return rows, {row["TagID"]: row["TagName"] for row in tags}
+
+
+def listed_objects(s: cr.Session, screen: Screen) -> list[str]:
+    """Return the names in the Property List, which shows the objects of the active screen."""
+    deadline = time.monotonic() + 10
+    assert s.main is not None
+    while time.monotonic() < deadline:
+        for control in s.desktop.controls(s.main.hwnd):
+            if control.visible and control.text == f"{screen.title}|Screen":
+                items, _ = s.desktop.combo_box(control.hwnd) or ([], 0)
+                if len(items) > 1:
+                    return [item.rpartition("|")[0] for item in items[1:]]
+        time.sleep(0.2)
+    raise AssertionError("The Property List does not show the objects of the screen.")
+
+
+def test_cmore_converts_the_project_and_keeps_its_tags_screens_and_objects(tmp_path: Path) -> None:
+    screens, tags = build_ea9_project()
+    source, converted = tmp_path / "project.eap9", tmp_path / "project.cmpv"
+    write_ea9(source, screens, tags)
+    result = cr.open_project(source, tmp_path / "convert", save_as=converted.name)
+    assert result["status"] == "ok", result
+    # C-more says so in a box. It lists the objects in another window if it changed one.
+    assert "All objects converted" in [answer["prompt"] for answer in result["answered"]]
+    shutil.copyfile(tmp_path / "convert" / converted.name, converted)
+
+    out = tmp_path / "reopened"
+    out.mkdir()
+    with cd.cmore_session("live test of write_ea9") as (desktop, pid):
+        s = cr.Session(desktop, pid, out, cr.Settings())
+        s.start()
+        s.open(converted)
+        names = listed_objects(s, screens[0])
+        rows, by_id = project_rows(desktop, pid, out / "tables.json")
+        assert desktop.temp_folder is not None
+        files = {p.name: p.read_bytes() for p in desktop.temp_folder.rglob("Scr*.kescr")}
+        code, shots = cli(desktop, "screenshot", "--all", str(out / "shots"), "--pid", str(pid))
+        s.close()
+
+    assert rows == [tag_row(tag, uses_of(screens, tag.tag_name)) for tag in tags]
+    # The list starts with the object in front.
+    assert names == [obj.name for obj in reversed(screens[0].objects)]
+    assert code == 0, shots
+    assert [(e["screen"]["number"], e["screen"]["name"]) for e in shots["screens"]] == [
+        (screen.number, screen.title) for screen in screens
+    ]
+    assert not any(e["blank"] for e in shots["screens"])
+    assert sorted(files) == sorted(f"Scr{screen.number}.kescr" for screen in screens)
+    problems = []
+    for screen in screens:
+        number, found = read_screen(files[f"Scr{screen.number}.kescr"])
+        assert (number, len(found)) == (screen.number, len(screen.objects))
+        for obj, item in zip(screen.objects, found, strict=True):
+            problems += object_problems(obj, item, by_id)
+    assert problems == []
+    kinds = {type(obj) for screen in screens for obj in screen.objects}
+    assert {PushButton, NumericEntry, StaticText} < kinds

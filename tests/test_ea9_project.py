@@ -1,0 +1,451 @@
+"""Tests of `pycmore.ea9.project` and of its base project.
+
+The Jet database of an `.eap9` file can be written only on Windows. The tests that write tags run
+there. The others run on every system.
+"""
+
+from __future__ import annotations
+
+import gzip
+import os
+import struct
+import sys
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from pycmore.ea9 import project
+from pycmore.ea9._container import V6_52, V6_80, Container, parse_container, version_text
+from pycmore.ea9._convert import screen_from_record
+from pycmore.ea9._fonts import Font, _font_map, _read_list
+from pycmore.ea9._records import (
+    ObjectRecord,
+    ProjectRecord,
+    Property,
+    _encode_text,
+    parse_project,
+    parse_screen,
+)
+from pycmore.ea9._rect import Rect
+from pycmore.ea9.objects import (
+    Caption,
+    NumericEntry,
+    PushButton,
+    RawObject,
+    Screen,
+    StaticText,
+    Visibility,
+)
+from pycmore.ea9.project import write_ea9
+from pycmore.live._jet import JetDatabase, JetError
+from pycmore.live._project import CLICK_PROTOCOL, DATA_TYPES
+from pycmore.tags import INTERNAL_DEVICE, Tag, TagDataType
+
+from .ea9_bytes import build
+from .ea9_candidates import build_ea9_project
+
+DEVTOOLS = Path(__file__).resolve().parents[1] / "devtools"
+sys.path.insert(0, str(DEVTOOLS))
+
+import ea9_base  # noqa: E402
+
+windows = pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
+
+BASE = gzip.decompress(ea9_base.BASE.read_bytes())
+RECT = Rect(10, 20, 100, 50)
+RUN = Tag("Run", TagDataType.DISCRETE, "C1", "DEV001", 113)
+NOTE = StaticText("Note", RECT, content=Caption(text="Hello", font=Font("Arial", 30)))
+BUTTON = PushButton("PB", RECT, tag="Run")
+
+
+def _list_after_fonts(section: bytes | None) -> list[int]:
+    assert section is not None
+    _, at = _read_list(section)
+    (count,) = struct.unpack_from("<H", section, at)
+    return list(struct.unpack_from(f"<{count}H", section, at + 2))
+
+
+def _read(path: Path, tags: list[Tag]) -> list[Screen]:
+    """Return the screens of the file, without the bytes that pycmore does not decode."""
+    file = parse_project(path.read_bytes())
+    assert file.sections[0] is not None
+    fonts = _font_map(_read_list(file.sections[0])[0])
+    numbers = {tag.tag_name: n for n, tag in enumerate(tags, 1)}
+    return [
+        replace(screen_from_record(record, tags=numbers, fonts=fonts), head=None, settings=None)
+        for record in file.screens
+    ]
+
+
+# The base project
+
+
+def test_the_base_is_a_blank_6_52_project_for_the_panel_of_write_ea9() -> None:
+    base = parse_container(BASE)
+    assert version_text(base.version) == "6.52"
+    (screen,) = base.screens
+    assert parse_screen(screen).objects == ()
+    first = base.sections[0]
+    assert first is not None
+    assert _list_after_fonts(first) == [1]
+    entries, at = _read_list(first)
+    assert entries == []
+    assert struct.unpack_from("<II", first, at + 6 + 18) == (
+        project.PANEL_WIDTH,
+        project.PANEL_HEIGHT,
+    )
+
+
+def test_the_base_names_no_user_and_no_computer() -> None:
+    assert ea9_base.private_texts(BASE, []) == []
+    assert ea9_base.BACKUP_FOLDER.encode("utf-16le") in BASE
+
+
+def test_the_private_texts_are_found_in_both_encodings() -> None:
+    folder = "x C:\\Users\\Alice\\Documents"
+    for data in (folder.encode(), folder.encode("utf-16le"), b"\1" + folder.encode("utf-16le")):
+        assert ea9_base.private_texts(data, []) == ["\\users\\alice"]
+        assert ea9_base.private_texts(data, ["ALICE", "", "bob"]) == ["ALICE", "\\users\\alice"]
+
+
+def _blank_6_80(**changes: Any) -> bytes:
+    """Return a file with the parts that a blank project of 6.80 has.
+
+    It is the base with the changes of `make_base` undone. *changes* replaces the bytes at an
+    offset of a section, such as `s2=(384, b"x")`, or a whole section above 10.
+    """
+    base = parse_container(BASE)
+
+    def newer(part: bytes) -> bytes:
+        if not part.startswith(b"EA-"):
+            return part
+        return part[:10] + struct.pack("<H", V6_80) + part[12:]
+
+    sections: list[Any] = [newer(part) for part in base.sections if part is not None]
+    public = _encode_text(ea9_base.BACKUP_FOLDER)
+    assert sections[0].count(public) == 1
+    folder = _encode_text("C:\\Users\\Alice\\Documents\\AutomationDirect\\")
+    sections[0] = sections[0].replace(public, folder)
+    network = sections[2]
+    web = b"\x15" + "Web Server".encode("utf-16le") + bytes(5)
+    sections[2] = network[:384] + web + network[384:] + (b"\x01" + bytes(10)) * 3
+    sections += [None, None, None, b"\0", b"\x01\0\x0d" + "SM.txt".encode("utf-16le") + bytes(5)]
+    for name, change in changes.items():
+        number = int(name[1:])
+        if isinstance(change, tuple):
+            at, data = change
+            part = sections[number]
+            sections[number] = part[:at] + data + part[at + len(data) :]
+        else:
+            sections[number] = change
+    return build(
+        sections, [newer(part) for part in base.screens], signature=bytes(64), summed=False
+    )
+
+
+def test_make_base_turns_a_blank_6_80_project_into_the_base() -> None:
+    assert ea9_base.make_base(_blank_6_80(), ["Alice"]) == BASE
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"s0": (72, b"\2")}, "does not have one screen"),
+        ({"s0": (80, b"\x72")}, "not an EA9-T7CL"),
+        ({"s0": (96, b"\x40\x01")}, "800 x 480"),
+        ({"s0": (171, b"x")}, "backup folder is not where"),
+        ({"s2": (61, b"\1")}, "names a panel or a computer"),
+        ({"s2": (385, b"w")}, "web server is not at byte 384"),
+        ({"s2": (598, b"\1")}, "ends in another way"),
+        ({"s2": b"EA-NET  \0\0\x50\6" + bytes(588)}, "has another size"),
+        ({"s3": (10, struct.pack("<H", V6_52))}, "not of version 6.80"),
+        ({"s11": b"x"}, "section of 6.80 is not blank"),
+        ({"s15": b"x"}, "section of 6.80 is not blank"),
+        ({"s6": (100, b"\\Users\\Alice\\")}, "private texts"),
+    ],
+)
+def test_make_base_refuses_another_project(changes: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        ea9_base.make_base(_blank_6_80(**changes))
+
+
+def test_make_base_refuses_a_6_52_project() -> None:
+    with pytest.raises(ValueError, match="6.80 did not save it"):
+        ea9_base.make_base(BASE)
+
+
+# Projects without tags. They need no Jet.
+
+
+def test_a_project_without_tags_reads_back(tmp_path: Path) -> None:
+    path = tmp_path / "a.eap9"
+    other = replace(NOTE, name="Other", content=Caption(text="Bye", font=Font("Arial", 12, True)))
+    screens = [
+        Screen(7, "Second", (NOTE, other), note="A note"),
+        Screen(2, "First", (other,)),
+    ]
+    write_ea9(path, screens, [])
+    assert _read(path, []) == screens
+    file = parse_container(path.read_bytes())
+    assert _list_after_fonts(file.sections[0]) == [7, 2]
+    base = parse_container(BASE)
+    assert file.sections[1:] == base.sections[1:]
+    assert os.listdir(tmp_path) == ["a.eap9"]
+
+
+def test_the_first_section_changes_only_in_its_two_lists(tmp_path: Path) -> None:
+    write_ea9(tmp_path / "a.eap9", [Screen(n, "S", (NOTE,)) for n in (1, 2, 3)], {})
+    written = parse_container((tmp_path / "a.eap9").read_bytes()).sections[0]
+    base = parse_container(BASE).sections[0]
+    assert written is not None and base is not None
+    _, at = _read_list(written)
+    _, base_at = _read_list(base)
+    assert written[:70] == base[:70]
+    assert written[at + 2 + 2 * 3 :] == base[base_at + 2 + 2 :]
+
+
+def test_a_screen_without_its_own_bytes_gets_those_of_the_base(tmp_path: Path) -> None:
+    head = parse_screen(parse_container(BASE).screens[0]).head
+    own = head[:200] + b"\x09" + head[201:]
+    screens = [Screen(1, "A"), Screen(2, "B", head=own, settings=bytes(range(11)))]
+    write_ea9(tmp_path / "a.eap9", screens, [])
+    a, b = parse_project((tmp_path / "a.eap9").read_bytes()).screens
+    assert (a.head, a.settings) == (head, parse_screen(parse_container(BASE).screens[0]).settings)
+    assert (b.head, b.settings) == (own, bytes(range(11)))
+
+
+def test_the_same_input_gives_the_same_file(tmp_path: Path) -> None:
+    for name in ("a.eap9", "b.eap9"):
+        write_ea9(tmp_path / name, [Screen(1, "A", (NOTE,))], [])
+    assert (tmp_path / "a.eap9").read_bytes() == (tmp_path / "b.eap9").read_bytes()
+
+
+def test_the_numbers_of_the_tags_follow_their_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The screens and the database get the same numbers. This runs on every system."""
+    seen = {}
+
+    def add_tags(section: bytes, tags: dict, uses: dict) -> bytes:
+        seen.update(tags=list(tags), uses=dict(uses))
+        return section
+
+    monkeypatch.setattr(project, "_add_tags", add_tags)
+    other = Tag("Other", TagDataType.DISCRETE)
+    button = replace(BUTTON, visibility=Visibility(True, "Other"))
+    entry = NumericEntry("NE", RECT, tag="Other")
+    tags = {"Unused": Tag("Unused", TagDataType.DISCRETE), "Other": other, "Run": RUN}
+    built = project._build(  # noqa: SLF001
+        parse_container(BASE), (Screen(1, "A", (button, entry)),), tags
+    )
+    record = ProjectRecord(built.sections, tuple(map(parse_screen, built.screens)))
+    values = [{p.id: p.value for p in obj.properties} for obj in record.screens[0].objects]
+    assert (values[0][0x3065], values[0][0x307D], values[1][0x3065]) == (3, 2, 2)
+    assert seen == {"tags": ["Unused", "Other", "Run"], "uses": {"Run": 1, "Other": 2}}
+
+
+# What write_ea9 refuses
+
+
+def _screens(*objects: Any, number: int = 4) -> list[Screen]:
+    return [Screen(number, "Pumps", objects)]
+
+
+@pytest.mark.parametrize(
+    ("screens", "tags", "message"),
+    [
+        ([], [], "no screens"),
+        (_screens(number=0), [], "Screen 0 'Pumps': number must be 1 to 999"),
+        (_screens(number=1000), [], "Screen 1000 'Pumps': number must be 1 to 999"),
+        (_screens() * 2, [], "Screen.*4"),
+        (_screens(BUTTON), [], "Screen 4 'Pumps', PushButton 'PB': tag is 'Run'"),
+        (
+            _screens(replace(BUTTON, visibility=Visibility(tag="Gone"))),
+            [RUN],
+            "Screen 4 'Pumps', PushButton 'PB': visibility.tag is 'Gone'",
+        ),
+        (_screens(replace(NOTE, rect=Rect(-1, 0, 9, 9))), [], "StaticText 'Note'.*inside the 800"),
+        (_screens(replace(NOTE, rect=Rect(0, -1, 9, 9))), [], "inside the 800 x 480 panel"),
+        (_screens(replace(NOTE, rect=Rect(1, 0, 800, 9))), [], r"to \(801, 9\)"),
+        (_screens(replace(NOTE, rect=Rect(0, 1, 9, 480))), [], r"to \(9, 481\)"),
+        (
+            _screens(RawObject(ObjectRecord("Line", (0, 0, 9, 9), (Property(0x61F6, "L"),)))),
+            [],
+            "Screen 4 'Pumps': Line 'L' is a RawObject",
+        ),
+        (
+            _screens(replace(BUTTON, tag=None, extra=(Property(0x3065, 9),))),
+            [RUN],
+            "PushButton 'PB': extra has the property 0x3065. Its value 9",
+        ),
+        (_screens(replace(NOTE, extra=(Property(0x307D, 9),))), [], "extra has the property"),
+        (_screens(replace(BUTTON, extra=(Property(0x312E, 9),))), [RUN], "extra has the property"),
+        (_screens(replace(BUTTON, extra=(Property(0x307B, 9),))), [RUN], "extra has the property"),
+        (_screens(NOTE), [RUN, RUN], "'Run'"),
+        (_screens(NOTE), [RUN, replace(RUN, tag_name="RUN")], "differs from the tag 'Run' only"),
+        (_screens(NOTE), [replace(RUN, tag_name="")], "Tag '': its name has 0 characters"),
+        (_screens(NOTE), [replace(RUN, tag_name="n" * 129)], "has 129 characters"),
+        (_screens(NOTE), [replace(RUN, address="")], "Tag 'Run': the address '' is not a CLICK"),
+        (_screens(NOTE), [replace(RUN, address="C2001")], "C2001 is outside CLICK's C addresses"),
+        (_screens(NOTE), [replace(RUN, address="DS1")], "a DS address holds"),
+        (_screens(NOTE), [replace(RUN, protocol_id=100)], "'DEV001' with the protocol 100"),
+        (_screens(NOTE), [replace(RUN, device_name="PLC")], "its device is 'PLC'"),
+        (_screens(NOTE), [replace(RUN, device_name=INTERNAL_DEVICE)], "with the protocol 113"),
+        (
+            _screens(NOTE),
+            [Tag("In", TagDataType.DISCRETE, "C1")],
+            "Tag 'In': it has the address 'C1'. An internal tag has none",
+        ),
+        (
+            _screens(NOTE),
+            [Tag("Text", TagDataType.ASCII_STRING, data_count=3)],
+            "Tag 'Text': data_count is 3",
+        ),
+    ],
+)
+def test_a_wrong_project_is_refused_and_no_file_changes(
+    tmp_path: Path, screens: list[Screen], tags: list[Tag], message: str
+) -> None:
+    old, absent = tmp_path / "old.eap9", tmp_path / "new.eap9"
+    old.write_bytes(b"as it was")
+    for path in (old, absent):
+        with pytest.raises(ValueError, match=message):
+            write_ea9(path, screens, tags)
+    assert old.read_bytes() == b"as it was"
+    assert os.listdir(tmp_path) == ["old.eap9"]
+
+
+def test_the_message_lists_every_problem(tmp_path: Path) -> None:
+    screens = [Screen(1, "A", (BUTTON,)), Screen(2, "B", (BUTTON, replace(BUTTON, tag="Gone")))]
+    with pytest.raises(ValueError) as caught:
+        write_ea9(tmp_path / "a.eap9", screens, [replace(RUN, address="C0")])
+    assert str(caught.value).splitlines() == [
+        "Tag 'Run': C0 is outside CLICK's C addresses.",
+        "Screen 2 'B', PushButton 'PB': tag is 'Gone'. There is no tag with that name in tags.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("screens", "tags"), [([BUTTON], []), (_screens(NOTE), ["Run"]), ([_screens(NOTE)], [])]
+)
+def test_an_item_of_another_type_is_refused(tmp_path: Path, screens: Any, tags: Any) -> None:
+    with pytest.raises(TypeError):
+        write_ea9(tmp_path / "a.eap9", screens, tags)
+    assert os.listdir(tmp_path) == []
+
+
+def test_another_file_name_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="does not end in .eap9"):
+        write_ea9(tmp_path / "a.cmpv", _screens(NOTE), [])
+
+
+def test_the_corners_of_the_panel_are_inside_it(tmp_path: Path) -> None:
+    write_ea9(tmp_path / "a.eap9", _screens(replace(NOTE, rect=Rect(0, 0, 800, 480))), [])
+
+
+def test_tags_need_windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "a.eap9"
+    path.write_bytes(b"as it was")
+    monkeypatch.setattr(project.sys, "platform", "linux")
+    with pytest.raises(JetError, match="only on Windows"):
+        write_ea9(path, _screens(BUTTON), [RUN])
+    assert path.read_bytes() == b"as it was"
+    assert os.listdir(tmp_path) == ["a.eap9"]
+
+
+def test_a_failed_write_leaves_the_old_file_and_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "a.eap9"
+    path.write_bytes(b"as it was")
+
+    def refuse(*_: object) -> None:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(project.os, "replace", refuse)
+    with pytest.raises(PermissionError):
+        write_ea9(path, _screens(NOTE), [])
+    assert path.read_bytes() == b"as it was"
+    assert os.listdir(tmp_path) == ["a.eap9"]
+
+
+# The Jet database
+
+
+def _tables(container: Container, folder: Path) -> tuple[list[dict], list[dict]]:
+    """Return the rows of the tables Device and Tag."""
+    section = container.sections[6]
+    assert section is not None
+    mdb = folder / "read.mdb"
+    mdb.write_bytes(section[48:])
+    devices, tags = JetDatabase(mdb).query_many(
+        ["SELECT * FROM [Device] ORDER BY [DeviceID]", "SELECT * FROM [Tag] ORDER BY [TagID]"]
+    )
+    return devices.dicts(), tags.dicts()
+
+
+@windows
+def test_every_tag_of_the_project_is_in_the_database(tmp_path: Path) -> None:
+    screens, tags = build_ea9_project()
+    path = tmp_path / "a.eap9"
+    write_ea9(path, screens, tags)
+    file = parse_container(path.read_bytes())
+    base = parse_container(BASE)
+    base_devices, system = _tables(base, tmp_path)
+    devices, rows = _tables(file, tmp_path)
+    assert devices == base_devices
+    assert [(d["DeviceID"], d["DeviceName"], d["Protocol"]) for d in devices] == [
+        (1, INTERNAL_DEVICE, 0),
+        (2, project.PLC_DEVICE, CLICK_PROTOCOL),
+    ]
+    added = rows[: len(tags)]
+    assert rows[len(tags) :] == system
+    # The tags of a user count from 1, so no number is there twice.
+    assert min(row["TagID"] for row in system) == 30001
+    for number, (tag, row) in enumerate(zip(tags, added, strict=True), 1):
+        address = f"{row['MemoryType']}{row['Address']}"
+        assert row["TagID"] == number
+        assert (row["TagName"], address) == (tag.tag_name, tag.address)
+        assert DATA_TYPES[row["DataType"]] == tag.data_type
+        assert row["DeviceID"] == (1 if tag.is_internal else 2)
+        assert (row["DataCount"], row["Retentive"]) == (tag.data_count, tag.retentive)
+        assert (row["Bit"], row["Flag"], row["ArrayStart"], row["ArrayEnd"]) == (255, 255, 0, 0)
+    uses = {row["TagName"]: row["Ref"] for row in added}
+    assert (uses["X bit"], uses["C bit"], uses["TXT text"]) == (2, 6, 0)
+    section, base_section = file.sections[6], base.sections[6]
+    assert section is not None and base_section is not None
+    assert section[:48] == base_section[:48]
+
+
+@windows
+def test_the_screens_of_a_project_with_tags_read_back(tmp_path: Path) -> None:
+    screens, tags = build_ea9_project()
+    for name in ("a.eap9", "b.eap9"):
+        write_ea9(tmp_path / name, screens, tags)
+    assert _read(tmp_path / "a.eap9", tags) == screens
+    a, b = (parse_container((tmp_path / name).read_bytes()) for name in ("a.eap9", "b.eap9"))
+    assert a.screens == b.screens
+    assert a.sections[:6] + a.sections[7:] == b.sections[:6] + b.sections[7:]
+    assert sorted(os.listdir(tmp_path)) == ["a.eap9", "b.eap9"]
+
+
+@windows
+def test_the_name_of_a_system_tag_is_refused(tmp_path: Path) -> None:
+    tags = [RUN, Tag("sys bit on", TagDataType.DISCRETE)]
+    with pytest.raises(ValueError, match="Tag 'sys bit on': 'SYS Bit On' is a system tag"):
+        write_ea9(tmp_path / "a.eap9", _screens(BUTTON), tags)
+    assert os.listdir(tmp_path) == []
+
+
+def test_the_command_writes_the_same_base(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in ("USERNAME", "COMPUTERNAME", "USERDOMAIN"):
+        monkeypatch.setenv(name, "nobody-here")
+    monkeypatch.setattr(ea9_base.Path, "home", lambda: Path("nobody-here"))
+    (tmp_path / "blank.eap9").write_bytes(_blank_6_80())
+    out = tmp_path / "base.gz"
+    assert ea9_base.main([str(tmp_path / "blank.eap9"), "--out", str(out)]) == 0
+    assert out.read_bytes()[4:8] == bytes(4)  # The time in the gzip header.
+    assert gzip.decompress(out.read_bytes()) == BASE
+    assert "base.gz" in capsys.readouterr().out

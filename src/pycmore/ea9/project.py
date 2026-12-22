@@ -141,11 +141,7 @@ def _screen_problems(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iter
                 continue
             owner = f"{where}, {type(obj).__name__} {obj.name!r}"
             rect = obj.rect
-            if (
-                min(rect.x, rect.y) < 0
-                or rect.right > PANEL_WIDTH
-                or rect.bottom > PANEL_HEIGHT
-            ):
+            if min(rect.x, rect.y) < 0 or rect.right > PANEL_WIDTH or rect.bottom > PANEL_HEIGHT:
                 yield (
                     f"{owner}: its rectangle goes from ({rect.x}, {rect.y}) to ({rect.right}, "
                     f"{rect.bottom}). It must lie inside the {PANEL_WIDTH} x {PANEL_HEIGHT} panel."
@@ -159,9 +155,7 @@ def _screen_problems(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iter
 def _extra_problems(owner: str, obj: _ScreenObject) -> Iterator[str]:
     """Yield a problem for each number in `extra` that refers to a tag or font by position."""
     references = _OTHER_TAG_IDS | {
-        prop.id
-        for prop in SCHEMA[type(obj).__name__]
-        if isinstance(prop.rule, TagRef | FontRef)
+        prop.id for prop in SCHEMA[type(obj).__name__] if isinstance(prop.rule, TagRef | FontRef)
     }
     for item in obj.extra:
         if item.id in references:
@@ -177,7 +171,9 @@ def _build(base: Container, screens: tuple[Screen, ...], tags: Mapping[str, Tag]
     sections = list(base.sections)
     project, database = sections[0], sections[_DATABASE]
     assert project is not None and database is not None  # The base has both.
-    project, fonts = add_fonts(project, (font for screen in screens for font in screen_fonts(screen)))
+    project, fonts = add_fonts(
+        project, (font for screen in screens for font in screen_fonts(screen))
+    )
     sections[0] = _list_screens(project, [screen.number for screen in screens])
     numbers = {name: number for number, name in enumerate(tags, 1)}
     records = tuple(
@@ -214,7 +210,9 @@ def _add_tags(section: bytes, tags: Mapping[str, Tag], uses: Mapping[str, int]) 
         mdb = Path(folder) / "tags.mdb"
         mdb.write_bytes(section[_DATABASE_HEAD:])
         database = JetDatabase(mdb)
-        taken = {row[0].casefold(): row[0] for row in database.query("SELECT TagName FROM Tag").rows}
+        taken = {
+            row[0].casefold(): row[0] for row in database.query("SELECT TagName FROM Tag").rows
+        }
         problems = [
             f"Tag {name!r}: {taken[name.casefold()]!r} is a system tag. Rename the tag."
             for name in tags
