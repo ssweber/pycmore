@@ -941,15 +941,14 @@ def _p(kind: str, value: Any) -> Param:
     return Param(kind, value)
 
 
-def _tag_params(project: Project, tag: Tag) -> dict[str, Param]:
-    device = project.devices[tag.device_name]
+def _tag_params(device_id: int, tag: Tag) -> dict[str, Param]:
     memory, address = "", ""
     if not tag.is_internal:
         match = _ADDRESS.match(tag.address)
         assert match is not None
         memory, address = match.groups()
     return {
-        "DeviceID": _p("UnsignedTinyInt", device.device_id),
+        "DeviceID": _p("UnsignedTinyInt", device_id),
         "DataType": _p("UnsignedTinyInt", DATA_TYPES.index(TagDataType(tag.data_type))),
         "DataCount": _p("SmallInt", tag.data_count),
         "Retentive": _p("Boolean", tag.retentive),
@@ -1030,6 +1029,25 @@ def update(table: str, params: dict[str, Param], where: dict[str, Param]) -> Row
     return RowWrite(table, "update", where, params)
 
 
+def insert_tag(tag_id: int, device_id: int, tag: Tag, ref: int = 0) -> RowWrite:
+    """Return the insert of *tag* with the number *tag_id*. *ref* is the count of its uses."""
+    params = _tag_params(device_id, tag)
+    row = {
+        "TagID": _p("Integer", tag_id),
+        "DeviceID": params["DeviceID"],
+        "TagName": _p("VarWChar", tag.tag_name),
+        "Ref": _p("SmallInt", ref),
+        **{c: params[c] for c in ("DataType", "DataCount", "Retentive")},
+        "MemoryType": params["MemoryType"],
+        "Address": params["Address"],
+        "Bit": _p("UnsignedTinyInt", NO_BIT),
+        "Flag": _p("UnsignedTinyInt", NO_BIT),
+        "ArrayStart": params["ArrayStart"],
+        "ArrayEnd": params["ArrayEnd"],
+    }
+    return insert("Tag", row)
+
+
 def plan(
     project: Project,
     tags: Sequence[Tag] | dict[str, Tag] = (),
@@ -1091,28 +1109,15 @@ def plan(
         if old == tag:
             result.unchanged["tags"] += 1
             continue
-        params = _tag_params(project, tag)
+        device_id = project.devices[tag.device_name].device_id
         if old is None:
             next_tag += 1
             tag_ids[name] = next_tag
-            row = {
-                "TagID": _p("Integer", next_tag),
-                "DeviceID": params["DeviceID"],
-                "TagName": _p("VarWChar", name),
-                "Ref": _p("SmallInt", 0),
-                **{c: params[c] for c in ("DataType", "DataCount", "Retentive")},
-                "MemoryType": params["MemoryType"],
-                "Address": params["Address"],
-                "Bit": _p("UnsignedTinyInt", NO_BIT),
-                "Flag": _p("UnsignedTinyInt", NO_BIT),
-                "ArrayStart": params["ArrayStart"],
-                "ArrayEnd": params["ArrayEnd"],
-            }
-            result.rows.append(insert("Tag", row))
+            result.rows.append(insert_tag(next_tag, device_id, tag))
             result.changes.append(Change("tags", name, "add", field_changes(None, tag)))
         else:
             where = {"TagID": _p("Integer", project.tag_rows[name].tag_id)}
-            result.rows.append(update("Tag", params, where))
+            result.rows.append(update("Tag", _tag_params(device_id, tag), where))
             result.changes.append(Change("tags", name, "update", field_changes(old, tag)))
 
     for number, message in messages_in.items():
