@@ -7,7 +7,7 @@ A workspace holds these files:
   in the order of the database.
 - `.pycmore/base.json`: what the project held at the pull. It keeps a hash of each kind's
   tables, the hash of each file as pulled, and the records that pycmore did not pull. It
-  also lists the project's devices and tags, for `add-nicknames`.
+  also lists the project's devices and tags, for `add-nicknames` and `write_ea9`.
 - `.pycmore/last_push.json`: the rows that the last push wrote, for `undo`. `_undo.py`
   describes it.
 
@@ -238,8 +238,8 @@ class Base:
     `devices` maps each device of the project to its protocol id. `project_tags` maps the name
     of every tag of the project to its device and address. It includes the system tags and the
     tags that pycmore did not pull. The device and address are "" for a tag that pycmore cannot
-    show. Both are None if the file does not list them. `used_tags` lists the tags whose data
-    type `push` refuses to change.
+    show. `device_ids` maps each device to its `DeviceID`. These three are None if the file does
+    not list them. `used_tags` lists the tags whose data type `push` refuses to change.
     """
 
     project: str
@@ -251,6 +251,7 @@ class Base:
     devices: dict[str, int] | None = None
     project_tags: dict[str, tuple[str, str]] | None = None
     used_tags: frozenset[str] = frozenset()
+    device_ids: dict[str, int] | None = None
 
 
 def _sha(data: bytes) -> str:
@@ -273,7 +274,7 @@ def _check_base(data: Any) -> None:
         raise TypeError("it holds no JSON object")
     for types, names in (
         (str, ("project", "pulled_at")),
-        (dict, ("hashes", "files", "skipped", "devices", "project_tags")),
+        (dict, ("hashes", "files", "skipped", "devices", "project_tags", "device_ids")),
         (list, ("disabled_events", "used_tags")),
     ):
         for name in names:
@@ -318,6 +319,7 @@ def read_base(folder: Path) -> Base:
                 else None
             ),
             used_tags=frozenset(data.get("used_tags", ())),
+            device_ids=data.get("device_ids"),
         )
     except (AttributeError, KeyError, RecursionError, TypeError, ValueError) as err:
         raise WorkspaceError(
@@ -341,6 +343,7 @@ def write_base(folder: Path, project_name: str, project: Project, files: dict[st
         "skipped": project.skipped,
         "disabled_events": project.disabled_events,
         "devices": {d.name: d.protocol for d in project.devices.values()},
+        "device_ids": {d.name: d.device_id for d in project.devices.values()},
         "project_tags": {
             name: [row.tag.device_name, row.tag.address] if row.tag else ["", ""]
             for name, row in project.tag_rows.items()

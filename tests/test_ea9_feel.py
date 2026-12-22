@@ -253,7 +253,7 @@ def _written(path: Path, screens: list[Screen], tags: list[Tag]) -> list[Any]:
 def without_jet(monkeypatch: pytest.MonkeyPatch) -> None:
     """Let `write_ea9` leave the tags out of the database, so that it needs no Windows."""
     monkeypatch.setattr(project, "_system_tags", dict)
-    monkeypatch.setattr(project, "_add_tags", lambda section, tags, uses: section)
+    monkeypatch.setattr(project, "_add_tags", lambda section, tags, uses, click: section)
 
 
 def test_the_functions_of_the_catalog_are_found() -> None:

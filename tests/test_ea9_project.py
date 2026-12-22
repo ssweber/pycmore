@@ -254,7 +254,7 @@ def test_the_numbers_of_the_tags_follow_their_order(monkeypatch: pytest.MonkeyPa
     """The screens and the database get the same numbers. This runs on every system."""
     seen = {}
 
-    def add_tags(section: bytes, tags: dict, uses: dict) -> bytes:
+    def add_tags(section: bytes, tags: dict, uses: dict, click: object) -> bytes:
         seen.update(tags=list(tags), uses=dict(uses))
         return section
 
@@ -981,7 +981,7 @@ def test_every_tag_of_the_project_is_in_the_database(tmp_path: Path) -> None:
     assert devices == base_devices
     assert [(d["DeviceID"], d["DeviceName"], d["Protocol"]) for d in devices] == [
         (1, INTERNAL_DEVICE, 0),
-        (2, project.PLC_DEVICE, CLICK_PROTOCOL),
+        (2, "DEV001", CLICK_PROTOCOL),
     ]
     added = rows[: len(tags)]
     assert rows[len(tags) :] == system

@@ -27,14 +27,16 @@ from typing import Any
 from .._common import unique_records
 from ..live._jet import JetDatabase, JetError
 from ..live._project import (
-    CLICK_PROTOCOL,
+    _QUERIES,
+    CLICK_PROTOCOLS,
     MAX_SMALL_INT,
-    Device,
+    devices_from_table,
     insert_tag,
     read_tag_rows,
     tag_problems,
 )
-from ..tags import INTERNAL_DEVICE, Tag, TagDataType, _unique_tags
+from ..tags import Tag, TagDataType, _unique_tags
+from ._click import DEFAULT_CLICK, Click, workspace_click
 from ._container import Container, format_container, parse_container
 from ._convert import screen_fonts, screen_to_record
 from ._fonts import _read_list, add_fonts
@@ -54,17 +56,10 @@ from ._values import character_problem, shown
 from .objects import RawObject, Screen, ScreenObject
 
 PANEL_WIDTH, PANEL_HEIGHT = 800, 480
-PLC_DEVICE = "DEV001"
-"""The name of the CLICK in the base project."""
 
 _BASE = Path(__file__).with_name("base_t7cl.eap9.gz")
 _DATABASE = 6  # The section that holds the Jet database.
 _DATABASE_HEAD = 48  # The bytes before the database in that section. They are six dates.
-# The rows of the base's Device table.
-_DEVICES = {
-    INTERNAL_DEVICE: Device(1, INTERNAL_DEVICE, 0),
-    PLC_DEVICE: Device(2, PLC_DEVICE, CLICK_PROTOCOL),
-}
 _FIRST_SYSTEM_TAG = 30001  # User tags count from 1, and the system tags follow at 30001.
 # `extra` can have only settings that have no field in the dataclass of the object.
 # A setting whose value is a 16-bit number has an ID of the kind `Kind.WORD`, such as 0x3065.
@@ -103,14 +98,28 @@ _SOUND = 0x23BD  # SOUNDLIBRARY. Some types have a field for it.
 
 
 def write_ea9(
-    path: str | Path, screens: Iterable[Screen], tags: Mapping[str, Tag] | Iterable[Tag]
+    path: str | Path,
+    screens: Iterable[Screen],
+    tags: Mapping[str, Tag] | Iterable[Tag],
+    *,
+    workspace: str | Path | None = None,
+    click: Click | None = None,
 ) -> None:
     """Write the `.eap9` project with *screens* and *tags* to *path*.
 
-    The panel is 800 x 480 pixels. The project has one PLC, a CLICK with the device name
-    `DEV001`. Its IP address is empty. A tag is an internal tag or a tag of that CLICK. The
-    file has every tag of *tags*, also those that no screen uses. This function refuses a tag
-    that `pycmore push` refuses.
+    The panel is 800 x 480 pixels. The file has every tag of *tags*, also those that no screen
+    uses. A tag is an internal tag or a tag of the CLICK of the file, the only PLC that it has.
+    This function refuses a tag that `pycmore push` refuses, except that it accepts the tags of a
+    CLICK on the serial port.
+
+    Pass *workspace* if you import the screens into a project of yours. It is the folder that
+    `pycmore pull` wrote for that project. The file then has the CLICK that is the `device_name` of
+    the tags, with its number in the project. So the import adds no device, and can find the tags of
+    the project. If the devices of the project change, pull again and write the file again.
+
+    Without *workspace*, the file has the CLICK `DEV001` with the number 2, on Ethernet. *click*
+    sets another one without a workspace. The settings of the connection, such as the IP address,
+    are never those of your project. The IP address is empty.
 
     The `head` and `settings` of a `Screen` that was read from a file are bytes that pycmore does
     not decode. They are copied as they are, and they may refer to things of that file's
@@ -162,32 +171,45 @@ def write_ea9(
     it was.
 
     Raises:
-        TypeError: An item of *screens* is not a `Screen`, or an item of *tags* is not a `Tag`.
+        TypeError: An item of *screens* is not a `Screen`, or an item of *tags* is not a `Tag`, or
+            *click* is not a `Click`.
         ValueError: The project is not valid. Each line of the message names one problem, with
-            its screen and object or its tag.
-        JetError: This is not Windows and there are tags, or the Jet database refused the tags,
-            or it does not hold them as they were passed.
+            its screen and object or its tag. Or the caller passed both *workspace* and *click*,
+            or the project of *workspace* has no CLICK that matches the tags.
+        JetError: This is not Windows and there are tags or another CLICK than `DEV001`, or the Jet
+            database refused them, or it does not hold them as they were passed.
         OSError: The file cannot be written.
     """
     path = Path(path)
     if path.suffix.lower() != ".eap9":
         raise ValueError(f"{path.name!r} does not end in .eap9. C-more opens no other name.")
+    if workspace is not None and click is not None:
+        raise ValueError("Pass workspace or click, not both. The workspace has the CLICK.")
+    if click is not None and not isinstance(click, Click):
+        raise TypeError(f"click is {type(click).__name__}. Pass a Click, or pass workspace.")
     pages = unique_records(screens, Screen, lambda screen: screen.number, "number")
     records = _unique_tags(tags)
+    if workspace is not None:
+        click = workspace_click(workspace, records.values())
+    click = click or DEFAULT_CLICK
+    if problems := click.problems():
+        raise ValueError("\n".join(problems))
     system = _system_tags() if records and sys.platform == "win32" else {}
     whole = tuple(pages.values())
-    _check(whole, records, system)
+    _check(whole, records, system, click)
     contents = ProjectContents(records, set(pages))
     fitted = tuple(_fitted(screen, contents) for screen in whole)
     if fitted != whole:
-        _check(fitted, records, system)
-    _replace_file(path, format_container(_build(_base(), fitted, records)))
+        _check(fitted, records, system, click)
+    _replace_file(path, format_container(_build(_base(), fitted, records, click)))
 
 
-def _check(screens: tuple[Screen, ...], tags: Mapping[str, Tag], system: Mapping[str, str]) -> None:
+def _check(
+    screens: tuple[Screen, ...], tags: Mapping[str, Tag], system: Mapping[str, str], click: Click
+) -> None:
     """Raise `ValueError` with every problem of the project."""
     problems = [
-        *_tag_problems(tags, _count_uses(screens), system),
+        *_tag_problems(tags, _count_uses(screens), system, click),
         *_screen_problems(screens, tags),
     ]
     if problems:
@@ -224,16 +246,17 @@ def _references(obj: ScreenObject) -> Iterator[tuple[str, str]]:
 
 
 def _tag_problems(
-    tags: Mapping[str, Tag], uses: Mapping[str, int], system: Mapping[str, str]
+    tags: Mapping[str, Tag], uses: Mapping[str, int], system: Mapping[str, str], click: Click
 ) -> Iterator[str]:
     """Yield a problem for each tag that the project cannot have.
 
     *system* has the names of the system tags, keyed by the name without case.
     """
     folded: dict[str, str] = {}
+    devices = click.devices()
     for name, tag in tags.items():
         owner = f"Tag {name!r}"
-        problems = tag_problems(tag, _DEVICES)
+        problems = tag_problems(tag, devices, CLICK_PROTOCOLS)
         yield from problems
         # A tag name can have a control character that is in cp1252, such as a zero.
         if not problems and (problem := character_problem(name)):
@@ -245,6 +268,13 @@ def _tag_problems(
         other = folded.setdefault(name.casefold(), name)
         if other != name:
             yield f"{owner}: its name differs from the tag {other!r} only in case. Rename one."
+    known = {(device.name, device.protocol) for device in devices.values()}
+    if any((t.device_name, t.protocol_id) not in known for t in tags.values() if not t.is_internal):
+        yield (
+            f"The CLICK of the file is {click.name!r} with the protocol {click.protocol}. If the "
+            "tags are those of a project, pass the folder that pycmore pull wrote for it as "
+            "workspace."
+        )
     if len(tags) >= _FIRST_SYSTEM_TAG:
         yield f"There are {len(tags)} tags. A project holds at most {_FIRST_SYSTEM_TAG - 1}."
 
@@ -456,8 +486,14 @@ def _extra_problems(owner: str, obj: StyledObject) -> Iterator[str]:
         yield f"{what} {why} Remove it from extra."
 
 
-def _build(base: Container, screens: tuple[Screen, ...], tags: Mapping[str, Tag]) -> Container:
-    """Return *base* with *screens* instead of its own, and with their fonts and *tags*."""
+def _build(
+    base: Container,
+    screens: tuple[Screen, ...],
+    tags: Mapping[str, Tag],
+    click: Click = DEFAULT_CLICK,
+) -> Container:
+    """Return *base* with *screens* and *click* instead of its own, and with their fonts and
+    *tags*."""
     template = parse_screen(base.screens[0])
     sections = list(base.sections)
     project, database = sections[0], sections[_DATABASE]
@@ -471,7 +507,7 @@ def _build(base: Container, screens: tuple[Screen, ...], tags: Mapping[str, Tag]
         format_screen(screen_to_record(screen, tags=numbers, fonts=fonts, template=template))
         for screen in screens
     )
-    sections[_DATABASE] = _add_tags(database, tags, _count_uses(screens))
+    sections[_DATABASE] = _add_tags(database, tags, _count_uses(screens), click)
     return Container(tuple(sections), records)
 
 
@@ -486,26 +522,42 @@ def _list_screens(section: bytes, numbers: list[int]) -> bytes:
     return section[:at] + listed + section[at + 2 + 2 * count :]
 
 
-def _add_tags(section: bytes, tags: Mapping[str, Tag], uses: Mapping[str, int]) -> bytes:
-    """Return the database section with *tags* added. *uses* counts the uses of each tag."""
-    if not tags:
+def _add_tags(
+    section: bytes, tags: Mapping[str, Tag], uses: Mapping[str, int], click: Click
+) -> bytes:
+    """Return the database section with *click* as its CLICK and *tags* added.
+
+    *uses* counts the uses of each tag."""
+    set_click = click.statements()
+    if not tags and not set_click:
         return section
     if sys.platform != "win32":
         raise JetError(
-            "write_ea9 can write tags only on Windows, because an .eap9 file holds them in a "
-            "Jet database.",
+            "write_ea9 can write tags, or another CLICK than DEV001, only on Windows, because an "
+            ".eap9 file holds them in a Jet database.",
             nothing_written=True,
         )
     with tempfile.TemporaryDirectory(prefix="pycmore-") as folder:
         mdb = Path(folder) / "tags.mdb"
         mdb.write_bytes(section[_DATABASE_HEAD:])
         database = JetDatabase(mdb)
+        devices = click.devices()
         database.write(
             [
-                insert_tag(n, _DEVICES[tag.device_name].device_id, tag, uses[name]).statement()
-                for n, (name, tag) in enumerate(tags.items(), 1)
+                *set_click,
+                *(
+                    insert_tag(n, devices[tag.device_name].device_id, tag, uses[name]).statement()
+                    for n, (name, tag) in enumerate(tags.items(), 1)
+                ),
             ]
         )
+        if set_click:
+            written = devices_from_table(database.query(_QUERIES["Device"]))
+            if list(written.values()) != list(devices.values()):
+                raise JetError(
+                    f"The database holds the devices {list(written.values())!r} after the write, "
+                    f"not {list(devices.values())!r}."
+                )
         stored = read_tag_rows(database)
         changed = []
         for number, (name, tag) in enumerate(tags.items(), 1):

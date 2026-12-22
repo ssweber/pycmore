@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..live._jet import JetDatabase, JetError
-from ..live._project import _QUERIES, CLICK_PROTOCOL, devices_from_table, tag_from_row
+from ..live._project import _QUERIES, CLICK_PROTOCOLS, devices_from_table, tag_from_row
 from ..tags import Tag
 from ._container import V6_52, parse_container, version_text
 from ._records import ScreenRecord, parse_screen
@@ -73,7 +73,7 @@ def _tags(
         tag, reason = tag_from_row(row, devices)
         if tag is None:
             raise ValueError(f"pycmore cannot read its tag {row['TagName']!r}, because {reason}.")
-        if not tag.is_internal and tag.protocol_id != CLICK_PROTOCOL:
+        if not tag.is_internal and tag.protocol_id not in CLICK_PROTOCOLS:
             raise ValueError(f"its device {tag.device_name} is not a CLICK.")
         if (other := names.setdefault(tag.tag_name.casefold(), tag.tag_name)) != tag.tag_name:
             raise ValueError(f"its tags {other} and {tag.tag_name} differ only in case.")

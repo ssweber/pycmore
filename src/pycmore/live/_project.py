@@ -65,6 +65,9 @@ DATA_TYPES = tuple(TagDataType)
 FIRST_USER_TAG_ID = 10001
 #: The CLICK driver's protocol number in the tag CSV and in `Device.Protocol`.
 CLICK_PROTOCOL = 113
+#: The protocol number of the driver for a CLICK on the serial port. `push` does not write its tags.
+SERIAL_CLICK_PROTOCOL = 107
+CLICK_PROTOCOLS = (CLICK_PROTOCOL, SERIAL_CLICK_PROTOCOL)
 #: `Tag.Bit` and `Tag.Flag` of every tag that C-more's import wrote.
 NO_BIT = 255
 # The largest number that `DataCount`, `ArrayStart`, `ArrayEnd` and `Ref` of a tag can hold.
@@ -770,9 +773,12 @@ def _check_text(owner: str, texts: Iterable[str], problems: list[str]) -> None:
             return
 
 
-def tag_problems(tag: Tag, devices: dict[str, Device]) -> list[str]:
+def tag_problems(
+    tag: Tag, devices: dict[str, Device], protocols: Sequence[int] = (CLICK_PROTOCOL,)
+) -> list[str]:
     """Return each reason why a project with *devices* cannot hold *tag*.
 
+    *protocols* lists the protocols of the PLCs whose tags the caller can write.
     `push` and `pycmore.ea9.project.write_ea9` both use this check. Each reason names the tag.
     The caller compares the name with the names of the project's other tags.
     """
@@ -814,7 +820,7 @@ def tag_problems(tag: Tag, devices: dict[str, Device]) -> list[str]:
     if tag.is_internal:
         if tag.address:
             problems.append(f"{owner}: an internal tag has no address.")
-    elif device.protocol != CLICK_PROTOCOL:
+    elif device.protocol not in protocols:
         problems.append(
             f"{owner}: pycmore knows the addresses of the CLICK driver only "
             f"(protocol {CLICK_PROTOCOL}), not protocol {device.protocol}."

@@ -251,7 +251,7 @@ def uses(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
     """Return the number of uses of each tag of the project that `write_ea9` writes."""
     found: dict[str, int] = {}
 
-    def add_tags(section: bytes, tags: Any, counts: Any) -> bytes:
+    def add_tags(section: bytes, tags: Any, counts: Any, click: Any) -> bytes:
         found.update(counts)
         return section
 
