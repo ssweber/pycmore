@@ -1,0 +1,398 @@
+"""Turn an `.eap9` project into a `.cmpv` project with C-more 9.03.
+
+C-more encrypts the screens of a `.cmpv`, so pycmore cannot write one itself. `convert_ea9`
+starts a C-more of its own on a hidden desktop. That C-more opens a copy of the `.eap9` file and
+saves it as a `.cmpv`. `convert_ea9` sends messages only to the C-more that it started.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+import sys
+import tempfile
+import time
+import zipfile
+from collections.abc import Callable
+from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..live._hidden import CM5, Desktop, DesktopError, VersionError, Win32Desktop, hidden_session
+from ..live._session import (
+    ALL_CONVERTED,
+    CONVERSION_RESULTS,
+    OLDER_VERSION,
+    PANEL_RESOLUTION,
+    PROJECT_CONVERSION,
+    PROJECT_READING,
+    WHATS_NEW,
+    Prompt,
+    RunnerError,
+    Session,
+    Settings,
+    StepTimeoutError,
+    UnexpectedWindowError,
+    Window,
+)
+from ._container import V6_52, parse_container, version_text
+from ._records import parse_screen
+from .project import _replace_file
+
+# The entry of a screen in a .cmpv, which is a zip file. Only the names in it are plain.
+_SCREEN_ENTRY = re.compile(r"Scr(\d+)\.kescr", re.IGNORECASE)
+# How the text of a C-more error box starts, such as "Error GUI-125 : This file is not in a
+# recognizable format."
+_ERROR_BOX = re.compile(r"Error [A-Z]+-\d+")
+# The windows that the runner answers and `convert_ea9` does not. Each means that C-more
+# changed something.
+_REFUSED = (
+    (
+        CONVERSION_RESULTS,
+        "objects_changed",
+        'C-more showed "Conversion Results", a list of the objects that it changed or left out.',
+    ),
+    (
+        PANEL_RESOLUTION,
+        "panel",
+        'C-more showed "Panel Resolution Difference". The panel that it selected has another '
+        "resolution than the panel of the file.",
+    ),
+)
+# What the user can do, by the code of the error.
+_LOOK = "To see what C-more reports, open the .eap9 file in C-more yourself."
+_ADVICE = {
+    "objects_changed": _LOOK,
+    "panel": "Write the .eap9 file again with write_ea9.",
+    "cmore_error": _LOOK,
+    "unknown_window": _LOOK,
+    "timeout": "Try again with a longer timeout.",
+    "cmore_ended": f"Try again. {_LOOK}",
+    "not_reported": _LOOK,
+    "screens_missing": _LOOK,
+    "version": "Pass the path of the EA-PGM.exe of C-more 9.03 as exe.",
+    "failed": "Try again.",
+}
+
+
+@dataclass(frozen=True)
+class Conversion:
+    """The result of `convert_ea9`."""
+
+    path: Path
+    """The `.cmpv` file."""
+    screens: tuple[int, ...]
+    """The number of each screen, in the order of the `.eap9` file."""
+    version: str
+    """The file version of the C-more that converted the file, such as "9.3.0.111"."""
+    seconds: float
+
+
+class ConversionError(RuntimeError):
+    """Raised when `convert_ea9` cannot convert a file.
+
+    `picture` is the path of a PNG of the window that C-more showed, or None. It is in the temp
+    folder of the user, and pycmore does not delete it.
+
+    `code` is one of these before a C-more starts:
+
+    - `source`: The `.eap9` file cannot be read, or its layout is not one that `write_ea9` writes.
+    - `target`: The path of the `.cmpv` file is not valid.
+    - `target_exists`: There is a file at that path already, and *overwrite* is False.
+    - `target_not_written`: The file at that path cannot be replaced. This code is also possible
+      at the end.
+    - `platform`: This is not Windows.
+    - `no_cmore`: There is no EA-PGM.exe of C-more 9.03.
+    - `version`: The program is not C-more 9.03.
+
+    And one of these after that:
+
+    - `objects_changed`: C-more listed objects that it changed or left out.
+    - `panel`: C-more reported another panel resolution.
+    - `cmore_error`: C-more showed an error message.
+    - `unknown_window`: C-more showed a window that pycmore does not know.
+    - `timeout`: C-more did not finish a step in time.
+    - `cmore_ended`: C-more ended by itself.
+    - `not_reported`: C-more did not report that it converted all objects.
+    - `screens_missing`: The saved file does not have every screen.
+    - `failed`: Something else went wrong. The message says what.
+    """
+
+    def __init__(self, code: str, message: str, picture: Path | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.picture = picture
+
+
+class _Stopped(RunnerError):
+    """Raised when the conversion stops for a reason that has a code of its own."""
+
+    def __init__(self, code: str, message: str, dump: Path | None = None) -> None:
+        super().__init__(message, dump)
+        self.code = code
+
+
+class _Converter(Session[Desktop, Settings]):
+    """A session that stops if C-more reports that it changed something."""
+
+    def prompts(self) -> dict[str, tuple[Prompt, ...]]:
+        return super().prompts() | {
+            "open": (WHATS_NEW, OLDER_VERSION, PROJECT_CONVERSION, PROJECT_READING, ALL_CONVERTED)
+        }
+
+    def _unexpected(self, step: str, window: Window) -> RunnerError:
+        failure = super()._unexpected(step, window)
+        texts = self._texts(window.hwnd)
+        for prompt, code, message in _REFUSED:
+            if prompt.matches(window, texts):
+                return _Stopped(code, message, failure.dump)
+        errors = [text for text in texts() if _ERROR_BOX.match(text)]
+        if errors:
+            return _Stopped("cmore_error", f"C-more reported: {errors[0]}", failure.dump)
+        return failure
+
+    def stopped(self, error: Exception) -> _Stopped:
+        """Return *error*, which stopped the session, with its code and a picture."""
+        if isinstance(error, _Stopped):
+            return error
+        # A desktop call that hangs ends C-more and raises DesktopError. Its message says so.
+        if not isinstance(error, DesktopError) and not self.desktop.alive(self.pid):
+            return _Stopped("cmore_ended", "C-more ended before the conversion was finished.")
+        if isinstance(error, RunnerError):
+            picture = error.dump
+        else:
+            picture = None
+            with suppress(Exception):
+                picture = self.dump("failed")
+        if isinstance(error, StepTimeoutError):
+            return _Stopped("timeout", str(error), picture)
+        if isinstance(error, UnexpectedWindowError):
+            return _Stopped("unknown_window", str(error), picture)
+        return _Stopped("failed", str(error), picture)
+
+
+def convert_ea9(
+    source: str | Path,
+    target: str | Path,
+    *,
+    overwrite: bool = False,
+    exe: str | Path | None = None,
+    timeout: float = 120.0,
+) -> Conversion:
+    """Convert *source*, an `.eap9` file from `write_ea9`, into the `.cmpv` file *target*.
+
+    This function needs Windows and C-more 9.03. It starts a C-more on a hidden desktop and ends
+    it before it returns or raises. You can have C-more open at the same time. This function does
+    not touch that C-more or its files.
+
+    It returns only if C-more reported that it converted all objects, and if the saved file has
+    every screen of *source*. Tags, positions and texts are not compared.
+
+    If this function raises, a file that is already at *target* stays as it was, and no part of a
+    new file is left. The last step gives the finished file its name. If you press Ctrl+C just
+    after that step, KeyboardInterrupt is raised although the new file is at *target*.
+
+    Args:
+        source: The `.eap9` file. C-more opens a copy of it.
+        target: The path of the `.cmpv` file. Its folder must exist.
+        overwrite: Whether to replace a file that is already at *target*.
+        exe: The EA-PGM.exe of C-more 9.03, if it is not in its usual folder.
+        timeout: The longest that one step in C-more may take, in seconds.
+
+    Raises:
+        ConversionError: The file was not converted. See its `code`.
+        ValueError: *timeout* is not more than 0.
+    """
+    if not timeout > 0:
+        raise ValueError(f"timeout is {timeout}. Pass a number of seconds that is more than 0.")
+    if sys.platform != "win32":
+        raise ConversionError(
+            "platform", "convert_ea9 runs only on Windows, because it needs C-more 9.03."
+        )
+    return _convert(
+        Path(source).resolve(),
+        Path(target).resolve(),
+        overwrite=overwrite,
+        exe=CM5.exe if exe is None else Path(exe).resolve(),
+        settings=Settings(timeout=timeout),
+        desktop_factory=Win32Desktop,
+    )
+
+
+def _convert(
+    source: Path,
+    target: Path,
+    *,
+    overwrite: bool,
+    exe: Path,
+    settings: Settings,
+    desktop_factory: Callable[[], Desktop],
+) -> Conversion:
+    started = time.monotonic()
+    data, screens = _read_source(source)
+    _check_target(target, overwrite)
+    if not exe.is_file():
+        raise ConversionError(
+            "no_cmore",
+            f"There is no {exe}. Install C-more 9.03, or pass the path of its EA-PGM.exe as exe.",
+        )
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="pycmore-convert-", ignore_cleanup_errors=True
+        ) as folder:
+            try:
+                version, project = _run(
+                    data, Path(folder).resolve(), exe, settings, desktop_factory
+                )
+                _check_screens(project, screens)
+            except (RuntimeError, OSError) as error:
+                # The picture is in the folder that is about to go.
+                raise _conversion_error(error, target) from error
+    except OSError as error:
+        raise ConversionError(
+            "failed", f"Could not make a temp folder: {error}. {_as_it_was(target)}"
+        ) from error
+    result = Conversion(target, screens, version, round(time.monotonic() - started, 1))
+    try:
+        # Nothing can fail after this, so a file at target is replaced only by a good one.
+        _replace_file(target, project, overwrite=overwrite)
+    except FileExistsError:
+        raise _target_exists(target) from None
+    except OSError as error:
+        raise _not_written(target, error) from error
+    return result
+
+
+def _read_source(source: Path) -> tuple[bytes, tuple[int, ...]]:
+    """Return the bytes of *source* and the numbers of its screens."""
+    try:
+        data = source.read_bytes()
+    except OSError as error:
+        raise ConversionError(
+            "source", f"Could not read {source}: {_reason(error)}. Check the path."
+        ) from error
+    try:
+        container = parse_container(data)
+        if container.version != V6_52:
+            raise ValueError(f"it is a file of version {version_text(container.version)}.")
+        screens = tuple(parse_screen(part).number for part in container.screens)
+        if not screens:
+            raise ValueError("it has no screens.")
+    except ValueError as error:
+        raise ConversionError(
+            "source",
+            f"{source} is not a file from write_ea9: {error} Write it again with write_ea9.",
+        ) from error
+    return data, screens
+
+
+def _check_target(target: Path, overwrite: bool) -> None:
+    """Raise ConversionError if it is already clear that *target* cannot be written."""
+    if target.suffix.lower() != ".cmpv":
+        raise ConversionError(
+            "target", f"{target.name!r} does not end in .cmpv. C-more needs that ending."
+        )
+    if not target.parent.is_dir():
+        raise ConversionError("target", f"There is no folder {target.parent}. Make it first.")
+    if target.is_dir():
+        raise ConversionError("target", f"{target} is a folder. Pass the path of a file.")
+    if not target.exists():
+        return
+    if not overwrite:
+        raise _target_exists(target)
+    try:
+        # This changes nothing. It fails if the file is read-only or locked.
+        with target.open("r+b"):
+            pass
+    except OSError as error:
+        raise _not_written(target, error) from error
+
+
+def _target_exists(target: Path) -> ConversionError:
+    return ConversionError(
+        "target_exists", f"{target} exists. Pass overwrite=True to replace it, or another path."
+    )
+
+
+def _not_written(target: Path, error: OSError) -> ConversionError:
+    return ConversionError(
+        "target_not_written",
+        f"Could not write {target}: {_reason(error)}. {_as_it_was(target)} If another program "
+        "has the file open, close the file there and try again, or pass another path.",
+    )
+
+
+def _reason(error: OSError) -> str:
+    """Return the text of *error* without its number and its path."""
+    return error.strerror or str(error)
+
+
+def _as_it_was(target: Path) -> str:
+    return f"{target.name} is as it was." if target.exists() else f"There is no {target.name}."
+
+
+def _run(
+    data: bytes,
+    folder: Path,
+    exe: Path,
+    settings: Settings,
+    desktop_factory: Callable[[], Desktop],
+) -> tuple[str, bytes]:
+    """Convert *data* in *folder*. Return the version of C-more and the bytes of the `.cmpv`."""
+    # C-more gets the same two names in every conversion, whatever the user's files are called.
+    source, saved = folder / "screens.eap9", folder / "screens.cmpv"
+    source.write_bytes(data)
+    with hidden_session(desktop_factory, exe=exe) as (desktop, pid):
+        session = _Converter(desktop, pid, folder, settings)
+        try:
+            version = desktop.file_version(exe) or ()
+            session.start()
+            session.open(source)
+            if ALL_CONVERTED.name not in [answer["prompt"] for answer in session.answered]:
+                raise _Stopped(
+                    "not_reported",
+                    "C-more opened the file and did not report that it converted all objects.",
+                )
+            session.save_as(saved)
+            session.close()
+        except (RuntimeError, OSError) as error:
+            raise session.stopped(error) from error
+    # C-more has ended, so nothing writes to the file any more.
+    return ".".join(map(str, version)), saved.read_bytes()
+
+
+def _check_screens(project: bytes, screens: tuple[int, ...]) -> None:
+    """Raise _Stopped unless the `.cmpv` in *project* has an entry for each of *screens*."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(project)) as archive:
+            names = archive.namelist()
+    except zipfile.BadZipFile as error:
+        raise _Stopped(
+            "screens_missing", f"C-more saved a file that is not a .cmpv: {error}."
+        ) from error
+    found = {int(match[1]) for name in names if (match := _SCREEN_ENTRY.fullmatch(name))}
+    missing = [number for number in screens if number not in found]
+    if missing:
+        listed = ", ".join(map(str, missing))
+        raise _Stopped("screens_missing", f"C-more saved a file without these screens: {listed}.")
+
+
+def _conversion_error(error: Exception, target: Path) -> ConversionError:
+    """Return the ConversionError for *error*, which stopped the conversion."""
+    if isinstance(error, _Stopped):
+        code = error.code
+    else:
+        code = "version" if isinstance(error, VersionError) else "failed"
+    picture = error.dump if isinstance(error, RunnerError) else None
+    # hidden_session adds a note if its cleanup failed too.
+    parts = [str(error), _ADVICE[code], _as_it_was(target), *getattr(error, "__notes__", ())]
+    kept = None
+    if picture is not None:
+        with suppress(OSError):
+            with tempfile.NamedTemporaryFile(
+                prefix="pycmore-convert-", suffix=".png", delete=False
+            ) as file:
+                file.write(picture.read_bytes())
+            kept = Path(file.name)
+            parts.append(f"The picture {kept} shows the window.")
+    return ConversionError(code, " ".join(parts), kept)

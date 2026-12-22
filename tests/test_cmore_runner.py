@@ -34,6 +34,10 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "cmore" / "v9.03"
 BASE_T4W = FIXTURES / "base" / "base_T4W.cmpv"
 
 
+# Dialogs that follow each other: the title, the texts, and the id of each button by its text.
+Dialogs = tuple[tuple[str, tuple[str, ...], dict[str, int]], ...]
+
+
 class FakeCmore(FakeDesktop):
     """A model of EA-PGM's windows from startup to Close Project.
 
@@ -41,7 +45,17 @@ class FakeCmore(FakeDesktop):
     EA-PGM's do. If *older* is set, the project goes through the four conversion prompts and
     is modified afterwards, so Close Project asks whether to save it. *hooks* maps an event
     name ("opened", "older", "closed") to a function that runs at that event.
+
+    A subclass can replace *conversion*, the dialogs that follow the version prompt, and
+    *saved*, the bytes that Save As writes. The first button of a dialog opens the next one.
     """
+
+    conversion: Dialogs = (
+        ("Project Conversion", (), {"OK": 1}),
+        ("Panel Resolution Difference", (), {"OK": 1}),
+        ("EA9 to CM5 Ver9 Conversion Results", (), {"OK": 1}),
+    )
+    saved = b"saved by the fake"
 
     def __init__(
         self,
@@ -150,18 +164,18 @@ class FakeCmore(FakeDesktop):
                 return
             self.modified = True
             self.hook("older")
-            chain = [
-                ("Project Conversion", ()),
-                ("Panel Resolution Difference", ()),
-                ("EA9 to CM5 Ver9 Conversion Results", ()),
-            ]
 
             def step(index: int) -> None:
-                if index == len(chain):
+                if index == len(self.conversion):
                     self._project_open(path)
                     return
-                title, texts = chain[index]
-                self.show(title, texts=texts, buttons={"OK": (1, lambda: step(index + 1))})
+                title, texts, buttons = self.conversion[index]
+                first, *others = buttons.items()
+                actions: dict[str, tuple[int, Callable[[], None] | None]] = {
+                    first[0]: (first[1], lambda: step(index + 1))
+                }
+                actions |= {text: (control_id, None) for text, control_id in others}
+                self.show(title, texts=texts, buttons=actions)
 
             self.show(
                 MAIN,
@@ -178,7 +192,7 @@ class FakeCmore(FakeDesktop):
 
         def saved() -> None:
             path = Path(self.edit_text(dialog))
-            path.write_bytes(b"saved by the fake")
+            path.write_bytes(self.saved)
             self.modified = False
             self.events.append(f"save as {path.name}")
             self.set_main(f"{MAIN} - [{path.name} - #1 Screen 1]")

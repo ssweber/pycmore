@@ -10,6 +10,7 @@ bytes of the base's blank screen, unless it has its own `head` and `settings`.
 
 from __future__ import annotations
 
+import errno
 import gzip
 import os
 import struct
@@ -581,12 +582,21 @@ def _add_tags(section: bytes, tags: Mapping[str, Tag], uses: Mapping[str, int]) 
         return section[:_DATABASE_HEAD] + mdb.read_bytes()
 
 
-def _replace_file(path: Path, data: bytes) -> None:
-    """Write *data* to a new file next to *path*, and then give it the name *path*."""
+def _replace_file(path: Path, data: bytes, *, overwrite: bool = True) -> None:
+    """Write *data* to a new file next to *path*, and then give it the name *path*.
+
+    Raise FileExistsError if there is a file at *path* and *overwrite* is False.
+    """
     partial = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
         partial.write_bytes(data)
-        os.replace(partial, path)
+        if overwrite:
+            os.replace(partial, path)
+        elif path.exists():
+            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(path))
+        else:
+            # On Windows, this raises FileExistsError if the file has appeared since the check.
+            os.rename(partial, path)
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
