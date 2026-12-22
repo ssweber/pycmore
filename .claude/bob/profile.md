@@ -75,7 +75,8 @@ Sam can answer it waits for Sam.
 - Builders: Opus at `effort: medium` for the desktop layer, runner lifecycle, `roundtrip`, the
   `.xls` reader and writer, and C-more probes; Sonnet for the formats' dataclasses, readers,
   writers, tests and docs, Language Edit included.
-- Reviewers: Opus at `effort: low` for everything; Opus at `effort: medium` for `devtools/`.
+- Reviewers: Opus at `effort: low` for everything; Opus at `effort: medium` for `devtools/` and
+  for `src/pycmore/live/_hidden.py`.
 - Read-only code questions: `bob:bob-investigator`, Sonnet.
 
 ## Machine budget
