@@ -35,7 +35,16 @@ counted from the corner of the container that it is in. The object takes no spac
 container.
 
 **on_top.** Two objects may overlap if one of them has ``on_top=True``, or is in a container
-that has it and the other object is not. ``on_top`` does not change the order of the objects.
+that has it and the other object is not.
+
+C-more draws a later object above an earlier one. The objects of a screen are in the order of
+the calls, except that an object with ``on_top=True``, or in a container that has it, comes
+after all the others. The objects with ``on_top`` stay in the order of their calls.
+
+**with.** Use each call to `panel`, `screen`, `row`, `column` or `grid` in one ``with``
+statement. A call without ``with`` is a problem that the screen or panel reports when it
+closes. `row`, `column` and `grid` raise at once if no screen is open. A `screen` or `panel`
+call outside every block cannot be reported.
 """
 
 from __future__ import annotations
@@ -149,11 +158,17 @@ class Placed:
     node: Node
     rect: Rect
     inside: Rect
+    #: True if the item or one of its containers has `on_top`.
+    on_top: bool = False
 
 
 @dataclass(frozen=True)
 class ScreenLayout:
-    """The objects that the `make` functions of one `screen` block returned."""
+    """The objects that the `make` functions of one `screen` block returned.
+
+    The objects are in the order of the calls, except that those with `on_top` come last.
+    C-more draws a later object above an earlier one.
+    """
 
     number: int
     title: str
@@ -198,7 +213,12 @@ def arrange(box: Box, rect: Rect, *, touch: int = TOUCH, screen: str = "") -> tu
         prefix = f"{screen}: " if screen else ""
         raise LayoutError([prefix + problem for problem in solver.problems])
     return tuple(
-        Placed(found.node, Rect(*found.area[0], *found.area[1]), _rect(found.inside))
+        Placed(
+            found.node,
+            Rect(*found.area[0], *found.area[1]),
+            _rect(found.inside),
+            bool(found.tops),
+        )
         for found in solver.found
         if min(found.area[1]) > 0
     )
@@ -610,6 +630,9 @@ class _Open:
     padding: int
     children: list[Node] = field(default_factory=list)
     screens: list[ScreenLayout] = field(default_factory=list)
+    #: The calls in this block that no `with` statement has used. The rows, columns and grids
+    #: of a screen share the list of the screen.
+    unopened: list[_Block] = field(default_factory=list)
 
 
 _STACK: ContextVar[tuple[_Open, ...]] = ContextVar("pycmore_layout", default=())
@@ -630,10 +653,41 @@ def _innermost(call: str, source: str) -> _Open:
 
 
 class _Block:
-    """Push an `_Open` on entry and remove it on exit, also after an exception."""
+    """One call that a `with` statement must use, once.
 
-    source: str
-    _open: _Open
+    The `with` statement pushes an `_Open` on entry and removes it on exit, also after an
+    exception.
+    """
+
+    def __init__(self, name: str, source: str) -> None:
+        self.name = name
+        self.source = source
+        self._open: _Open | None = None
+        stack = _STACK.get()
+        # Outside every block, nothing closes that could report a missing `with`.
+        self._waiting = stack[-1].unopened if stack else None
+        if self._waiting is not None:
+            self._waiting.append(self)
+
+    def _claim(self) -> None:
+        """Note that a `with` statement uses the call, and refuse a second one."""
+        if self._waiting is not None and self in self._waiting:
+            self._waiting.remove(self)
+        if self._open is not None:
+            raise LayoutError(
+                [
+                    f"{self.name}() at {self.source} was already used in a with statement. Call "
+                    f"{self.name}() again for each with statement."
+                ]
+            )
+
+    def _unopened(self) -> list[str]:
+        """Return the problem of each call in this block that no `with` statement used."""
+        assert self._open is not None
+        return [
+            f'{call.name}() at {call.source} was never opened. Write "with {call.name}():".'
+            for call in self._open.unopened
+        ]
 
     def _push(self, block: _Open) -> None:
         self._open = block
@@ -649,10 +703,10 @@ class _Block:
 
 class _Panel(_Block):
     def __init__(self, size: PanelSize, gap: int, padding: int, source: str) -> None:
+        super().__init__("panel", source)
         self.size = size
         self.gap = gap
         self.padding = padding
-        self.source = source
         self._screens: list[ScreenLayout] = []
 
     @property
@@ -661,6 +715,7 @@ class _Panel(_Block):
         return tuple(self._screens)
 
     def __enter__(self) -> _Panel:
+        self._claim()
         if _STACK.get():
             raise LayoutError([f"panel() at {self.source} cannot be inside another block."])
         self._push(_Open("panel", self.size, self.gap, self.padding, screens=self._screens))
@@ -668,6 +723,8 @@ class _Panel(_Block):
 
     def __exit__(self, kind: object, error: object, traceback: object) -> None:
         self._pop()
+        if kind is None and (problems := self._unopened()):
+            raise LayoutError(problems)
 
 
 class _Screen(_Block):
@@ -679,13 +736,14 @@ class _Screen(_Block):
         padding: int | tuple[int, int] | None,
         source: str,
     ) -> None:
+        super().__init__("screen", source)
         self.number = number
         self.title = title
         self.gap = gap
         self.padding = padding
-        self.source = source
 
     def __enter__(self) -> None:
+        self._claim()
         stack = _STACK.get()
         if len(stack) != 1:
             raise LayoutError(
@@ -700,8 +758,9 @@ class _Screen(_Block):
         if kind is not None:
             return
         block = self._open
+        assert block is not None
         name = f"Screen {self.number}" + (f' "{self.title}"' if self.title else "")
-        problems = []
+        problems = [f"{name}: {problem}" for problem in self._unopened()]
         if not _is_whole(self.number, 1):
             problems.append(
                 f"{name}: the screen at {self.source} has number={self.number!r}. Use a whole "
@@ -728,7 +787,9 @@ class _Screen(_Block):
             problems += layout_error.problems
         if problems:
             raise LayoutError(problems)
-        objects = tuple(p.node.make(p.rect) for p in placed if isinstance(p.node, Leaf))
+        # The sort keeps the order of the calls within each of the two groups.
+        in_order = sorted(placed, key=lambda p: p.on_top)
+        objects = tuple(p.node.make(p.rect) for p in in_order if isinstance(p.node, Leaf))
         self._panel.screens.append(ScreenLayout(self.number, self.title, objects))
 
 
@@ -743,27 +804,32 @@ class _Container(_Block):
         columns: int | Sequence[int | str] = 1,
         rows: int | Sequence[int | str] | None = None,
     ) -> None:
-        self.kind = kind
+        # A call in the wrong place raises here, as the call for an object does.
+        _innermost(kind, source)
+        super().__init__(kind, source)
         self.options = options
-        self.source = source
         self.gap = gap
         self.padding = padding
         self.columns = columns
         self.rows = rows
 
     def __enter__(self) -> None:
-        parent = _innermost(self.kind, self.source)
+        self._claim()
+        parent = _innermost(self.name, self.source)
         self._parent = parent
-        self._push(_Open(self.kind, parent.size, parent.gap, parent.padding))
+        self._push(
+            _Open(self.name, parent.size, parent.gap, parent.padding, unopened=parent.unopened)
+        )
 
     def __exit__(self, kind: object, error: object, traceback: object) -> None:
         self._pop()
         if kind is not None:
             return
         block = self._open
+        assert block is not None
         self._parent.children.append(
             Box(
-                self.kind,
+                self.name,
                 tuple(block.children),
                 gap=block.gap if self.gap is None else self.gap,
                 padding=self.padding,

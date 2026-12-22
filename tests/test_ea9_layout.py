@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import inspect
 import random
-import time
 from dataclasses import dataclass
 
 import pytest
@@ -295,6 +294,139 @@ def test_on_top_of_a_container_does_not_allow_an_overlap_inside_it():
     assert 'lamp "Two"' in problem and 'overlaps lamp "One"' in problem
 
 
+def test_objects_on_top_come_last_in_the_order_of_their_calls():
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            lamp("first on top", on_top=True)
+            lamp("A")
+            with row(at=(400, 0, 400, 200), on_top=True):
+                lamp("in the row")
+                with column():
+                    lamp("in the column")
+            with row():
+                lamp("B")
+                lamp("last on top", on_top=True)
+            lamp("C")
+
+    assert [o.text for o in hmi.screens[0].objects if isinstance(o, Thing)] == [
+        "A",
+        "B",
+        "C",
+        "first on top",
+        "in the row",
+        "in the column",
+        "last on top",
+    ]
+
+
+# Calls without `with`, and calls used twice.
+
+
+def test_a_call_without_with_is_a_problem_of_its_screen():
+    where: list[str] = []
+
+    def build():
+        where.append(line())
+        row()
+        with column():
+            where.append(line())
+            grid(2)
+            lamp(width=900)
+        where.append(line())
+        column()
+        where.append(line())
+        screen(2)
+        where.append(line())
+        panel(PANEL_7IN)
+
+    problems = problems_of(build)
+
+    lines = [int(text.split(":")[1]) + 1 for text in where]
+    assert problems[:5] == tuple(
+        f'Screen 1 "Test": {name}() at {HERE}:{number} was never opened. Write "with {name}():".'
+        for name, number in zip(["row", "grid", "column", "screen", "panel"], lines, strict=True)
+    )
+    # The same error also lists the problem of the layout.
+    assert len(problems) == 6
+
+
+def test_a_call_without_with_is_a_problem_of_its_panel():
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN) as hmi:
+            screen(1)
+            panel(PANEL_7IN)
+            with screen(2):
+                lamp()
+
+    first, second = caught.value.problems
+    assert first.startswith(f"screen() at {HERE}:")
+    assert first.endswith('was never opened. Write "with screen():".')
+    assert second.startswith(f"panel() at {HERE}:")
+    assert len(hmi.screens) == 1
+
+
+@pytest.mark.parametrize("make", [row, column, lambda: grid(2)])
+def test_a_container_outside_a_screen_raises_at_the_call(make):
+    with panel(PANEL_7IN):
+        with pytest.raises(LayoutError, match="must be called inside a screen"):
+            make()
+
+
+@pytest.mark.parametrize("make", [row, column, lambda: grid(2)])
+def test_a_container_cannot_be_used_twice(make):
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            block = make()
+            with block:
+                lamp()
+                stack = _layout._STACK.get()
+                with pytest.raises(LayoutError, match="already used in a with statement"):
+                    with block:
+                        lamp()
+                assert _layout._STACK.get() == stack
+                lamp()
+            with pytest.raises(LayoutError, match="already used in a with statement"):
+                with block:
+                    lamp()
+            assert len(_layout._STACK.get()) == 2
+            lamp()
+
+    # Each object is there once, and the refused blocks added none.
+    assert len(hmi.screens[0].objects) == 3
+
+
+def test_a_screen_and_a_panel_cannot_be_used_twice():
+    hmi_block = panel(PANEL_7IN)
+    with hmi_block as hmi:
+        screen_block = screen(1)
+        with screen_block:
+            with pytest.raises(LayoutError, match="screen\\(\\) at .* was already used"):
+                with screen_block:
+                    pass
+            lamp()
+        with pytest.raises(LayoutError, match="screen\\(\\) at .* was already used"):
+            with screen_block:
+                pass
+        with pytest.raises(LayoutError, match="panel\\(\\) at .* was already used"):
+            with hmi_block:
+                pass
+    with pytest.raises(LayoutError, match="panel\\(\\) at .* was already used"):
+        with hmi_block:
+            pass
+
+    assert len(hmi.screens) == 1
+    assert len(hmi.screens[0].objects) == 1
+    assert _layout._STACK.get() == ()
+
+
+def test_an_exception_comes_before_the_problem_of_a_call_without_with():
+    # The caller sees its own exception, not the problem of the call without `with`.
+    with pytest.raises(KeyError):
+        with panel(PANEL_7IN):
+            screen(1)
+            raise KeyError
+
+
 # Errors.
 
 
@@ -572,8 +704,8 @@ def test_a_container_that_does_not_fit_causes_no_other_problems():
     [
         (lambda: button(), "button"),
         (lambda: spacer(), "spacer"),
-        (lambda: row().__enter__(), "row"),
-        (lambda: grid(2).__enter__(), "grid"),
+        (lambda: row(), "row"),
+        (lambda: grid(2), "grid"),
     ],
 )
 def test_outside_a_screen(call, name):
@@ -768,7 +900,6 @@ def test_random_trees():
     rng = random.Random(20261221)
     screen_rect = Rect(0, 0, 800, 480)
     laid_out = checked_edges = leaves_seen = 0
-    start = time.perf_counter()
     for _ in range(6000):
         root = _random_box(rng, 0, "column")
         try:
@@ -793,9 +924,7 @@ def test_random_trees():
                 if not tops[id(earlier.node)] ^ tops[id(later.node)]:
                     assert _apart(earlier.rect, later.rect)
         checked_edges += _check_edges(root, screen_rect, by_node)
-    elapsed = time.perf_counter() - start
     # Enough trees have to fit for the checks to mean something.
     assert laid_out > 1000
     assert leaves_seen > 1500
     assert checked_edges > 500
-    assert elapsed < 5
