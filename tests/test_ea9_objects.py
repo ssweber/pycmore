@@ -573,7 +573,7 @@ def test_a_screen_that_needs_a_template_says_so(missing: str) -> None:
 @pytest.mark.parametrize(
     "record",
     [
-        ObjectRecord("Line", (0, 0, 9, 9), (Property(0x61F6, "Line1"),)),
+        ObjectRecord("Triangle", (0, 0, 9, 9), (Property(0x61F6, "Triangle1"),)),
         ObjectRecord("PushButton", (5, 0, 5, 9), (Property(0x61F6, "Flat"),)),
         ObjectRecord("PushButton", (0, 0, 9, 9), ()),
         ObjectRecord(
@@ -784,7 +784,7 @@ def test_each_pair_of_a_theme_has_contrast_to_read(theme: Theme) -> None:
         if isinstance(getattr(theme, item.name), Colors)
     }
     # No theme has a pressed color. PLANT_DARK has a color for the current screen.
-    assert len(pairs) == (14 if theme is PLANT_DARK else 13)
+    assert len(pairs) == (15 if theme is PLANT_DARK else 14)
     low = {name: contrast(p.text, p.back) for name, p in pairs.items()}
     assert {name: value for name, value in low.items() if value < 4.5} == {}
 

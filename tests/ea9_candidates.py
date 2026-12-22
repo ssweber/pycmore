@@ -10,6 +10,7 @@ The screens use the four themes. Together they use:
 - a screen button to each screen, and one that sets every field of `ChangeScreen`
 - a numeric display on each tag that holds a number, and one that sets every field of
   `NumericDisplay`
+- a rectangle, a circle and a line for each role, and one of each that sets every field
 - each CLICK bank and data type that `check_address` accepts, and each internal data type
 
 A `TXT` tag and the internal string tag are in no object, because none of the object types shows a
@@ -17,6 +18,8 @@ string.
 """
 
 from __future__ import annotations
+
+from typing import Any
 
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
@@ -31,14 +34,20 @@ from pycmore.ea9._schema import (
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
+    Circle,
     Focus,
     IndicatorLight,
     Label,
+    Line,
+    LineEnds,
+    LineStyle,
     Notification,
     NumericDisplay,
     NumericEntry,
     PushButton,
     Range,
+    Rectangle,
+    RectangleStyle,
     Scaling,
     Screen,
     ScreenObject,
@@ -95,7 +104,7 @@ STRINGS = [
 ]
 TAGS = [*BITS, *NUMBERS, *STRINGS]
 NAVIGATION = 13
-SCREENS = (1, 2, 3, 12, NAVIGATION, 20)
+SCREENS = (1, 2, 3, 12, NAVIGATION, 20, 21)
 WHEN = Visibility(enabled=True, tag="DS signed", condition=Condition.LESS, value=5.0)
 
 
@@ -291,8 +300,74 @@ def _displays() -> Screen:
     return Screen(20, "Displays", tuple(objects))
 
 
+def _shapes() -> Screen:
+    theme, objects = PLANT_DARK, _frame(PLANT_DARK, "Shapes, plant dark")
+    kinds = (Rectangle, Circle, Line)
+    for column, cls in enumerate(kinds):
+        for row, role in enumerate(cls.ROLES):
+            rect = _cell(4 * row + column, 60)
+            if cls is Line:
+                rect = Rect(rect.x, rect.y, rect.width, 1)
+            tag = None if role == "panel" else BITS[row].tag_name
+            objects.append(theme.style(cls(f"{cls.__name__} {role}", rect, tag=tag), role))
+    full: Any = {
+        "line_width": 3,
+        "line_color": 33,
+        "angle": 30,
+        "fill": True,
+        "tag": "C bit",
+        "on_color": 34,
+        "off_color": 35,
+        "visibility": WHEN,
+        "locked": True,
+        "description": "Each field",
+    }
+    # C-more keeps a dashed edge of an advanced shape only if it is 1 pixel wide.
+    area: Any = {**full, "line_width": 1}
+    # It keeps no angle of a fixed line.
+    fixed: Any = {**full, "angle": None}
+    objects += [
+        Rectangle(
+            "Rectangle Full",
+            Rect(620, 80, 100, 50),
+            object_style=RectangleStyle.TRAPEZOID,
+            corner=0.4,
+            line_style=LineStyle.DASH,
+            **area,
+        ),
+        Rectangle(
+            "Polygon",
+            Rect(620, 170, 100, 50),
+            object_style=RectangleStyle.POLYGON,
+            sides=5,
+            line_color=36,
+            line_width=3,
+            line_style=LineStyle.DASH,
+            fill=False,
+        ),
+        Circle(
+            "Circle Full", Rect(620, 260, 100, 50), ellipse=True, line_style=LineStyle.DOT, **area
+        ),
+        Line(
+            "Line Full",
+            Rect(620, 350, 100, 50),
+            ends=LineEnds.BOTH,
+            turn=2,
+            fixed=True,
+            line_style=LineStyle.DASH,
+            **fixed,
+        ),
+        Line("Line Turned", Rect(620, 430, 100, 1), **full),
+        # A shape with a condition and no tag.
+        theme.style(Rectangle("Shown", _cell(16, 60), visibility=WHEN), "panel"),
+        theme.style(Line("Shown line", Rect(206, 350, 186, 1), visibility=WHEN), "fault"),
+    ]
+    return Screen(21, "Shapes", tuple(objects))
+
+
 def build_ea9_project() -> tuple[list[Screen], list[Tag]]:
     """Return the screens and the tags of the project."""
     screens = [_buttons(), _lamps(), _numbers(), _options(), _navigation(), _displays()]
+    screens.append(_shapes())
     assert tuple(screen.number for screen in screens) == SCREENS
     return screens, list(TAGS)

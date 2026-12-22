@@ -28,6 +28,7 @@ from pycmore.ea9.build import (
     button,
     column,
     grid,
+    group,
     lamp,
     numeric_display,
     numeric_entry,
@@ -957,6 +958,14 @@ def _call_column(**kw):
     one_screen(fill)
 
 
+def _call_group(**kw):
+    def fill():
+        with group(**_given(kw, {"label": "G"})):
+            lamp("L", tag="T")
+
+    one_screen(fill)
+
+
 def _call_grid(**kw):
     def fill():
         with grid(**_given(kw, {"columns": 2})):
@@ -1047,6 +1056,7 @@ _ARGUMENTS = {
     },
     "row": {**_SPACE, **_OPTIONS},
     "column": {**_SPACE, **_OPTIONS},
+    "group": {"label": (None, _LONG), **_SPACE, **_OPTIONS},
     "grid": {"columns": ("x", 0), "rows": (1.5, 0), **_SPACE, **_OPTIONS},
     "spacer": {key: _OPTIONS[key] for key in ("width", "height", "grow")},
 }
@@ -1061,6 +1071,7 @@ _CALLS = {
     "text": (_call_text, 1),
     "row": (_call_row, 2),
     "column": (_call_column, 2),
+    "group": (_call_group, 2),
     "grid": (_call_grid, 2),
     "spacer": (_call_spacer, 1),
 }

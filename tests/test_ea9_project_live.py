@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9._object import ProjectContents
 from pycmore.ea9._object import get_field as _get
 from pycmore.ea9._palette import PALETTE
 from pycmore.ea9._schema import COLOR, Flag, FontRef, LanguageText, TagRef, Text
@@ -27,9 +28,11 @@ from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.objects import (
     ChangeScreen,
+    Line,
     NumericDisplay,
     NumericEntry,
     PushButton,
+    RawObject,
     Screen,
     StaticText,
 )
@@ -50,7 +53,19 @@ TYPES = {
     "PushButton": 50311,
     "IndicatorLight": 50311,
     "ChangeScreen": 50350,
+    "Rectangle": 50304,
+    "Circle": 50303,
+    "Line": 50301,
 }
+# The fill colors of a shape are an array. Its index is 0 while the bit is on.
+FILL_COLORS = 0xD7
+# C-more has other numbers for the forms of a rectangle and for the arrows of a line.
+FORMS = {
+    ("Rectangle", "object_style"): {0: None, 1: 3, 2: 4, 3: 5, 4: 6},
+    ("Line", "ends"): {0: None, 1: 1, 2: 4, 3: 5},
+}
+# The flag that the fill color comes from a tag. In EA9 this is a part of EXTENSION.
+FILL_BY_TAG = 0xA1A
 # C-more turns a numeric entry and a numeric display into the same type. It has one property for the
 # tag that the operator writes and one for the tag that it shows.
 WRITTEN_TAG, SHOWN_TAG = 0x6C, 0x65
@@ -60,6 +75,9 @@ TAG_KEYS = {
     "IndicatorLight": 0x66,
     "NumericEntry": WRITTEN_TAG,
     "NumericDisplay": SHOWN_TAG,
+    "Rectangle": 0x76,
+    "Circle": 0x76,
+    "Line": 0x76,
 }
 # The settings of a type that have another key in C-more than in EA9.
 OTHER_KEYS = {
@@ -77,6 +95,7 @@ DEFAULTS = {
     "label.alignment": 4,
     "total_digits": 5,
     "screen": 1,
+    "line_width": 2,
 }
 # C-more has one setting for a delay and its time. Its codes are one higher, and it has no flag.
 DELAYS = {"press_delay_time": 0x3BA, "release_delay_time": 0x3BC}
@@ -86,7 +105,7 @@ def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
     """Return the number and the objects of a screen file of C-more 9.03.
 
     An object has its type, its rectangle and the value of each number and flag, by the key of
-    the property. The keys are those of EA9.
+    the property. The value of an array is a dictionary by the index. The keys are those of EA9.
     """
     pos = 300
 
@@ -117,8 +136,13 @@ def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
         flags = []
         while word := number(4):
             key, form = word & 0xFFFF, word >> 16 & 0x7FFF
-            assert word < 0x80000000, f"The test does not know arrays: {word:#x}."
-            if form in (0x60, 0x460):
+            if word >= 0x80000000:
+                # An array has an index of one byte before each value. The index 255 ends it.
+                assert form & 0xFF == 0x40, f"The test does not know this array: {word:#x}."
+                values[key] = {}
+                while (index := number(1)) != 0xFF:
+                    values[key][index] = number(4)
+            elif form in (0x60, 0x460):
                 skip_text()
             elif form & 0xFF == 0x10:
                 flags.append(key)
@@ -158,7 +182,20 @@ def object_problems(obj: Any, found: dict[str, Any], tags: dict[int, str]) -> li
         key = OTHER_KEYS.get((type_name, path), prop.id & 0xFFF)
         if isinstance(prop.rule, Text | LanguageText | FontRef):
             continue
-        if path in DELAYS:
+        if forms := FORMS.get((type_name, path)):
+            compare(path, values.get(key), None if value is None else forms[value])
+        elif path in ("on_color", "off_color") and value is not None:
+            stored = values.get(FILL_COLORS, {}).get(0 if path == "on_color" else 1)
+            shown = None if stored is None else f"{stored & 0xFFFFFF:06x}"
+            compare(path, shown, PALETTE[value])
+        elif path == "advanced":
+            by_tag = value and not (isinstance(obj, Line) and obj.fill is False)
+            compare(path, values.get(FILL_BY_TAG, False), by_tag)
+        elif path == "fill":
+            # C-more has no such setting for a line.
+            expected = None if isinstance(obj, Line) or value is False else 1
+            compare(path, values.get(key), expected)
+        elif path in DELAYS:
             compare(path, values.get(DELAYS[path]), None if value is None else value + 1)
         elif path in ("press_delay", "release_delay"):
             continue
@@ -278,11 +315,13 @@ def test_cmore_converts_the_project_and_keeps_its_tags_screens_and_objects(tmp_p
     assert not any(e["blank"] for e in shots["screens"])
     assert sorted(files) == sorted(f"Scr{screen.number}.kescr" for screen in screens)
     problems = []
+    contents = ProjectContents({tag.tag_name: tag for tag in tags}, {s.number for s in screens})
     for screen in screens:
         number, found = read_screen(files[f"Scr{screen.number}.kescr"])
         assert (number, len(found)) == (screen.number, len(screen.objects))
         for obj, item in zip(screen.objects, found, strict=True):
-            problems += object_problems(obj, item, by_id)
+            assert not isinstance(obj, RawObject)
+            problems += object_problems(obj.fitted(contents), item, by_id)
     assert problems == []
     kinds = {type(obj) for screen in screens for obj in screen.objects}
     assert {PushButton, NumericEntry, NumericDisplay, ChangeScreen, StaticText} < kinds

@@ -22,6 +22,7 @@ from pycmore.ea9 import project
 from pycmore.ea9._container import V6_52, V6_80, Container, parse_container, version_text
 from pycmore.ea9._convert import screen_from_record, screen_to_record
 from pycmore.ea9._fonts import Font, _font_map, _read_list, add_fonts
+from pycmore.ea9._object import ProjectContents
 from pycmore.ea9._records import (
     Kind,
     ObjectRecord,
@@ -607,9 +608,9 @@ def test_a_read_button_cannot_go_to_another_target(
         (_screens(replace(NOTE, rect=Rect(1, 0, 800, 9))), [], r"to \(801, 9\)"),
         (_screens(replace(NOTE, rect=Rect(0, 1, 9, 480))), [], r"to \(9, 481\)"),
         (
-            _screens(RawObject(ObjectRecord("Line", (0, 0, 9, 9), (Property(0x61F6, "L"),)))),
+            _screens(RawObject(ObjectRecord("Triangle", (0, 0, 9, 9), (Property(0x61F6, "T"),)))),
             [],
-            "Screen 4 'Pumps': Line 'L' is a RawObject",
+            "Screen 4 'Pumps': Triangle 'T' is a RawObject",
         ),
         (
             _screens(replace(BUTTON, tag=None, extra=(Property(0x3065, 9),))),
@@ -990,7 +991,7 @@ def test_every_tag_of_the_project_is_in_the_database(tmp_path: Path) -> None:
         assert (row["DataCount"], row["Retentive"]) == (tag.data_count, tag.retentive)
         assert (row["Bit"], row["Flag"], row["ArrayStart"], row["ArrayEnd"]) == (255, 255, 0, 0)
     uses = {row["TagName"]: row["Ref"] for row in added}
-    assert (uses["X bit"], uses["C bit"], uses["TXT text"]) == (2, 6, 0)
+    assert (uses["X bit"], uses["C bit"], uses["TXT text"]) == (2, 13, 0)
     section, base_section = file.sections[6], base.sections[6]
     assert section is not None and base_section is not None
     assert section[:48] == base_section[:48]
@@ -1001,7 +1002,9 @@ def test_the_screens_of_a_project_with_tags_read_back(tmp_path: Path) -> None:
     screens, tags = build_ea9_project()
     for name in ("a.eap9", "b.eap9"):
         write_ea9(tmp_path / name, screens, tags)
-    assert _read(tmp_path / "a.eap9", tags) == screens
+    contents = ProjectContents({tag.tag_name: tag for tag in tags}, {s.number for s in screens})
+    fitted = [project._fitted(screen, contents) for screen in screens]
+    assert _read(tmp_path / "a.eap9", tags) == fitted
     a, b = (parse_container((tmp_path / name).read_bytes()) for name in ("a.eap9", "b.eap9"))
     assert a.screens == b.screens
     assert a.sections[:6] + a.sections[7:] == b.sections[:6] + b.sections[7:]

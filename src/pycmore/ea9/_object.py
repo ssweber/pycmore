@@ -131,6 +131,8 @@ class StyledObject:
     """The roles that `Theme.style` accepts for the type. There is at least one."""
     PRESSABLE: ClassVar[bool] = False
     """True if an operator presses the object, so that it must not be too small for a finger."""
+    SHAPE: ClassVar[bool] = False
+    """True if an object that is placed with ``at=`` may lie behind the objects that follow it."""
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {}
     """The editor's names of settings with no field, by property ID, that `SETTING_NAMES` lacks."""
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = {}
@@ -282,6 +284,14 @@ class StyledObject:
         `Theme.style` adds the colors and the font of the label.
         """
         raise NotImplementedError
+
+    def surface(self, rect: Rect) -> int | None:
+        """Return the color that the object shows behind all of *rect*, or None.
+
+        A text or a label in *rect* then gets that color as its back color. A type that may lie
+        behind other objects overrides this.
+        """
+        return None
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         """Yield why *project* cannot have the object, in sentences that name the field.
