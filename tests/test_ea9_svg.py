@@ -6,6 +6,7 @@ import json
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,9 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
     FRAMES,
     SCHEMA,
+    Alignment,
     ButtonAction,
+    Justify,
     ObjectStyle,
 )
 from pycmore.ea9.objects import (
@@ -38,7 +41,7 @@ from pycmore.ea9.objects import (
     ValueStyle,
     Visibility,
 )
-from pycmore.ea9.svg import _SETTINGS, _clean, _Shows, to_svg
+from pycmore.ea9.svg import _clean, to_svg
 
 NS = "{http://www.w3.org/2000/svg}"
 RECT = Rect(16, 68, 186, 104)
@@ -289,13 +292,14 @@ def test_too_wide_label_is_marked():
     assert marks(draw(lamp(label=Label(shown=True, text="W" * 40))))
 
 
-def test_text_that_reaches_into_the_padding_is_marked():
+@pytest.mark.parametrize(("alignment", "narrowest"), [(Alignment.MIDDLE, 57), (Alignment.LEFT, 60)])
+def test_text_that_is_wider_than_its_space_is_marked(alignment: Alignment, narrowest: int):
     # "WWWW" in Arial 12 is 4 * 944 * 15 / 1000 = 56.64 pixels wide.
     def marked(width: int) -> bool:
-        obj = StaticText("T", Rect(0, 0, width, 40), content=Caption(text="WWWW", back_color=1))
-        return bool(marks(draw(obj)))
+        content = Caption(text="WWWW", back_color=1, alignment=alignment)
+        return bool(marks(draw(StaticText("T", Rect(0, 0, width, 40), content=content))))
 
-    assert (marked(62), marked(63)) == (True, False)
+    assert (marked(narrowest - 1), marked(narrowest)) == (True, False)
 
 
 def test_text_that_is_too_tall_is_marked():
@@ -319,82 +323,115 @@ def _setting(kind: str, **settings: Any) -> Any:
     """Return an object of type *kind* with a Simple frame, and a label if it has one."""
     if kind != "StaticText":
         settings.setdefault("label", Label(shown=True, text="L"))
+    else:
+        settings.setdefault("content", Caption(back_color=1))
     settings.setdefault("frame", 16)
     return CLASSES[kind]("X", RECT, **settings)
-
-
-@pytest.mark.parametrize("kind", CLASSES)
-def test_table_has_every_setting_of_the_editor(kind: str):
-    editor = {item["id"] for item in TABLE["kinds"][kind]["settings"]}
-    assert set(_SETTINGS[kind]) == editor
-    schema = {prop.id: prop.path for prop in SCHEMA[kind]}
-    assert all(_SETTINGS[kind][key][0] == path for key, path in schema.items())
-
-
-def _entries(shows: _Shows) -> list[Any]:
-    return [
-        pytest.param(kind, key, name, id=f"{kind}-{name}")
-        for kind, table in _SETTINGS.items()
-        for key, (name, how) in table.items()
-        if how is shows
-    ]
-
-
-@pytest.mark.parametrize(("kind", "key", "name"), _entries(_Shows.NOT_DRAWN))
-def test_setting_that_is_not_drawn_is_marked(kind: str, key: int, name: str):
-    state = "on" if name.startswith("on.") else "off"
-    base = _setting(kind)
-    if name not in {prop.path for prop in SCHEMA[kind]}:
-        obj = replace(base, extra=(Property(key, True),))
-    else:
-        group, _, field = name.rpartition(".")
-        value: Any = True
-        if name.endswith("back_effect"):
-            value = 16
-        elif name == "object_style":
-            value = ObjectStyle.STYLE_2
-        if group:
-            obj = replace(base, **{group: replace(getattr(base, group), **{field: value})})
-        else:
-            obj = replace(base, **{field: value})
-    root = draw(obj, state=state)
-    assert len(outlines(root)) == 1
-    assert title(groups(root)[0]) == f"{kind} X. Not shown: {name}."
-    assert not outlines(draw(base, state=state))
 
 
 # A value of each kind of property, for bits 12 to 14 of its ID.
 _VALUES: dict[int, Any] = {1: True, 2: 1, 3: 1, 4: 1, 5: 1.0, 6: "x"}
 
 
-def _twice(kind: str, key: int, name: str) -> Any:
-    """Return an object that holds property *key* two times in `extra`, so no field reads it."""
+def _twice(kind: str, key: int, path: str) -> Any:
+    """Return an object that holds property *key* two times in `extra`, so no field reads it.
+
+    *path* is the path of the field that has the property, or "".
+    """
     settings: dict[str, Any] = {"extra": (Property(key, _VALUES[key >> 12 & 7]),) * 2}
-    if name in ("frame", "total_digits", "keypad"):
-        settings[name] = None
-    if name.startswith("scaling."):
+    if path in ("frame", "total_digits", "keypad"):
+        settings[path] = None
+    if path.startswith("scaling."):
         settings["scaling"] = Scaling()
-    if name == "label.shown":
+    if kind == "StaticText":
+        # No frame, and a text or a back color so that there is something to show.
+        shown = Caption(back_color=1) if path == "content.text" else Caption(text="x")
+        settings["content"] = shown
+        settings.setdefault("frame", 0)
+    if path == "label.shown":
         settings["label"] = Label()
-    if name == "label.text":
+    if path == "label.text":
         settings["label"] = Label(shown=True)
     return _setting(kind, **settings)
 
 
-@pytest.mark.parametrize(
-    ("kind", "key", "name"),
-    [p for p in _entries(_Shows.DRAWN) if p.values[2] not in ("name", "TRANSPARENT")],
+# The settings that do not change the look, by the editor's names. Each other setting that the
+# editor has for a type must be drawn or marked.
+NO_LOOK = set(
+    """
+    NAME DESCRIPTION LOCK TAGID ENTRYTAGID SINGLETAG DECIMALPOINTTAGID ACTUATORTYPE
+    ONDELAY ONDELAYTIME OFFDELAY OFFDELAYTIME SOUNDLIBRARY SOUNDNAME SOUNDTAGID
+    PASSWORD PASSWORDMASTER PASSWORDGROUP KEYPAD RANGE RANGEMIN RANGEMAX
+    SCALE SCALEPLC1 SCALEPLC2 SCALEDISPLAY1 SCALEDISPLAY2 FOCUS FOCUSTAGID FOCUSCONDITION
+    FOCUSVALUE NOTIFY NOTIFYTAGID HANDSHAKETAGID HANDSHAKETIMEOUT
+    VISIBLETAGID VISIBLECONDITION VISIBLEVALUE
+""".split()
 )
-def test_drawn_setting_that_could_not_be_read_is_marked(kind: str, key: int, name: str):
-    state = "on" if name.startswith("on.") else "off"
-    root = draw(_twice(kind, key, name), state=state)
+
+
+def _every_setting() -> list[Any]:
+    """Return each setting that the editor has for each type, except the name."""
+    return [
+        pytest.param(kind, item["id"], item["names"][0], id=f"{kind}-{item['names'][0]}")
+        for kind in CLASSES
+        for item in TABLE["kinds"][kind]["settings"]
+        if item["names"][0] != "NAME"
+    ]
+
+
+@pytest.mark.parametrize(("kind", "key", "editor"), _every_setting())
+def test_every_setting_of_the_editor_is_drawn_marked_or_proven(kind: str, key: int, editor: str):
+    path = next((prop.path for prop in SCHEMA[kind] if prop.id == key), "")
+    state = "on" if path.startswith("on.") else "off"
+    root = draw(_twice(kind, key, path), state=state)
+    no_look = editor in NO_LOOK or (kind, editor) == ("NumericEntry", "OBJECTSTYLE")
+    # TRANSPARENT is drawn. DISPLAYFRAME has no mark here, because the object has a frame type.
+    quiet = no_look or editor in ("TRANSPARENT", "DISPLAYFRAME")
+    assert len(outlines(root)) == (0 if quiet else 1)
+
+
+@pytest.mark.parametrize(
+    "obj",
+    [
+        NumericEntry("X", RECT, justify=Justify.LEADING_ZEROS),
+        PushButton("X", RECT, object_style=ObjectStyle.STYLE_1),
+        IndicatorLight("X", RECT, object_style=ObjectStyle.STYLE_2),
+        NumericEntry("X", RECT, use_decimal_point_tag=True),
+        StaticText("X", RECT, advanced=True),
+        StaticText("X", RECT, visibility=Visibility(enabled=True)),
+        lamp(off=Caption(back_effect=16)),
+        lamp(off=Caption(text_blink=True)),
+        NumericEntry("X", RECT, value=ValueStyle(back_blink=True)),
+        NumericEntry("X", RECT, extra=(Property(0x267D, 0),)),
+        PushButton("X", RECT, extra=(Property(0x13ED, True),)),
+        StaticText("X", RECT, extra=(Property(0x17E3, True),)),
+    ],
+)
+def test_setting_that_may_change_the_look_is_marked(obj: Any):
+    root = draw(obj)
     assert len(outlines(root)) == 1
-    assert f"{name} (not read)" in title(groups(root)[0])
+    assert "Not shown: " in title(groups(root)[0])
 
 
-@pytest.mark.parametrize(("kind", "key", "name"), _entries(_Shows.NO_LOOK))
-def test_setting_that_does_not_change_the_look_is_not_marked(kind: str, key: int, name: str):
-    assert not outlines(draw(_twice(kind, key, name)))
+def test_solid_fill_effect_is_not_marked():
+    assert not outlines(draw(lamp(off=Caption(back_effect=0))))
+
+
+def test_displayframe_is_marked_only_without_a_frame_type():
+    extra = (Property(0x11F9, True),)
+    assert not outlines(
+        draw(StaticText("T", RECT, content=Caption(text="x"), frame=0, extra=extra))
+    )
+    root = draw(StaticText("T", RECT, content=Caption(text="x"), extra=extra))
+    assert title(groups(root)[0]) == "StaticText T. Not shown: DISPLAYFRAME."
+
+
+@pytest.mark.parametrize("frame", [16, 25])
+def test_frame_of_a_static_text_without_a_back_color_is_marked(frame: int):
+    root = draw(StaticText("T", RECT, frame=frame, content=Caption(text="x")))
+    assert title(groups(root)[0]) == f"StaticText T. Not shown: frame type {frame}."
+    assert len(outlines(root)) == 1
+    assert not outlines(draw(StaticText("T", RECT, frame=frame, content=Caption(back_color=1))))
 
 
 def test_unknown_property_is_marked():
@@ -422,10 +459,16 @@ def test_settings_of_a_label_that_is_not_shown_are_not_marked():
     assert not outlines(draw(lamp(label=Label(back_effect=16, text=("a",) * 8 + ("b",)))))
 
 
-def test_text_that_differs_between_languages_is_marked():
+def test_language_with_a_text_of_its_own_is_noted_without_a_mark():
     root = draw(lamp(off=Caption(text=("a",) * 8 + ("b",))))
-    assert title(groups(root)[0]).endswith("Not shown: off.text differs between languages.")
-    assert outlines(root)
+    assert title(groups(root)[0]).endswith("Lamp. The other languages differ from the first.")
+    assert not outlines(root)
+
+
+@pytest.mark.parametrize("rest", ["STATIC TEXT", "On", "PUSH BUTTON", ""])
+def test_placeholder_of_the_editor_in_another_language_is_not_noted(rest: str):
+    root = draw(lamp(off=Caption(text=("a",) + (rest,) * 8)))
+    assert title(groups(root)[0]) == "IndicatorLight Lamp"
 
 
 def test_visibility_is_marked():
@@ -479,6 +522,17 @@ def test_object_outside_the_panel_is_marked_at_the_nearest_edge(rect: Rect, corn
     for item in root.findall(f"{NS}text"):
         assert 0 <= float(item.get("x", "0")) <= 800 - 30
         assert 11 <= float(item.get("y", "0")) <= 477
+
+
+def test_names_of_marks_past_the_same_corner_do_not_cover_each_other():
+    far = [
+        PushButton(name, Rect(900, 600, 50, 50), off=Caption(text="W" * 40))
+        for name in ("A", "B", "C")
+    ]
+    root = draw(*far)
+    ys = sorted(float(item.get("y", "0")) for item in root.findall(f"{NS}text"))
+    assert [b - a for a, b in pairwise(ys)] == [12, 12]
+    assert not marks(root)
 
 
 def test_name_on_an_outline_at_the_right_edge_stays_in_the_panel():
@@ -551,6 +605,22 @@ def test_screen_of_build_has_no_mark(theme: themes.Theme, state: str):
         assert "Not shown" not in svg
 
 
+def test_tiny_objects_have_no_negative_size():
+    rect = Rect(0, 0, 1, 1)
+    label = Label(shown=True, text="label")
+    objects: list[ScreenObject] = []
+    for frame in (0, 16, 25, 3):
+        objects += [
+            IndicatorLight("X", rect, frame=frame, label=label),
+            PushButton("X", rect, frame=frame),
+            NumericEntry("X", rect, frame=frame),
+            StaticText("X", rect, frame=frame),
+        ]
+    for item in draw(*objects).iter(f"{NS}rect"):
+        assert float(item.get("width", "0")) >= 0
+        assert float(item.get("height", "0")) >= 0
+
+
 def test_xml_holds_every_code_point():
     text = _clean("".join(map(chr, range(sys.maxunicode + 1))))
     root = ET.fromstring(f'<a b="{text}">{text}</a>'.encode())
@@ -581,7 +651,7 @@ def test_text_cannot_become_markup():
         NS + tag for tag in ("svg", "g", "title", "rect", "polygon", "text")
     }
     assert texts(root) == [text, '<a>&1234"/>']
-    assert title(groups(root)[0]).startswith(f"IndicatorLight {text[:40]}")
+    assert title(groups(root)[0]) == f"IndicatorLight {text[:40]}"
 
 
 @pytest.mark.parametrize("theme", THEMES)

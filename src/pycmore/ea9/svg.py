@@ -9,7 +9,6 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
-from enum import Enum
 
 from ._fonts import Font
 from ._layout import PanelSize
@@ -35,76 +34,111 @@ __all__ = ["to_svg"]
 _Object = PushButton | IndicatorLight | NumericEntry | StaticText
 
 
-class _Shows(Enum):
-    """What the preview does with a setting."""
-
-    DRAWN = 1
-    NOT_DRAWN = 2  # The setting changes the look. The preview marks an object that uses it.
-    NO_LOOK = 3  # The setting does not change the look.
-
+# An object gets a mark for each setting that it has, unless the preview draws the setting or the
+# setting is proven not to change the look. So a setting that is in neither list is marked, also
+# one that pycmore does not know. A page number below is a page of the help of C-more EA9 V6.
 
 # The groups of fields that hold a text, its colors and its font.
 _STYLES = ("on", "off", "content", "value", "label")
-_DRAWN_FIELDS = {"name", "frame", "label.shown", "label.position"}
-_DRAWN_FIELDS |= {"total_digits", "fractional_digits", "comma_separator", "prefix", "suffix"}
-_DRAWN_FIELDS |= {
+_DRAWN = {"name", "frame", "label.shown", "label.position"}
+_DRAWN |= {"total_digits", "fractional_digits", "comma_separator", "prefix", "suffix"}
+_DRAWN |= {
     f"{group}.{name}"
     for group in _STYLES
     for name in ("text", "text_color", "back_color", "font", "alignment")
 }
-_NOT_DRAWN_FIELDS = {"object_style", "use_decimal_point_tag", "visibility.enabled"}
-_NOT_DRAWN_FIELDS |= {
-    f"{group}.{name}" for group in _STYLES for name in ("back_effect", "text_blink", "back_blink")
+# The preview fills with one color. That is the fill effect 0, which the editor calls Solid.
+_SOLID = {f"{group}.back_effect" for group in _STYLES}
+
+# The fields that are proven not to change the look.
+_NO_LOOK = {
+    # These are not drawing settings by definition: the description, the tags that the object
+    # reads and writes, what a press does and how long it takes, the sound and the password.
+    "description",
+    "tag",
+    "display_tag",
+    "use_display_tag",
+    "decimal_point_tag",
+    "action",
+    "press_delay",
+    "press_delay_time",
+    "release_delay",
+    "release_delay_time",
+    "sound",
+    "password",
+    # The lock stops the user of the editor from moving the object.
+    "locked",
+    # The limits of what the operator can enter.
+    "range.enabled",
+    "range.minimum",
+    "range.maximum",
+    # Page 278: scaling changes the number, not how it is drawn. The preview shows digits.
+    "scaling.enabled",
+    "scaling.plc1",
+    "scaling.plc2",
+    "scaling.display1",
+    "scaling.display2",
+    # Page 278: the keypad opens when the operator presses the entry. Focus lets an input device
+    # enter data. Notification tells the PLC about an entry.
+    "keypad",
+    "focus.enabled",
+    "focus.tag",
+    "focus.condition",
+    "focus.value",
+    "notification.enabled",
+    "notification.tag",
+    "notification.handshake_tag",
+    "notification.timeout",
+    # These are the parts of the condition of `visibility.enabled`, which has its own mark.
+    "visibility.tag",
+    "visibility.condition",
+    "visibility.value",
 }
+# Page 278: the style of a numeric entry chooses a popup keypad or an external input device.
+_NO_LOOK_OF_TYPE = {"NumericEntry": {"object_style"}}
 
 _TRANSPARENT = 0x16A9
-_ALL = ("PushButton", "IndicatorLight", "NumericEntry", "StaticText")
-_TEXT_ONLY = ("StaticText",)
-_NUMBER_ONLY = ("NumericEntry",)
-_PRESSED = ("PushButton", "NumericEntry")
+_DISPLAYFRAME = 0x11F9
+# The editor's names of the settings that have no field in a dataclass.
+_NAMES = {
+    _TRANSPARENT: "TRANSPARENT",
+    _DISPLAYFRAME: "DISPLAYFRAME",
+    0x11FF: "HIDE",
+    0x13B9: "ONDELAY",
+    0x13BB: "OFFDELAY",
+    0x13ED: "INTERLOCK",
+    0x141C: "PASSWORDMASTER",
+    0x1742: "AUTO_DECIMAL",
+    0x17E3: "SCROLL",
+    0x17E4: "HORIZONTAL",
+    0x23BA: "ONDELAYTIME",
+    0x23BC: "OFFDELAYTIME",
+    0x23BD: "SOUNDLIBRARY",
+    0x23EF: "INTERLOCKCONDITION",
+    0x241D: "PASSWORDGROUP",
+    0x267D: "DATATYPE",
+    0x2787: "KEYPADPOSITION",
+    0x307B: "INTERLOCKTAGID",
+    0x307C: "SOUNDTAGID",
+    0x3786: "TABINDEX",
+    0x37E5: "UPDATEINTERVAL",
+    0x37E6: "UPDATETIME",
+    0x53F0: "INTERLOCKVALUE",
+    0x63BE: "SOUNDNAME",
+}
+# The settings without a field that are delays, sounds or passwords.
+_NO_LOOK_IDS = {0x13B9, 0x23BA, 0x13BB, 0x23BC, 0x23BD, 0x307C, 0x63BE, 0x141C, 0x241D}
 
-# The settings that have no field in a dataclass: the ID, the editor's name and the types.
-_NO_FIELD: tuple[tuple[int, str, _Shows, tuple[str, ...]], ...] = (
-    (_TRANSPARENT, "TRANSPARENT", _Shows.DRAWN, _TEXT_ONLY),
-    (0x11FF, "HIDE", _Shows.NOT_DRAWN, _ALL),
-    (0x11F9, "DISPLAYFRAME", _Shows.NOT_DRAWN, _ALL),
-    (0x17E3, "SCROLL", _Shows.NOT_DRAWN, _TEXT_ONLY),
-    (0x17E4, "HORIZONTAL", _Shows.NOT_DRAWN, _TEXT_ONLY),
-    (0x1742, "AUTO_DECIMAL", _Shows.NOT_DRAWN, _NUMBER_ONLY),
-    (0x37E5, "UPDATEINTERVAL", _Shows.NO_LOOK, _TEXT_ONLY),
-    (0x37E6, "UPDATETIME", _Shows.NO_LOOK, _TEXT_ONLY),
-    (0x267D, "DATATYPE", _Shows.NO_LOOK, _NUMBER_ONLY),
-    (0x3786, "TABINDEX", _Shows.NO_LOOK, _NUMBER_ONLY),
-    (0x2787, "KEYPADPOSITION", _Shows.NO_LOOK, _NUMBER_ONLY),
-    (0x307C, "SOUNDTAGID", _Shows.NO_LOOK, _NUMBER_ONLY),
-    (0x13B9, "ONDELAY", _Shows.NO_LOOK, _NUMBER_ONLY),
-    (0x23BA, "ONDELAYTIME", _Shows.NO_LOOK, _NUMBER_ONLY),
-    (0x13BB, "OFFDELAY", _Shows.NO_LOOK, _NUMBER_ONLY),
-    (0x23BC, "OFFDELAYTIME", _Shows.NO_LOOK, _NUMBER_ONLY),
-    (0x23BD, "SOUNDLIBRARY", _Shows.NO_LOOK, _NUMBER_ONLY),
-    (0x63BE, "SOUNDNAME", _Shows.NO_LOOK, ("PushButton",)),
-    (0x307B, "INTERLOCKTAGID", _Shows.NO_LOOK, _PRESSED),
-    (0x13ED, "INTERLOCK", _Shows.NO_LOOK, _PRESSED),
-    (0x23EF, "INTERLOCKCONDITION", _Shows.NO_LOOK, _PRESSED),
-    (0x53F0, "INTERLOCKVALUE", _Shows.NO_LOOK, _PRESSED),
-    (0x141C, "PASSWORDMASTER", _Shows.NO_LOOK, _PRESSED),
-    (0x241D, "PASSWORDGROUP", _Shows.NO_LOOK, _PRESSED),
-)
-
-
-def _shows(path: str) -> _Shows:
-    if path in _DRAWN_FIELDS:
-        return _Shows.DRAWN
-    return _Shows.NOT_DRAWN if path in _NOT_DRAWN_FIELDS else _Shows.NO_LOOK
-
-
-# For each type, the name of each setting by its ID and what the preview does with it.
-_SETTINGS: dict[str, dict[int, tuple[str, _Shows]]] = {
-    kind: {
-        **{key: (name, shows) for key, name, shows, kinds in _NO_FIELD if kind in kinds},
-        **{prop.id: (prop.path, _shows(prop.path)) for prop in SCHEMA[kind]},
-    }
-    for kind in _ALL
+# The texts that the editor puts in the languages that the user did not write.
+_PLACEHOLDERS = {
+    "",
+    "STATIC TEXT",
+    "On",
+    "Off",
+    "PUSH BUTTON",
+    "PUSHBUTTON",
+    "INDICATOR LIGHT",
+    "NUMERIC ENTRY",
 }
 
 _FRAME_NONE, _FRAME_SIMPLE, _FRAME_3D = 0, 16, 25
@@ -115,7 +149,7 @@ _BACK = 13  # light gray, for a button, a lamp and a label
 _VALUE_BACK = 15  # white, for a numeric entry
 _FONT = Font("Arial", 12)
 
-_LINE = 1.15  # The height of a line of text, as a part of its font size in pixels.
+_LINE = 1.15  # A line of text is this many times as high as its font size in pixels.
 _PAD = 3  # The pixels between a text and the side of its box that it is aligned with.
 _STRIP = 16  # The smallest height of a label strip.
 _MARK = "#ff00ff"  # The color of the marks for what the preview does not draw.
@@ -346,7 +380,10 @@ def _text(
             f"font-family=\"'{_clean(family)}', Arial, Helvetica, sans-serif\" "
             f'font-size="{content.size}"{style} fill="{_color(color)}"{length}>{_clean(line)}</text>'
         )
-    if widest and (widest + 2 * _PAD > box.width or height > box.height):
+    # A centered text fills its box. A text at a side starts `_PAD` pixels inside it.
+    too_wide = widest > box.width - (0 if column == 1 else _PAD)
+    too_tall = height > box.height - (0 if row == 1 else _PAD)
+    if widest and (too_wide or too_tall):
         marks.append(
             f'<rect x="{_n(x - widest * column / 2)}" y="{_n(top)}" width="{_n(widest)}" '
             f'height="{height}" fill="none" stroke="#ff0000" stroke-dasharray="3 2"/>'
@@ -354,7 +391,7 @@ def _text(
 
 
 def _digits(entry: NumericEntry) -> str:
-    """Return the number that the editor shows for *entry*, such as 12.34 for 4 and 2 digits."""
+    """Return the digits that the preview shows, such as 12.34 for 4 digits with 2 of them."""
     part = entry.fractional_digits or 0
     total = max(4, part) if entry.total_digits is None else entry.total_digits
     digits = "".join(str((index + 1) % 10) for index in range(total))
@@ -384,42 +421,76 @@ def _transparent(obj: _Object) -> bool:
     )
 
 
-def _differences(obj: _Object, state: str) -> list[str]:
-    """Return the settings of *obj* that the picture of *state* does not show."""
-    kind = type(obj).__name__
-    # The groups of fields that this picture does not use.
+def _unused_groups(obj: _Object, state: str) -> set[str]:
+    """Return the groups of fields that the picture of *state* does not use."""
     unused = set()
     if isinstance(obj, PushButton | IndicatorLight):
         unused.add("on" if state == "off" else "off")
     if not isinstance(obj, StaticText) and not obj.label.shown:
         unused.add("label")
+    return unused
 
-    def used(path: str) -> bool:
-        return path == "label.shown" or path.partition(".")[0] not in unused
+
+def _used(path: str, unused: set[str]) -> bool:
+    return path == "label.shown" or path.partition(".")[0] not in unused
+
+
+def _differences(obj: _Object, state: str) -> list[str]:
+    """Return the settings of *obj* that the picture of *state* may not show."""
+    kind = type(obj).__name__
+    unused = _unused_groups(obj, state)
+    no_look = _NO_LOOK | _NO_LOOK_OF_TYPE.get(kind, set())
+    paths = {prop.id: prop.path for prop in SCHEMA[kind]}
+    frame = _frame_of(obj)
 
     found = []
     for prop in SCHEMA[kind]:
         value = _get(obj, prop.path)
-        if not used(prop.path):
+        # A field that is None, or a flag that is False, is not a setting of the object.
+        if value is None or value is False or not _used(prop.path, unused):
             continue
-        if _shows(prop.path) is _Shows.NOT_DRAWN and value:
-            found.append(prop.path)
-        elif prop.path.endswith(".text") and isinstance(value, tuple):
-            found.append(f"{prop.path} differs between languages")
+        if prop.path in _DRAWN or prop.path in no_look or (prop.path in _SOLID and value == 0):
+            continue
+        found.append(prop.path)
     for item in obj.extra:
-        name, shows = _SETTINGS[kind].get(item.id, (f"property {item.id:#06x}", None))
-        if not used(name):
+        name = paths.get(item.id) or _NAMES.get(item.id, f"property {item.id:#06x}")
+        if not _used(name, unused):
             continue
-        if shows is None or (shows is _Shows.NOT_DRAWN and item.value):
-            found.append(name)
-        elif shows is _Shows.DRAWN and item.id != _TRANSPARENT:
+        if name in _DRAWN or name in _SOLID:
+            # The field could hold the value if pycmore had read it.
             found.append(f"{name} (not read)")
-    frame = _frame_of(obj)
-    drawn = (None, _FRAME_NONE, _FRAME_SIMPLE, _FRAME_3D)
-    # A text with no background gets a thin border in place of its frame.
-    if frame not in drawn or (_transparent(obj) and frame not in (None, _FRAME_NONE)):
+        elif name in no_look or item.id in _NO_LOOK_IDS:
+            continue
+        elif item.id == _TRANSPARENT and kind == "StaticText":
+            continue
+        # The frame type says which frame to draw. DISPLAYFRAME matters only without one.
+        elif item.id == _DISPLAYFRAME and frame is not None:
+            continue
+        else:
+            found.append(name)
+
+    if frame not in (None, _FRAME_NONE, _FRAME_SIMPLE, _FRAME_3D):
         found.append(f"frame type {frame}")
+    elif isinstance(obj, StaticText) and frame in (_FRAME_SIMPLE, _FRAME_3D):
+        # Without a back color, the preview draws a thin border in place of the frame.
+        if obj.content.back_color is None or _transparent(obj):
+            found.append(f"frame type {frame}")
     return list(dict.fromkeys(found))
+
+
+def _languages_differ(obj: _Object, state: str) -> bool:
+    """Return True if a text of the picture has another text in another language.
+
+    A text that the editor put there, such as ``STATIC TEXT``, does not count.
+    """
+    unused = _unused_groups(obj, state)
+    for prop in SCHEMA[type(obj).__name__]:
+        if not prop.path.endswith(".text") or not _used(prop.path, unused):
+            continue
+        value = _get(obj, prop.path)
+        if isinstance(value, tuple) and not set(value[1:]) <= _PLACEHOLDERS | {value[0]}:
+            return True
+    return False
 
 
 def _nothing_to_show(obj: _Object) -> bool:
@@ -437,13 +508,22 @@ def _outline(box: _Box) -> str:
     return _stroke(box, _MARK, ' stroke-dasharray="4 2"')
 
 
-def _name_mark(what: str, box: _Box, size: PanelSize) -> str:
-    """Return *what* as a text at the top left of *box*, moved inside the panel."""
-    width, _ = _Lines((what,), _NAME_FONT).width(what)
+def _name_mark(what: str, box: _Box, size: PanelSize, taken: list[_Box]) -> str:
+    """Return *what* as a text at the top left of *box*, moved inside the panel.
+
+    The text also moves up or down until it does not cover a text of *taken*. Add it to *taken*.
+    """
+    width = int(_Lines((what,), _NAME_FONT).width(what)[0]) + 1
     x = max(0, min(box.x + _PAD, size.width - width - _PAD))
     y = max(11, min(box.y + 12, size.height - _PAD))
+    step = 12 if y < size.height / 2 else -12
+    while 11 <= y + step <= size.height - _PAD and any(
+        x < other.right and other.x < x + width and abs(y - other.y) < 12 for other in taken
+    ):
+        y += step
+    taken.append(_Box(x, y, width, 12))
     return (
-        f'<text x="{_n(x)}" y="{y}" font-family="Arial, Helvetica, sans-serif" '
+        f'<text x="{x}" y="{y}" font-family="Arial, Helvetica, sans-serif" '
         f'font-size="11" fill="{_MARK}" stroke="#ffffff" stroke-width="3" '
         f'paint-order="stroke">{_clean(what)}</text>'
     )
@@ -453,12 +533,12 @@ def _outside(box: _Box, size: PanelSize) -> bool:
     return box.x >= size.width or box.y >= size.height or box.right <= 0 or box.bottom <= 0
 
 
-def _edge_mark(what: str, box: _Box, size: PanelSize) -> list[str]:
+def _edge_mark(what: str, box: _Box, size: PanelSize, taken: list[_Box]) -> list[str]:
     """Return a mark at the edge of the panel that is nearest to *box*, with *what*."""
     x = max(0, min(box.x, size.width - 8))
     y = max(0, min(box.y, size.height - 8))
     mark = _Box(x, y, 8, 8)
-    return [_outline(mark), _name_mark(what, mark, size)]
+    return [_outline(mark), _name_mark(what, mark, size, taken)]
 
 
 def _raw(record: ObjectRecord) -> tuple[_Box, str]:
@@ -529,17 +609,13 @@ def _control(out: list[str], marks: list[str], obj: _Object, state: str) -> None
             out += _bevel(box, label_back, _RAISED_TOP, _RAISED_SIDE, _RAISED_SIDE)
         else:
             out.append(_rect(box, _color(label_back)))
-        line_x, line_width = face.x + 1, max(0, face.width - 2)
-        if frame == _FRAME_3D:
-            line_x, line_width = face.x, face.width
         if frame in (_FRAME_SIMPLE, _FRAME_3D) and face.height:
             black = face.bottom + 1 if below else face.y - 2
             white = face.bottom if below else face.y - 1
-            out.append(_rect(_Box(line_x, black, line_width, 1), "#000000"))
-            if frame == _FRAME_SIMPLE:
-                out.append(_rect(_Box(face.x, white, face.width, 1), "#ffffff"))
-            else:
-                out.append(_rect(_Box(line_x, white, line_width, 1), "#ffffff"))
+            # In the Simple frame, the black line is one pixel short on each side.
+            line = face if frame == _FRAME_3D else face.inset(1, 0, 1, 0)
+            out.append(_rect(_Box(line.x, black, line.width, 1), "#000000"))
+            out.append(_rect(_Box(face.x, white, face.width, 1), "#ffffff"))
 
     if frame == _FRAME_SIMPLE and back is not None:
         out += _simple_face(face, back)
@@ -573,14 +649,21 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     panel draws pixel for pixel. *state* is ``off`` or ``on``, and it chooses the texts and the
     colors of the buttons and the lamps.
 
-    An object gets a magenta dashed outline on top of all objects if the picture does not show
-    one of its settings. The `<title>` of the object names the settings:
+    An object gets a magenta dashed outline on top of all objects if it has a setting that the
+    preview does not draw and that may change the look. The `<title>` of the object names the
+    settings. The preview draws the texts, the colors, the fonts, the alignment, the label, the
+    digits and the frame types 0 (no frame), 16 (Simple) and 25 (the 3D frame of `CLASSIC`).
+    These settings have no mark, because they do not change the look: the name, the tags, the
+    action, the delays, the sound, the password, the lock, the keypad, the range, scaling, focus,
+    notification, the parts of a visibility condition and the style of a numeric entry. Every
+    other setting that an object has is marked, also if its value is 0. Examples are:
 
-    - a fill effect, blinking or visibility
-    - a frame type other than 0 (no frame), 16 (Simple) and 25 (the 3D frame of `CLASSIC`)
-    - `ObjectStyle.STYLE_2`, or a decimal point that comes from a tag
-    - the other eight languages of a text. The picture shows the first.
-    - HIDE, DISPLAYFRAME, SCROLL, HORIZONTAL or AUTO_DECIMAL
+    - a fill effect other than Solid, blinking, visibility or interlock
+    - `justify`, DATATYPE, `advanced` or a decimal point that comes from a tag
+    - `object_style` of a button or a lamp
+    - a frame type that the preview does not draw, and the Simple or the 3D frame of a static
+      text without a back color
+    - DISPLAYFRAME on an object with no frame type
     - a value in `extra` that the field cannot hold, such as a font number that was not in
       the font map
 
@@ -594,15 +677,16 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
 
     These have no mark:
 
+    - The picture shows the first of the nine languages of a text. The `<title>` says so if
+      another language has a text of its own.
     - A color, a font or a frame that is None is a guess: black text, a light gray button,
       lamp and label, a white numeric entry, no background for a static text, Arial 12 and a
-      thin border. So is the white behind all objects. A screen of `pycmore.ea9.build` sets
-      these on each object.
-    - A numeric entry shows digits, such as 1234, and not the value of a tag. `justify` and
-      `use_display_tag` do not change them. A `total_digits` of None counts as 4, or as
-      `fractional_digits` if that is larger. A `total_digits` of 0 shows no digits. How the
-      editor writes more than four digits, the comma separator and a number with no digit
-      before the point is an assumption.
+      thin border. The white behind all objects is also a guess. A screen of
+      `pycmore.ea9.build` sets these on each object.
+    - A numeric entry shows digits, such as 1234, and not the value of a tag. A `total_digits`
+      of None counts as 4, or as `fractional_digits` if that is larger. A `total_digits` of 0
+      shows no digits. How the editor writes more than four digits, the comma separator and a
+      number with no digit before the point is an assumption.
 
     Raises:
         TypeError: *screen* is not a `Screen`, or *size* is not a `PanelSize`.
@@ -623,14 +707,15 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
         _rect(_Box(0, 0, size.width, size.height), "#ffffff"),
     ]
     marks: list[str] = []
+    taken: list[_Box] = []  # The names on the marks.
     for obj in screen.objects:
         if isinstance(obj, RawObject):
             box, what = _raw(obj.record)
             out.append(f"<g><title>{_clean(what)}</title></g>")
             if _outside(box, size):
-                marks += _edge_mark(what, box, size)
+                marks += _edge_mark(what, box, size, taken)
             else:
-                marks += [_outline(box), _name_mark(what, box, size)]
+                marks += [_outline(box), _name_mark(what, box, size, taken)]
             continue
         rect = obj.rect
         box = _Box(rect.x, rect.y, rect.width, rect.height)
@@ -640,13 +725,18 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
             notes.append(f"Not shown: {', '.join(differences)}.")
         if _nothing_to_show(obj):
             notes.append("Nothing to show.")
+        outlined = bool(notes)
+        if _languages_differ(obj, state):
+            notes.append("The other languages differ from the first.")
         title = f"{what}. {' '.join(notes)}" if notes else what
         out.append(f"<g><title>{_clean(title)}</title>")
-        _control(out, marks, obj, state)
+        outside = _outside(box, size)
+        # An object outside the panel has its edge mark, and no mark for its texts.
+        _control(out, [] if outside else marks, obj, state)
         out.append("</g>")
-        if _outside(box, size):
-            marks += _edge_mark(what, box, size)
-        elif notes:
+        if outside:
+            marks += _edge_mark(what, box, size, taken)
+        elif outlined:
             marks.append(_outline(box))
     out += marks
     out.append("</svg>")
