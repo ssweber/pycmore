@@ -12,6 +12,7 @@ import json
 import re
 import subprocess
 import sys
+import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -41,8 +42,8 @@ Dialogs = tuple[tuple[str, tuple[str, ...], dict[str, int]], ...]
 class FakeCmore(FakeDesktop):
     """A model of EA-PGM's windows from startup to Close Project.
 
-    It shows "Start a Project" at launch, unless *start_dialog* is False. The Open and Save As dialogs open, save and close as
-    EA-PGM's do. If *older* is set, the project goes through the four conversion prompts and
+    It shows "Start a Project" at launch, unless *start_dialog* is False. The Open and Save As
+    dialogs open, save and close as EA-PGM's do. If *older* is set, the project goes through the four conversion prompts and
     is modified afterwards, so Close Project asks whether to save it. *hooks* maps an event
     name ("opened", "older", "closed") to a function that runs at that event.
 
@@ -264,7 +265,10 @@ class FakeCmore(FakeDesktop):
         return True
 
     def alive(self, pid: int) -> bool:
-        return not self.dead and self.shutdowns == 0
+        return not self.dead and super().alive(pid)
+
+    def all_ended(self) -> bool:
+        return self.dead or super().all_ended()
 
     def windows(self, pid: int) -> list[cd.Window]:
         self.windows_calls += 1
@@ -395,6 +399,31 @@ def test_open_cancels_start_a_project_before_open_project(tmp_path: Path) -> Non
     assert fake.events.index("Start a Project : Version 9.03 : Cancel") < fake.events.index(
         "command Open Project"
     )
+
+
+def test_a_slow_look_at_the_windows_is_no_steady_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [100.0]
+    seen: list[float] = []
+
+    class Slow(FakeCmore):
+        def windows(self, pid: int) -> list[cd.Window]:
+            if not seen:
+                clock[0] += 4.9
+            seen.append(clock[0])
+            return super().windows(pid)
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(
+        _session, "time", types.SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep)
+    )
+    fake = Slow(start_dialog=False)
+    pid = fake.launch(Path("EA-PGM.exe"), tmp_path)
+    cr.Session(fake, pid, tmp_path, cr.Settings(no_dialog=5.0)).start()
+    assert seen[-1] - seen[0] >= 5.0
 
 
 def test_the_fake_refuses_open_project_while_start_a_project_is_up(

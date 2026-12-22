@@ -219,8 +219,8 @@ class Session(Generic[DesktopT, SettingsT]):
         text = " | ".join(self._texts(window.hwnd)())[:300]
         return self._fail(
             UnexpectedWindowError,
-            f"EA-PGM showed a window that pycmore does not know during '{step}': {window.cls!r} "
-            f"titled {window.title!r}, with the text {text!r}. The run stopped.",
+            f"C-more showed a window that pycmore does not know: {window.title!r}. "
+            f"Its text is: {text!r}.",
             f"{step}_unexpected",
         )
 
@@ -313,8 +313,9 @@ class Session(Generic[DesktopT, SettingsT]):
         unknown_since: dict[int, float] = {}
         done_since: float | None = None
         while True:
-            now = time.monotonic()
             windows = self._windows()
+            # The clock is read after the windows. A slow call must not count as steady time.
+            now = time.monotonic()
             mains = [w for w in windows if is_main(w, self.editor)]
             if mains:
                 self.main = mains[0]

@@ -52,7 +52,7 @@ import sys
 import time
 from abc import abstractmethod
 from collections.abc import Callable, Generator
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from ctypes import wintypes
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -604,8 +604,9 @@ def cmore_session(
         lock: AbstractContextManager[object] = nullcontext()
     else:
         lock = CmoreLock(lock_path if lock_path is not None else default_lock_path(), owner)
-    with lock, _hidden.hidden_session(factory, exe=exe, editor=editor) as session:
-        yield session
+    session = _hidden.hidden_session(factory, exe=exe, editor=editor)
+    with lock, closing(session), session as started:
+        yield started
 
 
 def wait_window(

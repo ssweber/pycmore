@@ -334,7 +334,11 @@ def add_dialog(fake: FakeConverter, count: int, *dialog: Any) -> None:
             "cmore_error",
             "C-more reported: Error GUI-125 : This file is damaged.",
         ),
-        (("License", ("Expired",), {"OK": 1}), "unknown_window", "titled 'License'"),
+        (
+            ("License", ("Expired",), {"OK": 1}),
+            "unknown_window",
+            "does not know: 'License'. Its text is: 'Expired",
+        ),
     ],
 )
 @pytest.mark.parametrize("count", [0, 1, 2])
