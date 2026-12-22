@@ -130,10 +130,12 @@ def write_ea9(
     - The keypad of a `NumericEntry` is one of the editor's keypads for numbers: 11001 to 11004
       or 11401 to 11404.
 
+    pycmore also refuses a `NumericEntry` on a Floating_PT_32 tag if its keypad is not 11004,
+    11404 or the default. C-more 9.03 converted a file with keypad 11403 on such a tag.
+
     pycmore refuses these too. Nobody has tested whether the editors accept such a file:
 
     - The tag of a `NumericDisplay` is Discrete or an Ascii_String.
-    - The keypad of a `NumericEntry` on a Floating_PT_32 tag is not 11004, 11404 or the default.
     - The `screen` of a `ChangeScreen` is not the number of one of *screens*.
 
     If this function raises, it writes no file, and a file that is already at *path* stays as
