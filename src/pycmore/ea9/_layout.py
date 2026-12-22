@@ -27,30 +27,37 @@ count as growing, at any depth:
 - an object or a row or column with ``grow=1`` or more
 - an object with no standard size in that direction, such as a text for the width
 - a grid that has no size in that direction
-- a spacer with no size, along its own row or column, unless it has ``grow=0``
+- a spacer with no size, along its own row or column
 - a row or column that holds items with ``at=``, and no other item that asks for space in that
   direction
 
 An item with ``at=`` does not count towards the size of its row or column.
 
-Some items ask for no space in a direction. They are a spacer across its row or column, a
-spacer with ``grow=0`` and no size, and a row or column with no size and no ``grow`` in which
-no item asks for space in that direction, such as an empty one. Along the direction of its
-screen, row or column, such an item is left out with its gap. So an empty row takes no space
-on a screen. Across that direction it adds nothing. So an empty ``column(width=200)`` keeps
-its width in a row, and does not change the height of the row.
+These items ask for no space in a direction:
+
+- a spacer, across its row or column
+- a row or column with no size and no ``grow``, if none of its items asks for space in that
+  direction
+
+If an item asks for no space along its screen, row or column, it is left out, and so is its gap.
+An empty row on a screen therefore takes no space. If an item asks for no space in the other
+direction, it does not change the size of its container there. An empty ``column(width=200)`` in
+a row keeps its width, and does not change the height of the row.
 
 **grow.** In a row or a column, ``grow`` divides the pixels that are left along the row or
 column. ``grow=2`` gets twice as many pixels as ``grow=1``. A growing object also fills the
 space across the row or column, unless you give it a size in that direction. So
 ``button(grow=1)`` in a row is as high as the row, and ``button(grow=1, height=80)`` in a row
 is 80 pixels high. You cannot set both ``grow`` and the size along the row or column. In a
-grid, a growing object fills its cell. An object that does not grow sits at the left and top
-of its space. ``horizontal=`` and ``vertical=`` move it across a row or column, or inside a
-grid cell.
+grid, a growing object fills its cell.
 
 Some kinds have no standard size in one direction. A text has no standard width, for
 example. Such an object fills that direction also with ``grow=0``.
+
+**Alignment.** An item that does not fill the height of its row or grid cell is halfway between
+top and bottom, and an item that does not fill the width of its column or grid cell is at the
+left. A text is therefore level with the middle of a taller button next to it. ``vertical=`` and
+``horizontal=`` change the position.
 
 **at.** ``at=(x, y, width, height)`` places an object or a container at an exact position,
 counted from the corner of the container that it is in. The object takes no space in that
@@ -108,6 +115,7 @@ _VERTICAL = ("top", "center", "bottom")
 _SIDES = ("width", "height")
 _AXES = ("x", "y")
 _ALIGN = ("horizontal", "vertical")
+_ALIGN_DEFAULT = ("left", "center")
 # A size that everything fits in, for the checks of an item that has no usable position.
 _ROOMY = 1_000_000
 
@@ -516,6 +524,11 @@ class _Solver:
                 )
             if main is None:
                 return
+            if grow == 0 and not sized[main]:
+                self.report(
+                    f"{name} has grow=0 and no {_SIDES[main]}, so it takes no space. Remove the "
+                    f"spacer, or give it a {_SIDES[main]}."
+                )
         elif grow and grow > 1 and main is None and not all(sized):
             self.report(
                 f"{name} has grow={grow}. In a grid, {grow} has the same effect as 1. Use grow=1."
@@ -653,7 +666,7 @@ class _Solver:
                 f"{room}. Remove {fixed - room} pixels.{hint}"
             )
             return start, fixed, False
-        align = getattr(node.options, _ALIGN[axis])
+        align = getattr(node.options, _ALIGN[axis]) or _ALIGN_DEFAULT[axis]
         if align == "center":
             start += (room - fixed) // 2
         elif align in ("right", "bottom"):
@@ -834,6 +847,8 @@ class _Open:
     screens: list[Any] = field(default_factory=list)
     #: What the function that called `panel` gave it.
     context: object = None
+    #: The number that the caller gave the screen. For a screen only.
+    number: object = None
     #: The calls in this block that no `with` statement has used.
     unopened: list[_Block] = field(default_factory=list)
     #: The blocks that a `with` statement opened in this one: the screens of a panel, or the
@@ -899,6 +914,11 @@ def context() -> object:
     """Return the *context* of the open panel, or None."""
     stack = _STACK.get()
     return stack[-1].context if stack else None
+
+
+def screen_number() -> object:
+    """Return the number of the open screen, or None if no screen is open."""
+    return next((block.number for block in _STACK.get() if block.kind == "screen"), None)
 
 
 def _innermost(call: str, source: str) -> _Open:
@@ -1079,6 +1099,7 @@ class _Screen(_Block):
                 panel.gap,
                 panel.padding,
                 context=panel.context,
+                number=self.number,
                 frame=body,
             )
         )
@@ -1292,7 +1313,8 @@ def row(
 
     On a screen or in a column, the row is as high as its highest object, unless something in it
     grows in height. In a row, it fills the height and is as wide as its items need, unless
-    something in it grows in width.
+    something in it grows in width. An object that does not fill the height is halfway between top
+    and bottom.
     """
     options = Options(width, height, grow, at, horizontal, vertical, on_top)
     return _Container("row", options, _source(1, "row"), gap, padding)
@@ -1339,7 +1361,8 @@ def grid(
     *columns* is a number of equal columns, or a list such as ``["120px", 1, 2]``. A string
     is a width in pixels, and numbers divide the pixels that are left. *rows* has the same
     forms. If *rows* is None, the grid has as many equal rows as its objects need. *gap* can be
-    two numbers, between columns and then between rows.
+    two numbers, between columns and then between rows. An object that does not fill its cell is
+    at the left, halfway between top and bottom.
     """
     options = Options(width, height, grow, at, horizontal, vertical, on_top)
     return _Container("grid", options, _source(1, "grid"), gap, padding, columns, rows)
@@ -1348,7 +1371,8 @@ def grid(
 def spacer(*, width: int | None = None, height: int | None = None, grow: int | None = None) -> None:
     """Add empty space to the open block.
 
-    A spacer with no size along its row or column fills like an object with ``grow=1``.
+    A spacer with no size along its row or column fills like an object with ``grow=1``. It cannot
+    have ``grow=0`` without a size there, because it would then take no space.
     """
     source = _source(1, "spacer")
     options = Options(width=width, height=height, grow=grow)

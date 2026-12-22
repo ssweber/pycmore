@@ -170,7 +170,7 @@ def test_an_object_has_its_standard_size_until_it_grows():
             button()
             button(width=100, height=90)
 
-    assert layout_of(build) == [(16, 16, 160, 80), (16, 112, 160, 80), (192, 112, 100, 90)]
+    assert layout_of(build) == [(16, 16, 160, 80), (16, 117, 160, 80), (192, 112, 100, 90)]
 
 
 def test_grow_divides_and_fills():
@@ -186,8 +186,8 @@ def test_grow_divides_and_fills():
     assert layout_of(build) == [
         (16, 16, 236, 100),
         (252, 16, 472, 100),
-        (724, 16, 60, 80),
-        (16, 132, 768, 70),
+        (724, 26, 60, 80),
+        (16, 157, 768, 70),
         (16, 268, 200, 196),
     ]
 
@@ -198,18 +198,46 @@ def test_alignment_moves_an_object_across_and_inside_a_cell():
         button(horizontal="right")
         with row(height=100):
             button(vertical="bottom")
-            button(vertical="center")
+            button(vertical="top")
         with grid(2):
             button(horizontal="right", vertical="bottom")
-            button()
+            button(vertical="top")
 
     assert layout_of(build) == [
         (320, 16, 160, 80),
         (624, 112, 160, 80),
         (16, 228, 160, 80),
-        (192, 218, 160, 80),
+        (192, 208, 160, 80),
         (232, 384, 160, 80),
         (408, 324, 160, 80),
+    ]
+
+
+def test_an_item_is_halfway_between_the_top_and_the_bottom_of_its_row_or_cell():
+    def items():
+        label("Pump", width=100, high=31)
+        with column():
+            lamp()
+        with column(height=40):
+            lamp(height=20)
+        button()
+
+    def build():
+        with row():
+            items()
+        with grid(4, rows=["100px"], height=100):
+            items()
+
+    # The row is 80 high. Of an odd number of pixels, one more is below the item.
+    assert layout_of(build) == [
+        (16, 40, 100, 31),
+        (132, 16, 160, 80),
+        (308, 36, 160, 20),
+        (484, 16, 160, 80),
+        (16, 146, 100, 31),
+        (212, 112, 160, 80),
+        (408, 142, 160, 20),
+        (604, 122, 160, 80),
     ]
 
 
@@ -225,7 +253,7 @@ def test_a_spacer_fills_or_has_a_size():
             button(grow=1)
 
     # The first row is as high as its button. The second grows with its last button.
-    assert layout_of(build) == [(624, 16, 160, 80), (16, 148, 160, 80), (248, 148, 536, 316)]
+    assert layout_of(build) == [(624, 16, 160, 80), (16, 266, 160, 80), (248, 148, 536, 316)]
 
 
 def test_padding_and_gap_of_the_panel_screen_and_container():
@@ -271,7 +299,7 @@ def test_at_counts_from_the_corner_of_the_container_and_takes_no_space():
     assert layout_of(build) == [
         (16, 16, 160, 80),
         (216, 122, 40, 30),
-        (16, 112, 160, 80),
+        (16, 122, 160, 80),
         (500, 300, 200, 100),
         (16, 228, 160, 80),
     ]
@@ -813,6 +841,28 @@ def test_a_spacer_option_with_no_effect(block, layout, key):
     assert f"has {key}={layout[key]}, which has no effect in a " in problem
 
 
+@pytest.mark.parametrize(("block", "side"), [(row, "width"), (column, "height")])
+def test_a_spacer_that_takes_no_space(block, side):
+    def build():
+        lamp()
+        with block():
+            spacer(grow=0)
+
+    (problem,) = problems_of(build)
+    assert problem.endswith(
+        f"has grow=0 and no {side}, so it takes no space. Remove the spacer, or give it a {side}."
+    )
+
+
+def test_a_spacer_with_a_size_may_have_grow_0():
+    def build():
+        with row():
+            spacer(width=40, grow=0)
+            lamp()
+
+    assert layout_of(build) == [(72, 16, 160, 80)]
+
+
 @pytest.mark.parametrize("size", [(0, 32), (32, -1), (1.5, 3)])
 def test_a_standard_size_that_is_not_allowed(size):
     def build():
@@ -884,7 +934,7 @@ def test_a_column_in_a_row_is_as_wide_as_its_widest_object():
                 lamp(width=200)
             lamp("next")
 
-    assert layout_of(build) == [(18, 18, 160, 80), (18, 114, 200, 80), (236, 16, 160, 80)]
+    assert layout_of(build) == [(18, 18, 160, 80), (18, 114, 200, 80), (236, 66, 160, 80)]
 
 
 @pytest.mark.parametrize(
@@ -1036,7 +1086,7 @@ def test_a_column_that_holds_a_spacer_makes_its_row_as_high():
                 spacer(height=200)
         lamp()
 
-    assert layout_of(build) == [(16, 16, 160, 80), (16, 232, 160, 80)]
+    assert layout_of(build) == [(16, 76, 160, 80), (16, 232, 160, 80)]
 
 
 def test_a_row_with_a_spacer_in_a_row_grows_as_one_item():
@@ -1513,9 +1563,7 @@ def _random_node(rng: random.Random, depth: int):
         return _random_box(rng, depth + 1, rng.choice(["row", "column", "grid"]))
     if chance > 0.92:
         size = rng.randrange(1, 40) if rng.random() < 0.3 else None
-        side = rng.choice(["width", "height"])
-        grow = 0 if size is None and rng.random() < 0.2 else None
-        values: dict = {side: size, "grow": grow}
+        values: dict = {rng.choice(["width", "height"]): size}
         return Spacer(Options(**values))
     width = None if rng.random() < 0.15 else rng.randrange(1, 120)
     return Leaf(
@@ -1599,7 +1647,7 @@ def _wanted(node, axis: int, direction: int) -> int | str | None:
     if given is not None:
         return given
     if isinstance(node, Spacer):
-        return _GROWS if axis == direction and node.options.grow != 0 else None
+        return _GROWS if axis == direction else None
     if node.options.grow:
         return _GROWS
     if isinstance(node, Leaf):
