@@ -402,6 +402,37 @@ def test_open_cancels_start_a_project_before_open_project(tmp_path: Path) -> Non
     )
 
 
+@pytest.mark.parametrize(("page", "status"), [({"Close"}, "ok"), (set(), "failed")])
+def test_open_closes_start_a_project_on_the_page_read_from_panel(
+    tmp_path: Path, page: set[str], status: str
+) -> None:
+    """If the dialog shows neither Cancel nor Close, the session stops and presses nothing."""
+
+    class ReadFromPanel(FakeCmore):
+        """The buttons of the other pages are in the dialog too, but hidden."""
+
+        def show_start_dialog(self) -> None:
+            self.set_main(MAIN, enabled=False)
+            closed = (2, lambda: self.set_main(MAIN))
+            buttons: dict[str, tuple[int, Callable[[], None] | None]] = {
+                "OK": (1, None),
+                "Cancel": closed,
+                "Close": closed,
+            }
+            hwnd = self.show("Start a Project : Version 9.03 ", buttons=buttons)
+            self.kids[hwnd] = [
+                dataclasses.replace(c, visible=c.text in page) for c in self.kids[hwnd]
+            ]
+
+    fake = ReadFromPanel()
+    result, _ = run(tmp_path, fake)
+    assert result["status"] == status, result["error"]
+    pressed = [e for e in fake.events if e.startswith("Start a Project")]
+    assert pressed == [f"Start a Project : Version 9.03 : {text}" for text in page]
+    if not page:
+        assert "shows no button 'Cancel' or 'Close' to press" in result["error"]
+
+
 @pytest.mark.parametrize("slow", [{0}, {1}, {2}, {0, 1, 5}, set(range(100))])
 def test_a_slow_look_at_the_windows_is_no_steady_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, slow: set[int]

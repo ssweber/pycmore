@@ -66,8 +66,9 @@ class Prompt:
 
     The dialog matches if its title starts with *title* (or equals it, if *exact*), its class
     is *cls* (any class if None), and, if *text* is set, one of its controls has a text that
-    starts with *text*. *button* is the text of the button to press. If *button* is None, the
-    dialog is a progress window, and pycmore waits for it to close.
+    starts with *text*. *button* is the text of the button to press. If the dialog does not show
+    that button, pycmore presses *other_button*. If *button* is None, the dialog is a progress
+    window, and pycmore waits for it to close.
     """
 
     name: str
@@ -76,6 +77,7 @@ class Prompt:
     cls: str | None = "#32770"
     exact: bool = False
     text: str | None = None
+    other_button: str | None = None
 
     def matches(self, window: Window, texts: Callable[[], list[str]]) -> bool:
         if self.cls is not None and window.cls != self.cls:
@@ -88,8 +90,9 @@ class Prompt:
 
 
 # Its title is "Start a Project : Version 9.03 ". If you open a project while it is up, the
-# Property List stays empty for the whole session, so pycmore cancels it first.
-START_A_PROJECT = Prompt("Start a Project", "Start a Project", "Cancel")
+# Property List stays empty for the whole session, so pycmore cancels it first. C-more shows the page
+# that the user chose last. The page "Read From Panel" has the button "Close" instead of "Cancel".
+START_A_PROJECT = Prompt("Start a Project", "Start a Project", "Cancel", other_button="Close")
 # A WebView2 window. Live runs in December 2026 did not show it. The spike closed it with its
 # "Close" button.
 WHATS_NEW = Prompt("What's New", "What's New", "Close", cls=None)
@@ -408,11 +411,14 @@ class Session(Generic[DesktopT, SettingsT]):
         """Press *prompt*'s button in *window*."""
         assert prompt.button is not None
         self._maybe_dump(f"{step}_{prompt.name.replace(' ', '_')}")
-        button = self._button(window, prompt.button)
+        names = [name for name in (prompt.button, prompt.other_button) if name is not None]
+        buttons = (self._button(window, name) for name in names)
+        button = next((found for found in buttons if found is not None), None)
         if button is None:
             raise self._fail(
                 UnexpectedWindowError,
-                f"{window.title!r} has no button {prompt.button!r} to press. The run stopped.",
+                f"{window.title!r} shows no button {' or '.join(map(repr, names))} to press. "
+                "The run stopped.",
                 f"{step}_no_button",
             )
         self.press(step, window, button, prompt.name)
