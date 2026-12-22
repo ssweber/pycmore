@@ -1,4 +1,4 @@
-"""Skip the tests that need an installed C-more editor unless the user asks for them."""
+"""Skip the tests marked ``cmore`` or ``ea9`` unless the user asks for them."""
 
 import os
 from pathlib import Path

@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 
 from pycmore.ea9._container import format_container, parse_container
+from pycmore.ea9._convert import screen_from_record, screen_to_record
+from pycmore.ea9._fonts import add_fonts
 from pycmore.ea9._records import ObjectRecord, format_project, parse_project
 
 SAMPLES = Path(r"C:\Program Files (x86)\AutomationDirect\C-more_EA9_V6\Project")
@@ -83,6 +85,28 @@ def _flat(objects: tuple[ObjectRecord, ...]) -> Iterator[ObjectRecord]:
 def test_the_records_rebuild(folder: Path, name: str) -> None:
     data = _sample(folder, name)
     assert format_project(parse_project(data)) == data
+
+
+@pytest.mark.parametrize("name", sorted(HASHES))
+def test_the_screens_keep_every_property_through_the_dataclasses(folder: Path, name: str) -> None:
+    project = parse_project(_sample(folder, name))
+    first = project.sections[0]
+    assert first is not None
+    section, fonts = add_fonts(first, [])
+    assert section == first
+    for record in project.screens:
+        screen = screen_from_record(record, fonts=fonts)
+        written = screen_to_record(screen, fonts=fonts)
+        assert screen_from_record(written, fonts=fonts) == screen
+        # The writer has its own order of the properties.
+        assert [_without_order(obj) for obj in written.objects] == [
+            _without_order(obj) for obj in record.objects
+        ]
+
+
+def _without_order(obj: ObjectRecord) -> tuple[object, ...]:
+    properties = sorted(obj.properties, key=lambda item: item.id)
+    return obj.type_name, obj.rect, properties, obj.tail, obj.children
 
 
 def test_the_totals_of_the_nine_samples(folder: Path) -> None:
