@@ -43,7 +43,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, fields
 from typing import Any
 
-from .._common import LANGUAGE_COUNT
+from .._common import LANGUAGE_COUNT, OPT_OUT
 from ..colors import Color
 from ..events import (
     AlarmAction,
@@ -67,6 +67,8 @@ FIRST_USER_TAG_ID = 10001
 CLICK_PROTOCOL = 113
 #: `Tag.Bit` and `Tag.Flag` of every tag that C-more's import wrote.
 NO_BIT = 255
+# The largest number that `DataCount`, `ArrayStart`, `ArrayEnd` and `Ref` of a tag can hold.
+MAX_SMALL_INT = 0x7FFF
 #: The section of the guide for an added event whose number is taken.
 TAKEN_NUMBER_GUIDE = (
     '"If an event number is already taken" in the guide '
@@ -95,7 +97,7 @@ CLICK_BANKS: dict[str, tuple[frozenset[TagDataType], tuple[tuple[int, int], ...]
     "CTD": (frozenset({TagDataType.SIGNED_INT_32}), ((1, 250),)),
     "TXT": (frozenset({TagDataType.ASCII_STRING}), ((1, 1000),)),
 }
-_ADDRESS = re.compile(r"^([A-Z]+)([0-9]+)$")
+_ADDRESS = re.compile(r"([A-Z]+)([0-9]+)\Z")
 #: `Alarm.EventType` of an event whose trigger is one tag.
 TAG_EVENT = 0
 #: Why pycmore does not show an event with another `Alarm.EventType`. C-more's Event Manager
@@ -365,6 +367,58 @@ def read_tables(db: JetDatabase) -> dict[str, Table]:
     return dict(zip(names, db.query_many([_QUERIES[n] for n in names]), strict=True))
 
 
+def devices_from_table(table: Table) -> dict[int, Device]:
+    """Return the devices in the rows of the `Device` table by `DeviceID`."""
+    devices = (
+        Device(int(row["DeviceID"]), str(row["DeviceName"]), int(row["Protocol"]))
+        for row in table.dicts()
+    )
+    return {device.device_id: device for device in devices}
+
+
+def tag_from_row(row: dict[str, Any], devices: dict[int, Device]) -> tuple[Tag | None, str]:
+    """Return the tag that *row* of the `Tag` table holds, or None and why pycmore cannot
+    write it."""
+    name = str(row["TagName"])
+    device = devices.get(int(row["DeviceID"]))
+    if device is None:
+        return None, f"its DeviceID {row['DeviceID']} is not in the Device table"
+    if row["Bit"] != NO_BIT or row["Flag"] != NO_BIT:
+        return None, "it uses a bit of a word, which pycmore cannot write"
+    if not 0 <= int(row["DataType"]) < len(DATA_TYPES):
+        return None, f"its DataType {row['DataType']} is not one that pycmore knows"
+    if not _fits_cp1252(name, row["MemoryType"], row["Address"]):
+        return None, "its name or address holds a character that a tag CSV (cp1252) cannot hold"
+    address = ""
+    if device.name != INTERNAL_DEVICE:
+        address = f"{row['MemoryType'] or ''}{row['Address'] or ''}"
+    tag = Tag(
+        tag_name=name,
+        data_type=DATA_TYPES[int(row["DataType"])],
+        address=address,
+        device_name=device.name,
+        protocol_id=device.protocol,
+        data_count=int(row["DataCount"]),
+        retentive=bool(row["Retentive"]),
+        array_start=int(row["ArrayStart"]),
+        array_end=int(row["ArrayEnd"]),
+    )
+    return tag, ""
+
+
+def read_tag_rows(db: JetDatabase) -> dict[int, tuple[Tag | None, int]]:
+    """Return each tag of the database and its `Ref`, by `TagID`.
+
+    The tag is None if pycmore cannot write it.
+    """
+    devices, tags = db.query_many([_QUERIES["Device"], _QUERIES["Tag"]])
+    by_id = devices_from_table(devices)
+    return {
+        int(row["TagID"]): (tag_from_row(row, by_id)[0], int(row["Ref"] or 0))
+        for row in tags.dicts()
+    }
+
+
 def project_from_tables(tables: dict[str, Table]) -> Project:
     """Return the records that the rows of *tables* hold.
 
@@ -377,10 +431,7 @@ def project_from_tables(tables: dict[str, Table]) -> Project:
         for name in names
     ]
     skipped: dict[str, dict[str, str]] = {kind: {} for kind in KINDS}
-    devices_by_id: dict[int, Device] = {}
-    for row in tables["Device"].dicts():
-        device = Device(int(row["DeviceID"]), str(row["DeviceName"]), int(row["Protocol"]))
-        devices_by_id[device.device_id] = device
+    devices_by_id = devices_from_table(tables["Device"])
 
     tag_rows: dict[str, TagRow] = {}
     tags: dict[str, Tag] = {}
@@ -391,32 +442,7 @@ def project_from_tables(tables: dict[str, Table]) -> Project:
         max_tag_id = max(max_tag_id, tag_id)
         name = str(row["TagName"])
         system = tag_id < FIRST_USER_TAG_ID
-        device = devices_by_id.get(int(row["DeviceID"]))
-        reason = ""
-        tag: Tag | None = None
-        if device is None:
-            reason = f"its DeviceID {row['DeviceID']} is not in the Device table"
-        elif row["Bit"] != NO_BIT or row["Flag"] != NO_BIT:
-            reason = "it uses a bit of a word, which pycmore cannot write"
-        elif not 0 <= int(row["DataType"]) < len(DATA_TYPES):
-            reason = f"its DataType {row['DataType']} is not one that pycmore knows"
-        elif not _fits_cp1252(name, row["MemoryType"], row["Address"]):
-            reason = "its name or address holds a character that a tag CSV (cp1252) cannot hold"
-        else:
-            address = ""
-            if device.name != INTERNAL_DEVICE:
-                address = f"{row['MemoryType'] or ''}{row['Address'] or ''}"
-            tag = Tag(
-                tag_name=name,
-                data_type=DATA_TYPES[int(row["DataType"])],
-                address=address,
-                device_name=device.name,
-                protocol_id=device.protocol,
-                data_count=int(row["DataCount"]),
-                retentive=bool(row["Retentive"]),
-                array_start=int(row["ArrayStart"]),
-                array_end=int(row["ArrayEnd"]),
-            )
+        tag, reason = tag_from_row(row, devices_by_id)
         tag_row = TagRow(tag_id, int(row["Ref"] or 0), tag, system, reason)
         tag_rows[name] = tag_row
         by_id[tag_id] = tag_row
@@ -744,13 +770,50 @@ def _check_text(owner: str, texts: Iterable[str], problems: list[str]) -> None:
             return
 
 
+def tag_problems(tag: Tag, devices: dict[str, Device]) -> list[str]:
+    """Return each reason why a project with *devices* cannot hold *tag*.
+
+    `push` and `pycmore.ea9.project.write_ea9` both use this check. Each reason names the tag.
+    The caller compares the name with the names of the project's other tags.
+    """
+    owner = f"Tag {tag.tag_name!r}"
+    problems = [] if tag.tag_name else [f"{owner}: its name is empty."]
+    if not lacks_device(tag):  # The device checks say what is wrong with such a tag.
+        try:
+            format_tags_csv([tag])
+        except ValueError as err:
+            problems.append(str(err).removesuffix(OPT_OUT).rstrip())
+    numbers = ("data_count", "array_start", "array_end")
+    # format_tags_csv has checked the data_count of a string.
+    for name in numbers[1:] if tag.data_type == TagDataType.ASCII_STRING else numbers:
+        value = getattr(tag, name)
+        if not 0 <= value <= MAX_SMALL_INT:
+            problems.append(f"{owner}: {name} is {value}. It must be 0 to {MAX_SMALL_INT}.")
+    device = devices.get(tag.device_name)
+    if device is None:
+        known = ", ".join(sorted(devices))
+        problems.append(f"{owner}: the project has no device {tag.device_name!r} ({known}).")
+        return problems
+    if tag.protocol_id != device.protocol:
+        problems.append(
+            f"{owner}: ProtocolID is {tag.protocol_id}, but the device {device.name!r} has "
+            f"the protocol {device.protocol}."
+        )
+    if tag.is_internal:
+        if tag.address:
+            problems.append(f"{owner}: an internal tag has no address.")
+    elif device.protocol != CLICK_PROTOCOL:
+        problems.append(
+            f"{owner}: pycmore knows the addresses of the CLICK driver only "
+            f"(protocol {CLICK_PROTOCOL}), not protocol {device.protocol}."
+        )
+    elif why := check_address(tag):
+        problems.append(f"{owner}: {why}.")
+    return problems
+
+
 def _check_tags(project: Project, tags: dict[str, Tag], problems: list[str]) -> None:
     """Check *tags*, the tags that a push adds or changes."""
-    try:
-        # The loop below says in the words of tags.csv what is wrong with the tags left out.
-        format_tags_csv([tag for tag in tags.values() if not lacks_device(tag)])
-    except (TypeError, ValueError) as err:
-        problems.append(str(err))
     folded: dict[str, str] = {}
     for name in project.tag_rows:
         folded.setdefault(name.casefold(), name)
@@ -772,28 +835,7 @@ def _check_tags(project: Project, tags: dict[str, Tag], problems: list[str]) -> 
         if name in project.skipped["tags"]:
             problems.append(f"{owner}: pycmore cannot change it, because {row and row.reason}.")
             continue
-        device = project.devices.get(tag.device_name)
-        if device is None:
-            known = ", ".join(sorted(project.devices))
-            problems.append(f"{owner}: the project has no device {tag.device_name!r} ({known}).")
-            continue
-        if tag.protocol_id != device.protocol:
-            problems.append(
-                f"{owner}: ProtocolID is {tag.protocol_id}, but the device {device.name!r} has "
-                f"the protocol {device.protocol}."
-            )
-        if tag.is_internal:
-            if tag.address:
-                problems.append(f"{owner}: an internal tag has no address.")
-        elif device.protocol != CLICK_PROTOCOL:
-            problems.append(
-                f"{owner}: pycmore knows the addresses of the CLICK driver only "
-                f"(protocol {CLICK_PROTOCOL}), not protocol {device.protocol}."
-            )
-        else:
-            why = check_address(tag)
-            if why:
-                problems.append(f"{owner}: {why}.")
+        problems += tag_problems(tag, project.devices)
         old = project.tags.get(name)
         if old is not None and old.data_type != tag.data_type and row is not None:
             users = [
