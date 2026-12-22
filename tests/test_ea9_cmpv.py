@@ -99,18 +99,42 @@ class Bench:
     ) -> Conversion:
         """Convert `source` to `target` with *fake* instead of C-more."""
 
+        return self.run(
+            self.source,
+            self.target,
+            fake,
+            overwrite=overwrite,
+            timeout=settings.timeout,
+            settings=settings,
+        )
+
+    def run(
+        self,
+        source: str | Path,
+        target: str | Path,
+        fake: FakeConverter | None = None,
+        *,
+        overwrite: bool = False,
+        exe: str | Path | None = None,
+        timeout: float = 120.0,
+        before_write: Callable[[Conversion], object] | None = None,
+        settings: Settings = FAST,
+    ) -> Conversion:
+        """Do what `convert_ea9` does, on any system, with *fake* instead of C-more."""
+
         def desktop() -> FakeConverter:
             self.started.append(fake or FakeConverter())
             return self.started[-1]
 
         return cmpv._convert(
-            self.source,
-            self.target,
+            Path(source).resolve(),
+            Path(target).resolve(),
             overwrite=overwrite,
-            exe=self.exe,
-            settings=settings,
+            exe=self.exe if exe is None else Path(exe).resolve(),
+            settings=dataclasses.replace(settings, timeout=timeout),
             desktop_factory=desktop,
             system=self.user,
+            before_write=before_write,
         )
 
     def refused(self, fake: FakeConverter | None = None, **options: Any) -> ConversionError:
@@ -136,6 +160,11 @@ class Bench:
 
 @pytest.fixture
 def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Bench:
+    return make_bench(tmp_path, monkeypatch)
+
+
+def make_bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Bench:
+    """Make the files of a test in *tmp_path*, and use a folder there as the temp folder."""
     folders = [tmp_path / name for name in ("source", "target", "exe", "temp")]
     for folder in folders:
         folder.mkdir()
@@ -230,6 +259,7 @@ def test_it_refuses_an_existing_target_without_overwrite(bench: Bench) -> None:
         ("station.eap9", "does not end in .cmpv"),
         ("missing/station.cmpv", "There is no folder"),
         ("folder.cmpv", "is a folder"),
+        ("source", "is a folder"),
         ("notes:b.cmpv", "contains ':'"),
         ("a?.cmpv", r"contains '\?'"),
         ("a\0b.cmpv", r"contains '\\x00'"),
@@ -245,6 +275,17 @@ def test_it_refuses_a_target_that_cannot_be_a_file(bench: Bench, name: str, why:
     assert caught.value.code == "target"
     assert (bench.started, old.read_bytes()) == ([], OLD)
     assert set(folder.parent.iterdir()) == before
+
+
+def test_it_refuses_to_replace_the_source(bench: Bench) -> None:
+    bench.source = bench.source.rename(bench.source.with_suffix(".cmpv"))
+    bench.target.unlink()
+    bench.target = bench.source
+    before = bench.source.read_bytes()
+    with pytest.raises(ConversionError, match="is the file to convert") as caught:
+        bench.convert()
+    assert (caught.value.code, bench.started) == ("target", [])
+    assert bench.source.read_bytes() == before
 
 
 def test_it_refuses_a_target_whose_name_is_too_long(bench: Bench) -> None:
@@ -462,6 +503,7 @@ def test_the_public_function_passes_its_arguments_on(
         "exe": bench.exe,
         "settings": cmpv.Settings(timeout=7),
         "desktop_factory": _hidden.Win32Desktop,
+        "before_write": None,
     }
     assert (second[2]["overwrite"], second[2]["exe"]) == (True, _hidden.EA_PGM)
     assert second[2]["settings"].timeout == 120

@@ -108,6 +108,9 @@ class ConversionError(RuntimeError):
     `picture` is the path of a PNG of the window that C-more showed, or None. It is in the temp
     folder of the user, and pycmore does not delete it.
 
+    `message` returns the text with other advice, for a caller whose user does not pass Python
+    arguments.
+
     `code` is one of these before a C-more starts:
 
     - `source`: The `.eap9` file cannot be read, or its layout is not one that `write_ea9` writes.
@@ -133,10 +136,28 @@ class ConversionError(RuntimeError):
     - `failed`: Something else went wrong. The message says what.
     """
 
-    def __init__(self, code: str, message: str, picture: Path | None = None) -> None:
-        super().__init__(message)
+    def __init__(
+        self,
+        code: str,
+        problem: str,
+        picture: Path | None = None,
+        *,
+        advice: str = "",
+        state: str = "",
+    ) -> None:
+        self._problem = problem
+        self._state = state
+        super().__init__(self.message(advice))
         self.code = code
         self.picture = picture
+
+    def message(self, advice: str) -> str:
+        """Return the text of the error with *advice* in place of its own advice.
+
+        The advice names the arguments of `convert_ea9`, such as *overwrite*, only for the codes
+        `target_exists`, `no_cmore`, `version` and `timeout`. No other part of the text names one.
+        """
+        return " ".join(part for part in (self._problem, advice, self._state) if part)
 
 
 class _Stopped(RunnerError):
@@ -193,6 +214,7 @@ def convert_ea9(
     overwrite: bool = False,
     exe: str | Path | None = None,
     timeout: float = 120.0,
+    before_write: Callable[[Conversion], object] | None = None,
 ) -> Conversion:
     """Convert *source*, an `.eap9` file from `write_ea9`, into the `.cmpv` file *target*.
 
@@ -230,6 +252,8 @@ def convert_ea9(
         exe: The EA-PGM.exe of C-more 9.03, if it is not in its usual folder.
         timeout: The longest that one step in C-more may take, in seconds. The start is a step
             too.
+        before_write: Called with the result just before the last step. After Ctrl+C, a caller
+            that kept the result can look whether *target* changed since that call.
 
     Raises:
         ConversionError: The file was not converted. See its `code`.
@@ -239,16 +263,19 @@ def convert_ea9(
         raise ValueError(f"timeout is {timeout}. Pass a number of seconds that is more than 0.")
     if sys.platform != "win32":
         raise ConversionError(
-            "platform", "convert_ea9 runs only on Windows, because it needs C-more 9.03."
+            "platform",
+            "The conversion needs C-more 9.03, and C-more runs only on Windows. Run it on a "
+            "Windows computer with C-more 9.03.",
         )
     return _convert(
         _resolve(source, "source"),
         _resolve(target, "target"),
         overwrite=overwrite,
-        exe=CM5.exe if exe is None else Path(exe).resolve(),
+        exe=CM5.exe if exe is None else _resolve(exe, "no_cmore"),
         settings=Settings(timeout=timeout),
         desktop_factory=Win32Desktop,
         system=Win32System(),
+        before_write=before_write,
     )
 
 
@@ -271,14 +298,20 @@ def _convert(
     settings: Settings,
     desktop_factory: Callable[[], Desktop],
     system: System,
+    before_write: Callable[[Conversion], object] | None = None,
 ) -> Conversion:
     started = time.monotonic()
     data, screens = _read_source(source)
+    if source == target:
+        raise ConversionError(
+            "target", f"{target} is the file to convert. Pass another path for the result."
+        )
     _check_target(target, overwrite)
     if not exe.is_file():
         raise ConversionError(
             "no_cmore",
-            f"There is no {exe}. Install C-more 9.03, or pass the path of its EA-PGM.exe as exe.",
+            f"There is no file {exe}.",
+            advice="Install C-more 9.03, or pass the path of its EA-PGM.exe as exe.",
         )
     _check_not_open(target, system)
     try:
@@ -300,6 +333,8 @@ def _convert(
     # The user may have opened the target during the conversion.
     _check_not_open(target, system)
     result = Conversion(target, screens, version, round(time.monotonic() - started, 1))
+    if before_write is not None:
+        before_write(result)
     try:
         # Nothing can fail after this, so a file at target is replaced only by a good one.
         _replace_file(target, project, overwrite=overwrite)
@@ -350,6 +385,8 @@ def _check_target(target: Path, overwrite: bool) -> None:
 
     To find that out, make an empty file next to *target* and delete it.
     """
+    if target.is_dir():
+        raise ConversionError("target", f"{target} is a folder. Pass the path of a file.")
     if target.suffix.lower() != ".cmpv":
         raise ConversionError(
             "target", f"{target.name!r} does not end in .cmpv. C-more needs that ending."
@@ -362,8 +399,6 @@ def _check_target(target: Path, overwrite: bool) -> None:
         )
     if not target.parent.is_dir():
         raise ConversionError("target", f"There is no folder {target.parent}. Make it first.")
-    if target.is_dir():
-        raise ConversionError("target", f"{target} is a folder. Pass the path of a file.")
     if target.exists():
         if not overwrite:
             raise _target_exists(target)
@@ -416,7 +451,9 @@ def _check_not_open(target: Path, system: System) -> None:
 
 def _target_exists(target: Path) -> ConversionError:
     return ConversionError(
-        "target_exists", f"{target} exists. Pass overwrite=True to replace it, or another path."
+        "target_exists",
+        f"{target} exists.",
+        advice="Pass overwrite=True to replace it, or another path.",
     )
 
 
@@ -497,7 +534,7 @@ def _conversion_error(error: Exception, target: Path) -> ConversionError:
         code = "failed"
     picture = error.dump if isinstance(error, RunnerError) else None
     # hidden_session adds a note if its cleanup failed too.
-    parts = [str(error), _ADVICE[code], _as_it_was(target), *getattr(error, "__notes__", ())]
+    state = [_as_it_was(target), *getattr(error, "__notes__", ())]
     kept = None
     if picture is not None:
         with suppress(OSError):
@@ -506,5 +543,5 @@ def _conversion_error(error: Exception, target: Path) -> ConversionError:
             ) as file:
                 file.write(picture.read_bytes())
             kept = Path(file.name)
-            parts.append(f"The picture {kept} shows the window.")
-    return ConversionError(code, " ".join(parts), kept)
+            state.append(f"The picture {kept} shows the window.")
+    return ConversionError(code, str(error), kept, advice=_ADVICE[code], state=" ".join(state))
