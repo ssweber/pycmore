@@ -188,6 +188,9 @@ def object_problems(obj: Any, found: dict[str, Any], tags: dict[int, str]) -> li
             stored = values.get(FILL_COLORS, {}).get(0 if path == "on_color" else 1)
             shown = None if stored is None else f"{stored & 0xFFFFFF:06x}"
             compare(path, shown, PALETTE[value])
+        elif path == "advanced" and isinstance(obj, StaticText):
+            # C-more does not store the option for a text. It keeps the condition that needs it.
+            continue
         elif path == "advanced":
             by_tag = value and not (isinstance(obj, Line) and obj.fill is False)
             compare(path, values.get(FILL_BY_TAG, False), by_tag)
