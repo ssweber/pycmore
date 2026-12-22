@@ -23,8 +23,9 @@ import zlib
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
-from itertools import product
+from itertools import chain
 from pathlib import Path
+from typing import NamedTuple
 
 from ._values import shown
 
@@ -41,6 +42,9 @@ _END = bytes(4)
 # nothing. The lowest number in the samples is 2.
 _FIRST = 2
 _HEADER = 40
+# The header sizes of a BMP that starts with the same 40 bytes. A longer one has the masks at byte
+# 40. OS/2 has headers of 12 and 64 bytes with other fields.
+_HEADERS = (_HEADER, 52, 56, 108, 124)
 _FIELDS = struct.Struct("<IiiHHIIiiII")
 _MASKS = struct.pack("<III", 0xFF0000, 0xFF00, 0xFF)  # Red, green and blue of 32 bits.
 _ALPHA_MASK = 0xFF000000
@@ -117,16 +121,27 @@ class StoredPicture:
             )
         if not isinstance(self.dib, bytes):
             raise TypeError("Pass the DIB of a StoredPicture as bytes.")
-        width, height, bits, colors, compression = _read_header(self.dib)
-        gap = 4 * colors if bits <= 8 else len(_MASKS)
-        needed = _HEADER + gap + _row_size(width, bits) * abs(height)
-        if len(self.dib) != needed:
+        header = _read_header(self.dib)
+        if header.size != _HEADER:
+            raise ValueError(
+                f"Picture {self.number} has a header of {header.size} bytes. It must have {_HEADER}."
+            )
+        if header.bits > 8 and header.colors:
+            raise ValueError(f"Picture {self.number} has {header.bits} bits and a palette.")
+        pixels = _row_size(header.width, header.bits) * abs(header.height)
+        if len(self.dib) != (needed := self._start + pixels):
             raise ValueError(
                 f"Picture {self.number} has {len(self.dib)} bytes. Its header says {needed}."
             )
-        masks = _MASKS if compression == _BITFIELDS else bytes(len(_MASKS))
-        if bits > 8 and self.dib[_HEADER : _HEADER + len(_MASKS)] != masks:
+        masks = _MASKS if header.compression == _BITFIELDS else bytes(len(_MASKS))
+        if header.bits > 8 and self.dib[_HEADER : self._start] != masks:
             raise ValueError(f"Picture {self.number} has masks that pycmore does not know.")
+
+    @property
+    def _start(self) -> int:
+        """The first byte of the pixels. A picture with 24 bits has 12 zero bytes before them."""
+        header = _read_header(self.dib)
+        return header.end if header.bits <= 8 else _HEADER + len(_MASKS)
 
     @property
     def name(self) -> str:
@@ -136,12 +151,14 @@ class StoredPicture:
     def picture(self) -> Picture:
         """Return the size and the pixels of the picture.
 
+        This method ignores the fourth byte of a 32-bit pixel. C-more 9.03 ignores it too and
+        draws the pixel opaque.
+
         Raises:
-            ValueError: A side has more than 2048 pixels.
+            ValueError: A side has more than 2048 pixels, or a pixel has a color that is not in
+                the palette.
         """
-        _, _, bits, colors, _ = _read_header(self.dib)
-        gap = 4 * colors if bits <= 8 else len(_MASKS)
-        width, height, pixels, _ = _decode_dib(self.dib, _HEADER + gap)
+        width, height, pixels, _ = _decode_dib(self.dib, self._start)
         return Picture(width, height, pixels)
 
 
@@ -210,24 +227,33 @@ def add_pictures(data: bytes, pictures: Iterable[Picture]) -> tuple[bytes, dict[
     """Return the section *data* with each picture of *pictures*, and the number of each.
 
     If two pictures have the same size and the same pixels, the section has them one time. This
-    is also true of a 24-bit picture that is in *data* already. The lowest number is 2, because
-    C-more 9.03 drops the picture 1.
+    is also true of a picture that is in *data* already, if its bytes are those that pycmore
+    writes.
+
+    A picture that is added gets the number after the highest one. If 65535 is taken, it gets a
+    free lower number. The lowest number is 2, because C-more 9.03 drops the picture 1.
 
     Raises:
         TypeError: *data* is not bytes, or an item of *pictures* is not a `Picture`.
-        ValueError: *data* is not a section that pycmore can read, or the section is full.
+        ValueError: *data* is not a section that pycmore can read, or no number is free.
     """
     section = parse_images(data)
     stored = list(section.pictures)
     known = {item.dib: item.number for item in reversed(stored) if item.number >= _FIRST}
-    number = max((_FIRST - 1, *(item.number for item in stored)))
+    used = {item.number for item in stored}
+    after = max((_FIRST - 1, *used)) + 1
+    free = (n for n in chain(range(after, 0x10000), range(_FIRST, after)) if n not in used)
     numbers: dict[Picture, int] = {}
     for picture in pictures:
         if not isinstance(picture, Picture):
             raise TypeError(f"Expected a Picture, got {shown(picture)}.")
         dib = _format_dib(picture)
         if dib not in known:
-            number += 1
+            if (number := next(free, None)) is None:
+                raise ValueError(
+                    "The project has no free number for another picture. The numbers 2 to 65535 "
+                    "are taken."
+                )
             stored.append(StoredPicture(number, dib))
             known[dib] = number
         numbers[picture] = known[dib]
@@ -263,28 +289,56 @@ def drawn_size(
 # ---------------------------------------------------------------- DIB and BMP
 
 
-def _read_header(dib: bytes) -> tuple[int, int, int, int, int]:
-    """Return width, height, bits, colors of the palette and compression of a DIB.
+class _Header(NamedTuple):
+    """The fields of the header of a DIB that say how to read its pixels."""
 
-    The height is negative if the first row is at the top.
+    size: int
+    width: int
+    height: int
+    """Negative if the first row is at the top."""
+    bits: int
+    compression: int
+    colors: int
+    """The colors of the palette. A picture with 24 or 32 bits can have a palette without a use."""
+
+    @property
+    def end(self) -> int:
+        """The first byte after the header, the masks and the palette."""
+        # A header of more than 40 bytes has the masks inside it.
+        masks = self.compression == _BITFIELDS and self.size == _HEADER
+        return self.size + (len(_MASKS) if masks else 0) + 4 * self.colors
+
+
+def _read_header(dib: bytes) -> _Header:
+    """Return the header of a DIB, or raise ValueError if pycmore cannot follow a field of it.
+
+    Three fields are not checked, because they do not change a pixel: the resolution, the number
+    of important colors and the size of the pixels. The pixels have no compression, so their
+    size follows from the other fields. Some programs write a wrong one.
     """
     if len(dib) < _HEADER:
         raise ValueError("The picture ends inside its header.")
     size, width, height, planes, bits, compression, _, _, _, used, _ = _FIELDS.unpack_from(dib)
-    if size < _HEADER or size > len(dib):
+    if size not in _HEADERS:
         raise ValueError(f"The picture has a header of {size} bytes. {_SAVE_AS}")
+    if size > len(dib):
+        raise ValueError("The picture ends inside its header.")
     if width < 1 or not height:
         raise ValueError(f"The picture has {width} x {abs(height)} pixels.")
-    if bits not in (1, 4, 8, 24, 32) or planes != 1:
+    if planes != 1:
+        raise ValueError(f"The picture has {planes} color planes. {_SAVE_AS}")
+    if bits not in (1, 4, 8, 24, 32):
         raise ValueError(f"The picture has {bits} bits for a pixel. {_SAVE_AS}")
     if compression != _RGB and not (compression == _BITFIELDS and bits == 32):
         raise ValueError(f"The picture has the compression {compression}. {_SAVE_AS}")
     if bits > 8:
-        return width, height, bits, 0, compression
+        return _Header(size, width, height, bits, compression, used)
     colors = used or 1 << bits
     if colors > 1 << bits:
-        raise ValueError(f"The picture has {colors} colors. With {bits} bits it has fewer.")
-    return width, height, bits, colors, compression
+        raise ValueError(
+            f"The picture has {colors} colors. With {bits} bits it can have at most {1 << bits}."
+        )
+    return _Header(size, width, height, bits, compression, colors)
 
 
 def _format_dib(picture: Picture) -> bytes:
@@ -300,46 +354,46 @@ def _format_dib(picture: Picture) -> bytes:
 
 
 def _decode_dib(dib: bytes, start: int) -> tuple[int, int, bytes, bytes | None]:
-    """Return width, height, pixels and alpha of a DIB whose rows start at the byte *start*.
+    """Return width, height, pixels and fourth bytes of a DIB whose rows start at byte *start*.
 
-    Alpha has one byte for each pixel. It is None if the picture has no alpha.
+    A pixel of 32 bits has a fourth byte after its color. The result is None instead of the
+    fourth bytes if the DIB has fewer bits.
     """
-    width, height, bits, colors, compression = _read_header(dib)
-    _check_size(width, abs(height))
-    size, rows = _row_size(width, bits), abs(height)
-    if start < _FIELDS.unpack_from(dib)[0]:
-        raise ValueError("The picture says that its pixels start inside its header.")
+    header = _read_header(dib)
+    width, bits, rows = header.width, header.bits, abs(header.height)
+    _check_size(width, rows)
+    size = _row_size(width, bits)
+    if start < header.end:
+        raise ValueError(
+            "The picture says that its pixels start inside its header, its masks or its palette. "
+            "The file is damaged."
+        )
     if start + size * rows > len(dib):
         raise ValueError("The picture ends inside its pixels.")
-    order = range(rows) if height < 0 else range(rows - 1, -1, -1)
+    order = range(rows) if header.height < 0 else range(rows - 1, -1, -1)
     used = (width * bits + 7) // 8
     data = b"".join(dib[start + n * size : start + n * size + used] for n in order)
     if bits <= 8:
-        at = _FIELDS.unpack_from(dib)[0]
-        table = [
-            (dib[n + 2], dib[n + 1], dib[n]) for n in range(at, min(at + 4 * colors, start), 4)
-        ]
+        table = [(dib[n + 2], dib[n + 1], dib[n]) for n in range(header.size, header.end, 4)]
         return width, rows, _apply_palette(_unpack(data, width, rows, bits), table), None
     step = bits // 8
     pixels = bytearray(3 * width * rows)
     for part in range(3):
         pixels[part::3] = data[2 - part :: step]
-    if bits == 24:
-        return width, rows, bytes(pixels), None
-    alpha = _alpha_of(dib, data[3::4], compression)
-    return width, rows, bytes(pixels), alpha
+    return width, rows, bytes(pixels), data[3::4] if bits == 32 else None
 
 
-def _alpha_of(dib: bytes, fourth: bytes, compression: int) -> bytes | None:
-    """Return *fourth*, the fourth bytes of the pixels of a 32-bit DIB, if they are its alpha."""
-    if compression == _BITFIELDS:
-        if dib[_HEADER : _HEADER + len(_MASKS)] != _MASKS:
+def _alpha_of(dib: bytes, fourth: bytes) -> bytes | None:
+    """Return *fourth*, the fourth bytes of the pixels of a 32-bit BMP, if they are its alpha."""
+    header = _read_header(dib)
+    if header.compression == _BITFIELDS:
+        masks = dib[_HEADER : _HEADER + len(_MASKS)]
+        # A header of 56 bytes or more has a mask for alpha after the three for the colors.
+        mask = struct.unpack_from("<I", dib, 52)[0] if header.size >= 56 else 0
+        if masks != _MASKS or mask not in (0, _ALPHA_MASK):
             raise ValueError(f"The picture has unusual masks for its colors. {_SAVE_AS}")
-        header = _FIELDS.unpack_from(dib)[0]
-        if header >= 56:
-            mask = struct.unpack_from("<I", dib, 52)[0]
-            if mask == _ALPHA_MASK:
-                return fourth
+        if mask:
+            return fourth
     # Without a mask, the format says that these bytes mean nothing. Some programs write alpha
     # there anyway.
     if len(set(fourth)) > 1:
@@ -351,9 +405,12 @@ def _alpha_of(dib: bytes, fourth: bytes, compression: int) -> bytes | None:
 
 
 def _decode_bmp(data: bytes) -> tuple[int, int, bytes, bytes | None]:
+    """Return width, height, pixels and alpha of a BMP. Alpha is None if the BMP has none."""
     if len(data) < 14:
         raise ValueError("The BMP is cut off.")
-    return _decode_dib(data[14:], struct.unpack_from("<I", data, 10)[0] - 14)
+    dib = data[14:]
+    width, height, pixels, fourth = _decode_dib(dib, struct.unpack_from("<I", data, 10)[0] - 14)
+    return width, height, pixels, None if fourth is None else _alpha_of(dib, fourth)
 
 
 def _unpack(data: bytes, width: int, rows: int, bits: int) -> bytes:
@@ -384,10 +441,15 @@ def _apply_palette(indexes: bytes, table: list[Color]) -> bytes:
 
 
 def _png_chunks(data: bytes) -> dict[bytes, bytes]:
-    """Return the contents of the chunks of a PNG by their type. Join those of one type."""
+    """Return the contents of the chunks of `_PNG_KINDS` by their type.
+
+    Join the IDAT chunks. The PNG standard allows only one of each other type, in the order of
+    `_PNG_KINDS`, and nothing between the IDAT chunks.
+    """
     chunks: dict[bytes, bytearray] = {}
     pos = len(_PNG)
-    while b"IEND" not in chunks:
+    last = previous = b""
+    while last != b"IEND":
         if pos + 12 > len(data):
             raise ValueError("The PNG is cut off.")
         size = struct.unpack_from(">I", data, pos)[0]
@@ -396,17 +458,29 @@ def _png_chunks(data: bytes) -> dict[bytes, bytes]:
             raise ValueError("The PNG is cut off.")
         if zlib.crc32(data[pos + 4 : end]) != struct.unpack_from(">I", data, end)[0]:
             raise ValueError(f"The PNG is damaged. The checksum at byte {end} is wrong.")
-        # The first letter of a chunk that a reader must know is a capital.
-        if kind == b"acTL" or (kind[:1].isupper() and kind not in _PNG_KINDS):
+        if kind == b"acTL":
+            raise ValueError("The PNG is animated. Save it as a plain PNG.")
+        if kind in _PNG_KINDS:
+            follows = _PNG_KINDS.index(kind) > _PNG_KINDS.index(last) if last else kind == b"IHDR"
+            if not follows and not kind == last == previous == b"IDAT":
+                raise ValueError(
+                    f"The PNG is damaged. Its {kind.decode()} chunk at byte {pos} is repeated or "
+                    "in the wrong place."
+                )
+            chunks.setdefault(kind, bytearray()).extend(data[pos + 8 : end])
+            last = kind
+        elif not kind[:1].islower():
+            # The first letter of a chunk that a reader must know is a capital.
             raise ValueError(
-                f"The PNG has a {kind.decode('latin-1')} part. Save it as a plain PNG."
+                f"The PNG has a chunk {kind.decode('latin-1')!r} that pycmore does not know. Save "
+                "it as a plain PNG."
             )
-        chunks.setdefault(kind, bytearray()).extend(data[pos + 8 : end])
+        previous = kind
         pos = end + 4
     return {kind: bytes(content) for kind, content in chunks.items()}
 
 
-_PNG_KINDS = (b"IHDR", b"PLTE", b"IDAT", b"IEND")
+_PNG_KINDS = (b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND")
 
 
 def _unfilter(data: bytes, size: int, rows: int, step: int) -> bytes:
@@ -439,14 +513,53 @@ def _unfilter(data: bytes, size: int, rows: int, step: int) -> bytes:
     return bytes(out)
 
 
+def _check_png_colors(kind: int, bits: int, colors: bytes | None, clear: bytes | None) -> None:
+    """Raise ValueError if the palette or the transparency does not fit the color type *kind*.
+
+    *colors* is the content of the PLTE chunk and *clear* that of the tRNS chunk.
+    """
+    if colors is None:
+        if kind == 3:
+            raise ValueError("The PNG is damaged. It has no palette.")
+    elif kind in (0, 4):
+        raise ValueError("The PNG is damaged. It has a palette, but its colors are gray.")
+    else:
+        # A PNG with 24 or 32 bits can suggest a palette for a screen with few colors.
+        most = 1 << bits if kind == 3 else 256
+        if len(colors) % 3 or not 1 <= len(colors) // 3 <= most:
+            raise ValueError(
+                f"The PNG is damaged. Its palette has {len(colors)} bytes. It must have 3 for "
+                f"each color, and 1 to {most} colors."
+            )
+    if clear is None:
+        return
+    if kind == 3:
+        assert colors is not None
+        valid = len(clear) <= len(colors) // 3
+    elif kind in (4, 6):
+        valid = False  # These have alpha for each pixel.
+    else:
+        # One color is transparent. It has 16 bits for each part, also in a file with fewer.
+        valid = len(clear) == 2 * _CHANNELS[kind] and all(
+            part < 1 << bits for part in struct.unpack(f">{len(clear) // 2}H", clear)
+        )
+    if not valid:
+        raise ValueError("The PNG is damaged. Its transparent color is not valid.")
+
+
 def _decode_png(data: bytes) -> tuple[int, int, bytes, bytes | None]:
     """Return width, height, pixels and alpha of a PNG. Alpha is None if the PNG has none."""
     chunks = _png_chunks(data)
     header = chunks.get(b"IHDR", b"")
     if len(header) != 13:
         raise ValueError("The PNG has no valid header.")
-    width, height, bits, kind, _, _, interlaced = struct.unpack(">IIBBBBB", header)
+    width, height, bits, kind, packed, filters, interlaced = struct.unpack(">IIBBBBB", header)
     _check_size(width, height)
+    if packed or filters:
+        raise ValueError(
+            f"The PNG has the compression method {packed} and the filter method {filters}. The "
+            "standard has only 0 for both. Save it as a plain PNG."
+        )
     if bits == 16:
         raise ValueError("The PNG has 16 bits for each color. Save it with 8 bits.")
     if kind not in _CHANNELS or bits not in ((1, 2, 4, 8) if kind in (0, 3) else (8,)):
@@ -456,21 +569,28 @@ def _decode_png(data: bytes) -> tuple[int, int, bytes, bytes | None]:
     channels = _CHANNELS[kind]
     size = (width * channels * bits + 7) // 8
     needed = (size + 1) * height
+    unpacker = zlib.decompressobj()
     try:
-        # The limit protects against a small file that expands to a very large one.
-        raw = zlib.decompressobj().decompress(chunks.get(b"IDAT", b""), needed)
+        # The limit protects against a small file that expands to a very large one. The one byte
+        # more shows whether the file has more pixels than its header says.
+        raw = unpacker.decompress(chunks.get(b"IDAT", b""), needed + 1)
     except zlib.error as error:
         raise ValueError(f"The PNG is damaged. {error}") from None
-    if len(raw) != needed:
+    if len(raw) < needed:
         raise ValueError("The PNG ends inside its pixels.")
+    if len(raw) > needed or not unpacker.eof:
+        raise ValueError(
+            f"The PNG is damaged. Its pixels do not end after {width} x {height} pixels."
+        )
+    clear, colors = chunks.get(b"tRNS"), chunks.get(b"PLTE")
+    _check_png_colors(kind, bits, colors, clear)
     samples = _unpack(
         _unfilter(raw, size, height, max(1, channels * bits // 8)), width * channels, height, bits
     )
-    clear = chunks.get(b"tRNS")
     if kind == 3:
-        colors = chunks.get(b"PLTE", b"")
-        table = [(colors[n], colors[n + 1], colors[n + 2]) for n in range(0, len(colors) - 2, 3)]
-        alpha = None if clear is None else samples.translate(clear[:256].ljust(256, b"\xff"))
+        assert colors is not None  # _check_png_colors checked it.
+        table = [(colors[n], colors[n + 1], colors[n + 2]) for n in range(0, len(colors), 3)]
+        alpha = None if clear is None else samples.translate(clear.ljust(256, b"\xff"))
         return width, height, _apply_palette(samples, table), alpha
     if kind in (0, 4):
         gray = samples[::channels]
@@ -487,9 +607,6 @@ def _decode_png(data: bytes) -> tuple[int, int, bytes, bytes | None]:
         return width, height, bytes(pixels), samples[channels - 1 :: channels]
     if clear is None:
         return width, height, bytes(pixels), None
-    # One color is transparent. It has 16 bits for each part, also in a file with fewer.
-    if len(clear) != 2 * channels:
-        raise ValueError("The PNG is damaged. Its transparent color is not valid.")
     parts = struct.unpack(f">{channels}H", clear)
     if channels == 1:
         mark = bytes(0 if n == parts[0] else 255 for n in range(256))
@@ -503,20 +620,21 @@ def _decode_png(data: bytes) -> tuple[int, int, bytes, bytes | None]:
 
 def _unused_color(pixels: bytes) -> Color:
     """Return a color that no pixel has. Prefer a strong pink, which few pictures have."""
-    used = set(zip(pixels[0::3], pixels[1::3], pixels[2::3], strict=True))
-    # A picture has at most MAX_SIDE * MAX_SIDE colors, which is a quarter of these.
-    return next(
-        (red, green, blue)
-        for green, red, blue in product(range(256), range(255, -1, -1), range(255, -1, -1))
-        if (red, green, blue) not in used
-    )
+    # One byte for each color, with the pink first. A set of the colors of a large picture
+    # needs about 500 MB.
+    used = bytearray(1 << 24)
+    for red, green, blue in zip(pixels[0::3], pixels[1::3], pixels[2::3], strict=True):
+        used[green << 16 | (255 - red) << 8 | 255 - blue] = 1
+    # A picture has at most MAX_SIDE * MAX_SIDE colors, a quarter of all, so one is free.
+    first = used.index(0)
+    return 255 - (first >> 8 & 0xFF), first >> 16, 255 - (first & 0xFF)
 
 
 def decode_picture(data: bytes, *, background: Color | None = None) -> Picture:
     """Return the picture in *data*, the bytes of a PNG or BMP file.
 
-    This function never changes the size, and it changes a color only if you pass *background*.
-    It accepts:
+    This function never changes the size. It never changes the color of an opaque pixel, and it
+    changes the color of a partly transparent pixel only if you pass *background*. It accepts:
 
     - A PNG with up to 8 bits for each color, not interlaced and not animated.
     - A BMP with 1, 4, 8, 24 or 32 bits for each pixel, not compressed.
@@ -529,7 +647,8 @@ def decode_picture(data: bytes, *, background: Color | None = None) -> Picture:
     the color behind the picture. Then the picture is mixed with that color and nothing of it is
     transparent.
 
-    The color profile and the gamma value of a file are ignored.
+    This function reads only the pixels and their transparency. It ignores what else a file can
+    have, such as a color profile, a gamma value, a resolution or a rotation.
 
     Raises:
         TypeError: *data* is not bytes.
