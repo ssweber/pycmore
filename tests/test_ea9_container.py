@@ -140,7 +140,8 @@ def test_writer_refuses_a_part_of_a_newer_editor(where: str) -> None:
         sections[1] = part("ATR", V6_80)
     else:
         screens = (part("SCR", V6_80),)
-    with pytest.raises(ValueError, match="saved by version 6.80"):
+    name = "Section 1" if where == "section" else "Screen 1"
+    with pytest.raises(ValueError, match=f"^{name} was saved by version 6.80"):
         format_container(Container(tuple(sections), screens))
     # The reader does not check the parts.
     assert parse_container(build(sections, list(screens))).screens == screens

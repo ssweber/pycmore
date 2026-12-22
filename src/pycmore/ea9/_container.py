@@ -208,14 +208,17 @@ def format_container(container: Container) -> bytes:
             f"A 6.52 file has {SLOTS[V6_52]} section slots, and the container has "
             f"{len(container.sections)}."
         )
-    for number, part in enumerate([*container.sections, *container.screens]):
+    # Sections count from 0, as in `container.sections`. Screens count from 1.
+    named = [(f"Section {n}", part) for n, part in enumerate(container.sections)]
+    named += [(f"Screen {n}", part) for n, part in enumerate(container.screens, 1)]
+    for name, part in named:
         if part is None or not part.startswith(_PREFIX) or len(part) < _VERSION + 2:
             continue
         saved = struct.unpack_from("<H", part, _VERSION)[0]
         if saved > V6_52:
             raise ValueError(
-                f"Part {number} was saved by version {version_text(saved)}. pycmore cannot put "
-                "it into a 6.52 file."
+                f"{name} was saved by version {version_text(saved)}. pycmore cannot put it into "
+                "a 6.52 file."
             )
     return _assemble(container)
 

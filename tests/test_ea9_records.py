@@ -20,7 +20,7 @@ from pycmore.ea9._records import (
     parse_screen,
 )
 
-from .ea9_bytes import V6_80, build, section0, sections_6_52
+from .ea9_bytes import V6_80, build, part, section0, sections_6_52
 
 _HEAD = b"EA-SCR  \x00\x00\x34\x06" + bytes(i % 251 for i in range(288))
 _SETTINGS = bytes(range(101, 112))
@@ -318,22 +318,46 @@ def test_a_damaged_screen_is_refused_or_reads_back(first: int) -> None:
     assert accepted  # The damage must reach the paths that accept a record.
 
 
+def _written(project: ProjectRecord) -> bytes | None:
+    """Return the file of *project*, or None if it holds a part that a newer editor saved.
+
+    `parse_project` accepts such a part, and `format_project` refuses it.
+    """
+    try:
+        return format_project(project)
+    except ValueError as error:
+        assert "was saved by version" in str(error)
+        return None
+
+
 def test_a_damaged_file_is_refused_or_reads_back() -> None:
     rng = random.Random(9)
     data = format_project(ProjectRecord(tuple(sections_6_52()), (_RECORD,)))
+    accepted = 0
     for _ in range(20000):
         damaged = _damage(rng, data, 0)
         try:
             project = parse_project(damaged)
         except ValueError:
             continue
-        assert format_project(project) == damaged
+        written = _written(project)
+        if written is not None:
+            assert written == damaged
+            accepted += damaged != data
+    assert accepted  # Some file that differs from the undamaged one must be accepted.
+
+
+def test_a_newer_part_is_read_and_not_written() -> None:
+    sections = sections_6_52()
+    sections[1] = part("ATR", V6_80)
+    assert _written(parse_project(build(sections, [_screen()]))) is None
 
 
 def test_a_damaged_file_with_a_right_checksum_is_refused_or_reads_back() -> None:
     """Damage a screen before `build` sets the checksum, which would refuse most damage."""
     rng = random.Random(10)
     good = parse_container(format_project(ProjectRecord(tuple(sections_6_52()), (_RECORD,))))
+    accepted = 0
     for _ in range(3000):
         screen = _damage(rng, good.screens[0], 0)
         data = build(list(good.sections), [screen])
@@ -341,8 +365,11 @@ def test_a_damaged_file_with_a_right_checksum_is_refused_or_reads_back() -> None
             project = parse_project(data)
         except ValueError:
             continue
-        # The file can differ only in the checksum bytes, which `build` set.
-        assert format_project(project) == data
+        written = _written(project)
+        if written is not None:
+            assert written == data
+            accepted += screen != good.screens[0]
+    assert accepted
 
 
 def test_readers_want_bytes() -> None:
