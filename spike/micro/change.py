@@ -7,8 +7,7 @@
 It writes `changed.mgp` with the right checksum, `wrong.mgp` with a wrong one and `zero.mgp` with
 the checksum 0. Each copy stores the `Project` folder of EA1-PGM instead of the folder that the
 project stored, so that the runner opens it. `compare` prints each part that differs, and for a
-screen each object and each
-property that differs. It opens no program.
+screen each object and each property that differs. It opens no program.
 """
 
 from __future__ import annotations

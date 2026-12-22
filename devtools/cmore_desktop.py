@@ -68,7 +68,7 @@ from contextlib import AbstractContextManager, closing, contextmanager, nullcont
 from ctypes import wintypes
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 from xml.etree import ElementTree
 
@@ -153,7 +153,8 @@ MICRO = Editor(
     frozenset({"Internet Explorer_Hidden"}),
 )
 EDITORS = {"cm5": CM5, "ea9": EA9, "micro": MICRO}
-_PROGRAMS = {editor.exe.name.casefold() for editor in EDITORS.values()}
+# PureWindowsPath, because the tests also run on Linux.
+_PROGRAMS = {PureWindowsPath(editor.exe).name.casefold() for editor in EDITORS.values()}
 
 # EA-PGM's command ids. Except for Import Project Data and the two Language Edit ids, each is
 # in EA-PGM.exe's string table, with the same id in 9.03 and in 6.80. No run has sent those

@@ -20,7 +20,8 @@ from pycmore.ea9._fonts import _read_list
 from pycmore.ea9._records import _Cursor, _encode_text
 
 SAMPLES = PROGRAM / "Project"
-NEUTRAL = f"{SAMPLES}\\"  # The folder that EA1-PGM stores in a project that it makes.
+# The folder that EA1-PGM stores in a project that it makes. The tests also run on Linux.
+NEUTRAL = ntpath.join(str(PROGRAM), "Project", "")
 # After the fonts, the screen numbers and the protocols come 96 bytes, and then the folder.
 _BEFORE_FOLDER = 96
 
