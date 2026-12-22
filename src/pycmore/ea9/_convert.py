@@ -68,7 +68,8 @@ def _object_record(obj: _ScreenObject, maps: Maps) -> ObjectRecord:
             stored = next(item.value for item in obj.extra if item.id == prop.id)
             if stored in _numbers(maps, prop).values():
                 raise ValueError(
-                    f"{owner}: extra is {prop.id:#06x}. Set the field {prop.path} instead."
+                    f"{owner}: extra has the property {prop.id:#06x}. "
+                    f"Set the field {prop.path} instead."
                 )
     written = []
     for prop in props:

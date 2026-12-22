@@ -27,7 +27,21 @@ from pycmore.ea9._records import (
     parse_screen,
 )
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import SCHEMA, Alignment, ButtonAction, Choice, Int, LanguageText, Text
+from pycmore.ea9._schema import (
+    SCHEMA,
+    Alignment,
+    ButtonAction,
+    Choice,
+    Condition,
+    Int,
+    Justify,
+    LabelAlignment,
+    LabelPosition,
+    LanguageText,
+    ObjectStyle,
+    SoundType,
+    Text,
+)
 from pycmore.ea9.objects import (
     Caption,
     Focus,
@@ -298,6 +312,83 @@ def test_the_schema_agrees_with_the_table(name: str) -> None:
                 values = TABLE["lists"][node["list"]] if "list" in node else node.get("values")
                 if values:
                     assert rule.values == {int(key) for key in values}, prop.path
+
+
+# Where the Property List shows the choices of each enum.
+ENUMS = [
+    (ButtonAction, "PushButton", "General/Object Type"),
+    (Condition, "PushButton", "Visibility Option/Condition"),
+    (Alignment, "PushButton", "On Text/Alignment"),
+    (LabelAlignment, "PushButton", "Label/Alignment"),
+    (LabelPosition, "PushButton", "Label/Position"),
+    (ObjectStyle, "PushButton", "General/Object Style"),
+    (Justify, "NumericEntry", "Display Format/Justify"),
+    (SoundType, "PushButton", "Option/Sound/Sound Type"),
+]
+# The labels of the editor that are not the name of the member with other separators.
+NAMES_OF_LABELS = {
+    "=": "EQUAL",
+    "<>": "NOT_EQUAL",
+    "<": "LESS",
+    ">": "GREATER",
+    "<=": "LESS_OR_EQUAL",
+    ">=": "GREATER_OR_EQUAL",
+    "Sound(Sound Library)": "SOUND_LIBRARY",
+}
+
+
+@pytest.mark.parametrize(("enum", "kind", "path"), ENUMS)
+def test_each_member_of_an_enum_has_the_name_of_its_label(enum: Any, kind: str, path: str) -> None:
+    (labels,) = [
+        node["values"]
+        for row in TABLE["kinds"][kind]["settings"]
+        for node in row["nodes"]
+        if node["path"] == path and "values" in node
+    ]
+    names = {
+        int(number): NAMES_OF_LABELS.get(label, label.upper().replace(" ", "_").replace("-", "_"))
+        for number, label in labels.items()
+    }
+    assert {member.value: member.name for member in enum} == names
+
+
+@pytest.mark.parametrize(
+    ("make", "words"),
+    [
+        (lambda: PushButton("PB", RECT, locked=None), "PushButton 'PB': locked"),  # ty: ignore
+        (
+            lambda: PushButton("PB", RECT, label=Label(shown=None)),  # ty: ignore
+            "PushButton 'PB': label.shown",
+        ),
+        (
+            lambda: PushButton("PB", RECT, on=Caption(([],) * 9)),  # ty: ignore
+            "PushButton 'PB': on.text",
+        ),
+        (lambda: Screen(1, 5), "Screen 1: title"),  # ty: ignore
+        (lambda: Screen(1, "x", note=5), "Screen 1: note"),  # ty: ignore
+        (lambda: Screen(1, "x", head=b"abc"), "Screen 1: head"),
+        (lambda: Screen(1, "x", settings=b"abc"), "Screen 1: settings"),
+        (lambda: Screen(-1, "x"), "Screen -1: number"),
+        (lambda: replace(PLANT_LIGHT, frame=True), "frame of a theme"),
+        (lambda: replace(PLANT_LIGHT, frame=16.0), "frame of a theme"),
+    ],
+)
+def test_a_wrong_value_is_named(make: Any, words: str) -> None:
+    with pytest.raises((TypeError, ValueError), match=words):
+        make()
+
+
+def test_a_tail_that_is_not_bytes_is_refused() -> None:
+    with pytest.raises(TypeError, match="PushButton 'PB': tail.*Pass bytes"):
+        PushButton("PB", RECT, tail=bytearray(b"1"))  # ty: ignore
+
+
+def test_a_subclass_of_a_screen_object_is_refused() -> None:
+    class Mine(PushButton):
+        pass
+
+    with pytest.raises(TypeError, match="Mine 'PB': a subclass"):
+        Mine("PB", RECT)
 
 
 @pytest.mark.parametrize("theme", THEMES)
@@ -631,6 +722,12 @@ def test_add_fonts_appends_only_the_fonts_that_the_list_does_not_have() -> None:
         (9, "Arial", 0, 11, 0x10),
     )
     assert add_fonts(result, wanted) == (result, numbers)
+
+
+def test_a_font_with_an_unknown_flag_is_not_in_the_map() -> None:
+    section = _section((3, "Arial", 0, 9, 0x20))
+    _, numbers = add_fonts(section, [Font("Arial", 9)])
+    assert numbers == {Font("Arial", 9): 4}
 
 
 def test_add_fonts_refuses_another_section() -> None:

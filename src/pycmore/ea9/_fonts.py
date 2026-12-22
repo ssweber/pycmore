@@ -68,11 +68,13 @@ def _read_list(section: bytes) -> tuple[list[_Entry], int]:
 def _font_map(entries: Iterable[_Entry]) -> dict[Font, int]:
     """Return the number of each font that a `Font` can name. For two equal fonts, return the first.
 
-    A `Font` has no character set, so a font with one is left out. So is a font of size 0.
+    A `Font` has no character set, so a font with one is left out. So is a font of size 0, and
+    a font with a flag other than bold, italic and 0x10.
     """
     result: dict[Font, int] = {}
     for entry in entries:
-        if entry.charset or not entry.size or not entry.name:
+        unknown = entry.flags & ~(_BOLD | _ITALIC | _REGULAR)
+        if entry.charset or unknown or not entry.size or not entry.name:
             continue
         font = Font(entry.name, entry.size, bool(entry.flags & _BOLD), bool(entry.flags & _ITALIC))
         result.setdefault(font, entry.number)

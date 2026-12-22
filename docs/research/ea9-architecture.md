@@ -1,6 +1,8 @@
 # Write C-more screens through EA9 projects: architecture
 
-Draft, December 21, 2026. Sam chose this route. Nothing here is in the package yet.
+Draft, December 21, 2026. Sam chose this route. Layers 1 to 4 of [Five layers](#five-layers)
+are in the private package `pycmore.ea9`. Layer 5, the project layer, is not, and neither is
+the builder.
 
 ## What pycmore will do
 
@@ -69,23 +71,31 @@ rectangles. The options stay in Python.
 
 ```python
 def pump(n: int) -> Screen:
-    return Screen(
-        number=n,
-        name=f"Pump {n}",
-        objects=(
-            PushButton("PB_Pump", Rect(96, 64, 264, 144), tag=f"Pump{n}_Cmd",
-                       label=Label("Pump"), action=ButtonAction.TOGGLE),
-            IndicatorLight("Lamp_Run", Rect(96, 272, 264, 144), tag=f"Pump{n}_Run",
-                           on=StateText("Running"), off=StateText("Stopped")),
-            NumericEntry("NE_Speed", Rect(440, 272, 264, 144), tag=f"Pump{n}_Speed",
-                         digits=Digits(4), limits=Range(0, 1800)),
-        ),
+    button = PushButton(
+        "PB_Pump", Rect(96, 64, 264, 144), tag=f"Pump{n}_Cmd", label=Label(shown=True, text="Pump")
     )
+    lamp = IndicatorLight(
+        "Lamp_Run", Rect(96, 272, 264, 144), tag=f"Pump{n}_Run",
+        on=Caption("Running"), off=Caption("Stopped"),
+    )
+    speed = NumericEntry(
+        "NE_Speed", Rect(440, 272, 264, 144), tag=f"Pump{n}_Speed",
+        range=Range(enabled=True, minimum=0, maximum=1800),
+    )
+    objects = (
+        PLANT_LIGHT.style(button, "run"),
+        PLANT_LIGHT.style(lamp, "run"),
+        PLANT_LIGHT.style(speed, "setpoint"),
+    )
+    return Screen(n, f"Pump {n}", objects)
 
-write_ea9("pumps.eap9", base="click_7in.eap9", tags=tags, screens=[pump(n) for n in (1, 2, 3)])
+# `section` is the first section of the base project, and `base` is one of its screens.
+screen = pump(1)
+section, fonts = add_fonts(section, screen_fonts(screen))
+record = screen_to_record(screen, tags=tags, fonts=fonts, template=base)
 ```
 
-The names in this example are a proposal.
+Writing the project file and its tags is layer 5.
 
 ## A builder on top
 
@@ -99,15 +109,16 @@ with Screen(1, "Pumps", size=PANEL_7IN, padding=16):
         for p in pumps:
             with Column(gap=16):
                 Text(p.name, font="heading")
-                Button("Run", tag=p.cmd, accent="success")
-                Lamp("Running", tag=p.run)
+                Button("Run", tag=p.cmd, role="start")
+                Lamp("Running", tag=p.run, role="run")
                 NumericEntry("Speed", tag=p.speed, limits=(0, 1800))
 ```
 
 - Nested `with` blocks show the layout, as rungs do in pyrung.
 - `Row`, `Column` and `Grid` calculate each rectangle from `gap`, `padding` and the panel size.
-- `accent="danger"` names a meaning. A theme maps it to colors and fonts in one place.
-- The builder returns the same `Screen` that `read_ea9` returns. It never touches the file.
+- `role="fault"` names a meaning. A theme maps it to colors, fonts and a frame.
+- The builder returns the same `Screen` that `screen_from_record` returns. It never touches
+  the file.
 - The builder has no signals or events. A panel's tags do that job.
 
 We build it after step 4, when the three dataclasses that it needs are proven.
@@ -137,28 +148,29 @@ Each layer uses only the ones above it in this table.
 A row links a Python field to a property.
 
 ```python
-Prop("tag", key=0x065, kind=U16, codec=TagRef(IO.READ_WRITE, DISCRETE), evidence="click_basic")
+Prop("tag", 0x3065, TagRef())
 ```
 
 One generic encoder and one generic decoder read the rows. To support another setting, you
 add a row, a dataclass field and a test. You do not write parsing code. Settings that many
 objects share are groups of rows with one nested dataclass each: `Label`, `Visibility`,
-`Font`, `Range` and `Scaling`.
+`Caption`, `Range` and `Scaling`.
 
 ### pycmore never drops what it does not know
 
-- The reader puts a property with no row into the object's `extra`, with its raw bytes. The
-  writer writes `extra` back.
+- The reader puts a property with no row, or with a value that its field cannot hold, into
+  the object's `extra`. The writer writes `extra` back.
 - The reader returns an object type that has no dataclass as a `RawObject`.
-- The writer leaves out a setting that equals its default, as the editor appears to do.
+- The writer leaves out a field that is None and a flag that is False. The editor then uses
+  its default.
 
-So `read_ea9` can open any project from the first day, and an unknown setting survives an edit.
+So pycmore can read a screen with settings that it does not know, and they survive an edit.
 
 ### References are names
 
-Objects refer to tags, fonts, colors and images by number in the file. In Python you use the
-tag's name and a `Font` or `Color` value. Layer 5 replaces them with numbers and raises an
-error for a tag that does not exist.
+Objects refer to tags and fonts by number in the file. In Python you use the tag's name and a
+`Font` value. `screen_to_record` replaces them with the numbers that you pass, and raises an
+error for a tag that they do not have. A color is its number in the palette.
 
 ### Every project starts from a base
 
@@ -220,6 +232,6 @@ Step 4 tests the whole design with three object types before we widen it.
 - **Conversion losses.** C-more turns EA9 types into CM5 types, such as `PushButton` into
   Button/Indicator. We need a table of the settings that change.
 - **Defaults.** The editor leaves out settings. We have not confirmed the default of each.
-- **Fonts and images.** The font list appears to be in the first section and images in the
-  fourth. We have not decoded either.
+- **Images.** They appear to be in the fourth section. We have not decoded them. `_fonts.py`
+  reads and extends the font list in the first section.
 - **Objects that only CM5 has.** EA9 cannot describe them.

@@ -1,4 +1,6 @@
-"""One row for each setting of an object type that has a field: its path, property ID and rule.
+"""The settings that have a field in a dataclass.
+
+Each row has the path of the field, the property ID and a rule.
 
 The IDs, choices and limits are those of the table `devtools/ea9_settings.json`. A rule says
 which values a field accepts and how the property holds them. A field that is None, or a flag
@@ -226,7 +228,7 @@ class LanguageText(Rule):
         if isinstance(value, str):
             parts: tuple[object, ...] = (value,)
         elif isinstance(value, tuple) and len(value) == _LANGUAGES:
-            if len(set(value)) == 1:
+            if all(isinstance(part, str) for part in value) and len(set(value)) == 1:
                 return "Its nine texts are equal. Pass that text as a string."
             parts = value
         else:

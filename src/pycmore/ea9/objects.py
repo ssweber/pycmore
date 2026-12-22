@@ -3,7 +3,8 @@
 An object holds what the file holds. A field that is None, or a flag that is False, is not
 written, so the editor uses its default. `Theme.style` in `themes.py` returns a copy of an
 object with the colors, fonts and frame of a role. A property that no field can hold is in
-`extra`. An object of another type is a `RawObject`.
+`extra`. An object is a `RawObject` if its type has no dataclass, or if it has no valid name,
+size or number of digits.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from ._schema import (
     Alignment,
     ButtonAction,
     Condition,
+    Flag,
     FontRef,
     Justify,
     LabelAlignment,
@@ -76,7 +78,7 @@ class Label:
 
 @dataclass(frozen=True)
 class Visibility:
-    """Shows the object only while a tag has a value."""
+    """Shows the object only while the comparison of a tag with `value` is true."""
 
     enabled: bool = False
     tag: str | None = None
@@ -106,7 +108,7 @@ class Scaling:
 
 @dataclass(frozen=True)
 class Focus:
-    """Gives the object the keypad focus while a tag has a value."""
+    """Gives the object the keypad focus while the comparison of a tag with `value` is true."""
 
     enabled: bool = False
     tag: str | None = None
@@ -173,6 +175,8 @@ class _ScreenObject:
     def __post_init__(self) -> None:
         type_name = type(self).__name__
         owner = f"{type_name} {self.name!r}"
+        if type(self) not in _CLASSES.values():
+            raise TypeError(f"{owner}: a subclass of a screen object is not supported.")
 
         def fail(path: str, value: object, problem: str, error: type = ValueError) -> Exception:
             shown = repr(value)
@@ -192,15 +196,17 @@ class _ScreenObject:
                 raise fail(group, value, f"Pass a {_GROUPS[group].__name__}.", TypeError)
         for prop in SCHEMA[type_name]:
             value = _get(self, prop.path)
-            if value is None:
+            if value is None and not isinstance(prop.rule, Flag):
                 continue
             if problem := prop.rule.check(value):
                 raise fail(prop.path, value, problem)
-        if not isinstance(self.tail, bytes) or len(self.tail) > 0xFFFF:
+        if not isinstance(self.tail, bytes):
+            raise fail("tail", self.tail, "Pass bytes.", TypeError)
+        if len(self.tail) > 0xFFFF:
             raise fail("tail", self.tail, "Pass at most 65535 bytes.")
-        self._check_extra(fail)
+        self._check_extra(owner, fail)
 
-    def _check_extra(self, fail: Any) -> None:
+    def _check_extra(self, owner: str, fail: Any) -> None:
         if not isinstance(self.extra, tuple) or not all(
             isinstance(item, Property) for item in self.extra
         ):
@@ -217,7 +223,10 @@ class _ScreenObject:
             if readable:
                 readable = prop.rule.decode(item.value) is not UNKNOWN
             if taken or readable:
-                raise fail("extra", f"{item.id:#06x}", f"Set the field {prop.path} instead.")
+                raise ValueError(
+                    f"{owner}: extra has the property {item.id:#06x}. "
+                    f"Set the field {prop.path} instead."
+                )
 
 
 @dataclass(frozen=True)
@@ -347,7 +356,11 @@ def _is_readable(record: ObjectRecord) -> bool:
 
 @dataclass(frozen=True)
 class RawObject:
-    """An object that has no dataclass, such as a `Group`, as its record."""
+    """An object that no dataclass holds, as its record.
+
+    Its type has no dataclass, such as `Group`. Or it has no valid name, size or number of
+    digits for the dataclass of its type.
+    """
 
     record: ObjectRecord
 
@@ -374,7 +387,8 @@ class Screen:
     """A screen.
 
     `head` and `settings` are the bytes of a screen record that pycmore does not decode. A
-    screen that was read has its own. For None, `screen_to_record` takes them from a template.
+    screen that was read has its own. If one of them is None, `screen_to_record` takes it from
+    a template.
     """
 
     number: int
@@ -386,10 +400,23 @@ class Screen:
     note: str = ""
 
     def __post_init__(self) -> None:
-        # A stand-in lets the record check the other fields when head or settings is None.
-        head = b"EA-SCR  \0\0\x34\x06".ljust(300, b"\0") if self.head is None else self.head
-        settings = bytes(11) if self.settings is None else self.settings
-        ScreenRecord(head, self.number, self.title, self.note, settings, ())
+        stand_in: dict[str, Any] = {
+            "head": b"EA-SCR  \0\0\x34\x06".ljust(300, b"\0"),
+            "number": 0,
+            "title": "",
+            "note": "",
+            "settings": bytes(11),
+        }
+        # One field at a time goes into the record, so an error can name the field.
+        for name in stand_in:
+            value = getattr(self, name)
+            if value is None and name in ("head", "settings"):
+                continue
+            try:
+                ScreenRecord(**{**stand_in, name: value}, objects=())
+            except (TypeError, ValueError) as error:
+                message = f"Screen {self.number!r}: {name} is not valid. {error}"
+                raise type(error)(message) from None
         if not isinstance(self.objects, tuple) or not all(
             isinstance(item, ScreenObject) for item in self.objects
         ):

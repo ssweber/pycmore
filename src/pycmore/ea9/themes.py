@@ -11,7 +11,7 @@ from dataclasses import dataclass, fields, replace
 from typing import Any, TypeVar
 
 from ._fonts import Font
-from ._schema import FRAMES, SCHEMA
+from ._schema import FRAME, SCHEMA
 from .objects import IndicatorLight, NumericEntry, PushButton, StaticText
 
 _Object = TypeVar("_Object", PushButton, IndicatorLight, NumericEntry, StaticText)
@@ -59,7 +59,7 @@ class Theme:
         for item in fields(self):
             value = getattr(self, item.name)
             if item.name == "frame":
-                if value not in FRAMES:
+                if FRAME.check(value):
                     raise ValueError(f"The frame of a theme is {value!r}. It is not a frame type.")
             elif item.name.endswith("_font"):
                 if not isinstance(value, Font):
