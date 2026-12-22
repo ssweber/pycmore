@@ -824,8 +824,8 @@ def test_a_standard_size_that_is_not_allowed(size):
 @pytest.mark.parametrize(
     ("size", "options", "message"),
     [
-        (PanelSize(0, 480), {}, "has a panel width of 0."),
-        (PanelSize(800, 480, touch=-1), {}, "has a panel touch size of -1."),
+        (PanelSize(0, 480), {}, "has size.width=0."),
+        (PanelSize(800, 480, touch=-1), {}, "has size.touch=-1."),
         (PANEL_7IN, {"gap": -1}, "has gap=-1."),
         (PANEL_7IN, {"padding": (1, 2, 3)}, "has padding=(1, 2, 3)."),
     ],
@@ -893,7 +893,6 @@ def test_a_column_in_a_row_is_as_wide_as_its_widest_object():
         lambda: _with(row(), lambda: _with(column(), lambda: lamp(grow=1))),
         lambda: _with(row(grow=1), lamp),
         lambda: _with(grid(1), lamp),
-        lambda: _with(row(), lambda: None),
         lambda: lamp(at=(0, 0, 10, 10)),
     ],
 )
@@ -954,6 +953,83 @@ def test_a_row_that_is_too_high_for_the_screen():
 
     assert "the screen at" in problem
     assert "needs 496 pixels of height and has 480." in problem
+
+
+def _nothing():
+    with row():
+        pass
+
+
+def _a_loop_over_nothing():
+    with row():
+        for name in []:
+            lamp(name)
+
+
+def _only_a_spacer():
+    with row():
+        spacer()
+
+
+def _empty_blocks():
+    with column(padding=8):
+        with row():
+            pass
+        spacer(height=30)
+
+
+@pytest.mark.parametrize(
+    "block", [_nothing, _a_loop_over_nothing, _only_a_spacer], ids=lambda f: f.__name__
+)
+def test_a_row_with_nothing_to_place_takes_no_space_and_no_gap(block):
+    def build():
+        lamp("first")
+        block()
+        lamp("second")
+
+    assert layout_of(build) == [(16, 16, 160, 80), (16, 112, 160, 80)]
+
+
+def test_blocks_with_nothing_to_place_take_nothing_together():
+    def build():
+        with row():
+            _empty_blocks_in_a_row()
+            lamp()
+
+    def _empty_blocks_in_a_row():
+        with column():
+            with row():
+                pass
+
+    assert layout_of(build) == [(16, 16, 160, 80)]
+
+
+def test_a_column_with_a_spacer_that_has_a_height_takes_it():
+    def build():
+        _empty_blocks()
+        lamp()
+
+    assert layout_of(build) == [(16, 16 + (30 + 16) + 16, 160, 80)]
+
+
+def test_an_empty_row_with_a_height_takes_it():
+    def build():
+        with row(height=30):
+            pass
+        lamp()
+
+    assert layout_of(build) == [(16, 62, 160, 80)]
+
+
+def test_an_empty_row_reports_its_values():
+    def build():
+        with row(gap=-1, padding=-1):
+            spacer(grow=-1)
+
+    problems = problems_of(build)
+
+    names = sorted(p.split(" has ")[1].split("=")[0] for p in problems)
+    assert names == ["gap", "grow", "padding"]
 
 
 # Errors.
@@ -1427,6 +1503,25 @@ def _check_grid_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
     return count
 
 
+def _takes_nothing(node, axis: int) -> bool:
+    """Return True if *node* takes no space in a row or column along *axis*.
+
+    This is a second form of `_layout._is_idle`.
+    """
+    if not isinstance(node, Box) or node.kind == "grid" or node.options.at is not None:
+        return False
+    if (node.options.width, node.options.height)[axis] is not None or node.options.grow:
+        return False
+    own = 0 if node.kind == "row" else 1
+    for child in node.children:
+        if isinstance(child, Spacer):
+            if (child.options.width, child.options.height)[axis] is not None:
+                return False
+        elif not _takes_nothing(child, own):
+            return False
+    return True
+
+
 def _wanted(node, axis: int, direction: int) -> int | None:
     """Return the size along *axis* that *node* asks for, or None if it grows.
 
@@ -1447,7 +1542,11 @@ def _wanted(node, axis: int, direction: int) -> int | None:
     if node.kind == "grid":
         return None
     own = 0 if node.kind == "row" else 1
-    flow = [child for child in node.children if child.options.at is None]
+    flow = [
+        child
+        for child in node.children
+        if child.options.at is None and not _takes_nothing(child, own)
+    ]
     sizes = [_wanted(child, axis, own) for child in flow]
     numbers = [size for size in sizes if size is not None]
     if len(numbers) < len(sizes) or not any(numbers):
@@ -1461,8 +1560,12 @@ def _wanted(node, axis: int, direction: int) -> int | None:
 def _check_natural(box: Box, by_node: dict[int, Rect]) -> int:
     """Check the rows and columns that fit their items. Return how many there are."""
     count = 0
+    own = {"row": 0, "grid": None}.get(box.kind, 1)
     for child in box.children:
         if not isinstance(child, Box):
+            continue
+        if own is not None and _takes_nothing(child, own):
+            assert id(child) not in by_node
             continue
         count += _check_natural(child, by_node)
         if box.kind == "grid" or child.kind == "grid" or child.options.at is not None:
@@ -1482,13 +1585,18 @@ def _check_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
     Return the number of rows and columns that were checked.
     """
     count = 0
+    own = {"row": 0, "grid": None}.get(box.kind, 1)
     for child in box.children:
-        if isinstance(child, Box):
+        if isinstance(child, Box) and not (own is not None and _takes_nothing(child, own)):
             count += _check_edges(child, by_node[id(child)], by_node)
     if box.kind == "grid":
         return count + _check_grid_edges(box, rect, by_node)
     axis = 0 if box.kind == "row" else 1
-    flow = [child for child in box.children if child.options.at is None]
+    flow = [
+        child
+        for child in box.children
+        if child.options.at is None and not _takes_nothing(child, axis)
+    ]
     if all(_wanted(child, axis, axis) is not None for child in flow):
         return count
     padding = box.padding if isinstance(box.padding, int) else box.padding[axis]

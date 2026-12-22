@@ -212,7 +212,8 @@ def _random_object(rng: random.Random, n: int) -> None:
     kind = rng.choice([button, lamp, numeric_entry, text])
     if kind is button:
         kind(
-            rng.choice([words, (words, "Released")]),
+            words,
+            on=rng.choice([None, "Running"]),
             tag=f"T{rng.randrange(5)}",
             role=rng.choice(PushButton.ROLES),
             action=rng.choice(list(ButtonAction)),
@@ -256,11 +257,101 @@ def test_random_screens_go_to_a_record_and_back():
 # What the functions put on an object.
 
 
-def test_a_pair_of_texts_of_a_button():
-    (result,) = added(lambda: button(("Running", "Start"), tag="Run"))
+@pytest.mark.parametrize("action", list(ButtonAction))
+def test_the_texts_of_a_button_follow_the_tag_with_every_action(action):
+    (result,) = added(lambda: button("Start", on="Running", tag="Run", action=action))
 
-    assert (result.on.text, result.off.text) == ("Running", "Start")
+    assert (result.off.text, result.on.text) == ("Start", "Running")
     assert result.name == "PB_Start"
+
+
+def test_a_button_with_one_text_shows_it_in_both_states():
+    (result,) = added(lambda: button("Start", tag="Run", action=ButtonAction.MOMENTARY_OFF))
+
+    assert (result.off.text, result.on.text) == ("Start", "Start")
+
+
+def test_a_line_break_is_written_as_the_editor_writes_it():
+    def fill():
+        button("a\nb", on="c\r\nd", tag="T")
+        lamp("e\nf", tag="T", on="g\nh", off="i\rj")
+        numeric_entry("k\nl", tag="T", suffix="m\nn")
+        text("o\np")
+
+    with panel(PANEL_7IN) as hmi:
+        with screen(1, "q\nr"):
+            fill()
+
+    (result,) = hmi.screens
+    _, title, pushed, shown, entry, static = list[Any](result.objects)
+    assert result.title == title.content.text == "q\r\nr"
+    assert (pushed.off.text, pushed.on.text) == ("a\r\nb", "c\r\nd")
+    assert (shown.label.text, shown.on.text, shown.off.text) == ("e\r\nf", "g\r\nh", "i\r\nj")
+    assert (entry.label.text, entry.suffix) == ("k\r\nl", "m\r\nn")
+    assert static.content.text == "o\r\np"
+    assert pushed.name == "PB_a_b"
+    _round_trip(result)
+
+
+def test_a_line_break_counts_as_two_characters():
+    (result,) = added(lambda: lamp("x" * 37 + "\ny", tag="T"))
+    assert len(result.label.text) == 40
+
+    (problem,) = problems_of(lambda: lamp("x" * 38 + "\ny", tag="T"))
+
+    assert "label is " in problem
+    assert problem.endswith("The most is 40. A line break counts as two characters.")
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{"digits": 11}, {"limits": (0, 10**11 - 1)}, {"limits": (0, 1.5), "decimals": 10}],
+)
+def test_an_entry_can_have_11_digits(arguments):
+    (result,) = added(lambda: numeric_entry("S", tag="T", **arguments))
+
+    assert result.total_digits == 11
+
+
+@pytest.mark.parametrize(
+    ("arguments", "problem"),
+    [
+        ({"digits": 12}, "digits is 12. The most is 11."),
+        ({"decimals": 12}, "decimals is 12. The most is 11."),
+        ({"decimals": 11}, "decimals is 11. The entry then needs 12 digits."),
+        ({"limits": (0, 10**11)}, "limits is (0, 100000000000). An entry has too few digits"),
+        ({"limits": (0, 10**400)}, "An entry has too few digits for it. The most is 11."),
+        ({"limits": (0, 10**5000)}, "limits is a number with too many digits to show."),
+        ({"limits": (0, 1.5), "decimals": 11}, "With decimals=11, the entry needs 12 digits."),
+    ],
+)
+def test_an_entry_cannot_have_more_than_11_digits(arguments, problem):
+    (found,) = problems_of(lambda: numeric_entry("S", tag="T", **arguments))
+
+    assert problem in found
+
+
+def test_without_a_title_bar_its_name_is_free():
+    def fill():
+        text("Title")
+        text("x", name="ST_Title_2")
+
+    names = [o.name for o in one_screen(fill, title_bar=False).objects]
+    assert names == ["ST_Page", "ST_Title", "ST_Title_2"]
+
+    (result,) = one_screen(lambda: text("x", name="ST_Title"), title_bar=False).objects[1:]
+    assert result.name == "ST_Title"
+
+
+def test_a_call_number_counts_the_calls_of_one_kind():
+    def fill():
+        with row(): button("A", tag="T", role="bad")  # fmt: skip  # noqa: E701
+
+    with pytest.raises(LayoutError) as caught:
+        one_screen(fill)
+
+    (problem,) = caught.value.problems
+    assert "call 2" not in problem
 
 
 def test_another_action():
@@ -460,8 +551,8 @@ any_text: Any = text
             "button \"Run\" (): tag is ''. Pass the name of a tag.",
         ),
         (
-            lambda: any_button(("a", "b", "c"), tag="T"),
-            "button (T): text is ('a', 'b', 'c'). Pass a string, or a pair (pressed, released).",
+            lambda: any_button(("a", "b"), tag="T"),
+            "button (T): text is ('a', 'b'). Pass a string.",
         ),
         (
             lambda: any_button("Run", tag="T", action=None),
@@ -501,7 +592,7 @@ any_text: Any = text
         (lambda: any_numeric_entry("S", tag="T", limits=1800), "limits is 1800. Pass (lowest,"),
         (
             lambda: any_numeric_entry("S", tag="T", limits=(0, 1.25), decimals=1),
-            "limits has 1.25, and the entry has 1 decimals. Raise decimals, or round the limit.",
+            "limits has 1.25, and decimals is 1. Raise decimals, or round the limit.",
         ),
         (
             lambda: any_numeric_entry("S", tag="T", limits=(0, 1800), digits=3),
@@ -517,11 +608,11 @@ any_text: Any = text
         ),
         (
             lambda: any_numeric_entry("S", tag="T", digits=2, decimals=3),
-            "fractional_digits is 3. It must be at most total_digits, which is 2.",
+            "decimals is 3. It must be at most digits, which is 2.",
         ),
         (
             lambda: any_numeric_entry("S", tag="T", digits=300),
-            "total_digits is 300. It must be 0 to 255.",
+            "digits is 300. The most is 11.",
         ),
         (lambda: any_lamp("L", tag="T", name=""), "name is ''. Pass a name."),
         (lambda: any_lamp("L", tag="T", name="n" * 41), "It has 41 characters. The most is 40."),
@@ -582,8 +673,8 @@ def test_a_theme_that_is_not_a_theme():
     ("number", "title", "options", "problem"),
     [
         (1, "x" * 600, {}, "It has 600 characters."),
-        (1, 5, {}, "title is not valid."),
-        (70000, "Test", {}, "number is not valid."),
+        (1, 5, {}, "title is 5. Pass a string."),
+        (70000, "Test", {}, "number is 70000."),
         (0, "Test", {}, "has number=0. Use a whole number of 1 or more."),
         (1, "Test", {"title_bar": 1}, "title_bar is 1. Pass True or False."),
     ],
@@ -618,3 +709,179 @@ def test_a_screen_call_without_with_names_the_line_of_the_caller():
 
     (problem,) = caught.value.problems
     assert problem.startswith(f"screen() at {after(where)} was never opened.")
+
+
+# Every argument of every function, with a value of the wrong type and a wrong value. Each
+# problem must name the argument and the line of the call.
+
+
+def _given(kw: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]:
+    """Return the arguments of a call: *defaults*, with those of *kw* over them."""
+    return {**defaults, **kw}
+
+
+def _call_panel(**kw):
+    with panel(**_given(kw, {"size": PANEL_7IN})):
+        pass
+
+
+def _call_screen(**kw):
+    with panel(PANEL_7IN):
+        with screen(**_given(kw, {"number": 1})):
+            pass
+
+
+def _call_button(**kw):
+    one_screen(lambda: button(**_given(kw, {"text": "B", "tag": "T"})))
+
+
+def _call_lamp(**kw):
+    one_screen(lambda: lamp(**_given(kw, {"label": "L", "tag": "T"})))
+
+
+def _call_numeric_entry(**kw):
+    one_screen(lambda: numeric_entry(**_given(kw, {"label": "N", "tag": "T"})))
+
+
+def _call_text(**kw):
+    one_screen(lambda: text(**_given(kw, {"text": "S"})))
+
+
+def _call_row(**kw):
+    def fill():
+        with row(**kw):
+            lamp("L", tag="T")
+
+    one_screen(fill)
+
+
+def _call_column(**kw):
+    def fill():
+        with column(**kw):
+            lamp("L", tag="T")
+
+    one_screen(fill)
+
+
+def _call_grid(**kw):
+    def fill():
+        with grid(**_given(kw, {"columns": 2})):
+            lamp("L", tag="T")
+
+    one_screen(fill)
+
+
+def _call_spacer(**kw):
+    one_screen(lambda: spacer(**kw))
+
+
+# A value of the wrong type, then a wrong value.
+_OPTIONS = {
+    "width": ("a", 0),
+    "height": ("a", 0),
+    "grow": ("a", -1),
+    "at": (5, (0, 0, 0, 0)),
+    "horizontal": (5, "middle"),
+    "vertical": (5, "middle"),
+    "on_top": (None, 2),
+}
+_SPACE = {"gap": ("a", -1), "padding": ("a", -1)}
+_LONG = "x" * 501
+_ARGUMENTS = {
+    "panel": {
+        "size": ((800, 480), PanelSize(40000, 480)),
+        "theme": (None, "dark"),
+        **_SPACE,
+    },
+    "screen": {
+        "number": ("1", 70000),
+        "title": (None, "a\tb"),
+        "title_bar": (None, 1),
+        **_SPACE,
+    },
+    "button": {
+        "text": (None, _LONG),
+        "tag": (5, ""),
+        "on": (5, _LONG),
+        "role": ([], "go"),
+        "action": ("toggle", None),
+        "name": (5, ""),
+        **_OPTIONS,
+    },
+    "lamp": {
+        "label": (None, _LONG),
+        "tag": (None, ""),
+        "on": (None, _LONG),
+        "off": (5, "a\tb"),
+        "role": (None, "stop"),
+        "name": (5, "n" * 41),
+        **_OPTIONS,
+    },
+    "numeric_entry": {
+        "label": (None, _LONG),
+        "tag": (5, ""),
+        "limits": (5, (5, 5)),
+        "digits": (1.5, 12),
+        "decimals": ("1", -1),
+        "suffix": (5, "x" * 9),
+        "name": (5, ""),
+        **_OPTIONS,
+    },
+    "text": {
+        "text": (None, _LONG),
+        "role": (None, "start"),
+        "name": (5, ""),
+        **_OPTIONS,
+    },
+    "row": {**_SPACE, **_OPTIONS},
+    "column": {**_SPACE, **_OPTIONS},
+    "grid": {"columns": ("x", 0), "rows": (1.5, 0), **_SPACE, **_OPTIONS},
+    "spacer": {key: _OPTIONS[key] for key in ("width", "height", "grow")},
+}
+_CALLS = {
+    "panel": (_call_panel, 1),
+    "screen": (_call_screen, 2),
+    "button": (_call_button, 1),
+    "lamp": (_call_lamp, 1),
+    "numeric_entry": (_call_numeric_entry, 1),
+    "text": (_call_text, 1),
+    "row": (_call_row, 2),
+    "column": (_call_column, 2),
+    "grid": (_call_grid, 2),
+    "spacer": (_call_spacer, 1),
+}
+
+
+@pytest.mark.parametrize("function", _ARGUMENTS)
+def test_the_table_of_arguments_is_complete(function):
+    parameters = inspect.signature(getattr(build, function)).parameters.values()
+    names = {p.name for p in parameters if p.kind is not p.VAR_KEYWORD}
+    if any(p.kind is p.VAR_KEYWORD for p in parameters):
+        names |= set(build._Options.__annotations__)
+
+    assert set(_ARGUMENTS[function]) == names
+    assert set(_ARGUMENTS) == set(_CALLS) == {n for n in build.__all__ if n.islower()}
+
+
+@pytest.mark.parametrize(
+    ("function", "argument", "value"),
+    [
+        pytest.param(function, argument, value, id=f"{function}-{argument}-{kind}")
+        for function, arguments in _ARGUMENTS.items()
+        for argument, values in arguments.items()
+        for kind, value in zip(("type", "value"), values, strict=True)
+    ],
+)
+def test_a_bad_argument_is_named_with_the_line_of_the_call(function, argument, value):
+    call, offset = _CALLS[function]
+    # The line with the call of the function under test.
+    where = f"{HERE}:{call.__code__.co_firstlineno + offset}"
+
+    with pytest.raises(LayoutError) as caught:
+        call(**{argument: value})
+
+    named = re.compile(rf"\b{argument}(\.\w+)?( is |=)")
+    assert any(named.search(p) and where in p for p in caught.value.problems), (
+        where,
+        caught.value.problems,
+    )

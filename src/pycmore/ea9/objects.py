@@ -181,7 +181,10 @@ class _ScreenObject:
         def fail(path: str, value: object, problem: str, error: type = ValueError) -> Exception:
             shown = repr(value)
             shown = shown if len(shown) <= 40 else shown[:40] + "..."
-            return error(f"{owner}: {path} is {shown}. {problem}")
+            exception = error(f"{owner}: {path} is {shown}. {problem}")
+            # For a caller that names the value in its own way.
+            vars(exception)["problem"] = problem
+            return exception
 
         if not isinstance(self.name, str) or not self.name:
             raise fail("name", self.name, "Pass a name.")
@@ -416,7 +419,9 @@ class Screen:
                 ScreenRecord(**{**stand_in, name: value}, objects=())
             except (TypeError, ValueError) as error:
                 message = f"Screen {self.number!r}: {name} is not valid. {error}"
-                raise type(error)(message) from None
+                exception = type(error)(message)
+                vars(exception)["problem"] = str(error)
+                raise exception from None
         if not isinstance(self.objects, tuple) or not all(
             isinstance(item, ScreenObject) for item in self.objects
         ):

@@ -9,13 +9,18 @@
 
     hmi.screens  # a tuple of `pycmore.ea9.objects.Screen`
 
-You choose no color, font or position. The theme of the panel gives each role its colors and
-fonts. `row`, `column`, `grid` and `spacer` place the objects. `pycmore.ea9._layout`
-describes how, and the options that each function here also accepts: ``width=``,
-``height=``, ``grow=``, ``at=``, ``horizontal=``, ``vertical=`` and ``on_top=``.
+You choose no color, font or position. The theme of the panel sets the colors and fonts of
+each role. `row`, `column`, `grid` and `spacer` place the objects. `pycmore.ea9._layout`
+describes the rules. The functions that add an object, and `row`, `column` and `grid`, also
+accept these options: ``width=``, ``height=``, ``grow=``, ``at=``, ``horizontal=``,
+``vertical=`` and ``on_top=``.
 
 Each screen gets the page color of the theme behind all objects, and a title bar across its
-top. You place your objects in the area below the bar.
+top. You place your objects in the area below the bar. On a screen with a title bar, ``at=``
+counts from the lower edge of the bar.
+
+In every text you can write ``\\n`` for a new line. The project holds it as ``\\r\\n``, which
+counts as two characters of the longest length.
 
 Each object gets a name from its kind and its text, such as ``PB_Start``. Pass ``name=`` to
 choose it. To change another setting of an object, use `dataclasses.replace` on
@@ -31,7 +36,7 @@ import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Any, TypedDict, Unpack
+from typing import Any, TypedDict, TypeVar, Unpack
 
 from . import _layout
 from ._layout import PANEL_7IN, LayoutError, PanelSize, column, grid, row, spacer
@@ -89,6 +94,9 @@ _TITLE_NAME = "ST_Title"
 # The editor may show a text of its own for a text that is not set.
 _BLANK = " "
 _NO_RECT = Rect(0, 0, 1, 1)
+_MAX_DIGITS = 11  # The most digits that the editor allows for a numeric entry.
+# An argument as the caller wrote it, and the fields of the dataclass that it sets.
+_Argument = tuple[str, object, dict[str, Any]]
 
 
 class _Options(TypedDict, total=False):
@@ -150,7 +158,7 @@ def panel(
         LayoutError: a value is not allowed.
     """
     if not isinstance(theme, Theme):
-        source = _layout._source(1)
+        source = _layout._source(1, "panel")
         raise LayoutError([f"panel() at {source} has theme={theme!r}. Pass a Theme."])
     return _Panel(_layout.panel(size, gap=gap, padding=padding, context=theme, depth=2))
 
@@ -185,9 +193,9 @@ def screen(
     """
     problems: list[str] = []
     if type(title_bar) is not bool:
-        problems.append(f"title_bar is {title_bar!r}. Pass True or False.")
+        problems.append(_wrong("title_bar", title_bar, "Pass True or False."))
         title_bar = True
-    _check_title(number, title, title_bar, problems)
+    title = _check_screen(number, title, title_bar, problems)
 
     def finish(
         number: int, title: str, placed: tuple[_layout.Placed, ...], size: PanelSize
@@ -197,7 +205,7 @@ def screen(
         if title_bar:
             bar = _static(_TITLE_NAME, title or _BLANK, "title", theme, size.width, TITLE_HEIGHT)
             behind.append(bar)
-        return Screen(number, title, (*behind, *_objects(placed)))
+        return Screen(number, title, (*behind, *_objects(placed, [o.name for o in behind])))
 
     return _layout.screen(
         number,
@@ -205,28 +213,82 @@ def screen(
         gap=gap,
         padding=padding,
         top=TITLE_HEIGHT if title_bar else 0,
-        reserved=(_PAGE_NAME, _TITLE_NAME),
+        reserved=(_PAGE_NAME, _TITLE_NAME) if title_bar else (_PAGE_NAME,),
         problems=problems,
         finish=finish,
         depth=2,
     )
 
 
-def _check_title(number: object, title: str, title_bar: bool, problems: list[str]) -> None:
-    """Add to *problems* what a screen of the project cannot hold."""
-    # `_layout` reports a number that is below 1 or is not a whole number.
-    checked = number if type(number) is int and number >= 1 else 1
+_Held = TypeVar("_Held", Screen, PushButton, IndicatorLight, NumericEntry, StaticText)
+
+
+# Every error about an argument goes through `_wrong`, and every error of a dataclass goes
+# through `_apply`. Both name the argument as the caller wrote it.
+
+
+def _shown(value: object) -> str:
     try:
-        Screen(checked, title)
-        if title_bar:
-            StaticText(_TITLE_NAME, _NO_RECT, content=Caption(text=title or _BLANK))
-    except (TypeError, ValueError) as error:
-        problems.append(str(error).partition(": ")[2])
+        shown = repr(value)
+    except ValueError:
+        return "a number with too many digits to show"
+    return shown if len(shown) <= 40 else shown[:40] + "..."
 
 
-def _objects(placed: tuple[_layout.Placed, ...]) -> list[ScreenObject]:
-    """Return the named objects of *placed*, in the order that C-more draws them."""
-    taken = {_PAGE_NAME.casefold(), _TITLE_NAME.casefold()}
+def _wrong(argument: str, value: object, reason: str) -> str:
+    return f"{argument} is {_shown(value)}. {reason}"
+
+
+def _apply(obj: _Held, argument: _Argument, problems: list[str]) -> _Held:
+    """Return *obj* with the fields of *argument*, or add why they do not fit to *problems*."""
+    name, value, fields = argument
+    try:
+        return replace(obj, **fields)
+    except (TypeError, ValueError, OverflowError) as error:
+        reason = getattr(error, "problem", str(error))
+        if "characters" in reason and isinstance(value, str) and "\n" in value:
+            reason += " A line break counts as two characters."
+        problems.append(_wrong(name, value, reason))
+        return obj
+
+
+def _written(value: str) -> str:
+    """Return *value* with each line break as the editor writes it."""
+    return re.sub(r"\r\n|\r|\n", "\r\n", value)
+
+
+def _string(argument: str, value: object, problems: list[str]) -> str | None:
+    """Return the text of *argument* as the project holds it, or None if it is not a string."""
+    if isinstance(value, str):
+        return _written(value)
+    problems.append(_wrong(argument, value, "Pass a string."))
+    return None
+
+
+def _check_screen(number: object, title: object, title_bar: bool, problems: list[str]) -> str:
+    """Add to *problems* what a screen of the project cannot hold. Return the title to write."""
+    held = _string("title", title, problems)
+    screen = Screen(1, "")
+    # `_layout` reports a number that is below 1 or is not a whole number.
+    if type(number) is int and number >= 1:
+        screen = _apply(screen, ("number", number, {"number": number}), problems)
+    if held is None:
+        return ""
+    before = len(problems)
+    _apply(screen, ("title", title, {"title": held}), problems)
+    if title_bar and len(problems) == before:
+        bar = StaticText(_TITLE_NAME, _NO_RECT)
+        content = Caption(text=held or _BLANK)
+        _apply(bar, ("title", title, {"content": content}), problems)
+    return held
+
+
+def _objects(placed: tuple[_layout.Placed, ...], behind: list[str]) -> list[ScreenObject]:
+    """Return the named objects of *placed*, in the order that C-more draws them.
+
+    *behind* is the names that the screen has already used.
+    """
+    taken = {name.casefold() for name in behind}
     leaves = [item for item in placed if isinstance(item.node, _layout.Leaf)]
     for item in leaves:
         assert isinstance(item.node, _layout.Leaf)
@@ -265,7 +327,7 @@ def _tag_name(tag: object, problems: list[str]) -> str | None:
     name = getattr(tag, "name", None)
     if isinstance(name, str):
         return name
-    problems.append(f"tag is {tag!r}. Pass the name of a tag, or an object with a name.")
+    problems.append(_wrong("tag", tag, "Pass the name of a tag, or an object with a name."))
     return None
 
 
@@ -276,30 +338,36 @@ def _add(
     role: str,
     name: str | None,
     options: _Options,
-    fields: dict[str, Any],
+    tag: object,
+    arguments: list[_Argument],
     problems: list[str],
 ) -> None:
-    """Add the object of one call to the open block, or the problems of its arguments."""
+    """Add the object of one call to the open block, or the problems of its arguments.
+
+    *tag* is None for an object that has no tag.
+    """
     unknown = sorted(set(options) - set(_Options.__annotations__))
     if unknown:
         raise TypeError(f"{kind}() got an unexpected keyword argument {unknown[0]!r}.")
-    if role not in cls.ROLES:
-        problems.append(f"role is {role!r}. Pass one of {', '.join(cls.ROLES)}.")
-    obj = None
-    if not problems:
-        given = "?" if name is None else name
-        try:
-            plain: Any = cls(given, _NO_RECT, **fields)
-            obj = _theme().style(plain, role)
-        except (TypeError, ValueError) as error:
-            problems.append(str(error).removeprefix(f"{cls.__name__} {given!r}: "))
+    tag_name = None if kind == "text" else _tag_name(tag, problems)
+    if tag_name is not None:
+        arguments = [*arguments, ("tag", tag, {"tag": tag_name})]
+    if name is not None:
+        arguments = [*arguments, ("name", name, {"name": name})]
+    obj: Any = cls("?", _NO_RECT)
+    for argument in arguments:
+        obj = _apply(obj, argument, problems)
+    if role in cls.ROLES:
+        obj = _theme().style(obj, role)
+    else:
+        problems.append(_wrong("role", role, f"Pass one of {', '.join(cls.ROLES)}."))
     _layout.place(
-        _Make(obj, _stem(kind, shown)),
+        _Make(None if problems else obj, _stem(kind, shown)),
         kind=kind,
         size=SIZES[kind],
         pressable=cls in (PushButton, NumericEntry),
         text=shown if isinstance(shown, str) else None,
-        tag=fields.get("tag"),
+        tag=tag_name,
         name=name,
         problems=tuple(problems),
         depth=2,
@@ -307,10 +375,19 @@ def _add(
     )
 
 
+def _label(value: object, problems: list[str]) -> list[_Argument]:
+    """Return the argument that sets the label above a control to *value*."""
+    held = _string("label", value, problems)
+    if held is None:
+        return []
+    return [("label", value, {"label": Label(shown=True, text=held, position=LabelPosition.TOP)})]
+
+
 def button(
-    text: str | tuple[str, str],
+    text: str,
     *,
     tag: object,
+    on: str | None = None,
     role: str = "neutral",
     action: ButtonAction = ButtonAction.MOMENTARY_ON,
     name: str | None = None,
@@ -318,30 +395,26 @@ def button(
 ) -> None:
     """Add a push button that changes a discrete tag.
 
-    The tag is on while the operator presses the button, because a push button does that. The
-    editor's own default is Toggle. Pass ``action=ButtonAction.TOGGLE`` for it.
+    The panel shows *text* while the tag is off, and *on* while the tag is on. Without *on*, it
+    shows *text* in both states. The texts follow the tag, not the finger of the operator.
 
-    *text* is one string, or a pair: the text while the button is pressed, then the text
-    while it is released. *tag* is the name of a tag, or an object with a `name`. *role* is
-    ``neutral``, ``start``, ``stop``, ``reset`` or ``run``.
+    By default, the tag is on while the operator presses the button. The editor's own default
+    is Toggle. Pass ``action=ButtonAction.TOGGLE`` for it. *tag* is the name of a tag, or an
+    object with a `name`. *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``.
     """
     problems: list[str] = []
-    pressed: object = text
-    released: object = text
-    if isinstance(text, tuple) and len(text) == 2:
-        pressed, released = text
-    if not isinstance(pressed, str) or not isinstance(released, str):
-        problems.append(f"text is {text!r}. Pass a string, or a pair (pressed, released).")
-        pressed = released = None
-    if not isinstance(action, ButtonAction):
-        problems.append(f"action is {action!r}. Pass a ButtonAction.")
-    fields: dict[str, Any] = {
-        "tag": _tag_name(tag, problems),
-        "action": action,
-        "on": Caption(text=pressed),
-        "off": Caption(text=released),
-    }
-    _add("button", PushButton, released, role, name, options, fields, problems)
+    arguments: list[_Argument] = []
+    held = _string("text", text, problems)
+    if held is not None:
+        caption = Caption(text=held)
+        arguments.append(("text", text, {"off": caption, "on": caption}))
+    if on is not None and (held := _string("on", on, problems)) is not None:
+        arguments.append(("on", on, {"on": Caption(text=held)}))
+    if isinstance(action, ButtonAction):
+        arguments.append(("action", action, {"action": action}))
+    else:
+        problems.append(_wrong("action", action, "Pass a ButtonAction."))
+    _add("button", PushButton, text, role, name, options, tag, arguments, problems)
 
 
 def lamp(
@@ -356,40 +429,45 @@ def lamp(
 ) -> None:
     """Add a lamp that shows a discrete tag, with *label* above it.
 
-    The lamp shows *on* or *off*. *role* is ``run``, ``warning`` or ``fault``. It gives the
+    The lamp shows *on* or *off*. *role* is ``run``, ``warning`` or ``fault``. It sets the
     color of the lamp while the tag is on.
     """
     problems: list[str] = []
-    fields = {
-        "tag": _tag_name(tag, problems),
-        "label": Label(shown=True, text=label, position=LabelPosition.TOP),
-        "on": Caption(text=on),
-        "off": Caption(text=off),
-    }
-    for argument, value in (("label", label), ("on", on), ("off", off)):
-        if value is None:
-            problems.append(f"{argument} is None. Pass a string.")
-    _add("lamp", IndicatorLight, label, role, name, options, fields, problems)
+    arguments = _label(label, problems)
+    for argument, value in (("on", on), ("off", off)):
+        if (held := _string(argument, value, problems)) is not None:
+            arguments.append((argument, value, {argument: Caption(text=held)}))
+    _add("lamp", IndicatorLight, label, role, name, options, tag, arguments, problems)
 
 
 def _is_number(value: object) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _number_fields(
-    limits: object, digits: int | None, decimals: int, problems: list[str]
-) -> dict[str, Any]:
-    """Return the fields of a numeric entry for its limits and digits."""
-    fields: dict[str, Any] = {}
-    if type(decimals) is not int or decimals < 0:
-        problems.append(f"decimals is {decimals!r}. Use a whole number of 0 or more.")
-        return fields
-    if digits is not None and (type(digits) is not int or digits < 1):
-        problems.append(f"digits is {digits!r}. Use a whole number of 1 or more.")
-        return fields
-    if decimals:
-        fields["fractional_digits"] = decimals
-    needed = None
+def _number_arguments(
+    limits: object, digits: object, decimals: object, problems: list[str]
+) -> list[_Argument]:
+    """Return the arguments that set the limits and digits of a numeric entry."""
+    most = f"The most is {_MAX_DIGITS}."
+    if not (isinstance(decimals, int) and not isinstance(decimals, bool) and decimals >= 0):
+        problems.append(_wrong("decimals", decimals, "Use a whole number of 0 or more."))
+        return []
+    if digits is not None and not (
+        isinstance(digits, int) and not isinstance(digits, bool) and digits >= 1
+    ):
+        problems.append(_wrong("digits", digits, "Use a whole number of 1 or more."))
+        return []
+    for argument, value in (("digits", digits), ("decimals", decimals)):
+        if value is not None and value > _MAX_DIGITS:
+            problems.append(_wrong(argument, value, most))
+            return []
+    if digits is not None and decimals > digits:
+        reason = f"It must be at most digits, which is {digits}."
+        problems.append(_wrong("decimals", decimals, reason))
+        return []
+    needed, bounds = None, None
     if limits is not None:
         if not (
             isinstance(limits, Sequence)
@@ -397,29 +475,43 @@ def _number_fields(
             and all(_is_number(limit) for limit in limits)
             and limits[0] < limits[1]
         ):
-            problems.append(
-                f"limits is {limits!r}. Pass (lowest, highest), two numbers with the lowest first."
-            )
-            return fields
-        lowest, highest = limits
+            reason = "Pass (lowest, highest), two numbers with the lowest first."
+            problems.append(_wrong("limits", limits, reason))
+            return []
+        if any(abs(limit) >= 10**_MAX_DIGITS for limit in limits):
+            problems.append(_wrong("limits", limits, f"An entry has too few digits for it. {most}"))
+            return []
         for limit in limits:
             if round(limit, decimals) != limit:
                 problems.append(
-                    f"limits has {limit!r}, and the entry has {decimals} decimals. Raise "
-                    "decimals, or round the limit."
+                    f"limits has {limit!r}, and decimals is {decimals}. Raise decimals, or "
+                    "round the limit."
                 )
-                return fields
-        fields["range"] = Range(enabled=True, minimum=lowest, maximum=highest)
+                return []
+        bounds = Range(enabled=True, minimum=limits[0], maximum=limits[1])
         needed = max(len(str(int(abs(limit)))) for limit in limits) + decimals
+        if needed > _MAX_DIGITS:
+            reason = f"With decimals={decimals}, the entry needs {needed} digits. {most}"
+            problems.append(_wrong("limits", limits, reason))
+            return []
         if digits is not None and digits < needed:
             problems.append(f"digits is {digits}. The limits need {needed} digits.")
-    if digits is not None:
-        fields["total_digits"] = digits
-    elif needed is not None:
-        fields["total_digits"] = needed
-    elif decimals >= (NumericEntry.total_digits or 0):
-        fields["total_digits"] = decimals + 1
-    return fields
+    total = digits if digits is not None else needed
+    if total is None and decimals >= (NumericEntry.total_digits or 0):
+        total = decimals + 1
+        if total > _MAX_DIGITS:
+            reason = f"The entry then needs {total} digits. {most}"
+            problems.append(_wrong("decimals", decimals, reason))
+            return []
+    arguments: list[_Argument] = []
+    # The total comes first, because a dataclass holds no more decimals than digits.
+    if total is not None:
+        arguments.append(("digits", digits, {"total_digits": total}))
+    if decimals:
+        arguments.append(("decimals", decimals, {"fractional_digits": decimals}))
+    if bounds is not None:
+        arguments.append(("limits", limits, {"range": bounds}))
+    return arguments
 
 
 def numeric_entry(
@@ -438,19 +530,17 @@ def numeric_entry(
     *limits* is the lowest and the highest number that the operator can enter. *decimals* is
     the number of digits after the point, and *digits* the number of all digits. If you give
     no *digits*, the entry has as many as the limits and the decimals need. Without limits it
-    has 4, or one more than *decimals* if that is larger. *suffix* follows the number, such as
-    a unit.
+    has 4, or one more than *decimals* if that is larger. An entry has at most 11 digits.
+    *suffix* follows the number, such as a unit.
     """
     problems: list[str] = []
-    fields = _number_fields(limits, digits, decimals, problems)
-    fields["label"] = Label(shown=True, text=label, position=LabelPosition.TOP)
-    if label is None:
-        problems.append("label is None. Pass a string.")
+    arguments = _number_arguments(limits, digits, decimals, problems)
+    arguments += _label(label, problems)
     if suffix == "":
         problems.append('suffix is "", which shows nothing. Leave suffix out.')
-    fields["suffix"] = suffix
-    fields["tag"] = _tag_name(tag, problems)
-    _add("numeric_entry", NumericEntry, label, "setpoint", name, options, fields, problems)
+    elif suffix is not None and (held := _string("suffix", suffix, problems)) is not None:
+        arguments.append(("suffix", suffix, {"suffix": held}))
+    _add("numeric_entry", NumericEntry, label, "setpoint", name, options, tag, arguments, problems)
 
 
 def text(
@@ -466,7 +556,7 @@ def text(
     ``width=``. *role* is ``label``, ``title`` or ``page``.
     """
     problems: list[str] = []
-    if not isinstance(text, str):
-        problems.append(f"text is {text!r}. Pass a string.")
-    fields = {"content": Caption(text=text)}
-    _add("text", StaticText, text, role, name, options, fields, problems)
+    arguments: list[_Argument] = []
+    if (held := _string("text", text, problems)) is not None:
+        arguments.append(("text", text, {"content": Caption(text=held)}))
+    _add("text", StaticText, text, role, name, options, None, arguments, problems)

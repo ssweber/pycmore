@@ -28,9 +28,13 @@ count as growing, at any depth:
 - an object with no standard size in that direction, such as a text for the width
 - a grid that has no size in that direction
 - a spacer with no size, along its own row or column
-- a row or column with nothing to fit
+- a row or column that holds only items with ``at=``
 
 An item with ``at=`` does not count.
+
+A row or column with no size and no ``grow`` that has nothing to place takes no space and no
+gap. It has nothing to place if it has no items, or only spacers with no size in the direction
+concerned. A row or column that holds only items with ``at=`` still fills.
 
 **grow.** In a row or a column, ``grow`` divides the pixels that are left along the row or
 column. ``grow=2`` gets twice as many pixels as ``grow=1``. A growing object also fills the
@@ -92,6 +96,8 @@ GAP = 16
 SCREEN_PADDING = 16
 #: The smallest width and height of an object that an operator presses, in pixels.
 TOUCH = 60
+# The largest coordinate that a screen holds.
+_MAX_SIDE = 0x7FFF
 
 _HORIZONTAL = ("left", "center", "right")
 _VERTICAL = ("top", "center", "bottom")
@@ -241,8 +247,8 @@ def arrange(
     """Return the rectangle of each item below *box*, which fills *rect*.
 
     The items are in the order of the calls, and a container comes before its items. A spacer
-    with a size of 0 is left out. *screen* starts each problem message. No object may have a
-    name of *reserved*.
+    with a size of 0 is left out, and so is a row or column that takes no space. *screen* starts
+    each problem message. No object may have a name of *reserved*.
 
     Raises:
         LayoutError: the layout does not fit, or a value is not allowed. It lists every
@@ -322,6 +328,23 @@ def _sides(value: object) -> _Pair | None:
     return None
 
 
+def _is_idle(node: Node, axis: int) -> bool:
+    """Return True if *node* is a row or column that takes no space along *axis*.
+
+    *axis* is the direction of the screen, row or column that *node* is in.
+    """
+    if not isinstance(node, Box) or node.kind == "grid" or node.options.at is not None:
+        return False
+    if _explicit(node, axis) is not None or _is_whole(node.options.grow, 1):
+        return False
+    own = _main_axis(node)
+    assert own is not None
+    return all(
+        _explicit(child, axis) is None if isinstance(child, Spacer) else _is_idle(child, own)
+        for child in node.children
+    )
+
+
 def _natural(box: Box, axis: int) -> int | None:
     """Return the size along *axis* that fits the items of a row or column, or None.
 
@@ -329,7 +352,10 @@ def _natural(box: Box, axis: int) -> int | None:
     it has a size to fit.
     """
     own = _main_axis(box)
-    flow = [child for child in box.children if child.options.at is None]
+    assert own is not None
+    flow = [
+        child for child in box.children if child.options.at is None and not _is_idle(child, own)
+    ]
     sizes = []
     for child in flow:
         size = _explicit(child, axis)
@@ -372,6 +398,8 @@ def _spec(node: Node, axis: int, main: int | None) -> _Spec:
     elif isinstance(node, Spacer) and grow == 0 and axis == main:
         return 0, 0
     elif isinstance(node, Box) and node.kind != "grid" and not grow and axis == main:
+        if _is_idle(node, axis):
+            return 0, 0
         natural = _natural(node, axis)
         if natural is not None:
             return natural, 0
@@ -398,7 +426,12 @@ class _Solver:
         flow_areas = iter(areas)
         for child in box.children:
             if child.options.at is None:
-                child_area, fits = next(flow_areas)
+                found = next(flow_areas)
+                if found is None:
+                    assert isinstance(child, Box)
+                    self.idle(child)
+                    continue
+                child_area, fits = found
             else:
                 exact = self.exact(child, box, area)
                 if exact is None:
@@ -406,6 +439,23 @@ class _Solver:
                     exact = ((0, 0), (_ROOMY, _ROOMY)), False
                 child_area, fits = exact
             self.item(child, child_area, area, sound=sound and fits, tops=tops)
+
+    def idle(self, box: Box) -> None:
+        """Check the values of a row or column that takes no space, and of what is in it."""
+        self.pair(box, "padding", box.padding)
+        self.gap(box)
+        for child in box.children:
+            self.check_options(child, box)
+            if isinstance(child, Box):
+                self.idle(child)
+
+    def gap(self, box: Box) -> int:
+        """Return the gap of a row, column or screen."""
+        gap = box.gap
+        if isinstance(gap, int) and _is_whole(gap, 0):
+            return gap
+        self.report(f"{_name(box)} has gap={gap!r}. Use a whole number of 0 or more.")
+        return 0
 
     def item(
         self, node: Node, area: _Area, inside: _Area, *, sound: bool, tops: tuple[int, ...]
@@ -552,18 +602,18 @@ class _Solver:
                 return [max(length, 1) for length in lengths], False
         return lengths, True
 
-    def line(self, box: Box, flow: list[Node], area: _Area) -> list[tuple[_Area, bool]]:
-        """Return the area of each item of a row, column or screen, and whether it fits."""
+    def line(self, box: Box, flow: list[Node], area: _Area) -> list[tuple[_Area, bool] | None]:
+        """Return the area of each item of a row, column or screen, and whether it fits.
+
+        An item that takes no space has None.
+        """
         main = _main_axis(box)
         assert main is not None
         cross = 1 - main
         origin, size = area
         padding = self.pair(box, "padding", box.padding)
-        gap = box.gap
-        if not _is_whole(gap, 0):
-            self.report(f"{_name(box)} has gap={gap!r}. Use a whole number of 0 or more.")
-            gap = 0
-        assert isinstance(gap, int)
+        gap = self.gap(box)
+        items, flow = flow, [child for child in flow if not _is_idle(child, main)]
         specs = [_spec(child, main, main) for child in flow]
         lengths, fits = self.split(box, main, size[main], padding[main], gap, specs, "objects")
         room = size[cross] - 2 * padding[cross]
@@ -586,7 +636,8 @@ class _Solver:
             child_size = (length, side) if main == 0 else (side, length)
             areas.append(((child_origin, child_size), fits and inside))
             position += length + gap
-        return areas
+        placed = iter(areas)
+        return [None if _is_idle(child, main) else next(placed) for child in items]
 
     def across(
         self,
@@ -801,7 +852,7 @@ class _Open:
     opened: list[_Block] = field(default_factory=list)
     #: The frame that has the body of the screen, while the screen is open.
     frame: FrameType | None = None
-    #: How many calls in the screen had each place in the source.
+    #: How many calls of each kind in the screen had each place in the source.
     calls: Counter[str] = field(default_factory=Counter)
 
 
@@ -828,12 +879,12 @@ def _body(frame: FrameType) -> FrameType:
     return frame
 
 
-def _source(up: int) -> str:
+def _source(up: int, call_name: str) -> str:
     """Return ``file:line`` of the frame *up* levels above the caller of this function.
 
     In an open screen, the result can end with notes in parentheses. ``called from`` names the
     line in the body of the screen that led to the call. ``call 2`` says that the screen
-    reaches the same lines for the second time, as in a loop.
+    reaches the same lines for a second call to *call_name*, as in a loop.
     """
     call = sys._getframe(up + 1)
     text = _line(call)
@@ -847,8 +898,9 @@ def _source(up: int) -> str:
     if frame is not None and frame is not call:
         notes.append(f"called from {_line(frame)}")
     place_in_source = " ".join([text, *notes])
-    screen.calls[place_in_source] += 1
-    if (number := screen.calls[place_in_source]) > 1:
+    counted = f"{call_name} {place_in_source}"
+    screen.calls[counted] += 1
+    if (number := screen.calls[counted]) > 1:
         notes.append(f"call {number}")
     return f"{text} ({', '.join(notes)})" if notes else text
 
@@ -1069,7 +1121,7 @@ class _Screen(_Block):
             source=self.source,
         )
         size = block.size
-        problems += [f"{name}: {problem}" for problem in self.problems]
+        problems += [f"{name}: screen() at {self.source}: {problem}" for problem in self.problems]
         placed: tuple[Placed, ...] = ()
         if size.height <= self.top:
             problems.append(
@@ -1176,16 +1228,20 @@ def panel(
     Raises:
         LayoutError: a value is not allowed.
     """
-    source = _source(depth)
+    source = _source(depth, "panel")
+    if not isinstance(size, PanelSize):
+        raise LayoutError(
+            [f"panel() at {source} has size={size!r}. Pass a PanelSize, such as PANEL_7IN."]
+        )
     problems = [
-        f"panel() at {source} has a panel {name} of {value!r}. Use a whole number of "
-        f"{least} or more."
+        f"panel() at {source} has size.{name}={value!r}. Use a whole number of {least} to "
+        f"{_MAX_SIDE}."
         for name, value, least in (
             ("width", size.width, 1),
             ("height", size.height, 1),
-            ("touch size", size.touch, 0),
+            ("touch", size.touch, 0),
         )
-        if not _is_whole(value, least)
+        if not (_is_whole(value, least) and value <= _MAX_SIDE)
     ]
     if not _is_whole(gap, 0):
         problems.append(f"panel() at {source} has gap={gap!r}. Use a whole number of 0 or more.")
@@ -1226,7 +1282,7 @@ def screen(
     Raises:
         LayoutError: when the block closes, if the screen has a problem.
     """
-    source = _source(depth)
+    source = _source(depth, "screen")
     return _Screen(number, title, gap, padding, source, top, reserved, problems, finish)
 
 
@@ -1249,7 +1305,7 @@ def row(
     something in it grows in width.
     """
     options = Options(width, height, grow, at, horizontal, vertical, on_top)
-    return _Container("row", options, _source(1), gap, padding)
+    return _Container("row", options, _source(1, "row"), gap, padding)
 
 
 def column(
@@ -1271,7 +1327,7 @@ def column(
     something in it grows in height.
     """
     options = Options(width, height, grow, at, horizontal, vertical, on_top)
-    return _Container("column", options, _source(1), gap, padding)
+    return _Container("column", options, _source(1, "column"), gap, padding)
 
 
 def grid(
@@ -1296,7 +1352,7 @@ def grid(
     two numbers, between columns and then between rows.
     """
     options = Options(width, height, grow, at, horizontal, vertical, on_top)
-    return _Container("grid", options, _source(1), gap, padding, columns, rows)
+    return _Container("grid", options, _source(1, "grid"), gap, padding, columns, rows)
 
 
 def spacer(*, width: int | None = None, height: int | None = None, grow: int | None = None) -> None:
@@ -1304,7 +1360,7 @@ def spacer(*, width: int | None = None, height: int | None = None, grow: int | N
 
     A spacer with no size along its row or column fills like an object with ``grow=1``.
     """
-    source = _source(1)
+    source = _source(1, "spacer")
     options = Options(width=width, height=height, grow=grow)
     _innermost("spacer", source).children.append(Spacer(options, source))
 
@@ -1332,14 +1388,13 @@ def place(
 
     A function such as ``button()`` calls this. *kind* is its name. `Leaf` describes *make*,
     *size*, *name* and *problems*. *pressable* says that an operator presses the object.
-    Error messages show
-    *text*, *tag* and the line that called the function. *depth* is the number of functions
-    between that line and `place`.
+    Error messages show *text*, *tag* and the line that called the function. *depth* is the
+    number of functions between that line and `place`.
 
     Raises:
         LayoutError: no `screen` block is open.
     """
-    source = _source(depth + 1)
+    source = _source(depth + 1, kind)
     options = Options(width, height, grow, at, horizontal, vertical, on_top)
     leaf = Leaf(make, kind, size, pressable, text, tag, options, source, name, problems)
     _innermost(kind, source).children.append(leaf)
