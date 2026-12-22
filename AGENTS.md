@@ -60,7 +60,7 @@
 
 ## The pycmore command
 
-The `pycmore` command is a product that Sam runs, not a development tool. On 2026-12-17 Sam approved two things that the runner never does. The command writes into the working `EA_.mdb` of a project that he has open in C-more. It also presses OK in his Tag Name Database. An agent may run every command, `push` included, and the command asks for no confirmation. The runner's rules above still hold for `devtools/`.
+The `pycmore` command is a product that Sam runs, not a development tool. On 2026-12-17 Sam approved two things that the runner never does. The command writes into the working `EA_.mdb` of a project that he has open in C-more. It also presses OK in his Tag Name Database. An agent may run every command except `convert-screens`, `push` included, and the command asks for no confirmation. Sam has not said yet whether an agent may run `convert-screens` without asking, so ask first. The live tests may run it on test files. The runner's rules above still hold for `devtools/`.
 
 `push` keeps these rules:
 
