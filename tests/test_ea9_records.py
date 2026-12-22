@@ -27,8 +27,11 @@ _SETTINGS = bytes(range(101, 112))
 
 
 def _text(value: str) -> bytes:
+    if not value:
+        return b"\0"
     raw = value.encode("utf-16-le") + b"\0"
-    return bytes([len(raw)]) + raw if value else b"\0"
+    size = bytes([len(raw)]) if len(raw) < 255 else struct.pack("<BH", 255, len(raw))
+    return size + raw
 
 
 def _object(
@@ -181,7 +184,7 @@ _OBJECTS = 300 + 2 + len(_text("Pumps")) + len(_text("A note")) + 11
         (_screen(_HEAD[:10] + b"\x07\x04" + _HEAD[12:]), "byte 10: version 4.07"),
         (_screen() + b"\0", "1 bytes follow the last object"),
         (_screen()[:-1], "bytes are needed|end offset"),
-        (_replaced(_text("StaticText"), _text("Grid")), "pycmore has no sample of a Grid"),
+        (_replaced(_text("StaticText"), _text("Grid")), "pycmore cannot read or write a Grid"),
         (_replaced(_text("StaticText"), _text("")), "'' is not the name of an object type"),
         (_replaced(_text("StaticText"), _text("Static Text")), "is not the name"),
         (_replaced(_text("StaticText"), _text("Stätic")), "is not the name"),
@@ -377,3 +380,41 @@ def test_readers_want_bytes() -> None:
         parse_screen(bytearray(_screen()))  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError):
         parse_project(None)  # ty: ignore[invalid-argument-type]
+
+
+_LONG_NAME = "a" * 32766
+_SPACED_NAME = "a " * 16383
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        _replaced(_text("StaticText"), _text(_SPACED_NAME)),
+        _HEAD + bytes(2) + b"\0\0" + bytes(11) + b"\x01\x00" + _text(_LONG_NAME) + bytes(12),
+    ],
+)
+def test_a_message_cuts_a_long_type_name(data: bytes) -> None:
+    with pytest.raises(ValueError) as caught:
+        parse_screen(data)
+    assert len(str(caught.value)) < 200
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"type_name": _SPACED_NAME},
+        {"type_name": _LONG_NAME, "tail": "x"},
+        {"rect": _SPACED_NAME},
+        {"properties": (Property(0x6001, "a"),), "rect": (0, 0, 0, _SPACED_NAME)},
+    ],
+)
+def test_a_record_message_cuts_a_long_value(changes: dict) -> None:
+    with pytest.raises((TypeError, ValueError)) as caught:
+        replace(_RECORD.objects[0], **changes)
+    assert len(str(caught.value)) < 200
+
+
+def test_a_property_message_cuts_a_long_value() -> None:
+    with pytest.raises(TypeError) as caught:
+        Property(0x2001, _SPACED_NAME)
+    assert len(str(caught.value)) < 200

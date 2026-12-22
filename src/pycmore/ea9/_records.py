@@ -1,7 +1,10 @@
-"""Read and write the screens of an `.eap9` file, with no meaning.
+"""Read and write the screens of an `.eap9` file.
 
-A text is a size and that many bytes of UTF-16 and a zero byte. The size is one byte, or `ff`
-and a 16-bit word. An empty text is the single byte `00`.
+This module does not interpret the properties.
+
+A text is a size, then UTF-16 characters, then one zero byte. The size counts the characters'
+bytes and the zero byte. It is one byte, or `ff` and a 16-bit word. An empty text is the single
+byte `00`.
 
 A property stream is a list of properties that ends with a zero word. Each property starts with
 a 16-bit ID. Bit 15 of the ID marks an array, bits 12 to 14 are the kind of the value and bits
@@ -59,7 +62,9 @@ _WIDE_KEY = 0x731
 _WIDE_ID = 0xB731  # The one ID of that key that a sample has. Its indexes are 16-bit.
 _INTEGERS = {Kind.BYTE: "<B", Kind.WORD: "<H", Kind.DWORD: "<I"}
 _LONG = 0xFF  # The first byte of a text whose size is a 16-bit word.
-_MAX_TEXT = 0xFFFD  # The largest odd size below 0xFFFF, which no sample shows.
+# The largest odd size below 0xFFFF. No sample has a text of size 0xFFFF, so its meaning is
+# unknown.
+_MAX_TEXT = 0xFFFD
 _SCREEN = b"EA-SCR  "
 _HEAD = 300  # The bytes of a screen record before its number.
 _SETTINGS = 11  # The bytes between the note and the objects.
@@ -67,7 +72,8 @@ _NAME = 0x61F6  # The ID of the property that holds an object's name.
 _GROUP = "Group"
 _MAX_LEVELS = 32
 _TOO_DEEP = f"Objects are nested more than {_MAX_LEVELS} levels deep."
-_NO_GRID = "pycmore has no sample of a Grid."
+_NO_GRID = "pycmore cannot read or write a Grid, because it has no sample of one."
+_SHOWN = 40  # The most characters of a value that an error message repeats.
 
 
 def property_id(key: int, kind: Kind, *, array: bool = False) -> int:
@@ -127,9 +133,14 @@ class Property:
         return bool(self.id & _ARRAY)
 
 
+def _cut(text: str) -> str:
+    """Return *text*, cut short if it is too long to show in an error message."""
+    return text if len(text) <= _SHOWN else text[:_SHOWN] + "..."
+
+
 def _check_range(what: str, value: object, last: int) -> None:
     if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"{what} is {value!r}. Pass an integer.")
+        raise TypeError(f"{what} is {_cut(repr(value))}. Pass an integer.")
     if not 0 <= value <= last:
         raise ValueError(f"{what} is {value}. It must be 0 to {last}.")
 
@@ -153,30 +164,31 @@ def _check_value(word: int, value: object) -> None:
     kind = Kind(word >> 12 & 7)
     if kind is Kind.FLAG:
         if not isinstance(value, bool):
-            raise TypeError(f"{what} is {value!r}. Pass True.")
+            raise TypeError(f"{what} is {_cut(repr(value))}. Pass True.")
         if not value:
             raise ValueError(f"{what} is False. A flag is True, or the property is left out.")
     elif kind in _INTEGERS:
         _check_range(what, value, 256 ** struct.calcsize(_INTEGERS[kind]) - 1)
     elif kind is Kind.DOUBLE:
         if not isinstance(value, float):
-            raise TypeError(f"{what} is {value!r}. Pass a float.")
+            raise TypeError(f"{what} is {_cut(repr(value))}. Pass a float.")
     else:
         if not isinstance(value, str):
-            raise TypeError(f"{what} is {value!r}. Pass a string.")
+            raise TypeError(f"{what} is {_cut(repr(value))}. Pass a string.")
         _encode_text(value)
 
 
 def _encode_text(text: str) -> bytes:
     """Return *text* with its size before it and a zero byte after it."""
     if not isinstance(text, str):
-        raise TypeError(f"Pass a string, not {text!r}.")
+        raise TypeError(f"Pass a string, not {_cut(repr(text))}.")
     if not text:
         return b"\0"
     raw = text.encode("utf-16-le", "surrogatepass")
     if raw.decode("utf-16-le", "surrogatepass") != text:
         raise ValueError(
-            f"The text {text!r} has two surrogates that the file would give back as one character."
+            f"The text {_cut(repr(text))} has two surrogates that the file would give back as "
+            "one character."
         )
     raw += b"\0"
     if len(raw) > _MAX_TEXT:
@@ -312,7 +324,7 @@ def format_properties(properties: Sequence[Property]) -> bytes:
     out = bytearray()
     for item in properties:
         if not isinstance(item, Property):
-            raise TypeError(f"Expected a Property, got {item!r}.")
+            raise TypeError(f"Expected a Property, got {_cut(repr(item))}.")
         out += struct.pack("<H", item.id)
         if item.is_array:
             assert isinstance(item.value, tuple)
@@ -343,12 +355,14 @@ class ObjectRecord:
 
     def __post_init__(self) -> None:
         _check_type_name(self.type_name)
-        owner = f"A {self.type_name}"
+        owner = f"A {_cut(self.type_name)}"
         if not isinstance(self.rect, tuple) or len(self.rect) != 4:
-            raise TypeError(f"{owner} has the rect {self.rect!r}. Pass a tuple of four integers.")
+            raise TypeError(
+                f"{owner} has the rect {_cut(repr(self.rect))}. Pass a tuple of four integers."
+            )
         for edge in self.rect:
             if isinstance(edge, bool) or not isinstance(edge, int):
-                raise TypeError(f"{owner} has the edge {edge!r}. Pass an integer.")
+                raise TypeError(f"{owner} has the edge {_cut(repr(edge))}. Pass an integer.")
             if not -0x8000 <= edge <= 0x7FFF:
                 raise ValueError(f"{owner} has the edge {edge}. It must be -32768 to 32767.")
         _check_items(owner, "properties", self.properties, Property)
@@ -380,9 +394,9 @@ def _levels(obj: ObjectRecord) -> int:
 
 def _check_type_name(type_name: object) -> None:
     if not isinstance(type_name, str):
-        raise TypeError(f"The type of an object is {type_name!r}. Pass a string.")
+        raise TypeError(f"The type of an object is {_cut(repr(type_name))}. Pass a string.")
     if not (type_name.isascii() and type_name.isidentifier()):
-        raise ValueError(f"{type_name!r} is not the name of an object type.")
+        raise ValueError(f"{_cut(repr(type_name))} is not the name of an object type.")
     if type_name == "Grid":
         raise ValueError(_NO_GRID)
 
@@ -470,7 +484,8 @@ def _object(cursor: _Cursor, level: int) -> ObjectRecord:
     end = cursor.number("<I")
     if not cursor.pos <= end <= cursor.end:
         raise cursor.error(
-            f"the {type_name} has the end offset {end}. It must be {cursor.pos} to {cursor.end}.",
+            f"the {_cut(type_name)} has the end offset {end}. It must be {cursor.pos} to "
+            f"{cursor.end}.",
             at,
         )
     # The properties end at the end offset, so no text in them can reach the next object.
@@ -478,7 +493,7 @@ def _object(cursor: _Cursor, level: int) -> ObjectRecord:
     properties = _properties(stream)
     if stream.pos != end:
         raise stream.error(
-            f"the properties of the {type_name} end here, but its end offset is {end}."
+            f"the properties of the {_cut(type_name)} end here, but its end offset is {end}."
         )
     cursor.pos = end
     tail = cursor.take(cursor.number("<H"))

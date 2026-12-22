@@ -5,9 +5,9 @@ then a 16-bit screen count and one pair for each screen. A section slot that is 
 two zeros. The parts follow the header with no gaps, first the sections and then the screens.
 
 The first section starts with `EA-PRJ  `. The 16-bit word at its byte 10 is the version of the
-editor that saved the file, and the version sets the number of section slots. Its bytes 30 and
-31 hold a checksum, which is the XOR of the 16-bit words from its byte 34 to the end of the
-file.
+editor that saved the file, and the version sets the number of section slots. Bytes 30 and 31
+of the first section hold a checksum. It is the XOR of the 16-bit words from byte 34 of that
+section to the end of the file.
 
 A file of version 6.80 ends with 64 more bytes. pycmore checks only that there are 64, and it
 cannot write such a file.
@@ -171,8 +171,8 @@ def parse_container(data: bytes) -> Container:
         computed = checksum(data[header + _SUMMED :])
         if stored != computed:
             raise ValueError(
-                f"byte {at}: the checksum is {stored:#06x}, but the file gives {computed:#06x}. "
-                "The file is damaged."
+                f"byte {at}: the checksum is {stored:#06x}, but the checksum of the file's "
+                f"contents is {computed:#06x}. The file is damaged."
             )
         section = parts[0]
         assert section is not None
