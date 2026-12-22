@@ -17,8 +17,11 @@ from typing import Any
 
 from ._fonts import Font
 from ._records import _encode_text
+from ._values import surrogate_problem
 
 _LANGUAGES = 9  # A text that C-more can translate has one part for each language.
+MAX_DIGITS = 11
+"""The most digits that the editor allows for a number."""
 LAST_SCREEN = 999
 """The highest screen number. The editor refuses a number outside 1 to 999."""
 
@@ -252,7 +255,7 @@ def _text_problem(text: object, limit: int) -> str | None:
         _encode_text(text)
     except ValueError as error:
         return str(error)
-    return None
+    return surrogate_problem(text)
 
 
 @dataclass(frozen=True)
@@ -309,7 +312,9 @@ class TagRef(Rule):
     """The name of a tag. The property holds the number of the tag."""
 
     def check(self, value: object) -> str | None:
-        return None if isinstance(value, str) and value else "Pass the name of a tag."
+        if not isinstance(value, str) or not value:
+            return "Pass the name of a tag."
+        return surrogate_problem(value)
 
 
 @dataclass(frozen=True)
@@ -409,8 +414,8 @@ _VALUE = _group(
 )
 _DIGITS = _rows(
     ("justify", 0x2683, choice(Justify)),
-    ("total_digits", 0x2684, Int(0, 0xFF)),
-    ("fractional_digits", 0x2685, Int(0, 0xFF)),
+    ("total_digits", 0x2684, Int(1, MAX_DIGITS)),
+    ("fractional_digits", 0x2685, Int(0, MAX_DIGITS)),
     ("comma_separator", 0x16E9, FLAG),
     ("prefix", 0x66EA, Text(8)),
     ("suffix", 0x66EB, Text(8)),

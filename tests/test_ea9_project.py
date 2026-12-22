@@ -36,7 +36,9 @@ from pycmore.ea9._schema import SCHEMA, FontRef, TagRef
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
+    Focus,
     IndicatorLight,
+    Notification,
     NumericDisplay,
     NumericEntry,
     PushButton,
@@ -264,6 +266,13 @@ def _screens(*objects: Any, number: int = 4) -> list[Screen]:
     return [Screen(number, "Pumps", objects)]
 
 
+def _problems(tmp_path: Path, screens: list[Screen], tags: list[Tag]) -> list[str]:
+    """Return the problems of the project without its tags, so that no Jet is needed."""
+    pages = {screen.number: screen for screen in screens}
+    records = {tag.tag_name: tag for tag in tags}
+    return list(project._screen_problems(pages.values(), records))
+
+
 FLOAT = Tag("Level", TagDataType.FLOATING_PT_32)
 GO = ChangeScreen("Go", RECT, screen=4)
 
@@ -322,6 +331,8 @@ def test_extra_cannot_have_a_number_of_another_project(tmp_path: Path, cls: type
     settings = {s["id"]: _VALUES[s["type"]] for s in SETTINGS[cls.__name__]["settings"]}
     del settings[0x61F6]  # NAME. Every object sets its field, so `extra` cannot have it too.
     expected = {key for key in settings if key >> 12 == 3 and key not in PLAIN_NUMBERS}
+    # EXPRSTRING, CALCSTR, SOUNDNAME and PASSWORDGROUP name things of a project.
+    expected |= settings.keys() & {0x6747, 0x1748, 0x63BE, 0x241D}
     if cls is ChangeScreen:
         expected |= {0x26A4, 0x66A6}
     assert _refused(tmp_path, cls, settings) == expected
@@ -432,27 +443,27 @@ def test_a_read_button_cannot_go_to_another_target(
         (
             _screens(replace(BUTTON, tag="Word")),
             [WORD],
-            "PushButton 'PB': the tag 'Word' is of the type Signed_int_16. Pass a Discrete tag",
+            "PushButton 'PB': tag is 'Word', a tag of the type Signed_int_16. Pass a Discrete tag",
         ),
         (
             _screens(IndicatorLight("Lamp", RECT, tag="Text")),
             [Tag("Text", TagDataType.ASCII_STRING, data_count=2)],
-            "IndicatorLight 'Lamp': the tag 'Text' is of the type Ascii_String",
+            "IndicatorLight 'Lamp': tag is 'Text', a tag of the type Ascii_String",
         ),
         (
             _screens(replace(ENTRY, tag="Run")),
             [RUN],
-            "NumericEntry 'NE': the tag 'Run' is of the type Discrete. Pass a tag that holds a n",
+            "NumericEntry 'NE': tag is 'Run', a tag of the type Discrete. Pass a tag that holds a n",
         ),
         (
             _screens(replace(ENTRY, tag="Text")),
             [Tag("Text", TagDataType.ASCII_STRING, data_count=2)],
-            "NumericEntry 'NE': the tag 'Text' is of the type Ascii_String",
+            "NumericEntry 'NE': tag is 'Text', a tag of the type Ascii_String",
         ),
         (
             _screens(NumericDisplay("ND", RECT, tag="Run")),
             [RUN],
-            "NumericDisplay 'ND': the tag 'Run' is of the type Discrete. Pass a tag that holds a n",
+            "NumericDisplay 'ND': tag is 'Run', a tag of the type Discrete. Pass a tag that holds a n",
         ),
         (
             _screens(GO, replace(GO, name="Away", screen=5)),
@@ -500,6 +511,133 @@ def test_a_wrong_project_is_refused_and_no_file_changes(
             write_ea9(path, screens, tags)
     assert old.read_bytes() == b"as it was"
     assert os.listdir(tmp_path) == ["old.eap9"]
+
+
+_TYPE_OF = {
+    t: Tag(t.name, t, data_count=2 if t == TagDataType.ASCII_STRING else 1) for t in TagDataType
+}
+_NUMBERS = [t for t in TagDataType if t not in (TagDataType.DISCRETE, TagDataType.ASCII_STRING)]
+_WHOLE_OR_BIT = [
+    t for t in TagDataType if t not in (TagDataType.FLOATING_PT_32, TagDataType.ASCII_STRING)
+]
+
+
+@pytest.mark.parametrize(
+    ("obj", "path", "accepted"),
+    [
+        (
+            lambda name: replace(ENTRY, display_tag=name),
+            "display_tag",
+            _NUMBERS,
+        ),
+        (
+            lambda name: replace(ENTRY, decimal_point_tag=name),
+            "decimal_point_tag",
+            [TagDataType.UNSIGNED_INT_16, TagDataType.BCD_INT_16],
+        ),
+        (
+            lambda name: NumericDisplay("ND", RECT, decimal_point_tag=name),
+            "decimal_point_tag",
+            [TagDataType.UNSIGNED_INT_16, TagDataType.BCD_INT_16],
+        ),
+        (
+            lambda name: replace(NOTE, visibility=Visibility(tag=name)),
+            "visibility.tag",
+            _WHOLE_OR_BIT,
+        ),
+        (
+            lambda name: replace(GO, visibility=Visibility(tag=name)),
+            "visibility.tag",
+            _WHOLE_OR_BIT,
+        ),
+        (lambda name: replace(ENTRY, focus=Focus(tag=name)), "focus.tag", _WHOLE_OR_BIT),
+        (
+            lambda name: replace(ENTRY, notification=Notification(tag=name)),
+            "notification.tag",
+            [TagDataType.DISCRETE],
+        ),
+        (
+            lambda name: replace(ENTRY, notification=Notification(handshake_tag=name)),
+            "notification.handshake_tag",
+            [TagDataType.DISCRETE],
+        ),
+    ],
+)
+def test_each_field_accepts_only_the_tags_that_the_editor_offers(
+    tmp_path: Path, obj: Any, path: str, accepted: list[TagDataType]
+) -> None:
+    for data_type, tag in _TYPE_OF.items():
+        found = _problems(tmp_path, _screens(obj(tag.tag_name)), [tag, WORD])
+        if data_type in accepted:
+            assert found == [], data_type
+        else:
+            (problem,) = found
+            assert f"': {path} is '{tag.tag_name}', a tag of the type {data_type}." in problem
+
+
+@pytest.mark.parametrize(
+    ("data_type", "datatype", "most"),
+    [
+        (TagDataType.BCD_INT_16, None, 4),
+        (TagDataType.SIGNED_INT_16, None, 5),
+        (TagDataType.UNSIGNED_INT_16, None, 5),
+        (TagDataType.UNSIGNED_INT_16, 1, 5),
+        (TagDataType.UNSIGNED_INT_16, 2, 6),
+        (TagDataType.UNSIGNED_INT_16, 3, 4),
+        (TagDataType.FLOATING_PT_32, None, 7),
+        (TagDataType.BCD_INT_32, None, 8),
+        (TagDataType.SIGNED_INT_32, None, 10),
+        (TagDataType.UNSIGNED_INT_32, None, 10),
+        (TagDataType.UNSIGNED_INT_32, 2, 11),
+        (TagDataType.UNSIGNED_INT_32, 3, 8),
+    ],
+)
+def test_a_number_has_at_most_the_digits_of_its_tag(
+    tmp_path: Path, data_type: TagDataType, datatype: int | None, most: int
+) -> None:
+    tag = Tag("N", data_type)
+    extra = () if datatype is None else (Property(0x267D, datatype),)
+    for cls in (NumericEntry, NumericDisplay):
+        fits = cls("x", RECT, tag="N", total_digits=most, extra=extra)
+        assert _problems(tmp_path, _screens(fits), [tag]) == []
+        if most == 11:
+            continue
+        (problem,) = _problems(tmp_path, _screens(replace(fits, total_digits=most + 1)), [tag])
+        assert problem == (
+            f"Screen 4 'Pumps', {cls.__name__} 'x': total_digits is {most + 1}. The tag 'N' is "
+            f"of the type {data_type}, and its number has at most {most} digits."
+        )
+
+
+def test_the_display_tag_sets_the_digits_of_an_entry(tmp_path: Path) -> None:
+    tags = [Tag("Long", TagDataType.SIGNED_INT_32), WORD]
+    entry = replace(ENTRY, total_digits=9, display_tag="Long")
+    assert len(_problems(tmp_path, _screens(entry), tags)) == 1
+    used = replace(entry, use_display_tag=True)
+    assert _problems(tmp_path, _screens(used), tags) == []
+
+
+@pytest.mark.parametrize(
+    ("screen", "words"),
+    [
+        (Screen(1, "\ud800"), "Screen 1 '\\ud800': title is not valid."),
+        (Screen(1, "", note="a\udfff"), "Screen 1 '': note is not valid."),
+        (
+            Screen(1, "", (replace(NOTE, extra=(Property(0x625A, "\ud800"),)),)),
+            "StaticText 'Note': extra has the property 0x625a, LABELTEXT. It has half",
+        ),
+        (
+            Screen(1, "", (replace(NOTE, extra=(Property(0xE999, ((0, "\udc00"),)),)),)),
+            "extra has the property 0xe999. It has half of a surrogate pair (U+DC00)",
+        ),
+    ],
+)
+def test_half_of_a_surrogate_pair_is_not_written(
+    tmp_path: Path, screen: Screen, words: str
+) -> None:
+    with pytest.raises(ValueError, match=re.escape(words)):
+        write_ea9(tmp_path / "p.eap9", [screen], [])
+    assert not list(tmp_path.iterdir())
 
 
 def test_the_message_lists_every_problem(tmp_path: Path) -> None:

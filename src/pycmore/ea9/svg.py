@@ -16,6 +16,7 @@ from ._palette import PALETTE
 from ._records import ObjectRecord
 from ._rect import Rect
 from ._schema import SCHEMA, SETTING_NAMES, Alignment, LabelAlignment, LabelPosition
+from ._values import shown
 from .objects import (
     Caption,
     ChangeScreen,
@@ -680,9 +681,9 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
       and a thin border. The white behind all objects is also a guess. A screen of
       `pycmore.ea9.build` sets these on each object.
     - A number shows digits, such as 1234, and not the value of a tag. A `total_digits`
-      of None counts as 4, or as `fractional_digits` if that is larger. A `total_digits` of 0
-      shows no digits. How the editor writes more than four digits, the comma separator and a
-      number with no digit before the point is an assumption.
+      of None counts as 4, or as `fractional_digits` if that is larger. How the editor writes
+      more than four digits, the comma separator and a number with no digit before the
+      point is an assumption.
 
     Raises:
         TypeError: *screen* is not a `Screen`, or *size* is not a `PanelSize`.
@@ -693,9 +694,11 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     if not isinstance(size, PanelSize):
         raise TypeError(f"Pass size as a PanelSize, not {type(size).__name__}.")
     if not all(type(side) is int and side >= 1 for side in (size.width, size.height)):
-        raise ValueError(f"The size {size.width!r} x {size.height!r} must be at least 1 x 1.")
+        raise ValueError(
+            f"The size {shown(size.width)} x {shown(size.height)} must be at least 1 x 1."
+        )
     if state not in ("off", "on"):
-        raise ValueError(f"state is {state!r}. Pass 'off' or 'on'.")
+        raise ValueError(f"state is {shown(state)}. Pass 'off' or 'on'.")
 
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{size.width}" height="{size.height}" '

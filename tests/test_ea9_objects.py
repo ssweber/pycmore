@@ -429,6 +429,74 @@ def test_a_wrong_value_is_named(make: Any, words: str) -> None:
         make()
 
 
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda text: PushButton(text, RECT),
+        lambda text: PushButton("x", RECT, description=text),
+        lambda text: PushButton("x", RECT, on=Caption(text=text)),
+        lambda text: PushButton("x", RECT, off=Caption(text=(text, *"abcdefgh"))),
+        lambda text: IndicatorLight("x", RECT, label=Label(text=text)),
+        lambda text: NumericEntry("x", RECT, prefix=text),
+        lambda text: NumericDisplay("x", RECT, suffix=text),
+        lambda text: StaticText("x", RECT, content=Caption(text=text)),
+        lambda text: ChangeScreen("x", RECT, content=Caption(text=text)),
+        lambda text: PushButton("x", RECT, tag=text),
+        lambda text: PushButton("x", RECT, visibility=Visibility(tag=text)),
+        lambda text: Font(text, 9),
+    ],
+)
+@pytest.mark.parametrize("text", ["\ud800", "a\udfffb"])
+def test_half_of_a_surrogate_pair_is_refused(make: Any, text: str) -> None:
+    with pytest.raises(ValueError, match="half of a surrogate pair"):
+        make(text)
+
+
+def test_a_record_with_half_of_a_surrogate_pair_is_read() -> None:
+    record = ObjectRecord(
+        "StaticText",
+        (0, 0, 9, 9),
+        (Property(0x61F6, "Old"), Property(0x61F7, "\ud800")),
+    )
+    (obj,) = _read(ScreenRecord(HEAD, 1, "\ud800", "", SETTINGS, (record,))).objects
+    assert isinstance(obj, StaticText) and obj.description is None
+    assert Property(0x61F7, "\ud800") in obj.extra
+
+
+@pytest.mark.parametrize("cls", [NumericEntry, NumericDisplay])
+@pytest.mark.parametrize(
+    ("field", "value", "words"),
+    [
+        ("total_digits", 0, "It must be 1 to 11."),
+        ("total_digits", 12, "It must be 1 to 11."),
+        ("total_digits", 200, "It must be 1 to 11."),
+        ("fractional_digits", 12, "It must be 0 to 11."),
+    ],
+)
+def test_a_number_has_at_most_11_digits(cls: Any, field: str, value: int, words: str) -> None:
+    with pytest.raises(ValueError, match=f"'x': {field} is {value}. {words}"):
+        cls("x", RECT, **{field: value})
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda: Rect([10**5000], 0, 1, 1),  # ty: ignore[invalid-argument-type]
+        lambda: Rect(0, 0, -(10**5000), 1),
+        lambda: PushButton(10**5000, RECT),  # ty: ignore[invalid-argument-type]
+        lambda: PushButton("x", Rect(0, 0, 10**5000, 1)),
+        lambda: PushButton("x", RECT, frame=10**5000),
+        lambda: Screen(10**5000, ""),
+        lambda: Property(0x3065, 10**5000),
+        lambda: Font("Arial", 10**5000),
+        lambda: Colors(10**5000, 0),
+    ],
+)
+def test_a_number_that_python_cannot_show_is_named(make: Any) -> None:
+    with pytest.raises(ValueError, match="too many digits to show"):
+        make()
+
+
 def test_a_subclass_of_a_screen_object_is_refused() -> None:
     class Mine(PushButton):
         pass
@@ -508,8 +576,13 @@ def test_a_button_has_the_colors_of_its_role_in_both_states() -> None:
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_the_button_of_the_open_screen_has_the_colors_of_the_title(theme: Theme) -> None:
-    for role, colors in (("neutral", theme.neutral), ("current", theme.title)):
+def test_the_button_of_the_open_screen_has_the_colors_of_its_theme(theme: Theme) -> None:
+    # Only PLANT_DARK has colors of its own for it, because its title bar is as dark as the
+    # page.
+    current = theme.current if theme is PLANT_DARK else theme.title
+    assert (theme.current is None) == (theme is not PLANT_DARK)
+    assert current is not None
+    for role, colors in (("neutral", theme.neutral), ("current", current)):
         content = theme.style(ChangeScreen("SB", RECT), role).content
         assert (content.text_color, content.back_color) == (colors.text, colors.back)
 
@@ -836,7 +909,8 @@ def test_each_pair_of_a_theme_has_contrast_to_read(theme: Theme) -> None:
         for item in fields(theme)
         if isinstance(getattr(theme, item.name), Colors)
     }
-    assert len(pairs) == 13  # No theme has a pressed color.
+    # No theme has a pressed color. PLANT_DARK has a color for the current screen.
+    assert len(pairs) == (14 if theme is PLANT_DARK else 13)
     low = {name: contrast(p.text, p.back) for name, p in pairs.items()}
     assert {name: value for name, value in low.items() if value < 4.5} == {}
 
@@ -844,6 +918,13 @@ def test_each_pair_of_a_theme_has_contrast_to_read(theme: Theme) -> None:
 def _rgb(number: int) -> tuple[int, int, int]:
     red, green, blue = bytes.fromhex(PALETTE[number])
     return red, green, blue
+
+
+def test_the_current_button_of_the_dark_theme_stands_out() -> None:
+    assert PLANT_DARK.current is not None
+    back = PLANT_DARK.current.back
+    assert contrast(back, PLANT_DARK.page.back) >= 3
+    assert contrast(back, PLANT_DARK.neutral.back) >= 3
 
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC])

@@ -658,7 +658,7 @@ any_text: Any = text
         ),
         (
             lambda: any_button("Run", tag=""),
-            "button \"Run\" (): tag is ''. Pass the name of a tag.",
+            "button \"Run\": tag is ''. Pass the name of a tag.",
         ),
         (
             lambda: any_button(("a", "b"), tag="T"),
@@ -765,6 +765,69 @@ def test_one_error_lists_the_problems_of_arguments_and_of_the_layout():
 
     assert "role is 'no'" in first
     assert "is 10 x 80 pixels" in second
+
+
+@pytest.mark.parametrize(
+    ("fill", "words"),
+    [
+        (lambda: any_button("a\ud800", tag="T"), "text is 'a\\ud800'. It has half"),
+        (lambda: any_button("a", tag="T", on="\udc00"), "on is '\\udc00'. It has half"),
+        (lambda: lamp("\ud800", tag="T"), "label is '\\ud800'. It has half"),
+        (lambda: any_button("a", tag="\ud800"), "tag is '\\ud800'. It has half"),
+        (lambda: any_button("a", tag="T", name="\ud800"), "name is '\\ud800'. It has"),
+        (
+            lambda: numeric_entry("a", tag="T", suffix="\ud800"),
+            "suffix is '\\ud800'. It has half",
+        ),
+        (lambda: any_button("a", tag="T", width=10**5000), "too many digits"),
+        (lambda: any_button("a", tag="T", height=-(10**5000)), "too many digits"),
+        (lambda: any_button("a", tag="T", at=(0, 0, 10**5000, 80)), "too many digits"),
+        (lambda: screen_button("a", to=10**5000), "to is a number with too many digits"),
+        (lambda: screen_button("a", to=1000), "to is 1000. It must be 1 to 999."),
+    ],
+)
+def test_a_value_that_cannot_be_written_or_shown_is_named_with_its_line(fill, words):
+    with pytest.raises(LayoutError) as raised:
+        one_screen(fill)
+
+    found = raised.value.problems
+    assert any(words in problem for problem in found), found
+    assert all(__file__ in problem for problem in found)
+    "\n".join(found).encode("utf-8")  # The message can be printed.
+
+
+@pytest.mark.parametrize(
+    ("number", "title", "options", "words"),
+    [
+        (10**5000, "", {}, "number is a number with too many digits to show."),
+        (1000, "", {}, "number is 1000. It must be 1 to 999."),
+        (1, "\ud800", {}, "title is '\\ud800'. It has half"),
+        (1, "\ud800", {"title_bar": False}, "title is '\\ud800'. It has half"),
+        (1, "", {"gap": 10**5000}, None),
+        (1, "", {"padding": 10**5000}, None),
+    ],
+    # pytest cannot turn a number of this length into an ID.
+    ids=["huge number", "1000", "title", "title without bar", "huge gap", "huge padding"],
+)
+def test_a_screen_value_that_cannot_be_written_or_shown(number, title, options, words):
+    with pytest.raises(LayoutError) as raised:
+        with panel(PANEL_7IN):
+            with screen(number, title, **options):
+                any_button("a", tag="T")
+                any_button("b", tag="T")
+
+    message = str(raised.value)
+    message.encode("utf-8")
+    assert __file__ in message
+    assert words is None or words in message, message
+
+
+def test_screen_999_is_the_last():
+    with panel(PANEL_7IN) as hmi:
+        with screen(999):
+            pass
+
+    assert hmi.screens[0].number == 999
 
 
 def test_an_unknown_argument():

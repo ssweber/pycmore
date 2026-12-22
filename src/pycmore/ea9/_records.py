@@ -45,6 +45,7 @@ from ._container import (
     parse_container,
     version_text,
 )
+from ._values import shown
 
 
 class Kind(IntEnum):
@@ -144,9 +145,9 @@ def _cut(text: str) -> str:
 
 def _check_range(what: str, value: object, last: int) -> None:
     if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"{what} is {_cut(repr(value))}. Pass an integer.")
+        raise TypeError(f"{what} is {_cut(shown(value))}. Pass an integer.")
     if not 0 <= value <= last:
-        raise ValueError(f"{what} is {value}. It must be 0 to {last}.")
+        raise ValueError(f"{what} is {_cut(shown(value))}. It must be 0 to {last}.")
 
 
 def _check_wide_key(word: int) -> None:
