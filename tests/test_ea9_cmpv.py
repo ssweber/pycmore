@@ -127,10 +127,10 @@ class Bench:
             return self.started[-1]
 
         return cmpv._convert(
-            Path(source).resolve(),
-            Path(target).resolve(),
+            cmpv._resolve(source, "source"),
+            cmpv._resolve(target, "target"),
             overwrite=overwrite,
-            exe=self.exe if exe is None else Path(exe).resolve(),
+            exe=self.exe if exe is None else cmpv._resolve(exe, "no_cmore"),
             settings=dataclasses.replace(settings, timeout=timeout),
             desktop_factory=desktop,
             system=self.user,
@@ -264,7 +264,8 @@ def test_it_refuses_an_existing_target_without_overwrite(bench: Bench) -> None:
         ("source", "is a folder"),
         ("notes:b.cmpv", "contains ':'"),
         ("a?.cmpv", r"contains '\?'"),
-        ("a\0b.cmpv", r"contains '\\x00'"),
+        # On Linux, Python finds the NUL when it makes the path absolute.
+        ("a\0b.cmpv", r"contains '\\x00'|is not a valid path"),
     ],
 )
 def test_it_refuses_a_target_that_cannot_be_a_file(bench: Bench, name: str, why: str) -> None:
