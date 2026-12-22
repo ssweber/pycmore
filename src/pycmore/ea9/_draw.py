@@ -192,8 +192,12 @@ class Lines:
 
     @property
     def size(self) -> int:
-        """The font size in pixels. C-more draws a point as 1.25 pixels."""
-        return max(1, self.font.size * 5 // 4)
+        """The font size in pixels.
+
+        C-more 9.03 draws a font one point smaller than its size, and a point is 4/3 pixels. This
+        was measured in pictures of 21 sizes from 7 to 48 points, normal and bold.
+        """
+        return max(1, round((self.font.size - 1) * 4 / 3))
 
     @property
     def line_height(self) -> int:

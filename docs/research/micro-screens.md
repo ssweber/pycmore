@@ -47,8 +47,8 @@ enough in two cases:
   one value.
 
 No type with an array, such as a radio button, has a row yet. These functions are errors on a C-more
-Micro: `selector`, `screen_list`, `switch`, `lamp_button`, `slider`, `stepper`, `thumbwheel`, `bar` and
-`gauge`.
+Micro: `selector`, `screen_list`, `switch`, `lamp_button`, `slider`, `stepper`, `thumbwheel`, `bar`,
+`gauge`, `message`, `alarm_list`, `text_display`, `text_entry`, `clock` and `language_button`.
 
 The function calculates these settings of EA1-PGM:
 

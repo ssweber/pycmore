@@ -1,0 +1,862 @@
+"""The messages and the alarms of the project."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+from dataclasses import KW_ONLY, dataclass, field
+from enum import IntEnum
+from typing import TYPE_CHECKING, Any, ClassVar, Unpack
+
+from ...tags import TagDataType
+from .._calls import Call, Common, adds
+from .._draw import (
+    DEFAULT_FONT,
+    FRAME_3D,
+    LIGHT_GRAY,
+    PAD,
+    WHITE,
+    Box,
+    Canvas,
+    Face,
+    Lines,
+    add_text,
+    hex_color,
+    rect_element,
+    stroke_element,
+)
+from .._fonts import Font
+from .._object import Label, ProjectContents, StyledObject, ValueStyle
+from .._schema import (
+    COLOR,
+    END,
+    FONT,
+    FRAME_TYPE,
+    LABEL,
+    NAME,
+    NO_INTERLOCK,
+    ON_OFF,
+    VISIBILITY,
+    WHOLE_NUMBERS,
+    Alignment,
+    Each,
+    Int,
+    Prop,
+    TagTypes,
+    choice,
+    group,
+    rows,
+    tag_row,
+)
+from .._values import shown
+
+if TYPE_CHECKING:
+    from .._rect import Rect
+    from ..themes import Theme
+
+__all__ = [
+    "ALARM_BUTTONS",
+    "AlarmButtons",
+    "AlarmColors",
+    "AlarmColumns",
+    "AlarmFilter",
+    "AlarmHeader",
+    "AlarmMessage2",
+    "AlarmRows",
+    "AlarmSort",
+    "AlarmView",
+    "ClockTime",
+    "LookupText",
+    "SelectedRow",
+    "SortItem",
+    "SortOrder",
+    "YearDate",
+    "alarm_list",
+    "message",
+]
+
+WHOLE = TagTypes(
+    frozenset(map(TagDataType, WHOLE_NUMBERS)) - {TagDataType.DISCRETE},
+    "Pass a tag that holds a whole number.",
+)
+
+
+@dataclass(frozen=True)
+class LookupText(StyledObject):
+    """Shows the message with the number that is in the tag.
+
+    The messages are those of the message database of the project that you import the screen into.
+    Each message has its own colors and font there. `write_ea9` writes no messages. The preview
+    shows the word Message instead.
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *tag_row(WHOLE),
+        *rows(("alignment", 0x228F, choice(Alignment))),
+        *LABEL,
+        *VISIBILITY,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = ("reading",)
+    DRAWN: ClassVar[frozenset[str]] = frozenset({"alignment"})
+
+    _: KW_ONLY
+    tag: str | None = None
+    alignment: Alignment | None = None
+    label: Label = field(default_factory=Label)
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        return {"frame": theme.frame}
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        if self.tag is None:
+            yield f"tag is None. {WHOLE.choose}"
+
+    def face(self, state: str) -> Face:
+        return Face(Lines(("Message",), DEFAULT_FONT), ValueStyle(), self.alignment)
+
+
+@adds(LookupText, size=(None, 96), prefix="MD")
+def message(label: str, *, tag: object, **common: Unpack[Common]) -> None:
+    """Add the text of the message with the number in *tag*, with *label* above it.
+
+    The messages are those of the message database of the project that you import the screen into.
+    Each message has its own colors and font there. `write_ea9` writes no messages. `pycmore push`
+    can add them to that project. *tag* must hold a whole number.
+
+    If the project has no message with the number in *tag*, the operator sees an error text. That can
+    also happen while the tag is 0, such as before the PLC writes it. So add a message for each number
+    that the tag can have.
+    """
+    call = Call("message", label, common)
+    call.label(label)
+    call.tag(tag)
+    call.place("reading")
+
+
+class AlarmView(IntEnum):
+    """What an alarm list shows."""
+
+    ALARM_SUMMARY = 0
+    ALARM_COUNT = 1
+    HISTORICAL_ALARM_VIEW = 3
+
+
+class AlarmFilter(IntEnum):
+    """Which alarms the Alarm Summary shows.
+
+    What each filter shows is taken from the names of the choices in the editor. By these names, an
+    alarm that ended before anybody confirmed it is not active. SHOW_ALL_ALARMS is the only filter
+    that has both such alarms and the active ones. It also has the alarms that ended and are
+    confirmed. An unconfirmed alarm is one that needs a confirmation and has none. Nobody has checked
+    in C-more what the filters do with an alarm that ended unconfirmed.
+
+    With SHOW_CONFIRMED_ALARMS_ONLY, the editor of C-more 9.03 shows none of its example alarms,
+    although two of them are confirmed. `to_svg` shows two. Nobody has checked what a panel shows.
+    """
+
+    SHOW_ALL_ALARMS = 0
+    SHOW_ACTIVE_ALARMS_ONLY = 1
+    SHOW_DEACTIVATED_ALARMS_ONLY = 2
+    SHOW_CONFIRMED_ALARMS_ONLY = 3
+    SHOW_UNCONFIRMED_ALARMS_ONLY = 4
+
+
+class SelectedRow(IntEnum):
+    """How an alarm list marks the selected row."""
+
+    RECTANGLE = 0
+    UNDERLINE = 1
+    FILL = 2
+    NONE = 3
+
+
+class YearDate(IntEnum):
+    """How an alarm list writes a date."""
+
+    DD_MMM_YY = 0
+    YYYY_MM_DD = 1
+    YY_MM_DD = 2
+    MM_DD_YY = 3
+    DD_MM_YY = 4
+    MM_DD = 5
+    YYYY_MM_DD_SLASHES = 6
+    YY_MM_DD_SLASHES = 7
+    MM_DD_YY_SLASHES = 8
+    DD_MM_YY_SLASHES = 9
+    MM_DD_SLASHES = 10
+
+
+class ClockTime(IntEnum):
+    """How an alarm list writes a time."""
+
+    HOURS_24_SECONDS = 0
+    HOURS_24 = 1
+    HOURS_12_SECONDS = 2
+    HOURS_12 = 3
+
+
+class SortItem(IntEnum):
+    """The column that an Alarm Summary is sorted by."""
+
+    ACTIVATED_DATE_TIME = 0
+    ALARM_NO = 1
+    MESSAGE = 2
+    CONFIRM_STATUS_TEXT = 3
+    CONFIRMED_DATE_TIME = 5
+    DEACTIVATED_DATE_TIME = 6
+
+
+class SortOrder(IntEnum):
+    ASCENDING = 0
+    DESCENDING = 1
+
+
+@dataclass(frozen=True)
+class AlarmHeader:
+    """The title and the row with the names of the columns."""
+
+    shown: bool | None = True
+    title: bool | None = True
+    text_color: int | None = None
+    back_color: int | None = None
+    font: Font | None = None
+
+
+@dataclass(frozen=True)
+class AlarmRows:
+    """The rows of the list.
+
+    `characters` is the width of the column with the messages. With `auto_expand`, a message with
+    more characters covers the columns next to it. `selected_text_color` is only for
+    `SelectedRow.FILL`.
+    """
+
+    back_color: int | None = None
+    font: Font | None = None
+    characters: int | None = None
+    auto_expand: bool | None = True
+    grid: bool | None = None
+    grid_color: int | None = None
+    touch: bool | None = None
+    selected: SelectedRow | None = None
+    selected_text_color: int | None = None
+    selected_back_color: int | None = None
+
+
+@dataclass(frozen=True)
+class AlarmColors:
+    """The colors of the alarms in one state."""
+
+    text_color: int | None = None
+    back_color: int | None = None
+    text_blink: bool | None = None
+
+
+@dataclass(frozen=True)
+class AlarmColumns:
+    """The columns of the list. The column with the message always shows.
+
+    `cursor_icon` marks the selected row, and `status_icon` says whether an alarm is confirmed.
+    `Theme.style` sets `confirmed` and `deactivated` if they are None.
+    """
+
+    cursor_icon: bool | None = True
+    status_icon: bool | None = True
+    row_number: bool | None = False
+    alarm_number: bool | None = False
+    activated: bool | None = True
+    confirm_text: bool | None = False
+    deactivated: bool | None = None
+    confirmed: bool | None = None
+
+
+@dataclass(frozen=True)
+class AlarmButtons:
+    """The buttons of the list.
+
+    `each` has True or False for each of the ten `ALARM_BUTTONS`. C-more shows a button that has no
+    value, so `write_ea9` refuses fewer values. The first three must be False, because the editor
+    does not offer these buttons. Reset Count is only for `AlarmView.ALARM_COUNT`. Clear All is off
+    by default, because it clears every alarm of the panel, also those that the list does not show.
+    """
+
+    shown: bool | None = True
+    each: tuple[bool | None, ...] | None = (False,) * 3 + (True,) * 4 + (False,) * 3
+    font: Font | None = None
+
+
+@dataclass(frozen=True)
+class AlarmSort:
+    """The order of the alarms. By default, the newest is at the top."""
+
+    enabled: bool | None = True
+    item: SortItem | None = None
+    order: SortOrder | None = SortOrder.DESCENDING
+    touch_header: bool | None = None
+
+
+def _colors(name: str, text: int, back: int, *blink: int) -> tuple[Prop, ...]:
+    blinks = [("text_blink", key, ON_OFF) for key in blink]
+    return group(name, ("text_color", text, COLOR), ("back_color", back, COLOR), *blinks)
+
+
+ALARM_BUTTONS = (
+    "Alarm Summary",
+    "Alarm Count",
+    "Alarm History",
+    "Page Up/Down",
+    "Line Up/Down",
+    "Details",
+    "Confirm",
+    "Confirm All",
+    "Reset Count",
+    "Clear All",
+)
+"""The buttons of an alarm list, in the order of `AlarmButtons.each`."""
+_RESET_COUNT, _CLEAR_ALL = 8, 9
+# The order on the screen. Clear All is next to Details.
+_BUTTON_ORDER = (3, 4, 5, _CLEAR_ALL, 6, 7, _RESET_COUNT)
+_ROWS = 3  # A list with room for fewer alarms is refused.
+# The fields of `AlarmColumns` by the number that `column_order` uses. The message has no field.
+_COLUMNS = (
+    "row_number",
+    "cursor_icon",
+    "status_icon",
+    "activated",
+    "alarm_number",
+    "message",
+    "confirm_text",
+    "deactivated",
+    "confirmed",
+)
+# The order that C-more 9.03 shows for a list without `column_order`.
+_DEFAULT_ORDER = (1, 0, 2, 4, 5, 6, 3, 8, 7)
+# What the preview shows. C-more 9.03 draws the buttons 39 pixels high, whatever the size of the
+# list and of the font. The widths of the columns are those of a list with the font Arial 11.
+_BUTTON_HEIGHT = 39
+# The width of the column with the messages if `AlarmRows.characters` is None, for each pixel of the
+# font size. In a wide list, the column fills the space that the others leave.
+_MESSAGE_WIDTH = 160 / 11
+_HEADINGS = {
+    "row_number": ("No", 48),
+    "cursor_icon": ("", 12),
+    "status_icon": ("", 20),
+    "alarm_number": ("Event No", 78),
+    "message": ("Message", 0),
+    "confirm_text": ("Confirm", 70),
+    "activated": ("Activated", 0),
+    "confirmed": ("Confirmed", 0),
+    "deactivated": ("Deactivated", 0),
+}
+_DATES = (
+    "22-Dec-26",
+    "2026-12-22",
+    "26-12-22",
+    "12-22-26",
+    "22-12-26",
+    "12-22",
+    "2026/12/22",
+    "26/12/22",
+    "12/22/26",
+    "22/12/26",
+    "12/22",
+)
+_TIMES = ("14:05:36", "14:05", "02:05:36 PM", "02:05 PM")
+_VIEWS = {
+    AlarmView.ALARM_COUNT: "Alarm Count",
+    AlarmView.HISTORICAL_ALARM_VIEW: "Historical Alarm View",
+}
+_STATES = ("active", "active_confirmed", "inactive", "count")
+# The states that a row can have with each filter of the Alarm Summary. An alarm that ended can be
+# confirmed or not, and it has the same colors.
+_FILTERS: dict[AlarmFilter | None, tuple[str, ...]] = {
+    AlarmFilter.SHOW_ACTIVE_ALARMS_ONLY: ("active", "active_confirmed"),
+    AlarmFilter.SHOW_DEACTIVATED_ALARMS_ONLY: ("inactive",),
+    AlarmFilter.SHOW_CONFIRMED_ALARMS_ONLY: ("active_confirmed", "inactive"),
+    AlarmFilter.SHOW_UNCONFIRMED_ALARMS_ONLY: ("active", "inactive"),
+}
+# The columns that the editor offers for the view ALARM_COUNT, and those that sort it.
+_COUNT_COLUMNS = ("cursor_icon", "alarm_number", "message")
+_COUNT_SORT = (None, SortItem.ACTIVATED_DATE_TIME, SortItem.ALARM_NO, SortItem.MESSAGE)
+_TIMED = ("activated", "confirmed", "deactivated")
+_HIDDEN = 16  # The width of the mark for columns that are out of view.
+_ICON = 30  # The width of the icon of a button.
+_SELECTED = 50  # C-more draws a blue rectangle around the selected row.
+
+
+@dataclass(frozen=True)
+class AlarmMessage2(StyledObject):
+    """A list of alarms. The editor calls it Alarm List.
+
+    The object names no alarm. It shows those of the project that it is in, if their Alarm action
+    has `show_in_list` on. C-more calls that Show in Alarm Objects. `write_ea9` writes no alarms. The
+    preview shows alarms that it makes up.
+
+    `column_order` has the column at each place from the left: 0 row number, 1 cursor icon, 2 status
+    icon, 3 activated, 4 alarm number, 5 message, 6 confirm text, 7 deactivated and 8 confirmed.
+    Every column with a time uses `date_format` and `time_format`.
+
+    `write_ea9` refuses a setting of something that the list does not show, such as the colors of a
+    state that `summary` leaves out, or `date_format` if no column has a time. It also refuses an
+    interlock in `extra`, because C-more drops it.
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *rows(("view", 0x26A7, choice(AlarmView)), ("summary", 0x27CD, choice(AlarmFilter))),
+        *group(
+            "header",
+            ("shown", 0x17AF, ON_OFF),
+            ("title", 0x17AE, ON_OFF),
+            ("text_color", 0x3105, COLOR),
+            ("back_color", 0x3106, COLOR),
+            ("font", 0x312D, FONT),
+        ),
+        *group(
+            "rows",
+            ("back_color", 0x3107, COLOR),
+            ("font", 0x3133, FONT),
+            ("characters", 0x37B5, Int(1, 128)),
+            ("auto_expand", 0x17A4, ON_OFF),
+            ("grid", 0x17AC, ON_OFF),
+            ("grid_color", 0x3108, COLOR),
+            ("touch", 0x17C9, ON_OFF),
+            ("selected", 0x27BB, choice(SelectedRow)),
+            ("selected_text_color", 0x30FD, COLOR),
+            ("selected_back_color", 0x30FE, COLOR),
+        ),
+        *_colors("active", 0x30FF, 0x3100, 0x17A9),
+        *_colors("active_confirmed", 0x3101, 0x3102, 0x17AA),
+        *_colors("inactive", 0x3103, 0x3104, 0x17AB),
+        *_colors("count", 0x3128, 0x3129),
+        # C-more 9.03 has one format for the dates and one for the times of every column. It takes
+        # those of the column Activated, and drops the formats of the other two. It also drops
+        # AM2_USEDATE_* and AM2_USETIME_*, which turn the date or the time of a column off.
+        *rows(
+            ("date_format", 0x27BF, choice(YearDate)),
+            ("time_format", 0x27C0, choice(ClockTime)),
+        ),
+        *group(
+            "columns",
+            ("cursor_icon", 0x17CE, ON_OFF),
+            ("status_icon", 0x17CF, ON_OFF),
+            ("row_number", 0x17B9, ON_OFF),
+            ("alarm_number", 0x17B0, ON_OFF),
+            ("activated", 0x17B2, ON_OFF),
+            ("confirm_text", 0x17B1, ON_OFF),
+            ("deactivated", 0x17B4, ON_OFF),
+            ("confirmed", 0x17B3, ON_OFF),
+        ),
+        *rows(("column_order", 0xB7BA, Each(Int(0, 8), 9, gaps=False))),
+        *group(
+            "buttons",
+            ("shown", 0x17A5, ON_OFF),
+            ("each", 0x97A6, Each(ON_OFF, len(ALARM_BUTTONS))),
+            ("font", 0x3137, FONT),
+        ),
+        *group(
+            "sort",
+            ("enabled", 0x17B8, ON_OFF),
+            ("item", 0x27CC, choice(SortItem)),
+            ("order", 0x27CA, choice(SortOrder)),
+            ("touch_header", 0x17D0, ON_OFF),
+        ),
+        *VISIBILITY,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = ("reading",)
+    PRESSABLE: ClassVar[bool] = True
+    REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
+    DRAWN: ClassVar[frozenset[str]] = frozenset(
+        {"view", "summary", "date_format", "time_format", "column_order"}
+        | {"sort.enabled", "sort.order"}
+        | {f"header.{name}" for name in ("shown", "title", "text_color", "back_color", "font")}
+        | {f"rows.{name}" for name in ("back_color", "font", "grid", "grid_color")}
+        | {f"{state}.{name}" for state in _STATES for name in ("text_color", "back_color")}
+        | {f"columns.{name}" for name in _COLUMNS if name != "message"}
+        | {"buttons.shown", "buttons.each", "buttons.font"}
+    )
+    # The preview has no message that is too long for its column.
+    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({"rows.auto_expand"})
+
+    _: KW_ONLY
+    view: AlarmView | None = None
+    summary: AlarmFilter | None = None
+    header: AlarmHeader = field(default_factory=AlarmHeader)
+    rows: AlarmRows = field(default_factory=AlarmRows)
+    active: AlarmColors = field(default_factory=AlarmColors)
+    active_confirmed: AlarmColors = field(default_factory=AlarmColors)
+    inactive: AlarmColors = field(default_factory=AlarmColors)
+    count: AlarmColors = field(default_factory=AlarmColors)
+    date_format: YearDate | None = YearDate.DD_MMM_YY
+    time_format: ClockTime | None = ClockTime.HOURS_24_SECONDS
+    columns: AlarmColumns = field(default_factory=AlarmColumns)
+    column_order: tuple[int, ...] | None = None
+    buttons: AlarmButtons = field(default_factory=AlarmButtons)
+    sort: AlarmSort = field(default_factory=AlarmSort)
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        colors = {
+            "header": theme.title,
+            "active": theme.fault,
+            "active_confirmed": theme.warning,
+            "inactive": theme.reading,
+            "count": theme.reading,
+        }
+        found: dict[str, Any] = {"frame": theme.frame}
+        if self.rows.grid is not False:
+            found["rows.grid_color"] = theme.label.text
+        past = self._view() != AlarmView.ALARM_COUNT and not self._shows_only_active()
+        for name, pair in colors.items():
+            found |= {f"{name}.text_color": pair.text, f"{name}.back_color": pair.back}
+        return found | {
+            "header.font": theme.label_font,
+            "rows.font": theme.label_font,
+            "buttons.font": theme.label_font,
+            "rows.back_color": theme.reading.back,
+            # An active alarm has no time in the column Deactivated, and an icon shows whether it is
+            # confirmed. A row of the past alarms has a time only in the column of its own event.
+            "columns.confirmed": past,
+            "columns.deactivated": past,
+        }
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        order = self.column_order
+        if order is not None and sorted(order) != list(range(len(_COLUMNS))):
+            yield (
+                f"column_order is {shown(order)}. Pass each number from 0 to {len(_COLUMNS) - 1} "
+                "one time."
+            )
+        each = self.buttons.each
+        if self.buttons.shown is not False and (problem := _button_problem(each, self._view())):
+            yield f"buttons.each is {shown(each)}. {problem}"
+
+    def ignored(self) -> dict[str, str]:
+        view, found = self._view(), {}
+        in_count = view == AlarmView.ALARM_COUNT
+        if view != AlarmView.ALARM_SUMMARY:
+            found["summary"] = (
+                "it is only for the Alarm Summary, which alarm_list() shows without history=True."
+            )
+        # The colors of a state that no row of the list has.
+        if view == AlarmView.ALARM_SUMMARY and self.summary is not None:
+            why = f"summary is {shown(self.summary)}. Pass another summary with it."
+        else:
+            why = f"view is {shown(view)}."
+        found |= {state: why for state in _STATES if state not in self._shown_states()}
+        if not in_count:
+            found["count"] = "it is only for the view ALARM_COUNT. alarm_list() does not show that."
+        # The columns that the view does not have, and the format of a time that no column shows.
+        for name in _COLUMNS:
+            if name != "message" and in_count and name not in _COUNT_COLUMNS:
+                found[f"columns.{name}"] = "the view ALARM_COUNT does not have this column."
+        if not set(_TIMED) & set(self._shown_columns()):
+            why = "the list has no column with a time. Leave it out."
+            found |= dict.fromkeys(("date_format", "time_format"), why)
+        # The parts that are off.
+        for switch, on, paths in (
+            ("header.shown", self.header.shown, ("title", "text_color", "back_color", "font")),
+            ("rows.grid", self.rows.grid, ("grid_color",)),
+            ("buttons.shown", self.buttons.shown, ("each", "font")),
+            ("sort.enabled", self.sort.enabled, ("item", "order", "touch_header")),
+        ):
+            if on is False:
+                group = switch.partition(".")[0]
+                why = f"{switch} is False. Leave one of them out."
+                found |= {f"{group}.{path}": why for path in paths}
+        if self.header.shown is False:
+            why = "header.shown is False, and the list then has no header to touch."
+            found.setdefault("sort.touch_header", f"{why} Leave one of them out.")
+        if view == AlarmView.HISTORICAL_ALARM_VIEW:
+            found["sort.item"] = "C-more always sorts past alarms by time. Leave it out."
+        elif in_count and self.sort.item not in _COUNT_SORT:
+            found["sort.item"] = "the view ALARM_COUNT does not have this column."
+        if self.rows.selected != SelectedRow.FILL:
+            found["rows.selected_text_color"] = (
+                "it is only for a selected row that is filled. Set rows.selected to "
+                "SelectedRow.FILL."
+            )
+        if self.rows.selected == SelectedRow.NONE:
+            found["rows.selected_back_color"] = "rows.selected is NONE. Leave one of them out."
+        return found
+
+    def size_problem(self, rect: Rect, *, touch: int) -> str | None:
+        edge = 2 * self._edge()
+        found = []
+        if count := len(self._button_texts()):
+            width = (rect.width - edge) // count
+            if width < touch:
+                each = f"Each of its {count} buttons" if count > 1 else "Its button"
+                found.append(
+                    f"{each} is {width} pixels wide, and a finger needs {touch}. Make the list at "
+                    f"least {count * touch + edge} pixels wide, or turn buttons off with "
+                    "buttons.each in settings."
+                )
+        needed = edge + _ROWS * _line_height(self.rows.font) + (_BUTTON_HEIGHT if count else 0)
+        if self.header.shown is not False:
+            lines = 1 if self.header.title is False else 2
+            needed += lines * _line_height(self.header.font)
+        if rect.height < needed:
+            found.append(
+                f"It has no room for {_ROWS} alarms. Make the list at least {needed} pixels high."
+            )
+        return " ".join(found) or None
+
+    def face(self, state: str) -> Face:
+        # The frame and the background. `draw` adds the columns and the rows.
+        font = self.rows.font or DEFAULT_FONT
+        return Face(Lines(("",), font), ValueStyle(back_color=self.rows.back_color), empty=WHITE)
+
+    def draw(self, canvas: Canvas, state: str) -> None:
+        super().draw(canvas, state)
+        rect = self.rect
+        edge = self._edge()
+        inside = Box(rect.x, rect.y, rect.width, rect.height).inset(edge, edge, edge, edge)
+        buttons = self._button_texts()
+        if buttons and inside.height >= _BUTTON_HEIGHT:
+            strip = Box(inside.x, inside.bottom - _BUTTON_HEIGHT, inside.width, _BUTTON_HEIGHT)
+            inside = inside.inset(0, 0, 0, _BUTTON_HEIGHT)
+            self._draw_buttons(canvas, strip, buttons)
+        columns = self._columns(inside.width)
+        header, font = self.header, self.rows.font or DEFAULT_FONT
+        lines: list[tuple[AlarmColors | AlarmHeader, Font, dict[str, str]]] = []
+        if header.shown is not False:
+            names = {name: _HEADINGS[name][0] for name in columns}
+            lines.append((header, header.font or DEFAULT_FONT, names))
+        lines += [(colors, font, texts) for colors, texts in self._alarms()]
+        y = inside.y
+        if header.shown is not False and header.title is not False:
+            y += self._draw_line(
+                canvas,
+                inside,
+                y,
+                (
+                    header,
+                    header.font or DEFAULT_FONT,
+                    {"": _VIEWS.get(self._view(), "Alarm Summary")},
+                ),
+                {"": inside.width},
+            )
+        selected: Box | None = None
+        for line in lines:
+            height = self._draw_line(canvas, inside, y, line, columns)
+            if not height:
+                break
+            if line[0] is not header and selected is None:
+                selected = Box(inside.x, y, inside.width, height)
+            y += height
+        if selected is not None:
+            canvas.out.append(stroke_element(selected, hex_color(_SELECTED)))
+        if sum(columns.values()) > inside.width:
+            # The operator must scroll sideways to see the other columns.
+            canvas.marks.append(
+                stroke_element(
+                    Box(inside.right - _HIDDEN, inside.y, _HIDDEN, max(y - inside.y, 0)),
+                    "#ff0000",
+                    ' stroke-dasharray="3 2"',
+                )
+            )
+
+    def _edge(self) -> int:
+        """Return the width of the frame on each side."""
+        return 9 if self.shown_frame() == FRAME_3D else 1
+
+    def _view(self) -> AlarmView:
+        return AlarmView.ALARM_SUMMARY if self.view is None else self.view
+
+    def _shows_only_active(self) -> bool:
+        only_active = self.summary == AlarmFilter.SHOW_ACTIVE_ALARMS_ONLY
+        return only_active and self._view() == AlarmView.ALARM_SUMMARY
+
+    def _shown_states(self) -> tuple[str, ...]:
+        """Return the states that a row of the list can have."""
+        view = self._view()
+        if view == AlarmView.ALARM_COUNT:
+            return ("count",)
+        if view == AlarmView.HISTORICAL_ALARM_VIEW:
+            return _STATES[:3]
+        return _FILTERS.get(self.summary, _STATES[:3])
+
+    def _shown_columns(self) -> list[str]:
+        """Return the columns that the list shows, from left to right."""
+        # C-more puts the cursor icon first, whatever the order.
+        order = [1, *(n for n in self.column_order or _DEFAULT_ORDER if n != 1)]
+        return [
+            name
+            for name in (_COLUMNS[number] for number in order)
+            if (name == "message" or getattr(self.columns, name) is not False)
+            and (name in _COUNT_COLUMNS or self._view() != AlarmView.ALARM_COUNT)
+        ]
+
+    def _button_texts(self) -> list[str]:
+        """Return the texts of the buttons that the list shows."""
+        if self.buttons.shown is False:
+            return []
+        each = dict(enumerate(self.buttons.each or ()))
+        texts: list[str] = []
+        for number in _BUTTON_ORDER:
+            # C-more shows a button that has no value.
+            if each.get(number) is False:
+                continue
+            if number == _RESET_COUNT and self._view() != AlarmView.ALARM_COUNT:
+                continue
+            name = ALARM_BUTTONS[number]
+            up = name.removesuffix("/Down")
+            texts += [name] if up == name else [up, f"{up.removesuffix('Up')}Down"]
+        # The setting has the name Details. C-more writes Detail on the button.
+        return ["Detail" if text == "Details" else text for text in texts]
+
+    def _draw_buttons(self, canvas: Canvas, strip: Box, texts: list[str]) -> None:
+        font = self.buttons.font or DEFAULT_FONT
+        width = strip.width // len(texts)
+        for n, text in enumerate(texts):
+            button = Box(strip.x + n * width, strip.y, width, strip.height)
+            canvas.out.append(rect_element(button, hex_color(12)))
+            canvas.out.append(stroke_element(button, "#808080"))
+            line = Lines((text,), font)
+            # C-more shows only the icon if the text does not fit next to it.
+            if line.width(text)[0] + _ICON <= width:
+                add_text(canvas, line, button, 0)
+
+    def _columns(self, width: int) -> dict[str, int]:
+        """Return the width of each column that the list shows, from left to right.
+
+        Together they can be wider than the list, which has *width* pixels.
+        """
+        font = self.rows.font or DEFAULT_FONT
+        found = {}
+        for name in self._shown_columns():
+            found[name] = _HEADINGS[name][1]
+            if name in _TIMED:
+                text = self._time()
+                found[name] = int(Lines((text,), font).width(text)[0]) + 4 * PAD
+        least = int(_MESSAGE_WIDTH * Lines(("",), font).size)
+        found["message"] = max(width - sum(found.values()), least)
+        return found
+
+    def _time(self) -> str:
+        """Return a date and a time as the list writes them."""
+        return f"{_DATES[self.date_format or 0]} {_TIMES[self.time_format or 0]}"
+
+    def _alarms(self) -> list[tuple[AlarmColors, dict[str, str]]]:
+        """Return the colors and the texts of the rows, from top to bottom."""
+        view = self._view()
+        if view == AlarmView.ALARM_COUNT:
+            return [(self.count, {"alarm_number": "1", "message": "Message-1"})]
+        past = view == AlarmView.HISTORICAL_ALARM_VIEW
+        shown_states = self._shown_states()
+        if not past and self.summary == AlarmFilter.SHOW_UNCONFIRMED_ALARMS_ONLY:
+            shown_states = ("active",)  # The example that ended is confirmed.
+        found = []
+        for n, state in enumerate(_STATES[:3]):
+            if state not in shown_states:
+                continue
+            colors = getattr(self, state)
+            times = _TIMED[n : n + 1] if past else _TIMED[: n + 1]
+            texts = dict.fromkeys(times, self._time())
+            number = str(n + 1)
+            texts |= {"message": f"Message-{number}", "row_number": number, "alarm_number": number}
+            found.append((colors, texts))
+        newest_first = self.sort.enabled is not False and self.sort.order == SortOrder.DESCENDING
+        return found[::-1] if newest_first else found
+
+    def _draw_line(
+        self,
+        canvas: Canvas,
+        inside: Box,
+        y: int,
+        line: tuple[AlarmColors | AlarmHeader, Font, dict[str, str]],
+        columns: dict[str, int],
+    ) -> int:
+        """Draw a line of the list at *y* and return its height, or 0 if it does not fit."""
+        colors, font, texts = line
+        height = _line_height(font)
+        if y + height > inside.bottom:
+            return 0
+        back = LIGHT_GRAY if colors.back_color is None else colors.back_color
+        canvas.out.append(rect_element(Box(inside.x, y, inside.width, height), hex_color(back)))
+        grid = hex_color(self.rows.grid_color or 0)
+        x = inside.x
+        for name, wide in columns.items():
+            if x >= inside.right:
+                break
+            cell = Box(x, y, min(wide, inside.right - x), height)
+            if self.rows.grid is not False:
+                canvas.out.append(stroke_element(cell, grid))
+            text = texts.get(name)
+            if text and (cell.width == wide or Lines((text,), font).width(text)[0] < cell.width):
+                left = name == "message" and colors is not self.header
+                side = Alignment.LEFT if left else Alignment.MIDDLE
+                add_text(canvas, Lines((text,), font), cell, colors.text_color or 0, side)
+            x += wide
+        return height
+
+
+def _line_height(font: Font | None) -> int:
+    """Return the height of a line of the list with *font*."""
+    return Lines(("",), font or DEFAULT_FONT).line_height + 4
+
+
+def _button_problem(each: tuple[bool | None, ...] | None, view: AlarmView) -> str | None:
+    """Return why C-more would not show the buttons that *each* asks for, or None."""
+    count = len(ALARM_BUTTONS)
+    if each is None or len(each) != count or None in each:
+        return (
+            f"Pass {count} values, each True or False. C-more shows a button that has no value, also "
+            "Clear All."
+        )
+    if any(each[:3]):
+        return "The first three must be False, because the editor does not offer these buttons."
+    if each[_RESET_COUNT] and view != AlarmView.ALARM_COUNT:
+        return (
+            f"[{_RESET_COUNT}] is the button Reset Count. It is only for the view ALARM_COUNT, which "
+            "alarm_list() does not show. Pass False for it."
+        )
+    return None
+
+
+@adds(AlarmMessage2, size=(None, 240), prefix="AL")
+def alarm_list(*, history: bool = False, **common: Unpack[Common]) -> None:
+    """Add a list of the active alarms, or of the past ones with ``history=True``.
+
+    The alarms are those of the project that you import the screen into, if their Alarm action has
+    `show_in_list` on. C-more calls that Show in Alarm Objects. `write_ea9` writes no alarms.
+    `pycmore push` can add them to that project.
+
+    An alarm that ends leaves the list of active alarms, also if nobody has confirmed it. No filter
+    of C-more shows the active alarms together with those that ended unconfirmed, and nothing else.
+    If the operator must not miss such an alarm, add a list with ``history=True``, or show every
+    alarm with ``settings={"summary": AlarmFilter.SHOW_ALL_ALARMS}``.
+
+    The newest alarm is at the top. The operator can scroll, read the details of an alarm and
+    confirm it. The button Clear All is off, because it clears every alarm of the panel.
+
+    The list fills the width of its container, and is 240 pixels high. Pass ``grow=1`` to fill the
+    height too, or if there is less room. A list with past alarms needs about 620 pixels of width.
+    In a narrower list, the operator must scroll sideways to see every time. A list with no room for
+    three alarms is an error.
+
+    C-more draws the buttons 39 pixels high, whatever the size of the list. Every other object that
+    an operator presses has at least 60 pixels. So the buttons are hard to press with gloves. The
+    layout checks only their width.
+    """
+    call = Call("alarm_list", None, common)
+    if type(history) is not bool:
+        call.wrong("history", history, "Pass True or False.")
+    elif history:
+        call.set("history", history, {"view": AlarmView.HISTORICAL_ALARM_VIEW})
+    else:
+        call.set("history", history, {"view": AlarmView.ALARM_SUMMARY})
+        call.default("summary", AlarmFilter.SHOW_ACTIVE_ALARMS_ONLY)
+    settings = common.get("settings")
+    if isinstance(settings, Mapping) and "buttons.each" in settings:
+        each = settings["buttons.each"]
+        # `place` reports a value of another type.
+        if each is None or isinstance(each, tuple):
+            view = AlarmView.HISTORICAL_ALARM_VIEW if history else AlarmView.ALARM_SUMMARY
+            if problem := _button_problem(each, view):
+                call.wrong("settings['buttons.each']", each, problem)
+    call.place("reading")

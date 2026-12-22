@@ -296,7 +296,7 @@ class Call:
     def label(self, value: object) -> None:
         """Set the label above the object to *value*."""
         # `settings` can move the label, because no argument says where it is.
-        self._defaults["label.position"] = LabelPosition.TOP
+        self.default("label.position", LabelPosition.TOP)
         if (held := held_text("label", value, self.problems)) is not None:
             self.set("label", value, {"label.shown": True, "label.text": held})
 
@@ -409,6 +409,8 @@ class Call:
         styled = obj if self.problems else current_theme().style(obj, str(role))
         label = styled.shown_label()
         checked_inside = obj.PRESSABLE and obj.PRESSED_INSIDE
+        # The layout offers grow=1 only for a type that knows the size that it needs.
+        knows_size = type(obj).size_problem is not StyledObject.size_problem
         if checked_inside and label is not None and height is not None:
             height += label_growth(label)
         words = self._shown if isinstance(self._shown, str) else ""
@@ -424,7 +426,7 @@ class Call:
             size=(width, height),
             parts=parts,
             inside=partial(_pressed, styled) if checked_inside and not self.problems else None,
-            fault=None if self.problems else partial(_fault, styled),
+            fault=partial(_fault, styled) if knows_size and not self.problems else None,
             pressable=self.cls.PRESSABLE,
             text=self._shown if isinstance(self._shown, str) else None,
             tag=self._tag,
@@ -487,7 +489,8 @@ class Call:
             example = '{"locked": True}'
             self.wrong("settings", settings, f"Pass a mapping of paths to values, as {example}.")
             return obj
-        rules = {prop.path: prop.rule for prop in self.cls.SETTINGS}
+        props = {prop.path: prop for prop in self.cls.SETTINGS}
+        rules = {path: prop.rule for path, prop in props.items()}
         fields: dict[str, Any] = {}
         count = len(self.problems)
         for path, value in settings.items():
@@ -527,15 +530,22 @@ class Call:
             else:
                 self.problems.append(f"With these settings, {path} does not fit. {problem}")
             return obj
-        reasons = changed.ignored()
-        # `place` reports these, and the advice here is only for C-more 9.03.
-        refused = {r.path for r in refusals(changed)} if _layout.is_micro() else set()
+        # The theme sets what the caller left open, such as the columns of an alarm list. `look` can
+        # fail if an argument has a problem.
+        full = changed if self.problems else current_theme().style(changed, self.cls.ROLES[0])
+        refused = set()
+        if _layout.is_micro():
+            # `place` reports these settings. The reasons of `ignored` are advice for C-more 9.03
+            # only. So `ignored` is called as if the caller had left these settings out.
+            refused = {r.path for r in refusals(changed) if r.path in props}
+            blank = self.cls("?", NO_RECT)
+            full = with_fields(full, {path: get_field(blank, path) for path in refused})
+        reasons = full.ignored()
         for path, value in fields.items():
             if path in refused:
                 continue
             reason = reason_for(path, reasons)
-            # False turns the setting off, so the caller does not expect an effect.
-            if reason is not None and rules[path].is_set(value) and value is not False:
+            if reason is not None and changed.asks_for(props[path], value):
                 self.problems.append(f"settings[{path!r}] has no effect, because {reason}")
                 continue
             if path == "password" and (problem := changed.password_problem()):
@@ -575,9 +585,9 @@ def _pressed(obj: StyledObject, width: int, height: int) -> tuple[int, int]:
     return box.width, box.height
 
 
-def _fault(obj: StyledObject, width: int, height: int) -> str | None:
+def _fault(obj: StyledObject, width: int, height: int, touch: int) -> str | None:
     """Return why *obj* cannot be *width* x *height* pixels, or None."""
-    return obj.size_problem(Rect(0, 0, width, height))
+    return obj.size_problem(Rect(0, 0, width, height), touch=touch)
 
 
 def _switch(path: str, paths: Collection[str]) -> str | None:

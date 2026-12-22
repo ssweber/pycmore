@@ -53,7 +53,9 @@ HEAD = b"EA-SCR  \0\0" + struct.pack("<H", 0x0634) + bytes(n % 256 for n in rang
 SETTINGS = bytes(range(11))
 RECT = Rect(10, 20, 200, 90)
 # The fields that are not one setting of the Property List.
-NOT_SETTINGS = {"rect", "extra", "given", "visibility.bit", "visibility.from_when"}
+NOT_SETTINGS = {
+    "rect", "extra", "given", "visibility.bit", "visibility.from_when", "longest_text",
+}  # fmt: skip
 
 Row = tuple[str, Any, str]
 
@@ -212,6 +214,17 @@ def check_settings(cls: type, without_a_field: set[str]) -> None:
                 values = TABLE["lists"][node["list"]] if "list" in node else node.get("values")
                 if values:
                     assert rule.values == {int(key) for key in values}, prop.path
+
+
+def choices(kind: str, label: str) -> dict[int, str]:
+    """Return the text of each choice of the setting with *label*, by its number."""
+    (found,) = [
+        node["values"]
+        for row in TABLE["kinds"][kind]["settings"]
+        for node in row["nodes"]
+        if node["path"] == label and "values" in node
+    ]
+    return {int(number): text for number, text in found.items()}
 
 
 def check_round_trip(cls: Any, rows: Sequence[Row]) -> None:

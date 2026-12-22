@@ -1,6 +1,6 @@
-"""A project for the live test of `pycmore.ea9.project.write_ea9`, built from dataclasses.
+"""Projects for the live tests of `pycmore.ea9.project.write_ea9`.
 
-The screens use the four themes. Together they use:
+`build_ea9_project` builds its screens from dataclasses. They use the four themes. Together they use:
 
 - each `ButtonAction`, also TOGGLE, whose value is 0, and a button with no `action`
 - each role of each object type
@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from pycmore.ea9 import build as ui
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
     Alignment,
@@ -31,6 +32,7 @@ from pycmore.ea9._schema import (
     LabelPosition,
     ObjectStyle,
 )
+from pycmore.ea9.kinds.messages import AlarmFilter
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -222,6 +224,8 @@ def _options() -> Screen:
                 display_tag="TD time",
                 use_decimal_point_tag=True,
                 decimal_point_tag="DH word",
+                # C-more has a focus only for this style.
+                object_style=ObjectStyle.STYLE_2,
                 focus=Focus(True, "CTD count", Condition.GREATER, 3.0),
                 notification=Notification(True, "C bit", "Y bit", 5),
             ),
@@ -377,3 +381,29 @@ def build_ea9_project() -> tuple[list[Screen], list[Tag]]:
     screens.append(_shapes())
     assert tuple(screen.number for screen in screens) == SCREENS
     return screens, list(TAGS)
+
+
+def build_ea9_messages() -> tuple[list[Screen], list[Tag]]:
+    """Return screens with each type that shows or changes data of the project they are imported in.
+
+    The tags are in fixture.cmpv too, with the same addresses.
+    """
+    with ui.panel(ui.PANEL_7IN) as hmi:
+        with ui.screen(20, "Alarms"):
+            ui.message("Message", tag="Speed SP")
+            ui.alarm_list()
+        with ui.screen(21, "Past alarms"):
+            ui.alarm_list(history=True, grow=1)
+            ui.alarm_list(settings={"summary": AlarmFilter.SHOW_ALL_ALARMS}, height=150)
+        with ui.screen(22, "Texts"):
+            with ui.row():
+                ui.text_display("Shown", tag="Int Text")
+                ui.text_entry("Entered", tag="Int Text")
+            with ui.row():
+                ui.clock("Clock")
+                ui.language_button("Deutsch", language=2)
+    tags = [
+        Tag("Speed SP", T.SIGNED_INT_16, "DS7", "DEV001", 113),
+        Tag("Int Text", T.ASCII_STRING, data_count=12),
+    ]
+    return list(hmi.screens), tags

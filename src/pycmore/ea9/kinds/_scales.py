@@ -522,7 +522,7 @@ class Scale(StyledObject):
             yield from self._shown_problems(tag, self._ways_out(tag))
         elif self.given is not None and tag.data_type in TYPE_DIGITS:
             # The layout has checked the size without the data type of the tag.
-            if problem := self.size_problem(self.rect, tag.data_type):
+            if problem := self.room_problem(self.rect, tag.data_type):
                 yield (
                     f"it is {self.rect.width} x {self.rect.height} pixels, and its tag "
                     f"{tag.tag_name!r} is of the type {tag.data_type}. {problem}"
@@ -826,8 +826,12 @@ class Scale(StyledObject):
         widest = self.widest(None)
         return [room for kind in kinds for room in self.completed(kind).room(inside, widest)]
 
-    def size_problem(self, rect: Rect, data_type: str | None = None) -> str | None:
-        """Return why the object cannot have the size of *rect*, or None.
+    def size_problem(self, rect: Rect, *, touch: int) -> str | None:
+        # The layout does not know the data type of the tag. `problems` checks the size again.
+        return self.room_problem(rect, None)
+
+    def room_problem(self, rect: Rect, data_type: str | None) -> str | None:
+        """Return why the scale and the digits do not fit in the size of *rect*, or None.
 
         *data_type* is that of its tag. If it is None, the numbers next to the divisions must fit
         for each type, and the digits only for the type with the fewest.

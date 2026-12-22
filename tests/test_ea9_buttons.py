@@ -21,21 +21,26 @@ from pycmore.ea9.build import (
     button,
     group,
     lamp_button,
+    language_button,
     numeric_entry,
     panel,
     screen,
     selector,
     switch,
+    text_entry,
 )
 from pycmore.ea9.kinds import (
+    AlarmMessage2,
     ChangeScreen,
     IndicatorButton,
     NumericEntry,
     PushButton,
     RadioButton,
     ScreenSelector,
+    SetLanguage,
     Switch,
     SwitchStyle,
+    TextEntry,
 )
 from pycmore.ea9.objects import Caption, Label, Screen, Visibility
 from pycmore.ea9.project import write_ea9
@@ -226,7 +231,18 @@ def test_the_knob_of_the_preview_points_at_the_text_of_the_state() -> None:
 
 @pytest.mark.parametrize("key", [0x13ED, 0x23EF, 0x307B, 0x53F0])
 @pytest.mark.parametrize(
-    "cls", [PushButton, IndicatorButton, Switch, RadioButton, ChangeScreen, ScreenSelector]
+    "cls",
+    [
+        PushButton,
+        IndicatorButton,
+        Switch,
+        RadioButton,
+        ChangeScreen,
+        ScreenSelector,
+        TextEntry,
+        SetLanguage,
+        AlarmMessage2,
+    ],
 )
 def test_an_interlock_is_refused(tmp_path: Any, cls: Any, key: int) -> None:
     value = {0x13ED: True, 0x23EF: 1, 0x307B: 1, 0x53F0: 1.0}[key]
@@ -466,6 +482,8 @@ def test_write_ea9_refuses_a_password_in_extra(tmp_path: Any, cls: Any, key: int
         lambda settings: switch("Go", tag="A", settings=settings),
         lambda settings: selector("Go", tag="N", states={1: "a", 2: "b"}, settings=settings),
         lambda settings: numeric_entry("Go", tag="N", settings=settings),
+        lambda settings: text_entry("Go", tag="S", settings=settings),
+        lambda settings: language_button("Go", language=1, settings=settings),
     ],
 )
 def test_the_call_refuses_a_password_without_a_group(fill: Callable[[Any], None]) -> None:

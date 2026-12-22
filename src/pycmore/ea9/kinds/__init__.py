@@ -13,8 +13,10 @@ To add a type:
    - `problems` checks what the type needs from the project, such as the screens.
    - `draw` replaces the preview of a control, for a shape or a picture.
    - `pressed_box` returns what an operator can press, if that is less than the part inside the label
-     and the frame. `size_problem` checks a part that C-more draws at a fixed size.
-   - `NO_LOOK`, `EXTRA_NAMES` and `REFUSED_EXTRA` describe the settings that have no field.
+     and the frame.
+   - `size_problem` says why the object cannot have a size, such as a list with no room for a row or
+     a part that C-more draws at a fixed size.
+   - `NO_LOOK`, `EXTRA_NAMES`, `REFUSED_EXTRA` and `FIXED` describe the settings that have no field.
 
 3. Write the function, with `adds` above it. Start it with `Call`, pass each argument to `text`,
    `label`, `tag` or `set`, and end with `place`. Report a wrong value with `wrong`. A problem
@@ -51,7 +53,10 @@ from .._calls import KINDS
 from .._object import StyledObject
 from ._scales import *
 from .buttons import *
+from .clocks import *
 from .lamps import *
+from .language_buttons import *
+from .messages import *
 from .meters import *
 from .numbers import *
 from .screen_buttons import *
@@ -59,6 +64,7 @@ from .selectors import *
 from .shapes import *
 from .sliders import *
 from .steppers import *
+from .strings import *
 from .texts import *
 
 CLASSES: dict[str, type[StyledObject]] = {
