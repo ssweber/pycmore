@@ -7,7 +7,9 @@ there. The others run on every system.
 from __future__ import annotations
 
 import gzip
+import json
 import os
+import re
 import struct
 import sys
 from dataclasses import replace
@@ -24,17 +26,22 @@ from pycmore.ea9._records import (
     ObjectRecord,
     ProjectRecord,
     Property,
+    ScreenRecord,
     _encode_text,
     parse_project,
     parse_screen,
 )
 from pycmore.ea9._rect import Rect
+from pycmore.ea9._schema import SCHEMA, FontRef, TagRef
 from pycmore.ea9.objects import (
     Caption,
+    ChangeScreen,
     IndicatorLight,
+    NumericDisplay,
     NumericEntry,
     PushButton,
     RawObject,
+    Scaling,
     Screen,
     StaticText,
     Visibility,
@@ -56,6 +63,7 @@ windows = pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on W
 
 BASE = gzip.decompress(ea9_base.BASE.read_bytes())
 RECT = Rect(10, 20, 100, 50)
+HEAD = b"EA-SCR  \0\0\x34\x06".ljust(300, b"\0")
 RUN = Tag("Run", TagDataType.DISCRETE, "C1", "DEV001", 113)
 NOTE = StaticText("Note", RECT, content=Caption(text="Hello", font=Font("Arial", 30)))
 BUTTON = PushButton("PB", RECT, tag="Run")
@@ -256,8 +264,104 @@ def _screens(*objects: Any, number: int = 4) -> list[Screen]:
     return [Screen(number, "Pumps", objects)]
 
 
+FLOAT = Tag("Level", TagDataType.FLOATING_PT_32)
+GO = ChangeScreen("Go", RECT, screen=4)
+
+
 def _bit(name: str) -> Tag:
     return Tag(name, TagDataType.DISCRETE)
+
+
+SIX_TYPES = (PushButton, IndicatorLight, NumericEntry, NumericDisplay, ChangeScreen, StaticText)
+SETTINGS = json.loads((DEVTOOLS / "ea9_settings.json").read_text(encoding="utf-8"))["kinds"]
+# The colors and the fill effects, by the editor's table. A type whose tree the editor could not
+# build, such as ChangeScreen, has no nodes, so the nodes of every type count.
+PLAIN_NUMBERS = {
+    setting["id"]
+    for kind in SETTINGS.values()
+    for setting in kind["settings"]
+    if any(node.get("value") in ("color", "fill effect") for node in setting["nodes"])
+}
+_VALUES = {"bool": True, "byte": 1, "int16": 1, "int32": 1, "double": 1.0, "string": "x"}
+
+
+def _bare(cls: type, name: str, extra: tuple[Property, ...]) -> Any:
+    """Return an object of *cls* with no setting in a field, except the screen of a button."""
+    arguments: dict[str, Any] = {}
+    if cls in (NumericEntry, NumericDisplay):
+        arguments = {"total_digits": None, "scaling": Scaling()}
+    if cls is NumericEntry:
+        arguments["keypad"] = None
+    if cls is ChangeScreen and all(item.id != 0x36A5 for item in extra):
+        arguments["screen"] = 4
+    return cls(name, RECT, extra=extra, **arguments)
+
+
+def _refused(tmp_path: Path, cls: type, extras: dict[int, Any]) -> set[int]:
+    """Return the IDs of *extras* that `write_ea9` refuses in the `extra` of a *cls*."""
+    objects = []
+    for key, value in extras.items():
+        # Two times, so that a field cannot hold the value and the object accepts it in extra.
+        objects.append(_bare(cls, f"{key:#06x}", (Property(key, value),) * 2))
+    try:
+        write_ea9(tmp_path / "p.eap9", _screens(*objects), [])
+    except ValueError as error:
+        found = set()
+        for line in str(error).splitlines():
+            if match := re.search(r"'(0x\w+)': extra has the property (0x\w+)", line):
+                assert match[1] == match[2]
+                assert line.startswith(f"Screen 4 'Pumps', {cls.__name__} ")
+                assert line.endswith("Remove it from extra.")
+                found.add(int(match[2], 16))
+        return found
+    return set()
+
+
+@pytest.mark.parametrize("cls", SIX_TYPES)
+def test_extra_cannot_have_a_number_of_another_project(tmp_path: Path, cls: type) -> None:
+    settings = {s["id"]: _VALUES[s["type"]] for s in SETTINGS[cls.__name__]["settings"]}
+    del settings[0x61F6]  # NAME. Every object sets its field, so `extra` cannot have it too.
+    expected = {key for key in settings if key >> 12 == 3 and key not in PLAIN_NUMBERS}
+    if cls is ChangeScreen:
+        expected |= {0x26A4, 0x66A6}
+    assert _refused(tmp_path, cls, settings) == expected
+
+
+@pytest.mark.parametrize("cls", SIX_TYPES)
+def test_extra_cannot_have_an_unknown_number(tmp_path: Path, cls: type) -> None:
+    unknown = {0x3999: 1, 0xB999: ((0, 1),)}
+    assert _refused(tmp_path, cls, unknown) == set(unknown)
+
+
+def test_the_plain_numbers_hold_no_tag_or_font() -> None:
+    references = {
+        prop.id
+        for props in SCHEMA.values()
+        for prop in props
+        if isinstance(prop.rule, TagRef | FontRef)
+    }
+    assert project._PLAIN_NUMBERS <= PLAIN_NUMBERS
+    assert not project._PLAIN_NUMBERS & references
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "name"), [(0x26A4, 5, "GOTOSCREEN"), (0x66A6, "Other", "SCREENNAME")]
+)
+def test_a_read_button_cannot_go_to_another_target(
+    tmp_path: Path, key: int, value: int | str, name: str
+) -> None:
+    record = ObjectRecord(
+        "ChangeScreen",
+        (0, 0, 100, 50),
+        (Property(0x61F6, "Go"), Property(0x36A5, 4), Property(key, value)),
+    )
+    button = screen_from_record(ScreenRecord(HEAD, 4, "Pumps", "", bytes(11), (record,)))
+    message = (
+        f"Screen 4 'Pumps', ChangeScreen 'Go': extra has the property {key:#06x}, {name}. "
+        "With it, the button can show another screen than `screen`. Remove it from extra."
+    )
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        write_ea9(tmp_path / "p.eap9", [button], [])
 
 
 @pytest.mark.parametrize(
@@ -345,6 +449,36 @@ def _bit(name: str) -> Tag:
             [Tag("Text", TagDataType.ASCII_STRING, data_count=2)],
             "NumericEntry 'NE': the tag 'Text' is of the type Ascii_String",
         ),
+        (
+            _screens(NumericDisplay("ND", RECT, tag="Run")),
+            [RUN],
+            "NumericDisplay 'ND': the tag 'Run' is of the type Discrete. Pass a tag that holds a n",
+        ),
+        (
+            _screens(GO, replace(GO, name="Away", screen=5)),
+            [],
+            "^Screen 4 'Pumps', ChangeScreen 'Away': screen is 5. There is no screen with that "
+            "number in screens.$",
+        ),
+        (
+            _screens(replace(GO, screen=None)),
+            [],
+            "ChangeScreen 'Go': screen is None. Pass the number of a screen",
+        ),
+        (
+            _screens(replace(GO, screen=None, extra=(Property(0x36A5, 4),) * 2)),
+            [],
+            "ChangeScreen 'Go': screen is None",
+        ),
+        *(
+            (
+                _screens(replace(ENTRY, tag="Level", keypad=n)),
+                [FLOAT],
+                f"^Screen 4 'Pumps', NumericEntry 'NE': keypad is {n}. The tag 'Level' is of the "
+                "type Floating_PT_32. Pass one of 11004, 11404.$",
+            )
+            for n in (11001, 11002, 11003, 11402, 11403)
+        ),
         *(
             (_screens(replace(ENTRY, keypad=n)), [WORD], f"NumericEntry 'NE': keypad is {n}")
             for n in (0, 1, 11000, 11005, 11006, 11400, 11405)
@@ -405,6 +539,29 @@ def test_an_object_name_may_be_on_two_screens(tmp_path: Path) -> None:
     screens = [Screen(1, "A", (NOTE,)), Screen(2, "B", (NOTE,))]
     write_ea9(tmp_path / "a.eap9", screens, [])
     assert _read(tmp_path / "a.eap9", []) == screens
+
+
+def test_the_buttons_between_screens_keep_their_targets(tmp_path: Path) -> None:
+    screens = [
+        Screen(n, f"Screen {n}", tuple(replace(GO, name=f"To {to}", screen=to) for to in (1, 2, 5)))
+        for n in (1, 2, 5)
+    ]
+    write_ea9(tmp_path / "a.eap9", screens, [])
+    assert _read(tmp_path / "a.eap9", []) == screens
+    for record in parse_project((tmp_path / "a.eap9").read_bytes()).screens:
+        targets = [{p.id: p.value for p in obj.properties}[0x36A5] for obj in record.objects]
+        assert targets == [1, 2, 5]
+
+
+@windows
+def test_an_entry_on_a_float_tag_gets_the_keypad_for_it(tmp_path: Path) -> None:
+    given = {"A": 11401, "B": None, "C": 11404, "D": 11004}
+    entries = [replace(ENTRY, name=n, tag="Level", keypad=k) for n, k in given.items()]
+    other = [replace(ENTRY, name="E"), replace(ENTRY, name="F", keypad=None)]
+    write_ea9(tmp_path / "a.eap9", _screens(*entries, *other), [WORD, FLOAT])
+    (screen,) = _read(tmp_path / "a.eap9", [WORD, FLOAT])
+    keypads = {obj.name: obj.keypad for obj in screen.objects if isinstance(obj, NumericEntry)}
+    assert keypads == {"A": 11404, "B": 11404, "C": 11404, "D": 11004, "E": 11401, "F": None}
 
 
 def test_the_corners_of_the_panel_are_inside_it(tmp_path: Path) -> None:

@@ -15,23 +15,24 @@ from ._layout import PanelSize
 from ._palette import PALETTE
 from ._records import ObjectRecord
 from ._rect import Rect
-from ._schema import SCHEMA, Alignment, LabelAlignment, LabelPosition
+from ._schema import SCHEMA, SETTING_NAMES, Alignment, LabelAlignment, LabelPosition
 from .objects import (
     Caption,
+    ChangeScreen,
     IndicatorLight,
     Label,
+    NumericDisplay,
     NumericEntry,
     PushButton,
     RawObject,
     Screen,
     StaticText,
+    StyledObject,
     ValueStyle,
     _get,
 )
 
 __all__ = ["to_svg"]
-
-_Object = PushButton | IndicatorLight | NumericEntry | StaticText
 
 
 # An object gets a mark for each setting that it has, unless the preview draws the setting or the
@@ -60,6 +61,7 @@ _NO_LOOK = {
     "use_display_tag",
     "decimal_point_tag",
     "action",
+    "screen",
     "press_delay",
     "press_delay_time",
     "release_delay",
@@ -99,49 +101,31 @@ _NO_LOOK_OF_TYPE = {"NumericEntry": {"object_style"}}
 
 _TRANSPARENT = 0x16A9
 _DISPLAYFRAME = 0x11F9
-# The editor's names of the settings that have no field in a dataclass.
-_NAMES = {
-    _TRANSPARENT: "TRANSPARENT",
-    _DISPLAYFRAME: "DISPLAYFRAME",
-    0x11FF: "HIDE",
-    0x13B9: "ONDELAY",
-    0x13BB: "OFFDELAY",
-    0x13ED: "INTERLOCK",
-    0x141C: "PASSWORDMASTER",
-    0x1742: "AUTO_DECIMAL",
-    0x17E3: "SCROLL",
-    0x17E4: "HORIZONTAL",
-    0x23BA: "ONDELAYTIME",
-    0x23BC: "OFFDELAYTIME",
-    0x23BD: "SOUNDLIBRARY",
-    0x23EF: "INTERLOCKCONDITION",
-    0x241D: "PASSWORDGROUP",
-    0x267D: "DATATYPE",
-    0x2787: "KEYPADPOSITION",
-    0x307B: "INTERLOCKTAGID",
-    0x307C: "SOUNDTAGID",
-    0x3786: "TABINDEX",
-    0x37E5: "UPDATEINTERVAL",
-    0x37E6: "UPDATETIME",
-    0x53F0: "INTERLOCKVALUE",
-    0x63BE: "SOUNDNAME",
-}
-# The settings of each type that have no field and are delays, sounds or passwords.
+# The settings of each type that have no field and say what a press does, or are delays, sounds or
+# passwords.
 _NO_LOOK_IDS = {
     "PushButton": {0x13B9, 0x23BA, 0x13BB, 0x23BC, 0x23BD, 0x63BE, 0x141C, 0x241D},
     "NumericEntry": {0x13B9, 0x23BA, 0x13BB, 0x23BC, 0x23BD, 0x307C, 0x141C, 0x241D},
+    # GOTOSCREEN and SCREENNAME also say which screen a press shows.
+    "ChangeScreen": {0x141B, 0x141C, 0x241D, 0x26A4, 0x66A6},
 }
 
 # The texts that the editor puts in the languages that the user did not write.
 _PLACEHOLDERS = {
     "",
     "STATIC TEXT",
-    "On",
-    "Off",
     "PUSH BUTTON",
     "PUSHBUTTON",
     "INDICATOR LIGHT",
     "NUMERIC ENTRY",
+    "NUMERIC DISPLAY",
+}
+# These are ordinary words, which a user can write. So they count only for the types that the
+# editor puts them in.
+_PLACEHOLDERS_OF_TYPE = {
+    "PushButton": {"On", "Off"},
+    "IndicatorLight": {"On", "Off"},
+    "ChangeScreen": {"Screen"},
 }
 
 _FRAME_NONE, _FRAME_SIMPLE, _FRAME_3D = 0, 16, 25
@@ -149,7 +133,7 @@ _FRAME_NONE, _FRAME_SIMPLE, _FRAME_3D = 0, 16, 25
 # The preview uses these for a color or a font that is None. The editor's defaults are not known.
 _TEXT = 0  # black
 _BACK = 13  # light gray, for a button, a lamp and a label
-_VALUE_BACK = 15  # white, for a numeric entry
+_VALUE_BACK = 15  # white, for a numeric entry and a numeric display
 _FONT = Font("Arial", 12)
 
 _LINE = 1.15  # A line of text is this many times as high as its font size in pixels.
@@ -394,7 +378,7 @@ def _text(
         )
 
 
-def _digits(entry: NumericEntry) -> str:
+def _digits(entry: NumericEntry | NumericDisplay) -> str:
     """Return the digits that the preview shows: 12.34 for 4 digits, 2 after the point."""
     part = entry.fractional_digits or 0
     total = max(4, part) if entry.total_digits is None else entry.total_digits
@@ -408,7 +392,14 @@ def _digits(entry: NumericEntry) -> str:
     return f"{entry.prefix or ''}{number}{entry.suffix or ''}"
 
 
-def _frame_of(obj: _Object) -> int | None:
+def _label_of(obj: StyledObject) -> Label | None:
+    """Return the label that *obj* shows, or None."""
+    if isinstance(obj, StaticText | ChangeScreen) or not obj.label.shown:
+        return None
+    return obj.label
+
+
+def _frame_of(obj: StyledObject) -> int | None:
     """Return the frame number of *obj* from its field or its `extra`, or None."""
     if obj.frame is not None:
         return obj.frame
@@ -419,18 +410,18 @@ def _frame_of(obj: _Object) -> int | None:
     return None
 
 
-def _transparent(obj: _Object) -> bool:
+def _transparent(obj: StyledObject) -> bool:
     return isinstance(obj, StaticText) and any(
         item.id == _TRANSPARENT and item.value for item in obj.extra
     )
 
 
-def _unused_groups(obj: _Object, state: str) -> set[str]:
+def _unused_groups(obj: StyledObject, state: str) -> set[str]:
     """Return the groups of fields that the picture of *state* does not use."""
     unused = set()
     if isinstance(obj, PushButton | IndicatorLight):
         unused.add("on" if state == "off" else "off")
-    if not isinstance(obj, StaticText) and not obj.label.shown:
+    if _label_of(obj) is None:
         unused.add("label")
     return unused
 
@@ -439,7 +430,7 @@ def _used(path: str, unused: set[str]) -> bool:
     return path == "label.shown" or path.partition(".")[0] not in unused
 
 
-def _differences(obj: _Object, state: str) -> list[str]:
+def _differences(obj: StyledObject, state: str) -> list[str]:
     """Return the settings of *obj* that the picture of *state* may not show."""
     kind = type(obj).__name__
     unused = _unused_groups(obj, state)
@@ -457,7 +448,7 @@ def _differences(obj: _Object, state: str) -> list[str]:
             continue
         found.append(prop.path)
     for item in obj.extra:
-        name = paths.get(item.id) or _NAMES.get(item.id, f"property {item.id:#06x}")
+        name = paths.get(item.id) or SETTING_NAMES.get(item.id, f"property {item.id:#06x}")
         if not _used(name, unused):
             continue
         if name in _DRAWN or name in _SOLID:
@@ -482,22 +473,23 @@ def _differences(obj: _Object, state: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-def _languages_differ(obj: _Object, state: str) -> bool:
+def _languages_differ(obj: StyledObject, state: str) -> bool:
     """Return True if a text of the picture has another text in another language.
 
     A text that the editor put there, such as ``STATIC TEXT``, does not count.
     """
     unused = _unused_groups(obj, state)
+    placeholders = _PLACEHOLDERS | _PLACEHOLDERS_OF_TYPE.get(type(obj).__name__, set())
     for prop in SCHEMA[type(obj).__name__]:
         if not prop.path.endswith(".text") or not _used(prop.path, unused):
             continue
         value = _get(obj, prop.path)
-        if isinstance(value, tuple) and not set(value[1:]) <= _PLACEHOLDERS | {value[0]}:
+        if isinstance(value, tuple) and not set(value[1:]) <= placeholders | {value[0]}:
             return True
     return False
 
 
-def _nothing_to_show(obj: _Object) -> bool:
+def _nothing_to_show(obj: StyledObject) -> bool:
     """Return True if *obj* is a static text with no text, no background and no border."""
     if not isinstance(obj, StaticText) or _frame_of(obj) != _FRAME_NONE:
         return False
@@ -556,23 +548,23 @@ def _raw(record: ObjectRecord) -> tuple[_Box, str]:
     return box, what
 
 
-def _control(out: list[str], marks: list[str], obj: _Object, state: str) -> None:
+def _control(out: list[str], marks: list[str], obj: StyledObject, state: str) -> None:
     """Add the frame, the label and the text of *obj*."""
     rect: Rect = obj.rect
     box = _Box(rect.x, rect.y, rect.width, rect.height)
     frame = _frame_of(obj)
 
     style: Caption | ValueStyle
-    if isinstance(obj, StaticText):
+    if isinstance(obj, StaticText | ChangeScreen):
         style, content = obj.content, _lines(obj.content.text, obj.content.font)
         alignment = obj.content.alignment
-    elif isinstance(obj, NumericEntry):
+    elif isinstance(obj, NumericEntry | NumericDisplay):
         style, content = obj.value, _Lines((_digits(obj),), obj.value.font or _FONT)
         alignment = None
     else:
         style = obj.on if state == "on" else obj.off
         content, alignment = _lines(style.text, style.font), style.alignment
-    if isinstance(obj, NumericEntry):
+    if isinstance(obj, NumericEntry | NumericDisplay):
         back = _VALUE_BACK if style.back_color is None else style.back_color
     elif isinstance(obj, StaticText):
         back = style.back_color
@@ -581,10 +573,7 @@ def _control(out: list[str], marks: list[str], obj: _Object, state: str) -> None
     if _transparent(obj):
         back = None
 
-    label: Label | None = None
-    if not isinstance(obj, StaticText) and obj.label.shown:
-        label = obj.label
-
+    label = _label_of(obj)
     face = box
     strip = label_box = None
     if label is not None:
@@ -658,10 +647,11 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     settings. The preview draws the texts, the colors, the fonts, the alignment, the label, the
     digits and the frame types 0 (no frame), 16 (Simple) and 25 (the 3D frame of `CLASSIC`).
     These settings have no mark, because they do not change the look: the name, the description,
-    the tags, the
-    action, the delays, the sound, the password, the lock, the keypad, the range, scaling, focus,
-    notification, the parts of a visibility condition and the style of a numeric entry. Every
-    other setting that an object has is marked, also if its value is 0. Examples are:
+    the tags, the action, the screen that a button shows, the delays, the sound, the password, the
+    lock, the keypad, the range, scaling, focus, notification, the parts of a visibility condition
+    and the style of a numeric entry. The screen that a button shows includes GOTOSCREEN and
+    SCREENNAME in `extra`. `write_ea9` refuses those two. Every other setting that an object has is
+    marked, also if its value is 0. Examples are:
 
     - a fill effect other than Solid, blinking, visibility or interlock
     - `justify`, DATATYPE, `advanced` or a decimal point that comes from a tag
@@ -686,10 +676,10 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
       another language has a text of its own. A text that the editor puts there itself, such as
       `On` or `STATIC TEXT`, does not count.
     - A color, a font or a frame that is None is a guess: black text, a light gray button,
-      lamp and label, a white numeric entry, no background for a static text, Arial 12 and a
-      thin border. The white behind all objects is also a guess. A screen of
+      lamp and label, a white numeric entry or display, no background for a static text, Arial 12
+      and a thin border. The white behind all objects is also a guess. A screen of
       `pycmore.ea9.build` sets these on each object.
-    - A numeric entry shows digits, such as 1234, and not the value of a tag. A `total_digits`
+    - A number shows digits, such as 1234, and not the value of a tag. A `total_digits`
       of None counts as 4, or as `fractional_digits` if that is larger. A `total_digits` of 0
       shows no digits. How the editor writes more than four digits, the comma separator and a
       number with no digit before the point is an assumption.

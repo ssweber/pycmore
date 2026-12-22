@@ -1,11 +1,16 @@
 """Build the screens of a panel with ``with`` blocks and one line for each object::
 
     with panel(PANEL_7IN) as hmi:
-        with screen(1, "Pump 1"):
-            with row():
-                button("Start", tag="Pump1_Start", role="start")
-                lamp("Running", tag="Pump1_Run")
-            numeric_entry("Speed, rpm", tag="Pump1_Speed", limits=(0, 1800))
+        for n in (1, 2):
+            with screen(n, f"Pump {n}"):
+                with row():
+                    button("Start", tag=f"Pump{n}_Start", role="start")
+                    lamp("Running", tag=f"Pump{n}_Run")
+                    numeric_display("Flow, l/min", tag=f"Pump{n}_Flow")
+                numeric_entry("Speed, rpm", tag=f"Pump{n}_Speed", limits=(0, 1800))
+                with row():
+                    screen_button("Pump 1", to=1)
+                    screen_button("Pump 2", to=2)
 
     hmi.screens  # a tuple of `pycmore.ea9.objects.Screen`
 
@@ -44,15 +49,18 @@ from ._rect import Rect
 from ._schema import ButtonAction
 from .objects import (
     Caption,
+    ChangeScreen,
     IndicatorLight,
     Label,
     LabelPosition,
+    NumericDisplay,
     NumericEntry,
     PushButton,
     Range,
     Screen,
     ScreenObject,
     StaticText,
+    StyledObject,
 )
 from .themes import CLASSIC, PLANT_DARK, PLANT_LIGHT, PLANT_LIGHT_PLAIN_BUTTONS, Theme
 
@@ -70,10 +78,12 @@ __all__ = [
     "column",
     "grid",
     "lamp",
+    "numeric_display",
     "numeric_entry",
     "panel",
     "row",
     "screen",
+    "screen_button",
     "spacer",
     "text",
 ]
@@ -82,19 +92,29 @@ __all__ = [
 SIZES: dict[str, tuple[int | None, int]] = {
     "button": (160, 80),
     "lamp": (160, 80),
+    "numeric_display": (200, 96),
     "numeric_entry": (200, 96),
+    "screen_button": (160, 80),
     "text": (None, 32),
 }
 #: The height of the title bar of a screen, in pixels.
 TITLE_HEIGHT = 52
 _NAME_LENGTH = 40  # The longest name that the editor allows.
-_PREFIXES = {"button": "PB", "lamp": "IL", "numeric_entry": "NE", "text": "ST"}
+_PREFIXES = {
+    "button": "PB",
+    "lamp": "IL",
+    "numeric_display": "ND",
+    "numeric_entry": "NE",
+    "screen_button": "SB",
+    "text": "ST",
+}
+_WITHOUT_TAG = ("screen_button", "text")
 _PAGE_NAME = "ST_Page"
 _TITLE_NAME = "ST_Title"
 # The editor may show a text of its own for a text that is not set.
 _BLANK = " "
 _NO_RECT = Rect(0, 0, 1, 1)
-_MAX_DIGITS = 11  # The most digits that the editor allows for a numeric entry.
+_MAX_DIGITS = 11  # The most digits that the editor allows for a number.
 # An argument as the caller wrote it, and the fields of the dataclass that it sets.
 _Argument = tuple[str, object, dict[str, Any]]
 
@@ -119,7 +139,7 @@ class _Make:
     stem: str
 
     def __call__(self, rect: Rect) -> ScreenObject:
-        assert isinstance(self.obj, PushButton | IndicatorLight | NumericEntry | StaticText)
+        assert isinstance(self.obj, StyledObject)
         return replace(self.obj, rect=rect)
 
 
@@ -220,7 +240,16 @@ def screen(
     )
 
 
-_Held = TypeVar("_Held", Screen, PushButton, IndicatorLight, NumericEntry, StaticText)
+_Held = TypeVar(
+    "_Held",
+    Screen,
+    PushButton,
+    IndicatorLight,
+    NumericEntry,
+    NumericDisplay,
+    ChangeScreen,
+    StaticText,
+)
 
 
 # Every error about an argument goes through `_wrong`, and every error of a dataclass goes
@@ -333,7 +362,7 @@ def _tag_name(tag: object, problems: list[str]) -> str | None:
 
 def _add(
     kind: str,
-    cls: type[PushButton | IndicatorLight | NumericEntry | StaticText],
+    cls: type[StyledObject],
     shown: object,
     role: str,
     name: str | None,
@@ -344,12 +373,12 @@ def _add(
 ) -> None:
     """Add the object of one call to the open block, or the problems of its arguments.
 
-    *tag* is None for an object that has no tag.
+    *tag* is None for a kind of `_WITHOUT_TAG`.
     """
     unknown = sorted(set(options) - set(_Options.__annotations__))
     if unknown:
         raise TypeError(f"{kind}() got an unexpected keyword argument {unknown[0]!r}.")
-    tag_name = None if kind == "text" else _tag_name(tag, problems)
+    tag_name = None if kind in _WITHOUT_TAG else _tag_name(tag, problems)
     if tag_name is not None:
         arguments = [*arguments, ("tag", tag, {"tag": tag_name})]
     if name is not None:
@@ -365,7 +394,7 @@ def _add(
         _Make(None if problems else obj, _stem(kind, shown)),
         kind=kind,
         size=SIZES[kind],
-        pressable=cls in (PushButton, NumericEntry),
+        pressable=cls in (PushButton, NumericEntry, ChangeScreen),
         text=shown if isinstance(shown, str) else None,
         tag=tag_name,
         name=name,
@@ -449,7 +478,7 @@ def _is_number(value: object) -> bool:
 def _number_arguments(
     limits: object, digits: object, decimals: object, problems: list[str]
 ) -> list[_Argument]:
-    """Return the arguments that set the limits and digits of a numeric entry."""
+    """Return the arguments that set the digits of a number, and the limits of an entry."""
     most = f"The most is {_MAX_DIGITS}."
     if not (isinstance(decimals, int) and not isinstance(decimals, bool) and decimals >= 0):
         problems.append(_wrong("decimals", decimals, "Use a whole number of 0 or more."))
@@ -506,7 +535,7 @@ def _number_arguments(
     if total is None and decimals >= (NumericEntry.total_digits or 0):
         total = decimals + 1
         if total > _MAX_DIGITS:
-            reason = f"The entry then needs {total} digits. {most}"
+            reason = f"The number then needs {total} digits. {most}"
             problems.append(_wrong("decimals", decimals, reason))
             return []
     arguments: list[_Argument] = []
@@ -518,6 +547,15 @@ def _number_arguments(
     if bounds is not None:
         arguments.append(("limits", limits, {"range": bounds}))
     return arguments
+
+
+def _suffix(value: object, problems: list[str]) -> list[_Argument]:
+    """Return the argument that sets the text after a number to *value*."""
+    if value == "":
+        problems.append('suffix is "", which shows nothing. Leave suffix out.')
+    elif value is not None and (held := _string("suffix", value, problems)) is not None:
+        return [("suffix", value, {"suffix": held})]
+    return []
 
 
 def numeric_entry(
@@ -542,11 +580,62 @@ def numeric_entry(
     problems: list[str] = []
     arguments = _number_arguments(limits, digits, decimals, problems)
     arguments += _label(label, problems)
-    if suffix == "":
-        problems.append('suffix is "", which shows nothing. Leave suffix out.')
-    elif suffix is not None and (held := _string("suffix", suffix, problems)) is not None:
-        arguments.append(("suffix", suffix, {"suffix": held}))
+    arguments += _suffix(suffix, problems)
     _add("numeric_entry", NumericEntry, label, "setpoint", name, options, tag, arguments, problems)
+
+
+def numeric_display(
+    label: str,
+    *,
+    tag: object,
+    digits: int | None = None,
+    decimals: int = 0,
+    suffix: str | None = None,
+    name: str | None = None,
+    **options: Unpack[_Options],
+) -> None:
+    """Add a number that the operator can only read, with *label* above it.
+
+    *decimals* is the number of digits after the point, and *digits* the number of all digits. If
+    you give no *digits*, the number has 4, or one more than *decimals* if that is larger. A
+    number has at most 11 digits. *suffix* follows the number, such as a unit.
+    """
+    problems: list[str] = []
+    arguments = _number_arguments(None, digits, decimals, problems)
+    arguments += _label(label, problems)
+    arguments += _suffix(suffix, problems)
+    _add(
+        "numeric_display", NumericDisplay, label, "reading", name, options, tag, arguments, problems
+    )
+
+
+def screen_button(
+    text: str,
+    *,
+    to: int,
+    role: str | None = None,
+    name: str | None = None,
+    **options: Unpack[_Options],
+) -> None:
+    """Add a push button that shows the screen with the number *to*.
+
+    `write_ea9` refuses the project if it has no screen with that number.
+
+    *role* is ``neutral`` or ``current``. Without *role*, a button whose *to* is its own screen
+    gets ``current``, which has the colors of the title bar. Any other button gets ``neutral``.
+    If each screen has the same row of buttons, the row therefore shows which screen is open.
+    """
+    problems: list[str] = []
+    arguments: list[_Argument] = []
+    if (held := _string("text", text, problems)) is not None:
+        arguments.append(("text", text, {"content": Caption(text=held)}))
+    if to is None:
+        problems.append(_wrong("to", to, "Pass the number of a screen."))
+    else:
+        arguments.append(("to", to, {"screen": to}))
+    if role is None:
+        role = "current" if to == _layout.screen_number() else "neutral"
+    _add("screen_button", ChangeScreen, text, role, name, options, None, arguments, problems)
 
 
 def text(

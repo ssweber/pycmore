@@ -28,9 +28,11 @@ from pycmore.ea9._schema import (
 )
 from pycmore.ea9.objects import (
     Caption,
+    ChangeScreen,
     IndicatorLight,
     Label,
     LabelPosition,
+    NumericDisplay,
     NumericEntry,
     PushButton,
     RawObject,
@@ -47,7 +49,10 @@ NS = "{http://www.w3.org/2000/svg}"
 RECT = Rect(16, 68, 186, 104)
 LABEL_FONT = Font("Arial", 11)  # The label font of the themes.
 THEMES = [themes.PLANT_LIGHT, themes.PLANT_DARK, themes.CLASSIC]
-CLASSES = {cls.__name__: cls for cls in (PushButton, IndicatorLight, NumericEntry, StaticText)}
+CLASSES = {
+    cls.__name__: cls
+    for cls in (PushButton, IndicatorLight, NumericEntry, NumericDisplay, ChangeScreen, StaticText)
+}
 TABLE = json.loads(
     (Path(__file__).resolve().parents[1] / "devtools" / "ea9_settings.json").read_text("utf-8")
 )
@@ -110,10 +115,9 @@ def lamp(**settings: Any) -> IndicatorLight:
     return IndicatorLight("Lamp", RECT, **settings)
 
 
-def number(**settings: Any) -> str:
-    """Return the text that a numeric entry with *settings* shows."""
-    entry = NumericEntry("N", RECT, **settings)
-    return "".join(texts(draw(entry)))
+def number(cls: type[NumericEntry | NumericDisplay], **settings: Any) -> str:
+    """Return the text that a numeric entry or display with *settings* shows."""
+    return "".join(texts(draw(cls("N", RECT, **settings))))
 
 
 def test_svg_has_the_size_of_the_panel():
@@ -141,7 +145,7 @@ def test_objects_are_drawn_in_the_order_of_the_screen():
 
 
 @pytest.mark.parametrize("frame", [None, *sorted(FRAMES)])
-@pytest.mark.parametrize("cls", [PushButton, IndicatorLight, NumericEntry, StaticText])
+@pytest.mark.parametrize("cls", CLASSES.values())
 def test_each_type_with_each_frame_is_drawn_at_its_rectangle(cls: type[Any], frame: int | None):
     obj = cls("X", RECT, frame=frame)
     if cls is StaticText:
@@ -205,19 +209,30 @@ def test_state_chooses_the_text_and_the_colors(cls: type[Any]):
     assert "#" + PALETTE[33] not in fills(off)
 
 
+@pytest.mark.parametrize("state", ["off", "on"])
+def test_a_screen_button_has_one_text_in_both_states(state: str):
+    content = Caption(text="Pump 2", text_color=16, back_color=33)
+    root = draw(ChangeScreen("SB", RECT, screen=2, frame=16, content=content), state=state)
+    assert texts(root) == ["Pump 2"]
+    assert {"#" + PALETTE[16], "#" + PALETTE[33]} <= fills(root)
+    assert title(groups(root)[0]) == "ChangeScreen SB"
+
+
 def test_the_default_state_is_off():
     screen = Screen(1, "s", (lamp(on=Caption(text="ON"), off=Caption(text="OFF")),))
     assert to_svg(screen, PANEL_7IN) == to_svg(screen, PANEL_7IN, state="off")
 
 
-def test_colors_of_a_static_text_and_a_numeric_entry():
+def test_colors_of_a_static_text_and_a_number():
     root = draw(
         StaticText("T", RECT, content=Caption(text="t", text_color=16, back_color=33)),
         NumericEntry("N", RECT, value=ValueStyle(text_color=24, back_color=18)),
+        NumericDisplay("D", RECT, value=ValueStyle(text_color=25, back_color=19)),
     )
-    first, second = groups(root)
+    first, second, third = groups(root)
     assert {"#" + PALETTE[16], "#" + PALETTE[33]} <= fills(first)
     assert {"#" + PALETTE[24], "#" + PALETTE[18]} <= fills(second)
+    assert {"#" + PALETTE[25], "#" + PALETTE[19]} <= fills(third)
 
 
 @pytest.mark.parametrize("theme", THEMES)
@@ -256,8 +271,8 @@ def test_font_name_and_style():
         ({"prefix": "$", "suffix": " psi"}, "$1234 psi"),
     ],
 )
-def test_numeric_entry_shows_digits(settings: dict, shown: str):
-    assert number(**settings) == shown
+def test_a_number_shows_digits(settings: dict, shown: str):
+    assert number(NumericEntry, **settings) == number(NumericDisplay, **settings) == shown
 
 
 @pytest.mark.parametrize("text", ["two\nlines", "two\r\nlines", "two\rlines"])
@@ -321,10 +336,10 @@ def test_small_3d_object_with_a_label_is_marked():
 
 def _setting(kind: str, **settings: Any) -> Any:
     """Return an object of type *kind* with a Simple frame, and a label if it has one."""
-    if kind != "StaticText":
-        settings.setdefault("label", Label(shown=True, text="L"))
-    else:
+    if kind == "StaticText":
         settings.setdefault("content", Caption(back_color=1))
+    elif kind != "ChangeScreen":
+        settings.setdefault("label", Label(shown=True, text="L"))
     settings.setdefault("frame", 16)
     return CLASSES[kind]("X", RECT, **settings)
 
@@ -348,6 +363,8 @@ def _twice(kind: str, key: int, path: str) -> Any:
         shown = Caption(back_color=1) if path == "content.text" else Caption(text="x")
         settings["content"] = shown
         settings.setdefault("frame", 0)
+    if kind == "ChangeScreen":
+        settings["screen"] = None
     if path == "label.shown":
         settings["label"] = Label()
     if path == "label.text":
@@ -364,7 +381,7 @@ NO_LOOK = set(
     PASSWORD PASSWORDMASTER PASSWORDGROUP KEYPAD RANGE RANGEMIN RANGEMAX
     SCALE SCALEPLC1 SCALEPLC2 SCALEDISPLAY1 SCALEDISPLAY2 FOCUS FOCUSTAGID FOCUSCONDITION
     FOCUSVALUE NOTIFY NOTIFYTAGID HANDSHAKETAGID HANDSHAKETIMEOUT
-    VISIBLETAGID VISIBLECONDITION VISIBLEVALUE
+    VISIBLETAGID VISIBLECONDITION VISIBLEVALUE SCREENNUMBER SCREENNAME GOTOSCREEN
 """.split()
 )
 
@@ -385,6 +402,8 @@ def test_every_setting_of_the_editor_is_drawn_marked_or_proven(kind: str, key: i
     state = "on" if path.startswith("on.") else "off"
     root = draw(_twice(kind, key, path), state=state)
     no_look = editor in NO_LOOK or (kind, editor) == ("NumericEntry", "OBJECTSTYLE")
+    if not no_look and not path:
+        assert editor in title(groups(root)[0]) or editor in ("TRANSPARENT", "DISPLAYFRAME")
     # TRANSPARENT is drawn. DISPLAYFRAME has no mark here, because the object has a frame type.
     quiet = no_look or editor in ("TRANSPARENT", "DISPLAYFRAME")
     assert len(outlines(root)) == (0 if quiet else 1)
@@ -477,6 +496,18 @@ def test_language_with_a_text_of_its_own_is_noted_without_a_mark():
 def test_placeholder_of_the_editor_in_another_language_is_not_noted(rest: str):
     root = draw(lamp(off=Caption(text=("a",) + (rest,) * 8)))
     assert title(groups(root)[0]) == "IndicatorLight Lamp"
+
+
+@pytest.mark.parametrize("word", ["On", "Screen"])
+def test_a_word_that_the_editor_puts_in_another_type_is_noted(word: str):
+    content = Caption(text=("Pantalla", word) + ("Pantalla",) * 7)
+    root = draw(StaticText("T", RECT, content=content))
+    assert title(groups(root)[0]) == "StaticText T. The other languages differ from the first."
+
+
+def test_placeholder_of_a_screen_button_is_not_noted():
+    button = ChangeScreen("Go", RECT, screen=2, content=Caption(text=("a",) + ("Screen",) * 8))
+    assert title(groups(draw(button))[0]) == "ChangeScreen Go"
 
 
 def test_visibility_is_marked():
@@ -591,8 +622,11 @@ def _built(theme: themes.Theme, state: str) -> list[str]:
                 for role in IndicatorLight.ROLES:
                     build.lamp(role, tag="T", role=role)
                 build.spacer()
-            with build.row(), build.column():
+            with build.row():
                 build.numeric_entry("Speed, rpm", tag="T", limits=(0, 1800), suffix=" rpm")
+                build.numeric_display("Flow", tag="T", decimals=1, suffix=" l")
+                for number in (1, 2):
+                    build.screen_button(f"Pump {number}", to=number)
         with build.screen(2, title_bar=False):
             with build.grid(3, rows=4):
                 for role in StaticText.ROLES:
@@ -622,6 +656,8 @@ def test_tiny_objects_have_no_negative_size():
             IndicatorLight("X", rect, frame=frame, label=label),
             PushButton("X", rect, frame=frame),
             NumericEntry("X", rect, frame=frame),
+            NumericDisplay("X", rect, frame=frame, label=label),
+            ChangeScreen("X", rect, frame=frame),
             StaticText("X", rect, frame=frame),
         ]
     for item in draw(*objects).iter(f"{NS}rect"):

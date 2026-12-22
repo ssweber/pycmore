@@ -1,22 +1,26 @@
 """A project for the live test of `pycmore.ea9.project.write_ea9`, built from dataclasses.
 
-The four screens have one theme each. Together they use:
+The screens use the four themes. Together they use:
 
 - each `ButtonAction`, also TOGGLE, whose value is 0, and a button with no `action`
 - each role of each object type
 - a label at each position and with each alignment, a prefix and a suffix
 - each field that can name a tag
-- each keypad that `write_ea9` accepts
+- each keypad that `write_ea9` accepts, each on a tag of a type that it fits
+- a screen button to each screen, and one that sets every field of `ChangeScreen`
+- a numeric display on each tag that holds a number, and one that sets every field of
+  `NumericDisplay`
 - each CLICK bank and data type that `check_address` accepts, and each internal data type
 
-A `TXT` tag and the internal string tag are in no object, because none of the four object types
-shows a string.
+A `TXT` tag and the internal string tag are in no object, because none of the object types shows a
+string.
 """
 
 from __future__ import annotations
 
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
+    Alignment,
     ButtonAction,
     Condition,
     Justify,
@@ -26,10 +30,12 @@ from pycmore.ea9._schema import (
 )
 from pycmore.ea9.objects import (
     Caption,
+    ChangeScreen,
     Focus,
     IndicatorLight,
     Label,
     Notification,
+    NumericDisplay,
     NumericEntry,
     PushButton,
     Range,
@@ -37,6 +43,7 @@ from pycmore.ea9.objects import (
     Screen,
     ScreenObject,
     StaticText,
+    ValueStyle,
     Visibility,
 )
 from pycmore.ea9.themes import (
@@ -87,6 +94,9 @@ STRINGS = [
     Tag("Internal text", T.ASCII_STRING, data_count=2),
 ]
 TAGS = [*BITS, *NUMBERS, *STRINGS]
+NAVIGATION = 13
+SCREENS = (1, 2, 3, 12, NAVIGATION, 20)
+WHEN = Visibility(enabled=True, tag="DS signed", condition=Condition.LESS, value=5.0)
 
 
 def _frame(theme: Theme, title: str) -> list[ScreenObject]:
@@ -156,11 +166,12 @@ def _numbers() -> Screen:
     theme, objects = CLASSIC, _frame(CLASSIC, "Numbers, classic")
     for n, tag in enumerate(NUMBERS):
         is_float = tag.data_type == T.FLOATING_PT_32
+        keypads = (11404, 11004) if is_float else (11001, 11002, 11003, 11004, 11401, 11402, 11403)
         entry = NumericEntry(
             f"NE {tag.tag_name}",
             _cell(n, 90),
             tag=tag.tag_name,
-            keypad=(11001, 11002, 11003, 11004, 11401, 11402, 11403, 11404)[n % 8],
+            keypad=keypads[(n // 8 if is_float else n) % len(keypads)],
             total_digits=6 if is_float else 4,
             fractional_digits=2 if is_float else None,
             label=Label(shown=True, text=tag.tag_name),
@@ -172,9 +183,8 @@ def _numbers() -> Screen:
 def _options() -> Screen:
     theme = PLANT_LIGHT_PLAIN_BUTTONS
     objects = _frame(theme, "Options, plain buttons")
-    when = Visibility(enabled=True, tag="DS signed", condition=Condition.LESS, value=5.0)
     objects += [
-        theme.style(PushButton("PB Start", _cell(0), tag="C bit", visibility=when), "start"),
+        theme.style(PushButton("PB Start", _cell(0), tag="C bit", visibility=WHEN), "start"),
         theme.style(PushButton("PB Stop", _cell(1), tag="C bit"), "stop"),
         theme.style(
             StaticText("Note", _cell(2), content=Caption(text=("Note", *"BCDEFGHI"))), "label"
@@ -212,6 +222,77 @@ def _options() -> Screen:
     return Screen(12, "Options", tuple(objects))
 
 
+def _navigation() -> Screen:
+    theme, objects = PLANT_DARK, _frame(PLANT_DARK, "Navigation, plant dark")
+    for n, number in enumerate(SCREENS):
+        button = ChangeScreen(
+            f"SB {number}", _cell(n), screen=number, content=Caption(text=f"Screen {number}")
+        )
+        objects.append(theme.style(button, "current" if number == NAVIGATION else "neutral"))
+    full = ChangeScreen(
+        "SB Full",
+        _cell(8),
+        screen=3,
+        frame=24,
+        content=Caption(
+            text=("Full", *"BCDEFGHI"),
+            back_effect=17,
+            alignment=Alignment.BOTTOM_RIGHT,
+            text_blink=True,
+            back_blink=True,
+        ),
+        visibility=WHEN,
+        locked=True,
+        description="Each field",
+    )
+    display = NumericDisplay(
+        "ND Full",
+        _cell(9),
+        tag="DD signed",
+        frame=24,
+        value=ValueStyle(back_effect=18, text_blink=True, back_blink=True),
+        justify=Justify.TRAILING_SPACES,
+        total_digits=7,
+        fractional_digits=2,
+        comma_separator=True,
+        prefix="Now ",
+        suffix=" rpm",
+        use_decimal_point_tag=True,
+        decimal_point_tag="DH word",
+        label=Label(
+            shown=True,
+            text="Full",
+            back_effect=19,
+            alignment=LabelAlignment.RIGHT,
+            position=LabelPosition.BOTTOM,
+        ),
+        scaling=Scaling(True, 10.0, 4095.0, 5.0, 100.0),
+        visibility=WHEN,
+        locked=True,
+        description="Each field",
+    )
+    objects += [theme.style(full, "neutral"), theme.style(display, "reading")]
+    return Screen(NAVIGATION, "Navigation", tuple(objects))
+
+
+def _displays() -> Screen:
+    theme, objects = PLANT_LIGHT, _frame(PLANT_LIGHT, "Displays, plant light")
+    for n, tag in enumerate(NUMBERS):
+        is_float = tag.data_type == T.FLOATING_PT_32
+        display = NumericDisplay(
+            f"ND {tag.tag_name}",
+            _cell(n),
+            tag=tag.tag_name,
+            total_digits=6 if is_float else 4,
+            fractional_digits=2 if is_float else None,
+            label=Label(shown=True, text=tag.tag_name),
+        )
+        objects.append(theme.style(display, "reading"))
+    return Screen(20, "Displays", tuple(objects))
+
+
 def build_ea9_project() -> tuple[list[Screen], list[Tag]]:
     """Return the screens and the tags of the project."""
-    return [_buttons(), _lamps(), _numbers(), _options()], list(TAGS)
+    screens = [_buttons(), _lamps(), _numbers(), _options(), _navigation(), _displays()]
+    assert tuple(screen.number for screen in screens) == SCREENS
+    return screens, list(TAGS)

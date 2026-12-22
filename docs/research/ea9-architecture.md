@@ -53,6 +53,19 @@ C-more showed only "Import Completed." in every case. So pycmore must tick Tag N
 must also compare its tags with the project's before the import, and report each name that has
 another address.
 
+C-more gives an imported screen another number if its number is taken. An earlier screen of the
+same import can also take it. C-more then changes the targets of our screen buttons too, so each
+button still shows the same screen. We checked this on December 21, 2026 with three projects in
+which each screen has a button to every screen. The project that we imported into had only a screen 1.
+
+| Our screens | Their numbers after the import | Targets after the import |
+| --- | --- | --- |
+| 1, 2, 3, 4, 5 | 2, 3, 4, 5, 6 | 2, 3, 4, 5, 6 |
+| 1, 2, 5 | 2, 3, 5 | 2, 3, 5 |
+| 1, 11, 12, 13 | 2, 11, 12, 13 | 2, 11, 12, 13 |
+
+A PLC can also change the screen by its number. We did not check what an import means for that.
+
 ## Dataclasses are the format
 
 Frozen dataclasses describe the screens, as they do for tags and events. SVG is an output.
