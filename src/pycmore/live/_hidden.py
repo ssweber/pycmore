@@ -170,6 +170,16 @@ class Control:
     rect: tuple[int, int, int, int]
 
 
+def is_class(cls: str, base: str) -> bool:
+    """Return whether the window class *cls* is the common control *base* or its WinForms form.
+
+    *base* is in lower case, for example ``"combobox"``. WinForms names its classes like
+    ``WindowsForms10.COMBOBOX.app.0.2bf8098_r6_ad1``.
+    """
+    name = cls.casefold()
+    return name == base or name.startswith(f"windowsforms10.{base}.")
+
+
 @dataclass(frozen=True)
 class Accessible:
     """What MSAA reports for a window: its name, its role and its state bits."""

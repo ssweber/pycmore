@@ -115,6 +115,7 @@ from pycmore.live._hidden import (  # noqa: F401
     _on_desktop_thread,
     check_version,
     environment_block,
+    is_class,
     read_file_version,
 )
 
@@ -207,16 +208,6 @@ def check_command(command_id: int) -> str:
             "It sends only the commands in ALLOWED_COMMANDS."
         )
     return name
-
-
-def is_class(cls: str, base: str) -> bool:
-    """Return whether the window class *cls* is the common control *base* or its WinForms form.
-
-    *base* is in lower case, for example ``"combobox"``. WinForms names its classes like
-    ``WindowsForms10.COMBOBOX.app.0.2bf8098_r6_ad1``.
-    """
-    name = cls.casefold()
-    return name == base or name.startswith(f"windowsforms10.{base}.")
 
 
 @dataclass(frozen=True)
