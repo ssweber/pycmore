@@ -12,6 +12,7 @@ The table has these sources:
 - ``EZCTL_FindProperty`` in ``EA<Kind>.dll`` lists the property IDs of an object type. This list
   says which settings exist.
 - ``PPGLIB_Managed.dll`` names the constants of the IDs. An ID can have several names, or none.
+  Its color picker and its Fill Effects picker have the numbers of the colors and the effects.
 - ``Manage_PropertyList.dll`` builds the tree that the editor's Property List shows. Its nodes
   have the labels, choices and limits. Some settings have no node.
 - ``image/Frame/frame.ini`` lists the choices of Frame Type.
@@ -30,14 +31,20 @@ the DLL of the type and the samples have it. An object type whose DLL did not lo
 - ``text``: a text of at most ``max_length`` characters.
 - ``tag``, ``picture``, ``sound``, ``keypad``, ``recipe sheet`` and ``font``: the number or the name
   of such a thing in the project.
-- ``color``, ``fill effect`` and ``RGB color``: a color of the palette, an effect of the editor's
-  Fill Effects, and a Windows color.
+- ``color``: a color of the palette, from ``min`` to ``max``. If the node has ``no_fill``, the
+  setting also accepts that number, and it means No Fill.
+- ``fill effect``: a number of the list that ``list`` names. ``lists`` of the table has it.
+- ``RGB color``: any Windows color.
 
 A node has no ``value`` if the generator does not know its element class.
 
-Nobody edits the table by hand. Each gap stays visible in it: a setting with no node, a drop-down
-with no choices, a number with no limits, a value of an unknown kind, a dialog whose settings the tree does not show, a tree that stopped early, and a
-DLL that did not load. ``find_holes`` lists the gaps of one object type.
+Nobody edits the table by hand. ``find_holes`` lists the gaps of one object type:
+
+- a setting with no node, or one that the DLL does not name
+- a value of an unknown kind
+- a value with no choices and no limits, unless its kind is in ``FREE``
+- a dialog whose settings the tree does not show
+- a tree that stopped early
 
 The tree belongs to an object that is not in a project and has no tag. The table has the choices
 and limits that the tree starts with. The editor can change some of them later, such as the
@@ -104,6 +111,20 @@ VALUES = {
     "TransparentColor": "RGB color",
 }
 
+# The kinds of value that need no choices and no limits. All but two refer to a thing in the
+# project. A bool has two values, and an RGB color can be any Windows color. A value of any other
+# kind is a gap until the table has its choices or limits.
+FREE = {
+    "font",
+    "keypad",
+    "on/off",
+    "picture",
+    "recipe sheet",
+    "RGB color",
+    "sound",
+    "tag",
+}
+
 
 def run_script(script: str, *args: str) -> tuple[list[str], str | None]:
     """Run a script of this folder in the 32-bit PowerShell.
@@ -148,15 +169,31 @@ def read_ids(dll: Path) -> list[int] | str:
     return failure or json.loads(lines[0]) or "an empty list"
 
 
-def read_names(folder: Path) -> dict[int, list[str]]:
-    """Return the names of each property ID, without the prefix of the constants."""
+def read_library(folder: Path) -> tuple[dict[int, list[str]], dict[str, Any]]:
+    """Read PPGLIB_Managed.dll.
+
+    Return the names of each property ID, without the prefix of the constants, and the palette. The
+    palette has the first and the last color, the number for No Fill and the fill effects.
+    """
     lines, failure = run_script("ea9_managed.ps1", str(folder))
     if failure:
-        raise RuntimeError(f"Could not read the constants of PPGLIB_Managed.dll: {failure}")
+        raise RuntimeError(f"Could not read PPGLIB_Managed.dll: {failure}")
     names = defaultdict(list)
     for name, number in json.loads(lines[0]):
         names[number].append(name.removeprefix("DISPID_").removeprefix("EZ_"))
-    return {number: sorted(found) for number, found in names.items()}
+    found = json.loads(lines[1])
+    colors, no_fill, effects = found["colors"], found["no_fill"], found["effects"]
+    if not colors or colors != list(range(colors[0], colors[-1] + 1)):
+        raise RuntimeError(f"The colors of the editor are not one range: {colors}")
+    if len(no_fill) != 1 or not effects:
+        raise RuntimeError(f"No number for No Fill, or no fill effects: {found}")
+    palette = {
+        "min": colors[0],
+        "max": colors[-1],
+        "no_fill": no_fill[0],
+        "effects": {str(number): label for number, label in effects},
+    }
+    return {number: sorted(texts) for number, texts in names.items()}, palette
 
 
 def read_tree(folder: Path, kind: str, *options: str) -> dict[str, Any]:
@@ -252,13 +289,14 @@ def make_kind(
     trees: list[dict[str, Any]],
     names: dict[int, list[str]],
     used: set[int],
-    frames: dict[str, str],
+    known: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
     """Return the table entry of one object type.
 
-    *ids* come from the type's DLL, *trees* from ``read_trees``, *used* from the samples and
-    *frames* from ``read_frames``. The entry has a row for every ID that the DLL, a tree or a
-    sample has.
+    *ids* come from the type's DLL, *trees* from ``read_trees`` and *used* from the samples. The
+    entry has a row for every ID that the DLL, a tree or a sample has. *known* maps an element
+    class to the choices or limits that all its nodes have. Its key ``effect`` is for the effect
+    of a color.
     """
     nodes: dict[int, list[dict[str, Any]]] = defaultdict(list)
     dialogs = set()
@@ -270,17 +308,17 @@ def make_kind(
                 dialogs.add(node["path"])
             if "values" in node:
                 node["values"] = {str(value): text for value, text in node["values"]}
-            if node["element"] == "DisplayFrameEx":
-                node["values"] = frames
+            no_fill = node.pop("no_fill", False)
+            node |= known.get(node["element"], {})
+            if not no_fill:
+                node.pop("no_fill", None)
             if number and (value := find_value(number, node["element"])):
                 node["value"] = value
-            if node.get("no_fill") is False:
-                del node["no_fill"]
             if number and node not in nodes[number]:
                 nodes[number].append(node)
             if effect:
                 node = {key: node[key] for key in ("path", "index", "element")}
-                node |= {"role": "effect", "value": "fill effect"}
+                node |= {"role": "effect", "value": "fill effect", **known.get("effect", {})}
                 if node not in nodes[effect]:
                     nodes[effect].append(node)
     settings = [
@@ -315,7 +353,7 @@ def build_table(exe: Path = cd.EA9.exe) -> dict[str, Any]:
     samples = read_samples(folder / "Project")
     frames = read_frames(folder / "image" / "Frame" / "frame.ini")
     with no_crash_dialogs(), ThreadPoolExecutor(PROCESSES) as pool:
-        names = pool.submit(read_names, folder)
+        library = pool.submit(read_library, folder)
         lists: dict[str, list[int]] = {}
         not_loaded = {kind: "no DLL" for kind in samples if kind not in kinds}
         answers = pool.map(read_ids, [folder / f"EA{kind}.dll" for kind in kinds])
@@ -325,18 +363,26 @@ def build_table(exe: Path = cd.EA9.exe) -> dict[str, Any]:
             else:
                 lists[kind] = answer
         trees = pool.map(lambda kind: read_trees(folder, kind), lists)
+        names, palette = library.result()
+        effects = palette.pop("effects")
+        known = {
+            "DisplayFrameEx": {"values": frames},
+            "Color": palette,
+            "effect": {"list": "fill effects"},
+        }
         entries = {
-            kind: make_kind(ids, found, names.result(), samples.get(kind, set()), frames)
+            kind: make_kind(ids, found, names, samples.get(kind, set()), known)
             for (kind, ids), found in zip(lists.items(), trees, strict=True)
         }
     return {
         "editor": ".".join(map(str, version)),
+        "lists": {"fill effects": effects},
         "kinds": entries,
         "not_loaded": {
             kind: {
                 "reason": reason,
                 "settings": [
-                    make_row(number, names.result(), [], in_dll=False, in_samples=True)
+                    make_row(number, names, [], in_dll=False, in_samples=True)
                     for number in sorted(samples.get(kind, ()))
                 ],
             }
@@ -359,9 +405,8 @@ def format_table(table: dict[str, Any]) -> str:
         kinds.append(f"  {dump(kind)}: {{\n" + ",\n".join(fields) + "\n  }")
     missing = ",\n".join(f"  {dump(k)}: {dump(v)}" for k, v in table["not_loaded"].items())
     return (
-        f'{{\n "editor": {dump(table["editor"])},\n "kinds": {{\n'
-        + ",\n".join(kinds)
-        + f'\n }},\n "not_loaded": {{\n{missing}\n }}\n}}\n'
+        f'{{\n "editor": {dump(table["editor"])},\n "lists": {dump(table["lists"])},\n'
+        ' "kinds": {\n' + ",\n".join(kinds) + f'\n }},\n "not_loaded": {{\n{missing}\n }}\n}}\n'
     )
 
 
@@ -379,18 +424,19 @@ def find_holes(entry: dict[str, Any]) -> list[str]:
             value, where = node.get("value"), f"{row['id']} {node['path']}"
             if value is None:
                 holes.append(f"unknown kind of value: {where} ({node['element']})")
-            elif value == "choice" and not node.get("values"):
-                holes.append(f"no choices: {where}")
-            elif value == "number" and not {"min", "max"} <= set(node):
-                holes.append(f"no limits: {where}")
-            elif value == "text" and not node.get("max_length"):
-                holes.append(f"no limits: {where}")
+            elif value not in FREE and not (
+                node.get("values")
+                or node.get("list")
+                or node.get("max_length")
+                or {"min", "max"} <= set(node)
+            ):
+                holes.append(f"no {'choices' if value == 'choice' else 'limits'}: {where}")
     return holes
 
 
 def compare_tables(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
     """Return a line for each part that differs between two tables."""
-    lines = [f"{key} differs" for key in ("editor", "not_loaded") if old[key] != new[key]]
+    lines = [f"{key} differs" for key in ("editor", "lists", "not_loaded") if old[key] != new[key]]
     for kind in sorted({*old["kinds"], *new["kinds"]}):
         a, b = old["kinds"].get(kind), new["kinds"].get(kind)
         if a is None or b is None:

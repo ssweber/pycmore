@@ -128,6 +128,7 @@ def test_each_node_says_which_kind_of_value_it_has() -> None:
         ({"element": "NumericSpin", "min": 0, "max": 0}, []),
         ({"element": "Text"}, ["no limits: 9853 A"]),
         ({"element": "Tag"}, []),
+        ({"element": "Color"}, ["no limits: 9853 A"]),
     ],
 )
 def test_a_value_that_the_generator_does_not_know_is_a_hole(
@@ -135,6 +136,27 @@ def test_a_value_that_the_generator_does_not_know_is_a_hole(
 ) -> None:
     tree = make_tree({"id": 9853, "path": "A", "index": 0, **node})
     assert eb.find_holes(eb.make_kind([9853], [tree], {}, set(), {})) == holes
+
+
+def test_a_new_kind_of_value_is_a_hole_until_the_table_has_its_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(eb.VALUES, "Novel", "novel thing")
+    tree = make_tree({"id": 9853, "path": "A", "index": 0, "element": "Novel"})
+    assert eb.find_holes(eb.make_kind([9853], [tree], {}, set(), {})) == ["no limits: 9853 A"]
+    known = {"Novel": {"min": 0, "max": 3}}
+    assert eb.find_holes(eb.make_kind([9853], [tree], {}, set(), known)) == []
+
+
+def test_a_color_and_its_effect_have_the_numbers_of_the_pickers() -> None:
+    effects = TABLE["lists"]["fill effects"]
+    assert len(effects) == 55 and effects["0"] == "Solid" and effects["3891"]
+    assert not {"1", "20"} & set(effects)
+    nodes = [node for _, row in rows() for node in row["nodes"]]
+    colors = [node for node in nodes if node.get("value") == "color"]
+    assert {(node["min"], node["max"]) for node in colors} == {(0, 127)}
+    assert {node.get("no_fill") for node in colors} == {None, 255}
+    assert {node["list"] for node in nodes if node.get("role") == "effect"} == {"fill effects"}
 
 
 def test_read_frames_takes_the_frames_in_the_order_of_the_editor(tmp_path: Path) -> None:
@@ -255,6 +277,8 @@ def test_make_kind_keeps_effects_dialogs_and_ids_that_the_dll_lacks() -> None:
         "no choices: 9853 Data Type",
         "not in the DLL: 9860",
         "no node: 9860",
+        "no limits: 12527 Label/Back Color",
+        "no limits: 12891 Label/Back Color",
     ]
 
 

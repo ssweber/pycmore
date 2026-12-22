@@ -3,7 +3,9 @@ param(
     [string]$Kind,                          # An object type as an .eap9 file names it.
     [switch]$NoPassword                     # Build the tree without its password group.
 )
-# Without -Kind, print the names of the property IDs in PPGLIB_Managed.dll as one line of JSON.
+# Without -Kind, print two lines of JSON from PPGLIB_Managed.dll. The first has the names of the
+# property IDs. The second has the numbers that the editor's color picker accepts, and the
+# choices of its Fill Effects picker.
 # With -Kind, print two lines of JSON. The first is the name of the class that the editor uses
 # for that type. The second has the nodes of the Property List tree that this class builds, and
 # the exception that stopped it, or null. This starts no EA-PGM and opens no project.
@@ -14,6 +16,7 @@ $ErrorActionPreference = 'Stop'
 [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::InvariantCulture
 $env:PATH = "$Folder;$env:PATH"
 $library = [Reflection.Assembly]::LoadFrom("$Folder\PPGLIB_Managed.dll")
+$instance = [Reflection.BindingFlags]'Instance,Public,NonPublic'
 
 if (-not $Kind) {
     $names = foreach ($field in $library.GetType('PPGLIB_Managed.ConstValue').GetFields()) {
@@ -22,11 +25,28 @@ if (-not $Kind) {
         }
     }
     ConvertTo-Json -Compress -InputObject @($names)
+
+    # The picker ignores a number that it does not accept. A color is one byte.
+    $type = $library.GetType('PPGLIB_Managed.UIColorPalette_SmallSelector', $true)
+    $picker = [Activator]::CreateInstance($type)
+    $noFill = $type.GetField('checkBox_NoFill', $instance).GetValue($picker)
+    $colors = @(); $none = @()
+    foreach ($number in 0..255) {
+        $picker.ColorIndex = $number
+        if ($picker.ColorIndex -ne $number) { continue }
+        if ($noFill.Checked) { $none += $number } else { $colors += $number }
+    }
+    $type = $library.GetType('PPGLIB_Managed.UIColorPalette_SmallFillEffects', $true)
+    $picker = [Activator]::CreateInstance($type)
+    $list = $type.GetField('uiImageSelector_Dropdown', $instance).GetValue($picker)
+    $effects = foreach ($item in $list.Elements) { , @([int]$item.Value.Data, $item.ItemText) }
+    ConvertTo-Json -Compress -Depth 5 -InputObject @{
+        colors = $colors; no_fill = $none; effects = @($effects)
+    }
     exit
 }
 
 $propertyList = [Reflection.Assembly]::LoadFrom("$Folder\Manage_PropertyList.dll")
-$instance = [Reflection.BindingFlags]'Instance,Public,NonPublic'
 $types = @{}
 foreach ($name in 'IntCombo', 'BoolToggle', 'NumericSpin', 'Text', 'LanguageText', 'Alignment',
     'Keypad', 'Tag', 'Color', 'Button', 'Numeric') {
