@@ -15,6 +15,7 @@
 
 - `src/pycmore/`: one module per C-more file format (`tags.py`, `events.py`, `messages.py`, `language.py`), plus shared helpers (`_xls.py`, `_common.py`, `colors.py`) and the CLICK preset (`click.py`).
 - `src/pycmore/cli.py` and `src/pycmore/live/`: the `pycmore` command, which reads and changes the project that is open in C-more. [docs/guides/command.md](docs/guides/command.md) describes it.
+- `src/pycmore/ea9/`: a private package that reads and writes the project files (`.eap9`) of the C-more EA9 editor. It writes only the layout of version 6.52. `tests/test_ea9_samples.py` checks it against the samples of the installed editor. It skips if they are missing, and fails instead with `PYCMORE_EA9=1` set.
 - `docs/`: the documentation site. `docs/gen_reference.py` writes the API reference from the docstrings, and stops if its page list and `pycmore.__all__` differ. A page that you add goes into `mkdocs.yml`, `docs/gen_llms.py` and `devtools/check_docs_site.py`. `docs/prd.md` and `docs/research/` are plans, and the site leaves them out.
 - `devtools/`: the runner that drives C-more (`cmore_desktop.py`, `cmore_runner.py`). It is a development tool, Windows only, and not part of the package.
 - `tests/fixtures/cmore/v9.03/`: files C-more wrote. Ground truth.
