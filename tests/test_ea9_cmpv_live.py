@@ -20,8 +20,12 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import cmpv
 from pycmore.ea9.cmpv import ConversionError, convert_ea9
 from pycmore.ea9.project import write_ea9
+from pycmore.live import _hidden
+from pycmore.live._session import Settings
+from pycmore.live._win32 import Win32System
 from tests.ea9_candidates import build_ea9_project
 from tests.test_cmore_runner import EA9_SAMPLE, _ea_pgm_pids, cd
 from tests.test_isolation_live import open_copy, settled_files, working_files
@@ -102,6 +106,44 @@ def test_a_conversion_leaves_another_c_more_and_the_settings_alone(
     assert result.version.startswith("9.3.")
     with zipfile.ZipFile(target) as archive:
         assert {f"Scr{number}.kescr" for number in numbers} <= set(archive.namelist())
+
+
+def test_a_target_that_is_open_in_another_c_more_is_refused(
+    tmp_path: Path, lock: cd.CmoreLock, source: Path
+) -> None:
+    target = tmp_path / "Fixture.cmpv"  # The project that `open_copy` opens is fixture.cmpv.
+    target.write_bytes(b"old")
+    with cd.cmore_session("convert_ea9 to an open project", held=lock) as (first, first_pid):
+        assert isinstance(first, cd.Win32Desktop)
+
+        class OnHiddenDesktop(Win32System):
+            """Reads the titles on the hidden desktop, where the other C-more is."""
+
+            def titles(self, pid: int) -> list[tuple[str, str]]:
+                return first._thread.submit(super().titles, pid).result(timeout=30)
+
+        def convert() -> None:
+            cmpv._convert(
+                source,
+                target,
+                overwrite=True,
+                exe=_hidden.EA_PGM,
+                settings=Settings(),
+                desktop_factory=_hidden.Win32Desktop,
+                system=OnHiddenDesktop(),
+            )
+
+        session = open_copy(first, first_pid, tmp_path / "first")
+        with pytest.raises(ConversionError) as caught:
+            convert()
+        assert caught.value.code == "target_open"
+        assert f"(pid {first_pid})" in str(caught.value)
+        assert _ea_pgm_pids() == {first_pid}
+        assert target.read_bytes() == b"old"
+        session.close()
+        session.check_alive("Close Project")
+        convert()  # That C-more shows no project any more.
+    assert zipfile.is_zipfile(target)
 
 
 def test_ctrl_c_ends_the_c_more_of_the_conversion(

@@ -582,12 +582,17 @@ def _add_tags(section: bytes, tags: Mapping[str, Tag], uses: Mapping[str, int]) 
         return section[:_DATABASE_HEAD] + mdb.read_bytes()
 
 
+def _partial_path(path: Path) -> Path:
+    """Return the path that `_replace_file` writes to before it gives the file the name *path*."""
+    return path.with_name(f"{path.name}.{os.getpid()}.tmp")
+
+
 def _replace_file(path: Path, data: bytes, *, overwrite: bool = True) -> None:
     """Write *data* to a new file next to *path*, and then give it the name *path*.
 
     Raise FileExistsError if there is a file at *path* and *overwrite* is False.
     """
-    partial = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    partial = _partial_path(path)
     try:
         partial.write_bytes(data)
         if overwrite:
