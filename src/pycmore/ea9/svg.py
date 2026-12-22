@@ -36,7 +36,7 @@ _Object = PushButton | IndicatorLight | NumericEntry | StaticText
 
 # An object gets a mark for each setting that it has, unless the preview draws the setting or the
 # setting is proven not to change the look. So a setting that is in neither list is marked, also
-# one that pycmore does not know. A page number below is a page of the help of C-more EA9 V6.
+# one that pycmore does not know. CM278 below is a topic of the help of C-more EA9 V6.
 
 # The groups of fields that hold a text, its colors and its font.
 _STYLES = ("on", "off", "content", "value", "label")
@@ -72,13 +72,13 @@ _NO_LOOK = {
     "range.enabled",
     "range.minimum",
     "range.maximum",
-    # Page 278: scaling changes the number, not how it is drawn. The preview shows digits.
+    # CM278: scaling changes the number, not how it is drawn. The preview shows digits.
     "scaling.enabled",
     "scaling.plc1",
     "scaling.plc2",
     "scaling.display1",
     "scaling.display2",
-    # Page 278: the keypad opens when the operator presses the entry. Focus lets an input device
+    # CM278: the keypad opens when the operator presses the entry. Focus lets an input device
     # enter data. Notification tells the PLC about an entry.
     "keypad",
     "focus.enabled",
@@ -94,7 +94,7 @@ _NO_LOOK = {
     "visibility.condition",
     "visibility.value",
 }
-# Page 278: the style of a numeric entry chooses a popup keypad or an external input device.
+# CM278: the style of a numeric entry chooses a popup keypad or an external input device.
 _NO_LOOK_OF_TYPE = {"NumericEntry": {"object_style"}}
 
 _TRANSPARENT = 0x16A9
@@ -126,8 +126,11 @@ _NAMES = {
     0x53F0: "INTERLOCKVALUE",
     0x63BE: "SOUNDNAME",
 }
-# The settings without a field that are delays, sounds or passwords.
-_NO_LOOK_IDS = {0x13B9, 0x23BA, 0x13BB, 0x23BC, 0x23BD, 0x307C, 0x63BE, 0x141C, 0x241D}
+# The settings of each type that have no field and are delays, sounds or passwords.
+_NO_LOOK_IDS = {
+    "PushButton": {0x13B9, 0x23BA, 0x13BB, 0x23BC, 0x23BD, 0x63BE, 0x141C, 0x241D},
+    "NumericEntry": {0x13B9, 0x23BA, 0x13BB, 0x23BC, 0x23BD, 0x307C, 0x141C, 0x241D},
+}
 
 # The texts that the editor puts in the languages that the user did not write.
 _PLACEHOLDERS = {
@@ -256,7 +259,8 @@ def _stroke(box: _Box, color: str, extra: str = "") -> str:
 _Bands = tuple[tuple[int, float], ...]
 _RAISED_TOP: _Bands = ((1, -0.5), (4, 2 / 3), (1, 1 / 3), (1, 0.2), (1, 0.1))
 _RAISED_SIDE: _Bands = ((2, -0.5), (3, -0.2), (1, -0.125), (2, -0.05))
-# The groove around the face of a lamp. Its parts are top, left and right, and bottom.
+# The groove around the face of a lamp. One list is for the top, one for the left and right
+# sides and one for the bottom.
 _LAMP_TOP: _Bands = ((1, -0.86), (4, -0.5), (1, -0.57), (1, -0.72), (1, -0.86), (1, -0.2))
 _LAMP_TOP += ((1, -0.125),)
 _LAMP_SIDE: _Bands = ((2, -0.86), (3, -0.72), (1, -0.57), (2, -0.5), (1, -0.2), (1, -0.125))
@@ -391,7 +395,7 @@ def _text(
 
 
 def _digits(entry: NumericEntry) -> str:
-    """Return the digits that the preview shows, such as 12.34 for 4 digits with 2 of them."""
+    """Return the digits that the preview shows: 12.34 for 4 digits, 2 after the point."""
     part = entry.fractional_digits or 0
     total = max(4, part) if entry.total_digits is None else entry.total_digits
     digits = "".join(str((index + 1) % 10) for index in range(total))
@@ -457,9 +461,9 @@ def _differences(obj: _Object, state: str) -> list[str]:
         if not _used(name, unused):
             continue
         if name in _DRAWN or name in _SOLID:
-            # The field could hold the value if pycmore had read it.
+            # The preview draws this setting, but no field has the value.
             found.append(f"{name} (not read)")
-        elif name in no_look or item.id in _NO_LOOK_IDS:
+        elif name in no_look or item.id in _NO_LOOK_IDS.get(kind, set()):
             continue
         elif item.id == _TRANSPARENT and kind == "StaticText":
             continue
@@ -645,15 +649,16 @@ def _control(out: list[str], marks: list[str], obj: _Object, state: str) -> None
 def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     """Return an approximate picture of *screen* on a panel of *size* as SVG.
 
-    The picture shows the layout, the texts and the colors. It is not what the editor or the
-    panel draws pixel for pixel. *state* is ``off`` or ``on``, and it chooses the texts and the
+    The picture shows the layout, the texts and the colors. The editor and the panel draw some
+    pixels differently. *state* is ``off`` or ``on``, and it chooses the texts and the
     colors of the buttons and the lamps.
 
     An object gets a magenta dashed outline on top of all objects if it has a setting that the
     preview does not draw and that may change the look. The `<title>` of the object names the
     settings. The preview draws the texts, the colors, the fonts, the alignment, the label, the
     digits and the frame types 0 (no frame), 16 (Simple) and 25 (the 3D frame of `CLASSIC`).
-    These settings have no mark, because they do not change the look: the name, the tags, the
+    These settings have no mark, because they do not change the look: the name, the description,
+    the tags, the
     action, the delays, the sound, the password, the lock, the keypad, the range, scaling, focus,
     notification, the parts of a visibility condition and the style of a numeric entry. Every
     other setting that an object has is marked, also if its value is 0. Examples are:
@@ -678,7 +683,8 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     These have no mark:
 
     - The picture shows the first of the nine languages of a text. The `<title>` says so if
-      another language has a text of its own.
+      another language has a text of its own. A text that the editor puts there itself, such as
+      `On` or `STATIC TEXT`, does not count.
     - A color, a font or a frame that is None is a guess: black text, a light gray button,
       lamp and label, a white numeric entry, no background for a static text, Arial 12 and a
       thin border. The white behind all objects is also a guess. A screen of

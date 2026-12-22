@@ -439,6 +439,14 @@ def test_unknown_property_is_marked():
     assert title(groups(root)[0]).endswith("Not shown: property 0x3aaa.")
 
 
+def test_setting_of_another_type_is_marked():
+    # A button and a numeric entry have a press delay. A lamp and a text do not.
+    delay = (Property(0x13B9, True),)
+    assert title(groups(draw(lamp(extra=delay)))[0]).endswith("Not shown: ONDELAY.")
+    text = StaticText("T", RECT, frame=0, content=Caption(text="x"), extra=delay)
+    assert title(groups(draw(text))[0]) == "StaticText T. Not shown: ONDELAY."
+
+
 def test_values_that_the_fields_cannot_hold_are_named():
     extra = (Property(0x30DE, 200), Property(0x312F, 7), Property(0x6295, "no tabs"))
     root = draw(lamp(frame=0, extra=extra))
