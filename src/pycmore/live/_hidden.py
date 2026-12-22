@@ -529,9 +529,11 @@ class HiddenSession(Generic[DesktopT]):
       launched.
     - The temp folder is deleted only after every process of the session is known to have ended.
       If the folder stays, the exception says where it is.
-    - The first exception comes out, and later ones become notes on it. There is one exception to
-      this rule: a KeyboardInterrupt always comes out, and an earlier error becomes a note on it.
+    - The first error comes out, and later ones become notes on it. A KeyboardInterrupt always
+      comes out. An earlier error then becomes a note on it.
     - A Ctrl+C stops only the step that runs. ``_end`` notes it and goes on until it is done.
+      This holds for one Ctrl+C at any moment. If one comes just before ``_end`` begins and a
+      second one just before ``close`` calls it again, nothing ends the EA-PGM.
 
     Python can raise KeyboardInterrupt between the end of a ``with`` block and the first line of
     ``__exit__``. ``_end`` does not run then. ``contextlib.closing`` calls ``close`` in that case,
@@ -540,6 +542,8 @@ class HiddenSession(Generic[DesktopT]):
         session = hidden_session(Win32Desktop)
         with closing(session), session as (desktop, pid):
             ...
+
+    A session starts only one time.
     """
 
     def __init__(
@@ -557,7 +561,8 @@ class HiddenSession(Generic[DesktopT]):
         self._temp: Path | None = None
         self._pid: int | None = None
         self._error: BaseException | None = None  # The exception that the session raises
-        # The steps of ``_end`` that are behind it.
+        self._started = False
+        # The steps that ``_end`` has finished.
         self._searched = False
         self._shut_down = False
         self._ended = False  # Every process of the session is known to have ended.
@@ -565,6 +570,9 @@ class HiddenSession(Generic[DesktopT]):
         self._done = False
 
     def __enter__(self) -> tuple[DesktopT, int]:
+        if self._started:
+            raise RuntimeError("This session was started before. Call hidden_session again.")
+        self._started = True
         try:
             return self._start()
         except BaseException as exc:
@@ -579,10 +587,11 @@ class HiddenSession(Generic[DesktopT]):
 
     def close(self) -> None:
         """End the session if ``__exit__`` has not done so."""
-        if self._done and self._error is None:
+        exc = sys.exception()
+        # Without an active exception, the caller has already handled the session's error.
+        if self._done and (self._error is None or exc is None):
             return
         # A Ctrl+C after the end of ``_end`` does not have the session's error as a note yet.
-        exc = sys.exception()
         error = self._end(exc)
         if error is not None and error is not exc:
             raise error

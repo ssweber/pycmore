@@ -300,8 +300,9 @@ class Session(Generic[DesktopT, SettingsT]):
         window that pycmore does not know.
 
         *steady* returns for how many seconds *done* must go on returning a result before this
-        one counts. The time starts again after a poll with a prompt, with a window that pycmore
-        does not know, or with None from *done*.
+        one counts. Only the waits between the polls count, because a poll takes long when
+        EA-PGM is slow to answer. The time starts again after a poll with a prompt, with a window
+        that pycmore does not know, or with None from *done*.
 
         Raise UnexpectedWindowError if a window that is neither the main frame, an allowed
         window nor one of *prompts* stays up for ``grace`` seconds. The session presses nothing
@@ -311,10 +312,10 @@ class Session(Generic[DesktopT, SettingsT]):
         settings = self.settings
         end = time.monotonic() + settings.timeout
         unknown_since: dict[int, float] = {}
-        done_since: float | None = None
+        done_for: float | None = None
+        waited = 0.0  # The length of the wait before this poll
         while True:
             windows = self._windows()
-            # The clock is read after the windows. A slow call must not count as steady time.
             now = time.monotonic()
             mains = [w for w in windows if is_main(w, self.editor)]
             if mains:
@@ -339,15 +340,15 @@ class Session(Generic[DesktopT, SettingsT]):
                 to_answer = [(w, p) for w, p in known if p.button is not None]
                 if to_answer:
                     self.answer(step, *to_answer[0])
-                    done_since = None
+                    done_for = None
                     continue
                 if not known:
                     result = done(windows)
             if result is None:
-                done_since = None
+                done_for = None
             else:
-                done_since = now if done_since is None else done_since
-                if now - done_since >= steady(result):
+                done_for = 0.0 if done_for is None else done_for + waited
+                if done_for >= steady(result):
                     return result
             if now >= end:
                 shown = [(w.cls, w.title) for w in windows]
@@ -357,7 +358,9 @@ class Session(Generic[DesktopT, SettingsT]):
                     f"EA-PGM shows these windows: {shown}.",
                     f"{step}_timeout",
                 )
+            before = time.monotonic()
             time.sleep(settings.poll)
+            waited = time.monotonic() - before
 
     def wait_closed(self, step: str, window: Window, what: str) -> None:
         """Wait until *window* has closed. Raise StepTimeoutError if it is still up after

@@ -43,9 +43,10 @@ class FakeCmore(FakeDesktop):
     """A model of EA-PGM's windows from startup to Close Project.
 
     It shows "Start a Project" at launch, unless *start_dialog* is False. The Open and Save As
-    dialogs open, save and close as EA-PGM's do. If *older* is set, the project goes through the four conversion prompts and
-    is modified afterwards, so Close Project asks whether to save it. *hooks* maps an event
-    name ("opened", "older", "closed") to a function that runs at that event.
+    dialogs open, save and close as EA-PGM's do. If *older* is set, the project goes through the
+    four conversion prompts and is modified afterwards, so Close Project asks whether to save it.
+    *hooks* maps an event name ("opened", "older", "closed") to a function that runs at that
+    event.
 
     A subclass can replace *conversion*, the dialogs that follow the version prompt, and
     *saved*, the bytes that Save As writes. The first button of a dialog opens the next one.
@@ -401,29 +402,33 @@ def test_open_cancels_start_a_project_before_open_project(tmp_path: Path) -> Non
     )
 
 
+@pytest.mark.parametrize("slow", [{0}, {1}, {2}, {0, 1, 5}, set(range(100))])
 def test_a_slow_look_at_the_windows_is_no_steady_time(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, slow: set[int]
 ) -> None:
     clock = [100.0]
-    seen: list[float] = []
+    looks = [0]
+    slept = [0.0]
 
     class Slow(FakeCmore):
         def windows(self, pid: int) -> list[cd.Window]:
-            if not seen:
+            if looks[0] in slow:
                 clock[0] += 4.9
-            seen.append(clock[0])
+            looks[0] += 1
             return super().windows(pid)
 
     def sleep(seconds: float) -> None:
         clock[0] += seconds
+        slept[0] += seconds
 
     monkeypatch.setattr(
         _session, "time", types.SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep)
     )
     fake = Slow(start_dialog=False)
     pid = fake.launch(Path("EA-PGM.exe"), tmp_path)
-    cr.Session(fake, pid, tmp_path, cr.Settings(no_dialog=5.0)).start()
-    assert seen[-1] - seen[0] >= 5.0
+    settings = cr.Settings(no_dialog=5.0, poll=0.25, timeout=600.0)
+    cr.Session(fake, pid, tmp_path, settings).start()
+    assert slept[0] >= 5.0
 
 
 def test_the_fake_refuses_open_project_while_start_a_project_is_up(
@@ -541,14 +546,17 @@ def test_start_cancels_a_start_dialog_that_comes_late(tmp_path: Path) -> None:
 def test_a_gap_restarts_the_wait_for_the_start_dialog(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gap: Callable[[FakeCmore], None]
 ) -> None:
-    # Each poll takes one second. The gap starts at second 4 and is over at second 7, so the
-    # start ends five seconds later.
+    # Each wait between two polls takes one second. The gap starts at second 4 and is over at
+    # second 7, so the start ends five seconds later.
     clock = [0.0]
     monkeypatch.setattr(_session.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(_session.time, "sleep", lambda seconds: None)
+
+    def sleep(seconds: float) -> None:
+        clock[0] += 1
+
+    monkeypatch.setattr(_session.time, "sleep", sleep)
 
     def poll(fake: FakeCmore) -> None:
-        clock[0] += 1
         if clock[0] == 4:
             gap(fake)
         if clock[0] == 7:

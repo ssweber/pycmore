@@ -591,7 +591,8 @@ def cmore_session(
 
     *owner* is the text that the lock file shows to other runs. When the ``with`` block ends,
     also by an exception, the session ends every process that it launched and then frees the
-    lock. It raises LockHeldError if another run holds the lock, and nothing starts.
+    lock. If Windows cannot end a process, the exception names its pid, and the lock is freed
+    all the same. It raises LockHeldError if another run holds the lock, and nothing starts.
 
     Pass *held* to run more than one session under one lock. *held* is a ``CmoreLock`` that
     the caller has acquired. The session then neither takes the lock nor frees it, and

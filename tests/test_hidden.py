@@ -233,6 +233,38 @@ def test_the_folder_of_a_process_that_still_runs_stays(
     assert str(folder) in text
 
 
+def test_a_session_starts_only_one_time(temp_root: Path) -> None:
+    fakes: list[FakeHidden] = []
+
+    def factory() -> FakeHidden:
+        fakes.append(FakeHidden())
+        return fakes[-1]
+
+    session = _hidden.hidden_session(factory)
+    with closing(session), session:
+        pass
+    with pytest.raises(RuntimeError, match="Call hidden_session again"):
+        with closing(session), session:
+            pass
+    assert len(fakes) == 1
+    # A second start inside the block does not stop the session from ending its process.
+    session = _hidden.hidden_session(factory)
+    with pytest.raises(RuntimeError, match="Call hidden_session again"):
+        with closing(session), session, session:
+            pass
+    assert [fake.process_runs for fake in fakes] == [False, False]
+    assert list(temp_root.iterdir()) == []
+
+
+def test_close_does_not_raise_an_error_that_the_caller_has_handled(temp_root: Path) -> None:
+    session = _hidden.hidden_session(FakeHidden)
+    with closing(session):
+        with pytest.raises(ValueError, match="boom"):
+            with session:
+                raise ValueError("boom")
+    assert list(temp_root.iterdir()) == []
+
+
 def test_the_folder_goes_if_the_process_ended_although_shutdown_raised(temp_root: Path) -> None:
     class Untidy(FakeHidden):
         def shutdown(self) -> None:
