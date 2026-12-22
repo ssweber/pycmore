@@ -1,7 +1,7 @@
 """Check `pycmore.ea9` against the sample projects that the installed EA9 V6 editor came with.
 
 The samples belong to AutomationDirect, so they are not in the repository. The tests read them
-from the editor's folder. They skip if it is missing, and fail instead if `PYCMORE_LIVE=1`.
+from the editor's folder. They skip if it is missing, and fail instead if `PYCMORE_EA9=1`.
 They run no program.
 """
 
@@ -36,7 +36,7 @@ HASHES: dict[str, str] = {
 def folder() -> Path:
     if not SAMPLES.is_dir():
         message = f"The samples of the EA9 editor are not at {SAMPLES}."
-        if os.environ.get("PYCMORE_LIVE") == "1":
+        if os.environ.get("PYCMORE_EA9") == "1":
             pytest.fail(message)
         pytest.skip(message)
     return SAMPLES
