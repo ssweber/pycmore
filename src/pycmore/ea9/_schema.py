@@ -15,7 +15,6 @@ from typing import Any
 
 from ._fonts import Font
 from ._records import _encode_text
-from .themes import FRAMES
 
 _LANGUAGES = 9  # A text that C-more can translate has one part for each language.
 
@@ -99,6 +98,8 @@ EFFECTS = frozenset(
     | {*range(3856, 3860), *range(3872, 3876), *range(3888, 3892), *range(3904, 3908)}
     | {*range(3920, 3924), 3936, 3937}
 )
+FRAMES = frozenset({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 18, 24, 25, 29, 30})
+"""The numbers of the frame types of the editor."""
 DELAY_TIMES = frozenset(range(20))  # The codes of Press Delay and Release Delay.
 
 UNKNOWN: Any = object()

@@ -1,14 +1,13 @@
 """The dataclasses of a screen and of its objects.
 
-A field that is None, or a flag that is False, is not written, so the editor uses its default.
-A color, font or frame that is None and that the role of the object styles gets the value of
-the theme. A property that no field can hold is in `extra`. An object of another type is a
-`RawObject`.
+An object holds what the file holds. A field that is None, or a flag that is False, is not
+written, so the editor uses its default. `Theme.style` in `themes.py` returns a copy of an
+object with the colors, fonts and frame of a role. A property that no field can hold is in
+`extra`. An object of another type is a `RawObject`.
 """
 
 from __future__ import annotations
 
-import re
 from collections import Counter
 from dataclasses import KW_ONLY, dataclass, field
 from typing import Any, ClassVar
@@ -33,11 +32,6 @@ from ._schema import (
 )
 
 TextValue = str | tuple[str, ...]
-
-# The last line of the description of an object that has a role. `own` lists the fields that the
-# object sets itself and that the role would style.
-_MARKER = re.compile(r"(?:\A|\n)\[pycmore role=([a-z]+)(?: own=([a-z_.,]+))?\]\Z")
-_DESCRIPTION = 0x61F7
 
 
 @dataclass(frozen=True)
@@ -159,28 +153,16 @@ def _is_set(value: object) -> bool:
     return value is not None and value is not False
 
 
-def _marker(type_name: str, description: object) -> tuple[str, str | None, frozenset[str]]:
-    """Return the text before the marker, the role and the own fields of a description.
-
-    The role is None if *description* does not end with the marker of a role of *type_name*.
-    """
-    if isinstance(description, str) and (match := _MARKER.search(description)):
-        if match[1] in _CLASSES[type_name].ROLES:
-            own = frozenset(match[2].split(",") if match[2] else ())
-            return description[: match.start()], match[1], own
-    return str(description), None, frozenset()
-
-
 @dataclass(frozen=True)
 class _ScreenObject:
     """What every object with a dataclass has."""
 
     ROLES: ClassVar[tuple[str, ...]]
+    """The roles that `Theme.style` accepts for the type."""
 
     name: str
     rect: Rect
     _: KW_ONLY
-    role: str | None = None
     frame: int | None = None
     visibility: Visibility = field(default_factory=Visibility)
     locked: bool = False
@@ -204,8 +186,6 @@ class _ScreenObject:
         edges = (self.rect.x, self.rect.y, self.rect.right, self.rect.bottom)
         if not all(-0x8000 <= edge <= 0x7FFF for edge in edges):
             raise fail("rect", self.rect, "Each edge must be -32768 to 32767.")
-        if self.role is not None and self.role not in self.ROLES:
-            raise fail("role", self.role, f"Pass None or one of {', '.join(self.ROLES)}.")
         for group in _groups(type_name):
             value = getattr(self, group)
             if type(value) is not _GROUPS[group]:
@@ -216,11 +196,6 @@ class _ScreenObject:
                 continue
             if problem := prop.rule.check(value):
                 raise fail(prop.path, value, problem)
-        if self.description is not None:
-            if not self.description:
-                raise fail("description", self.description, "Pass None for no description.")
-            if _marker(type_name, self.description)[1] is not None:
-                raise fail("description", self.description, "It ends with the mark of a role.")
         if not isinstance(self.tail, bytes) or len(self.tail) > 0xFFFF:
             raise fail("tail", self.tail, "Pass at most 65535 bytes.")
         self._check_extra(fail)
@@ -236,15 +211,11 @@ class _ScreenObject:
             if (prop := props.get(item.id)) is None:
                 continue
             taken = _is_set(_get(self, prop.path))
-            if item.id == _DESCRIPTION:
-                taken = taken or self.role is not None
             # A reader puts a value in the field if the field can hold it. The names of tags
             # and fonts depend on the maps, so the converter checks those.
             readable = not isinstance(prop.rule, TagRef | FontRef) and counts[item.id] == 1
             if readable:
-                # An empty description is not a value of the field.
-                empty = item.id == _DESCRIPTION and not item.value
-                readable = not empty and prop.rule.decode(item.value) is not UNKNOWN
+                readable = prop.rule.decode(item.value) is not UNKNOWN
             if taken or readable:
                 raise fail("extra", f"{item.id:#06x}", f"Set the field {prop.path} instead.")
 
@@ -256,7 +227,6 @@ class PushButton(_ScreenObject):
     ROLES: ClassVar[tuple[str, ...]] = ("neutral", "start", "stop", "reset", "run")
 
     _: KW_ONLY
-    role: str | None = "neutral"
     tag: str | None = None
     action: ButtonAction | None = None
     object_style: ObjectStyle | None = None
@@ -278,7 +248,6 @@ class IndicatorLight(_ScreenObject):
     ROLES: ClassVar[tuple[str, ...]] = ("run", "warning", "fault")
 
     _: KW_ONLY
-    role: str | None = "run"
     tag: str | None = None
     object_style: ObjectStyle | None = None
     on: Caption = field(default_factory=Caption)
@@ -288,16 +257,15 @@ class IndicatorLight(_ScreenObject):
 
 @dataclass(frozen=True)
 class NumericEntry(_ScreenObject):
-    """A number that the operator can change, or read with the role `reading`.
+    """A number that the operator can change.
 
     The defaults of `keypad`, `total_digits` and `scaling` are those of a project that
-    C-more 9.03 converted. The role changes only how the object looks.
+    C-more 9.03 converted. The role `reading` changes only how the object looks.
     """
 
     ROLES: ClassVar[tuple[str, ...]] = ("setpoint", "reading")
 
     _: KW_ONLY
-    role: str | None = "setpoint"
     tag: str | None = None
     object_style: ObjectStyle | None = None
     keypad: int | None = 11401
@@ -336,7 +304,6 @@ class StaticText(_ScreenObject):
     ROLES: ClassVar[tuple[str, ...]] = ("label", "title", "page")
 
     _: KW_ONLY
-    role: str | None = "label"
     content: Caption = field(default_factory=Caption)
     advanced: bool = False
 
@@ -406,20 +373,23 @@ ScreenObject = PushButton | IndicatorLight | NumericEntry | StaticText | RawObje
 class Screen:
     """A screen.
 
-    `head` and `settings` are the bytes of a screen record that pycmore does not decode. Take
-    them from a screen of the base project.
+    `head` and `settings` are the bytes of a screen record that pycmore does not decode. A
+    screen that was read has its own. For None, `screen_to_record` takes them from a template.
     """
 
     number: int
     title: str
     objects: tuple[ScreenObject, ...] = ()
     _: KW_ONLY
-    head: bytes
-    settings: bytes
+    head: bytes | None = None
+    settings: bytes | None = None
     note: str = ""
 
     def __post_init__(self) -> None:
-        ScreenRecord(self.head, self.number, self.title, self.note, self.settings, ())
+        # A stand-in lets the record check the other fields when head or settings is None.
+        head = b"EA-SCR  \0\0\x34\x06".ljust(300, b"\0") if self.head is None else self.head
+        settings = bytes(11) if self.settings is None else self.settings
+        ScreenRecord(head, self.number, self.title, self.note, settings, ())
         if not isinstance(self.objects, tuple) or not all(
             isinstance(item, ScreenObject) for item in self.objects
         ):

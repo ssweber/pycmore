@@ -58,7 +58,7 @@ TABLE = json.loads(
 )
 THEMES = [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS]
 CLASSES = {cls.__name__: cls for cls in (PushButton, IndicatorLight, NumericEntry, StaticText)}
-ROLES = [(cls, role) for cls in CLASSES.values() for role in (None, *cls.ROLES)]
+ROLES = [(cls, role) for cls in CLASSES.values() for role in cls.ROLES]
 TAGS = {f"tag{n}": n for n in range(1, 10)}
 FONT = Font("Arial", 33, italic=True)
 HEAD = b"EA-SCR  \0\0" + struct.pack("<H", 0x0634) + bytes(n % 256 for n in range(300 - 12))
@@ -69,7 +69,7 @@ BARE: dict[str, dict[str, Any]] = {
     "NumericEntry": {"keypad": None, "total_digits": None, "scaling": Scaling()}
 }
 # The fields that are not one setting of the Property List.
-NOT_SETTINGS = {"rect", "role", "tail", "extra"}
+NOT_SETTINGS = {"rect", "tail", "extra"}
 
 
 def _fonts() -> dict[Font, int]:
@@ -192,26 +192,26 @@ def _screen(*objects: Any) -> Screen:
     return Screen(7, "Pumps", objects, head=HEAD, settings=SETTINGS, note="A note")
 
 
-def _write(screen: Screen, theme: Theme = PLANT_LIGHT) -> ScreenRecord:
+def _write(screen: Screen, template: ScreenRecord | None = None) -> ScreenRecord:
     """Return the record of *screen* after it went through its bytes."""
-    record = screen_to_record(screen, tags=TAGS, fonts=FONTS, theme=theme)
+    record = screen_to_record(screen, tags=TAGS, fonts=FONTS, template=template)
     return parse_screen(format_screen(record))
 
 
-def _read(record: ScreenRecord, theme: Theme = PLANT_LIGHT) -> Screen:
-    return screen_from_record(record, tags=TAGS, fonts=FONTS, theme=theme)
+def _read(record: ScreenRecord) -> Screen:
+    return screen_from_record(record, tags=TAGS, fonts=FONTS)
 
 
-def _properties(obj: Any, theme: Theme = PLANT_LIGHT) -> dict[int, Any]:
-    (record,) = _write(_screen(obj), theme).objects
+def _properties(obj: Any) -> dict[int, Any]:
+    (record,) = _write(_screen(obj)).objects
     result = {item.id: item.value for item in record.properties}
     assert len(result) == len(record.properties), "A property is there twice."
     return result
 
 
-def _full(cls: type, role: str | None) -> Any:
+def _full(cls: type) -> Any:
     """Return an object of *cls* with every field set."""
-    obj = cls("Object", RECT, role=role, tail=b"\x02")
+    obj = cls("Object", RECT, tail=b"\x02")
     for path, value, _ in FIELDS[cls.__name__]:
         obj = _set(obj, path, value)
     return obj
@@ -219,6 +219,12 @@ def _full(cls: type, role: str | None) -> Any:
 
 def _label_of(row: dict[str, Any], node: dict[str, Any]) -> str:
     return node["path"] + (" effect" if node.get("role") == "effect" else "")
+
+
+def _value(obj: Any, path: str) -> Any:
+    for name in path.split("."):
+        obj = getattr(obj, name)
+    return obj
 
 
 def _leaves(obj: Any, prefix: str = "") -> Iterator[str]:
@@ -240,7 +246,7 @@ def test_every_field_has_a_case_in_the_field_mapping(name: str) -> None:
 def test_a_field_writes_the_property_of_its_label_and_no_other(
     name: str, path: str, value: Any, label: str
 ) -> None:
-    base = CLASSES[name]("Object", RECT, role=None, **BARE.get(name, {}))
+    base = CLASSES[name]("Object", RECT, **BARE.get(name, {}))
     before = _properties(base)
     changed = _set(base, path, value)
     after = _properties(changed)
@@ -296,10 +302,12 @@ def test_the_schema_agrees_with_the_table(name: str) -> None:
 
 @pytest.mark.parametrize("theme", THEMES)
 @pytest.mark.parametrize(("cls", "role"), ROLES)
-def test_a_screen_reads_back_as_it_was_written(cls: type, role: str | None, theme: Theme) -> None:
-    for obj in (cls("Object", RECT, role=role), _full(cls, role)):
+def test_a_styled_screen_reads_back_as_it_was_written(cls: type, role: str, theme: Theme) -> None:
+    plain = cls("Object", RECT)
+    shown = plain if cls is StaticText else replace(plain, label=Label(shown=True))
+    for obj in (plain, theme.style(plain, role), theme.style(shown, role), _full(cls)):
         screen = _screen(obj)
-        assert _read(_write(screen, theme), theme) == screen
+        assert _read(_write(screen)) == screen
 
 
 def test_a_screen_with_every_object_type_reads_back() -> None:
@@ -314,25 +322,60 @@ def test_a_screen_with_every_object_type_reads_back() -> None:
 
 
 @pytest.mark.parametrize("theme", THEMES)
-@pytest.mark.parametrize("cls", CLASSES.values())
-def test_an_override_that_equals_the_theme_stays_an_override(cls: type, theme: Theme) -> None:
-    obj = cls("Object", RECT)
-    written = _properties(obj, theme)
-    for prop in SCHEMA[cls.__name__]:
-        if prop.id in written and prop.path not in (
-            "name",
-            "description",
-            "keypad",
-            "total_digits",
-        ):
-            if prop.path.startswith("scaling."):
-                continue
-            value = written[prop.id]
-            if prop.path.endswith("font"):
-                value = next(font for font, number in FONTS.items() if number == value)
-            changed = _set(obj, prop.path, value)
-            screen = _screen(changed)
-            assert _read(_write(screen, theme), theme) == screen, prop.path
+@pytest.mark.parametrize(("cls", "role"), ROLES)
+def test_a_style_keeps_what_the_caller_set(cls: type, role: str, theme: Theme) -> None:
+    obj = _full(cls)
+    assert theme.style(obj, role) == obj
+
+
+@pytest.mark.parametrize(("cls", "role"), ROLES)
+def test_a_style_sets_only_colors_fonts_and_the_frame(cls: type, role: str) -> None:
+    plain = cls("Object", RECT)
+    styled = PLANT_LIGHT.style(plain, role)
+    changed = {
+        path for path, _, _ in FIELDS[cls.__name__] if _value(styled, path) != _value(plain, path)
+    }
+    assert "frame" in changed
+    assert all(path == "frame" or path.endswith(("color", "font")) for path in changed)
+    assert not any(path.startswith("label.") for path in changed)
+    assert PLANT_LIGHT.style(styled, role) == styled
+
+
+@pytest.mark.parametrize(
+    ("cls", "role", "roles"),
+    [
+        (PushButton, "fault", "neutral, start, stop, reset, run"),
+        (IndicatorLight, "start", "run, warning, fault"),
+        (NumericEntry, "run", "setpoint, reading"),
+        (StaticText, "neutral", "label, title, page"),
+    ],
+)
+def test_a_role_that_does_not_fit_lists_the_roles_that_do(cls: type, role: str, roles: str) -> None:
+    with pytest.raises(ValueError, match=f"{cls.__name__} 'X': role is '{role}'.*{roles}"):
+        PLANT_LIGHT.style(cls("X", RECT), role)
+
+
+def test_a_raw_object_has_no_role() -> None:
+    record = ObjectRecord("Line", (0, 0, 9, 9), (), b"")
+    with pytest.raises(TypeError, match="RawObject"):
+        PLANT_LIGHT.style(RawObject(record), "run")  # ty: ignore
+
+
+def test_a_button_has_the_colors_of_its_role_in_both_states() -> None:
+    for role in PushButton.ROLES:
+        button = PLANT_LIGHT.style(PushButton("PB", RECT), role)
+        colors = getattr(PLANT_LIGHT, role)
+        for state in (button.on, button.off):
+            assert (state.text_color, state.back_color) == (colors.text, colors.back)
+
+
+def test_the_on_state_of_a_button_has_the_pressed_color_of_the_theme() -> None:
+    theme = replace(PLANT_LIGHT, pressed=Colors(15, 4))
+    button = theme.style(PushButton("PB", RECT), "start")
+    assert (button.on.text_color, button.on.back_color) == (15, 4)
+    assert button.off.back_color == theme.start.back
+    lamp = theme.style(IndicatorLight("L", RECT), "run")
+    assert lamp.on.back_color == theme.run.back
 
 
 def test_a_property_without_a_field_stays_in_extra() -> None:
@@ -359,31 +402,54 @@ def test_a_value_that_no_field_can_hold_stays_as_it_is(item: Property) -> None:
     (obj,) = screen.objects
     assert isinstance(obj, IndicatorLight)
     assert obj.extra == (item,)
-    assert obj.role is None
     assert _write(screen).objects == (record,)
 
 
-def test_a_theme_leaves_a_value_of_extra_alone() -> None:
-    kept = Property(0x30DC, 999)
-    written = _properties(IndicatorLight("Lamp", RECT, extra=(kept,)))
-    assert written[0x30DC] == 999
+def test_a_style_leaves_a_value_of_extra_alone() -> None:
+    lamp = IndicatorLight("Lamp", RECT, extra=(Property(0x30DC, 999),))
+    styled = PLANT_LIGHT.style(lamp, "run")
+    assert styled.on.back_color is None
+    assert _properties(styled)[0x30DC] == 999
 
 
-def test_an_object_without_a_role_keeps_the_look_of_its_file() -> None:
+def test_an_object_that_was_read_holds_what_the_file_holds() -> None:
     record = ObjectRecord("PushButton", (0, 0, 9, 9), (Property(0x61F6, "Old"),), b"")
     screen = _read(ScreenRecord(HEAD, 1, "", "", SETTINGS, (record,)))
-    assert screen.objects == (PushButton("Old", Rect(0, 0, 9, 9), role=None, tail=b""),)
+    assert screen.objects == (PushButton("Old", Rect(0, 0, 9, 9), tail=b""),)
     assert _write(screen).objects == (record,)
 
 
-def test_another_theme_keeps_the_colors_of_the_file() -> None:
-    written = _write(_screen(PushButton("PB", RECT, role="start")), CLASSIC)
-    other = _read(written, PLANT_DARK)
-    (before,), (after,) = written.objects, _write(other, PLANT_DARK).objects
-    # Only the list of the object's own fields in the description changes.
-    assert [p for p in after.properties if p.id != 0x61F7] == [
-        p for p in before.properties if p.id != 0x61F7
-    ]
+@pytest.mark.parametrize("text", ["", "[pycmore role=run]", "Two\nlines"])
+def test_the_description_is_the_text_of_the_user(text: str) -> None:
+    screen = _screen(PLANT_LIGHT.style(PushButton("PB", RECT, description=text), "start"))
+    assert _read(_write(screen)) == screen
+    assert _properties(screen.objects[0])[0x61F7] == text
+
+
+def _template() -> ScreenRecord:
+    head = HEAD[:-1] + b"\x07"
+    return ScreenRecord(head, 99, "Template", "", bytes(range(11, 22)), ())
+
+
+def test_a_screen_without_head_and_settings_takes_them_from_the_template() -> None:
+    template = _template()
+    screen = Screen(3, "Pump 3", (PushButton("PB", RECT),))
+    record = _write(screen, template)
+    assert (record.head, record.settings) == (template.head, template.settings)
+    assert (record.number, record.title, record.note) == (3, "Pump 3", "")
+    assert _read(record) == replace(screen, head=template.head, settings=template.settings)
+
+
+def test_a_screen_keeps_its_own_bytes_over_the_template() -> None:
+    record = _write(_screen(), _template())
+    assert (record.head, record.settings) == (HEAD, SETTINGS)
+
+
+@pytest.mark.parametrize("missing", ["head", "settings"])
+def test_a_screen_that_needs_a_template_says_so(missing: str) -> None:
+    screen = replace(_screen(), **{missing: None})
+    with pytest.raises(ValueError, match=f"Screen 7: {missing} is None. Pass template"):
+        screen_to_record(screen)
 
 
 @pytest.mark.parametrize(
@@ -420,13 +486,9 @@ def test_a_text_for_each_language_reads_back() -> None:
 
 
 def test_the_classic_start_button_writes_the_values_that_c_more_converted() -> None:
-    button = PushButton(
-        "PB_Start", RECT, role="start", tag="tag1", on=Caption("Start"), off=Caption("Start")
-    )
+    button = PushButton("PB_Start", RECT, tag="tag1", on=Caption("Start"), off=Caption("Start"))
     number = FONTS[Font("Arial", 16, bold=True)]
-    written = _properties(button, CLASSIC)
-    written.pop(0x61F7)
-    assert written == {
+    assert _properties(CLASSIC.style(button, "start")) == {
         0x61F6: "PB_Start",
         0x21FB: 25,
         0x3065: 1,
@@ -442,13 +504,13 @@ def test_the_classic_start_button_writes_the_values_that_c_more_converted() -> N
 
 
 def test_a_lamp_that_is_off_is_gray_and_on_has_the_role() -> None:
-    written = _properties(IndicatorLight("Lamp", RECT, role="fault"))
+    written = _properties(PLANT_LIGHT.style(IndicatorLight("Lamp", RECT), "fault"))
     assert (written[0x30DB], written[0x30DC]) == (15, 17)
     assert (written[0x30DD], written[0x30DE]) == (4, 12)
 
 
 def test_a_new_numeric_entry_has_the_values_that_c_more_converted() -> None:
-    written = _properties(NumericEntry("NE", RECT, role=None))
+    written = _properties(NumericEntry("NE", RECT))
     assert written == {
         0x61F6: "NE",
         0x36C9: 11401,
@@ -467,15 +529,12 @@ def test_a_new_numeric_entry_has_the_values_that_c_more_converted() -> None:
         (lambda: PushButton("PB", RECT, label=Label(text="x" * 41)), ("PB", "label.text")),
         (lambda: PushButton("PB", RECT, off=Caption("a\tb")), ("PB", "off.text")),
         (lambda: PushButton("PB", RECT, off=Caption(("a",) * 9)), ("PB", "off.text")),
-        (lambda: PushButton("PB", RECT, role="run it"), ("PB", "role")),
         (lambda: PushButton("x" * 41, RECT), ("name",)),
         (lambda: PushButton("PB", Rect(32000, 0, 1000, 9)), ("PB", "rect")),
         (lambda: PushButton("PB", RECT, tag=""), ("PB", "tag")),
         (lambda: PushButton("PB", RECT, locked=1), ("PB", "locked")),  # ty: ignore
-        (lambda: PushButton("PB", RECT, description=""), ("PB", "description")),
-        (lambda: PushButton("PB", RECT, description="[pycmore role=run]"), ("PB", "description")),
+        (lambda: PushButton("PB", RECT, description="d" * 401), ("PB", "description")),
         (lambda: PushButton("PB", RECT, extra=(Property(0x21FB, 1),)), ("PB", "frame")),
-        (lambda: IndicatorLight("L", RECT, role="start"), ("IndicatorLight 'L'", "role")),
         (lambda: NumericEntry("N", RECT, range=Range(maximum=float("nan"))), ("range.maximum",)),
         (lambda: NumericEntry("N", RECT, fractional_digits=5), ("N", "fractional_digits")),
         (lambda: NumericEntry("N", RECT, prefix="123456789"), ("N", "prefix")),
@@ -509,7 +568,6 @@ def test_a_group_of_the_wrong_class_is_refused() -> None:
         ),
         (StaticText("T", RECT, content=Caption(font=Font("Other", 9))), "T': content.font"),
         (PushButton("PB", RECT, extra=(Property(0x3065, 1),)), "Set the field tag"),
-        (PushButton("PB", RECT, description="d" * 390), "PB': description"),
     ],
 )
 def test_the_writer_names_what_it_cannot_write(obj: Any, field: str) -> None:
@@ -524,9 +582,9 @@ def test_two_tags_cannot_have_the_same_number() -> None:
 
 def test_the_screen_fonts_are_the_ones_that_the_writer_needs() -> None:
     screen = _screen(
-        PushButton("PB", RECT, label=Label(shown=True)),
-        NumericEntry("N", RECT),
-        StaticText("T", RECT, role="title", content=Caption(font=FONT)),
+        PLANT_LIGHT.style(PushButton("PB", RECT, label=Label(shown=True)), "start"),
+        PLANT_LIGHT.style(NumericEntry("N", RECT), "setpoint"),
+        PLANT_LIGHT.style(StaticText("T", RECT, content=Caption(font=FONT)), "title"),
     )
     needed = screen_fonts(screen)
     assert needed == (
@@ -539,8 +597,9 @@ def test_the_screen_fonts_are_the_ones_that_the_writer_needs() -> None:
 
 
 def test_the_label_is_styled_only_while_it_is_shown() -> None:
-    hidden = _properties(IndicatorLight("L", RECT))
-    shown = _properties(IndicatorLight("L", RECT, label=Label(shown=True)))
+    hidden = _properties(PLANT_LIGHT.style(IndicatorLight("L", RECT), "run"))
+    lamp = IndicatorLight("L", RECT, label=Label(shown=True))
+    shown = _properties(PLANT_LIGHT.style(lamp, "run"))
     assert 0x30EE not in hidden and 0x3132 not in hidden
     assert (shown[0x30EE], shown[0x30EF]) == (2, 13)
 
@@ -586,7 +645,7 @@ def test_each_pair_of_a_theme_has_contrast_to_read(theme: Theme) -> None:
         for item in fields(theme)
         if isinstance(getattr(theme, item.name), Colors)
     }
-    assert len(pairs) == 13
+    assert len(pairs) == 13  # No theme has a pressed color.
     low = {name: contrast(p.text, p.back) for name, p in pairs.items()}
     assert {name: value for name, value in low.items() if value < 4.5} == {}
 
@@ -596,14 +655,24 @@ def _rgb(number: int) -> tuple[int, int, int]:
     return red, green, blue
 
 
-def test_the_default_theme_has_a_green_start_a_red_stop_and_a_soft_green_run() -> None:
-    red, green, blue = _rgb(PLANT_LIGHT.start.back)
+@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC])
+def test_start_is_green_and_stop_is_red(theme: Theme) -> None:
+    red, green, blue = _rgb(theme.start.back)
     assert green > red and green > blue
-    red, green, blue = _rgb(PLANT_LIGHT.stop.back)
+    red, green, blue = _rgb(theme.stop.back)
     assert red > green and red > blue
-    for theme in (PLANT_LIGHT, PLANT_DARK):
-        red, green, blue = _rgb(theme.run.back)
-        assert green > red and green > blue and red > 100 and blue > 100
+
+
+def test_start_and_stop_stand_out_on_the_dark_page() -> None:
+    # 3 is the contrast that WCAG 2 asks of a control against what is around it.
+    for colors in (PLANT_DARK.start, PLANT_DARK.stop):
+        assert contrast(colors.back, PLANT_DARK.page.back) >= 3
+
+
+@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK])
+def test_a_running_lamp_of_a_plant_theme_is_a_soft_green(theme: Theme) -> None:
+    red, green, blue = _rgb(theme.run.back)
+    assert green > red and green > blue and red > 100 and blue > 100
 
 
 def test_the_palette_has_128_colors() -> None:
