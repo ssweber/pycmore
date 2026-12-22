@@ -1506,6 +1506,26 @@ class _Win32Api:
         return prototype(address)
 
 
+def read_file_version(exe: Path, api: _Win32Api | None = None) -> tuple[int, int, int, int] | None:
+    """Return the file version of *exe*, or None if it has none. Create no desktop."""
+    api = api or _Win32Api()
+    size = api.version.GetFileVersionInfoSizeW(str(exe), None)
+    if not size:
+        return None
+    data = ctypes.create_string_buffer(size)
+    if not api.version.GetFileVersionInfoW(str(exe), 0, size, data):
+        return None
+    pointer = ctypes.c_void_p()
+    length = wintypes.UINT()
+    if not api.version.VerQueryValueW(data, "\\", ctypes.byref(pointer), ctypes.byref(length)):
+        return None
+    if not pointer.value or length.value < ctypes.sizeof(_FixedFileInfo):
+        return None
+    info = _FixedFileInfo.from_address(pointer.value)
+    ms, ls = info.dwFileVersionMS, info.dwFileVersionLS
+    return ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF
+
+
 class Win32Desktop(Desktop):
     """The real desktop: a hidden desktop of its own, with EA-PGM on it.
 
@@ -1687,22 +1707,7 @@ class Win32Desktop(Desktop):
         return self._class_name(hwnd)
 
     def file_version(self, exe: Path) -> tuple[int, int, int, int] | None:
-        api = self._api
-        size = api.version.GetFileVersionInfoSizeW(str(exe), None)
-        if not size:
-            return None
-        data = ctypes.create_string_buffer(size)
-        if not api.version.GetFileVersionInfoW(str(exe), 0, size, data):
-            return None
-        pointer = ctypes.c_void_p()
-        length = wintypes.UINT()
-        if not api.version.VerQueryValueW(data, "\\", ctypes.byref(pointer), ctypes.byref(length)):
-            return None
-        if not pointer.value or length.value < ctypes.sizeof(_FixedFileInfo):
-            return None
-        info = _FixedFileInfo.from_address(pointer.value)
-        ms, ls = info.dwFileVersionMS, info.dwFileVersionLS
-        return ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF
+        return read_file_version(exe, self._api)
 
     def crashes(self, pid: int, since: datetime) -> list[Crash]:
         return [
