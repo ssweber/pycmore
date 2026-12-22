@@ -1,37 +1,66 @@
-"""Live test of `pycmore.ea9._images` against EA-PGM 9.03 on a hidden desktop.
+"""Live test of `pycmore.ea9.build.picture` against EA-PGM 9.03 on a hidden desktop.
 
-The test makes a PNG and a BMP of its own and puts them into a project with two screens. One
-picture is on both screens. `convert_ea9` converts the project to a `.cmpv`, the runner opens that
-file, and `pycmore screenshot` saves its screens. Each pixel of a screenshot must have the color of
-the picture there, and the color of the page everywhere else.
+The test draws a BMP and two PNG files and puts them on screens with each form of `picture`: one
+file, a file for each state of a bit, and a file for each value of a number. `convert_ea9` converts
+the project to a `.cmpv`, the runner opens that file, and `pycmore screenshot` saves its screens.
 
-The test runs only with PYCMORE_LIVE=1, as tests/test_cli_live.py does.
+Then the test compares each picture with the preview of `to_svg`. A picture that C-more shows at its
+own size must have the same pixels. C-more smooths a picture that it makes larger or smaller. Each
+part of a color must then lie between the lowest and the highest one of the pixels around that place.
+Next to a clear pixel it can be 2 of 255 outside. Probably C-more rounds when it mixes the picture with
+what is behind it.
+
+C-more's editor shows a `DynamicBitmap` for a bit that is off, and a `MultiStateBitmap` for the
+value 0. So this test does not see the other states.
+
+The test of C-more runs only with PYCMORE_LIVE=1, as tests/test_cli_live.py does. The other tests of
+this file check the screens and the comparison, and need no C-more.
 """
 
 from __future__ import annotations
 
+import base64
+import struct
+import xml.etree.ElementTree as ElementTree
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from pycmore.ea9._container import Container, format_container, parse_container
-from pycmore.ea9._images import Color, Picture, add_pictures, color_number, read_picture
-from pycmore.ea9._palette import PALETTE
-from pycmore.ea9._records import ObjectRecord, Property, format_screen, parse_screen
+from pycmore.ea9._images import Color, Picture, decode_picture, read_picture
+from pycmore.ea9._object import ProjectContents, StyledObject
 from pycmore.ea9._rect import Rect
+from pycmore.ea9.build import (
+    PANEL_7IN,
+    PLANT_DARK,
+    PLANT_LIGHT,
+    box,
+    group,
+    panel,
+    picture,
+    row,
+    screen,
+)
 from pycmore.ea9.cmpv import convert_ea9
-from pycmore.ea9.objects import Caption, Screen, StaticText
+from pycmore.ea9.kinds import AnimationBitmap, DynamicBitmap, MultiStateBitmap, StaticBitmap
+from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
-from pycmore.ea9.themes import PLANT_LIGHT
+from pycmore.ea9.svg import to_svg
+from pycmore.tags import Tag, TagDataType
 from tests.test_cli_live import cli
 from tests.test_cmore_runner import cd, cr
 from tests.test_ea9_images import bmp, header, png
+from tests.test_ea9_project_live import project_rows, tag_row, uses_of
 
-pytestmark = pytest.mark.cmore
+BITMAPS = StaticBitmap | AnimationBitmap | DynamicBitmap | MultiStateBitmap
+TAGS = [
+    Tag("Run", TagDataType.DISCRETE),
+    Tag("Ready", TagDataType.DISCRETE),
+    Tag("Step", TagDataType.SIGNED_INT_16),
+]
+CONTENTS = ProjectContents({tag.tag_name: tag for tag in TAGS}, (1, 2, 3))
 
-PAGE = Rect(0, 0, 800, 480)
-IMAGES = 3  # The section with the pictures.
+# ---------------------------------------------------------------- the pictures
 
 
 def _tile(x: int, y: int) -> Color:
@@ -39,98 +68,290 @@ def _tile(x: int, y: int) -> Color:
     return x * 6, y * 8, 255 - x * 3
 
 
-def _ring(x: int, y: int) -> tuple[int, int, int, int]:
-    """Return a pixel of the 37 x 23 picture: a green ring, and nothing around and inside it."""
-    distance = ((x - 18) / 18) ** 2 + ((y - 11) / 11) ** 2
-    return (20, 90, 40, 255) if 0.35 < distance < 0.95 else (0, 0, 0, 0)
+def _valve(x: float, y: float) -> tuple[int, int, int, int]:
+    """Return a pixel of the valve. *x* and *y* are 0 to 1.
+
+    The valve is a ring, green on the left and blue on the right. It has a clear hole, nothing around
+    it and partly clear edges.
+    """
+    distance = (2 * x - 1) ** 2 + (2 * y - 1) ** 2
+    if not 0.12 < distance < 0.95:
+        return 0, 0, 0, 0
+    color = (20, 120, 40) if x < 0.5 else (30, 60, 200)
+    return *color, 100 if distance < 0.2 or distance > 0.82 else 255
 
 
-def write_pictures(folder: Path) -> tuple[Path, Path]:
-    """Write the opaque picture as a BMP and the one with clear pixels as a PNG."""
-    tile, ring = folder / "tile.bmp", folder / "ring.png"
+def _png(width: int, height: int) -> bytes:
+    """Return the valve as a PNG with *width* x *height* pixels."""
+    pixels = (
+        [_valve((x + 0.5) / width, (y + 0.5) / height) for x in range(width)] for y in range(height)
+    )
+    lines = (b"\0" + b"".join(bytes(pixel) for pixel in line) for line in pixels)
+    return png(width, height, 8, 6, b"".join(lines))
+
+
+def write_files(folder: Path) -> tuple[Path, Path, Path]:
+    """Write the opaque tile as a BMP, and the valve as a small and a large PNG."""
+    tile, valve, large = folder / "tile.bmp", folder / "valve.png", folder / "large.png"
     rows = [bytes(p for x in range(41) for p in reversed(_tile(x, y))) + b"\0" for y in range(30)]
     tile.write_bytes(bmp(header(41, 30, 24) + b"".join(reversed(rows)), 40))
-    lines = [b"\0" + bytes(p for x in range(37) for p in _ring(x, y)) for y in range(23)]
-    ring.write_bytes(png(37, 23, 8, 6, b"".join(lines)))
-    return tile, ring
+    valve.write_bytes(_png(64, 48))
+    large.write_bytes(_png(600, 400))
+    return tile, valve, large
 
 
-def static_bitmap(name: str, rect: Rect, picture: Picture, number: int) -> ObjectRecord:
-    """Return a StaticBitmap that shows the picture *number* in its own size at *rect*."""
-    properties = [
-        Property(0x61F6, name),
-        Property(0xE194, ((0, f"<{number}>"),)),  # BMPNAMEARRAY
-        Property(0xB118, ((0, 255),)),  # BMPBACKCOLORARRAY, 255 is no color.
-        Property(0x3458, picture.width),  # BITMAPSIZECX
-        Property(0x3459, picture.height),  # BITMAPSIZECY
-    ]
-    if picture.transparent is not None:
-        properties += [
-            Property(0x92D9, ((0, True),)),  # BMPTRANSPARENTARRAY
-            Property(0x473C, color_number(picture.transparent)),  # ONTRANSPARENTCOLOR
-        ]
-    edges = (rect.x, rect.y, rect.right, rect.bottom)
-    return ObjectRecord("StaticBitmap", edges, tuple(properties))
+# ---------------------------------------------------------------- the screens
 
 
-def test_cmore_shows_our_pictures_where_we_put_them(tmp_path: Path) -> None:
-    tile, ring = (read_picture(path) for path in write_pictures(tmp_path))
-    assert ring.transparent is not None
-    places = {
-        1: [("Tile", tile, Rect(60, 50, 41, 30)), ("Ring", ring, Rect(200, 90, 37, 23))],
-        2: [("Tile again", tile, Rect(133, 71, 41, 30))],
-    }
-    page = PLANT_LIGHT.style(StaticText("Page", PAGE, content=Caption(text=" ")), "page")
-    assert isinstance(page, StaticText)
+def build_pictures(folder: Path) -> tuple[Screen, ...]:
+    """Return the screens of the project."""
+    tile, valve, large = write_files(folder)
+    with panel(PANEL_7IN, PLANT_LIGHT) as light:
+        with screen(1, "One file"):
+            with row():
+                picture(tile)
+                picture(valve)
+                picture(valve, visible="Ready")
+                picture(valve, width=30)
+                picture(valve, width=160)
+                picture(large, width=150)
+            with row():
+                with group("In a group"), row():
+                    picture(valve)
+                    picture(valve, width=30)
+                    picture(valve, width=150, visible="Ready")
+                    picture(large, width=100)
+                picture(tile, width=100)
+                picture(tile, width=21)
+        with screen(2, "States"):
+            with row():
+                picture(tag="Run", on=valve, off=tile)
+                picture(tag="Run", on=tile, off=valve)
+                picture(tag="Run", on=tile, off=valve, width=150)
+                picture(tag="Run", on=tile, off=large, width=150)
+                with group("In a group"):
+                    picture(tag="Run", on=tile, off=valve, width=100)
+            with row():
+                picture(tag="Step", states={0: tile, 1: valve})
+                picture(tag="Step", states={0: valve, 1: tile}, width=150)
+                picture(tag="Step", states={3: tile, 0: large}, width=100)
+                # The editor has the value 0, which is not in this list.
+                picture(tag="Step", states={5: valve, 7: tile}, name="Nothing")
+                with group("In a group"):
+                    picture(tag="Step", states={0: valve, 1: tile}, width=30)
+    with panel(PANEL_7IN, PLANT_DARK) as dark, screen(3, "On a box", title_bar=False):
+        picture(valve, at=(20, 20, 64, 48))
+        picture(valve, at=(100, 20, 200, 90))
+        box(at=(20, 150, 500, 200), role="run")
+        picture(valve, at=(40, 170, 64, 48))
+        picture(valve, at=(120, 170, 200, 90))
+        picture(large, at=(340, 170, 90, 60))
+        picture(tag="Run", on=tile, off=valve, at=(40, 280, 32, 24))
+    return (*light.screens, *dark.screens)
+
+
+def pictures_of(page: Screen) -> list[BITMAPS]:
+    return [obj for obj in page.objects if isinstance(obj, BITMAPS)]
+
+
+def is_empty(obj: object) -> bool:
+    """Return True for an object that shows nothing in C-more's editor.
+
+    The preview shows its first picture.
+    """
+    return isinstance(obj, MultiStateBitmap) and 0 not in (obj.values or ())
+
+
+# ---------------------------------------------------------------- the comparison
+
+
+class Expected:
+    """The lowest and the highest value that each part of each pixel of a screen can have."""
+
+    def __init__(self, svg: str) -> None:
+        """Paint the areas and the pictures of the preview *svg*. This leaves the texts out."""
+        root = ElementTree.fromstring(svg)
+        self.width, self.height = int(root.attrib["width"]), int(root.attrib["height"])
+        self.low = bytearray(3 * self.width * self.height)
+        self.high = bytearray(self.low)
+        for element in root.iter():
+            kind = element.tag.rpartition("}")[2]
+            if kind == "rect" and element.attrib.get("fill", "none") != "none":
+                self.fill(_place(element), bytes.fromhex(element.attrib["fill"][1:]))
+            elif kind == "svg" and element is not root:
+                (image,) = element
+                self.show(_picture_in(image), _place(image), _place(element))
+
+    def fill(self, place: Rect, color: bytes) -> None:
+        """Paint *place* with *color*."""
+        start, end = max(0, place.x), min(self.width, place.right)
+        for y in range(max(0, place.y), min(self.height, place.bottom)):
+            at = 3 * (y * self.width + start)
+            for plane in (self.low, self.high):
+                plane[at : at + 3 * (end - start)] = color * (end - start)
+
+    def show(self, shown: Picture, place: Rect, room: Rect) -> None:
+        """Paint *shown* in the part of *room* that *place* names. C-more cuts off the rest."""
+        clear = None if shown.transparent is None else bytes(shown.transparent)
+        colors = [shown.pixels[at : at + 3] for at in range(0, len(shown.pixels), 3)]
+        smoothed = (place.width, place.height) != (shown.width, shown.height)
+        columns = [_near(x, place.width, shown.width) for x in range(place.width)]
+        for down in range(place.height):
+            rows = _near(down, place.height, shown.height)
+            for across, near in enumerate(columns):
+                x, y = place.x + across, place.y + down
+                if not (0 <= x < room.width and 0 <= y < room.height):
+                    continue
+                at = 3 * ((room.y + y) * self.width + room.x + x)
+                found = {colors[n * shown.width + m] for n in rows for m in near}
+                # In a run, 136 pixels next to a clear one were 1 outside, and one was 2 outside. No
+                # other pixel was.
+                slack = 2 if smoothed and clear in found else 0
+                if clear in found:
+                    found.remove(clear)
+                    found |= {bytes(self.low[at : at + 3]), bytes(self.high[at : at + 3])}
+                for part, values in enumerate(zip(*found, strict=True)):
+                    self.low[at + part] = max(0, min(values) - slack)
+                    self.high[at + part] = min(255, max(values) + slack)
+
+    def differences(self, found: Picture, place: Rect) -> list[tuple[int, int, bytes, bytes]]:
+        """Return each pixel of *found* in *place* that is wrong.
+
+        A pixel has its x, its y, its color and the lowest color that it can have.
+        """
+        result = []
+        for y in range(place.y, place.bottom):
+            for x in range(place.x, place.right):
+                at, there = 3 * (y * self.width + x), 3 * (y * found.width + x)
+                color = found.pixels[there : there + 3]
+                low, high = self.low[at : at + 3], self.high[at : at + 3]
+                if any(not a <= c <= b for a, c, b in zip(low, color, high, strict=True)):
+                    result.append((x, y, color, bytes(low)))
+        return result
+
+
+def _place(element: ElementTree.Element) -> Rect:
+    # A box with an edge starts at half a pixel.
+    names = ("x", "y", "width", "height")
+    x, y, width, height = (int(float(element.attrib[name])) for name in names)
+    return Rect(x, y, width, height)
+
+
+def _picture_in(image: ElementTree.Element) -> Picture:
+    """Return the picture of an `image` element of the preview."""
+    return decode_picture(base64.b64decode(image.attrib["href"].partition("base64,")[2]))
+
+
+def _near(n: int, drawn: int, own: int) -> range:
+    """Return the pixels of a side of *own* pixels that can color pixel *n* of the *drawn* ones."""
+    if drawn == own:
+        return range(n, n + 1)
+    first, end = n * own // drawn, -(-(n + 1) * own // drawn)
+    return range(max(0, first - 1), min(own, end + 1))
+
+
+def expected_of(page: Screen) -> Expected:
+    """Return what C-more must show of *page*, from its preview."""
+    seen = tuple(obj for obj in page.objects if not is_empty(obj))
+    return Expected(to_svg(replace(page, objects=seen), PANEL_7IN))
+
+
+def wrong_pictures(page: Screen, found: Picture) -> list[str]:
+    """Return a problem for each picture of *page* that *found*, its screenshot, shows wrong."""
+    expected, problems = expected_of(page), []
+    assert (found.width, found.height) == (expected.width, expected.height)
+    for obj in pictures_of(page):
+        if pixels := expected.differences(found, obj.rect):
+            problems.append(
+                f"Screen {page.number}, {type(obj).__name__} {obj.name}: {len(pixels)} of "
+                f"{obj.rect.width * obj.rect.height} pixels are wrong, such as {pixels[:3]}."
+            )
+    return problems
+
+
+# ---------------------------------------------------------------- the tests
+
+
+def test_the_screens_have_each_case_of_a_picture(tmp_path: Path) -> None:
+    pages = build_pictures(tmp_path)
+    cases = set()
+    for page in pages:
+        for obj in page.objects:
+            assert isinstance(obj, StyledObject)
+            assert [*obj.problems(CONTENTS), *obj.ignored_problems()] == []
+        for obj in pictures_of(page):
+            if is_empty(obj):
+                continue
+            svg = ElementTree.fromstring(to_svg(replace(page, objects=(obj,)), PANEL_7IN))
+            (image,) = [element for element in svg.iter() if element.tag.endswith("}image")]
+            shown, drawn = _picture_in(image), _place(image).width
+            assert obj.source is not None
+            # The first file of a DynamicBitmap is the one for on.
+            file = obj.source.files[1 if isinstance(obj, DynamicBitmap) else 0]
+            size = "own" if drawn == file.width else "larger" if drawn > file.width else "smaller"
+            if shown.width != file.width:
+                size = "reduced by pycmore"
+            cases.add((type(obj), size, shown.transparent is not None))
+    for cls in (StaticBitmap, DynamicBitmap, MultiStateBitmap):
+        assert cases >= {(cls, size, True) for size in ("larger", "smaller", "reduced by pycmore")}
+        assert (cls, "own", False) in cases
+    assert cases >= {(StaticBitmap, "larger", False), (StaticBitmap, "smaller", False)}
+    assert cases >= {(cls, "own", True) for cls in (StaticBitmap, DynamicBitmap, AnimationBitmap)}
+    assert (AnimationBitmap, "larger", True) in cases
+    assert [obj.name for page in pages for obj in page.objects if is_empty(obj)] == ["Nothing"]
+
+
+def test_the_comparison_finds_a_picture_that_is_missing_or_moved(tmp_path: Path) -> None:
+    page = build_pictures(tmp_path)[2]
+    expected = expected_of(page)
+
+    def painted(objects: list[StyledObject]) -> Picture:
+        """Return a picture of a screen with *objects* that has the lowest values."""
+        found = expected_of(replace(page, objects=tuple(objects)))
+        return Picture(found.width, found.height, bytes(found.low))
+
+    objects = [obj for obj in page.objects if isinstance(obj, StyledObject)]
+    whole = painted(objects)
+    for obj in pictures_of(page):
+        assert expected.differences(whole, obj.rect) == []
+        without = painted([other for other in objects if other is not obj])
+        assert len(expected.differences(without, obj.rect)) > 100
+        aside = replace(obj, rect=replace(obj.rect, x=obj.rect.x + 3))
+        moved = painted([aside if other is obj else other for other in objects])
+        assert len(expected.differences(moved, obj.rect)) > 10
+
+
+@pytest.mark.cmore
+def test_cmore_shows_our_pictures_as_the_preview_does(tmp_path: Path) -> None:
+    pages = build_pictures(tmp_path)
     source, converted = tmp_path / "pictures.eap9", tmp_path / "pictures.cmpv"
-    write_ea9(source, [Screen(number, f"Pictures {number}", (page,)) for number in places], [])
-    base = parse_container(source.read_bytes())
-    images = base.sections[IMAGES]
-    assert images is not None
-    images, numbers = add_pictures(images, [tile, ring, tile])
-    assert sorted(numbers.values()) == [2, 3]
-    screens = []
-    for data, objects in zip(base.screens, places.values(), strict=True):
-        record = parse_screen(data)
-        added = [static_bitmap(name, rect, p, numbers[p]) for name, p, rect in objects]
-        screens.append(format_screen(replace(record, objects=(*record.objects, *added))))
-    sections = (*base.sections[:IMAGES], images, *base.sections[IMAGES + 1 :])
-    source.write_bytes(format_container(Container(sections, tuple(screens))))
-
+    write_ea9(source, pages, TAGS)
     out = tmp_path / "reopened"
     out.mkdir()
     owner = "live test of the pictures of an .eap9"
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
-        assert convert_ea9(source, converted).screens == tuple(places)
+        assert convert_ea9(source, converted).screens == tuple(page.number for page in pages)
         with cd.cmore_session(owner, held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())
             s.start()
             s.open(converted)
+            rows, _ = project_rows(desktop, pid, out / "tables.json")
+            assert desktop.temp_folder is not None
+            files = {p.name: p.read_bytes() for p in desktop.temp_folder.rglob("Scr*.kescr")}
             code, shots = cli(desktop, "screenshot", "--all", str(out / "shots"), "--pid", str(pid))
             s.close()
 
     assert code == 0, shots
-    assert page.content.back_color is not None
-    back = bytes.fromhex(PALETTE[page.content.back_color])
-    for shot, objects in zip(shots["screens"], places.values(), strict=True):
-        found = read_picture(shot["path"])
-        expected = [bytearray(back * found.width) for _ in range(found.height)]
-        for _, picture, rect in objects:
-            assert (rect.right, rect.bottom) <= (found.width, found.height)
-            for y in range(picture.height):
-                for x in range(picture.width):
-                    at = 3 * (y * picture.width + x)
-                    color = picture.pixels[at : at + 3]
-                    if picture.transparent is None or color != bytes(picture.transparent):
-                        start = 3 * (rect.x + x)
-                        expected[rect.y + y][start : start + 3] = color
-        size = 3 * found.width
-        rows = [found.pixels[n * size : (n + 1) * size] for n in range(found.height)]
-        wrong = [
-            (x, y, tuple(rows[y][3 * x : 3 * x + 3]), tuple(expected[y][3 * x : 3 * x + 3]))
-            for y in range(found.height)
-            if rows[y] != expected[y]
-            for x in range(found.width)
-            if rows[y][3 * x : 3 * x + 3] != expected[y][3 * x : 3 * x + 3]
-        ]
-        assert not wrong, f"Screen {shot['screen']}: {len(wrong)} pixels, such as {wrong[:5]}."
+    # C-more counts the uses of a tag, also that of `visible=`. The count does not show that the condition
+    # is on. C-more also counted the tag of a text whose condition it had turned off.
+    assert rows == [tag_row(tag, uses_of(list(pages), tag.tag_name)) for tag in TAGS]
+    assert [shot["screen"]["number"] for shot in shots["screens"]] == [p.number for p in pages]
+    problems = []
+    for page, shot in zip(pages, shots["screens"], strict=True):
+        problems += wrong_pictures(page, read_picture(shot["path"]))
+        for obj in pictures_of(page):
+            rect = obj.rect
+            stored = struct.pack("<4h", rect.x, rect.y, rect.right, rect.bottom)
+            if stored not in files[f"Scr{page.number}.kescr"]:
+                problems.append(f"Screen {page.number}: C-more moved {obj.name}.")
+    assert not problems, "\n".join(problems)

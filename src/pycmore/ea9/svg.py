@@ -29,7 +29,7 @@ from ._layout import PanelSize
 from ._micro import background
 from ._object import TEXT_GROUPS, StyledObject, get_field
 from ._records import ObjectRecord
-from ._schema import VISIBILITY, Condition
+from ._schema import VISIBILITY, Condition, LanguageText
 from ._values import shown
 from .kinds import CLASSES
 from .objects import RawObject, Screen
@@ -181,9 +181,8 @@ def _languages_differ(obj: StyledObject, face: Face | None) -> bool:
     """
     unused = _unused_groups(obj, face)
     placeholders = _placeholders(type(obj))
-    for path, _, value in obj.items():
-        # An array has a text for each part of the object, with a path such as `states[0]`.
-        if not path.endswith((".text", "]")) or not _used(path, unused):
+    for path, rule, value in obj.items():
+        if not isinstance(rule, LanguageText) or not _used(path, unused):
             continue
         if isinstance(value, tuple) and not set(value[1:]) <= placeholders | {value[0]}:
             return True
@@ -191,10 +190,11 @@ def _languages_differ(obj: StyledObject, face: Face | None) -> bool:
 
 
 def _nothing_to_show(obj: StyledObject, face: Face | None) -> bool:
-    """Return True if *obj* has no text, no label, no background and no border."""
+    """Return True if *obj* has no text, no picture, no label, no background and no border."""
     return (
         face is not None
         and face.back is None
+        and face.picture is None
         and not any(line.strip() for line in face.lines.lines)
         and obj.shown_frame() == FRAME_NONE
         and obj.shown_label() is None
@@ -291,6 +291,10 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     - An object outside the panel is a small outline at the nearest edge, with its type and name.
     - A text that is too wide or too tall for its box is not cut. A red dashed rectangle marks
       it. The preview does not wrap a long text, and the editor probably wraps a static text.
+
+    A picture is inside the SVG as a PNG. A `MultiStateBitmap` shows the picture of its lowest value,
+    also if *state* is ``on``. C-more's editor shows the picture of the value 0, or nothing if there
+    is none.
 
     These have no mark:
 

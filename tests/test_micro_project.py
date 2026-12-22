@@ -71,6 +71,7 @@ from pycmore.live._jet import JetDatabase, JetError
 from pycmore.tags import Tag, TagDataType
 
 from . import micro_candidates as candidates
+from .test_ea9_feel import PICTURES as FILES
 
 T = TagDataType
 RECT = Rect(10, 20, 100, 60)
@@ -410,7 +411,8 @@ def _add_screen_list(**common: Any) -> None:
     screen_list(to=[1], **common)
 
 
-# A call of each function whose type has no row in `_micro.TYPES`.
+# A call of each function for each of its types that has no row in `_micro.TYPES`. A key starts with
+# the name of the function.
 WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "switch": _add_switch,
     "lamp_button": _add_lamp_button,
@@ -427,22 +429,31 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "text_entry": partial(build.text_entry, "S", tag="A"),
     "clock": partial(build.clock, "S"),
     "language_button": partial(build.language_button, "S", language=2),
+    "picture of a file": partial(build.picture, FILES[0]),
+    "picture with a condition": partial(build.picture, FILES[0], visible="BIT"),
+    "picture for a bit": partial(build.picture, tag="BIT", on=FILES[0], off=FILES[1]),
+    "picture for a number": partial(build.picture, tag="W", states={0: FILES[0]}),
 }
 
 
-def test_each_function_without_a_row_is_tested() -> None:
+def _on_another_panel(add: Callable[[], None]) -> Any:
+    """Return the object that *add* adds to a panel that is not a C-more Micro."""
+    with panel(PANEL_4IN) as hmi, screen(1, "Main", title_bar=False):
+        add()
+    return hmi.screens[0].objects[-1]
+
+
+def test_each_function_and_type_without_a_row_is_tested() -> None:
     missing = {name for name, kind in KINDS.items() if kind.cls.__name__ not in _micro.TYPES}
-    assert missing == WITHOUT_A_ROW.keys()
-    # No type is without a function, so the tests of the functions are for every type.
-    assert {kind.cls.__name__ for kind in KINDS.values()} == CLASSES.keys()
+    assert missing == {name.partition(" ")[0] for name in WITHOUT_A_ROW}
+    types = {type(_on_another_panel(add)).__name__ for add in WITHOUT_A_ROW.values()}
+    assert types == CLASSES.keys() - _micro.TYPES.keys()
 
 
 @pytest.mark.parametrize("name", WITHOUT_A_ROW)
 def test_a_type_without_a_row_is_named(name: str) -> None:
     add = WITHOUT_A_ROW[name]
-    with panel(PANEL_4IN) as hmi, screen(1, "Main", title_bar=False):
-        add()
-    obj: Any = replace(hmi.screens[0].objects[-1], rect=RECT)
+    obj = replace(_on_another_panel(add), rect=RECT)
     tags = [
         *(BIT, Tag("B", T.DISCRETE), Tag("W", T.UNSIGNED_INT_16)),
         Tag("A", T.ASCII_STRING, data_count=4),
@@ -459,7 +470,7 @@ def test_a_type_without_a_row_is_named(name: str) -> None:
     for number, (each,) in enumerate(errors):
         assert "pycmore cannot write a" in each, number
         assert f" {type(obj).__name__} for C-more Micro. Remove it." in each
-    assert f": {name} " in errors[0][0]
+    assert f": {name.partition(' ')[0]} " in errors[0][0]
 
 
 def _big_switch() -> None:

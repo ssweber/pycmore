@@ -7,9 +7,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from ._fonts import Font
+from ._images import Picture
 from ._object import StyledObject, get_field
 from ._records import ObjectRecord, Property, ScreenRecord
-from ._schema import UNKNOWN, FontRef, Maps, Names, Ref
+from ._schema import UNKNOWN, FontRef, Maps, Names, PictureRef, Ref
 from ._values import shown
 from .kinds import CLASSES
 from .objects import RawObject, Screen, ScreenObject, is_readable, record_rect
@@ -20,14 +21,22 @@ def screen_fonts(screen: Screen) -> tuple[Font, ...]:
 
     The fonts of a `RawObject` are numbers already, so they are not in the result.
     """
-    result: dict[Font, None] = {}
-    for obj in screen.objects:
-        if isinstance(obj, RawObject):
-            continue
-        for _, rule, value in obj.items():
-            if isinstance(rule, FontRef):
-                result[value] = None
-    return tuple(result)
+    return _values_of(screen, FontRef)
+
+
+def screen_pictures(screen: Screen) -> tuple[Picture, ...]:
+    """Return the pictures that `screen_to_record` needs a number for, each one time.
+
+    The pictures of a `RawObject` are numbers already, so they are not in the result.
+    """
+    return _values_of(screen, PictureRef)
+
+
+def _values_of(screen: Screen, kind: type[Ref]) -> tuple[Any, ...]:
+    """Return the values of the fields with a rule of the class *kind*, each one time."""
+    objects = (obj for obj in screen.objects if not isinstance(obj, RawObject))
+    found = (item for obj in objects for item in obj.items())
+    return tuple(dict.fromkeys(value for _, rule, value in found if isinstance(rule, kind)))
 
 
 def _names(numbers: Mapping[Any, int], what: str) -> dict[int, Any]:
@@ -43,6 +52,12 @@ def _names(numbers: Mapping[Any, int], what: str) -> dict[int, Any]:
             )
         result[number] = name
     return result
+
+
+def _all_names(maps: Maps) -> Names:
+    """Return the reverse of *maps*."""
+    kinds = {"tags": "tag", "fonts": "font", "pictures": "picture"}
+    return {table: _names(getattr(maps, table), what) for table, what in kinds.items()}
 
 
 def _object_record(obj: StyledObject, maps: Maps, names: Names) -> ObjectRecord:
@@ -112,17 +127,19 @@ def screen_to_record(
     *,
     tags: Mapping[str, int] | None = None,
     fonts: Mapping[Font, int] | None = None,
+    pictures: Mapping[Picture, int] | None = None,
     template: ScreenRecord | None = None,
 ) -> ScreenRecord:
     """Return the record of *screen*.
 
     *tags* maps the name of each tag to its number. *fonts* maps each font to its number in the
-    font list, as `add_fonts` returns it. A `head` or `settings` of the screen that is None is
-    taken from *template*, such as a screen of the base project.
+    font list, as `add_fonts` returns it. *pictures* maps each picture to its number, as
+    `add_pictures` returns it. A `head` or `settings` of the screen that is None is taken from
+    *template*, such as a screen of the base project.
 
     Raises:
-        ValueError: A tag or a font is not in the maps, a value does not fit, or the screen
-            needs a template. The message names the object or the screen, and the field.
+        ValueError: A tag, font or picture is not in the maps, a value does not fit, or the
+            screen needs a template. The message names the object or the screen, and the field.
     """
     head, settings = screen.head, screen.settings
     if template is not None:
@@ -134,8 +151,8 @@ def screen_to_record(
             f"Screen {screen.number}: {missing} is None. Pass template, such as a screen of "
             "the base project."
         )
-    maps = Maps(tags or {}, fonts or {})
-    names = {"tags": _names(maps.tags, "tag"), "fonts": _names(maps.fonts, "font")}
+    maps = Maps(tags or {}, fonts or {}, pictures or {})
+    names = _all_names(maps)
     objects = tuple(
         obj.record if isinstance(obj, RawObject) else _object_record(obj, maps, names)
         for obj in screen.objects
@@ -148,12 +165,14 @@ def screen_from_record(
     *,
     tags: Mapping[str, int] | None = None,
     fonts: Mapping[Font, int] | None = None,
+    pictures: Mapping[Picture, int] | None = None,
 ) -> Screen:
     """Return the screen of *record*.
 
-    A tag or font number that the maps do not have stays in the `extra` of its object.
+    The number of a tag, font or picture that the maps do not have stays in the `extra` of its
+    object.
     """
-    names = {"tags": _names(tags or {}, "tag"), "fonts": _names(fonts or {}, "font")}
+    names = _all_names(Maps(tags or {}, fonts or {}, pictures or {}))
     return Screen(
         record.number,
         record.title,

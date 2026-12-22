@@ -102,7 +102,7 @@ _LINE_WIDTH = 2
 
 
 @dataclass(frozen=True)
-class _Angle(Int):
+class Angle(Int):
     """An angle in degrees. The file holds a negative one as its 16-bit two's complement."""
 
     def encode(self, value: Any) -> int:
@@ -121,7 +121,7 @@ _LINE = rows(
     ("line_color", 0x30D6, COLOR),
     ("line_style", 0x26B6, choice(LineStyle)),
 )
-_ANGLE = rows(("angle", 0x36B9, _Angle(-360, 360)))
+_ANGLE = rows(("angle", 0x36B9, Angle(-360, 360)))
 _FILL = rows(
     ("fill", 0x36BA, _OnOffNumber()),
     ("tag", 0x3076, TagRef(DISCRETE)),

@@ -18,12 +18,14 @@ transparent color. An object has one, as a 32-bit number that `color_number` ret
 
 from __future__ import annotations
 
+import base64
 import struct
 import zlib
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from itertools import chain
+from functools import lru_cache
+from itertools import accumulate, chain, pairwise
 from pathlib import Path
 from typing import NamedTuple
 
@@ -269,19 +271,62 @@ def color_number(color: Color) -> int:
     return color[0] | color[1] << 8 | color[2] << 16
 
 
-def drawn_size(
-    picture: Picture, width: int, height: int, *, stretch: bool, keep_ratio: bool
-) -> tuple[int, int]:
-    """Return the size that *picture* is drawn with in an object of *width* x *height* pixels.
+@lru_cache(maxsize=32)
+def data_address(picture: Picture) -> str:
+    """Return *picture* as a PNG in a data address, for the preview.
 
-    The editor stores it in BITMAPSIZECX (0x3458) and BITMAPSIZECY (0x3459). *stretch* is
-    "Stretch to Fit" (0x92D5) and *keep_ratio* is "Lock Aspect Ratio" (0x92D4). Without *stretch*,
-    the picture has its own size, and *keep_ratio* has no effect.
+    The pixels with the color `Picture.transparent` are clear.
+    """
+    width, height, pixels = picture.width, picture.height, picture.pixels
+    colors = [pixels[at : at + 3] for at in range(0, len(pixels), 3)]
+    clear = None if picture.transparent is None else bytes(picture.transparent)
+    rows = (colors[at : at + width] for at in range(0, len(colors), width))
+    lines = (
+        b"\0" + b"".join(color + (b"\0" if color == clear else b"\xff") for color in row)
+        for row in rows
+    )
+    chunks = (
+        (b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)),
+        (b"IDAT", zlib.compress(b"".join(lines))),
+        (b"IEND", b""),
+    )
+    data = _PNG + b"".join(
+        struct.pack(">I", len(content))
+        + kind
+        + content
+        + struct.pack(">I", zlib.crc32(kind + content))
+        for kind, content in chunks
+    )
+    return f"data:image/png;base64,{base64.b64encode(data).decode('ascii')}"
+
+
+def drawn_size(
+    picture: Picture | PictureFile,
+    width: int,
+    height: int,
+    *,
+    stretch: bool,
+    keep_ratio: bool,
+    cut: bool = False,
+) -> tuple[int, int]:
+    """Return the size of *picture* in an object of *width* x *height* pixels.
+
+    *stretch* is "Stretch to Fit" (0x92D5) and *keep_ratio* is "Lock Aspect Ratio" (0x92D4). Without
+    *stretch*, the picture has its own size, and *keep_ratio* has no effect.
+
+    With *keep_ratio*, a side can have a part of a pixel. The EA9 editor rounds it and stores the size
+    in BITMAPSIZECX (0x3458) and BITMAPSIZECY (0x3459). C-more 9.03 ignores those and cuts the part
+    off. Pass *cut* for the size that C-more draws.
     """
     if not stretch:
         return picture.width, picture.height
     if not keep_ratio:
         return width, height
+    if cut:
+        across, down = picture.width, picture.height
+        if width * down <= height * across:
+            return width, max(1, width * down // across)
+        return max(1, height * across // down), height
     scale = min(width / picture.width, height / picture.height)
     return max(1, round(picture.width * scale)), max(1, round(picture.height * scale))
 
@@ -630,6 +675,149 @@ def _unused_color(pixels: bytes) -> Color:
     return 255 - (first >> 8 & 0xFF), first >> 16, 255 - (first & 0xFF)
 
 
+@dataclass(frozen=True)
+class PictureFile:
+    """The pixels of a PNG or BMP file, and how opaque each one is.
+
+    `pixels` has red, green and blue for each pixel, row by row from the top. `alpha` has 0 for a
+    clear pixel and 255 for an opaque one. It is None if every pixel is opaque.
+    """
+
+    width: int
+    height: int
+    pixels: bytes
+    alpha: bytes | None = None
+
+    def __repr__(self) -> str:
+        return f"PictureFile({self.width} x {self.height})"
+
+    def on(self, background: Color, size: tuple[int, int] | None = None) -> Picture:
+        """Return the picture as an object can show it on an area with the color *background*.
+
+        A partly clear pixel is mixed with *background*. If there are clear pixels, they get a color
+        that no other pixel has, and `Picture.transparent` is that color. With *size*, a width and a
+        height, the result has that size, and each of its pixels is the mean of the area that it
+        covers.
+        """
+        width, height, pixels, alpha = self.width, self.height, self.pixels, self.alpha
+        if size is not None and size != (width, height):
+            pixels, alpha = _resized(self, *size)
+            width, height = size
+        if alpha is None:
+            return Picture(width, height, pixels)
+        mixed = _mixed(pixels, alpha, background)
+        if 0 not in alpha:
+            return Picture(width, height, mixed)
+        clear = _unused_color(mixed)
+        planes = (
+            bytes(color if a else value for color, a in zip(mixed[part::3], alpha, strict=True))
+            for part, value in enumerate(clear)
+        )
+        return Picture(width, height, _joined(*planes), clear)
+
+
+def _joined(red: bytes, green: bytes, blue: bytes) -> bytes:
+    """Return the pixels whose parts are *red*, *green* and *blue*."""
+    pixels = bytearray(3 * len(red))
+    pixels[0::3], pixels[1::3], pixels[2::3] = red, green, blue
+    return bytes(pixels)
+
+
+def _mixed(pixels: bytes, alpha: bytes, background: Color) -> bytes:
+    """Return *pixels* mixed with *background* as *alpha* says."""
+    return _joined(
+        *(
+            bytes(
+                (color * a + behind * (255 - a) + 127) // 255
+                for color, a in zip(pixels[part::3], alpha, strict=True)
+            )
+            for part, behind in enumerate(background)
+        )
+    )
+
+
+def _resized(file: PictureFile, width: int, height: int) -> tuple[bytes, bytes | None]:
+    """Return the pixels and the alpha of *file* at the size *width* x *height*.
+
+    A clear pixel has no part in the color of the result.
+    """
+    planes: list[Sequence[int]] = [file.pixels[part::3] for part in range(3)]
+    if file.alpha is not None:
+        alpha = file.alpha
+        planes = [[c * a for c, a in zip(plane, alpha, strict=True)] for plane in planes]
+        planes.append(alpha)
+    # Each sum is that of whole numbers: the part of a pixel that is in an area counts in units of
+    # 1 / width across and 1 / height down.
+    red, green, blue, *rest = (_sums(plane, file.width, width, height) for plane in planes)
+    area = file.width * file.height
+    if not rest:
+        return _joined(*(_means(sums, area) for sums in (red, green, blue))), None
+    (opaque,) = rest
+    colors = (
+        bytes(
+            (c + total // 2) // total if total else 0
+            for c, total in zip(plane, opaque, strict=True)
+        )
+        for plane in (red, green, blue)
+    )
+    return _joined(*colors), _means(opaque, area)
+
+
+def _means(sums: Sequence[int], area: int) -> bytes:
+    return bytes((total + area // 2) // area for total in sums)
+
+
+def _sums(plane: Sequence[int], across: int, width: int, height: int) -> list[int]:
+    """Return the weighted sum of *plane* for each pixel of a picture of *width* x *height*.
+
+    *plane* has a number for each pixel of a picture that is *across* pixels wide.
+    """
+    down = len(plane) // across
+    result: list[int] = []
+    for y in range(height):
+        start, end = y * down, (y + 1) * down
+        row = [0] * across
+        for n in range(start // height, -(-end // height)):
+            weight = min(end, (n + 1) * height) - max(start, n * height)
+            source = plane[n * across : (n + 1) * across]
+            row = [total + weight * value for total, value in zip(row, source, strict=True)]
+        before = [0, *accumulate(row)]
+        row.append(0)
+        # The sum of everything to the left of each edge between two pixels of the result.
+        edges = [divmod(x * across, width) for x in range(width + 1)]
+        left = [width * before[n] + part * row[n] for n, part in edges]
+        result += [b - a for a, b in pairwise(left)]
+    return result
+
+
+def decode_file(data: bytes) -> PictureFile:
+    """Return the pixels in *data*, the bytes of a PNG or BMP file.
+
+    `decode_picture` lists the files that this function accepts.
+
+    Raises:
+        TypeError: *data* is not bytes.
+        ValueError: The file is not one of those, or it is damaged.
+    """
+    if not isinstance(data, bytes):
+        raise TypeError(f"Pass the file as bytes, not as {type(data).__name__}.")
+    return _decoded(data)
+
+
+# A logo can be on every screen, and a large PNG takes seconds.
+@lru_cache(maxsize=8)
+def _decoded(data: bytes) -> PictureFile:
+    if data.startswith(_PNG):
+        width, height, pixels, alpha = _decode_png(data)
+    elif data.startswith(_BMP):
+        width, height, pixels, alpha = _decode_bmp(data)
+    else:
+        raise ValueError("The file is not a PNG and not a BMP. Save the picture as a PNG.")
+    if alpha is not None and min(alpha) == 255:
+        alpha = None
+    return PictureFile(width, height, pixels, alpha)
+
+
 def decode_picture(data: bytes, *, background: Color | None = None) -> Picture:
     """Return the picture in *data*, the bytes of a PNG or BMP file.
 
@@ -655,38 +843,19 @@ def decode_picture(data: bytes, *, background: Color | None = None) -> Picture:
         ValueError: The file is not one of those above, or it is damaged, or a pixel is partly
             transparent and *background* is None.
     """
-    if not isinstance(data, bytes):
-        raise TypeError(f"Pass the file as bytes, not as {type(data).__name__}.")
     if background is not None:
         _check_color("background", background)
-    if data.startswith(_PNG):
-        width, height, pixels, alpha = _decode_png(data)
-    elif data.startswith(_BMP):
-        width, height, pixels, alpha = _decode_bmp(data)
-    else:
-        raise ValueError("The file is not a PNG and not a BMP. Save the picture as a PNG.")
-    levels = {255} if alpha is None else set(alpha)
-    if alpha is None or levels == {255}:
-        return Picture(width, height, pixels)
-    result = bytearray(pixels)
+    file = decode_file(data)
+    if file.alpha is None:
+        return Picture(file.width, file.height, file.pixels)
     if background is not None:
-        for part, behind in enumerate(background):
-            result[part::3] = bytes(
-                (color * a + behind * (255 - a) + 127) // 255
-                for color, a in zip(pixels[part::3], alpha, strict=True)
-            )
-        return Picture(width, height, bytes(result))
-    if not levels <= {0, 255}:
+        return Picture(file.width, file.height, _mixed(file.pixels, file.alpha, background))
+    if not set(file.alpha) <= {0, 255}:
         raise ValueError(
             "Some pixels of the picture are partly transparent, and C-more cannot draw them. "
             "Pass background=(red, green, blue), the color behind the picture."
         )
-    clear = _unused_color(pixels)
-    for part, value in enumerate(clear):
-        result[part::3] = bytes(
-            color if a else value for color, a in zip(pixels[part::3], alpha, strict=True)
-        )
-    return Picture(width, height, bytes(result), clear)
+    return file.on((0, 0, 0))  # No pixel is mixed with this color.
 
 
 def read_picture(path: str | Path, *, background: Color | None = None) -> Picture:

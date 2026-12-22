@@ -19,6 +19,7 @@ from typing import Any, ClassVar
 
 from ..tags import TagDataType
 from ._fonts import Font
+from ._images import Picture
 from ._records import _cut, _encode_text
 from ._values import character_problem, shown
 
@@ -186,10 +187,11 @@ UNKNOWN: Any = object()
 
 @dataclass(frozen=True)
 class Maps:
-    """The numbers that the file uses for the names of tags and for fonts."""
+    """The numbers that the file uses for the names of tags, for fonts and for pictures."""
 
     tags: Mapping[str, int] = field(default_factory=dict)
     fonts: Mapping[Font, int] = field(default_factory=dict)
+    pictures: Mapping[Picture, int] = field(default_factory=dict)
 
     def of(self, rule: Ref) -> Mapping[Any, int]:
         """Return the numbers for a field with *rule*."""
@@ -208,7 +210,7 @@ class Rule:
     values the field accepts, for a message about a property that `decode` cannot read.
 
     `store` and `load` do the same as `encode` and `decode`, with the numbers that the project uses
-    for the names of tags and for fonts.
+    for the names of tags, for fonts and for pictures.
     """
 
     unset: ClassVar[bool | None] = None
@@ -502,6 +504,31 @@ class FontRef(Ref):
 
 
 @dataclass(frozen=True)
+class PictureRef(Ref):
+    """A picture. The property holds its number in the section with the pictures, such as `<4>`."""
+
+    table: ClassVar[str] = "pictures"
+
+    def check(self, value: object) -> str | None:
+        if not isinstance(value, Picture):
+            return "Pass a Picture."
+        if value.transparent is not None:
+            return (
+                "The file holds the transparent color in the object. Set transparent_color there."
+            )
+        return None
+
+    def store(self, value: Any, maps: Maps) -> Any:
+        return f"<{super().store(value, maps)}>"
+
+    def load(self, stored: Any, names: Names) -> Any:
+        if not (isinstance(stored, str) and stored[:1] == "<" and stored[-1:] == ">"):
+            return UNKNOWN
+        found = {f"<{number}>": picture for number, picture in names[self.table].items()}
+        return found.get(stored, UNKNOWN)
+
+
+@dataclass(frozen=True)
 class Each(Rule):
     """A tuple with a value for each part of an object, such as each button or state.
 
@@ -572,6 +599,34 @@ class Each(Rule):
                 return UNKNOWN
         value = tuple(result)
         return UNKNOWN if self.check(value) else value
+
+
+@dataclass(frozen=True)
+class One(Each):
+    """A single value that the file holds as an array with one entry."""
+
+    most: int = 1
+
+    @property
+    def accepts(self) -> str:
+        return self.rule.accepts
+
+    def check(self, value: object) -> str | None:
+        return self.rule.check(value)
+
+    def items(self, path: str, value: Any) -> Iterator[tuple[str, Rule, Any]]:
+        yield from self.rule.items(path, value)
+
+    def encode(self, value: Any) -> Any:
+        return super().encode((value,))
+
+    def store(self, value: Any, maps: Maps) -> Any:
+        return super().store((value,), maps)
+
+    def _read(self, stored: Any, read: Callable[[Any], Any]) -> Any:
+        if not isinstance(stored, tuple) or [index for index, _ in stored] != [0]:
+            return UNKNOWN
+        return read(stored[0][1])
 
 
 FLAG = Flag()

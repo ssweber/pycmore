@@ -259,14 +259,28 @@ as `<4>`. These settings go with it. "Samples" means that the samples of the EA9
 | BMPALIGNMENTARRAY (0xA2D6) | Where a smaller picture stands. 0 is top left. Without the setting it is in the middle | C-more |
 | BMPTRANSPARENTARRAY (0x92D9) | On: one color is not drawn | C-more |
 | ONTRANSPARENTCOLOR (0x473C) | That color. Without the setting it is white | C-more |
-| BITMAPSIZECX, BITMAPSIZECY (0x3458, 0x3459) | The size that the picture is drawn with, from `drawn_size`. C-more ignores a wrong value | Samples, C-more |
+| BITMAPSIZECX, BITMAPSIZECY (0x3458, 0x3459) | The size of the picture in the object, from `drawn_size`. C-more ignores a wrong value | Samples, C-more |
 
 - C-more drops the picture with the number 1 and reports no problem. The number 40000 works.
 - C-more ignores the alpha of a 32-bit picture and draws each pixel opaque.
+- C-more reduces a picture well. From 160 x 120 and 512 x 384 pixels to 100 x 75 and 40 x 30, each
+  part of a color differed by at most 1 of 255 from the mean of the area. It cuts the size to whole
+  pixels: a 160 x 120 picture in 101 x 90 pixels became 101 x 75. The preview cuts the size too. C-more
+  also reduced a picture of 2048 x 2048 pixels to 120 x 120, but no one has compared its colors.
+- pycmore reduces a file with a side of more than 512 pixels before it stores the picture, because a
+  picture of 2048 x 2048 pixels adds 12.6 MB to the project.
+- With stretch and proportions both on, the picture is in the middle, whatever the alignment is.
+  Proportions without stretch do nothing.
+- ANGLE (0x36B9) turns the picture clockwise around its middle. On a `StaticBitmap`, TURN and a
+  frame type do nothing.
+- C-more drops the condition of a `StaticBitmap` and counts no use of its tag. An `AnimationBitmap`
+  keeps it. So pycmore uses that type for a picture with `visible=`.
 - At its own size, each pixel has the exact color of the source. C-more smooths a stretched
   picture. At the edge of a stretched transparent picture, it mixes the picture with what is behind
   it, and the transparent color does not show.
-- A larger picture is cut off at the edges of its object. The middle of the picture stays.
+- A larger picture is cut off at the edges of its object. The middle of the picture stays. If the
+  picture is an odd number of pixels too large, one pixel more is cut off at the bottom.
+  pycmore assumes the same for the right side, which no run has shown.
 
 The types with several pictures:
 
@@ -278,6 +292,19 @@ The types with several pictures:
 - An `AnimationBitmap` shows several pictures only with BITMAP (0x145A) on and a tag in BITMAPTAGID
   (0x307E). This comes from the names of the settings in the editor. The samples have only one
   picture for each.
+- `MultiStateBitmap` and `AnimationBitmap` have BMPTRANSPARENTCOLORARRAY (0xC2DA) for the transparent
+  colors. An `AnimationBitmap` without it showed the color that must be clear.
+- `DynamicBitmap` and `MultiStateBitmap` get a black 3D frame if the file has no frame type.
+- An `AnimationBitmap`, a `DynamicBitmap` and a `MultiStateBitmap` keep a condition without EXTENSION
+  (0x11FA). In the Property List of C-more, the visibility option of each was on, with the tag and the
+  value of the file. With EXTENSION, it was the same.
+- Without a back color, C-more fills a `DynamicBitmap` with palette color 12. No one has checked that
+  for a `MultiStateBitmap`.
+- A `DynamicBitmap` with no picture for OFF stays, and shows nothing while the bit is off.
+- C-more's editor shows the picture of the value 0 of a `MultiStateBitmap`. If the values were 10, 20
+  and -5, it showed none. If they were 2, 0 and 1, it showed the picture of 0 enlarged, although the
+  file had no stretch setting. So pycmore writes the values in order, and an entry for each state in
+  each array. We do not know whether the order or the missing entry caused the enlargement.
 
 C-more's editor shows only one state of these types. No one has checked the other states on a
 panel or in the simulator.
@@ -288,7 +315,7 @@ C-more 9.03 showed these facts on 2026-12-22, when it converted probe projects.
 
 | Setting | Value |
 | --- | --- |
-| EXTENSION (0x11FA), "Advanced" | Without it, C-more takes no color from a tag and turns the visibility off. A `StaticText` also needs it for its visibility |
+| EXTENSION (0x11FA), "Advanced" | Without it, C-more takes no color from a tag and turns the visibility off. A `StaticText` also needs it for its visibility. C-more counts a use of the tag even if it turns the visibility off |
 | FILL (0x36BA) of a `Rectangle` or a `Circle` | 0: no fill. Without the setting, C-more fills the shape, and with red if it has no color |
 | FILL of a `Line` | With EXTENSION, the line takes its color from the tag unless FILL is 0 |
 | ONFILLCOLOR, OFFFILLCOLOR (0x30D7, 0x30D8) | The colors for a tag that is on and off. Without EXTENSION, C-more uses the first one |
@@ -352,5 +379,5 @@ because C-more's screen files do not hold them as plain text.
   Button/Indicator. We need a table of the settings that change.
 - **Defaults.** The editor leaves out settings. We have not confirmed the default of each.
 - **Fonts and images.** `_fonts.py` reads and extends the font list in the first section, and
-  `_images.py` the pictures in the fourth. `write_ea9` does not add pictures yet.
+  `_images.py` the pictures in the fourth. `write_ea9` adds the fonts and the pictures of the screens.
 - **Objects that only CM5 has.** EA9 cannot describe them.

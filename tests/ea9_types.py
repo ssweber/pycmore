@@ -31,6 +31,7 @@ from typing import Any
 
 from pycmore.ea9._convert import screen_from_record, screen_to_record
 from pycmore.ea9._fonts import Font
+from pycmore.ea9._images import Picture
 from pycmore.ea9._records import ScreenRecord, format_screen, parse_screen
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment, Choice, Each, Int, LanguageText, Text
@@ -48,13 +49,14 @@ TABLE = json.loads(
 )
 THEMES = [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS]
 TAGS = {f"tag{n}": n for n in range(1, 10)}
+PICTURES = {Picture(2, 1, bytes((n, 0, 0, 0, n, 0))): n for n in range(2, 6)}
 FONT = Font("Arial", 33, italic=True)
 HEAD = b"EA-SCR  \0\0" + struct.pack("<H", 0x0634) + bytes(n % 256 for n in range(300 - 12))
 SETTINGS = bytes(range(11))
 RECT = Rect(10, 20, 200, 90)
 # The fields that are not one setting of the Property List.
 NOT_SETTINGS = {
-    "rect", "extra", "given", "visibility.bit", "visibility.from_when", "longest_text",
+    "rect", "extra", "given", "source", "visibility.bit", "visibility.from_when", "longest_text",
 }  # fmt: skip
 
 Row = tuple[str, Any, str]
@@ -120,12 +122,12 @@ def screen_of(*objects: Any) -> Screen:
 
 def write(screen: Screen, template: ScreenRecord | None = None) -> ScreenRecord:
     """Return the record of *screen* after it went through its bytes."""
-    record = screen_to_record(screen, tags=TAGS, fonts=FONTS, template=template)
+    record = screen_to_record(screen, tags=TAGS, fonts=FONTS, pictures=PICTURES, template=template)
     return parse_screen(format_screen(record))
 
 
 def read(record: ScreenRecord) -> Screen:
-    return screen_from_record(record, tags=TAGS, fonts=FONTS)
+    return screen_from_record(record, tags=TAGS, fonts=FONTS, pictures=PICTURES)
 
 
 def properties(obj: Any) -> dict[int, Any]:
