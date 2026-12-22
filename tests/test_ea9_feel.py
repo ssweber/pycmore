@@ -73,6 +73,10 @@ _IMAGES = FIXTURES / "go-no-go"
 PICTURES = (str(_IMAGES / "q1_lamp_run_after.png"), str(_IMAGES / "q1_tagdb_after.png"))
 POSITIONAL = {"text", "label", "file"}
 
+# The functions whose object shows the texts of *on* and *off* side by side. Its picture points at
+# one of them. The test file of the type checks which text is at which position.
+SHOWS_BOTH_TEXTS = {"switch"}
+
 
 # The words that a function can require. Any other argument needs a default.
 REQUIRED = {"label", "text", "file", "tag", "tags", "states", "to", "limits", "feedback"}
@@ -324,7 +328,8 @@ def check_text(function: str, form: int) -> None:
         value = WORDS[state].good[str][1]
         obj = _add(function, arguments | {state: value})
         shown = [name for name in ("off", "on") if value in _displayed(obj, name)]
-        assert shown == [state], f"The text of {state} shows in the states {shown}."
+        expected = ["off", "on"] if function in SHOWS_BOTH_TEXTS else [state]
+        assert shown == expected, f"The text of {state} shows in the states {shown}."
 
 
 def check_tags(function: str, form: int) -> None:

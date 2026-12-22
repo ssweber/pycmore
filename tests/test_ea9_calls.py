@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import project
+from pycmore.ea9._object import ProjectContents
 from pycmore.ea9._schema import COMPARED, DISCRETE, Condition, SoundType
 from pycmore.ea9.build import (
     PANEL_4IN,
@@ -204,6 +205,81 @@ def test_a_comparison_that_never_changes_is_refused(
         (only,) = found
         assert f"visibility.value is {value}. The tag 'N' is of the type {data_type}" in only
         assert problem in only
+
+
+BITS = {name: Tag(name, TagDataType.DISCRETE) for name in ("T", "B")}
+
+
+@pytest.mark.parametrize(
+    ("comparison", "value", "bit"),
+    [
+        ("==", 1, 1),
+        ("==", 0, 0),
+        ("!=", 1, 0),
+        ("!=", 0, 1),
+        ("<", 1, 0),
+        (">", 0, 1),
+        ("<=", 0, 0),
+        (">=", 1, 1),
+    ],
+)
+def test_write_ea9_writes_a_comparison_with_a_bit_as_equal_to_on_or_off(
+    comparison: str, value: float, bit: int
+) -> None:
+    objects = added(lambda: lamp("L", tag="T", visible=when("B", comparison, value)))
+    screens = [Screen(1, "S", tuple(objects))]
+    assert not list(project._screen_problems(screens, BITS))  # noqa: SLF001
+
+    contents = ProjectContents(BITS, (1,))
+    fitted: Any = project._fitted(screens[0], contents).objects[0]  # noqa: SLF001
+    assert fitted.visibility == Visibility(True, "B", Condition.EQUAL, bit)
+
+
+def test_write_ea9_keeps_a_comparison_with_a_number() -> None:
+    tags = BITS | {"B": Tag("B", TagDataType.SIGNED_INT_16)}
+    objects = tuple(added(lambda: lamp("L", tag="T", visible=when("B", "!=", 1))))
+    fitted = project._fitted(Screen(1, "S", objects), ProjectContents(tags, (1,)))  # noqa: SLF001
+
+    assert fitted.objects == objects
+
+
+@pytest.mark.parametrize(
+    ("condition", "value", "bit"),
+    [(Condition.NOT_EQUAL, 1, 0), (Condition.NOT_EQUAL, None, 0), (Condition.GREATER, 0, 1)],
+)
+def test_a_dataclass_cannot_compare_a_bit_with_another_comparison_than_equal(
+    condition: Condition, value: float | None, bit: int
+) -> None:
+    (obj,) = added(lambda: numeric_entry("N", tag="N"))
+    group: dict[str, Any] = {"enabled": True, "tag": "B", "condition": condition, "value": value}
+    obj = replace(obj, visibility=Visibility(**group), focus=replace(obj.focus, **group))
+    tags = BITS | {"N": Tag("N", TagDataType.SIGNED_INT_16)}
+
+    found = list(project._screen_problems([Screen(1, "S", (obj,))], tags))  # noqa: SLF001
+    assert len(found) == 2
+    for name, problem in zip(("visibility", "focus"), sorted(found, reverse=True), strict=True):
+        assert (
+            f"{name}.condition is {condition.name}. The tag 'B' is of the type Discrete" in problem
+        )
+        assert f"Set {name}.condition to Condition.EQUAL and {name}.value to {bit}." in problem
+
+
+@pytest.mark.parametrize(
+    ("condition", "result"), [(Condition.GREATER, "never"), (Condition.LESS_OR_EQUAL, "always")]
+)
+def test_a_comparison_with_a_bit_and_no_value_counts_as_one(
+    condition: Condition, result: str
+) -> None:
+    (obj,) = added(lambda: numeric_entry("N", tag="N"))
+    group: dict[str, Any] = {"enabled": True, "tag": "B", "condition": condition}
+    obj = replace(obj, visibility=Visibility(**group), focus=replace(obj.focus, **group))
+    tags = BITS | {"N": Tag("N", TagDataType.SIGNED_INT_16)}
+
+    found = list(project._screen_problems([Screen(1, "S", (obj,))], tags))  # noqa: SLF001
+    assert len(found) == 2
+    for problem in found:
+        assert "value is None, and C-more then uses 1. The tag 'B' is of the type" in problem
+        assert f"So the comparison is {result} true." in problem
 
 
 def test_the_comparison_of_a_focus_is_checked_while_it_is_on() -> None:

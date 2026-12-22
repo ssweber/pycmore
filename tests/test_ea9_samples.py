@@ -20,6 +20,7 @@ from pycmore.ea9._container import format_container, parse_container
 from pycmore.ea9._convert import screen_from_record, screen_to_record
 from pycmore.ea9._fonts import add_fonts
 from pycmore.ea9._images import add_pictures, drawn_size, format_images, parse_images
+from pycmore.ea9._object import StyledObject
 from pycmore.ea9._records import ObjectRecord, format_project, parse_project
 
 SAMPLES = Path(r"C:\Program Files (x86)\AutomationDirect\C-more_EA9_V6\Project")
@@ -104,6 +105,20 @@ def test_the_screens_keep_every_property_through_the_dataclasses(folder: Path, n
         assert [_without_order(obj) for obj in written.objects] == [
             _without_order(obj) for obj in record.objects
         ]
+
+
+@pytest.mark.parametrize("name", sorted(HASHES))
+def test_no_object_of_a_sample_has_a_setting_that_pycmore_calls_ignored(
+    folder: Path, name: str
+) -> None:
+    project = parse_project(_sample(folder, name))
+    first = project.sections[0]
+    assert first is not None
+    _, fonts = add_fonts(first, [])
+    for record in project.screens:
+        for obj in screen_from_record(record, fonts=fonts).objects:
+            if isinstance(obj, StyledObject):
+                assert list(obj.ignored_problems()) == []
 
 
 def _without_order(obj: ObjectRecord) -> tuple[object, ...]:

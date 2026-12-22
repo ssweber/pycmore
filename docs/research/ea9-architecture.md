@@ -64,6 +64,9 @@ which each screen has a button to every screen. The project that we imported int
 | 1, 2, 5 | 2, 3, 5 | 2, 3, 5 |
 | 1, 11, 12, 13 | 2, 11, 12, 13 | 2, 11, 12, 13 |
 
+C-more also changes the numbers in a screen list. We checked this on December 22, 2026: a list of the
+screens 1, 2 and 5 had 2, 3 and 5 after the import, and still marked the open screen.
+
 A PLC can also change the screen by its number. We did not check what an import means for that.
 
 ## Dataclasses are the format

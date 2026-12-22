@@ -148,6 +148,25 @@ class SoundType(IntEnum):
     SOUND_LIBRARY = 1
 
 
+DELAYED_PASSWORD = (
+    "press_delay is on. C-more has no password for a button with a press delay, so anyone could "
+    "press the button. Leave password out. For a password, leave press_delay out too, and set the "
+    "password in C-more after the import. Without press_delay, a short touch is enough to press the "
+    "button."
+)
+"""Why the password of a button with a press delay has no effect."""
+NO_PASSWORD_GROUP = (
+    "pycmore cannot set the password group yet, and nobody knows whether a panel asks for a "
+    "password without a group. Leave it out, and set the password in C-more after the import."
+)
+"""Why `write_ea9` refuses a password."""
+# Only the types that use NO_INTERLOCK were tested in C-more 9.03. No one has tested an interlock of
+# the other types that have one in the EA9 editor, such as NumericEntry.
+NO_INTERLOCK = dict.fromkeys(
+    (0x13ED, 0x23EF, 0x307B, 0x53F0),
+    "C-more drops the interlock of this object, so the operator could always press it.",
+)
+"""Why `write_ea9` refuses the settings of an interlock in `extra`, by property ID."""
 LIBRARY_SOUND = "A sound from the library has a name that pycmore cannot check."
 
 # The numbers of the list "fill effects" in the table.

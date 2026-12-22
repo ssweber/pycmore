@@ -145,11 +145,11 @@ def _buttons() -> Screen:
         "PB Delay",
         _cell(12),
         tag="C bit",
+        action=ButtonAction.MOMENTARY_ON,
         press_delay=True,
         press_delay_time=3,
         release_delay=True,
         release_delay_time=4,
-        password=True,
     )
     objects.append(theme.style(delayed, "stop"))
     return Screen(1, "Buttons", tuple(objects))
