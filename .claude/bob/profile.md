@@ -60,10 +60,14 @@ issue, batched, and the branch waits.
 
 ## C-more runs
 
-Only one agent at a time may run EA-PGM. `devtools/cmore_desktop.py` (`cmore_session`) takes
-`../pycmore-wt/.bob/cmore.lock` before it launches EA-PGM and frees it when it ends. A script
-that does not use it takes the lock by hand (create it with its name, delete it after). If the
-lock is held, the builder hands back or works on its pure-code part; it does not wait in a loop.
+At most two agents at a time may run EA-PGM, each with its own `--out` folder. Only one of them may
+run EA1-PGM. `devtools/cmore_desktop.py` (`cmore_session`) takes a slot of the lock,
+`../pycmore-wt/.bob/cmore1.lock` or `cmore2.lock`, before it launches EA-PGM and frees it when it
+ends. It also makes the hidden desktop. A script that does not use `cmore_session` takes the whole
+lock by hand: it creates `cmore.lock` with its name in it, fails if the file exists, and deletes it
+after. No other run starts meanwhile. If no slot is free, the builder hands back or works on its
+pure-code part; it does not wait in a loop. A branch without these two slots needs C-more alone, so
+rebase it before you run it next to another.
 Leave no EA-PGM running that you started, and never end one that you did not start: it can be
 Sam's.
 
@@ -72,8 +76,8 @@ Sam can answer it waits for Sam.
 
 ## Ask C-more before you build
 
-Only C-more can show what a file does. Ask it before the build. Only one agent at a time can run
-C-more, and each wrong guess needs another run.
+Only C-more can show what a file does. Ask it before the build. Only two agents at a time
+can run C-more, and each wrong guess needs another run.
 
 - Before a builder writes a new object type, Bob has C-more draw a sheet of samples of that type:
   the default object, each style, a small and a large size, and the settings that the function
@@ -98,7 +102,7 @@ C-more, and each wrong guess needs another run.
 
 ## Machine budget
 
-Run up to ~4 builders in parallel, at most one of them on a `needs-cmore` issue (see C-more
+Run up to ~4 builders in parallel, at most two of them on a `needs-cmore` issue (see C-more
 runs), and up to `targeted_slots` (3) bounded runs at once.
 
 ## Releases

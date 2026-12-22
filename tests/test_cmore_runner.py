@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import json
+import os
 import re
 import subprocess
 import sys
@@ -961,15 +962,33 @@ def _ea_pgm_pids() -> set[int]:
     return {int(pid) for pid in re.findall(r'^"EA-PGM\.exe","(\d+)"', listed, re.MULTILINE)}
 
 
-@pytest.fixture
-def leaves_no_ea_pgm() -> Iterator[None]:
-    """Check that no EA-PGM that started during the test still runs after it.
+def own_slots() -> list[Path]:
+    """Return the files of the C-more lock that name this process as their holder."""
+    return [
+        slot
+        for slot in cd.lock_slots(cd.default_lock_path())
+        if f"(pid {os.getpid()}," in (cd._read_line(slot) or "")
+    ]
 
-    The user may have C-more open. If they open it during the test, the check fails.
+
+@pytest.fixture
+def leaves_no_ea_pgm(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Check that no EA-PGM that this process started during the test still runs after it.
+
+    The user, or a second run of the runner, may start C-more during the test.
     """
-    before = _ea_pgm_pids()
+    started: set[int] = set()
+    launch = cd.Win32Desktop._launch
+
+    def note(self: cd.Win32Desktop, exe: Path, temp: Path) -> int:
+        pid = launch(self, exe, temp)
+        started.add(pid)
+        return pid
+
+    monkeypatch.setattr(cd.Win32Desktop, "_launch", note)
     yield
-    assert _ea_pgm_pids() <= before
+    assert started, "The test started no EA-PGM, so this check saw nothing."
+    assert not started & _ea_pgm_pids()
 
 
 @pytest.mark.cmore
@@ -981,7 +1000,7 @@ def test_live_open_a_base_project_and_save_it_as(tmp_path: Path, leaves_no_ea_pg
     assert result["ea_pgm"]["version"].startswith("9.3.")
     assert result["project"]["sha256"] == cr.sha256(BASE_T4W)
     assert (out / "saved_T4W.cmpv").is_file()
-    assert not cd.default_lock_path().exists()
+    assert own_slots() == []
 
 
 @pytest.mark.cmore
@@ -1017,7 +1036,7 @@ def test_live_a_project_that_ea_pgm_cannot_read_stops_with_a_dump(
     assert "GUI-125" in result["error"]
     assert (out / "record" / "01_open_unexpected.json").is_file()
     assert list((out / "record").glob("01_open_unexpected_*.png"))
-    assert not cd.default_lock_path().exists()
+    assert own_slots() == []
 
 
 def test_error_text_holds_the_note_about_a_failed_cleanup() -> None:

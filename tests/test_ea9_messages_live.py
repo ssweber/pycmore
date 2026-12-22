@@ -31,6 +31,8 @@ TITLE = "Import Project Data"
 TRIGGER_TAG, TRIGGER_STATE = 0x74, 0x6A0
 OK, SCREENS, SELECT_ALL = 1, 1308, 1225  # Control ids in the dialog.
 COMPLETED = Prompt("Import completed", cr.MAIN_TITLE, "OK", exact=True, text="Import Completed.")
+# The progress window of the import. On a busy computer it stays up for longer than the grace time.
+IMPORTING = Prompt("Import progress", "Project Import...", None, exact=True)
 ON = {"Screen Data", "Tag Name Database"}
 OFF = {
     "User Define Keypad",
@@ -63,7 +65,7 @@ def import_screens(s: cr.Session, source: Path) -> list[str]:
     # The dialog stays open behind the box that reports the end of the import.
     s.settle(
         "import",
-        (COMPLETED,),
+        (COMPLETED, IMPORTING),
         finished=lambda m: m.enabled,
         background=lambda w: w.hwnd == window.hwnd,
     )
@@ -80,7 +82,8 @@ def test_an_import_keeps_the_messages_and_alarms_of_the_target(tmp_path: Path) -
     shutil.copyfile(FIXTURES / "fixture.cmpv", target)
     owner = "live test of the import of messages and alarms"
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
-        convert_ea9(source, converted)
+        with cd.StartTurn(lock.path):
+            convert_ea9(source, converted)
         with cd.cmore_session(owner, held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())
             s.start()

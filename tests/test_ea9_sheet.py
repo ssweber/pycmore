@@ -656,6 +656,34 @@ def test_a_list_that_does_not_scroll_stops_the_run(monkeypatch: pytest.MonkeyPat
         fake.reader()._more_pages(fake.capture(1))
 
 
+@pytest.mark.parametrize("which", ["first", "back to the top"])
+def test_a_scroll_without_effect_is_sent_again_and_noted(
+    which: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(es, "SCROLL_AGAIN", 0.2)
+    fake = FakeCmore(70)
+    reader = fake.reader()
+    reader._more_pages(fake.capture(1))
+    normal = [int(line.removeprefix("scroll ")) for line in fake.sent]
+    assert reader.scrolled_again == []
+    lost = 0 if which == "first" else len(normal) - 1
+    sent: list[int] = []
+
+    def scroll(hwnd: int, notches: int) -> bool:
+        sent.append(notches)
+        return len(sent) == lost + 1 or FakeCmore.scroll(fake, hwnd, notches)
+
+    monkeypatch.setattr(fake, "scroll", scroll)
+    reader.number = 7
+    pages = [fake.capture(1)]
+    pages += reader._more_pages(pages[0])
+    assert sent == [*normal[: lost + 1], *normal[lost:]]
+    assert reader.scrolled_again == [{"object": 7, "notches": normal[lost]}]
+    assert fake.start == 0
+    found = [row[5][:1][0] for row in es.join_pages(pages)]
+    assert [shade for shade in found if shade >= 10] == fake.rows
+
+
 def test_no_message_goes_out_while_cmore_shows_a_dialog(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(es, "GRACE", 0)
     fake = FakeCmore(70)
@@ -719,7 +747,8 @@ def test_a_failure_dumps_the_windows_while_cmore_runs(
         finally:
             events.append("C-more ended")
 
-    def convert(*_: object) -> None:
+    def convert(*args: Any) -> None:
+        args[-1].append({"object": 1, "notches": 3})
         raise es.RunnerError("The list is gone.", Path("earlier.json") if dumped else None)
 
     monkeypatch.setattr(cd, "cmore_session", session)
@@ -731,6 +760,8 @@ def test_a_failure_dumps_the_windows_while_cmore_runs(
     assert events == (["C-more ended"] if dumped else ["dump stopped", "C-more ended"])
     assert "The list is gone." in result["error"]
     assert ("record/01_stopped.json" in result["error"]) != dumped
+    saved = json.loads((tmp_path / "result.json").read_text(encoding="utf-8"))
+    assert saved["scrolled_again"] == [{"object": 1, "notches": 3}]
 
 
 # ---------------------------------------------------------------- the desktop and the command

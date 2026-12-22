@@ -71,8 +71,9 @@ def temp_names() -> set[str]:
 
 @pytest.fixture
 def lock() -> Iterator[cd.CmoreLock]:
-    """Hold the C-more lock, and check that the test leaves no EA-PGM and no folder behind."""
-    with cd.CmoreLock(cd.default_lock_path(), "live test of convert_ea9") as held:
+    """Hold every slot of the C-more lock, and check that the test leaves no EA-PGM and no folder
+    behind."""
+    with cd.CmoreLock(cd.default_lock_path(), "live test of convert_ea9", alone=True) as held:
         assert _ea_pgm_pids() == set(), "These tests run only while no C-more runs."
         before = temp_names()
         yield held

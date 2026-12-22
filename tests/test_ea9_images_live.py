@@ -330,7 +330,8 @@ def test_cmore_shows_our_pictures_as_the_preview_does(tmp_path: Path) -> None:
     out.mkdir()
     owner = "live test of the pictures of an .eap9"
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
-        assert convert_ea9(source, converted).screens == tuple(page.number for page in pages)
+        with cd.StartTurn(lock.path):
+            assert convert_ea9(source, converted).screens == tuple(page.number for page in pages)
         with cd.cmore_session(owner, held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())
             s.start()

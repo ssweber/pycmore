@@ -73,8 +73,9 @@ def main() -> None:
     session = None
     try:
         with (
+            cd.CmoreLock(cd.default_lock_path(), "import of a Micro screen", micro=True) as lock,
             micro_state.guard(result),
-            cd.cmore_session("import of a Micro screen", editor=cd.MICRO) as (desktop, pid),
+            cd.cmore_session("import of a Micro screen", editor=cd.MICRO, held=lock) as (desktop, pid),
         ):
             result["ea1_pgm"] = desktop.file_version(cd.MICRO.exe)
             session = cr.Session(desktop, pid, out, cr.Settings(timeout=30), False, cd.MICRO)

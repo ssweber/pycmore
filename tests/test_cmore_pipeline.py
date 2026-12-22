@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_cmore_roundtrip import HEADER, MARKER, UNABLE_TO_ADD, FakeDatabases, make_xls
-from tests.test_cmore_runner import CRASH, FAST, FIXTURES, cr
+from tests.test_cmore_runner import CRASH, FAST, FIXTURES, cd, cr
 
 
 def two_sessions(
@@ -137,6 +137,25 @@ def test_pipeline_holds_the_lock_between_the_sessions(tmp_path: Path) -> None:
     assert result["status"] == "ok", result["error"]
     assert seen == [True, True]
     assert not lock.exists()
+
+
+@pytest.mark.parametrize("alone", [False, True])
+def test_pipeline_takes_every_slot_only_if_it_must_be_alone(tmp_path: Path, alone: bool) -> None:
+    lock = tmp_path / "cmore.lock"
+    free: list[bool] = []
+    _, sessions = two_sessions()
+
+    def factory() -> FakeDatabases:
+        try:
+            with cd.CmoreLock(lock, "second run"):
+                free.append(True)
+        except cd.LockHeldError:
+            free.append(False)
+        return sessions()
+
+    result, _ = run(tmp_path, factory, alone=alone)
+    assert result["status"] == "ok", result["error"]
+    assert free == [not alone] * 2
 
 
 def test_a_row_that_the_reopen_loses_gives_mismatch(tmp_path: Path) -> None:

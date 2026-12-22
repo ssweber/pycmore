@@ -116,7 +116,8 @@ def test_an_import_does_what_add_screens_said(tmp_path: Path) -> None:
         write_source(bad, 102, BAD)
         write_source(large, 103, [Tag("Lamp", T.DISCRETE)])
         for source in (good, bad, large):
-            convert_ea9(source, source.with_suffix(".cmpv"))
+            with cd.StartTurn(lock.path):
+                convert_ea9(source, source.with_suffix(".cmpv"))
         with cd.cmore_session("add-screens", held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())
 

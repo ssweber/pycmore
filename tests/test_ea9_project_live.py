@@ -296,7 +296,8 @@ def test_cmore_converts_the_project_and_keeps_its_tags_screens_and_objects(tmp_p
     # convert_ea9 takes no lock, so the test holds one for both sessions.
     owner = "live test of write_ea9"
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
-        assert convert_ea9(source, converted).screens == tuple(s.number for s in screens)
+        with cd.StartTurn(lock.path):
+            assert convert_ea9(source, converted).screens == tuple(s.number for s in screens)
         with cd.cmore_session(owner, held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())
             s.start()

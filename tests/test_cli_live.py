@@ -11,7 +11,7 @@ desktop, so it sees EA-PGM's windows there and nothing on Sam's screen. The runn
 has a temp folder of its own, so the tests give the command a `System` that looks there for the
 working folder.
 
-These tests run only with PYCMORE_LIVE=1. The runner's lock lets only one run at a time drive
+These tests run only with PYCMORE_LIVE=1. The runner's lock lets only two runs at a time drive
 EA-PGM. Sam may have C-more open meanwhile: he ruled so on 2026-12-18. The tests name their own
 EA-PGM with `--pid`.
 """

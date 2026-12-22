@@ -375,7 +375,10 @@ def run(out: Path, names: list[str]) -> None:
 
     cases: dict[str, Any] = {}
     result: dict[str, Any] = {"git": cr.git_state(), "cases": cases}
-    with cd.cmore_session("event id runs (issue #55)") as (desktop, pid):
+    owner = "event id runs (issue #55)"
+    # The case `event_manager` uses the clipboard, which all runs share.
+    lock = cd.CmoreLock(cd.default_lock_path(), owner, alone=True)
+    with lock, cd.cmore_session(owner, held=lock) as (desktop, pid):
         version = desktop.file_version(cd.EA_PGM)
         result["ea_pgm"] = ".".join(map(str, version)) if version else None
         s = cr.Session(desktop, pid, out, cr.Settings())

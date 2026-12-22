@@ -24,6 +24,7 @@ from tests.test_cmore_runner import (
     cd,
     cr,
     leaves_no_ea_pgm,  # noqa: F401  (a fixture, which pytest finds by its name)
+    own_slots,
 )
 
 WINFORMS = "WindowsForms10.Window.8.app.0.297b065_r50_ad1"
@@ -1072,7 +1073,7 @@ def test_live_events_simple_accepts_the_spike_capture_rows(tmp_path: Path) -> No
         "deleted": [],
     }
     assert result["copy"]["sha256_after"] == result["copy"]["sha256"]
-    assert not cd.default_lock_path().exists()
+    assert own_slots() == []
 
 
 @pytest.mark.cmore
@@ -1088,4 +1089,4 @@ def test_live_events_simple_refuses_the_xlwt_file_with_gui_185(tmp_path: Path) -
     assert result["status"] == "ok", result["error"]
     assert result["verdict"] == cr.REFUSED
     assert any("GUI-185" in text for text in result["refusal"])
-    assert not cd.default_lock_path().exists()
+    assert own_slots() == []
