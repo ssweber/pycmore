@@ -463,6 +463,22 @@ def test_an_object_on_top_inside_a_plain_container_covers_a_later_object():
     assert [o.text for o in hmi.screens[0].objects if isinstance(o, Thing)] == ["Picture", "Fault"]
 
 
+def test_a_later_container_on_top_covers_all_of_an_earlier_one():
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            with column(at=(0, 0, 300, 300), on_top=True):
+                lamp("popup 1 lamp", at=(0, 0, 100, 50), on_top=True)
+                lamp("popup 1 back", grow=1)
+            with column(at=(0, 0, 300, 300), on_top=True):
+                lamp("popup 2 back", grow=1)
+
+    assert [o.text for o in hmi.screens[0].objects if isinstance(o, Thing)] == [
+        "popup 1 back",
+        "popup 1 lamp",
+        "popup 2 back",
+    ]
+
+
 # Blocks that lose objects.
 
 
@@ -516,7 +532,9 @@ def test_a_screen_reports_a_block_that_did_not_end(build, fault):
 
     (problem,) = caught.value.problems
     assert problem.startswith(f"Screen 1: row() at {HERE}:")
-    assert problem.endswith(f"{fault}. A generator that has a with block must run to its end.")
+    assert problem.endswith(
+        f"{fault}. Open each block with a with statement, and run a generator that has a with block to its end."
+    )
     assert hmi.screens == ()
     assert _layout._STACK.get() == ()
 
@@ -601,6 +619,34 @@ def test_a_generator_that_runs_to_its_end_and_a_helper_with_a_block():
     assert texts == ["B0", "L0", "B1", "L1", "B2", "L2", "head", "body"]
 
 
+def test_nothing_is_reported_inside_a_block_that_the_exception_of_the_caller_ends():
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            with contextlib.suppress(KeyError), row():
+                column()
+                with column():
+                    pass
+                for n in tiles():
+                    if n == 1:
+                        raise KeyError
+            lamp("after")
+
+    assert [o.text for o in hmi.screens[0].objects if isinstance(o, Thing)] == ["after"]
+
+
+def test_a_block_that_is_left_open_in_a_block_with_an_exception_is_reported():
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN):
+            with screen(1):
+                kept = tiles()
+                with contextlib.suppress(KeyError), row():
+                    next(kept)
+                    raise KeyError
+                lamp("goes into the row of the generator")
+
+    assert any("was still open" in problem for problem in caught.value.problems)
+
+
 # Other code around the blocks.
 
 
@@ -639,7 +685,7 @@ def test_threads_have_blocks_of_their_own():
     assert results == {"one": ["one"], "two": ["two"]}
 
 
-# The messages of the review.
+# Details of the messages.
 
 
 def test_an_error_from_a_helper_names_the_line_in_the_screen():
@@ -660,6 +706,45 @@ def test_an_error_from_a_helper_names_the_line_in_the_screen():
     body, helper = (number_of(text) + 1 for text in where)
     assert f"lamp at {HERE}:{helper} (called from {HERE}:{body}) needs" in first
     # The second lamp is in the body of the screen itself.
+    assert "called from" not in second
+
+
+def test_each_call_of_a_line_in_a_loop_has_its_number():
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN):
+            with screen(1):
+                where = line()
+                for _ in range(3):
+                    lamp(width=900)
+
+    first, second, third = (p.split(" needs ")[0] for p in caught.value.problems)
+    number = number_of(where) + 2
+    assert first.endswith(f"{HERE}:{number}")
+    assert second.endswith(f"{HERE}:{number} (call 2)")
+    assert third.endswith(f"{HERE}:{number} (call 3)")
+
+
+@contextlib.contextmanager
+def page(number):
+    with screen(number):
+        yield
+
+
+def test_a_screen_that_a_helper_opens_names_the_line_in_its_body():
+    where: list[str] = []
+
+    def tile():
+        lamp(width=900)
+
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN):
+            with page(1):
+                where.append(line())
+                tile()
+                lamp(width=900)
+
+    first, second = caught.value.problems
+    assert f"(called from {HERE}:{number_of(where[0]) + 1})" in first
     assert "called from" not in second
 
 
@@ -1248,6 +1333,16 @@ def _check_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
     return count + 1
 
 
+def _check_together(box: Box, order: list[int]) -> None:
+    """Check that the leaves in each container with `on_top` are next to each other."""
+    for child in box.children:
+        if isinstance(child, Box):
+            _check_together(child, order)
+            positions = sorted(order.index(id(leaf)) for leaf, _ in _on_top(child))
+            if child.options.on_top and positions:
+                assert positions == list(range(positions[0], positions[-1] + 1))
+
+
 def test_random_trees():
     rng = random.Random(20261221)
     screen_rect = Rect(0, 0, 800, 480)
@@ -1274,6 +1369,7 @@ def test_random_trees():
             if tops[low] < tops[high]:
                 assert order.index(low) < order.index(high)
                 ordered += 1
+        _check_together(root, order)
         for index, later in enumerate(leaves):
             assert isinstance(later.node, Leaf)
             if later.node.pressable:

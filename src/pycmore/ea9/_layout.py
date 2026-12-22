@@ -36,9 +36,14 @@ container.
 
 **on_top.** You can set ``on_top=True`` on an object and on a container. Two objects may
 overlap if one of them has an ``on_top=True``, its own or a container's, that the other does
-not have. C-more draws a later object above an earlier one. A screen therefore lists its
-objects by the number of ``on_top=True`` on each object and its containers, from the lowest
-number to the highest. Objects with the same number stay in the order of their calls.
+not have. C-more draws a later object above an earlier one, so ``on_top`` also changes the
+order of the objects of a screen:
+
+- The objects with no ``on_top=True`` on them or around them come first.
+- Then each outermost object or container that has ``on_top=True`` follows, with everything in
+  it. Inside such a container the same two rules apply again.
+
+In each group the order is that of the calls.
 
 **gap and padding.** ``gap`` is the space between two neighbors. ``padding`` is the space
 inside the edge of a container. It is one number, or two: left and right, then top and
@@ -46,16 +51,19 @@ bottom.
 
 **with.** Use each call to `panel`, `screen`, `row`, `column` or `grid` in one ``with``
 statement. When a screen or a panel closes, it reports each call in it that had no ``with``
-statement. It also reports each block in it that did not end as a ``with`` block does, for
-example a block in a generator that did not run to its end. If your own exception ends a
-block, the block and its objects are left out, and nothing is reported. `row`, `column` and
-`grid` raise at once if no screen is open. A `screen` or `panel` call outside every block
-cannot be reported.
+statement. It also reports each block in it that was still open, that ended because its
+generator was closed, or that ended before a block that was opened after it. If your own
+exception ends a block, the block and everything in it are left out, and nothing is reported.
+`row`, `column` and `grid` raise at once if no screen is open. If you call `screen` or `panel`
+outside every block and forget ``with``, nothing reports it.
 """
 
 from __future__ import annotations
 
+import contextlib
+import inspect
 import sys
+from collections import Counter
 from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -166,8 +174,9 @@ class Placed:
     node: Node
     rect: Rect
     inside: Rect
-    #: The number of `on_top=True` on the item and on its containers.
-    on_top: int = 0
+    #: The position in the tree of each container that has `on_top` and holds the item, the
+    #: outermost first. The position of the item follows if it has `on_top` itself.
+    on_top: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -199,8 +208,8 @@ class _Found:
     #: False if a problem moved this item or one of its containers. The overlap check
     #: skips the item, because its position means nothing.
     sound: bool
-    #: The `id` of each item with `on_top` that is this item or one of its containers.
-    tops: frozenset[int]
+    #: `Placed.on_top` of the item.
+    tops: tuple[int, ...]
 
 
 def arrange(box: Box, rect: Rect, *, touch: int = TOUCH, screen: str = "") -> tuple[Placed, ...]:
@@ -215,7 +224,7 @@ def arrange(box: Box, rect: Rect, *, touch: int = TOUCH, screen: str = "") -> tu
     """
     solver = _Solver(touch)
     area = ((rect.x, rect.y), (rect.width, rect.height))
-    solver.box(box, area, sound=True, tops=frozenset())
+    solver.box(box, area, sound=True, tops=())
     solver.check_overlaps()
     if solver.problems:
         prefix = f"{screen}: " if screen else ""
@@ -225,7 +234,7 @@ def arrange(box: Box, rect: Rect, *, touch: int = TOUCH, screen: str = "") -> tu
             found.node,
             Rect(*found.area[0], *found.area[1]),
             _rect(found.inside),
-            len(found.tops),
+            found.tops,
         )
         for found in solver.found
         if min(found.area[1]) > 0
@@ -235,10 +244,11 @@ def arrange(box: Box, rect: Rect, *, touch: int = TOUCH, screen: str = "") -> tu
 def drawing_order(placed: Sequence[Placed]) -> list[Placed]:
     """Return *placed* in the order that C-more draws, the lowest item first.
 
-    An item with an `on_top` that another item lacks, and with all of the other's, has the
-    higher `Placed.on_top`. It therefore comes after the other item.
+    If an item has every `on_top` of another item and at least one more, it comes after that
+    item. The items in a container that has `on_top` stay together.
     """
-    # The sort keeps the order of the calls among items with the same number.
+    # A tuple sorts before each longer tuple that starts with it. The sort keeps the order of
+    # the calls among items with equal tuples.
     return sorted(placed, key=lambda item: item.on_top)
 
 
@@ -304,7 +314,7 @@ class _Solver:
     def report(self, problem: str) -> None:
         self.problems.append(problem)
 
-    def box(self, box: Box, area: _Area, *, sound: bool, tops: frozenset[int]) -> None:
+    def box(self, box: Box, area: _Area, *, sound: bool, tops: tuple[int, ...]) -> None:
         for child in box.children:
             self.check_options(child, box)
         flow = [child for child in box.children if child.options.at is None]
@@ -325,10 +335,11 @@ class _Solver:
             self.item(child, child_area, area, sound=sound and fits, tops=tops)
 
     def item(
-        self, node: Node, area: _Area, inside: _Area, *, sound: bool, tops: frozenset[int]
+        self, node: Node, area: _Area, inside: _Area, *, sound: bool, tops: tuple[int, ...]
     ) -> None:
         if node.options.on_top is True:
-            tops = tops | {id(node)}
+            # The number of items before this one is its position in the tree.
+            tops = (*tops, len(self.found))
         self.found.append(_Found(node, area, inside, sound, tops))
         if isinstance(node, Box):
             self.box(node, area, sound=sound, tops=tops)
@@ -655,7 +666,7 @@ class _Solver:
         leaves = [f for f in self.found if f.sound and isinstance(f.node, Leaf)]
         for index, later in enumerate(leaves):
             for earlier in leaves[:index]:
-                if earlier.tops ^ later.tops:
+                if set(earlier.tops) ^ set(later.tops):
                     continue
                 over = [
                     min(
@@ -697,8 +708,10 @@ class _Open:
     #: rows, columns and grids of a screen. The rows, columns and grids of a screen share
     #: both lists with the screen.
     opened: list[_Block] = field(default_factory=list)
-    #: The frame that has the `with screen()` statement, while the screen is open.
+    #: The frame that has the body of the screen, while the screen is open.
     frame: FrameType | None = None
+    #: How many calls in the screen had each place in the source.
+    calls: Counter[str] = field(default_factory=Counter)
 
 
 _STACK: ContextVar[tuple[_Open, ...]] = ContextVar("pycmore_layout", default=())
@@ -708,20 +721,45 @@ def _line(frame: FrameType) -> str:
     return f"{frame.f_code.co_filename}:{frame.f_lineno}"
 
 
+def _body(frame: FrameType) -> FrameType:
+    """Return the frame with the body of a `with` statement that *frame* runs.
+
+    A function that `contextlib.contextmanager` decorates runs the `with` statement and then
+    yields. The body is in the code that called it.
+    """
+    while (
+        frame.f_code.co_flags & inspect.CO_GENERATOR
+        and frame.f_back is not None
+        and frame.f_back.f_code.co_filename == contextlib.__file__
+        and frame.f_back.f_back is not None
+    ):
+        frame = frame.f_back.f_back
+    return frame
+
+
 def _source(up: int) -> str:
     """Return ``file:line`` of the frame *up* levels above the caller of this function.
 
-    If a function that the body of the open screen called has that line, the result also
-    names the line in the body.
+    In an open screen, the result can end with notes in parentheses. ``called from`` names the
+    line in the body of the screen that led to the call. ``call 2`` says that the screen
+    reaches the same lines for the second time, as in a loop.
     """
     call = sys._getframe(up + 1)
-    body = next((block.frame for block in _STACK.get() if block.frame is not None), None)
+    text = _line(call)
+    screen = next((block for block in _STACK.get() if block.frame is not None), None)
+    if screen is None:
+        return text
+    notes = []
     frame = call
-    while frame is not None and frame is not body:
+    while frame is not None and frame is not screen.frame:
         frame = frame.f_back
-    if frame is None or frame is call:
-        return _line(call)
-    return f"{_line(call)} (called from {_line(frame)})"
+    if frame is not None and frame is not call:
+        notes.append(f"called from {_line(frame)}")
+    place_in_source = " ".join([text, *notes])
+    screen.calls[place_in_source] += 1
+    if (number := screen.calls[place_in_source]) > 1:
+        notes.append(f"call {number}")
+    return f"{text} ({', '.join(notes)})" if notes else text
 
 
 def _innermost(call: str, source: str) -> _Open:
@@ -799,8 +837,8 @@ class _Block:
                 continue
             fault = block._fault or f"was still open when the {self.name} closed"
             problems.append(
-                f"{block.name}() at {block.source} {fault}. A generator that has a with "
-                "block must run to its end."
+                f"{block.name}() at {block.source} {fault}. Open each block with a with "
+                "statement, and run a generator that has a with block to its end."
             )
         return problems
 
@@ -858,7 +896,7 @@ class _Screen(_Block):
         panel = stack[0]
         self._panel = panel
         panel.opened.append(self)
-        body = sys._getframe(1)
+        body = _body(sys._getframe(1))
         self._push(_Open("screen", panel.size, panel.gap, panel.padding, frame=body))
 
     def __exit__(self, kind: object, error: object, traceback: object) -> None:
@@ -929,6 +967,7 @@ class _Container(_Block):
         parent = _innermost(self.name, self.source)
         self._parent = parent
         parent.opened.append(self)
+        self._earlier_calls = list(parent.unopened)
         self._push(
             _Open(
                 self.name,
@@ -940,9 +979,22 @@ class _Container(_Block):
             )
         )
 
+    def _forget_contents(self) -> None:
+        """Remove the calls and the blocks that were made inside this block.
+
+        Only for a block that the caller's exception ends while no block after it is open.
+        """
+        opened = self._parent.opened
+        del opened[opened.index(self) + 1 :]
+        self._parent.unopened[:] = [
+            call for call in self._parent.unopened if call in self._earlier_calls
+        ]
+
     def __exit__(self, kind: object, error: object, traceback: object) -> None:
         self._end(kind, holds_blocks=False)
         if kind is not None:
+            if not self._fault:
+                self._forget_contents()
             return
         block = self._open
         assert block is not None
