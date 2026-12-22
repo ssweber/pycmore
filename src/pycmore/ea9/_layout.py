@@ -15,8 +15,22 @@ A screen stacks its objects from top to bottom, as `column` does. `row` places t
 left to right, and `grid` places them in cells.
 
 **Size.** An object with no size has the standard size of its kind. ``grow=1`` or more makes
-it fill. Rows, columns and grids fill their space unless you give them ``width=`` or
-``height=``.
+it fill.
+
+A grid fills its space unless you give it ``width=`` or ``height=``. A row or a column fills
+across the direction of the screen, row or column that it is in. Along that direction it is as
+large as its items need, unless something in it grows in that direction. A row on a screen is
+therefore as high as its highest object, and ``button(grow=1)`` in the row makes the row fill
+the height. ``row(grow=1)`` also fills, and so does a row or column in a grid cell. These items
+count as growing, at any depth:
+
+- an object or a row or column with ``grow=1`` or more
+- an object with no standard size in that direction, such as a text for the width
+- a grid that has no size in that direction
+- a spacer with no size, along its own row or column
+- a row or column with nothing to fit
+
+An item with ``at=`` does not count.
 
 **grow.** In a row or a column, ``grow`` divides the pixels that are left along the row or
 column. ``grow=2`` gets twice as many pixels as ``grow=1``. A growing object also fills the
@@ -300,6 +314,48 @@ def _explicit(node: Node, axis: int) -> int | None:
     return value if _is_whole(value, 1) else None
 
 
+def _sides(value: object) -> _Pair | None:
+    """Return a number or two numbers as (horizontal, vertical), or None if not allowed."""
+    values: tuple[Any, ...] = value if isinstance(value, tuple) else (value, value)
+    if len(values) == 2 and all(_is_whole(v, 0) for v in values):
+        return values[0], values[1]
+    return None
+
+
+def _natural(box: Box, axis: int) -> int | None:
+    """Return the size along *axis* that fits the items of a row or column, or None.
+
+    None means that the row or column fills: something in it grows along *axis*, or nothing in
+    it has a size to fit.
+    """
+    own = _main_axis(box)
+    flow = [child for child in box.children if child.options.at is None]
+    sizes = []
+    for child in flow:
+        size = _explicit(child, axis)
+        if size is None:
+            if isinstance(child, Box):
+                grows = child.kind == "grid" or _is_whole(child.options.grow, 1)
+                size = None if grows else _natural(child, axis)
+            elif isinstance(child, Spacer) and axis != own:
+                # A spacer has no size to fit across its row or column.
+                continue
+            else:
+                size = _spec(child, axis, own)[0]
+        if size is None:
+            return None
+        sizes.append(size)
+    if not any(sizes):
+        return None
+    padding = _sides(box.padding)
+    # `_Solver` reports a padding or a gap that is not allowed.
+    edges = 0 if padding is None else 2 * padding[axis]
+    if axis != own:
+        return max(sizes) + edges
+    gap = box.gap if isinstance(box.gap, int) and box.gap > 0 else 0
+    return sum(sizes) + gap * (len(flow) - 1) + edges
+
+
 def _spec(node: Node, axis: int, main: int | None) -> _Spec:
     """Return the size of *node* along *axis*, in a container whose direction is *main*."""
     explicit = _explicit(node, axis)
@@ -315,6 +371,10 @@ def _spec(node: Node, axis: int, main: int | None) -> _Spec:
             return standard, 0
     elif isinstance(node, Spacer) and grow == 0 and axis == main:
         return 0, 0
+    elif isinstance(node, Box) and node.kind != "grid" and not grow and axis == main:
+        natural = _natural(node, axis)
+        if natural is not None:
+            return natural, 0
     return None, grow or 1
 
 
@@ -402,10 +462,7 @@ class _Solver:
                     )
             return
         if isinstance(node, Box) and grow == 0:
-            self.report(
-                f"{name} has grow=0. A row, column or grid always fills. To limit it, give it "
-                "width= or height=."
-            )
+            self.report(f"{name} has grow=0. Leave grow out, or use 1 or more to make it fill.")
         main = _main_axis(parent)
         sized = [getattr(options, side) is not None for side in _SIDES]
         if isinstance(node, Spacer):
@@ -452,9 +509,8 @@ class _Solver:
 
     def pair(self, box: Box, name: str, value: object) -> _Pair:
         """Return *value*, a number or two numbers, as (horizontal, vertical)."""
-        values: tuple[Any, ...] = value if isinstance(value, tuple) else (value, value)
-        if len(values) == 2 and all(_is_whole(v, 0) for v in values):
-            return values[0], values[1]
+        if (sides := _sides(value)) is not None:
+            return sides
         self.report(
             f"{_name(box)} has {name}={value!r}. Use a whole number of 0 or more, or two of them."
         )
@@ -1186,7 +1242,12 @@ def row(
     vertical: str | None = None,
     on_top: bool = False,
 ) -> _Container:
-    """Place the objects of the block from left to right."""
+    """Place the objects of the block from left to right.
+
+    On a screen or in a column, the row is as high as its highest object, unless something in it
+    grows in height. In a row, it fills the height and is as wide as its items need, unless
+    something in it grows in width.
+    """
     options = Options(width, height, grow, at, horizontal, vertical, on_top)
     return _Container("row", options, _source(1), gap, padding)
 
@@ -1203,7 +1264,12 @@ def column(
     vertical: str | None = None,
     on_top: bool = False,
 ) -> _Container:
-    """Place the objects of the block from top to bottom."""
+    """Place the objects of the block from top to bottom.
+
+    In a row, the column is as wide as its widest object, unless something in it grows in width.
+    On a screen or in a column, it fills the width and is as high as its items need, unless
+    something in it grows in height.
+    """
     options = Options(width, height, grow, at, horizontal, vertical, on_top)
     return _Container("column", options, _source(1), gap, padding)
 

@@ -157,7 +157,7 @@ def test_the_example_has_these_objects():
     )
     speed = NumericEntry(
         "NE_Speed_rpm",
-        Rect(16, 368, 200, 96),
+        Rect(16, 164, 200, 96),
         tag="Pump1_Speed",
         label=_label("Speed, rpm"),
         value=replace(

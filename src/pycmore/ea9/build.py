@@ -15,7 +15,7 @@ describes how, and the options that each function here also accepts: ``width=``,
 ``height=``, ``grow=``, ``at=``, ``horizontal=``, ``vertical=`` and ``on_top=``.
 
 Each screen gets the page color of the theme behind all objects, and a title bar across its
-top. Rows and columns share the area below the bar.
+top. You place your objects in the area below the bar.
 
 Each object gets a name from its kind and its text, such as ``PB_Start``. Pass ``name=`` to
 choose it. To change another setting of an object, use `dataclasses.replace` on

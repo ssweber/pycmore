@@ -223,7 +223,8 @@ def test_a_spacer_fills_or_has_a_size():
             spacer(width=40)
             button(grow=1)
 
-    assert layout_of(build) == [(624, 16, 160, 80), (16, 266, 160, 80), (248, 266, 536, 198)]
+    # The first row is as high as its button. The second grows with its last button.
+    assert layout_of(build) == [(624, 16, 160, 80), (16, 148, 160, 80), (248, 148, 536, 316)]
 
 
 def test_padding_and_gap_of_the_panel_screen_and_container():
@@ -839,6 +840,122 @@ def test_a_value_of_a_panel_that_is_not_allowed(size, options, message):
     assert message in problem
 
 
+# A row or a column with no size fits its items along the direction of its container.
+
+
+def after_it(build) -> int:
+    """Return the y of an object that follows what *build* adds to the screen."""
+
+    def both():
+        build()
+        lamp("after", width=10, height=10)
+
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            both()
+    return [o.rect.y for o in hmi.screens[0].objects if o.text == "after"][0]
+
+
+def test_a_row_on_a_screen_is_as_high_as_its_highest_object():
+    def build():
+        with row(padding=(0, 5)):
+            lamp()
+            lamp(height=100)
+
+    assert after_it(build) == 16 + 110 + 16
+
+
+def test_a_column_in_a_column_is_as_high_as_its_items_and_gaps():
+    def build():
+        with column(gap=4):
+            lamp()
+            spacer(height=6)
+            lamp()
+
+    assert after_it(build) == 16 + (80 + 4 + 6 + 4 + 80) + 16
+
+
+def test_a_column_in_a_row_is_as_wide_as_its_widest_object():
+    def build():
+        with row():
+            with column(padding=2):
+                lamp()
+                lamp(width=200)
+            lamp("next")
+
+    assert layout_of(build) == [(18, 18, 160, 80), (18, 114, 200, 80), (236, 16, 160, 80)]
+
+
+@pytest.mark.parametrize(
+    "inside",
+    [
+        lambda: lamp(grow=1),
+        lambda: _with(row(), lambda: _with(column(), lambda: lamp(grow=1))),
+        lambda: _with(row(grow=1), lamp),
+        lambda: _with(grid(1), lamp),
+        lambda: _with(row(), lambda: None),
+        lambda: lamp(at=(0, 0, 10, 10)),
+    ],
+)
+def test_a_row_fills_the_height_if_something_in_it_grows(inside):
+    def build():
+        with row():
+            inside()
+        lamp("after", width=10, height=10)
+
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            build()
+
+    assert [o.rect.bottom for o in hmi.screens[0].objects if o.text == "after"] == [464]
+
+
+def _with(block, fill):
+    with block:
+        fill()
+
+
+def test_a_text_and_a_spacer_make_a_column_in_a_row_or_a_row_fill_the_width():
+    def build():
+        with row():
+            with column():
+                label("Title")
+            lamp()
+        with row():
+            with row():
+                lamp()
+                spacer()
+            lamp()
+
+    assert layout_of(build) == [
+        (16, 16, 592, 32),
+        (624, 16, 160, 80),
+        (16, 112, 160, 80),
+        (624, 112, 160, 80),
+    ]
+
+
+def test_a_size_of_a_row_comes_before_what_is_in_it():
+    def build():
+        with row(height=200):
+            lamp()
+        lamp("after", width=10, height=10)
+
+    assert layout_of(build)[1] == (16, 232, 10, 10)
+
+
+def test_a_row_that_is_too_high_for_the_screen():
+    def build():
+        for _ in range(5):
+            with row():
+                lamp()
+
+    (problem,) = problems_of(build)
+
+    assert "the screen at" in problem
+    assert "needs 496 pixels of height and has 480." in problem
+
+
 # Errors.
 
 
@@ -1033,7 +1150,7 @@ def test_a_container_cannot_have_grow_0():
 
     (problem,) = problems_of(build)
     assert "the row at" in problem
-    assert problem.endswith("To limit it, give it width= or height=.")
+    assert problem.endswith("has grow=0. Leave grow out, or use 1 or more to make it fill.")
 
 
 @pytest.mark.parametrize(
@@ -1310,6 +1427,55 @@ def _check_grid_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
     return count
 
 
+def _wanted(node, axis: int, direction: int) -> int | None:
+    """Return the size along *axis* that *node* asks for, or None if it grows.
+
+    *direction* is that of its row or column. The result is 0 for an item with nothing to fit
+    across it. This is a second, simpler form of `_layout._natural`.
+    """
+    given = (node.options.width, node.options.height)[axis]
+    if given is not None:
+        return given
+    if isinstance(node, Spacer):
+        if axis != direction:
+            return 0
+        return 0 if node.options.grow == 0 else None
+    if node.options.grow:
+        return None
+    if isinstance(node, Leaf):
+        return node.size[axis]
+    if node.kind == "grid":
+        return None
+    own = 0 if node.kind == "row" else 1
+    flow = [child for child in node.children if child.options.at is None]
+    sizes = [_wanted(child, axis, own) for child in flow]
+    numbers = [size for size in sizes if size is not None]
+    if len(numbers) < len(sizes) or not any(numbers):
+        return None
+    padding = node.padding if isinstance(node.padding, int) else node.padding[axis]
+    if axis == own:
+        return sum(numbers) + node.gap * (len(flow) - 1) + 2 * padding
+    return max(numbers) + 2 * padding
+
+
+def _check_natural(box: Box, by_node: dict[int, Rect]) -> int:
+    """Check the rows and columns that fit their items. Return how many there are."""
+    count = 0
+    for child in box.children:
+        if not isinstance(child, Box):
+            continue
+        count += _check_natural(child, by_node)
+        if box.kind == "grid" or child.kind == "grid" or child.options.at is not None:
+            continue
+        axis = 0 if box.kind == "row" else 1
+        size = _wanted(child, axis, axis)
+        if size is not None:
+            found = by_node[id(child)]
+            assert (found.width, found.height)[axis] == size
+            count += 1
+    return count
+
+
 def _check_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
     """Check that the last item of each row and column that has a growing item ends at the edge.
 
@@ -1323,7 +1489,7 @@ def _check_edges(box: Box, rect: Rect, by_node: dict[int, Rect]) -> int:
         return count + _check_grid_edges(box, rect, by_node)
     axis = 0 if box.kind == "row" else 1
     flow = [child for child in box.children if child.options.at is None]
-    if not any(_layout._spec(child, axis, axis)[0] is None for child in flow):
+    if all(_wanted(child, axis, axis) is not None for child in flow):
         return count
     padding = box.padding if isinstance(box.padding, int) else box.padding[axis]
     last = by_node[id(flow[-1])]
@@ -1346,7 +1512,7 @@ def _check_together(box: Box, order: list[int]) -> None:
 def test_random_trees():
     rng = random.Random(20261221)
     screen_rect = Rect(0, 0, 800, 480)
-    laid_out = checked_edges = leaves_seen = ordered = 0
+    laid_out = checked_edges = leaves_seen = ordered = fitted = 0
     for _ in range(6000):
         root = _random_box(rng, 0, "column")
         try:
@@ -1370,6 +1536,7 @@ def test_random_trees():
                 assert order.index(low) < order.index(high)
                 ordered += 1
         _check_together(root, order)
+        fitted += _check_natural(root, by_node)
         for index, later in enumerate(leaves):
             assert isinstance(later.node, Leaf)
             if later.node.pressable:
@@ -1383,3 +1550,4 @@ def test_random_trees():
     assert leaves_seen > 1500
     assert checked_edges > 500
     assert ordered > 500
+    assert fitted > 100
