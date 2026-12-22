@@ -45,6 +45,17 @@ choose it.
 
 A screen with a problem raises `LayoutError` when its block closes. The error lists every
 problem, with the line of your code.
+
+The panel `PANEL_EA3_4IN` is the EA3-T4CL, a C-more Micro in landscape. Write its screens with
+`pycmore.ea9.micro.write_micro`. The code of a screen is the same as for the other panels. A type, a
+setting or a value that C-more Micro does not have is a problem of the screen. So is an object that
+lies over a control or a text, also with ``on_top=True``. A screen needs a title of 1 to 32 characters.
+
+On a C-more Micro, pycmore refuses a filled shape behind other objects. So `group` draws only a frame there,
+and the texts and labels in it have the colors of the page. To place a `box` behind objects, remove its
+fill::
+
+    box(at=(0, 0, 200, 100), settings={"fill": False})
 """
 
 from __future__ import annotations
@@ -65,7 +76,18 @@ from ._calls import (
     wrong,
 )
 from ._draw import text_lines
-from ._layout import PANEL_4IN, PANEL_7IN, LayoutError, PanelSize, column, grid, row, spacer
+from ._layout import (
+    PANEL_4IN,
+    PANEL_7IN,
+    PANEL_EA3_4IN,
+    LayoutError,
+    PanelSize,
+    column,
+    grid,
+    row,
+    spacer,
+)
+from ._micro import page_settings, refusals, title_problem
 from ._object import Caption, StyledObject
 from ._rect import Rect
 from ._schema import LAST_SCREEN, Alignment, ButtonAction
@@ -74,13 +96,14 @@ from .kinds import *
 from .kinds import FUNCTIONS
 from .kinds.shapes import Rectangle
 from .kinds.texts import StaticText
-from .objects import Screen, ScreenObject
+from .objects import Screen
 from .themes import CLASSIC, PLANT_DARK, PLANT_LIGHT, PLANT_LIGHT_PLAIN_BUTTONS, Theme
 
 __all__ = [
     "CLASSIC",
     "PANEL_4IN",
     "PANEL_7IN",
+    "PANEL_EA3_4IN",
     "PLANT_DARK",
     "PLANT_LIGHT",
     "PLANT_LIGHT_PLAIN_BUTTONS",
@@ -181,11 +204,22 @@ def screen(
         number: int, title: str, placed: tuple[_layout.Placed, ...], size: PanelSize
     ) -> Screen:
         theme = current_theme()
-        behind = [_static(_PAGE_NAME, _BLANK, "page", theme, size.width, size.height)]
+        behind: list[StyledObject] = [
+            _static(_PAGE_NAME, _BLANK, "page", theme, size.width, size.height)
+        ]
+        settings = None
+        if size.micro:
+            # EA1-PGM warns about objects that overlap, and every object would overlap the page.
+            behind, settings = [], page_settings(theme.page.back)
         if title_bar:
             bar = _static(_TITLE_NAME, title or _BLANK, "title", theme, size.width, TITLE_HEIGHT)
             behind.append(bar)
-        return Screen(number, title, (*behind, *_objects(placed, [o.name for o in behind])))
+        added = _objects(placed, [o.name for o in behind])
+        if size.micro:
+            named = [("the title bar", obj) for obj in behind]
+            _check_look([*named, *((_layout._name(node), obj) for node, obj in added)])
+        objects = (obj for _, obj in added)
+        return Screen(number, title, (*behind, *objects), settings=settings)
 
     return _layout.screen(
         number,
@@ -226,7 +260,7 @@ def group(
 
     C-more gets a Rectangle for the panel and a StaticText for the label. The panel comes before the
     objects, so C-more draws it behind them. A group has no ``visible=``, because that would hide
-    the panel and leave the objects.
+    the panel and leave the objects. On a C-more Micro, the panel is a frame without a fill.
     """
     source = _layout._source(1, "group")
     theme = current_theme()
@@ -277,13 +311,17 @@ def group(
             spans=wide,
         )
 
+    panel = Rectangle("?", NO_RECT)
+    if _layout.is_micro():
+        # A shape with a fill may not lie behind other objects there.
+        panel = replace(panel, fill=False)
     return _layout._Container(
         "group",
         _layout.Options(width, height, grow, at, horizontal, vertical, on_top),
         source,
         gap,
         padding,
-        backdrop=leaf((Rectangle("?", NO_RECT), "GR", "panel"), None, []),
+        backdrop=leaf((panel, "GR", "panel"), None, []),
         first=(leaf((title, "ST", "label"), label_height, problems, *inset),),
     )
 
@@ -301,6 +339,9 @@ def _check_screen(number: object, title: object, title_bar: bool, problems: list
         problems.append(wrong("title", title, reason))
         return held
     before = len(problems)
+    if _layout.is_micro() and (reason := title_problem(held)):
+        problems.append(wrong("title", title, reason))
+        return held
     apply(screen, "title", title, lambda old: replace(old, title=held), problems)
     if title_bar and len(problems) == before:
         bar = StaticText(_TITLE_NAME, NO_RECT)
@@ -309,8 +350,28 @@ def _check_screen(number: object, title: object, title_bar: bool, problems: list
     return held
 
 
-def _objects(placed: tuple[_layout.Placed, ...], behind: list[str]) -> list[ScreenObject]:
-    """Return the named objects of *placed*, in the order that C-more draws them.
+def _check_look(objects: list[tuple[str, StyledObject]]) -> None:
+    """Raise `LayoutError` if the theme sets something that C-more Micro does not have.
+
+    *objects* has the name of each object for the message. `Call.place` has checked what the caller
+    wrote, so only the theme can cause a refusal.
+    """
+    found: dict[str, list[str]] = {}
+    for name, obj in objects:
+        for refusal in refusals(obj):
+            found.setdefault(str(refusal), []).append(name)
+    problems = []
+    for refusal, names in found.items():
+        more = f" and {len(names) - 1} more" if len(names) > 1 else ""
+        problems.append(f"The theme does not fit {names[0]}{more}: {refusal} Change the theme.")
+    if problems:
+        raise LayoutError(problems)
+
+
+def _objects(
+    placed: tuple[_layout.Placed, ...], behind: list[str]
+) -> list[tuple[_layout.Leaf, StyledObject]]:
+    """Return the named objects of *placed* with their leaves, in the order that C-more draws them.
 
     *behind* is the names that the screen has already used.
     """
@@ -327,6 +388,7 @@ def _objects(placed: tuple[_layout.Placed, ...], behind: list[str]) -> list[Scre
         if item.node.name is None:
             names[id(item)] = _free_name(item.node.make.stem, taken)
     drawn: list[tuple[StyledObject, str]] = []  # Each object with its role.
+    found: list[tuple[_layout.Leaf, StyledObject]] = []
     for item in _layout.drawing_order(leaves):
         assert isinstance(item.node, _layout.Leaf) and isinstance(item.node.make, Make)
         make = item.node.make
@@ -334,7 +396,8 @@ def _objects(placed: tuple[_layout.Placed, ...], behind: list[str]) -> list[Scre
         if id(item) in names:
             obj = replace(obj, name=names[id(item)])
         drawn.append((obj, make.role))
-    return [obj for obj, _ in drawn]
+        found.append((item.node, obj))
+    return found
 
 
 def _theme_below(make: Make, rect: Rect, drawn: list[tuple[StyledObject, str]]) -> Theme | None:

@@ -307,6 +307,14 @@ def test_a_wide_dashed_edge_of_an_advanced_shape_is_refused(cls: Any, style: Lin
         assert list(solid.problems(CONTENTS)) == []
 
 
+def test_a_line_style_can_be_a_plain_number() -> None:
+    plain: Any = 1
+    shape = Rectangle("X", Rect(0, 0, 9, 9), line_width=3, line_style=plain, advanced=True)
+
+    (problem,) = shape.problems(CONTENTS)
+    assert problem.startswith("line_width is 3 and line_style is DASH. ")
+
+
 def test_a_fixed_line_with_an_angle_is_refused() -> None:
     obj = Line("X", Rect(0, 0, 9, 9), fixed=True, angle=30)
 

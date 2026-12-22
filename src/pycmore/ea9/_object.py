@@ -243,6 +243,10 @@ class StyledObject:
             if prop.rule.is_set(value := get_field(self, prop.path)):
                 yield from prop.rule.items(prop.path, value)
 
+    def shown_tag(self) -> str | None:
+        """Return the tag whose number the object shows, or None."""
+        return None
+
     def tag_types(self, path: str, types: TagTypes) -> TagTypes:
         """Return the types of tag that the field at *path* accepts in this object.
 

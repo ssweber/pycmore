@@ -11,13 +11,14 @@ import struct
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from ._container import EA9, Format
 from ._records import _Cursor, _encode_text
 from ._values import character_problem, shown
 
 _COUNT = 70  # The offset of the number of fonts.
 _SECTION = b"EA-PRJ  "
 _BOLD, _ITALIC = 1, 2
-_REGULAR = 0x10  # The flags that pycmore writes for a font that is not bold or italic.
+_REGULAR = 0x10
 
 
 @dataclass(frozen=True)
@@ -89,11 +90,13 @@ def _font_map(entries: Iterable[_Entry]) -> dict[Font, int]:
     return result
 
 
-def add_fonts(section: bytes, fonts: Iterable[Font]) -> tuple[bytes, dict[Font, int]]:
+def add_fonts(
+    section: bytes, fonts: Iterable[Font], form: Format = EA9
+) -> tuple[bytes, dict[Font, int]]:
     """Return the first section with each font of *fonts* in its list, and the font numbers.
 
     A font that the list already has is not added again. The map has each font of the new list
-    that a `Font` can name, so it has each font of *fonts*.
+    that a `Font` can name, so it has each font of *fonts*. *form* is the format of the file.
 
     Raises:
         TypeError: *section* is not bytes, or an item of *fonts* is not a `Font`.
@@ -113,7 +116,7 @@ def add_fonts(section: bytes, fonts: Iterable[Font]) -> tuple[bytes, dict[Font, 
         count += 1
         if number > 0xFFFF or count > 0xFFFF:
             raise ValueError("The font list is full.")
-        flags = (_BOLD if font.bold else 0) | (_ITALIC if font.italic else 0) or _REGULAR
+        flags = (_BOLD if font.bold else 0) | (_ITALIC if font.italic else 0) or form.regular
         added += struct.pack("<H", number) + _encode_text(font.name)
         added += struct.pack("<BHB", 0, font.size, flags)
         known[font] = number

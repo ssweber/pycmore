@@ -14,12 +14,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 import micro_base  # noqa: E402
 
 from pycmore.ea9._container import MICRO, checksum, parse_container  # noqa: E402
+from pycmore.ea9.micro import _CLICKS  # noqa: E402
 from pycmore.live._jet import JetDatabase, powershell_path  # noqa: E402
+
+
+def _read(click: str) -> bytes:
+    return gzip.decompress((micro_base.FOLDER / _CLICKS[click][1]).read_bytes())
 
 
 @pytest.fixture(scope="module")
 def base() -> bytes:
-    return gzip.decompress(micro_base.BASE.read_bytes())
+    return _read("serial")
 
 
 def _changed(data: bytes, at: int, new: bytes) -> bytes:
@@ -31,8 +36,15 @@ def _changed(data: bytes, at: int, new: bytes) -> bytes:
     return bytes(out)
 
 
-def test_the_base_is_blank_and_names_nobody(base: bytes) -> None:
-    micro_base.check_base(base)
+@pytest.mark.parametrize("click", _CLICKS)
+def test_the_base_is_blank_and_names_nobody(click: str) -> None:
+    micro_base.check_base(_read(click), click=click)
+
+
+@pytest.mark.parametrize(("click", "other"), [("serial", "ethernet"), ("ethernet", "serial")])
+def test_the_base_must_have_the_connection_that_the_caller_names(click: str, other: str) -> None:
+    with pytest.raises(ValueError, match="lists of screens and protocols"):
+        micro_base.check_base(_read(click), click=other)
 
 
 def test_a_file_that_names_the_user_is_refused(base: bytes) -> None:
@@ -55,13 +67,14 @@ def test_another_project_is_refused(base: bytes, at: int, new: bytes, what: str)
 
 
 @pytest.mark.skipif(not powershell_path().is_file(), reason="Jet needs the 32-bit PowerShell.")
-def test_the_base_has_a_click_and_only_system_tags(base: bytes, tmp_path: Path) -> None:
-    section = parse_container(base, MICRO).sections[6]
+@pytest.mark.parametrize("click", _CLICKS)
+def test_the_base_has_a_click_and_only_system_tags(click: str, tmp_path: Path) -> None:
+    section = parse_container(_read(click), MICRO).sections[6]
     assert section is not None
     path = tmp_path / "tags.mdb"
     path.write_bytes(section[48:])
     devices, tags = JetDatabase(path).query_many(
         ["SELECT DeviceID, DeviceName, Protocol FROM Device", "SELECT TagID FROM Tag"]
     )
-    assert devices.rows == ((1, "<INTERNAL>", 0), (2, "DEV001", 107))
+    assert devices.rows == ((1, "<INTERNAL>", 0), (2, "DEV001", _CLICKS[click][0]))
     assert tags.rows == ((30001,), (30002,))

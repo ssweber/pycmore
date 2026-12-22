@@ -12,6 +12,8 @@ The scripts in this folder made the files and the runs:
 - `add_objects.py` adds a push button on a new CLICK tag, and a text.
 - `new_project.py` makes a blank project in EA1-PGM.
 - `import_screens.py` imports the screens of one project into a copy of another.
+- `run_screens.py` runs the live tests of `pycmore.ea9.micro.write_micro`, and skips those that have
+  passed. It also makes the blank project for a CLICK on Ethernet.
 
 `uv run python devtools/cmore_runner.py open PROJECT.mgp --editor micro --out DIR --save-as NAME.mgp`
 opens a copy of a project and saves it under a new name.
@@ -51,18 +53,35 @@ as before, except for 0x30D8 and 0x36BC of two rectangles.
 | Screen 1, which the target has too | EA1-PGM gave the screen the next free number, 5. It asked nothing. |
 | Screen 7, with "Tag Name Database" checked | Screen 7 is there, and its tag has the CLICK address C0123. |
 
+`run_screens.py` also imported nine screens from `write_micro`, with "Tag Name Database" checked. The
+screens and the tags arrived.
+
 So check "Tag Name Database" too. Without it, the screen loses its PLC addresses, and EA1-PGM gives no
 warning. No run tried a tag whose name the target has already.
 
 EA1-PGM gave the tag the next free `TagID`, and the font the next free number. It also moved the top edge
 0x3773 of the button from 37 to 35.
 
+## What EA1-PGM did with the settings
+
+`run_screens.py` opened the screens of `tests/micro_candidates.py` on December 22, 2026.
+[docs/research/micro-screens.md](../../docs/research/micro-screens.md) has what follows for pycmore. These
+points help to read a picture or a saved file:
+
+- EA1-PGM shows the screen with the lowest number, at twice its size. A picture has about 245 of the 480
+  pixels of the width.
+- It saves an object without the settings that have their default. `_DEFAULTS` in
+  `tests/micro_candidates.py` lists the ones that we saw.
+- Byte 5 of the settings of a screen becomes the number of its numeric entries.
+- Flag 0x10 of a font in section 0 changes the font on an import. A regular font needs 0 there.
+- A tag name with small letters stays as it is.
+
 ## The blank base
 
 `devtools/micro_base.py` packs a blank project for an EA3-T4CL in landscape, with a CLICK on the serial
-port, as `src/pycmore/ea9/base_ea3_t4cl.mgp.gz`. EA1-PGM made that project with `new_project.py`. The
-script changes no byte. It refuses a project with an object or a font, and one that names the user, the
-computer or a user's folder.
+port, as `src/pycmore/ea9/base_ea3_t4cl.mgp.gz`. `base_ea3_t4cl_ethernet.mgp.gz` is the one for a CLICK on
+Ethernet. EA1-PGM made both projects with `new_project.py`. `micro_base.py` changes no byte. It refuses a
+project with an object or a font, and one that names the user, the computer or a user's folder.
 
 `devtools/ea9_base.py` changes four things in the blank project of the EA9 editor. This base needs none
 of them:
@@ -133,3 +152,35 @@ These tables or columns of EA9 are missing in Micro: `AlarmActionExp`, `AlarmAct
   area is 3 pixels inside the rectangle, and 17 pixels at the top.
 - 0x2778 counts the buttons and the entries of a screen from 1. It may be the tab index of the
   Setup menu. Nobody has tested that.
+
+In all samples, the area inside the frame depends on the type and the frame (0x21FB). Without the
+setting 0x21FB, it is 3 pixels inside a button or an entry, and 5 pixels inside a lamp or a numeric
+display. With the frame 0 it is the whole object, with 2 it is 3 pixels inside, with 5 it is 4, and with
+7 it is 1. With the frame 3 it is 1 pixel inside at the left and the top, and 4 at the right and the
+bottom. A label adds its height at the top: 14 pixels for Calibri 9 bold, and 8 for KOYO6x8LO 6. One
+button of a sample does not follow this rule.
+
+## Settings and limits
+
+`devtools/micro_bindings.py` prints the settings that the DLL of a type lists.
+`src/pycmore/ea9/_micro.py` has those of nine types.
+
+The help (`EA1-HELP.chm`, topics CMM063, CMM106 and CMM217) and the texts in the programs give these limits:
+
+- A tag name and a string tag have at most 40 characters. The help also says that the letters of a tag
+  name must be capitals. All 137 tags of the samples have such names.
+- The name of a screen has at most 32 characters, and it cannot be empty.
+- A project uses at most 2046 tags and 32 KB of tag memory. pycmore does not check the memory.
+- A screen has at most 255 static objects: texts, pictures and shapes. It has at most 64 of all other
+  objects, or 32 on a 3 inch panel.
+- `Dialog2.dll` has the warning "Overlapping objects may not work on the panel as expected". The help
+  (topics CMM203 and CMM201) says that EA1-PGM gives such warnings when the user sends the project to a
+  panel, and that the user can turn each one off. The runner never sends a project, so no run can show
+  the warning. In the EA3-T4CL sample, rectangles without a fill lie behind the controls of each screen.
+
+`Print.ini` in the program folder has the texts that EA1-PGM prints for the numbers of a setting, such as
+the actions of a button, the data types and the frames. The frames are None (0), Theme, Line, Button-1 to
+Button-4 and Display (7).
+
+The EA3-T4CL has an Ethernet port of its own. `Protocol_en.inf` calls the two drivers "AutomationDirect
+CLICK Serial" (107) and "AutomationDirect CLICK Ethernet" (113).

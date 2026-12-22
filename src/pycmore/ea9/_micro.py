@@ -1,0 +1,409 @@
+"""The differences between C-more Micro and EA9, as data.
+
+The dataclasses in `pycmore.ea9.kinds` describe the objects of both programs. `TYPES` has the settings
+that EA1-PGM 4.51 knows for each type, and the numbers of the values that differ. `refusals` says what
+C-more Micro does not have, and `micro_record` turns the record of an EA9 object into one for an `.mgp`
+file. Neither names a type.
+
+To write another type for C-more Micro, add its row to `TYPES`. `devtools/micro_bindings.py` prints the
+settings of a type. If EA9 needs a setting that EA1-PGM does not have, `MicroType.values` can say so. If a
+setting decides what a press does or when an object shows, find out first what its numbers mean in EA1-PGM.
+`_UNPROVEN` is for a setting for which nobody knows it. A row is not enough for two things:
+
+- A setting that EA1-PGM needs and that no EA9 object has. `micro_record` must calculate it.
+- A setting whose values in an array have other numbers in C-more Micro. `values` is only for a setting
+  with one value.
+
+Nobody has written a type with an array setting for C-more Micro yet.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+from ..tags import Tag, TagDataType
+from ._object import StyledObject, get_field
+from ._records import ObjectRecord, Property
+from ._schema import EFFECTS, ObjectStyle
+from ._values import shown
+
+MAX_TAG_NAME = 40
+MAX_STRING = 40
+MAX_USED_TAGS = 2046
+MAX_TITLE = 32
+# EA1-HELP.chm calls texts, pictures and shapes static objects, and all others dynamic objects. A 3
+# inch panel holds only 32 dynamic objects.
+MAX_STATIC, MAX_DYNAMIC = 255, 64
+
+# The left, top, right and bottom edge of the area inside the frame and the label, on the screen. EA1-PGM
+# calculates them when it draws the object. If EA1-PGM has not drawn an object, it saves the object without
+# them.
+_EDGES = {0x3772, 0x3773, 0x3774, 0x3775}
+# The settings that pycmore calculates.
+_ORDER = 0x2778
+"""The position of an object among those of the screen that an operator can press, from 1."""
+_DATATYPE = 0x267D
+
+# Maps the number of a value in EA9 to its number in EA1-PGM, by the ID of the setting. For None, pycmore
+# writes no property, and EA1-PGM uses its default. A value that is not here is refused.
+_FRAME = 0x21FB
+_FILL = 0x36BA
+# EA1-PGM draws the effects Mixed1 to Mixed5a as an empty box or as a solid color.
+_MIXED = {*range(112, 118), *range(128, 132)}
+_EFFECTS = {effect: effect for effect in sorted(EFFECTS - _MIXED)}
+_VALUES: Mapping[int, Mapping[int, int | None]] = {
+    **dict.fromkeys((0x328D, 0x3292, 0x3297), _EFFECTS),
+    # Print.ini in the program folder has the numbers of the frames: None is 0, Theme 1, Line 2 and Button-1
+    # 3. Line stands for Simple (16), and Button-1 for 3D1 (25).
+    _FRAME: {0: 0, 1: 1, 16: 2, 25: 3},
+    # The keypad. C-more Micro has only its own.
+    0x36C9: {11401: None, 11404: None},
+}
+# A button cannot have the frame None, so its numbers start at Theme.
+_BUTTON_FRAME = {_FRAME: {1: 0, 16: 1, 25: 2}}
+
+# The number of each data type in DATATYPE, from Print.ini in the program folder. It is an assumption that
+# EA1-PGM uses 1, an unsigned integer, if the number is missing.
+_DATA_TYPES = {
+    TagDataType.SIGNED_INT_16: 0,
+    TagDataType.SIGNED_INT_32: 0,
+    TagDataType.BCD_INT_16: 4,
+    TagDataType.BCD_INT_32: 4,
+    TagDataType.FLOATING_PT_32: 5,
+}
+
+
+@dataclass(frozen=True)
+class MicroType:
+    """An object type of C-more Micro."""
+
+    name: str
+    """The name of the type in an `.mgp` file, without ``Tx``."""
+    settings: frozenset[int]
+    """The IDs of its settings, as the DLL of the type lists them."""
+    ignored: frozenset[int] = frozenset()
+    """Those of `settings` that EA1-PGM does not use. It saves an object without them."""
+    calculated: frozenset[int] = frozenset()
+    """Those of `settings` that EA1-PGM does not use, and that `StyledObject.fitted` can write.
+
+    A caller cannot set them.
+    """
+    static: bool = False
+    """True for an object that EA1-PGM counts as static."""
+    values: Mapping[int, Mapping[int, int | None]] = field(default_factory=dict)
+    """The values that differ in this type only. `_VALUES` has those of every type.
+
+    If `has` is False for a setting, a value with None here means that C-more Micro does not need the
+    setting. pycmore then writes nothing for it. Any other value of the setting is refused.
+    """
+
+    def has(self, key: int) -> bool:
+        """Return True if objects of this type can have the setting *key*."""
+        return key in self.settings and key not in self.ignored
+
+    def accepts(self, key: int) -> bool:
+        """Return True if a caller can set the setting *key* of this type."""
+        return self.has(key) and key not in self.calculated and key not in _UNPROVEN
+
+
+# The settings of the types, as EA1-PGM 4.51 lists them. tests/test_micro_settings.py compares them
+# with its DLLs.
+_COMMON = {0x307D, 0x61F6, 0x61F7, 0x21FB, 0x11FC, 0x13E9, 0x23EB, 0x53EC, 0x2778, 0x1779}
+_BOXED = _COMMON | {0x30EE, 0x30EF, 0x3132, 0x1259, 0x625A, 0x225C, 0x225D, *_EDGES}
+_ON_OFF = {
+    *(0x3065, 0x2674),
+    *(0x30DB, 0x30DC, 0x312E, 0x6290, 0x1291, 0x3292, 0x2294),
+    *(0x30DD, 0x30DE, 0x312F, 0x6295, 0x1296, 0x3297, 0x2299),
+}
+_DELAYS = {0x13B9, 0x23BA, 0x13BB, 0x23BC}
+# Settings that EA1-PGM saves, but pycmore refuses because nobody knows what a panel does with them.
+_UNPROVEN: Mapping[int, str] = dict.fromkeys(
+    _DELAYS,
+    "EA1-PGM does not show this delay in its dialog, and its help does not name it. So nobody knows "
+    "what a C-more Micro does with it.",
+)
+_NUMBER = {
+    *(
+        0x3065,
+        0x306D,
+        0x30D9,
+        0x30DA,
+        0x312D,
+        0x128C,
+        0x328D,
+        0x1385,
+        0x5386,
+        0x5387,
+        0x5388,
+        0x5389,
+    ),
+    *(0x267D, 0x1682, 0x2683, 0x2684, 0x2685, 0x16E9, 0x66EA, 0x66EB, 0x177E),
+}
+_TEXT = {0x30D9, 0x30DA, 0x312D, 0x628B, 0x328D, 0x228F}
+_SHAPE = (_COMMON - {0x21FB, 0x11FC}) | {0x2452, 0x26B6, 0x26B8, 0x30D6, 0x36B9}
+_AREA = _SHAPE | {0x30D7, 0x30D8, 0x36BA, 0x36BB, 0x36BC}
+# C-more 9.03 needs EXTENSION for the condition of a shape or a text. EA1-PGM has no such setting for a
+# shape, and it saves a text without it.
+_NO_EXTENSION: Mapping[int, Mapping[int, int | None]] = {0x11FA: {True: None}}
+_ANGLE = 0x36B9
+# The color of a shape while its bit is off. EA1-PGM has no bit for a rectangle or a circle.
+_SECOND_COLOR = frozenset({0x30D8})
+# EA1-PGM draws every edge of a rectangle and of a circle as a solid line, and it does not turn them.
+_SHAPE_VALUES = {**_NO_EXTENSION, 0x26B6: {0: 0}, _ANGLE: {0: None}}
+
+TYPES: Mapping[str, MicroType] = {
+    "PushButton": MicroType(
+        "PushButton",
+        frozenset(_BOXED | _ON_OFF | _DELAYS | {0x2673, 0x276D}),
+        values=_BUTTON_FRAME,
+    ),
+    "IndicatorLight": MicroType("IndicatorLight", frozenset(_BOXED | _ON_OFF)),
+    "NumericEntry": MicroType(
+        "NumericEntry",
+        frozenset(
+            _BOXED
+            | _NUMBER
+            | _DELAYS
+            | {0x306C, 0x325B, 0x1353, 0x5354, 0x5355, 0x2674, 0x1681, 0x36C9, 0x276D}
+        ),
+        ignored=frozenset({0x325B}),  # The fill effect of the label.
+        # Style 2 uses the function keys of the panel. In EA9, it is for another input device.
+        values={0x2674: {ObjectStyle.STYLE_1: 0}},
+    ),
+    "NumericDisplay": MicroType("NumericDisplay", frozenset(_BOXED | _NUMBER)),
+    "ChangeScreen": MicroType(
+        "ScreenChangePushButton",
+        frozenset(_BOXED | _TEXT | {0x128C, 0x2674, 0x26A4, 0x36A5, 0x66A6, 0x276D}),
+        values=_BUTTON_FRAME,
+    ),
+    "StaticText": MicroType(
+        "StaticText",
+        frozenset(_COMMON | _TEXT | {0x11FA, 0x16A9}),
+        ignored=frozenset({0x11FA}),
+        static=True,
+        values=_NO_EXTENSION,
+    ),
+    "Rectangle": MicroType(
+        "Rectangle",
+        frozenset(_AREA | {0x2674, 0x26BD, 0x3076, 0x56C1}),
+        ignored=frozenset({0x3076, _ANGLE}),  # The tag of a bit, and the angle.
+        calculated=_SECOND_COLOR,
+        static=True,
+        values=_SHAPE_VALUES,
+    ),
+    "Circle": MicroType(
+        "Circle",
+        frozenset(_AREA | {0x1453}),
+        ignored=frozenset({_ANGLE}),
+        calculated=_SECOND_COLOR,
+        static=True,
+        values=_SHAPE_VALUES,
+    ),
+    "Line": MicroType(
+        "Line",
+        frozenset(_SHAPE | {0x16B7, 0x2674}),
+        static=True,
+        # A FILL of False says that the line has its own color and not that of a bit. In C-more Micro, a
+        # line has no bit.
+        values={**_NO_EXTENSION, 0x36BA: {False: None}},
+    ),
+}
+"""The types of C-more Micro, by the name of the EA9 type."""
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """Something that an object has and C-more Micro does not. `path` is None for the type itself."""
+
+    path: str | None
+    value: object
+    reason: str
+
+    def __str__(self) -> str:
+        if self.path is None:
+            return self.reason
+        text = shown(self.value)
+        return f"{self.path} is {text if len(text) <= 40 else text[:40] + '...'}. {self.reason}"
+
+
+def _values(kind: MicroType, key: int) -> Mapping[int, int | None] | None:
+    return kind.values.get(key) or _VALUES.get(key)
+
+
+def _named(type_name: str, article: str = "a") -> str:
+    """Return *type_name* after *article*, which is ``a`` or ``A``."""
+    return f"{article}{'n' if type_name[0] in 'AEIOU' else ''} {type_name}"
+
+
+def missing(cls: type[StyledObject], path: str) -> str | None:
+    """Return why a caller cannot set the field at *path* of a *cls* for C-more Micro, or None.
+
+    `refusals` accepts a value of such a field if C-more Micro does not need the setting.
+    """
+    kind = TYPES.get(cls.__name__)
+    key = next((prop.id for prop in cls.SETTINGS if prop.path == path), None)
+    if kind is None or key is None or kind.accepts(key):
+        return None
+    reason = f"{_named(cls.__name__, 'A')} does not have this setting in C-more Micro."
+    return f"{_UNPROVEN.get(key, reason)} Leave it out."
+
+
+def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
+    """Yield each thing of *obj* that C-more Micro does not have.
+
+    Pass True for *fitted* if *obj* comes from `StyledObject.fitted`. That method can write the settings
+    of `MicroType.calculated`, which a caller cannot set.
+    """
+    type_name = type(obj).__name__
+    kind = TYPES.get(type_name)
+    if kind is None:
+        reason = f"pycmore cannot write {_named(type_name)} for C-more Micro. Remove it."
+        yield Refusal(None, None, reason)
+        return
+    for prop in obj.SETTINGS:
+        value = get_field(obj, prop.path)
+        if not prop.rule.is_set(value) or (fitted and prop.id in kind.calculated):
+            continue
+        values = _values(kind, prop.id)
+        if values is not None and value in values:
+            continue
+        if reason := missing(type(obj), prop.path):
+            yield Refusal(prop.path, value, reason)
+        elif values is not None:
+            choices = ", ".join(str(int(choice)) for choice in values)
+            reason = f"In C-more Micro, it can be only {choices}."
+            if len(values) > 1:
+                reason = f"In C-more Micro, it can be only one of {choices}."
+            if len(values) > 8:
+                reason = "C-more Micro does not have this value. Choose another one."
+            yield Refusal(prop.path, value, reason)
+    for item in obj.extra:
+        what = f"the property {item.id:#06x}"
+        if name := obj.setting_name(item.id):
+            what += f", {name}"
+        if not kind.has(item.id):
+            why = f"{_named(type_name, 'A')} does not have it in C-more Micro."
+        elif item.id in _UNPROVEN:
+            why = _UNPROVEN[item.id]
+        elif item.id in _EDGES:
+            why = "EA1-PGM calculates it."
+        elif item.id == _ORDER:
+            why = "pycmore calculates it."
+        else:
+            continue
+        yield Refusal("extra", item, f"It has {what}. {why} Remove it from extra.")
+
+
+def title_problem(title: str) -> str | None:
+    """Return why a screen of C-more Micro cannot have *title*, or None."""
+    length = len(title.encode("utf-16-le", "surrogatepass")) // 2
+    if title.strip() and length <= MAX_TITLE:
+        return None
+    return f"In C-more Micro, a screen needs a title of 1 to {MAX_TITLE} characters."
+
+
+BEHIND = (
+    "On a C-more Micro, only a shape without a fill or a condition may lie behind other objects."
+)
+"""The rule of `may_lie_behind`, for an error."""
+
+
+def may_lie_behind(obj: StyledObject) -> bool:
+    """Return True if *obj* may lie behind other objects of a screen.
+
+    EA1-PGM warns that objects that overlap may not work on the panel. But the samples of
+    AutomationDirect have rectangles without a fill behind buttons, entries and displays. So a shape
+    that has no fill and always shows may lie behind. No sample has a shape with a fill or a condition
+    there.
+    """
+    return obj.SHAPE and not _has_fill(obj) and not obj.visibility.enabled
+
+
+def only_fill_hides(obj: StyledObject) -> bool:
+    """Return True if *obj* is a shape that could lie behind other objects if it had no fill."""
+    return obj.SHAPE and _has_fill(obj) and not obj.visibility.enabled
+
+
+def _has_fill(obj: StyledObject) -> bool:
+    kind = TYPES.get(type(obj).__name__)
+    # EA9 fills a shape without this setting. It is an assumption that EA1-PGM does the same.
+    return kind is not None and kind.has(_FILL) and getattr(obj, "fill", None) is not False
+
+
+def _covered(obj: StyledObject) -> tuple[float, float, float, float]:
+    """Return the left, top, right and bottom edge of the area that *obj* can cover.
+
+    That is its rectangle. If the object has an angle, it is the smallest upright rectangle around the
+    turned one. EA1-PGM turns a line around its middle, and no other shape can have an angle.
+    """
+    rect = obj.rect
+    angle = math.radians(getattr(obj, "angle", None) or 0)
+    along, across = abs(math.cos(angle)), abs(math.sin(angle))
+    # The rounding removes the error of the cosine of a right angle.
+    wide = round(rect.width * along + rect.height * across, 6) / 2
+    high = round(rect.width * across + rect.height * along, 6) / 2
+    x, y = rect.x + rect.width / 2, rect.y + rect.height / 2
+    return x - wide, y - high, x + wide, y + high
+
+
+def overlaps(objects: Sequence[StyledObject]) -> Iterator[tuple[StyledObject, list[StyledObject]]]:
+    """Yield each object that may not lie behind others but does, with the objects above it.
+
+    *objects* are in the order of the screen, the lowest first.
+    """
+    areas = [_covered(obj) for obj in objects]
+    for number, lower in enumerate(objects):
+        if may_lie_behind(lower):
+            continue
+        left, top, right, bottom = areas[number]
+        above = [
+            upper
+            for upper, area in zip(objects[number + 1 :], areas[number + 1 :], strict=True)
+            if max(left, area[0]) < min(right, area[2]) and max(top, area[1]) < min(bottom, area[3])
+        ]
+        if above:
+            yield lower, above
+
+
+def page_settings(color: int) -> bytes:
+    """Return the `settings` of a screen with the background *color*.
+
+    The other bytes are those of the blank screen that EA1-PGM made.
+    """
+    return bytes((0, color, 0, 0, 5, 0, 0, 0, 0, 0, 0))
+
+
+def background(settings: bytes | None) -> int | None:
+    """Return the background color in the `settings` of a screen, or None if it has no color."""
+    return settings[1] if settings is not None and settings[1] <= 127 else None
+
+
+def micro_record(
+    obj: StyledObject, record: ObjectRecord, tags: Mapping[str, Tag], order: int
+) -> ObjectRecord:
+    """Return the record for C-more Micro of *obj*, whose record for EA9 is *record*.
+
+    *order* is the position of the object among those of its screen that an operator can press.
+    `refusals` must have nothing for *obj*.
+    """
+    kind = TYPES[type(obj).__name__]
+    properties = []
+    for item in record.properties:
+        value: Any = item.value
+        if (values := _values(kind, item.id)) is not None:
+            value = values[value]
+        if value is not None:
+            properties.append(Property(item.id, value))
+    if kind.has(_DATATYPE) and all(item.id != _DATATYPE for item in properties):
+        # The number that the object shows. A display tag can have another type than the tag that the
+        # object writes.
+        tag = tags.get(obj.shown_tag() or "")
+        data_type = None if tag is None else _DATA_TYPES.get(TagDataType(tag.data_type))
+        if data_type is not None:
+            properties.append(Property(_DATATYPE, data_type))
+    if obj.PRESSABLE and kind.has(_ORDER):
+        properties.append(Property(_ORDER, order))
+    return replace(record, type_name=kind.name, properties=tuple(properties))

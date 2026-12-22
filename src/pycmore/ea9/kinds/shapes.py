@@ -184,7 +184,8 @@ class _Area(_Shape):
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         yield from super().problems(project)
-        width, style = self.line_width or 1, self.line_style or LineStyle.SOLID
+        # The field also accepts a plain number, which has no name.
+        width, style = self.line_width or 1, LineStyle(self.line_style or LineStyle.SOLID)
         if width > 1 and style is not LineStyle.SOLID and self.fitted(project).advanced:
             yield (
                 f"line_width is {width} and line_style is {style.name}. C-more draws a dashed or "
