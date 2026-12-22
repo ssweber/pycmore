@@ -494,6 +494,12 @@ def test_a_control_character_is_not_written(tmp_path: Path, bad: str) -> None:
     assert not list(tmp_path.iterdir())
 
 
+def test_the_name_of_a_tag_with_no_use_cannot_have_a_control_character(tmp_path: Path) -> None:
+    words = r"Tag 'a\\x00b': its name is not valid. It has a control character"
+    with pytest.raises(ValueError, match=words):
+        write_ea9(tmp_path / "p.eap9", _screens(NOTE), [_bit("a\0b")])
+
+
 def test_a_tab_and_a_line_break_are_written(tmp_path: Path) -> None:
     note = replace(NOTE, content=Caption(text="a\r\nb"), description="a\tb")
     screens = [Screen(1, "a\tb", (note,), note="a\r\nb")]

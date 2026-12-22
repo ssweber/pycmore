@@ -303,7 +303,11 @@ def _tag_problems(
     folded: dict[str, str] = {}
     for name, tag in tags.items():
         owner = f"Tag {name!r}"
-        yield from tag_problems(tag, _DEVICES)
+        problems = tag_problems(tag, _DEVICES)
+        yield from problems
+        # A tag name can have a control character that is in cp1252, such as a zero.
+        if not problems and (problem := character_problem(name)):
+            yield f"{owner}: its name is not valid. {problem}"
         if taken := system.get(name.casefold()):
             yield f"{owner}: {taken!r} is a system tag. Rename the tag."
         if uses.get(name, 0) > MAX_SMALL_INT:
