@@ -43,7 +43,9 @@ MAX_STATIC, MAX_DYNAMIC = 255, 64
 PANEL_TYPE_AT = 60
 """The byte of the first section that has the type of the panel."""
 PANEL_TYPE = 20
-"""The type of the panel that pycmore writes, an EA3-T4CL in landscape."""
+"""The type of the panel of the blank projects, an EA3-T4CL in landscape."""
+WRITTEN_TYPES = {(480, 272): PANEL_TYPE, (272, 480): 21, (320, 240): 16, (240, 320): 17}
+"""The type of each panel that pycmore writes, by its width and height: an EA3-T4CL and an EA3-T6CL."""
 _SIZES = {
     **dict.fromkeys((0, 1, 2, 3, 18, 19, 22), (128, 64)),
     **dict.fromkeys((4, 6, 8, 10, 16), (320, 240)),

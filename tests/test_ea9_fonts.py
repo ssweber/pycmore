@@ -50,7 +50,7 @@ from pycmore.ea9.micro import write_micro
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import _base, _font_problems, write_ea9
 from pycmore.tags import Tag, TagDataType
-from tests.micro_candidates import KOYO_SIZES
+from tests.micro_candidates import KOYO_SIZES, micro_screen
 from tests.test_ea9_feel import SHORTEST, _good
 
 PROGRAMS = Path(r"C:\Program Files (x86)\AutomationDirect")
@@ -282,7 +282,9 @@ def test_a_new_micro_project_has_only_its_own_fonts(tmp_path: Path, font: Font) 
         f"Screen 1 'Pumps', StaticText 'Note': content.font is not valid. {font.name!r} {ON_MICRO}"
     )
     with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
-        write_micro(tmp_path / "p.mgp", [Screen(1, "Pumps", (_note(font),))], [], click="serial")
+        write_micro(
+            tmp_path / "p.mgp", [micro_screen(1, "Pumps", (_note(font),))], [], click="serial"
+        )
     assert not list(tmp_path.iterdir())
 
 

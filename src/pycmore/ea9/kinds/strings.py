@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, ClassVar, Unpack
 from ...tags import TagDataType
 from .._calls import Call, Common, adds
 from .._draw import DEFAULT_FONT, WHITE, Face, Lines, between_sides, text_edges
-from .._layout import PANEL_7IN
 from .._object import Label, ProjectContents, StyledObject, ValueStyle, colored
 from .._records import Property
 from .._rect import Rect
@@ -114,7 +113,7 @@ class _String(StyledObject):
         if in_line:
             needed = 1 + -(-max(longest - in_line, 0) // more)
             height = edges + needed * self._lines().line_height
-            if height <= PANEL_7IN.height:
+            if height <= project.panel.height:
                 options.insert(0, f"make the object about {height} pixels high")
         if not options:
             options = ["make it higher and wider"]

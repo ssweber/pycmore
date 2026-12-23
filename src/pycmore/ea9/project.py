@@ -98,7 +98,8 @@ from ._container import EA9, Container, Format, format_container, parse_containe
 from ._convert import screen_fonts, screen_pictures, screen_to_record
 from ._fonts import EA9_FONTS, PanelFonts, _read_list, add_fonts
 from ._images import Picture, add_pictures
-from ._layout import PANEL_EA3_4IN
+from ._layout import PANEL_7IN
+from ._micro import WRITTEN_TYPES
 from ._object import ProjectContents, StyledObject
 from ._records import Kind, ScreenRecord, _cut, format_screen, parse_screen
 from ._schema import (
@@ -176,24 +177,48 @@ def panel_contents(
     from .build import _Panel
 
     if isinstance(screens, _Panel):
-        size = screens.size
-        if size.micro != micro:
-            raise ValueError(
-                "write_micro writes only the screens of a C-more Micro. Pass PANEL_EA3_4IN to panel, or "
-                "use write_ea9 for these screens."
-                if micro
-                else "write_ea9 cannot write the screens of a C-more Micro. Use write_micro, or pass "
-                "another size to panel, such as PANEL_4IN."
-            )
-        if micro and (size.width, size.height) != (PANEL_EA3_4IN.width, PANEL_EA3_4IN.height):
-            raise ValueError(
-                f"The screens are for a C-more Micro of {size.width} x {size.height} pixels. write_micro "
-                "writes only a project for the EA3-T4CL in landscape, which has 480 x 272. Pass "
-                "PANEL_EA3_4IN to panel."
-            )
         tags = screens.tags if tags is None else tags
         screens = screens.all_screens("write_micro" if micro else "write_ea9")
     return screens, () if tags is None else tags
+
+
+def check_panels(screens: Iterable[Screen], *, micro: bool) -> None:
+    """Raise `ValueError` if `write_ea9`, or `write_micro` with *micro*, cannot write for the panel of *screens*.
+
+    `write_ea9` accepts a screen that names no panel, because its file is the same for every CM5 panel.
+    """
+    sizes: dict[tuple[int, int, bool], int] = {}
+    for screen in screens:
+        if (size := screen.panel) is not None:
+            sizes.setdefault((size.width, size.height, size.micro), screen.number)
+        elif micro:
+            raise ValueError(
+                f"Screen {screen.number} does not say which panel it is for. Pass panel=PANEL_EA3_4IN or "
+                "panel=PANEL_EA3_6IN to Screen, or build the screen in a panel() block."
+            )
+    if len(sizes) > 1:
+        found = " and ".join(
+            f"{width} x {height} pixels ({'C-more Micro, ' if is_micro else ''}screen {number})"
+            for (width, height, is_micro), number in sizes.items()
+        )
+        raise ValueError(f"The screens are for panels of {found}. Write a file for each panel.")
+    for width, height, is_micro in sizes:
+        if is_micro and not micro:
+            raise ValueError(
+                "write_ea9 cannot write the screens of a C-more Micro. Use write_micro, or pass another "
+                "size to panel, such as PANEL_4IN."
+            )
+        if micro and not is_micro:
+            raise ValueError(
+                "write_micro writes only the screens of a C-more Micro. Pass PANEL_EA3_4IN or "
+                "PANEL_EA3_6IN to panel, or use write_ea9 for these screens."
+            )
+        if micro and (width, height) not in WRITTEN_TYPES:
+            raise ValueError(
+                f"The screens are for a C-more Micro of {width} x {height} pixels. write_micro writes only "
+                "for the EA3-T4CL and the EA3-T6CL. Build the screens for PANEL_EA3_4IN, PANEL_EA3_6IN or "
+                "the .portrait of one of them."
+            )
 
 
 def write_ea9(
@@ -211,8 +236,10 @@ def write_ea9(
     *screens* is the `hmi` of a `panel` block, and the file gets its tags too. Or pass the screens and
     the *tags* on their own. The tags are then a list, or a dict by name.
 
-    The panel of the file always has 800 x 480 pixels. An object can extend past its right or lower edge,
-    and C-more 9.03 draws that part on the gray area around the panel.
+    The screens can be for any CM5 panel, but all of them must be for the same one. The panel of the file
+    always has 800 x 480 pixels. C-more 9.03 also converts and imports the objects outside that area, and
+    keeps their places. An object can extend past the right or the lower edge of your panel, and C-more
+    draws that part on the gray area around it.
 
     The file has every tag of *tags*, also those that no screen uses. A tag is an internal tag or a
     tag of the CLICK of the file, the only PLC that it has. This function refuses a tag that
@@ -252,6 +279,7 @@ def write_ea9(
         raise TypeError(f"click is {type(click).__name__}. Pass a Click, or pass workspace.")
     screens, tags = panel_contents(screens, tags, micro=False)
     pages = unique_records(screens, Screen, lambda screen: screen.number, "number")
+    check_panels(pages.values(), micro=False)
     records = _unique_tags(tags)
     if workspace is not None:
         click = workspace_click(workspace, records.values())
@@ -390,8 +418,9 @@ def _screen_problems(
     screens = tuple(screens)
     if not screens:
         yield "There are no screens. Pass at least one."
-    contents = ProjectContents(tags, {screen.number for screen in screens}, micro)
+    numbers = {screen.number for screen in screens}
     for screen in screens:
+        contents = ProjectContents(tags, numbers, micro, screen.panel or PANEL_7IN)
         where = f"Screen {screen.number} {screen.title!r}"
         if not 1 <= screen.number <= LAST_SCREEN:
             yield f"{where}: number must be 1 to {LAST_SCREEN}."

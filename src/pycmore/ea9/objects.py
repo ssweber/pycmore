@@ -11,9 +11,10 @@ size or number of digits.
 
 from __future__ import annotations
 
-from dataclasses import KW_ONLY, dataclass
+from dataclasses import KW_ONLY, dataclass, field
 from typing import Any
 
+from ._layout import PanelSize
 from ._object import Caption, Label, StyledObject, ValueStyle, Visibility
 from ._records import ObjectRecord, ScreenRecord
 from ._rect import Rect
@@ -94,6 +95,10 @@ class Screen:
     `head` and `settings` are the bytes of a screen record that pycmore does not decode. A
     screen that was read has its own. If one of them is None, `screen_to_record` takes it from
     a template.
+
+    `panel` is the panel that the screen was built for. `write_micro` needs it, and both writers refuse
+    screens for different panels in one file. The file of a screen does not have it, so it does not count
+    when you compare two screens.
     """
 
     number: int
@@ -103,8 +108,12 @@ class Screen:
     head: bytes | None = None
     settings: bytes | None = None
     note: str = ""
+    panel: PanelSize | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
+        if not isinstance(self.panel, PanelSize | None):
+            message = f"panel is {shown(self.panel)}. Pass a PanelSize, such as PANEL_7IN."
+            raise TypeError(f"Screen {shown(self.number)}: {message}")
         stand_in: dict[str, Any] = {
             "head": b"EA-SCR  \0\0\x34\x06".ljust(300, b"\0"),
             "number": 0,

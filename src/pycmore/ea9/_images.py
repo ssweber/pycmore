@@ -35,7 +35,7 @@ Color = tuple[int, int, int]
 """Red, green and blue, each 0 to 255."""
 
 MAX_SIDE = 2048
-"""The most pixels of a side of a picture. The limit is pycmore's. The panel has 800 x 480."""
+"""The most pixels of a side of a picture. The limit is pycmore's. The largest panel has 1920 x 1080."""
 
 _SECTION = b"EA-IMG  "
 _COUNT = 60  # The offset of the number of pictures.

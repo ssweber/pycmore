@@ -51,6 +51,7 @@ from pycmore.ea9.objects import (
 )
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
+from tests.micro_candidates import micro_screen
 from tests.test_cli_live import cli
 from tests.test_cmore_runner import FIXTURES, cd, cr
 from tests.test_ea9_project_live import object_problems, project_rows, read_screen, tag_row, uses_of
@@ -100,7 +101,7 @@ def _label(text: str) -> Label:
 # No object of the first screen crosses column 240, so that two pictures show all of it. The start button, the
 # lamp and the display leave their frame to the default of EA1-PGM.
 SCREENS = [
-    Screen(
+    micro_screen(
         401,
         "Pump",
         (
@@ -166,7 +167,7 @@ SCREENS = [
         ),
         settings=page_settings(103),
     ),
-    Screen(
+    micro_screen(
         402,
         "Service",
         (
@@ -236,7 +237,7 @@ def test_ea1_pgm_leaves_out_the_defaults(tmp_path: Path, panel_type: int) -> Non
         written[name] = defaults
         # With the scaling on, 65535 fits the limits of an entry for a signed tag.
         objects.append(with_fields(obj, defaults))
-    screens = [Screen(401, "Plain", tuple(objects)), Screen(402, "Other")]
+    screens = [micro_screen(401, "Plain", tuple(objects)), micro_screen(402, "Other")]
     saved = read_micro(_save_in_ea1_pgm(tmp_path, screens, "defaults", panel_type))
     assert saved.model == COLOR_PANELS[panel_type]
     # EA1-PGM adds these two to an object that lacks them, and `read_micro` fills in the other two.

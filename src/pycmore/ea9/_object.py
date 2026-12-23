@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self, TypeVar, get_
 from ..tags import Tag
 from ._draw import Box, Canvas, Face, box_inside, draw_control, label_growth
 from ._fonts import Font
+from ._layout import PANEL_7IN, PanelSize
 from ._records import ObjectRecord, Property
 from ._rect import NO_PLACE, Rect
 from ._schema import (
@@ -148,12 +149,14 @@ class ProjectContents:
     tags of ``panel(tags=...)``, or only those that the caller passed as a `Tag`, and `screens` is None. So
     a type says nothing about a tag that is not in `tags`. `write_ea9` reports that itself.
 
-    `micro` is True for a project of C-more Micro.
+    `micro` is True for a project of C-more Micro. `panel` is the panel of the screen, so that no advice
+    names a size that is larger.
     """
 
     tags: Mapping[str, Tag]
     screens: Collection[int] | None
     micro: bool = False
+    panel: PanelSize = PANEL_7IN
 
 
 def get_field(obj: object, path: str) -> Any:

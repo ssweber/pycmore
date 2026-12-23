@@ -1428,6 +1428,7 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
     from .live._add_screens import check_tags, choice, panel_size, sheet_conflicts
     from .live._jet import JetError
     from .live._project import Change, field_changes
+    from .live._screenshot import is_panel
     from .live._workspace import TAGS_FILE
 
     path, folder = Path(args.eap9), Path(args.dir)
@@ -1506,6 +1507,11 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
             f"Your screens need {right} x {bottom} pixels, but the panel of {target.project} has "
             f"{panel[0]} x {panel[1]}. C-more imports them all the same, and a part of them is "
             "outside the panel."
+        )
+    elif panel is not None and (right, bottom) != panel and is_panel(right, bottom):
+        size = (
+            f"Your screens are for a panel of {right} x {bottom} pixels, but the panel of {target.project} "
+            f"has {panel[0]} x {panel[1]}. C-more does not scale them, so a part of the panel stays empty."
         )
     if check.conflicts or sheets or (too_large and not args.force):
         what = []

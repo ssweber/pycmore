@@ -112,21 +112,25 @@ def test_write_micro_writes_a_panel(tmp_path: Path) -> None:
 
 
 def test_each_writer_refuses_the_panel_of_the_other(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="write_micro"):
-        write_ea9(tmp_path / "a.eap9", _panel(PANEL_EA3_4IN))
-    with pytest.raises(ValueError, match="write_ea9"):
-        write_micro(tmp_path / "a.mgp", _panel(), click="serial")
+    micro, cm5 = _panel(PANEL_EA3_4IN), _panel()
+    for built in (micro, micro.screens):
+        with pytest.raises(ValueError, match="write_micro"):
+            write_ea9(tmp_path / "a.eap9", built, [RUN])
+    for built in (cm5, cm5.screens):
+        with pytest.raises(ValueError, match="PANEL_EA3_4IN or PANEL_EA3_6IN.* write_ea9"):
+            write_micro(tmp_path / "a.mgp", built, [RUN], click="serial")
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize(("width", "height"), [(320, 240), (272, 480), (1024, 600)])
+@pytest.mark.parametrize(("width", "height"), [(800, 600), (241, 320), (1024, 600)])
 def test_write_micro_refuses_another_size_than_that_of_its_project(
     tmp_path: Path, width: int, height: int
 ) -> None:
     with panel(PanelSize(width, height, micro=True)) as hmi, screen(1, "Main"):
         text("Hall 3")
-    with pytest.raises(ValueError, match=f"a C-more Micro of {width} x {height} pixels"):
-        write_micro(tmp_path / "a.mgp", hmi, click="serial")
+    for built in (hmi, hmi.screens):
+        with pytest.raises(ValueError, match=f"a C-more Micro of {width} x {height} pixels"):
+            write_micro(tmp_path / "a.mgp", built, click="serial")
     assert not list(tmp_path.iterdir())
 
 

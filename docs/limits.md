@@ -7,7 +7,8 @@ What pycmore does not do, what C-more 9.03 does that can surprise you, and what 
 - The `pycmore` command works on Windows only, with C-more Programming Software 9.03 (file version 9.3). It refuses any other version.
 - The command works on a project that is open in C-more. It cannot open or read a `.cmpv` file. `convert-screens` needs no open project. It writes a `.cmpv` file with a C-more of its own.
 - The command adds and changes tags of CLICK devices (AutomationDirect CLICK Ethernet, protocol 113) and internal tags only. `pull` shows the tags of another PLC, and `push` leaves them as they are. It refuses to add or change one.
-- The files that the Python functions write were imported in C-more 9.03 only, into projects for the panels CM5-T4W and CM5-T7W.
+- The files that the Python functions write were imported in C-more 9.03 only, most of them into projects for the CM5-T4W and the CM5-T7W. The `.mgp` files were opened and imported in C-more Micro Programming Software 4.51 only, most of them for the EA3-T4CL.
+- For the other CM5 panels, the EA3-T6CL and every panel in portrait, only the places and the sizes of a few objects were checked. That was in the programming software and not on a panel.
 - AutomationDirect did not make pycmore and does not support it.
 
 ## What the command does not write

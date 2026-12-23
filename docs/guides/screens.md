@@ -272,7 +272,7 @@ hmi.save_preview("preview/7 inch")
 
 `pages` makes a screen for each part of the list. Here they are the screens 10, 11 and 12, "Pumps 1 of 3" to "Pumps 3 of 3". It adds Back and Next. `title_bar` adds your own objects to the bar at the top.
 
-`to=`, `back=` and `next=` accept the title of a screen or its number. `to="Pumps"` finds the first of the screens that `pages` makes. A screen still has a number, because C-more and your PLC know it by that number, and it should not change when you add a screen. A title finds only the screens of the same `panel` block, and becomes a number when the block closes. So if you leave out the screen that it names, do not give its number to another screen. If you write the screens of two panels into one file, use the number between them. `write_ea9` refuses a button to a screen that is not in the file.
+`to=`, `back=` and `next=` accept the title of a screen or its number. `to="Pumps"` finds the first of the screens that `pages` makes. A screen still has a number, because C-more and your PLC know it by that number, and it should not change when you add a screen. A title finds only the screens of the same `panel` block, and becomes a number when the block closes. So if you leave out the screen that it names, do not give its number to another screen. If you write the screens of two `panel` blocks for the same panel into one file, use the number between them. `write_ea9` refuses a button to a screen that is not in the file.
 
 `role=` says what an object is for, such as `"start"`, `"stop"` or `"fault"`. The theme of the panel gives each role its colors. To change them on every screen, pass another theme, such as `panel(PANEL_7IN, PLANT_DARK, tags=tags)`. [Your own look](#your-own-look) shows how to make one.
 
@@ -350,9 +350,27 @@ hmi.save_preview("preview/4 inch")
 
 The standard sizes, the gaps and the fonts are smaller on a 4 inch panel. An object that an operator presses should have at least 60 x 60 pixels. If it is smaller, you get a warning.
 
-For another panel, pass its pixels, such as `PanelSize(1024, 600)`. For a 4 inch panel in portrait, pass `PanelSize(272, 480, small=True)`.
+Each panel has a constant:
 
-The size is for the layout only. An `.eap9` file from pycmore is always a project for a 7 inch panel of 800 x 480 pixels. C-more does not scale the screens when you import them into a project for another panel. So pass the size of the panel of your project.
+| Panel | Constant | Pixels |
+|---|---|---|
+| CM5-T4W | `PANEL_4IN` | 480 x 272 |
+| CM5-T7W | `PANEL_7IN` | 800 x 480 |
+| CM5-T10W | `PANEL_10IN` | 1024 x 600 |
+| CM5-T12W | `PANEL_12IN` | 1280 x 800 |
+| CM5-T15W | `PANEL_15IN` | 1366 x 768 |
+| CM5-T22W | `PANEL_22IN` | 1920 x 1080 |
+| CM5-RHMI | `PANEL_RHMI` | 1920 x 1080 |
+| EA3-T4CL | `PANEL_EA3_4IN` | 480 x 272 |
+| EA3-T6CL | `PANEL_EA3_6IN` | 320 x 240 |
+
+For a panel in portrait, add `.portrait`, such as `PANEL_10IN.portrait`. The last two panels in the table are [C-more Micro](#c-more-micro) panels.
+
+A CM5-RHMI project that C-more converted from an EA9-RHMI project can have another size. Pass that size, such as `PanelSize(1280, 720)`.
+
+On a larger panel, the objects keep their size, so more of them fit.
+
+Pass the panel of your own project. C-more does not scale the screens when you import them. The size is for the layout only: an `.eap9` file from pycmore is always a project for a 7 inch panel, and the import keeps the places of your objects on every CM5 panel. All screens of a file must be for the same panel.
 
 ## Warnings and errors
 
@@ -534,7 +552,7 @@ After the import, check these before you save:
 
 ## C-more Micro
 
-The panel EA3-T4CL uses the same code. Pass `PANEL_EA3_4IN`, and write the project with `write_micro`:
+The panels EA3-T4CL and EA3-T6CL use the same code. Pass `PANEL_EA3_4IN` or `PANEL_EA3_6IN`, or its `.portrait`, and write the project with `write_micro`:
 
 ```python
 from pycmore.screens import PANEL_EA3_4IN, write_micro
@@ -546,6 +564,8 @@ write_micro("pumps.mgp", hmi, click="ethernet")  # or "serial"
 C-more Micro Programming Software 4.51 opens the `.mgp` file. Set the IP address of your CLICK there, in the Panel Manager.
 
 To add the screens to a project that you have, open that project in C-more Micro. Choose File > Import > Project Data and open `pumps.mgp`. Tick Screen Data and Tag Name Database. Without the second tick, the tags lose their PLC addresses.
+
+The EA3-T6CL has fewer pixels than the EA3-T4CL, but they are almost twice as large. So it uses the same sizes, and fewer objects fit: in landscape, two rows of two buttons below the title bar. In portrait, two buttons beside each other fit only with `width=100`. An object that an operator presses should have at least 40 x 40 pixels there.
 
 Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
 

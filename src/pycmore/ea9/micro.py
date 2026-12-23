@@ -26,7 +26,7 @@ from ._click import DEFAULT_CLICK, PLC_DEVICE
 from ._container import MICRO, Container, format_container, parse_container
 from ._convert import _object
 from ._fonts import MICRO_FONTS, _entry_font, _read_list
-from ._layout import PANEL_EA3_4IN, PanelSize
+from ._layout import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from ._micro import (
     BEHIND,
     COLOR_PANELS,
@@ -35,10 +35,10 @@ from ._micro import (
     MAX_STRING,
     MAX_TAG_NAME,
     MAX_USED_TAGS,
-    PANEL_TYPE,
     PANEL_TYPE_AT,
     PANELS,
     TYPES,
+    WRITTEN_TYPES,
     data_type_property,
     ea9_record,
     micro_record,
@@ -70,6 +70,7 @@ from .project import (
     _screen_problems,
     _tag_names,
     _tag_problems,
+    check_panels,
     panel_contents,
 )
 
@@ -86,7 +87,13 @@ _CLICKS: dict[str, tuple[int, str]] = {
     "ethernet": (CLICK_PROTOCOL, "base_ea3_t4cl_ethernet.mgp.gz"),
 }
 _PROTOCOLS = {protocol for protocol, _ in _CLICKS.values()}
-_PAGE = Rect(0, 0, PANEL_EA3_4IN.width, PANEL_EA3_4IN.height)
+_NAMED_PANELS = {
+    "PANEL_EA3_4IN": PANEL_EA3_4IN,
+    "PANEL_EA3_4IN.portrait": PANEL_EA3_4IN.portrait,
+    "PANEL_EA3_6IN": PANEL_EA3_6IN,
+    "PANEL_EA3_6IN.portrait": PANEL_EA3_6IN.portrait,
+}
+_PAGES = {Rect(0, 0, size.width, size.height): name for name, size in _NAMED_PANELS.items()}
 
 
 @dataclass(frozen=True)
@@ -220,10 +227,11 @@ def read_micro(path: str | Path) -> ScreenProject:
         ) from error
     width, height = PANELS[panel_type]
     losses = []
-    if panel_type != PANEL_TYPE:
-        losses.append(
-            Loss(None, "Panel", f"{width} x {height}", "write_micro writes only for an EA3-T4CL.")
-        )
+    if panel_type not in WRITTEN_TYPES.values():
+        reason = "write_micro does not write for this panel."
+        if written := COLOR_PANELS.get(WRITTEN_TYPES.get((width, height), -1)):
+            reason = f"write_micro writes for an {written} instead."
+        losses.append(Loss(None, "Panel", f"{width} x {height}", reason))
     losses += click_losses
     losses += _section_losses(project.sections, _base(click or "serial").sections)
     for name, count in zip(tables, counts, strict=True):
@@ -243,13 +251,15 @@ def read_micro(path: str | Path) -> ScreenProject:
     names: Names = {"tags": tag_names, "fonts": known, "pictures": {}}
     contents = ProjectContents(tags, {screen.number for screen in project.screens})
     read = partial(_read_object, names=names, contents=contents, unread_fonts=unread_fonts)
+    panel = next(
+        (size for size in _NAMED_PANELS.values() if (size.width, size.height) == (width, height)),
+        PanelSize(width, height, micro=True),
+    )
     screens = []
     for record in sorted(project.screens, key=lambda screen: screen.number):
         screen, found = _read_screen(record, read)
-        screens.append(screen)
+        screens.append(replace(screen, panel=panel))
         losses += found
-    small = {width, height} == {PANEL_EA3_4IN.width, PANEL_EA3_4IN.height}
-    panel = PanelSize(width, height, micro=True, small=small)
     model = COLOR_PANELS.get(panel_type)
     return ScreenProject(panel, click, tuple(screens), tags, tuple(losses), model)
 
@@ -510,12 +520,16 @@ def write_micro(
     *,
     click: Click,
 ) -> None:
-    """Write a project with *screens* to *path*, an `.mgp` file for an EA3-T4CL in landscape:
+    """Write a project with *screens* to *path*, an `.mgp` file for an EA3-T4CL or an EA3-T6CL:
 
         write_micro("conveyor.mgp", hmi, click="ethernet")
 
-    *screens* is the `hmi` of a ``panel(PANEL_EA3_4IN)`` block, and the project gets its tags too. Or
-    pass the screens and the *tags* on their own. The tags are then a list, or a dict by name.
+    *screens* is the `hmi` of a `panel` block with `PANEL_EA3_4IN`, `PANEL_EA3_6IN` or the `portrait` of one
+    of them, and the project gets its tags too. Or pass the screens and the *tags* on their own. The tags are
+    then a list, or a dict by name.
+
+    The project is for the panel in the `panel` field of the screens, and all of them must have the same one.
+    Screens from a `panel` block and from `read_micro` have it. If you make a `Screen` yourself, pass it.
 
     The project has one PLC, a CLICK with the device name `DEV001`. *click* says how it is connected:
     ``"serial"`` or ``"ethernet"``. A tag is an internal tag or a tag of that CLICK. The `protocol_id` of
@@ -535,8 +549,8 @@ def write_micro(
     - More than 2046 tags that a screen uses.
     - A screen with more than 255 texts and shapes, or more than 64 other objects.
 
-    The panel is 480 x 272 pixels. An object can extend past its right or lower edge, and EA1-PGM 4.51
-    does not draw that part.
+    An object can extend past the right or the lower edge of the panel, and EA1-PGM 4.51 does not draw that
+    part.
 
     It does not check these limits of C-more Micro:
 
@@ -558,9 +572,9 @@ def write_micro(
 
     Raises:
         TypeError: An item of *screens* is not a `Screen`, or an item of *tags* is not a `Tag`.
-        ValueError: *click* is not valid, the panel has another size than `PANEL_EA3_4IN`, or the
-            project is not valid. Each line of the message names one problem, with its screen and
-            object or its tag.
+        ValueError: *click* is not valid, a screen has no panel, the screens are for different panels or
+            for a panel that pycmore does not write for, or the project is not valid. Each line of the
+            message names one problem, with its screen and object or its tag.
         RuntimeError: This is not Windows and there are tags, or the Jet database refused the tags, or it
             does not hold them as they were passed.
         OSError: The file cannot be written.
@@ -571,8 +585,8 @@ def write_micro(
     if not isinstance(click, str) or click not in _CLICKS:
         raise ValueError(f"click is {shown(click)}. Pass 'serial' or 'ethernet'.")
     screens, tags = panel_contents(screens, tags, micro=True)
-    base = _base(click)
     pages = unique_records(screens, Screen, lambda screen: screen.number, "number")
+    check_panels(pages.values(), micro=True)
     records = {
         name: _with_protocol(tag, CLICK_PROTOCOL) for name, tag in _unique_tags(tags).items()
     }
@@ -589,6 +603,9 @@ def write_micro(
     fitted = tuple(_fitted(screen, contents) for screen in whole)
     if fitted != whole:
         _check(fitted, records, system, fitted=True)
+    size = whole[0].panel
+    assert size is not None  # check_panels checked it.
+    base = _for_panel(_base(click), WRITTEN_TYPES[size.width, size.height])
     protocol, _ = _CLICKS[click]
     written = {name: _with_protocol(tag, protocol) for name, tag in records.items()}
     project = _build(
@@ -606,6 +623,14 @@ def write_micro(
 def _base(click: str) -> Container:
     file = Path(__file__).with_name(_CLICKS[click][1])
     return parse_container(gzip.decompress(file.read_bytes()), MICRO)
+
+
+def _for_panel(base: Container, panel_type: int) -> Container:
+    """Return *base* for the panel *panel_type*. A project names its panel only in these two bytes."""
+    first, *others = base.sections
+    assert first is not None  # The base has it.
+    first = first[:PANEL_TYPE_AT] + struct.pack("<H", panel_type) + first[PANEL_TYPE_AT + 2 :]
+    return replace(base, sections=(first, *others))
 
 
 @lru_cache(maxsize=2)
@@ -729,8 +754,8 @@ def _overlap_problems(where: str, screen: Screen) -> Iterator[str]:
         advice = "Move one of them."
         if only_fill_hides(lower):
             advice = "Move one of them, or set its fill to False."
-        if lower.rect == _PAGE:
-            advice = "To color the page, build the screen with panel(PANEL_EA3_4IN)."
+        if lower.rect in _PAGES:
+            advice = f"To color the page, build the screen with panel({_PAGES[lower.rect]})."
         yield f"{where}, {lower.described()}: it lies behind {listed}. {BEHIND} {advice}"
 
 

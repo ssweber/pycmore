@@ -12,7 +12,7 @@ from ..tags import Tag, _unique_tags
 from ._click import PLC_DEVICE
 from ._draw import PAD, Canvas, fit_text, micro_text_edges, text_edges, text_lines
 from ._fonts import EA9_FONTS, LAST_SIZE, Font, FontName
-from ._layout import PANEL_7IN, PanelSize
+from ._layout import CM5_PANELS, RHMI_SIZES, PanelSize
 from ._micro import _DATATYPE, TYPES, _other_target, background, data_type_property, page_settings
 from ._object import Caption, ProjectContents, StyledObject, get_field, with_fields
 from ._records import Property
@@ -79,8 +79,8 @@ def move_screens(
 ) -> ScreenProject:
     """Return the screens and the tags of *project*, from `read_micro`, for *panel*.
 
-    `write_ea9` accepts the result, and writes only for `PANEL_7IN`. *project* must be for a color panel of the
-    EA3 series, in landscape.
+    `write_ea9` accepts the result. *panel* is a CM5 panel, such as `PANEL_7IN` or
+    ``PANEL_7IN.portrait``. *project* must be for a color panel of the EA3 series that is turned the same way.
 
     Everything changes its size by one factor. The screen is in the middle of the panel, and the rest has the
     page color. With ``fit="stretch"``, the screen fills the panel, and a circle can become an ellipse. If a
@@ -99,17 +99,34 @@ def move_screens(
 
     Raises:
         MoveError: An object or a function would be lost. The message has a line for each.
-        ValueError: An argument is not valid, *tags* lacks a tag that a screen uses, or the screens are portrait.
+        ValueError: An argument is not valid, *tags* lacks a tag that a screen uses, a screen is for
+            another panel than *project*, or only one of the two panels is in portrait.
     """
     old = project.panel
     if project.model is None:
         needed = "Pass what read_micro returned for an EA3-T4CL, EA3-T6CL, EA3-T8CL or EA3-T10CL"
         raise ValueError(f"{needed}. This one is for another panel, {old.width} x {old.height}.")
-    if old.height > old.width and panel.width > panel.height:
-        reason = "The moved screens would be small or out of shape. Build new ones with pycmore.ea9.build."
-        raise ValueError(f"The screens are portrait, and the panel is landscape. {reason}")
-    if panel != PANEL_7IN:
-        raise ValueError(f"write_ea9 does not write for {panel}. Pass PANEL_7IN.")
+    for screen in project.screens:
+        size = screen.panel
+        if size and (size.width, size.height, size.micro) != (old.width, old.height, old.micro):
+            raise ValueError(
+                f"Screen {screen.number} is for a panel of {size.width} x {size.height} pixels, and the project "
+                f"is for one of {old.width} x {old.height}. Move the screens of each project on their own."
+            )
+    sizes = {(size.width, size.height) for size in CM5_PANELS} | set(RHMI_SIZES)
+    if (
+        not isinstance(panel, PanelSize)
+        or panel.micro
+        or not {(panel.width, panel.height), (panel.height, panel.width)} & sizes
+    ):
+        raise ValueError(f"panel is {shown(panel)}. Pass a CM5 panel, such as PANEL_7IN.")
+    ways = ["portrait" if size.height > size.width else "landscape" for size in (old, panel)]
+    if ways[0] != ways[1]:
+        advice = "PANEL_7IN.portrait" if ways[0] == "portrait" else "PANEL_7IN"
+        raise ValueError(
+            f"The screens are {ways[0]}, and the panel is {ways[1]}. The moved screens would be small or out "
+            f"of shape. Pass a panel such as {advice}, or build new screens with pycmore.screens."
+        )
     if fit not in ("keep", "stretch"):
         raise ValueError(f"fit is {shown(fit)}. Pass 'keep' or 'stretch'.")
     for name in (fonts or {}).values():
@@ -231,7 +248,7 @@ class _Mover:
         content = Caption(_BLANK, text_color=0, back_color=color, font=Font(FontName.ARIAL, 10))
         whole = Rect(0, 0, self.panel.width, self.panel.height)
         page = StaticText(_free_name(_PAGE_NAME, taken), whole, frame=Frame.NONE, content=content)
-        return replace(screen, objects=(page, *objects), head=None, settings=None)
+        return replace(screen, objects=(page, *objects), head=None, settings=None, panel=self.panel)
 
     def _object(self, obj: StyledObject, lose: Callable) -> StyledObject | None:
         """Return *obj* for the new panel, or None if it cannot move."""

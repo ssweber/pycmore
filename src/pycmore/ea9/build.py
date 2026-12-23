@@ -21,8 +21,10 @@ describes the rules. The functions that add an object, and `row`, `column`, `gri
 `stack`, also accept these options: ``width=``,
 ``height=``, ``grow=``, ``at=``, ``horizontal=``, ``vertical=`` and ``on_top=``.
 
-On a 4 inch panel, `PANEL_4IN` or `PANEL_EA3_4IN`, the standard sizes, the gaps and the fonts are smaller
-than on a larger panel. Three rows of four buttons fit there below the title bar.
+Each panel has a constant, such as `PANEL_10IN`. ``PANEL_10IN.portrait`` is the same panel in portrait. On a
+4 inch panel, `PANEL_4IN` or `PANEL_EA3_4IN`, the standard sizes, the gaps and the fonts are smaller than on
+a larger panel. Three rows of four buttons fit there below the title bar. The EA3-T6CL, `PANEL_EA3_6IN`, has
+the same sizes, and two rows of two buttons fit in landscape.
 
 Every function that adds an object also accepts ``visible=``, ``name=``, ``settings=`` and ``style=``::
 
@@ -113,11 +115,11 @@ The number then has the digits and the width for the data type of `Speed`. An er
 line of your code. Without ``tags=``, pycmore knows only the data type of a `Tag` that you pass. For a
 name, `write_ea9` then checks the tag.
 
-The panel `PANEL_EA3_4IN` is the EA3-T4CL, a C-more Micro in landscape. Write its screens with
-`pycmore.ea9.micro.write_micro`. The code of a screen is the same as for the other panels. A type, a
-setting, a value or a font that C-more Micro does not have is a problem of the screen. So is an object
-that lies over a control or a text, also with ``on_top=True``, unless their conditions never show
-both. A screen needs a title of 1 to 32 characters.
+The panels `PANEL_EA3_4IN` and `PANEL_EA3_6IN` are the EA3-T4CL and the EA3-T6CL, two C-more Micro panels.
+Write their screens with `pycmore.ea9.micro.write_micro`. The code of a screen is the same
+as for the other panels. A type, a setting, a value or a font that C-more Micro does not have is a problem
+of the screen. So is an object that lies over a control or a text, also with ``on_top=True``, unless their
+conditions never show both. A screen needs a title of 1 to 32 characters.
 
 On a C-more Micro, pycmore refuses a filled shape behind other objects. So `group` draws only a frame there,
 and the texts and labels in it have the colors of the page. To place a `box` behind objects, remove its
@@ -158,7 +160,13 @@ from ._fonts import Font, FontName, panel_fonts
 from ._layout import (
     PANEL_4IN,
     PANEL_7IN,
+    PANEL_10IN,
+    PANEL_12IN,
+    PANEL_15IN,
+    PANEL_22IN,
     PANEL_EA3_4IN,
+    PANEL_EA3_6IN,
+    PANEL_RHMI,
     LayoutError,
     LayoutWarning,
     PanelSize,
@@ -205,9 +213,15 @@ from .themes import (
 
 __all__ = [
     "CLASSIC",
+    "PANEL_10IN",
+    "PANEL_12IN",
+    "PANEL_15IN",
+    "PANEL_22IN",
     "PANEL_4IN",
     "PANEL_7IN",
     "PANEL_EA3_4IN",
+    "PANEL_EA3_6IN",
+    "PANEL_RHMI",
     "PLANT_DARK",
     "PLANT_LIGHT",
     "PLANT_LIGHT_PLAIN_BUTTONS",
@@ -639,7 +653,7 @@ def _screen(
                 if node.kind == "group":
                     what = "has too little room for its label."
                 warned.append(_layout.warning(node, " ".join([what, *map("".join, flaws)])))
-        return Screen(number, title, (*behind, *objects), settings=settings)
+        return Screen(number, title, (*behind, *objects), settings=settings, panel=size)
 
     block = _layout.screen(
         number,
@@ -946,7 +960,7 @@ def _object_problems(objects: list[tuple[_layout.Leaf, StyledObject]]) -> list[s
     problems = []
     for node, obj in objects:
         assert isinstance(node.make, Make)
-        project = ProjectContents(node.make.tags, None, _layout.is_micro())
+        project = ProjectContents(node.make.tags, None, _layout.is_micro(), _layout.open_size())
         for problem in [*obj.problems(project)] or _problems_of_each_type(obj, project):
             problems.append(f"{_layout._name(node)}: {problem}")
     return problems

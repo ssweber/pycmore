@@ -336,6 +336,16 @@ def test_one_message_lists_every_problem_and_the_choices(bench: Bench) -> None:
         assert part in text
 
 
+@pytest.mark.parametrize("size", [(480, 272), (800, 480), (300, 200)])
+def test_screens_for_a_smaller_panel_get_a_note(bench: Bench, size: tuple[int, int]) -> None:
+    code, text = bench.add([BIT], rect=(0, 0, *size))
+    assert code == EXIT_OK
+    said = "Your screens are for a panel of 480 x 272 pixels, but the panel of plant.cmpv has 800 x 480."
+    assert (said in text) == (size == (480, 272))
+    # Screens without a page can be of any size.
+    assert ("a part of the panel stays empty" in text) == (size == (480, 272))
+
+
 def test_the_name_of_the_added_tag_is_the_first_free_one(bench: Bench) -> None:
     bench.db.tables["Tag"].append(_tag(10020, 2, 'Bit "Q"(1)', 0, "C", "4"))
     assert bench.run("pull", bench.workspace)[0] == EXIT_OK

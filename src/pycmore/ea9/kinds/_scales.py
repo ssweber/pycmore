@@ -27,7 +27,7 @@ from .._draw import (
     stroke_element,
 )
 from .._fonts import Font
-from .._layout import PANEL_7IN
+from .._layout import PANEL_7IN, PanelSize
 from .._object import (
     Label,
     ProjectContents,
@@ -571,7 +571,7 @@ class Scale(StyledObject):
             yield from self._shown_problems(tag, self._ways_out(tag))
         elif self.placed and self.given is not None and tag.data_type in TYPE_DIGITS:
             # The layout has checked the size without the data type of the tag.
-            if problem := self.room_problem(self.rect, tag.data_type):
+            if problem := self.room_problem(self.rect, tag.data_type, project.panel):
                 yield (
                     f"it is {self.rect.width} x {self.rect.height} pixels, and its tag "
                     f"{tag.tag_name!r} is of the type {tag.data_type}. {problem}"
@@ -912,14 +912,16 @@ class Scale(StyledObject):
 
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         # If the layout does not know the data type of the tag, `problems` checks the size again.
-        tag, problem = self.known_tag(project, "tag"), self.room_problem(rect, None)
+        tag, problem = self.known_tag(project, "tag"), self.room_problem(rect, None, project.panel)
         if tag is None or tag.data_type not in TYPE_DIGITS:
             return problem
         why = "" if problem else f"Its tag {tag.tag_name!r} is of the type {tag.data_type}. "
-        problem = self.room_problem(rect, tag.data_type)
+        problem = self.room_problem(rect, tag.data_type, project.panel)
         return why + problem if problem else None
 
-    def room_problem(self, rect: Rect, data_type: str | None) -> str | None:
+    def room_problem(
+        self, rect: Rect, data_type: str | None, panel: PanelSize = PANEL_7IN
+    ) -> str | None:
         """Return why the scale and the digits do not fit in the size of *rect*, or None.
 
         *data_type* is that of its tag. If it is None, the numbers next to the divisions must fit
@@ -943,7 +945,7 @@ class Scale(StyledObject):
         width, height = max(rect.width, width), max(rect.height, height)
         ways = self._ways_smaller(enough)
         # A size that is larger than the panel helps only if nothing else does.
-        on_panel = width <= PANEL_7IN.width and height <= PANEL_7IN.height
+        on_panel = width <= panel.width and height <= panel.height
         if not ways and not on_panel:
             ways = self._ways_larger()
         if on_panel or (not ways and max(width, height) < _HIGHEST):
