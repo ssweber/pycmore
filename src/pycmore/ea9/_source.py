@@ -7,7 +7,8 @@ not need the dataclass of any object type.
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -54,16 +55,29 @@ def _screen(record: ScreenRecord) -> SourceScreen:
     return SourceScreen(record.number, record.title, right, bottom)
 
 
-def _tags(
-    section: bytes | None, open_database: Callable[[Path], JetDatabase]
-) -> tuple[dict[str, Tag], dict[str, int]]:
-    """Return the user's tags and the devices in *section*, the one that holds the database."""
+@contextmanager
+def tag_database(
+    section: bytes | None, open_database: Callable[[Path], JetDatabase] = JetDatabase
+) -> Generator[JetDatabase]:
+    """Yield a copy of the database in *section*, the one of an `.eap9` or `.mgp` file that holds it.
+
+    Raises:
+        ValueError: *section* has no database.
+    """
     if section is None or len(section) <= _DATABASE_HEAD:
         raise ValueError("it has no tag database.")
     with tempfile.TemporaryDirectory(prefix="pycmore-", ignore_cleanup_errors=True) as folder:
         mdb = Path(folder) / "tags.mdb"
         mdb.write_bytes(section[_DATABASE_HEAD:])
-        table, rows = open_database(mdb).query_many([_QUERIES["Device"], _QUERIES["Tag"]])
+        yield open_database(mdb)
+
+
+def _tags(
+    section: bytes | None, open_database: Callable[[Path], JetDatabase]
+) -> tuple[dict[str, Tag], dict[str, int]]:
+    """Return the user's tags and the devices in *section*, the one that holds the database."""
+    with tag_database(section, open_database) as database:
+        table, rows = database.query_many([_QUERIES["Device"], _QUERIES["Tag"]])
     devices = devices_from_table(table)
     tags: dict[str, Tag] = {}
     names: dict[str, str] = {}

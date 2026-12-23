@@ -255,25 +255,30 @@ def _read_list(section: bytes) -> tuple[list[_Entry], int]:
     return entries, cursor.pos
 
 
-def _font_map(entries: Iterable[_Entry]) -> dict[Font, int]:
-    """Return the number of each font that a `Font` can hold. For two equal fonts, return the first.
+def _entry_font(entry: _Entry) -> Font | None:
+    """Return the font of *entry*, or None if a `Font` cannot hold it.
 
     The name can be one that C-more does not ship.
 
-    A `Font` has no character set, so a font with one is left out. So is a font of size 0, a
-    font with a flag other than bold, italic and 0x10, and a font whose name has a character
-    that `character_problem` refuses.
+    A `Font` has no character set, so the result is None for a font with one. It is also None for a
+    font of size 0, a font with a flag other than bold, italic and 0x10, and a font whose name has a
+    character that `character_problem` refuses.
     """
+    unknown = entry.flags & ~(_BOLD | _ITALIC | _REGULAR)
+    if entry.charset or unknown or not entry.size or not entry.name:
+        return None
+    if character_problem(entry.name):
+        return None
+    bold, italic = bool(entry.flags & _BOLD), bool(entry.flags & _ITALIC)
+    return stored_font(entry.name, entry.size, bold, italic)
+
+
+def _font_map(entries: Iterable[_Entry]) -> dict[Font, int]:
+    """Return the number of each font that a `Font` can hold. For two equal fonts, return the first."""
     result: dict[Font, int] = {}
     for entry in entries:
-        unknown = entry.flags & ~(_BOLD | _ITALIC | _REGULAR)
-        if entry.charset or unknown or not entry.size or not entry.name:
-            continue
-        if character_problem(entry.name):
-            continue
-        bold, italic = bool(entry.flags & _BOLD), bool(entry.flags & _ITALIC)
-        font = stored_font(entry.name, entry.size, bold, italic)
-        result.setdefault(font, entry.number)
+        if (font := _entry_font(entry)) is not None:
+            result.setdefault(font, entry.number)
     return result
 
 

@@ -335,7 +335,6 @@ def _screen_problems(
     size: tuple[int, int] = (PANEL_WIDTH, PANEL_HEIGHT),
 ) -> Iterator[str]:
     """Yield a problem for each thing that *screens* cannot have on a panel of *size* pixels."""
-    width, height = size
     screens = tuple(screens)
     if not screens:
         yield "There are no screens. Pass at least one."
@@ -362,27 +361,34 @@ def _screen_problems(
                     "Case does not count. Rename one."
                 )
             names.setdefault(folded, f"{type(obj).__name__} {obj.name!r}")
-            rect = obj.rect
-            if min(rect.x, rect.y) < 0 or rect.right > width or rect.bottom > height:
-                yield (
-                    f"{owner}: its rectangle goes from ({rect.x}, {rect.y}) to ({rect.right}, "
-                    f"{rect.bottom}). It must lie inside the {width} x {height} panel."
-                )
-            for path, name in _references(obj):
-                if name not in tags:
-                    what = f"{written(obj, path)} is {name!r}"
-                    yield f"{owner}: {what}. There is no tag with that name in tags."
-            for problem in (
-                *needed_tag_problems(obj),
-                *type_problems(obj, tags),
-                *comparison_problems(obj, tags),
-            ):
+            for problem in _object_problems(obj, contents, size):
                 yield f"{owner}: {problem}"
-            for problem in (*obj.problems(contents), *obj.ignored_problems()):
-                yield f"{owner}: {problem}"
-            if problem := obj.password_problem():
-                yield f"{owner}: password is True. {problem}"
             yield from _extra_problems(owner, obj)
+
+
+def _object_problems(
+    obj: StyledObject, contents: ProjectContents, size: tuple[int, int]
+) -> Iterator[str]:
+    """Yield a problem for each thing of *obj* that the project with *contents* cannot have.
+
+    *size* is that of the panel. `_extra_problems` and `_font_problems` check the rest of the object.
+    """
+    (width, height), rect, tags = size, obj.rect, contents.tags
+    if min(rect.x, rect.y) < 0 or rect.right > width or rect.bottom > height:
+        yield (
+            f"its rectangle goes from ({rect.x}, {rect.y}) to ({rect.right}, {rect.bottom}). It must "
+            f"lie inside the {width} x {height} panel."
+        )
+    for path, name in _references(obj):
+        if name not in tags:
+            yield f"{written(obj, path)} is {name!r}. There is no tag with that name in tags."
+    yield from needed_tag_problems(obj)
+    yield from type_problems(obj, tags)
+    yield from comparison_problems(obj, tags)
+    yield from obj.problems(contents)
+    yield from obj.ignored_problems()
+    if problem := obj.password_problem():
+        yield f"password is True. {problem}"
 
 
 def _font_problems(screens: Iterable[Screen], fonts: PanelFonts) -> Iterator[str]:

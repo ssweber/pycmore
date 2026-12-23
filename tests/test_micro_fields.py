@@ -1,0 +1,149 @@
+"""Test that `read_micro` puts each setting of a project that EA1-PGM 4.51 saved in the right field.
+
+`spike/micro/field_fixture.py` makes the fixture from `tests/micro_fields.py`. A reader and a writer that
+swap the same two settings agree with each other, so the fixture alone does not prove that a setting is in
+the right field. This is the proof for each setting:
+
+- **A picture:** the texts, colors, fonts, effects and alignments of a caption, a value and a label; the
+  position of a label and whether it shows; the frame and the style; the digits, the comma, the prefix and
+  the suffix of a number; and every setting of a shape but `fixed`, `visibility` and `description`. We compared
+  the pictures of EA1-PGM with the list of these settings.
+- **The name of the setting in EA1-PGM.exe:** all of these, and also the tags, the action, the screen, the
+  limits, the scaling, the condition, the text that blinks, the description, and the look of a button or a lamp
+  while its bit is off. `tests/test_micro_settings.py` compares the names. It also compares the numbers of an
+  action and a comparison with those of EA1-PGM.
+- **Neither:** `use_display_tag`, `display_tag`, `visibility.enabled` and `fixed`. Their names in EA1-PGM do not
+  say clearly what they do. `UNCLEAR` in `tests/test_micro_settings.py` has the names. Only a check in the
+  dialogs of EA1-PGM can prove these fields.
+"""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from pycmore.ea9 import _micro
+from pycmore.ea9._fonts import Font
+from pycmore.ea9._object import StyledObject, get_field
+from pycmore.ea9._records import parse_project
+from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.micro import MICRO, read_micro, write_micro
+
+from . import micro_candidates as candidates
+from . import micro_fields as fields
+
+FIXTURE = Path(__file__).parent / "fixtures" / "cmore-micro" / "v4.51" / "fields.mgp"
+windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
+# EA1-PGM adds these to an object that does not have them.
+ADDED = (Font("Arial", 9), 0.25)
+
+
+def _set(obj: StyledObject) -> dict[str, Any]:
+    return {
+        prop.path: value
+        for prop in obj.SETTINGS
+        if prop.rule.is_set(value := get_field(obj, prop.path))
+    }
+
+
+def _accepted(name: str) -> Iterator[str]:
+    kind = _micro.TYPES[name]
+    # C-more Micro has one keypad, and one style of a numeric entry. A shape has a solid line only.
+    only_one = {("NumericEntry", "keypad"), ("NumericEntry", "object_style")}
+    only_one |= {("Rectangle", "line_style"), ("Circle", "line_style")}
+    for prop in CLASSES[name].SETTINGS:
+        if kind.accepts(prop.id) and (name, prop.path) not in only_one:
+            yield prop.path
+
+
+# The objects
+
+
+@pytest.mark.parametrize("name", _micro.TYPES)
+def test_the_objects_set_each_field(name: str) -> None:
+    objects = [obj for obj in fields.objects() if type(obj).__name__ == name]
+    used = {path for obj in objects for path in _set(obj)}
+    assert set(_accepted(name)) <= used
+
+
+FULL = [obj for obj in fields.objects() if str(obj.name).endswith("Full")]
+
+
+@pytest.mark.parametrize("obj", FULL, ids=lambda obj: obj.name)
+def test_no_two_fields_of_a_full_object_have_the_same_value(obj: StyledObject) -> None:
+    values = [(type(value), value) for value in _set(obj).values() if not isinstance(value, bool)]
+    assert len(values) == len(set(values))
+
+
+@pytest.mark.parametrize("name", _micro.TYPES)
+def test_each_flag_is_set_alone(name: str) -> None:
+    # Two flags that are always on together could be swapped without a difference.
+    objects = [obj for obj in fields.objects() if type(obj).__name__ == name]
+    flags = [{path: v for path, v in _set(obj).items() if isinstance(v, bool)} for obj in objects]
+    patterns: dict[tuple[Any, ...], str] = {}
+    for path in {path for found in flags for path in found} - {"keypad", "advanced"}:
+        pattern = tuple(found.get(path) for found in flags)
+        assert pattern not in patterns, f"{path} and {patterns[pattern]}"
+        patterns[pattern] = path
+
+
+# EA1-PGM
+
+
+def _written(folder: Path) -> Path:
+    path = folder / "written.mgp"
+    write_micro(path, fields.SCREENS, fields.TAGS, click="serial")
+    return path
+
+
+@windows
+def test_no_value_is_a_default_of_ea1_pgm(tmp_path: Path) -> None:
+    project = candidates._by_name(parse_project(_written(tmp_path).read_bytes(), MICRO))
+    # EA1-PGM leaves out the 3 digits of these two. They show that `read_micro` reads 3 then.
+    assert [
+        (name, key)
+        for objects in project.values()
+        for name, settings in objects.items()
+        if name
+        for key in settings
+        if candidates._is_default(key, settings)
+    ] == [("NE Comma", "0x2684"), ("ND Comma", "0x2684")]
+
+
+@windows
+def test_ea1_pgm_left_out_the_digits_that_are_its_default() -> None:
+    project = candidates._by_name(parse_project(FIXTURE.read_bytes(), MICRO))
+    digits = {
+        name: settings.get("0x2684")
+        for objects in project.values()
+        for name, settings in objects.items()
+        if name in ("NE Full", "NE Comma", "ND Full", "ND Comma")
+    }
+    assert digits == {"NE Full": 5, "NE Comma": None, "ND Full": 5, "ND Comma": None}
+
+
+def _fixture(folder: Path) -> Path:
+    return FIXTURE
+
+
+@windows
+@pytest.mark.parametrize("source", [_written, _fixture], ids=["pycmore", "EA1-PGM"])
+def test_each_setting_is_in_its_field(tmp_path: Path, source: Any) -> None:
+    project = read_micro(source(tmp_path))
+    assert project.losses == ()
+    assert project.tags == {tag.tag_name: tag for tag in fields.TAGS}
+    assert [screen.title for screen in project.screens] == [s.title for s in fields.SCREENS]
+    for wanted, screen in zip(fields.SCREENS, project.screens, strict=True):
+        for own, obj in zip(wanted.objects, screen.objects, strict=True):
+            assert isinstance(own, StyledObject) and isinstance(obj, StyledObject)
+            assert (type(obj), obj.name, obj.rect) == (type(own), own.name, own.rect)
+            assert obj.extra == ()
+            for prop in own.SETTINGS:
+                expected, found = get_field(own, prop.path), get_field(obj, prop.path)
+                if expected is None and found in ADDED:
+                    continue
+                assert found == expected, f"{own.name}: {prop.path}"

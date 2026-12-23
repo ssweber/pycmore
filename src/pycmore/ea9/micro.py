@@ -1,29 +1,32 @@
-"""Write an `.mgp` project for C-more Micro from screens and tags.
+"""Read and write the `.mgp` projects of C-more Micro.
 
-`write_micro` copies a blank project that EA1-PGM 4.51 made, and replaces its screens. The screens are
-those that `pycmore.ea9.project.write_ea9` takes. `_micro.py` has the differences between the two
+`read_micro` returns the screens and the tags of a project, and lists what it could not read.
+`write_micro` copies a blank project that EA1-PGM 4.51 made, and replaces its screens. The screens of both
+are those that `pycmore.ea9.project.write_ea9` takes. `_micro.py` has the differences between the two
 programs.
 """
 
 from __future__ import annotations
 
 import gzip
+import struct
 import sys
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import replace
-from functools import lru_cache
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
+from functools import lru_cache, partial
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, get_args
 
 from .._common import unique_records
-from ..live._jet import JetError
-from ..live._project import CLICK_PROTOCOL
-from ..tags import Tag, TagDataType, _unique_tags
+from ..live._jet import JetError, Table
+from ..live._project import _QUERIES, CLICK_PROTOCOL, devices_from_table, tag_from_row
+from ..tags import INTERNAL_DEVICE, Tag, TagDataType, _unique_tags
 from ._click import DEFAULT_CLICK, PLC_DEVICE
 from ._container import MICRO, Container, format_container, parse_container
-from ._fonts import MICRO_FONTS
-from ._layout import PANEL_EA3_4IN
+from ._convert import _object
+from ._fonts import MICRO_FONTS, _entry_font, _read_list
+from ._layout import PANEL_EA3_4IN, PanelSize
 from ._micro import (
     BEHIND,
     MAX_DYNAMIC,
@@ -31,29 +34,43 @@ from ._micro import (
     MAX_STRING,
     MAX_TAG_NAME,
     MAX_USED_TAGS,
+    PANEL_TYPE,
+    PANEL_TYPE_AT,
+    PANELS,
     TYPES,
+    data_type_property,
+    ea9_record,
     micro_record,
     only_fill_hides,
+    order_kept,
     overlaps,
     refusals,
     title_problem,
 )
 from ._object import ProjectContents, StyledObject, get_field, with_fields
-from ._records import ScreenRecord
-from ._values import shown
-from .objects import RawObject, Screen
+from ._records import ObjectRecord, ScreenRecord, parse_project
+from ._schema import FontRef, Names, TagRef
+from ._source import tag_database
+from ._values import character_problem, shown
+from .kinds import CLASSES
+from .objects import RawObject, Screen, ScreenObject
 from .project import (
+    _DATABASE,
+    _FIRST_SYSTEM_TAG,
+    _PICTURES,
     _build,
     _count_uses,
+    _extra_problems,
     _fitted,
     _font_problems,
+    _object_problems,
     _replace_file,
     _screen_problems,
     _tag_names,
     _tag_problems,
 )
 
-__all__ = ["write_micro"]
+__all__ = ["Loss", "ScreenProject", "read_micro", "write_micro"]
 
 Click = Literal["serial", "ethernet"]
 
@@ -63,6 +80,402 @@ _CLICKS: dict[str, tuple[int, str]] = {
     "ethernet": (CLICK_PROTOCOL, "base_ea3_t4cl_ethernet.mgp.gz"),
 }
 _PROTOCOLS = {protocol for protocol, _ in _CLICKS.values()}
+_SIZE = (PANEL_EA3_4IN.width, PANEL_EA3_4IN.height)
+
+
+@dataclass(frozen=True)
+class Loss:
+    """A part of a project file that `write_micro` would not write again.
+
+    `kind` is the type of the object, or what else the loss is about, such as ``Tag`` or ``Panel``. `name`
+    is its name. `screen` is the number of its screen, or None. `setting` is the field, or the editor's
+    name of a setting without a field. `value` is the value of the field, or the value in the file if no field
+    can hold it. In the file, a delay is a place in a list and not a number of seconds. `setting` is None
+    if the loss is about the whole thing, or if `reason` names the fields.
+    """
+
+    screen: int | None
+    kind: str
+    name: str | None
+    reason: str
+    setting: str | None = None
+    value: object = None
+
+    def __str__(self) -> str:
+        where = "" if self.screen is None else f"Screen {self.screen}, "
+        named = "" if self.name is None else f" {self.name!r}"
+        what = "" if self.setting is None else f"{self.setting} is {shown(self.value)}. "
+        return f"{where}{self.kind}{named}: {what}{self.reason}"
+
+
+@dataclass(frozen=True)
+class ScreenProject:
+    """The screens and the tags of a project file.
+
+    `panel` is the size of the panel. `click` says how the CLICK is connected, as `write_micro` accepts it.
+    It is None if the PLC is not a CLICK. `screens` are in the order of their numbers. `tags` has the tags
+    of the user by name, with the device and the protocol of the file. `losses` lists what `write_micro`
+    would not write again.
+    """
+
+    panel: PanelSize
+    click: Click | None
+    screens: tuple[Screen, ...]
+    tags: dict[str, Tag]
+    losses: tuple[Loss, ...]
+
+
+def read_micro(path: str | Path) -> ScreenProject:
+    """Return the screens and the tags of the `.mgp` project at *path*.
+
+    The screens have the same dataclasses that you write by hand::
+
+        old = read_micro("line3.mgp")
+        for loss in old.losses:
+            print(loss)
+        write_micro("copy.mgp", old.screens, old.tags, click=old.click)
+
+    Each setting of an object is in its field, in its `extra`, or in `losses`. EA1-PGM leaves out a setting
+    that has its default. The field is then None, except in four fields that get the default itself: the
+    `screen` of a `ChangeScreen` (1), `total_digits` (3), `keypad` (11401), and `range.minimum` if the limits
+    are on (0).
+    The limits of a `NumericEntry` are on only if `range.enabled` is True. EA1-PGM also saves a
+    `range.maximum` for an entry whose limits are off.
+
+    A field is also None, or False for a flag, if it cannot hold what the file has. The file can have a
+    number outside the limits of the field, or the same setting twice. `losses` then has each value.
+    `write_micro` refuses an object with a setting that the file has twice, even if both values are equal.
+
+    The `screen` of a `ChangeScreen` is None if the button goes to the previous screen, for example.
+    `losses` says what the button does. `write_micro` refuses the button until you remove it.
+
+    An object is a `RawObject` if pycmore has no dataclass for its type in C-more Micro. The type then has
+    the name from the file, such as ``TxScrollText``. The objects of a group are on the screen without the
+    group.
+
+    `losses` also names what the project has besides screens and tags, such as messages and pictures, and
+    a tag that pycmore cannot hold. It does not name these, because they say nothing about the project:
+
+    - The area inside the frame of an object, which EA1-PGM calculates.
+    - The position of a control among the others, if the order is that of the screen. `write_micro`
+      numbers them again.
+    - The off color and the off effect of a rectangle or a circle. EA1-PGM has no bit for them.
+    - The label of a screen button that does not show it.
+    - A flag that is off. EA1-PGM leaves it out.
+    - GOTOSCREEN with the value 3. The button then goes to the screen in `screen`, as it does without it.
+    - The version, the dates and the folder of the file.
+
+    `losses` also names what `write_micro` refuses of a single object. Examples are a font that C-more Micro
+    does not ship, limits without a maximum, and an object outside the panel. It does not name what
+    `write_micro` refuses of a tag or of a whole screen, such as two objects that overlap or have the same
+    name. `write_micro` then raises an error with the names.
+
+    Raises:
+        ValueError: The file is not an `.mgp` project that pycmore can read. The message names the file.
+        JetError: This is not Windows, or the Jet database of the tags cannot be read. The message names
+            the file.
+        OSError: The file cannot be read.
+    """
+    path = Path(path)
+    try:
+        project = parse_project(path.read_bytes(), MICRO)
+        first = project.sections[0]
+        assert first is not None  # parse_project checked it.
+        fonts, _ = _read_list(first)
+        panel_type = struct.unpack_from("<H", first, PANEL_TYPE_AT)[0]
+        if panel_type not in PANELS:
+            raise ValueError(f"pycmore does not know its panel, which has the type {panel_type}.")
+        if sys.platform != "win32":
+            raise JetError(
+                "read_micro works only on Windows, because an .mgp file holds its tags in a Jet "
+                "database."
+            )
+        with tag_database(project.sections[_DATABASE]) as database:
+            tables = [name for name in database.table_names() if name not in ("Device", "Tag")]
+            devices, rows, *counts = database.query_many(
+                [_DEVICES, _QUERIES["Tag"], *(f"SELECT COUNT(*) FROM [{name}]" for name in tables)]
+            )
+        click, click_losses = _read_click(devices)
+    except (ValueError, struct.error) as error:
+        raise ValueError(f"pycmore cannot read {path}: {error}") from error
+    except JetError as error:
+        raise JetError(
+            f"pycmore cannot read the tags of {path}: {error}", nothing_written=True
+        ) from error
+    width, height = PANELS[panel_type]
+    losses = []
+    if panel_type != PANEL_TYPE:
+        losses.append(
+            Loss(None, "Panel", f"{width} x {height}", "write_micro writes only for an EA3-T4CL.")
+        )
+    losses += click_losses
+    losses += _section_losses(project.sections, _base(click or "serial").sections)
+    for name, count in zip(tables, counts, strict=True):
+        if count.rows[0][0]:
+            reason = f"pycmore does not read this table. Its number of rows is {count.rows[0][0]}."
+            losses.append(Loss(None, "Table", name, reason))
+
+    tags, tag_names, found = _read_tags(rows, devices)
+    losses += found
+    known = {entry.number: font for entry in fonts if (font := _entry_font(entry)) is not None}
+    unread_fonts = {
+        entry.number: f"{entry.name!r} with the character set {entry.charset}"
+        for entry in fonts
+        if entry.number not in known
+    }
+
+    names: Names = {"tags": tag_names, "fonts": known, "pictures": {}}
+    contents = ProjectContents(tags, {screen.number for screen in project.screens})
+    read = partial(_read_object, names=names, contents=contents, unread_fonts=unread_fonts)
+    screens = []
+    for record in sorted(project.screens, key=lambda screen: screen.number):
+        screen, found = _read_screen(record, read)
+        screens.append(screen)
+        losses += found
+    return ScreenProject(
+        PanelSize(width, height, micro=True), click, tuple(screens), tags, tuple(losses)
+    )
+
+
+_DEVICES = "SELECT * FROM [Device] ORDER BY [DeviceID]"
+_DEVICE_COLUMNS = ("DeviceID", "DeviceName", "Protocol")
+
+
+def _empty(row: Mapping[str, Any], columns: Iterable[str]) -> str | None:
+    """Return the first of *columns* that is NULL in *row*, or None."""
+    return next((column for column in columns if row.get(column) is None), None)
+
+
+def _whole(devices: Table) -> Table:
+    """Return *devices* without the rows that have NULL in one of `_DEVICE_COLUMNS`."""
+    pairs = zip(devices.rows, devices.dicts(), strict=True)
+    return replace(
+        devices, rows=tuple(row for row, cells in pairs if not _empty(cells, _DEVICE_COLUMNS))
+    )
+
+
+def _read_tags(rows: Table, devices: Table) -> tuple[dict[str, Tag], dict[int, str], list[Loss]]:
+    """Return the tags of the user by name, the name of each tag by its number, and the losses.
+
+    The names include the system tags, because an object can use one. A name that two tags have belongs to
+    the first one. Otherwise an object with the second tag would use the address of the first.
+    """
+    by_id = devices_from_table(_whole(devices))
+    tags: dict[str, Tag] = {}
+    names: dict[int, str] = {}
+    taken: set[str] = set()
+    losses = []
+    for row in rows.dicts():
+        number, name, tag = row["TagID"], row["TagName"], None
+        usable = bool(name) and character_problem(name) is None
+        first = usable and name.casefold() not in taken
+        if first and number is not None:
+            taken.add(name.casefold())
+            names[number] = name
+        if number is not None and number >= _FIRST_SYSTEM_TAG:
+            continue
+        # EA1-PGM can save an internal tag without an address.
+        device = by_id.get(row["DeviceID"])
+        internal = device is not None and device.name == INTERNAL_DEVICE
+        unused = {"Ref", "MemoryType", "Address"} if internal else {"Ref"}
+        if column := _empty(row, (key for key in row if key not in unused)):
+            reason = f"the database has no value for its {column}"
+        elif not usable:
+            reason = "its name is empty or has a character that pycmore cannot write"
+        elif not first:
+            reason = "another tag has the same name. Case does not count"
+        else:
+            tag, reason = tag_from_row(row, by_id)
+        if tag is None:
+            losses.append(Loss(None, "Tag", name, f"It is not in tags, because {reason}."))
+        else:
+            tags[name] = tag
+    return tags, names, losses
+
+
+def _read_click(devices: Table) -> tuple[Click | None, list[Loss]]:
+    """Return how the CLICK of the project is connected, and what `write_micro` changes of it."""
+    found = devices.dicts()
+    losses = [
+        Loss(None, "Device", row.get("DeviceName"), "The database has no value there.", column)
+        for row in found
+        if (column := _empty(row, _DEVICE_COLUMNS))
+    ]
+    plcs = [row for row in _whole(devices).dicts() if row["DeviceName"] != INTERNAL_DEVICE]
+    click: Click | None = None
+    for row in plcs:
+        name, protocol = str(row["DeviceName"]), int(row["Protocol"])
+        kinds = [kind for kind in get_args(Click) if _CLICKS[kind][0] == protocol]
+        if len(plcs) > 1 or name != PLC_DEVICE or not kinds:
+            reason = f"write_micro writes one PLC, a CLICK with the name {PLC_DEVICE}."
+            losses.append(Loss(None, "PLC", name, reason, "Protocol", protocol))
+            continue
+        click = kinds[0]
+        for column, own in _base_plc(click).items():
+            if row.get(column) != own:
+                reason = f"write_micro writes {shown(own)}. Set it again in the Panel Manager of EA1-PGM."
+                losses.append(Loss(None, "PLC", name, reason, column, row.get(column)))
+    return click, losses
+
+
+@lru_cache(maxsize=2)
+def _base_plc(click: Click) -> dict[str, Any]:
+    """Return the row of the PLC in the base for *click*."""
+    with tag_database(_base(click).sections[_DATABASE]) as database:
+        rows = database.query(_DEVICES).dicts()
+    return next(row for row in rows if row["DeviceName"] == PLC_DEVICE)
+
+
+def _section_losses(
+    sections: Sequence[bytes | None], base: Sequence[bytes | None]
+) -> Iterator[Loss]:
+    """Yield a loss for each section of a file that differs from that of the blank project *base*."""
+    for number, (own, blank) in enumerate(zip(sections, base, strict=True)):
+        if number == _DATABASE or _undecoded(number, own) == _undecoded(number, blank):
+            continue
+        name = (own or blank or b"")[:8].decode("latin-1").strip()
+        reason = "pycmore cannot read the pictures of the project."
+        if number != _PICTURES:
+            reason = "It has bytes that pycmore does not decode, and they are not those of a blank project."
+        yield Loss(None, "Section", name, reason)
+
+
+def _undecoded(number: int, section: bytes | None) -> bytes:
+    """Return the bytes of section *number* that nothing else in this module reads.
+
+    It leaves out the version of the program and the date in the head of the section, and the folder at the
+    end of the first one.
+    """
+    section = section or b""
+    if number:
+        return section[:10] + section[12:52] + section[60:]
+    _, at = _read_list(section)
+    for _ in range(2):  # The numbers of the screens, and the protocols.
+        at += 2 + 2 * int.from_bytes(section[at : at + 2], "little")
+    # Byte 60 is the panel, 65 the protocol and 70 the font list. The folder follows after 96 bytes.
+    return section[:10] + section[12:52] + section[62:65] + section[66:70] + section[at : at + 96]
+
+
+def _read_screen(
+    record: ScreenRecord,
+    read: Callable[[ObjectRecord], tuple[ScreenObject, list[Loss]]],
+) -> tuple[Screen, list[Loss]]:
+    """Return the screen of *record* and its losses. *read* does the same for an object."""
+    objects: list[ScreenObject] = []
+    losses: list[Loss] = []
+    pressed = []
+
+    def add(records: Iterable[ObjectRecord]) -> None:
+        for item in records:
+            if item.children is not None:
+                losses.append(
+                    Loss(
+                        None, item.type_name, item.name, "Its objects are on the screen without it."
+                    )
+                )
+                add(item.children)
+                continue
+            obj, found = read(item)
+            objects.append(obj)
+            losses.extend(found)
+            if isinstance(obj, StyledObject) and obj.PRESSABLE:
+                pressed.append(item)
+
+    add(record.objects)
+    if not order_kept(pressed):
+        reason = (
+            "Their Tab Index has another order than the screen. write_micro numbers them in the order "
+            "of the screen."
+        )
+        losses.append(Loss(None, "Controls", None, reason))
+    screen = Screen(
+        record.number,
+        record.title,
+        tuple(objects),
+        head=record.head,
+        settings=record.settings,
+        note=record.note,
+    )
+    return screen, [replace(loss, screen=record.number) for loss in losses]
+
+
+def _read_object(
+    record: ObjectRecord,
+    *,
+    names: Names,
+    contents: ProjectContents,
+    unread_fonts: Mapping[int, str],
+) -> tuple[ScreenObject, list[Loss]]:
+    """Return the object of *record* and its losses.
+
+    *names* has the name of each tag and each font by its number. *contents* has the tags and the screens
+    of the project. *unread_fonts* describes the fonts that a `Font` cannot hold.
+    """
+    names_in_ea9 = (name for name, kind in TYPES.items() if kind.name == record.type_name)
+    cls = CLASSES.get(next(names_in_ea9, ""))
+    obj, lost = None, ()
+    if cls is not None:
+        translated, lost = ea9_record(record, cls)
+        obj = _object(translated, names)
+    if not isinstance(obj, StyledObject):
+        reason = "pycmore cannot read this type, so it is a RawObject."
+        if cls is not None:
+            reason = "It has no valid name, size or number of digits, so it is a RawObject."
+        # With the name from the file, nobody takes it for the EA9 type of that name.
+        raw = RawObject(replace(record, type_name=MICRO.prefix + record.type_name))
+        return raw, [Loss(None, record.type_name, record.name, reason)]
+
+    def loss(key: int, value: object, reason: str) -> Loss:
+        field = next((prop.path for prop in obj.SETTINGS if prop.id == key), None)
+        setting = field or obj.setting_name(key) or f"{key:#06x}"
+        return Loss(None, type(obj).__name__, obj.name, reason, setting, value)
+
+    losses = [
+        loss(item.id, item.value, f"{reason} The object does not have it.") for item, reason in lost
+    ]
+    if (written := data_type_property(obj, contents.tags)) is not None:
+        found = [item for item in record.properties if item.id == written.id]
+        if found == [written]:
+            obj = replace(obj, extra=tuple(item for item in obj.extra if item != written))
+        elif not found:
+            reason = f"write_micro writes {written.value}, the number for the data type of the tag."
+            losses.append(loss(written.id, None, reason))
+    rules = {prop.id: prop.rule for prop in obj.SETTINGS}
+    counts = Counter(item.id for item in obj.extra)
+    for item in obj.extra:
+        value: Any = item.value
+        rule = rules.get(item.id)
+        reason = "No field can hold it."
+        if rule is None:
+            alone = replace(obj, extra=(item,))
+            refusal = next((r for r in refusals(alone) if r.value is item), None)
+            if refusal is not None and refusal.path is None:
+                losses.append(loss(item.id, value, refusal.reason))
+                continue
+            if refusal is None and counts[item.id] == 1 and not list(_extra_problems("", alone)):
+                continue  # `write_micro` writes it as it is.
+        if counts[item.id] > 1:
+            reason = "The file has this setting more than once."
+        elif isinstance(rule, FontRef):
+            reason = "The project has no font with this number."
+            if value in unread_fonts:
+                reason = f"It is the number of {unread_fonts[value]}, which no Font can hold."
+        elif isinstance(rule, TagRef):
+            reason = "The project has no tag with this number, or pycmore cannot use its name."
+        losses.append(loss(item.id, value, f"{reason} It is in extra, and write_micro refuses it."))
+    refused = {r.path: (r.value, r.reason) for r in refusals(replace(obj, extra=()))}
+    for path, rule, font in obj.items():
+        if isinstance(rule, FontRef) and MICRO_FONTS.missing(font):
+            refused[path] = font, "C-more Micro does not ship this font."
+    for path, (value, reason) in refused.items():
+        reason = f"write_micro refuses it. {reason}"
+        losses.append(Loss(None, type(obj).__name__, obj.name, reason, path, value))
+    if (accepted := _without_refusals(obj, fitted=False)) is not None:
+        losses += [
+            Loss(None, type(obj).__name__, obj.name, f"write_micro refuses it: {problem}")
+            for problem in _object_problems(accepted, contents, _SIZE)
+        ]
+    return obj, losses
 
 
 def write_micro(
@@ -185,16 +598,18 @@ def _check(
 
     *fitted* says that the objects of *screens* come from `StyledObject.fitted`.
     """
-    kept = [_without_refusals(screen, fitted) for screen in screens]
+    kept = []
+    for screen in screens:
+        found = [
+            obj if isinstance(obj, RawObject) else _without_refusals(obj, fitted)
+            for obj in screen.objects
+        ]
+        kept.append(replace(screen, objects=tuple(obj for obj in found if obj is not None)))
     uses = _count_uses(kept)
     problems = [
         *_tag_problems(tags, uses, system, DEFAULT_CLICK),
         *_limit_problems(tags, uses),
-        *_screen_problems(
-            kept,
-            tags,
-            (PANEL_EA3_4IN.width, PANEL_EA3_4IN.height),
-        ),
+        *_screen_problems(kept, tags, _SIZE),
         *_font_problems(kept, MICRO_FONTS),
         *_micro_problems(screens, fitted),
     ]
@@ -202,28 +617,19 @@ def _check(
         raise ValueError("\n".join(problems))
 
 
-def _without_refusals(screen: Screen, fitted: bool) -> Screen:
-    """Return *screen* without the objects and the settings that `_micro_problems` refuses.
+def _without_refusals(obj: StyledObject, fitted: bool) -> StyledObject | None:
+    """Return *obj* without the settings that `_micro_problems` refuses, or None if it refuses *obj*.
 
     The rules of `write_ea9` for them can give advice that is wrong for C-more Micro, such as to set a
     password after the import.
     """
-    objects = []
-    for obj in screen.objects:
-        if isinstance(obj, StyledObject):
-            found = list(refusals(obj, fitted=fitted))
-            if any(r.path is None for r in found):  # C-more Micro does not have the type.
-                continue
-            blank = type(obj)(obj.name, obj.rect)
-            paths = {
-                r.path: get_field(blank, r.path) for r in found if r.path not in (None, "extra")
-            }
-            refused = [r.value for r in found if r.path == "extra"]
-            obj = replace(
-                with_fields(obj, paths), extra=tuple(p for p in obj.extra if p not in refused)
-            )
-        objects.append(obj)
-    return replace(screen, objects=tuple(objects))
+    found = list(refusals(obj, fitted=fitted))
+    if any(r.path is None for r in found):
+        return None
+    blank = type(obj)(obj.name, obj.rect)
+    paths = {r.path: get_field(blank, r.path) for r in found if r.path not in (None, "extra")}
+    refused = [r.value for r in found if r.path == "extra"]
+    return replace(with_fields(obj, paths), extra=tuple(p for p in obj.extra if p not in refused))
 
 
 def _limit_problems(tags: Mapping[str, Tag], uses: Mapping[str, int]) -> Iterator[str]:

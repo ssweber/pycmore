@@ -150,8 +150,10 @@ These tables or columns of EA9 are missing in Micro: `AlarmActionExp`, `AlarmAct
 - 0x3772 to 0x3775 are the left, top, right and bottom edge of the area inside the frame of an object
   and under its label, in pixels of the screen. In each push button of the EA3-T4CL sample, that
   area is 3 pixels inside the rectangle, and 17 pixels at the top.
-- 0x2778 counts the buttons and the entries of a screen from 1. It may be the tab index of the
-  Setup menu. Nobody has tested that.
+- 0x2778 counts the buttons and the entries of a screen from 1. The table of settings in EA1-PGM.exe calls
+  it TabIndex. The help (topic CMM170) says that the arrow keys of a keypad bezel
+  follow the tab index, and that its numbers may have gaps. The numbers of the samples have gaps, and some
+  objects have none. On two screens of "Example2", they do not follow the order of the objects.
 
 In all samples, the area inside the frame depends on the type and the frame (0x21FB). Without the
 setting 0x21FB, it is 3 pixels inside a button or an entry, and 5 pixels inside a lamp or a numeric
@@ -163,7 +165,8 @@ button of a sample does not follow this rule.
 ## Settings and limits
 
 `devtools/micro_bindings.py` prints the settings that the DLL of a type lists.
-`src/pycmore/ea9/_micro.py` has those of nine types.
+`src/pycmore/ea9/_micro.py` has those of nine types. EA1-PGM.exe has a table with the ID and the name of 537
+settings, and `micro_names` in that script reads it.
 
 The help (`EA1-HELP.chm`, topics CMM063, CMM106 and CMM217) and the texts in the programs give these limits:
 
@@ -181,6 +184,17 @@ The help (`EA1-HELP.chm`, topics CMM063, CMM106 and CMM217) and the texts in the
 `Print.ini` in the program folder has the texts that EA1-PGM prints for the numbers of a setting, such as
 the actions of a button, the data types and the frames. The frames are None (0), Theme, Line, Button-1 to
 Button-4 and Display (7).
+
+`Print.ini` also has the targets of a screen button, 0x26A4 (GOTOSCREEN): Power Up Screen (0), Forward
+Screen (1), Previous Screen (2) and Other Screen (3). 0x276D is the function key of a button.
+
+All 43 screen buttons of the samples have the same hidden label text (0x625A) and a font for it (0x3132).
+EA1-PGM 4.51 adds that font when it saves a screen button without one.
+
+The internal tags of the EA3-T4CL sample have NULL in the column `MemoryType`.
+
+`spike/micro/field_fixture.py` makes `tests/fixtures/cmore-micro/v4.51/fields.mgp`, a project with a distinct
+value in each field. Its docstring says how to check the pictures.
 
 The EA3-T4CL has an Ethernet port of its own. `Protocol_en.inf` calls the two drivers "AutomationDirect
 CLICK Serial" (107) and "AutomationDirect CLICK Ethernet" (113).

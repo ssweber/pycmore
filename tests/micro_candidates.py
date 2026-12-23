@@ -541,6 +541,7 @@ _DEFAULTS: dict[int, Any] = {
     **dict.fromkeys((0x2683, 0x26B8, 0x36A5, 0x36BA), 1),
     **dict.fromkeys((0x225C, 0x2294), 4),
     **dict.fromkeys((0x30DA, 0x30DE), 12),
+    0x2684: 3,
     0x5354: 0.0,
     0x53EC: 1.0,
 }

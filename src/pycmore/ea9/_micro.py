@@ -2,8 +2,8 @@
 
 The dataclasses in `pycmore.ea9.kinds` describe the objects of both programs. `TYPES` has the settings
 that EA1-PGM 4.51 knows for each type, and the numbers of the values that differ. `refusals` says what
-C-more Micro does not have, and `micro_record` turns the record of an EA9 object into one for an `.mgp`
-file. Neither names a type.
+C-more Micro does not have. `micro_record` turns the record of an EA9 object into one for an `.mgp`
+file, and `ea9_record` does the reverse. All three work from the table and name no type.
 
 To write another type for C-more Micro, add its row to `TYPES`. `devtools/micro_bindings.py` prints the
 settings of a type. If EA9 needs a setting that EA1-PGM does not have, `MicroType.values` can say so. If a
@@ -21,14 +21,15 @@ Nobody has written a type with an array setting for C-more Micro yet.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Mapping, Sequence
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..tags import Tag, TagDataType
 from ._object import StyledObject, get_field
 from ._records import ObjectRecord, Property
-from ._schema import Choice, FillEffect, ObjectStyle, members
+from ._schema import LABEL, Choice, FillEffect, ObjectStyle, members
 from ._values import shown
 
 MAX_TAG_NAME = 40
@@ -39,13 +40,33 @@ MAX_TITLE = 32
 # inch panel holds only 32 dynamic objects.
 MAX_STATIC, MAX_DYNAMIC = 255, 64
 
+PANEL_TYPE_AT = 60
+"""The byte of the first section that has the type of the panel."""
+PANEL_TYPE = 20
+"""The type of the panel that pycmore writes, an EA3-T4CL in landscape."""
+_SIZES = {
+    **dict.fromkeys((0, 1, 2, 3, 18, 19, 22), (128, 64)),
+    **dict.fromkeys((4, 6, 8, 10, 16), (320, 240)),
+    **dict.fromkeys((12, 14), (800, 600)),
+    20: (480, 272),
+}
+# After each type for a panel in landscape comes the one for portrait, if the panel has both.
+PANELS = _SIZES | {
+    n + 1: (high, wide) for n, (wide, high) in _SIZES.items() if (wide, high) != (128, 64)
+}
+"""The width and the height of each type of panel, from HMIType.ini in the program folder."""
+
 # The left, top, right and bottom edge of the area inside the frame and the label, on the screen. EA1-PGM
 # calculates them when it draws the object. If EA1-PGM has not drawn an object, it saves the object without
 # them.
 _EDGES = {0x3772, 0x3773, 0x3774, 0x3775}
 # The settings that pycmore calculates.
 _ORDER = 0x2778
-"""The position of an object among those of the screen that an operator can press, from 1."""
+"""The position of an object among those of the screen that an operator can press, from 1.
+
+EA1-PGM calls it TabIndex. The help says that the arrow keys of a keypad bezel select the objects in this
+order.
+"""
 _DATATYPE = 0x267D
 
 # Maps the number of a value in EA9 to its number in EA1-PGM, by the ID of the setting. For None, pycmore
@@ -63,6 +84,18 @@ _VALUES: Mapping[int, Mapping[int, int | None]] = {
     # The keypad. C-more Micro has only its own.
     0x36C9: {11401: None, 11404: None},
 }
+# The settings of a screen button that say where it goes. Without the first two, the third one decides.
+_GOTOSCREEN, _SCREENNAME, _SCREENNUMBER = 0x26A4, 0x66A6, 0x36A5
+# Print.ini calls the numbers Power Up Screen, Forward Screen, Previous Screen and Other Screen.
+TARGETS: Mapping[object, str] = {
+    0: "The button shows the power-up screen.",
+    1: "The button goes forward in the screens that the operator has seen.",
+    2: "The button goes back to the previous screen.",
+}
+"""What a screen button does for each value of GOTOSCREEN except `_BY_NUMBER`."""
+_BY_NUMBER = Property(_GOTOSCREEN, 3)
+# Bits 0 to 11 of the IDs, as in `Property.key`.
+_TARGET_KEYS = {number & 0xFFF for number in (_GOTOSCREEN, _SCREENNAME, _SCREENNUMBER)}
 # A button cannot have the frame None, so its numbers start at Theme.
 _BUTTON_FRAME = {_FRAME: {1: 0, 16: 1, 25: 2}}
 
@@ -88,9 +121,9 @@ class MicroType:
     ignored: frozenset[int] = frozenset()
     """Those of `settings` that EA1-PGM does not use. It saves an object without them."""
     calculated: frozenset[int] = frozenset()
-    """Those of `settings` that EA1-PGM does not use, and that `StyledObject.fitted` can write.
+    """Those of `settings` that EA1-PGM saves with any value, because it does not use them.
 
-    A caller cannot set them.
+    `StyledObject.fitted` can write them. A caller cannot set them, and `ea9_record` leaves them out.
     """
     static: bool = False
     """True for an object that EA1-PGM counts as static."""
@@ -99,6 +132,12 @@ class MicroType:
 
     If `has` is False for a setting, a value with None here means that C-more Micro does not need the
     setting. pycmore then writes nothing for it. Any other value of the setting is refused.
+    """
+    defaults: Mapping[int, float] = field(default_factory=dict)
+    """What `read_micro` puts in the field of a setting that a file does not have.
+
+    It is what EA1-PGM means in that case. A group with a field `enabled` gets it only if that field is
+    True. Any other field without a setting stays None, which stands for the default of the program.
     """
 
     def has(self, key: int) -> bool:
@@ -143,6 +182,8 @@ _NUMBER = {
     ),
     *(0x267D, 0x1682, 0x2683, 0x2684, 0x2685, 0x16E9, 0x66EA, 0x66EB, 0x177E),
 }
+# The total digits. EA1-PGM 4.51 leaves out a 3 when it saves a numeric entry or a numeric display.
+_DIGITS = {0x2684: 3}
 _TEXT = {0x30D9, 0x30DA, 0x312D, 0x628B, 0x328D, 0x228F}
 _SHAPE = (_COMMON - {0x21FB, 0x11FC}) | {0x2452, 0x26B6, 0x26B8, 0x30D6, 0x36B9}
 _AREA = _SHAPE | {0x30D7, 0x30D8, 0x36BA, 0x36BB, 0x36BC}
@@ -150,8 +191,9 @@ _AREA = _SHAPE | {0x30D7, 0x30D8, 0x36BA, 0x36BB, 0x36BC}
 # shape, and it saves a text without it.
 _NO_EXTENSION: Mapping[int, Mapping[int, int | None]] = {0x11FA: {True: None}}
 _ANGLE = 0x36B9
-# The color of a shape while its bit is off. EA1-PGM has no bit for a rectangle or a circle.
-_SECOND_COLOR = frozenset({0x30D8})
+# The color and the fill effect of a shape while its bit is off. EA1-PGM has no bit for a rectangle or a
+# circle. In the samples, many of these numbers are not colors or effects at all.
+_OFF_LOOK = frozenset({0x30D8, 0x36BC})
 # EA1-PGM draws every edge of a rectangle and of a circle as a solid line, and it does not turn them.
 _SHAPE_VALUES = {**_NO_EXTENSION, 0x26B6: {0: 0}, _ANGLE: {0: None}}
 
@@ -173,12 +215,18 @@ TYPES: Mapping[str, MicroType] = {
         ignored=frozenset({0x325B}),  # The fill effect of the label.
         # Style 2 uses the function keys of the panel. In EA9, it is for another input device.
         values={0x2674: {ObjectStyle.STYLE_1: 0}},
+        defaults={
+            **_DIGITS,
+            0x5354: 0.0,  # The lowest number that an operator can enter.
+            0x36C9: 11401,  # The keypad. It is the default of the field too.
+        },
     ),
-    "NumericDisplay": MicroType("NumericDisplay", frozenset(_BOXED | _NUMBER)),
+    "NumericDisplay": MicroType("NumericDisplay", frozenset(_BOXED | _NUMBER), defaults=_DIGITS),
     "ChangeScreen": MicroType(
         "ScreenChangePushButton",
         frozenset(_BOXED | _TEXT | {0x128C, 0x2674, 0x26A4, 0x36A5, 0x66A6, 0x276D}),
         values=_BUTTON_FRAME,
+        defaults={_SCREENNUMBER: 1},
     ),
     "StaticText": MicroType(
         "StaticText",
@@ -191,7 +239,7 @@ TYPES: Mapping[str, MicroType] = {
         "Rectangle",
         frozenset(_AREA | {0x2674, 0x26BD, 0x3076, 0x56C1}),
         ignored=frozenset({0x3076, _ANGLE}),  # The tag of a bit, and the angle.
-        calculated=_SECOND_COLOR,
+        calculated=_OFF_LOOK,
         static=True,
         values=_SHAPE_VALUES,
     ),
@@ -199,7 +247,7 @@ TYPES: Mapping[str, MicroType] = {
         "Circle",
         frozenset(_AREA | {0x1453}),
         ignored=frozenset({_ANGLE}),
-        calculated=_SECOND_COLOR,
+        calculated=_OFF_LOOK,
         static=True,
         values=_SHAPE_VALUES,
     ),
@@ -217,7 +265,10 @@ TYPES: Mapping[str, MicroType] = {
 
 @dataclass(frozen=True)
 class Refusal:
-    """Something that an object has and C-more Micro does not. `path` is None for the type itself."""
+    """Something that an object has and C-more Micro does not.
+
+    `path` is None if the caller must remove the whole object.
+    """
 
     path: str | None
     value: object
@@ -284,10 +335,15 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
                 choices = shown(enum(next(iter(values))))
             reason = f"In C-more Micro, it can be only {choices}."
             yield Refusal(prop.path, value, reason)
+    counts = Counter(item.id for item in obj.extra)
     for item in obj.extra:
         what = f"the property {item.id:#06x}"
         if name := obj.setting_name(item.id):
             what += f", {name}"
+        if kind.has(_SCREENNUMBER) and (where := _other_target(item)):
+            # Advice to remove only the setting would make it a button for screen 1.
+            yield Refusal(None, item, f"{where} pycmore cannot write such a button. Remove it.")
+            continue
         if not kind.has(item.id):
             why = f"{_named(type_name, 'A')} does not have it in C-more Micro."
         elif item.id in _UNPROVEN:
@@ -296,9 +352,25 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
             why = "EA1-PGM calculates it."
         elif item.id == _ORDER:
             why = "pycmore calculates it."
+        elif counts[item.id] > 1:
+            why = "It is there more than once, and nobody knows which one C-more Micro uses."
         else:
             continue
         yield Refusal("extra", item, f"It has {what}. {why} Remove it from extra.")
+
+
+def _other_target(item: Property) -> str | None:
+    """Return what a screen button with *item* does, or None if it goes to the screen of its number.
+
+    An ID with the key of one of the three settings but another kind also counts, because nobody knows what
+    EA1-PGM does with it.
+    """
+    if item.id == _SCREENNAME:
+        return "The button names its screen, so it may not go to the screen of its number."
+    if item.id == _SCREENNUMBER or item == _BY_NUMBER or item.key not in _TARGET_KEYS:
+        return None
+    unknown = "pycmore does not know where the button goes."
+    return TARGETS.get(item.value, unknown) if item.id == _GOTOSCREEN else unknown
 
 
 def title_problem(title: str) -> str | None:
@@ -401,13 +473,91 @@ def micro_record(
             value = values[value]
         if value is not None:
             properties.append(Property(item.id, value))
-    if kind.has(_DATATYPE) and all(item.id != _DATATYPE for item in properties):
-        # The number that the object shows. A display tag can have another type than the tag that the
-        # object writes.
-        tag = tags.get(obj.shown_tag() or "")
-        data_type = None if tag is None else _DATA_TYPES.get(TagDataType(tag.data_type))
-        if data_type is not None:
-            properties.append(Property(_DATATYPE, data_type))
+    data_type = data_type_property(obj, tags)
+    if data_type is not None and all(item.id != _DATATYPE for item in properties):
+        properties.append(data_type)
     if obj.PRESSABLE and kind.has(_ORDER):
         properties.append(Property(_ORDER, order))
     return replace(record, type_name=kind.name, properties=tuple(properties))
+
+
+def data_type_property(obj: StyledObject, tags: Mapping[str, Tag]) -> Property | None:
+    """Return the DATATYPE that `micro_record` writes for *obj*, or None if it writes none."""
+    if not TYPES[type(obj).__name__].has(_DATATYPE):
+        return None
+    # The number that the object shows. A display tag can have another type than the tag that the
+    # object writes.
+    tag = tags.get(obj.shown_tag() or "")
+    data_type = None if tag is None else _DATA_TYPES.get(TagDataType(tag.data_type))
+    return None if data_type is None else Property(_DATATYPE, data_type)
+
+
+def ea9_record(
+    record: ObjectRecord, cls: type[StyledObject]
+) -> tuple[ObjectRecord, tuple[tuple[Property, str], ...]]:
+    """Return the record for EA9 of *record*, an object of the type *cls* from an `.mgp` file.
+
+    This is the reverse of `micro_record`. The second item of the result has each setting of *record* that
+    is lost, with the reason. The dataclass keeps every setting of the new record, in a field or in
+    `extra`. It keeps a setting that the file has twice in `extra`, because a field holds one value.
+
+    The record has `MicroType.defaults` for the settings that the file does not have at all. A setting
+    with a value that no field can hold gets no default.
+
+    These are neither in the record nor lost: what EA1-PGM calculates or does not use, a hidden label that
+    *cls* has no field for, a flag that is off, and the position from `micro_record`. `order_kept` checks
+    the position.
+    """
+    kind = TYPES[cls.__name__]
+    ids = {prop.path: prop.id for prop in cls.SETTINGS}
+    flags = {prop.id for prop in cls.SETTINGS if prop.rule.unset is False}
+    counts = Counter(item.id for item in record.properties)
+    on = {item.id for item in record.properties if item.value is True and counts[item.id] == 1}
+    elsewhere = any(_other_target(item) for item in record.properties)
+    dropped = {*_EDGES, _ORDER, *kind.calculated}
+    if "label" not in cls.groups() and Property(_LABEL_SHOWN, True) not in record.properties:
+        dropped |= {prop.id for prop in LABEL}
+    kept: list[Property] = []
+    lost: list[tuple[Property, str]] = []
+    for item in record.properties:
+        once = counts[item.id] == 1
+        if item.id in dropped or (once and (item == _BY_NUMBER or _is_off(item, flags))):
+            continue
+        if item.id == _SCREENNUMBER and elsewhere:
+            lost.append(
+                (item, "The button may go to another place than the screen of this number.")
+            )
+        elif not once or (values := _values(kind, item.id)) is None:
+            kept.append(item)
+        elif found := [n for n, own in values.items() if own is not None and own == item.value]:
+            kept.append(Property(item.id, found[0]))
+        else:
+            lost.append((item, "pycmore has no such value for C-more Micro."))
+    for path, key in ids.items():
+        if key not in kind.defaults or counts[key] or (key == _SCREENNUMBER and elsewhere):
+            continue
+        switch = ids.get(f"{path.rpartition('.')[0]}.enabled")
+        if switch is None or switch in on:
+            kept.append(Property(key, kind.defaults[key]))
+    return replace(record, type_name=cls.__name__, properties=tuple(kept)), tuple(lost)
+
+
+_LABEL_SHOWN = next(prop.id for prop in LABEL if prop.path == "label.shown")
+
+
+def _is_off(item: Property, flags: set[int]) -> bool:
+    """Return True if *item* is one of *flags* and False. The field is False without it too."""
+    return item.id in flags and item.value is False
+
+
+def order_kept(records: Iterable[ObjectRecord]) -> bool:
+    """Return True if the positions that `micro_record` calculates have the order of those in *records*.
+
+    *records* are the objects of a screen in an `.mgp` file that an operator can press. An object without
+    a position counts as 0.
+    """
+    found = [
+        next((item.value for item in record.properties if item.id == _ORDER), 0)
+        for record in records
+    ]
+    return found == sorted(found)
