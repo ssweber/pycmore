@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
+from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeGuard, Unpack
 
 from ...tags import Tag, TagDataType
@@ -23,7 +24,15 @@ from .._draw import (
     text_edges,
     text_lines,
 )
-from .._object import Label, ProjectContents, StyledObject, ValueStyle, colored
+from .._object import (
+    Label,
+    ProjectContents,
+    StyledObject,
+    ValueStyle,
+    colored,
+    get_field,
+    with_fields,
+)
 from .._records import ObjectRecord
 from .._rect import Rect
 from .._schema import (
@@ -80,7 +89,11 @@ MAX_DIGITS = 11
 
 @dataclass(frozen=True)
 class Range:
-    """The lowest and the highest number that the operator can enter."""
+    """The lowest and the highest number that the operator can enter, as the file has them.
+
+    For a tag that holds whole numbers, they are the numbers in the tag, such as 1000 for 100.0. But the
+    object that a function added, such as `numeric_entry`, still has the numbers of the call, such as 100.
+    """
 
     enabled: bool = False
     minimum: float | None = None
@@ -232,12 +245,137 @@ _KEYPADS = (*range(11001, 11005), *range(11401, 11405))
 # The help of the editor (CM098) says that the keypad for floating point tags ends in 4.
 _FLOAT_KEYPAD = 11404
 _FLOAT_KEYPADS = (11004, _FLOAT_KEYPAD)
+LIMITS_IN_TAG = {"range.minimum": "limits", "range.maximum": "limits"}
 
 
 @dataclass(frozen=True)
-class _Number(StyledObject):
+class Pointed(StyledObject):
+    """An object that puts a point between the digits of a tag that holds whole numbers.
+
+    A CM5 panel compares the limits of an entry with the number in the tag, which has no point. So for
+    50.0, it compares 500. An object that a function added has the numbers that the operator sees.
+    `in_file` returns the numbers for the file, the errors about converting them, and the warnings.
+    `problems` then checks the converted object.
+    """
+
+    POINT: ClassVar[str] = "fractional_digits"
+    """The path of the number of digits after the point."""
+    IN_TAG: ClassVar[Mapping[str, str]] = {}
+    """The path of each number that C-more compares with the tag, and the argument that sets it."""
+    OTHER_POINT: ClassVar[tuple[str, ...]] = ("scaling.enabled",)
+    """The paths of the flags that make C-more compute the number in another way."""
+
+    _: KW_ONLY
+    moved: int = field(default=0, compare=False, repr=False)
+    """By how many digits `in_tag` moved the point of the numbers."""
+
+    def in_file(self, project: ProjectContents) -> tuple[Self, list[str], list[str]]:
+        if self.from_call is None:
+            return self, [], []
+        obj, problems, (call, known) = self, [], self.from_call
+        limited = any(get_field(o, path) is not None for o in (self, call) for path in self.IN_TAG)
+        paths = (self.POINT, *self.IN_TAG, *self.OTHER_POINT) if limited else ()
+        # No decimals are the same as 0 decimals.
+        changed = [p for p in paths if (get_field(self, p) or 0) != (get_field(call, p) or 0)]
+        if changed:
+            problems.append(
+                f"{', '.join(changed)} changed after the call that added the object, so pycmore cannot tell "
+                "which numbers the operator sees. Change the call instead, such as limits=(0, 50), decimals=2."
+            )
+        for path in ("tag", "display_tag"):
+            before, now = call.known_tag(known, path), self.known_tag(project, path)
+            if before and now and _is_whole(before) != _is_whole(now):
+                doubt = ", so the numbers of the call can be wrong" if limited else ""
+                problems.append(
+                    f"{path} is {now.tag_name!r}, a tag of the type {now.data_type}. The call that added the "
+                    f"object got a tag of the type {before.data_type}. Only one of these types holds whole "
+                    f"numbers{doubt}. Use the same type in both places."
+                )
+        if not problems and (tag := self.known_tag(project, "tag")) is not None:
+            obj, problems = self.in_tag(tag)
+        return obj, problems, [] if problems else self.warnings_left(project)
+
+    def in_tag(self, tag: Tag) -> tuple[Self, list[str]]:
+        """Return the object with the numbers for the type of *tag*, and why they do not fit it.
+
+        This is the part of `in_file` that the preview needs. If a number does not fit, all of them stay.
+        """
+        places = get_field(self, self.POINT) or 0
+        by_other = any(get_field(self, path) for path in self.OTHER_POINT)
+        if self.from_call is None or not places or by_other or not _is_whole(tag):
+            return replace(self, from_call=None), []
+        low, high = WHOLE_NUMBERS[tag.data_type]
+        values, problems = {}, []
+        for path, argument in self.IN_TAG.items():
+            if (value := get_field(self, path)) is None:
+                continue
+            # `str` returns the number that the caller wrote, so 0.1 is one tenth.
+            number = Fraction(str(value)) * 10**places
+            values[path] = int(number)
+            end = in_build(argument) if argument else ""
+            what = f"{path} is {shown(value)}, and decimals is {places}."
+            if number.denominator != 1:
+                problems.append(f"{what} Raise decimals, or round the number.{end}")
+            elif not low <= number <= high:
+                lower = "lower decimals, " if low <= value <= high else ""
+                least, most = (f"{limit / 10**places:.{places}f}" for limit in (low, high))
+                problems.append(
+                    f"{what} That is {number} in the tag {tag.tag_name!r}. It is of the type "
+                    f"{tag.data_type}, which holds {low} to {high}. Pass a number from {least} to {most}, "
+                    f"{lower}or change the tag.{end}"
+                )
+        if problems:
+            return self, problems
+        return replace(with_fields(self, values), from_call=None, moved=places), []
+
+    def number_warnings(self, project: ProjectContents) -> Iterator[str]:
+        """Yield each thing about the numbers that no one has tested."""
+        places = get_field(self, self.POINT) or 0
+        limits = [limit for p in self.IN_TAG if (limit := get_field(self, p)) is not None]
+        scaled = get_field(self, "scaling.enabled")
+        by_tag = getattr(self, "use_decimal_point_tag", False)
+        two = getattr(self, "use_display_tag", False)
+        # Whether each tag holds whole numbers. A tag that nobody knows can be of both kinds.
+        tags = [self.known_tag(project, path) for path in ("tag", "display_tag" if two else "tag")]
+        own, other = ({_is_whole(tag)} if tag else {True, False} for tag in tags)
+        if scaled and (places or by_tag) and True in own | other:
+            yield (
+                "has scaling, and decimals or a tag that sets the point. No one has tested which numbers a "
+                "panel then shows and compares, so pycmore writes all of them as you passed them. Compare "
+                "them with what the panel shows."
+            )
+        elif by_tag and limits and True in own:
+            yield (
+                "has limits, and another tag sets the point. C-more then ignores decimals. If its tag holds "
+                "whole numbers, limits are the numbers in it, without a point."
+            )
+        if two and len(own | other) == 2 and limits and (places or by_tag):
+            yield (
+                "has limits, display_tag and a point. If only one of its two tags holds whole numbers, no one has "
+                "tested which numbers a panel compares. pycmore writes the limits for tag, not for display_tag. "
+                "Enter a number above limits on your panel to test it."
+            )
+        if project.micro and limits and places and not (scaled or by_tag) and True in own:
+            yield (
+                "has limits and decimals. If its tag holds whole numbers, pycmore writes "
+                f"{round(max(limits) * 10**places)} for {max(limits):.{places}f}, as a CM5 panel needs it. "
+                "No one has tested that on a C-more Micro. Enter a number above limits on your panel to test it."
+            )
+
+    def said(self, value: float) -> str:
+        """Return *value* for a message, as the operator sees it if `in_tag` moved its point."""
+        return f"{value / 10**self.moved:.{self.moved}f}" if self.moved else shown(value)
+
+
+def _is_whole(tag: Tag) -> bool:
+    return tag.data_type in WHOLE_NUMBERS
+
+
+@dataclass(frozen=True)
+class _Number(Pointed):
     """The fields that a numeric entry and a numeric display have in common."""
 
+    OTHER_POINT: ClassVar[tuple[str, ...]] = ("scaling.enabled", "use_decimal_point_tag")
     DRAWN: ClassVar[frozenset[str]] = frozenset(
         {"total_digits", "fractional_digits", "comma_separator", "prefix", "suffix"}
     )
@@ -494,9 +632,9 @@ class NumericEntry(_Number):
     - The display limits of `scaling` have more than 11 digits.
     - `fractional_digits` is more than that limit, if `total_digits` is None.
     - `range` is on, and a limit is missing or outside the data type of `tag`, or the lowest one is
-      not below the highest one. A limit with a fraction does not fit a whole number, unless
-      `fractional_digits` or `decimal_point_tag` changes how the number is shown. If `scaling` is
-      on, the operator enters the scaled number, so the limits do not have to fit the data type.
+      not below the highest one. A limit with a fraction does not fit a tag that holds whole numbers.
+      If `scaling` is on, the operator enters the scaled number, so the limits do not have to fit the
+      data type.
     - `keypad` is not one of the editor's keypads for numbers: 11001 to 11004 or 11401 to 11404.
     - `keypad` is not 11004, 11404 or the default, and the tag is a Floating_PT_32. C-more 9.03
       converted a file with keypad 11403 on such a tag.
@@ -560,6 +698,7 @@ class NumericEntry(_Number):
         }
     )
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"NUMERIC ENTRY"})
+    IN_TAG: ClassVar[Mapping[str, str]] = LIMITS_IN_TAG
 
     _: KW_ONLY
     object_style: EntryStyle | None = None
@@ -589,8 +728,7 @@ class NumericEntry(_Number):
         if self.range.enabled:
             # The limits are those of the scaled number, which can be outside the type of the tag.
             tag = None if self.scaling.enabled else self.known_tag(project, "tag")
-            has_point = bool(self.fractional_digits or self.use_decimal_point_tag)
-            found = [*range_problems(self.range, tag, fractions=has_point)]
+            found = [*range_problems(self.range, tag, self.said)]
             yield from found or self._limit_problems(project)
         # With STYLE_2, `ignored` refuses the keypad.
         if self.keypad is None or self.object_style == EntryStyle.STYLE_2:
@@ -612,7 +750,11 @@ class NumericEntry(_Number):
         if tag is None or most is None or self.total_digits is not None:
             return
         limits = (self.range.minimum or 0, self.range.maximum or 0)
-        if (needed := _digits_of(limits, self.fractional_digits or 0)) > most:
+        # The limits of a tag that holds whole numbers include the digits after the point. They are in
+        # `tag`, also if the entry shows `display_tag`.
+        own = self.known_tag(project, "tag") or tag
+        places = 0 if _is_whole(own) and not self.scaling.enabled else self.fractional_digits or 0
+        if (needed := _digits_of(limits, places)) > most:
             yield (
                 f"The limits need {needed} digits. The tag {tag.tag_name!r} is of the type "
                 f"{tag.data_type}, and its number has at most {most} digits. In pycmore.screens, lower "
@@ -671,9 +813,6 @@ def are_limits(value: object) -> TypeGuard[Sequence[float]]:
 LIMITS_WANTED = "Pass (lowest, highest), two numbers with the lowest first."
 
 
-UNKNOWN_TYPE = "pycmore does not know the data type. Pass tags= to panel(), or a Tag here."
-
-
 def set_limits(call: Call, limits: object, more: Mapping[str, Any] | None = None) -> bool:
     """Set `range` to *limits*, and the fields of *more*. Return False if they are not valid."""
     if not are_limits(limits):
@@ -693,13 +832,10 @@ def in_build(argument: str) -> str:
     return f" In pycmore.screens, that is {argument}=."
 
 
-def number_problem(
-    path: str, value: float | None, tag: Tag | None, argument: str, *, fractions: bool = False
-) -> str | None:
+def number_problem(path: str, value: float | None, tag: Tag | None, argument: str) -> str | None:
     """Return why the number at *path* does not fit the data type of *tag*, or None.
 
-    *argument* sets the number in `pycmore.screens`. With *fractions*, a tag that holds whole
-    numbers can have a number with a fraction, because the object shows its number in another way.
+    *argument* sets the number in `pycmore.screens`.
     """
     if value is None or tag is None:
         return None
@@ -707,7 +843,7 @@ def number_problem(
         low, high = -_FLOAT_LIMIT, _FLOAT_LIMIT
     elif tag.data_type in WHOLE_NUMBERS:
         low, high = WHOLE_NUMBERS[tag.data_type]
-        if value != int(value) and not fractions:
+        if value != int(value):
             return (
                 f"{path} is {shown(value)}. The tag {tag.tag_name!r} is of the type "
                 f"{tag.data_type}, which holds whole numbers. Pass a whole number."
@@ -724,20 +860,22 @@ def number_problem(
     )
 
 
-def range_problems(limits: Range, tag: Tag | None, *, fractions: bool = False) -> Iterator[str]:
+def range_problems(
+    limits: Range, tag: Tag | None, said: Callable[[float], str] = shown
+) -> Iterator[str]:
     """Yield why *limits* are not complete, do not fit together, or do not fit *tag*.
 
-    If *tag* is None, any numbers fit it.
+    If *tag* is None, any numbers fit it. *said* returns a limit as the message shows it.
     """
     low, high = limits.minimum, limits.maximum
     for path, value in (("range.minimum", low), ("range.maximum", high)):
         if value is None:
             yield f"{path} is None. Pass the lowest and the highest number.{in_build('limits')}"
-        elif problem := number_problem(path, value, tag, "limits", fractions=fractions):
+        elif problem := number_problem(path, value, tag, "limits"):
             yield problem
     if low is not None and high is not None and low >= high:
         yield (
-            f"range.minimum is {shown(low)}. It must be less than range.maximum, {shown(high)}."
+            f"range.minimum is {said(low)}. It must be less than range.maximum, {said(high)}."
             f"{in_build('limits')}"
         )
 
@@ -862,38 +1000,15 @@ def numeric_entry(
     A press opens a keypad. ``settings={"object_style": "style_2"}`` takes the keypad away, for an input
     device such as a bar code reader.
 
-    For a tag that holds whole numbers, *decimals* only puts a point between the digits. The dialog of
-    C-more accepts only whole numbers as the limits of such a tag. So *limits* are probably numbers in the
-    PLC, such as 45, and not what the operator sees, such as 4.5. No one has tested that on a panel, and
-    pycmore warns about such a call.
+    *limits* are the numbers that the operator sees. With ``limits=(0, 100), decimals=1``, the operator can
+    enter 0.0 to 100.0. For a tag that holds whole numbers, pycmore writes them as 0 to 1000, because C-more
+    then compares the number in the tag. Numbers of the range in ``settings=`` change in the same way.
     """
     call = Call("numeric_entry", label, common)
     _set_digits(call, limits, digits, decimals)
     call.label(label)
     _set_suffix(call, suffix)
-    name = call.tag(tag)
-    places = decimals or call.setting("fractional_digits")
-
-    def say(known: Tag | None) -> str | None:
-        if not isinstance(places, int) or not places or limits is None:
-            return None
-        if any(limit != int(limit) for limit in limits):
-            return None
-        point = (
-            "C-more only puts a point between the digits. Its dialog accepts only whole limits there, so the "
-            f"operator can probably enter at most {limits[1] / 10**places:.{places}f}. No one has tested that "
-            "on a panel."
-        )
-        if known is None:
-            return (
-                f"accepts numbers up to {shown(limits[1])} only if {name!r} is a Floating_PT_32 tag. For a "
-                f"tag that holds whole numbers, {point} {UNKNOWN_TYPE}"
-            )
-        if known.data_type not in WHOLE_NUMBERS:
-            return None
-        return f"has decimals, and its tag has the type {known.data_type}. {point}"
-
-    call.warn_by_type(name or "", say)
+    call.tag(tag)
     call.place("setpoint")
 
 

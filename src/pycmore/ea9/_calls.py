@@ -123,7 +123,8 @@ def when(tag: object, comparison: str = "==", value: float = 1) -> When:
     The object shows while the comparison is true. For a Discrete tag, *value* is 1 for on and 0 for
     off, so ``when("Fault", "==", 0)`` and ``when("Fault", "!=", 1)`` mean the same.
     *comparison* is ``==``, ``!=``, ``<``, ``>``, ``<=`` or ``>=``. *tag* is a `Tag` or the name of
-    a tag. The function that gets the condition reports a wrong value.
+    a tag. The function that gets the condition reports a wrong value. *value* is the number in the tag, so
+    pass 500 for a tag that holds whole numbers and shows 50.0.
     """
     return When(tag, comparison, value)
 
@@ -375,7 +376,6 @@ class Call:
         # What the caller wrote for a field, such as `settings['locked']`, by its path.
         self._names: dict[str, str] = {}
         self._defaults: dict[str, Any] = {}
-        self._by_type: list[tuple[str, Callable[[Tag | None], str | None]]] = []
         # Each path that `settings` cannot set, with the argument that decides its value and the
         # argument that the caller uses to change it.
         self._decided: dict[str, tuple[str, str]] = {}
@@ -486,17 +486,6 @@ class Call:
         self.set(argument, value, {path: (name,) if array else name})
         return name
 
-    def warn_by_type(self, name: str, say: Callable[[Tag | None], str | None]) -> None:
-        """Add the warning that *say* returns for the tag *name*, or for None if its type is not known.
-
-        `place` calls *say*, because ``visible=`` and ``settings=`` can have the `Tag` too.
-        """
-        self._by_type.append((name, say))
-
-    def known(self, name: str) -> Tag | None:
-        """Return the tag *name*, or None if neither the panel nor this call has its `Tag`."""
-        return self._tags.get(name)
-
     def screen(self, argument: str, value: object, path: str, *, several: bool = False) -> Any:
         """Set the field at *path* to what `screen_field` returns for *value*. Return it, or None."""
         fields, targets = screen_field(argument, value, path, self.problems, several=several)
@@ -577,7 +566,7 @@ class Call:
             self._visible(visible)
         if role not in self.cls.ROLES:
             self.wrong("role", role, f"Pass one of {', '.join(self.cls.ROLES)}.")
-        obj = with_fields(self.cls("?", NO_RECT), self._defaults)
+        obj = with_fields(self.cls("?", NO_RECT, given=self.given), self._defaults)
         for argument, value, fields in self._arguments:
             obj = apply(
                 obj, argument, value, lambda old, new=fields: with_fields(old, new), self.problems
@@ -586,7 +575,12 @@ class Call:
             obj = self._with_settings(obj, settings)
         if style is not None:
             obj = self._with_style(obj, style, str(role))
+        project = ProjectContents(self._tags, None, _layout.is_micro(), _layout.open_size())
+        warnings: Sequence[str] = ()
         if not self.problems:
+            obj = replace(obj, from_call=(obj, project))
+            _, wrong_numbers, warnings = obj.in_file(project)
+            self.problems += wrong_numbers
             self._check_sizes(obj, str(role))
         shape, in_front, refused = self.cls.SHAPE, "", False
         if _layout.is_micro():
@@ -609,7 +603,7 @@ class Call:
         if not refused:
             self._check_tags(obj)
         if not self.problems:
-            self.warnings += filter(None, (say(self.known(name)) for name, say in self._by_type))
+            self.warnings += warnings
         more = 0
         in_title_bar = _layout.in_title_bar()
         if _layout.is_small() or in_title_bar:
@@ -621,7 +615,6 @@ class Call:
                 more = frame_growth(styled.shown_frame())
                 height = height and height + more
         checked_inside = obj.PRESSABLE and obj.PRESSED_INSIDE
-        project = ProjectContents(self._tags, None, _layout.is_micro(), _layout.open_size())
         if height is not None:
             height = styled.standard_height(height, project)
         least, any_type = styled.standard_width(1, project), False

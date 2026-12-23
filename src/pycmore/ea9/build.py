@@ -961,7 +961,7 @@ def _object_problems(objects: list[tuple[_layout.Leaf, StyledObject]]) -> list[s
     for node, obj in objects:
         assert isinstance(node.make, Make)
         project = ProjectContents(node.make.tags, None, _layout.is_micro(), _layout.open_size())
-        for problem in [*obj.problems(project)] or _problems_of_each_type(obj, project):
+        for problem in obj.all_problems(project) or _problems_of_each_type(obj, project):
             problems.append(f"{_layout._name(node)}: {problem}")
     return problems
 
@@ -975,10 +975,12 @@ def _problems_of_each_type(obj: StyledObject, project: ProjectContents) -> list[
         for each in sorted(types.types):
             tags = {**project.tags, name: Tag(name, each)}
             # The layout has checked the size, also for a type that is not known.
-            found[each] = [*replace(obj, rect=NO_PLACE).problems(replace(project, tags=tags))]
+            found[each] = replace(obj, rect=NO_PLACE).all_problems(replace(project, tags=tags))
         if found and all(found.values()):
             floating = TagDataType.FLOATING_PT_32
-            example = floating if floating in found else min(found)
+            # A fault that most types have is more likely what the user has to change.
+            texts = list(found.values())
+            example = max(found, key=lambda each: (texts.count(found[each]), each == floating))
             return [
                 f"pycmore does not know the data type of {name!r}, but the numbers are wrong for every type. "
                 f"For {example}: {' '.join(found[example])}"

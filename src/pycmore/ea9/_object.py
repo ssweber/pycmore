@@ -252,6 +252,16 @@ class StyledObject:
     It is None for an object that you build yourself. `replace` keeps it, so a copy has the call of the
     first object. The file does not hold this field.
     """
+    from_call: tuple[Any, ProjectContents] | None = field(default=None, compare=False, repr=False)
+    """The object as its call made it, and what the call knew, for `in_file`.
+
+    It is None if the object has the numbers of the file. The file does not hold this field.
+    """
+    given: frozenset[str] | None = field(default=None, compare=False, repr=False)
+    """The paths in ``settings=`` of the call that added the object.
+
+    It is None for an object that you build yourself. The file does not hold this field.
+    """
     known_tags: Mapping[str, Tag] = field(default_factory=dict, compare=False, repr=False)
     """The tags that the call knew, by name, for the preview. The file does not hold them."""
     in_stack: bool = field(default=False, compare=False, repr=False)
@@ -382,6 +392,34 @@ class StyledObject:
                     f'such as when("{shown.tag}", "==", 1).',
                 )
         return types
+
+    def in_file(self, project: ProjectContents) -> tuple[Self, list[str], list[str]]:
+        """Return the object with the numbers for the file, their problems, and warnings about them.
+
+        A function accepts the numbers that an operator sees, and its object keeps them. `Pointed` in
+        `kinds.numbers` overrides this.
+        """
+        return self, [], self.warnings_left(project)
+
+    def number_warnings(self, project: ProjectContents) -> Iterator[str]:
+        """Yield each warning about the numbers with the tags of *project*, as the end of a sentence."""
+        yield from ()
+
+    def warnings_left(self, project: ProjectContents) -> list[str]:
+        """Return the `number_warnings` that the call that added the object could not give.
+
+        The call itself passes the *project* that it knows, and gets all of them.
+        """
+        if self.from_call is None:
+            return []
+        call, known = self.from_call
+        said = () if project is known else [*call.number_warnings(known)]
+        return [each for each in self.number_warnings(project) if each not in said]
+
+    def all_problems(self, project: ProjectContents) -> list[str]:
+        """Return the problems of the numbers, or those of the object in the file if there are none."""
+        obj, problems, _ = self.in_file(project)
+        return problems or [*obj.problems(project)]
 
     def used_tags(self) -> Iterator[tuple[str, str, TagTypes]]:
         """Yield the path and the name of each tag, and the types of tag that the field accepts."""
@@ -621,10 +659,11 @@ class StyledObject:
         `write_ea9` calls this only if no object has a problem, so each tag is there and has a type
         that its field accepts. It checks the result again.
         """
+        obj, _, _ = self.in_file(project)
         if not self.FIXED:
-            return self
+            return obj
         others = tuple(item for item in self.extra if item not in self.FIXED)
-        return replace(self, extra=(*others, *self.FIXED))
+        return replace(obj, extra=(*others, *self.FIXED))
 
     def face(self, state: str) -> Face | None:
         """Return what the preview draws inside the frame while the bits are *state*, on or off.

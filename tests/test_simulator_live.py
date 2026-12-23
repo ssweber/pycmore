@@ -83,14 +83,6 @@ def test_the_event_of_the_start_screen_runs_only_when_the_screen_opens_again(
     assert sim.value("Entered") == 1
 
 
-def test_a_limit_is_compared_with_the_number_in_the_tag(sim: cs.Simulator) -> None:
-    sim.open(project.LIMITS)
-    assert not sim.type("0 to 100", "50.0")
-    assert sim.value("Percent") == 0
-    assert sim.type("0 to 100", "5.0")
-    assert sim.value("Percent") == 50
-
-
 def test_a_momentary_button_that_its_own_bit_hides_turns_the_bit_off(sim: cs.Simulator) -> None:
     sim.open(project.HELD)
     shown = sim.pixels("PB_Hold")
@@ -361,6 +353,27 @@ def test_the_alarm_lists_of_a_project(sim: cs.Simulator) -> None:
 
 
 # ---------------------------------------------------------------- the docstrings of pycmore
+
+
+def test_the_limits_of_an_entry_with_decimals_are_what_the_operator_sees(sim: cs.Simulator) -> None:
+    # The file has the limits 0 and 1000, because C-more compares the number in the tag.
+    sim.open(project.LIMITS)
+    assert sim.type("0 to 100", "50.0")
+    assert sim.value("Percent") == 500
+    assert sim.type("0 to 100", "100.0")
+    assert sim.value("Percent") == 1000
+    assert not sim.type("0 to 100", "100.1")
+    assert sim.value("Percent") == 1000
+
+
+def test_a_slider_with_decimals_writes_its_highest_limit_at_its_end(sim: cs.Simulator) -> None:
+    sim.open(project.LIMITS)
+    assert sim.value("Slide") == 0
+    left, top, right, bottom = project.TRACK_RECT
+    middle = (top + bottom) // 2
+    # The handle is 20 pixels wide. The finger goes past the end of the track.
+    sim.drag((left + 10, middle), (right + 5, middle))
+    assert sim.value("Slide") == 1000
 
 
 def test_a_thumbwheel_with_too_few_wheels_loses_the_first_digit(sim: cs.Simulator) -> None:

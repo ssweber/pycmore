@@ -201,9 +201,9 @@ def slider(
     C-more writes the number when the operator releases it. The number goes up to the right. For an
     upright slider, pass ``look="up"``.
 
-    `numeric_display` explains *digits* and *decimals*. They count for the scale too. For a tag that
-    holds whole numbers, *limits* are the numbers in the PLC, without a point. So a tag that counts
-    in tenths needs ``limits=(0, 100), decimals=1`` for a scale from 0.0 to 10.0.
+    `numeric_display` explains *digits* and *decimals*. They count for the scale too. *limits* are the
+    numbers that the operator sees. So ``limits=(0, 100), decimals=1`` is a scale from 0.0 to 100.0. In a
+    tag that holds whole numbers, that is 0 to 1000.
 
     A long number at the end of the scale, such as 10000, does not fit over its division. C-more
     then moves the number inside the slider. A wider slider does not help, because C-more makes

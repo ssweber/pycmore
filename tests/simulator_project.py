@@ -44,6 +44,7 @@ from pycmore.screens import (
     screen_button,
     screen_list,
     selector,
+    slider,
     stack,
     text_display,
     thumbwheel,
@@ -57,7 +58,7 @@ BITS = (
     "Entered Held Start_Bit Stop_Bit Pair_Run Unlock Hidden Show_A Show_B Show_D Ask Plain "
     "Covered Pump_Run In_A Recipe_Bit Alarm_1 Alarm_2 Alarm_3 Alarm_4"
 )
-NUMBERS = "Percent Number Level Step_Up Step_Down Mode Recipe_Int Value_1 Value_2 Value_3"
+NUMBERS = "Percent Number Level Step_Up Step_Down Mode Recipe_Int Value_1 Value_2 Value_3 Slide"
 TAGS = [
     *(Tag(name, BIT) for name in BITS.split()),
     *(Tag(name, S16) for name in NUMBERS.split()),
@@ -112,6 +113,8 @@ def trend(name: str, rect: tuple[int, int, int, int], points: int, *, scroll: bo
     return ObjectRecord("LineTrendGraph", rect, tuple(items))
 
 
+# The track of the slider, as the preview draws it.
+TRACK_RECT = (306, 75, 460, 95)
 # The rectangle of each window on the panel. Its content starts one pixel further in.
 RECT_A, RECT_B = (200, 60, 360, 200), (320, 60, 470, 200)
 RECT_D = (180, 60, 380, 200)
@@ -140,7 +143,8 @@ def build():
     with panel(PANEL_4IN, PLANT_LIGHT, tags=TAGS) as hmi:
         with plain(LIMITS, "Limits"):
             with row(gap=2):
-                marks("Percent", 0, 50, 500)
+                marks("Percent", 0, 500, 1000)
+                marks("Slide", 0, 1000)
                 for n in (1, 2, 3):
                     marks(f"Value_{n}", 0, 120 + n)
             with row():
@@ -150,10 +154,11 @@ def build():
                     decimals=1,
                     digits=4,
                     limits=(0, 100),
-                    width=200,
-                    height=100,
+                    width=164,
+                    height=104,
                 )
                 recipe_list("Table", sheet="Recipes", recipes=RECIPES, **size)
+                slider("Slide", tag="Slide", limits=(0, 100), decimals=1, width=182, height=104)
             screen_list(to=[2, 3, 4, 5], height=100, settings={"content.back_blink": True})
 
         with plain(HELD, "Held"):

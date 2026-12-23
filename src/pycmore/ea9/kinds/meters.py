@@ -243,6 +243,7 @@ class BarMeter(Scale):
         (0x1712, 0x1715, 0x619A, 0x619B),
         "It uses a picture of the project, and pycmore writes none for a bar.",
     )
+    IN_TAG: ClassVar[Mapping[str, str]] = {**Scale.IN_TAG, "bipolar.value": ""}
 
     _: KW_ONLY
     object_style: BarStyle | None = BarStyle.RIGHT
@@ -281,10 +282,9 @@ class BarMeter(Scale):
             yield "bipolar.value is None. Pass the number at which the bar starts."
         elif limits is not None and not limits[0] <= value <= limits[1]:
             yield (
-                f"bipolar.value is {shown(value)}. It must be in the range, {shown(limits[0])} to "
-                f"{shown(limits[1])}."
+                f"bipolar.value is {self.said(value)}. It must be in the range, {self.said_range()}."
             )
-        elif value != int(value) and not self.scaling.enabled:
+        elif value != int(value) and tag is not None and not self.scaling.enabled:
             yield f"bipolar.value is {shown(value)}. Pass a whole number."
 
     def completed(self, data_type: str | None) -> Self:
@@ -580,6 +580,10 @@ class AnalogMeter(Scale):
         *("movement", "needle_style", "needle_color", "start_angle", "sweep", "normal_color"),
         *(f"{band}.{name}" for band in _BANDS for name in ("enabled", "color", "source", "value")),
     }
+    IN_TAG: ClassVar[Mapping[str, str]] = {
+        **Scale.IN_TAG,
+        **{f"{band}.value": "zones" for band in _BANDS},
+    }
 
     _: KW_ONLY
     object_style: GaugeStyle | None = None
@@ -641,16 +645,13 @@ class AnalogMeter(Scale):
                 yield f"{path} is None. Pass the edge of the band.{in_build('zones')}"
                 continue
             if limits is not None and not limits[0] <= value <= limits[1]:
-                yield (
-                    f"{path} is {shown(value)}. It must be in the range, {shown(limits[0])} to "
-                    f"{shown(limits[1])}."
-                )
+                yield f"{path} is {self.said(value)}. It must be in the range, {self.said_range()}."
             elif problem := number_problem(path, value, self.compared(tag), "zones"):
                 yield problem
             if before is not None and value <= before[1]:
                 yield (
-                    f"{path} is {shown(value)}. It must be more than {before[0]}, which is "
-                    f"{shown(before[1])}."
+                    f"{path} is {self.said(value)}. It must be more than {before[0]}, which is "
+                    f"{self.said(before[1])}."
                 )
             before = (path, value)
 
@@ -726,9 +727,10 @@ def bar(
     *limits* is the number at each end, the lowest first. The bar grows to the right. For an
     upright bar, such as the level of a tank, pass ``look="up"``.
 
-    `numeric_display` explains *digits* and *decimals*. They count for the scale too. For a tag that
-    holds whole numbers, *limits* are the numbers in the PLC, without a point. So a tag that counts
-    in tenths needs ``limits=(0, 100), decimals=1`` for a scale from 0.0 to 10.0.
+    `numeric_display` explains *digits* and *decimals*. They count for the scale too. *limits* are the
+    numbers that the operator sees. So ``limits=(0, 100), decimals=1`` is a scale from 0.0 to 100.0. In a
+    tag that holds whole numbers, that is 0 to 1000. ``bipolar.value`` in ``settings=`` is also a number
+    that the operator sees.
 
     With a *look* such as ``"circle_1"``, the bar is a ring with the digits in its hole. The
     ring takes a quarter of the radius. ``settings={"bar_width": 40}`` makes it 40 % of the radius,
@@ -780,9 +782,11 @@ def gauge(
     the scale is gray. The zones must be inside *limits*, and they cannot overlap. A scale has at
     most five parts, and each gray part counts.
 
-    `numeric_display` explains *digits* and *decimals*. They count for the scale too. For a tag that
-    holds whole numbers, *limits* are the numbers in the PLC, without a point. So a tag that counts
-    in tenths needs ``limits=(0, 100), decimals=1`` for a scale from 0.0 to 10.0.
+    `numeric_display` explains *digits* and *decimals*. They count for the scale too. *limits* and
+    *zones* are the numbers that the operator sees. So ``limits=(0, 100), decimals=1`` is a scale from 0.0
+    to 100.0. In a tag that holds whole numbers, that is 0 to 1000.
+    If the edge of a band comes from a tag, that tag must hold the number without a point, such as 805 for
+    80.5.
 
     `write_ea9` refuses a gauge that is too small for the longest number of its tag, such as
     -2147483648 for the type Signed_int_32. The error names the size and the settings that help.

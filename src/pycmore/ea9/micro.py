@@ -599,7 +599,7 @@ def write_micro(
     system = _system_tags(click) if records else {}
     whole = tuple(pages.values())
     _check(whole, records, system)
-    contents = ProjectContents(records, set(pages))
+    contents = ProjectContents(records, set(pages), micro=True)
     fitted = tuple(_fitted(screen, contents) for screen in whole)
     if fitted != whole:
         _check(fitted, records, system, fitted=True)

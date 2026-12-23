@@ -302,8 +302,8 @@ def _problems(screens: list[Screen], tags: list[Tag]) -> list[str]:
         (TagDataType.UNSIGNED_INT_16, -1, 5, {}, "range.minimum is -1.*holds 0 to 65535"),
         (TagDataType.BCD_INT_16, 0, 10000, {}, "range.maximum is 10000.*holds 0 to 9999"),
         (TagDataType.SIGNED_INT_16, 0, 2.5, {}, "range.maximum is 2.5.*Pass a whole number"),
-        # C-more shows a whole number with a point, so a limit can have a fraction.
-        (TagDataType.SIGNED_INT_16, 0, 2.5, {"fractional_digits": 1}, None),
+        # A panel compares the number in the tag, which has no fraction.
+        (TagDataType.SIGNED_INT_16, 0, 2.5, {"fractional_digits": 1}, "holds whole numbers"),
         (TagDataType.SIGNED_INT_16, 0, 40000, {"fractional_digits": 1}, "holds -32768 to 32767"),
         (TagDataType.FLOATING_PT_32, 0, 2.5, {"keypad": 11404}, None),
         (TagDataType.SIGNED_INT_16, 5, 5, {}, "range.minimum is 5. It must be less than"),
