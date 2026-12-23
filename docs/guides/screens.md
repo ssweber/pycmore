@@ -357,7 +357,7 @@ with panel(PANEL_7IN, tags=tags) as hmi:
 
 ## Your own look
 
-Here all buttons are flat, all numbers have a larger font, and a lamp that is on is blue:
+Here all buttons are flat, the values have a larger font, and a lamp that is on is blue:
 
 ```python
 from dataclasses import replace
@@ -389,10 +389,11 @@ hmi.save_preview("preview", state="on")
 ![Two buttons without an edge, a blue lamp, and a number and a gauge with large digits](images/look.svg)
 
 - **A theme** is for every object of the panel. It has the frame, the fonts, and the colors of each role, such as `run` for a lamp. The [table of colors](../reference/api/screen-settings.md#colors) shows the numbers for `Colors`.
-- **`value_font`** is for number and text displays and entries. A gauge, a bar, a slider and a clock use `button_font`. So the gauge gets its larger digits from a `Style` here. [`Theme`](../reference/api/screens.md#pycmore.screens.Theme) says what each font is for.
+- **`value_font`** is for number and text displays and entries. A gauge, a bar, a slider and a clock use `button_font`. So the gauge gets its larger digits from a `Style` here. The numbers of a scale use `note_font`. [`Theme`](../reference/api/screens.md#pycmore.screens.Theme) says what each font is for.
 - **A `Style`** is for the objects that you pass it to. It has `frame`, `font` and `label_font`. Every function that adds an object accepts `style=`. `row`, `column`, `grid`, `group`, `screen` and `panel` do not. `partial` makes a function that passes the style each time.
 - **`settings=`** replaces a value of the `Style`, and a `Style` replaces a value of the theme.
-- The buttons of `back=`, `next=` and `pages` have the frame of the theme. For a flat one, put `screen_button("Back", to=1, style=flat)` in a `title_bar` block instead.
+- Back and Next have the frame of the theme. For flat ones on a `screen`, leave out `back=` and `next=`, and put `screen_button("Back", to=1, style=flat)` in a `title_bar` block. `pages` always adds its own Back and Next. To make those flat, set `frame="none"` in the theme.
+- A font in a theme is for every panel size. For a 4 inch panel, make a second theme with a smaller font.
 
 ### The frames
 
@@ -415,14 +416,15 @@ The preview draws only these four frames. An object with another frame gets a da
 | `simple` | a thin line, and a shade at the bottom | the same |
 | `raised`, `default` | a beveled edge, with a dark groove around a lamp or a number. The edge of `raised` is wider. | the same |
 | `double` | a thick line, with two more lines around a lamp or a number | the same |
-| `3d2`, `3d6` | as `raised` and `default`, but with a light groove | `raised` |
+| `3d2` | as `raised`, but with a light groove | `raised` |
+| `3d6` | as `default`, but with a light groove | `raised` |
 | `3d5` | almost as `default` | `raised` |
 | `3d4`, `gray5` | a light edge at the left and the top, and a darker one at the right and the bottom | `raised` |
 | `classic`, `classic2` | as `3d4`, with black lines. The edge of `classic` is wider. | `raised` |
 | `gray1`, `gray2` | thin white and black lines | `raised` |
 | `gray3`, `gray4`, `black`, `aqua`, `green` | a dark gray, white, black, blue or green edge | `double` |
 
-If a C-more Micro shows another frame than the one that you chose, you get a warning. The preview of a C-more Micro draws only `none` and `simple`. A C-more Micro has the font Arial and the fonts of [`FontName`](../reference/api/screens.md#pycmore.screens.FontName) from `KOYO4X6LO` on. Another font is an error there.
+If you choose a frame that a C-more Micro does not have, pycmore warns you and uses the one in the table. The preview of a C-more Micro draws only `none` and `simple`. A C-more Micro has Arial and the fonts that [`FontName`](../reference/api/screens.md#pycmore.screens.FontName) lists from `KOYO4X6LO` to the end. Any other font raises a `LayoutError`.
 
 ### One look for a whole project
 

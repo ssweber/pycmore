@@ -345,8 +345,8 @@ def panel(
     arguments was refused.
 
     The block also issues a `LayoutWarning` for each thing that does not fit, is hard to use or has no
-    effect, for each text below the smallest size of the theme, and for each frame that a C-more Micro does
-    not have. If there is an error too, the warnings come first.
+    effect. It issues one for each font below the smallest size of the theme, and for each frame that a
+    C-more Micro does not have. If there is an error too, the warnings come first.
 
     Raises:
         LayoutError: a value is not allowed, the file of the theme has a mistake, or the panel does not have
