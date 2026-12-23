@@ -18,7 +18,7 @@ Pulled plant.cmpv into plant:
   1 event
 ```
 
-If you only want to try pycmore, you need no project. Skip this step, and leave out `workspace="plant"` at the end of the script. The file then has a CLICK with the name `DEV001` on Ethernet.
+If you only want to try pycmore, you need no project. Skip this step, and leave out `workspace="plant"` at the end of the script. Also skip `add-screens` and `push` below. The file then has a CLICK with the name `DEV001` on Ethernet.
 
 Then run this script next to the folder `plant`:
 
@@ -579,8 +579,8 @@ For some of the others, you can use this instead:
 | `bar`, `gauge` | `numeric_display` |
 | `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
 | `recipe_list` | a `button` for each recipe, as for `recipe_button` |
-| `lookup_text` | a `lamp` with a text for each state |
-| `alarm_list` | a `lamp` for each alarm |
+| `lookup_text` | a `lamp` for each message, each with its own bit from your CLICK |
+| `alarm_list` | a `lamp` for each alarm, but it keeps no list of past alarms |
 
 ## What pycmore does not do
 

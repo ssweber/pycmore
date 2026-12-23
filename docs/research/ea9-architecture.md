@@ -420,11 +420,16 @@ What the documents of AutomationDirect say:
   [forum](https://community.automationdirect.com/s/question/0D53u000025WjovCAC/disable-cmore-micro-touch-when-operation-running),
   users of a C-more Micro hide a button to disable it.
 
-The editor does not show the following. Only a panel can:
+We tried momentary buttons in one spot on a CM5-T4W, with internal tags:
 
-- Whether a press on the spot of a hidden button reaches the visible button below it.
-- Whether a momentary button writes the 0 if it gets hidden while the operator holds it. If it does not, the
-  bit stays on. A PLC program that acts on the rising edge does not start the machine again then.
+- A press on a button that its own bit hides: the bit went off when the finger was lifted, and the button came
+  back.
+- A press on Start, after which Stop takes its place, and the reverse: only the bit of the pressed button went
+  on. A press of 2 seconds gave the same. One of the two buttons lies below the other, so a press goes through a
+  hidden button. C-more's simulator showed the same.
+
+Nobody has tried the following on a panel yet:
+
 - Whether C-more draws the lower object again when the upper one gets hidden.
 - Whether both objects, or none, show for a moment when the condition changes.
 - Which objects show if the panel loses the connection to the PLC, so that it cannot read the tag.

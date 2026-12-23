@@ -103,12 +103,20 @@ def test_write_ea9_writes_a_panel(tmp_path: Path) -> None:
     assert (tmp_path / "panel.eap9").read_bytes() == (tmp_path / "screens.eap9").read_bytes()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Reading the tags needs the Jet database.")
 def test_write_micro_writes_a_panel(tmp_path: Path) -> None:
     with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
         text("Hall 3")
     write_micro(tmp_path / "panel.mgp", hmi, click="serial")
-    assert read_micro(tmp_path / "panel.mgp")
+    write_micro(tmp_path / "screens.mgp", hmi.screens, click="serial")
+    assert (tmp_path / "panel.mgp").read_bytes() == (tmp_path / "screens.mgp").read_bytes()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Reading the tags needs the Jet database.")
+def test_read_micro_reads_what_write_micro_wrote(tmp_path: Path) -> None:
+    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
+        text("Hall 3")
+    write_micro(tmp_path / "panel.mgp", hmi, click="serial")
+    assert [page.title for page in read_micro(tmp_path / "panel.mgp").screens] == ["Main"]
 
 
 def test_each_writer_refuses_the_panel_of_the_other(tmp_path: Path) -> None:

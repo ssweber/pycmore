@@ -12,6 +12,7 @@ To add a type:
    - `tag_types` says which tags a field accepts, if that depends on another setting.
    - `is_on` says when a setting that needs a tag is on, if the setting is not a flag.
    - `problems` checks what the type needs from the project, such as the screens.
+   - `ignored` says why a setting has no effect with the other settings.
    - `standard_height` adds room to the standard size, if a part has no room under a high label.
    - `standard_width` does the same for the width, if what the object shows can be long.
    - `draw` replaces the preview of a control, for a shape or a picture.
