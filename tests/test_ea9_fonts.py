@@ -175,9 +175,10 @@ PANELS = [
 ]
 
 
-def _paths(function: str) -> list[str]:
-    """Return the path of each font of the object that *function* adds."""
-    return [p.path for p in KINDS[function].cls.SETTINGS if isinstance(p.rule, FontRef)]
+def _paths(function: str) -> dict[str, str]:
+    """Return the path of each font of the object that *function* adds, by the name of its setting."""
+    known = KINDS[function].settings()
+    return {name: s.props[-1].path for name, s in known.items() if isinstance(s.rule, FontRef)}
 
 
 def _add(size: PanelSize, function: str, form: int, settings: dict[str, object]) -> Any:
@@ -199,22 +200,23 @@ def test_each_object_names_a_font_in_the_same_way(
         pytest.skip(f"C-more Micro has no {cls.__name__}.")
     rules = {prop.path: prop.rule for prop in cls.SETTINGS}
     accepted = set()
-    for path in _paths(function):
+    for name, path in _paths(function).items():
         with pytest.raises(LayoutError) as caught:
-            _add(size, function, form, {path: bad})
+            _add(size, function, form, {name: bad})
         (line,) = caught.value.problems
         assert f": {function} " in line and "test_ea9_fonts.py" in line
-        assert line.endswith(f"settings['{path}'] is not valid. {bad.name!r} {problem}")
+        assert line.endswith(f"settings['{name}'] is not valid. {bad.name!r} {problem}")
 
         settings: dict[str, object] = {}
         switch = _switch(path, rules)
         if switch is not None and not (path == "label.font" and "label" in _good(function, form)):
-            settings[switch] = True
+            by_label = switch == "label.shown" and "label" in KINDS[function].settings()
+            settings |= {"label": "Above"} if by_label else {switch: True}
         for font in (good, Font("Arial", 11)):
             try:
-                obj = _add(size, function, form, settings | {path: font})
+                obj = _add(size, function, form, settings | {name: font})
             except LayoutError as error:
-                # Some objects show no text at first, such as a stepper with two buttons.
+                # Some objects show no text at first, such as an `up_down` with two buttons.
                 assert all("has no effect" in line for line in error.problems)
             else:
                 assert get_field(obj, path) == font
@@ -296,7 +298,7 @@ def test_a_new_project_can_have_a_c_more_font_that_only_a_file_can_name(tmp_path
 def test_a_micro_project_has_the_font_that_the_caller_named(tmp_path: Path, name: str) -> None:
     font = Font(name, _size(name))
     with panel(PANEL_EA3_4IN) as hmi, screen(1, "Test", title_bar=False):
-        text("12.5", height=80, settings={"content.font": font})
+        text("12.5", height=80, settings={"font": font})
     write_micro(tmp_path / "p.mgp", hmi.screens, [], click="serial")
     section = parse_container((tmp_path / "p.mgp").read_bytes(), MICRO).sections[0]
     assert section is not None

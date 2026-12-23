@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import KW_ONLY, dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
 from .._calls import Call, Common, adds
 from .._draw import Face, text_lines
@@ -25,6 +25,7 @@ from .._schema import (
 from .._sizes import BUTTON, SMALL_BUTTON
 
 if TYPE_CHECKING:
+    from .._settings import LampSettings
     from ..themes import Theme
 
 __all__ = ["IndicatorLight", "lamp"]
@@ -76,14 +77,15 @@ def lamp(
     on: str = "ON",
     off: str = "OFF",
     role: str = "run",
-    **common: Unpack[Common],
+    look: Literal["style_1", "style_2"] | None = None,
+    **common: Unpack[Common[LampSettings]],
 ) -> None:
     """Add a lamp that shows a discrete tag, with *label* above it.
 
     The lamp shows *on* or *off*. *role* is ``run``, ``warning`` or ``fault``. It sets the
     color of the lamp while the tag is on.
     """
-    call = Call("lamp", label, common)
+    call = Call("lamp", label, common, look=look)
     call.label(label)
     call.text("on", on, "on.text")
     call.text("off", off, "off.text")

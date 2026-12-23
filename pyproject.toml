@@ -99,7 +99,8 @@ exclude-newer-package = { ty = "0 days" }
 
 [tool.ruff]
 line-length = 100
-extend-exclude = ["*.md", "spike"]
+# A command writes `_settings.py`.
+extend-exclude = ["*.md", "spike", "src/pycmore/ea9/_settings.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "UP", "B", "I"]

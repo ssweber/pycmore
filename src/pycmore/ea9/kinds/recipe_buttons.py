@@ -7,7 +7,7 @@ import struct
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
 from ...live._project import CLICK_PROTOCOLS
 from ...tags import Tag, TagDataType
@@ -43,6 +43,7 @@ from .._values import shown
 from .numbers import NOTIFICATION, Notification
 
 if TYPE_CHECKING:
+    from .._settings import RecipeButtonSettings
     from ..themes import Theme
 
 __all__ = ["Recipe", "RecipeType", "recipe_button"]
@@ -322,7 +323,9 @@ def recipe_button(
     *,
     values: Mapping[Any, float | bool | str],
     role: str = "neutral",
-    **common: Unpack[Common],
+    label: str | None = None,
+    look: Literal["style_1", "style_2"] | None = None,
+    **common: Unpack[Common[RecipeButtonSettings]],
 ) -> None:
     """Add a push button that writes a value to each of several tags.
 
@@ -339,7 +342,7 @@ def recipe_button(
 
     *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``, as for `button`.
     """
-    call = Call("recipe_button", text, common)
+    call = Call("recipe_button", text, common, label=label, look=look)
     call.text("text", text, "content.text")
     if not isinstance(values, Mapping) or not 1 <= len(values) <= _MOST:
         reason = f"Pass a mapping from each tag to its value, with 1 to {_MOST} tags."

@@ -6,7 +6,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
 from ...tags import TagDataType
 from .._calls import Call, Common, adds, current_theme
@@ -61,6 +61,7 @@ from ._scales import (
 from .numbers import LIMITS_WANTED, SCALING, are_limits, in_build, number_problem
 
 if TYPE_CHECKING:
+    from .._settings import BarSettings, GaugeSettings
     from ..themes import Theme
 
 __all__ = [
@@ -716,18 +717,20 @@ def bar(
     limits: tuple[float, float],
     digits: int | None = None,
     decimals: int | None = None,
-    **common: Unpack[Common],
+    look: Literal["up", "down", "right", "left", "circle_1", "circle_2", "circle_3", "circle_4"]
+    | None = None,
+    **common: Unpack[Common[BarSettings]],
 ) -> None:
     """Add a bar that shows a number, with *label* above it.
 
     *limits* is the number at each end, the lowest first. The bar grows to the right. For an
-    upright bar, such as the level of a tank, pass ``settings={"object_style": "up"}``.
+    upright bar, such as the level of a tank, pass ``look="up"``.
 
     `numeric_display` explains *digits* and *decimals*. They count for the scale too. For a tag that
     holds whole numbers, *limits* are the numbers in the PLC, without a point. So a tag that counts
     in tenths needs ``limits=(0, 100), decimals=1`` for a scale from 0.0 to 10.0.
 
-    With a style such as ``"circle_1"``, the bar is a ring with the digits in its hole. The
+    With a *look* such as ``"circle_1"``, the bar is a ring with the digits in its hole. The
     ring takes a quarter of the radius. ``settings={"bar_width": 40}`` makes it 40 % of the radius,
     and its hole smaller.
 
@@ -736,10 +739,10 @@ def bar(
 
     A bar has one color. To show which part of the range is a warning or a fault, use `gauge`.
     """
-    call = Call("bar", label, common)
+    call = Call("bar", label, common, look=look)
     call.label(label)
     set_scale(call, tag, limits, digits, decimals)
-    style = call.setting("object_style", BarStyle.RIGHT)
+    style = call.setting("look", BarStyle.RIGHT)
     size, small = None, None
     if style in (None, BarStyle.UP, BarStyle.DOWN):
         size, small = (168, 320), (110, 172)
@@ -759,7 +762,11 @@ def gauge(
     digits: int | None = None,
     decimals: int | None = None,
     zones: Mapping[str, tuple[float, float] | tuple[tuple[float, float], ...]] | None = None,
-    **common: Unpack[Common],
+    look: Literal[
+        "style_1", "style_2", "style_3", "style_4", "style_5", "style_6", "style_7", "style_8"
+    ]
+    | None = None,
+    **common: Unpack[Common[GaugeSettings]],
 ) -> None:
     """Add a gauge with a needle that shows a number, with *label* above it.
 
@@ -780,7 +787,7 @@ def gauge(
     `write_ea9` refuses a gauge that is too small for the longest number of its tag, such as
     -2147483648 for the type Signed_int_32. The error names the size and the settings that help.
     """
-    call = Call("gauge", label, common)
+    call = Call("gauge", label, common, look=look)
     call.label(label)
     valid = set_scale(call, tag, limits, digits, decimals)
     if zones is not None:

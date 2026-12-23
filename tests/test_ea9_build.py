@@ -14,11 +14,13 @@ import pytest
 from pycmore.ea9 import build
 from pycmore.ea9._calls import Common
 from pycmore.ea9._convert import screen_fonts, screen_from_record, screen_to_record
+from pycmore.ea9._fonts import Font
 from pycmore.ea9._records import ScreenRecord
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment
 from pycmore.ea9.build import (
     CLASSIC,
+    PANEL_4IN,
     PANEL_7IN,
     PANEL_EA3_4IN,
     PLANT_DARK,
@@ -33,6 +35,7 @@ from pycmore.ea9.build import (
     grid,
     group,
     lamp,
+    lamp_button,
     numeric_display,
     numeric_entry,
     pages,
@@ -596,16 +599,24 @@ def test_the_standard_sizes():
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS])
 @pytest.mark.parametrize("label", ["Pump", "Pump\nmotor", "Pump\nmotor\ntwo"])
-def test_a_label_with_more_lines_does_not_change_these_standard_sizes(theme: Any, label: str):
-    shown = {"label.shown": True, "label.text": label}
+def test_a_label_with_more_lines_does_not_change_the_standard_size_of_a_lamp(theme: Any, label):
+    (obj,) = added(lambda: lamp(label, tag="T"), theme=theme)
+    assert (obj.rect.width, obj.rect.height) == (160, 80)
 
+
+@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS])
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_4IN], ids=["7 inch", "4 inch"])
+@pytest.mark.parametrize("label", ["Pump", "Pump\nmotor", "Pump\nmotor\ntwo"])
+def test_a_button_with_a_label_has_the_size_of_a_lamp_button(theme: Any, size: Any, label: str):
     def fill():
         with row():
-            lamp(label, tag="T")
-            button("B", tag="T", settings=shown)
+            button("B", tag="T", label=label)
+            lamp_button("B", tag="T", feedback="F", label=label)
 
-    objects = added(fill, theme=theme)
-    assert [(o.rect.width, o.rect.height) for o in objects] == [(160, 80), (160, 80)]
+    one, two = added(fill, size=size, theme=theme)
+    assert (one.rect.width, one.rect.height) == (two.rect.width, two.rect.height)
+    # The label does not make the part that the operator presses too small for a finger.
+    assert one.pressed_box(one.rect).height >= size.touch
 
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS])
@@ -820,11 +831,11 @@ any_text: Any = text
         ),
         (
             lambda: any_screen_button("Go", to=None),
-            'screen_button "Go": to is None. Pass the number of a screen.',
+            'screen_button "Go": to is None. Pass the number or the title of a screen.',
         ),
         (
             lambda: any_screen_button("Go", to=True),
-            'screen_button "Go": to is True. It must be 1 to 999.',
+            'screen_button "Go": to is True. Pass the number or the title of a screen.',
         ),
         (lambda: any_lamp("L", tag="T", name=""), "name is ''. Pass a name."),
         (lambda: any_lamp("L", tag="T", name="n" * 41), "It has 41 characters. The most is 40."),
@@ -1226,6 +1237,9 @@ _ARGUMENTS = {
         "on": (5, _LONG),
         "role": ([], "go"),
         "action": (0, "TOGGLE"),
+        "label": (5, _LONG),
+        "look": (5, "lever_up"),
+        "press_delay": ("2", 11),
         "name": (5, ""),
         **_COMMON,
     },
@@ -1235,6 +1249,7 @@ _ARGUMENTS = {
         "on": (None, _LONG),
         "off": (5, "a\tb"),
         "role": (None, "stop"),
+        "look": (5, "round"),
         "name": (5, "n" * 41),
         **_COMMON,
     },
@@ -1267,6 +1282,7 @@ _ARGUMENTS = {
     "text": {
         "text": (None, _LONG),
         "role": (None, "start"),
+        "font": ("Arial", Font("KOYO8x16LO", 12)),
         "name": (5, ""),
         **_COMMON,
     },

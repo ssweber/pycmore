@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import inspect
+import json
+import os
 import re
 import shutil
 import warnings
@@ -18,6 +20,41 @@ from typing import Any
 PACKAGE = "pycmore"
 SCREENS = "pycmore.screens"
 DOCS_DIR = Path(__file__).resolve().parent
+
+# What the EA9 editor of C-more calls the settings of each type, read from the editor.
+EDITOR_NAMES = DOCS_DIR.parent / "devtools" / "ea9_settings.json"
+
+# What C-more calls the object of each function, in the EA9 editor and in C-more 9.03. The table
+# "Object Conversion Reference" in the help of C-more 9.03 has both names.
+OBJECTS = {
+    "alarm_list": ("Alarm List", "Alarm List"),
+    "bar": ("Bar/Circle Meter", "Bar/Circle Meter"),
+    "box": ("Rectangle", "Polygon"),
+    "button": ("Pushbutton", "Button/Indicator"),
+    "circle": ("Circle", "Circle"),
+    "clock": ("Digital Clock", "Clock"),
+    "gauge": ("Analog Meter", "Analog Meter"),
+    "lamp": ("Indicator Light", "Button/Indicator"),
+    "lamp_button": ("Indicator Button", "Button/Indicator"),
+    "language_button": ("Set Language", "System Control"),
+    "line": ("Line", "Line"),
+    "lookup_text": ("Lookup Text", "Message Display"),
+    "numeric_display": ("Numeric Display", "Numeric Entry/Display"),
+    "numeric_entry": ("Numeric Entry", "Numeric Entry/Display"),
+    "picture": ("Static Bitmap", "Image"),
+    "recipe_button": ("Recipe", "Recipe"),
+    "recipe_list": ("Call Recipe", "Recipe"),
+    "screen_button": ("Screen Change Pushbutton", "Screen Change"),
+    "screen_list": ("Screen Selector", "Screen Change"),
+    "selector": ("Radio Button", "Multi-Button/Indicator"),
+    "slider": ("Slider", "Slider"),
+    "switch": ("Switch", "Button/Indicator"),
+    "text": ("Static Text", "Static Text"),
+    "text_display": ("Dynamic Text", "Text Entry/Display"),
+    "text_entry": ("Text Entry", "Text Entry/Display"),
+    "thumbwheel": ("Thumbwheel", "Thumbwheel"),
+    "up_down": ("Increment/Decrement Value", "Increment/Decrement Value"),
+}
 
 
 @dataclass(frozen=True)
@@ -138,15 +175,39 @@ def _is_enum(value: object) -> bool:
     return isinstance(value, type) and issubclass(value, Enum)
 
 
-def _decided(function: str) -> set[str]:
-    """Return the settings that *function* always refuses, because an argument decides them."""
+# What a function refuses, although no argument decides it, unless the value changes nothing.
+REFUSED = {
+    "alarm_list": {"count.text_color", "count.back_color"},
+    "circle": {"angle"},
+    "line": {"angle"},
+    "screen_list": {"rollover"},
+}
+
+
+def _classes(function: str) -> tuple[Any, ...]:
+    """Return the types of the objects that *function* adds. Only `picture` has more than one."""
+    if function != "picture":
+        return (import_module("pycmore.ea9._calls").KINDS[function].cls,)
+    module = import_module("pycmore.ea9.kinds.pictures")
+    names = ("StaticBitmap", "AnimationBitmap", "DynamicBitmap", "MultiStateBitmap")
+    return tuple(getattr(module, name) for name in names)
+
+
+def accepted(function: str) -> dict[str, Any]:
+    """Return the settings that *function* accepts in one of its forms, by name."""
     module = import_module(SCREENS)
-    call = getattr(module, function)
-    settings = [
-        prop.path for prop in import_module("pycmore.ea9._calls").KINDS[function].cls.SETTINGS
-    ]
+    call, kind = getattr(module, function), import_module("pycmore.ea9._calls").KINDS[function]
+    settings: dict[str, Any] = {}
+    for cls in _classes(function):
+        settings = {**kind.settings(cls), **settings}
     sample: dict[str, Any] = {"tag": "A", "feedback": "B", "limits": (0, 9), "values": {"A": 1}}
-    sample |= {"step": 1, "to": 1, "language": 1, "sheet": "A", "recipes": {"A": {"A": 1}}}
+    sample |= {
+        "step": 1,
+        "to": (1,) if function == "screen_list" else 1,
+        "language": 1,
+        "sheet": "A",
+        "recipes": {"A": {"A": 1}},
+    }
     parameters = inspect.signature(call).parameters.values()
     needed = [p for p in parameters if p.default is p.empty and p.kind is not p.VAR_KEYWORD]
     texts = ["x" for p in needed if p.kind is not p.KEYWORD_ONLY]
@@ -157,6 +218,11 @@ def _decided(function: str) -> set[str]:
         calls.append({**options, "tag": "A"})
     if any(p.name == "tags" for p in parameters):
         calls = [{"tag": "A", "states": {1: "x", 2: "y"}}, {"tags": {"A": "x", "B": "y"}}]
+    if function == "picture":
+        # The file does not exist. pycmore reports that and still checks the settings.
+        still, tagged = {"file": "a.png"}, {"tag": "A"}
+        calls = [still, {**still, "visible": "A"}, {**tagged, "on": "a.png", "off": "a.png"}]
+        calls.append({**tagged, "states": {1: "a.png"}})
     found = []
     for arguments in calls:
         try:
@@ -164,9 +230,10 @@ def _decided(function: str) -> set[str]:
                 warnings.simplefilter("ignore")
                 call(*texts, settings=dict.fromkeys(settings), **arguments)
         except module.LayoutError as error:
-            pattern = r"settings\['([^']+)'\] sets a field that \w+= decides"
+            pattern = r"settings\['([^']+)'\] (?:sets a field that \w+= decides|is not a setting)"
             found.append(set(re.findall(pattern, str(error))))
-    return set.intersection(*found)
+    left_out = {"name", "password", *REFUSED.get(function, ()), *set.intersection(*found)}
+    return {name: setting for name, setting in settings.items() if name not in left_out}
 
 
 def _color_table() -> list[str]:
@@ -182,18 +249,39 @@ def _color_table() -> list[str]:
     return ["<table>", *rows, "</table>"]
 
 
+def _editor_names(cls: type) -> dict[int, str]:
+    """Return what the EA9 editor calls each setting of a *cls*, by the ID of the setting."""
+    settings = json.loads(EDITOR_NAMES.read_text(encoding="utf-8"))["kinds"][cls.__name__]
+    found = {}
+    for setting in settings["settings"]:
+        names = list(dict.fromkeys(node["path"] for node in setting["nodes"]))
+        if len(names) > 2:  # One setting for several places. Take the group that has them all.
+            names = [os.path.commonpath(names).replace(os.sep, "/")]
+        # The editor shows the name and the size of a font in two places. The first is the name.
+        found[setting["id"]] = names[0] if names else ""
+    return found
+
+
 def _settings_tables() -> str:
     """Return a table for each function of ``pycmore.screens`` that accepts ``settings=``."""
     import_module(SCREENS)  # It fills `KINDS`.
     kinds = import_module("pycmore.ea9._calls").KINDS
     schema, fonts = import_module("pycmore.ea9._schema"), import_module("pycmore.ea9._fonts")
+    arguments = [n for n in schema.OPTIONS if any(n in kind.arguments for kind in kinds.values())]
     lines = [
         "The settings that `settings=` of each function accepts, and the values of each. "
         "They can still change in any release. [Screens from Python]"
-        "(../../guides/screens.md#settings-without-an-argument) has an example.",
+        "(../../guides/screens.md#other-settings) has an example.",
         "",
         "If you pass an argument that sets the same thing, pycmore refuses the setting and names "
-        "the argument. The tables leave out a setting that an argument always decides.",
+        "the argument. The tables leave out a setting that the function always refuses.",
+        "",
+        f"These settings are arguments too: {', '.join(f'`{name}`' for name in arguments)}. "
+        'For example, `look="lever_up"` does the same as `settings={"look": "lever_up"}`. A function '
+        "has the argument if its table has the setting. None in `settings=` is C-more's own default.",
+        "",
+        'The column "C-more" shows what the EA9 editor (C-more 6.80) calls the setting, with its group '
+        "in front. An empty cell means that pycmore has no record of the name.",
         "",
         'Write a word as it is here, in quotes and in small letters: `settings={"sound": "beep"}`.',
         "",
@@ -229,16 +317,29 @@ def _settings_tables() -> str:
         "of a display with 14 segments.",
     ]
     for function in sorted(kinds):
-        left_out = {"name", "password", *_decided(function)}
-        lines += ["", f"## Settings of {function}", "", "| Setting | Values |", "|---|---|"]
-        props = [prop for prop in kinds[function].cls.SETTINGS if prop.path not in left_out]
-        lines += [f"| `{prop.path}` | {_values(prop.rule)} |" for prop in props]
+        ea9, cm5 = OBJECTS[function]
+        called = f"C-more calls this object {ea9}."
+        if cm5 != ea9:
+            called = f"The EA9 editor calls this object {ea9}, and C-more 9.03 calls it {cm5}."
+        if function == "picture":
+            called += (
+                " A picture with a tag is another object there. The table has the settings of all forms "
+                "of `picture`, and each form accepts only some of them."
+            )
+        lines += ["", f"## Settings of {function}", "", called, ""]
+        lines += ["| Setting | C-more | Values |", "|---|---|---|"]
+        settings = accepted(function).values()
+        names = {n: name for cls in _classes(function) for n, name in _editor_names(cls).items()}
+        lines += [
+            f"| `{setting.name}` | {names.get(setting.props[0].id, '')} | {_values(setting.rule)} |"
+            for setting in settings
+        ]
         # What the words of each setting are about. Several settings can have the same words.
         paths: dict[Any, list[str]] = {}
-        for prop in props:
-            enum = getattr(getattr(prop.rule, "rule", prop.rule), "enum", None)
+        for setting in settings:
+            enum = getattr(getattr(setting.rule, "rule", setting.rule), "enum", None)
             if enum is not None and enum not in (schema.Frame, schema.FillEffect):
-                paths.setdefault(enum, []).append(f"`{prop.path}`")
+                paths.setdefault(enum, []).append(f"`{setting.name}`")
         notes = [f"- {', '.join(paths[enum])}: {' '.join(enum.__doc__.split())}" for enum in paths]
         action = f"[`ActionName`](screens.md#{SCREENS}.ActionName)"
         lines += ["", *(note.replace("`ActionName`", action) for note in notes)]

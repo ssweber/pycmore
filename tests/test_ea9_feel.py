@@ -21,11 +21,11 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
 from pathlib import Path
 from types import NoneType
-from typing import Any, ClassVar, Unpack, get_args, get_type_hints
+from typing import Any, ClassVar, Literal, Unpack, get_args, get_origin, get_type_hints
 
 import pytest
 
-from pycmore.ea9 import build, project
+from pycmore.ea9 import _settings, build, project
 from pycmore.ea9._calls import KINDS, Call, Common, adds
 from pycmore.ea9._convert import screen_from_record
 from pycmore.ea9._draw import Face, text_lines
@@ -143,8 +143,10 @@ WORDS = {
         },
         (5, {}),
     ),
-    # The screen that a press shows, or several.
-    "to": Word({int: (1, 2), Sequence[int]: ((1,), (1, 2))}, ("2", 1000)),
+    # The screen that a press shows, or several: a number or a title. `_add` has a screen "Test".
+    "to": Word(
+        {int | str: (2, "Test"), Sequence[int | str]: ((2,), ("Test", 2))}, (1.5, "No such title")
+    ),
     # `check_roles` passes each role of the type.
     "role": Word({str: (None, None)}, (5, "no such role")),
     "action": Word({ActionName: ("toggle", "set_on")}, (7, "TOGGLE")),
@@ -185,6 +187,12 @@ WORDS = {
     "history": Word({bool: (True, False)}, (1, None)),
     # The number of characters of the longest text that a tag will hold.
     "longest_text": Word({int: (8, 12)}, ("a", 0)),
+    # How C-more draws the object. Each function has its own words, and `_values` returns two.
+    "look": Word({}, (5.5, "no such look")),
+    # The seconds of a press before the object reacts.
+    "press_delay": Word({float: (0.5, 10)}, (True, 10.5)),
+    # The font of a text. A button, a lamp or a number gets its font from the theme or a `Style`.
+    "font": Word({Font: (Font("Arial", 12), Font("Verdana", 14))}, (5, Font("DSEG7 Classic", 24))),
     # The number of a language of the project.
     "language": Word({int: (1, 2)}, ("a", 10)),
 }
@@ -209,13 +217,27 @@ def _parameters(function: str) -> list[inspect.Parameter]:
     return [p for p in parameters if p.kind is not p.VAR_KEYWORD]
 
 
+def _hints(function: str) -> dict[str, Any]:
+    """Return the types of the arguments. The types of `settings=` are not there at run time."""
+    return get_type_hints(KINDS[function].function, localns=vars(_settings))
+
+
 def _annotation(function: str, parameter: inspect.Parameter) -> Any:
     """Return the annotation of *parameter*, without the None of a default that is None."""
-    annotation = get_type_hints(KINDS[function].function)[parameter.name]
+    annotation = _hints(function)[parameter.name]
     if parameter.default is None and NoneType in get_args(annotation):
         items = [item for item in get_args(annotation) if item is not NoneType]
         annotation = functools.reduce(operator.or_, items)
     return annotation
+
+
+def _values(function: str, parameter: inspect.Parameter) -> tuple[Any, Any]:
+    """Return two good values of *parameter*. Those of ``look=`` are the first two words of its type."""
+    annotation = _annotation(function, parameter)
+    if parameter.name == "look" and get_origin(annotation) is Literal:
+        first, second, *_ = get_args(annotation)
+        return first, second
+    return WORDS[parameter.name].good[annotation]
 
 
 def _forms(function: str) -> tuple[tuple[str, ...], ...]:
@@ -234,7 +256,7 @@ SHORTEST = [
 def _good(function: str, form: int = 0) -> dict[str, Any]:
     """Return the arguments that *function* needs, with those of its form number *form*."""
     return {
-        p.name: WORDS[p.name].good[_annotation(function, p)][0]
+        p.name: _values(function, p)[0]
         for p in _parameters(function)
         if p.default is p.empty or p.name in _forms(function)[form]
     }
@@ -251,7 +273,7 @@ def _add(function: str, arguments: dict[str, Any], theme: str = "light") -> Any:
     adds = KINDS[function].function
     positional = [p.name for p in _parameters(function) if p.kind is not p.KEYWORD_ONLY]
     first = [arguments[name] for name in positional if name in arguments]
-    rest = {k: v for k, v in arguments.items() if k not in POSITIONAL}
+    rest = {k: v for k, v in arguments.items() if k not in positional}
     with build.panel(PANEL_7IN, THEMES[theme]) as hmi:
         with build.screen(1, "Test", title_bar=False):
             adds(*first, **rest)  # The call.
@@ -315,7 +337,7 @@ def test_the_functions_of_the_catalog_are_found() -> None:
 
 def check_signature(function: str) -> None:
     """Check that the arguments of *function* are words that all functions share."""
-    hints = get_type_hints(KINDS[function].function)
+    hints = _hints(function)
     parameters = _parameters(function)
 
     assert re.fullmatch(r"[a-z]+(_[a-z]+)*", function)
@@ -323,11 +345,13 @@ def check_signature(function: str) -> None:
     positional = [p for p in parameters if p.kind is not p.KEYWORD_ONLY]
     assert len(positional) <= 1, "Only what the operator sees first is positional."
     assert {p.name for p in positional} <= POSITIONAL
-    assert not POSITIONAL & {p.name for p in parameters if p not in positional}
+    # A label is the first argument, or an option of an object that shows a text of its own.
+    others = {p.name for p in parameters if p not in positional and p.default is p.empty}
+    assert not POSITIONAL & others
     in_forms = {name for form in _forms(function) for name in form}
     for p in parameters:
         assert p.name in WORDS, f"{p.name} is not a word that all functions share."
-        assert _annotation(function, p) in WORDS[p.name].good, p.name
+        assert len(_values(function, p)) == 2, p.name
         if p.name in in_forms:
             assert p.default is None, "An argument of a form needs the default None."
         if p.name in in_forms or p.default is p.empty:
@@ -335,7 +359,11 @@ def check_signature(function: str) -> None:
             assert p.name in words, f"{p.name} needs a default that works."
     # Every function gets the same common arguments, and none has a default of its own.
     (rest,) = [name for name in hints if name not in {p.name for p in parameters} | {"return"}]
-    assert hints[rest] == Unpack[Common]
+    # A type checker then knows the settings of the function.
+    (common,) = get_args(hints[rest])
+    assert get_origin(common) is Common
+    settings = getattr(_settings, function.title().replace("_", "") + "Settings", Any)
+    assert get_args(common) == (settings,)
     assert not {p.name for p in parameters} & set(Common.__annotations__)
 
 
@@ -355,7 +383,7 @@ def check_effect(function: str, argument: str, folder: Path) -> None:
     """Check that two good values of *argument* work and give two different objects."""
     (parameter,) = [p for p in _parameters(function) if p.name == argument]
     found = []
-    for value in WORDS[argument].good[_annotation(function, parameter)]:
+    for value in _values(function, parameter):
         obj = _add(function, _good_with(function, argument) | {argument: value})
         tags = _tags(obj)
         assert _written(folder / "a.eap9", _screens(obj), tags) == [_fitted(obj, tags)]
@@ -496,21 +524,21 @@ BIG = Font("Arial", 24, bold=True)
 
 def _looks(function: str) -> list[dict[str, Any]]:
     """Return settings for each style of the object, for each of its fonts and for a second language."""
-    cls = KINDS[function].cls
-    hints = get_type_hints(cls)
-    paths = {prop.path: prop.rule for prop in cls.SETTINGS}
+    hints = get_type_hints(KINDS[function].cls)
+    names = KINDS[function].settings()
+    styles = {"look": "object_style", "object_style": "object_style", "object_type": "object_type"}
     looks: list[dict[str, Any]] = [
-        {path: value}
-        for path in ("object_style", "object_type")
-        if path in hints
+        {name: value}
+        for name, path in styles.items()
+        if name in names
         for value in get_args(hints[path])[0]
     ]
     looks = [{}, *looks]
-    if "content.text" in paths:
+    if "content.text" in names:
         looks += [look | {"content.text": text} for look in looks for text in (CUT_TEXT[:40], NINE)]
-    if "label.text" in paths:
-        looks.append({"label.shown": True, "label.text": NINE})
-    return looks + [{path: BIG} for path in paths if path.endswith(".font")]
+    if "label" in names:
+        looks.append({"label": NINE})
+    return looks + [{name: BIG} for name in names if name == "font" or name.endswith(".font")]
 
 
 # These three have no small sizes, and a C-more Micro does not have them.
@@ -547,12 +575,12 @@ def test_the_red_marks_of_the_preview_and_the_warnings_agree(function: str) -> N
 
             found = cut_texts(screens, size, report(fill).warnings)
             compared, cut = compared + len(screens), cut + len(found)
-            if NINE in look.values() and "label.text" in look and screens:
+            if look.get("label") == NINE and screens:
                 assert all("In language 2, " in text for text in found.values())
                 translated += len(found)
     assert compared
     assert cut or function in ("box", "circle", "line", "picture")
-    looks = [look for look in _looks(function) if "label.text" in look]
+    looks = [look for look in _looks(function) if "label" in look]
     assert translated or not looks or "label" in good or "label" in names
 
 
@@ -611,10 +639,17 @@ def test_settings_set_a_field_that_no_argument_sets(function: str) -> None:
     assert (obj.locked, obj.description) == (True, "a\r\nb")
 
 
+def _optional(function: str) -> list[inspect.Parameter]:
+    """Return the arguments of *function* that have a default."""
+    return [p for p in _parameters(function) if p.default is not p.empty]
+
+
 def _bad_arguments() -> list[Any]:
     cases = []
     for function in FUNCTIONS:
         words = {p.name: WORDS[p.name].bad for p in _parameters(function) if p.name in WORDS}
+        if "label" in {p.name for p in _optional(function)}:
+            words["label"] = (5, LONG)  # None is no label.
         for argument, values in (words | COMMON_BAD).items():
             for kind, value in zip(("type", "value"), values, strict=True):
                 case = pytest.param(function, argument, value, id=f"{function}-{argument}-{kind}")
@@ -710,7 +745,7 @@ def glow(
     on: str = "ON",
     off: str = "OFF",
     role: str = "run",
-    **common: Unpack[Common],
+    **common: Unpack[Common[Any]],
 ) -> None:
     """Add a lamp."""
     fault = FAULT["glow"]
@@ -727,7 +762,12 @@ def glow(
 
 
 def level(
-    label: str, *, tag: object, digits: int, suffix: str | None = None, **common: Unpack[Common]
+    label: str,
+    *,
+    tag: object,
+    digits: int,
+    suffix: str | None = None,
+    **common: Unpack[Common[Any]],
 ) -> None:
     """Add a number. This function requires digits, ignores them and refuses each suffix."""
     call = Call("level", label, common)

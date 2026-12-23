@@ -1,4 +1,4 @@
-"""The controls that change a number without a keypad: steppers and thumbwheels."""
+"""The controls that change a number without a keypad: `up_down` and `thumbwheel`."""
 
 from __future__ import annotations
 
@@ -69,6 +69,7 @@ from ._scales import BUTTON
 from .numbers import RANGE, Range, in_build, is_number, number_problem, range_problems, set_limits
 
 if TYPE_CHECKING:
+    from .._settings import ThumbwheelSettings, UpDownSettings
     from ..themes import Theme
 
 __all__ = [
@@ -76,33 +77,36 @@ __all__ = [
     "NumberArea",
     "NumberFormat",
     "StepOperation",
-    "StepperStyle",
+    "UpDownStyle",
     "Thumbwheel",
     "ThumbwheelStyle",
     "WheelArea",
     "WheelFrame",
     "WheelMark",
-    "stepper",
+    "up_down",
     "thumbwheel",
 ]
 
 
-class StepperStyle(IntEnum):
-    """One button with the text of `content`, or two buttons with triangles and no text."""
+class UpDownStyle(IntEnum):
+    """One button with the text of `content`, or two buttons with triangles and no text.
+
+    `"one_button"` only adds or only subtracts, as `operation` says.
+    """
 
     ONE_BUTTON = 0
     UP_DOWN = 1
 
 
 class StepOperation(IntEnum):
-    """What the button of a stepper with one button does."""
+    """What the button of an `up_down` with one button does."""
 
     ADD = 0
     SUBTRACT = 1
 
 
 class NumberFormat(IntEnum):
-    """How a stepper or a thumbwheel reads and writes the number of its tag."""
+    """How an `up_down` or a thumbwheel reads and writes the number of its tag."""
 
     SIGNED = 0
     UNSIGNED = 1
@@ -113,10 +117,10 @@ class NumberFormat(IntEnum):
 
 
 class ThumbwheelStyle(IntEnum):
-    """How an operator uses a thumbwheel.
+    """What a press on a thumbwheel does.
 
-    With `"popup"`, a press opens a larger one with Enter and Cancel. With the others, the wheels turn
-    in place. The operator presses Enter to write with `"enter"`. With `"direct"`, each press writes.
+    `"popup"` opens a larger thumbwheel with Enter and Cancel. With `"enter"` the wheels turn in place,
+    and Enter writes the number. With `"direct"` each press writes the number.
     """
 
     POPUP = 0
@@ -218,7 +222,7 @@ class IncDecValue(StyledObject):
         *rows(
             ("read_tag", 0x306A, TagRef(NUMERIC, needed=False)),
             ("write_tag", 0x306B, TagRef(NUMERIC, needed=True)),
-            ("object_style", 0x2674, choice(StepperStyle)),
+            ("object_style", 0x2674, choice(UpDownStyle)),
             ("data_type", 0x267D, choice(NumberFormat)),
             ("operation", 0x267E, choice(StepOperation)),
             ("add_amount", 0x567F, NUMBER),
@@ -236,7 +240,7 @@ class IncDecValue(StyledObject):
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
     PRESSABLE: ClassVar[bool] = True
     DRAWN: ClassVar[frozenset[str]] = frozenset({"object_style"})
-    # The tags, and what a press does to the number. A stepper does not show the number.
+    # The tags, and what a press does to the number. An `up_down` does not show the number.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(
         {"read_tag", "write_tag", "data_type", "add_amount", "subtract_amount", "rollover"}
         | {prop.path for prop in RANGE}
@@ -245,7 +249,7 @@ class IncDecValue(StyledObject):
     _: KW_ONLY
     read_tag: str | None = None
     write_tag: str | None = None
-    object_style: StepperStyle | None = StepperStyle.UP_DOWN
+    object_style: UpDownStyle | None = UpDownStyle.UP_DOWN
     data_type: NumberFormat | None = None
     operation: StepOperation | None = None
     add_amount: float | None = 1
@@ -293,7 +297,7 @@ class IncDecValue(StyledObject):
         return with_fields(self, values)
 
     def ignored(self) -> dict[str, str]:
-        if self.object_style != StepperStyle.UP_DOWN:
+        if self.object_style != UpDownStyle.UP_DOWN:
             return {}
         reason = "C-more draws two buttons with black triangles on light gray."
         names = ("text", "text_color", "back_color", "font", "alignment", "text_blink")
@@ -304,7 +308,7 @@ class IncDecValue(StyledObject):
 
     def draw(self, canvas: Canvas, state: str) -> None:
         content = self.content
-        single = self.object_style != StepperStyle.UP_DOWN
+        single = self.object_style != UpDownStyle.UP_DOWN
         if not single:
             content = replace(content, text_color=0, back_color=LIGHT_GRAY)
         lines = text_lines(content.text if single else None, content.font)
@@ -648,13 +652,13 @@ def _plus_minus(box: Box, sign: int, color: int) -> list[str]:
 
 
 @adds(IncDecValue, size=(200, 120), small=(149, 94), prefix="ID")
-def stepper(
+def up_down(
     label: str,
     *,
     tag: object,
     step: float,
     limits: tuple[float, float] | None = None,
-    **common: Unpack[Common],
+    **common: Unpack[Common[UpDownSettings]],
 ) -> None:
     """Add two buttons that change a number by *step*, with *label* above them.
 
@@ -663,13 +667,16 @@ def stepper(
     the data type of the tag, so pass *limits*. The number changes again and again while the
     operator holds the button.
 
-    A stepper does not show the number. Put a `numeric_display` of the same tag next to it:
+    ``settings={"object_style": "one_button"}`` leaves one button. The setting ``"operation"``
+    says whether it adds or subtracts.
+
+    An `up_down` does not show the number. Put a `numeric_display` of the same tag next to it:
 
         with row():
-            stepper("Speed", tag="Speed", step=10, limits=(0, 1800))
+            up_down("Speed", tag="Speed", step=10, limits=(0, 1800))
             numeric_display("Speed, rpm", tag="Speed")
     """
-    call = Call("stepper", label, common)
+    call = Call("up_down", label, common)
     call.label(label)
     valid = limits is not None and set_limits(call, limits, {"range.enabled": True})
     if not is_number(step) or step <= 0:
@@ -679,7 +686,7 @@ def stepper(
     else:
         call.set("step", step, {"add_amount": step, "subtract_amount": step})
     call.tag(tag, path="write_tag")
-    double = call.setting("object_style", StepperStyle.UP_DOWN) == StepperStyle.UP_DOWN
+    double = call.setting("object_style", UpDownStyle.UP_DOWN) == UpDownStyle.UP_DOWN
     call.place("neutral", parts=(2, 1) if double else (1, 1))
 
 
@@ -689,7 +696,7 @@ def thumbwheel(
     *,
     tag: object,
     digits: int | None = None,
-    **common: Unpack[Common],
+    **common: Unpack[Common[ThumbwheelSettings]],
 ) -> None:
     """Add a number that the operator changes digit by digit, with *label* above it.
 
@@ -700,11 +707,10 @@ def thumbwheel(
     No one has tested it.
 
     A press opens a larger thumbwheel with Enter and Cancel. For wheels that turn in place, pass
-    ``settings={"object_style": "direct"}``. Each press then writes the number at
-    once. The buttons above and below each digit must be large enough for a finger, so the
-    thumbwheel is then larger. With ``"enter"``, the operator presses Enter to write.
-    C-more draws the buttons Enter and Cancel at most 60 x 30 pixels. That is too small for a gloved
-    finger.
+    ``settings={"object_style": "direct"}``. Each press then writes the number at once. The
+    buttons above and below each digit must be large enough for a finger, so the thumbwheel is then
+    larger. With ``"enter"``, the operator presses Enter to write. C-more draws the buttons Enter and
+    Cancel at most 60 x 30 pixels. That is too small for a gloved finger.
     """
     call = Call("thumbwheel", label, common)
     call.label(label)

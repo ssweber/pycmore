@@ -5,10 +5,10 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any, ClassVar, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
 from .. import _layout
-from .._calls import Call, Common, adds
+from .._calls import Call, Common, adds, finds
 from .._draw import Box, Canvas, Face, draw_control, text_lines
 from .._object import Caption, Label, ProjectContents, StyledObject, ValueStyle, colored
 from .._rect import Rect
@@ -40,6 +40,7 @@ from .._values import shown
 from .numbers import in_build
 
 if TYPE_CHECKING:
+    from .._settings import ScreenButtonSettings, ScreenListSettings
     from ..themes import Theme
 
 __all__ = [
@@ -55,6 +56,7 @@ __all__ = [
 
 _GOTOSCREEN, _SCREENNAME = 0x26A4, 0x66A6
 _OTHER_TARGET = "With it, the button can show another screen than `screen`."
+_OPEN = "If you passed a title, read hmi.screens after the panel block closed without an error."
 
 
 @dataclass(frozen=True)
@@ -106,7 +108,7 @@ class ChangeScreen(StyledObject):
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         if self.screen is None:
-            yield "screen is None. Pass the number of a screen."
+            yield f"screen is None. Pass the number of a screen. {_OPEN}"
         elif project.screens is not None and self.screen not in project.screens:
             yield (
                 f"screen is {self.screen}. There is no screen with that number in screens."
@@ -122,13 +124,14 @@ class ChangeScreen(StyledObject):
 def screen_button(
     text: str,
     *,
-    to: int,
+    to: int | str,
     role: str | None = None,
-    **common: Unpack[Common],
+    **common: Unpack[Common[ScreenButtonSettings]],
 ) -> None:
-    """Add a push button that shows the screen with the number *to*.
+    """Add a push button that shows the screen with the number or the title *to*.
 
-    `write_ea9` refuses the project if it has no screen with that number.
+    A title that no screen has is an error when the `panel` block closes. `screen` has the rules for titles.
+    `write_ea9` refuses the project if it has no screen with the number *to*.
 
     *role* is ``neutral`` or ``current``. Without *role*, a button whose *to* is its own screen
     gets ``current``. Any other button gets ``neutral``. ``current`` has the colors of the title
@@ -137,12 +140,9 @@ def screen_button(
     """
     call = Call("screen_button", text, common)
     call.text("text", text, "content.text")
-    if to is None:
-        call.wrong("to", to, "Pass the number of a screen.")
-    else:
-        call.set("to", to, {"screen": to})
+    call.screen("to", to, "screen")
     if role is None:
-        role = "current" if to == _layout.screen_number() else "neutral"
+        role = "current" if finds(to, _layout.open_screen()) else "neutral"
     call.place(role)
 
 
@@ -310,7 +310,8 @@ class ScreenSelector(StyledObject):
                 "screen. Set all_screens to False."
             )
         if not self.screens and self.all_screens is not True:
-            yield "screens is None. Pass the numbers of the screens, or set all_screens to True."
+            advice = "Pass the numbers of the screens, or set all_screens to True."
+            yield f"screens is None. {advice} {_OPEN}"
 
         if self.object_type == ScreenListType.POPUP:
             text = self.content.text
@@ -348,7 +349,7 @@ class ScreenSelector(StyledObject):
             "it is only for the button of a 'popup' list. Set object_type to 'popup', or leave it out.",
         )
         if self.object_style != ScreenListStyle.GRID:
-            grid_only = "it is only for a grid. Set object_style to 'grid', or leave "
+            grid_only = "it is only for a grid. Set look to 'grid', or leave "
             unused = "button_columns" if self.object_style else "button_rows"
             found |= dict.fromkeys(("button_order", unused), f"{grid_only}it out.")
         if self.next_page is False and self.previous_page is False:
@@ -422,22 +423,6 @@ class ScreenSelector(StyledObject):
                 draw_control(canvas, rect, frame, None, face)
 
 
-def _screen_numbers(call: Call, value: object) -> tuple[int, ...] | None:
-    """Return the numbers of ``to=``, or report what is wrong with them."""
-    if isinstance(value, str) or not isinstance(value, Sequence) or not value:
-        call.wrong("to", value, "Pass the numbers of the screens, such as (1, 2, 3).")
-        return None
-    numbers = tuple(value)
-    for number in numbers:
-        if problem := Int(1, LAST_SCREEN).check(number):
-            call.wrong("to", value, f"One of its numbers is {number!r}. {problem}")
-            return None
-    if len(set(numbers)) < len(numbers):
-        call.wrong("to", value, "It has a number two times. Pass each screen one time.")
-        return None
-    return numbers
-
-
 def _count(settings: Mapping[str, object], path: str, default: int) -> int:
     """Return the number of buttons in `settings`. `Call.place` reports a wrong one."""
     value = settings.get(path)
@@ -450,40 +435,48 @@ def _without_counts(call: Call, settings: Mapping[str, object]) -> dict[str, obj
     A count of None is the same as no count.
     """
     kept = dict(settings)
+    look, kind = call.setting("look"), call.setting("object_type")
     for path in ("button_columns", "button_rows"):
         if path not in kept:
             continue
         if kept[path] is None:
             del kept[path]
-        elif (
-            call.setting("object_style") != ScreenListStyle.GRID
-            and call.setting("object_type") != ScreenListType.POPUP
-        ):
+        elif look != ScreenListStyle.GRID and kind != ScreenListType.POPUP:
             del kept[path]
-            call.problems.append(
-                f"settings[{path!r}] is only for a grid. A row or a column has a button for each "
-                "screen of to=. For a grid, add 'object_style': 'grid' to settings."
-            )
+            # With a wrong word, nobody knows if the list is a grid. `place` reports the word.
+            if isinstance(look, IntEnum | None) and isinstance(kind, IntEnum | None):
+                call.problems.append(
+                    f"settings[{path!r}] is only for a grid. A row or a column has a button for each "
+                    "screen of to=. For a grid, pass look='grid'."
+                )
     return kept
 
 
 @adds(ScreenSelector, size=(None, 80), small=(None, _SMALL_HEIGHT), prefix="SS")
-def screen_list(*, to: Sequence[int], **common: Unpack[Common]) -> None:
+def screen_list(
+    *,
+    to: Sequence[int | str],
+    label: str | None = None,
+    look: Literal["row", "column", "grid"] | None = None,
+    **common: Unpack[Common[ScreenListSettings]],
+) -> None:
     """Add a row with a button for each screen of *to*. A press shows that screen.
+
+    *to* has numbers or titles, as in ``to=["Overview", "Pumps"]``. `screen` has the rules for titles.
 
     Each button shows the name of its screen. The button of the screen that is open has the look of
     the role ``current``. So you can put the same list on every screen. `write_ea9` refuses the
     project if it does not have all these screens. If you import the screens into a project where C-more
     gives them other numbers, C-more changes the list too.
 
-    Pass ``settings={"object_style": "column"}`` for a column of buttons, or ``"grid"`` in place
-    of ``"column"`` for a grid with 4 columns. ``button_columns`` and ``button_rows`` in
-    `settings` change the grid. A row and a column have at most 16 buttons.
+    Pass ``look="column"`` for a column of buttons, or ``look="grid"`` for a grid with 4 columns.
+    ``button_columns`` and ``button_rows`` in `settings` change the grid. A row and a column have at
+    most 16 buttons.
 
     Pass ``settings={"object_type": "popup", "content.text": "Screens"}`` for one button
     that opens the list. `write_ea9` refuses such a button without a text.
     """
-    call = Call("screen_list", None, common)
+    call = Call("screen_list", None, common, label=label, look=look)
     given = common.get("settings")
     settings: dict[str, object] = {}
     if isinstance(given, Mapping):
@@ -493,10 +486,12 @@ def screen_list(*, to: Sequence[int], **common: Unpack[Common]) -> None:
     button = SMALL_BUTTON if is_small else _BUTTON
     width: int | None = None
     height, parts = _SMALL_HEIGHT if is_small else 80, (1, 1)
-    numbers = _screen_numbers(call, to)
-    if numbers is not None:
-        style, count = call.setting("object_style"), len(numbers)
-        fields: dict[str, Any] = {"screens": numbers, "all_screens": False}
+    screens = call.screen("to", to, "screens", several=True)
+    if screens is not None:
+        style, count = call.setting("look"), len(screens)
+        if not isinstance(style, ScreenListStyle | None):
+            count = 1  # The look is wrong, so the limits of a row do not matter.
+        fields: dict[str, Any] = {"all_screens": False}
         columns, lines = count, 1
         if style == ScreenListStyle.GRID:
             columns = _count(settings, "button_columns", min(count, _COLUMNS))
@@ -515,7 +510,7 @@ def screen_list(*, to: Sequence[int], **common: Unpack[Common]) -> None:
             if max(columns, lines) > _MOST:
                 more = " Set button_columns to a larger number." if columns < _MOST else ""
                 if style != ScreenListStyle.GRID:
-                    more = " Set object_style to 'grid'."
+                    more = " Set look to 'grid'."
                 reason = f"A row or a column has at most {_MOST} buttons.{more}"
                 call.wrong("to", to, f"It has {count} screens. {reason}")
             elif columns * lines < count:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from enum import IntEnum
 from types import UnionType
-from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
+from typing import Any, Literal, Union, get_args, get_origin
 
 import pytest
 
@@ -54,7 +54,7 @@ from pycmore.ea9.kinds import (
 )
 
 from .test_ea9_dials import RECT
-from .test_ea9_feel import _good
+from .test_ea9_feel import _good, _hints
 
 
 def _enum(prop: Prop) -> type[IntEnum] | None:
@@ -107,31 +107,32 @@ def test_a_word_is_the_name_of_the_member_in_small_letters() -> None:
 @pytest.mark.parametrize("function", KINDS)
 def test_a_word_in_settings_does_the_same_as_its_member(function: str) -> None:
     """The standard size and other values of the call can depend on a setting too."""
-    for prop in KINDS[function].cls.SETTINGS:
-        enum = _enum(prop)
+    for name, setting in KINDS[function].settings().items():
+        enum = _enum(prop := setting.props[-1])
         if enum is None or enum is FillEffect:
             continue
         for word, member in words(enum).items():
             as_tuple = type(prop.rule) is Each
             word_, member_ = ((word,), (member,)) if as_tuple else (word, member)
-            found = _outcome(function, {prop.path: word_})
-            assert found == _outcome(function, {prop.path: member_}), (prop.path, word)
+            found = _outcome(function, {name: word_})
+            assert found == _outcome(function, {name: member_}), (name, word)
 
 
 @pytest.mark.parametrize(
     ("function", "arguments", "settings"),
     [
-        ("screen_list", {"to": (1, 2, 3)}, {"object_style": "grid", "button_columns": 2}),
+        ("screen_list", {"to": (1, 2, 3)}, {"look": "grid", "button_columns": 2}),
         ("screen_list", {"to": (1, 2)}, {"object_type": "popup", "content.text": "Screens"}),
-        ("selector", {}, {"object_style": "round_column"}),
-        ("slider", {}, {"object_style": "up", "input_type": "on_demand"}),
+        ("selector", {}, {"look": "round_column"}),
+        ("slider", {}, {"look": "up", "input_type": "on_demand"}),
         ("thumbwheel", {}, {"object_style": "enter", "data_type": "octal"}),
     ],
 )
 def test_several_words_do_the_same_as_their_members(
     function: str, arguments: dict[str, Any], settings: dict[str, Any]
 ) -> None:
-    enums = {prop.path: _enum(prop) for prop in KINDS[function].cls.SETTINGS}
+    known = KINDS[function].settings()
+    enums = {name: _enum(setting.props[-1]) for name, setting in known.items()}
     members = {
         path: words(enum)[value] if (enum := enums[path]) else value
         for path, value in settings.items()
@@ -141,7 +142,7 @@ def test_several_words_do_the_same_as_their_members(
     assert found == _outcome(function, members, **arguments)
 
 
-@pytest.mark.parametrize("word", get_args(get_type_hints(button)["action"]))
+@pytest.mark.parametrize("word", get_args(_hints("button")["action"]))
 def test_action_accepts_a_word(word: Any) -> None:
     assert _outcome("button", {}, action=word).action is ButtonAction[word.upper()]
 
@@ -168,8 +169,9 @@ def test_an_enum_inside_an_annotation_is_found() -> None:
 
 @pytest.mark.parametrize("function", KINDS)
 def test_the_literal_of_an_argument_has_the_words_of_its_enum(function: str) -> None:
-    enums = {prop.path: _enum(prop) for prop in KINDS[function].cls.SETTINGS}
-    for name, annotation in get_type_hints(KINDS[function].function).items():
+    known = KINDS[function].settings()
+    enums = {name: _enum(setting.props[-1]) for name, setting in known.items()}
+    for name, annotation in _hints(function).items():
         expected = [tuple(words(enum))] if (enum := enums.get(name)) else []
         assert _literals(annotation) == expected, name
         assert not _enums(annotation), name
@@ -179,8 +181,8 @@ def test_the_literal_of_an_argument_has_the_words_of_its_enum(function: str) -> 
     ("settings", "problem"),
     [
         (
-            {"object_style": "lever-up"},
-            "settings['object_style'] is 'lever-up'. Did you mean 'lever_up'? Pass one of 'rotary', "
+            {"look": "lever-up"},
+            "settings['look'] is 'lever-up'. Did you mean 'lever_up'? Pass one of 'rotary', "
             "'slide_across', 'slide_up', 'lever_across', 'lever_up', 'rocker_across', 'rocker_up'.",
         ),
         (
@@ -273,6 +275,19 @@ def test_a_wrong_word_in_a_tuple_has_its_index() -> None:
     assert "[5] is 'mesage'. Did you mean 'message'? Pass one of 'row_number', " in problem
 
 
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"look": "gird", "button_columns": 2},
+        {"object_type": "popop", "button_columns": 2},
+    ],
+)
+def test_a_wrong_word_of_a_screen_list_is_the_only_problem(settings: dict[str, Any]) -> None:
+    for to in ((1,), tuple(range(1, 18))) if "look" in settings else ((1,),):
+        (problem,) = _outcome("screen_list", settings, to=to)
+        assert "Did you mean" in problem
+
+
 def test_a_wrong_action_is_refused() -> None:
     (near,) = _outcome("button", {}, action="toggel")
     assert "action is 'toggel'. Did you mean 'toggle'? Pass one of 'toggle', " in near
@@ -300,9 +315,9 @@ def test_an_example_with_words_of_each_kind() -> None:
             button(
                 "Lamp test", tag="Test", action="toggle", settings={"on.back_effect": "center_1"}
             )
-            switch("Mode", tag="Auto", settings={"object_style": "lever_up"})
+            switch("Mode", tag="Auto", look="lever_up")
         with screen(2, "Two"):
-            screen_list(to=(1, 2), settings={"object_style": "column"})
+            screen_list(to=(1, 2), look="column")
             thumbwheel("Count", tag="N", settings={"object_style": "direct"})
         with screen(3, "Three"):
             alarm_list(

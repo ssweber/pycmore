@@ -967,7 +967,7 @@ def test_the_preview_draws_a_line_between_the_corners_of_its_turn() -> None:
 def test_the_preview_marks_what_it_does_not_draw() -> None:
     obj = Rectangle("R", Rect(10, 20, 30, 40), object_style=RectangleStyle.ROUNDED, angle=45)
 
-    assert "Not shown: object_style, angle." in _svg(obj)
+    assert "Not shown: look, angle." in _svg(obj)
 
 
 def test_a_circle_that_is_no_ellipse_keeps_its_proportions() -> None:

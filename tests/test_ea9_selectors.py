@@ -219,7 +219,7 @@ def test_the_size_follows_the_number_of_buttons(
     count: int, style: SelectorStyle, size: tuple[int, int]
 ) -> None:
     states = {2**n: str(n) for n in range(count)}
-    obj = added(lambda: selector("Mode", tag="N", states=states, settings={"object_style": style}))
+    obj = added(lambda: selector("Mode", tag="N", states=states, settings={"look": style}))
 
     assert (obj.rect.width, obj.rect.height) == size
 
@@ -317,7 +317,7 @@ def test_write_ea9_refuses_a_selector_that_does_not_fit(
 def test_the_preview_shows_the_buttons_in_their_direction(style: SelectorStyle) -> None:
     # A round button in the frame "raised" has no room for "Hand" in the standard font.
     small = Font("Arial", 11)
-    settings = {"object_style": style, "on.font": small, "off.font": small}
+    settings = {"look": style, "on.font": small, "off.font": small}
     obj = added(lambda: selector("Mode", tag="N", states=STATES, settings=settings))
     svg = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
     places = []
@@ -337,7 +337,7 @@ def test_the_preview_puts_the_text_of_a_round_button_at_the_top_left() -> None:
         # In the standard font, C-more breaks "Hand" on a round button in the frame "raised".
         side = {"alignment": alignment, "font": Font("Arial", 11)}
         settings = {f"{state}.{name}": side[name] for state in ("on", "off") for name in side}
-        settings["object_style"] = "round_row"
+        settings["look"] = "round_row"
         obj = added(lambda: selector("Mode", tag="N", states=STATES, settings=settings))
         svg = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
         text = next(iter(STATES.values()))
@@ -364,7 +364,7 @@ def test_each_button_has_room_for_a_finger_in_every_theme(
     theme: Theme, style: SelectorStyle, count: int
 ) -> None:
     states = {2**n: str(n) for n in range(count)}
-    settings = {"object_style": style}
+    settings = {"look": style}
     obj = added(lambda: selector("Mode", tag="N", states=states, settings=settings), theme)
     box = obj.pressed_box(obj.rect)
     across = style in (SelectorStyle.ROW, SelectorStyle.ROUND_ROW)
@@ -374,7 +374,7 @@ def test_each_button_has_room_for_a_finger_in_every_theme(
 
 
 def test_the_call_names_a_password_that_cmore_ignores() -> None:
-    settings = {"password": True, "press_delay": True}
+    settings = {"password": True, "press_delay": 2}
     found = problem(lambda: selector("Mode", tag="N", states=STATES, settings=settings))
 
     assert "settings['password'] has no effect, because press_delay is on" in found

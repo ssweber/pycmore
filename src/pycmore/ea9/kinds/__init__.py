@@ -28,10 +28,13 @@ To add a type:
    `label`, `tag` or `set`, and end with `place`. Report a wrong value with `wrong`. A problem
    that you add this way gets the line of the caller. The arguments of `Common` need no code. If
    the function takes one of several groups of arguments, name them in `forms` of `adds`.
+   If the object has a field of `OPTIONS` in `pycmore.ea9._schema`, give the function that argument, such
+   as `look`, and pass it on to `Call`. The function needs no other code for it.
    `settings=` must not contradict an argument. `set` keeps it from the fields that you set. If the
    function uses a value in a calculation and does not set its field, call `decide` for the field.
 4. List the class and the function in `__all__` of the module, and add the module to the imports
-   below.
+   below. Run `devtools/gen_settings.py`, which writes the type of `settings=`. Name that type in
+   the signature, as the other functions do.
 5. Write `tests/test_ea9_<module>.py`. `tests/ea9_types.py` has the checks that compare the class
    with `devtools/ea9_settings.json`. `tests/test_ea9_feel.py` finds the function itself. If it
    refuses a word, that word is not in the table of the words that all functions share. Ask before
@@ -81,9 +84,9 @@ from .screen_buttons import *
 from .selectors import *
 from .shapes import *
 from .sliders import *
-from .steppers import *
 from .strings import *
 from .texts import *
+from .up_downs import *
 
 CLASSES: dict[str, type[StyledObject]] = {
     name: item

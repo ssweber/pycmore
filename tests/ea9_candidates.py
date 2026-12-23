@@ -37,6 +37,7 @@ from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
     Circle,
+    EntryStyle,
     Focus,
     IndicatorLight,
     Label,
@@ -226,7 +227,7 @@ def _options() -> Screen:
                 use_decimal_point_tag=True,
                 decimal_point_tag="DH word",
                 # C-more has a focus only for this style.
-                object_style=ObjectStyle.STYLE_2,
+                object_style=EntryStyle.STYLE_2,
                 focus=Focus(True, "CTD count", Condition.GREATER, 3.0),
                 notification=Notification(True, "C bit", "Y bit", 5),
             ),
@@ -391,7 +392,7 @@ def build_ea9_messages() -> tuple[list[Screen], list[Tag]]:
     """
     with ui.panel(ui.PANEL_7IN) as hmi:
         with ui.screen(20, "Alarms"):
-            ui.message("Message", tag="Speed SP")
+            ui.lookup_text("Message", tag="Speed SP")
             ui.alarm_list()
         with ui.screen(21, "Past alarms"):
             ui.alarm_list(history=True, grow=1)

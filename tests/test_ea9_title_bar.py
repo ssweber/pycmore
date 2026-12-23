@@ -315,7 +315,7 @@ def test_a_number_of_the_screen_itself() -> None:
     where = f"{__file__}:{fill.__code__.co_firstlineno + 1}: "
     assert errors == ()
     assert warned == tuple(
-        f'{where}Screen 11 "Pumps": {argument}= is the screen itself. Pass the number of another screen.'
+        f'{where}Screen 11 "Pumps": {argument}= is the screen itself. Pass another screen.'
         for argument in ("back", "next")
     )
 
@@ -380,7 +380,7 @@ def test_a_button_with_a_label_keeps_the_size_that_it_needs(size: PanelSize) -> 
     def fill() -> None:
         with panel(size) as hmi, screen(11, "Pumps"):
             with title_bar():
-                label = {"label.shown": True, "label.text": "P1"}
+                label = {"label": "P1"}
                 lamp_button("Start", tag="T", feedback="On", settings=label)
         kept.append(hmi.screens[0])
 
@@ -730,9 +730,8 @@ def test_the_example_of_the_title_bar() -> None:
     names = _example(title_bar)
     with panel(PANEL_7IN) as hmi:
         exec(names["code"], names)
+        for number, title in ((1, "Menu"), (2, "Pumps")):
+            with screen(number, title):
+                pass
     buttons = [o for o in hmi.screens[0].objects if isinstance(o, ChangeScreen)]
-    assert [(o.name, o.screen) for o in buttons] == [
-        ("SB_Menu", 1),
-        ("SB_Back", 10),
-        ("SB_Next", 12),
-    ]
+    assert [(o.name, o.screen) for o in buttons] == [("SB_Menu", 1), ("SB_Back", 2)]

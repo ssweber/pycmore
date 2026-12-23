@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any, ClassVar, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
 from ...tags import TagDataType
 from .._calls import Call, Common, adds
@@ -55,6 +55,7 @@ from .._schema import (
 from .._sizes import TOUCH, Size
 
 if TYPE_CHECKING:
+    from .._settings import SelectorSettings
     from ..themes import Theme
 
 __all__ = ["RadioButton", "SelectorStyle", "TagOption", "selector"]
@@ -359,7 +360,9 @@ def selector(
     tag: object | None = None,
     states: Mapping[int, str] | None = None,
     tags: Mapping[Any, str] | None = None,
-    **common: Unpack[Common],
+    look: Literal["row", "column", "round_row", "round_column"] | None = None,
+    press_delay: float | None = None,
+    **common: Unpack[Common[SelectorSettings]],
 ) -> None:
     """Add a row of buttons with *label* above it. The operator chooses one of them.
 
@@ -374,9 +377,9 @@ def selector(
       turns the tag of the button on and the other tags off. There are 2 to 8 buttons.
 
     The button whose bit is on has the look of the role ``current``. If no bit is on, no button has
-    it. Pass ``settings={"object_style": "column"}`` for a column of buttons.
+    it. Pass ``look="column"`` for a column of buttons.
     """
-    call = Call("selector", label, common)
+    call = Call("selector", label, common, look=look, press_delay=press_delay)
     call.label(label)
     form = call.form(tag=tag, states=states, tags=tags)
     count = None
@@ -402,7 +405,7 @@ def selector(
     parts = (1, 1)
     if count is not None:
         call.set("states" if tags is None else "tags", tags or states, {"button_count": count})
-        if call.setting("object_style") in _COLUMNS:
+        if call.setting("look") in _COLUMNS:
             size, small = (160, count * 64 + _STRIP), (110, count * TOUCH + 24)
             parts = (1, count)
         else:

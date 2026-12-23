@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import contextlib
 import difflib
+import inspect
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import Any, TypedDict, TypeVar
+from typing import Any, Generic, TypedDict, TypeVar
 
 from ..tags import Tag
 from . import _layout
@@ -32,16 +33,22 @@ from ._object import ProjectContents, StyledObject, get_field, reason_for, with_
 from ._rect import Rect
 from ._schema import (
     FRAME,
+    LAST_SCREEN,
     NUMBER,
+    OPTION_OF,
+    OPTIONS,
     Condition,
     Each,
     Flag,
     Frame,
+    Int,
     LabelPosition,
     LanguageText,
     Rule,
+    Setting,
     TagRef,
     Text,
+    settings_of,
 )
 from ._sizes import BUTTON, SMALL_TITLE_BUTTON, TITLE_BUTTON, TOUCH, Size
 from ._theme_file import ThemeFile
@@ -63,7 +70,10 @@ COMPARISONS = {
 }
 
 
-class Common(TypedDict, total=False):
+_Settings = TypeVar("_Settings")  # The type of `settings=` of one function, from `_settings.py`.
+
+
+class Common(TypedDict, Generic[_Settings], total=False):
     """The arguments that every function that adds an object accepts.
 
     `pycmore.ea9._layout` describes those that place the object: ``width``, ``height``, ``grow``,
@@ -75,7 +85,8 @@ class Common(TypedDict, total=False):
     bit is on. Or pass a condition, such as ``when("Step", ">=", 3)``.
 
     ``settings`` sets fields of the dataclass that no argument sets, by their path, such as
-    ``{"press_delay": True, "on.text_blink": True}``. The theme does not change them.
+    ``{"on.text_blink": True}``. The theme does not change them. None is C-more's own default. It also
+    accepts the names of `pycmore.ea9._schema.OPTIONS`, such as ``{"press_delay": 2}``.
 
     ``style`` is a `Style`, which chooses the frame and the fonts in place of the theme.
     """
@@ -89,7 +100,8 @@ class Common(TypedDict, total=False):
     on_top: bool
     name: str | None
     visible: object
-    settings: Mapping[str, object] | None
+    # The mapping is for a dict in a variable. A type checker would reject it as `_Settings`.
+    settings: _Settings | Mapping[str, Any] | None
     style: Style | None
 
 
@@ -127,6 +139,11 @@ class Kind:
     labeled: tuple[Size, Size] | None
     prefix: str
     forms: tuple[tuple[str, ...], ...]
+    arguments: frozenset[str]
+
+    def settings(self, cls: type[StyledObject] | None = None) -> dict[str, Setting]:
+        """Return what ``settings=`` accepts for a *cls*, by name. Without *cls*, use `Kind.cls`."""
+        return settings_of((cls or self.cls).SETTINGS, self.arguments)
 
 
 KINDS: dict[str, Kind] = {}
@@ -147,7 +164,7 @@ def adds(
     """Register the function below this decorator as one that adds a *cls* to a screen.
 
     *size* is the standard width and height, and *small* is that for a 4 inch panel, if it differs. An
-    object fills a side that is None. *labeled* has both sizes for a call whose ``settings=`` adds a label.
+    object fills a side that is None. *labeled* has both sizes for a call that adds a label with ``label=``.
     *prefix* starts the name of each object that has no ``name=``.
 
     *forms* is for a function that takes one of several groups of arguments, such as
@@ -157,7 +174,8 @@ def adds(
 
     def register(function: _Function) -> _Function:
         name = getattr(function, "__name__", "")
-        KINDS[name] = Kind(function, cls, size, small or size, labeled, prefix, forms)
+        arguments = frozenset(inspect.signature(function).parameters)
+        KINDS[name] = Kind(function, cls, size, small or size, labeled, prefix, forms, arguments)
         return function
 
     return register
@@ -210,6 +228,46 @@ def held_text(argument: str, value: object, problems: list[str]) -> str | None:
     return None
 
 
+#: An argument that names a screen by its title, the path of the field for the number, and the value of the
+#: argument: a title, or a tuple of numbers and titles. The panel sets the field when it closes.
+Target = tuple[str, str, Any]
+
+
+def screen_field(
+    argument: str, to: object, path: str, problems: list[str], *, several: bool = False
+) -> tuple[dict[str, Any], tuple[Target, ...]]:
+    """Return the field at *path* for the screen *to*, and the target if *to* has a title.
+
+    The title can be that of a later screen, so the field has the number 1 in place of it. With *several*,
+    *to* is a list of screens. If *to* is not valid, report the problem and return no field.
+    """
+    parts = tuple(to) if several and isinstance(to, Sequence) and not isinstance(to, str) else (to,)
+    reason = None
+    if several and (parts == (to,) or not parts):
+        reason = 'Pass the numbers or titles of the screens, as in (1, "Pumps").'
+    for part in () if reason else parts:
+        if isinstance(part, bool) or not isinstance(part, int | str):
+            reason = "Pass the number or the title of a screen."
+        elif isinstance(part, int):
+            reason = Int(1, LAST_SCREEN).check(part)
+        if reason:
+            reason = f"One of its screens is {shown(part)}. {reason}" if several else reason
+            break
+    if not reason and len(set(parts)) < len(parts):
+        reason = "It has a screen two times. Pass each screen one time."
+    if reason:
+        problems.append(wrong(argument, to, reason))
+        return {}, ()
+    numbers = tuple(1 if isinstance(part, str) else part for part in parts)
+    target = (argument, path, parts if several else to)
+    return {path: numbers if several else numbers[0]}, (target,) if numbers != parts else ()
+
+
+def finds(to: object, known_as: tuple[object, ...]) -> bool:
+    """Return True if *to* is the number or a title of the screen with the names *known_as*."""
+    return (_written(to) if isinstance(to, str) else to) in known_as
+
+
 @dataclass(frozen=True)
 class PanelContext:
     """What `pycmore.ea9.build.panel` passes on to the calls inside its block."""
@@ -219,6 +277,11 @@ class PanelContext:
     tags: Mapping[str, Tag] | None = None
     #: The file that the theme is from, for a message about one of its values.
     file: ThemeFile = ThemeFile()
+    #: `known_as` of each screen that has closed.
+    screens: list[tuple[object, ...]] = field(default_factory=list)
+    #: The number of the screen that has the object, the name of the object, the start of an error message
+    #: about it, and its target.
+    targets: list[tuple[int, str, str, Target]] = field(default_factory=list)
 
 
 def panel_context() -> PanelContext:
@@ -257,6 +320,8 @@ class Make:
     tags: Mapping[str, Tag] = field(default_factory=dict)
     #: What the user can do if a text has too little room, as in `Canvas.way`.
     way: str | None = None
+    #: What `screen_field` returned for the arguments with a title.
+    targets: tuple[Target, ...] = ()
 
     def __call__(self, rect: Rect, theme: Theme | None = None) -> StyledObject:
         """Return the object in *rect* with the look of *theme*, or of its own theme."""
@@ -287,8 +352,14 @@ class Call:
     when the screen closes.
     """
 
-    def __init__(self, function: str, shown: object, common: Common) -> None:
-        """Start a call of *function*, whose first argument is *shown*, or None if it has none."""
+    def __init__(
+        self, function: str, shown: object, common: Common[Any], **options: object
+    ) -> None:
+        """Start a call of *function*, whose first argument is *shown*, or None if it has none.
+
+        *options* are the arguments of `OPTIONS` that the function has, such as ``look=look``. None is
+        an argument that the caller did not pass.
+        """
         unknown = sorted(set(common) - set(Common.__annotations__))
         if unknown:
             raise TypeError(f"{function}() got an unexpected keyword argument {unknown[0]!r}.")
@@ -297,8 +368,12 @@ class Call:
         self.cls = KINDS[function].cls
         self.problems: list[str] = []
         self.warnings: list[str] = []
+        self._targets: tuple[Target, ...] = ()
         self._shown = shown
         self._common = common
+        self._options = {name: value for name, value in options.items() if value is not None}
+        # What the caller wrote for a field, such as `settings['locked']`, by its path.
+        self._names: dict[str, str] = {}
         self._defaults: dict[str, Any] = {}
         self._by_type: list[tuple[str, Callable[[Tag | None], str | None]]] = []
         # Each path that `settings` cannot set, with the argument that decides its value and the
@@ -324,21 +399,22 @@ class Call:
                 )
         return _name_of(tag)
 
-    def setting(self, path: str, default: object = None) -> object:
-        """Return the value that the caller gave *path* in `settings=`, or *default*.
+    def setting(self, name: str, default: object = None) -> object:
+        """Return the value that the caller gave the setting *name*, or *default*.
 
-        For a word, return the member of the enum. `place` reports a wrong value, so return that as it is.
+        The caller can pass one of `OPTIONS` as an argument too. For a word, return the member of the
+        enum. `place` reports a wrong value, so return that as it is.
         """
         settings = self._common.get("settings")
-        if not isinstance(settings, Mapping) or path not in settings:
+        given = {**(settings if isinstance(settings, Mapping) else {}), **self._options}
+        if name not in given:
             return default
-        value = settings[path]
-        rule = next((prop.rule for prop in self.cls.SETTINGS if prop.path == path), None)
-        return value if rule is None or rule.check(value) else rule.held(value)
+        value, setting = given[name], KINDS[self.function].settings(self.cls).get(name)
+        return value if setting is None or setting.rule.check(value) else setting.rule.held(value)
 
     @property
     def given(self) -> frozenset[str]:
-        """The paths that the caller set in `settings=`."""
+        """The names of the settings that the caller set in `settings=`."""
         settings = self._common.get("settings")
         return frozenset(settings) if isinstance(settings, Mapping) else frozenset()
 
@@ -348,8 +424,8 @@ class Call:
 
     @property
     def shows_label(self) -> bool:
-        """Whether `settings=` adds a label. The object then needs a larger standard size."""
-        return self.setting("label.shown") is True
+        """Whether `label=` adds a label. The object then needs a larger standard size."""
+        return self.setting("label") is not None
 
     def wrong(self, argument: str, value: object, reason: str) -> None:
         """Report that *argument* has the value *value*, because of *reason*."""
@@ -420,6 +496,13 @@ class Call:
     def known(self, name: str) -> Tag | None:
         """Return the tag *name*, or None if neither the panel nor this call has its `Tag`."""
         return self._tags.get(name)
+
+    def screen(self, argument: str, value: object, path: str, *, several: bool = False) -> Any:
+        """Set the field at *path* to what `screen_field` returns for *value*. Return it, or None."""
+        fields, targets = screen_field(argument, value, path, self.problems, several=several)
+        self._targets += targets
+        self.set(argument, value, fields)
+        return fields.get(path)
 
     def tags(
         self, value: object, path: str = "tags", *texts: str, argument: str = "tags"
@@ -499,7 +582,7 @@ class Call:
             obj = apply(
                 obj, argument, value, lambda old, new=fields: with_fields(old, new), self.problems
             )
-        if settings is not None:
+        if settings is not None or self._options:
             obj = self._with_settings(obj, settings)
         if style is not None:
             obj = self._with_style(obj, style, str(role))
@@ -509,7 +592,7 @@ class Call:
         if _layout.is_micro():
             # *obj* has only what the call sets. `panel` checks the fonts of the theme, and `_styled`
             # replaces a frame that C-more Micro does not have.
-            refused = self._check_micro(obj, settings)
+            refused = self._check_micro(obj)
             shape, in_front = may_lie_behind(obj), BEHIND
             if only_fill_hides(obj):
                 in_front += (
@@ -564,6 +647,7 @@ class Call:
                 current_theme(),
                 str(role),
                 tags=self._tags,
+                targets=self._targets,
             ),
             kind=self.function,
             size=(width, height),
@@ -629,12 +713,12 @@ class Call:
         """Return what the caller wrote for the field at *path*, such as `feedback`."""
         path = path.partition("[")[0]
         if path not in self._decided:
-            return f"settings[{path!r}]"
+            return self._names.get(path, f"settings[{path!r}]")
         argument, _ = self._decided[path]
         last = path.rpartition(".")[2]
         return f"{argument}.{last}" if last in ("condition", "value") else argument
 
-    def _check_micro(self, obj: StyledObject, settings: object) -> bool:
+    def _check_micro(self, obj: StyledObject) -> bool:
         """Report what C-more Micro does not have, with the argument that sets it.
 
         Return True if it does not have the type.
@@ -647,9 +731,12 @@ class Call:
                 return True
             if path in self._decided:
                 refusal = replace(refusal, path=self._decided[path][1])
-            elif isinstance(settings, Mapping) and path in settings:
-                refusal = replace(refusal, path=f"settings[{path!r}]")
-            self.problems.append(str(refusal))
+            elif path in self._names:
+                value = self.setting(OPTION_OF.get(path, path), refusal.value)
+                refusal = replace(refusal, path=self._names[path], value=value)
+            # An option with two fields, such as `press_delay`, gives the same sentence twice.
+            if str(refusal) not in self.problems:
+                self.problems.append(str(refusal))
         return False
 
     def _visible(self, visible: object) -> None:
@@ -679,44 +766,52 @@ class Call:
         self.set("visible", visible, fields)
 
     def _with_settings(self, obj: StyledObject, settings: object) -> StyledObject:
-        """Return *obj* with the fields of `settings=`, or report why they do not fit."""
-        if not isinstance(settings, Mapping):
+        """Return *obj* with the options and the fields of `settings=`, or report why they do not fit."""
+        given = [(name, name, value) for name, value in self._options.items()]
+        if isinstance(settings, Mapping):
+            given += [(f"settings[{_cut(name)}]", name, value) for name, value in settings.items()]
+        elif settings is not None:
             example = '{"locked": True}'
             self.wrong("settings", settings, f"Pass a mapping of paths to values, as {example}.")
-            return obj
         props = {prop.path: prop for prop in self.cls.SETTINGS}
         rules = {path: prop.rule for path, prop in props.items()}
+        known = KINDS[self.function].settings(self.cls)
         fields: dict[str, Any] = {}
-        for path, value in settings.items():
-            count = len(self.problems)
-            where = f"settings[{_cut(path)}]"
-            if path == "name":
+        for where, name, value in given:
+            count, passed = len(self.problems), value
+            paths = [prop.path for prop in known[name].props] if name in known else [name]
+            decided = next((self._decided[path] for path in paths if path in self._decided), None)
+            if where != name and name in self._options:
+                decided = (name, name)
+            if name == "name":
                 self.problems.append(f"{where} has no effect. Pass name= instead.")
-            elif path in self._decided:
-                argument, instead = self._decided[path]
-                if _layout.is_micro() and (why := missing(self.cls, path)):
+            elif decided is not None:
+                argument, instead = decided
+                if _layout.is_micro() and (why := missing(self.cls, paths[0])):
                     # C-more Micro can lack *instead* too, such as the tag of a box.
                     self.wrong(where, value, why)
                     continue
                 self.problems.append(
                     f"{where} sets a field that {argument}= decides. Use {instead}= instead."
                 )
-            elif not isinstance(path, str) or path not in rules:
-                self.problems.append(f"{where} is not a setting. {self._advice(path)}")
+            elif name not in known:
+                self.problems.append(f"{where} is not a setting. {self._advice(name)}")
             else:
-                rule = rules[path]
+                rule = known[name].rule
                 if _is_text(rule):
                     value = _with_line_breaks(value)
                 elif isinstance(_single(rule), TagRef):
                     value = self._with_names(value)
                 unset = value is None and rule.unset is None
                 if not unset and (problem := rule.check(value)):
-                    self.problems.append(_refused(where, settings[path], problem))
+                    self.problems.append(_refused(where, passed, problem))
                 elif isinstance(value, Font):
                     if problem := panel_fonts(_layout.is_micro()).missing(value):
                         self.problems.append(f"{where} is not valid. {problem}")
                 if len(self.problems) == count:
-                    fields[path] = self._frame(value) if path == "frame" and not unset else value
+                    value = self._frame(value) if name == "frame" and not unset else value
+                    fields |= known[name].fields(value)
+                    self._names |= dict.fromkeys(paths, where)
         if self.problems:
             # The checks of several values together wait until each value is right.
             with contextlib.suppress(ValueError):
@@ -730,7 +825,7 @@ class Call:
             if path is None:
                 self.wrong("settings", settings, problem)
             elif path in fields:
-                self.wrong(f"settings[{path!r}]", fields[path], problem)
+                self.wrong(self._names[path], fields[path], problem)
             else:
                 self.problems.append(f"With these settings, {path} does not fit. {problem}")
             return obj
@@ -741,17 +836,19 @@ class Call:
         for path, value in fields.items():
             reason = reason_for(path, reasons)
             if reason is not None and changed.asks_for(props[path], value):
-                self.problems.append(f"settings[{path!r}] has no effect, because {reason}")
+                problem = f"{self._names[path]} has no effect, because {reason}"
+                if problem not in self.problems:  # The two fields of an option give the same one.
+                    self.problems.append(problem)
                 continue
             if path == "password" and (problem := changed.password_problem()):
                 self.wrong("settings['password']", value, problem)
                 continue
             switch = _switch(path, rules)
             if switch is not None and get_field(changed, switch) is not True:
-                self.problems.append(
-                    f"settings[{path!r}] has no effect, because {switch} is not on. "
-                    f"Add {switch!r}: True to settings."
-                )
+                reason = f"{switch} is not on. Add {switch!r}: True to settings."
+                if (option := OPTION_OF.get(switch)) in known:
+                    reason = f"{option} is not set. Pass {option}= too."
+                self.problems.append(f"{self._names[path]} has no effect, because {reason}")
         return changed
 
     def _with_style(self, obj: StyledObject, style: object, role: str) -> StyledObject:
@@ -825,7 +922,14 @@ class Call:
 
     def _advice(self, path: object) -> str:
         """Return what to pass instead of *path*, which is not the path of a setting."""
-        paths = [prop.path for prop in self.cls.SETTINGS if prop.path != "name"]
+        kind = KINDS[self.function]
+        paths = [name for name in kind.settings(self.cls) if name != "name"]
+        if (option := OPTION_OF.get(path)) in paths:
+            if option not in kind.arguments:
+                return f"Use {option!r} instead."
+            return f"Use {option}= instead, or {option!r} in settings."
+        if known := [p for p in OPTIONS.get(str(path), ()) if p in paths]:
+            return f"Use {known[-1]!r} instead."
         if path == "rect":
             return "The layout sets the rectangle. Use width=, height= or at=."
         if isinstance(path, str) and path in self.cls.groups():
@@ -863,13 +967,12 @@ def _fault(
 def _switch(path: str, rules: Mapping[str, Rule]) -> str | None:
     """Return the path of the setting that turns the setting at *path* on, or None.
 
-    That is `enabled` or `shown` of its group. For a time such as `press_delay_seconds` it is the
-    setting `press_delay`, and for a tag that an option needs it is the option.
+    That is `enabled` or `shown` of its group. For a tag that an option needs it is the option.
     """
+    if len(OPTIONS.get(OPTION_OF.get(path, ""), ())) > 1:
+        return None  # The entry in `OPTIONS` sets the flag too.
     group, _, _ = path.rpartition(".")
     switches = [f"{group}.enabled", f"{group}.shown"] if group else []
-    if path.endswith("_seconds"):
-        switches.append(path.removesuffix("_seconds"))
     rule = _single(rules[path])
     if isinstance(rule, TagRef) and isinstance(rule.needed, str):
         if isinstance(rules[rule.needed], Flag):

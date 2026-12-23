@@ -7,10 +7,12 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 
 from .._calls import Call, Common, adds
 from .._draw import Face, text_lines
+from .._fonts import Font
 from .._object import Caption, ProjectContents, StyledObject, colored
 from .._schema import END, FLAG, FRAME_TYPE, NAME, VISIBILITY, Prop, content_rows, rows
 
 if TYPE_CHECKING:
+    from .._settings import TextSettings
     from ..themes import Theme
 
 __all__ = ["StaticText", "text"]
@@ -65,18 +67,19 @@ def text(
     text: str,
     *,
     role: str = "label",
-    **common: Unpack[Common],
+    font: Font | None = None,
+    **common: Unpack[Common[TextSettings]],
 ) -> None:
     """Add a text that does not change.
 
     It has no standard width, so it is as wide as its container unless you give it
     ``width=``. In a row that is too long, it is as wide as its longest line. Its standard height has
     room for one line. For a text that C-more breaks into several lines, pass ``height=``. *role* is
-    ``label``, ``title`` or ``page``.
+    ``label``, ``title`` or ``page``. *font* replaces the font that the theme has for the role.
 
     The background has the color of the area below the text. Pass
     ``settings={"transparent": True}`` to show what is behind the text, such as a picture.
     """
-    call = Call("text", text, common)
+    call = Call("text", text, common, font=font)
     call.text("text", text, "content.text")
     call.place(role)

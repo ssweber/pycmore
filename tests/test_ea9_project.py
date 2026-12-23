@@ -43,7 +43,6 @@ from pycmore.ea9._schema import (
     Int,
     LanguageText,
     Number,
-    ObjectStyle,
     Prop,
     Seconds,
     SoundType,
@@ -54,6 +53,7 @@ from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
+    EntryStyle,
     Focus,
     IndicatorLight,
     Notification,
@@ -836,7 +836,7 @@ _WHOLE_OR_BIT = [
             _WHOLE_OR_BIT,
         ),
         (
-            lambda name: replace(ENTRY, object_style=ObjectStyle.STYLE_2, focus=Focus(tag=name)),
+            lambda name: replace(ENTRY, object_style=EntryStyle.STYLE_2, focus=Focus(tag=name)),
             "focus.tag",
             _WHOLE_OR_BIT,
         ),

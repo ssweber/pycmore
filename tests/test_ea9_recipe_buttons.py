@@ -147,7 +147,8 @@ def test_the_settings_agree_with_the_table() -> None:
 
 
 def test_the_rules_are_those_of_the_same_ids_elsewhere() -> None:
-    names = ("ChangeScreen", "PushButton", "NumericEntry")
+    # The last one counts. The style of a number entry has the same ID and an enum of its own.
+    names = ("NumericEntry", "ChangeScreen", "PushButton")
     rules = {p.id: p.rule for name in names for p in CLASSES[name].SETTINGS}
     own = {p.path for p in Recipe.SETTINGS if rules.get(p.id) != p.rule}
     assert own == {"tags", "numbers", "texts", "data_types", "use_load_tag", "load_tag"}
@@ -166,7 +167,7 @@ def test_a_recipe_button_has_every_argument() -> None:
         name="Load",
         visible="Shown",
         settings={
-            "object_style": 1,
+            "look": 1,
             "use_load_tag": True,
             "load_tag": "Remote",
             "notification.enabled": True,
@@ -537,7 +538,7 @@ def test_the_preview_says_what_a_press_writes() -> None:
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, CLASSIC])
 def test_a_button_with_a_label_has_room_for_a_finger(theme: Theme) -> None:
-    obj = recipe({"Speed": 1}, theme, settings={"label.shown": True, "label.text": "Recipe"})
+    obj = recipe({"Speed": 1}, theme, settings={"label": "Recipe"})
     assert obj.label == replace(obj.label, shown=True, text="Recipe") != Label()
     assert obj.pressed_box(obj.rect).height >= PANEL_7IN.touch
 

@@ -21,11 +21,9 @@ from .._schema import (
     NAME,
     NO_INTERLOCK,
     PASSWORD,
-    STYLE,
     VISIBILITY,
     Alignment,
     Int,
-    ObjectStyle,
     Prop,
     TagRef,
     TagTypes,
@@ -33,9 +31,10 @@ from .._schema import (
     rows,
 )
 from .._sizes import TOUCH
-from .numbers import FOCUS, FOCUS_NEEDS_STYLE_2, NO_KEYPAD, VALUE, Focus
+from .numbers import ENTRY_STYLE, FOCUS, FOCUS_NEEDS_STYLE_2, NO_KEYPAD, VALUE, EntryStyle, Focus
 
 if TYPE_CHECKING:
+    from .._settings import TextDisplaySettings, TextEntrySettings
     from ..themes import Theme
 
 __all__ = ["DynamicText", "TextEntry", "text_display", "text_entry"]
@@ -213,7 +212,7 @@ class TextEntry(_String):
         *NAME,
         *FRAME_TYPE,
         *_STRING_TAG,
-        *STYLE,
+        *ENTRY_STYLE,
         *rows(("keypad", 0x36C9, Int(0, 0xFFFF))),
         *VALUE,
         *_ALIGNMENT,
@@ -242,19 +241,19 @@ class TextEntry(_String):
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"TEXT ENTRY"})
 
     _: KW_ONLY
-    object_style: ObjectStyle | None = None
+    object_style: EntryStyle | None = None
     keypad: int | None = 11405
     focus: Focus = field(default_factory=Focus)
     password: bool = False
 
     def ignored(self) -> dict[str, str]:
-        if self.object_style != ObjectStyle.STYLE_2:
+        if self.object_style != EntryStyle.STYLE_2:
             return {"focus": FOCUS_NEEDS_STYLE_2}
         return {"keypad": NO_KEYPAD}
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         yield from super().problems(project)
-        if self.object_style != ObjectStyle.STYLE_2 and self.keypad not in _KEYPADS:
+        if self.object_style != EntryStyle.STYLE_2 and self.keypad not in _KEYPADS:
             yield (
                 f"keypad is {self.keypad}. The project has only the editor's keypads. "
                 f"Pass one of {', '.join(map(str, _KEYPADS))}."
@@ -268,7 +267,11 @@ def _set_longest(call: Call, longest_text: int | None) -> None:
 
 @adds(DynamicText, size=(360, 96), small=(228, TOUCH), prefix="TD")
 def text_display(
-    label: str, *, tag: object, longest_text: int | None = None, **common: Unpack[Common]
+    label: str,
+    *,
+    tag: object,
+    longest_text: int | None = None,
+    **common: Unpack[Common[TextDisplaySettings]],
 ) -> None:
     """Add a text that the operator can only read, with *label* above it.
 
@@ -290,13 +293,20 @@ def text_display(
 
 @adds(TextEntry, size=(360, 96), small=(228, TOUCH), prefix="TE")
 def text_entry(
-    label: str, *, tag: object, longest_text: int | None = None, **common: Unpack[Common]
+    label: str,
+    *,
+    tag: object,
+    longest_text: int | None = None,
+    **common: Unpack[Common[TextEntrySettings]],
 ) -> None:
     """Add a text that the operator can change, with *label* above it.
 
     A press opens a keypad with letters. *tag* is a tag of the type Ascii_String. `write_ea9` refuses
     a tag that can hold more characters than fit, and *longest_text* changes that as for
     `text_display`. It does not limit what the operator can enter.
+
+    ``settings={"object_style": "style_2"}`` takes the keypad away, for an input device such as a bar
+    code reader.
     """
     call = Call("text_entry", label, common)
     call.label(label)

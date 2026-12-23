@@ -170,7 +170,9 @@ def test_switch_puts_each_argument_in_its_field() -> None:
             name="SW_1",
             visible="Ready",
             at=(10, 20, 170, 150),
-            settings={"object_style": SwitchStyle.LEVER_UP, "press_delay": True, "locked": True},
+            look="lever_up",
+            press_delay=2,
+            settings={"locked": True},
         )
     )
 
@@ -194,6 +196,7 @@ def test_switch_puts_each_argument_in_its_field() -> None:
             position=LabelPosition.TOP,
         ),
         press_delay=True,
+        press_delay_seconds=2,
         visibility=Visibility(True, "Ready", Condition.EQUAL, 1),
         locked=True,
     )
@@ -201,7 +204,7 @@ def test_switch_puts_each_argument_in_its_field() -> None:
 
 
 def _shown(style: SwitchStyle, state: str) -> str:
-    obj = added(lambda: switch("S", tag="T", settings={"object_style": style}))
+    obj = added(lambda: switch("S", tag="T", settings={"look": style}))
     return to_svg(Screen(1, "Test", (obj,)), PANEL_7IN, state=state)
 
 
@@ -319,7 +322,7 @@ def test_lamp_button_puts_each_argument_in_its_field() -> None:
             name="LB_1",
             visible="Ready",
             at=(10, 20, 170, 90),
-            settings={"release_delay": True, "release_delay_seconds": 2, "off.text_blink": True},
+            settings={"release_delay": 2, "off.text_blink": True},
         )
     )
 
@@ -502,7 +505,7 @@ def test_the_call_refuses_a_password_without_a_group(fill: Callable[[Any], None]
     [
         lambda: button("Go", tag="A", settings={"password": True}),
         lambda: lamp_button("Go", tag="A", feedback="B", settings={"password": True}),
-        lambda: switch("Go", tag="A", settings={"password": True, "press_delay": True}),
+        lambda: switch("Go", tag="A", settings={"password": True}, press_delay=2),
         lambda: switch(
             "Go", tag="A", settings={"password": True, "action": ButtonAction.MOMENTARY_ON}
         ),
@@ -513,7 +516,7 @@ def test_the_call_names_a_password_that_cmore_ignores(fill: Callable[[], None]) 
 
 
 def test_a_rocker_refuses_texts() -> None:
-    rocker = {"object_style": SwitchStyle.ROCKER_UP}
+    rocker = {"look": SwitchStyle.ROCKER_UP}
     obj = added(lambda: switch("S", tag="T", on="OPEN", off="SHUT", settings=rocker))
     found = problems_of(obj)
 
@@ -540,7 +543,7 @@ def test_a_rocker_refuses_texts() -> None:
 def test_the_standard_texts_fit_beside_the_picture(
     theme: Theme, style: SwitchStyle, size: tuple[int, int]
 ) -> None:
-    obj = added(lambda: switch("S", tag="T", settings={"object_style": style}), theme)
+    obj = added(lambda: switch("S", tag="T", settings={"look": style}), theme)
 
     assert (obj.rect.width, obj.rect.height) == size
     assert "stroke-dasharray" not in to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
@@ -584,7 +587,7 @@ def test_the_check_for_a_finger_counts_the_frame_and_the_font_of_the_theme(
 
 @pytest.mark.parametrize("theme", THEMES)
 def test_a_lamp_button_with_a_label_has_room_for_a_finger(theme: Theme) -> None:
-    settings = {"label.shown": True, "label.text": "Pump"}
+    settings = {"label": "Pump"}
     obj = added(lambda: lamp_button("Go", tag="A", feedback="B", settings=settings), theme)
 
     assert obj.pressed_box(obj.rect).height >= PANEL_7IN.touch

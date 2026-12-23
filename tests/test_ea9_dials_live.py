@@ -1,4 +1,4 @@
-"""Live test of the sliders, steppers, bars, gauges and thumbwheels in C-more 9.03.
+"""Live test of the functions `slider`, `up_down`, `bar`, `gauge` and `thumbwheel` in C-more 9.03.
 
 `convert_ea9` converts a project with these objects on a hidden desktop. The runner opens the
 `.cmpv`. The test compares the names, the rectangles and the uses of the tags with the dataclasses,
@@ -31,13 +31,13 @@ from pycmore.ea9.build import (
     row,
     screen,
     slider,
-    stepper,
     thumbwheel,
+    up_down,
 )
 from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.kinds.meters import BarStyle
 from pycmore.ea9.kinds.sliders import SliderInput, SliderStyle
-from pycmore.ea9.kinds.steppers import ThumbwheelStyle
+from pycmore.ea9.kinds.up_downs import ThumbwheelStyle
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
@@ -67,7 +67,7 @@ def _shortest(number: int, name: str, theme: Theme) -> tuple[Screen, ...]:
             with row():
                 zones = {"warning": (150, 180), "fault": (180, 200)}
                 gauge("Pressure, psi", tag="Pressure", limits=(0, 200), zones=zones)
-                stepper("Speed", tag="Speed", step=10, limits=(0, 1800))
+                up_down("Speed", tag="Speed", step=10, limits=(0, 1800))
                 thumbwheel("Batch", tag="Batch")
     return hmi.screens
 
@@ -77,20 +77,20 @@ def _others() -> tuple[Screen, ...]:
     with panel(PANEL_7IN) as hmi:
         with screen(5, "Upright"), row():
             for style in (SliderStyle.UP, SliderStyle.DOWN):
-                settings = {"object_style": style}
+                settings = {"look": style}
                 slider(f"Slider {style.name}", tag="Flow", limits=(0, 1.5), settings=settings)
             for style in (BarStyle.UP, BarStyle.DOWN):
-                settings = {"object_style": style}
+                settings = {"look": style}
                 bar(f"Bar {style.name}", tag="Offset", limits=(-50, 50), settings=settings)
         with screen(6, "Left and rings"):
             with row():
-                settings = {"object_style": SliderStyle.LEFT}
+                settings = {"look": SliderStyle.LEFT}
                 slider("Slider LEFT", tag="Count", limits=(0, 100), settings=settings)
-                settings = {"object_style": BarStyle.LEFT}
+                settings = {"look": BarStyle.LEFT}
                 bar("Bar LEFT", tag="Count", limits=(0, 100), settings=settings)
             with row():
                 for style in (BarStyle.CIRCLE_1, BarStyle.CIRCLE_3):
-                    settings = {"object_style": style}
+                    settings = {"look": style}
                     name = f"Bar {style.name}"
                     bar(name, tag="Level", limits=(0, 100), height=200, settings=settings)
         with screen(7, "Zones and types"):
@@ -101,8 +101,8 @@ def _others() -> tuple[Screen, ...]:
                 gauge("Zones inside", tag="Speed", limits=(0, 100), zones=zones, width=240)
                 gauge("No zones", tag="Flow", limits=(0, 10), width=240)
             with row():
-                stepper("Flow", tag="Flow", step=0.5, limits=(0, 10))
-                stepper("Count", tag="Count", step=1)
+                up_down("Flow", tag="Flow", step=0.5, limits=(0, 10))
+                up_down("Count", tag="Count", step=1)
                 thumbwheel("Level", tag="Level")
                 numeric_display("Count", tag="Count", digits=4, width=100)
         with screen(8, "Buttons in place", title_bar=False), row():

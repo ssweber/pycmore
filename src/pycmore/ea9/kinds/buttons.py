@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any, ClassVar, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
 from .._calls import Call, Common, adds
 from .._draw import (
@@ -56,6 +56,7 @@ from .._schema import (
 from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
 
 if TYPE_CHECKING:
+    from .._settings import ButtonSettings, LampButtonSettings, SwitchSettings
     from ..themes import Theme
 
 __all__ = [
@@ -174,8 +175,6 @@ class PushButton(_Button):
         *PASSWORD,
         *END,
     )
-    # A label comes only from `settings`. The standard size has no room for one in the 3D frame.
-    PRESSED_INSIDE: ClassVar[bool] = False
     ROLES: ClassVar[tuple[str, ...]] = ("neutral", "start", "stop", "reset", "run")
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"PUSH BUTTON", "PUSHBUTTON", "On", "Off"})
 
@@ -213,7 +212,7 @@ def _set_action(call: Call, action: object) -> None:
         call.wrong("action", action, f"Pass one of {listed(ButtonAction)}.")
 
 
-@adds(PushButton, size=BUTTON, small=SMALL_BUTTON, prefix="PB")
+@adds(PushButton, size=BUTTON, small=SMALL_BUTTON, labeled=LABELED_BUTTON, prefix="PB")
 def button(
     text: str,
     *,
@@ -221,7 +220,10 @@ def button(
     on: str | None = None,
     role: str = "neutral",
     action: ActionName = "momentary_on",
-    **common: Unpack[Common],
+    label: str | None = None,
+    look: Literal["style_1", "style_2"] | None = None,
+    press_delay: float | None = None,
+    **common: Unpack[Common[ButtonSettings]],
 ) -> None:
     """Add a push button that changes a discrete tag.
 
@@ -231,8 +233,9 @@ def button(
     By default, the tag is on while the operator presses the button. The editor's own default
     is Toggle. Pass ``action="toggle"`` for it. `ActionName` has every action. *tag* is a `Tag` or the
     name of a tag. *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``.
+    With ``press_delay=2``, the button reacts only after the operator has pressed it for 2 seconds.
     """
-    call = Call("button", text, common)
+    call = Call("button", text, common, label=label, look=look, press_delay=press_delay)
     _set_texts(call, text, on)
     _set_action(call, action)
     call.tag(tag)
@@ -296,7 +299,10 @@ def lamp_button(
     on: str | None = None,
     role: str = "run",
     action: ActionName = "momentary_on",
-    **common: Unpack[Common],
+    label: str | None = None,
+    look: Literal["style_1", "style_2"] | None = None,
+    press_delay: float | None = None,
+    **common: Unpack[Common[LampButtonSettings]],
 ) -> None:
     """Add a push button that changes the discrete tag *tag* and shows the discrete tag *feedback*.
 
@@ -313,7 +319,7 @@ def lamp_button(
     momentary action. For a password, pass ``"set_on"`` or ``"toggle"``, and set the password
     in C-more after the import. With these actions, the tag stays on after the operator lets go.
     """
-    call = Call("lamp_button", text, common)
+    call = Call("lamp_button", text, common, label=label, look=look, press_delay=press_delay)
     _set_texts(call, text, on)
     _set_action(call, action)
     name = call.tag(tag)
@@ -437,8 +443,7 @@ class Switch(_Button):
                 if getattr(self, state).text != standard:
                     paths.append("text")
                 found |= {
-                    f"{state}.{path}": "a rocker shows no text. Pass another object_style, or "
-                    "leave it out."
+                    f"{state}.{path}": "a rocker shows no text. Pass another look, or leave it out."
                     for path in paths
                 }
         return found
@@ -524,26 +529,36 @@ def switch(
     tag: object,
     on: str = "ON",
     off: str = "OFF",
-    **common: Unpack[Common],
+    look: Literal[
+        "rotary",
+        "slide_across",
+        "slide_up",
+        "lever_across",
+        "lever_up",
+        "rocker_across",
+        "rocker_up",
+    ]
+    | None = None,
+    press_delay: float | None = None,
+    **common: Unpack[Common[SwitchSettings]],
 ) -> None:
     """Add a picture of a switch that changes a discrete tag, with *label* above it.
 
     Each press changes the tag to its other state. The switch points at *off* or at *on*, so the
     operator sees the state of the tag. Both texts are always visible.
 
-    Pass ``settings={"object_style": "lever_up"}`` for another picture. The others are ``rotary``,
-    ``slide_across``, ``slide_up``, ``lever_across``, ``rocker_across`` and ``rocker_up``. `write_ea9`
+    *look* is another picture, such as ``lever_up``. The standard one is ``rotary``. `write_ea9`
     refuses *on* and *off* for a rocker, because it shows no text. In ``slide_across`` and
     ``lever_across``, C-more breaks a text that is longer than "OFF" into two lines at the standard size.
 
     With the theme `CLASSIC`, a text of four letters such as "STOP" touches the knob of the standard
     picture. Use shorter texts there.
     """
-    call = Call("switch", label, common)
+    call = Call("switch", label, common, look=look, press_delay=press_delay)
     call.label(label)
     call.text("on", on, "on.text")
     call.text("off", off, "off.text")
     call.tag(tag)
-    style = call.setting("object_style")
+    style = call.setting("look")
     size, small = next((sizes for known, sizes in _SIZES.items() if known == style), (None, None))
     call.place("neutral", size=size, small=small)

@@ -1429,8 +1429,8 @@ class _Open:
     warnings: list[Warned] = field(default_factory=list)
     #: What the function that called `panel` gave it.
     context: object = None
-    #: The number that the caller gave the screen. For a screen only.
-    number: object = None
+    #: `_Screen.known_as` of the screen. For a screen only.
+    known_as: tuple[object, ...] = ()
     #: The calls in this block that no `with` statement has used.
     unopened: list[_Block] = field(default_factory=list)
     #: The blocks that a `with` statement opened in this one: the screens of a panel, or the
@@ -1512,9 +1512,9 @@ def is_micro() -> bool:
     return bool(stack) and stack[-1].size.micro
 
 
-def screen_number() -> object:
-    """Return the number of the open screen, or None if no screen is open."""
-    return next((block.number for block in _STACK.get() if block.kind == "screen"), None)
+def open_screen() -> tuple[object, ...]:
+    """Return the number and the titles of the open screen, or () if no screen is open."""
+    return next((block.known_as for block in _STACK.get() if block.kind == "screen"), ())
 
 
 def container() -> str | None:
@@ -1745,6 +1745,8 @@ class _Screen(_Block):
         self.finish = finish
         self.number = number
         self.title = title
+        #: The number of the screen and the titles that find it.
+        self.known_as: tuple[object, ...] = (number, title)
         self.gap = gap
         self.padding = padding
 
@@ -1775,7 +1777,7 @@ class _Screen(_Block):
                 panel.gap,
                 panel.padding,
                 context=panel.context,
-                number=self.number,
+                known_as=self.known_as,
                 frame=body,
             )
         )
@@ -1841,12 +1843,12 @@ class _Screen(_Block):
             bar=(bar, Rect(0, 0, size.width, top)) if top else None,
         )
         problems += found
+        title = f' "{_one_line(self.title)}"' if self.title else ""
+        # `_one_line` cannot take the `str` of a number with too many digits.
+        self.said = name = f"Screen {shown(self.number)}{title}"
         screen = self.finish(self.number, self.title, placed, size, problems, warned)
         if finished and not problems:
             self._panel.screens.append(screen)
-        title = f' "{_one_line(self.title)}"' if self.title else ""
-        # `_one_line` cannot take the `str` of a number with too many digits.
-        name = f"Screen {shown(self.number)}{title}"
         # The panel reports the problems of all its screens when it closes.
         self._panel.problems += [f"{name}: {problem}" for problem in problems]
         warned += [(self.source, text) for text in self.flaws]
@@ -2036,9 +2038,9 @@ def screen(
 def title_bar() -> _Container:
     """Place the objects of the block in the title bar of the screen, from left to right:
 
-        with screen(11, "Pumps 2 of 3", back=10, next=12):
+        with screen(3, "Pump details", back="Pumps"):
             with title_bar():
-                screen_button("Menu", to=1)
+                screen_button("Menu", to="Menu")
 
     The objects come after the title and before Back and Next, and follow the rules of `row`, but none can
     have ``at=``. Open the block directly in that of the screen.

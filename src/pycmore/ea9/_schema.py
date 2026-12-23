@@ -145,11 +145,7 @@ class LabelPosition(IntEnum):
 
 
 class ObjectStyle(IntEnum):
-    """The shape of a button or a lamp, or the way to use an entry.
-
-    `"style_1"` is rectangular, and `"style_2"` is round. An entry opens a keypad with `"style_1"`.
-    With `"style_2"` it takes the value from an input device, such as a bar code reader.
-    """
+    """The shape of a button or a lamp. `"style_1"` is rectangular, and `"style_2"` is round."""
 
     STYLE_1 = 0
     STYLE_2 = 1
@@ -923,6 +919,59 @@ def group(prefix: str, *items: tuple[str, int, Rule]) -> tuple[Prop, ...]:
 def rows(*items: tuple[str, int, Rule]) -> tuple[Prop, ...]:
     """Return the rows of fields that are in no group."""
     return tuple(Prop(name, key, rule) for name, key, rule in items)
+
+
+OPTIONS: Mapping[str, tuple[str, ...]] = {
+    "look": ("object_style",),
+    "press_delay": ("press_delay", "press_delay_seconds"),
+    "release_delay": ("release_delay", "release_delay_seconds"),
+    "label": ("label.shown", "label.text"),
+    "font": ("content.font",),
+}
+"""The settings with another name than their field, or with two fields, and the paths of the fields.
+
+If there are two paths, the first is the flag that turns the second one on. An entry applies to each
+function that has an argument with its name, and ``settings=`` then refuses the paths. An entry with
+the name of its own flag, such as ``release_delay``, needs no argument.
+
+``look`` changes how an object is drawn, and never what a press does. If ``object_style`` of a type
+changes what a press does, its function has no ``look``.
+
+To give another setting an argument, add an entry. Add the argument to the signature of each function
+whose object has the fields, and pass it on to `Call`. Then run ``devtools/gen_settings.py``. The
+paths are the same for all functions. So an argument that sets ``on.font`` of a button and
+``value.font`` of a number needs more than an entry. A setting with a dot in its name gets another name
+with its argument, so old code with the setting stops with an error.
+"""
+OPTION_OF = {path: name for name, paths in OPTIONS.items() for path in paths}
+
+
+@dataclass(frozen=True)
+class Setting:
+    """What ``settings=`` calls *name*, with the rows of the fields that it sets."""
+
+    name: str
+    props: tuple[Prop, ...]
+
+    @property
+    def rule(self) -> Rule:
+        return self.props[-1].rule
+
+    def fields(self, value: Any) -> dict[str, Any]:
+        """Return the fields for *value*, by path. None turns off a setting that has a flag."""
+        *flags, last = self.props
+        return {**{flag.path: value is not None for flag in flags}, last.path: value}
+
+
+def settings_of(props: tuple[Prop, ...], arguments: Collection[str]) -> dict[str, Setting]:
+    """Return the settings of a function with *arguments* whose object has the rows *props*."""
+    found: dict[str, Setting] = {}
+    for prop in props:
+        option = OPTION_OF.get(prop.path, "")
+        name = option if option in {*arguments, *OPTIONS.get(option, ())} else prop.path
+        before = found[name].props if name in found else ()
+        found[name] = Setting(name, (*before, prop))
+    return found
 
 
 def caption(

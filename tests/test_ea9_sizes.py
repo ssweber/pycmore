@@ -33,7 +33,7 @@ from pycmore.ea9.build import (
     lamp,
     lamp_button,
     language_button,
-    message,
+    lookup_text,
     numeric_display,
     numeric_entry,
     panel,
@@ -46,12 +46,12 @@ from pycmore.ea9.build import (
     selector,
     slider,
     spacer,
-    stepper,
     switch,
     text,
     text_display,
     text_entry,
     thumbwheel,
+    up_down,
 )
 from pycmore.ea9.kinds import FUNCTIONS
 from pycmore.ea9.objects import (
@@ -140,21 +140,22 @@ def rects(objects: list[Any]) -> list[tuple[int, int, int, int]]:
 # A call of each function, by its name and what is special about it.
 CALLS: dict[str, Callable[[], object]] = {
     "button": lambda: button("Start", tag="Bit"),
+    "button label": lambda: button("Start", tag="Bit", label="P1"),
     "lamp_button": lambda: lamp_button("Start", tag="Bit", feedback="Bit2"),
     "lamp_button label": lambda: lamp_button(
-        "Start", tag="Bit", feedback="Bit2", settings={"label.shown": True, "label.text": "P1"}
+        "Start", tag="Bit", feedback="Bit2", settings={"label": "P1"}
     ),
     "language_button": lambda: language_button("Deutsch", language=1),
     "recipe_button": lambda: recipe_button("Cola", values={"Bit": True}),
     "recipe_button label": lambda: recipe_button(
-        "Cola", values={"Bit": True}, settings={"label.shown": True, "label.text": "P1"}
+        "Cola", values={"Bit": True}, settings={"label": "P1"}
     ),
     "recipe_list": lambda: recipe_list("Recipes", sheet="Drinks", recipes={"Cola": {"Bit": True}}),
     "recipe_list label": lambda: recipe_list(
         "Recipes",
         sheet="Drinks",
         recipes={"Cola": {"Bit": True}},
-        settings={"label.shown": True, "label.text": "P1"},
+        settings={"label": "P1"},
     ),
     "lamp": lambda: lamp("Running", tag="Bit"),
     "switch": lambda: switch("Pump", tag="Bit"),
@@ -162,9 +163,9 @@ CALLS: dict[str, Callable[[], object]] = {
     "screen_list": lambda: screen_list(to=(1, 2, 3)),
     "clock": lambda: clock("Time"),
     "clock 12": lambda: clock("Time", settings={"hours_24": False}),
-    "message": lambda: message("Step", tag="UNSIGNED_INT_16"),
+    "lookup_text": lambda: lookup_text("Step", tag="UNSIGNED_INT_16"),
     "selector": lambda: selector("Mode", tag="UNSIGNED_INT_16", states=STATES),
-    "stepper": lambda: stepper("Speed", tag="UNSIGNED_INT_16", step=1),
+    "up_down": lambda: up_down("Speed", tag="UNSIGNED_INT_16", step=1),
     "text": lambda: text("Pump 1"),
     "text_display": lambda: text_display("Name", tag="Name"),
     "text_entry": lambda: text_entry("Name", tag="Name"),
@@ -185,17 +186,15 @@ SCALES: dict[str, Callable[[str], object]] = {
 }
 UPRIGHT: dict[str, Callable[[str], object]] = {
     "slider up": lambda tag: slider(
-        "Speed", tag=tag, limits=LIMITS, settings={"object_style": SliderStyle.UP}
+        "Speed", tag=tag, limits=LIMITS, settings={"look": SliderStyle.UP}
     ),
     "slider up enter": lambda tag: slider(
         "Speed",
         tag=tag,
         limits=LIMITS,
-        settings={"object_style": SliderStyle.UP, "input_type": SliderInput.ON_DEMAND},
+        settings={"look": SliderStyle.UP, "input_type": SliderInput.ON_DEMAND},
     ),
-    "bar up": lambda tag: bar(
-        "Speed", tag=tag, limits=LIMITS, settings={"object_style": BarStyle.UP}
-    ),
+    "bar up": lambda tag: bar("Speed", tag=tag, limits=LIMITS, settings={"look": BarStyle.UP}),
 }
 # These have no standard size, or it does not depend on the panel.
 SAME_SIZE = {"line", "picture"}
@@ -327,15 +326,15 @@ def test_the_grid_of_the_sizes() -> None:
 
 
 def test_the_frame_of_a_theme_makes_a_labeled_object_larger() -> None:
-    (simple,) = added(CALLS["stepper"])
-    (raised,) = added(CALLS["stepper"], theme=CLASSIC)
-    (medium,) = added(CALLS["stepper"], theme=framed(Frame.CLASSIC))
+    (simple,) = added(CALLS["up_down"])
+    (raised,) = added(CALLS["up_down"], theme=CLASSIC)
+    (medium,) = added(CALLS["up_down"], theme=framed(Frame.CLASSIC))
     (go,) = added(CALLS["button"], theme=CLASSIC)
 
     assert (simple.rect.width, simple.rect.height) == (149, 94)
     assert (raised.rect.width, raised.rect.height) == (149 + 16, 94 + 32)
     assert (medium.rect.width, medium.rect.height) == (149, 94 + 16)
-    # A button shows no label, so its frame is there only once.
+    # This button has no label, so its frame is there only once.
     assert (go.rect.width, go.rect.height) == (110, 60)
 
 
@@ -350,8 +349,8 @@ def test_only_a_narrow_object_gets_wider_for_the_frame() -> None:
 
 
 def test_a_selector_and_a_switch_have_a_size_for_each_look() -> None:
-    column_style = {"object_style": SelectorStyle.COLUMN}
-    across = {"object_style": SwitchStyle.SLIDE_ACROSS}
+    column_style = {"look": SelectorStyle.COLUMN}
+    across = {"look": SwitchStyle.SLIDE_ACROSS}
 
     def fill() -> None:
         with row():

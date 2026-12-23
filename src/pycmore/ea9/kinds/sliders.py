@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any, ClassVar, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
 from .._calls import Call, Common, adds
 from .._draw import (
@@ -51,6 +51,7 @@ from ._scales import (
 from .numbers import SCALING
 
 if TYPE_CHECKING:
+    from .._settings import SliderSettings
     from ..themes import Theme
 
 __all__ = ["Slider", "SliderInput", "SliderStyle", "slider"]
@@ -187,17 +188,18 @@ def slider(
     limits: tuple[float, float],
     digits: int | None = None,
     decimals: int | None = None,
-    **common: Unpack[Common],
+    look: Literal["up", "down", "right", "left"] | None = None,
+    **common: Unpack[Common[SliderSettings]],
 ) -> None:
     """Add a slider that changes a number, with *label* above it.
 
     The handle is 20 x 26 pixels, and a larger slider does not make it larger. That is too small
     for a gloved finger. Use a slider for a rough value. For a value that has to be exact, use
-    `stepper` or `numeric_entry`.
+    `up_down` or `numeric_entry`.
 
     *limits* is the number at each end, the lowest first. The operator drags the handle, and
     C-more writes the number when the operator releases it. The number goes up to the right. For an
-    upright slider, pass ``settings={"object_style": "up"}``.
+    upright slider, pass ``look="up"``.
 
     `numeric_display` explains *digits* and *decimals*. They count for the scale too. For a tag that
     holds whole numbers, *limits* are the numbers in the PLC, without a point. So a tag that counts
@@ -214,10 +216,10 @@ def slider(
     `write_ea9` refuses a slider that is too small for the longest number of its tag, such as
     -2147483648 for the type Signed_int_32. The error names the size and the settings that help.
     """
-    call = Call("slider", label, common)
+    call = Call("slider", label, common, look=look)
     call.label(label)
     set_scale(call, tag, limits, digits, decimals)
-    style = call.setting("object_style", SliderStyle.RIGHT)
+    style = call.setting("look", SliderStyle.RIGHT)
     upright = style in (None, SliderStyle.UP, SliderStyle.DOWN)
     size, small = ((176, 320), (110, 172)) if upright else ((320, 160), (228, 128))
     if call.setting("input_type", SliderInput.DIRECT) != SliderInput.DIRECT:
