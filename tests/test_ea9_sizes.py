@@ -281,7 +281,9 @@ def test_the_buttons_of_a_thumbwheel_are_large_enough(style: ThumbwheelStyle, wh
         thumbwheel("Speed", tag="UNSIGNED_INT_16", digits=wheels, settings=settings)
 
     for frame in SIDES:
-        added(fill, PORTRAIT, framed(frame))
+        errors, (few_wheels,) = said(fill, PORTRAIT, theme=framed(frame), tags=TAGS)
+        assert errors == ()
+        assert f"shows {wheels} of the 5 digits" in few_wheels
 
 
 @pytest.mark.parametrize("history", [False, True])

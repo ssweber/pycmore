@@ -1619,6 +1619,53 @@ def test_the_wheels_in_settings_decide_the_size_as_digits_do() -> None:
         add({"wheels": 7})
 
 
+FORMAT = {name: {"data_type": NumberFormat[name]} for name in ("UNSIGNED", "OCTAL", "HEX", "BCD")}
+
+
+@pytest.mark.parametrize(
+    ("kind", "digits", "settings", "most", "top"),
+    [
+        (T.UNSIGNED_INT_16, 4, {}, 5, "9999"),
+        (T.UNSIGNED_INT_16, None, {"wheels": 4}, 5, "9999"),
+        (T.UNSIGNED_INT_16, 3, FORMAT["UNSIGNED"], 5, "999"),
+        (T.UNSIGNED_INT_16, 3, FORMAT["OCTAL"], 6, "777 in octal"),
+        (T.UNSIGNED_INT_16, 3, FORMAT["HEX"], 4, "FFF in hexadecimal"),
+        (T.BCD_INT_16, 3, {}, 4, "999"),
+        (T.BCD_INT_16, 3, FORMAT["BCD"], 4, "999"),
+        (T.UNSIGNED_INT_16, 5, {}, None, ""),
+        (T.UNSIGNED_INT_16, None, {}, None, ""),
+        (T.UNSIGNED_INT_16, 6, FORMAT["OCTAL"], None, ""),
+        (T.UNSIGNED_INT_16, 4, FORMAT["HEX"], None, ""),
+        (T.BCD_INT_16, 4, {}, None, ""),
+    ],
+)
+def test_fewer_wheels_than_the_tag_has_digits_is_a_warning(
+    kind: T, digits: int | None, settings: dict[str, Any], most: int | None, top: str
+) -> None:
+    def build(digits: int | None, settings: dict[str, Any]) -> Callable[[], None]:
+        def fill() -> None:
+            with panel(PANEL_7IN, tags=[Tag("Batch", kind)]), screen(1, "Main"):
+                thumbwheel("Batch", tag="Batch", digits=digits, settings=settings)
+
+        return fill
+
+    errors, found = report(build(digits, settings))
+    assert errors == ()
+    if most is None:
+        assert found == ()
+        return
+    (said,) = found
+    assert f"shows {digits or settings['wheels']} of the {most} digits that Batch can have." in said
+    assert f"Above {top}, the operator sees" in said and said.endswith(f"above {top}.")
+    # What the warning asks for is possible, and ends the warning.
+    if digits is None:
+        assert f'Pass "wheels": {most} in settings, or' in said
+        assert report(build(None, settings | {"wheels": most})) == ((), ())
+    else:
+        assert f"Pass digits={most}, or" in said
+        assert report(build(most, settings)) == ((), ())
+
+
 def test_the_preview_says_that_the_tag_decides_the_number_of_wheels() -> None:
     note = "For BCD_int_16, C-more shows 4."
     obj = built(lambda: thumbwheel("S", tag="S"))

@@ -7,8 +7,9 @@ objects and at the edge. The other sizes for 4 inch are parts of that grid:
 - 60, 94, 128 and 196 pixels of height are a third, a half, two thirds and all of it.
 - 110, 149, 228 and 464 pixels of width are a quarter, a third, a half and all of it.
 
-The function of each type has its two sizes in `adds`. This module has what several modules use. `TOUCH`,
-`SMALL_FONTS` and the sizes of the title bar were chosen on a computer. Nobody has tried them on a panel.
+The function of each type has its two sizes in `adds`. This module has what several modules use. On a
+CM5-T4W, one person could press buttons of 44 to 60 pixels reliably, and could read a title, a button text,
+a label and a number in `SMALL_FONTS`. That person has good eyesight.
 """
 
 from __future__ import annotations

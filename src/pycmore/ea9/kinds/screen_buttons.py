@@ -195,8 +195,8 @@ class ScreenSelector(StyledObject):
     The button of the screen that is shown has the look of `on`. The other buttons have the look of
     `off`, with the font and the alignment of `on`. `content` is the text of the one button that a
     `"popup"` list shows. In a `"static"` list, only its `back_color` and its `back_effect` have an
-    effect. C-more shows them behind the buttons. `write_ea9` also accepts its `back_blink`, but nobody
-    has seen on a panel whether that area then blinks.
+    effect. C-more shows them behind the buttons. With `back_blink`, that area
+    blinks in C-more's simulator. The buttons do not.
 
     C-more reads `button_columns` for a `"row"`, `button_rows` for a `"column"`, and both for a
     `"grid"`. It uses 5 for one that is None. It leaves out the screens that have no button.
@@ -341,8 +341,7 @@ class ScreenSelector(StyledObject):
             return dict.fromkeys(
                 (*paths, *pages), "object_type is 'popup', and it is only for a 'static' list."
             )
-        # C-more shows the back color and its effect behind the buttons. Nobody has seen on a panel
-        # whether back_blink makes that area blink.
+        # C-more shows the back color, its effect and its blinking behind the buttons.
         texts = ("text", "text_color", "font", "alignment", "text_blink")
         found = dict.fromkeys(
             (*(f"content.{name}" for name in texts), "popup_style"),
