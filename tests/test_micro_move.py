@@ -144,8 +144,8 @@ def test_the_tags_of_the_fixture_keep_their_addresses() -> None:
 
 
 # EA1-PGM 4.51 leaves out these values when it saves an object that has them.
-SOLID, MIDDLE = FillEffect.SOLID, Alignment.MIDDLE
-ON = {"text_color": 0, "back_color": 32, "back_effect": SOLID, "alignment": MIDDLE}
+SOLID, CENTER = FillEffect.SOLID, Alignment.CENTER
+ON = {"text_color": 0, "back_color": 32, "back_effect": SOLID, "alignment": CENTER}
 OFF = ON | {"back_color": 12}
 
 

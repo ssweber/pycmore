@@ -16,7 +16,6 @@ from pycmore.ea9._micro import overlaps
 from pycmore.ea9._object import COMPARE, Visibility
 from pycmore.ea9._schema import Condition
 from pycmore.ea9.build import (
-    ButtonAction,
     alarm_list,
     box,
     button,
@@ -304,8 +303,8 @@ def test_an_object_without_a_condition_always_lies_above() -> None:
 def test_a_lamp_above_a_button_has_a_warning_unless_the_button_is_hidden() -> None:
     def fill() -> None:
         lamp("Fault", tag="Fault", visible="Fault")
-        button("Mode", tag="Manual", action=ButtonAction.TOGGLE, visible="Manual")
-        button("Start", tag="Run", action=ButtonAction.SET_ON)
+        button("Mode", tag="Manual", action="toggle", visible="Manual")
+        button("Start", tag="Run", action="set_on")
 
     errors, (warning,) = said(stacked(fill))
     assert errors == ()
@@ -314,7 +313,7 @@ def test_a_lamp_above_a_button_has_a_warning_unless_the_button_is_hidden() -> No
 
     def pair() -> None:
         lamp("Fault", tag="Fault", visible="Fault")
-        button("Start", tag="Run", action=ButtonAction.SET_ON, visible=when("Fault", "==", 0))
+        button("Start", tag="Run", action="set_on", visible=when("Fault", "==", 0))
 
     assert said(stacked(pair)) == ((), ())
 
@@ -337,7 +336,7 @@ def test_a_lamp_above_a_slider_or_an_alarm_list_has_a_warning(lower: Callable[[]
 def test_a_control_does_not_cover_a_button_with_its_label() -> None:
     def fill() -> None:
         switch("Mode", tag="Manual", visible="Manual")
-        button("Start", tag="Run", action=ButtonAction.SET_ON)
+        button("Start", tag="Run", action="set_on")
 
     errors, (warning,) = said(stacked(fill))
     assert errors == ()
@@ -346,8 +345,8 @@ def test_a_control_does_not_cover_a_button_with_its_label() -> None:
     )
 
     def buttons() -> None:
-        button("Stop", tag="Run", role="stop", action=ButtonAction.SET_OFF, visible="Run")
-        button("Start", tag="Run", action=ButtonAction.SET_ON)
+        button("Stop", tag="Run", role="stop", action="set_off", visible="Run")
+        button("Start", tag="Run", action="set_on")
 
     assert said(stacked(buttons)) == ((), ())
 

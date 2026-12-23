@@ -51,8 +51,12 @@ picture, needs a `Ref` and a table of numbers in `Maps`. If a setting depends on
 on the type of a tag, set it in `fitted`.
 
 `TagRef.needed` says when an object needs the tag: always, never, or while an option is on. The type
-needs no other check for that. A choice from a list of C-more has the rule `choice` with an enum, and
-a time has the rule `Seconds`.
+needs no other check for that. A time has the rule `Seconds`.
+
+A choice from a list of C-more has the rule `choice` with an enum. A caller writes the name of a member in
+small letters, and the rule accepts it, so the function needs no code for it. If an argument sets such a
+field, give it a `Literal` with the words, such as `ActionName`. Read a value of `settings=` with
+`Call.setting`, which returns the member. A message names a member with `shown`, or by its word in quotes.
 
 `write_micro` refuses the type until `TYPES` in `pycmore.ea9._micro` has a row for it. The docstring of
 that module says when a row is not enough.

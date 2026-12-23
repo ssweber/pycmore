@@ -124,11 +124,11 @@ class Notification:
 
 FOCUS_NEEDS_STYLE_2 = (
     "C-more has an object focus only for an entry with the style for an external input device, such "
-    "as a bar code reader. Set object_style to ObjectStyle.STYLE_2, or leave focus out. With "
-    "STYLE_2, a press opens no keypad."
+    "as a bar code reader. Set object_style to 'style_2', or leave focus out. With 'style_2', a "
+    "press opens no keypad."
 )
 """Why the settings of `Focus` have no effect on an entry with a keypad."""
-NO_KEYPAD = "object_style is STYLE_2, and a press then opens no keypad. Leave it out."
+NO_KEYPAD = "object_style is 'style_2', and a press then opens no keypad. Leave it out."
 """Why `keypad` has no effect on an entry for an input device."""
 
 _HANDSHAKE = TagTypes(
@@ -502,8 +502,8 @@ class NumericEntry(_Number):
 
     `write_ea9` also refuses these, because they have no effect:
 
-    - a `focus` without `ObjectStyle.STYLE_2` as `object_style`
-    - a `keypad` other than the default or 11404 with `ObjectStyle.STYLE_2`
+    - a `focus` without `"style_2"` as `object_style`
+    - a `keypad` other than the default or 11404 with the `object_style` `"style_2"`
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (

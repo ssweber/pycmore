@@ -324,7 +324,7 @@ def test_extra_can_choose_the_data_type(tmp_path: Path) -> None:
         ),
         (
             NumericEntry("X", RECT, tag="W", object_style=ObjectStyle.STYLE_2),
-            "it can be only ObjectStyle.STYLE_1.",
+            "it can be only 'style_1'.",
         ),
         (
             PushButton("X", RECT, tag="BIT", extra=(Property(0x141C, True),)),
@@ -383,16 +383,16 @@ def test_extra_can_choose_the_data_type(tmp_path: Path) -> None:
         (Rectangle("X", RECT, angle=180), "angle is 180. A Rectangle does not have this setting"),
         (
             Circle("X", RECT, line_style=LineStyle.DOT),
-            "In C-more Micro, it can be only LineStyle.SOLID.",
+            "In C-more Micro, it can be only 'solid'.",
         ),
         (
             NumericEntry("X", RECT, tag="W", label=Label(back_effect=16)),
-            "label.back_effect is FillEffect.HORIZONTAL_1. A NumericEntry does not have this setting",
+            "label.back_effect is 'horizontal_1'. A NumericEntry does not have this setting",
         ),
         (
             StaticText("X", RECT, content=Caption(back_effect=112)),
-            "content.back_effect is FillEffect.MIXED_1. In C-more Micro, it can be only one of "
-            "FillEffect: SOLID, HORIZONTAL_1, ",
+            "content.back_effect is 'mixed_1'. In C-more Micro, it can be only one of "
+            "'solid', 'horizontal_1', ",
         ),
         (Circle("X", RECT, tag="BIT"), "tag is 'BIT'. A Circle does not have this setting"),
         (Line("X", RECT, on_color=3), "on_color is 3. A Line does not have this setting"),

@@ -539,7 +539,7 @@ def add_text(
     content: Lines,
     box: Box,
     color: int,
-    alignment: int = Alignment.MIDDLE,
+    alignment: int = Alignment.CENTER,
     flaw: str | None = None,
     *,
     checked: bool = False,
@@ -625,7 +625,7 @@ class ShownPicture:
     picture: Picture
     stretch: bool = False
     keep_ratio: bool = False
-    alignment: Alignment = Alignment.MIDDLE
+    alignment: Alignment = Alignment.CENTER
     angle: int = 0
 
 
@@ -949,11 +949,11 @@ def draw_control(
         out.append(rect_element(Box(box.x, box.bottom - 1, box.width, 1), shade(edge, -1 / 3)))
 
     color = _TEXT if face.style.text_color is None else face.style.text_color
-    alignment = Alignment.MIDDLE if face.alignment is None else face.alignment
+    alignment = Alignment.CENTER if face.alignment is None else face.alignment
     add_text(canvas, lines, inside, color, alignment, flaw, checked=True)
     if label is not None and label_box is not None:
         color = _TEXT if label.text_color is None else label.text_color
-        side = LabelAlignment.MIDDLE if label.alignment is None else label.alignment
+        side = LabelAlignment.CENTER if label.alignment is None else label.alignment
         caption = text_lines(label.text, label.font)
         # C-more does not break a line of a label. It leaves out the words that do not fit.
         flaw = fit_text(canvas, caption, label_room, size, breaks=False, label=True)[1]

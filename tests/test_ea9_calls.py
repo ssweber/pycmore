@@ -265,9 +265,10 @@ def test_a_dataclass_cannot_compare_a_bit_with_another_comparison_than_equal(
     assert len(found) == 2
     for name, problem in zip(("visibility", "focus"), sorted(found, reverse=True), strict=True):
         assert (
-            f"{name}.condition is {condition.name}. The tag 'B' is of the type Discrete" in problem
+            f"{name}.condition is {condition.name.lower()!r}. The tag 'B' is of the type Discrete"
+            in problem
         )
-        assert f"Set {name}.condition to Condition.EQUAL and {name}.value to {bit}." in problem
+        assert f"Set {name}.condition to 'equal' and {name}.value to {bit}." in problem
 
 
 @pytest.mark.parametrize(
@@ -500,7 +501,7 @@ def test_an_entry_with_a_keypad_has_no_focus(add: Any) -> None:
     found = problems(lambda: add("N", tag="T", settings=settings))
 
     assert len(found) == 2
-    assert all("Set object_style to ObjectStyle.STYLE_2" in problem for problem in found)
+    assert all("Set object_style to 'style_2'" in problem for problem in found)
     assert added(lambda: add("N", tag="T", settings={"focus.enabled": False}))
     (obj,) = added(lambda: add("N", tag="T", settings=settings | {"object_style": 1}))
     assert not list(obj.ignored_problems())
@@ -515,7 +516,7 @@ def test_an_entry_for_an_input_device_has_no_keypad(add: Any) -> None:
     assert not list(obj.ignored_problems())
     settings = {"object_style": 1, "keypad": keypad}
     (problem,) = problems(lambda: add("N", tag="T", settings=settings))
-    assert "settings['keypad'] has no effect, because object_style is STYLE_2" in problem
+    assert "settings['keypad'] has no effect, because object_style is 'style_2'" in problem
     assert list(replace(obj, keypad=keypad).ignored_problems())
 
 

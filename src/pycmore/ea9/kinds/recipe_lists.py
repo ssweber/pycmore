@@ -80,7 +80,7 @@ _MARKS: dict[str, str] = {
 
 
 class RecipeAccess(IntEnum):
-    """What an operator can do with the table of a `recipe_list`."""
+    """See the recipes (`"look"`), also write one to its tags (`"load"`), or also edit them."""
 
     EDIT = 0
     LOOK = 1

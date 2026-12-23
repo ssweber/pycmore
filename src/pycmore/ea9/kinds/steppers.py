@@ -88,7 +88,7 @@ __all__ = [
 
 
 class StepperStyle(IntEnum):
-    """The buttons of a stepper."""
+    """One button with the text of `content`, or two buttons with triangles and no text."""
 
     ONE_BUTTON = 0
     UP_DOWN = 1
@@ -113,11 +113,15 @@ class NumberFormat(IntEnum):
 
 
 class ThumbwheelStyle(IntEnum):
-    """How an operator uses a thumbwheel."""
+    """How an operator uses a thumbwheel.
 
-    POPUP = 0  # A press opens a larger one with Enter and Cancel.
-    ENTER = 1  # The wheels turn in place, with Enter and Cancel.
-    DIRECT = 2  # Each press on a wheel writes the number.
+    With `"popup"`, a press opens a larger one with Enter and Cancel. With the others, the wheels turn
+    in place. The operator presses Enter to write with `"enter"`. With `"direct"`, each press writes.
+    """
+
+    POPUP = 0
+    ENTER = 1
+    DIRECT = 2
 
 
 class WheelMark(IntEnum):
@@ -128,7 +132,7 @@ class WheelMark(IntEnum):
 
 
 class WheelFrame(IntEnum):
-    """The frame of a part of a thumbwheel."""
+    """The frame of a part of a thumbwheel. `"line"` is a line in the color `frame_color`."""
 
     FRAME = 0
     LINE = 1
@@ -179,8 +183,8 @@ def _format_problem(data_type: NumberFormat | None, tag: Tag | None) -> str | No
     if fitting == NumberFormat.UNSIGNED and data_type in (NumberFormat.OCTAL, NumberFormat.HEX):
         return None
     return (
-        f"data_type is {data_type.name}. The tag {tag.tag_name!r} is of the type {tag.data_type}. "
-        f"Leave out data_type, or pass NumberFormat.{fitting.name}."
+        f"data_type is {shown(data_type)}. The tag {tag.tag_name!r} is of the type {tag.data_type}. "
+        f"Leave out data_type, or pass {shown(fitting)}."
     )
 
 
@@ -366,7 +370,7 @@ def _wheel_area(
 class Thumbwheel(StyledObject):
     """A number with a button above and below each digit.
 
-    An `object_style` of None is `ThumbwheelStyle.DIRECT` in C-more. If `data_type` is None,
+    An `object_style` of None is `"direct"` in C-more. If `data_type` is None,
     `write_ea9` writes the one that fits the tag.
 
     `write_ea9` refuses a `data_type` that does not fit the tag. It also refuses more `wheels` than
@@ -597,7 +601,7 @@ class Thumbwheel(StyledObject):
                 button = Box(x, top, BUTTON[0], height)
                 canvas.out.append(rect_element(button, hex_color(LIGHT_GRAY)))
                 canvas.out.append(stroke_element(button, "#808080"))
-                other = "set object_style to POPUP, which has no Enter and Cancel here"
+                other = "set object_style to 'popup', which has no Enter and Cancel here"
                 add_text(canvas, Lines((text,), Font("Arial", 8)), button, 0, other=other)
             box = self._wheels_box(box)
         # The preview does not know the data type of the tag, so it shows the most wheels.
@@ -696,9 +700,9 @@ def thumbwheel(
     No one has tested it.
 
     A press opens a larger thumbwheel with Enter and Cancel. For wheels that turn in place, pass
-    ``settings={"object_style": ThumbwheelStyle.DIRECT}``. Each press then writes the number at
+    ``settings={"object_style": "direct"}``. Each press then writes the number at
     once. The buttons above and below each digit must be large enough for a finger, so the
-    thumbwheel is then larger. With `ThumbwheelStyle.ENTER`, the operator presses Enter to write.
+    thumbwheel is then larger. With ``"enter"``, the operator presses Enter to write.
     C-more draws the buttons Enter and Cancel at most 60 x 30 pixels. That is too small for a gloved
     finger.
     """

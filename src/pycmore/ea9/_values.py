@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from enum import Enum
+from enum import Enum, IntEnum
 
 from .. import _common
 from ..tags import Tag
@@ -13,12 +13,14 @@ __all__ = ["character_problem", "shown"]
 
 
 def shown(value: object) -> str:
-    """Return *value* as a caller writes it, such as `ButtonAction.TOGGLE` for a member of an enum.
+    """Return *value* as a caller writes it, such as `'toggle'` for `ButtonAction.TOGGLE`.
 
     A `Tag` is shown by its name, and a frame by the name of `FrameName`.
     """
+    if isinstance(value, IntEnum):
+        return getattr(value, "written", repr(value.name.lower()))
     if isinstance(value, Enum):
-        return getattr(value, "written", f"{type(value).__name__}.{value.name}")
+        return f"{type(value).__name__}.{value.name}"
     if isinstance(value, tuple) and any(isinstance(item, Enum | Tag) for item in value):
         return f"({', '.join(map(shown, value))}{',' if len(value) == 1 else ''})"
     if isinstance(value, Mapping) and any(isinstance(key, Enum | Tag) for key in value):

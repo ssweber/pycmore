@@ -265,6 +265,7 @@ NAMES_OF_LABELS = {
     "<=": "LESS_OR_EQUAL",
     ">=": "GREATER_OR_EQUAL",
     "Sound(Sound Library)": "SOUND_LIBRARY",
+    "Middle": "CENTER",  # The editor calls the other two in its column Top Center and Bottom Center.
 }
 
 

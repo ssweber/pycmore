@@ -194,12 +194,12 @@ def test_an_object_reads_back_as_it_was_written(cls: Any) -> None:
             SortItem,
             "Sort Option/Default Sort Item",
             {
-                SortItem.ACTIVATED_DATE_TIME: "Activated Date/Time",
-                SortItem.ALARM_NO: "Alarm No",
+                SortItem.ACTIVATED: "Activated Date/Time",
+                SortItem.ALARM_NUMBER: "Alarm No",
                 SortItem.MESSAGE: "Message",
-                SortItem.CONFIRM_STATUS_TEXT: "Confirm Status Text",
-                SortItem.CONFIRMED_DATE_TIME: "Confirmed Date/Time",
-                SortItem.DEACTIVATED_DATE_TIME: "Deactivated Date/Time",
+                SortItem.CONFIRM_TEXT: "Confirm Status Text",
+                SortItem.CONFIRMED: "Confirmed Date/Time",
+                SortItem.DEACTIVATED: "Deactivated Date/Time",
             },
         ),
         (
@@ -217,16 +217,16 @@ def test_an_object_reads_back_as_it_was_written(cls: Any) -> None:
             "Date & Time Option/Activated/Use Date/Date",
             {
                 YearDate.DD_MMM_YY: "dd-mmm-yy",
-                YearDate.YYYY_MM_DD: "yyyy-mm-dd",
-                YearDate.YY_MM_DD: "yy-mm-dd",
-                YearDate.MM_DD_YY: "mm-dd-yy",
-                YearDate.DD_MM_YY: "dd-mm-yy",
-                YearDate.MM_DD: "mm-dd",
-                YearDate.YYYY_MM_DD_SLASHES: "yyyy/mm/dd",
-                YearDate.YY_MM_DD_SLASHES: "yy/mm/dd",
-                YearDate.MM_DD_YY_SLASHES: "mm/dd/yy",
-                YearDate.DD_MM_YY_SLASHES: "dd/mm/yy",
-                YearDate.MM_DD_SLASHES: "mm/dd",
+                YearDate.YYYY_MM_DD_DASHES: "yyyy-mm-dd",
+                YearDate.YY_MM_DD_DASHES: "yy-mm-dd",
+                YearDate.MM_DD_YY_DASHES: "mm-dd-yy",
+                YearDate.DD_MM_YY_DASHES: "dd-mm-yy",
+                YearDate.MM_DD_DASHES: "mm-dd",
+                YearDate.YYYY_MM_DD: "yyyy/mm/dd",
+                YearDate.YY_MM_DD: "yy/mm/dd",
+                YearDate.MM_DD_YY: "mm/dd/yy",
+                YearDate.DD_MM_YY: "dd/mm/yy",
+                YearDate.MM_DD: "mm/dd",
             },
         ),
     ],
@@ -449,7 +449,11 @@ DRAWN = {
     **{f"{state}.{color}": 5 for state in _STATES for color in ("text_color", "back_color")},
     **{f"columns.{name}": False for name in ("cursor_icon", "status_icon", "activated")},
     **{f"columns.{name}": True for name in ("row_number", "alarm_number", "confirm_text")},
-    **{"date_format": YearDate.MM_DD, "time_format": ClockTime.HOURS_12, "rows.grid_color": 5},
+    **{
+        "date_format": YearDate.MM_DD_DASHES,
+        "time_format": ClockTime.HOURS_12,
+        "rows.grid_color": 5,
+    },
     **{"header.title": False, "header.text_color": 5, "header.back_color": 5},
     **{"buttons.each": SEVEN, "sort.order": SortOrder.ASCENDING},
 }
@@ -698,7 +702,9 @@ def test_a_list_that_other_objects_leave_no_room_for_is_a_warning() -> None:
 @pytest.mark.parametrize("order", [(5,), (0, 1, 2, 3, 4, 5, 6, 7, 7)])
 def test_an_order_without_each_column_is_refused(order: Any, tmp_path: Path) -> None:
     obj = AlarmMessage2("AL", RECT, column_order=order)
-    with pytest.raises(ValueError, match="column_order is .* Pass each member of AlarmColumn: "):
+    with pytest.raises(
+        ValueError, match="column_order is .* Pass each of these once: 'row_number', "
+    ):
         write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
 
 
@@ -747,7 +753,7 @@ def test_the_preview_follows_the_settings() -> None:
             header=AlarmHeader(True, False),
             columns=replace(_ACTIVE, alarm_number=True),
             column_order=(0, 1, 2, 5, 4, 3, 6, 7, 8),
-            date_format=YearDate.MM_DD,
+            date_format=YearDate.MM_DD_DASHES,
             time_format=ClockTime.HOURS_12,
             sort=AlarmSort(order=SortOrder.ASCENDING),
             summary=AlarmFilter.SHOW_ACTIVE_ALARMS_ONLY,

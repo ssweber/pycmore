@@ -40,7 +40,7 @@ _DEFAULTS: Mapping[str, Any] = {
     "on_color": 16,
     "back_effect": FillEffect.SOLID,
     "font": Font(FontName.ARIAL, 9),
-    "alignment": Alignment.MIDDLE,
+    "alignment": Alignment.CENTER,
     "justify": Justify.LEADING_SPACES,
     "visibility.value": 1.0,
     "line_width": 1,

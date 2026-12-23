@@ -45,7 +45,7 @@ from .._schema import (
     TagTypes,
     choice,
     group,
-    members,
+    listed,
     rows,
     tag_row,
 )
@@ -150,12 +150,12 @@ class AlarmFilter(IntEnum):
     """Which alarms the Alarm Summary shows.
 
     What each filter shows is taken from the names of the choices in the editor. By these names, an
-    alarm that ended before anybody confirmed it is not active. SHOW_ALL_ALARMS is the only filter
+    alarm that ended before anybody confirmed it is not active. `"show_all_alarms"` is the only filter
     that has both such alarms and the active ones. It also has the alarms that ended and are
     confirmed. An unconfirmed alarm is one that needs a confirmation and has none. Nobody has checked
     in C-more what the filters do with an alarm that ended unconfirmed.
 
-    With SHOW_CONFIRMED_ALARMS_ONLY, the editor of C-more 9.03 shows none of its example alarms,
+    With `"show_confirmed_alarms_only"`, the editor of C-more 9.03 shows none of its example alarms,
     although two of them are confirmed. The preview shows two. Nobody has checked what a panel shows.
     """
 
@@ -167,7 +167,7 @@ class AlarmFilter(IntEnum):
 
 
 class SelectedRow(IntEnum):
-    """How an alarm list marks the selected row."""
+    """The mark of the selected row. Only `"fill"` uses the setting `selected_text_color`."""
 
     RECTANGLE = 0
     UNDERLINE = 1
@@ -176,23 +176,23 @@ class SelectedRow(IntEnum):
 
 
 class YearDate(IntEnum):
-    """How an alarm list writes a date."""
+    """How an alarm list writes a date, as 22-Dec-26, 22/12/26, or 22-12-26 with `_dashes`."""
 
     DD_MMM_YY = 0
-    YYYY_MM_DD = 1
-    YY_MM_DD = 2
-    MM_DD_YY = 3
-    DD_MM_YY = 4
-    MM_DD = 5
-    YYYY_MM_DD_SLASHES = 6
-    YY_MM_DD_SLASHES = 7
-    MM_DD_YY_SLASHES = 8
-    DD_MM_YY_SLASHES = 9
-    MM_DD_SLASHES = 10
+    YYYY_MM_DD_DASHES = 1
+    YY_MM_DD_DASHES = 2
+    MM_DD_YY_DASHES = 3
+    DD_MM_YY_DASHES = 4
+    MM_DD_DASHES = 5
+    YYYY_MM_DD = 6
+    YY_MM_DD = 7
+    MM_DD_YY = 8
+    DD_MM_YY = 9
+    MM_DD = 10
 
 
 class ClockTime(IntEnum):
-    """How an alarm list writes a time."""
+    """How an alarm list writes a time: 14:05:36, 14:05, 02:05:36 PM or 02:05 PM, in this order."""
 
     HOURS_24_SECONDS = 0
     HOURS_24 = 1
@@ -203,12 +203,12 @@ class ClockTime(IntEnum):
 class SortItem(IntEnum):
     """The column that an Alarm Summary is sorted by."""
 
-    ACTIVATED_DATE_TIME = 0
-    ALARM_NO = 1
+    ACTIVATED = 0
+    ALARM_NUMBER = 1
     MESSAGE = 2
-    CONFIRM_STATUS_TEXT = 3
-    CONFIRMED_DATE_TIME = 5
-    DEACTIVATED_DATE_TIME = 6
+    CONFIRM_TEXT = 3
+    CONFIRMED = 5
+    DEACTIVATED = 6
 
 
 class SortOrder(IntEnum):
@@ -219,7 +219,10 @@ class SortOrder(IntEnum):
 
 
 class AlarmColumn(IntEnum):
-    """A column of an alarm list, for its setting `column_order`."""
+    """The columns of an alarm list, from left to right. Name each one once.
+
+    `"cursor_icon"` marks the selected row, and `"status_icon"` says whether an alarm is confirmed.
+    """
 
     ROW_NUMBER = 0
     CURSOR_ICON = 1
@@ -248,8 +251,8 @@ class AlarmRows:
     """The rows of the list.
 
     `characters` is the width of the column with the messages. With `auto_expand`, a message with
-    more characters covers the columns next to it. `selected_text_color` is only for
-    `SelectedRow.FILL`.
+    more characters covers the columns next to it. `selected_text_color` has an
+    effect only if `selected` is `"fill"`.
     """
 
     back_color: int | None = None
@@ -297,7 +300,7 @@ class AlarmButtons:
 
     `each` has True or False for each of the ten `ALARM_BUTTONS`. C-more shows a button that has no
     value, so `write_ea9` refuses fewer values. The first three must be False, because the editor
-    does not offer these buttons. Reset Count is only for `AlarmView.ALARM_COUNT`. Clear All is off
+    does not offer these buttons. Reset Count is only for `"alarm_count"`. Clear All is off
     by default, because it clears every alarm of the panel, also those that the list does not show.
     """
 
@@ -389,7 +392,7 @@ _FILTERS: dict[AlarmFilter | None, tuple[str, ...]] = {
 }
 # The columns that the editor offers for the view ALARM_COUNT, and those that sort it.
 _COUNT_COLUMNS = ("cursor_icon", "alarm_number", "message")
-_COUNT_SORT = (None, SortItem.ACTIVATED_DATE_TIME, SortItem.ALARM_NO, SortItem.MESSAGE)
+_COUNT_SORT = (None, SortItem.ACTIVATED, SortItem.ALARM_NUMBER, SortItem.MESSAGE)
 _TIMED = ("activated", "confirmed", "deactivated")
 _HIDDEN = 16  # The width of the mark for columns that are out of view.
 # The icon of each button, as lines around its middle.
@@ -548,8 +551,7 @@ class AlarmMessage2(StyledObject):
         order = self.column_order
         if order is not None and sorted(order) != list(range(len(_COLUMNS))):
             yield (
-                f"column_order is {shown(order)}. Pass each member of {members(AlarmColumn)}. "
-                "Pass each one once."
+                f"column_order is {shown(order)}. Pass each of these once: {listed(AlarmColumn)}."
             )
         each = self.buttons.each
         if self.buttons.shown is not False and (problem := _button_problem(each, self._view())):
@@ -569,11 +571,13 @@ class AlarmMessage2(StyledObject):
             why = f"view is {shown(view)}."
         found |= {state: why for state in _STATES if state not in self._shown_states()}
         if not in_count:
-            found["count"] = "it is only for the view ALARM_COUNT. alarm_list() does not show that."
+            found["count"] = (
+                "it is only for the view 'alarm_count'. alarm_list() does not show that."
+            )
         # The columns that the view does not have, and the format of a time that no column shows.
         for name in _COLUMNS:
             if name != "message" and in_count and name not in _COUNT_COLUMNS:
-                found[f"columns.{name}"] = "the view ALARM_COUNT does not have this column."
+                found[f"columns.{name}"] = "the view 'alarm_count' does not have this column."
         if not set(_TIMED) & set(self._shown_columns()):
             why = "the list has no column with a time. Leave it out."
             found |= dict.fromkeys(("date_format", "time_format"), why)
@@ -594,14 +598,13 @@ class AlarmMessage2(StyledObject):
         if view == AlarmView.HISTORICAL_ALARM_VIEW:
             found["sort.item"] = "C-more always sorts past alarms by time. Leave it out."
         elif in_count and self.sort.item not in _COUNT_SORT:
-            found["sort.item"] = "the view ALARM_COUNT does not have this column."
+            found["sort.item"] = "the view 'alarm_count' does not have this column."
         if self.rows.selected != SelectedRow.FILL:
             found["rows.selected_text_color"] = (
-                "it is only for a selected row that is filled. Set rows.selected to "
-                "SelectedRow.FILL."
+                "it is only for a selected row that is filled. Set rows.selected to 'fill'."
             )
         if self.rows.selected == SelectedRow.NONE:
-            found["rows.selected_back_color"] = "rows.selected is NONE. Leave one of them out."
+            found["rows.selected_back_color"] = "rows.selected is 'none'. Leave one of them out."
         return found
 
     def _height_for(self, alarms: int) -> int:
@@ -863,7 +866,7 @@ class AlarmMessage2(StyledObject):
             text = texts.get(name)
             if text and (cell.width == wide or Lines((text,), font).width(text)[0] < cell.width):
                 left = name == "message" and colors is not self.header
-                side = Alignment.LEFT if left else Alignment.MIDDLE
+                side = Alignment.LEFT if left else Alignment.CENTER
                 add_text(canvas, Lines((text,), font), cell, colors.text_color or 0, side)
             x += wide
         return height
@@ -886,8 +889,8 @@ def _button_problem(each: tuple[bool | None, ...] | None, view: AlarmView) -> st
         return "The first three must be False, because the editor does not offer these buttons."
     if each[_RESET_COUNT] and view != AlarmView.ALARM_COUNT:
         return (
-            f"[{_RESET_COUNT}] is the button Reset Count. It is only for the view ALARM_COUNT, which "
-            "alarm_list() does not show. Pass False for it."
+            f"[{_RESET_COUNT}] is the button Reset Count. It is only for the view 'alarm_count', "
+            "which alarm_list() does not show. Pass False for it."
         )
     return None
 
@@ -903,7 +906,7 @@ def alarm_list(*, history: bool = False, **common: Unpack[Common]) -> None:
     An alarm that ends leaves the list of active alarms, also if nobody has confirmed it. No filter
     of C-more shows the active alarms together with those that ended unconfirmed, and nothing else.
     If the operator must not miss such an alarm, add a list with ``history=True``, or show every
-    alarm with ``settings={"summary": AlarmFilter.SHOW_ALL_ALARMS}``.
+    alarm with ``settings={"summary": "show_all_alarms"}``.
 
     The newest alarm is at the top. The operator can scroll, read the details of an alarm and
     confirm it. The button Clear All is off, because it clears every alarm of the panel.

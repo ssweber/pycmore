@@ -22,7 +22,6 @@ from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
     Alignment,
-    ButtonAction,
     Condition,
     Frame,
     FrameName,
@@ -377,7 +376,7 @@ def test_too_wide_label_is_marked():
     assert marks(draw(lamp(label=Label(shown=True, text="W" * 40))))
 
 
-@pytest.mark.parametrize("alignment", [Alignment.MIDDLE, Alignment.LEFT])
+@pytest.mark.parametrize("alignment", [Alignment.CENTER, Alignment.LEFT])
 def test_text_that_is_wider_than_its_space_is_marked(alignment: Alignment):
     # "WWWW" in Arial 12 is 4 * 944 * 15 / 1000 = 56.64 pixels wide. The estimate can be 3 too large.
     narrowest = 54
@@ -796,7 +795,7 @@ def _built(theme: themes.Theme, state: str) -> list[str]:
             with build.grid(3, rows=4):
                 for role in StaticText.ROLES:
                     build.text(f"A {role}", role=role)
-                build.button("Go\nnow", tag="T", on="Going", action=ButtonAction.TOGGLE)
+                build.button("Go\nnow", tag="T", on="Going", action="toggle")
                 build.numeric_entry("Level", tag="T", digits=6, decimals=2)
     return [to_svg(screen, PANEL_7IN, state=state) for screen in hmi.screens]
 

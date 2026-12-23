@@ -107,9 +107,9 @@ def comparison_problems(
             and (bit := _bit_value(group)) is not None
         ):
             yield (
-                f"{said(f'{name}.condition')} is {Condition(group.condition).name}. The tag "
+                f"{said(f'{name}.condition')} is {shown(Condition(group.condition))}. The tag "
                 f"{group.tag!r} is of the type {tag.data_type}, and C-more compares such a tag only "
-                f"with ON or OFF. Set {said(f'{name}.condition')} to Condition.EQUAL and "
+                f"with ON or OFF. Set {said(f'{name}.condition')} to 'equal' and "
                 f"{said(f'{name}.value')} to {bit}."
             )
             continue

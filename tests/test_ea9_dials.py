@@ -988,7 +988,7 @@ def test_the_start_of_a_bipolar_bar_must_fit(
         ),
         (
             {"high": Band(True, source=BandSource.TAG)},
-            "high.source is BandSource.TAG, and high.tag is None. Pass",
+            "high.source is 'tag', and high.tag is None. Pass",
         ),
         (
             {"high": Band(True, source=BandSource.TAG, tag="F")},
@@ -1030,7 +1030,7 @@ def test_a_stepper_gets_the_format_of_its_tag_and_reads_the_same_tag(data_type: 
     assert [*obj.problems(project)] == []
     other = NumberFormat.SIGNED if obj.data_type else NumberFormat.BCD
     (problem,) = replace(obj, data_type=other).problems(project)
-    assert f"data_type is {other.name}." in problem
+    assert f"data_type is {other.name.lower()!r}." in problem
 
 
 def test_a_stepper_keeps_the_tag_that_it_reads() -> None:

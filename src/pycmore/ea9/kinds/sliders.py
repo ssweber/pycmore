@@ -66,10 +66,10 @@ class SliderStyle(IntEnum):
 
 
 class SliderInput(IntEnum):
-    """When a slider writes its number."""
+    """A slider writes when the operator presses Enter (`"on_demand"`) or releases the handle."""
 
-    ON_DEMAND = 0  # The operator presses Enter.
-    DIRECT = 1  # The operator releases the handle.
+    ON_DEMAND = 0
+    DIRECT = 1
 
 
 _HANDLE = (20, 26)  # The size of the handle along the track and across it.
@@ -81,7 +81,7 @@ class Slider(Scale):
     """A handle that an operator drags to change a number.
 
     C-more draws the handle 20 x 26 pixels and the track 20 pixels thick, at every size of the
-    slider. The buttons Enter and Cancel of `SliderInput.ON_DEMAND` are 60 x 30 pixels.
+    slider. The buttons Enter and Cancel of the `input_type` `"on_demand"` are 60 x 30 pixels.
 
     `write_ea9` refuses these, so that the slider shows the number of its tag:
 
@@ -197,7 +197,7 @@ def slider(
 
     *limits* is the number at each end, the lowest first. The operator drags the handle, and
     C-more writes the number when the operator releases it. The number goes up to the right. For an
-    upright slider, pass ``settings={"object_style": SliderStyle.UP}``.
+    upright slider, pass ``settings={"object_style": "up"}``.
 
     `numeric_display` explains *digits* and *decimals*. They count for the scale too. For a tag that
     holds whole numbers, *limits* are the numbers in the PLC, without a point. So a tag that counts
@@ -208,7 +208,7 @@ def slider(
     its track wider too. The preview draws the number over its division and marks the slider. An
     upright slider has room for long numbers.
 
-    The slider shows its number in digits. With ``settings={"input_type": SliderInput.ON_DEMAND}``,
+    The slider shows its number in digits. With ``settings={"input_type": "on_demand"}``,
     it writes when the operator presses its button Enter. That button and Cancel are 60 x 30 pixels.
 
     `write_ea9` refuses a slider that is too small for the longest number of its tag, such as

@@ -38,6 +38,7 @@ from .._schema import (
     PASSWORD,
     STYLE,
     VISIBILITY,
+    ActionName,
     Alignment,
     ButtonAction,
     LanguageText,
@@ -48,7 +49,7 @@ from .._schema import (
     TagRef,
     choice,
     group,
-    members,
+    listed,
     rows,
     tag_row,
 )
@@ -116,19 +117,18 @@ class _Button(StyledObject):
     def ignored(self) -> dict[str, str]:
         found = {}
         if self.action in _MOMENTARY:
-            state = "ON" if self.action == ButtonAction.MOMENTARY_ON else "OFF"
+            state = "on" if self.action == ButtonAction.MOMENTARY_ON else "off"
             found["password"] = (
-                f"action is MOMENTARY_{state}. C-more has no password for a momentary action, so "
+                f"action is 'momentary_{state}'. C-more has no password for a momentary action, so "
                 "anyone could press the button. Leave password out. For a password, pass "
-                f"ButtonAction.SET_{state} or TOGGLE, and set the password in C-more after the "
-                f"import. With these actions, the tag stays {state.lower()} after the operator lets "
-                "go."
+                f"'set_{state}' or 'toggle', and set the password in C-more after the import. With "
+                f"these actions, the tag stays {state} after the operator lets go."
             )
         else:
             if self.press_delay:
                 found["password"] = DELAYED_PASSWORD
             found["release_delay"] = found["release_delay_seconds"] = (
-                "only the actions MOMENTARY_ON and MOMENTARY_OFF have a release delay. Leave it "
+                "only the actions 'momentary_on' and 'momentary_off' have a release delay. Leave it "
                 "out, or pass one of these actions. With these, the tag changes back after the "
                 "operator lets go."
             )
@@ -136,9 +136,7 @@ class _Button(StyledObject):
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         if self.sound == SoundType.SOUND_LIBRARY:
-            yield (
-                f"sound is SOUND_LIBRARY. {LIBRARY_SOUND} Pass SoundType.BEEP, or leave sound out."
-            )
+            yield f"sound is 'sound_library'. {LIBRARY_SOUND} Pass 'beep', or leave sound out."
         ignored = self.ignored()
         for path in ("press_delay", "release_delay"):
             name = f"{path}_seconds"
@@ -154,7 +152,7 @@ class _Button(StyledObject):
 class PushButton(_Button):
     """A button that changes a discrete tag and shows it.
 
-    `write_ea9` refuses the sound `SoundType.SOUND_LIBRARY`, because pycmore cannot check its name.
+    `write_ea9` refuses the sound `"sound_library"`, because pycmore cannot check its name.
     It also refuses a button with no `tag`, every `password`, and these settings, because they have no
     effect:
 
@@ -209,10 +207,10 @@ def _set_texts(call: Call, text: object, on: object) -> None:
 
 
 def _set_action(call: Call, action: object) -> None:
-    if isinstance(action, ButtonAction):
+    if isinstance(action, str | ButtonAction):
         call.set("action", action, {"action": action})
     else:
-        call.wrong("action", action, f"Pass a member of {members(ButtonAction)}.")
+        call.wrong("action", action, f"Pass one of {listed(ButtonAction)}.")
 
 
 @adds(PushButton, size=BUTTON, small=SMALL_BUTTON, prefix="PB")
@@ -222,7 +220,7 @@ def button(
     tag: object,
     on: str | None = None,
     role: str = "neutral",
-    action: ButtonAction = ButtonAction.MOMENTARY_ON,
+    action: ActionName = "momentary_on",
     **common: Unpack[Common],
 ) -> None:
     """Add a push button that changes a discrete tag.
@@ -231,7 +229,7 @@ def button(
     shows *text* in both states.
 
     By default, the tag is on while the operator presses the button. The editor's own default
-    is Toggle. Pass ``action=ButtonAction.TOGGLE`` for it. *tag* is a `Tag` or the
+    is Toggle. Pass ``action="toggle"`` for it. `ActionName` has every action. *tag* is a `Tag` or the
     name of a tag. *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``.
     """
     call = Call("button", text, common)
@@ -246,7 +244,7 @@ class IndicatorButton(_Button):
     """A button that changes the discrete tag `tag`, and shows the discrete tag `feedback`.
 
     The button has the text and the colors of `on` while `feedback` is on. `write_ea9` refuses a
-    button that has only one of the two tags. It also refuses the sound `SoundType.SOUND_LIBRARY`,
+    button that has only one of the two tags. It also refuses the sound `"sound_library"`,
     because pycmore cannot check its name, and the settings that `PushButton` refuses.
     """
 
@@ -297,7 +295,7 @@ def lamp_button(
     feedback: object,
     on: str | None = None,
     role: str = "run",
-    action: ButtonAction = ButtonAction.MOMENTARY_ON,
+    action: ActionName = "momentary_on",
     **common: Unpack[Common],
 ) -> None:
     """Add a push button that changes the discrete tag *tag* and shows the discrete tag *feedback*.
@@ -310,9 +308,9 @@ def lamp_button(
     *text* in both states. *role* is ``run``, ``warning`` or ``fault``, as for `lamp`. It sets the
     color of the button while *feedback* is on.
 
-    By default, *tag* is on while the operator presses the button. Pass
-    ``action=ButtonAction.TOGGLE`` to change it with each press. C-more has no password for a
-    momentary action. For a password, pass ``ButtonAction.SET_ON`` or ``TOGGLE``, and set the password
+    By default, *tag* is on while the operator presses the button. Pass ``action="toggle"`` to
+    change it with each press. `ActionName` has every action. C-more has no password for a
+    momentary action. For a password, pass ``"set_on"`` or ``"toggle"``, and set the password
     in C-more after the import. With these actions, the tag stays on after the operator lets go.
     """
     call = Call("lamp_button", text, common)
@@ -325,7 +323,10 @@ def lamp_button(
 
 
 class SwitchStyle(IntEnum):
-    """The picture of a `switch`. C-more calls them Switch 1 to Switch 7."""
+    """The picture of a `switch`. C-more calls them Switch 1 to Switch 7.
+
+    With `across` in the word, the on position is at the right. With `up`, it is at the top.
+    """
 
     ROTARY = 0
     SLIDE_ACROSS = 1
@@ -373,11 +374,11 @@ def _text_places(box: Box, style: SwitchStyle) -> tuple[tuple[Box, Alignment], .
     if style in _SIDEWAYS:
         rest = box.width - int(box.width * 0.2)
         off, on = box.inset(0, 0, rest, 0), box.inset(rest, 0, 0, 0)
-        return (off, Alignment.MIDDLE), (on, Alignment.MIDDLE)
+        return (off, Alignment.CENTER), (on, Alignment.CENTER)
     if style in _UPRIGHT:
         rest = box.height - box.height // 4
         off, on = box.inset(0, rest, 0, 0), box.inset(0, 0, 0, rest)
-        return (off, Alignment.MIDDLE), (on, Alignment.MIDDLE)
+        return (off, Alignment.CENTER), (on, Alignment.CENTER)
     return ()
 
 
@@ -389,7 +390,7 @@ class Switch(_Button):
     shows no text, and the lamp in it is lit while the tag is on. A text has no back color, because
     `back_color` is behind the whole picture.
 
-    `write_ea9` refuses the sound `SoundType.SOUND_LIBRARY`, because pycmore cannot check its name.
+    `write_ea9` refuses the sound `"sound_library"`, because pycmore cannot check its name.
     It also refuses the settings that `PushButton` refuses, and any text of a rocker except "ON" and
     "OFF".
     """
@@ -530,10 +531,10 @@ def switch(
     Each press changes the tag to its other state. The switch points at *off* or at *on*, so the
     operator sees the state of the tag. Both texts are always visible.
 
-    Pass ``settings={"object_style": SwitchStyle.LEVER_UP}`` for another picture. `SwitchStyle`
-    has the pictures. `write_ea9` refuses *on* and *off* for a rocker, because it shows no text. In
-    ``SLIDE_ACROSS`` and ``LEVER_ACROSS``, C-more breaks a text that is longer than "OFF" into two
-    lines at the standard size.
+    Pass ``settings={"object_style": "lever_up"}`` for another picture. The others are ``rotary``,
+    ``slide_across``, ``slide_up``, ``lever_across``, ``rocker_across`` and ``rocker_up``. `write_ea9`
+    refuses *on* and *off* for a rocker, because it shows no text. In ``slide_across`` and
+    ``lever_across``, C-more breaks a text that is longer than "OFF" into two lines at the standard size.
 
     With the theme `CLASSIC`, a text of four letters such as "STOP" touches the knob of the standard
     picture. Use shorter texts there.
