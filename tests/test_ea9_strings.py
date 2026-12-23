@@ -203,7 +203,7 @@ def test_a_keypad_without_letters_is_refused(keypad: int | None, tmp_path: Any) 
 
 @pytest.mark.parametrize("cls", FIELDS)
 def test_an_object_without_a_tag_is_refused(cls: Any, tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="tag is None. Pass the name of a tag of the type Ascii"):
+    with pytest.raises(ValueError, match="tag is None. Pass a tag of the type Ascii"):
         write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (cls("Text", RECT),))], [])
 
 

@@ -28,7 +28,7 @@ from typing import Any
 from ..tags import Tag, TagDataType
 from ._object import StyledObject, get_field
 from ._records import ObjectRecord, Property
-from ._schema import EFFECTS, ObjectStyle
+from ._schema import Choice, FillEffect, ObjectStyle, members
 from ._values import shown
 
 MAX_TAG_NAME = 40
@@ -54,7 +54,7 @@ _FRAME = 0x21FB
 _FILL = 0x36BA
 # EA1-PGM draws the effects Mixed1 to Mixed5a as an empty box or as a solid color.
 _MIXED = {*range(112, 118), *range(128, 132)}
-_EFFECTS = {effect: effect for effect in sorted(EFFECTS - _MIXED)}
+_EFFECTS = {int(effect): int(effect) for effect in sorted(FillEffect) if effect not in _MIXED}
 _VALUES: Mapping[int, Mapping[int, int | None]] = {
     **dict.fromkeys((0x328D, 0x3292, 0x3297), _EFFECTS),
     # Print.ini in the program folder has the numbers of the frames: None is 0, Theme 1, Line 2 and Button-1
@@ -274,12 +274,15 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
         if reason := missing(type(obj), prop.path):
             yield Refusal(prop.path, value, reason)
         elif values is not None:
+            enum = prop.rule.enum if isinstance(prop.rule, Choice) else None
             choices = ", ".join(str(int(choice)) for choice in values)
-            reason = f"In C-more Micro, it can be only {choices}."
+            if enum is not None:
+                choices = members(enum, values)
             if len(values) > 1:
-                reason = f"In C-more Micro, it can be only one of {choices}."
-            if len(values) > 8:
-                reason = "C-more Micro does not have this value. Choose another one."
+                choices = f"one of {choices}"
+            elif enum is not None:
+                choices = shown(enum(next(iter(values))))
+            reason = f"In C-more Micro, it can be only {choices}."
             yield Refusal(prop.path, value, reason)
     for item in obj.extra:
         what = f"the property {item.id:#06x}"

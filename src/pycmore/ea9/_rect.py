@@ -35,3 +35,8 @@ class Rect:
     def bottom(self) -> int:
         """The first row below the rectangle."""
         return self.y + self.height
+
+
+#: The rectangle of an object that the layout could not place. No object of a panel can start at -1.
+#: It is large, so that every look fits in it.
+NO_PLACE = Rect(-1, -1, 1000, 1000)

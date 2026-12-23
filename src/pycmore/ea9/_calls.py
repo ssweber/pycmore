@@ -7,20 +7,32 @@ accepts the arguments of `Common`.
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import re
-from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any, TypedDict, TypeVar
 
+from ..tags import Tag
 from . import _layout
-from ._draw import label_growth
+from ._checks import comparison_problems, type_problems
 from ._fonts import Font, panel_fonts
 from ._micro import BEHIND, may_lie_behind, missing, only_fill_hides, refusals
-from ._object import StyledObject, get_field, reason_for, with_fields
+from ._object import ProjectContents, StyledObject, get_field, reason_for, with_fields
 from ._rect import Rect
-from ._schema import NUMBER, Condition, Each, LabelPosition, LanguageText, Rule, Text
+from ._schema import (
+    NUMBER,
+    Condition,
+    Each,
+    Flag,
+    LabelPosition,
+    LanguageText,
+    Rule,
+    TagRef,
+    Text,
+)
 from ._values import shown
 from .themes import PLANT_LIGHT, Theme
 
@@ -75,7 +87,7 @@ class When:
     value: float
 
     def __repr__(self) -> str:
-        return f"when({self.tag!r}, {self.comparison!r}, {self.value!r})"
+        return f"when({shown(self.tag)}, {shown(self.comparison)}, {shown(self.value)})"
 
 
 def when(tag: object, comparison: str = "==", value: float = 1) -> When:
@@ -83,8 +95,8 @@ def when(tag: object, comparison: str = "==", value: float = 1) -> When:
 
     The object shows while the comparison is true. For a Discrete tag, *value* is 1 for on and 0 for
     off, so ``when("Fault", "==", 0)`` and ``when("Fault", "!=", 1)`` mean the same.
-    *comparison* is ``==``, ``!=``, ``<``, ``>``, ``<=`` or ``>=``. *tag* is the name of a tag, or
-    an object with a `name`. The function that gets the condition reports a wrong value.
+    *comparison* is ``==``, ``!=``, ``<``, ``>``, ``<=`` or ``>=``. *tag* is a `Tag` or the name of
+    a tag. The function that gets the condition reports a wrong value.
     """
     return When(tag, comparison, value)
 
@@ -186,6 +198,8 @@ def current_theme() -> Theme:
 
 
 def _name_of(tag: object) -> str | None:
+    if isinstance(tag, Tag):
+        return tag.tag_name
     name = tag if isinstance(tag, str) else getattr(tag, "name", None)
     return name if isinstance(name, str) else None
 
@@ -203,6 +217,8 @@ class Make:
     role: str
     #: The pixels to leave free at the left and right, and at the top, of the rectangle.
     inset: tuple[int, int] = (0, 0)
+    #: The tags that the caller passed as a `Tag`, by name.
+    tags: Mapping[str, Tag] = field(default_factory=dict)
 
     def __call__(self, rect: Rect, theme: Theme | None = None) -> StyledObject:
         """Return the object in *rect* with the look of *theme*, or of its own theme."""
@@ -238,6 +254,14 @@ class Call:
         # Each argument as the caller wrote it, and the paths of the fields that it sets.
         self._arguments: list[tuple[str, object, dict[str, Any]]] = []
         self._tag: str | None = None
+        # The tags that the caller passed as a `Tag`, by name.
+        self._tags: dict[str, Tag] = {}
+
+    def _name_of(self, tag: object) -> str | None:
+        """Return the name of *tag*, or None if it is not a tag. Keep a `Tag` for the checks."""
+        if isinstance(tag, Tag):
+            self._tags[tag.tag_name] = tag
+        return _name_of(tag)
 
     def setting(self, path: str, default: object = None) -> object:
         """Return the value that the caller gave *path* in `settings=`, or *default*."""
@@ -309,9 +333,9 @@ class Call:
         With *array*, the field is an array, and the tag is its only one. Return None if *value* is
         not a tag.
         """
-        name = _name_of(value)
+        name = self._name_of(value)
         if name is None:
-            self.wrong(argument, value, "Pass the name of a tag, or an object with a name.")
+            self.wrong(argument, value, "Pass a Tag, or the name of a tag.")
             return None
         if argument == "tag":
             self._tag = name
@@ -330,10 +354,10 @@ class Call:
             what = "a mapping from each tag to its text" if texts else "a sequence of tags"
             self.wrong("tags", value, f"Pass {what}, with at least one.")
             return None
-        names = [_name_of(item) for item in items]
+        names = [self._name_of(item) for item in items]
         for item, name in zip(items, names, strict=True):
             if not name:
-                reason = "is not the name of a tag, or an object with a name."
+                reason = "is not a Tag or the name of a tag."
                 self.problems.append(f"tags has {_cut(item)}, which {reason}")
         found = tuple(name for name in names if name)
         if len(found) < len(items):
@@ -365,17 +389,17 @@ class Call:
         role: object,
         *,
         size: tuple[int | None, int | None] | None = None,
-        parts: tuple[int, int] = (1, 1),
+        parts: tuple[int, int] | None = (1, 1),
         spans: int | None = None,
     ) -> None:
         """Add the object with the look of *role* to the open block.
 
         *size* is the standard size of this call, if it depends on the arguments, such as on the
-        number of states. Its height has room for a label with one line. A higher label adds to it
-        only if an operator presses the object and `StyledObject.PRESSED_INSIDE` is True. *parts* is
+        number of states. `StyledObject.standard_height` adds room for a higher label. *parts* is
         the number of columns and rows of buttons in the object. The layout checks that each button
-        is large enough for a finger. *spans* is for an object, such as a line, that fills the space
-        across its row or column. `_layout.Leaf` describes it.
+        is large enough for a finger. Pass None if the `size_problem` of the type checks that. *spans*
+        is for an object, such as a line, that fills the space across its row or column.
+        `_layout.Leaf` describes it.
         """
         common: dict[str, Any] = dict(self._common)
         name, visible = common.pop("name", None), common.pop("visible", None)
@@ -384,6 +408,8 @@ class Call:
             self.set("name", name, {"name": name})
         if visible is not None:
             self._visible(visible)
+        if role not in self.cls.ROLES:
+            self.wrong("role", role, f"Pass one of {', '.join(self.cls.ROLES)}.")
         obj = with_fields(self.cls("?", NO_RECT), self._defaults)
         for argument, value, fields in self._arguments:
             obj = apply(
@@ -391,8 +417,6 @@ class Call:
             )
         if settings is not None:
             obj = self._with_settings(obj, settings)
-        if role not in self.cls.ROLES:
-            self.wrong("role", role, f"Pass one of {', '.join(self.cls.ROLES)}.")
         shape, in_front, refused = self.cls.SHAPE, "", False
         if _layout.is_micro():
             # `pycmore.ea9.build` checks what the theme sets, when it knows the look.
@@ -408,12 +432,13 @@ class Call:
         # frame and the fonts do not depend on it, so measure a copy with the look. `look` can fail
         # if an argument has a problem. Then measure the object without the look.
         styled = obj if self.problems else current_theme().style(obj, str(role))
-        label = styled.shown_label()
+        if not refused:
+            self._check_tags(obj)
         checked_inside = obj.PRESSABLE and obj.PRESSED_INSIDE
         # The layout offers grow=1 only for a type that knows the size that it needs.
         knows_size = type(obj).size_problem is not StyledObject.size_problem
-        if checked_inside and label is not None and height is not None:
-            height += label_growth(label)
+        if height is not None:
+            height = styled.standard_height(height)
         words = self._shown if isinstance(self._shown, str) else ""
         words = re.sub(r"[^A-Za-z0-9]+", "_", words).strip("_")
         _layout.place(
@@ -422,13 +447,14 @@ class Call:
                 f"{kind.prefix}_{words}"[:NAME_LENGTH].rstrip("_"),
                 current_theme(),
                 str(role),
+                tags=self._tags,
             ),
             kind=self.function,
             size=(width, height),
-            parts=parts,
+            parts=parts or (1, 1),
             inside=partial(_pressed, styled) if checked_inside and not self.problems else None,
-            fault=partial(_fault, styled) if knows_size and not self.problems else None,
-            pressable=self.cls.PRESSABLE,
+            fault=partial(_fault, styled, self._tags) if knows_size and not self.problems else None,
+            pressable=self.cls.PRESSABLE and parts is not None,
             text=self._shown if isinstance(self._shown, str) else None,
             tag=self._tag,
             name=name,
@@ -440,6 +466,41 @@ class Call:
             depth=2,
             **common,
         )
+
+    def _check_tags(self, obj: StyledObject) -> None:
+        """Report each known tag of a wrong type, and each tag that *obj* needs.
+
+        If this call has another problem, *obj* is not complete. Then only the types are checked,
+        because no other setting changes them. `pycmore.ea9.build` calls `StyledObject.problems` for a
+        complete object when the screen closes.
+        """
+        complete = not self.problems
+        if not complete and _layout.is_micro():
+            # The caller has to remove these settings, so their tags do not matter.
+            blank = self.cls("?", NO_RECT)
+            refused = [r.path for r in refusals(obj) if r.path is not None]
+            obj = with_fields(obj, {path: get_field(blank, path) for path in refused})
+        self.problems.extend(type_problems(obj, self._tags, self._said))
+        if not complete:
+            return
+        for path, switch, types in obj.missing_tags():
+            what, add = f"{path} is None.", types.choose
+            if switch is not None:
+                what = f"settings[{switch!r}] is {_cut(self.setting(switch))}. It needs a tag."
+                add = f"Add {path!r} to settings. {types.choose}"
+            if path == "visibility.tag":
+                add = "Leave it out, and pass visible= instead."
+            self.problems.append(f"{what} {add}")
+        self.problems.extend(comparison_problems(obj, self._tags, self._said))
+
+    def _said(self, path: str) -> str:
+        """Return what the caller wrote for the field at *path*, such as `feedback`."""
+        path = path.partition("[")[0]
+        if path not in self._decided:
+            return f"settings[{path!r}]"
+        argument, _ = self._decided[path]
+        last = path.rpartition(".")[2]
+        return f"{argument}.{last}" if last in ("condition", "value") else argument
 
     def _check_micro(self, obj: StyledObject, settings: object) -> bool:
         """Report what C-more Micro does not have, with the argument that sets it.
@@ -462,17 +523,18 @@ class Call:
     def _visible(self, visible: object) -> None:
         """Set the condition of `visible=`."""
         condition = visible if isinstance(visible, When) else When(visible, "==", 1)
-        name = _name_of(condition.tag)
+        name = self._name_of(condition.tag)
         comparison = condition.comparison
-        reason = None
+        reasons = []
         if name is None:
-            reason = "Pass a tag, or a condition such as when('Step', '>=', 3)."
-        elif not isinstance(comparison, str) or comparison not in COMPARISONS:
-            reason = f"The comparison must be one of {', '.join(COMPARISONS)}."
-        elif problem := NUMBER.check(condition.value):
-            reason = f"The value is {_cut(condition.value)}. {problem}"
-        if reason is not None:
+            reasons.append("Pass a tag, or a condition such as when('Step', '>=', 3).")
+        if not isinstance(comparison, str) or comparison not in COMPARISONS:
+            reasons.append(f"The comparison must be one of {', '.join(COMPARISONS)}.")
+        if problem := NUMBER.check(condition.value):
+            reasons.append(f"The value is {_cut(condition.value)}. {problem}")
+        for reason in reasons:
             self.wrong("visible", visible, reason)
+        if reasons:
             return
         fields = {
             "visibility.enabled": True,
@@ -493,8 +555,8 @@ class Call:
         props = {prop.path: prop for prop in self.cls.SETTINGS}
         rules = {path: prop.rule for path, prop in props.items()}
         fields: dict[str, Any] = {}
-        count = len(self.problems)
         for path, value in settings.items():
+            count = len(self.problems)
             where = f"settings[{_cut(path)}]"
             if path == "name":
                 self.problems.append(f"{where} has no effect. Pass name= instead.")
@@ -513,14 +575,20 @@ class Call:
                 rule = rules[path]
                 if _is_text(rule):
                     value = _with_line_breaks(value)
+                elif isinstance(_single(rule), TagRef):
+                    value = self._with_names(value)
                 unset = value is None and rule.unset is None
                 if not unset and (problem := rule.check(value)):
                     self.problems.append(_refused(where, settings[path], problem))
                 elif isinstance(value, Font):
                     if problem := panel_fonts(_layout.is_micro()).missing(value):
                         self.problems.append(f"{where} is not valid. {problem}")
-                fields[path] = value
-        if len(self.problems) > count:
+                if len(self.problems) == count:
+                    fields[path] = value
+        if self.problems:
+            # The checks of several values together wait until each value is right.
+            with contextlib.suppress(ValueError):
+                obj = with_fields(obj, fields)
             return obj
         try:
             changed = with_fields(obj, fields)
@@ -534,20 +602,11 @@ class Call:
             else:
                 self.problems.append(f"With these settings, {path} does not fit. {problem}")
             return obj
-        # The theme sets what the caller left open, such as the columns of an alarm list. `look` can
-        # fail if an argument has a problem.
-        full = changed if self.problems else current_theme().style(changed, self.cls.ROLES[0])
-        refused = set()
-        if _layout.is_micro():
-            # `place` reports these settings. The reasons of `ignored` are advice for C-more 9.03
-            # only. So `ignored` is called as if the caller had left these settings out.
-            refused = {r.path for r in refusals(changed) if r.path in props}
-            blank = self.cls("?", NO_RECT)
-            full = with_fields(full, {path: get_field(blank, path) for path in refused})
-        reasons = full.ignored()
+        if _layout.is_micro() and any(refusals(changed)):
+            return changed  # `place` reports what C-more Micro does not have.
+        # The theme sets what the caller left open, such as the columns of an alarm list.
+        reasons = current_theme().style(changed, self.cls.ROLES[0]).ignored()
         for path, value in fields.items():
-            if path in refused:
-                continue
             reason = reason_for(path, reasons)
             if reason is not None and changed.asks_for(props[path], value):
                 self.problems.append(f"settings[{path!r}] has no effect, because {reason}")
@@ -562,6 +621,12 @@ class Call:
                     f"Add {switch!r}: True to settings."
                 )
         return changed
+
+    def _with_names(self, value: object) -> object:
+        """Return *value* with the name of each `Tag` in it."""
+        if isinstance(value, tuple):
+            return tuple(self._with_names(part) for part in value)
+        return self._name_of(value) if isinstance(value, Tag) else value
 
     def _advice(self, path: object) -> str:
         """Return what to pass instead of *path*, which is not the path of a setting."""
@@ -589,22 +654,29 @@ def _pressed(obj: StyledObject, width: int, height: int) -> tuple[int, int]:
     return box.width, box.height
 
 
-def _fault(obj: StyledObject, width: int, height: int, touch: int) -> str | None:
+def _fault(
+    obj: StyledObject, tags: Mapping[str, Tag], width: int, height: int, touch: int
+) -> str | None:
     """Return why *obj* cannot be *width* x *height* pixels, or None."""
-    return obj.size_problem(Rect(0, 0, width, height), touch=touch)
+    project = ProjectContents(tags, None)
+    return obj.size_problem(Rect(0, 0, width, height), touch=touch, project=project)
 
 
-def _switch(path: str, paths: Collection[str]) -> str | None:
+def _switch(path: str, rules: Mapping[str, Rule]) -> str | None:
     """Return the path of the setting that turns the setting at *path* on, or None.
 
-    That is `enabled` or `shown` of its group, or for a time such as `press_delay_time` the setting
-    `press_delay`.
+    That is `enabled` or `shown` of its group. For a time such as `press_delay_seconds` it is the
+    setting `press_delay`, and for a tag that an option needs it is the option.
     """
     group, _, _ = path.rpartition(".")
     switches = [f"{group}.enabled", f"{group}.shown"] if group else []
-    if path.endswith("_time"):
-        switches.append(path.removesuffix("_time"))
-    return next((s for s in switches if s in paths and s != path), None)
+    if path.endswith("_seconds"):
+        switches.append(path.removesuffix("_seconds"))
+    rule = _single(rules[path])
+    if isinstance(rule, TagRef) and isinstance(rule.needed, str):
+        if isinstance(rules[rule.needed], Flag):
+            switches.append(rule.needed)
+    return next((s for s in switches if s in rules and s != path), None)
 
 
 def _listed(arguments: Sequence[str]) -> str:
@@ -612,8 +684,13 @@ def _listed(arguments: Sequence[str]) -> str:
     return f"{', '.join(first)} and {last}" if first else last
 
 
+def _single(rule: Rule) -> Rule:
+    """Return the rule of each value of an array, or *rule* itself."""
+    return rule.rule if isinstance(rule, Each) else rule
+
+
 def _is_text(rule: Rule) -> bool:
-    return isinstance(rule.rule if isinstance(rule, Each) else rule, Text | LanguageText)
+    return isinstance(_single(rule), Text | LanguageText)
 
 
 def _with_line_breaks(value: object) -> object:

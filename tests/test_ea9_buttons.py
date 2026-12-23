@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import kinds, project
+from pycmore.ea9._checks import needed_tag_problems
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._layout import PANEL_7IN, LayoutError
 from pycmore.ea9._object import ProjectContents
@@ -73,9 +74,9 @@ def words_rows(prefix: str, group: str) -> list[tuple[str, Any, str]]:
 
 PRESS = [
     ("press_delay", True, "Option/Press Delay"),
-    ("press_delay_time", 4, "Option/Press Delay/Value"),
+    ("press_delay_seconds", 2.5, "Option/Press Delay/Value"),
     ("release_delay", True, "Option/Release Delay"),
-    ("release_delay_time", 5, "Option/Release Delay/Value"),
+    ("release_delay_seconds", 3.0, "Option/Release Delay/Value"),
     ("sound", 1, "Option/Sound/Sound Type"),
     ("password", True, "Password"),
 ]
@@ -313,7 +314,7 @@ def test_lamp_button_puts_each_argument_in_its_field() -> None:
             name="LB_1",
             visible="Ready",
             at=(10, 20, 170, 90),
-            settings={"release_delay": True, "release_delay_time": 2, "off.text_blink": True},
+            settings={"release_delay": True, "release_delay_seconds": 2, "off.text_blink": True},
         )
     )
 
@@ -328,7 +329,7 @@ def test_lamp_button_puts_each_argument_in_its_field() -> None:
         on=Caption(text="Runs", text_color=0, back_color=24, font=font),
         off=Caption(text="Start", text_color=15, back_color=5, font=font, text_blink=True),
         release_delay=True,
-        release_delay_time=2,
+        release_delay_seconds=2,
         visibility=Visibility(True, "Ready", Condition.EQUAL, 1),
     )
     assert (obj.rect.x, obj.rect.y, obj.rect.width, obj.rect.height) == (10, 20, 170, 90)
@@ -352,8 +353,8 @@ def test_a_feedback_that_is_the_tag_is_refused() -> None:
 def test_a_lamp_button_needs_both_tags(tmp_path: Any) -> None:
     text = refused(tmp_path, IndicatorButton("B", RECT))
 
-    assert "tag is None. Pass the name of a Discrete tag." in text
-    assert "feedback is None. Pass the name of a Discrete tag." in text
+    assert "tag is None. Pass a Discrete tag." in text
+    assert "feedback is None. Pass a Discrete tag." in text
 
 
 def test_both_tags_of_a_lamp_button_are_discrete(tmp_path: Any) -> None:
@@ -382,7 +383,7 @@ def problems_of(obj: Any) -> list[str]:
     A `write_ea9` that succeeds takes seconds, because it makes the tag database.
     """
     contents = ProjectContents({"T": BIT}, (1,))
-    return [*obj.problems(contents), *obj.ignored_problems()]
+    return [*needed_tag_problems(obj), *obj.problems(contents), *obj.ignored_problems()]
 
 
 def test_write_ea9_reports_a_setting_with_no_effect(tmp_path: Any) -> None:
@@ -436,9 +437,9 @@ def test_write_ea9_refuses_a_release_delay_without_a_momentary_action(
 
 @pytest.mark.parametrize("cls", CLASSES)
 def test_write_ea9_refuses_the_time_of_a_delay_that_is_not_on(cls: Any) -> None:
-    (found,) = problems_of(pressed(cls, press_delay_time=3))
+    (found,) = problems_of(pressed(cls, press_delay_seconds=3))
 
-    assert "press_delay_time is 3. It has no effect, because press_delay is not on." in found
+    assert "press_delay_seconds is 3. It has no effect, because press_delay is not on." in found
 
 
 @pytest.mark.parametrize("cls", CLASSES)
@@ -446,7 +447,7 @@ def test_write_ea9_refuses_a_button_with_no_tag(cls: Any) -> None:
     more = {"feedback": "T"} if cls is IndicatorButton else {}
     (found,) = problems_of(cls("B", RECT, **more))
 
-    assert "tag is None. Pass the name of a Discrete tag." in found
+    assert "tag is None. Pass a Discrete tag." in found
 
 
 NO_GROUP = "pycmore cannot set the password group yet"

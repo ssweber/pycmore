@@ -3,6 +3,11 @@
 A row has the path of a field in a dataclass, the property ID and a rule. The dataclass of each
 type in `pycmore.ea9.kinds` lists its rows in `SETTINGS`.
 
+The file often has the place of a value in a list of C-more. A field with a time has the rule
+`Seconds`, so a caller passes seconds. Any other such field has an enum with the names of the list.
+A caller can pass the number of a member too, and the dataclass then holds the member. The colors
+and the keypads have only numbers.
+
 The IDs, choices and limits are those of the table `devtools/ea9_settings.json`. A rule says
 which values a field accepts and how the property holds them. A field with the value `Rule.unset`
 of its rule has no property. The editor then uses its default. That value is None, or False for a
@@ -12,7 +17,8 @@ of its rule has no property. The editor then uses its default. That value is Non
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Mapping
+import operator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Any, ClassVar
@@ -170,16 +176,99 @@ NO_INTERLOCK = dict.fromkeys(
 """Why `write_ea9` refuses the settings of an interlock in `extra`, by property ID."""
 LIBRARY_SOUND = "A sound from the library has a name that pycmore cannot check."
 
-# The numbers of the list "fill effects" in the table.
-EFFECTS = frozenset(
-    {0, *range(16, 20), *range(32, 36), *range(48, 52), *range(64, 68), *range(80, 84)}
-    | {96, 97, *range(112, 118), 128, 129, 130, 131}
-    | {*range(3856, 3860), *range(3872, 3876), *range(3888, 3892), *range(3904, 3908)}
-    | {*range(3920, 3924), 3936, 3937}
-)
-FRAMES = frozenset({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 18, 24, 25, 29, 30})
-"""The numbers of the frame types of the editor."""
-DELAY_TIMES = frozenset(range(20))  # The codes of Press Delay and Release Delay.
+
+class Frame(IntEnum):
+    """The frame around an object. The editor calls the frames with THREE_D 3D1 to 3D6."""
+
+    NONE = 0
+    DEFAULT = 1
+    THREE_D_1 = 25
+    THREE_D_2 = 24
+    THREE_D_3 = 18
+    THREE_D_4 = 12
+    THREE_D_5 = 29
+    THREE_D_6 = 30
+    SIMPLE = 16
+    AQUA = 2
+    BLACK = 3
+    CLASSIC = 4
+    CLASSIC_2 = 5
+    GRAY_1 = 6
+    GRAY_2 = 7
+    GRAY_3 = 8
+    GRAY_4 = 9
+    GRAY_5 = 10
+    GREEN = 11
+
+
+class FillEffect(IntEnum):
+    """How a back color fills its area."""
+
+    SOLID = 0
+    HORIZONTAL_1 = 16
+    HORIZONTAL_2 = 17
+    HORIZONTAL_3 = 18
+    HORIZONTAL_4 = 19
+    HORIZONTAL_1A = 3856
+    HORIZONTAL_2A = 3857
+    HORIZONTAL_3A = 3858
+    HORIZONTAL_4A = 3859
+    VERTICAL_1 = 32
+    VERTICAL_2 = 33
+    VERTICAL_3 = 34
+    VERTICAL_4 = 35
+    VERTICAL_1A = 3872
+    VERTICAL_2A = 3873
+    VERTICAL_3A = 3874
+    VERTICAL_4A = 3875
+    DIAGONAL_UP_1 = 48
+    DIAGONAL_UP_2 = 49
+    DIAGONAL_UP_3 = 50
+    DIAGONAL_UP_4 = 51
+    DIAGONAL_UP_1A = 3888
+    DIAGONAL_UP_2A = 3889
+    DIAGONAL_UP_3A = 3890
+    DIAGONAL_UP_4A = 3891
+    DIAGONAL_DOWN_1 = 64
+    DIAGONAL_DOWN_2 = 65
+    DIAGONAL_DOWN_3 = 66
+    DIAGONAL_DOWN_4 = 67
+    DIAGONAL_DOWN_1A = 3904
+    DIAGONAL_DOWN_2A = 3905
+    DIAGONAL_DOWN_3A = 3906
+    DIAGONAL_DOWN_4A = 3907
+    CORNER_1 = 80
+    CORNER_2 = 81
+    CORNER_3 = 82
+    CORNER_4 = 83
+    CORNER_1A = 3920
+    CORNER_2A = 3921
+    CORNER_3A = 3922
+    CORNER_4A = 3923
+    CENTER_1 = 96
+    CENTER_2 = 97
+    CENTER_1A = 3936
+    CENTER_2A = 3937
+    MIXED_1 = 112
+    MIXED_2 = 116
+    MIXED_3 = 114
+    MIXED_4 = 128
+    MIXED_5 = 130
+    MIXED_1A = 113
+    MIXED_2A = 117
+    MIXED_3A = 115
+    MIXED_4A = 129
+    MIXED_5A = 131
+
+
+def members(enum: type[IntEnum], values: Collection[int] | None = None) -> str:
+    """Return the name of *enum* and those of its members, for a message.
+
+    With *values*, name only the members with these numbers.
+    """
+    names = [item.name for item in enum if values is None or item in values]
+    return f"{enum.__name__}: {', '.join(names)}"
+
 
 UNKNOWN: Any = object()
 """What `Rule.decode` returns for a value that the field cannot hold."""
@@ -241,6 +330,10 @@ class Rule:
 
     def check(self, value: object) -> str | None:
         raise NotImplementedError
+
+    def held(self, value: Any) -> Any:
+        """Return *value*, which `check` accepts, as the dataclass holds it."""
+        return value
 
     def encode(self, value: Any) -> Any:
         return value
@@ -308,12 +401,19 @@ class Choice(Rule):
 
     @property
     def accepts(self) -> str:
+        if self.enum is not None:
+            return f"It takes a member of {members(self.enum)}."
         return f"It takes one of {', '.join(map(str, sorted(self.values)))}."
 
     def check(self, value: object) -> str | None:
         if isinstance(value, int) and not isinstance(value, bool) and value in self.values:
             return None
+        if self.enum is not None:
+            return f"Pass a member of {members(self.enum)}."
         return f"It must be one of {', '.join(map(str, sorted(self.values)))}."
+
+    def held(self, value: Any) -> Any:
+        return value if self.enum is None else self.enum(value)
 
     def encode(self, value: Any) -> int:
         return int(value)
@@ -326,6 +426,29 @@ class Choice(Rule):
 
 def choice(enum: type[IntEnum]) -> Choice:
     return Choice(frozenset(enum), enum)
+
+
+@dataclass(frozen=True)
+class Seconds(Rule):
+    """A time in seconds. The property holds its place in C-more's list, which starts at 0.5."""
+
+    @property
+    def accepts(self) -> str:
+        return "It takes 0.5 to 10 seconds, in steps of 0.5."
+
+    def check(self, value: object) -> str | None:
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            if 0.5 <= value <= 10 and value * 2 == int(value * 2):
+                return None
+        return "Pass a number of seconds. C-more has the times 0.5 to 10, in steps of 0.5."
+
+    def encode(self, value: Any) -> int:
+        return int(value * 2) - 1
+
+    def decode(self, stored: Any) -> Any:
+        if type(stored) is not int or self.check(seconds := (stored + 1) / 2):
+            return UNKNOWN
+        return seconds
 
 
 @dataclass(frozen=True)
@@ -482,10 +605,15 @@ class TagRef(Ref):
     """The name of a tag. The property holds the number of the tag.
 
     `write_ea9` refuses a tag of another data type than those of `types`.
+
+    `needed` says when an object needs the tag: True for always, False for never, or the path of the
+    setting that needs it while it is on. `StyledObject.is_on` says when a setting is on. A type
+    must choose one. None is for a type that has not chosen, and tests/test_ea9_first_use.py refuses it.
     """
 
     table: ClassVar[str] = "tags"
     types: TagTypes
+    needed: bool | str | None = None
 
     def check(self, value: object) -> str | None:
         if not isinstance(value, str) or not value:
@@ -565,6 +693,11 @@ class Each(Rule):
             return "The last value is None. Leave it out, because the file does not hold it."
         return None
 
+    def held(self, value: Any) -> Any:
+        found = tuple(None if item is None else self.rule.held(item) for item in value)
+        # Not ==, because a member of an enum is equal to its number.
+        return value if all(map(operator.is_, found, value)) else found
+
     def items(self, path: str, value: Any) -> Iterator[tuple[str, Rule, Any]]:
         for index, item in enumerate(value):
             if item is not None:
@@ -614,6 +747,9 @@ class One(Each):
     def check(self, value: object) -> str | None:
         return self.rule.check(value)
 
+    def held(self, value: Any) -> Any:
+        return self.rule.held(value)
+
     def items(self, path: str, value: Any) -> Iterator[tuple[str, Rule, Any]]:
         yield from self.rule.items(path, value)
 
@@ -633,9 +769,9 @@ FLAG = Flag()
 ON_OFF = OnOff()
 FONT = FontRef()
 COLOR = Int(0, 127)
-EFFECT = Choice(EFFECTS)
+EFFECT = choice(FillEffect)
 NUMBER = Number()
-FRAME = Choice(FRAMES)
+FRAME = choice(Frame)
 
 
 @dataclass(frozen=True)
@@ -704,7 +840,7 @@ LABEL = group(
 VISIBILITY = group(
     "visibility",
     ("enabled", 0x13E9, FLAG),
-    ("tag", 0x307D, TagRef(COMPARED)),
+    ("tag", 0x307D, TagRef(COMPARED, "visibility.enabled")),
     ("condition", 0x23EB, choice(Condition)),
     ("value", 0x53EC, NUMBER),
 )
@@ -720,5 +856,5 @@ def content_rows(limit: int) -> tuple[Prop, ...]:
 
 
 def tag_row(types: TagTypes) -> tuple[Prop, ...]:
-    """Return the row of the tag that an object shows or changes."""
-    return rows(("tag", 0x3065, TagRef(types)))
+    """Return the row of the tag that an object shows or changes. Every object needs it."""
+    return rows(("tag", 0x3065, TagRef(types, needed=True)))

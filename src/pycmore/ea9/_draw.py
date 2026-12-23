@@ -257,6 +257,17 @@ class Lines:
         return int(self.size * line + 0.5)
 
     @property
+    def digit_height(self) -> int:
+        """The height of a line down to the lowest pixel of its digits.
+
+        The digits have nothing below the baseline, except those of Georgia. In the font files, the part
+        below it is 0.2065 font sizes for Tahoma and 0.21 or more for the others. For a font that only
+        C-more Micro has, pycmore does not know that part, so the result is the full height of the line.
+        """
+        below = 0.21 if self.font.name in _FAMILIES and self.font.name != "Georgia" else 0
+        return self.line_height - round(self.size * below)
+
+    @property
     def _name(self) -> str:
         """The name of the font, or Arial for one that C-more does not ship."""
         name = self.font.name
@@ -419,7 +430,7 @@ def box_inside(rect: Rect, frame: int | None, label: Label | None) -> Box:
     box = Box(rect.x, rect.y, rect.width, rect.height)
     if label is None:
         return box
-    strip = _strip_height(label)
+    strip = strip_height(label)
     # Below the strip are a black line and a white line. The 3D frame has one more row of strip.
     edge, used = {FRAME_SIMPLE: (1, strip + 3), FRAME_3D: (9, strip + 11)}.get(
         FRAME_NONE if frame is None else frame, (0, strip)
@@ -436,10 +447,10 @@ def between_sides(box: Box, frame: int | None) -> Box:
 
 def label_growth(label: Label) -> int:
     """Return how many pixels *label* is higher than a label with one line in a small font."""
-    return _strip_height(label) - _STRIP
+    return strip_height(label) - _STRIP
 
 
-def _strip_height(label: Label) -> int:
+def strip_height(label: Label) -> int:
     caption = text_lines(label.text, label.font)
     return max(_STRIP, caption.line_height * len(caption.lines))
 
@@ -457,7 +468,7 @@ def draw_control(
     inside = box_inside(rect, frame, label)
     label_box = None
     if label is not None:
-        strip = _strip_height(label)
+        strip = strip_height(label)
         below = label.position == LabelPosition.BOTTOM
         label_back = LIGHT_GRAY if label.back_color is None else label.back_color
         margin = {FRAME_SIMPLE: 1, FRAME_3D: 8}.get(frame if frame is not None else -1, 0)

@@ -579,9 +579,9 @@ def test_the_error_of_a_list_that_is_too_high_names_grow() -> None:
 
 
 @pytest.mark.parametrize("order", [(5,), (0, 1, 2, 3, 4, 5, 6, 7, 7)])
-def test_an_order_without_each_column_is_refused(order: tuple[int, ...], tmp_path: Path) -> None:
+def test_an_order_without_each_column_is_refused(order: Any, tmp_path: Path) -> None:
     obj = AlarmMessage2("AL", RECT, column_order=order)
-    with pytest.raises(ValueError, match="column_order is .* Pass each number from 0 to 8"):
+    with pytest.raises(ValueError, match="column_order is .* Pass each member of AlarmColumn: "):
         write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
 
 

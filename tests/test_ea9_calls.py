@@ -141,8 +141,8 @@ def test_write_ea9_checks_the_tag_of_a_condition() -> None:
     tags = {"Fault": Tag("Fault", TagDataType.ASCII_STRING, data_count=2)}
 
     fault, gone = project._screen_problems(hmi.screens, tags)  # noqa: SLF001
-    assert "visibility.tag is 'Fault', a tag of the type Ascii_String. Pass a Discrete" in fault
-    assert "visibility.tag is 'Gone'. There is no tag with that name" in gone
+    assert "visible is 'Fault', a tag of the type Ascii_String. Pass a Discrete" in fault
+    assert "visible is 'Gone'. There is no tag with that name" in gone
 
 
 @pytest.mark.parametrize("data_type", COMPARED.types - DISCRETE.types)
@@ -156,7 +156,8 @@ def test_a_tag_alone_must_be_discrete(data_type: TagDataType) -> None:
         fill()
 
     (problem,) = project._screen_problems(hmi.screens, {"N": Tag("N", data_type)})  # noqa: SLF001
-    assert "StaticText 'ST_Alone': visibility.tag is 'N', a tag of the type" in problem
+    assert 'text "Alone" at ' in problem
+    assert "visible is 'N', a tag of the type" in problem
     assert problem.endswith('pass a condition, such as when("N", "==", 1).')
     assert not list(
         project._screen_problems(hmi.screens, {"N": Tag("N", TagDataType.DISCRETE)})  # noqa: SLF001
@@ -206,7 +207,7 @@ def test_a_comparison_that_never_changes_is_refused(
         assert not found
     else:
         (only,) = found
-        assert f"visibility.value is {value}. The tag 'N' is of the type {data_type}" in only
+        assert f"visible.value is {value}. The tag 'N' is of the type {data_type}" in only
         assert problem in only
 
 
@@ -314,7 +315,7 @@ def test_two_objects_in_the_same_place_need_on_top_also_with_conditions() -> Non
 def test_settings_reach_every_kind_of_field() -> None:
     settings = {
         "press_delay": True,
-        "press_delay_time": 3,
+        "press_delay_seconds": 3,
         "on.text_blink": True,
         "off.back_color": 5,
         "label.text": "Above",
@@ -326,7 +327,7 @@ def test_settings_reach_every_kind_of_field() -> None:
     }
     (obj,) = added(lambda: button("Go", tag="T", settings=settings))
 
-    assert (obj.press_delay, obj.press_delay_time, obj.sound) == (True, 3, SoundType.BEEP)
+    assert (obj.press_delay, obj.press_delay_seconds, obj.sound) == (True, 3, SoundType.BEEP)
     assert (obj.on.text_blink, obj.on.text, obj.off.back_color) == (True, "Go", 5)
     # The theme does not change the color, and it gives the label its colors.
     assert (obj.label.text, obj.label.text_color) == ("Above", 2)
@@ -454,8 +455,8 @@ def test_settings_cannot_contradict_a_calculation(
 @pytest.mark.parametrize(
     ("settings", "switch"),
     [
-        ({"press_delay_time": 3}, "press_delay"),
-        ({"release_delay_time": 3, "press_delay": True}, "release_delay"),
+        ({"press_delay_seconds": 3}, "press_delay"),
+        ({"release_delay_seconds": 3, "press_delay": True}, "release_delay"),
         ({"label.text": "Above"}, "label.shown"),
         ({"label.position": LabelPosition.TOP, "label.shown": False}, "label.shown"),
         ({"visibility.tag": "Fault"}, "visibility.enabled"),
@@ -472,7 +473,7 @@ def test_a_setting_whose_switch_is_off_has_no_effect(settings: Any, switch: str)
 def test_the_switch_of_a_group_can_come_from_an_argument_or_the_settings() -> None:
     def fill() -> None:
         lamp("L", tag="T", settings={"label.back_color": 5})
-        numeric_entry("N", tag="T", settings={"range.enabled": True, "range.maximum": 50})
+        numeric_entry("N", tag="T", limits=(0, 50))
         numeric_entry("M", tag="T", settings={"scaling.enabled": True, "scaling.plc1": 1})
 
     assert len(added(fill)) == 3

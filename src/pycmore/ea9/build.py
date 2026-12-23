@@ -50,8 +50,11 @@ so it counts as two characters toward the limit of the text.
 Each object gets a name from its kind and its text, such as ``PB_Start``. Pass ``name=`` to
 choose it.
 
-A screen with a problem raises `LayoutError` when its block closes. The error lists every
-problem, with the line of your code.
+If a screen has a problem, the `panel` block raises `LayoutError` when it closes. The error lists the
+problems of all screens, with the lines of your code.
+
+You can pass a tag as its name or as a `Tag`. The data type of a `Tag` is checked together with the
+layout. For a name, `write_ea9` checks the data type, because it gets the list of all tags.
 
 The panel `PANEL_EA3_4IN` is the EA3-T4CL, a C-more Micro in landscape. Write its screens with
 `pycmore.ea9.micro.write_micro`. The code of a screen is the same as for the other panels. A type, a
@@ -97,7 +100,7 @@ from ._layout import (
     spacer,
 )
 from ._micro import page_settings, refusals, title_problem
-from ._object import Caption, StyledObject
+from ._object import Caption, ProjectContents, StyledObject
 from ._rect import Rect
 from ._schema import LAST_SCREEN, Alignment, ButtonAction
 from ._values import character_problem, shown
@@ -174,19 +177,30 @@ def panel(
     *gap* is the space between two neighbors. *padding* is the space inside the edges of the
     area below the title bar.
 
+    All problems of a panel come in one round, each once. Two things wait: the later checks of an object
+    whose own argument or setting was refused or that got no place, and, if a call stands in the wrong
+    place or has no ``with``, whatever pycmore could not check because the blocks were not closed. That
+    error always names the cause.
+
     Raises:
-        LayoutError: a value is not allowed, or the panel does not have a font of *theme*.
+        LayoutError: a value is not allowed, or the panel does not have a font of *theme*. Or, when
+            the block closes, a screen has a problem.
     """
     source = _layout._source(1, "panel")
+    problems: list[str] = []
     if not isinstance(theme, Theme):
-        raise LayoutError([f"panel() at {source} has theme={shown(theme)}. Pass a Theme."])
-    block = _layout.panel(size, gap=gap, padding=padding, context=theme, depth=2)
-    problems = [
-        f"panel() at {source}: {item.name} of the theme is not valid. {problem}"
-        for item in fields(theme)
-        if isinstance(font := getattr(theme, item.name), Font)
-        and (problem := panel_fonts(size.micro).missing(font))
-    ]
+        problems.append(f"panel() at {source} has theme={shown(theme)}. Pass a Theme.")
+    elif isinstance(size, PanelSize):
+        problems += [
+            f"panel() at {source}: {item.name} of the theme is not valid. {problem}"
+            for item in fields(theme)
+            if isinstance(font := getattr(theme, item.name), Font)
+            and (problem := panel_fonts(size.micro).missing(font))
+        ]
+    try:
+        block = _layout.panel(size, gap=gap, padding=padding, context=theme, depth=2)
+    except LayoutError as error:
+        raise LayoutError([*error.problems, *problems]) from None
     if problems:
         raise LayoutError(problems)
     return _Panel(block)
@@ -211,8 +225,7 @@ def screen(
     The title bar shows *title* across the top of the screen. ``title_bar=False`` leaves the
     bar out. *gap* and *padding* replace those of the panel for this screen.
 
-    Raises:
-        LayoutError: when the block closes, if the screen has a problem.
+    If the screen has a problem, the `panel` block raises `LayoutError` when it closes.
     """
     problems: list[str] = []
     if type(title_bar) is not bool:
@@ -221,8 +234,12 @@ def screen(
     title = _check_screen(number, title, title_bar, problems)
 
     def finish(
-        number: int, title: str, placed: tuple[_layout.Placed, ...], size: PanelSize
-    ) -> Screen:
+        number: int,
+        title: str,
+        placed: tuple[_layout.Placed, ...],
+        size: PanelSize,
+        problems: list[str],
+    ) -> Screen | None:
         theme = current_theme()
         behind: list[StyledObject] = [
             _static(_PAGE_NAME, _BLANK, "page", theme, size.width, size.height)
@@ -232,12 +249,17 @@ def screen(
             # EA1-PGM warns about objects that overlap, and every object would overlap the page.
             behind, settings = [], page_settings(theme.page.back)
         if title_bar:
-            bar = _static(_TITLE_NAME, title or _BLANK, "title", theme, size.width, TITLE_HEIGHT)
+            # A title with a problem may not fit into a text.
+            shown_title = _BLANK if problems else title or _BLANK
+            bar = _static(_TITLE_NAME, shown_title, "title", theme, size.width, TITLE_HEIGHT)
             behind.append(bar)
         added = _objects(placed, [o.name for o in behind])
+        problems += _object_problems(added)
         if size.micro:
             named = [("the title bar", obj) for obj in behind]
-            _check_look([*named, *((_layout._name(node), obj) for node, obj in added)])
+            problems += _look_problems([*named, *((_layout._name(n), obj) for n, obj in added)])
+        if problems:
+            return None
         objects = (obj for _, obj in added)
         return Screen(number, title, (*behind, *objects), settings=settings)
 
@@ -370,8 +392,8 @@ def _check_screen(number: object, title: object, title_bar: bool, problems: list
     return held
 
 
-def _check_look(objects: list[tuple[str, StyledObject]]) -> None:
-    """Raise `LayoutError` if the theme sets something that C-more Micro does not have.
+def _look_problems(objects: list[tuple[str, StyledObject]]) -> list[str]:
+    """Return a problem for each setting of the theme that C-more Micro does not have.
 
     *objects* has the name of each object for the message. `Call.place` has checked what the caller
     wrote, so only the theme can cause a refusal.
@@ -384,8 +406,17 @@ def _check_look(objects: list[tuple[str, StyledObject]]) -> None:
     for refusal, names in found.items():
         more = f" and {len(names) - 1} more" if len(names) > 1 else ""
         problems.append(f"The theme does not fit {names[0]}{more}: {refusal} Change the theme.")
-    if problems:
-        raise LayoutError(problems)
+    return problems
+
+
+def _object_problems(objects: list[tuple[_layout.Leaf, StyledObject]]) -> list[str]:
+    """Return what the types refuse in their objects, as far as the tags are known."""
+    problems = []
+    for node, obj in objects:
+        assert isinstance(node.make, Make)
+        for problem in obj.problems(ProjectContents(node.make.tags, None)):
+            problems.append(f"{_layout._name(node)}: {problem}")
+    return problems
 
 
 def _objects(
@@ -393,10 +424,17 @@ def _objects(
 ) -> list[tuple[_layout.Leaf, StyledObject]]:
     """Return the named objects of *placed* with their leaves, in the order that C-more draws them.
 
+    An object whose own argument or setting has a problem is left out, because it is not complete.
     *behind* is the names that the screen has already used.
     """
     taken = {name.casefold() for name in behind}
-    leaves = [item for item in placed if isinstance(item.node, _layout.Leaf)]
+    leaves = [
+        item
+        for item in placed
+        if isinstance(item.node, _layout.Leaf)
+        and isinstance(item.node.make, Make)
+        and item.node.make.obj is not None
+    ]
     for item in leaves:
         assert isinstance(item.node, _layout.Leaf)
         if item.node.name is not None:
@@ -413,8 +451,8 @@ def _objects(
         assert isinstance(item.node, _layout.Leaf) and isinstance(item.node.make, Make)
         make = item.node.make
         obj = make(item.rect, _theme_below(make, item.rect, drawn))
-        if id(item) in names:
-            obj = replace(obj, name=names[id(item)])
+        name = names.get(id(item), obj.name)
+        obj = replace(obj, name=name, added_by=_layout._name(item.node))
         drawn.append((obj, make.role))
         found.append((item.node, obj))
     return found

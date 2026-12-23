@@ -210,8 +210,8 @@ class IncDecValue(StyledObject):
         *NAME,
         *FRAME_TYPE,
         *rows(
-            ("read_tag", 0x306A, TagRef(NUMERIC)),
-            ("write_tag", 0x306B, TagRef(NUMERIC)),
+            ("read_tag", 0x306A, TagRef(NUMERIC, needed=False)),
+            ("write_tag", 0x306B, TagRef(NUMERIC, needed=True)),
             ("object_style", 0x2674, choice(StepperStyle)),
             ("data_type", 0x267D, choice(NumberFormat)),
             ("operation", 0x267E, choice(StepOperation)),
@@ -257,8 +257,8 @@ class IncDecValue(StyledObject):
         }
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
-        tag = project.tags.get(self.write_tag or "")
-        read = project.tags.get(self.read_tag or "")
+        tag = self.known_tag(project, "write_tag")
+        read = self.known_tag(project, "read_tag")
         if tag is not None and read is not None and tag.data_type != read.data_type:
             yield (
                 f"read_tag is {self.read_tag!r}, a tag of the type {read.data_type}. Pass a tag of "
@@ -452,7 +452,7 @@ class Thumbwheel(StyledObject):
         }
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
-        tag = project.tags.get(self.tag or "")
+        tag = self.known_tag(project, "tag")
         if problem := _format_problem(self.data_type, tag):
             yield problem
             return

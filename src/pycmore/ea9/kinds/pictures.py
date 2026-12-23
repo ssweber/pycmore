@@ -256,6 +256,8 @@ def _fit(
 def _image(file: PictureFile, obj: StyledObject, enlarge: bool, back: int) -> Image:
     """Return *file* as *obj* shows it on an area with the color *back*, in its own shape."""
     fit, size = _fit(file, obj.rect, obj.shown_frame(), enlarge)
+    if not obj.placed:
+        size = None  # The object is only checked. To change the size of a file can take seconds.
     found = file.on(_rgb(back), size)
     return Image(
         picture=replace(found, transparent=None),
@@ -310,7 +312,7 @@ class _Bitmap(StyledObject):
     #: What `picture` got. The project does not hold it. `Source` says how to use it again.
     source: Source | None = field(default=None, compare=False, repr=False)
 
-    def size_problem(self, rect: Rect, *, touch: int) -> str | None:
+    def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         return self._frame_problem(rect)
 
     def _frame_problem(self, rect: Rect) -> str | None:
@@ -381,7 +383,7 @@ class _OnePicture(_Bitmap):
         for name, problem in self._image().problems(white=self.WHITE_IS_CLEAR):
             yield f"{name} {problem}"
 
-    def size_problem(self, rect: Rect, *, touch: int) -> str | None:
+    def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         """Return why an alignment that the caller of `picture` set has no effect, or None."""
         if self.alignment is None or self.source is None:
             return None
@@ -552,12 +554,10 @@ class DynamicBitmap(_Bitmap):
         return found
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
-        if self.tag is None:
-            yield "tag is None. Pass a Discrete tag."
         if self.on.picture is None and self.off.picture is None:
             yield "on.picture and off.picture are None. Pass a Picture for at least one of them."
         if problem := self._frame_problem(self.rect):
-            yield f"frame is {self.shown_frame()}. {problem}"
+            yield f"frame is {shown(self.shown_frame())}. {problem}"
         for state in ("on", "off"):
             for name, problem in getattr(self, state).problems():
                 yield f"{state}.{name} {problem}"
@@ -665,8 +665,16 @@ class MultiStateBitmap(_Bitmap):
         )
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
-        if self.tag is None:
-            yield "tag is None. Pass a tag that holds a whole number."
+        values = self.values or ()
+        tag = self.known_tag(project, "tag")
+        if tag is not None and tag.data_type in _INTEGER.types:
+            _, high = WHOLE_NUMBERS[tag.data_type]
+            if values and max(values) > high:
+                yield (
+                    f"values has {max(values)}. The tag {self.tag!r} is of the type "
+                    f"{tag.data_type}, which holds at most {high}. Remove the value, or use "
+                    "another tag."
+                )
         if self.pictures is None:
             yield "pictures is None. Pass a Picture for each value."
             return
@@ -676,33 +684,23 @@ class MultiStateBitmap(_Bitmap):
             if found != count:
                 yield f"{name} has {found} entries, and there are {count} pictures. {_ENTRIES}"
         for name in ("transparent", "transparent_colors"):
-            values = getattr(self, name)
-            if values is not None and len(values) != count:
+            entries = getattr(self, name)
+            if entries is not None and len(entries) != count:
                 uneven = True
                 yield (
-                    f"{name} has {len(values)} entries, and there are {count} pictures. {_ENTRIES}"
+                    f"{name} has {len(entries)} entries, and there are {count} pictures. {_ENTRIES}"
                 )
         if self.count not in (None, count):
             yield f"count is {self.count}, and there are {count} pictures. Remove count."
         if problem := self._frame_problem(self.rect):
-            yield f"frame is {self.shown_frame()}. {problem}"
+            yield f"frame is {shown(self.shown_frame())}. {problem}"
         if uneven:
             return
-        values = self.values or ()
         if list(values) != sorted(set(values)):
             yield (
                 f"values is {_cut(values)}. Sort the values from low to high, with each one time, "
                 "and the pictures with them."
             )
-        tag = project.tags.get(self.tag or "")
-        if tag is not None and tag.data_type in _INTEGER.types:
-            _, high = WHOLE_NUMBERS[tag.data_type]
-            if values and max(values) > high:
-                yield (
-                    f"values has {max(values)}. The tag {self.tag!r} is of the type "
-                    f"{tag.data_type}, which holds at most {high}. Remove the value, or use "
-                    "another tag."
-                )
         for n in range(count):
             for name, problem in self._image(n).problems():
                 yield f"{name}[{n}] {problem}"

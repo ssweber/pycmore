@@ -600,13 +600,13 @@ def test_a_panel_reports_a_screen_of_a_generator_that_was_closed():
 
 def test_a_generator_that_starts_in_one_screen_and_ends_in_the_next():
     kept = tiles()
-    with panel(PANEL_7IN) as hmi:
-        with pytest.raises(LayoutError, match="row\\(\\) at .* was still open"):
+    with pytest.raises(LayoutError, match="row\\(\\) at .* was still open"):
+        with panel(PANEL_7IN) as hmi:
             with screen(1):
                 next(kept)
-        with screen(2):
-            lamp("two")
-            list(kept)
+            with screen(2):
+                lamp("two")
+                list(kept)
 
     # The buttons after the first one land on the screen that was open.
     (second,) = hmi.screens
@@ -1242,9 +1242,8 @@ def _sized(name, size, *, least=(1, 1), **options):
 
 def _advised(box: Box, width: int, height: int) -> list[bool]:
     """Return for each problem of *box* whether it ends with the advice to set grow=1."""
-    with pytest.raises(LayoutError) as caught:
-        arrange(box, Rect(0, 0, width, height))
-    return ["Or set grow=1" in problem for problem in caught.value.problems]
+    _, problems = arrange(box, Rect(0, 0, width, height))
+    return ["Or set grow=1" in problem for problem in problems]
 
 
 def test_the_advice_to_grow_counts_the_size_across():
@@ -1546,7 +1545,9 @@ def test_outside_a_screen(call, name):
 
 
 def test_screen_and_panel_in_the_wrong_place():
-    with pytest.raises(LayoutError, match="must be called directly inside a panel"):
+    with pytest.raises(
+        LayoutError, match=r"directly inside a panel\(\) block\. No panel is open\. Write"
+    ):
         with screen(1):
             pass
     with panel(PANEL_7IN):
@@ -1831,10 +1832,8 @@ def test_random_trees():
     extents: Counter[str] = Counter()
     for _ in range(6000):
         root = _random_box(rng, 0, "column")
-        try:
-            placed = arrange(root, screen_rect)
-        except LayoutError as error:
-            assert error.problems
+        placed, problems = arrange(root, screen_rect)
+        if problems:
             continue
         laid_out += 1
         by_node = {id(p.node): p.rect for p in placed}
@@ -1918,19 +1917,15 @@ def _follow(box: Box, sources: set[str]) -> Box:
 
 def _problems_and_advice(box: Box, rect: Rect) -> list[tuple[str, set[str]]]:
     """Return each problem without its advice, and the objects that the advice names."""
-    try:
-        arrange(box, rect)
-    except LayoutError as error:
-        found = []
-        for whole in error.problems:
-            problem, _, names = whole.partition(" Or set grow=1")
-            sources = re.findall(r"x:\d+", names)
-            if names == ".":
-                # The advice is for the object that the problem names first.
-                sources = re.findall(r"x:\d+", problem)[:1]
-            found.append((problem, set(sources)))
-        return found
-    return []
+    found = []
+    for whole in arrange(box, rect)[1]:
+        problem, _, names = whole.partition(" Or set grow=1")
+        sources = re.findall(r"x:\d+", names)
+        if names == ".":
+            # The advice is for the object that the problem names first.
+            sources = re.findall(r"x:\d+", problem)[:1]
+        found.append((problem, set(sources)))
+    return found
 
 
 def test_random_advice_to_grow():

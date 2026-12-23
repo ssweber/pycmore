@@ -290,7 +290,8 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     - A static text with no text, no background and no frame is an outline.
     - An object outside the panel is a small outline at the nearest edge, with its type and name.
     - A text that is too wide or too tall for its box is not cut. A red dashed rectangle marks
-      it. The preview does not wrap a long text, and the editor probably wraps a static text.
+      it. The preview does not wrap a long text, and the editor probably wraps a static text. C-more
+      9.03 breaks a number that is too wide into two lines, and the second line can be cut off.
 
     A picture is inside the SVG as a PNG. A `MultiStateBitmap` shows the picture of its lowest value,
     also if *state* is ``on``. C-more's editor shows the picture of the value 0, or nothing if there

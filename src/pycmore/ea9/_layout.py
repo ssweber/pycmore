@@ -95,6 +95,8 @@ statement. When a screen or a panel closes, it reports each call in it that had 
 statement. It also reports each block in it that was still open, that ended because its
 generator was closed, or that ended before a block that was opened after it. If your own
 exception ends a block, the block and everything in it are left out, and nothing is reported.
+A call in the wrong place ends the panel. Its error also lists the problems of the calls before it,
+except those that pycmore can find only when the blocks are closed, such as an overlap.
 `row`, `column`, `group` and `grid` raise at once if no screen is open. If you call `screen` or
 `panel` outside every block and forget ``with``, nothing reports it.
 """
@@ -114,7 +116,7 @@ from operator import is_
 from types import FrameType
 from typing import Any
 
-from ._rect import Rect
+from ._rect import NO_PLACE, Rect
 from ._values import shown
 
 #: The space between two neighbors, in pixels.
@@ -149,6 +151,8 @@ class LayoutError(ValueError):
     def __init__(self, problems: Sequence[str]) -> None:
         self.problems = tuple(problems)
         super().__init__("\n".join(self.problems))
+        #: The row, column, group or grid that the error ended, for the checks of what is in it.
+        self.unfinished: tuple[Box, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -325,38 +329,36 @@ def arrange(
     rect: Rect,
     *,
     touch: int = TOUCH,
-    screen: str = "",
     reserved: Sequence[str] = (),
     micro: bool = False,
-) -> tuple[Placed, ...]:
-    """Return the rectangle of each item below *box*, which fills *rect*.
+    finished: bool = True,
+) -> tuple[tuple[Placed, ...], list[str]]:
+    """Return the rectangle of each item below *box*, which fills *rect*, and every problem.
 
     The items are in the order of the calls, and a container comes before its items. A spacer
-    with a size of 0 is left out, and so is a row or column that takes no space. *screen* starts
-    each problem message. No object may have a name of *reserved*. *micro* is `PanelSize.micro`.
+    with a size of 0 is left out, and so is a row or column that takes no space. No object may have
+    a name of *reserved*. *micro* is `PanelSize.micro`.
 
-    Raises:
-        LayoutError: the layout does not fit, or a value is not allowed. It lists every
-            problem.
+    If a problem leaves an object without a usable rectangle, its rectangle is `NO_PLACE`. If *box* is
+    not *finished*, no object has a usable rectangle.
     """
     solver = _Solver(touch, micro)
     box = solver.without_refused(box)
     area = ((rect.x, rect.y), (rect.width, rect.height))
-    solver.solve(box, area, reserved)
-    if solver.problems:
+    if finished:
+        solver.solve(box, area, reserved)
         solver.add_advice(box, area, reserved)
-        prefix = f"{screen}: " if screen else ""
-        raise LayoutError([prefix + problem for problem in solver.problems])
-    return tuple(
-        Placed(
-            found.node,
-            Rect(*found.area[0], *found.area[1]),
-            _rect(found.inside),
-            found.tops,
-        )
-        for found in solver.found
-        if min(found.area[1]) > 0
-    )
+    else:
+        solver.solve(box, ((0, 0), (_ROOMY, _ROOMY)), reserved, sound=False)
+    placed = []
+    for found in solver.found:
+        rect = NO_PLACE
+        if found.sound and id(found.node) not in solver.unplaced:
+            if min(found.area[1]) <= 0:
+                continue
+            rect = Rect(*found.area[0], *found.area[1])
+        placed.append(Placed(found.node, rect, _rect(found.inside), found.tops))
+    return tuple(placed), solver.problems
 
 
 def drawing_order(placed: Sequence[Placed]) -> list[Placed]:
@@ -558,11 +560,14 @@ class _Solver:
         self.found: list[_Found] = []
         #: The `id` of each item with a problem in its own values, size or name.
         self.refused: set[int] = set()
+        #: The items of `refused` whose own values or size are wrong, so that they have no place.
+        self.unplaced: set[int] = set()
         #: Advice that nobody has tried, by the `id` of its objects. `add_advice` tries it.
         self.advice: dict[tuple[int, ...], _Advice] = {}
 
-    def solve(self, box: Box, area: _Area, reserved: Sequence[str]) -> None:
-        self.box(box, area, sound=True, tops=(), groups=())
+    def solve(self, box: Box, area: _Area, reserved: Sequence[str], *, sound: bool = True) -> None:
+        self.box(box, area, sound=sound, tops=(), groups=())
+        self.unplaced = set(self.refused)
         self.check_overlaps()
         self.check_names(reserved)
 
@@ -725,6 +730,7 @@ class _Solver:
         if part == "label" and sound:
             assert isinstance(node, Leaf) and node.spans is not None
             if node.spans > area[1][0]:
+                self.refused.add(id(node))
                 self.report(
                     f"{_name(node)} has a label that needs {node.spans} pixels of width, and there "
                     f"are {area[1][0]}. Make the group wider, or make the label shorter or break "
@@ -737,8 +743,8 @@ class _Solver:
             self.box(node, area, sound=sound, tops=tops, groups=groups)
             return
         width, height = area[1]
-        # A size below 1 has its own problem.
-        if not isinstance(node, Leaf) or min(width, height) <= 0:
+        # A size below 1 has its own problem. An object with a refused value can get another size later.
+        if not isinstance(node, Leaf) or min(width, height) <= 0 or id(node) in self.refused:
             return
         for fault in self.size_faults(node, width, height):
             self.refused.add(id(node))
@@ -754,7 +760,7 @@ class _Solver:
             fault = self.faults[key]
         if fault:
             yield f" {fault}"
-        elif node.pressable:
+        if node.pressable:
             columns, rows = node.parts
             pressed = node.inside(width, height) if node.inside else (width, height)
             each = (pressed[0] // columns, pressed[1] // rows)
@@ -1195,6 +1201,9 @@ class _Open:
     padding: int | tuple[int, int]
     children: list[Node] = field(default_factory=list)
     screens: list[Any] = field(default_factory=list)
+    #: The problems and the numbers of the screens that have closed. For a panel only.
+    problems: list[str] = field(default_factory=list)
+    numbers: list[object] = field(default_factory=list)
     #: What the function that called `panel` gave it.
     context: object = None
     #: The number that the caller gave the screen. For a screen only.
@@ -1207,6 +1216,8 @@ class _Open:
     opened: list[_Block] = field(default_factory=list)
     #: The frame that has the body of the screen, while the screen is open.
     frame: FrameType | None = None
+    #: The place of the call in the code of the caller.
+    source: str = "?"
     #: How many calls of each kind in the screen had each place in the source.
     calls: Counter[str] = field(default_factory=Counter)
 
@@ -1283,11 +1294,18 @@ def container() -> str | None:
     return stack[-1].kind if stack else None
 
 
-def _innermost(call: str, source: str) -> _Open:
-    """Return the block that a call to *call* adds to."""
+def _inside() -> str:
+    """Return a sentence with the innermost open block, or "" if there is none."""
+    stack = _STACK.get()
+    return f" It is inside {stack[-1].kind}() at {stack[-1].source}." if stack else ""
+
+
+def _innermost(call: str, source: str, *objects: Leaf) -> _Open:
+    """Return the block that a call to *call* adds *objects* to."""
     stack = _STACK.get()
     if not stack or stack[-1].kind == "panel":
-        raise LayoutError([f"{call}() at {source} must be called inside a screen() block."])
+        own = [f"{_name(leaf)}: {problem}" for leaf in objects for problem in leaf.problems]
+        raise LayoutError([f"{call}() at {source} must be called inside a screen() block.", *own])
     return stack[-1]
 
 
@@ -1324,6 +1342,7 @@ class _Block:
 
     def _push(self, block: _Open) -> None:
         self._open = block
+        block.source = self.source
         _STACK.set((*_STACK.get(), block))
 
     def _end(self, kind: object, *, holds_blocks: bool) -> None:
@@ -1346,15 +1365,19 @@ class _Block:
         else:
             self._fault = ""
 
-    def _lost(self) -> list[str]:
-        """Return a problem for each call and block in this one that can lose objects."""
+    def _lost(self, *, finished: bool = True) -> list[str]:
+        """Return a problem for each call and block in this one that can lose objects.
+
+        If an error ended this block, it is not *finished*. The same error can leave a generator with
+        an open block, so an open block is no problem then.
+        """
         assert self._open is not None
         problems = [
             f'{call.name}() at {call.source} was never opened. Write "with {call.name}():".'
             for call in self._open.unopened
         ]
         for block in self._open.opened:
-            if block._fault == "":
+            if block._fault == "" or (block._fault is None and not finished):
                 continue
             fault = block._fault or f"was still open when the {self.name} closed"
             problems.append(
@@ -1391,7 +1414,9 @@ class _Panel(_Block):
     def __enter__(self) -> _Panel:
         self._claim()
         if _STACK.get():
-            raise LayoutError([f"panel() at {self.source} cannot be inside another block."])
+            raise LayoutError(
+                [f"panel() at {self.source} cannot be inside another block.{_inside()}"]
+            )
         self._push(
             _Open(
                 "panel",
@@ -1406,16 +1431,28 @@ class _Panel(_Block):
 
     def __exit__(self, kind: object, error: object, traceback: object) -> None:
         self._end(kind, holds_blocks=True)
-        if kind is None and (problems := self._lost()):
-            raise LayoutError(problems)
+        assert self._open is not None
+        found = self._open.problems
+        if kind is None or isinstance(error, LayoutError):
+            # A call without `with` comes first, because it can be the reason for the others.
+            problems = [*self._lost(finished=kind is None), *found]
+            if problems and isinstance(error, LayoutError):
+                raise LayoutError([*problems, *error.problems]) from error
+            if problems:
+                raise LayoutError(problems)
+        elif found and isinstance(error, Exception):
+            error.add_note("\n".join(["The screens before this error have problems too:", *found]))
 
 
-Finish = Callable[[int, str, tuple[Placed, ...], PanelSize], object]
+Finish = Callable[[int, str, tuple[Placed, ...], PanelSize, list[str]], object]
+"""Return the screen. If it has problems, add those of its objects to the list and return None."""
 
 
 def _layout_screen(
-    number: int, title: str, placed: tuple[Placed, ...], size: PanelSize
-) -> ScreenLayout:
+    number: int, title: str, placed: tuple[Placed, ...], size: PanelSize, problems: list[str]
+) -> ScreenLayout | None:
+    if problems:
+        return None
     objects = tuple(p.node.make(p.rect) for p in drawing_order(placed) if isinstance(p.node, Leaf))
     return ScreenLayout(number, title, objects)
 
@@ -1447,8 +1484,15 @@ class _Screen(_Block):
         self._claim()
         stack = _STACK.get()
         if len(stack) != 1:
+            forgotten = (
+                "" if stack else ' No panel is open. Write "with panel(...):" around the screens.'
+            )
             raise LayoutError(
-                [f"screen() at {self.source} must be called directly inside a panel() block."]
+                [
+                    f"screen() at {self.source} must be called directly inside a panel() block."
+                    f"{_inside()}{forgotten}",
+                    *(f"screen() at {self.source}: {problem}" for problem in self.problems),
+                ]
             )
         panel = stack[0]
         self._panel = panel
@@ -1472,56 +1516,52 @@ class _Screen(_Block):
         assert block is not None
         # The frame refers to this block through its local variables.
         block.frame = None
-        if kind is not None:
+        # After a call in the wrong place, the checks still run for what came before it.
+        ended = error if isinstance(error, LayoutError) else None
+        if kind is not None and ended is None:
             return
-        title = f' "{_one_line(self.title)}"' if self.title else ""
-        # `_one_line` cannot take the `str` of a number with too many digits.
-        name = f"Screen {shown(self.number)}{title}"
-        problems = [f"{name}: {problem}" for problem in self._lost()]
+        finished = ended is None
+        problems = self._lost(finished=finished)
         if not _is_whole(self.number, 1):
             problems.append(
-                f"{name}: the screen at {self.source} has number={shown(self.number)}. Use a whole "
-                "number of 1 or more."
+                f"the screen at {self.source} has number={shown(self.number)}. Use a whole number of "
+                "1 or more."
             )
-        if any(other.number == self.number for other in self._panel.screens):
-            problems.append(
-                f"{name}: the screen at {self.source} has the number of an earlier screen."
-            )
+        elif self.number in self._panel.numbers:
+            problems.append(f"the screen at {self.source} has the number of an earlier screen.")
+        self._panel.numbers.append(self.number)
         box = Box(
             "screen",
-            tuple(block.children),
+            (*block.children, *(ended.unfinished if ended else ())),
             gap=block.gap if self.gap is None else self.gap,
             padding=block.padding if self.padding is None else self.padding,
             source=self.source,
         )
-        size = block.size
-        problems += [f"{name}: screen() at {self.source}: {problem}" for problem in self.problems]
-        placed: tuple[Placed, ...] = ()
-        if size.height <= self.top:
+        size, top = block.size, self.top
+        problems += [f"screen() at {self.source}: {problem}" for problem in self.problems]
+        if size.height <= top:
             problems.append(
-                f"{name}: the screen at {self.source} has a title bar of {self.top} pixels, and "
-                f"the panel is {size.height} pixels high. Set title_bar=False."
+                f"the screen at {self.source} has a title bar of {top} pixels, and the panel is "
+                f"{size.height} pixels high. Set title_bar=False."
             )
-        else:
-            area = Rect(0, self.top, size.width, size.height - self.top)
-            try:
-                placed = arrange(
-                    box,
-                    area,
-                    touch=size.touch,
-                    screen=name,
-                    reserved=self.reserved,
-                    micro=size.micro,
-                )
-            except LayoutError as layout_error:
-                problems += layout_error.problems
-        if problems:
-            raise LayoutError(problems)
-        try:
-            made = self.finish(self.number, self.title, placed, size)
-        except LayoutError as found:
-            raise LayoutError([f"{name}: {problem}" for problem in found.problems]) from None
-        self._panel.screens.append(made)
+            top = 0
+        placed, found = arrange(
+            box,
+            Rect(0, top, size.width, size.height - top),
+            touch=size.touch,
+            reserved=self.reserved,
+            micro=size.micro,
+            finished=finished,
+        )
+        problems += found
+        screen = self.finish(self.number, self.title, placed, size, problems)
+        if finished and not problems:
+            self._panel.screens.append(screen)
+        title = f' "{_one_line(self.title)}"' if self.title else ""
+        # `_one_line` cannot take the `str` of a number with too many digits.
+        name = f"Screen {shown(self.number)}{title}"
+        # The panel reports the problems of all its screens when it closes.
+        self._panel.problems += [f"{name}: {problem}" for problem in problems]
 
 
 class _Container(_Block):
@@ -1539,7 +1579,7 @@ class _Container(_Block):
         first: tuple[Leaf, ...] = (),
     ) -> None:
         # A call in the wrong place raises here, as the call for an object does.
-        _innermost(kind, source)
+        _innermost(kind, source, *first)
         super().__init__(kind, source)
         self.options = options
         self.gap = gap
@@ -1580,25 +1620,31 @@ class _Container(_Block):
 
     def __exit__(self, kind: object, error: object, traceback: object) -> None:
         self._end(kind, holds_blocks=False)
-        if kind is not None:
+        ended = error if isinstance(error, LayoutError) else None
+        if kind is not None and ended is None:
             if not self._fault:
                 self._forget_contents()
             return
         block = self._open
         assert block is not None
-        self._parent.children.append(
-            Box(
-                self.name,
-                (*self.first, *block.children),
-                gap=block.gap if self.gap is None else self.gap,
-                padding=self.padding,
-                columns=self.columns,
-                rows=self.rows,
-                options=self.options,
-                source=self.source,
-                backdrop=self.backdrop,
-            )
+        box = Box(
+            self.name,
+            (*self.first, *block.children, *(ended.unfinished if ended else ())),
+            gap=block.gap if self.gap is None else self.gap,
+            padding=self.padding,
+            columns=self.columns,
+            rows=self.rows,
+            # Whether these two have an effect depends on all the items.
+            options=replace(self.options, horizontal=None, vertical=None)
+            if ended
+            else self.options,
+            source=self.source,
+            backdrop=self.backdrop,
         )
+        if ended:
+            ended.unfinished = (box,)
+        else:
+            self._parent.children.append(box)
 
 
 def panel(
@@ -1620,20 +1666,21 @@ def panel(
         LayoutError: a value is not allowed.
     """
     source = _source(depth, "panel")
-    if not isinstance(size, PanelSize):
-        raise LayoutError(
-            [f"panel() at {source} has size={shown(size)}. Pass a PanelSize, such as PANEL_7IN."]
-        )
-    problems = [
-        f"panel() at {source} has size.{name}={shown(value)}. Use a whole number of {least} to "
-        f"{_MAX_SIDE}."
-        for name, value, least in (
-            ("width", size.width, 1),
-            ("height", size.height, 1),
-            ("touch", size.touch, 0),
-        )
-        if not (_is_whole(value, least) and value <= _MAX_SIDE)
-    ]
+    if isinstance(size, PanelSize):
+        problems = [
+            f"panel() at {source} has size.{name}={shown(value)}. Use a whole number of {least} to "
+            f"{_MAX_SIDE}."
+            for name, value, least in (
+                ("width", size.width, 1),
+                ("height", size.height, 1),
+                ("touch", size.touch, 0),
+            )
+            if not (_is_whole(value, least) and value <= _MAX_SIDE)
+        ]
+    else:
+        problems = [
+            f"panel() at {source} has size={shown(size)}. Pass a PanelSize, such as PANEL_7IN."
+        ]
     if not _is_whole(gap, 0):
         problems.append(
             f"panel() at {source} has gap={shown(gap)}. Use a whole number of 0 or more."
@@ -1669,11 +1716,9 @@ def screen(
 
     The objects of the block are placed below the first *top* rows of the panel. *reserved*
     and *problems* are names that no object may have and faults to report with the screen.
-    When the block closes without a problem, the panel gets what *finish* returns. *depth* is
-    as for `place`.
-
-    Raises:
-        LayoutError: when the block closes, if the screen has a problem.
+    When the block closes without a problem, the panel gets what *finish* returns. `Finish` describes
+    *finish*. If the screen has a problem, the panel raises `LayoutError` when its own block closes,
+    with the problems of all screens. *depth* is as for `place`.
     """
     source = _source(depth, "screen")
     return _Screen(number, title, gap, padding, source, top, reserved, problems, finish)
@@ -1819,4 +1864,4 @@ def place(
         in_front,
         refused,
     )
-    _innermost(kind, source).children.append(leaf)
+    _innermost(kind, source, leaf).children.append(leaf)

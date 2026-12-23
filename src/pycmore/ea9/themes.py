@@ -65,10 +65,8 @@ class Theme:
         for item in fields(self):
             value = getattr(self, item.name)
             if item.name == "frame":
-                if FRAME.check(value):
-                    raise ValueError(
-                        f"The frame of a theme is {shown(value)}. It is not a frame type."
-                    )
+                if problem := FRAME.check(value):
+                    raise ValueError(f"The frame of a theme is {shown(value)}. {problem}")
             elif item.name == "border":
                 Colors(value, value)
             elif item.name.endswith("_font"):

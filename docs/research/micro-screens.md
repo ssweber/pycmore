@@ -90,7 +90,7 @@ rectangle around it.
 
 | Type | Fields that you cannot set for C-more Micro |
 | --- | --- |
-| `PushButton` | `on.back_blink`, `off.back_blink`, `label.back_effect`, `press_delay`, `press_delay_time`, `release_delay`, `release_delay_time`, `sound`, `password`, `locked` |
+| `PushButton` | `on.back_blink`, `off.back_blink`, `label.back_effect`, `press_delay`, `press_delay_seconds`, `release_delay`, `release_delay_seconds`, `sound`, `password`, `locked` |
 | `IndicatorLight` | `on.back_blink`, `off.back_blink`, `label.back_effect`, `locked` |
 | `NumericEntry` | `value.back_blink`, `label.back_effect`, all of `focus`, all of `notification`, `password`, `locked` |
 | `NumericDisplay` | `value.back_blink`, `label.back_effect`, `locked` |

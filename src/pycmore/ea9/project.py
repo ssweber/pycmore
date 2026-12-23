@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import errno
 import gzip
-import operator
 import os
 import struct
 import sys
@@ -22,7 +21,6 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
 
 from .._common import unique_records
 from ..live._jet import JetDatabase, JetError
@@ -35,7 +33,14 @@ from ..live._project import (
     read_tag_rows,
     tag_problems,
 )
-from ..tags import Tag, TagDataType, _unique_tags
+from ..tags import Tag, _unique_tags
+from ._checks import (
+    comparison_problems,
+    needed_tag_problems,
+    type_problems,
+    with_bit_values,
+    written,
+)
 from ._click import DEFAULT_CLICK, Click, workspace_click
 from ._container import EA9, Container, Format, format_container, parse_container
 from ._convert import screen_fonts, screen_pictures, screen_to_record
@@ -48,8 +53,6 @@ from ._schema import (
     LIBRARY_SOUND,
     NO_PASSWORD_GROUP,
     UNKNOWN,
-    WHOLE_NUMBERS,
-    Condition,
     FontRef,
     Prop,
     SoundType,
@@ -154,13 +157,15 @@ def write_ea9(
     Both editors accept a file in which two objects of a screen have the same name. This function
     refuses it. Case does not count.
 
-    It also refuses a tag of a data type that a field does not accept. `SETTINGS` of each object
-    type has a `TagRef` for each such field, with the data types. Both editors accept a push button,
-    a lamp or a numeric entry whose own tag has another type. The property list of the editor does
-    not offer such a tag for the other fields, and nobody has tested whether the editors accept
-    the file. If a builder function got ``visible="N"``, the tag N must be Discrete. For a number,
-    pass a condition of `when`. A comparison of `visibility` or `focus` that is always or never true
-    for the type of its tag is refused too, and so is a fraction for a tag that holds whole numbers.
+    It refuses an object without a tag that the object or an option of it needs, such as
+    `use_display_tag`. It also refuses a tag of a data type that a field does not accept.
+    `SETTINGS` of each object type has a `TagRef` for each such field, with the data types. Both
+    editors accept a push button, a lamp or a numeric entry whose own tag has another type. The
+    property list of the editor does not offer such a tag for the other fields, and nobody has
+    tested whether the editors accept the file. If a builder function got ``visible="N"``, the tag
+    N must be Discrete. For a number, pass a condition of `when`. A comparison of `visibility` or
+    `focus` that is always or never true for the type of its tag is refused too, and so is a
+    fraction for a tag that holds whole numbers.
 
     For a Discrete tag, C-more 9.03 shows only ON or OFF, and not the comparison. So this function
     writes ``when("Fault", "!=", 1)`` as equal to 0. It refuses another comparison than equal that
@@ -296,89 +301,6 @@ def _click_problems(tags: Mapping[str, Tag], click: Click) -> Iterator[str]:
         )
 
 
-def _type_problems(obj: StyledObject, tags: Mapping[str, Tag]) -> Iterator[str]:
-    """Yield a problem for each field of *obj* whose tag has a wrong data type."""
-    for path, name, types in obj.used_tags():
-        tag = tags.get(name)
-        if tag is not None and tag.data_type not in types.types:
-            yield f"{path} is {name!r}, a tag of the type {tag.data_type}. {types.choose}"
-
-
-_COMPARE: dict[Condition, Callable[[float, float], bool]] = {
-    Condition.EQUAL: operator.eq,
-    Condition.NOT_EQUAL: operator.ne,
-    Condition.LESS: operator.lt,
-    Condition.GREATER: operator.gt,
-    Condition.LESS_OR_EQUAL: operator.le,
-    Condition.GREATER_OR_EQUAL: operator.ge,
-}
-
-
-def _comparisons(obj: StyledObject, tags: Mapping[str, Tag]) -> Iterator[tuple[str, Any, Tag]]:
-    """Yield the name, the group and the tag of each comparison of *obj* that is on.
-
-    A comparison is a group with `tag`, `condition` and `value`, such as `visibility`.
-    """
-    for name in obj.groups():
-        group = getattr(obj, name)
-        if not all(hasattr(group, item) for item in ("enabled", "tag", "condition", "value")):
-            continue
-        tag = tags.get(group.tag or "")
-        if group.enabled and tag is not None:
-            yield name, group, tag
-
-
-def _bit_value(group: Any) -> int | None:
-    """Return the one value of a bit, 0 or 1, for which the comparison of *group* is true, or None."""
-    compare = _COMPARE[Condition.EQUAL if group.condition is None else group.condition]
-    value = 1 if group.value is None else group.value
-    found = [bit for bit in (0, 1) if compare(bit, value)]
-    return found[0] if len(found) == 1 else None
-
-
-def _comparison_problems(obj: StyledObject, tags: Mapping[str, Tag]) -> Iterator[str]:
-    """Yield a problem for each comparison of *obj* that its tag does not allow.
-
-    Such a comparison is the same for every value of the tag, or C-more ignores it.
-    """
-    for name, group, tag in _comparisons(obj, tags):
-        if (
-            tag.data_type == TagDataType.DISCRETE
-            and group.condition not in (None, Condition.EQUAL)
-            and not getattr(group, "from_when", False)
-            and (bit := _bit_value(group)) is not None
-        ):
-            yield (
-                f"{name}.condition is {Condition(group.condition).name}. The tag {group.tag!r} is "
-                f"of the type {tag.data_type}, and C-more compares such a tag only with ON or OFF. "
-                f"Set {name}.condition to Condition.EQUAL and {name}.value to {bit}."
-            )
-            continue
-        value, known = group.value, shown(group.value)
-        if value is None and tag.data_type == TagDataType.DISCRETE:
-            value, known = 1, "None, and C-more then uses 1"
-        if value is None or tag.data_type not in WHOLE_NUMBERS:
-            continue
-        what = f"{name}.value is {known}. The tag {group.tag!r} is of the type"
-        if value != int(value):
-            yield f"{what} {tag.data_type}, which holds whole numbers. Pass a whole number."
-            continue
-        low, high = WHOLE_NUMBERS[tag.data_type]
-        sometimes, always = {
-            Condition.EQUAL: (low <= value <= high, False),
-            Condition.NOT_EQUAL: (True, not low <= value <= high),
-            Condition.LESS: (value > low, value > high),
-            Condition.GREATER: (value < high, value < low),
-            Condition.LESS_OR_EQUAL: (value >= low, value >= high),
-            Condition.GREATER_OR_EQUAL: (value <= high, value <= low),
-        }[Condition.EQUAL if group.condition is None else group.condition]
-        if always or not sometimes:
-            yield (
-                f"{what} {tag.data_type}, which holds {low} to {high}. So the comparison is "
-                f"{'always' if always else 'never'} true. Change the value or the comparison."
-            )
-
-
 def _fitted(screen: Screen, contents: ProjectContents) -> Screen:
     """Return *screen* with each object as the project with *contents* needs it."""
     return replace(
@@ -386,23 +308,10 @@ def _fitted(screen: Screen, contents: ProjectContents) -> Screen:
         objects=tuple(
             obj
             if isinstance(obj, RawObject)
-            else _with_bit_values(obj.fitted(contents), contents.tags)
+            else with_bit_values(obj.fitted(contents), contents.tags)
             for obj in screen.objects
         ),
     )
-
-
-def _with_bit_values(obj: StyledObject, tags: Mapping[str, Tag]) -> StyledObject:
-    """Return *obj* with each comparison of `when` with a Discrete tag as equal to 0 or 1."""
-    changes = {}
-    for name, group, tag in _comparisons(obj, tags):
-        if (
-            tag.data_type == TagDataType.DISCRETE
-            and getattr(group, "from_when", False)
-            and (bit := _bit_value(group)) is not None
-        ):
-            changes[name] = replace(group, condition=Condition.EQUAL, value=bit)
-    return replace(obj, **changes)
 
 
 def _field_problem(prop: Prop, value: object) -> str:
@@ -446,7 +355,7 @@ def _screen_problems(
                     "fonts and pictures are numbers of another project."
                 )
                 continue
-            owner = f"{where}, {type(obj).__name__} {obj.name!r}"
+            owner = f"{where}, {obj.described()}"
             if (folded := obj.name.casefold()) in names:
                 yield (
                     f"{owner}: it has the same name as the {names[folded]} of that screen. "
@@ -461,8 +370,13 @@ def _screen_problems(
                 )
             for path, name in _references(obj):
                 if name not in tags:
-                    yield f"{owner}: {path} is {name!r}. There is no tag with that name in tags."
-            for problem in (*_type_problems(obj, tags), *_comparison_problems(obj, tags)):
+                    what = f"{written(obj, path)} is {name!r}"
+                    yield f"{owner}: {what}. There is no tag with that name in tags."
+            for problem in (
+                *needed_tag_problems(obj),
+                *type_problems(obj, tags),
+                *comparison_problems(obj, tags),
+            ):
                 yield f"{owner}: {problem}"
             for problem in (*obj.problems(contents), *obj.ignored_problems()):
                 yield f"{owner}: {problem}"
@@ -482,8 +396,8 @@ def _font_problems(screens: Iterable[Screen], fonts: PanelFonts) -> Iterator[str
                 continue
             for path, rule, value in obj.items():
                 if isinstance(rule, FontRef) and (problem := fonts.missing(value)):
-                    owner = f"Screen {screen.number} {screen.title!r}, {type(obj).__name__}"
-                    yield f"{owner} {obj.name!r}: {path} is not valid. {problem}"
+                    owner = f"Screen {screen.number} {screen.title!r}, {obj.described()}"
+                    yield f"{owner}: {path} is not valid. {problem}"
 
 
 def _extra_problems(owner: str, obj: StyledObject) -> Iterator[str]:
