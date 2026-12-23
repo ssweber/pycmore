@@ -16,7 +16,9 @@ from pycmore.ea9.build import (
     CLASSIC,
     PANEL_7IN,
     PLANT_LIGHT,
+    FrameName,
     LayoutError,
+    Style,
     Theme,
     clock,
     panel,
@@ -157,3 +159,17 @@ def test_the_time_and_the_date_of_a_standard_clock_fit_on_one_line(
     svg = to_svg(hmi.screens[0], PANEL_7IN)
     assert text in svg
     assert 'stroke="#ff0000"' not in svg
+
+
+# The least width at which C-more 9.03 wrote both on one line, in Arial 16 bold.
+@pytest.mark.parametrize(
+    ("frame", "least"),
+    [("none", 187), ("simple", 187), ("classic", 214), ("double", 212), ("raised", 222)],
+)
+def test_the_date_is_below_the_time_in_a_clock_that_is_too_narrow(
+    frame: FrameName, least: int
+) -> None:
+    for width in (least - 1, least):
+        with panel(PANEL_7IN) as hmi, screen(1, "Test"):
+            clock("Time", width=width, style=Style(frame=frame))
+        assert ("14:05:36 22-DEC-26" in to_svg(hmi.screens[0], PANEL_7IN)) == (width == least)

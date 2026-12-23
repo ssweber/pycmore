@@ -866,7 +866,7 @@ class Scale(StyledObject):
             ways.insert(0, f"make it at least {width} x {height} pixels")
         same = [room for room in found if room.part == found[0].part]
         problem = max(same, key=lambda room: max(room.least)).problem()
-        return f"{problem} {_choices(*ways)}" if ways else problem
+        return f"{problem} {_choices(*ways)[:-1]}{self.or_thinner_frame()}." if ways else problem
 
     def _least(self, side: int, data_type: str | None) -> int:
         """Return the least width (*side* 0) or height (*side* 1), or `_HIGHEST` if none is enough."""

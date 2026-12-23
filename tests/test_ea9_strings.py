@@ -245,7 +245,8 @@ def test_a_tag_with_more_characters_than_fit_is_refused(add: Any, theme: Theme) 
     ("add", "theme", "heights", "least"),
     [
         (text_display, PLANT_LIGHT, (20, 30, 50, 53), 54),
-        (text_display, CLASSIC, (50, 85), 86),
+        # A display also has a groove around its text.
+        (text_display, CLASSIC, (50, 86), 87),
         # The layout refuses an entry that is less than 60 pixels high.
         (text_entry, CLASSIC, (60, 85), 86),
     ],

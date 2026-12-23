@@ -199,7 +199,7 @@ FrameName = Literal[
     "gray5",
     "green",
 ]
-"""The name of a frame. The first four are the base names, which look alike on every panel."""
+"""The name of a frame. The first five work on every panel."""
 
 
 class Frame(IntEnum):

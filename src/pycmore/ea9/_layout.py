@@ -177,7 +177,7 @@ class LayoutError(ValueError):
 
 
 class LayoutWarning(UserWarning):
-    """Issued for each thing that does not fit, is hard to use or has no effect.
+    """Issued for each thing that does not fit, is hard to use, has no effect or gets another frame.
 
     pycmore builds the panel all the same. To get an error instead, call
     ``warnings.simplefilter("error", LayoutWarning)``.

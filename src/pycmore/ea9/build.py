@@ -41,7 +41,7 @@ To change a font or the frame on every screen, change the theme. `FrameName` lis
     panel(PANEL_7IN, replace(PLANT_LIGHT, frame="raised", label_font=Font(FontName.VERDANA, 11)))
 
 The size of the panel decides each font that the theme does not set. To give some objects another frame or
-font, pass them a `Style`. In a single call, ``settings=`` goes before the style::
+font, pass them a `Style`. A value in ``settings=`` replaces the one of the style::
 
     flat = Style(frame="simple")
     button("Start", tag="Start", style=flat)
@@ -136,7 +136,7 @@ from ._layout import (
     spacer,
     title_bar,
 )
-from ._micro import nearest_frame, page_settings, refusals, title_problem
+from ._micro import nearest_frame, page_settings, title_problem
 from ._object import Caption, ProjectContents, StyledObject
 from ._rect import Rect
 from ._schema import FRAME, LAST_SCREEN, Alignment, ButtonAction, Frame, FrameName
@@ -210,7 +210,7 @@ class _Panel:
 
     @property
     def warnings(self) -> tuple[str, ...]:
-        """The text of each `LayoutWarning` about the screens that have closed."""
+        """The text of each `LayoutWarning` so far: about the theme, and about each closed screen."""
         return self._block.warnings
 
     def __enter__(self) -> _Panel:
@@ -247,7 +247,8 @@ def panel(
     error always names the cause.
 
     When the block closes, it also issues a `LayoutWarning` for each thing that does not fit, is hard to
-    use or has no effect. If there is an error too, the warnings come first.
+    use or has no effect, and for each frame that a C-more Micro does not have. If there is an error too, the
+    warnings come first.
 
     Raises:
         LayoutError: a value is not allowed, or the panel does not have a font of *theme*. Or, when
@@ -273,7 +274,7 @@ def panel(
         ]
         theme = theme.with_fonts(small=size.small)
         if size.micro:
-            theme, warning = _micro_theme(theme)
+            warning = _frame_warning(theme)
     context = PanelContext(theme, known)
     try:
         block = _layout.panel(size, gap=gap, padding=padding, context=context, depth=2)
@@ -286,8 +287,8 @@ def panel(
     return _Panel(block)
 
 
-def _micro_theme(theme: Theme) -> tuple[Theme, str]:
-    """Return *theme* with a frame that C-more Micro has, and a warning if that changes a frame."""
+def _frame_warning(theme: Theme) -> str:
+    """Return a warning if some objects of a C-more Micro cannot have the frame of *theme*, or nothing."""
     frame = FRAME.held(theme.frame)
     near = nearest_frame(frame)
     if near != frame:
@@ -297,8 +298,8 @@ def _micro_theme(theme: Theme) -> tuple[Theme, str]:
             f"On a C-more Micro, a button cannot have that frame, so it gets {shown(Frame.SIMPLE)}."
         )
     else:
-        return theme, ""
-    return replace(theme, frame=near), f"The frame of the theme is {shown(frame)}. {end}"
+        return ""
+    return f"The frame of the theme is {shown(frame)}. {end}"
 
 
 def _area(name: str, rect: Rect, role: str, theme: Theme) -> StaticText:
@@ -437,9 +438,6 @@ def _screen(
             name = _free_name(_BAR_NAME, taken) if n else _BAR_NAME
             behind.append(_area(name, area, "title", theme))
         problems += _object_problems(added)
-        if size.micro:
-            named = [("the title bar", obj) for obj in behind[:1]]
-            problems += _look_problems([*named, *((_layout._name(n), obj) for n, obj in added)])
         if problems:
             return None
         objects = (obj for _, obj in added)
@@ -647,23 +645,6 @@ def _check_screen(number: object, title: object, title_bar: bool, problems: list
         content = Caption(text=held or _BLANK)
         apply(bar, "title", title, lambda old: replace(old, content=content), problems)
     return held
-
-
-def _look_problems(objects: list[tuple[str, StyledObject]]) -> list[str]:
-    """Return a problem for each setting of the theme that C-more Micro does not have.
-
-    *objects* has the name of each object for the message. `Call.place` has checked what the caller
-    wrote, so only the theme can cause a refusal.
-    """
-    found: dict[str, list[str]] = {}
-    for name, obj in objects:
-        for refusal in refusals(obj):
-            found.setdefault(str(refusal), []).append(name)
-    problems = []
-    for refusal, names in found.items():
-        more = f" and {len(names) - 1} more" if len(names) > 1 else ""
-        problems.append(f"The theme does not fit {names[0]}{more}: {refusal} Change the theme.")
-    return problems
 
 
 def _object_problems(objects: list[tuple[_layout.Leaf, StyledObject]]) -> list[str]:

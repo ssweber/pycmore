@@ -135,7 +135,7 @@ def _buttons() -> Screen:
         button = PushButton(
             f"PB {action.name}",
             _cell(n),
-            frame=(1, 16, 25)[n % 3],
+            frame=(1, 16, 25, 18)[n % 4],
             tag=TAGS[n].tag_name,
             action=action,
             object_style=ObjectStyle(n % 2),
@@ -162,7 +162,7 @@ def _lamps() -> Screen:
         IndicatorLight(
             f"IL {n}",
             _cell(n),
-            frame=(0, 1, 16, 25)[n % 4],
+            frame=(0, 1, 16, 25, 18)[n % 5],
             tag="C BIT",
             object_style=ObjectStyle(n % 2),
             on=_caption(n + 2, f"On {n}", LARGE),
@@ -258,7 +258,7 @@ def _texts() -> Screen:
         return replace(_caption(n, f"Text {n}"), text_blink=False)
 
     objects: list[ScreenObject] = [
-        StaticText(f"ST {n}", _cell(n), frame=(0, 1, 16, 25)[n % 4], content=texts(n))
+        StaticText(f"ST {n}", _cell(n), frame=(0, 16, 25, 18)[n % 4], content=texts(n))
         for n in range(4)
     ]
     objects.append(

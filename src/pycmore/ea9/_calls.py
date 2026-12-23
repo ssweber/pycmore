@@ -310,7 +310,12 @@ class Call:
     def _name_of(self, tag: object) -> str | None:
         """Return the name of *tag*, or None if it is not a tag. Keep a `Tag` for the checks."""
         if isinstance(tag, Tag):
-            self._passed_tags[tag.tag_name] = tag
+            other = self._passed_tags.setdefault(tag.tag_name, tag)
+            if (tag.data_type, tag.data_count) != (other.data_type, other.data_count):
+                self.problems.append(
+                    f"Two different Tags have the name {tag.tag_name!r}: {other.data_type} with data_count "
+                    f"{other.data_count}, and {tag.data_type} with {tag.data_count}. Pass the same Tag."
+                )
         return _name_of(tag)
 
     def setting(self, path: str, default: object = None) -> object:
@@ -734,12 +739,13 @@ class Call:
         fonts = [path for path in paths if path.endswith(".font") and path != "divisions.font"]
         found = {
             "frame": (style.frame, [path for path in paths if path == "frame"]),
-            "text or value": (style.font, fonts),
+            "setting for a font": (style.font, fonts),
             "label": (style.label_font, ["label.font"] if obj.shown_label() else []),
         }
         wanted = {what: places for what, (value, places) in found.items() if value is not None}
         if wanted and not any(wanted.values()):
-            self.warnings.append(f"gets nothing from style=. It has no {' and no '.join(wanted)}.")
+            missing_parts = " and no ".join(", no ".join(wanted).rsplit(", no ", 1))
+            self.warnings.append(f"has style=, which changes nothing. It has no {missing_parts}.")
         fields = {
             path: self._frame(value) if path == "frame" else value
             for value, places in found.values()

@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import _sizes, project
-from pycmore.ea9._calls import KINDS
+from pycmore.ea9._calls import KINDS, when
 from pycmore.ea9._draw import side_of, text_edges, text_lines
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._schema import Frame
@@ -498,6 +498,22 @@ def test_a_tag_that_differs_from_that_of_the_panel(other: Tag) -> None:
     # A `Tag` that differs in something else, such as its address, is fine.
     same = replace(TEXT, address="TXT1", device_name="DEV001", protocol_id=113)
     assert said(lambda: text_display("N", tag=same), tags=TAGS)[0] == ()
+
+
+@pytest.mark.parametrize("tags", [None, [Tag("Speed", T.SIGNED_INT_16)]])
+def test_two_different_tags_with_one_name_in_a_call(tags: Any) -> None:
+    one, two = Tag("Speed", T.SIGNED_INT_16), Tag("Speed", T.SIGNED_INT_32)
+    for first, second in ((one, two), (two, one)):
+        errors, _ = said(
+            lambda: numeric_display("S", tag=first, visible=when(second, ">", 0)),  # noqa: B023
+            tags=tags,
+        )
+        assert "Two different Tags have the name 'Speed': " in errors[0]
+        assert errors[0].endswith("Pass the same Tag.")
+    assert said(lambda: numeric_display("S", tag=one, visible=when(one, ">", 0)), tags=tags) == (
+        (),
+        (),
+    )
 
 
 def test_too_many_digits_are_an_error_at_the_call() -> None:

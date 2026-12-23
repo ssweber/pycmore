@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Unpack
 
 from ...tags import TagDataType
 from .._calls import Call, Common, adds
-from .._draw import DEFAULT_FONT, WHITE, Face, Lines, between_sides
+from .._draw import DEFAULT_FONT, WHITE, Face, Lines, between_sides, text_edges
 from .._layout import PANEL_7IN
 from .._object import Label, ProjectContents, StyledObject, ValueStyle, colored
 from .._records import Property
@@ -85,7 +85,7 @@ class _String(StyledObject):
 
     def face(self, state: str) -> Face:
         lines = Lines(("Text",), self.value.font or DEFAULT_FONT)
-        return Face(lines, self.value, self.alignment, empty=WHITE)
+        return Face(lines, self.value, self.alignment, empty=WHITE, sunken=not self.PRESSABLE)
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         tag = self.known_tag(project, "tag")
@@ -119,7 +119,7 @@ class _String(StyledObject):
         if self.rect.width > sides and self.rect.height > edges:
             options.append("set value.font to a smaller font")
         advice = ", or ".join(filter(None, (", ".join(options[:-1]), options[-1])))
-        advice = f"{advice[0].upper()}{advice[1:]}."
+        advice = f"{advice[0].upper()}{advice[1:]}{self.or_thinner_frame()}."
         what = f"longest_text is {longest}."
         if self.longest_text is None:
             what = f"tag is {self.tag!r}, and it holds up to {longest} characters."
@@ -151,11 +151,12 @@ class _String(StyledObject):
         return Lines(("",), self.value.font or DEFAULT_FONT)
 
     def _edges(self) -> tuple[int, int]:
-        """Return the width and the height that the label and the frame take."""
+        """Return the width and the height that the label, the frame and its groove take."""
         # In a large rectangle, because a box that has no room has the size 0.
-        large = Rect(0, 0, 1000, 1000)
-        box = between_sides(self.pressed_box(large), self.shown_frame())
-        return large.width - box.width, large.height - box.height
+        large, frame = Rect(0, 0, 1000, 1000), self.shown_frame()
+        box = between_sides(self.pressed_box(large), frame)
+        sides, edges = text_edges(frame, self.shown_label(), groove=not self.PRESSABLE)
+        return max(large.width - box.width, sides), max(large.height - box.height, edges)
 
 
 @dataclass(frozen=True)

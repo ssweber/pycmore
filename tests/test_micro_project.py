@@ -4,20 +4,22 @@ from __future__ import annotations
 
 import re
 import sys
+import warnings
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import pytest
 
-from pycmore.ea9 import _calls, _micro, build, micro
+from pycmore.ea9 import _micro, build, micro
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._container import MICRO, parse_container
 from pycmore.ea9._draw import hex_color
 from pycmore.ea9._fonts import MICRO_FONTS, Font, _read_list
+from pycmore.ea9._object import StyledObject
 from pycmore.ea9._records import (
     ObjectRecord,
     ProjectRecord,
@@ -26,7 +28,7 @@ from pycmore.ea9._records import (
     parse_project,
 )
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import ButtonAction, ObjectStyle, SoundType
+from pycmore.ea9._schema import ButtonAction, FrameName, ObjectStyle, SoundType
 from pycmore.ea9.build import (
     PANEL_4IN,
     PANEL_7IN,
@@ -907,18 +909,18 @@ def test_a_shape_has_no_bit() -> None:
     assert "tag is 'BIT'. A Line does not have this setting in C-more Micro." in found[0]
 
 
-def test_a_theme_that_does_not_fit_is_named_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    # `panel` replaces a frame that C-more Micro does not have. Without that, the screen names the theme.
-    monkeypatch.setattr(build, "_micro_theme", lambda theme: (theme, ""))
-    monkeypatch.setattr(_calls, "nearest_frame", lambda frame, cls: frame)
-    theme = replace(PLANT_LIGHT, frame="classic2")
-    with pytest.raises(LayoutError) as caught, panel(PANEL_EA3_4IN, theme), screen(1, "Main"):
-        screen_button("A", to=1)
-        screen_button("B", to=1)
-    (problem,) = caught.value.problems
-    assert problem.startswith('Screen 1 "Main": The theme does not fit screen_button "A" at ')
-    assert " and 1 more: frame is 'classic2'. In C-more Micro, it can be only one of " in problem
-    assert problem.endswith("Change the theme.")
+@pytest.mark.parametrize("name", get_args(FrameName))
+def test_no_theme_gives_an_object_that_write_micro_refuses(name: FrameName) -> None:
+    theme = replace(PLANT_LIGHT, frame=name)
+    with warnings.catch_warnings(action="ignore"), panel(PANEL_EA3_4IN, theme) as hmi:
+        with screen(1, "Main", back=2, next=3), build.group("Pump"), build.grid(2):
+            screen_button("Go", to=2, grow=1)
+            button("Start", tag="BIT", grow=1)
+            lamp("On", tag="BIT", grow=1)
+            text("Note", grow=1)
+    objects = [obj for obj in hmi.screens[0].objects if isinstance(obj, StyledObject)]
+    assert len(objects) > 6
+    assert [str(refusal) for obj in objects for refusal in _micro.refusals(obj)] == []
 
 
 # The limits

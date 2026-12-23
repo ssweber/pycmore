@@ -16,7 +16,7 @@ from pycmore.ea9 import build, themes
 from pycmore.ea9._draw import Lines
 from pycmore.ea9._draw import clean as _clean
 from pycmore.ea9._fonts import Font, stored_font
-from pycmore.ea9._layout import PANEL_7IN, PanelSize
+from pycmore.ea9._layout import PANEL_7IN, PANEL_EA3_4IN, PanelSize
 from pycmore.ea9._palette import PALETTE
 from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
@@ -30,6 +30,9 @@ from pycmore.ea9._schema import (
     ObjectStyle,
 )
 from pycmore.ea9._values import character_problem
+from pycmore.ea9.kinds.clocks import DigitalClock
+from pycmore.ea9.kinds.messages import LookupText
+from pycmore.ea9.kinds.strings import DynamicText, TextEntry
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -195,6 +198,25 @@ def test_the_double_frame_with_a_label():
     assert (21, 89, 176, 1, "#000000") in drawn
     assert (21, 90, 176, 1, "#ffffff") in drawn
     assert (21, 91, 176, 76, "#" + PALETTE[32]) in drawn
+
+
+# C-more 9.03 draws a groove around the face of an object that an operator cannot press.
+@pytest.mark.parametrize("frame", ["raised", "double"])
+def test_only_an_object_that_shows_something_has_a_groove(frame: FrameName):
+    plain: dict[str, Any] = {"frame": frame}
+    shows = [IndicatorLight, NumericDisplay, DigitalClock, LookupText, DynamicText]
+    presses = [PushButton, NumericEntry, TextEntry]
+    counts = [
+        len(list(draw(cls("X", RECT, **plain)).iter(f"{NS}polygon"))) for cls in (*shows, *presses)
+    ]
+    assert len(set(counts[:5])) == len(set(counts[5:])) == 1
+    assert counts[0] > counts[5]
+
+
+@pytest.mark.parametrize("frame", ["none", "default", "simple", "raised", "double"])
+def test_a_frame_that_the_preview_of_a_micro_does_not_draw_is_marked(frame: FrameName):
+    svg = to_svg(Screen(1, "s", (lamp(frame=frame),)), PANEL_EA3_4IN)
+    assert (f"Not shown: frame {frame!r}." in svg) == (frame not in ("none", "simple"))
 
 
 def test_label_at_the_bottom_is_below_the_face():

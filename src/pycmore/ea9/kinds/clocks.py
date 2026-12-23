@@ -7,7 +7,7 @@ from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Unpack
 
 from .._calls import Call, Common, adds
-from .._draw import DEFAULT_FONT, FRAME_3D, FRAME_DOUBLE, WHITE, Face, Lines
+from .._draw import DEFAULT_FONT, WHITE, Face, Lines, text_edges
 from .._object import Label, StyledObject, ValueStyle, colored
 from .._schema import (
     COLOR,
@@ -115,10 +115,7 @@ class DigitalClock(StyledObject):
         time += " PM" if twelve else ""
         date = _DATES[self.date_format or 0]
         both = f"{time} {date}"
-        # The frame `raised` has 9 pixels on each side, and the edge of the face inside it has 9 more. In
-        # `double`, all of them take 27 pixels together.
-        sides = {FRAME_3D: 36, FRAME_DOUBLE: 27}.get(self.shown_frame() or 0, 4)
-        width = self.rect.width - sides
+        room = self.rect.width - text_edges(self.shown_frame(), self.shown_label(), groove=True)[0]
         font = self.value.font or DEFAULT_FONT
         texts = {
             None: (time,),
@@ -126,10 +123,10 @@ class DigitalClock(StyledObject):
             ClockStyle.DATE: (date,),
             # C-more writes the date below the time if both do not fit on a line.
             ClockStyle.TIME_AND_DATE: (
-                (both,) if Lines((both,), font).width(both)[0] < width else (time, date)
+                (both,) if int(Lines((both,), font).width(both)[0]) <= room else (time, date)
             ),
         }
-        return Face(Lines(texts[self.content], font), self.value, empty=WHITE)
+        return Face(Lines(texts[self.content], font), self.value, empty=WHITE, sunken=True)
 
 
 @adds(DigitalClock, size=(240, 96), small=(228, TOUCH), prefix="CK")

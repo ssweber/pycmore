@@ -46,8 +46,9 @@ class Style:
         flat = Style(frame="simple")
         button("Start", tag="Start", style=flat)
 
-    What a style leaves out, or the object does not have, comes from the theme. ``settings=`` goes before the
-    style. `dataclasses.replace` makes a variant.
+    A field that is None comes from the theme. An object ignores a field that it has no use for, such as
+    *label_font* on a button. A value in ``settings=`` replaces the one of the style. `dataclasses.replace`
+    makes a variant.
     """
 
     frame: FrameName | int | None = None
@@ -75,7 +76,7 @@ class Theme:
 
     *frame* is a name of `FrameName`, such as ``"raised"``. The names ``none``, ``simple``, ``raised``,
     ``double`` and ``default`` work on every panel. On a C-more Micro, `panel` replaces another frame with
-    ``raised`` or ``double`` and warns once.
+    ``raised`` or ``double`` and warns once. A button of a C-more Micro gets ``simple`` in place of ``none``.
     """
 
     page: Colors  # The background of a screen.

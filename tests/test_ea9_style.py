@@ -18,18 +18,22 @@ from pycmore.ea9.build import (
     FontName,
     PanelSize,
     Style,
+    alarm_list,
     box,
     button,
     gauge,
     lamp,
+    message,
     numeric_display,
     panel,
     screen,
     stepper,
     text,
+    text_display,
 )
 from pycmore.ea9.objects import PushButton
 from pycmore.ea9.themes import PLANT_LIGHT, Theme
+from pycmore.tags import Tag, TagDataType
 
 from .ea9_reports import report
 
@@ -167,8 +171,34 @@ def test_an_error_about_the_room_of_a_micro_comes_with_the_frame_that_it_shows()
     assert "it gets the nearest one, 'double'." in warning
 
 
+@pytest.mark.parametrize(
+    "add",
+    [
+        lambda s: gauge("A", tag="Word", limits=(0, 100), width=90, height=90, style=s),
+        lambda s: text_display("A", tag="Name", width=60, height=60, style=s),
+        lambda s: alarm_list(height=60, style=s),
+    ],
+    ids=["gauge", "text_display", "alarm_list"],
+)
+def test_an_error_about_the_size_names_the_frame(add: Any) -> None:
+    def problem(frame: FrameName) -> str:
+        def fill() -> None:
+            with panel(PANEL_7IN, tags=TAGS), screen(1, "Test"):
+                add(Style(frame=frame))
+
+        return " ".join(report(fill).errors)
+
+    words = ", or choose a frame that takes less room, such as 'simple'."
+    assert words in problem("raised")
+    assert problem("simple") and words not in problem("simple")
+
+
 # Style
 
+TAGS = [
+    Tag("Word", TagDataType.SIGNED_INT_16),
+    Tag("Name", TagDataType.ASCII_STRING, data_count=40),
+]
 VERDANA, ARIAL = Font(FontName.VERDANA, 14), Font("Arial", 9)
 FULL = Style(frame="raised", font=VERDANA, label_font=ARIAL)
 
@@ -237,13 +267,14 @@ def test_an_object_gets_the_size_that_its_style_needs() -> None:
     ("add", "style", "words"),
     [
         (lambda s: box(style=s), Style(frame="simple"), "frame"),
-        (lambda s: box(style=s), FULL, "frame and no text or value and no label"),
+        (lambda s: box(style=s), FULL, "frame, no setting for a font and no label"),
         (lambda s: button("A", tag="Bit", style=s), Style(label_font=ARIAL), "label"),
+        (lambda s: message("A", tag="Word", style=s), Style(font=VERDANA), "setting for a font"),
     ],
 )
 def test_a_style_that_does_nothing_is_a_warning(add: Any, style: Style, words: str) -> None:
     _, (warning,) = built(lambda: add(style))
-    assert warning.endswith(f" gets nothing from style=. It has no {words}.")
+    assert warning.endswith(f" has style=, which changes nothing. It has no {words}.")
 
 
 def test_an_empty_style_is_like_no_style() -> None:
