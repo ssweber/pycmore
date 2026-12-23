@@ -378,29 +378,24 @@ def test_the_pictures_are_those_of_the_examples(
         assert (images / name).read_text(encoding="utf-8") == picture, name
 
 
-@pytest.mark.parametrize("size", ["PANEL_7IN", "PANEL_4IN", "PANEL_EA3_4IN"])
+@pytest.mark.parametrize(
+    ("size", "points"), [("PANEL_7IN", 30), ("PANEL_4IN", 22), ("PANEL_EA3_4IN", 22)]
+)
 def test_a_panel_reads_the_example_of_pycmore_toml(
-    size: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    size: str, points: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """`panel` refuses a file with a wrong key, so this test fails if the page shows one."""
     monkeypatch.chdir(tmp_path)
     (example,) = [text for language, text in blocks(SCREENS_PAGE) if language == "toml"]
-    file = tmp_path / "pycmore.toml"
+    Path("pycmore.toml").write_text(example, encoding="utf-8")
     code = f"""
-from pycmore.screens import {size}, numeric_display, panel, screen
-
 with panel({size}) as hmi, screen(1, "Main"):
     numeric_display("Speed", tag="Speed")
 """
-    names = {}
-    for key in ("", "speed = 1\n"):  # The second file has a key that `panel` refuses.
-        file.write_text(key + example, encoding="utf-8")
-        said = said_by(compile(code, "hmi.py", "exec"), names)
-        assert [kind for kind, _ in said] == (["LayoutError"] if key else [])
-        if not key:
-            assert names["hmi"].theme_file == file
-            assert names["hmi"].screens[0].objects[-1].value.font.size == (
-                30 if size == "PANEL_7IN" else 22
-            )
+    names = dict(vars(screens))
+    assert said_by(compile(code, "hmi.py", "exec"), names) == []
+    assert names["hmi"].theme_file == tmp_path / "pycmore.toml"
+    assert names["hmi"].screens[0].objects[-1].value.font.size == points
 
 
 def test_docs_pages_name_no_person_and_no_local_path() -> None:

@@ -10,7 +10,7 @@
 
 ### Added
 
-- `pycmore.screens` builds the screens of a panel in Python. It saves a preview and writes a project file. C-more 9.03 converts an `.eap9` file, and C-more Micro 4.51 opens an `.mgp` file. If you pass `workspace=`, the folder of `pycmore pull`, the `.eap9` file has the CLICK of your project, so an import adds no second CLICK. If an older pycmore wrote the workspace, pull again first. The module can still change in any release. [Guide](https://pyrung.com/pycmore/guides/screens/)
+- `pycmore.screens` builds the screens of a panel in Python. It saves a preview and writes a project file. C-more 9.03 converts an `.eap9` file, and C-more Micro 4.51 opens an `.mgp` file. If you pass `workspace=`, the folder of `pycmore pull`, the `.eap9` file has the CLICK of your project, so an import adds no second CLICK. If an older pycmore wrote the workspace, pull again first. You can set the frames, the fonts and the colors in Python or in the file `pycmore.toml`. The module can still change in any release. [Guide](https://pyrung.com/pycmore/guides/screens/)
 - `pycmore add-screens` checks the tags of an `.eap9` file against the project that is open in C-more, before you import its screens. It lists every tag for which C-more would add a second one, such as `Pump1_Cmd(1)`. It adds the tags that the project lacks to the workspace. [Guide](https://pyrung.com/pycmore/guides/command/#check-screens-before-an-import)
 - `pycmore convert-screens` makes a `.cmpv` file from an `.eap9` file that pycmore wrote. You can import its screens and tags into your project with C-more 9.03. [Guide](https://pyrung.com/pycmore/guides/command/#convert-screens)
 

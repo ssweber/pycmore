@@ -233,7 +233,7 @@ hmi.save_preview("preview/7 inch")
 
 `pages` makes a screen for each part of the list. Here they are the screens 10, 11 and 12, "Pumps 1 of 3" to "Pumps 3 of 3". It adds Back and Next. `title_bar` adds your own objects to the bar at the top.
 
-`role=` says what an object is for, such as `"start"`, `"stop"` or `"fault"`. The theme of the panel gives each role its colors. To change them on every screen, pass another theme, such as `panel(PANEL_7IN, PLANT_DARK, tags=tags)`.
+`role=` says what an object is for, such as `"start"`, `"stop"` or `"fault"`. The theme of the panel gives each role its colors. To change them on every screen, pass another theme, such as `panel(PANEL_7IN, PLANT_DARK, tags=tags)`. [Your own look](#your-own-look) shows how to make one.
 
 If the screens differ in their titles or in the number of objects, write the loop yourself. `back=` and `next=` of `screen` add the same buttons:
 
