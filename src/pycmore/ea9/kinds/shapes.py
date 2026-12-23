@@ -436,7 +436,7 @@ def box(*, tag: object = None, role: str | None = None, **common: Unpack[Common]
     *role* is ``panel``, ``run``, ``warning`` or ``fault``. Without *role*, a box with a tag gets
     ``run``. Any other box gets ``panel``.
 
-    A box can have another form and be upside down. This one is a hopper::
+    A box can have another form and be upside down. This one is a hopper:
 
         box(settings={"object_style": RectangleStyle.TRAPEZOID, "angle": 180})
     """

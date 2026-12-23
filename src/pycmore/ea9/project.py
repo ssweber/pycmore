@@ -201,7 +201,7 @@ def write_ea9(
     workspace: str | Path | None = None,
     click: Click | None = None,
 ) -> None:
-    """Write a project with *screens* to *path*, an `.eap9` file that C-more 9.03 can open::
+    """Write a project with *screens* to *path*, an `.eap9` file that C-more 9.03 can open:
 
         write_ea9("conveyor.eap9", hmi, workspace="plant")
 

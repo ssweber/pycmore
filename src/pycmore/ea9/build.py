@@ -303,7 +303,7 @@ def panel(
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
 ) -> _Panel:
-    """Collect the screens of a panel of *size* with the colors and fonts of *theme*::
+    """Collect the screens of a panel of *size* with the colors and fonts of *theme*:
 
         with panel(PANEL_7IN, tags=tags) as hmi:
             with screen(1, "Conveyor"):
@@ -460,7 +460,7 @@ def pages(
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
 ) -> Iterator[list[_Item]]:
-    """Put *items* on several screens, with *per_screen* of them on each::
+    """Put *items* on several screens, with *per_screen* of them on each:
 
         pumps = [f"Pump{n}" for n in range(1, 11)]
         for part in pages("Pumps", pumps, per_screen=4, start=10):
@@ -658,7 +658,7 @@ def group(
     vertical: str | None = None,
     on_top: bool = False,
 ) -> _layout._Container:
-    """Place the objects of the block from top to bottom on a panel, with *label* above them::
+    """Place the objects of the block from top to bottom on a panel, with *label* above them:
 
         with row():
             for n in (1, 2):

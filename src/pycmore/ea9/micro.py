@@ -488,7 +488,7 @@ def write_micro(
     *,
     click: Click,
 ) -> None:
-    """Write a project with *screens* to *path*, an `.mgp` file for an EA3-T4CL in landscape::
+    """Write a project with *screens* to *path*, an `.mgp` file for an EA3-T4CL in landscape:
 
         write_micro("conveyor.mgp", hmi, click="ethernet")
 

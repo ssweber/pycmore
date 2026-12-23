@@ -1960,7 +1960,7 @@ def screen(
 
 
 def title_bar() -> _Container:
-    """Place the objects of the block in the title bar of the screen, from left to right::
+    """Place the objects of the block in the title bar of the screen, from left to right:
 
         with screen(11, "Pumps 2 of 3", back=10, next=12):
             with title_bar():

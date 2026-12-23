@@ -50,7 +50,7 @@ def _held_frame(owner: str, frame: FrameName | int) -> Frame:
 
 @dataclass(frozen=True, kw_only=True)
 class Style:
-    """The frame and the fonts that a call gives its object with ``style=``::
+    """The frame and the fonts that a call gives its object with ``style=``:
 
         flat = Style(frame="none")
         button("Start", tag="Start", style=flat)
@@ -78,7 +78,7 @@ class Theme:
 
     A font that is None is the standard font for the size of the panel. For example, a button has Arial 11
     bold on a 4 inch panel and Arial 16 bold on a larger one. If you set a font, every panel with this theme
-    uses it. To read or change a standard font, call `with_fonts` first::
+    uses it. To read or change a standard font, call `with_fonts` first:
 
         font = PLANT_LIGHT.with_fonts().button_font
         replace(PLANT_LIGHT, button_font=replace(font, size=12))

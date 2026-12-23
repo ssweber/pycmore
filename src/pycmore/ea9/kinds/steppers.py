@@ -658,7 +658,7 @@ def stepper(
     the data type of the tag, so pass *limits*. The number changes again and again while the
     operator holds the button.
 
-    A stepper does not show the number. Put a `numeric_display` of the same tag next to it::
+    A stepper does not show the number. Put a `numeric_display` of the same tag next to it:
 
         with row():
             stepper("Speed", tag="Speed", step=10, limits=(0, 1800))
