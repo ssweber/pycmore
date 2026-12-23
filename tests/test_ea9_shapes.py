@@ -330,7 +330,7 @@ def test_a_wide_dashed_edge_of_an_advanced_shape_is_refused(cls: Any, style: Lin
     assert list(plain.problems(CONTENTS)) == []
     for change in ({"tag": "Bit"}, {"visibility": SHOWN}, {"advanced": True}):
         (problem,) = replace(plain, **change).problems(CONTENTS)
-        assert problem.startswith(f"line_width is 3 and line_style is {style.name}. ")
+        assert problem.startswith(f"line_width is 3 and line_style is {style.name.lower()!r}. ")
         assert list(replace(plain, line_width=1, **change).problems(CONTENTS)) == []
         solid = replace(plain, line_style=LineStyle.SOLID, **change)
         assert list(solid.problems(CONTENTS)) == []
@@ -341,7 +341,7 @@ def test_a_line_style_can_be_a_plain_number() -> None:
     shape = Rectangle("X", Rect(0, 0, 9, 9), line_width=3, line_style=plain, advanced=True)
 
     (problem,) = shape.problems(CONTENTS)
-    assert problem.startswith("line_width is 3 and line_style is DASH. ")
+    assert problem.startswith("line_width is 3 and line_style is 'dash'. ")
 
 
 def test_a_fixed_line_with_an_angle_is_refused() -> None:

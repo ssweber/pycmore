@@ -33,12 +33,12 @@ from pycmore.ea9._schema import (
     Rule,
     Seconds,
     TagRef,
+    listed,
 )
 from pycmore.ea9.build import (
     CLASSIC,
     PANEL_EA3_4IN,
     PLANT_LIGHT,
-    ButtonAction,
     alarm_list,
     bar,
     box,
@@ -271,8 +271,7 @@ def test_a_delay_is_in_seconds(seconds: float) -> None:
 @pytest.mark.parametrize("seconds", [0, 0.25, 10.5, 1.2, True, "2", float("nan")])
 def test_a_delay_that_c_more_does_not_have_is_refused(name: str, seconds: Any) -> None:
     settings = {name: True, f"{name}_seconds": seconds}
-    momentary = ButtonAction.MOMENTARY_ON
-    (problem,) = problems(lambda: button("B", tag="Bit", action=momentary, settings=settings))
+    (problem,) = problems(lambda: button("B", tag="Bit", settings=settings))
 
     assert "C-more has the times 0.5 to 10, in steps of 0.5." in problem
 
@@ -307,9 +306,7 @@ def test_a_number_of_a_list_becomes_its_name(cls: Any, prop: Prop, rule: Choice)
         assert held is member
 
     wrong: Any = (9999,) if type(prop.rule) is Each else 9999
-    enum = rule.enum.__name__
-    words = "Pass one of 'none', 'simple', " if rule.enum is Frame else f"Pass a member of {enum}: "
-    with pytest.raises(ValueError, match=words):
+    with pytest.raises(ValueError, match=f"Pass (one of )?{listed(rule.enum)}[.]$"):
         with_fields(cls("X", RECT), {prop.path: wrong})
 
 
@@ -341,10 +338,10 @@ def test_a_plain_number_for_the_data_type_does_not_crash(add: Any) -> None:
     else:
         # No type that a thumbwheel accepts is signed, so this is an error also for an unknown tag.
         (problem,) = problems(fill)
-        assert "wrong for every type" in problem and "data_type is SIGNED" in problem
+        assert "wrong for every type" in problem and "data_type is 'signed'" in problem
     assert obj.data_type is NumberFormat(number)
     found = list(project._screen_problems([Screen(1, "One", (obj,))], {tag.tag_name: tag}))  # noqa: SLF001
-    assert any("NumberFormat." in text or "data_type" in text for text in found)
+    assert any("data_type" in text for text in found)
 
 
 # All problems in one round
@@ -748,7 +745,7 @@ def test_a_problem_of_a_condition_names_what_the_caller_wrote() -> None:
         selector("C", tags={BIT: "a", WORD: "b"})
 
     condition, tags = problems(fill)
-    assert "settings['visibility.condition'] is NOT_EQUAL." in condition
+    assert "settings['visibility.condition'] is 'not_equal'." in condition
     assert "settings['visibility.value'] to 0." in condition
     assert "tags has 'Word', a tag of the type Signed_int_16." in tags
 

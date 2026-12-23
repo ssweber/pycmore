@@ -34,6 +34,7 @@ from .._schema import (
     rows,
 )
 from .._sizes import BUTTON, SMALL_BUTTON
+from .._values import shown
 
 if TYPE_CHECKING:
     from .._rect import Rect
@@ -199,9 +200,9 @@ class _Area(_Shape):
         width, style = self.line_width or 1, LineStyle(self.line_style or LineStyle.SOLID)
         if width > 1 and style is not LineStyle.SOLID and self.fitted(project).advanced:
             yield (
-                f"line_width is {width} and line_style is {style.name}. C-more draws a dashed or "
+                f"line_width is {width} and line_style is {shown(style)}. C-more draws a dashed or "
                 "dotted edge 1 pixel wide if the shape has a tag or a condition, or if advanced is "
-                "True. Set line_width to 1 or line_style to SOLID."
+                "True. Set line_width to 1 or line_style to 'solid'."
             )
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
@@ -438,7 +439,7 @@ def box(*, tag: object = None, role: str | None = None, **common: Unpack[Common]
 
     A box can have another form and be upside down. This one is a hopper:
 
-        box(settings={"object_style": RectangleStyle.TRAPEZOID, "angle": 180})
+        box(settings={"object_style": "trapezoid", "angle": 180})
     """
     call = Call("box", None, common)
     call.place(_role(call, tag, role, common))

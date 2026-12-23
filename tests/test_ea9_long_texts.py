@@ -321,7 +321,7 @@ def test_only_a_character_of_unknown_width_gets_a_wide_tolerance() -> None:
         (partial(alarm_list, width=60, height=300), "use a smaller font"),
         (
             partial(thumbwheel, "S", tag="X", width=300, height=90, settings=WITH_ENTER),
-            "set object_style to POPUP, which has no Enter and Cancel here",
+            "set object_style to 'popup', which has no Enter and Cancel here",
         ),
         (
             partial(button, "Unconfirmed", tag="Bit", width=60),

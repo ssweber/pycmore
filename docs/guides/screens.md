@@ -153,8 +153,8 @@ A screen places its objects from top to bottom, as `column` does. `row` places t
 
 ```python
 from pycmore import click_tag
-from pycmore.screens import PANEL_7IN, ButtonAction, alarm_list, button, gauge, lamp, panel, row
-from pycmore.screens import screen, selector, switch, text, when
+from pycmore.screens import PANEL_7IN, alarm_list, button, gauge, lamp, panel, row, screen
+from pycmore.screens import selector, switch, text, when
 
 tags = [
     click_tag("Auto", "C1"),
@@ -168,7 +168,7 @@ with panel(PANEL_7IN, tags=tags) as hmi:
     with screen(1, "Mixer", next=2):
         with row():
             switch("Automatic", tag="Auto")
-            button("Forward", on="Reverse", tag="Reverse", action=ButtonAction.TOGGLE)
+            button("Forward", on="Reverse", tag="Reverse", action="toggle")
             lamp("Fault", tag="Fault", role="fault", on="FAULT", off="OK")
             text("Too fast", width=160, visible=when("Speed", ">", 1500))
         with row(grow=1):
@@ -182,7 +182,7 @@ hmi.save_preview("preview")
 
 ![A switch, a button, a lamp, a text, a gauge and a selector with three buttons](images/objects.svg)
 
-- A `button` keeps its tag on only while the operator presses it. `ButtonAction` has the other actions.
+- A `button` keeps its tag on only while the operator presses it. With `action="toggle"`, each press changes the tag to its other state. [`ActionName`](../reference/api/screens.md#pycmore.screens.ActionName) lists the other actions.
 - `visible=` takes a Discrete tag, or a comparison with `when`. The object shows only while it is on or true.
 - The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
 - `gauge`, `bar` and `slider` take `digits=` and `decimals=` for their numbers. If the tag holds whole numbers, C-more only puts a point between the digits. A scale with `limits=(0, 100), decimals=1` then shows 0.0 to 10.0.
@@ -398,20 +398,19 @@ LayoutError: Screen 1 "Pumps": lamp "Pump 1" (Pump1_Rum) at pumps.py:3: tag is '
 
 ```python
 from pycmore import click_tag
-from pycmore.screens import PANEL_7IN, Font, FontName, SwitchStyle, button, panel, row, screen
-from pycmore.screens import switch, text
+from pycmore.screens import PANEL_7IN, Font, button, panel, row, screen, switch, text
 
 tags = [click_tag("Light", "C1"), click_tag("Reset", "C2")]
 
 with panel(PANEL_7IN, tags=tags) as hmi:
     with screen(1, "Settings"):
-        text("Hall 3", height=40, settings={"content.font": Font(FontName.VERDANA, 24)})
+        text("Hall 3", height=40, settings={"content.font": Font("Verdana", 24)})
         with row():
-            switch("Light", tag="Light", settings={"object_style": SwitchStyle.LEVER_UP})
+            switch("Light", tag="Light", settings={"object_style": "lever_up"})
             button("Reset", tag="Reset", settings={"press_delay": True, "press_delay_seconds": 2})
 ```
 
-[Screen settings API](../reference/api/screen-settings.md) lists the settings of each object and their values. If you mistype a name, the error suggests the right one.
+[Screen settings API](../reference/api/screen-settings.md) lists the settings of each object and their values. A value from a list is a word in small letters, such as `"lever_up"`. If you mistype a setting or a word, the error suggests the right one.
 
 ## Your own look
 
@@ -482,7 +481,7 @@ The preview draws only these four frames. An object with another frame gets a da
 | `gray1`, `gray2` | thin white and black lines | `raised` |
 | `gray3`, `gray4`, `black`, `aqua`, `green` | a dark gray, white, black, blue or green edge | `double` |
 
-If you choose a frame that a C-more Micro does not have, pycmore warns you and uses the one in the table. The preview of a C-more Micro draws only `none` and `simple`. A C-more Micro has Arial and the fonts that [`FontName`](../reference/api/screens.md#pycmore.screens.FontName) lists from `KOYO4X6LO` to the end. Any other font raises a `LayoutError`.
+If you choose a frame that a C-more Micro does not have, pycmore warns you and uses the one in the table. The preview of a C-more Micro draws only `none` and `simple`. [Fonts](../reference/api/screen-settings.md#fonts) lists the fonts of each kind of panel. Any other font raises a `LayoutError`.
 
 ### One look for a whole project
 

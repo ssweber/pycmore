@@ -325,9 +325,16 @@ class Call:
         return _name_of(tag)
 
     def setting(self, path: str, default: object = None) -> object:
-        """Return the value that the caller gave *path* in `settings=`, or *default*."""
+        """Return the value that the caller gave *path* in `settings=`, or *default*.
+
+        For a word, return the member of the enum. `place` reports a wrong value, so return that as it is.
+        """
         settings = self._common.get("settings")
-        return settings.get(path, default) if isinstance(settings, Mapping) else default
+        if not isinstance(settings, Mapping) or path not in settings:
+            return default
+        value = settings[path]
+        rule = next((prop.rule for prop in self.cls.SETTINGS if prop.path == path), None)
+        return value if rule is None or rule.check(value) else rule.held(value)
 
     @property
     def given(self) -> frozenset[str]:

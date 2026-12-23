@@ -270,7 +270,7 @@ def test_a_switch_refuses_a_tag_and_a_sound_that_do_not_fit(tmp_path: Any) -> No
     text = refused(tmp_path, obj, Tag("N", TagDataType.SIGNED_INT_16))
 
     assert "tag is 'N', a tag of the type Signed_int_16. Pass a Discrete tag." in text
-    assert "sound is SOUND_LIBRARY" in text
+    assert "sound is 'sound_library'" in text
 
 
 def test_a_switch_has_no_back_color_for_a_text() -> None:
@@ -315,7 +315,7 @@ def test_lamp_button_puts_each_argument_in_its_field() -> None:
             feedback="Pump_Run",
             on="Runs",
             role="warning",
-            action=ButtonAction.MOMENTARY_OFF,
+            action="momentary_off",
             name="LB_1",
             visible="Ready",
             at=(10, 20, 170, 90),
@@ -414,17 +414,15 @@ def test_write_ea9_refuses_a_password_that_cmore_ignores(
         assert ("no password for a button with a press delay" in text) == (action not in MOMENTARY)
 
 
-@pytest.mark.parametrize("state", ["ON", "OFF"])
+@pytest.mark.parametrize("state", ["on", "off"])
 def test_the_advice_about_a_password_says_what_another_action_changes(state: str) -> None:
-    (found,) = problems_of(
-        pressed(PushButton, action=ButtonAction[f"MOMENTARY_{state}"], password=True)
-    )
+    (found,) = problems_of(pressed(PushButton, action=f"momentary_{state}", password=True))
 
     assert found.endswith(
-        f"because action is MOMENTARY_{state}. C-more has no password for a momentary action, so "
+        f"because action is 'momentary_{state}'. C-more has no password for a momentary action, so "
         "anyone could press the button. Leave password out. For a password, pass "
-        f"ButtonAction.SET_{state} or TOGGLE, and set the password in C-more after the import. With "
-        f"these actions, the tag stays {state.lower()} after the operator lets go."
+        f"'set_{state}' or 'toggle', and set the password in C-more after the import. With "
+        f"these actions, the tag stays {state} after the operator lets go."
     )
 
 
@@ -481,9 +479,9 @@ def test_write_ea9_refuses_a_password_in_extra(tmp_path: Any, cls: Any, key: int
 @pytest.mark.parametrize(
     "fill",
     [
-        lambda settings: button("Go", tag="A", action=ButtonAction.TOGGLE, settings=settings),
+        lambda settings: button("Go", tag="A", action="toggle", settings=settings),
         lambda settings: lamp_button(
-            "Go", tag="A", feedback="B", action=ButtonAction.SET_ON, settings=settings
+            "Go", tag="A", feedback="B", action="set_on", settings=settings
         ),
         lambda settings: switch("Go", tag="A", settings=settings),
         lambda settings: selector("Go", tag="N", states={1: "a", 2: "b"}, settings=settings),

@@ -520,7 +520,7 @@ def test_extra_cannot_have_the_key_of_a_field_with_another_kind() -> None:
 def test_a_sound_from_the_library_is_refused() -> None:
     button = replace(BUTTON, sound=SoundType.SOUND_LIBRARY)
     (problem,) = _problems(_screens(button), [RUN])
-    assert "PushButton 'PB': sound is SOUND_LIBRARY. " in problem
+    assert "PushButton 'PB': sound is 'sound_library'. " in problem
     assert _problems(_screens(replace(BUTTON, sound=SoundType.BEEP)), [RUN]) == []
     (problem,) = _problems(_screens(replace(GO, extra=(Property(0x23BD, 1),))), [])
     assert "0x23bd, SOUNDLIBRARY. A sound from the library" in problem

@@ -52,7 +52,7 @@ from pycmore.ea9._schema import (
     OFF,
     ON,
     VISIBILITY,
-    ButtonAction,
+    ActionName,
     Condition,
     Each,
     Prop,
@@ -147,7 +147,7 @@ WORDS = {
     "to": Word({int: (1, 2), Sequence[int]: ((1,), (1, 2))}, ("2", 1000)),
     # `check_roles` passes each role of the type.
     "role": Word({str: (None, None)}, (5, "no such role")),
-    "action": Word({ButtonAction: (ButtonAction.TOGGLE, ButtonAction.SET_ON)}, ("toggle", 7)),
+    "action": Word({ActionName: ("toggle", "set_on")}, (7, "TOGGLE")),
     # A number: its lowest and highest value, how it is written, and how much one press changes it.
     "limits": Word({tuple[float, float]: ((0, 100), (0, 50))}, (5, (5, 5))),
     "digits": Word({int: (4, 3)}, (1.5, 12)),

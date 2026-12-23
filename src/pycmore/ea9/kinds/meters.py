@@ -82,18 +82,20 @@ __all__ = [
 class BarStyle(IntEnum):
     """The shape of a bar meter.
 
-    `write_ea9` gives a ring its start: `CIRCLE_1` and `CIRCLE_2` start at the top, and `CIRCLE_3`
-    and `CIRCLE_4` start at the bottom.
+    A bar grows in the direction of its word. The others are rings. When the number goes up,
+    `"circle_1"` and `"circle_3"` grow clockwise, and `"circle_2"` and `"circle_4"` counter-clockwise.
+    `write_ea9` gives a ring its start: `"circle_1"` and `"circle_2"` start at the top, and
+    `"circle_3"` and `"circle_4"` start at the bottom.
     """
 
     UP = 0
     DOWN = 1
     RIGHT = 2
     LEFT = 3
-    CIRCLE_1 = 4  # The number goes up clockwise.
-    CIRCLE_2 = 5  # Counter-clockwise.
-    CIRCLE_3 = 6  # Clockwise.
-    CIRCLE_4 = 7  # Counter-clockwise.
+    CIRCLE_1 = 4
+    CIRCLE_2 = 5
+    CIRCLE_3 = 6
+    CIRCLE_4 = 7
 
 
 class Movement(IntEnum):
@@ -104,14 +106,17 @@ class Movement(IntEnum):
 
 
 class NeedleStyle(IntEnum):
-    """The needle of a gauge."""
+    """The needle of a gauge: a thin line, or a needle that is wider at its center."""
 
     THIN_LINE = 0
     NEEDLE = 1
 
 
 class GaugeStyle(IntEnum):
-    """The look of a gauge. The editor shows a picture of each style, and no name."""
+    """The look of a gauge. The editor shows a picture of each style, and no name.
+
+    The editor also changes `start_angle` and `sweep` with the style. pycmore does not.
+    """
 
     STYLE_1 = 0
     STYLE_2 = 1
@@ -124,7 +129,7 @@ class GaugeStyle(IntEnum):
 
 
 class GaugeEffect(IntEnum):
-    """The effect on the face of a gauge."""
+    """The scale of a gauge is flat, looks recessed (`"effect_1"`) or looks raised (`"effect_2"`)."""
 
     NONE = 0
     EFFECT_1 = 1
@@ -132,7 +137,7 @@ class GaugeEffect(IntEnum):
 
 
 class BandSource(IntEnum):
-    """Where the value of a band of a gauge comes from."""
+    """The edge of a band is the number in its `value` (`"static"`), or comes from its `tag`."""
 
     STATIC = 0
     TAG = 1
@@ -161,7 +166,7 @@ class Band:
     C-more shows a band whose `enabled` is None. Pass False for a gauge without the band.
 
     `value` is the edge of the band that is nearest to the middle of the range. If `source` is
-    `BandSource.TAG`, the edge comes from `tag`.
+    `"tag"`, the edge comes from `tag`.
     """
 
     enabled: bool | None = None
@@ -716,13 +721,13 @@ def bar(
     """Add a bar that shows a number, with *label* above it.
 
     *limits* is the number at each end, the lowest first. The bar grows to the right. For an
-    upright bar, such as the level of a tank, pass ``settings={"object_style": BarStyle.UP}``.
+    upright bar, such as the level of a tank, pass ``settings={"object_style": "up"}``.
 
     `numeric_display` explains *digits* and *decimals*. They count for the scale too. For a tag that
     holds whole numbers, *limits* are the numbers in the PLC, without a point. So a tag that counts
     in tenths needs ``limits=(0, 100), decimals=1`` for a scale from 0.0 to 10.0.
 
-    With a style such as ``BarStyle.CIRCLE_1``, the bar is a ring with the digits in its hole. The
+    With a style such as ``"circle_1"``, the bar is a ring with the digits in its hole. The
     ring takes a quarter of the radius. ``settings={"bar_width": 40}`` makes it 40 % of the radius,
     and its hole smaller.
 

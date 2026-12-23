@@ -294,7 +294,7 @@ BITS: dict[str, Any] = {"tag_option": TagOption.DISCRETE_TAGS}
         ),
         (
             {"tags": ("U",), "button_count": 2, "sound": SoundType.SOUND_LIBRARY} | WORD,
-            "sound is SOUND_LIBRARY",
+            "sound is 'sound_library'",
         ),
     ],
 )
@@ -330,6 +330,23 @@ def test_the_preview_shows_the_buttons_in_their_direction(style: SelectorStyle) 
         assert len(set(across)) == 1 and sorted(set(down)) == list(down)
     else:
         assert len(set(down)) == 1 and sorted(set(across)) == list(across)
+
+
+def test_the_preview_puts_the_text_of_a_round_button_at_the_top_left() -> None:
+    def text_at(alignment: str) -> tuple[float, float]:
+        # In the standard font, C-more breaks "Hand" on a round button in the frame "raised".
+        side = {"alignment": alignment, "font": Font("Arial", 11)}
+        settings = {f"{state}.{name}": side[name] for state in ("on", "off") for name in side}
+        settings["object_style"] = "round_row"
+        obj = added(lambda: selector("Mode", tag="N", states=STATES, settings=settings))
+        svg = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+        text = next(iter(STATES.values()))
+        (found,) = re.findall(rf'<text x="([\d.]+)" y="([\d.]+)"[^>]*>{text}</text>', svg)
+        return float(found[0]), float(found[1])
+
+    left, top = text_at("top_left")
+    across, down = text_at("center")
+    assert left < across and top < down
 
 
 def test_the_preview_has_one_button_on_while_the_bits_are_on() -> None:

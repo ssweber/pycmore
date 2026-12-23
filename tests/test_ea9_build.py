@@ -7,7 +7,7 @@ import inspect
 import random
 import re
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -24,6 +24,7 @@ from pycmore.ea9.build import (
     PLANT_DARK,
     PLANT_LIGHT,
     PLANT_LIGHT_PLAIN_BUTTONS,
+    ActionName,
     ButtonAction,
     LayoutError,
     PanelSize,
@@ -256,7 +257,7 @@ def _random_object(rng: random.Random, n: int) -> None:
             on=rng.choice([None, "Running"]),
             tag=f"T{rng.randrange(5)}",
             role=rng.choice(PushButton.ROLES),
-            action=rng.choice(list(ButtonAction)),
+            action=rng.choice(get_args(ActionName)),
             **options,
         )
     elif kind is lamp:
@@ -311,7 +312,7 @@ def test_the_texts_of_a_button_follow_the_tag_with_every_action(action):
 
 
 def test_a_button_with_one_text_shows_it_in_both_states():
-    (result,) = added(lambda: button("Start", tag="Run", action=ButtonAction.MOMENTARY_OFF))
+    (result,) = added(lambda: button("Start", tag="Run", action="momentary_off"))
 
     assert (result.off.text, result.on.text) == ("Start", "Start")
 
@@ -417,7 +418,7 @@ def test_a_call_number_counts_the_calls_of_one_kind():
 
 
 def test_another_action():
-    (result,) = added(lambda: button("Run", tag="Run", action=ButtonAction.TOGGLE))
+    (result,) = added(lambda: button("Run", tag="Run", action="toggle"))
 
     assert result.action is ButtonAction.TOGGLE
 
@@ -759,7 +760,7 @@ any_text: Any = text
         ),
         (
             lambda: any_button("Run", tag="T", action=None),
-            'button "Run" (T): action is None. Pass a member of ButtonAction: TOGGLE, ',
+            "button \"Run\" (T): action is None. Pass one of 'toggle', ",
         ),
         (lambda: any_lamp("L", tag="T", on=None), 'lamp "L" (T): on is None. Pass a string.'),
         (lambda: any_lamp(None, tag="T"), "lamp (T): label is None. Pass a string."),
@@ -1224,7 +1225,7 @@ _ARGUMENTS = {
         "tag": (5, ""),
         "on": (5, _LONG),
         "role": ([], "go"),
-        "action": ("toggle", None),
+        "action": (0, "TOGGLE"),
         "name": (5, ""),
         **_COMMON,
     },

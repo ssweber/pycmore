@@ -43,7 +43,7 @@ class ClockStyle(IntEnum):
 
 
 class ClockDate(IntEnum):
-    """How a clock writes the date."""
+    """How a clock writes the date: 22-DEC-26, 22/12/26, 12/22/26 or 26/12/22, in this order."""
 
     DD_MMM_YY = 0
     DD_MM_YY = 1
@@ -105,7 +105,7 @@ class DigitalClock(StyledObject):
             paths = ("hours_24", "seconds")
         elif self.content != ClockStyle.TIME_AND_DATE:
             paths = ("date_format",)
-        why = f"content is {shown(self.content)}. Pass ClockStyle.TIME_AND_DATE, or leave"
+        why = f"content is {shown(self.content)}. Pass 'time_and_date', or leave"
         return {path: f"{why} {path} out." for path in paths}
 
     def face(self, state: str) -> Face:

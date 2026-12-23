@@ -71,7 +71,7 @@ class TagOption(IntEnum):
 
 
 class SelectorStyle(IntEnum):
-    """The direction and the shape of the buttons of a `selector`."""
+    """The direction of the buttons of a `selector`. They are round or rectangular."""
 
     ROW = 0
     COLUMN = 1
@@ -114,10 +114,10 @@ def _state(prefix: str, *ids: int) -> tuple[Prop, ...]:
 class RadioButton(StyledObject):
     """Several buttons of which one is on. A press turns that button on and the others off.
 
-    With `TagOption.DISCRETE_TAGS`, the button n has the tag n of `tags`, and there are 2 to 8
-    buttons. With `TagOption.WORD_TAG`, `tags` has one tag that holds an integer, and each button has
+    With the `tag_option` `"discrete_tags"`, the button n has the tag n of `tags`, and there are 2 to 8
+    buttons. With `"word_tag"`, `tags` has one tag that holds an integer, and each button has
     one bit of it. The buttons then write 1, 2, 4, 8 and so on, and there are 2 to 16. C-more uses
-    `WORD_TAG` if `tag_option` is None.
+    `"word_tag"` if `tag_option` is None.
 
     `on_texts` and `off_texts` have a text for each button. `on` and `off` have the look that all
     buttons share.
@@ -131,7 +131,7 @@ class RadioButton(StyledObject):
     - more texts than buttons
     - a tag that is not there
     - every `password`, because pycmore cannot set the password group yet
-    - the sound `SoundType.SOUND_LIBRARY`, because pycmore cannot check its name
+    - the sound `"sound_library"`, because pycmore cannot check its name
     - an interlock in `extra`, because C-more drops it
     """
 
@@ -220,9 +220,7 @@ class RadioButton(StyledObject):
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         if self.sound == SoundType.SOUND_LIBRARY:
-            yield (
-                f"sound is SOUND_LIBRARY. {LIBRARY_SOUND} Pass SoundType.BEEP, or leave sound out."
-            )
+            yield f"sound is 'sound_library'. {LIBRARY_SOUND} Pass 'beep', or leave sound out."
         if self.press_delay_seconds is not None and not self.press_delay:
             yield (
                 f"press_delay_seconds is {self.press_delay_seconds}. It has no effect, because "
@@ -249,7 +247,7 @@ class RadioButton(StyledObject):
             if len(tags) != 1:
                 yield (
                     f"tags has {len(tags)} entries. Pass one tag that holds an integer. For a "
-                    "Discrete tag for each button, set tag_option to TagOption.DISCRETE_TAGS."
+                    "Discrete tag for each button, set tag_option to 'discrete_tags'."
                 )
                 return
             tag = self.known_tag(project, "tags[0]")
@@ -315,7 +313,8 @@ class RadioButton(StyledObject):
                 square = int(1.4 * radius)
                 shown, flaw = fit_text(canvas, face.lines, (square, square), size, share=(0, 0))
                 inset = (cell.width - square) // 2, (cell.height - square) // 2
-                cell, alignment = cell.inset(*inset, *inset), style.alignment or Alignment.MIDDLE
+                cell = cell.inset(*inset, *inset)
+                alignment = Alignment.CENTER if style.alignment is None else style.alignment
                 add_text(canvas, shown, cell, color, alignment, flaw, checked=True)
                 continue
             share = 1 / columns, 1 / lines
@@ -375,7 +374,7 @@ def selector(
       turns the tag of the button on and the other tags off. There are 2 to 8 buttons.
 
     The button whose bit is on has the look of the role ``current``. If no bit is on, no button has
-    it. Pass ``settings={"object_style": SelectorStyle.COLUMN}`` for a column of buttons.
+    it. Pass ``settings={"object_style": "column"}`` for a column of buttons.
     """
     call = Call("selector", label, common)
     call.label(label)
@@ -403,9 +402,7 @@ def selector(
     parts = (1, 1)
     if count is not None:
         call.set("states" if tags is None else "tags", tags or states, {"button_count": count})
-        settings = common.get("settings")
-        style = settings.get("object_style") if isinstance(settings, Mapping) else None
-        if style in _COLUMNS:
+        if call.setting("object_style") in _COLUMNS:
             size, small = (160, count * 64 + _STRIP), (110, count * TOUCH + 24)
             parts = (1, count)
         else:

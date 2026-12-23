@@ -147,7 +147,7 @@ def screen_button(
 
 
 class ScreenListType(IntEnum):
-    """Whether a `screen_list` shows its buttons, or one button that opens the list."""
+    """A button for each screen (`"static"`), or one button that opens the list (`"popup"`)."""
 
     STATIC = 0
     POPUP = 1
@@ -170,7 +170,7 @@ class ScreenListStyle(IntEnum):
 
 
 class ButtonOrder(IntEnum):
-    """The direction in which C-more fills a grid with buttons."""
+    """How C-more fills a grid: row by row (`"across"`), or column by column (`"down"`)."""
 
     ACROSS = 0
     DOWN = 1
@@ -194,13 +194,12 @@ class ScreenSelector(StyledObject):
 
     The button of the screen that is shown has the look of `on`. The other buttons have the look of
     `off`, with the font and the alignment of `on`. `content` is the text of the one button that a
-    `ScreenListType.POPUP` shows. In a `ScreenListType.STATIC` list, only its `back_color` and its
-    `back_effect` have an effect. C-more shows them behind the buttons. `write_ea9` also accepts its
-    `back_blink`, but nobody has seen on a panel whether that area then blinks.
+    `"popup"` list shows. In a `"static"` list, only its `back_color` and its `back_effect` have an
+    effect. C-more shows them behind the buttons. `write_ea9` also accepts its `back_blink`, but nobody
+    has seen on a panel whether that area then blinks.
 
-    C-more reads `button_columns` for a `ScreenListStyle.ROW`, `button_rows` for a
-    `ScreenListStyle.COLUMN`, and both for a `ScreenListStyle.GRID`. It uses 5 for one that is None.
-    It leaves out the screens that have no button.
+    C-more reads `button_columns` for a `"row"`, `button_rows` for a `"column"`, and both for a
+    `"grid"`. It uses 5 for one that is None. It leaves out the screens that have no button.
 
     `next_page` and `previous_page` add a button with an arrow for the rest of the list. C-more
     shows these buttons unless the field is False.
@@ -213,7 +212,7 @@ class ScreenSelector(StyledObject):
     - `screens` if `all_screens` is not False, and a list with neither of the two
     - a list with fewer buttons than screens, if `next_page` is False. If the list has the button for
       the previous page and `rollover` is True, the operator can reach every screen, so it is accepted.
-    - a `ScreenListType.POPUP` with no text in `content`
+    - a `"popup"` list with no text in `content`
     - a setting that C-more ignores for this type or style, such as `button_order` for a row
     - an interlock in `extra`, because C-more drops it
     """
@@ -339,18 +338,17 @@ class ScreenSelector(StyledObject):
             paths = ("object_style", "button_order", "button_columns", "button_rows")
             pages = ("next_page", "previous_page", "rollover")
             return dict.fromkeys(
-                (*paths, *pages), "object_type is POPUP, and it is only for a STATIC list."
+                (*paths, *pages), "object_type is 'popup', and it is only for a 'static' list."
             )
         # C-more shows the back color and its effect behind the buttons. Nobody has seen on a panel
         # whether back_blink makes that area blink.
         texts = ("text", "text_color", "font", "alignment", "text_blink")
         found = dict.fromkeys(
             (*(f"content.{name}" for name in texts), "popup_style"),
-            "it is only for the button of a POPUP list. Set object_type to ScreenListType.POPUP, "
-            "or leave it out.",
+            "it is only for the button of a 'popup' list. Set object_type to 'popup', or leave it out.",
         )
         if self.object_style != ScreenListStyle.GRID:
-            grid_only = "it is only for a grid. Set object_style to ScreenListStyle.GRID, or leave "
+            grid_only = "it is only for a grid. Set object_style to 'grid', or leave "
             unused = "button_columns" if self.object_style else "button_rows"
             found |= dict.fromkeys(("button_order", unused), f"{grid_only}it out.")
         if self.next_page is False and self.previous_page is False:
@@ -446,27 +444,27 @@ def _count(settings: Mapping[str, object], path: str, default: int) -> int:
     return value if type(value) is int and 1 <= value <= _MOST else default
 
 
-def _without_counts(settings: Mapping[str, object]) -> tuple[dict[str, object], list[str]]:
-    """Return *settings* without the counts that have no meaning for the list, and the problems.
+def _without_counts(call: Call, settings: Mapping[str, object]) -> dict[str, object]:
+    """Return *settings* without the counts that have no meaning for the list, and report those.
 
     A count of None is the same as no count.
     """
-    kept, problems = dict(settings), []
+    kept = dict(settings)
     for path in ("button_columns", "button_rows"):
         if path not in kept:
             continue
         if kept[path] is None:
             del kept[path]
         elif (
-            kept.get("object_style") != ScreenListStyle.GRID
-            and kept.get("object_type") != ScreenListType.POPUP
+            call.setting("object_style") != ScreenListStyle.GRID
+            and call.setting("object_type") != ScreenListType.POPUP
         ):
             del kept[path]
-            problems.append(
+            call.problems.append(
                 f"settings[{path!r}] is only for a grid. A row or a column has a button for each "
-                "screen of to=. For a grid, add 'object_style': ScreenListStyle.GRID to settings."
+                "screen of to=. For a grid, add 'object_style': 'grid' to settings."
             )
-    return kept, problems
+    return kept
 
 
 @adds(ScreenSelector, size=(None, 80), small=(None, _SMALL_HEIGHT), prefix="SS")
@@ -478,28 +476,26 @@ def screen_list(*, to: Sequence[int], **common: Unpack[Common]) -> None:
     project if it does not have all these screens. If you import the screens into a project where C-more
     gives them other numbers, C-more changes the list too.
 
-    Pass ``settings={"object_style": ScreenListStyle.COLUMN}`` for a column of buttons, or
-    ``ScreenListStyle.GRID`` for a grid with 4 columns. ``button_columns`` and ``button_rows`` in
+    Pass ``settings={"object_style": "column"}`` for a column of buttons, or ``"grid"`` in place
+    of ``"column"`` for a grid with 4 columns. ``button_columns`` and ``button_rows`` in
     `settings` change the grid. A row and a column have at most 16 buttons.
 
-    Pass ``settings={"object_type": ScreenListType.POPUP, "content.text": "Screens"}`` for one button
+    Pass ``settings={"object_type": "popup", "content.text": "Screens"}`` for one button
     that opens the list. `write_ea9` refuses such a button without a text.
     """
+    call = Call("screen_list", None, common)
     given = common.get("settings")
     settings: dict[str, object] = {}
-    problems: list[str] = []
     if isinstance(given, Mapping):
-        settings, problems = _without_counts(given)
-        common["settings"] = settings
-    call = Call("screen_list", None, common)
-    call.problems += problems
+        settings = _without_counts(call, given)
+        common["settings"] = settings  # `call` reads them from here.
     is_small = _layout.is_small()
     button = SMALL_BUTTON if is_small else _BUTTON
     width: int | None = None
     height, parts = _SMALL_HEIGHT if is_small else 80, (1, 1)
     numbers = _screen_numbers(call, to)
     if numbers is not None:
-        style, count = settings.get("object_style"), len(numbers)
+        style, count = call.setting("object_style"), len(numbers)
         fields: dict[str, Any] = {"screens": numbers, "all_screens": False}
         columns, lines = count, 1
         if style == ScreenListStyle.GRID:
@@ -509,7 +505,7 @@ def screen_list(*, to: Sequence[int], **common: Unpack[Common]) -> None:
         elif style == ScreenListStyle.COLUMN:
             columns, lines = 1, count
             width, height = button[0], lines * button[1] + 2 * _EDGE
-        if settings.get("object_type") == ScreenListType.POPUP:
+        if call.setting("object_type") == ScreenListType.POPUP:
             # The list opens over the screen, and C-more places it.
             width, height = SMALL_BUTTON if is_small else BUTTON
         else:
@@ -519,7 +515,7 @@ def screen_list(*, to: Sequence[int], **common: Unpack[Common]) -> None:
             if max(columns, lines) > _MOST:
                 more = " Set button_columns to a larger number." if columns < _MOST else ""
                 if style != ScreenListStyle.GRID:
-                    more = " Set object_style to ScreenListStyle.GRID."
+                    more = " Set object_style to 'grid'."
                 reason = f"A row or a column has at most {_MOST} buttons.{more}"
                 call.wrong("to", to, f"It has {count} screens. {reason}")
             elif columns * lines < count:

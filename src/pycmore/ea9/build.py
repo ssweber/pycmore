@@ -33,20 +33,20 @@ Every function that adds an object also accepts ``visible=``, ``name=``, ``setti
 ``visible=`` says when the object shows: while the bit of a Discrete tag is on, or while a
 condition of `when` is true. ``settings=`` sets a field of the object's dataclass that no
 argument decides, by its path. The dataclasses are in `pycmore.ea9.kinds`. A font is such a field,
-and its path ends in ``font``. `FontName` lists the fonts of each kind of panel::
+and its path ends in ``font``::
 
-    text("Line 3", height=40, settings={"content.font": Font(FontName.VERDANA, 24)})
+    text("Line 3", height=40, settings={"content.font": Font("Verdana", 24)})
 
 To change a font or the frame on every screen, change the theme. `FrameName` lists the frames::
 
-    panel(PANEL_7IN, replace(PLANT_LIGHT, frame="raised", label_font=Font(FontName.VERDANA, 11)))
+    panel(PANEL_7IN, replace(PLANT_LIGHT, frame="raised", label_font=Font("Verdana", 11)))
 
 The size of the panel decides each font that the theme does not set. To give some objects another frame or
 font, pass them a `Style`. A value in ``settings=`` replaces the one of the style::
 
     flat = Style(frame="none")
     button("Start", tag="Start", style=flat)
-    button("Stop", tag="Stop", style=replace(flat, font=Font(FontName.VERDANA, 14)))
+    button("Stop", tag="Stop", style=replace(flat, font=Font("Verdana", 14)))
 
 To get a warning about a text that is too small for your operators, set the limits of the theme in points.
 `Theme` says which texts each of them is for::
@@ -168,7 +168,7 @@ from ._layout import (
 from ._micro import nearest_frame, page_settings, title_problem
 from ._object import Caption, ProjectContents, StyledObject
 from ._rect import NO_PLACE, Rect
-from ._schema import FRAME, LAST_SCREEN, Alignment, ButtonAction, Frame, FrameName
+from ._schema import FRAME, LAST_SCREEN, ActionName, Alignment, ButtonAction, Frame, FrameName
 from ._sizes import (
     GAP,
     GROUP_PADDING,
@@ -208,6 +208,7 @@ __all__ = [
     "PLANT_DARK",
     "PLANT_LIGHT",
     "PLANT_LIGHT_PLAIN_BUTTONS",
+    "ActionName",
     "ButtonAction",
     "Font",
     "FontName",

@@ -212,7 +212,7 @@ class Image:
             replace(self.picture, transparent=clear),
             bool(self.stretch),
             bool(self.keep_ratio),
-            Alignment.MIDDLE if alignment is None else Alignment(alignment),
+            Alignment.CENTER if alignment is None else Alignment(alignment),
             angle or 0,
         )
 

@@ -8,11 +8,12 @@ import re
 import shutil
 import warnings
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
 from importlib import import_module
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any
 
 PACKAGE = "pycmore"
 SCREENS = "pycmore.screens"
@@ -124,16 +125,12 @@ PAGES: tuple[ReferencePage, ...] = (
 
 
 def _screen_pages() -> tuple[ReferencePage, ReferencePage]:
-    """Return the page of the functions of ``pycmore.screens``, and the page of its enums."""
+    """Return the page of the names in ``pycmore.screens``, and the page of the settings."""
     module = import_module(SCREENS)
-    enums = tuple(name for name in module.__all__ if _is_enum(getattr(module, name)))
-    # A user passes these two by name, and not only in `settings=`.
-    enums = tuple(name for name in enums if name not in ("ButtonAction", "FontName"))
-    others = [name for name in module.__all__ if name not in enums]
-    others = tuple(sorted(others, key=str.islower, reverse=True))  # The functions first.
+    names = tuple(sorted(module.__all__, key=str.islower, reverse=True))  # The functions first.
     return (
-        ReferencePage("screens", "Screens API", inspect.getdoc(module) or "", others, SCREENS),
-        ReferencePage("screen-settings", "Screen settings API", _settings_tables(), enums, SCREENS),
+        ReferencePage("screens", "Screens API", inspect.getdoc(module) or "", names, SCREENS),
+        ReferencePage("screen-settings", "Screen settings API", _settings_tables(), (), SCREENS),
     )
 
 
@@ -187,7 +184,9 @@ def _color_table() -> list[str]:
 
 def _settings_tables() -> str:
     """Return a table for each function of ``pycmore.screens`` that accepts ``settings=``."""
+    import_module(SCREENS)  # It fills `KINDS`.
     kinds = import_module("pycmore.ea9._calls").KINDS
+    schema, fonts = import_module("pycmore.ea9._schema"), import_module("pycmore.ea9._fonts")
     lines = [
         "The settings that `settings=` of each function accepts, and the values of each. "
         "They can still change in any release. [Screens from Python]"
@@ -195,6 +194,8 @@ def _settings_tables() -> str:
         "",
         "If you pass an argument that sets the same thing, pycmore refuses the setting and names "
         "the argument. The tables leave out a setting that an argument always decides.",
+        "",
+        'Write a word as it is here, in quotes and in small letters: `settings={"sound": "beep"}`.',
         "",
         "pycmore cannot set a password. Set it in C-more after the import.",
         "",
@@ -208,34 +209,64 @@ def _settings_tables() -> str:
         "",
         "## Frames",
         "",
-        "The setting `frame` takes one of these names: "
-        + ", ".join(f'`"{name}"`' for name in get_args(import_module(SCREENS).FrameName))
-        + ". [The frames](../../guides/screens.md#the-frames) describes them.",
+        f"The setting `frame` takes one of these names: {_quoted(schema.FRAMES)}. "
+        "[The frames](../../guides/screens.md#the-frames) describes them.",
+        "",
+        "## Fill effects",
+        "",
+        "A setting that ends in `back_effect` says how the back color fills its area. It takes one of "
+        f"these words: {_quoted(schema.words(schema.FillEffect))}.",
+        "",
+        "## Fonts",
+        "",
+        'Pass the name of a font to `Font`, as in `Font("Verdana", 24)`.',
+        "",
+        f"- EA9 and CM5 panels: {_quoted(fonts.EA9_FONTS.text)}.",
+        f"- C-more Micro: {_quoted(fonts.MICRO_FONTS.text)}.",
+        "",
+        "The name of a KOYO font says how many pixels wide and high each character is. The digits of a "
+        "DSEG7 font look like those of a display with 7 segments, and those of a DSEG14 font like those "
+        "of a display with 14 segments.",
     ]
     for function in sorted(kinds):
         left_out = {"name", "password", *_decided(function)}
         lines += ["", f"## Settings of {function}", "", "| Setting | Values |", "|---|---|"]
-        lines += [
-            f"| `{prop.path}` | {_values(prop.rule)} |"
-            for prop in kinds[function].cls.SETTINGS
-            if prop.path not in left_out
-        ]
+        props = [prop for prop in kinds[function].cls.SETTINGS if prop.path not in left_out]
+        lines += [f"| `{prop.path}` | {_values(prop.rule)} |" for prop in props]
+        # What the words of each setting are about. Several settings can have the same words.
+        paths: dict[Any, list[str]] = {}
+        for prop in props:
+            enum = getattr(getattr(prop.rule, "rule", prop.rule), "enum", None)
+            if enum is not None and enum not in (schema.Frame, schema.FillEffect):
+                paths.setdefault(enum, []).append(f"`{prop.path}`")
+        notes = [f"- {', '.join(paths[enum])}: {' '.join(enum.__doc__.split())}" for enum in paths]
+        action = f"[`ActionName`](screens.md#{SCREENS}.ActionName)"
+        lines += ["", *(note.replace("`ActionName`", action) for note in notes)]
     return "\n".join(lines)
 
 
+def _quoted(names: Iterable[str]) -> str:
+    return ", ".join(f'`"{name}"`' for name in names)
+
+
 def _values(rule: Any) -> str:
-    """Return the values that *rule* accepts, with a link if it is an enum."""
+    """Return the values that *rule* accepts. The long lists have their own section."""
     inner = getattr(rule, "rule", None)
     if inner is not None:
         return f"a tuple. Each value: {_values(inner)}"
     enum = getattr(rule, "enum", None)
     if enum is not None:
-        name = enum.__name__
-        if name == "Frame":  # A user writes the name of a frame. The enum is not public.
-            return "[the name of a frame](#frames)"
-        page = "screens.md" if name == "ButtonAction" else ""
-        return f"[`{name}`]({page}#{SCREENS}.{name})"
-    named = {"TagRef": "the name of a tag", "FontRef": "a `Font`", "PictureRef": "a picture"}
+        sections = {
+            "Frame": "[the name of a frame](#frames)",
+            "FillEffect": "[a fill effect](#fill-effects)",
+        }
+        words = import_module("pycmore.ea9._schema").offered(enum)
+        return sections.get(enum.__name__) or _quoted(words)
+    named = {
+        "TagRef": "the name of a tag",
+        "FontRef": "a [`Font`](#fonts)",
+        "PictureRef": "a picture",
+    }
     if type(rule).__name__ in named:
         return named[type(rule).__name__]
     text = rule.accepts.removeprefix("It takes ").removesuffix(".")
@@ -295,7 +326,7 @@ def _write_index(output_dir: Path) -> Path:
         "# API Reference",
         "",
         "Every public function and class of pycmore. Import each one from `pycmore`, and those of "
-        "the last two pages from `pycmore.screens`. "
+        "the Screens API from `pycmore.screens`. "
         "[Files from Python](../guides/files.md) and "
         "[Screens from Python](../guides/screens.md) show how they work together.",
         "",
@@ -308,6 +339,7 @@ def _write_index(output_dir: Path) -> Path:
     ]
     for page in (*PAGES, *_screen_pages()):
         names = ", ".join(f"`{symbol}`" for symbol in page.symbols)
+        names = names or "the settings of each object on a screen, and their values"
         lines.append(f"- [{page.title}](api/{page.slug}.md): {names}")
     return _write_text(output_dir, Path("reference/index.md"), "\n".join(lines))
 

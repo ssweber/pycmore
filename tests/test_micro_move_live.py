@@ -65,7 +65,7 @@ pytestmark = pytest.mark.cmore
 # shows that it keeps other values of these settings.
 LEFT_OUT = {
     "frame": Frame.DEFAULT,
-    "alignment": Alignment.MIDDLE,
+    "alignment": Alignment.CENTER,
     "back_effect": FillEffect.SOLID,
     "justify": Justify.LEADING_SPACES,
     "fractional_digits": 0,

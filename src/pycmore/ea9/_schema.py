@@ -5,8 +5,9 @@ type in `pycmore.ea9.kinds` lists its rows in `SETTINGS`.
 
 The file often has the place of a value in a list of C-more. A field with a time has the rule
 `Seconds`, so a caller passes seconds. Any other such field has an enum with the names of the list.
-A caller can pass the number of a member too, and the dataclass then holds the member. The colors
-and the keypads have only numbers.
+A caller writes the name of a member in small letters, such as `"toggle"` for `ButtonAction.TOGGLE`.
+The member and its number work too, and the dataclass always holds the member. The colors and the
+keypads have only numbers.
 
 The IDs, choices and limits are those of the table `devtools/ea9_settings.json`. A rule says
 which values a field accepts and how the property holds them. A field with the value `Rule.unset`
@@ -19,6 +20,7 @@ from __future__ import annotations
 import difflib
 import math
 import operator
+import re
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -81,8 +83,19 @@ SETTING_NAMES = {
 }
 
 
+ActionName = Literal["toggle", "momentary_on", "momentary_off", "set_on", "set_off"]
+"""What a button does to its tag.
+
+- `"toggle"`: each press changes the tag to its other state.
+- `"momentary_on"`: the tag is on while the operator presses the button.
+- `"momentary_off"`: the tag is off while the operator presses the button.
+- `"set_on"`: a press turns the tag on.
+- `"set_off"`: a press turns the tag off.
+"""
+
+
 class ButtonAction(IntEnum):
-    """What a push button does to its tag."""
+    """What a press does to the tag. `ActionName` says what each word does."""
 
     TOGGLE = 0
     MOMENTARY_ON = 1
@@ -109,7 +122,7 @@ class Alignment(IntEnum):
     TOP_CENTER = 1
     TOP_RIGHT = 2
     LEFT = 3
-    MIDDLE = 4
+    CENTER = 4
     RIGHT = 5
     BOTTOM_LEFT = 6
     BOTTOM_CENTER = 7
@@ -120,7 +133,7 @@ class LabelAlignment(IntEnum):
     """Where the text of a label is."""
 
     LEFT = 3
-    MIDDLE = 4
+    CENTER = 4
     RIGHT = 5
 
 
@@ -132,14 +145,18 @@ class LabelPosition(IntEnum):
 
 
 class ObjectStyle(IntEnum):
-    """The drawing style of a control."""
+    """The shape of a button or a lamp, or the way to use an entry.
+
+    `"style_1"` is rectangular, and `"style_2"` is round. An entry opens a keypad with `"style_1"`.
+    With `"style_2"` it takes the value from an input device, such as a bar code reader.
+    """
 
     STYLE_1 = 0
     STYLE_2 = 1
 
 
 class Justify(IntEnum):
-    """How a number fills its digits."""
+    """The digits that a number does not need: zeros or spaces before it, or spaces after it."""
 
     LEADING_ZEROS = 0
     LEADING_SPACES = 1
@@ -147,10 +164,7 @@ class Justify(IntEnum):
 
 
 class SoundType(IntEnum):
-    """The sound of a button.
-
-    `write_ea9` refuses `SOUND_LIBRARY`, because it cannot check the name of the sound.
-    """
+    """The sound of a button. Set a sound of C-more's library in C-more, after the import."""
 
     BEEP = 0
     SOUND_LIBRARY = 1
@@ -307,16 +321,55 @@ class FillEffect(IntEnum):
     MIXED_5A = 131
 
 
-def members(enum: type[IntEnum], values: Collection[int] | None = None) -> str:
-    """Return the name of *enum* and those of its members, for a message.
+def words(enum: type[IntEnum]) -> Mapping[str, Any]:
+    """Return each member of *enum* by the word that a caller writes for it."""
+    return FRAMES if enum is Frame else {item.name.lower(): item for item in enum}
 
-    With *values*, name only the members with these numbers. A frame has the name that a caller writes.
-    """
-    if enum is Frame:
-        found = (frame for frame in FRAMES.values() if values is None or frame in values)
-        return ", ".join(frame.written for frame in found)
-    names = [item.name for item in enum if values is None or item in values]
-    return f"{enum.__name__}: {', '.join(names)}"
+
+def offered(enum: type[IntEnum]) -> Mapping[str, Any]:
+    """Return `words` without the one that `write_ea9` always refuses."""
+    return {word: at for word, at in words(enum).items() if at is not SoundType.SOUND_LIBRARY}
+
+
+def listed(enum: type[IntEnum], values: Collection[int] | None = None) -> str:
+    """Return the words of *enum* for a message. With *values*, return only those of these numbers."""
+    found = offered(enum).items()
+    return ", ".join(repr(word) for word, item in found if values is None or item in values)
+
+
+# What a caller can write for a part of a word. A date without `_dashes` has slashes.
+_SAME = (
+    *(("middle", "center"), ("centre", "center"), ("upper", "top"), ("lower", "bottom")),
+    *(("grey", "gray"), ("/", "_"), ("_slashes", "")),
+)
+# C-more calls the middle of the left edge "left".
+_EDGE = re.compile("^(?:center_(left|right|center)|(left|right)_center)$")
+
+
+def nearest(text: str, known: Collection[str]) -> str:
+    """Return a question that names each word of *known* that *text* can mean, or an empty text."""
+    text = text.casefold().strip()
+    for other, right in _SAME:
+        text = text.replace(other, right)
+    word = re.sub("[^a-z0-9]+", "_", text).strip("_")
+    word = _EDGE.sub(r"\1\2", word)
+    if not word:
+        return ""
+    if text in known:
+        close = [text]
+    elif word in known:
+        close = [name for name in known if name in (word, f"{word}_dashes")]
+    else:
+        parts = set(word.split("_"))
+        close = [name for name in known if f"_{word}" in f"_{name}"]
+        close = close or [name for name in known if parts <= set(name.split("_"))]
+    if not close:
+        scores = {name: difflib.SequenceMatcher(None, name, word).ratio() for name in known}
+        # Two words with almost the same score, such as two endings, are equally close.
+        least = max(0.6, max(scores.values()) - 0.05)
+        close = [name for name, score in scores.items() if score >= least]
+    names = ", ".join(map(repr, close[:-1])) + " or " * (len(close) > 1)
+    return f"Did you mean {names}{close[-1]!r}?" if close else ""
 
 
 UNKNOWN: Any = object()
@@ -445,30 +498,46 @@ class Int(Rule):
 
 @dataclass(frozen=True)
 class Choice(Rule):
+    """One of *values*. With an *enum*, a caller writes the word for one of its members."""
+
     values: frozenset[int]
     enum: type[IntEnum] | None = None
 
     @property
     def accepts(self) -> str:
-        if self.enum is not None:
-            return f"It takes a member of {members(self.enum)}."
-        return f"It takes one of {', '.join(map(str, sorted(self.values)))}."
+        return f"It takes {self._choices}."
+
+    @property
+    def _choices(self) -> str:
+        found = listed(self.enum) if self.enum else ", ".join(map(str, sorted(self.values)))
+        return f"one of {found}" if "," in found else found
 
     def check(self, value: object) -> str | None:
         if isinstance(value, int) and not isinstance(value, bool) and value in self.values:
             return None
-        if self.enum is not None:
-            return f"Pass a member of {members(self.enum)}."
-        return f"It must be one of {', '.join(map(str, sorted(self.values)))}."
+        if self.enum is None:
+            return f"It must be {self._choices}."
+        first = ""
+        if isinstance(value, str):
+            if value in words(self.enum):
+                return None
+            first = nearest(value, offered(self.enum))
+        elif isinstance(value, IntEnum):
+            # Without this, a word that both enums have would look right.
+            first = f"It is a member of {type(value).__name__}."
+        return f"{first} Pass {self._choices}.".strip()
 
     def held(self, value: Any) -> Any:
-        return value if self.enum is None else self.enum(value)
+        if self.enum is None:
+            return value
+        return words(self.enum)[value] if isinstance(value, str) else self.enum(value)
 
     def encode(self, value: Any) -> int:
         return int(value)
 
     def decode(self, stored: Any) -> Any:
-        if self.check(stored):
+        # The file holds a number. A word in it is not a value of the property.
+        if isinstance(stored, str) or self.check(stored):
             return UNKNOWN
         return stored if self.enum is None else self.enum(stored)
 
@@ -479,25 +548,16 @@ def choice(enum: type[IntEnum]) -> Choice:
 
 @dataclass(frozen=True)
 class FrameChoice(Choice):
-    """A frame. The caller writes its name, and the number of the editor works too."""
-
-    @property
-    def accepts(self) -> str:
-        return f"It takes one of {members(Frame)}."
+    """A frame. An error also knows the names that the editor has for the frames."""
 
     def check(self, value: object) -> str | None:
-        if (isinstance(value, str) and value in FRAMES) or super().check(value) is None:
-            return None
-        if isinstance(value, str):
+        problem = super().check(value)
+        if problem and isinstance(value, str):
             word = value.casefold()
             if word in _EDITOR_FRAMES and word not in FRAMES:
                 return f"C-more's {word.upper()} is {_EDITOR_FRAMES[word].written} here."
-            if close := difflib.get_close_matches(word, FRAMES, n=1):
-                return f"Did you mean {close[0]!r}?"
-        return f"Pass one of {members(Frame)}."
-
-    def held(self, value: Any) -> Frame:
-        return FRAMES[value] if isinstance(value, str) else Frame(value)
+            return nearest(value, FRAMES) or problem
+        return problem
 
 
 @dataclass(frozen=True)

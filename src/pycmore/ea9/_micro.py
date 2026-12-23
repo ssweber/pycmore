@@ -29,7 +29,7 @@ from typing import Any
 from ..tags import Tag, TagDataType
 from ._object import StyledObject, get_field
 from ._records import ObjectRecord, Property
-from ._schema import LABEL, Choice, FillEffect, Frame, ObjectStyle, members
+from ._schema import LABEL, Choice, FillEffect, Frame, ObjectStyle, listed
 from ._values import shown
 
 MAX_TAG_NAME = 40
@@ -360,7 +360,7 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
             enum = prop.rule.enum if isinstance(prop.rule, Choice) else None
             choices = ", ".join(str(int(choice)) for choice in values)
             if enum is not None:
-                choices = members(enum, values)
+                choices = listed(enum, values)
             if len(values) > 1:
                 choices = f"one of {choices}"
             elif enum is not None:

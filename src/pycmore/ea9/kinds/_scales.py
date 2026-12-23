@@ -73,7 +73,7 @@ __all__ = ["NO_FILL", "DigitalDisplay", "DivisionPosition", "Divisions"]
 
 
 class DivisionPosition(IntEnum):
-    """The side of a slider or a bar that has the divisions."""
+    """The side with the divisions: left or right of an upright object, else top or bottom."""
 
     LEFT_TOP = 0
     RIGHT_BOTTOM = 1

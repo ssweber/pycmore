@@ -91,7 +91,7 @@ class Recipe(StyledObject):
     """A button that writes a value to each of its `tags`.
 
     The value of a tag is at the same place in `numbers`, or in `texts` for an Ascii_String tag.
-    `write_ea9` sets `data_types` from the types of the tags. `RecipeType.DISCRETE` says that the
+    `write_ea9` sets `data_types` from the types of the tags. `"discrete"` says that the
     number stands for True or False, and `write_ea9` then refuses a tag of another type.
 
     A Discrete tag with no number is off. The sample projects of the EA9 editor have such rows, and

@@ -422,11 +422,11 @@ def test_a_setting_that_is_off_is_not_a_mistake(tmp_path: Any) -> None:
         ({"content.text_color": 5}, "settings['content.text_color'] has no effect, because it is"),
         ({"content.text_blink": True}, "settings['content.text_blink'] has no effect, because it"),
         ({"button_order": ButtonOrder.DOWN}, "settings['button_order'] has no effect, because it"),
-        ({"button_columns": 3}, "For a grid, add 'object_style': ScreenListStyle.GRID"),
+        ({"button_columns": 3}, "For a grid, add 'object_style': 'grid'"),
         ({"object_style": 1, "button_rows": 3}, "For a grid, add 'object_style'"),
         (
             {"object_type": 1, "content.text": "S", "button_columns": 3},
-            "settings['button_columns'] has no effect, because object_type is POPUP",
+            "settings['button_columns'] has no effect, because object_type is 'popup'",
         ),
     ],
 )

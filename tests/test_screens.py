@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import inspect
+import re
+import subprocess
 import sys
 from enum import Enum
 from pathlib import Path
@@ -12,8 +14,7 @@ from typing import Any, get_args
 import pytest
 
 from pycmore import Tag, TagDataType, screens
-from pycmore.ea9 import build
-from pycmore.ea9._calls import KINDS
+from pycmore.ea9 import _fonts, _schema, build, kinds
 from pycmore.ea9.micro import read_micro
 from pycmore.ea9.project import panel_contents
 from pycmore.screens import (
@@ -30,13 +31,16 @@ from pycmore.screens import (
     write_micro,
 )
 
+DOCS = Path(__file__).parents[1] / "docs"
 RUN = Tag("Run", TagDataType.DISCRETE)
 STOP = Tag("Stop", TagDataType.DISCRETE)
 
-# An argument decides these settings, so no error about `settings=` names their enums.
-ONLY_ARGUMENTS = {"AlarmView", "RecipeType", "TagOption"}
-# A user writes a frame as one of the names in `FrameName`, so its enum is not public.
-NOT_PUBLIC = ONLY_ARGUMENTS | {"Frame"}
+ENUMS = {
+    name
+    for module in (_fonts, _schema, kinds)
+    for name, value in vars(module).items()
+    if isinstance(value, type) and issubclass(value, Enum)
+} - {"Enum", "IntEnum", "StrEnum", "TagDataType"}
 
 
 def _panel(size: Any = PANEL_7IN, tags: Any = (RUN,)) -> Any:
@@ -46,28 +50,27 @@ def _panel(size: Any = PANEL_7IN, tags: Any = (RUN,)) -> Any:
 
 
 def test_the_module_has_every_function_and_both_writers() -> None:
-    assert set(build.__all__) | {"write_ea9", "write_micro"} <= set(screens.__all__)
+    names = set(build.__all__) - ENUMS
+    assert set(screens.__all__) == names | {"Colors", "write_ea9", "write_micro"}
     assert len(set(screens.__all__)) == len(screens.__all__)
 
 
-def test_the_module_has_every_enum_that_a_setting_takes() -> None:
-    enums = set()
-    for kind in KINDS.values():
-        for prop in kind.cls.SETTINGS:
-            rule: Any = prop.rule
-            while hasattr(rule, "rule"):
-                rule = rule.rule
-            if getattr(rule, "enum", None) is not None:
-                enums.add(rule.enum.__name__)
-    assert enums - set(screens.__all__) == NOT_PUBLIC
-    extra = {name for name in screens.__all__ if name not in build.__all__} - enums
-    assert extra == {"Colors", "write_ea9", "write_micro"}
+def test_the_module_and_its_docs_name_no_enum() -> None:
+    """A user writes a word for each choice."""
+    assert len(ENUMS) > 45
+    assert not [name for name in vars(screens) if name in ENUMS]
+    pages = [(DOCS / "guides" / "screens.md").read_text(encoding="utf-8")]
+    pages += [inspect.getdoc(getattr(screens, name)) or "" for name in screens.__all__]
+    pages += [screens.__doc__ or "", build.__doc__ or "", _reference()._settings_tables()]
+    any_enum = "|".join(ENUMS)
+    pattern = re.compile(rf"\b(?:{any_enum})[.][A-Z]|`(?:{any_enum})`")
+    assert not [found[0] for page in pages for found in pattern.finditer(page)]
 
 
 @pytest.mark.parametrize("name", screens.__all__)
 def test_every_name_has_a_docstring_without_private_modules(name: str) -> None:
     value = getattr(screens, name)
-    if not callable(value) or name == "FrameName":
+    if not callable(value) or name in ("ActionName", "FrameName"):
         return  # A constant and a `Literal` have their docstring in the source only.
     doc = value.__doc__
     assert doc, name
@@ -175,20 +178,42 @@ def test_the_preview_shortens_a_long_title(tmp_path: Path) -> None:
     assert all(path.is_file() for path in paths)
 
 
-def test_the_settings_page_leaves_out_what_an_argument_always_decides() -> None:
-    path = Path(__file__).parents[1] / "docs" / "gen_reference.py"
-    spec = importlib.util.spec_from_file_location("gen_reference", path)
+def _reference() -> Any:
+    """Return the module `docs/gen_reference.py`."""
+    spec = importlib.util.spec_from_file_location("gen_reference", DOCS / "gen_reference.py")
     assert spec is not None and spec.loader is not None
     generator = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = generator  # `dataclass` looks its module up there.
     spec.loader.exec_module(generator)
+    return generator
+
+
+def test_the_settings_page_leaves_out_what_an_argument_always_decides() -> None:
+    generator = _reference()
     assert generator._decided("button") == {"tag", "action", "on.text", "off.text"}
     # With a tag, `off_color` of a box is a setting. Without one, it is an error.
     assert generator._decided("box") == {"tag"}
     page = generator._settings_tables()
-    assert not [name for name in ONLY_ARGUMENTS if name in page]
+    assert '"word_tag"' not in page
     assert page.count("<td") == 128
     # The page has the names of the frames, and no name of the private enum.
     assert all(f'`"{name}"`' in page for name in get_args(screens.FrameName))
     assert "| `frame` | [the name of a frame](#frames) |" in page
-    assert "screens.Frame)" not in page
+    # A table has the words of each choice. The fill effects and the fonts have their own section.
+    assert '| `action` | `"toggle"`, `"momentary_on"`, ' in page
+    assert '| `column_order` | a tuple. Each value: `"row_number"`, ' in page
+    assert "| `on.back_effect` | [a fill effect](#fill-effects) |" in page
+    assert '`"diagonal_down_4a"`' in page and '`"Verdana"`' in page and '`"KOYO8x64LO"`' in page
+    assert "- `object_style`: The picture of a `switch`. C-more calls them Switch 1 to" in page
+    assert "[`ActionName`](screens.md#pycmore.screens.ActionName) says what each word" in page
+    assert '| `sound` | `"beep"` |' in page
+    assert "sound_library" not in page
+
+
+def test_the_settings_page_does_not_need_an_import_before_it() -> None:
+    """The functions of the tables are known only after an import of `pycmore.screens`."""
+    code = (
+        "import runpy; found = runpy.run_path('docs/gen_reference.py'); "
+        "assert '## Settings of switch' in found['_settings_tables']()"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True, cwd=DOCS.parent)

@@ -176,9 +176,9 @@ def _cell_size(height: int) -> int:
 class Font:
     """A font of a panel: a name, a size in points and two styles.
 
-    `name` is a `FontName` or its text, such as "Verdana". Another name raises `ValueError`. Not
-    every panel has every font. A function that adds an object, such as `button`, reports a font that
-    the open panel does not have.
+    `name` is the name of a font of C-more, such as "Verdana". Another name raises `ValueError`. Not
+    every panel has every font. "Screen settings API" in the docs lists the fonts of each kind of panel.
+    A function that adds an object, such as `button`, reports a font that the open panel does not have.
 
     `size` is 1 to 500. A KOYO font has only one size, and the error for another size names it.
 

@@ -197,14 +197,14 @@ class DynamicText(_String):
 class TextEntry(_String):
     """A text in a tag that the operator can change.
 
-    With `ObjectStyle.STYLE_2` as `object_style`, the operator enters the text with an external
+    With `"style_2"` as `object_style`, the operator enters the text with an external
     device, such as a bar code reader, and a press opens no keypad.
 
     `write_ea9` refuses these:
 
     - a `keypad` other than 11005 and 11405, the editor's keypads for a text
-    - a `focus` without `ObjectStyle.STYLE_2`, because it has no effect
-    - a `keypad` other than the default with `ObjectStyle.STYLE_2`, because it has no effect
+    - a `focus` without `"style_2"`, because it has no effect
+    - a `keypad` other than the default with `"style_2"`, because it has no effect
     - every `password`, because pycmore cannot set the password group yet
     - an interlock in `extra`, because C-more drops it
     """
