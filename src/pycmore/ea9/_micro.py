@@ -340,7 +340,7 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
     type_name = type(obj).__name__
     kind = TYPES.get(type_name)
     if kind is None:
-        reason = f"pycmore cannot write {_named(type_name)} for C-more Micro. Remove it."
+        reason = f"pycmore cannot write {_named(type_name)} for C-more Micro. {obj.MICRO_ADVICE}"
         yield Refusal(None, None, reason)
         return
     for prop in obj.SETTINGS:

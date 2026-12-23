@@ -31,7 +31,7 @@ def written(obj: StyledObject, path: str) -> str:
 
 def names_tag(field: str, tag: str) -> str:
     """Return the start of the problem that *field*, in the words of the caller, names *tag*."""
-    return f"{field} {'has' if field in ('tags', 'values') else 'is'} {tag!r}"
+    return f"{field} {'has' if field in ('tags', 'values', 'recipes') else 'is'} {tag!r}"
 
 
 def needed_tag_problems(obj: StyledObject) -> Iterator[str]:

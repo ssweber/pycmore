@@ -17,6 +17,7 @@ from ..live._project import _QUERIES, CLICK_PROTOCOLS, devices_from_table, tag_f
 from ..tags import Tag
 from ._container import V6_52, parse_container, version_text
 from ._records import ScreenRecord, parse_screen
+from ._sheets import SHEETS, parse_sheets
 
 _DATABASE = 6  # The section that holds the Jet database.
 _DATABASE_HEAD = 48  # The bytes before the database in that section.
@@ -41,11 +42,13 @@ class SourceScreen:
 class Source:
     """What an `.eap9` file adds to a project. `tags` leaves out the system tags of the editor.
 
-    `devices` maps the name of each device to its `DeviceID`."""
+    `devices` maps the name of each device to its `DeviceID`, and `sheets` the name of each recipe
+    sheet to its text."""
 
     screens: tuple[SourceScreen, ...]
     tags: dict[str, Tag]
     devices: dict[str, int]
+    sheets: dict[str, str]
 
 
 def _screen(record: ScreenRecord) -> SourceScreen:
@@ -120,7 +123,8 @@ def read_source(path: Path, open_database: Callable[[Path], JetDatabase] = JetDa
             except ValueError as error:
                 count = len(container.screens)
                 raise ValueError(f"screen {position} of {count}: {error}") from None
-        return Source(tuple(screens), *_tags(container.sections[_DATABASE], open_database))
+        sheets = parse_sheets(container.sections[SHEETS] or bytes(2))
+        return Source(tuple(screens), *_tags(container.sections[_DATABASE], open_database), sheets)
     except JetError:
         raise
     except ValueError as error:

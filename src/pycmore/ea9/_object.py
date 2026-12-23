@@ -163,6 +163,8 @@ class StyledObject:
 
     The errors about a tag name the argument.
     """
+    MICRO_ADVICE: ClassVar[str] = "Remove it."
+    """What to do if C-more Micro does not have the type."""
     FIXED: ClassVar[tuple[Property, ...]] = ()
     """Settings with no field that `write_ea9` gives every object of the type.
 

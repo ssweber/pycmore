@@ -186,7 +186,43 @@ hmi.save_preview("preview")
 - `visible=` takes a Discrete tag, or a comparison with `when`. The object shows only while it is on or true.
 - The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
 
-The [API reference](../reference/api/screens.md) lists every object, such as `bar`, `slider`, `clock`, `picture` and `recipe_button`, with its arguments.
+The [API reference](../reference/api/screens.md) lists every object, such as `bar`, `slider`, `clock` and `picture`, with its arguments.
+
+### Recipes
+
+A `recipe_button` writes a value to each of several tags. A `recipe_list` opens a table of recipes on the panel. The operator selects a row and presses Write:
+
+```python
+from pycmore.screens import PANEL_7IN, panel, recipe_button, recipe_list, row, screen, write_ea9
+from pycmore.tags import Tag, TagDataType
+
+tags = [
+    Tag("Speed", TagDataType.SIGNED_INT_16),
+    Tag("Heat", TagDataType.DISCRETE),
+    Tag("Temp", TagDataType.FLOATING_PT_32),
+]
+DRINKS = {
+    "Cola": {"Speed": 100, "Heat": True, "Temp": 82.5},
+    "Water": {"Speed": 140, "Heat": False, "Temp": 4.0},
+}
+
+with panel(PANEL_7IN, tags=tags) as hmi:
+    with screen(1, "Recipes"), row():
+        recipe_button("Cola", values=DRINKS["Cola"])
+        recipe_list("All drinks", sheet="Drinks", recipes=DRINKS)
+
+write_ea9("drinks.eap9", hmi)
+```
+
+C-more calls the table a recipe sheet. `sheet=` is its name in your project. With `edit=True`, the operator can also change the values and save them on the panel. Anyone at the panel can do that, because pycmore cannot set a password yet. The next transfer of the project overwrites the values that the operator saved.
+
+The table opens with up to 10 recipes and 5 tags in view. pycmore warns if you have more, because nobody knows if an operator can reach the others. For up to 20 of each, set `sheet_rows` and `sheet_columns`, as in `settings={"sheet_rows": 14}`. If you have more than 20 recipes, split them over several sheets, each with its own `recipe_list`. If a recipe has more than 20 tags, use a `recipe_button` for each recipe. It can write 99 tags.
+
+**An import does not replace a recipe sheet.** If your project has a sheet with the same name, C-more keeps that one and shows no message. The table on the panel then has the old values. `pycmore add-screens` compares the sheets and refuses if they differ. If you import by hand, compare them yourself in C-more, in the Recipe Database.
+
+**A recipe sheet can write to a wrong tag.** The sheet names its tags by text. If your project has a tag `Speed` with another address or data type than the `Speed` in your code, an import by hand adds yours as `Speed(1)`. The sheet still says `Speed`, so it uses the tag of the project. C-more shows no message. To avoid this, run `pycmore add-screens` before each import. It refuses if one of the tags differs. Without it, compare each tag of your recipes with the Tag Name Database before you import: the exact name, the PLC, the address, the data type, the length of a text and the retentive setting.
+
+**Test each recipe on the panel.** Nobody has pressed a `recipe_button` or loaded a recipe from a `recipe_list` on a panel.
 
 ## Repeated tiles and many screens
 
@@ -453,22 +489,23 @@ smallest_text = 11
 
 pycmore never adds a screen to your project. C-more does that when you import the file. The steps are:
 
-1. **`pycmore add-screens`** compares the tags of the file with your project. It also compares the size of the screens with the panel, if C-more shows the whole screen at a zoom of 100%. Otherwise it prints the size that the screens need, and you must check the panel yourself. It adds the missing tags to `plant/tags.csv`. If the import would use a wrong tag, it refuses and says why.
+1. **`pycmore add-screens`** compares the tags of the file with your project. It also compares the size of the screens with the panel, if C-more shows the whole screen at a zoom of 100%. Otherwise it prints the size that the screens need, and you must check the panel yourself. It adds the missing tags to `plant/tags.csv`. If the import would use a wrong tag or an old recipe sheet, it refuses and says why.
 2. **`pycmore push`** writes the new tags into the open project. Save the project in C-more afterwards.
 3. **`pycmore convert-screens`** makes a `.cmpv` file from the `.eap9` file. It starts a C-more of its own that you do not see.
-4. **File > Import > Project Data** in C-more adds the screens and their tags.
+4. **File > Import > Project Data** in C-more adds the screens and their tags. Save the project before the import, so that you can close it without saving if something is wrong.
 
 [The pycmore command](command.md#check-screens-before-an-import) describes the first three.
 
-You can also convert the file by hand. C-more 9.03 opens an `.eap9` file, and you do not need the EA9 software. Open `conveyor.eap9`, confirm the conversion, and use Save Project As to save it as a `.cmpv` file. Then open your own project and import that file. The conversion is necessary, because File > Import > Project Data refuses an `.eap9` file.
+You can also convert the file by hand. C-more 9.03 opens an `.eap9` file, and you do not need the EA9 software. Open `conveyor.eap9`, confirm the conversion, and use Save Project As to save it as a `.cmpv` file. Then open your own project, save it, and import that file. The conversion is necessary, because File > Import > Project Data refuses an `.eap9` file.
 
 After the import, check these before you save:
 
-- **Tags.** Look in the Tag Name Database for a name such as `Jog(1)`. C-more adds such a tag without a message if your project has a tag `Jog` with another address or data type. The imported screens then use `Jog(1)`.
+- **Tags.** Look in the Tag Name Database for a name such as `Jog(1)`. C-more adds such a tag without a message if your project has a tag `Jog` with another address or data type. The imported screens then use `Jog(1)`, but a recipe sheet uses the `Jog` that your project had before. If a recipe has such a tag, close the project without saving. Give the tag in your code the same PLC, address, data type, text length and retentive setting as the project's tag, or another name. Then convert and import again.
+- **Recipe sheets.** Compare each sheet in the Recipe Database with your code. If your project had a sheet with the same name, C-more kept the old one without a message.
 - **Screen numbers.** If a number is taken, C-more gives the screen another one. It also changes the imported buttons that go to that screen. If your PLC changes screens by number, compare the numbers there too.
 - **Every screen.** Open each one and compare it with the preview.
 
-**A second import adds the screens again.** It does not replace those of the first one. Delete the old screens in C-more first. Then check each button on your other screens that opened a deleted screen.
+**A second import adds the screens again.** It does not replace those of the first one. Delete the old screens in C-more first. If you changed the recipes of a `recipe_list`, delete its sheet in the Recipe Database too. Then check each button on your other screens that opened a deleted screen.
 
 ## C-more Micro
 
@@ -493,6 +530,7 @@ For some of the others, you can use this instead:
 |---|---|
 | `bar`, `gauge` | `numeric_display` |
 | `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
+| `recipe_list` | a `button` for each recipe, as for `recipe_button` |
 | `message` | a `lamp` with a text for each state |
 | `alarm_list` | a `lamp` for each alarm |
 

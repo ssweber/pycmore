@@ -14,8 +14,10 @@ here changes a file or C-more.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -272,6 +274,45 @@ def _reason(yours: Tag, theirs: Tag, fields: tuple[str, ...]) -> str:
         "retentive": "another retentive setting",
     }
     return _join(words[name] for name in fields)
+
+
+def _sheet_rows(text: str) -> list[tuple[str | Decimal, ...]]:
+    """Return the cells of each row of a recipe sheet. A number is a Decimal, so 4 equals 4.0."""
+    number = re.compile(r"-?[0-9]+(\.[0-9]*)?")
+    return [
+        tuple(Decimal(cell) if number.fullmatch(cell) else cell for cell in line.split("\t"))
+        for line in text.splitlines()
+    ]
+
+
+def sheet_conflicts(sheets: Mapping[str, str], folder: Path) -> dict[str, str]:
+    """Return why an import would not bring each of *sheets*, by the name of the sheet.
+
+    *sheets* maps the name of each recipe sheet to its text. *folder* is C-more's working folder,
+    which has a file for each sheet of the project. If the project has a sheet with the same name,
+    an import keeps that one, and C-more shows no message.
+    """
+    files = {file.stem.casefold(): file for file in (folder / "Recipe").glob("*.csv")}
+    found = {}
+    for name, text in sheets.items():
+        if (file := files.get(name.casefold())) is None:
+            continue
+        try:
+            others = _sheet_rows(file.read_bytes().decode("utf-16", "replace"))
+        except OSError as error:
+            found[name] = f"pycmore could not read {file}: {error.strerror}"
+            continue
+        rows = _sheet_rows(text)
+        if file.stem != name:
+            found[name] = f"the project has it as {file.stem}, with other upper and lower case"
+        elif rows != others:
+            changed = [row for row in (*rows, *others) if (row in rows) != (row in others)]
+            names = {
+                str(row[0]).removeprefix("'") or "the row of the tags": None for row in changed
+            }
+            what = ", ".join(names) or "the order of the recipes"
+            found[name] = f"the project has another sheet with this name. They differ in: {what}"
+    return found
 
 
 def _join(parts: Iterable[str]) -> str:

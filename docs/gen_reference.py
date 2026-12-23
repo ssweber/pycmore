@@ -149,7 +149,7 @@ def _decided(function: str) -> set[str]:
         prop.path for prop in import_module("pycmore.ea9._calls").KINDS[function].cls.SETTINGS
     ]
     sample: dict[str, Any] = {"tag": "A", "feedback": "B", "limits": (0, 9), "values": {"A": 1}}
-    sample |= {"step": 1, "to": 1, "language": 1}
+    sample |= {"step": 1, "to": 1, "language": 1, "sheet": "A", "recipes": {"A": {"A": 1}}}
     parameters = inspect.signature(call).parameters.values()
     needed = [p for p in parameters if p.default is p.empty and p.kind is not p.VAR_KEYWORD]
     texts = ["x" for p in needed if p.kind is not p.KEYWORD_ONLY]

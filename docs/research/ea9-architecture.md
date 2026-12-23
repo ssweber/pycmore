@@ -378,6 +378,43 @@ below says.
 - A number beyond about 7.9e28 makes the dialog fail with a .NET error.
 - No one has pressed such a button on a panel. So no one has seen what a panel writes.
 
+## Recipe sheets
+
+A `CallRecipe` opens a recipe sheet on the panel. Section 8 of an `.eap9` file has the sheets. C-more
+keeps each one in its working folder, as the file `Recipe\<name>.csv`. `src/pycmore/ea9/_sheets.py` has
+the layout. On 2026-12-23, scripts opened sheets in C-more 9.03, which shows a cell in red if it does not
+accept it.
+
+| Setting | Value |
+| --- | --- |
+| RECIPEBOOK (0x6679) | The name of the sheet, without `.csv` |
+| DISPLAYTYPE (0x26C8) | 1 Display Only, 2 Display & Download, 0 Display, Download & Edit. Missing: Display Only |
+| SHEETROWCOUNT (0x3763), SHEETCOLCOUNT (0x3764) | What the panel shows when the table opens. Missing: 10 and 2 |
+| NAME_EDIT (0x1809) | C-more 9.03 has no such setting. Nothing in the dialog changes |
+
+- The end of a tag in the first row is its data type, such as `!Speed:S16`. With `F32`, C-more shows 82.5 as
+  82, so pycmore writes the number of decimals, such as `F32.1`.
+- A `Floating_PT_32` cell can have at most 1e10, with or without a minus. A larger number is red. A text is
+  red if it is longer than the tag.
+- The name of a recipe is red if it has a character that is not ASCII. Two recipes can have the same name,
+  and a name of 256 characters is accepted. The name of a sheet can have a letter such as `ä`.
+- A tag name can have a colon, a comma, a quotation mark, or an exclamation mark at its start.
+- C-more opens a sheet of 1000 recipes with 255 tags.
+- The dialog has Show Scroll Bars on Panel. The EA9 editor has no such setting, so an `.eap9` file cannot
+  turn it on.
+- An import brings a sheet and its tags also if Recipe Database is not ticked. If the project has another
+  sheet with that name, C-more keeps it, shows no message, and leaves a file `Recipe\(1)` with the other
+  text. An equal sheet changes nothing.
+- A sheet names its tags by text, and an import does not change that text. If the project has a tag of the
+  same name with another address or type, C-more adds `Speed(1)`, and the sheet still says `Speed`. The
+  count of uses in the Tag Name Database then rises for the project's `Speed` and not for `Speed(1)`. If
+  only the address differs, the window of the sheet shows nothing unusual. If the type differs, it shows a
+  name such as `Temp(2)` in red.
+- No run has saved a sheet in C-more's own window. The window has no Save button that the runner may
+  press, because its toolbar and its menu send a `WM_COMMAND`. A text that a script put into the box of a
+  cell did not reach the sheet. So nobody knows how C-more writes a sheet that a user saved. `add-screens`
+  compares the numbers as numbers and the other cells as text.
+
 ## One runner, two editors
 
 `devtools/cmore_desktop.py` has an `Editor` profile for each version: the path, file version,

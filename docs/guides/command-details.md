@@ -247,6 +247,8 @@ It prints a note, and does not refuse, in these cases:
 
 If `tags.csv` changes while the command runs, `add-screens` writes nothing and asks you to run it again.
 
+**The recipe sheets.** If the project has a recipe sheet with the same name as one of the file, an import keeps the sheet of the project, and C-more shows no message. So `add-screens` compares the two sheets and refuses if they are not the same, also with `--force`. It names the recipes that differ. A number can have another form, so 4 and 4.0 are the same. Give your sheet another name, use the values of the project in your code, or delete the sheet in C-more's Recipe Database.
+
 **The panel.** C-more imports screens for another panel size without a message. So `add-screens` measures the picture of the screen that C-more shows, and compares it with the area that your screens use. If they do not fit, it refuses, unless you add `--force`. It can measure only at a zoom of 100% and if C-more shows the whole screen with grey to its right and below it. Otherwise it prints the size that your screens need, and you must check the panel yourself. A screen with the same grey as C-more's own can measure too small. If you know that your screens fit, add `--force`.
 
 With `--json`, the command prints these fields:
@@ -257,6 +259,8 @@ With `--json`, the command prints these fields:
 - `changes`: the tags that it adds to `tags.csv`.
 - `waiting`: the tags that `tags.csv` has and the next push writes.
 - `conflicts`: each tag that would go wrong. It has the tag of the file, of the project and of `tags.csv`, the name of the tag that C-more would add, and what you can do. That name is `null` if nobody has tested the case.
+- `sheets`: the names of the recipe sheets in the file.
+- `sheet_conflicts`: each sheet that an import would leave out, and the reason.
 - `notes`: the notes.
 - `written`: whether it changed `tags.csv`.
 - `ready`: whether the project has every tag, so that you need no push before the import. It says nothing about the panel. If `panel` is `null`, check the size yourself.
