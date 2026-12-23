@@ -344,8 +344,10 @@ class Call:
         self.set(argument, value, {path: (name,) if array else name})
         return name
 
-    def tags(self, value: object, path: str = "tags", *texts: str) -> tuple[str, ...] | None:
-        """Set the array at *path* to the names of the tags of ``tags=``, and return the names.
+    def tags(
+        self, value: object, path: str = "tags", *texts: str, argument: str = "tags"
+    ) -> tuple[str, ...] | None:
+        """Set the array at *path* to the names of the tags of *argument*, and return the names.
 
         With *texts*, *value* must be a mapping from each tag to its text, and the texts go into the
         arrays at those paths. Return None if *value* is not right.
@@ -354,20 +356,21 @@ class Call:
         items = tuple(value) if isinstance(value, Mapping | Sequence) else ()
         if isinstance(value, str) or not items or (texts and not pairs):
             what = "a mapping from each tag to its text" if texts else "a sequence of tags"
-            self.wrong("tags", value, f"Pass {what}, with at least one.")
+            self.wrong(argument, value, f"Pass {what}, with at least one.")
             return None
         names = [self._name_of(item) for item in items]
         for item, name in zip(items, names, strict=True):
             if not name:
                 reason = "is not a Tag or the name of a tag."
-                self.problems.append(f"tags has {_cut(item)}, which {reason}")
+                self.problems.append(f"{argument} has {_cut(item)}, which {reason}")
         found = tuple(name for name in names if name)
         if len(found) < len(items):
             return None
-        self._tag = ", ".join(found)
-        self.set("tags", value, {path: found})
+        if argument == "tags":
+            self._tag = ", ".join(found)
+        self.set(argument, value, {path: found})
         if texts and isinstance(value, Mapping):
-            self.texts("tags", tuple(value.values()), *texts)
+            self.texts(argument, tuple(value.values()), *texts)
         return found
 
     def form(self, **values: object) -> tuple[str, ...] | None:

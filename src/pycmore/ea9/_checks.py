@@ -46,7 +46,7 @@ def type_problems(
         tag = tags.get(name)
         if tag is not None and tag.data_type not in types.types:
             what = said(path)
-            what += " has" if what == "tags" else " is"
+            what += " has" if what in ("tags", "values") else " is"
             yield f"{what} {name!r}, a tag of the type {tag.data_type}. {types.choose}"
 
 
