@@ -486,7 +486,8 @@ class Call:
             self._check_sizes(obj, str(role))
         shape, in_front, refused = self.cls.SHAPE, "", False
         if _layout.is_micro():
-            # `pycmore.ea9.build` checks what the theme sets, when it knows the look.
+            # *obj* has only what the call sets. `panel` checks the fonts of the theme, and `_styled`
+            # replaces a frame that C-more Micro does not have.
             refused = self._check_micro(obj, settings)
             shape, in_front = may_lie_behind(obj), BEHIND
             if only_fill_hides(obj):

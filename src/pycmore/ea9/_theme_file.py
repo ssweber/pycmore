@@ -1,8 +1,8 @@
 """Read the theme of a project from `pycmore.toml`, or from `[tool.pycmore]` in `pyproject.toml`.
 
-`pycmore.ea9.build` shows such a file, and `panel` there says which file counts. The key `theme` names one of
-the themes of pycmore. Each other key is a field of `Theme` and changes that theme. The table `panel_4in` has
-the same keys except `theme`, and changes the theme again for a 4 inch panel.
+The docstring of `pycmore.ea9.build` has an example. The docstring of `panel` says which file pycmore reads.
+The key `theme` names one of the themes of pycmore. Each other key is a field of `Theme` and changes that
+theme. The table `panel_4in` has the same keys except `theme`, and changes the theme again for a 4 inch panel.
 """
 
 from __future__ import annotations
@@ -10,21 +10,22 @@ from __future__ import annotations
 import os
 import re
 import tomllib
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, field, fields, replace
 from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
 
+from . import themes
 from ._fonts import Font
 from ._values import shown
-from .themes import CLASSIC, PLANT_DARK, PLANT_LIGHT, PLANT_LIGHT_PLAIN_BUTTONS, Colors, Theme
+from .themes import LIMITS, PLANT_LIGHT, Colors, Theme
 
 _THEMES = {
     "plant_light": PLANT_LIGHT,
-    "plant_light_plain_buttons": PLANT_LIGHT_PLAIN_BUTTONS,
-    "plant_dark": PLANT_DARK,
-    "classic": CLASSIC,
+    "plant_light_plain_buttons": themes.PLANT_LIGHT_PLAIN_BUTTONS,
+    "plant_dark": themes.PLANT_DARK,
+    "classic": themes.CLASSIC,
 }
 _SMALL = "panel_4in"
 # The first word of the type of each field, such as "Font" for `Font | None`.
@@ -34,6 +35,11 @@ _TABLES: Mapping[str, tuple[type[Colors] | type[Font], str]] = {
     "Colors": (Colors, "{ text = 0, back = 90 }"),
     "Font": (Font, '{ name = "Verdana", size = 16, bold = true }'),
 }
+# The help for each mistake that tomllib finds. Its own messages do not say what to write.
+_FORM = (
+    "Write each key and each header once, a text in quotes, true and false in small letters, and { ... } on "
+    "one line without a comma at the end."
+)
 _Keys = tuple[str, ...]
 
 
@@ -43,16 +49,13 @@ class ThemeFile:
 
     theme: Theme = PLANT_LIGHT
     path: Path | None = None
-    text: str = field(default="", repr=False)
-    #: The names that lead to each field that the file sets, such as ("panel_4in", "frame").
-    keys: Mapping[str, _Keys] = field(default_factory=dict, hash=False)
+    #: The place of each field that the file sets, such as " (pycmore.toml:5)".
+    places: Mapping[str, str] = field(default_factory=dict, hash=False)
     problems: tuple[str, ...] = ()
 
     def place(self, name: str) -> str:
-        """Return the place of the field *name*, such as " (pycmore.toml:5)", or "" if the file lacks it."""
-        if self.path is None or name not in self.keys:
-            return ""
-        return f" ({self.path.name}:{_line(self.text, self.keys[name])})"
+        """Return the place of the field *name* for a message, or "" if the file does not set it."""
+        return self.places.get(name, "")
 
 
 def read_theme(script: str, *, small: bool) -> ThemeFile:
@@ -65,17 +68,20 @@ def read_theme(script: str, *, small: bool) -> ThemeFile:
     return ThemeFile()
 
 
-def _folders(script: str) -> Iterator[Path]:
-    """Yield the folder of *script* and those above it, up to the root of the repository."""
+def _folders(script: str) -> list[Path]:
+    """Return the folder of *script* and those above it, up to the repository or the home folder.
+
+    If neither is above *script*, return only its own folder. A file at the root of a drive or a share can be
+    from somebody else.
+    """
     path = Path(script)
     # A script in a zip file has the folder of the zip file. Code from `exec`, a prompt or a notebook has
     # no file.
     file = next((each for each in (path, *path.parents) if os.path.isfile(each)), None)
     start = Path.cwd() if file is None else file.resolve().parent
-    for folder in (start, *start.parents):
-        yield folder
-        if _is_last(folder):
-            return
+    folders = [start, *start.parents]
+    last = next((n for n, folder in enumerate(folders) if _is_last(folder)), 0)
+    return folders[: last + 1]
 
 
 def _is_last(folder: Path) -> bool:
@@ -91,70 +97,71 @@ def _read(path: Path, small: bool) -> ThemeFile | None:
         place = path if line is None else f"{path}:{line}"
         return ThemeFile(path=path, problems=(f"{place}: {problem}",))
 
+    is_pyproject = path.name == "pyproject.toml"
     try:
+        data = path.read_bytes()
+        if is_pyproject and b"pycmore" not in data:
+            return None
         # tomllib names no line for a mistake at the end of the text, so end with an empty line.
-        text = path.read_text(encoding="utf-8-sig") + "\n"
+        text = data.decode("utf-8-sig").replace("\r\n", "\n") + "\n"
     except OSError as error:
         return refused(f"pycmore cannot read this file: {error.strerror}. Check its permissions.")
     except UnicodeDecodeError:
         return refused("This file is not in UTF-8. Save it with that encoding.")
-    is_pyproject = path.name == "pyproject.toml"
-    if is_pyproject and "pycmore" not in text:
-        return None
     try:
         table: Any = tomllib.loads(text)
     except (ValueError, RecursionError) as error:
         at = re.search(r"at line (\d+)", str(error))
-        help = ""
-        if "Invalid value" in str(error):
-            help = ' Write a text in quotes, such as "raised", and true or false in small letters.'
-        return refused(f"This is not valid TOML: {error}.{help}", at and at[1])
+        return refused(f"This is not valid TOML: {error}. {_FORM}", at and at[1])
     above: _Keys = ()
     if is_pyproject:
         above = ("tool", "pycmore")
+        if isinstance(table.get("pycmore"), dict):
+            return refused("Write [tool.pycmore].", _line(text, ("pycmore",)))
         tool = table.get("tool")
         if not isinstance(tool, dict) or "pycmore" not in tool:
             return None
         table = tool["pycmore"]
         if not isinstance(table, dict):
             return refused("Write [tool.pycmore] and the keys below it.", _line(text, above))
-    return _applied(ThemeFile(path=path, text=text), table, above, small)
+    return _applied(path, text, table, above, small)
 
 
-def _applied(file: ThemeFile, table: Mapping[str, Any], above: _Keys, small: bool) -> ThemeFile:
-    """Return *file* with the theme of *table*. The names in *above* lead to that table."""
+def _applied(
+    path: Path, text: str, table: Mapping[str, Any], above: _Keys, small: bool
+) -> ThemeFile:
+    """Return the theme of *table*, a part of the file *path*. The names in *above* lead to it."""
     problems: list[tuple[int, str]] = []
-
-    def report(keys: _Keys, problem: str) -> None:
-        problems.append((_line(file.text, (*above, *keys)), problem))
-
+    places: dict[str, str] = {}
     header = f"[{'.'.join((*above, _SMALL))}]"
     rest = dict(table)
     name, own = rest.pop("theme", "plant_light"), rest.pop(_SMALL, {})
-    theme = large = (isinstance(name, str) and _THEMES.get(name)) or PLANT_LIGHT
-    if not isinstance(name, str) or name not in _THEMES:
-        names = ", ".join(map(repr, _THEMES))
-        report(("theme",), f"theme is {shown(name)}. Use one of {names}.")
+    theme = _THEMES.get(name) if isinstance(name, str) else None
+    if theme is None:
+        problem = f"theme is {shown(name)}. Use one of {', '.join(map(repr, _THEMES))}."
+        problems.append((_line(text, (*above, "theme")), problem))
+        theme = PLANT_LIGHT
     if not isinstance(own, dict):
-        report((_SMALL,), f"Write {header} and the keys below it.")
+        problem = f"Write {header} and the keys below it."
+        problems.append((_line(text, (*above, _SMALL)), problem))
         own = {}
-    # Every panel applies both tables, so that it finds the mistakes in both.
+    # A larger panel checks the table for 4 inch panels too, so that it finds every mistake.
     for part, inside in ((rest, ()), (own, (_SMALL,))):
         for name, value in part.items():
+            line = _line(text, (*above, *inside, name))
             if name not in _TYPES:
-                report((*inside, name), _unknown(name, value, bool(inside), header))
+                problems.append((line, _unknown(name, value, bool(inside), header)))
                 continue
             try:
-                theme = replace(theme, **{name: _value(name, value)})
+                changed = replace(theme, **{name: _value(name, value)})
             except (TypeError, ValueError) as error:
-                report((*inside, name), f"{name} is not valid. {_as_toml(str(error))}")
-        if not inside:
-            large = theme
-    keys = {name: (*above, name) for name in rest}
-    if small:
-        keys |= {name: (*above, _SMALL, name) for name in own}
-    found = tuple(f"{file.path}:{line}: {problem}" for line, problem in sorted(problems))
-    return replace(file, theme=theme if small else large, keys=keys, problems=found)
+                problems.append((line, f"{name} is not valid. {error}"))
+                continue
+            if small or not inside:
+                theme = changed
+                places[name] = f" ({path.name}:{line})"
+    found = tuple(f"{path}:{line}: {problem}" for line, problem in sorted(problems))
+    return ThemeFile(theme, path, places, found)
 
 
 def _value(name: str, value: Any) -> Any:
@@ -162,50 +169,51 @@ def _value(name: str, value: Any) -> Any:
     if _TYPES[name] not in _TABLES:
         return value
     cls, example = _TABLES[_TYPES[name]]
-    allowed = {item.name for item in fields(cls)}
+    allowed = [item.name for item in fields(cls)]
     needed = {item.name for item in fields(cls) if item.default is MISSING}
-    if not isinstance(value, dict) or not needed <= value.keys() <= allowed:
-        raise ValueError(f"Write it as {example}.")
-    return cls(**value)
+    extra = [key for key in value if key not in allowed] if isinstance(value, dict) else []
+    if not isinstance(value, dict) or extra or not needed <= value.keys():
+        problem = f"It cannot have {', '.join(map(repr, extra))}. " if extra else ""
+        raise ValueError(f"{problem}Write it as {example}.")
+    try:
+        return cls(**value)
+    except (TypeError, ValueError) as error:
+        # An error about a font can show the font as Python writes it.
+        note = f" In this file, write it as in {example}." if cls is Font else ""
+        raise ValueError(f"{error}{note}") from None
 
 
 def _unknown(name: str, value: object, inside: bool, header: str) -> str:
-    """Return that *name* is not a key, and what to write instead. *inside* is for the table of *header*."""
+    """Return the message for the unknown key *name*. *inside* is True if the key is in the table *header*."""
     if name == "theme":
         return f"theme is for every panel. Write it above {header}."
-    if name == "tool":
-        return "The keys of pycmore.toml have no header. Remove [tool.pycmore]."
+    if name in ("tool", "pycmore"):
+        return "The keys of pycmore.toml have no header such as [tool.pycmore]. Remove it."
     if name.startswith("panel_") and isinstance(value, dict):
         return f"[{name}] is not a table of this file. Only 4 inch panels have one, {header}."
     names = [*_TYPES] if inside else ["theme", _SMALL, *_TYPES]
     close = get_close_matches(name, names, n=1)
+    if name == "font":
+        names, close = [*LIMITS], []
     help = f"Did you mean {close[0]}?" if close else f"Use one of {', '.join(names)}."
     return f"{shown(name)} is not a key of this file. {help}"
-
-
-def _as_toml(message: str) -> str:
-    """Return *message*, which shows a value in Python, with the value as the file writes it."""
-    message = re.sub(r'Font\("(.+?)", (\d+)(.*?)\)', r'{ name = "\1", size = \2\3 }', message)
-    return message.replace("=True", " = true").replace("True or False", "true or false")
 
 
 def _line(text: str, keys: _Keys) -> int:
     """Return the number of the line where *text* sets the key that the names *keys* lead to."""
     lines = text.split("\n")
-    # The second pass is for a key that the file writes with an escape, such as "fr\u0061me".
-    for name in (keys[-1], ""):
-        for start, line in enumerate(lines):
-            if name not in line:
+    for start, line in enumerate(lines):
+        if keys[-1] not in line:
+            continue
+        # A value can have several lines. Read on until the text is complete.
+        for end in range(start + 1, len(lines) + 1):
+            try:
+                found: Any = tomllib.loads("\n".join(lines[:end]))
+            except ValueError:
                 continue
-            # A value can have several lines. Read on until the text is complete.
-            for end in range(start + 1, len(lines) + 1):
-                try:
-                    found: Any = tomllib.loads("\n".join(lines[:end]))
-                except ValueError:
-                    continue
-                for key in keys:
-                    found = found.get(key) if isinstance(found, dict) else None
-                if found is not None:
-                    return start + 1
-                break
+            for key in keys:
+                found = found.get(key) if isinstance(found, dict) else None
+            if found is not None:
+                return start + 1
+            break
     return 0

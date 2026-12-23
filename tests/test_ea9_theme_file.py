@@ -132,7 +132,7 @@ def test_each_field_of_a_theme_is_a_key(name: str, folder: Path) -> None:
         "run = { text = 5, back = 6 }",
         "[run]\ntext = 5\nback = 6",
         "run.text = 5\nrun.back = 6",
-        '"r\\u0075n" = { text = 5, back = 6 }',
+        '"run" = { text = 5, back = 6 }',
     ],
 )
 def test_the_file_can_use_all_of_toml(text: str, folder: Path) -> None:
@@ -147,7 +147,8 @@ def test_a_file_of_windows(ends: str, encoding: str, folder: Path) -> None:
     (folder / "pycmore.toml").write_bytes(text.replace("\n", ends).encode(encoding))
     hmi = run(folder / "hmi.py")
     assert hmi.warnings == (
-        "The button_font of the theme has 16 points, below your smallest_text of 17 (pycmore.toml:3).",
+        "The button_font of the theme has 16 points, below your smallest_text of 17 (pycmore.toml:3). "
+        "Set button_font to a larger font.",
     )
 
 
@@ -207,6 +208,19 @@ def test_the_search_ends_at_the_home_folder(tmp_path: Path, monkeypatch: Any) ->
     assert run(script).theme_file is None
     (home / "pycmore.toml").write_text("border = 2", encoding="utf-8")
     assert run(script).theme_file == home / "pycmore.toml"
+
+
+def test_outside_a_repository_and_the_home_folder_only_the_folder_of_the_script_counts(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setattr(_theme_file, "_is_last", lambda folder: False)
+    script = tmp_path / "line3" / "hmi.py"
+    script.parent.mkdir()
+    script.touch()
+    (tmp_path / "pycmore.toml").write_text("border = 1", encoding="utf-8")
+    assert run(script).theme_file is None
+    (script.parent / "pycmore.toml").write_text("border = 2", encoding="utf-8")
+    assert run(script).theme_file == script.parent / "pycmore.toml"
 
 
 @pytest.mark.parametrize("name", ["<string>", "<stdin>", "gone/ipykernel_7/1234.py", "gone.py"])
@@ -277,15 +291,20 @@ FONT = '{ name = "Verdana", size = 16, bold = true }'
         ("run = { text = 0, back = 9.5 }", "A color number is 9.5. It must be 0 to 127."),
         ("border = true", "A color number is True. It must be 0 to 127."),
         ("button_font = 'Verdana'", f"button_font is not valid. Write it as {FONT}."),
-        ("button_font = {name = 'Arial', sise = 9}", f"Write it as {FONT}."),
+        ("button_font = {name = 'Arial'}", f"button_font is not valid. Write it as {FONT}."),
+        ("button_font = {name = 'Arial', sise = 9}", f"It cannot have 'sise'. Write it as {FONT}."),
+        (
+            "[run]\ntext = 0\nback = 90\nsmallest_text = 14",
+            "run is not valid. It cannot have 'smallest_text'. Write it as { text = 0, back = 90 }.",
+        ),
         ("button_font = {name = 'Calibri', size = 9}", "'Calibri' is not a font of C-more. For "),
         (
             "button_font = {name = 'Verdana Bold', size = 9}",
-            "'Verdana Bold' is a style of Verdana. Write { name = \"Verdana\", size = 9, bold = true }.",
+            f'Write Font("Verdana", 9, bold=True). In this file, write it as in {FONT}.',
         ),
         (
             "button_font = {name = 'Arial', size = 9, bold = 'yes'}",
-            "Pass bold and italic of a font as true or false.",
+            f"Pass bold and italic of a font as True or False. In this file, write it as in {FONT}.",
         ),
         (
             "smallest_label = 1.5",
@@ -295,7 +314,13 @@ FONT = '{ name = "Verdana", size = 16, bold = true }'
         ("xyz = 1", "'xyz' is not a key of this file. Use one of theme, panel_4in, page, title, "),
         ("panel_4in = 1", "Write [panel_4in] and the keys below it."),
         ("[panel_7in]\nborder = 1", "[panel_7in] is not a table of this file. Only 4 inch panels"),
-        ("[tool.pycmore]\nborder = 1", "have no header. Remove [tool.pycmore]."),
+        ("[tool.pycmore]\nborder = 1", "have no header such as [tool.pycmore]. Remove it."),
+        ("[pycmore]\nborder = 1", "have no header such as [tool.pycmore]. Remove it."),
+        (
+            "font = 1",
+            "'font' is not a key of this file. Use one of title_font, value_font, button_font, "
+            "label_font, note_font.",
+        ),
         (
             "[panel_4in]\npanel_4in = 1",
             "'panel_4in' is not a key of this file. Did you mean panel?",
@@ -315,12 +340,18 @@ def test_a_mistake_says_what_to_write(text: str, words: str, folder: Path) -> No
         ("border = 1\nframe = raised", "2: This is not valid TOML: Invalid value (at line 2, "),
         ("border = 1\nborder = 2", "2: This is not valid TOML: Cannot overwrite a value"),
         ("frame", "1: This is not valid TOML: Expected '=' after a key"),
+        (
+            "[panel_4in]\n[panel_4in]",
+            "2: This is not valid TOML: Cannot declare ('panel_4in',) twice",
+        ),
+        ("run = { text = 0,\nback = 90 }", "1: This is not valid TOML: "),
+        ("run = { text = 0, back = 90, }", "1: This is not valid TOML: "),
     ],
 )
 def test_a_file_that_is_not_toml(text: str, words: str, folder: Path) -> None:
     (problem,) = mistakes(folder, text)
     assert words in problem
-    assert ('Write a text in quotes, such as "raised"' in problem) == ("Invalid" in problem)
+    assert problem.endswith(f"). {_theme_file._FORM}")
 
 
 def test_the_line_of_a_key_in_a_long_file(folder: Path) -> None:
@@ -348,6 +379,12 @@ def test_a_pyproject_toml_counts_only_if_it_is_for_pycmore(folder: Path) -> None
     assert mistakes(folder, "broken", "pyproject.toml") == []
     assert mistakes(folder, 'tool = 5\nname = "pycmore"', "pyproject.toml") == []
     assert mistakes(folder, 'pycmore = 5\n[tool.uv]\nx = "pycmore"', "pyproject.toml") == []
+    # A file without the word can have every fault.
+    (folder / "pyproject.toml").write_bytes("[project]\nname = 'é'".encode("latin-1"))
+    assert run(folder / "hmi.py").theme_file is None
+    assert mistakes(folder, "x = 1\n[pycmore]\nborder = 1", "pyproject.toml") == [
+        "2: Write [tool.pycmore]."
+    ]
     assert mistakes(folder, "[tool]\npycmore = 5", "pyproject.toml") == [
         "2: Write [tool.pycmore] and the keys below it."
     ]
@@ -369,10 +406,10 @@ def test_a_file_that_pycmore_cannot_read(folder: Path, monkeypatch: Any) -> None
     problems, _ = report(lambda: run(folder / "hmi.py"))
     assert problems == (f"{path}: This file is not in UTF-8. Save it with that encoding.",)
 
-    def refuse(*_: object, **__: object) -> str:
+    def refuse(path: Path) -> bytes:
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr(Path, "read_text", refuse)
+    monkeypatch.setattr(Path, "read_bytes", refuse)
     problems, _ = report(lambda: run(folder / "hmi.py"))
     words = "pycmore cannot read this file: Permission denied. Check its permissions."
     assert problems == (f"{path}: {words}",)

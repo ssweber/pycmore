@@ -52,8 +52,8 @@ To get a warning about a text that is too small for your operators, set the limi
 
     panel(PANEL_7IN, replace(PLANT_LIGHT, smallest_label=11, smallest_text=16))
 
-The look of a whole project can stand in the file ``pycmore.toml``, beside your script or in a folder above
-it. A `panel` without a theme reads it. You can also put the keys below ``[tool.pycmore]`` in
+The look of a whole project can stand in the file ``pycmore.toml``. Put it beside the Python file that
+contains the `panel` call, or in a folder above it. A `panel` without a theme reads it. You can also put the keys below ``[tool.pycmore]`` in
 ``pyproject.toml``::
 
     theme = "plant_light"
@@ -267,11 +267,12 @@ def panel(
     """Collect the screens of a panel of *size* with the colors and fonts of *theme*.
 
     Without *theme*, the theme is that of the file ``pycmore.toml``, or of ``[tool.pycmore]`` in
-    ``pyproject.toml``. pycmore looks in the folder of the script that calls `panel`, and then in each folder
-    above it. It reads the first file that it finds. The last folder is the one that has ``.git`` or ``.hg``,
-    or your home folder. Code without a file, as in a notebook, starts in the current folder. If there is no
-    such file, the theme is `PLANT_LIGHT`. ``hmi.theme_file`` is the path of the file, or None. If you pass
-    *theme*, pycmore reads no file.
+    ``pyproject.toml``. pycmore looks in the folder of the Python file that contains the `panel` call, and then
+    in each folder above it. It reads the first file that it finds. The last folder is the one that has
+    ``.git`` or ``.hg``, or your home folder. If the Python file is below neither of them, pycmore looks only
+    in the folder of that file. Code without a file, as in a notebook, starts in the current folder. If pycmore
+    finds nothing, the theme is `PLANT_LIGHT`. ``hmi.theme_file`` is the path of the file that pycmore read, or
+    None. If you pass *theme*, pycmore reads no file.
 
     *tags* is the tags of the project, as `write_ea9` accepts them. The name of a tag in a call then
     counts as that `Tag`: a number gets the digits and the width for its data type, and an error about the
@@ -337,9 +338,11 @@ def panel(
 
 def _small_fonts(theme: Theme, file: ThemeFile) -> list[str]:
     """Return a warning for each font of *theme* that is smaller than the theme allows."""
+    # A font that the file does not set can be a standard font, which the user has never seen.
     return [
         f"The {name} of the theme has {font.size} points{file.place(name)}, below your {limit} of "
         f"{least}{file.place(limit)}."
+        + ("" if file.place(name) else f" Set {name} to a larger font.")
         for name, limit in LIMITS.items()
         if (font := getattr(theme, name)) and (least := getattr(theme, limit)) and font.size < least
     ]

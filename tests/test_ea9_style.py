@@ -393,7 +393,7 @@ def test_a_small_font_of_the_theme_is_one_warning_for_the_panel(size: Any, fonts
     _, warnings = built(fill, size, replace(PLANT_LIGHT, smallest_label=12, smallest_text=15))
     assert warnings == [
         f"The {name} of the theme has {points} points, below your smallest_{kind} of "
-        f"{12 if kind == 'label' else 15}."
+        f"{12 if kind == 'label' else 15}. Set {name} to a larger font."
         for name, points, kind in fonts
     ]
 
