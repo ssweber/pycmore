@@ -88,7 +88,7 @@ class _String(StyledObject):
         return Face(lines, self.value, self.alignment, empty=WHITE)
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
-        tag = project.tags.get(self.tag or "")
+        tag = self.known_tag(project, "tag")
         if tag is None or tag.data_type != TagDataType.ASCII_STRING:
             return
         longest = tag.data_count if self.longest_text is None else self.longest_text
@@ -97,6 +97,8 @@ class _String(StyledObject):
                 f"longest_text is {longest}, but the tag {self.tag!r} holds only {tag.data_count} "
                 f"characters. Pass at most {tag.data_count}, or leave longest_text out."
             )
+            return
+        if not self.placed:
             return
         in_line, more, lines = self.room()
         fitting = 0

@@ -141,8 +141,8 @@ def test_write_ea9_checks_the_tag_of_a_condition() -> None:
     tags = {"Fault": Tag("Fault", TagDataType.ASCII_STRING, data_count=2)}
 
     fault, gone = project._screen_problems(hmi.screens, tags)  # noqa: SLF001
-    assert "visibility.tag is 'Fault', a tag of the type Ascii_String. Pass a Discrete" in fault
-    assert "visibility.tag is 'Gone'. There is no tag with that name" in gone
+    assert "visible is 'Fault', a tag of the type Ascii_String. Pass a Discrete" in fault
+    assert "visible is 'Gone'. There is no tag with that name" in gone
 
 
 @pytest.mark.parametrize("data_type", COMPARED.types - DISCRETE.types)
@@ -157,7 +157,7 @@ def test_a_tag_alone_must_be_discrete(data_type: TagDataType) -> None:
 
     (problem,) = project._screen_problems(hmi.screens, {"N": Tag("N", data_type)})  # noqa: SLF001
     assert 'text "Alone" at ' in problem
-    assert "visibility.tag is 'N', a tag of the type" in problem
+    assert "visible is 'N', a tag of the type" in problem
     assert problem.endswith('pass a condition, such as when("N", "==", 1).')
     assert not list(
         project._screen_problems(hmi.screens, {"N": Tag("N", TagDataType.DISCRETE)})  # noqa: SLF001
@@ -207,7 +207,7 @@ def test_a_comparison_that_never_changes_is_refused(
         assert not found
     else:
         (only,) = found
-        assert f"visibility.value is {value}. The tag 'N' is of the type {data_type}" in only
+        assert f"visible.value is {value}. The tag 'N' is of the type {data_type}" in only
         assert problem in only
 
 

@@ -264,7 +264,7 @@ class BarMeter(Scale):
         yield from super().problems(project)
         if not self.bipolar.enabled:
             return
-        tag, value, limits = project.tags.get(self.tag or ""), self.bipolar.value, self.limits()
+        tag, value, limits = self.known_tag(project, "tag"), self.bipolar.value, self.limits()
         if tag is not None and tag.data_type == TagDataType.FLOATING_PT_32:
             yield (
                 f"bipolar.enabled is True. The tag {tag.tag_name!r} is of the type "
@@ -618,11 +618,11 @@ class AnalogMeter(Scale):
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         yield from super().problems(project)
-        tag, limits = project.tags.get(self.tag or ""), self.limits()
+        tag, limits = self.known_tag(project, "tag"), self.limits()
         before: tuple[str, float] | None = None
         for name, band in self.bands().items():
             if band.source == BandSource.TAG:
-                edge = project.tags.get(band.tag or "")
+                edge = self.known_tag(project, f"{name}.tag")
                 if tag is not None and edge is not None and edge.data_type != tag.data_type:
                     yield (
                         f"{name}.tag is {band.tag!r}, a tag of the type {edge.data_type}. Pass a "

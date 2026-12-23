@@ -513,14 +513,14 @@ class Scale(StyledObject):
         return None if self.scaling.enabled else tag
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
-        tag = project.tags.get(self.tag or "")
+        tag = self.known_tag(project, "tag")
         found = [*range_problems(self.range, self.compared(tag)), *self._scaling_problems()]
         yield from found
         if found or tag is None:
             return
         if [*self._shown_problems(tag, ())]:
             yield from self._shown_problems(tag, self._ways_out(tag))
-        elif self.given is not None and tag.data_type in TYPE_DIGITS:
+        elif self.placed and self.given is not None and tag.data_type in TYPE_DIGITS:
             # The layout has checked the size without the data type of the tag.
             if problem := self.room_problem(self.rect, tag.data_type):
                 yield (
@@ -826,9 +826,14 @@ class Scale(StyledObject):
         widest = self.widest(None)
         return [room for kind in kinds for room in self.completed(kind).room(inside, widest)]
 
-    def size_problem(self, rect: Rect, *, touch: int) -> str | None:
-        # The layout does not know the data type of the tag. `problems` checks the size again.
-        return self.room_problem(rect, None)
+    def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
+        # If the layout does not know the data type of the tag, `problems` checks the size again.
+        tag, problem = self.known_tag(project, "tag"), self.room_problem(rect, None)
+        if tag is None or tag.data_type not in TYPE_DIGITS:
+            return problem
+        why = "" if problem else f"Its tag {tag.tag_name!r} is of the type {tag.data_type}. "
+        problem = self.room_problem(rect, tag.data_type)
+        return why + problem if problem else None
 
     def room_problem(self, rect: Rect, data_type: str | None) -> str | None:
         """Return why the scale and the digits do not fit in the size of *rect*, or None.

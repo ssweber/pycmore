@@ -242,7 +242,7 @@ class RadioButton(StyledObject):
                     "Discrete tag for each button, set tag_option to TagOption.DISCRETE_TAGS."
                 )
                 return
-            tag = project.tags.get(tags[0] or "")
+            tag = self.known_tag(project, "tags[0]")
             highest = 2 ** (count - 1)
             if tag is not None and tag.data_type in WORD.types:
                 most = WHOLE_NUMBERS[tag.data_type][1]

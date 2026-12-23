@@ -3,20 +3,28 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from enum import Enum
 
 from .. import _common
+from ..tags import Tag
 
 __all__ = ["character_problem", "shown"]
 
 
 def shown(value: object) -> str:
-    """Return *value* as a caller writes it, such as `ButtonAction.TOGGLE` for a member of an enum."""
+    """Return *value* as a caller writes it, such as `ButtonAction.TOGGLE` for a member of an enum.
+
+    A `Tag` is shown by its name.
+    """
     if isinstance(value, Enum):
         return f"{type(value).__name__}.{value.name}"
-    if isinstance(value, tuple) and any(isinstance(item, Enum) for item in value):
+    if isinstance(value, tuple) and any(isinstance(item, Enum | Tag) for item in value):
         return f"({', '.join(map(shown, value))}{',' if len(value) == 1 else ''})"
-    return _common.shown(value)
+    if isinstance(value, Mapping) and any(isinstance(key, Enum | Tag) for key in value):
+        return f"{{{', '.join(f'{shown(key)}: {shown(item)}' for key, item in value.items())}}}"
+    # Its other fields would hide the mistake, because an error shows only the start of a long value.
+    return _common.shown(value.tag_name if isinstance(value, Tag) else value)
 
 
 # The ASCII control characters and halves of surrogate pairs. A tab, a line feed and a carriage

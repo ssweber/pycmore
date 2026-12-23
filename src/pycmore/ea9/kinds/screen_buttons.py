@@ -36,6 +36,7 @@ from .._schema import (
     rows,
 )
 from .._values import shown
+from .numbers import in_build
 
 if TYPE_CHECKING:
     from ..themes import Theme
@@ -106,7 +107,10 @@ class ChangeScreen(StyledObject):
         if self.screen is None:
             yield "screen is None. Pass the number of a screen."
         elif project.screens is not None and self.screen not in project.screens:
-            yield f"screen is {self.screen}. There is no screen with that number in screens."
+            yield (
+                f"screen is {self.screen}. There is no screen with that number in screens."
+                f"{in_build('to')}"
+            )
 
     def face(self, state: str) -> Face:
         content = self.content
@@ -297,7 +301,7 @@ class ScreenSelector(StyledObject):
                 what = "screen with this number"
             else:
                 what = "screens with these numbers"
-            yield f"screens has {', '.join(missing)}. The project has no {what}."
+            yield f"screens has {', '.join(missing)}. The project has no {what}.{in_build('to')}"
         if self.screens and self.all_screens is not False:
             yield (
                 f"all_screens is {self.all_screens}, so C-more ignores screens and shows every "

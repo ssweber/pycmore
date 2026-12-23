@@ -229,8 +229,8 @@ def button(
     shows *text* in both states.
 
     By default, the tag is on while the operator presses the button. The editor's own default
-    is Toggle. Pass ``action=ButtonAction.TOGGLE`` for it. *tag* is the name of a tag, or an
-    object with a `name`. *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``.
+    is Toggle. Pass ``action=ButtonAction.TOGGLE`` for it. *tag* is a `Tag` or the
+    name of a tag. *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``.
     """
     call = Call("button", text, common)
     _set_texts(call, text, on)

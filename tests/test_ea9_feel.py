@@ -514,7 +514,7 @@ def test_an_object_shows_while_a_condition_is_true(
     screens = _screens(number)
     whole = [*tags, Tag("Step", TagDataType.SIGNED_INT_16)]
     assert _written(tmp_path / "a.eap9", screens, whole) == [_fitted(number, whole)]
-    with pytest.raises(ValueError, match="visibility.tag is 'Step', a tag of the type Floating"):
+    with pytest.raises(ValueError, match="visible is 'Step', a tag of the type Floating"):
         write_ea9(tmp_path / "b.eap9", screens, [*tags, Tag("Step", TagDataType.FLOATING_PT_32)])
 
 

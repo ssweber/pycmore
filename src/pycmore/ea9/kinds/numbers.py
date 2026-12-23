@@ -8,8 +8,20 @@ from dataclasses import KW_ONLY, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeGuard, Unpack
 
 from ...tags import Tag, TagDataType
+from .. import _layout
 from .._calls import Call, Common, adds
-from .._draw import DEFAULT_FONT, WHITE, Face, Lines, between_sides, box_inside
+from .._draw import (
+    DEFAULT_FONT,
+    FRAME_3D,
+    FRAME_SIMPLE,
+    WHITE,
+    Face,
+    Lines,
+    between_sides,
+    box_inside,
+    strip_height,
+    text_lines,
+)
 from .._object import Label, ProjectContents, StyledObject, ValueStyle, colored
 from .._records import ObjectRecord
 from .._rect import Rect
@@ -62,6 +74,11 @@ __all__ = [
 
 MAX_DIGITS = 11
 """The most digits that the editor allows for a number."""
+
+# What each frame adds to the height of the label and the number in EA1-PGM 4.51, in pixels. In a lower
+# object it shows no number. A test on 2026-12-22 showed these heights for a display with a label of one
+# line. For other labels they are an assumption. Frame 1 is Theme.
+_MICRO_FRAMES = {None: 3, 0: 3, 1: 13, FRAME_SIMPLE: 10, FRAME_3D: 12}
 
 
 @dataclass(frozen=True)
@@ -120,7 +137,8 @@ NO_KEYPAD = "object_style is STYLE_2, and a press then opens no keypad. Leave it
 
 _HANDSHAKE = TagTypes(
     DISCRETE.types,
-    "Pass a Discrete tag, because C-more waits for it after each entry and then shows a timeout error.",
+    "Pass a Discrete tag. C-more waits for this tag after each entry, and shows an error if it does not "
+    "come on in time.",
 )
 
 VALUE = group(
@@ -253,28 +271,43 @@ class _Number(StyledObject):
         """Return the tag whose number the object shows."""
         return self.tag
 
-    def _edges(self, *, sides: bool) -> int:
-        """Return the height of the label and the frame around it, and with *sides* of the inner frame."""
+    def _edges(self) -> int:
+        """Return the height of the label, the frame around it and the inner frame."""
         # In a large rectangle, because a box that has no room has the size 0.
         large = Rect(0, 0, 1000, 1000)
         box = box_inside(large, self.shown_frame(), self.shown_label())
-        return large.height - (between_sides(box, self.shown_frame()) if sides else box).height
+        return large.height - between_sides(box, self.shown_frame()).height
 
-    def _line_height(self) -> int:
-        return Lines(("0",), self.value.font or DEFAULT_FONT).line_height
+    def _line(self) -> Lines:
+        return Lines(("0",), self.value.font or DEFAULT_FONT)
+
+    def _heights(self) -> tuple[int, int]:
+        """Return the height that the label and the frames need, and the one that the number needs."""
+        if _layout.is_micro():
+            label, most = self.shown_label(), max(_MICRO_FRAMES.values())
+            edges = _MICRO_FRAMES.get(self.shown_frame(), most) + (
+                strip_height(label) if label else 0
+            )
+            return edges, self._line().line_height
+        # C-more 9.03 puts a line that is too high at the top of its room. In a display with the 3D
+        # frame, it draws a light line over the lowest 2 pixels of the room.
+        over = 2 if self.shown_frame() == FRAME_3D and not self.PRESSABLE else 0
+        return self._edges() + over, self._line().digit_height
 
     def standard_height(self, height: int) -> int:
-        return max(height, self._edges(sides=True) + self._line_height())
+        return max(height, self._edges() + self._line().line_height, sum(self._heights()))
 
-    def size_problem(self, rect: Rect, *, touch: int) -> str | None:
-        # The preview marks a number that is higher than this room.
-        edges, needed = self._edges(sides=False), self._line_height()
+    def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
+        edges, needed = self._heights()
         if rect.height >= edges + needed:
             return None
+        label = self.shown_label()
+        several = label is not None and len(text_lines(label.text, label.font).lines) > 1
+        fewer = ", or give its label fewer lines" if several else ""
         return (
-            f"Its label and its frame leave {max(0, rect.height - edges)} pixels of height for the "
-            f"number, which needs {needed}. Make it at least {edges + needed} pixels high, or make the "
-            "label shorter."
+            f"Its {'label and its ' if label else ''}frame leave{'' if label else 's'} "
+            f"{max(0, rect.height - edges)} pixels of height for the number, which needs {needed}. Make "
+            f"it at least {edges + needed} pixels high{fewer}."
         )
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
@@ -283,7 +316,7 @@ class _Number(StyledObject):
         path = "total_digits" if self.total_digits is not None else "fractional_digits"
         digits = getattr(self, path)
         name = self.shown_tag()
-        tag = project.tags.get(name or "")
+        tag = self.known_tag(project, "tag" if name == self.tag else "display_tag")
         most = None if tag is None else TYPE_DIGITS.get(tag.data_type)
         if digits is None or tag is None or most is None:
             return
@@ -419,15 +452,15 @@ class NumericEntry(_Number):
     def shown_tag(self) -> str | None:
         return self.display_tag if self.use_display_tag and self.display_tag else self.tag
 
-    def _is_on_float(self, tags: Mapping[str, Tag]) -> bool:
-        tag = tags.get(self.tag or "")
+    def _is_on_float(self, project: ProjectContents) -> bool:
+        tag = self.known_tag(project, "tag")
         return tag is not None and tag.data_type == TagDataType.FLOATING_PT_32
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         yield from super().problems(project)
         if self.range.enabled:
             # The limits are those of the scaled number, which can be outside the type of the tag.
-            tag = None if self.scaling.enabled else project.tags.get(self.tag or "")
+            tag = None if self.scaling.enabled else self.known_tag(project, "tag")
             has_point = bool(self.fractional_digits or self.use_decimal_point_tag)
             yield from range_problems(self.range, tag, fractions=has_point)
         # With STYLE_2, `ignored` refuses the keypad.
@@ -435,7 +468,7 @@ class NumericEntry(_Number):
             return
         if self.keypad not in _KEYPADS:
             why, choices = "The project has only the editor's keypads.", _KEYPADS
-        elif self._is_on_float(project.tags) and self.keypad not in (
+        elif self._is_on_float(project) and self.keypad not in (
             *_FLOAT_KEYPADS,
             NumericEntry.keypad,
         ):
@@ -445,7 +478,7 @@ class NumericEntry(_Number):
         yield f"keypad is {self.keypad}. {why} Pass one of {', '.join(map(str, choices))}."
 
     def fitted(self, project: ProjectContents) -> Self:
-        if self._is_on_float(project.tags) and self.keypad in (None, NumericEntry.keypad):
+        if self._is_on_float(project) and self.keypad in (None, NumericEntry.keypad):
             return replace(self, keypad=_FLOAT_KEYPAD)
         return self
 
@@ -562,33 +595,36 @@ def range_problems(limits: Range, tag: Tag | None, *, fractions: bool = False) -
         )
 
 
+_MOST_DIGITS = f"The most is {MAX_DIGITS}."
+
+
+def _whole(call: Call, argument: str, value: object, least: int) -> int | None:
+    """Return *value* if it is None or a number of digits. Report every other value."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= least:
+        if value <= MAX_DIGITS:
+            return value
+        call.wrong(argument, value, _MOST_DIGITS)
+    elif value is not None:
+        call.wrong(argument, value, f"Use a whole number of {least} or more.")
+    return None
+
+
 def _set_digits(call: Call, limits: object, digits: object, decimals: object) -> None:
     """Set the digits of a number, and the limits of an entry."""
-    most = f"The most is {MAX_DIGITS}."
-    if decimals is None:
-        places = 0
-    elif isinstance(decimals, int) and not isinstance(decimals, bool) and decimals >= 0:
-        places = decimals
-    else:
-        call.wrong("decimals", decimals, "Use a whole number of 0 or more.")
+    most, count = _MOST_DIGITS, len(call.problems)
+    places = _whole(call, "decimals", decimals, 0) or 0
+    digits = _whole(call, "digits", digits, 1)
+    if not are_limits(limits):
+        if limits is not None:
+            call.wrong("limits", limits, LIMITS_WANTED)
+        limits = None
+    if len(call.problems) > count:
         return
-    if digits is not None and not (
-        isinstance(digits, int) and not isinstance(digits, bool) and digits >= 1
-    ):
-        call.wrong("digits", digits, "Use a whole number of 1 or more.")
-        return
-    for argument, value in (("digits", digits), ("decimals", places)):
-        if value is not None and value > MAX_DIGITS:
-            call.wrong(argument, value, most)
-            return
     if digits is not None and places > digits:
         call.wrong("decimals", decimals, f"It must be at most digits, which is {digits}.")
         return
     needed, bounds = None, None
     if limits is not None:
-        if not are_limits(limits):
-            call.wrong("limits", limits, LIMITS_WANTED)
-            return
         if any(abs(limit) >= 10**MAX_DIGITS for limit in limits):
             reason = f"These limits need more digits than an entry can have. {most}"
             call.wrong("limits", limits, reason)

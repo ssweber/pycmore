@@ -10,12 +10,21 @@ from __future__ import annotations
 import operator
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
 from ..tags import Tag, TagDataType
 from ._object import StyledObject, get_field
 from ._schema import WHOLE_NUMBERS, Condition
 from ._values import shown
+
+
+def written(obj: StyledObject, path: str) -> str:
+    """Return *path*, or the words of the caller for a condition that `visible=` has set."""
+    group, _, last = path.partition(".")
+    if group != "visibility" or not (obj.visibility.bit or obj.visibility.from_when):
+        return path
+    return "visible" if last == "tag" else f"visible.{last}"
 
 
 def needed_tag_problems(obj: StyledObject) -> Iterator[str]:
@@ -26,16 +35,19 @@ def needed_tag_problems(obj: StyledObject) -> Iterator[str]:
 
 
 def type_problems(
-    obj: StyledObject, tags: Mapping[str, Tag], said: Callable[[str], str] = str
+    obj: StyledObject, tags: Mapping[str, Tag], said: Callable[[str], str] | None = None
 ) -> Iterator[str]:
     """Yield a problem for each field of *obj* whose tag has a wrong data type.
 
-    *said* returns the words of the caller for the path of a field.
+    *said* returns the words of the caller for the path of a field. Without it, `written` does.
     """
+    said = said or partial(written, obj)
     for path, name, types in obj.used_tags():
         tag = tags.get(name)
         if tag is not None and tag.data_type not in types.types:
-            yield f"{said(path)} is {name!r}, a tag of the type {tag.data_type}. {types.choose}"
+            what = said(path)
+            what += " has" if what == "tags" else " is"
+            yield f"{what} {name!r}, a tag of the type {tag.data_type}. {types.choose}"
 
 
 _COMPARE: dict[Condition, Callable[[float, float], bool]] = {
@@ -71,13 +83,14 @@ def _bit_value(group: Any) -> int | None:
 
 
 def comparison_problems(
-    obj: StyledObject, tags: Mapping[str, Tag], said: Callable[[str], str] = str
+    obj: StyledObject, tags: Mapping[str, Tag], said: Callable[[str], str] | None = None
 ) -> Iterator[str]:
     """Yield a problem for each comparison of *obj* that its tag does not allow.
 
     Such a comparison is the same for every value of the tag, or C-more ignores it. *said* is that of
     `type_problems`.
     """
+    said = said or partial(written, obj)
     for name, group, tag in _comparisons(obj, tags):
         if (
             tag.data_type == TagDataType.DISCRETE
@@ -86,9 +99,10 @@ def comparison_problems(
             and (bit := _bit_value(group)) is not None
         ):
             yield (
-                f"{name}.condition is {Condition(group.condition).name}. The tag {group.tag!r} is "
-                f"of the type {tag.data_type}, and C-more compares such a tag only with ON or OFF. "
-                f"Set {name}.condition to Condition.EQUAL and {name}.value to {bit}."
+                f"{said(f'{name}.condition')} is {Condition(group.condition).name}. The tag "
+                f"{group.tag!r} is of the type {tag.data_type}, and C-more compares such a tag only "
+                f"with ON or OFF. Set {said(f'{name}.condition')} to Condition.EQUAL and "
+                f"{said(f'{name}.value')} to {bit}."
             )
             continue
         value, known = group.value, shown(group.value)

@@ -660,7 +660,8 @@ def test_the_builder_names_the_call(add: Callable[[], None], problem: str) -> No
 
 
 def test_the_builder_names_a_type_that_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_micro, "TYPES", {})
+    # The title bar is a StaticText.
+    monkeypatch.setattr(_micro, "TYPES", {"StaticText": _micro.TYPES["StaticText"]})
     (found,) = _problems(lambda: button("Go", tag="BIT"))
     assert "pycmore cannot write a PushButton for C-more Micro." in found
     assert 'button "Go" (BIT) at ' in found
@@ -697,7 +698,10 @@ def test_the_page_text_of_another_panel_is_refused() -> None:
         for number in range(5):
             screen_button(str(number), to=1, grow=1)
     (problem,) = _named(hmi.screens[0].objects)
-    behind = "StaticText 'ST_Page': it lies behind StaticText 'ST_Title', screen_button \"0\" at "
+    behind = (
+        "StaticText 'ST_Page': it lies behind StaticText 'ST_Title', ChangeScreen 'SB_0' from "
+        'screen_button "0" at '
+    )
     assert behind in problem
     assert "and 3 more." in problem
     assert problem.endswith("build the screen with panel(PANEL_EA3_4IN).")

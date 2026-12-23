@@ -608,7 +608,7 @@ class TagRef(Ref):
 
     `needed` says when an object needs the tag: True for always, False for never, or the path of the
     setting that needs it while it is on. `StyledObject.is_on` says when a setting is on. A type
-    must choose one. None is for a type that has not chosen, and tests/test_ea9_needs.py refuses it.
+    must choose one. None is for a type that has not chosen, and tests/test_ea9_first_use.py refuses it.
     """
 
     table: ClassVar[str] = "tags"

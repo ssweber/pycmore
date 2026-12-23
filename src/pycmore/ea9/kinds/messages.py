@@ -528,8 +528,8 @@ class AlarmMessage2(StyledObject):
         order = self.column_order
         if order is not None and sorted(order) != list(range(len(_COLUMNS))):
             yield (
-                f"column_order is {shown(order)}. Pass each member of {members(AlarmColumn)}. Each "
-                "can be there only one time."
+                f"column_order is {shown(order)}. Pass each member of {members(AlarmColumn)}. "
+                "Pass each one once."
             )
         each = self.buttons.each
         if self.buttons.shown is not False and (problem := _button_problem(each, self._view())):
@@ -584,7 +584,7 @@ class AlarmMessage2(StyledObject):
             found["rows.selected_back_color"] = "rows.selected is NONE. Leave one of them out."
         return found
 
-    def size_problem(self, rect: Rect, *, touch: int) -> str | None:
+    def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         edge = 2 * self._edge()
         found = []
         if count := len(self._button_texts()):
@@ -596,14 +596,19 @@ class AlarmMessage2(StyledObject):
                     f"least {count * touch + edge} pixels wide, or turn buttons off with "
                     "buttons.each in settings."
                 )
+        elif rect.width < touch:
+            found.append(f"A finger needs a width of {touch} pixels.")
         needed = edge + _ROWS * _line_height(self.rows.font) + (_BUTTON_HEIGHT if count else 0)
         if self.header.shown is not False:
             lines = 1 if self.header.title is False else 2
             needed += lines * _line_height(self.header.font)
         if rect.height < needed:
             found.append(
-                f"It has no room for {_ROWS} alarms. Make the list at least {needed} pixels high."
+                f"It has no room for {_ROWS} alarms. Make the list at least {max(needed, touch)} pixels "
+                "high."
             )
+        elif rect.height < touch:
+            found.append(f"A finger needs a height of {touch} pixels.")
         return " ".join(found) or None
 
     def face(self, state: str) -> Face:
@@ -860,4 +865,4 @@ def alarm_list(*, history: bool = False, **common: Unpack[Common]) -> None:
             view = AlarmView.HISTORICAL_ALARM_VIEW if history else AlarmView.ALARM_SUMMARY
             if problem := _button_problem(each, view):
                 call.wrong("settings['buttons.each']", each, problem)
-    call.place("reading")
+    call.place("reading", parts=None)

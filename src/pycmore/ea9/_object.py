@@ -17,7 +17,7 @@ from ..tags import Tag
 from ._draw import Box, Canvas, Face, box_inside, draw_control, label_growth
 from ._fonts import Font
 from ._records import ObjectRecord, Property
-from ._rect import Rect
+from ._rect import NO_PLACE, Rect
 from ._schema import (
     DISCRETE,
     END,
@@ -181,7 +181,8 @@ class StyledObject:
     added_by: str | None = field(default=None, compare=False, repr=False)
     """The call that added the object and its line, for the errors of `write_ea9`.
 
-    It is None for an object that you build yourself. The file does not hold this field.
+    It is None for an object that you build yourself. `replace` keeps it, so a copy has the call of the
+    first object. The file does not hold this field.
     """
 
     def __post_init__(self) -> None:
@@ -210,9 +211,15 @@ class StyledObject:
                 raise self.refusal(path, f"{cls.__name__} does not have this setting.")
         self._check_extra()
 
+    @property
+    def placed(self) -> bool:
+        """False for an object that the layout could not place. `problems` then ignores `rect`."""
+        return self.rect != NO_PLACE
+
     def described(self) -> str:
-        """Return the call that added the object and its line, or else its type and name."""
-        return self.added_by or f"{type(self).__name__} {self.name!r}"
+        """Return the type and the name of the object, and the call that it comes from, if there is one."""
+        source = f" from {self.added_by}" if self.added_by else ""
+        return f"{type(self).__name__} {self.name!r}{source}"
 
     def _hold(self, prop: Prop, value: Any) -> None:
         """Set the field of *prop* to *value* as its rule holds it.
@@ -306,6 +313,17 @@ class StyledObject:
                 for path, _, name in prop.rule.items(prop.path, value):
                     yield path, name, types
 
+    def known_tag(self, project: ProjectContents, path: str) -> Tag | None:
+        """Return the tag of the field at *path*, or None if *project* does not have it.
+
+        Return None too if the field does not accept the type of the tag. `type_problems` in `_checks`
+        reports that, and a check of what the tag can hold has no meaning then.
+        """
+        for field_path, name, types in self.used_tags():
+            if field_path == path and (tag := project.tags.get(name)) is not None:
+                return tag if tag.data_type in types.types else None
+        return None
+
     def is_on(self, path: str) -> bool:
         """Return True if the setting at *path* is on, so that the object needs the tag for it.
 
@@ -314,10 +332,10 @@ class StyledObject:
         return get_field(self, path) is True
 
     def missing_tags(self) -> Iterator[tuple[str, str | None, TagTypes]]:
-        """Yield the path of each tag that the object needs and does not have.
+        """Yield three things for each tag that the object needs and does not have.
 
-        The path of the setting that needs it follows, or None if the object always needs the tag, and
-        then the types of tag that the field accepts.
+        They are the path of the tag, the path of the setting that needs it, and the types of tag that
+        the field accepts. The second is None if the object always needs the tag.
         """
         for prop in self.SETTINGS:
             rule = prop.rule.rule if isinstance(prop.rule, Each) else prop.rule
@@ -366,7 +384,8 @@ class StyledObject:
     def problems(self, project: ProjectContents) -> Iterator[str]:
         """Yield why *project* cannot have the object, in sentences that name the field.
 
-        `write_ea9` checks the names and the data types of the tags itself.
+        Get a tag with `known_tag`, because `write_ea9` checks the names and the data types of the tags
+        itself.
         """
         yield from ()
 
@@ -434,13 +453,13 @@ class StyledObject:
             return height
         return height + label_growth(label)
 
-    def size_problem(self, rect: Rect, *, touch: int) -> str | None:
+    def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         """Return why the object cannot have the size of *rect*, or None.
 
         The layout calls this for an object with the look of its theme. *touch* is the smallest size
-        for a finger, in pixels. The layout itself checks the part that `pressed_box` returns. A type
-        overrides this if it needs room for something else, or if C-more draws a part of it at a
-        fixed size.
+        for a finger, in pixels. *project* has the tags that the caller passed as a `Tag`. The layout
+        itself checks the part that `pressed_box` returns. A type overrides this if it needs room for
+        something else, or if C-more draws a part of it at a fixed size.
         """
         return None
 

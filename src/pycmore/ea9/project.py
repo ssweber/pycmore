@@ -34,7 +34,13 @@ from ..live._project import (
     tag_problems,
 )
 from ..tags import Tag, _unique_tags
-from ._checks import comparison_problems, needed_tag_problems, type_problems, with_bit_values
+from ._checks import (
+    comparison_problems,
+    needed_tag_problems,
+    type_problems,
+    with_bit_values,
+    written,
+)
 from ._click import DEFAULT_CLICK, Click, workspace_click
 from ._container import EA9, Container, Format, format_container, parse_container
 from ._convert import screen_fonts, screen_pictures, screen_to_record
@@ -364,7 +370,8 @@ def _screen_problems(
                 )
             for path, name in _references(obj):
                 if name not in tags:
-                    yield f"{owner}: {path} is {name!r}. There is no tag with that name in tags."
+                    what = f"{written(obj, path)} is {name!r}"
+                    yield f"{owner}: {what}. There is no tag with that name in tags."
             for problem in (
                 *needed_tag_problems(obj),
                 *type_problems(obj, tags),
