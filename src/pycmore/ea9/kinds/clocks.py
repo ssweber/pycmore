@@ -29,6 +29,7 @@ from .._sizes import TOUCH
 from .._values import shown
 
 if TYPE_CHECKING:
+    from .._settings import ClockSettings
     from ..themes import Theme
 
 __all__ = ["ClockDate", "ClockStyle", "DigitalClock", "clock"]
@@ -130,7 +131,7 @@ class DigitalClock(StyledObject):
 
 
 @adds(DigitalClock, size=(240, 96), small=(228, TOUCH), prefix="CK")
-def clock(label: str, **common: Unpack[Common]) -> None:
+def clock(label: str, **common: Unpack[Common[ClockSettings]]) -> None:
     """Add the time and the date of the panel, with *label* above them.
 
     The clock shows 24 hours, seconds and a date such as 22-DEC-26. Set `content`, `hours_24`,

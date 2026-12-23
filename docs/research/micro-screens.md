@@ -49,8 +49,8 @@ enough in three cases:
   because that section does not end with the four zero bytes of an `.eap9` file.
 
 No type with an array, such as a radio button, has a row yet. These functions are errors on a C-more
-Micro: `selector`, `screen_list`, `switch`, `lamp_button`, `slider`, `stepper`, `thumbwheel`, `bar`,
-`gauge`, `message`, `alarm_list`, `text_display`, `text_entry`, `clock`, `language_button`,
+Micro: `selector`, `screen_list`, `switch`, `lamp_button`, `slider`, `up_down`, `thumbwheel`, `bar`,
+`gauge`, `lookup_text`, `alarm_list`, `text_display`, `text_entry`, `clock`, `language_button`,
 `recipe_button` and `picture`.
 
 The function calculates these settings of EA1-PGM:

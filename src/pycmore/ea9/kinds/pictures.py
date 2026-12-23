@@ -47,6 +47,7 @@ from .._values import shown
 from .shapes import Angle
 
 if TYPE_CHECKING:
+    from .._settings import PictureSettings
     from ..themes import Theme
 
 __all__ = [
@@ -796,7 +797,7 @@ def _decide(call: Call) -> None:
         call.decide("width", *(f"{prefix}{name}" for name in sizes))
 
 
-def _size(files: Sequence[PictureFile], common: Common) -> tuple[int, int]:
+def _size(files: Sequence[PictureFile], common: Common[Any]) -> tuple[int, int]:
     """Return the size that all *files* fit in, with the width or the height that the call names."""
     width, height = (
         side if type(side) is int and side > 0 else None
@@ -825,7 +826,7 @@ def picture(
     on: str | Path | None = None,
     off: str | Path | None = None,
     states: Mapping[int, str | Path] | None = None,
-    **common: Unpack[Common],
+    **common: Unpack[Common[PictureSettings]],
 ) -> None:
     """Add a picture from a PNG or BMP file.
 

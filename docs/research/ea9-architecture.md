@@ -236,7 +236,7 @@ letter, also in "Semi-automatic" and "Auto/Manual". If there are too many lines,
 the top and cuts off the last one, and EA1-PGM leaves out each line that does not fit. Neither
 breaks a label. They leave out the words, or the letters of the only word, that do not fit.
 
-The buttons of a selector, a pop-up screen list and a stepper with one button break a text in the same
+The buttons of a selector, a pop-up screen list and an `up_down` with one button break a text in the same
 way. A round button of a selector has only the square inside its circle for the text. A sideways switch
 gives each text a fifth of its width and breaks it. The other switches never break a line.
 

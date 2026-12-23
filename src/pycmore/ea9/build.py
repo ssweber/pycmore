@@ -28,14 +28,14 @@ Every function that adds an object also accepts ``visible=``, ``name=``, ``setti
 
     lamp("Fault", tag="Fault", role="fault", visible="Fault")
     button("Next", tag="Step_Next", visible=when("Step", "<", 5))
-    button("Reset", tag="Reset", settings={"press_delay": True, "on.text_blink": True})
+    button("Reset", tag="Reset", press_delay=2, settings={"on.text_blink": True})
 
 ``visible=`` says when the object shows: while the bit of a Discrete tag is on, or while a
 condition of `when` is true. ``settings=`` sets a field of the object's dataclass that no
 argument decides, by its path. The dataclasses are in `pycmore.ea9.kinds`. A font is such a field,
-and its path ends in ``font``::
+and its path ends in ``font``. A `text` has the argument ``font=`` for it::
 
-    text("Line 3", height=40, settings={"content.font": Font("Verdana", 24)})
+    text("Line 3", height=40, font=Font("Verdana", 24))
 
 To change a font or the frame on every screen, change the theme. `FrameName` lists the frames::
 
@@ -85,7 +85,7 @@ links them.
 In every text you can write ``\\n`` for a new line. The project file holds it as ``\\r\\n``,
 so it counts as two characters toward the limit of the text. C-more breaks a long text at its
 spaces, but not a label. A text that does not fit gets a warning. pycmore does not know the names of
-the screens on the buttons of a `screen_list`, the messages of `message` and `alarm_list`, or the texts in
+the screens on the buttons of a `screen_list`, the messages of `lookup_text` and `alarm_list`, or the texts in
 a tag. It warns only if one line of them has no room.
 
 Each object gets a name from its kind and its text, such as ``PB_Start``. Pass ``name=`` to

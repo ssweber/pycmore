@@ -1,4 +1,4 @@
-"""Tests of the sliders, steppers, bars, gauges and thumbwheels of `pycmore.ea9`."""
+"""Tests of the functions `slider`, `up_down`, `bar`, `gauge` and `thumbwheel` of `pycmore.ea9`."""
 
 from __future__ import annotations
 
@@ -32,8 +32,8 @@ from pycmore.ea9.build import (
     row,
     screen,
     slider,
-    stepper,
     thumbwheel,
+    up_down,
 )
 from pycmore.ea9.kinds._scales import NO_FILL, DigitalDisplay, DivisionPosition, Divisions
 from pycmore.ea9.kinds.meters import (
@@ -48,14 +48,14 @@ from pycmore.ea9.kinds.meters import (
 )
 from pycmore.ea9.kinds.numbers import Range, Scaling
 from pycmore.ea9.kinds.sliders import Slider, SliderInput, SliderStyle
-from pycmore.ea9.kinds.steppers import (
+from pycmore.ea9.kinds.up_downs import (
     IncDecValue,
     NumberArea,
     NumberFormat,
     StepOperation,
-    StepperStyle,
     Thumbwheel,
     ThumbwheelStyle,
+    UpDownStyle,
     WheelArea,
     WheelFrame,
     WheelMark,
@@ -187,7 +187,7 @@ FIELDS: dict[type, list[Row]] = {
         *caption_rows("content", "Object Text"),
         ("read_tag", "tag2", "General/Read Tag Name"),
         ("write_tag", "tag3", "General/Write Tag Name"),
-        ("object_style", StepperStyle.ONE_BUTTON, "General/Object Style"),
+        ("object_style", UpDownStyle.ONE_BUTTON, "General/Object Style"),
         ("data_type", NumberFormat.HEX, "Operate/Data Type"),
         ("operation", StepOperation.SUBTRACT, "Operate/Type"),
         ("add_amount", 5.0, "Operate/Add Amount"),
@@ -432,8 +432,8 @@ def test_gauge_sets_every_field_from_its_arguments() -> None:
     )
 
 
-def test_stepper_sets_every_field_from_its_arguments() -> None:
-    obj = built(lambda: stepper("Speed", tag="Speed_SP", step=5, limits=(-10, 90), **COMMONS))
+def test_up_down_sets_every_field_from_its_arguments() -> None:
+    obj = built(lambda: up_down("Speed", tag="Speed_SP", step=5, limits=(-10, 90), **COMMONS))
 
     neutral = PLANT_LIGHT.neutral
     assert _at(obj) == IncDecValue(
@@ -441,7 +441,7 @@ def test_stepper_sets_every_field_from_its_arguments() -> None:
         RECT,
         **_OBJECT,
         write_tag="Speed_SP",
-        object_style=StepperStyle.UP_DOWN,
+        object_style=UpDownStyle.UP_DOWN,
         add_amount=5,
         subtract_amount=5,
         rollover=False,
@@ -454,8 +454,8 @@ def test_stepper_sets_every_field_from_its_arguments() -> None:
     )
 
 
-def test_a_stepper_without_limits_has_no_range() -> None:
-    obj = built(lambda: stepper("Speed", tag="Speed_SP", step=0.5))
+def test_an_up_down_without_limits_has_no_range() -> None:
+    obj = built(lambda: up_down("Speed", tag="Speed_SP", step=0.5))
 
     assert obj.range == Range()
     assert (obj.add_amount, obj.subtract_amount) == (0.5, 0.5)
@@ -489,7 +489,7 @@ def test_thumbwheel_sets_every_field_from_its_arguments() -> None:
 
 def test_settings_change_what_no_argument_sets() -> None:
     def add() -> None:
-        settings = {"object_style": 0, "divisions.major": 4, "divisions.minor": 5}
+        settings = {"look": 0, "divisions.major": 4, "divisions.minor": 5}
         bar("Level", tag="Level", limits=(0, 100), height=300, settings=settings)
 
     obj = built(add)
@@ -611,7 +611,7 @@ def test_zones_that_a_gauge_cannot_hold_are_refused(zones: Any, message: str) ->
 
 def test_a_step_larger_than_the_limits_is_refused() -> None:
     with pytest.raises(LayoutError, match=r"step is 11. It is larger than the distance between"):
-        built(lambda: stepper("S", tag="S", step=11, limits=(0, 10)))
+        built(lambda: up_down("S", tag="S", step=11, limits=(0, 10)))
 
 
 # ---------------------------------------------------------------------------
@@ -1022,7 +1022,7 @@ FORMATS = {
 
 
 @pytest.mark.parametrize("data_type", FORMATS)
-def test_a_stepper_gets_the_format_of_its_tag_and_reads_the_same_tag(data_type: Any) -> None:
+def test_an_up_down_gets_the_format_of_its_tag_and_reads_the_same_tag(data_type: Any) -> None:
     project = _project(data_type, "S")
     obj = IncDecValue("I", RECT, write_tag="S").fitted(project)
 
@@ -1033,7 +1033,7 @@ def test_a_stepper_gets_the_format_of_its_tag_and_reads_the_same_tag(data_type: 
     assert f"data_type is {other.name.lower()!r}." in problem
 
 
-def test_a_stepper_keeps_the_tag_that_it_reads() -> None:
+def test_an_up_down_keeps_the_tag_that_it_reads() -> None:
     obj = IncDecValue("I", RECT, write_tag="S", read_tag="R", data_type=NumberFormat.HEX)
 
     project = _project(T.UNSIGNED_INT_16, "S", "R")
@@ -1055,7 +1055,7 @@ def test_a_stepper_keeps_the_tag_that_it_reads() -> None:
         ({"add_amount": 0, "subtract_amount": 0}, "add_amount is 0"),
     ],
 )
-def test_write_ea9_refuses_a_stepper_that_does_not_fit_its_tag(
+def test_write_ea9_refuses_an_up_down_that_does_not_fit_its_tag(
     fields: dict[str, Any], message: str
 ) -> None:
     obj = IncDecValue("I", RECT, write_tag="S", **fields)
@@ -1097,7 +1097,7 @@ def test_an_interlock_in_extra_is_refused(cls: Any) -> None:
     assert not [*project._extra_problems("S", off)]  # noqa: SLF001
 
 
-@pytest.mark.parametrize("function", [partial(stepper, step=1), thumbwheel])
+@pytest.mark.parametrize("function", [partial(up_down, step=1), thumbwheel])
 def test_a_password_is_refused(function: Any) -> None:
     with pytest.raises(LayoutError, match="pycmore cannot set the password group yet"):
         built(lambda: function("S", tag="S", settings={"password": True}))
@@ -1118,7 +1118,7 @@ ENTER = {"object_style": ThumbwheelStyle.ENTER}
 PRESSED: list[Any] = [
     pytest.param(add, parts, id=name)
     for name, add, parts in [
-        ("stepper", lambda **k: stepper("S", tag="S", step=1, **k), (2, 1)),
+        ("up_down", lambda **k: up_down("S", tag="S", step=1, **k), (2, 1)),
         ("popup", lambda **k: thumbwheel("S", tag="S", **k), (1, 1)),
         ("wheels", lambda **k: thumbwheel("S", tag="S", settings=IN_PLACE, **k), (5, 2)),
         ("enter", lambda **k: thumbwheel("S", tag="S", settings=ENTER, **k), (5, 2)),
@@ -1157,7 +1157,7 @@ def test_the_standard_size_leaves_room_for_a_finger(
 @pytest.mark.parametrize("style", SliderStyle)
 @pytest.mark.parametrize("label", ["S", "S\nT"])
 def test_a_slider_has_a_standard_size(label: str, style: Any, input_type: Any, theme: Any) -> None:
-    settings = {"input_type": input_type, "object_style": style}
+    settings = {"input_type": input_type, "look": style}
 
     def add(**size: Any) -> None:
         slider(label, tag="S", limits=(-32768, 32767), settings=settings, **size)
@@ -1173,8 +1173,8 @@ def test_a_slider_has_a_standard_size(label: str, style: Any, input_type: Any, t
 
 
 SHAPES: list[Any] = [
-    *(pytest.param(bar, {"object_style": style}, id=f"bar {style.name}") for style in BarStyle),
-    *(pytest.param(slider, {"object_style": s}, id=f"slider {s.name}") for s in SliderStyle),
+    *(pytest.param(bar, {"look": style}, id=f"bar {style.name}") for style in BarStyle),
+    *(pytest.param(slider, {"look": s}, id=f"slider {s.name}") for s in SliderStyle),
     pytest.param(gauge, {}, id="gauge"),
     pytest.param(gauge, {"sweep": 360, "start_angle": 0}, id="round gauge"),
 ]
@@ -1398,7 +1398,7 @@ def test_the_digits_leave_the_tip_of_the_needle_free_over_the_whole_range(
 def test_the_lowest_number_of_an_upright_scale_stays_above_the_digits(
     function: Any, size: int
 ) -> None:
-    settings = {"object_style": BarStyle.UP, "divisions.font": Font("Arial", size)}
+    settings = {"look": BarStyle.UP, "divisions.font": Font("Arial", size)}
     add = partial(function, "S", tag="S", limits=(0, 100), settings=settings)
     obj = built(partial(add, width=240, height=320))
 
@@ -1417,7 +1417,7 @@ def test_an_error_about_the_size_gives_the_right_reason() -> None:
     assert "at least 100 x 20 are needed. Make it" in message(width=240, height=100)
     assert "are needed so that the numbers next to" in message(width=120, height=160)
     # No size alone makes a hole in a full ring.
-    settings = {"object_style": BarStyle.CIRCLE_1, "bar_width": 100}
+    settings = {"look": BarStyle.CIRCLE_1, "bar_width": 100}
     text = message(width=200, height=80, settings=settings)
     assert text.endswith("in its hole. Set bar_width to 25 and make it larger.")
 
@@ -1442,12 +1442,12 @@ def test_write_ea9_checks_the_size_with_the_type_of_the_tag() -> None:
         (gauge, {}, {"width": 160, "height": 160}),
         (gauge, {"display.fractional_digits": 1}, {"width": 160, "height": 160}),
         (gauge, {"display.font": Font("Arial", 20), "divisions.major": 5}, {"width": 220}),
-        (bar, {"object_style": BarStyle.CIRCLE_1, "bar_width": 60}, {}),
-        (bar, {"object_style": BarStyle.CIRCLE_1, "display.total_digits": 10}, {"width": 170}),
-        (bar, {"object_style": BarStyle.UP}, {"width": 110}),
-        (slider, {"object_style": SliderStyle.UP}, {"width": 110}),
+        (bar, {"look": BarStyle.CIRCLE_1, "bar_width": 60}, {}),
+        (bar, {"look": BarStyle.CIRCLE_1, "display.total_digits": 10}, {"width": 170}),
+        (bar, {"look": BarStyle.UP}, {"width": 110}),
+        (slider, {"look": SliderStyle.UP}, {"width": 110}),
         (bar, {"divisions.major": 20}, {}),
-        (bar, {"object_style": BarStyle.CIRCLE_1, "bar_width": 2}, {}),
+        (bar, {"look": BarStyle.CIRCLE_1, "bar_width": 2}, {}),
     ],
 )
 def test_each_change_that_an_error_about_the_size_names_is_enough(
@@ -1519,7 +1519,7 @@ def test_the_preview_draws_an_arc_at_the_place_of_c_more() -> None:
         digits = obj.digits_box(Rect(0, 0, 240, 200), round(dial.y) - 12)
         assert (digits.y - obj.rect.y, digits.bottom - obj.rect.y) == pytest.approx(edges, abs=1)
     ring = partial(bar, "R", tag="S", limits=(0, 100), width=240, height=200)
-    obj = built(partial(ring, settings={"object_style": BarStyle.CIRCLE_1}))
+    obj = built(partial(ring, settings={"look": BarStyle.CIRCLE_1}))
     dial = obj._ring(obj._inside(Canvas(), obj.rect))
     assert dial.radius == pytest.approx(60, abs=1)
 
@@ -1553,10 +1553,10 @@ def test_the_preview_marks_numbers_that_reach_outside_the_object(function: Any) 
 
     # A wider object does not help, because C-more leaves the same space next to a wider track.
     long = (0, 4000000000)
-    assert note in picture(long) and note in picture(long, object_style=3)
+    assert note in picture(long) and note in picture(long, look=3)
     assert "stroke-dasharray" in picture(long)
-    assert note not in picture((0, 1800)) and note not in picture((0, 1800), object_style=3)
-    assert note not in picture(long, object_style=0)
+    assert note not in picture((0, 1800)) and note not in picture((0, 1800), look=3)
+    assert note not in picture(long, look=0)
     assert note not in picture(long, **{"divisions.tick_numbers": False})
 
 
@@ -1634,7 +1634,7 @@ def test_the_preview_says_that_the_tag_decides_the_number_of_wheels() -> None:
 def test_the_size_of_a_slider_fits_each_type_of_tag() -> None:
     # The numbers next to the divisions are 0 to 7, or 0.0 to 7.0 for a Floating_PT_32 tag.
     def add(width: int) -> None:
-        settings = {"object_style": SliderStyle.UP, "display.shown": False}
+        settings = {"look": SliderStyle.UP, "display.shown": False}
         slider("S", tag="S", limits=(0, 7), width=width, height=320, settings=settings)
 
     def fits(width: int) -> bool:
@@ -1736,15 +1736,15 @@ def test_the_preview_starts_a_ring_where_c_more_does() -> None:
     assert heights == {"CIRCLE_1": False, "CIRCLE_2": False, "CIRCLE_3": True, "CIRCLE_4": True}
 
 
-def test_c_more_ignores_the_colors_of_a_stepper_with_two_buttons() -> None:
+def test_c_more_ignores_the_colors_of_an_up_down_with_two_buttons() -> None:
     settings = {"content.back_color": 24}
     with pytest.raises(LayoutError, match="no effect, because C-more draws two buttons with black"):
-        built(lambda: stepper("S", tag="S", step=1, settings=settings))
-    settings["object_style"] = StepperStyle.ONE_BUTTON
-    obj = built(lambda: stepper("S", tag="S", step=1, settings=settings))
+        built(lambda: up_down("S", tag="S", step=1, settings=settings))
+    settings["object_style"] = UpDownStyle.ONE_BUTTON
+    obj = built(lambda: up_down("S", tag="S", step=1, settings=settings))
     assert get_field(obj, "content.back_color") == 24
     # C-more uses this one with two buttons too.
-    built(lambda: stepper("S", tag="S", step=1, settings={"content.back_effect": 116}))
+    built(lambda: up_down("S", tag="S", step=1, settings={"content.back_effect": 116}))
 
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC])

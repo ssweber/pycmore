@@ -28,7 +28,7 @@ from pycmore.ea9._records import (
     parse_project,
 )
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import ButtonAction, Condition, FrameName, ObjectStyle, SoundType
+from pycmore.ea9._schema import ButtonAction, Condition, FrameName, SoundType
 from pycmore.ea9.build import (
     PANEL_4IN,
     PANEL_7IN,
@@ -59,6 +59,7 @@ from pycmore.ea9.micro import write_micro
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
+    EntryStyle,
     IndicatorLight,
     Label,
     NumericEntry,
@@ -323,7 +324,7 @@ def test_extra_can_choose_the_data_type(tmp_path: Path) -> None:
             "keypad is 11402. In C-more Micro, it can be",
         ),
         (
-            NumericEntry("X", RECT, tag="W", object_style=ObjectStyle.STYLE_2),
+            NumericEntry("X", RECT, tag="W", object_style=EntryStyle.STYLE_2),
             "it can be only 'style_1'.",
         ),
         (
@@ -438,11 +439,11 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "selector": _add_selector,
     "screen_list": _add_screen_list,
     "slider": partial(build.slider, "S", tag="W", limits=(0, 9)),
-    "stepper": partial(build.stepper, "S", tag="W", step=1),
+    "up_down": partial(build.up_down, "S", tag="W", step=1),
     "thumbwheel": partial(build.thumbwheel, "S", tag="W"),
     "bar": partial(build.bar, "S", tag="W", limits=(0, 9)),
     "gauge": partial(build.gauge, "S", tag="W", limits=(0, 9)),
-    "message": partial(build.message, "S", tag="W"),
+    "lookup_text": partial(build.lookup_text, "S", tag="W"),
     "alarm_list": build.alarm_list,
     "text_display": partial(build.text_display, "S", tag="A"),
     "text_entry": partial(build.text_entry, "S", tag="A"),
@@ -547,7 +548,7 @@ def test_the_layout_warnings_are_those_after_the_removal() -> None:
 @pytest.mark.parametrize(
     "settings",
     [
-        {"object_style": ObjectStyle.STYLE_2, "keypad": 11401},
+        {"object_style": EntryStyle.STYLE_2, "keypad": 11401},
         {"focus.enabled": True},
     ],
 )
@@ -567,15 +568,16 @@ def test_the_builder_does_not_send_the_second_color_to_tag(function: Any) -> Non
     assert "tag=" not in found
 
 
-@pytest.mark.parametrize(
-    "name", ["press_delay", "press_delay_seconds", "release_delay", "release_delay_seconds"]
-)
+@pytest.mark.parametrize("name", ["press_delay", "release_delay"])
 def test_the_builder_refuses_a_delay(name: str) -> None:
-    (found,) = _problems(
-        lambda: button("B", tag="BIT", settings={name: 3 if "seconds" in name else True})
-    )
-    assert f"settings['{name}'] is " in found
+    (found,) = _problems(lambda: button("B", tag="BIT", settings={name: 3}))
+    assert f"settings['{name}'] is 3. " in found
     assert "EA1-PGM does not show this delay in its dialog" in found
+
+
+def test_the_builder_refuses_a_press_delay_by_its_argument() -> None:
+    (found,) = _problems(lambda: button("B", tag="BIT", press_delay=3))
+    assert ": press_delay is 3. EA1-PGM does not show this delay in its dialog" in found
 
 
 def test_the_builder_accepts_what_c_more_micro_does_not_need() -> None:

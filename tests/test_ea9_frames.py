@@ -28,7 +28,7 @@ from pycmore.ea9.build import (
     thumbwheel,
 )
 from pycmore.ea9.kinds.numbers import NumericDisplay, Scaling
-from pycmore.ea9.kinds.steppers import ThumbwheelStyle
+from pycmore.ea9.kinds.up_downs import ThumbwheelStyle
 from pycmore.tags import Tag, TagDataType
 
 BOX = Rect(0, 0, 200, 96)

@@ -24,13 +24,13 @@ from pycmore.ea9.build import (
     gauge,
     group,
     lamp,
-    message,
+    lookup_text,
     numeric_display,
     panel,
     screen,
-    stepper,
     text,
     text_display,
+    up_down,
 )
 from pycmore.ea9.objects import PushButton
 from pycmore.ea9.themes import PLANT_LIGHT, Theme
@@ -256,8 +256,8 @@ def test_the_numbers_of_a_scale_keep_the_font_of_the_theme() -> None:
 def test_an_object_gets_the_size_that_its_style_needs() -> None:
     (thin, thick), warnings = built(
         lambda: [
-            stepper("A", tag="Word", step=1),
-            stepper("B", tag="Word", step=1, style=Style(frame="classic")),
+            up_down("A", tag="Word", step=1),
+            up_down("B", tag="Word", step=1, style=Style(frame="classic")),
         ],
         PanelSize(480, 272, small=True),
     )
@@ -271,7 +271,11 @@ def test_an_object_gets_the_size_that_its_style_needs() -> None:
         (lambda s: box(style=s), Style(frame="simple"), "frame"),
         (lambda s: box(style=s), FULL, "frame, no setting for a font and no label"),
         (lambda s: button("A", tag="Bit", style=s), Style(label_font=ARIAL), "label"),
-        (lambda s: message("A", tag="Word", style=s), Style(font=VERDANA), "setting for a font"),
+        (
+            lambda s: lookup_text("A", tag="Word", style=s),
+            Style(font=VERDANA),
+            "setting for a font",
+        ),
     ],
 )
 def test_a_style_that_does_nothing_is_a_warning(add: Any, style: Style, words: str) -> None:

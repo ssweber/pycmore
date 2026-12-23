@@ -113,7 +113,7 @@ def test_a_language_button_has_every_argument() -> None:
             at=(10, 20, 300, 100),
             name="German",
             visible="Shown",
-            settings={"object_style": 1},
+            settings={"look": 1},
         )
     colors = PLANT_LIGHT.neutral
     assert hmi.screens[0].objects[1] == SetLanguage(
@@ -138,7 +138,7 @@ def test_a_number_that_is_no_language_is_refused(language: Any) -> None:
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, CLASSIC])
 def test_a_button_with_a_label_has_room_for_a_finger(theme: Theme) -> None:
-    settings = {"label.shown": True, "label.text": "Language"}
+    settings = {"label": "Language"}
     with panel(PANEL_7IN, theme) as hmi, screen(1, "Test"):
         language_button("English", language=1, settings=settings)
     obj = hmi.screens[0].objects[-1]

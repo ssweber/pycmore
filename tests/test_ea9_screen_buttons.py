@@ -155,13 +155,13 @@ def test_screen_list_puts_each_argument_in_its_field() -> None:
     ("count", "settings", "grid", "size"),
     [
         (3, {}, (3, None), (768, 80)),
-        (3, {"object_style": ScreenListStyle.COLUMN}, (None, 3), (160, 198)),
-        (6, {"object_style": ScreenListStyle.GRID}, (4, 2), (768, 134)),
-        (2, {"object_style": ScreenListStyle.GRID}, (2, 1), (768, 70)),
-        (6, {"object_style": ScreenListStyle.GRID, "button_columns": 3}, (3, 2), (768, 134)),
+        (3, {"look": ScreenListStyle.COLUMN}, (None, 3), (160, 198)),
+        (6, {"look": ScreenListStyle.GRID}, (4, 2), (768, 134)),
+        (2, {"look": ScreenListStyle.GRID}, (2, 1), (768, 70)),
+        (6, {"look": ScreenListStyle.GRID, "button_columns": 3}, (3, 2), (768, 134)),
         (
             2,
-            {"object_style": ScreenListStyle.GRID, "button_columns": 1, "button_rows": 5},
+            {"look": ScreenListStyle.GRID, "button_columns": 1, "button_rows": 5},
             (1, 5),
             (768, 326),
         ),
@@ -190,7 +190,7 @@ def test_a_popup_has_the_size_of_one_button() -> None:
         (range(1, 18), {}, "It has 17 screens. A row or a column has at most 16 buttons."),
         (
             range(1, 6),
-            {"object_style": 2, "button_columns": 2, "button_rows": 2},
+            {"look": 2, "button_columns": 2, "button_rows": 2},
             "It has 5 screens, and the grid has 2 x 2 buttons. Set button_rows to 3 or more.",
         ),
         ((1, 2, 1), {}, "It has a number two times. Pass each screen one time."),
@@ -222,7 +222,7 @@ def test_settings_cannot_contradict_to(path: str, value: Any) -> None:
 
 
 def test_a_wrong_size_of_the_grid_is_reported_one_time() -> None:
-    settings = {"object_style": ScreenListStyle.GRID, "button_columns": 17}
+    settings = {"look": ScreenListStyle.GRID, "button_columns": 17}
     found = problem(lambda: screen_list(to=(1, 2), settings=settings))
 
     assert "settings['button_columns'] is 17. It must be 1 to 16." in found
@@ -370,13 +370,13 @@ def test_a_list_has_a_button_for_every_screen(
 
 
 def test_a_count_of_none_is_the_same_as_no_count(tmp_path: Any) -> None:
-    settings = {"object_style": ScreenListStyle.GRID, "button_columns": 3, "button_rows": None}
+    settings = {"look": ScreenListStyle.GRID, "button_columns": 3, "button_rows": None}
     obj = added(lambda: screen_list(to=range(1, 19), settings=settings))
 
     assert (obj.button_columns, obj.button_rows) == (3, 6)
     assert _written(tmp_path, obj, 18) == ""
 
-    settings = {"object_style": ScreenListStyle.GRID, "button_columns": None}
+    settings = {"look": ScreenListStyle.GRID, "button_columns": None}
     obj = added(lambda: screen_list(to=range(1, 7), settings=settings))
     assert (obj.button_columns, obj.button_rows) == (4, 2)
 
@@ -422,8 +422,8 @@ def test_a_setting_that_is_off_is_not_a_mistake(tmp_path: Any) -> None:
         ({"content.text_color": 5}, "settings['content.text_color'] has no effect, because it is"),
         ({"content.text_blink": True}, "settings['content.text_blink'] has no effect, because it"),
         ({"button_order": ButtonOrder.DOWN}, "settings['button_order'] has no effect, because it"),
-        ({"button_columns": 3}, "For a grid, add 'object_style': 'grid'"),
-        ({"object_style": 1, "button_rows": 3}, "For a grid, add 'object_style'"),
+        ({"button_columns": 3}, "For a grid, pass look='grid'."),
+        ({"look": 1, "button_rows": 3}, "For a grid, pass look='grid'."),
         (
             {"object_type": 1, "content.text": "S", "button_columns": 3},
             "settings['button_columns'] has no effect, because object_type is 'popup'",
@@ -459,11 +459,11 @@ def test_a_popup_needs_a_text(tmp_path: Any, text: str | None) -> None:
 def test_each_button_has_room_for_a_finger_in_every_theme(
     theme: Theme, label: bool, style: ScreenListStyle | None, columns: int, rows: int
 ) -> None:
-    settings: dict[str, Any] = {"object_style": style}
+    settings: dict[str, Any] = {"look": style}
     if style is None:
         settings = {"object_type": ScreenListType.POPUP, "content.text": "Screens"}
     if label:
-        settings |= {"label.shown": True, "label.text": "Screens"}
+        settings |= {"label": "Screens"}
     obj = added(lambda: screen_list(to=range(1, 7), settings=settings), theme)
     box = obj.pressed_box(obj.rect)
 

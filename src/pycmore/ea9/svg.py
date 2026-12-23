@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import fields
 from functools import cache
 
-from ._calls import COMPARISONS
+from ._calls import COMPARISONS, KINDS
 from ._draw import (
     FRAME_3D,
     FRAME_DOUBLE,
@@ -127,6 +127,9 @@ def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]
     unused = _unused_groups(obj, face)
     no_look = _NO_LOOK | cls.NO_LOOK
     paths = {prop.id: prop.path for prop in cls.SETTINGS}
+    # What `settings=` calls each field, such as `look`.
+    known = [s for kind in KINDS.values() if kind.cls is cls for s in kind.settings().values()]
+    names = {prop.path: setting.name for setting in known for prop in setting.props}
     if _condition(obj) is not None:
         no_look |= {"visibility.enabled"}
     frame = obj.shown_frame()
@@ -139,7 +142,7 @@ def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]
             continue
         if prop.path in drawn or prop.path in no_look or (prop.path in solid and value == 0):
             continue
-        found.append(prop.path)
+        found.append(names.get(prop.path, prop.path))
     for item in obj.extra:
         if item in obj.FIXED:
             continue

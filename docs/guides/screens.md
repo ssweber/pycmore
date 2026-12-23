@@ -392,9 +392,11 @@ with panel(PANEL_4IN, tags=pump_tags) as hmi:
 LayoutError: Screen 1 "Pumps": lamp "Pump 1" (Pump1_Rum) at pumps.py:3: tag is 'Pump1_Rum'. There is no tag with that name in tags.
 ```
 
-## Settings without an argument
+## Other settings
 
-`settings=` sets what has no argument of its own:
+`settings=` sets what no other argument decides. Four settings are arguments too: `look=`, `press_delay=` and `label=` on the objects that have them, and `font=` on `text`. For the font of another object, use `style=`.
+
+`press_delay=2` is the same as `settings={"press_delay": 2}`. If you pass both, the error names both. `None` in `settings=` is C-more's own default, which can differ from what you get without the setting.
 
 ```python
 from pycmore import click_tag
@@ -404,13 +406,15 @@ tags = [click_tag("Light", "C1"), click_tag("Reset", "C2")]
 
 with panel(PANEL_7IN, tags=tags) as hmi:
     with screen(1, "Settings"):
-        text("Hall 3", height=40, settings={"content.font": Font("Verdana", 24)})
+        text("Hall 3", height=40, font=Font("Verdana", 24))
         with row():
-            switch("Light", tag="Light", settings={"object_style": "lever_up"})
-            button("Reset", tag="Reset", settings={"press_delay": True, "press_delay_seconds": 2})
+            switch("Light", tag="Light", look="lever_up", settings={"sound": "beep"})
+            button("Reset", tag="Reset", press_delay=2)
 ```
 
-[Screen settings API](../reference/api/screen-settings.md) lists the settings of each object and their values. A value from a list is a word in small letters, such as `"lever_up"`. If you mistype a setting or a word, the error suggests the right one.
+`look=` changes how C-more draws an object, and never what a press does. The operator must press Reset for 2 seconds before the button reacts. C-more has the times 0.5 to 10 seconds, in steps of 0.5.
+
+[Screen settings API](../reference/api/screen-settings.md) lists the settings of each object, their values and what C-more calls them. A value from a list is a word in small letters, such as `"lever_up"`. If you mistype a setting or a word, the error suggests the right one. An editor that uses Pyright also suggests the settings and the words while you type, if you write the dict in the call. It does not mark a wrong one.
 
 ## Your own look
 
@@ -448,7 +452,7 @@ hmi.save_preview("preview", state="on")
 - **A theme** is for every object of the panel. It has the frame, the fonts, and the colors of each role, such as `run` for a lamp. The [table of colors](../reference/api/screen-settings.md#colors) shows the numbers for `Colors`.
 - **`value_font`** is for number and text displays and entries. A gauge, a bar, a slider and a clock use `button_font`. So the gauge gets its larger digits from a `Style` here. The numbers of a scale use `note_font`. [`Theme`](../reference/api/screens.md#pycmore.screens.Theme) says what each font is for.
 - **A `Style`** is for the objects that you pass it to. It has `frame`, `font` and `label_font`. Every function that adds an object accepts `style=`. `row`, `column`, `grid`, `group`, `screen` and `panel` do not. `partial` makes a function that passes the style each time.
-- **`settings=`** replaces a value of the `Style`, and a `Style` replaces a value of the theme.
+- **`settings=`** replaces a value of the `Style`, and a `Style` replaces a value of the theme. An argument such as `font=` replaces a value of the `Style` too.
 - Back and Next have the frame of the theme. For flat ones on a `screen`, leave out `back=` and `next=`, and put `screen_button("Back", to=1, style=flat)` in a `title_bar` block. `pages` always adds its own Back and Next. To make those flat, set `frame="none"` in the theme.
 - A font in a theme is for every panel size. For a 4 inch panel, make a second theme with a smaller font.
 
@@ -552,7 +556,7 @@ For some of the others, you can use this instead:
 | `bar`, `gauge` | `numeric_display` |
 | `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
 | `recipe_list` | a `button` for each recipe, as for `recipe_button` |
-| `message` | a `lamp` with a text for each state |
+| `lookup_text` | a `lamp` with a text for each state |
 | `alarm_list` | a `lamp` for each alarm |
 
 ## What pycmore does not do
@@ -560,7 +564,7 @@ For some of the others, you can use this instead:
 - It does not change a screen that you drew in C-more. An import only adds screens.
 - It does not import the screens into the project that you have open. You do that in C-more.
 - It does not transfer a project to a panel.
-- It writes no messages, alarms or passwords into the `.eap9` file. `message` and `alarm_list` show the messages and the alarms of your project. Set a password in C-more after the import.
+- It writes no messages, alarms or passwords into the `.eap9` file. `lookup_text` and `alarm_list` show the messages and the alarms of your project. Set a password in C-more after the import.
 
 **Test each screen on the panel before you use it.** Nobody has checked the sizes, the colors and the reaction to a finger on any panel. pycmore does not claim that a theme meets a standard.
 

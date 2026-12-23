@@ -7,7 +7,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, field, replace
 from decimal import Decimal
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any, ClassVar, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
 from ...tags import Tag, TagDataType
 from .._calls import Call, Common, _cut, adds
@@ -47,6 +47,7 @@ from .recipe_buttons import (
 )
 
 if TYPE_CHECKING:
+    from .._settings import RecipeListSettings
     from ..themes import Theme
 
 __all__ = ["CallRecipe", "RecipeAccess", "RecipeSheet", "recipe_list"]
@@ -323,7 +324,9 @@ def recipe_list(
     sheet: str,
     recipes: Mapping[str, Mapping[Any, float | bool | str]],
     edit: bool = False,
-    **common: Unpack[Common],
+    label: str | None = None,
+    look: Literal["style_1", "style_2"] | None = None,
+    **common: Unpack[Common[RecipeListSettings]],
 ) -> None:
     """Add a push button that opens a table of recipes, from which the operator loads one.
 
@@ -344,7 +347,7 @@ def recipe_list(
     An import does not replace a sheet that the project has already. ``pycmore add-screens`` compares
     the two. No one has used such a table on a panel.
     """
-    call = Call("recipe_list", text, common)
+    call = Call("recipe_list", text, common, label=label, look=look)
     call.text("text", text, "content.text")
     call.set("sheet", sheet, {"sheet": sheet})
     if held := _sheet(call, recipes):

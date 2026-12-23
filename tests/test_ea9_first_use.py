@@ -28,7 +28,6 @@ from pycmore.ea9._schema import (
     Each,
     FillEffect,
     Frame,
-    ObjectStyle,
     Prop,
     Rule,
     Seconds,
@@ -50,7 +49,7 @@ from pycmore.ea9.build import (
     lamp,
     lamp_button,
     line,
-    message,
+    lookup_text,
     numeric_display,
     numeric_entry,
     panel,
@@ -60,17 +59,17 @@ from pycmore.ea9.build import (
     screen_button,
     selector,
     slider,
-    stepper,
     switch,
     text,
     text_display,
     text_entry,
     thumbwheel,
+    up_down,
     when,
 )
 from pycmore.ea9.kinds import CLASSES, NumberFormat
 from pycmore.ea9.kinds.meters import BandSource
-from pycmore.ea9.objects import PushButton, Screen
+from pycmore.ea9.objects import EntryStyle, PushButton, Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
 
@@ -126,7 +125,7 @@ NEEDS = [
     for prop in cls.SETTINGS
     if isinstance(single(prop.rule), TagRef)
 ]
-# The shapes can have no bit, and a stepper without a read tag shows the tag that it writes.
+# The shapes can have no bit, and an `up_down` without a read tag shows the tag that it writes.
 # `RadioButton.problems` compares the number of its tags with that of its buttons.
 OPTIONAL = {("RadioButton", "tags"), ("IncDecValue", "read_tag")}
 OPTIONAL |= {(name, "tag") for name in ("Circle", "Line", "Rectangle")}
@@ -136,7 +135,7 @@ def switched_on(cls: type[StyledObject], switch: str) -> StyledObject:
     """Return an object of *cls* with no tag, and with the setting at *switch* on."""
     obj: Any = cls("X", RECT)
     if hasattr(obj, "object_style") and switch == "focus.enabled":
-        obj = replace(obj, object_style=ObjectStyle.STYLE_2)  # It has no effect with a keypad.
+        obj = replace(obj, object_style=EntryStyle.STYLE_2)  # It has no effect with a keypad.
     on = BandSource.TAG if switch.endswith(".source") else True
     if switch.endswith(".source"):
         obj = with_fields(obj, {f"{switch.partition('.')[0]}.enabled": True})
@@ -270,17 +269,16 @@ def test_a_delay_is_in_seconds(seconds: float) -> None:
 @pytest.mark.parametrize("name", DELAYS)
 @pytest.mark.parametrize("seconds", [0, 0.25, 10.5, 1.2, True, "2", float("nan")])
 def test_a_delay_that_c_more_does_not_have_is_refused(name: str, seconds: Any) -> None:
-    settings = {name: True, f"{name}_seconds": seconds}
-    (problem,) = problems(lambda: button("B", tag="Bit", settings=settings))
+    (problem,) = problems(lambda: button("B", tag="Bit", settings={name: seconds}))
 
     assert "C-more has the times 0.5 to 10, in steps of 0.5." in problem
 
 
 def test_the_number_of_a_delay_is_refused_and_not_read_as_seconds() -> None:
     old: Any = "press_delay_time"
-    (problem,) = problems(lambda: button("B", tag="Bit", settings={"press_delay": True, old: 3}))
+    (problem,) = problems(lambda: button("B", tag="Bit", settings={old: 3}))
 
-    assert "'press_delay_seconds'" in problem
+    assert "'press_delay'" in problem
 
 
 CHOICES = [
@@ -322,18 +320,18 @@ def test_the_names_of_the_frames_and_the_effects_are_those_of_the_editor() -> No
         }
 
 
-@pytest.mark.parametrize("add", [stepper, thumbwheel])
+@pytest.mark.parametrize("add", [up_down, thumbwheel])
 def test_a_plain_number_for_the_data_type_does_not_crash(add: Any) -> None:
     """The check of the format reads the name of `data_type`, which a plain number does not have."""
     # A thumbwheel does not accept a signed tag, and the format of a refused tag is not checked.
-    more, tag, number = ({"step": 1}, WORD, 3) if add is stepper else ({}, COUNT, 0)
+    more, tag, number = ({"step": 1}, WORD, 3) if add is up_down else ({}, COUNT, 0)
     settings = {"data_type": number}
     obj = with_fields(added(lambda: add("S", tag=tag.tag_name, **more)), settings)
 
     def fill() -> None:
         add("S", tag=tag.tag_name, settings=settings, **more)
 
-    if add is stepper:
+    if add is up_down:
         assert added(fill).data_type is NumberFormat(number)
     else:
         # No type that a thumbwheel accepts is signed, so this is an error also for an unknown tag.
@@ -404,8 +402,8 @@ MISTAKES: dict[str, tuple[Callable[[], object], str]] = {
     "form of arguments": (lambda: picture(), "This call has none of them"),
     "setting": (lambda: button("A", tag="Bit", settings={"sound": 77}), "'sound'] is 77"),
     "setting without effect": (
-        lambda: button("A", tag="Bit", settings={"press_delay_seconds": 2}),
-        "press_delay is not on",
+        lambda: button("A", tag="Bit", settings={"visibility.value": 2}),
+        "visibility.enabled is not on",
     ),
     "type of a tag": (lambda: lamp("A", tag=WORD), "tag is 'Word', a tag of the type"),
     "missing tag": (
@@ -559,7 +557,7 @@ WRONG: dict[str, tuple[dict[str, Any], dict[str, Any], str]] = {
     "type in visible": ({"visible": NAME}, {}, "visible is 'Name', a tag of the type"),
     "grow": ({"grow": -1}, {}, "grow=-1"),
     "value": ({}, {"sound": 77}, "settings['sound'] is 77"),
-    "switch": ({}, {"release_delay": 5}, "settings['release_delay'] is 5"),
+    "switch": ({}, {"release_delay": 50}, "settings['release_delay'] is 50"),
     "path": ({}, {"colour": 1}, "settings['colour'] is not a setting"),
     "decided": ({}, {"on.text": "x"}, "settings['on.text'] sets a field"),
 }
@@ -672,7 +670,7 @@ def test_the_values_of_a_picture_are_checked_with_the_layout() -> None:
 
 def test_the_projects_name_the_call_of_a_picture_and_of_a_font() -> None:
     def fill() -> None:
-        text("Ready", settings={"content.font": Font("Verdana", 11)})
+        text("Ready", font=Font("Verdana", 11))
         picture(LOGO, height=60)
         picture(tag="Word", on=LOGO, off=LOGO, height=60)
 
@@ -684,7 +682,7 @@ def test_the_projects_name_the_call_of_a_picture_and_of_a_font() -> None:
         r"Screen 1 'Test', StaticText 'ST_Ready' from text \"Ready\" at .*test_ea9_first_use.py:\d+",
         font,
     )
-    assert "content.font is not valid. 'Verdana' is not a font of C-more Micro." in font
+    assert "font is not valid. 'Verdana' is not a font of C-more Micro." in font
 
     (tag,) = project._screen_problems(screens, {"Word": WORD})  # noqa: SLF001
     assert re.match(r"Screen 1 'Test', DynamicBitmap '\w+' from picture \(Word\) at .*:\d+", tag)
@@ -854,8 +852,8 @@ TAGGED: dict[str, Callable[[Any], None]] = {
     "display_tag": lambda tag: numeric_entry(
         "X", tag="Second", settings={"use_display_tag": True, "display_tag": tag}
     ),
-    "stepper": lambda tag: stepper("X", tag=tag, step=1, limits=(0, 1)),
-    "read_tag": lambda tag: stepper("X", tag="Second", step=1, settings={"read_tag": tag}),
+    "up_down": lambda tag: up_down("X", tag=tag, step=1, limits=(0, 1)),
+    "read_tag": lambda tag: up_down("X", tag="Second", step=1, settings={"read_tag": tag}),
     "thumbwheel": lambda tag: thumbwheel("X", tag=tag),
     "slider": lambda tag: slider("X", tag=tag, limits=(0, 1)),
     "bar": lambda tag: bar("X", tag=tag, limits=(0, 1)),
@@ -865,7 +863,7 @@ TAGGED: dict[str, Callable[[Any], None]] = {
     ),
     "text_display": lambda tag: text_display("X", tag=tag),
     "text_entry": lambda tag: text_entry("X", tag=tag),
-    "message": lambda tag: message("X", tag=tag),
+    "lookup_text": lambda tag: lookup_text("X", tag=tag),
     "selector": lambda tag: selector("X", tag=tag, states={1: "a", 2: "b"}),
     "selector tags": lambda tag: selector("X", tags={tag: "a", "Second": "b"}),
     "box": lambda tag: box(tag=tag),
@@ -926,7 +924,7 @@ CALLS: dict[str, Callable[[dict[str, Any]], None]] = {
     "IndicatorLight": lambda settings: lamp("L", tag=BIT, settings=settings),
     "NumericEntry": lambda settings: numeric_entry("N", tag=WORD, settings=settings),
     "NumericDisplay": lambda settings: numeric_display("N", tag="Word", settings=settings),
-    "IncDecValue": lambda settings: stepper("S", tag=WORD, step=1, settings=settings),
+    "IncDecValue": lambda settings: up_down("S", tag=WORD, step=1, settings=settings),
     "Thumbwheel": lambda settings: thumbwheel("T", tag=WORD, settings=settings),
     "AnalogMeter": lambda settings: gauge("G", tag=WORD, limits=(0, 9), settings=settings),
     "Line": lambda settings: line(settings=settings),
@@ -959,7 +957,7 @@ def test_an_odd_value_of_a_setting_is_a_problem_and_not_a_crash(name: str, size:
 @needs_jet
 def test_write_ea9_accepts_what_the_builder_accepts(tmp_path: Path) -> None:
     with panel(PANEL_7IN) as hmi, screen(1, "Test"):
-        button("Start", tag=BIT, settings={"press_delay": True, "press_delay_seconds": 2})
+        button("Start", tag=BIT, press_delay=2)
         numeric_entry("Pump\nmotor\nspeed", tag=WORD, limits=(0, 100))
         thumbwheel("T", tag=COUNT)
     write_ea9(tmp_path / "a.eap9", hmi.screens, [BIT, WORD, COUNT])

@@ -317,12 +317,10 @@ def test_two_objects_in_the_same_place_need_on_top_also_with_conditions() -> Non
 
 def test_settings_reach_every_kind_of_field() -> None:
     settings = {
-        "press_delay": True,
-        "press_delay_seconds": 3,
+        "press_delay": 3,
         "on.text_blink": True,
         "off.back_color": 5,
-        "label.text": "Above",
-        "label.shown": True,
+        "label": "Above",
         "description": "two\nlines",
         "sound": SoundType.BEEP,
         "visibility.enabled": True,
@@ -341,7 +339,7 @@ def test_settings_reach_every_kind_of_field() -> None:
 
 def test_a_text_of_the_settings_can_have_nine_languages() -> None:
     words = ("a\nb", *"bcdefghi")
-    settings = {"label.shown": True, "label.text": words}
+    settings = {"label": words}
     (obj,) = added(lambda: button("Go", tag="T", settings=settings))
 
     assert obj.label.text == ("a\r\nb", *"bcdefghi")
@@ -386,7 +384,7 @@ def test_settings_that_depend_on_each_other_are_set_together() -> None:
         ({"action": ButtonAction.TOGGLE}, "sets a field that action= decides."),
         ({"name": "PB"}, "settings['name'] has no effect. Pass name= instead."),
         (
-            {"press_dely": True},
+            {"press_dely": 2},
             "settings['press_dely'] is not a setting. Did you mean 'press_delay' or",
         ),
         ({"text_blink": True}, "Did you mean 'on.text_blink' or 'off.text_blink'?"),
@@ -403,7 +401,21 @@ def test_settings_that_depend_on_each_other_are_set_together() -> None:
             '"Screen settings API" in the docs of pycmore lists the settings of button.',
         ),
         ({5: True}, 'settings[5] is not a setting. "Screen settings API" in the docs'),
-        ({"press_delay": 5}, "settings['press_delay'] is 5. Pass True or False."),
+        (
+            {"press_delay": True},
+            "settings['press_delay'] is True. Pass a number of seconds. C-more has the times 0.5 to "
+            "10, in steps of 0.5.",
+        ),
+        (
+            {"object_style": 1},
+            "settings['object_style'] is not a setting. Use look= instead, or 'look' in settings.",
+        ),
+        ({"press_delay_seconds": 2}, "Use press_delay= instead, or 'press_delay' in settings."),
+        ({"release_delay_seconds": 2}, "is not a setting. Use 'release_delay' instead."),
+        ({"release_delay": True}, "settings['release_delay'] is True. Pass a number of seconds."),
+        ({"label.shown": True}, "Use label= instead, or 'label' in settings."),
+        ({"label.text": "Pump"}, "Use label= instead, or 'label' in settings."),
+        ({"label.position": "top"}, "has no effect, because label is not set. Pass label= too."),
         ({"locked": None}, "settings['locked'] is None. Pass True or False."),
         ({"on.back_color": 200}, "settings['on.back_color'] is 200. It must be 0 to 127."),
         (
@@ -462,10 +474,7 @@ def test_settings_cannot_contradict_a_calculation(
 @pytest.mark.parametrize(
     ("settings", "switch"),
     [
-        ({"press_delay_seconds": 3}, "press_delay"),
-        ({"release_delay_seconds": 3, "press_delay": True}, "release_delay"),
-        ({"label.text": "Above"}, "label.shown"),
-        ({"label.position": LabelPosition.TOP, "label.shown": False}, "label.shown"),
+        ({"visibility.value": 3, "press_delay": 2}, "visibility.enabled"),
         ({"visibility.tag": "Fault"}, "visibility.enabled"),
     ],
 )

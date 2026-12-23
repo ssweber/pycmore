@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
 from .._calls import Call, Common, adds
 from .._draw import Face, text_lines
@@ -27,6 +27,7 @@ from .._schema import (
 from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
 
 if TYPE_CHECKING:
+    from .._settings import LanguageButtonSettings
     from ..themes import Theme
 
 __all__ = ["SetLanguage", "language_button"]
@@ -87,7 +88,14 @@ class SetLanguage(StyledObject):
 
 
 @adds(SetLanguage, size=BUTTON, small=SMALL_BUTTON, labeled=LABELED_BUTTON, prefix="LG")
-def language_button(text: str, *, language: int, **common: Unpack[Common]) -> None:
+def language_button(
+    text: str,
+    *,
+    language: int,
+    label: str | None = None,
+    look: Literal["style_1", "style_2"] | None = None,
+    **common: Unpack[Common[LanguageButtonSettings]],
+) -> None:
     """Add a push button that shows the texts of the panel in the language with the number *language*.
 
     *language* is 1 to 9, as in the project that you import the screen into. `write_ea9` does not
@@ -97,7 +105,7 @@ def language_button(text: str, *, language: int, **common: Unpack[Common]) -> No
     of your screens for all nine languages, so a text from `button`, `lamp` or another function here
     stays the same.
     """
-    call = Call("language_button", text, common)
+    call = Call("language_button", text, common, label=label, look=look)
     call.text("text", text, "content.text")
     if type(language) is int and 1 <= language <= _LANGUAGES:
         call.set("language", language, {"language_index": language - 1})

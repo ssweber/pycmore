@@ -54,6 +54,7 @@ from .._values import shown
 
 if TYPE_CHECKING:
     from .._rect import Rect
+    from .._settings import AlarmListSettings, LookupTextSettings
     from ..themes import Theme
 
 __all__ = [
@@ -75,7 +76,7 @@ __all__ = [
     "SortOrder",
     "YearDate",
     "alarm_list",
-    "message",
+    "lookup_text",
 ]
 
 WHOLE = TagTypes(
@@ -121,7 +122,7 @@ class LookupText(StyledObject):
 
 
 @adds(LookupText, size=(None, 96), small=(None, TOUCH), prefix="MD")
-def message(label: str, *, tag: object, **common: Unpack[Common]) -> None:
+def lookup_text(label: str, *, tag: object, **common: Unpack[Common[LookupTextSettings]]) -> None:
     """Add the text of the message with the number in *tag*, with *label* above it.
 
     The messages are those of the message database of the project that you import the screen into.
@@ -132,7 +133,7 @@ def message(label: str, *, tag: object, **common: Unpack[Common]) -> None:
     also happen while the tag is 0, such as before the PLC writes it. So add a message for each number
     that the tag can have.
     """
-    call = Call("message", label, common)
+    call = Call("lookup_text", label, common)
     call.label(label)
     call.tag(tag)
     call.place("reading")
@@ -896,7 +897,7 @@ def _button_problem(each: tuple[bool | None, ...] | None, view: AlarmView) -> st
 
 
 @adds(AlarmMessage2, size=(None, 240), small=(None, 196), prefix="AL")
-def alarm_list(*, history: bool = False, **common: Unpack[Common]) -> None:
+def alarm_list(*, history: bool = False, **common: Unpack[Common[AlarmListSettings]]) -> None:
     """Add a list of the active alarms, or of the past ones with ``history=True``.
 
     The alarms are those of the project that you import the screen into, if their Alarm action has

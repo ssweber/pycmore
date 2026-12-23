@@ -15,6 +15,7 @@ import pytest
 
 from pycmore import Tag, TagDataType, screens
 from pycmore.ea9 import _fonts, _schema, build, kinds
+from pycmore.ea9._calls import KINDS
 from pycmore.ea9.micro import read_micro
 from pycmore.ea9.project import panel_contents
 from pycmore.screens import (
@@ -190,24 +191,40 @@ def _reference() -> Any:
 
 def test_the_settings_page_leaves_out_what_an_argument_always_decides() -> None:
     generator = _reference()
-    assert generator._decided("button") == {"tag", "action", "on.text", "off.text"}
+
+    def refused(function: str) -> set[str]:
+        return (
+            KINDS[function].settings().keys() - generator.accepted(function).keys() - {"password"}
+        )
+
+    assert refused("button") == {"name", "tag", "action", "on.text", "off.text"}
     # With a tag, `off_color` of a box is a setting. Without one, it is an error.
-    assert generator._decided("box") == {"tag"}
+    assert refused("box") == {"name", "tag"}
+    pages = {"next_page", "previous_page", "rollover"}
+    assert refused("screen_list") == {"name", "screens", "all_screens", *pages}
     page = generator._settings_tables()
     assert '"word_tag"' not in page
     assert page.count("<td") == 128
     # The page has the names of the frames, and no name of the private enum.
     assert all(f'`"{name}"`' in page for name in get_args(screens.FrameName))
-    assert "| `frame` | [the name of a frame](#frames) |" in page
+    assert "| `frame` | Misc/Frame Type | [the name of a frame](#frames) |" in page
     # A table has the words of each choice. The fill effects and the fonts have their own section.
-    assert '| `action` | `"toggle"`, `"momentary_on"`, ' in page
-    assert '| `column_order` | a tuple. Each value: `"row_number"`, ' in page
-    assert "| `on.back_effect` | [a fill effect](#fill-effects) |" in page
+    assert '| `action` | General/Object Type | `"toggle"`, `"momentary_on"`, ' in page
+    assert '| `column_order` |  | a tuple. Each value: `"row_number"`, ' in page
+    assert "| `on.back_effect` | On Text/Back Color | [a fill effect](#fill-effects) |" in page
     assert '`"diagonal_down_4a"`' in page and '`"Verdana"`' in page and '`"KOYO8x64LO"`' in page
-    assert "- `object_style`: The picture of a `switch`. C-more calls them Switch 1 to" in page
+    assert "- `look`: The picture of a `switch`. C-more calls them Switch 1 to" in page
     assert "[`ActionName`](screens.md#pycmore.screens.ActionName) says what each word" in page
-    assert '| `sound` | `"beep"` |' in page
+    assert '| `sound` | Option/Sound/Sound Type | `"beep"` |' in page
     assert "sound_library" not in page
+    # The page has our name of a setting and of an object beside the name in C-more.
+    assert set(generator.OBJECTS) == set(KINDS)
+    assert "| `press_delay` | Option/Press Delay | " in page
+    assert "| `look` | General/Object Style | " in page
+    assert "The EA9 editor calls this object Lookup Text, and C-more 9.03 calls it Message" in page
+    # Four functions have no `look`, because their style changes what a press does.
+    assert page.count("| `object_style` |") == 4 and "_delay_seconds`" not in page
+    assert "arguments too: `look`, `press_delay`, `label`, `font`." in page
 
 
 def test_the_settings_page_does_not_need_an_import_before_it() -> None:

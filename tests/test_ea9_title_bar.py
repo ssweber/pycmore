@@ -380,7 +380,7 @@ def test_a_button_with_a_label_keeps_the_size_that_it_needs(size: PanelSize) -> 
     def fill() -> None:
         with panel(size) as hmi, screen(11, "Pumps"):
             with title_bar():
-                label = {"label.shown": True, "label.text": "P1"}
+                label = {"label": "P1"}
                 lamp_button("Start", tag="T", feedback="On", settings=label)
         kept.append(hmi.screens[0])
 

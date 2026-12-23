@@ -29,7 +29,7 @@ from pycmore.ea9.build import (
     lamp,
     lamp_button,
     language_button,
-    message,
+    lookup_text,
     numeric_display,
     pages,
     panel,
@@ -39,18 +39,18 @@ from pycmore.ea9.build import (
     screen_list,
     selector,
     stack,
-    stepper,
     switch,
     text,
     text_display,
     thumbwheel,
+    up_down,
     when,
 )
 from pycmore.ea9.kinds import SelectorStyle
 from pycmore.ea9.kinds.buttons import SwitchStyle
 from pycmore.ea9.kinds.screen_buttons import ScreenListType
-from pycmore.ea9.kinds.steppers import StepperStyle, ThumbwheelStyle
 from pycmore.ea9.kinds.texts import StaticText
+from pycmore.ea9.kinds.up_downs import ThumbwheelStyle, UpDownStyle
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
@@ -410,7 +410,7 @@ WORD = ("Go",) * 4 + ("Unconfirmed",) + ("Go",) * 4
         ),
         (
             partial(button, "A", tag="Bit"),
-            {"label.shown": True, "label.text": LONG},
+            {"label": LONG},
             "In language 2, ",
         ),
         (
@@ -419,8 +419,8 @@ WORD = ("Go",) * 4 + ("Unconfirmed",) + ("Go",) * 4
             "In language 2, ",
         ),
         (
-            partial(stepper, "S", tag="Int", step=1, width=80),
-            {"object_style": StepperStyle.ONE_BUTTON, "content.text": WORD},
+            partial(up_down, "S", tag="Int", step=1, width=80),
+            {"object_style": UpDownStyle.ONE_BUTTON, "content.text": WORD},
             "In language 5, ",
         ),
     ],
@@ -548,13 +548,11 @@ def test_the_groove_around_a_static_text_takes_room(
     # The least room inside the sides of the frame in which C-more 9.03 showed "C8" and "Overview" whole.
     def tall(room: int) -> bool:
         font = Font("Arial", 14)
-        return fits(partial(text, "C8"), 80, room + sides, frame=frame, **{"content.font": font})
+        return fits(partial(text, "C8"), 80, room + sides, frame=frame, font=font)
 
     def long(room: int) -> bool:
         font = Font("Arial", 10)
-        return fits(
-            partial(text, "Overview"), room + sides, 80, frame=frame, **{"content.font": font}
-        )
+        return fits(partial(text, "Overview"), room + sides, 80, frame=frame, font=font)
 
     assert tall(high) and not tall(high - 1)
     # A text can be a few pixels too long without a warning.
@@ -564,7 +562,7 @@ def test_the_groove_around_a_static_text_takes_room(
 @pytest.mark.parametrize(("frame", "sides"), [("simple", 2), ("default", 6), ("double", 8)])
 def test_the_groove_on_a_c_more_micro_takes_room(frame: str, sides: int) -> None:
     def flaws(room: int) -> str:
-        look = {"frame": frame, "content.font": Font("Arial", 10)}
+        look = {"frame": frame, "font": Font("Arial", 10)}
         return flaws_of(
             lambda: text("Overview", width=room + sides, height=42, settings=look), PANEL_EA3_4IN
         )
@@ -582,11 +580,11 @@ BESIDE = partial(switch, "S", tag="Bit", on="STOP", off="STOP")
     ("add", "settings", "height", "cut", "whole"),
     [
         # Each width at which C-more 9.03 broke a word, and the next one, which was enough.
-        (CELLS, {"object_style": SelectorStyle.ROW}, 100, 230, 242),
-        (CELLS, {"object_style": SelectorStyle.ROW, "frame": "raised"}, 100, 308, 316),
-        (CELLS, {"object_style": SelectorStyle.COLUMN}, 200, 76, 83),
-        (BESIDE, {"object_style": SwitchStyle.SLIDE_ACROSS}, 144, 160, 195),
-        (BESIDE, {"object_style": SwitchStyle.SLIDE_ACROSS, "frame": "raised"}, 144, 190, 222),
+        (CELLS, {"look": SelectorStyle.ROW}, 100, 230, 242),
+        (CELLS, {"look": SelectorStyle.ROW, "frame": "raised"}, 100, 308, 316),
+        (CELLS, {"look": SelectorStyle.COLUMN}, 200, 76, 83),
+        (BESIDE, {"look": SwitchStyle.SLIDE_ACROSS}, 144, 160, 195),
+        (BESIDE, {"look": SwitchStyle.SLIDE_ACROSS, "frame": "raised"}, 144, 190, 222),
     ],
 )
 def test_the_texts_of_a_selector_and_a_switch_need_the_width_that_c_more_showed(
@@ -599,7 +597,7 @@ def test_the_texts_of_a_selector_and_a_switch_need_the_width_that_c_more_showed(
 def test_only_a_sideways_switch_breaks_a_text_at_a_space() -> None:
     def shown(style: SwitchStyle, width: int, height: int) -> bool:
         add = partial(switch, "S", tag="Bit", on="Hand mode", off="Hand mode")
-        return fits(add, width, height, object_style=style, **FONTS)
+        return fits(add, width, height, look=style, **FONTS)
 
     # C-more 9.03 showed "Hand" above "mode" here. It cut off both ends beside the upright switch.
     assert shown(SwitchStyle.SLIDE_ACROSS, 240, 88)
@@ -611,7 +609,7 @@ def test_only_a_sideways_switch_breaks_a_text_at_a_space() -> None:
 def test_a_round_button_has_the_square_in_its_circle_for_the_text() -> None:
     def shown(words: str, cell: int) -> bool:
         add = partial(selector, "S", tag="Int", states={1: words, 2: "Off"})
-        look = {"object_style": SelectorStyle.ROUND_ROW, "frame": "simple"}
+        look = {"look": SelectorStyle.ROUND_ROW, "frame": "simple"}
         return fits(add, 2 * cell + 2, cell + 22, **FONTS, **look)
 
     assert shown("Unconfirmed", 120) and not shown("Unconfirmed", 114)
@@ -621,11 +619,11 @@ def test_a_round_button_has_the_square_in_its_circle_for_the_text() -> None:
 def test_a_pop_up_list_and_a_stepper_with_one_button_break_a_word() -> None:
     words = {"content.text": "Unconfirmed", "content.font": BOLD}
     popup = {"object_type": ScreenListType.POPUP}
-    single = {"object_style": StepperStyle.ONE_BUTTON}
-    # Both sides of the frame. The stepper has a label, so C-more draws the thick frame two times.
+    single = {"object_style": UpDownStyle.ONE_BUTTON}
+    # Both sides of the frame. The up_down has a label, so C-more draws the thick frame two times.
     for add, look, sides in (
         (partial(screen_list, to=(1,)), popup, {"simple": 2, "raised": 16, "aqua": 8}),
-        (partial(stepper, "S", tag="Int", step=1), single, {"simple": 2, "raised": 34}),
+        (partial(up_down, "S", tag="Int", step=1), single, {"simple": 2, "raised": 34}),
     ):
         for frame, both in sides.items():
             assert fits(add, 80 + both, 100, frame=frame, **words, **look)
@@ -657,14 +655,14 @@ def test_the_title_bar_warns_about_its_buttons_and_the_lines_of_the_title() -> N
 def test_no_message_says_that_an_example_does_not_fit() -> None:
     # C-more shows the names of the screens, a message or a text from the PLC there.
     assert fits(partial(screen_list, to=(1, 2, 3)), 70, 60)
-    assert fits(partial(message, "M", tag="Int"), 40, 60)
+    assert fits(partial(lookup_text, "M", tag="Int"), 40, 60)
     assert fits(partial(text_display, "T", tag="Words"), 30, 60)
 
 
 @pytest.mark.parametrize(
     "add",
     [
-        partial(message, "Step", tag="Int"),
+        partial(lookup_text, "Step", tag="Int"),
         partial(text_display, "Step", tag="Words"),
         partial(screen_list, to=(1, 2, 3)),
     ],

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
+from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeGuard, Unpack
 
 from ...tags import Tag, TagDataType
@@ -40,13 +41,11 @@ from .._schema import (
     NUMBER,
     NUMERIC,
     PASSWORD,
-    STYLE,
     VISIBILITY,
     WHOLE_NUMBERS,
     Condition,
     Int,
     Justify,
-    ObjectStyle,
     Prop,
     TagRef,
     TagTypes,
@@ -60,9 +59,11 @@ from .._sizes import TOUCH
 from .._values import shown
 
 if TYPE_CHECKING:
+    from .._settings import NumericDisplaySettings, NumericEntrySettings
     from ..themes import Theme
 
 __all__ = [
+    "EntryStyle",
     "Focus",
     "Notification",
     "NumericDisplay",
@@ -122,6 +123,15 @@ class Notification:
     timeout: int | None = None
 
 
+class EntryStyle(IntEnum):
+    """What a press on an entry does. `"style_1"` opens a keypad. `"style_2"` opens none, because an
+    input device such as a bar code reader enters the value."""
+
+    STYLE_1 = 0
+    STYLE_2 = 1
+
+
+ENTRY_STYLE = rows(("object_style", 0x2674, choice(EntryStyle)))
 FOCUS_NEEDS_STYLE_2 = (
     "C-more has an object focus only for an entry with the style for an external input device, such "
     "as a bar code reader. Set object_style to 'style_2', or leave focus out. With 'style_2', a "
@@ -510,7 +520,7 @@ class NumericEntry(_Number):
         *NAME,
         *FRAME_TYPE,
         *tag_row(NUMERIC),
-        *STYLE,
+        *ENTRY_STYLE,
         *rows(("keypad", 0x36C9, Int(0, 0xFFFF))),
         *VALUE,
         *DIGITS,
@@ -552,7 +562,7 @@ class NumericEntry(_Number):
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"NUMERIC ENTRY"})
 
     _: KW_ONLY
-    object_style: ObjectStyle | None = None
+    object_style: EntryStyle | None = None
     keypad: int | None = 11401
     use_display_tag: bool = False
     display_tag: str | None = None
@@ -562,7 +572,7 @@ class NumericEntry(_Number):
     password: bool = False
 
     def ignored(self) -> dict[str, str]:
-        if self.object_style != ObjectStyle.STYLE_2:
+        if self.object_style != EntryStyle.STYLE_2:
             return {"focus": FOCUS_NEEDS_STYLE_2}
         # `fitted` sets this keypad itself.
         return {} if self.keypad == _FLOAT_KEYPAD else {"keypad": NO_KEYPAD}
@@ -583,7 +593,7 @@ class NumericEntry(_Number):
             found = [*range_problems(self.range, tag, fractions=has_point)]
             yield from found or self._limit_problems(project)
         # With STYLE_2, `ignored` refuses the keypad.
-        if self.keypad is None or self.object_style == ObjectStyle.STYLE_2:
+        if self.keypad is None or self.object_style == EntryStyle.STYLE_2:
             return
         if self.keypad not in _KEYPADS:
             why, choices = "The project has only the editor's keypads.", _KEYPADS
@@ -841,13 +851,16 @@ def numeric_entry(
     digits: int | None = None,
     decimals: int | None = None,
     suffix: str | None = None,
-    **common: Unpack[Common],
+    **common: Unpack[Common[NumericEntrySettings]],
 ) -> None:
     """Add a number that the operator can change, with *label* above it.
 
     *limits* is the lowest and the highest number that the operator can enter. The PLC can write a
     number outside them, so they do not change how many digits the entry shows. `numeric_display`
     explains *digits*, *decimals*, *suffix* and the width.
+
+    A press opens a keypad. ``settings={"object_style": "style_2"}`` takes the keypad away, for an input
+    device such as a bar code reader.
 
     For a tag that holds whole numbers, *decimals* only puts a point between the digits. The dialog of
     C-more accepts only whole numbers as the limits of such a tag. So *limits* are probably numbers in the
@@ -892,7 +905,7 @@ def numeric_display(
     digits: int | None = None,
     decimals: int | None = None,
     suffix: str | None = None,
-    **common: Unpack[Common],
+    **common: Unpack[Common[NumericDisplaySettings]],
 ) -> None:
     """Add a number that the operator can only read, with *label* above it.
 

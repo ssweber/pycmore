@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, replace
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
 from .. import _layout
 from .._calls import Call, Common, adds
@@ -38,6 +38,7 @@ from .._values import shown
 
 if TYPE_CHECKING:
     from .._rect import Rect
+    from .._settings import BoxSettings, CircleSettings, LineSettings
     from ..themes import Theme
 
 __all__ = [
@@ -390,7 +391,7 @@ class Line(_Shape):
         )
 
 
-def _role(call: Call, tag: object, role: str | None, common: Common) -> str:
+def _role(call: Call, tag: object, role: str | None, common: Common[Any]) -> str:
     """Set the tag of a shape, and return its role.
 
     Report a role that does not fit the tag, and a setting that would make the shape show something
@@ -424,7 +425,13 @@ def _role(call: Call, tag: object, role: str | None, common: Common) -> str:
 
 
 @adds(Rectangle, size=BUTTON, small=SMALL_BUTTON, prefix="BX")
-def box(*, tag: object = None, role: str | None = None, **common: Unpack[Common]) -> None:
+def box(
+    *,
+    tag: object = None,
+    role: str | None = None,
+    look: Literal["rectangle", "rounded", "trapezoid", "parallelogram", "polygon"] | None = None,
+    **common: Unpack[Common[BoxSettings]],
+) -> None:
     """Add a filled rectangle.
 
     Without *tag*, it is a panel, a quiet area behind other objects. To put it behind them, call it
@@ -439,14 +446,16 @@ def box(*, tag: object = None, role: str | None = None, **common: Unpack[Common]
 
     A box can have another form and be upside down. This one is a hopper:
 
-        box(settings={"object_style": "trapezoid", "angle": 180})
+        box(look="trapezoid", settings={"angle": 180})
     """
-    call = Call("box", None, common)
+    call = Call("box", None, common, look=look)
     call.place(_role(call, tag, role, common))
 
 
 @adds(Circle, size=(80, 80), small=(60, 60), prefix="CI")
-def circle(*, tag: object = None, role: str | None = None, **common: Unpack[Common]) -> None:
+def circle(
+    *, tag: object = None, role: str | None = None, **common: Unpack[Common[CircleSettings]]
+) -> None:
     """Add a filled circle. It becomes an ellipse if its width and height differ.
 
     *tag* and *role* are those of `box`.
@@ -455,7 +464,7 @@ def circle(*, tag: object = None, role: str | None = None, **common: Unpack[Comm
     call.place(_role(call, tag, role, common))
 
 
-def _check_slope(call: Call, common: Common) -> None:
+def _check_slope(call: Call, common: Common[Any]) -> None:
     """Report an `at` that gives a slightly tilted line, because its height is the thickness."""
     at, settings = common.get("at"), common.get("settings")
     if not (isinstance(at, tuple) and len(at) == 4 and all(type(side) is int for side in at)):
@@ -474,7 +483,9 @@ def _check_slope(call: Call, common: Common) -> None:
 
 
 @adds(Line, size=(None, 1), prefix="LN")
-def line(*, tag: object = None, role: str | None = None, **common: Unpack[Common]) -> None:
+def line(
+    *, tag: object = None, role: str | None = None, **common: Unpack[Common[LineSettings]]
+) -> None:
     """Add a line that divides its container.
 
     In a row the line is vertical. In every other container it is horizontal. It fills the space in

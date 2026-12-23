@@ -27,7 +27,7 @@ from pycmore.ea9.build import (
     Theme,
     alarm_list,
     button,
-    message,
+    lookup_text,
     numeric_entry,
     panel,
     row,
@@ -244,7 +244,7 @@ SHOWN = Visibility(True, "Shown", Condition.EQUAL, 1)
 
 def test_a_message_has_every_argument() -> None:
     with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
-        message(
+        lookup_text(
             "Step",
             tag="Step number",
             at=(10, 20, 300, 100),

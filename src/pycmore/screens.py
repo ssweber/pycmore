@@ -14,10 +14,19 @@ call them `**common`. All but the last four also work for `row`, `column`, `grid
 - `visible=`: a Discrete tag, or a condition of `when`. The object shows while it is on or true.
 - `name=`: the name of the object in C-more.
 - `style=`: a `Style`, with a frame and fonts for this object in place of those of the theme.
-- `settings=`: a dict with settings that have no argument. "Screen settings API" lists them.
+- `settings=`: a dict with settings that no other argument decides. "Screen settings API" lists
+  them. None in the dict is C-more's own default.
 
-A choice is always a word in quotes, such as `action="toggle"` or
-`settings={"object_style": "lever_up"}`.
+Some functions also have one of these. Each works in `settings=` too, under the same name:
+
+- `look=`: how C-more draws the object, such as `"lever_up"` for a `switch`. It never changes what a
+  press does.
+- `label=`: a label above an object that shows a text of its own, such as a `button`.
+- `press_delay=`: how many seconds an operator must press before the object reacts, from 0.5 to 10
+  in steps of 0.5. Without it, the object reacts at once.
+- `font=`: the font of a `text`. For the font of another object, use `style=`.
+
+A choice is always a word in quotes, such as `action="toggle"` or `settings={"sound": "beep"}`.
 """
 
 from .ea9.build import (
@@ -50,7 +59,7 @@ from .ea9.build import (
     lamp_button,
     language_button,
     line,
-    message,
+    lookup_text,
     numeric_display,
     numeric_entry,
     pages,
@@ -66,13 +75,13 @@ from .ea9.build import (
     slider,
     spacer,
     stack,
-    stepper,
     switch,
     text,
     text_display,
     text_entry,
     thumbwheel,
     title_bar,
+    up_down,
     when,
 )
 from .ea9.micro import write_micro
@@ -110,7 +119,7 @@ __all__: list[str] = [
     "lamp_button",
     "language_button",
     "line",
-    "message",
+    "lookup_text",
     "numeric_display",
     "numeric_entry",
     "pages",
@@ -126,7 +135,7 @@ __all__: list[str] = [
     "slider",
     "spacer",
     "stack",
-    "stepper",
+    "up_down",
     "switch",
     "text",
     "text_display",
