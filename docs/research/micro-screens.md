@@ -177,6 +177,88 @@ C-more after the import.
 It does not check the 32 KB of tag memory. The help asks for capital letters in a tag name, but EA1-PGM
 keeps small letters, so pycmore accepts them.
 
+## Reading a project
+
+```python
+from pycmore.ea9.micro import read_micro, write_micro
+
+old = read_micro("line3.mgp")
+for loss in old.losses:
+    print(loss)
+write_micro("copy.mgp", old.screens, old.tags, click=old.click)
+```
+
+`read_micro` returns the screens as the dataclasses that a user writes by hand, and the tags. It works only
+on Windows, because the tags are in a Jet database. `ea9_record` in `_micro.py` reverses the function that
+the writer uses, and both work from the same table.
+
+Each setting of the file is in a field, in the `extra` of its object, or in `losses`. A `Loss` is a part of
+the file that `write_micro` would not write again. It names the screen, the object and the setting, and
+says why:
+
+- **Other types:** an object of a type without a row in the table is a `RawObject`, such as a bar graph.
+- **Values without a counterpart:** for example, the frames Button-2 to Button-4 and Display. The field is
+  then None.
+- **Values that no field can hold:** for example, a number outside the limits of the field, or a setting that
+  the file has twice. The field is None. `extra` has each value, and `write_micro` refuses the object, even if
+  both values are equal.
+- **Refused objects:** what `write_micro` refuses of a single object, such as a delay, a font that C-more Micro
+  does not ship, or an object outside the panel.
+- **Groups:** the objects of a group are on the screen without it.
+- **The project:** a panel other than the EA3-T4CL, another PLC or other settings of the CLICK, pictures,
+  messages and alarms.
+- **Tags:** a tag for a bit of a word, a row of the database without a value, and the second of two tags with
+  one name.
+
+`losses` does not name the settings that EA1-PGM calculates or does not use. The docstring of `read_micro`
+lists them.
+
+`ea9_record` sorts the settings of an object before it adds a default. So a value that no field can hold never
+becomes the default without a loss.
+
+EA1-PGM leaves out a setting that has its default. The field is then None, which `write_micro` leaves out
+too. These fields get the default as their value:
+
+- The screen of a screen button is 1.
+- The minimum of an entry whose limits are on is 0.
+- `total_digits` of an entry or a display is 3. EA1-PGM left out the 3 of two objects when it saved
+  `tests/fixtures/cmore-micro/v4.51/fields.mgp`.
+- The keypad of an entry is 11401, which is the default of the field too.
+
+### The limits of a numeric entry
+
+The setting 0x1353 turns the limits of a numeric entry on. It is the box Range in the dialog. If a file
+does not have it, the limits are off, even if the file has a maximum. These facts show it:
+
+- The help (topic CMM318) tells how to make the entry of a tutorial. It never sets the box, and its picture
+  of the dialog shows the box empty, a minimum of 0 and a maximum of 9999. The installed sample "Tutorial
+  CMM318" is that project. Its entry has no 0x1353 and no minimum, and a maximum of 9999.
+- The other eight numeric entries of the samples have the same three values.
+- EA1-PGM leaves out defaults. When it saved an entry of pycmore with 0x1353 set, it kept the setting. So the
+  default is off.
+
+`read_micro` gives such an entry `Range(enabled=False, maximum=9999.0)`, and `write_micro` keeps the limits
+off. If the limits are on and the minimum is missing, the minimum is 0. If the maximum is missing, the field
+stays None and `write_micro` refuses the entry, because no file shows which maximum EA1-PGM then uses.
+
+The files cannot show what a panel does. The help (topic CMM198) says that a panel shows an error for a
+number outside the limits if the box is set. Nobody has tested an entry on a panel, with or without the box.
+
+### The target of a screen button
+
+The setting 0x26A4 (GOTOSCREEN) says where a screen button goes. `Print.ini` has its numbers: 0 is the
+power-up screen, 1 the next screen of the history, 2 the previous screen and 3 another screen. Without the
+setting, the button goes to the screen in 0x36A5. Of the 43 screen buttons in the samples, 7 have the number
+2 and 4 have the number 0.
+
+A button can also have the setting 0x66A6 (SCREENNAME). No sample has it, so nobody knows whether the name or
+the number then decides.
+
+pycmore writes only buttons for a screen by its number. For any GOTOSCREEN but 3, and for a button with
+SCREENNAME, `read_micro` leaves `screen` at None and adds a loss that says what the button does. That is so
+even if the file also has a number in 0x36A5. `write_micro` refuses the whole button and says to remove it. So
+such a button cannot become one for screen 1.
+
 ## What EA1-PGM did
 
 `tests/test_micro_project_live.py` has the live tests, and `spike/micro/run_screens.py` runs them. The tests
@@ -200,6 +282,9 @@ list on December 22, 2026.
 - The picture shows a button and a lamp as they are while the bit is on.
 - EA1-PGM turns a line around its middle.
 - EA1-PGM calculates the edges of the area inside the frame, 0x3772 to 0x3775. pycmore does not write them.
+- `read_micro` reads both saved files without a loss. The fields differ from the written objects only by
+  defaults that EA1-PGM left out, and by the font Arial 9 and the corner 0.25, which it adds to an object
+  without them.
 - An import with "Screen Data" and "Tag Name Database" into another project keeps the screens and the tags.
   With the flag 0x10 in the font list, the import turned Arial into KOYO6x8LO. So pycmore writes 0 there.
 

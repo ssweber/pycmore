@@ -13,12 +13,82 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
-from micro_bindings import micro_dll, micro_ids  # noqa: E402
+from micro_bindings import EXE, micro_dll, micro_ids, micro_names  # noqa: E402
 from micro_state import PROGRAM  # noqa: E402
 
-from pycmore.ea9._micro import _DATA_TYPES, _FRAME, _VALUES, TYPES  # noqa: E402
+from pycmore.ea9 import _micro  # noqa: E402
+from pycmore.ea9._micro import _DATA_TYPES, _FRAME, _VALUES, PANELS, TARGETS, TYPES  # noqa: E402
 from pycmore.ea9._schema import ButtonAction, Condition, Justify  # noqa: E402
+from pycmore.ea9.kinds import CLASSES  # noqa: E402
 from pycmore.tags import TagDataType  # noqa: E402
+
+# The name that EA1-PGM has for the setting of each field.
+NAMES = {
+    "name": "Name",
+    "description": "Description",
+    "frame": "DisplayFrameEx",
+    "tag": "Tag",
+    "action": "ActuatorType",
+    "object_style": "ObjectStyle",
+    "screen": "ScreenNumber",
+    "keypad": "KeyPad",
+    "justify": "Justify",
+    "total_digits": "TotalDigits",
+    "fractional_digits": "FractionalDigits",
+    "comma_separator": "Use1000Separator",
+    "prefix": "FormatPrefix",
+    "suffix": "FormatSurfix",
+    "use_decimal_point_tag": "UseDecimalPointTag",
+    "decimal_point_tag": "DecimalPointTag",
+    "range.enabled": "Range",
+    "range.minimum": "RangeMin",
+    "range.maximum": "RangeMax",
+    "scaling.enabled": "Scale",
+    "scaling.plc1": "ScalePLC1",
+    "scaling.plc2": "ScalePLC2",
+    "scaling.display1": "ScaleDisplay1",
+    "scaling.display2": "ScaleDisplay2",
+    "visibility.tag": "VisibleTag",
+    "visibility.condition": "VisibleCondition",
+    "visibility.value": "VisibleValue",
+    "label.shown": "Label",
+    "label.text": "LabelText",
+    "label.text_color": "LabelForeColor",
+    "label.back_color": "LabelBackColor",
+    "label.font": "LabelFont",
+    "label.alignment": "LabelAlignment",
+    "label.position": "LabelPosition",
+    "line_color": "LineColor",
+    "line_style": "LineStyle",
+    "line_width": "LineWidth",
+    "on_color": "OnFillColor",
+    "fill": "Fill",
+    "corner": "RatioOffset",
+    "sides": "Polygon",
+    "ellipse": "Ellipse",
+    "ends": "ObjectStyle",
+    "turn": "Turn",
+    "angle": "Angle",
+}
+for group, start in {"on": "On", "off": "Off", "content": "", "value": ""}.items():
+    NAMES |= {
+        f"{group}.text": f"{start}Text",
+        f"{group}.text_color": f"{start}TextForeColor",
+        f"{group}.back_color": f"{start}TextBackColor",
+        f"{group}.back_effect": f"{start}TextBackEffect",
+        f"{group}.font": f"{start}TextFont",
+        f"{group}.alignment": f"{start}TextAlignment",
+        f"{group}.text_blink": f"{start}TextForeBlink",
+    }
+# These names do not prove what the setting does, and no picture shows it. Somebody must check these fields in
+# the dialogs of EA1-PGM.
+UNCLEAR = {
+    "use_display_tag": "SingleTag",  # It does not say that True uses the display tag.
+    # The name sounds like the tag that the entry writes. In the dialog of EA9, it is the Data Display Tag.
+    "display_tag": "EntryTag",
+    "visibility.enabled": "Visible",  # It does not say that True turns the condition on.
+    "fixed": "DrawFix",
+}
 
 
 def _installed(file: Path) -> Path:
@@ -58,6 +128,24 @@ def test_the_settings_are_those_of_the_program(name: str) -> None:
     assert kind.settings == _ids(kind.name)
 
 
+@pytest.mark.parametrize("name", TYPES)
+def test_the_setting_of_a_field_has_the_name_of_ea1_pgm(name: str) -> None:
+    # Two swapped IDs would show here, also for a setting that no picture shows.
+    _installed(EXE)
+    names = micro_names()
+    fields = {p.path: names.get(p.id) for p in CLASSES[name].SETTINGS if TYPES[name].accepts(p.id)}
+    wanted = NAMES | UNCLEAR
+    assert fields == {path: wanted[path] for path in fields}
+
+
+def test_the_settings_without_a_field_have_the_names_of_ea1_pgm() -> None:
+    _installed(EXE)
+    names = micro_names()
+    keys = (_micro._GOTOSCREEN, _micro._SCREENNAME, _micro._SCREENNUMBER)
+    assert [names[key] for key in keys] == ["GoToScreen", "ScreenName", "ScreenNumber"]
+    assert (names[_micro._ORDER], names[_micro._DATATYPE]) == ("TabIndex", "DataType")
+
+
 def test_an_action_has_the_number_of_ea1_pgm() -> None:
     # A wrong number changes what a press does to a machine.
     names = {action.value: action.name.replace("_", " ").title() for action in ButtonAction}
@@ -92,6 +180,32 @@ def test_the_other_numbers_are_those_of_ea1_pgm() -> None:
     frames = _printed("DISPLAYFRAMEEX")
     named = {ea9: frames[number or 0] for ea9, number in _VALUES[_FRAME].items()}
     assert named == {0: "None", 1: "Theme", 16: "Line", 25: "Button-1"}
+
+
+def test_the_target_of_a_screen_button_has_the_number_of_ea1_pgm() -> None:
+    # `read_micro` says in a loss what each number but 3 does. The button of 3 goes to `ChangeScreen.screen`.
+    assert _printed("GOTOSCREEN") == {
+        0: "Power Up Screen",
+        1: "Forward Screen",
+        2: "Previous Screen",
+        3: "Other Screen",
+    }
+    assert TARGETS.keys() == {0, 1, 2}
+
+
+def test_the_panels_have_the_sizes_of_ea1_pgm() -> None:
+    lines = _installed(PROGRAM / "HMIType.ini").read_text(encoding="cp1252").splitlines()
+    sizes, number = {}, -1
+    for line in lines:
+        if line.startswith("[HMIType"):
+            number = int(line.strip("[]").removeprefix("HMIType"))
+        elif line.startswith("Screen Pixeles="):
+            width, _, height = line.partition("=")[2].partition("x")
+            sizes[number] = (int(width), int(height))
+    assert {n: sizes[n] for n in PANELS} == PANELS
+    # Every panel that the program offers is in the table.
+    offered = lines[lines.index("[ADC]") + 1 : lines.index("[HMIType0]")]
+    assert {int(x.partition("=")[2]) for x in offered if "=" in x and x[0] != ";"} == set(PANELS)
 
 
 @pytest.mark.parametrize(

@@ -9,14 +9,25 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from pycmore.ea9 import _micro
 from pycmore.ea9._container import MICRO, format_container, parse_container, version_text
-from pycmore.ea9._fonts import add_fonts
+from pycmore.ea9._convert import _all_names, _object_record
+from pycmore.ea9._fonts import _entry_font, _read_list, add_fonts
+from pycmore.ea9._micro import micro_record
 from pycmore.ea9._records import ObjectRecord, format_project, parse_project
+from pycmore.ea9._schema import LABEL, Maps
+from pycmore.ea9.micro import read_micro
+from pycmore.ea9.objects import RawObject
+
+from .micro_candidates import tag_rows
 
 SAMPLES = Path(r"C:\Program Files (x86)\AutomationDirect\C-more micro\Project")
 HASHES: dict[str, str] = {
@@ -63,6 +74,80 @@ def test_a_font_that_c_more_does_not_ship_is_read_and_stays(folder: Path) -> Non
     written, fonts = add_fonts(section, [])
     assert written == section
     assert [(f.size, f.bold) for f in fonts if f.name == "Calibri"] == [(10, False), (9, True)]
+
+
+def _leaves(objects: tuple[ObjectRecord, ...]) -> Iterator[ObjectRecord]:
+    return (obj for obj in _flat(objects) if obj.children is None)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
+@pytest.mark.parametrize("name", sorted(HASHES))
+def test_no_setting_of_a_sample_is_lost_in_silence(folder: Path, name: str) -> None:
+    """Each property comes back from the object with its value, or `losses` names it."""
+    project = parse_project(_sample(folder, name), MICRO)
+    found = read_micro(folder / name)
+    section = project.sections[0]
+    assert section is not None
+    fonts: dict[Any, Any] = {e.number: _entry_font(e) for e in _read_list(section)[0]}
+    tags = {str(row["TagName"]): number for number, row in tag_rows(project).items()}
+    maps = Maps(tags, {font: number for number, font in fonts.items() if font is not None}, {})
+    names = _all_names(maps)
+    font_ids = {0x312D, 0x312E, 0x312F, 0x3132}
+    checked = 0
+
+    screens = sorted(project.screens, key=lambda screen: screen.number)
+    for record, screen in zip(screens, found.screens, strict=True):
+        for old, obj in zip(_leaves(record.objects), screen.objects, strict=True):
+            lost = {
+                loss.setting
+                for loss in found.losses
+                if (loss.screen, loss.name) == (screen.number, old.name)
+            }
+            if isinstance(obj, RawObject):
+                # The record is the one of the file. Only its name has the prefix.
+                assert replace(obj.record, type_name=old.type_name) == old
+                assert lost == {None}
+                continue
+            kind = _micro.TYPES[type(obj).__name__]
+            fields = {prop.id: prop.path for prop in obj.SETTINGS}
+            new = micro_record(obj, _object_record(obj, maps, names), found.tags, 1)
+            written = {item.id: item.value for item in new.properties}
+            before = {item.id: item.value for item in old.properties}
+            hidden = set()
+            if "label" not in obj.groups() and not before.get(0x1259):
+                hidden = {prop.id for prop in LABEL}
+            dropped = _micro._EDGES | {_micro._ORDER} | kind.calculated | hidden
+            assert new.rect == old.rect
+            for key, value in before.items():
+                checked += 1
+                if key in dropped or written.get(key) == value:
+                    continue
+                same = key in font_ids and fonts[value] is not None
+                if same and fonts.get(written.get(key)) == fonts[value]:
+                    continue  # The file has this font twice.
+                setting = fields.get(key) or obj.setting_name(key) or f"{key:#06x}"
+                assert setting in lost, f"{name}, screen {screen.number}, {key:#06x}"
+            added = written.keys() - before.keys() - {_micro._ORDER}
+            for key in added:
+                named = key == _micro._DATATYPE and "DATATYPE" in lost
+                assert named or written[key] == kind.defaults.get(key), f"{name}, {key:#06x}"
+    assert checked
+
+
+def test_the_limits_of_the_samples_are_off(folder: Path) -> None:
+    # Topic 318 of the help tells how to make the entry of the tutorial, and its picture shows the box Range
+    # without a check mark. No other entry of the samples has the flag either.
+    entries = [
+        {item.id: item.value for item in obj.properties}
+        for name in HASHES
+        for screen in parse_project(_sample(folder, name), MICRO).screens
+        for obj in _flat(screen.objects)
+        if obj.type_name == "NumericEntry"
+    ]
+    assert len(entries) == 9
+    for entry in entries:
+        assert 0x1353 not in entry and 0x5354 not in entry
+        assert entry[0x5355] == 9999.0
 
 
 def test_the_totals_of_the_five_samples(folder: Path) -> None:

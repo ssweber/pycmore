@@ -13,6 +13,7 @@ of another type into `TYPES` in `src/pycmore/ea9/_micro.py`.
 
 from __future__ import annotations
 
+import struct
 import sys
 from pathlib import Path
 
@@ -27,6 +28,8 @@ from pycmore.ea9._records import _from_file  # noqa: E402
 from pycmore.ea9._schema import SETTING_NAMES  # noqa: E402
 from pycmore.ea9.kinds import CLASSES  # noqa: E402
 
+EXE = PROGRAM / "EA1-PGM.exe"
+
 
 def micro_dll(name: str) -> Path:
     """Return the path of the DLL of the type *name*."""
@@ -37,6 +40,43 @@ def micro_ids(name: str) -> list[int] | str:
     """Return the IDs of the settings of the type *name* as pycmore writes them, or why there are none."""
     found = read_ids(micro_dll(name))
     return found if isinstance(found, str) else [_from_file(key, MICRO) for key in found]
+
+
+def micro_names() -> dict[int, str]:
+    """Return the name of each setting in EA1-PGM.exe, by the ID as pycmore writes it.
+
+    The program has them in a table. A row is an ID and the address of a name, with four bytes each. The
+    first row is 0x3001, "Contrast", and a row without a name ends the table.
+
+    Raises:
+        ValueError: The program has no such table.
+    """
+    data = EXE.read_bytes()
+    head = struct.unpack_from("<I", data, 0x3C)[0]
+    count, length = struct.unpack_from("<H12xH", data, head + 6)
+    base = struct.unpack_from("<I", data, head + 52)[0]
+    # The address, the size in the file and the place in the file of each section.
+    sections = [
+        struct.unpack_from("<12x3I", data, head + 24 + length + 40 * n) for n in range(count)
+    ]
+
+    def name(pointer: int) -> str:
+        for address, size, place in sections:
+            if 0 <= (offset := pointer - base - address) < size:
+                text = data[place + offset : place + offset + 200].decode("utf-16-le", "replace")
+                return text.partition("\0")[0]
+        return ""
+
+    at = data.find(struct.pack("<I", 0x3001))
+    while at >= 0 and name(struct.unpack_from("<I", data, at + 4)[0]) != "Contrast":
+        at = data.find(struct.pack("<I", 0x3001), at + 1)
+    if at < 0:
+        raise ValueError(f"{EXE} has no table with the names of the settings.")
+    found = {}
+    while text := name(struct.unpack_from("<I", data, at + 4)[0]):
+        found[_from_file(struct.unpack_from("<I", data, at)[0], MICRO)] = text
+        at += 8
+    return found
 
 
 def main(argv: list[str] | None = None) -> int:
