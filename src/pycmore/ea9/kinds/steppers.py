@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
@@ -24,6 +25,7 @@ from .._draw import (
     rect_element,
     shade,
     stroke_element,
+    text_edges,
     text_lines,
 )
 from .._fonts import Font
@@ -471,13 +473,12 @@ class Thumbwheel(StyledObject):
     def _least_width(self, tag: Tag | None, wheels: int) -> int:
         """Return the width that the digits need, with *wheels* wheels if nobody knows how many it has.
 
-        In a narrower thumbwheel, C-more 9.03 cut off the sides of the digits. That was with the frame
-        Simple. For other frames, the width is calculated.
+        In a narrower thumbwheel, C-more 9.03 cut off the sides of the digits. It can be some pixels too
+        large.
         """
-        large, frame = Rect(0, 0, 1000, 1000), self.shown_frame()
-        sides = large.width - between_sides(super().pressed_box(large), frame).width
+        sides = text_edges(self.shown_frame(), self.shown_label(), groove=False)[0] + 2
         count = self.wheels or self._most_wheels(tag) or wheels
-        line = Lines(("0",), self.number.font or DEFAULT_FONT)
+        line = self._line()
         digits = "0ABCDEF" if self.data_type == NumberFormat.HEX else "0"
         widest = max(line.number_width(digit * count, micro=False) for digit in digits)
         # Between two digits are the sides of their wheels, 3 pixels together.
@@ -496,8 +497,36 @@ class Thumbwheel(StyledObject):
             f"C-more would cut off the sides of its digits. Make it at least {least} pixels wide."
         )
 
+    def _line(self) -> Lines:
+        return Lines(("0",), self.number.font or DEFAULT_FONT)
+
+    def least_height(self) -> int:
+        """Return the height at which C-more 9.03 shows the digits whole. It can be some pixels too large.
+
+        The lowest row of a digit is faint, and this height does not count it.
+        """
+        line = self._line()
+        # C-more puts the middle of the line in the middle of the wheel. The digits are 0.77 font sizes high,
+        # or higher in a font whose digits are below that middle.
+        digit = max(2 * (line.digit_height - 1) - line.line_height, round(0.77 * line.size))
+        # C-more 9.03 was observed to use these parts: each button above or below a digit has a fifth of the
+        # height of the wheels, and 4 pixels. Enter and Cancel have an eighth of the height, and 11 pixels.
+        height = (digit + 8) * 5 / 3
+        if self.object_style == ThumbwheelStyle.ENTER:
+            height = (height + 11) * 8 / 7
+        edges = text_edges(self.shown_frame(), self.shown_label(), groove=False)[1]
+        return edges + math.ceil(height)
+
+    def standard_height(self, height: int) -> int:
+        return max(super().standard_height(height), self.least_height())
+
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
-        return self._width_problem(rect.width, self.known_tag(project, "tag"))
+        found = self._width_problem(rect.width, self.known_tag(project, "tag"))
+        least = self.least_height()
+        if rect.height >= least:
+            return found
+        low = f"C-more would cut off its digits. Make it at least {least} pixels high."
+        return f"{low} {found}" if found else low
 
     def _most_wheels(self, tag: Tag | None) -> int | None:
         """Return the most wheels for *tag* and `data_type`, or None for another type of tag."""

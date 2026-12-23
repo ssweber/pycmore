@@ -755,13 +755,14 @@ def test_write_ea9_says_visible_for_a_condition_of_visible() -> None:
 
 # The height of a number
 
-# The least height at which every digit was whole in C-more 9.03, on 2026-12-22, for a display and for an
-# entry. The value font was Arial bold, and the label had one line.
+# The least height at which 123 was whole in C-more 9.03, on 2026-12-23, for a display and for an entry. With
+# one pixel less, the 3 lost its lowest row, which is faint. The value font was Arial bold, and the label had
+# one line.
 WHOLE_DIGITS = [
-    (PLANT_LIGHT, 22, 48, 48),
-    (PLANT_LIGHT, 14, 38, 38),
-    (CLASSIC, 22, 82, 78),
-    (CLASSIC, 14, 72, 68),
+    (PLANT_LIGHT, 22, 47, 47),
+    (PLANT_LIGHT, 14, 37, 37),
+    (CLASSIC, 22, 82, 79),
+    (CLASSIC, 14, 72, 69),
 ]
 # The least height at which EA1-PGM 4.51 showed the number at all, on the same day, by the frame. The value
 # font was Arial bold, and the label had one line in Arial 11.
@@ -792,9 +793,8 @@ def test_a_number_needs_the_height_that_c_more_showed(
 ) -> None:
     theme = replace(theme, value_font=Font("Arial", points, bold=True))
 
-    # Two pixels are the uncertainty of the rule for an entry in the 3D frame.
     assert least_height(numeric_display, PANEL_7IN, theme) == display
-    assert 0 <= least_height(numeric_entry, PANEL_7IN, theme) - entry <= 2
+    assert least_height(numeric_entry, PANEL_7IN, theme) == entry
 
 
 @pytest.mark.parametrize(("frame", "points", "least"), SHOWN_DIGITS)
@@ -802,9 +802,7 @@ def test_a_number_needs_the_height_that_ea1_pgm_showed(frame: int, points: int, 
     font = Font("Arial", points, bold=True)
     theme = replace(PLANT_LIGHT, frame=frame, value_font=font, label_font=Font("Arial", 11))
 
-    found = least_height(numeric_display, PANEL_EA3_4IN, theme)
-    # The frame Line needed 25 pixels at some sizes of the font and 26 at others.
-    assert 0 <= found - least <= (frame == 16)
+    assert least_height(numeric_display, PANEL_EA3_4IN, theme) == least
 
 
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["ea9", "micro"])
@@ -814,7 +812,8 @@ def test_a_number_needs_the_height_that_ea1_pgm_showed(frame: int, points: int, 
 def test_the_standard_height_has_room_for_the_number(
     add: Any, name: str, lines: int, size: Any
 ) -> None:
-    if size.micro and name != "Arial":
+    # Under a label of several lines, EA1-PGM shows no number in a font of this size.
+    if size.micro and (name != "Arial" or lines > 1):
         return
     theme = replace(CLASSIC, value_font=Font(name, 48))
     with panel(size, theme), screen(1, "Test"):
