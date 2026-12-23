@@ -1,0 +1,387 @@
+"""Move the screens that `read_micro` read to a CM5 panel, so that `write_ea9` can write them."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import replace
+from fractions import Fraction
+from typing import Any, Literal
+
+from ..live._project import CLICK_PROTOCOL, CLICK_PROTOCOLS
+from ..tags import Tag, _unique_tags
+from ._click import PLC_DEVICE
+from ._draw import PAD, micro_text_edges, text_edges, text_lines
+from ._fonts import EA9_FONTS, LAST_SIZE, Font, FontName
+from ._layout import PANEL_7IN, PanelSize
+from ._micro import _DATATYPE, TYPES, _other_target, background, data_type_property, page_settings
+from ._object import Caption, ProjectContents, StyledObject, get_field, with_fields
+from ._records import Property
+from ._rect import Rect
+from ._schema import _LANGUAGES, Alignment, FillEffect, FontRef, Frame, Justify
+from ._values import shown
+from .build import _BLANK, _PAGE_NAME, _free_name
+from .kinds.shapes import RectangleStyle
+from .kinds.texts import StaticText
+from .micro import Loss, ScreenProject, _without_refusals, refusals
+from .objects import RawObject, Screen, ScreenObject
+from .project import _count_uses, _object_problems
+
+__all__ = ["MoveError", "move_screens"]
+
+# What EA1-PGM 4.51 means if a file does not have a setting, by the path of its field or by the last part of
+# the path. It leaves out exactly these values when it saves. C-more 9.03 can have other defaults.
+_DEFAULTS: Mapping[str, Any] = {
+    "frame": Frame.DEFAULT,
+    **dict.fromkeys(("action", "object_style", "ends", "turn", "angle", "line_style"), 0),
+    **dict.fromkeys(("condition", "position", "fractional_digits", "text_color", "line_color"), 0),
+    "back_color": 12,
+    "on.back_color": 32,
+    "label.back_color": 15,
+    "on_color": 16,
+    "back_effect": FillEffect.SOLID,
+    "font": Font(FontName.ARIAL, 9),
+    "alignment": Alignment.MIDDLE,
+    "justify": Justify.LEADING_SPACES,
+    "visibility.value": 1.0,
+    "line_width": 1,
+    "fill": True,
+    "ellipse": False,
+    "sides": 8,
+    **dict.fromkeys(("corner", "scaling.plc1", "scaling.display1", "range.minimum"), 0.0),
+    **dict.fromkeys(("scaling.plc2", "scaling.display2", "range.maximum"), 65535.0),
+}
+# The fields that only change the look, by the last part of the path, and InnerLine. Every other field can
+# change what the object does.
+_LOOK = {"frame", "text_color", "back_color", "back_effect", "font", "alignment", "position"}
+_LOOK |= {"text_blink", "back_blink", "justify", "line_width", "line_color", "line_style", "corner"}
+_LOOK |= {"sides", "ellipse", "on_color", "off_color", "angle", "transparent", "locked", "0x11fc"}
+# The smallest font in points that a text gets so that it fits.
+_SMALLEST = 6
+
+
+class MoveError(ValueError):
+    """Raised by `move_screens` if an object or a function would be lost. `losses` has them."""
+
+    def __init__(self, losses: Iterable[Loss]) -> None:
+        self.losses = tuple(losses)
+        advice = "Pass allow_loss=True to move the rest, and read losses then."
+        super().__init__("\n".join([f"These would be lost. {advice}", *map(str, self.losses)]))
+
+
+def move_screens(
+    project: ScreenProject,
+    panel: PanelSize,
+    *,
+    fit: Literal["keep", "stretch"] = "keep",
+    fonts: Mapping[str, str] | None = None,
+    tags: Mapping[str, Tag] | Iterable[Tag] | None = None,
+    allow_loss: bool = False,
+) -> ScreenProject:
+    """Return the screens and the tags of *project*, from `read_micro`, for *panel*.
+
+    `write_ea9` accepts the result, and writes only for `PANEL_7IN`. *project* must be for a color panel of the
+    EA3 series, in landscape.
+
+    Everything changes its size by one factor. The screen is in the middle of the panel, and the rest has the
+    page color. With ``fit="stretch"``, the screen fills the panel, and a circle can become an ellipse. If a
+    number or a text does not fit in every language, its font gets smaller. A font that C-more 9.03 does not have
+    becomes Arial. ``fonts={"Calibri": "Tahoma"}`` chooses another one.
+
+    The tags of a CLICK get the device `DEV001` on Ethernet and keep their addresses. *tags* replaces the tags of
+    the PLC by name. You need it for another PLC. Internal tags stay. An object is lost if *tags* makes its
+    internal tag a tag of the PLC, or the reverse. It is also lost if the tag has another kind of number, such as
+    a float, or 16 bits instead of 32.
+
+    `losses` of the result lists what differs from *project*. A `Loss` with `note` is a changed look, or
+    something to set or check in C-more. Any other `Loss` is a lost object or function. `move_screens` returns
+    such a loss only with ``allow_loss=True``. Otherwise it raises `MoveError`. An object that could then do
+    something else than before is left out.
+
+    Raises:
+        MoveError: An object or a function would be lost. The message has a line for each.
+        ValueError: An argument is not valid, *tags* lacks a tag that a screen uses, or the screens are portrait.
+    """
+    old = project.panel
+    if project.model is None:
+        needed = "Pass what read_micro returned for an EA3-T4CL, EA3-T6CL, EA3-T8CL or EA3-T10CL"
+        raise ValueError(f"{needed}. This one is for another panel, {old.width} x {old.height}.")
+    if old.height > old.width and panel.width > panel.height:
+        reason = "The moved screens would be small or out of shape. Build new ones with pycmore.ea9.build."
+        raise ValueError(f"The screens are portrait, and the panel is landscape. {reason}")
+    if panel != PANEL_7IN:
+        raise ValueError(f"write_ea9 does not write for {panel}. Pass PANEL_7IN.")
+    if fit not in ("keep", "stretch"):
+        raise ValueError(f"fit is {shown(fit)}. Pass 'keep' or 'stretch'.")
+    for name in (fonts or {}).values():
+        if name not in EA9_FONTS.text:
+            raise ValueError(f"fonts has {shown(name)}. Use one of {', '.join(EA9_FONTS.text)}.")
+    new_tags = _move_tags(project, None if tags is None else _unique_tags(tags))
+    mover = _Mover(project, panel, fit, fonts or {}, new_tags)
+    mover.about_project()
+    screens = tuple(mover.screen(screen) for screen in project.screens)
+    errors = [loss for loss in mover.losses if not loss.note]
+    if errors and not allow_loss:
+        raise MoveError(errors)
+    protocols = {tag.protocol_id for tag in new_tags.values() if not tag.is_internal}
+    click = "ethernet" if protocols <= {CLICK_PROTOCOL} else None
+    losses = (*errors, *(loss for loss in mover.losses if loss.note))
+    return ScreenProject(panel, click, screens, new_tags, losses)
+
+
+def _move_tags(project: ScreenProject, given: dict[str, Tag] | None) -> dict[str, Tag]:
+    """Return the tags for the new project. *given* is the argument `tags` of `move_screens`."""
+    outside = {name: tag for name, tag in project.tags.items() if not tag.is_internal}
+    used = [name for name in _count_uses(project.screens) if name in outside]
+    if given is not None:
+        if lacking := ", ".join(name for name in used if name not in given):
+            raise ValueError(f"The screens use {lacking}, and tags= lacks them. Case counts.")
+        return {name: tag for name, tag in project.tags.items() if tag.is_internal} | given
+    plcs = sorted({(tag.device_name, tag.protocol_id) for tag in outside.values()})
+    if len(plcs) > 1 or any(protocol not in CLICK_PROTOCOLS for _, protocol in plcs):
+        found = ", ".join(f"{name!r} with the protocol {number}" for name, number in plcs)
+        raise ValueError(
+            f"The tags belong to {found}. Without tags=, pycmore moves only the tags of one CLICK. Pass the tags "
+            f"of your PLC as tags=. The objects that pycmore can read use these: {', '.join(used) or 'none'}."
+        )
+    changes = {"device_name": PLC_DEVICE, "protocol_id": CLICK_PROTOCOL}
+    return project.tags | {name: replace(tag, **changes) for name, tag in outside.items()}
+
+
+class _Mover:
+    """Moves the objects of *old* to *panel*, and collects the losses."""
+
+    def __init__(
+        self, old: ScreenProject, panel: PanelSize, fit: str, fonts: Mapping, tags: dict[str, Tag]
+    ) -> None:
+        self.old, self.panel, self.fonts = old, panel, fonts
+        self.across = Fraction(panel.width, old.panel.width)
+        self.down = Fraction(panel.height, old.panel.height)
+        self.factor = min(self.across, self.down)
+        if fit == "keep":
+            self.across = self.down = self.factor
+        self.contents = ProjectContents(tags, {screen.number for screen in old.screens})
+        self.losses: list[Loss] = []
+        # Why an object with this tag would do something else.
+        self.changed: dict[str, str] = {}
+
+    def _loser(self, *what: Any) -> Callable:
+        """Return a function that adds a loss of *what*: the screen, the kind and the name."""
+        return lambda *why, **more: self.losses.append(Loss(*what, *why, **more))
+
+    def about_project(self) -> None:
+        """Add the losses that belong to no screen, and compare the tags."""
+        lose, old, tags = self._loser(None), self.old.tags, self.contents.tags
+        supplied = tags.keys() - old.keys()
+        for loss in self.old.losses:
+            if loss.kind == "Table" or (loss.kind == "Tag" and loss.name not in supplied):
+                self.losses.append(loss)
+            elif loss.kind == "Section":
+                reason = "A part that pycmore cannot read does not move. A function may be missing."
+                self.losses.append(replace(loss, reason=reason, note=True))
+        for name in sorted(_count_uses(self.old.screens).keys() & old.keys() & tags.keys()):
+            pair = old[name], tags[name]
+            was, now = (f"{'internal' if t.is_internal else 'PLC'}, {t.data_type}" for t in pair)
+            reason = f"Tag {name!r} was {was}. In tags=, it is {now}."
+            # 32 bits hold each number of the same type with 16 bits, but not the reverse.
+            if now == was.replace("_16", "_32") != was:
+                lose("Tag", name, reason, note=True)
+            elif now != was:
+                self.changed[name] = reason
+        if missing := ", ".join(name for name in old if name not in tags):
+            lose("Tags", None, f"tags= lacks tags that no moved object uses: {missing}.", note=True)
+        for device in sorted({tag.device_name for tag in tags.values() if not tag.is_internal}):
+            lose("PLC", device, "Its address does not move. Set it in C-more.", note=True)
+        reason = "Frames look different in C-more 9.03. A number is in the middle of its object."
+        lose("Look", None, reason, note=True)
+        if self.factor < 1:
+            reason = f"Everything gets smaller, to {float(self.factor):.0%} of its size."
+            lose("Panel", None, reason, note=True)
+
+    def screen(self, screen: Screen) -> Screen:
+        """Return *screen* for the new panel."""
+        lose = self._loser(screen.number, "Screen", screen.title)
+        found = [loss for loss in self.old.losses if loss.screen == screen.number]
+        self.losses += [replace(loss, note=True) for loss in found if loss.kind == "Group"]
+        if any(loss.kind == "Controls" for loss in found):
+            lose("The Tab Index of its objects does not move.", note=True)
+        blank = page_settings(15)
+        settings = screen.settings or blank
+        if number := int.from_bytes(settings[2:4], "little"):
+            lose(f"Screen {number} is its background screen. The objects of that one do not show.")
+        # Byte 1 is the page color, and byte 5 counts the numeric entries.
+        if any(settings[n] != blank[n] for n in (0, 4, *range(6, len(blank)))):
+            lose("It has a setting that pycmore cannot read. It may be a password.")
+        if (color := background(settings)) is None:
+            color = 15
+            lose("pycmore cannot read its page color. It is white.", note=True)
+
+        taken: set[str] = set()
+        objects: list[ScreenObject] = []
+        for obj in screen.objects:
+            if isinstance(obj, RawObject):
+                kind = obj.record.type_name.removeprefix("Tx")
+                self._loser(screen.number, kind, obj.name)("pycmore cannot move this object.")
+                continue
+            lose = self._loser(screen.number, type(obj).__name__, obj.name)
+            if (moved := self._object(obj, lose)) is not None:
+                name = _free_name(obj.name, taken)
+                if name != obj.name:
+                    lose(f"Another object has the same name. This one is {name!r}.", note=True)
+                objects.append(replace(moved, name=name))
+        content = Caption(_BLANK, text_color=0, back_color=color, font=Font(FontName.ARIAL, 10))
+        whole = Rect(0, 0, self.panel.width, self.panel.height)
+        page = StaticText(_free_name(_PAGE_NAME, taken), whole, frame=Frame.NONE, content=content)
+        return replace(screen, objects=(page, *objects), head=None, settings=None)
+
+    def _object(self, obj: StyledObject, lose: Callable) -> StyledObject | None:
+        """Return *obj* for the new panel, or None if it cannot move."""
+        targets = (_other_target(item) for item in obj.extra) if hasattr(obj, "screen") else ()
+        if target := next(filter(None, targets), None):
+            return lose(f"{target} pycmore cannot move such a button.")
+        if why := next((self.changed[n] for _, n, _ in obj.used_tags() if n in self.changed), None):
+            return lose(f"{why} The object would do something else.")
+
+        # EA1-PGM leaves out the number of an unsigned tag, which is 1.
+        natural = data_type_property(obj, self.old.tags) or Property(_DATATYPE, 1)
+        paths = {prop.id: prop.path for prop in obj.SETTINGS}
+        whole = replace(obj, extra=(), unread=())
+        # The value of each setting that cannot move, and why.
+        cannot = "pycmore cannot move it."
+        faults = {r.path or "": (r.value, cannot) for r in refusals(whole)}
+        fields = {path: get_field(obj, path) for path in paths.values()}
+        for setting, value, why, has in obj.unread:
+            # If the field has another value than `read_micro` gave it, the user has chosen that value.
+            if fields.get(setting) == has:
+                faults[setting] = value, why
+        for item in obj.extra:
+            path = paths.get(item.id) or obj.setting_name(item.id) or f"{item.id:#06x}"
+            if item != natural:
+                faults.setdefault(path, (item.value, cannot))
+        functions = [path for path in faults if path.rpartition(".")[2] not in _LOOK]
+        for path in functions:
+            lose(f"{cannot} The object could do something else without it.", path, faults[path][0])
+        if functions:
+            return None
+
+        new = _without_refusals(whole, fitted=False)
+        assert new is not None  # The types that `read_micro` reads are in `TYPES`.
+        if "frame" in faults:
+            new = replace(new, frame=Frame.THREE_D_1)
+        new = with_fields(new, _defaults(new))
+        left, top = max(obj.rect.x, 0), max(obj.rect.y, 0)
+        width = min(obj.rect.right, self.old.panel.width) - left
+        height = min(obj.rect.bottom, self.old.panel.height) - top
+        if min(width, height) < 1:
+            return lose("It is outside the old panel, so nobody sees it. It stays out.", note=True)
+        if (inside := Rect(left, top, width, height)) != obj.rect:
+            lose("It reaches past the edge of the old panel. It ends at that edge.", note=True)
+        new = self._sized(new, inside, lose)
+        problems = list(_object_problems(new, self.contents))
+        if hasattr(new, "value") and not self._fits(new, new, "value.font"):
+            problems.append("Its digits do not fit in it, not even with the smallest font.")
+        if problems:
+            return lose(" ".join(problems))
+        for path, (value, why) in faults.items():
+            has = get_field(new, path) if path in fields else None
+            has = f"{has.name} {has.size}" if isinstance(has, Font) else shown(has)
+            lose(why + f" The object has {has}." * (path in fields), path, value, note=True)
+        return new
+
+    def _sized(self, obj: StyledObject, old: Rect, lose: Callable) -> StyledObject:
+        """Return *obj*, which is at *old* on the old panel, with the new place, fonts and lines."""
+
+        def span(start: int, size: int, factor: Fraction, panel: int, new: int) -> tuple[int, int]:
+            offset = int(new - panel * factor) // 2
+            # The edges move and not the sizes, so that objects that touch still do.
+            first, last = (offset + round(at * factor) for at in (start, start + size))
+            # A line that is 1 pixel high is level. With 2 pixels, it would slope.
+            return first, 1 if size == 1 else max(1, last - first)
+
+        x, width = span(old.x, old.width, self.across, self.old.panel.width, self.panel.width)
+        y, height = span(old.y, old.height, self.down, self.old.panel.height, self.panel.height)
+        new = replace(obj, rect=Rect(x, y, width, height))
+        if (line := getattr(obj, "line_width", None)) is not None:
+            new = with_fields(new, {"line_width": min(4, max(1, int(line * self.factor)))})
+        if getattr(obj, "object_style", None) is RectangleStyle.ROUNDED:
+            new = with_fields(new, {"corner": float(get_field(obj, "corner") * self.factor)})
+
+        paths = [path for path, rule, _ in obj.items() if isinstance(rule, FontRef)]
+        labels = [path for path in paths if path.startswith("label")]
+        new = wanted = with_fields(new, {path: self._font(get_field(obj, path)) for path in paths})
+        # First the label alone, and then all fonts together, so that they keep their proportions.
+        for shrink, check in ((labels, labels), (paths, [p for p in paths if p not in labels])):
+            was = [get_field(new, path) for path in shrink]
+            sizes = dict.fromkeys(tuple(_smaller(f, n) for f in was) for n in range(100, 0, -2))
+            tries = (with_fields(new, dict(zip(shrink, each, strict=True))) for each in sizes)
+            new = next((t for t in tries if all(self._fits(t, obj, p) for p in check)), new)
+        for path in paths:
+            font, text = get_field(new, path), path.replace(".font", ".text")
+            if not path.startswith("value") and not self._fits(new, obj, path):
+                reason = "It does not fit on the new panel, also in a small font. C-more cuts it."
+                lose(reason, text, get_field(new, text), note=True)
+            elif font != get_field(wanted, path):
+                reason = f"It needs a smaller font on the new panel, {font.name} {font.size}."
+                lose(reason, path, get_field(obj, path), note=True)
+        return new
+
+    def _font(self, font: Font) -> Font:
+        """Return *font* in the new size, or the one that takes its place."""
+        name = self.fonts.get(font.name, font.name)
+        if name not in EA9_FONTS.text:
+            reason = "C-more 9.03 does not have it. Its texts are in Arial. fonts= chooses another."
+            if (loss := Loss(None, "Font", name, reason, note=True)) not in self.losses:
+                self.losses.append(loss)
+            name = FontName.ARIAL
+        return replace(font, name=name, size=min(LAST_SIZE, max(1, int(font.size * self.factor))))
+
+    def _fits(self, new: StyledObject, old: StyledObject, path: str) -> bool:
+        """Return True if the number or the text with the font at *path* fits in *new* in every language."""
+        if path == "value.font":
+            texts = {path: value for path, _, value in new.items() if isinstance(value, tuple)}
+            count = _LANGUAGES if texts else 1
+            each = ({key: value[n] for key, value in texts.items()} for n in range(count))
+            numbers = (with_fields(new, fields) for fields in each)
+            return not any(n.size_problem(n.rect, touch=0, project=self.contents) for n in numbers)
+        group = path.removesuffix(".font")
+        texts, label = getattr(new, group).text, getattr(new.shown_label(), "text", None)
+        # The lines of the label change the room of the text, so both are in the same language.
+        both = [t if isinstance(t, tuple) else (t,) * _LANGUAGES for t in (texts, label)]
+        return all(_text_fits(new, old, group, *pair) for pair in set(zip(*both, strict=True)))
+
+
+def _text_fits(new: StyledObject, old: StyledObject, group: str, text: Any, label: Any) -> bool:
+    """Do the work of `_Mover._fits` for *text* and the text *label* of the label, in one language."""
+    caption, groove = getattr(new, group), not new.PRESSABLE
+    lines = text_lines(text, caption.font)
+    if not "".join(lines.lines).strip() or not getattr(caption, "shown", True):
+        return True
+    labels = [part and replace(part, text=label) for part in (new.shown_label(), old.shown_label())]
+    wide, high = text_edges(new.shown_frame(), labels[0], groove=groove)
+    column, row = caption.alignment % 3, caption.alignment // 3
+    width = new.rect.width - wide - PAD * (column != 1)
+    height = new.rect.height - high - PAD * (row != 1)
+    if group == "label":  # C-more does not break a label into lines.
+        return max(lines.width(line)[0] for line in lines.lines) <= width and height >= 0
+    wide, _ = micro_text_edges(old.shown_frame(), labels[1], groove=groove, height=old.rect.height)
+    # The text may not have more lines than in *old*, the object of the Micro.
+    most = text_lines(text, getattr(old, group).font).wrapped(old.rect.width - wide)
+    return (count := lines.wrapped(width)) <= most and count * lines.line_height <= height
+
+
+def _smaller(font: Font, percent: int) -> Font:
+    """Return *font* in *percent* of its size, but not below `_SMALLEST`."""
+    return replace(font, size=max(min(_SMALLEST, font.size), font.size * percent // 100))
+
+
+def _defaults(obj: StyledObject) -> dict[str, Any]:
+    """Return the defaults of EA1-PGM for the fields of *obj* that are None."""
+    found = {}
+    for prop in obj.SETTINGS:
+        group, _, last = prop.path.rpartition(".")
+        part = getattr(obj, group) if group else obj
+        # A label that does not show and a condition that is off need nothing.
+        used = getattr(part, "enabled", getattr(part, "shown", True))
+        has = TYPES[type(obj).__name__].accepts(prop.id)
+        if used and has and get_field(obj, prop.path) is None:
+            found[prop.path] = _DEFAULTS.get(prop.path, _DEFAULTS.get(last))
+    return found

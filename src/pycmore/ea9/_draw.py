@@ -415,6 +415,24 @@ class Lines:
             total += 1000 if unicodedata.east_asian_width(char) in "WF" else 600
         return total * self.size / 1000, exact
 
+    def wrapped(self, room: float) -> float:
+        """Return how many lines the text has in *room* pixels, or infinity if a word is wider.
+
+        C-more 9.03 and EA1-PGM 4.51 start another line before a word that does not fit. They break a word
+        that is wider than the room. They do not do this in a label.
+        """
+        count: float = 0
+        for line in self.lines:
+            words = line.split(" ")
+            if any(self.width(word)[0] > room for word in words):
+                return math.inf
+            count, begun = count + 1, words[0]
+            for word in words[1:]:
+                begun += f" {word}"
+                if self.width(begun.rstrip())[0] > room:
+                    count, begun = count + 1, word
+        return count
+
     def free_width(self) -> int:
         """Return the width of an object that shows each line on one line, with 3 pixels on each side."""
         return max(int(self.width(line)[0]) for line in self.lines) + 7

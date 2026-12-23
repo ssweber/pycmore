@@ -56,6 +56,10 @@ PANELS = _SIZES | {
 }
 """The width and the height of each type of panel, from HMIType.ini in the program folder."""
 
+_COLOR = {12: "EA3-T8CL", 14: "EA3-T10CL", 16: "EA3-T6CL", 20: "EA3-T4CL"}
+COLOR_PANELS = _COLOR | {n + 1: name for n, name in _COLOR.items()}
+"""The name of each type of panel of the EA3 series that has colors, from the same file."""
+
 # The left, top, right and bottom edge of the area inside the frame and the label, on the screen. EA1-PGM
 # calculates them when it draws the object. If EA1-PGM has not drawn an object, it saves the object without
 # them.
