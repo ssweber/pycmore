@@ -475,11 +475,18 @@ def test_a_row_that_is_too_long_says_that_the_tag_can_help(options: Any, advised
     assert [ADVICE in text for text in warned] == [True] * advised
 
 
-def test_a_row_that_no_tag_would_shorten_does_not_name_the_tag() -> None:
+@pytest.mark.parametrize(
+    ("before", "options"),
+    [
+        pytest.param(900, {"grow": 1}, id="other objects are too wide"),
+        pytest.param(600, {"width": 168}, id="the caller gave the least width"),
+    ],
+)
+def test_a_row_that_no_tag_would_shorten_does_not_name_the_tag(before: int, options: Any) -> None:
     def fill() -> None:
         with row():
-            text("A", width=900)
-            numeric_display("N", tag="Long", grow=1)
+            text("A", width=before)
+            numeric_display("N", tag="Long", **options)
 
     _, (warning,) = widths(fill)
     assert "needs" in warning and ADVICE not in warning

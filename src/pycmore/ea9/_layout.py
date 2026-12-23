@@ -94,9 +94,10 @@ with ``on_top=True``.
 **What does not fit.** Every object keeps its size, and pycmore builds the screen. If a row, a column
 or a grid has too little space, its last objects extend past its right or bottom edge, never past the
 left or the top. Then nothing in it grows. A growing object gets its standard size. A text gets the
-width of its longest line, and another object without a standard size gets 1 pixel. A growing spacer gets
-nothing. If something extends past its row, column, cell or group, the items that follow it move, so that
-they do not overlap. An item with ``at=`` does not move and moves nothing. `LayoutWarning` tells you about each of these, and about everything else that is only ugly or
+width of its longest line, and another object without a standard size gets 1 pixel. A growing
+spacer gets nothing. If something extends past its row, column, cell or group, the items that
+follow it move, so that they do not overlap. An item with ``at=`` does not move and moves nothing.
+`LayoutWarning` tells you about each of these, and about everything else that is only ugly or
 hard to use, such as an object that is too small for a finger or an argument that has no effect.
 `LayoutError` is for a value that is not allowed, and for a screen that would show something false.
 
@@ -1005,7 +1006,10 @@ class _Solver:
             wide = [
                 child.least
                 for child, (fixed, _) in zip(kept, specs, strict=True)
-                if isinstance(child, Leaf) and child.any_type and fixed == _least(child, main)
+                if isinstance(child, Leaf)
+                and child.any_type
+                and _explicit(child, main) is None
+                and fixed == _least(child, main)
             ]
             lengths, short = self.split(
                 box, main, size[main], edges, specs, natural, tight[main], "objects", sum(wide)
