@@ -6,6 +6,7 @@ overrides `StyledObject.draw` and adds its own elements to the `Canvas`.
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -76,6 +77,20 @@ _FAMILIES = {
     "Times New Roman": (1.15, 0.96, 0.9, 0.97, 0.9),
     "Trebuchet MS": (1.16, 0.99, 0.94, 0.97, 1.05),
     "Verdana": (1.22, 1.11, 1.14, 1.17, 1.28),
+}
+# The widths of a digit, of "-", of "." or ",", and of "%" in thousandths of the font size, from the font
+# files: first in the regular font, then in the bold one. For a digit it is the widest one. Arial and the
+# fonts with equally wide characters are not here, because `Lines.width` has their exact widths.
+_NUMBER_WIDTHS = {
+    "Arial Black": ((667, 334, 334, 1000), (667, 334, 334, 1000)),
+    "Comic Sans MS": ((611, 417, 277, 821), (611, 611, 434, 821)),
+    "Georgia": ((614, 375, 270, 818), (702, 379, 329, 880)),
+    "Impact": ((542, 295, 185, 693), (542, 295, 185, 693)),
+    "Kino MT": ((594, 219, 250, 834), (594, 219, 250, 834)),
+    "Tahoma": ((546, 364, 303, 977), (637, 432, 313, 1199)),
+    "Times New Roman": ((500, 334, 250, 834), (500, 334, 250, 1000)),
+    "Trebuchet MS": ((525, 368, 368, 601), (586, 368, 368, 685)),
+    "Verdana": ((636, 455, 364, 1077), (711, 480, 362, 1272)),
 }
 # C-more 9.03 draws these one pixel smaller than the others.
 _SMALLER = {"Arial", "Verdana"}
@@ -295,6 +310,25 @@ class Lines:
                 continue
             total += 1000 if unicodedata.east_asian_width(char) in "WF" else 600
         return total * self.size / 1000, exact
+
+    def number_width(self, number: str, *, micro: bool) -> int:
+        """Return the pixels that *number*, with its prefix and suffix, needs at most.
+
+        *micro* is for EA1-PGM 4.51. It gives each character a whole number of pixels, and it rounds a font
+        size to the nearest pixel.
+        """
+        known = _NUMBER_WIDTHS.get(self.font.name)
+        size = self.size if cell(self.font.name) or not micro else round(self.font.size * 4 / 3)
+        widths = []
+        for char in number:
+            key = "0" if "0" <= char <= "9" else char.replace(",", ".")
+            if known and key in "0-.%":
+                part = known[self.font.bold]["0-.%".index(key)] / 1000
+            else:
+                # In the fonts of `_NUMBER_WIDTHS`, the other characters are an estimate.
+                part = self.width(char)[0] / self.size * (1.1 if known else 1)
+            widths.append(int(part * size + 0.5) if micro else part * size)
+        return math.ceil(sum(widths) - 1e-6)
 
 
 def text_lines(text: str | tuple[str, ...] | None, font: Font | None) -> Lines:

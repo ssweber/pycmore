@@ -547,7 +547,9 @@ def test_the_fraction_alone_is_checked_against_the_tag(cls: type) -> None:
     obj = cls("x", RECT, tag="N", total_digits=None, fractional_digits=4)
     assert _problems(_screens(obj), tags) == []
     (problem,) = _problems(_screens(replace(obj, fractional_digits=11)), tags)
-    assert problem.endswith("has at most 4 digits. Pass fractional_digits of at most 4.")
+    assert problem.endswith(
+        "has at most 4 digits. Pass fractional_digits of at most 4. In pycmore.ea9.build, that is decimals=."
+    )
 
 
 @pytest.mark.parametrize("bad", ["\0", "\x08", "\x0b", "\x0c", "\x1b", "\x7f"])

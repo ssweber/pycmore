@@ -54,6 +54,7 @@ from .numbers import (
     MAX_DIGITS,
     RANGE,
     SCALING,
+    SIGNED,
     TYPE_DIGITS,
     Range,
     Scaling,
@@ -185,7 +186,6 @@ SLIDER_TRACK = 20
 """The thickness of the track of a slider in pixels. C-more draws it so at every size."""
 
 _MOST_DECIMALS = 7  # The most digits after the point of a number next to a division.
-_SIGNED = {TagDataType.SIGNED_INT_16, TagDataType.SIGNED_INT_32, TagDataType.FLOATING_PT_32}
 
 
 def _exact(value: float) -> Fraction:
@@ -802,7 +802,7 @@ class Scale(StyledObject):
         display, (low, _) = self.display, self.limits() or (0, 100)
         total = display.total_digits
         if data_type is not None:
-            signed, total = data_type in _SIGNED, total or TYPE_DIGITS[TagDataType(data_type)]
+            signed, total = data_type in SIGNED, total or TYPE_DIGITS[TagDataType(data_type)]
         else:
             signed = low < 0
             fitting = [

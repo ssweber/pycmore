@@ -333,12 +333,14 @@ def _screen_problems(
     screens: Iterable[Screen],
     tags: Mapping[str, Tag],
     size: tuple[int, int] = (PANEL_WIDTH, PANEL_HEIGHT),
+    *,
+    micro: bool = False,
 ) -> Iterator[str]:
     """Yield a problem for each thing that *screens* cannot have on a panel of *size* pixels."""
     screens = tuple(screens)
     if not screens:
         yield "There are no screens. Pass at least one."
-    contents = ProjectContents(tags, {screen.number for screen in screens})
+    contents = ProjectContents(tags, {screen.number for screen in screens}, micro)
     for screen in screens:
         where = f"Screen {screen.number} {screen.title!r}"
         if not 1 <= screen.number <= LAST_SCREEN:

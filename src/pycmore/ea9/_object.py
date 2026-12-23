@@ -117,10 +117,13 @@ class ProjectContents:
     The functions in `pycmore.ea9.build` check an object before there is a project. `tags` then has only
     the tags that the caller passed as a `Tag`, and `screens` is None. So a type says nothing about a
     tag that is not in `tags`. `write_ea9` reports that itself.
+
+    `micro` is True for a project of C-more Micro.
     """
 
     tags: Mapping[str, Tag]
     screens: Collection[int] | None
+    micro: bool = False
 
 
 def get_field(obj: object, path: str) -> Any:
@@ -184,6 +187,8 @@ class StyledObject:
     It is None for an object that you build yourself. `replace` keeps it, so a copy has the call of the
     first object. The file does not hold this field.
     """
+    known_tags: Mapping[str, Tag] = field(default_factory=dict, compare=False, repr=False)
+    """The tags that the call got as a `Tag`, by name, for the preview. The file does not hold them."""
 
     def __post_init__(self) -> None:
         cls = type(self)
@@ -452,6 +457,13 @@ class StyledObject:
         if label is None or not (self.PRESSABLE and self.PRESSED_INSIDE):
             return height
         return height + label_growth(label)
+
+    def standard_width(self, width: int, project: ProjectContents) -> int:
+        """Return the standard width of the object, which is *width* or more.
+
+        *project* is that of `size_problem`. A type overrides this if what it shows can need more room.
+        """
+        return width
 
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         """Return why the object cannot have the size of *rect*, or None.

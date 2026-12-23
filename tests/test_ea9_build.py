@@ -175,7 +175,7 @@ def test_the_example_has_these_objects():
             font=PLANT_LIGHT.value_font,
         ),
         range=Range(enabled=True, minimum=0, maximum=1800),
-        total_digits=4,
+        total_digits=None,
         frame=16,
     )
     assert screens[0].objects == (
@@ -317,13 +317,17 @@ def test_a_line_break_counts_as_two_characters():
 
 
 @pytest.mark.parametrize(
-    "arguments",
-    [{"digits": 11}, {"limits": (0, 10**11 - 1)}, {"limits": (0, 1.5), "decimals": 10}],
+    ("arguments", "total"),
+    [
+        ({"digits": 11}, 11),
+        ({"limits": (0, 10**11 - 1)}, None),
+        ({"limits": (0, 1.5), "decimals": 10}, None),
+    ],
 )
-def test_an_entry_can_have_11_digits(arguments):
+def test_an_entry_can_have_11_digits(arguments, total):
     (result,) = added(lambda: numeric_entry("S", tag="T", **arguments))
 
-    assert result.total_digits == 11
+    assert result.total_digits == total
 
 
 @pytest.mark.parametrize(
@@ -396,13 +400,14 @@ def test_the_texts_and_the_role_of_a_lamp():
 @pytest.mark.parametrize(
     ("arguments", "total", "fractional", "limits"),
     [
-        ({}, 4, None, None),
-        ({"decimals": 1}, 4, 1, None),
-        ({"decimals": 4}, 5, 4, None),
+        ({}, None, None, None),
+        ({"decimals": 1}, None, 1, None),
+        ({"decimals": 4}, None, 4, None),
         ({"digits": 6}, 6, None, None),
-        ({"limits": (0, 9)}, 1, None, (0, 9)),
-        ({"limits": (-500, 20)}, 3, None, (-500, 20)),
-        ({"limits": (0, 0.5), "decimals": 2}, 3, 2, (0, 0.5)),
+        # The PLC can write a number outside the limits, so they do not decide the digits.
+        ({"limits": (0, 9)}, None, None, (0, 9)),
+        ({"limits": (-500, 20)}, None, None, (-500, 20)),
+        ({"limits": (0, 0.5), "decimals": 2}, None, 2, (0, 0.5)),
         ({"limits": (0.0, 100.0), "digits": 6}, 6, None, (0.0, 100.0)),
     ],
 )
@@ -432,6 +437,7 @@ def test_a_numeric_display_is_a_reading():
             Rect(16, 68, 200, 96),
             tag="S",
             label=_label("Speed, rpm"),
+            total_digits=None,
         ),
         "reading",
     )
@@ -441,9 +447,9 @@ def test_a_numeric_display_is_a_reading():
 @pytest.mark.parametrize(
     ("arguments", "total", "fractional"),
     [
-        ({}, 4, None),
-        ({"decimals": 1}, 4, 1),
-        ({"decimals": 4}, 5, 4),
+        ({}, None, None),
+        ({"decimals": 1}, None, 1),
+        ({"decimals": 4}, None, 4),
         ({"digits": 6, "decimals": 2}, 6, 2),
     ],
 )

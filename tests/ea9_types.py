@@ -57,7 +57,7 @@ RECT = Rect(10, 20, 200, 90)
 # The fields that are not one setting of the Property List.
 NOT_SETTINGS = {
     "rect", "extra", "given", "source", "visibility.bit", "visibility.from_when", "longest_text",
-    "added_by",
+    "added_by", "known_tags",
 }  # fmt: skip
 
 Row = tuple[str, Any, str]

@@ -711,8 +711,10 @@ def _built(theme: themes.Theme, state: str) -> list[str]:
                     build.lamp(role, tag="T", role=role)
                 build.spacer()
             with build.row():
-                build.numeric_entry("Speed, rpm", tag="T", limits=(0, 1800), suffix=" rpm")
-                build.numeric_display("Flow", tag="T", decimals=1, suffix=" l")
+                build.numeric_entry(
+                    "Speed, rpm", tag="T", limits=(0, 1800), digits=4, suffix=" rpm"
+                )
+                build.numeric_display("Flow", tag="T", digits=4, decimals=1, suffix=" l")
                 for number in (1, 2):
                     build.screen_button(f"Pump {number}", to=number)
         with build.screen(2, title_bar=False):

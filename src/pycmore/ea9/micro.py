@@ -609,7 +609,7 @@ def _check(
     problems = [
         *_tag_problems(tags, uses, system, DEFAULT_CLICK),
         *_limit_problems(tags, uses),
-        *_screen_problems(kept, tags, _SIZE),
+        *_screen_problems(kept, tags, _SIZE, micro=True),
         *_font_problems(kept, MICRO_FONTS),
         *_micro_problems(screens, fitted),
     ]

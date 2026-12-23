@@ -356,6 +356,11 @@ def test_settings_that_depend_on_each_other_are_set_together() -> None:
     (obj,) = added(lambda: numeric_display("N", tag="T", settings=settings))
 
     assert (obj.fractional_digits, obj.total_digits) == (5, 6)
+    # The data type of the tag decides the digits, so `decimals` leaves `total_digits` free.
+    settings = {"total_digits": 8}
+    (obj,) = added(lambda: numeric_display("N", tag="T", decimals=5, settings=settings))
+
+    assert (obj.fractional_digits, obj.total_digits) == (5, 8)
 
 
 @pytest.mark.parametrize(
@@ -440,7 +445,6 @@ def test_a_path_of_the_visibility_is_free_only_without_visible() -> None:
             {"total_digits": 5},
             "settings['total_digits'] sets a field that limits= decides. Use digits= instead.",
         ),
-        ({"decimals": 5}, {"total_digits": 8}, "that decimals= decides. Use digits= instead."),
         ({"digits": 5}, {"total_digits": 8}, "that digits= decides. Use digits= instead."),
     ],
 )
@@ -543,7 +547,7 @@ def test_each_wrong_setting_is_a_problem() -> None:
 
 def test_settings_that_do_not_fit_together() -> None:
     settings = {"fractional_digits": 5}
-    (alone,) = problems(lambda: numeric_entry("N", tag="T", settings=settings))
+    (alone,) = problems(lambda: numeric_entry("N", tag="T", digits=4, settings=settings))
     settings = {"total_digits": 1}
     (other,) = problems(lambda: numeric_display("N", tag="T", decimals=2, settings=settings))
 

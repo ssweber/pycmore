@@ -439,6 +439,9 @@ class Call:
         knows_size = type(obj).size_problem is not StyledObject.size_problem
         if height is not None:
             height = styled.standard_height(height)
+        project = ProjectContents(self._tags, None, _layout.is_micro())
+        if width is not None:
+            width = styled.standard_width(width, project)
         words = self._shown if isinstance(self._shown, str) else ""
         words = re.sub(r"[^A-Za-z0-9]+", "_", words).strip("_")
         _layout.place(
@@ -453,7 +456,7 @@ class Call:
             size=(width, height),
             parts=parts or (1, 1),
             inside=partial(_pressed, styled) if checked_inside and not self.problems else None,
-            fault=partial(_fault, styled, self._tags) if knows_size and not self.problems else None,
+            fault=partial(_fault, styled, project) if knows_size and not self.problems else None,
             pressable=self.cls.PRESSABLE and parts is not None,
             text=self._shown if isinstance(self._shown, str) else None,
             tag=self._tag,
@@ -655,10 +658,9 @@ def _pressed(obj: StyledObject, width: int, height: int) -> tuple[int, int]:
 
 
 def _fault(
-    obj: StyledObject, tags: Mapping[str, Tag], width: int, height: int, touch: int
+    obj: StyledObject, project: ProjectContents, width: int, height: int, touch: int
 ) -> str | None:
     """Return why *obj* cannot be *width* x *height* pixels, or None."""
-    project = ProjectContents(tags, None)
     return obj.size_problem(Rect(0, 0, width, height), touch=touch, project=project)
 
 
