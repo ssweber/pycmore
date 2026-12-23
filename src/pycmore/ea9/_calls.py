@@ -224,7 +224,9 @@ class Make:
         """Return the object in *rect* with the look of *theme*, or of its own theme."""
         assert self.obj is not None
         side, top = self.inset
-        rect = Rect(rect.x + side, rect.y + top, rect.width - 2 * side, rect.height - top)
+        # A label can get only 1 pixel, in a group that is too narrow for it.
+        width, height = max(1, rect.width - 2 * side), max(1, rect.height - top)
+        rect = Rect(rect.x + side, rect.y + top, width, height)
         return (theme or self.theme).style(replace(self.obj, rect=rect), self.role)
 
 
@@ -397,7 +399,7 @@ class Call:
         *size* is the standard size of this call, if it depends on the arguments, such as on the
         number of states. `StyledObject.standard_height` adds room for a higher label. *parts* is
         the number of columns and rows of buttons in the object. The layout checks that each button
-        is large enough for a finger. Pass None if the `size_problem` of the type checks that. *spans*
+        is large enough for a finger. Pass None if the `size_warning` of the type checks that. *spans*
         is for an object, such as a line, that fills the space across its row or column.
         `_layout.Leaf` describes it.
         """
@@ -435,13 +437,15 @@ class Call:
         if not refused:
             self._check_tags(obj)
         checked_inside = obj.PRESSABLE and obj.PRESSED_INSIDE
-        # The layout offers grow=1 only for a type that knows the size that it needs.
-        knows_size = type(obj).size_problem is not StyledObject.size_problem
         if height is not None:
             height = styled.standard_height(height)
         project = ProjectContents(self._tags, None, _layout.is_micro())
+        least, any_type = styled.standard_width(1, project), False
         if width is not None:
             width = styled.standard_width(width, project)
+            # With a known type or number of digits, the object cannot be narrower.
+            narrower = Rect(0, 0, max(least - 1, 1), 1000)
+            any_type = least > 1 and not styled.size_problem(narrower, touch=1, project=project)
         words = self._shown if isinstance(self._shown, str) else ""
         words = re.sub(r"[^A-Za-z0-9]+", "_", words).strip("_")
         _layout.place(
@@ -454,9 +458,11 @@ class Call:
             ),
             kind=self.function,
             size=(width, height),
+            least=least,
+            any_type=any_type,
             parts=parts or (1, 1),
             inside=partial(_pressed, styled) if checked_inside and not self.problems else None,
-            fault=partial(_fault, styled, project) if knows_size and not self.problems else None,
+            fault=None if self.problems else partial(_fault, styled, project),
             pressable=self.cls.PRESSABLE and parts is not None,
             text=self._shown if isinstance(self._shown, str) else None,
             tag=self._tag,
@@ -659,9 +665,11 @@ def _pressed(obj: StyledObject, width: int, height: int) -> tuple[int, int]:
 
 def _fault(
     obj: StyledObject, project: ProjectContents, width: int, height: int, touch: int
-) -> str | None:
-    """Return why *obj* cannot be *width* x *height* pixels, or None."""
-    return obj.size_problem(Rect(0, 0, width, height), touch=touch, project=project)
+) -> tuple[str | None, str | None]:
+    """Return the `size_problem` and the `size_warning` of *obj* at *width* x *height* pixels."""
+    rect = Rect(0, 0, width, height)
+    problem = obj.size_problem(rect, touch=touch, project=project)
+    return problem, obj.size_warning(rect, touch=touch)
 
 
 def _switch(path: str, rules: Mapping[str, Rule]) -> str | None:

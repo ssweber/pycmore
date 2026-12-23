@@ -62,6 +62,7 @@ _DISPLAYFRAME = 0x11F9
 
 _MARK = "#ff00ff"  # The color of the marks for what the preview does not draw.
 _NAME_FONT = Font("Arial", 9)  # The font of a type and name on a mark.
+_AROUND = 16  # The pixels to show beyond an object that extends past the panel.
 
 
 @cache
@@ -228,6 +229,10 @@ def _name_mark(what: str, box: Box, size: PanelSize, taken: list[Box]) -> str:
     )
 
 
+def _box(obj: StyledObject) -> Box:
+    return Box(obj.rect.x, obj.rect.y, obj.rect.width, obj.rect.height)
+
+
 def _outside(box: Box, size: PanelSize) -> bool:
     return box.x >= size.width or box.y >= size.height or box.right <= 0 or box.bottom <= 0
 
@@ -288,7 +293,10 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
       of its tag, or if the numbers of its scale reach outside it. The `<title>` says which.
     - A `RawObject` is an outline with its type and name. A group does not show its children.
     - A static text with no text, no background and no frame is an outline.
-    - An object outside the panel is a small outline at the nearest edge, with its type and name.
+    - An object that extends past the right or the lower edge of the panel is drawn in full. The area
+      around the panel is then gray, and a dashed line on top of all objects shows the edge.
+    - C-more cuts off what is left of the panel or above it, and so does the picture. An object that lies
+      wholly left of the panel or above it is a small outline at the nearest edge, with its type and name.
     - A text that is too wide or too tall for its box is not cut. A red dashed rectangle marks
       it. The preview does not wrap a long text, and the editor probably wraps a static text. C-more
       9.03 breaks a number that is too wide into two lines, and the second line can be cut off.
@@ -335,13 +343,23 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
         raise ValueError(f"state is {shown(state)}. Pass 'off' or 'on'.")
 
     page = background(screen.settings) if size.micro else None
+    panel = Box(0, 0, size.width, size.height)
+    boxes = [
+        _raw(obj.record)[0] if isinstance(obj, RawObject) else _box(obj) for obj in screen.objects
+    ]
+    right = max([panel.right, *(box.right for box in boxes)])
+    bottom = max([panel.bottom, *(box.bottom for box in boxes)])
+    extends = (right, bottom) != (panel.right, panel.bottom)
+    if extends:
+        # From here, *size* is that of the picture.
+        size = PanelSize(right + _AROUND, bottom + _AROUND)
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{size.width}" height="{size.height}" '
         f'viewBox="0 0 {size.width} {size.height}" xml:space="preserve">',
-        rect_element(
-            Box(0, 0, size.width, size.height), "#ffffff" if page is None else hex_color(page)
-        ),
     ]
+    if extends:
+        out.append(rect_element(Box(0, 0, size.width, size.height), "#c0c0c0"))
+    out.append(rect_element(panel, "#ffffff" if page is None else hex_color(page)))
     marks: list[str] = []
     taken: list[Box] = []  # The names on the marks.
     for obj in screen.objects:
@@ -353,8 +371,7 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
             else:
                 marks += [_outline(box), _name_mark(what, box, size, taken)]
             continue
-        rect = obj.rect
-        box = Box(rect.x, rect.y, rect.width, rect.height)
+        box = _box(obj)
         what = f"{type(obj).__name__} {obj.name}"
         notes = []
         if condition := _condition(obj):
@@ -383,5 +400,9 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
         elif outlined:
             marks.append(_outline(box))
     out += marks
+    if extends:
+        # Dark dashes on a light line can be seen on every color.
+        out.append(stroke_element(panel, "#ffffff", ' stroke-width="2"'))
+        out.append(stroke_element(panel, "#000000", ' stroke-width="2" stroke-dasharray="6 6"'))
     out.append("</svg>")
     return "\n".join(out) + "\n"

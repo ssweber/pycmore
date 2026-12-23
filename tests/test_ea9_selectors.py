@@ -20,6 +20,7 @@ from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import CLASSIC, Theme
 from pycmore.tags import Tag, TagDataType
 
+from .ea9_reports import report
 from .ea9_types import (
     COMMON,
     LABEL,
@@ -64,6 +65,12 @@ def added(fill: Callable[[], None], theme: Theme = CLASSIC) -> Any:
         fill()
     (_, obj) = hmi.screens[0].objects
     return obj
+
+
+def warning(fill: Callable[[], None]) -> str:
+    errors, (found,) = report(lambda: added(fill))
+    assert errors == ()
+    return found
 
 
 def problem(fill: Callable[[], None]) -> str:
@@ -217,10 +224,10 @@ def test_the_size_follows_the_number_of_buttons(
     assert (obj.rect.width, obj.rect.height) == size
 
 
-def test_buttons_that_are_too_small_for_a_finger_are_refused() -> None:
+def test_buttons_that_are_too_small_for_a_finger_are_a_warning() -> None:
     states = {2**n: str(n) for n in range(16)}
 
-    assert "Each of its 16 buttons is 45 x 62 pixels." in problem(
+    assert "Each of its 16 buttons is 45 x 62 pixels." in warning(
         lambda: selector("Mode", tag="N", states=states)
     )
 

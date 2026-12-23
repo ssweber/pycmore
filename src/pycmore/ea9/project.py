@@ -60,7 +60,7 @@ from ._schema import (
 from ._values import character_problem, shown
 from .objects import RawObject, Screen, ScreenObject
 
-PANEL_WIDTH, PANEL_HEIGHT = 800, 480
+PANEL_WIDTH, PANEL_HEIGHT = 800, 480  # The panel of `_BASE`.
 
 _BASE = Path(__file__).with_name("base_t7cl.eap9.gz")
 _PICTURES = 3  # The section that holds the pictures.
@@ -116,10 +116,12 @@ def write_ea9(
 ) -> None:
     """Write the `.eap9` project with *screens* and *tags* to *path*.
 
-    The panel is 800 x 480 pixels. The file has every tag of *tags*, also those that no screen
-    uses. A tag is an internal tag or a tag of the CLICK of the file, the only PLC that it has.
-    This function refuses a tag that `pycmore push` refuses, except that it accepts the tags of a
-    CLICK on the serial port.
+    The panel is 800 x 480 pixels. An object can extend past its right or lower edge, and C-more
+    9.03 draws that part on the gray area around the panel.
+
+    The file has every tag of *tags*, also those that no screen uses. A tag is an internal tag or a
+    tag of the CLICK of the file, the only PLC that it has. This function refuses a tag that
+    `pycmore push` refuses, except that it accepts the tags of a CLICK on the serial port.
 
     Pass *workspace* if you import the screens into a project of yours. It is the folder that
     `pycmore pull` wrote for that project. The file then has the CLICK that is the `device_name` of
@@ -330,13 +332,9 @@ def _field_problem(prop: Prop, value: object) -> str:
 
 
 def _screen_problems(
-    screens: Iterable[Screen],
-    tags: Mapping[str, Tag],
-    size: tuple[int, int] = (PANEL_WIDTH, PANEL_HEIGHT),
-    *,
-    micro: bool = False,
+    screens: Iterable[Screen], tags: Mapping[str, Tag], *, micro: bool = False
 ) -> Iterator[str]:
-    """Yield a problem for each thing that *screens* cannot have on a panel of *size* pixels."""
+    """Yield a problem for each thing that *screens* cannot have."""
     screens = tuple(screens)
     if not screens:
         yield "There are no screens. Pass at least one."
@@ -363,23 +361,21 @@ def _screen_problems(
                     "Case does not count. Rename one."
                 )
             names.setdefault(folded, f"{type(obj).__name__} {obj.name!r}")
-            for problem in _object_problems(obj, contents, size):
+            for problem in _object_problems(obj, contents):
                 yield f"{owner}: {problem}"
             yield from _extra_problems(owner, obj)
 
 
-def _object_problems(
-    obj: StyledObject, contents: ProjectContents, size: tuple[int, int]
-) -> Iterator[str]:
+def _object_problems(obj: StyledObject, contents: ProjectContents) -> Iterator[str]:
     """Yield a problem for each thing of *obj* that the project with *contents* cannot have.
 
-    *size* is that of the panel. `_extra_problems` and `_font_problems` check the rest of the object.
+    `_extra_problems` and `_font_problems` check the rest of the object.
     """
-    (width, height), rect, tags = size, obj.rect, contents.tags
-    if min(rect.x, rect.y) < 0 or rect.right > width or rect.bottom > height:
+    rect, tags = obj.rect, contents.tags
+    if min(rect.x, rect.y) < 0:
         yield (
-            f"its rectangle goes from ({rect.x}, {rect.y}) to ({rect.right}, {rect.bottom}). It must "
-            f"lie inside the {width} x {height} panel."
+            f"its rectangle starts at ({rect.x}, {rect.y}). Each number must be 0 or more, because "
+            "C-more does not show what is left of the panel or above it."
         )
     for path, name in _references(obj):
         if name not in tags:

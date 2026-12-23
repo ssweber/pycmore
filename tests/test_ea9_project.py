@@ -671,10 +671,12 @@ def test_a_read_button_cannot_go_to_another_target(
             [RUN],
             "Screen 4 'Pumps', PushButton 'PB': visibility.tag is 'Gone'",
         ),
-        (_screens(replace(NOTE, rect=Rect(-1, 0, 9, 9))), [], "StaticText 'Note'.*inside the 800"),
-        (_screens(replace(NOTE, rect=Rect(0, -1, 9, 9))), [], "inside the 800 x 480 panel"),
-        (_screens(replace(NOTE, rect=Rect(1, 0, 800, 9))), [], r"to \(801, 9\)"),
-        (_screens(replace(NOTE, rect=Rect(0, 1, 9, 480))), [], r"to \(9, 481\)"),
+        (
+            _screens(replace(NOTE, rect=Rect(-1, 0, 9, 9))),
+            [],
+            r"StaticText 'Note': its rectangle starts at \(-1, 0\)",
+        ),
+        (_screens(replace(NOTE, rect=Rect(0, -1, 9, 9))), [], r"starts at \(0, -1\)"),
         (
             _screens(RawObject(ObjectRecord("Triangle", (0, 0, 9, 9), (Property(0x61F6, "T"),)))),
             [],

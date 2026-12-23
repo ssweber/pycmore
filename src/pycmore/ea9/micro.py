@@ -49,6 +49,7 @@ from ._micro import (
 )
 from ._object import ProjectContents, StyledObject, get_field, with_fields
 from ._records import ObjectRecord, ScreenRecord, parse_project
+from ._rect import Rect
 from ._schema import FontRef, Names, TagRef
 from ._source import tag_database
 from ._values import character_problem, shown
@@ -80,7 +81,7 @@ _CLICKS: dict[str, tuple[int, str]] = {
     "ethernet": (CLICK_PROTOCOL, "base_ea3_t4cl_ethernet.mgp.gz"),
 }
 _PROTOCOLS = {protocol for protocol, _ in _CLICKS.values()}
-_SIZE = (PANEL_EA3_4IN.width, PANEL_EA3_4IN.height)
+_PAGE = Rect(0, 0, PANEL_EA3_4IN.width, PANEL_EA3_4IN.height)
 
 
 @dataclass(frozen=True)
@@ -166,9 +167,9 @@ def read_micro(path: str | Path) -> ScreenProject:
     - The version, the dates and the folder of the file.
 
     `losses` also names what `write_micro` refuses of a single object. Examples are a font that C-more Micro
-    does not ship, limits without a maximum, and an object outside the panel. It does not name what
-    `write_micro` refuses of a tag or of a whole screen, such as two objects that overlap or have the same
-    name. `write_micro` then raises an error with the names.
+    does not ship, limits without a maximum, and an object that starts left of the panel or above it. It
+    does not name what `write_micro` refuses of a tag or of a whole screen, such as two objects that
+    overlap or have the same name. `write_micro` then raises an error with the names.
 
     Raises:
         ValueError: The file is not an `.mgp` project that pycmore can read. The message names the file.
@@ -473,7 +474,7 @@ def _read_object(
     if (accepted := _without_refusals(obj, fitted=False)) is not None:
         losses += [
             Loss(None, type(obj).__name__, obj.name, f"write_micro refuses it: {problem}")
-            for problem in _object_problems(accepted, contents, _SIZE)
+            for problem in _object_problems(accepted, contents)
         ]
     return obj, losses
 
@@ -497,7 +498,6 @@ def write_micro(
     - An object type, a setting, a value or a font that C-more Micro does not have.
     - A press delay or a release delay. EA1-PGM does not show them, so nobody knows what a
       panel does with them.
-    - An object outside 480 x 272 pixels.
     - Two objects that overlap, because EA1-PGM warns that they may not work on the panel. Only a shape
       without a fill or a condition may lie behind other objects. The frame of a `group` is such a
       shape.
@@ -505,6 +505,9 @@ def write_micro(
     - A tag name of more than 40 characters, and a string tag for more than 40 characters.
     - More than 2046 tags that a screen uses.
     - A screen with more than 255 texts and shapes, or more than 64 other objects.
+
+    The panel is 480 x 272 pixels. An object can extend past its right or lower edge, and EA1-PGM 4.51
+    does not draw that part.
 
     It does not check these limits of C-more Micro:
 
@@ -609,7 +612,7 @@ def _check(
     problems = [
         *_tag_problems(tags, uses, system, DEFAULT_CLICK),
         *_limit_problems(tags, uses),
-        *_screen_problems(kept, tags, _SIZE, micro=True),
+        *_screen_problems(kept, tags, micro=True),
         *_font_problems(kept, MICRO_FONTS),
         *_micro_problems(screens, fitted),
     ]
@@ -695,7 +698,7 @@ def _overlap_problems(where: str, screen: Screen) -> Iterator[str]:
         advice = "Move one of them."
         if only_fill_hides(lower):
             advice = "Move one of them, or set its fill to False."
-        if (lower.rect.width, lower.rect.height) == (PANEL_EA3_4IN.width, PANEL_EA3_4IN.height):
+        if lower.rect == _PAGE:
             advice = "To color the page, build the screen with panel(PANEL_EA3_4IN)."
         yield f"{where}, {lower.described()}: it lies behind {listed}. {BEHIND} {advice}"
 

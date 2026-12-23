@@ -45,6 +45,7 @@ from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import Theme
 from pycmore.tags import Tag, TagDataType
 
+from .ea9_reports import report
 from .ea9_types import FONTS, RECT, TAGS, properties, read, screen_of, write
 
 TAG_ARRAY, TEXT_ARRAY, FONT_ARRAY = 0xB08D, 0xE2A3, 0xB141
@@ -390,13 +391,15 @@ def test_a_layout_error_names_the_tags_of_an_array(several: Any) -> None:
 def test_each_button_must_be_large_enough_for_a_finger(several: Any, monkeypatch: Any) -> None:
     monkeypatch.setattr(Several, "PRESSABLE", True)
     tags = {name: name for name in "ABCDEFGH"}
-    with pytest.raises(LayoutError) as caught:
-        with build.panel(PANEL_7IN), build.screen(1, "T"):
-            several(tags=tags, width=200)
 
-    assert "is 200 x 60 pixels. Each of its 8 buttons is 25 x 60 pixels." in str(caught.value)
-    with build.panel(PANEL_7IN), build.screen(1, "T"):
-        several(tags=tags)
+    def fill(**size: int) -> None:
+        with build.panel(PANEL_7IN), build.screen(1, "T"):
+            several(tags=tags, **size)
+
+    errors, (found,) = report(lambda: fill(width=200))
+    assert errors == ()
+    assert "is 200 x 60 pixels. Each of its 8 buttons is 25 x 60 pixels." in found
+    assert report(fill) == ((), ())
 
 
 @pytest.mark.parametrize(

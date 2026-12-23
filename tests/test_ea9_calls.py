@@ -36,6 +36,8 @@ from pycmore.ea9.objects import LabelPosition, Screen, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
 
+from .ea9_reports import report
+
 
 def added(fill: Any, size: Any = PANEL_7IN) -> list[Any]:
     """Return the objects that *fill* adds to a screen."""
@@ -304,8 +306,8 @@ def test_two_objects_in_the_same_place_need_on_top_also_with_conditions() -> Non
         lamp("A", tag="T", at=place, visible=when("Step", "==", 1))
         lamp("B", tag="T", at=place, visible=when("Step", "==", 2), on_top=on_top)
 
-    with pytest.raises(LayoutError, match="overlaps"):
-        added(lambda: fill(False))
+    errors, (found,) = report(lambda: added(lambda: fill(False)))
+    assert errors == () and "overlaps" in found
     assert len(added(lambda: fill(True))) == 2
 
 

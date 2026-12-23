@@ -51,7 +51,14 @@ Each object gets a name from its kind and its text, such as ``PB_Start``. Pass `
 choose it.
 
 If a screen has a problem, the `panel` block raises `LayoutError` when it closes. The error lists the
-problems of all screens, with the lines of your code.
+problems of all screens, with the lines of your code. A problem is a value that is not allowed, or
+something that the panel would show wrong.
+
+If something only does not fit or is hard to use, the panel is built, and Python prints a
+`LayoutWarning` with the line of your code. Each object keeps its size, and what does not fit extends
+past the right or the lower edge. The preview of `pycmore.ea9.svg.to_svg` shows it there.
+``hmi.warnings`` has the texts of the warnings. To get an error instead, call
+``warnings.simplefilter("error", LayoutWarning)`` first.
 
 You can pass a tag as its name or as a `Tag`. The data type of a `Tag` is checked together with the
 layout. For a name, `write_ea9` checks the data type, because it gets the list of all tags.
@@ -93,6 +100,7 @@ from ._layout import (
     PANEL_7IN,
     PANEL_EA3_4IN,
     LayoutError,
+    LayoutWarning,
     PanelSize,
     column,
     grid,
@@ -123,6 +131,7 @@ __all__ = [
     "Font",
     "FontName",
     "LayoutError",
+    "LayoutWarning",
     "PanelSize",
     "Theme",
     "column",
@@ -157,6 +166,11 @@ class _Panel:
         """The screens whose `screen` block closed without an error."""
         return self._block.screens
 
+    @property
+    def warnings(self) -> tuple[str, ...]:
+        """The text of each `LayoutWarning` about the screens that have closed."""
+        return self._block.warnings
+
     def __enter__(self) -> _Panel:
         self._block.__enter__()
         return self
@@ -181,6 +195,9 @@ def panel(
     whose own argument or setting was refused or that got no place, and, if a call stands in the wrong
     place or has no ``with``, whatever pycmore could not check because the blocks were not closed. That
     error always names the cause.
+
+    When the block closes, it also issues a `LayoutWarning` for each thing that does not fit, is hard to
+    use or has no effect. If there is an error too, the warnings come first.
 
     Raises:
         LayoutError: a value is not allowed, or the panel does not have a font of *theme*. Or, when
@@ -225,7 +242,8 @@ def screen(
     The title bar shows *title* across the top of the screen. ``title_bar=False`` leaves the
     bar out. *gap* and *padding* replace those of the panel for this screen.
 
-    If the screen has a problem, the `panel` block raises `LayoutError` when it closes.
+    If the screen has a problem, the `panel` block raises `LayoutError` when it closes. If something on
+    it only does not fit, the block issues a `LayoutWarning`.
     """
     problems: list[str] = []
     if type(title_bar) is not bool:
@@ -327,8 +345,7 @@ def group(
     # Without padding, the label would cover the edge of the panel.
     across, down = _layout._sides(padding) or (GROUP_PADDING, GROUP_PADDING)
     inset = (int(across == 0), int(down == 0))
-    # Three pixels are free on each side of a text.
-    wide = max(int(lines.width(each)[0]) for each in lines.lines) + 7 + 2 * inset[0]
+    wide = lines.free_width() + 2 * inset[0]
     label_height = lines.line_height * len(lines.lines) + 4 + inset[1]
 
     def leaf(

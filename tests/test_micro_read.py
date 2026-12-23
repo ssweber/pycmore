@@ -485,12 +485,32 @@ def test_a_tag_of_a_bit_in_a_word_names_its_objects(tmp_path: Path) -> None:
 @windows
 def test_an_object_that_the_writer_refuses_is_a_loss(tmp_path: Path) -> None:
     path = _write(tmp_path, TEXT)
-    project = _change(path, lambda obj: replace(obj, rect=(400, 20, 500, 80)))
+    project = _change(path, lambda obj: replace(obj, rect=(-20, 20, 80, 80)))
     (loss,) = project.losses
     assert (loss.kind, loss.name, loss.setting) == ("StaticText", "ST", None)
-    assert "It must lie inside the 480 x 272 panel." in loss.reason
-    with pytest.raises(ValueError, match="480 x 272"):
+    assert "its rectangle starts at (-20, 20)." in loss.reason
+    with pytest.raises(ValueError, match="starts at"):
         write_micro(path, project.screens, project.tags, click="serial")
+
+
+@windows
+@pytest.mark.parametrize(
+    "rect",
+    [(400, 20, 500, 80), (10, 250, 110, 310), (600, 400, 700, 460), (0, 0, 32767, 32767)],
+    ids=["right", "bottom", "outside", "largest"],
+)
+def test_an_object_past_the_edge_is_kept(tmp_path: Path, rect: tuple[int, ...]) -> None:
+    path = _write(tmp_path, ENTRY)
+    project = _change(path, lambda obj: replace(obj, rect=rect))
+    found = _only(project).rect
+    assert (found.x, found.y, found.right, found.bottom) == rect
+    assert project.losses == ()
+    # The gray area of the preview is 16 pixels larger than what it has to show.
+    width, height = max(480, rect[2]) + 16, max(272, rect[3]) + 16
+    assert f'width="{width}" height="{height}"' in to_svg(project.screens[0], project.panel)
+
+    write_micro(path, project.screens, project.tags, click="serial")
+    assert read_micro(path) == project
 
 
 @windows

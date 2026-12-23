@@ -43,6 +43,9 @@ class StaticText(StyledObject):
         # Without `advanced`, C-more turns the condition off when it converts the text.
         return replace(self, advanced=True) if self.visibility.enabled else self
 
+    def standard_width(self, width: int, project: ProjectContents) -> int:
+        return max(width, text_lines(self.content.text, self.content.font).free_width())
+
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         fonts = {"title": theme.title_font, "page": theme.note_font, "label": theme.label_font}
         return {"frame": 0, **colored("content", theme.colors(role), fonts[role])}
@@ -65,7 +68,8 @@ def text(
     """Add a text that does not change.
 
     It has no standard width, so it is as wide as its container unless you give it
-    ``width=``. *role* is ``label``, ``title`` or ``page``.
+    ``width=``. In a row that is too long, it is as wide as its longest line. *role* is ``label``,
+    ``title`` or ``page``.
     """
     call = Call("text", text, common)
     call.text("text", text, "content.text")

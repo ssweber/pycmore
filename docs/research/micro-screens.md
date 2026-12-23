@@ -169,7 +169,7 @@ C-more after the import.
 - A tag name has at most 40 characters, and a string tag holds at most 40.
 - A project has at most 2046 tags in use.
 - A screen has at most 255 texts and shapes, and at most 64 objects of the other types.
-- Each object lies inside 480 x 272 pixels.
+- No object starts left of the panel or above it. An object can extend past the right or the lower edge.
 - A font is Arial or one that C-more Micro 4.51 ships: the 13 KOYO fonts and the 8 DSEG fonts.
   C-more Micro does not ship Arial, but most computers have it. `Font` accepts one size for a KOYO
   font, the one that draws it with the pixels in its name.
@@ -203,7 +203,7 @@ says why:
   the file has twice. The field is None. `extra` has each value, and `write_micro` refuses the object, even if
   both values are equal.
 - **Refused objects:** what `write_micro` refuses of a single object, such as a delay, a font that C-more Micro
-  does not ship, or an object outside the panel.
+  does not ship, or an object that starts left of the panel or above it.
 - **Groups:** the objects of a group are on the screen without it.
 - **The project:** a panel other than the EA3-T4CL, another PLC or other settings of the CLICK, pictures,
   messages and alarms.

@@ -19,6 +19,7 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9.build import (
     CLASSIC,
     PANEL_7IN,
+    PANEL_EA3_4IN,
     PLANT_DARK,
     PLANT_LIGHT,
     PLANT_LIGHT_PLAIN_BUTTONS,
@@ -55,6 +56,8 @@ from pycmore.ea9.objects import (
 )
 from pycmore.ea9.svg import to_svg
 
+from .ea9_reports import report
+
 HERE = __file__
 
 
@@ -83,6 +86,13 @@ def one_screen(fill, *, size=PANEL_7IN, theme=PLANT_LIGHT, **options) -> Any:
 def added(fill, **options) -> list[Any]:
     """Return the objects of *fill*, without the page and the title bar."""
     return [o for o in one_screen(fill, **options).objects if o.name not in ("ST_Page", "ST_Title")]
+
+
+def added_quietly(fill) -> list[Any]:
+    """Return the objects of *fill*, and ignore its warnings."""
+    found: list[Any] = []
+    report(lambda: found.extend(added(fill)))
+    return found
 
 
 def problems_of(fill, **options) -> list[str]:
@@ -503,10 +513,11 @@ def test_the_role_of_a_screen_button_can_be_given():
     assert other.content.back_color == PLANT_LIGHT.title.back
 
 
-def test_an_operator_must_be_able_to_press_a_screen_button():
-    (problem,) = problems_of(lambda: screen_button("Go", to=2, height=50))
+def test_a_screen_button_that_is_hard_to_press_is_a_warning():
+    errors, (problem,) = report(lambda: one_screen(lambda: screen_button("Go", to=2, height=50)))
 
-    assert "is 160 x 50 pixels. An object that an operator presses must be" in problem
+    assert errors == ()
+    assert "is 160 x 50 pixels. An object that an operator presses should be" in problem
 
 
 def test_a_text_in_a_row_is_level_with_the_middle_of_its_neighbors():
@@ -807,12 +818,14 @@ def test_two_objects_with_one_name():
 def test_one_error_lists_the_problems_of_arguments_and_of_the_layout():
     def fill():
         lamp("L", tag="T", role="no")
-        button("B", tag="T", width=10)
+        button("B", tag="T", width=0)
+        button("C", tag="T", width=10)
 
-    first, second = problems_of(fill)
+    (first, second), (small,) = report(lambda: one_screen(fill))
 
     assert "role is 'no'" in first
-    assert "is 10 x 80 pixels" in second
+    assert "width=0" in second
+    assert "is 10 x 80 pixels" in small
 
 
 @pytest.mark.parametrize(
@@ -928,9 +941,101 @@ def test_a_panel_that_is_too_low_for_the_title_bar():
 
 
 def test_outside_the_area_below_the_title_bar():
-    (problem,) = problems_of(lambda: lamp("L", tag="T", at=(0, 400, 100, 40)))
+    fill = lambda: lamp("L", tag="T", at=(0, 400, 100, 40))  # noqa: E731
+    errors, (problem,) = report(lambda: one_screen(fill))
 
+    assert errors == ()
     assert problem.endswith("ends at y = 440. The area below the title bar is 428 pixels high.")
+
+
+def test_the_panel_has_the_texts_of_its_warnings():
+    def fill():
+        with panel(PANEL_7IN) as hmi:
+            for number in (1, 2):
+                with screen(number, "Pumps"):
+                    with row():
+                        for name in "ABCDE":
+                            button(name, tag=name)
+        kept.append(hmi)
+
+    kept: list[Any] = []
+    errors, found = report(fill)
+    (hmi,) = kept
+
+    assert errors == () and len(hmi.screens) == 2
+    assert [text.partition(": ")[2] for text in found] == list(hmi.warnings)
+    assert hmi.warnings[1].startswith('Screen 2 "Pumps": the row')
+    assert "needs 864 pixels of width and has 768." in hmi.warnings[1]
+    assert [o.rect.x for o in hmi.screens[0].objects if o.name.startswith("PB_")] == [
+        16 + 176 * n for n in range(5)
+    ]
+
+
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["cm5", "micro"])
+@pytest.mark.parametrize(
+    ("side", "at", "covered"),
+    [
+        ({"width": 100}, (130, 30, 160, 80), "One"),
+        ({"height": 100}, (16, 170, 160, 80), "Three"),
+    ],
+    ids=["right", "below"],
+)
+def test_an_object_that_extends_past_its_group_can_overlap_another_one(size, side, at, covered):
+    def fill():
+        with group("A", **side):
+            button("One", tag="Bit")
+            button("Three", tag="Bit")
+        lamp("Two", tag="Bit", at=at)
+
+    errors, warned = report(lambda: one_screen(fill, size=size, title_bar=False))
+
+    # A C-more Micro refuses an overlap. The lamp does not touch the panel of the group.
+    (found,) = [text for text in (*errors, *warned) if "overlaps" in text]
+    assert found in (errors if size.micro else warned)
+    assert 'lamp "Two" (Bit)' in found and f'overlaps button "{covered}"' in found
+
+
+def test_a_text_in_a_row_that_is_too_long_has_the_width_of_its_text():
+    def fill(width):
+        with row():
+            for n in range(4):
+                text(f"Pump {n}")
+                button("Go", tag="Bit", width=width)
+
+    tight = added_quietly(lambda: fill(200))
+    wide = {o.rect.width for o in tight if isinstance(o, StaticText)}
+    (label,) = {o.rect.width for o in added(lambda: fill(20 + 60)) if isinstance(o, StaticText)}
+
+    assert len(wide) == 1 and min(wide) > 50
+    # Where the row fits, the texts divide what is left.
+    assert label == (768 - 7 * 16 - 4 * 80) // 4
+
+
+def test_the_advice_of_a_row_with_texts_leaves_room_for_them():
+    def fill(width):
+        with row():
+            for n in range(4):
+                text(f"Pump {n}")
+                button("Go", tag="Bit", width=width)
+
+    _, (warned,) = report(lambda: one_screen(lambda: fill(200)))
+    remove = int(warned.partition("Remove ")[2].partition(" ")[0])
+    widths = {
+        o.rect.width
+        for o in added(lambda: fill(200 - -(-remove // 4)))
+        if isinstance(o, StaticText)
+    }
+    assert min(widths) > 50
+
+
+def test_a_group_that_is_too_narrow_is_built_with_its_label():
+    def fill():
+        with group("A label that is much too long", width=1):
+            lamp("L", tag="T")
+
+    errors, found = report(lambda: one_screen(fill))
+    assert errors == () and found
+    assert all(min(o.rect.width, o.rect.height) > 0 for o in added_quietly(fill))
 
 
 def test_a_screen_call_without_with_names_the_line_of_the_caller():

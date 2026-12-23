@@ -71,6 +71,7 @@ from pycmore.live._jet import JetDatabase, JetError
 from pycmore.tags import Tag, TagDataType
 
 from . import micro_candidates as candidates
+from .ea9_reports import report
 from .test_ea9_feel import PICTURES as FILES
 
 T = TagDataType
@@ -526,42 +527,14 @@ def test_a_refused_type_does_not_count_in_the_layout(add: Callable[[], None]) ->
     assert found.endswith("pycmore cannot write a Switch for C-more Micro. Remove it.")
 
 
-def test_the_layout_errors_are_those_after_the_removal() -> None:
+def test_the_layout_warnings_are_those_after_the_removal() -> None:
     def add() -> None:
         _full_row()
         button("Wide", tag="BIT", width=500)
 
-    refused, wide = _problems(add)
+    (refused,), (wide,) = report(lambda: _screen(add))
     assert "cannot write a Switch" in refused
     assert 'button "Wide"' in wide and "needs 500 pixels of width" in wide
-
-
-@pytest.mark.parametrize("height", [59, 60])
-def test_the_advice_to_grow_does_not_count_a_refused_type(height: int) -> None:
-    def add(**size: Any) -> None:
-        with row(height=height):
-            WITHOUT_A_ROW["alarm_list"]()
-            button("A", tag="BIT", **size)
-
-    refused, high = _problems(add)
-    assert "cannot write an AlarmMessage2" in refused
-    assert high.endswith(" Or set grow=1.") is (height == 60)
-    # With the advice, only the refused type is left. A lower button is too small for a finger.
-    assert len(_problems(partial(add, grow=1))) == (1 if height == 60 else 2)
-
-
-def test_the_advice_to_grow_leads_to_no_object_behind_another() -> None:
-    def add(**size: Any) -> None:
-        with grid(columns=1, width=100, height=150):
-            button("A", tag="BIT", **size)
-            lamp("L", tag="BIT", at=(0, 120, 60, 30), on_top=True)
-
-    (wide,) = _problems(add)
-    assert wide.endswith("Remove 60 pixels.")
-    assert "On a C-more Micro, only a shape" in _problems(partial(add, grow=1))[0]
-    # On another panel, on_top allows the lamp above the button.
-    (wide,) = _problems(add, PANEL_4IN)
-    assert wide.endswith("Remove 60 pixels. Or set grow=1.")
 
 
 @pytest.mark.parametrize(
@@ -626,10 +599,26 @@ def test_a_type_that_is_missing_is_refused(monkeypatch: pytest.MonkeyPatch) -> N
     assert "pycmore cannot write a StaticText for C-more Micro." in problem
 
 
-def _problems(add: Callable[[], None], size: build.PanelSize = PANEL_EA3_4IN) -> tuple[str, ...]:
-    with pytest.raises(LayoutError) as caught, panel(size), screen(1, "Main"):
+def _screen(add: Callable[[], None], size: build.PanelSize = PANEL_EA3_4IN) -> None:
+    with panel(size), screen(1, "Main"):
         add()
+
+
+def _problems(add: Callable[[], None], size: build.PanelSize = PANEL_EA3_4IN) -> tuple[str, ...]:
+    with pytest.raises(LayoutError) as caught:
+        _screen(add, size)
     return caught.value.problems
+
+
+def test_an_overlap_is_an_error_only_on_a_c_more_micro() -> None:
+    def add() -> None:
+        button("A", tag="BIT", at=(0, 0, 100, 80))
+        button("B", tag="BIT", at=(50, 0, 100, 80))
+
+    (problem,), no_warnings = report(lambda: _screen(add))
+    assert "overlaps" in problem and no_warnings == ()
+    no_errors, (warning,) = report(lambda: _screen(add, PANEL_4IN))
+    assert "overlaps" in warning and no_errors == ()
 
 
 @pytest.mark.parametrize(
@@ -705,6 +694,14 @@ def test_the_page_text_of_another_panel_is_refused() -> None:
     assert behind in problem
     assert "and 3 more." in problem
     assert problem.endswith("build the screen with panel(PANEL_EA3_4IN).")
+
+
+def test_two_objects_that_overlap_past_the_edge_are_refused() -> None:
+    page = Rect(300, 0, 480, 272)
+    (problem,) = _named([StaticText("Under", page), StaticText("Over", replace(RECT, x=600))])
+    assert problem.startswith("StaticText 'Under': it lies behind StaticText 'Over'.")
+    # The text does not start at the corner, so it is not the page of another panel.
+    assert problem.endswith("Move one of them.")
 
 
 @pytest.mark.parametrize("shape", [Rectangle, Circle, Line])
@@ -941,9 +938,9 @@ def test_a_title_has_1_to_32_characters(tmp_path: Path, title: str) -> None:
     _project(tmp_path, Screen(1, "N" * 32))
 
 
-def test_an_object_must_lie_inside_the_panel() -> None:
-    (problem,) = _refused(StaticText("ST", Rect(400, 20, 100, 20)))
-    assert "It must lie inside the 480 x 272 panel." in problem
+def test_an_object_cannot_start_outside_the_panel() -> None:
+    (problem,) = _refused(StaticText("ST", Rect(400, -1, 100, 20)))
+    assert "its rectangle starts at (400, -1). Each number must be 0 or more" in problem
 
 
 @windows
