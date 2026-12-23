@@ -104,7 +104,7 @@ def _others() -> tuple[Screen, ...]:
                 stepper("Flow", tag="Flow", step=0.5, limits=(0, 10))
                 stepper("Count", tag="Count", step=1)
                 thumbwheel("Level", tag="Level")
-                numeric_display("Count", tag="Count", width=100)
+                numeric_display("Count", tag="Count", digits=4, width=100)
         with screen(8, "Buttons in place", title_bar=False), row():
             enter = {"object_style": ThumbwheelStyle.ENTER}
             thumbwheel("Batch", tag="Batch", digits=3, settings=enter)
