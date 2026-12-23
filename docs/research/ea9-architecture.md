@@ -357,6 +357,26 @@ C-more 9.03 showed these facts on 2026-12-22, when it converted probe projects.
 - No one has checked on a panel which color a shape has if it has EXTENSION and a fill but no tag.
   pycmore writes the same color for on and off.
 
+## Recipe buttons
+
+On 2026-12-22, a `Recipe` was read back in the dialog of C-more 9.03, for one value or more of each data
+type. The table of the dialog showed each value as the file had it, except as the list below says.
+
+| Setting | Value |
+| --- | --- |
+| DESTTAGIDARRAY (0xB085) | The tag of each row, at most 99 |
+| SOURCEVALUEARRAY (0xD57C) | The number of a row |
+| SOURCESTRVALUEARRAY (0xE57E) | The text of a row |
+| DATATYPEARRAY (0xA57D) | 0 Discrete, 1 signed, 2 unsigned, 3 hexadecimal, 4 octal, 5 BCD, 6 floating point, 7 text. A row without it is Discrete |
+| RECIPE (0x2678) | 0 or missing: the values of the object. 1: a row of a recipe sheet |
+| WRITEEVENT (0x1760), WRITEEVENTTAGID (0x30A0) | The dialog calls them Use Write Event Tag. The tag loads the recipe while the screen is active |
+
+- The numbers 3 and 4 are from the program files of C-more. No run has used them.
+- The table shows 6 decimals: 1/3 is 0.333333. It shows nothing for an empty text.
+- C-more does not check a value: the table showed 40000 for a signed 16-bit tag. `write_ea9` refuses it.
+- A number beyond about 7.9e28 makes the dialog fail with a .NET error.
+- No one has pressed such a button on a panel. So no one has seen what a panel writes.
+
 ## One runner, two editors
 
 `devtools/cmore_desktop.py` has an `Editor` profile for each version: the path, file version,
