@@ -893,8 +893,7 @@ def test_a_number_has_at_most_the_digits_of_its_tag(
         assert problem == (
             f"Screen 4 'Pumps', {cls.__name__} 'x': total_digits is {most + 1}. The tag 'N' is "
             f"of the type {data_type}, and its number has at most {most} digits. Pass "
-            f"total_digits of at most {most}. In pycmore.ea9.build, lower digits, decimals or "
-            "limits."
+            f"total_digits of at most {most}. In pycmore.ea9.build, that is digits=."
         )
 
 

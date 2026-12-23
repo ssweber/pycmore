@@ -115,7 +115,11 @@ def _only(project: ScreenProject) -> Any:
 
 
 def _as_read(obj: Any) -> Any:
-    """Return *obj* as `read_micro` returns it. `write_micro` writes these three in only one way."""
+    """Return *obj* as `read_micro` returns it.
+
+    `write_micro` changes three settings: `advanced` of a text, `total_digits` of None, and a condition that
+    is not equal.
+    """
     if isinstance(obj, StaticText):
         # EA1-PGM has no EXTENSION. `StaticText.fitted` sets it again for a text with a condition.
         obj = replace(obj, advanced=False)

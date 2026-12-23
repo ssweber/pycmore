@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import project
+from pycmore.ea9._draw import Lines
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, LayoutError, PanelSize
 from pycmore.ea9._object import ProjectContents
@@ -95,12 +96,14 @@ def test_limits_and_decimals_can_need_more_digits_than_the_type_has() -> None:
     (limits,) = problems(lambda: numeric_entry("N", tag=FLOAT, limits=(0, 10**7)))
     (decimals,) = problems(lambda: numeric_display("N", tag=FLOAT, decimals=7))
     (more,) = problems(lambda: numeric_display("N", tag=WORD, decimals=6))
+    (digits,) = problems(lambda: numeric_display("N", tag=WORD, digits=6))
 
     assert "The limits need 8 digits." in limits
     assert "its number has at most 7 digits" in limits
     assert "so none is left before the point." in decimals
     assert decimals.endswith("In pycmore.ea9.build, that is decimals=.")
     assert more.endswith("In pycmore.ea9.build, that is decimals=.")
+    assert digits.endswith("Pass total_digits of at most 5. In pycmore.ea9.build, that is digits=.")
 
 
 @pytest.mark.parametrize("add", NUMBERS)
@@ -143,6 +146,15 @@ WHOLE_MICRO = [
     (25, BOLD_18, 82, 78),
     (1, BOLD_18, 83, 79),
     (0, BOLD_18, 73, 73),
+    # For a bold font without a file, Windows makes each character one pixel wider. EA1-PGM showed all these
+    # displays, and the entries in bold KOYO8x16LO and bold DSEG7 Classic. The other entries are calculated.
+    (16, Font("KOYO8x16LO", 12), 54, 50),
+    (16, Font("KOYO8x16LO", 12, bold=True), 60, 56),
+    (16, Font("KOYO8x16LO", 12, bold=True, italic=True), 60, 56),
+    (16, Font("KOYO16x32LO", 24, bold=True), 108, 104),
+    (16, Font("DSEG7 Classic", 14), 102, 98),
+    (16, Font("DSEG7 Classic", 14, bold=True), 108, 104),
+    (16, Font("DSEG14 Modern", 20, bold=True), 144, 140),
 ]
 # The least width at which C-more 9.03 showed -12345% on one line, in a display with the frame Simple.
 OTHER_FONTS = [
@@ -157,6 +169,34 @@ OTHER_FONTS = [
     (Font("Verdana", 18, bold=True), 124),
     (Font("Courier New", 18), 101),
     (Font("Courier New", 18, bold=True), 103),
+]
+# The widths of texts by the font files that C-more 9.03 ships, in pixels.
+FILE_WIDTHS = [
+    (Font("Verdana", 18, bold=True), "-88888 m³/h", 171),
+    (Font("Comic Sans MS", 18, bold=True), "-88888 WWW", 174),
+    (Font("Comic Sans MS", 18, bold=True), "-88888 €", 114),
+    (Font("Arial", 22, bold=True), "-88888 ‰", 123),
+    (Font("Arial", 22), "-88888 °C", 127),
+    (Font("Arial", 22), "-88888 ÄÖÜ", 156),
+    (Font("Kino MT", 18), "-88888 #", 81),
+    (Font("Trebuchet MS", 18, bold=True, italic=True), "-88888%", 97),
+    (Font("Tahoma", 18, bold=True), "-88888 l/s", 128),
+    (Font("Georgia", 18, italic=True), "-88888 ½", 112),
+]
+# The widths that Windows (GDI) gives with the fonts of C-more Micro 4.51.
+GDI_WIDTHS = [
+    (ARIAL_14, "-88888 rpm", 99),
+    (BOLD_14, "-88888 rpm", 103),
+    (Font("Arial", 14, italic=True), "-88888 rpm", 100),
+    (Font("Arial", 14, bold=True, italic=True), "-88888 rpm", 104),
+    (ARIAL_18, "-88888 rpm", 122),
+    (Font("Arial", 22), "-88888 rpm", 149),
+    (ARIAL_28, "-88888 WWW", 241),
+    (ARIAL_14, "-88888 ‰", 83),
+    (Font("Arial", 80), "-88888", 336),
+    (Font("KOYO8x16LO", 12, bold=True), "-88888 rpm", 90),
+    (Font("KOYO16x32LO", 24, bold=True), "-8,888,888,888", 238),
+    (Font("KOYO8x16LO", 12), "-88888 €", 72),
 ]
 
 
@@ -203,17 +243,28 @@ def test_a_number_in_another_font_gets_at_most_three_pixels_more(font: Font, lea
     assert 0 <= found - least <= 3
 
 
+@pytest.mark.parametrize(
+    ("font", "text", "real", "micro"),
+    [(*row, False) for row in FILE_WIDTHS] + [(*row, True) for row in GDI_WIDTHS],
+)
+def test_the_calculated_width_is_never_too_small(
+    font: Font, text: str, real: int, micro: bool
+) -> None:
+    assert Lines((text,), font).number_width(text, micro=micro) >= real
+
+
 def test_the_width_counts_the_commas_the_point_and_the_suffix() -> None:
     commas = {"comma_separator": True}
 
-    # C-more 9.03 and EA1-PGM 4.51 needed these widths too.
-    assert least_width(display, 16, BOLD_22, tag=FLOAT, decimals=3, suffix="%") == 153
+    # C-more 9.03 and EA1-PGM 4.51 needed the first number of each line. The second number is what pycmore
+    # adds, because it rounds up. For EA1-PGM, it adds some pixels for each character of the suffix.
+    assert least_width(display, 16, BOLD_22, tag=FLOAT, decimals=3, suffix="%") == 153 + 1
     assert least_width(display, 16, BOLD_22, suffix=" rpm") == 150
     micro: dict[str, Any] = {"font": ARIAL_14, "size": PANEL_EA3_4IN}
     assert least_width(display, 16, tag=LONG, settings=commas, **micro) == 137
     assert least_width(entry, 16, tag=LONG, settings=commas, **micro) == 133
-    assert least_width(display, 16, tag=FLOAT, decimals=3, suffix="%", **micro) == 111
-    assert least_width(display, 16, suffix=" rpm", **micro) == 105
+    assert least_width(display, 16, tag=FLOAT, decimals=3, suffix="%", **micro) == 111 + 2
+    assert least_width(display, 16, suffix=" rpm", **micro) == 105 + 8
 
 
 def test_a_point_from_a_tag_counts_once() -> None:
@@ -230,6 +281,17 @@ def test_a_thumbwheel_needs_the_width_that_c_more_showed() -> None:
 
     # The sides of the digits were cut off at 92 pixels and not at 94.
     assert 94 <= found <= 97
+
+
+def test_a_thumbwheel_in_hex_has_room_for_the_letters() -> None:
+    settings = {"number.font": BOLD_22, "data_type": NumberFormat.HEX}
+    found = least_width(thumbwheel, 16, BOLD_22, tag=COUNT, settings=settings)
+
+    # Four digits C are 81 pixels wide by the font file, and four digits 0 are 63 pixels wide.
+    digits = least_width(
+        thumbwheel, 16, BOLD_22, tag=COUNT, digits=4, settings={"number.font": BOLD_22}
+    )
+    assert found - digits == 81 - 63
 
 
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_4IN, PANEL_EA3_4IN], ids=["7", "4", "micro"])
@@ -250,7 +312,7 @@ def test_a_call_without_a_width_never_gets_an_error_about_it(
                     assert refused(obj, tag, micro=size.micro) == []
 
 
-@pytest.mark.parametrize("data_type", [None, NumberFormat.OCTAL])
+@pytest.mark.parametrize("data_type", [None, NumberFormat.OCTAL, NumberFormat.HEX])
 def test_a_thumbwheel_without_a_width_never_gets_an_error_about_it(data_type: Any) -> None:
     theme = replace(CLASSIC, value_font=Font("Arial", 48, bold=True))
     settings = {} if data_type is None else {"data_type": data_type}
@@ -274,7 +336,7 @@ def test_a_width_that_is_too_small_is_an_error() -> None:
     (written,) = refused(named, LONG)
     wheels = built(lambda: thumbwheel("N", tag="Count", width=80))
 
-    assert "is 100 x 96 pixels." in known
+    assert "is 100 x 96 pixels. Its frame leaves 98 pixels of width for the number" in known
     assert "it is 100 pixels wide, and its tag 'Long' is of the type Signed_int_32." in written
     for problem in (known, written):
         assert "which needs 166 for -8888888888." in problem

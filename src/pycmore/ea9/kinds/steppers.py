@@ -478,8 +478,10 @@ class Thumbwheel(StyledObject):
         sides = large.width - between_sides(super().pressed_box(large), frame).width
         count = self.wheels or self._most_wheels(tag) or wheels
         line = Lines(("0",), self.number.font or DEFAULT_FONT)
+        digits = "0ABCDEF" if self.data_type == NumberFormat.HEX else "0"
+        widest = max(line.number_width(digit * count, micro=False) for digit in digits)
         # Between two digits are the sides of their wheels, 3 pixels together.
-        return sides + line.number_width("0" * count, micro=False) + 3 * count
+        return sides + widest + 3 * count
 
     def standard_width(self, width: int, project: ProjectContents) -> int:
         most = _wheels_of(self.data_type)

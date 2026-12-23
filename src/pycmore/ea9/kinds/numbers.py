@@ -355,8 +355,8 @@ class _Number(StyledObject):
         if self.total_digits is None:
             fewer = ", or pass digits= if the number is always shorter"
         return (
-            f"It leaves {max(0, width - side)} pixels of width for the number, which needs {needed} for "
-            f"{number}. C-more would show only a part of it. Make it at least {side + needed} pixels "
+            f"Its frame leaves {max(0, width - side)} pixels of width for the number, which needs {needed} "
+            f"for {number}. C-more would show only a part of it. Make it at least {side + needed} pixels "
             f"wide{fewer}."
         )
 
@@ -391,10 +391,10 @@ class _Number(StyledObject):
             f"The tag {tag.tag_name!r} is of the type {tag.data_type}, and its number has at most"
         )
         if digits > most:
-            yield f"{path} is {digits}. {what} {most} digits. Pass {path} of at most {most}." + (
-                " In pycmore.ea9.build, lower digits, decimals or limits."
-                if path == "total_digits"
-                else in_build("decimals")
+            argument = "digits" if path == "total_digits" else "decimals"
+            yield (
+                f"{path} is {digits}. {what} {most} digits. Pass {path} of at most {most}."
+                f"{in_build(argument)}"
             )
         elif self.total_digits is None and tag.data_type not in WHOLE_NUMBERS and digits == most:
             yield (
@@ -784,7 +784,8 @@ def _set_digits(call: Call, limits: object, digits: object, decimals: object) ->
             return
         call.default("total_digits", None)
         if limits is not None:
-            call.decide("limits", "total_digits", instead="digits")
+            # Only for `digits=` does the call check that the limits have no more digits.
+            call.decide("digits", "total_digits")
     if places:
         call.set("decimals", decimals, {"fractional_digits": places})
     elif decimals is not None:
