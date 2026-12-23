@@ -17,7 +17,7 @@ from typing import Any, TypedDict, TypeVar
 
 from ..tags import Tag
 from . import _layout
-from ._checks import comparison_problems, type_problems, unknown_tag_problems
+from ._checks import comparison_problems, type_problems, unknown_tag_problems, with_bit_values
 from ._draw import frame_growth
 from ._fonts import Font, panel_fonts
 from ._micro import (
@@ -530,6 +530,8 @@ class Call:
             # With a known type or number of digits, the object cannot be narrower.
             narrower = Rect(0, 0, max(least - 1, 1), 1000)
             any_type = least > 1 and not styled.size_problem(narrower, touch=1, project=project)
+        # `write_micro` compares the conditions of these objects too, so it finds what the panel finds.
+        obj = with_bit_values(obj, self._tags)
         words = self._shown if isinstance(self._shown, str) else ""
         words = re.sub(r"[^A-Za-z0-9]+", "_", words).strip("_")
         _layout.place(
@@ -557,6 +559,7 @@ class Call:
             in_front=in_front,
             refused=refused,
             warnings=tuple(self.warnings),
+            condition=obj.visibility if obj.visibility.enabled else None,
             depth=2,
             **common,
         )

@@ -1,0 +1,506 @@
+"""Tests of `stack`, which places objects in one spot where each shows by its own condition."""
+
+from __future__ import annotations
+
+import inspect
+import re
+from collections.abc import Callable
+from itertools import product
+from typing import Any
+
+import pytest
+
+from pycmore.ea9._calls import COMPARISONS
+from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, column, grid, row
+from pycmore.ea9._micro import overlaps
+from pycmore.ea9._object import COMPARE, Visibility
+from pycmore.ea9._schema import Condition
+from pycmore.ea9.build import (
+    ButtonAction,
+    alarm_list,
+    box,
+    button,
+    group,
+    lamp,
+    numeric_display,
+    panel,
+    screen,
+    slider,
+    spacer,
+    stack,
+    switch,
+    text,
+    title_bar,
+    when,
+)
+from pycmore.ea9.objects import Screen
+from pycmore.ea9.svg import to_svg
+from pycmore.tags import Tag, TagDataType
+
+from .ea9_reports import Report, report
+
+TAGS = [Tag(name, TagDataType.DISCRETE) for name in ("Run", "Manual", "Fault")] + [
+    Tag("Step", TagDataType.UNSIGNED_INT_16)
+]
+SIGNS = ("==", "!=", "<", ">", "<=", ">=")
+
+
+def three() -> None:
+    lamp("Pump 1", tag="Fault", role="fault", on="FAULT", visible="Fault")
+    lamp("Pump 1", tag="Manual", role="warning", on="MANUAL", visible="Manual")
+    lamp("Pump 1", tag="Run", on="RUN", off="STOP")
+
+
+def two() -> None:
+    lamp("Pump 1", tag="Fault", role="fault", visible="Fault")
+    lamp("Pump 1", tag="Run")
+
+
+def page(fill: Callable[[], None], size: Any = PANEL_7IN) -> Screen:
+    with panel(size, tags=TAGS) as hmi, screen(1, "Test", title_bar=False):
+        fill()
+    return hmi.screens[0]
+
+
+def objects(fill: Callable[[], None], size: Any = PANEL_7IN) -> list[Any]:
+    """Return the objects of a screen with what *fill* adds, the lowest first, without the page."""
+    return [obj for obj in page(fill, size).objects if obj.name != "ST_Page"]
+
+
+def said(fill: Callable[[], None], size: Any = PANEL_7IN) -> Report:
+    return report(lambda: page(fill, size))
+
+
+def stacked(fill: Callable[[], None], **options: Any) -> Callable[[], None]:
+    def add() -> None:
+        with stack(**options):
+            fill()
+
+    return add
+
+
+def both(*parts: Callable[[], None]) -> Callable[[], None]:
+    def add() -> None:
+        for part in parts:
+            part()
+
+    return add
+
+
+def rects(found: list[Any]) -> set[tuple[int, int, int, int]]:
+    return {(obj.rect.x, obj.rect.y, obj.rect.width, obj.rect.height) for obj in found}
+
+
+# Places and names
+
+
+def test_the_objects_have_one_place_and_the_names_of_the_calls_and_the_first_lies_on_top() -> None:
+    found = objects(stacked(three))
+
+    assert said(stacked(three)) == ((), ())
+    assert rects(found) == {(16, 16, 160, 80)}
+    assert [obj.tag for obj in found] == ["Run", "Manual", "Fault"]
+    # The first call lies on top, so it comes last. It still has the first name.
+    assert [obj.name for obj in found] == ["IL_Pump_1_3", "IL_Pump_1_2", "IL_Pump_1"]
+
+
+def test_a_stack_is_as_large_as_its_largest_object() -> None:
+    def fill() -> None:
+        with row():
+            with stack():
+                lamp("A", tag="Run", width=200)
+                lamp("B", tag="Fault", height=100, visible="Fault")
+            lamp("C", tag="Manual")
+
+    first, second, beside = objects(fill)
+    assert rects([first, second]) == {(16, 16, 200, 100)}
+    assert beside.rect.x == 16 + 200 + 16
+    # The size that a call names is only the least one of the spot.
+    errors, warned = said(stacked(both(lambda: lamp("A", tag="Run", width=100), two)))
+    assert errors == ()
+    assert any(
+        "has width=100, and its stack gives every object 160 pixels of width." in w for w in warned
+    )
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ({}, (16, 16, 160, 80)),
+        ({"width": 300}, (16, 16, 300, 80)),
+        ({"width": 90, "height": 70}, (16, 16, 90, 70)),
+        ({"grow": 1}, (16, 16, 768, 448)),
+        ({"horizontal": "right"}, (624, 16, 160, 80)),
+        ({"horizontal": "stretch"}, (16, 16, 768, 80)),
+        ({"at": (5, 6, 170, 90)}, (5, 6, 170, 90)),
+    ],
+)
+def test_a_stack_takes_the_options_of_a_column(options: Any, expected: Any) -> None:
+    assert rects(objects(stacked(two, **options))) == {expected}
+
+
+def test_the_signature_is_that_of_a_column_without_a_gap_and_a_padding() -> None:
+    of_column = dict(inspect.signature(column).parameters)
+    del of_column["gap"], of_column["padding"]
+    assert dict(inspect.signature(stack).parameters) == of_column
+
+
+def test_a_growing_object_makes_the_stack_grow() -> None:
+    def fill() -> None:
+        with row():
+            with stack():
+                lamp("A", tag="Run")
+                lamp("B", tag="Fault", grow=1, visible="Fault")
+            lamp("C", tag="Manual")
+
+    assert rects(objects(fill)[:2]) == {(16, 16, 768 - 160 - 16, 448)}
+
+
+@pytest.mark.parametrize("around", [column, row, lambda: grid(2), lambda: group("G"), title_bar])
+def test_a_stack_works_in_every_block(around: Callable[[], Any]) -> None:
+    def fill() -> None:
+        with around():
+            with stack():
+                button("Stop", tag="Manual", visible="Run")
+                button("Start", tag="Run")
+            button("Beside", tag="Fault")
+
+    with panel(PANEL_7IN, tags=TAGS) as hmi, screen(1, "Test"):
+        fill()
+    found: list[Any] = list(hmi.screens[0].objects[-3:])
+    start, stop, beside = found
+    assert (start.name, stop.name) == ("PB_Start", "PB_Stop")
+    assert start.rect == stop.rect
+    assert not (
+        start.rect.x < beside.rect.right
+        and beside.rect.x < start.rect.right
+        and start.rect.y < beside.rect.bottom
+        and beside.rect.y < start.rect.bottom
+    )
+
+
+def test_a_number_that_needs_more_room_makes_every_object_wider() -> None:
+    def fill() -> None:
+        with stack(width=60):
+            numeric_display("Flow", tag="Step", digits=5)
+            lamp("Fault", tag="Fault", visible="Fault")
+
+    errors, (warning, *_) = said(fill)
+    assert errors == () and "pixels of width and the stack at" in warning
+    found = objects(fill)
+    assert len(rects(found)) == 1 and found[0].rect.width > 60
+
+
+def test_only_a_stack_turns_the_order_around() -> None:
+    def fill() -> None:
+        lamp("Before", tag="Run")
+        with row():
+            for name in ("A", "B"):
+                with stack(on_top=name == "A"):
+                    lamp(name, tag="Fault", visible="Fault")
+                    lamp(name, tag="Run")
+        lamp("After", tag="Run")
+
+    names = [obj.name for obj in objects(fill)]
+    assert names == ["IL_Before", "IL_B_2", "IL_B", "IL_After", "IL_A_2", "IL_A"]
+
+
+def test_two_stacks_do_not_mix() -> None:
+    def fill() -> None:
+        with row():
+            for _ in range(2):
+                with stack():
+                    three()
+
+    assert said(fill) == ((), ())
+    assert len(rects(objects(fill))) == 2
+
+
+def test_a_stack_that_covers_another_object_has_one_warning() -> None:
+    def fill() -> None:
+        lamp("Other", tag="Run", at=(0, 0, 160, 80))
+        with stack(at=(0, 0, 160, 80)):
+            three()
+
+    errors, warned = said(fill)
+    assert errors == () and len(warned) == 1 and "overlaps" in warned[0]
+
+
+# Conditions
+
+
+def test_each_object_has_only_the_condition_of_its_call() -> None:
+    for fill in (two, three):
+        lowest, *others = objects(stacked(fill))
+        assert not lowest.visibility.enabled
+        tags = ("Fault",) if fill is two else ("Manual", "Fault")
+        assert [obj.visibility for obj in others] == [
+            Visibility(True, tag, Condition.EQUAL, 1) for tag in tags
+        ]
+
+
+def test_a_stack_keeps_its_place_if_every_object_has_a_condition() -> None:
+    def fill() -> None:
+        with column():
+            with stack():
+                lamp("Pump 1", tag="Fault", visible="Fault")
+                lamp("Pump 1", tag="Manual", visible="Manual")
+            lamp("Below", tag="Run")
+
+    assert said(fill) == ((), ())
+    lower, upper, below = objects(fill)
+    assert lower.visibility == Visibility(True, "Manual", Condition.EQUAL, 1)
+    assert upper.visibility == Visibility(True, "Fault", Condition.EQUAL, 1)
+    # The spot keeps its place.
+    assert below.rect.y == 16 + 80 + 16
+
+
+def test_one_object_and_no_object_are_allowed() -> None:
+    def one() -> None:
+        with stack():
+            pass
+        with stack():
+            lamp("Pump 1", tag="Fault", visible="Fault")
+
+    assert said(one) == ((), ())
+    assert rects(objects(one)) == {(16, 16, 160, 80)}
+
+
+@pytest.mark.parametrize(
+    ("sign", "value", "other", "with_value"), list(product(SIGNS, (3, 4), SIGNS, (3, 4, 5)))
+)
+def test_two_conditions_are_compared_for_every_number(
+    sign: str, value: int, other: str, with_value: int
+) -> None:
+    one = Visibility(True, "Step", COMPARISONS[sign], value)
+    two = Visibility(True, "Step", COMPARISONS[other], with_value)
+    numbers = range(0, 10)
+    results = [
+        (COMPARE[COMPARISONS[sign]](n, value), COMPARE[COMPARISONS[other]](n, with_value))
+        for n in numbers
+    ]
+
+    assert one.never_with(two) == (not any(a and b for a, b in results))
+    assert not one.never_with(Visibility(True, "Other", two.condition, two.value))
+    assert not one.never_with(Visibility())
+
+
+# What cannot work
+
+
+def test_an_object_without_a_condition_always_lies_above() -> None:
+    def fill() -> None:
+        lamp("Fault", tag="Fault")
+        lamp("Run", tag="Run", visible="Run")
+
+    errors, (warning,) = said(stacked(fill))
+    assert errors == ()
+    assert re.search(
+        r'lamp "Fault" .* has no visible=, so it always lies above lamp "Run" ', warning
+    )
+    assert "Give it a visible=, or write it last." in warning
+
+
+def test_a_lamp_above_a_button_has_a_warning_unless_the_button_is_hidden() -> None:
+    def fill() -> None:
+        lamp("Fault", tag="Fault", visible="Fault")
+        button("Mode", tag="Manual", action=ButtonAction.TOGGLE, visible="Manual")
+        button("Start", tag="Run", action=ButtonAction.SET_ON)
+
+    errors, (warning,) = said(stacked(fill))
+    assert errors == ()
+    assert re.search(r'lamp "Fault" .* can lie above button "Mode" \(Manual\) at', warning)
+    assert "A touch may then press the object that the operator does not see." in warning
+
+    def pair() -> None:
+        lamp("Fault", tag="Fault", visible="Fault")
+        button("Start", tag="Run", action=ButtonAction.SET_ON, visible=when("Fault", "==", 0))
+
+    assert said(stacked(pair)) == ((), ())
+
+
+@pytest.mark.parametrize(
+    "lower",
+    [lambda: slider("Step", tag="Step", limits=(0, 100)), alarm_list],
+    ids=["slider", "alarm_list"],
+)
+def test_a_lamp_above_a_slider_or_an_alarm_list_has_a_warning(lower: Callable[[], None]) -> None:
+    def fill() -> None:
+        lamp("Fault", tag="Fault", visible="Fault")
+        lower()
+
+    errors, warnings = said(stacked(fill))
+    assert errors == ()
+    assert any("lamp" in each and "A touch may then press" in each for each in warnings)
+
+
+def test_a_control_does_not_cover_a_button_with_its_label() -> None:
+    def fill() -> None:
+        switch("Mode", tag="Manual", visible="Manual")
+        button("Start", tag="Run", action=ButtonAction.SET_ON)
+
+    errors, (warning,) = said(stacked(fill))
+    assert errors == ()
+    assert re.search(
+        r'switch "Mode" .* can lie above button "Start" .* its label takes no touch', warning
+    )
+
+    def buttons() -> None:
+        button("Stop", tag="Run", role="stop", action=ButtonAction.SET_OFF, visible="Run")
+        button("Start", tag="Run", action=ButtonAction.SET_ON)
+
+    assert said(stacked(buttons)) == ((), ())
+
+
+def test_start_and_stop_with_a_condition_each_have_no_warning() -> None:
+    def pair() -> None:
+        button("Start", tag="Run", role="start", visible=when("Fault", "==", 0))
+        button("Stop", tag="Manual", role="stop", visible="Fault")
+
+    for size in (PANEL_7IN, PANEL_EA3_4IN):
+        assert said(stacked(pair), size) == ((), ())
+
+
+def test_a_text_gets_the_size_of_the_others_and_room_for_its_words() -> None:
+    def short() -> None:
+        text("CALL", visible="Fault")
+        lamp("A", tag="Run")
+
+    def long() -> None:
+        text("Call the service of the machine at once", visible="Fault")
+        lamp("A", tag="Run")
+
+    assert rects(objects(stacked(short))) == {(16, 16, 160, 80)}
+    ((_, _, width, height),) = rects(objects(stacked(long)))
+    assert 160 < width < 768 and height == 80
+    # Without another size, a text fills the width, as it does in a column.
+    ((_, _, width, _),) = rects(objects(stacked(lambda: text("CALL"))))
+    assert width == 768
+
+
+@pytest.mark.parametrize(
+    ("add", "expected"),
+    [
+        (
+            lambda: lamp("A", tag="Run", at=(0, 0, 9, 9)),
+            "has at=. A stack puts all its objects in one spot",
+        ),
+        (
+            lambda: lamp("A", tag="Run", on_top=True),
+            "has on_top=. A stack puts all its objects in one spot",
+        ),
+        (spacer, "is in a stack, which holds only objects"),
+        (lambda: nested(row), "row at"),
+        (lambda: nested(column), "column at"),
+        (lambda: nested(lambda: grid(2)), "grid at"),
+        (lambda: nested(lambda: group("G")), 'group "G" at'),
+        (lambda: nested(stack), "stack at"),
+    ],
+)
+def test_what_a_stack_cannot_hold_is_an_error(add: Callable[[], None], expected: str) -> None:
+    errors, _ = said(stacked(both(add, two)))
+    assert len(errors) == 1
+    assert expected in errors[0]
+
+
+def nested(block: Callable[[], Any]) -> None:
+    with block():
+        lamp("In it", tag="Run")
+
+
+def test_an_alignment_in_a_stack_has_no_effect() -> None:
+    errors, warned = said(stacked(both(lambda: lamp("A", tag="Run", horizontal="right"), two)))
+    assert errors == ()
+    assert any("so horizontal= cannot move it. Remove horizontal=." in text for text in warned)
+
+
+def test_a_wrong_condition_is_reported_one_time() -> None:
+    def fill() -> None:
+        lamp("Pump 1", tag="Run")
+        lamp("Pump 1", tag="Fault", visible=when("Nothing", "==", 1))
+
+    (error,), _ = said(stacked(fill))
+    assert "visible is 'Nothing'. There is no tag with that name in tags." in error
+
+
+def test_a_text_does_not_get_the_color_of_a_box_that_never_shows_with_it() -> None:
+    def fill() -> None:
+        text("Ready", visible="Run")
+        box(role="fault", width=160, height=80, visible=when("Run", "==", 0))
+
+    def alone() -> None:
+        text("Ready", visible="Run")
+
+    assert objects(stacked(fill))[1].content == objects(alone)[0].content
+
+
+# The preview
+
+
+def test_the_preview_shows_the_last_object() -> None:
+    svg = to_svg(page(stacked(three)), PANEL_7IN)
+    assert ">STOP<" in svg and "Manual" not in svg and svg.count(">Pump 1<") == 1
+
+    def fill() -> None:
+        lamp("Pump 1", tag="Fault", off="FAULT", visible="Fault")
+        lamp("Pump 1", tag="Manual", off="HAND", visible="Manual")
+
+    svg = to_svg(page(stacked(fill)), PANEL_7IN)
+    assert ">HAND<" in svg and ">FAULT<" not in svg
+    # Without a stack, the preview draws every object.
+    svg = to_svg(page(both(two, two)), PANEL_7IN)
+    assert svg.count(">Pump 1<") == 4
+
+
+# C-more Micro
+
+
+def test_a_micro_accepts_two_objects_and_the_values_of_one_number() -> None:
+    def numbers() -> None:
+        for value, words in enumerate(("Fill", "Heat", "Mix")):
+            lamp("Step", tag="Run", on=words, off=words, visible=when("Step", "==", value))
+
+    def without_a_stack() -> None:
+        lamp("Pump 1", tag="Run", at=(0, 0, 100, 60), visible=when("Fault", "==", 0))
+        lamp("Pump 1", tag="Fault", at=(0, 0, 100, 60), visible="Fault")
+
+    def pair() -> None:
+        lamp("Pump 1", tag="Run", visible=when("Fault", "==", 0))
+        lamp("Pump 1", tag="Fault", visible="Fault")
+
+    for fill in (stacked(pair), stacked(numbers), without_a_stack):
+        assert said(fill, PANEL_EA3_4IN) == ((), ())
+    # On another panel, two objects without a stack need on_top=True.
+    assert said(stacked(numbers), PANEL_4IN) == ((), ())
+    errors, (warning,) = said(without_a_stack, PANEL_4IN)
+    assert errors == () and "set on_top=True" in warning
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (when("Fault", "<", 1), when("Fault", ">", 0)),
+        (when("Fault", "!=", 0), when("Fault", "!=", 1)),
+        (when("Step", "<", 3), when("Step", ">", 2)),
+    ],
+)
+def test_panel_and_write_micro_compare_the_same_conditions(first: Any, second: Any) -> None:
+    def fill() -> None:
+        lamp("A", tag="Run", visible=first)
+        lamp("B", tag="Run", visible=second)
+
+    assert said(stacked(fill), PANEL_EA3_4IN) == ((), ())
+    assert not list(overlaps(objects(stacked(fill), PANEL_EA3_4IN)))
+
+
+def test_a_micro_refuses_objects_that_can_show_at_the_same_time() -> None:
+    errors, warned = said(stacked(three), PANEL_EA3_4IN)
+
+    assert len(errors) == 2 and warned == ()
+    assert re.search(
+        r'lamp "Pump 1" \(Fault\) at .*: It can show at the same time as lamp "Pump 1" \(Manual\) at ',
+        errors[0],
+    )
+    assert (
+        'pass visible="Fault" to one and visible=when("Fault", "==", 0) to the other.' in errors[0]
+    )

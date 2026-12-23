@@ -287,7 +287,8 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
       the font map
 
     An object with a visibility condition is drawn as if the condition is true. The `<title>` names
-    the condition, such as "Shown while Step >= 3."
+    the condition, such as "Shown while Step >= 3." Of the objects of a `stack`, only the last one in the code
+    is drawn, because it shows if no other condition is true.
 
     Other marks:
 
@@ -369,6 +370,8 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     marks: list[str] = []
     taken: list[Box] = []  # The names on the marks.
     for obj in screen.objects:
+        if isinstance(obj, StyledObject) and obj.in_stack:
+            continue
         if isinstance(obj, RawObject):
             box, what = _raw(obj.record)
             out.append(f"<g><title>{clean(what)}</title></g>")

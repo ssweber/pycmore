@@ -28,7 +28,7 @@ from pycmore.ea9._records import (
     parse_project,
 )
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import ButtonAction, FrameName, ObjectStyle, SoundType
+from pycmore.ea9._schema import ButtonAction, Condition, FrameName, ObjectStyle, SoundType
 from pycmore.ea9.build import (
     PANEL_4IN,
     PANEL_7IN,
@@ -671,11 +671,22 @@ def test_two_objects_that_overlap_are_refused() -> None:
     (problem,) = _named([lower, upper])
     assert problem == (
         "StaticText 'Under': it lies behind ChangeScreen 'Go'. On a C-more Micro, only a shape without a "
-        "fill or a condition may lie behind other objects. Move one of them."
+        "fill or a condition may lie behind an object that can show at the same time. Move one of them."
     )
     # A shape may not hide a control.
     (problem,) = _named([upper, Rectangle("BX", RECT)])
     assert problem.startswith("ChangeScreen 'Go': it lies behind Rectangle 'BX'.")
+
+
+@windows
+def test_two_objects_that_never_show_together_may_overlap(tmp_path: Path) -> None:
+    later = replace(candidates.WHEN, condition=Condition.GREATER)
+    first = replace(CHANGE, name="First", visibility=candidates.WHEN)
+    second = replace(CHANGE, name="Second", visibility=later)
+    tags = [Tag("DS SIGNED", T.SIGNED_INT_16)]
+    _project(tmp_path, Screen(1, "Main", (first, second)), tags=tags)
+    (problem,) = _named([first, replace(second, visibility=candidates.WHEN)], tags)
+    assert problem.startswith("ChangeScreen 'First': it lies behind ChangeScreen 'Second'.")
 
 
 def test_objects_that_touch_do_not_overlap(tmp_path: Path) -> None:
@@ -727,7 +738,7 @@ def test_a_shape_may_lie_behind_other_objects(tmp_path: Path, shape: Any) -> Non
 def test_a_shape_with_a_condition_or_a_fill_may_not_lie_behind(shape: Any, advice: str) -> None:
     (problem,) = _named([shape, CHANGE], [Tag("DS SIGNED", T.SIGNED_INT_16)])
     assert problem.startswith(f"{type(shape).__name__} 'BX': it lies behind ChangeScreen 'Go'.")
-    assert problem.endswith(f"may lie behind other objects. {advice}")
+    assert problem.endswith(f"may lie behind an object that can show at the same time. {advice}")
 
 
 @windows

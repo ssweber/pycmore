@@ -410,7 +410,8 @@ def title_problem(title: str) -> str | None:
 
 
 BEHIND = (
-    "On a C-more Micro, only a shape without a fill or a condition may lie behind other objects."
+    "On a C-more Micro, only a shape without a fill or a condition may lie behind an object that can "
+    "show at the same time."
 )
 """The rule of `may_lie_behind`, for an error."""
 
@@ -456,7 +457,8 @@ def _covered(obj: StyledObject) -> tuple[float, float, float, float]:
 def overlaps(objects: Sequence[StyledObject]) -> Iterator[tuple[StyledObject, list[StyledObject]]]:
     """Yield each object that may not lie behind others but does, with the objects above it.
 
-    *objects* are in the order of the screen, the lowest first.
+    *objects* are in the order of the screen, the lowest first. Two objects whose conditions never show
+    both do not count.
     """
     areas = [_covered(obj) for obj in objects]
     for number, lower in enumerate(objects):
@@ -466,7 +468,9 @@ def overlaps(objects: Sequence[StyledObject]) -> Iterator[tuple[StyledObject, li
         above = [
             upper
             for upper, area in zip(objects[number + 1 :], areas[number + 1 :], strict=True)
-            if max(left, area[0]) < min(right, area[2]) and max(top, area[1]) < min(bottom, area[3])
+            if max(left, area[0]) < min(right, area[2])
+            and max(top, area[1]) < min(bottom, area[3])
+            and not lower.visibility.never_with(upper.visibility)
         ]
         if above:
             yield lower, above

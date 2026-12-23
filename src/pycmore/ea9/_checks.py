@@ -7,14 +7,13 @@ caller gets the problem together with the problems of the layout.
 
 from __future__ import annotations
 
-import operator
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from functools import partial
 from typing import Any
 
 from ..tags import Tag, TagDataType
-from ._object import StyledObject, get_field
+from ._object import COMPARE, StyledObject, get_field
 from ._schema import WHOLE_NUMBERS, Condition
 from ._values import shown
 
@@ -69,16 +68,6 @@ def type_problems(
             yield f"{what}, a tag of the type {tag.data_type}. {types.choose}"
 
 
-_COMPARE: dict[Condition, Callable[[float, float], bool]] = {
-    Condition.EQUAL: operator.eq,
-    Condition.NOT_EQUAL: operator.ne,
-    Condition.LESS: operator.lt,
-    Condition.GREATER: operator.gt,
-    Condition.LESS_OR_EQUAL: operator.le,
-    Condition.GREATER_OR_EQUAL: operator.ge,
-}
-
-
 def _comparisons(obj: StyledObject, tags: Mapping[str, Tag]) -> Iterator[tuple[str, Any, Tag]]:
     """Yield the name, the group and the tag of each comparison of *obj* that is on.
 
@@ -95,7 +84,7 @@ def _comparisons(obj: StyledObject, tags: Mapping[str, Tag]) -> Iterator[tuple[s
 
 def _bit_value(group: Any) -> int | None:
     """Return the one value of a bit, 0 or 1, for which the comparison of *group* is true, or None."""
-    compare = _COMPARE[Condition.EQUAL if group.condition is None else group.condition]
+    compare = COMPARE[Condition.EQUAL if group.condition is None else group.condition]
     value = 1 if group.value is None else group.value
     found = [bit for bit in (0, 1) if compare(bit, value)]
     return found[0] if len(found) == 1 else None

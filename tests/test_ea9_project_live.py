@@ -138,10 +138,14 @@ def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
             key, form = word & 0xFFFF, word >> 16 & 0x7FFF
             if word >= 0x80000000:
                 # An array has an index of one byte before each value. The index 255 ends it.
-                assert form & 0xFF == 0x40, f"The test does not know this array: {word:#x}."
+                # The value of a text is None.
+                texts = form in (0x60, 0x460)
+                assert texts or form & 0xFF == 0x40, (
+                    f"The test does not know this array: {word:#x}."
+                )
                 values[key] = {}
                 while (index := number(1)) != 0xFF:
-                    values[key][index] = number(4)
+                    values[key][index] = skip_text() if texts else number(4)
             elif form in (0x60, 0x460):
                 skip_text()
             elif form & 0xFF == 0x10:
