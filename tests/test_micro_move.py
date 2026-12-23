@@ -18,7 +18,7 @@ from pycmore.ea9._click import PLC_DEVICE
 from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._draw import text_edges, text_lines
 from pycmore.ea9._fonts import Font, stored_font
-from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, PanelSize
+from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from pycmore.ea9._micro import (
     _DATATYPE,
     _GOTOSCREEN,
@@ -605,6 +605,22 @@ def test_an_object_that_cannot_move_is_an_error_and_allow_loss_moves_the_rest(
 
 
 @pytest.mark.parametrize(
+    ("panel", "other"), [(PANEL_EA3_4IN, PANEL_EA3_6IN), (PANEL_EA3_6IN, PANEL_EA3_4IN)]
+)
+def test_a_screen_for_another_panel_than_the_project_is_refused(
+    panel: PanelSize, other: PanelSize
+) -> None:
+    project = _project(_button(), panel=panel)
+    one, two = project.screens
+    assert move_screens(replace(project, screens=(replace(one, panel=panel), two)), PANEL_7IN)
+    mixed = replace(project, screens=(one, replace(two, panel=other)))
+    with pytest.raises(
+        ValueError, match=f"Screen 2 is for a panel of {other.width} x {other.height}"
+    ):
+        move_screens(mixed, PANEL_7IN)
+
+
+@pytest.mark.parametrize(
     ("position", "text"),
     [(0, "password"), (2, "Screen 2 is its background screen"), (4, "password"), (9, "password")],
 )
@@ -853,12 +869,47 @@ def test_portrait_screens_are_refused() -> None:
     portrait = PanelSize(272, 480, micro=True, small=True)
     with pytest.raises(ValueError, match="portrait, and the panel is landscape"):
         move_screens(_project(panel=portrait), PANEL_7IN, fit="stretch", allow_loss=True)
+    with pytest.raises(ValueError, match="landscape, and the panel is portrait"):
+        move_screens(_project(), PANEL_7IN.portrait, fit="stretch", allow_loss=True)
 
 
-@pytest.mark.parametrize("panel", [PANEL_4IN, PANEL_EA3_4IN])
-def test_a_panel_that_write_ea9_does_not_write_for_is_refused(panel: PanelSize) -> None:
-    with pytest.raises(ValueError, match="Pass PANEL_7IN"):
+def test_portrait_screens_move_to_a_panel_in_portrait() -> None:
+    obj = StaticText("ST", Rect(162, 420, 110, 60), content=Caption("Text", font=Font("Arial", 9)))
+    old = replace(_project(obj), panel=PANEL_EA3_4IN.portrait)
+    new = move_screens(old, PANEL_7IN.portrait)
+    page, moved = (o.rect for o in new.screens[0].objects if isinstance(o, StyledObject))
+    assert page == Rect(0, 0, 480, 800)
+    # 480 / 272 is more than 800 / 480, so the height decides, and the rest is on both sides.
+    left = (480 - 272 * 800 / 480) / 2
+    edges = [left + 162 * 800 / 480, 700, left + 272 * 800 / 480, 800]
+    assert [moved.x, moved.y, moved.right, moved.bottom] == pytest.approx(edges, abs=1)
+    assert {screen.panel for screen in new.screens} == {PANEL_7IN.portrait}
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (640, 480)])
+def test_a_converted_rhmi_project_can_have_another_size(size: tuple[int, int]) -> None:
+    assert move_screens(_project(), PanelSize(*size)).panel == PanelSize(*size)
+
+
+@pytest.mark.parametrize(
+    "panel", [PANEL_EA3_4IN, PanelSize(1000, 600), "PANEL_7IN", (800, 480), None]
+)
+def test_a_panel_that_is_no_cm5_panel_is_refused(panel: Any) -> None:
+    with pytest.raises(ValueError, match="Pass a CM5 panel, such as PANEL_7IN"):
         move_screens(_project(), panel)
+
+
+def test_a_screen_for_a_panel_of_the_same_size_keeps_its_places() -> None:
+    old = _project()
+    new = move_screens(old, PANEL_4IN)
+    assert new.panel == PANEL_4IN
+    (page, *places), before = (
+        [obj.rect for obj in project.screens[0].objects if isinstance(obj, StyledObject)]
+        for project in (new, old)
+    )
+    assert (page.width, page.height) == (480, 272)
+    assert len(before) == len(old.screens[0].objects)
+    assert places == before
 
 
 @pytest.mark.parametrize("size", [(800, 480), (128, 64), (320, 240)])

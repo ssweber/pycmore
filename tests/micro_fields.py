@@ -54,6 +54,8 @@ from pycmore.ea9.objects import (
 )
 from pycmore.tags import Tag, TagDataType
 
+from .micro_candidates import micro_screen
+
 T = TagDataType
 
 
@@ -274,13 +276,13 @@ def _shapes() -> list[Any]:
 
 
 SCREENS: Sequence[Screen] = (
-    Screen(1, "Buttons", tuple(_on_off(PushButton, "PB", action=ButtonAction.SET_OFF))),
-    Screen(2, "Lamps", tuple(_on_off(IndicatorLight, "IL"))),
-    Screen(3, "Entries", tuple(_entries())),
-    Screen(4, "Displays", tuple(_number(NumericDisplay, "ND"))),
-    Screen(5, "Screen buttons", tuple(_screen_buttons())),
-    Screen(6, "Texts", tuple(_texts())),
-    Screen(7, "Shapes", tuple(_shapes())),
+    micro_screen(1, "Buttons", tuple(_on_off(PushButton, "PB", action=ButtonAction.SET_OFF))),
+    micro_screen(2, "Lamps", tuple(_on_off(IndicatorLight, "IL"))),
+    micro_screen(3, "Entries", tuple(_entries())),
+    micro_screen(4, "Displays", tuple(_number(NumericDisplay, "ND"))),
+    micro_screen(5, "Screen buttons", tuple(_screen_buttons())),
+    micro_screen(6, "Texts", tuple(_texts())),
+    micro_screen(7, "Shapes", tuple(_shapes())),
 )
 
 

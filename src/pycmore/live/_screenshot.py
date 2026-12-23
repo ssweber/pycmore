@@ -14,6 +14,11 @@ CANVAS_GREY = 192
 PANEL_SIZES = ((480, 272), (800, 480), (1024, 600), (1280, 800), (1366, 768), (1920, 1080))
 
 
+def is_panel(width: int, height: int) -> bool:
+    """Return whether a CM5 panel has *width* x *height* pixels, in landscape or in portrait."""
+    return (max(width, height), min(width, height)) in PANEL_SIZES
+
+
 @dataclass(frozen=True)
 class Area:
     """The part of a canvas to save, from its top left corner. `note` tells the user what is

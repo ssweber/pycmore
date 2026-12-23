@@ -1,8 +1,8 @@
 # C-more Micro screens from the same code
 
 A user builds a screen once and writes it for C-more 9.03 or for C-more Micro. This page says how
-pycmore does that for the panel EA3-T4CL in landscape. It covers nine object types: push button, lamp,
-numeric entry, numeric display, screen button, text, rectangle, circle and line.
+pycmore does that for the panels EA3-T4CL and EA3-T6CL, in landscape and in portrait. It covers nine object
+types: push button, lamp, numeric entry, numeric display, screen button, text, rectangle, circle and line.
 
 The facts about C-more Micro come from the files of EA1-PGM 4.51: the property lists and the dialogs in its
 DLLs, `Print.ini`, the installed samples and the help. "What EA1-PGM did" has the results of our runs.
@@ -226,8 +226,8 @@ says why:
 - **Refused objects:** what `write_micro` refuses of a single object, such as a delay, a font that C-more Micro
   does not ship, or an object that starts left of the panel or above it.
 - **Groups:** the objects of a group are on the screen without it.
-- **The project:** a panel other than the EA3-T4CL, another PLC or other settings of the CLICK, pictures,
-  messages and alarms.
+- **The project:** a panel other than the EA3-T4CL and the EA3-T6CL, another PLC or other settings of the CLICK,
+  pictures, messages and alarms.
 - **Tags:** a tag for a bit of a word, a row of the database without a value, and the second of two tags with
   one name.
 
@@ -297,8 +297,8 @@ write_ea9("line3.eap9", new.screens, new.tags)
 larger, with the same tags and functions. If an object or a function would be lost, `MoveError` lists it. With
 `allow_loss=True`, the rest moves, and `new.losses` lists what did not.
 
-- **New panel:** only `PANEL_7IN`, because `write_ea9` writes for no other panel.
-- **Old panel:** only an EA3-T4CL, EA3-T6CL, EA3-T8CL or EA3-T10CL in landscape. The file names the type of its
+- **New panel:** any CM5 panel that is turned the same way as the old one.
+- **Old panel:** only an EA3-T4CL, EA3-T6CL, EA3-T8CL or EA3-T10CL. The file names the type of its
   panel, and `read_micro` puts these four into `model`. Every other panel is refused: the ones with 128 x 64
   pixels, the monochrome ones and the EA1 ones.
 - **Places:** both directions get one factor. For a panel of 480 x 272, it is 5/3. The function calculates the

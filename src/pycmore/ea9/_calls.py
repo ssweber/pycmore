@@ -621,7 +621,7 @@ class Call:
                 more = frame_growth(styled.shown_frame())
                 height = height and height + more
         checked_inside = obj.PRESSABLE and obj.PRESSED_INSIDE
-        project = ProjectContents(self._tags, None, _layout.is_micro())
+        project = ProjectContents(self._tags, None, _layout.is_micro(), _layout.open_size())
         if height is not None:
             height = styled.standard_height(height, project)
         least, any_type = styled.standard_width(1, project), False

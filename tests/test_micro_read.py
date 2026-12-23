@@ -37,7 +37,6 @@ from pycmore.ea9.objects import (
     PushButton,
     Range,
     RawObject,
-    Screen,
     StaticText,
     StyledObject,
 )
@@ -47,6 +46,7 @@ from pycmore.tags import Tag, TagDataType
 
 from . import micro_candidates as candidates
 from .jet_memory import changed_cell, remembered
+from .micro_candidates import micro_screen
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
 RECT = Rect(10, 20, 100, 60)
@@ -80,7 +80,7 @@ def _write(path: Path, *objects: Any) -> Path:
     """Write a project with *objects* and the tags that they use."""
     used = {getattr(obj, "tag", None) for obj in objects}
     tags = [tag for tag in (WORD, BIT) if tag.tag_name in used]
-    write_micro(path / "p.mgp", [Screen(1, "Main", objects)], tags, click="serial")
+    write_micro(path / "p.mgp", [micro_screen(1, "Main", objects)], tags, click="serial")
     return path / "p.mgp"
 
 
@@ -175,7 +175,7 @@ def test_a_second_write_gives_an_equal_project(candidate: Path, tmp_path: Path) 
 @windows
 def test_the_ethernet_click_is_read(tmp_path: Path) -> None:
     path = tmp_path / "p.mgp"
-    write_micro(path, [Screen(1, "Main")], [BIT], click="ethernet")
+    write_micro(path, [micro_screen(1, "Main")], [BIT], click="ethernet")
     project = read_micro(path)
     assert (project.click, project.losses) == ("ethernet", ())
     assert project.tags["BIT"].protocol_id == 113
@@ -190,7 +190,7 @@ def test_the_preview_draws_what_was_read(candidate: Path) -> None:
 @windows
 def test_the_screens_are_in_the_order_of_their_numbers(tmp_path: Path) -> None:
     path = tmp_path / "p.mgp"
-    write_micro(path, [Screen(1, "One"), Screen(7, "Seven")], [], click="serial")
+    write_micro(path, [micro_screen(1, "One"), micro_screen(7, "Seven")], [], click="serial")
     project = parse_project(path.read_bytes(), MICRO)
     # EA1-PGM reverses the order in the file each time that it saves.
     turned = replace(project, screens=project.screens[::-1])
@@ -330,7 +330,7 @@ def test_a_button_for_another_target_gets_no_screen(tmp_path: Path) -> None:
             # Without the property, the button must not go to screen 1.
             bare = replace(button, extra=())
             with pytest.raises(ValueError, match="screen"):
-                write_micro(path, [Screen(1, "Main", (bare,))], [], click="serial")
+                write_micro(path, [micro_screen(1, "Main", (bare,))], [], click="serial")
 
 
 @windows
@@ -551,15 +551,25 @@ def test_another_plc_is_a_loss(tmp_path: Path) -> None:
 
 
 @windows
-def test_another_panel_is_a_loss(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("panel_type", "size", "reason"),
+    [
+        (13, (600, 800), "write_micro does not write for this panel."),
+        (9, (240, 320), "write_micro writes for an EA3-T6CL instead."),
+    ],
+)
+def test_another_panel_is_a_loss(
+    tmp_path: Path, panel_type: int, size: tuple[int, int], reason: str
+) -> None:
     path = _write(tmp_path, TEXT)
     data = path.read_bytes()
     first = bytearray(parse_container(data, MICRO).sections[0] or b"")
-    first[_micro.PANEL_TYPE_AT] = 21
+    first[_micro.PANEL_TYPE_AT] = panel_type
     path.write_bytes(_with_section(data, 0, bytes(first)))
     project = read_micro(path)
-    assert (project.panel.width, project.panel.height, project.panel.micro) == (272, 480, True)
-    assert _reasons(project) == ["Panel '272 x 480': write_micro writes only for an EA3-T4CL."]
+    assert (project.panel.width, project.panel.height, project.panel.micro) == (*size, True)
+    assert project.screens[0].panel == project.panel
+    assert _reasons(project) == [f"Panel '{size[0]} x {size[1]}': {reason}"]
 
 
 @windows

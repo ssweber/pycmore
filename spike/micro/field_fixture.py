@@ -36,6 +36,7 @@ from pycmore.ea9.micro import write_micro
 from pycmore.ea9.objects import Screen
 from tests import micro_candidates as candidates
 from tests import micro_fields as fields
+from tests.micro_candidates import micro_screen
 
 FIXTURE = ROOT / "tests" / "fixtures" / "cmore-micro" / "v4.51" / "fields.mgp"
 
@@ -77,7 +78,7 @@ def run(out: Path) -> None:
         # EA1-PGM shows the screen with the lowest number. The other screens stay blank, because the screen
         # buttons need them.
         (page,) = candidates.pages(screen)
-        others = [Screen(s.number, s.title) for s in fields.SCREENS if s.number != 1]
+        others = [micro_screen(s.number, s.title) for s in fields.SCREENS if s.number != 1]
         project = out / f"screen{screen.number}.mgp"
         write_micro(project, [page, *others], fields.TAGS, click="serial")
         lines = [*candidates.expected(page), "", "Not in the picture:", *unseen(page)]

@@ -23,13 +23,14 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import LABEL, ButtonAction, Maps
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.micro import Loss, ScreenProject, read_micro, write_micro
-from pycmore.ea9.objects import NumericEntry, PushButton, RawObject, Screen
+from pycmore.ea9.objects import NumericEntry, PushButton, RawObject
 from pycmore.live._jet import JetDatabase, Statement, Table
 from pycmore.live._project import CLICK_PROTOCOL
 from pycmore.tags import INTERNAL_DEVICE, Tag, TagDataType
 
 from . import micro_fields as fields
 from .jet_memory import changed_cell, remembered
+from .micro_candidates import micro_screen
 
 NAME = 0x61F6
 TARGETS = {0x26A4, 0x66A6}  # GOTOSCREEN and SCREENNAME.
@@ -87,9 +88,9 @@ def _read(record: ObjectRecord) -> tuple[Any, list[Loss]]:
 
 def _is_accepted(obj: StyledObject) -> bool:
     """Return True if `write_micro` accepts a project with *obj*. This does not need the database."""
-    others = [Screen(screen.number, screen.title) for screen in fields.SCREENS[1:]]
+    others = [micro_screen(screen.number, screen.title) for screen in fields.SCREENS[1:]]
     try:
-        micro._check((Screen(1, "Main", (obj,)), *others), TAGS, {})
+        micro._check((micro_screen(1, "Main", (obj,)), *others), TAGS, {})
     except ValueError:
         return False
     return True
@@ -184,7 +185,7 @@ def test_a_button_with_another_target_has_no_screen() -> None:
         # Advice to remove a setting would leave a button for screen 1.
         assert not any("Remove it from extra" in loss.reason for loss in losses), what
         with pytest.raises(ValueError, match=r"Remove it\."):
-            micro._check((Screen(1, "Main", (obj,)),), TAGS, {})
+            micro._check((micro_screen(1, "Main", (obj,)),), TAGS, {})
 
 
 def test_a_target_of_another_kind_gives_no_screen_either() -> None:
@@ -197,7 +198,7 @@ def test_a_target_of_another_kind_gives_no_screen_either() -> None:
         assert obj.screen is None, f"{key:#06x}"
         assert not any("Remove it from extra" in loss.reason for loss in losses), f"{key:#06x}"
         with pytest.raises(ValueError, match=r"Remove it\."):
-            micro._check((Screen(1, "Main", (obj,)),), TAGS, {})
+            micro._check((micro_screen(1, "Main", (obj,)),), TAGS, {})
 
 
 # The tables
@@ -218,7 +219,7 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     path = tmp_path_factory.mktemp("sweep") / "p.mgp"
     entry = NumericEntry("NE", Rect(10, 20, 100, 60), tag="WORD")
     button = PushButton("PB", Rect(10, 100, 100, 60), tag="FLAG", action=ButtonAction.TOGGLE)
-    write_micro(path, [Screen(1, "Main", (entry, button))], [WORD, FLAG], click="serial")
+    write_micro(path, [micro_screen(1, "Main", (entry, button))], [WORD, FLAG], click="serial")
     return path
 
 

@@ -39,6 +39,7 @@ from pycmore.ea9.objects import Caption, PushButton, Screen, StaticText  # noqa:
 from pycmore.tags import Tag, TagDataType  # noqa: E402
 
 from . import micro_candidates as candidates  # noqa: E402
+from .micro_candidates import micro_screen  # noqa: E402
 
 pytestmark = pytest.mark.cmore
 
@@ -72,9 +73,11 @@ def test_ea1_pgm_keeps_every_setting_and_tag(tmp_path: Path, click: Any) -> None
 @pytest.mark.parametrize("screen", SCREENS, ids=lambda screen: screen.title)
 def test_ea1_pgm_draws_the_screen(tmp_path: Path, screen: Screen) -> None:
     # The other screens stay blank, because the screen buttons need them. The screen gets the number 1.
-    others = [Screen(s.number, s.title) for s in SCREENS if s.number not in (1, screen.number)]
+    others = [
+        micro_screen(s.number, s.title) for s in SCREENS if s.number not in (1, screen.number)
+    ]
     if screen.number != 1:
-        others.append(Screen(screen.number, SCREENS[0].title))
+        others.append(micro_screen(screen.number, SCREENS[0].title))
     for number, page in enumerate(candidates.pages(screen), 1):
         project = tmp_path / f"page{number}.mgp"
         write_micro(project, [page, *others], candidates.TAGS, click="serial")
@@ -102,7 +105,7 @@ def test_ea1_pgm_draws_and_keeps_each_font(tmp_path: Path) -> None:
 def test_an_import_brings_the_screens_and_tags(tmp_path: Path) -> None:
     source, target = tmp_path / "source.mgp", tmp_path / "target.mgp"
     write_micro(source, SCREENS, candidates.TAGS, click="serial")
-    own = Screen(900, "Own", (StaticText("ST", Rect(4, 4, 90, 30), content=Caption("Own")),))
+    own = micro_screen(900, "Own", (StaticText("ST", Rect(4, 4, 90, 30), content=Caption("Own")),))
     write_micro(target, [own], [Tag("OWN TAG", TagDataType.DISCRETE)], click="serial")
     out = tmp_path / "out"
     script = ROOT / "spike" / "micro" / "import_screens.py"
@@ -123,7 +126,7 @@ def test_ea1_pgm_keeps_a_tag_name_in_small_letters(tmp_path: Path) -> None:
     button = PushButton("PB", Rect(10, 10, 100, 60), tag=tag.tag_name)
     button = replace(button, off=Caption(text="Start", font=FONT))
     project = tmp_path / "written.mgp"
-    write_micro(project, [Screen(1, "Main", (button,))], [tag], click="serial")
+    write_micro(project, [micro_screen(1, "Main", (button,))], [tag], click="serial")
     saved = _saved(tmp_path, project)
     rows = candidates.tag_rows(parse_project(saved, MICRO))
     assert [row["TagName"] for n, row in rows.items() if n < 30001] == ["Pump1_Start"]

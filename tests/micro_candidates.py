@@ -19,6 +19,7 @@ from pycmore.ea9 import _micro, build
 from pycmore.ea9._container import MICRO
 from pycmore.ea9._draw import Lines, hex_color
 from pycmore.ea9._fonts import MICRO_FONTS, Font, _read_list, cell
+from pycmore.ea9._layout import PANEL_EA3_4IN
 from pycmore.ea9._object import get_field
 from pycmore.ea9._records import ObjectRecord, ProjectRecord, parse_project
 from pycmore.ea9._rect import Rect
@@ -130,6 +131,13 @@ def _label(number: int, **values: Any) -> Label:
     )
 
 
+def micro_screen(
+    number: int, title: str, objects: tuple[ScreenObject, ...] = (), **more: Any
+) -> Screen:
+    """Return a screen for an EA3-T4CL. `write_micro` refuses a screen that names no panel."""
+    return Screen(number, title, objects, panel=PANEL_EA3_4IN, **more)
+
+
 def _buttons() -> Screen:
     objects: list[ScreenObject] = []
     for n, action in enumerate(ButtonAction):
@@ -155,7 +163,7 @@ def _buttons() -> Screen:
         off=Caption(text="Two\r\nlines", font=SMALL),
     )
     plain = PushButton("PB Plain", _cell(6), tag="C BIT")
-    return Screen(1, "Buttons", (*objects, conditional, plain))
+    return micro_screen(1, "Buttons", (*objects, conditional, plain))
 
 
 def _lamps() -> Screen:
@@ -175,7 +183,7 @@ def _lamps() -> Screen:
         )
         for n in range(6)
     ]
-    return Screen(2, "Lamps", tuple(lamps))
+    return micro_screen(2, "Lamps", tuple(lamps))
 
 
 def _value(number: int) -> ValueStyle:
@@ -219,7 +227,7 @@ def _entries() -> Screen:
     decimals = NumericEntry(
         "NE Decimals", _cell(7), tag="DF FLOAT", total_digits=6, fractional_digits=2
     )
-    return Screen(3, "Entries", (*objects, full, decimals))
+    return micro_screen(3, "Entries", (*objects, full, decimals))
 
 
 def _displays() -> Screen:
@@ -251,7 +259,7 @@ def _displays() -> Screen:
     decimals = NumericDisplay(
         "ND Decimals", _cell(7), tag="DH WORD", total_digits=5, fractional_digits=1
     )
-    return Screen(4, "Displays", (*objects, full, decimals))
+    return micro_screen(4, "Displays", (*objects, full, decimals))
 
 
 def _texts() -> Screen:
@@ -287,7 +295,7 @@ def _texts() -> Screen:
             description="Every setting",
         )
     )
-    return Screen(5, "Texts and screen buttons", tuple(objects))
+    return micro_screen(5, "Texts and screen buttons", tuple(objects))
 
 
 def _shapes() -> Screen:
@@ -373,7 +381,7 @@ def _shapes() -> Screen:
         ),
         Line("LN Level", Rect(4, 268, 470, 1), line_color=33, line_width=4, fixed=True),
     ]
-    return Screen(6, "Shapes", tuple(objects))
+    return micro_screen(6, "Shapes", tuple(objects))
 
 
 def _fills() -> Screen:
@@ -387,7 +395,7 @@ def _fills() -> Screen:
         )
         for n, effect in enumerate(_micro._EFFECTS)
     ]
-    return Screen(9, "Fill effects", tuple(texts))
+    return micro_screen(9, "Fill effects", tuple(texts))
 
 
 def fill() -> None:
@@ -460,7 +468,7 @@ def font_pages() -> list[Screen]:
         caption = Caption(text=text, text_color=0, back_color=15, font=font)
         found[-1].append(StaticText(name, Rect(4, y, 236, height), content=caption))
         y += height + 4
-    return [Screen(1, "Fonts", tuple(objects)) for objects in found]
+    return [micro_screen(1, "Fonts", tuple(objects)) for objects in found]
 
 
 # The names of the frames in EA1-PGM, if their numbers follow the list in its dialog.

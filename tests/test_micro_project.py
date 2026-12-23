@@ -75,6 +75,7 @@ from pycmore.tags import Tag, TagDataType
 
 from . import micro_candidates as candidates
 from .ea9_reports import report
+from .micro_candidates import micro_screen
 from .test_ea9_feel import PICTURES as FILES
 
 T = TagDataType
@@ -95,7 +96,7 @@ def _properties(obj: ObjectRecord) -> dict[int, Any]:
 
 
 def _refused(*objects: Any, tags: Any = (), number: int = 1) -> list[str]:
-    screens = (Screen(number, "Main", objects),)
+    screens = (micro_screen(number, "Main", objects),)
     with TemporaryDirectory() as folder, pytest.raises(ValueError) as caught:
         if tags and sys.platform != "win32":
             # `write_micro` needs the Jet database for tags, but its checks do not.
@@ -143,7 +144,7 @@ def test_the_click_is_the_one_of_the_base(
     tmp_path: Path, click: Literal["serial", "ethernet"]
 ) -> None:
     # `write_ea9` has numbers of EA9 for a CLICK on the serial port. They must not get into an .mgp.
-    write_micro(tmp_path / "p.mgp", [Screen(1, "Main", (CHANGE,))], [BIT], click=click)
+    write_micro(tmp_path / "p.mgp", [micro_screen(1, "Main", (CHANGE,))], [BIT], click=click)
     projects = [
         micro._base(click),
         parse_container((tmp_path / "p.mgp").read_bytes(), MICRO),
@@ -174,7 +175,7 @@ def test_the_comparison_notices_each_lost_setting(tmp_path: Path) -> None:
 @windows
 def test_the_comparison_notices_another_order(tmp_path: Path) -> None:
     objects = (Rectangle("BX", RECT, fill=False), CHANGE)
-    project = _project(tmp_path, Screen(1, "Main", objects))
+    project = _project(tmp_path, micro_screen(1, "Main", objects))
     written = (tmp_path / "p.mgp").read_bytes()
     assert candidates.differences(written, format_project(project, MICRO)) == []
     (page,) = project.screens
@@ -188,7 +189,7 @@ def test_the_comparison_notices_another_order(tmp_path: Path) -> None:
 def test_a_tag_can_have_the_protocol_of_either_connection(tmp_path: Path, protocol: int) -> None:
     lit = PushButton("PB", RECT, tag="BIT")
     tags = [replace(BIT, protocol_id=protocol)]
-    project = _project(tmp_path, Screen(1, "Main", (lit,)), tags=tags)
+    project = _project(tmp_path, micro_screen(1, "Main", (lit,)), tags=tags)
     assert candidates.tag_rows(project)[1]["DeviceID"] == 2
 
 
@@ -199,7 +200,7 @@ def test_another_protocol_is_refused() -> None:
 
 def test_the_type_of_a_screen_button_has_another_name(tmp_path: Path) -> None:
     go = ChangeScreen("SB", RECT, screen=1)
-    project = _project(tmp_path, Screen(1, "Main", (go,)))
+    project = _project(tmp_path, micro_screen(1, "Main", (go,)))
     assert project.screens[0].objects[0].type_name == "ScreenChangePushButton"
 
 
@@ -224,7 +225,7 @@ def test_a_frame_has_the_number_of_c_more_micro(
 
 def test_a_regular_font_has_no_flags(tmp_path: Path) -> None:
     obj = StaticText("ST", RECT, content=Caption(text="A", font=Font("Arial", 11)))
-    section = _project(tmp_path, Screen(1, "Main", (obj,))).sections[0]
+    section = _project(tmp_path, micro_screen(1, "Main", (obj,))).sections[0]
     assert section is not None
     assert [(font.name, font.size, font.flags) for font in _read_list(section)[0]] == [
         ("Arial", 11, 0)
@@ -272,7 +273,7 @@ def test_a_number_has_the_data_type_of_its_tag(tmp_path: Path) -> None:
         NumericEntry(f"NE {t.name}", Rect(10, 30 * n, 90, 20), tag=t.name)
         for n, t in enumerate(wanted)
     ]
-    project = _project(tmp_path, Screen(1, "Main", tuple(entries)), tags=tags)
+    project = _project(tmp_path, micro_screen(1, "Main", tuple(entries)), tags=tags)
     found = [_properties(obj) for obj in project.screens[0].objects]
     assert [each.get(0x267D) for each in found] == list(wanted.values())
     assert not any(0x36C9 in each for each in found)  # The keypad is that of the system.
@@ -283,14 +284,16 @@ def test_the_data_type_is_that_of_the_number_on_the_object(tmp_path: Path) -> No
     tags = [Tag("WRITTEN", T.UNSIGNED_INT_16), Tag("SHOWN", T.FLOATING_PT_32)]
     obj = NumericEntry("NE", RECT, tag="WRITTEN", use_display_tag=True, display_tag="SHOWN")
     unused = replace(obj, name="NE2", rect=Rect(10, 90, 90, 20), use_display_tag=False)
-    project = _project(tmp_path, Screen(1, "Main", (obj, unused)), tags=tags)
+    project = _project(tmp_path, micro_screen(1, "Main", (obj, unused)), tags=tags)
     assert [_properties(o).get(0x267D) for o in project.screens[0].objects] == [5, None]
 
 
 @windows
 def test_extra_can_choose_the_data_type(tmp_path: Path) -> None:
     obj = NumericEntry("NE", RECT, tag="N", extra=(Property(0x267D, 3),))
-    project = _project(tmp_path, Screen(1, "Main", (obj,)), tags=[Tag("N", T.UNSIGNED_INT_16)])
+    project = _project(
+        tmp_path, micro_screen(1, "Main", (obj,)), tags=[Tag("N", T.UNSIGNED_INT_16)]
+    )
     values = [p.value for p in project.screens[0].objects[0].properties if p.id == 0x267D]
     assert values == [3]
 
@@ -686,7 +689,7 @@ def test_two_objects_that_never_show_together_may_overlap(tmp_path: Path) -> Non
     first = replace(CHANGE, name="First", visibility=candidates.WHEN)
     second = replace(CHANGE, name="Second", visibility=later)
     tags = [Tag("DS SIGNED", T.SIGNED_INT_16)]
-    _project(tmp_path, Screen(1, "Main", (first, second)), tags=tags)
+    _project(tmp_path, micro_screen(1, "Main", (first, second)), tags=tags)
     (problem,) = _named([first, replace(second, visibility=candidates.WHEN)], tags)
     assert problem.startswith("ChangeScreen 'First': it lies behind ChangeScreen 'Second'.")
 
@@ -694,7 +697,7 @@ def test_two_objects_that_never_show_together_may_overlap(tmp_path: Path) -> Non
 def test_objects_that_touch_do_not_overlap(tmp_path: Path) -> None:
     right, below = replace(RECT, x=RECT.right), replace(RECT, y=RECT.bottom)
     objects = [StaticText(f"ST{n}", rect) for n, rect in enumerate((RECT, right, below))]
-    _project(tmp_path, Screen(1, "Main", tuple(objects)))
+    _project(tmp_path, micro_screen(1, "Main", tuple(objects)))
 
 
 def test_the_page_text_of_another_panel_is_refused() -> None:
@@ -724,7 +727,7 @@ def test_two_objects_that_overlap_past_the_edge_are_refused() -> None:
 def test_a_shape_may_lie_behind_other_objects(tmp_path: Path, shape: Any) -> None:
     fill = {} if shape is Line else {"fill": False}
     objects = (shape("X", RECT, **fill), Circle("CI", RECT, fill=False), CHANGE)
-    _project(tmp_path, Screen(1, "Main", objects))
+    _project(tmp_path, micro_screen(1, "Main", objects))
 
 
 @pytest.mark.parametrize(
@@ -748,7 +751,7 @@ def test_a_condition_that_is_off_does_not_count(tmp_path: Path) -> None:
     unused = replace(candidates.WHEN, enabled=False)
     shape = Rectangle("BX", RECT, fill=False, visibility=unused)
     tags = [Tag("DS SIGNED", T.SIGNED_INT_16)]
-    _project(tmp_path, Screen(1, "Main", (shape, CHANGE)), tags=tags)
+    _project(tmp_path, micro_screen(1, "Main", (shape, CHANGE)), tags=tags)
 
 
 @pytest.mark.parametrize(
@@ -762,7 +765,7 @@ def test_a_turned_line_covers_another_area(tmp_path: Path, angle: int | None, co
         (problem,) = _named([go, bar])
         assert problem.startswith("ChangeScreen 'Go': it lies behind Line 'LN'.")
     else:
-        _project(tmp_path, Screen(1, "Main", (go, bar)))
+        _project(tmp_path, micro_screen(1, "Main", (go, bar)))
 
 
 def test_a_turned_line_leaves_its_old_area(tmp_path: Path) -> None:
@@ -770,7 +773,7 @@ def test_a_turned_line_leaves_its_old_area(tmp_path: Path) -> None:
     bar = Line("LN", Rect(10, 100, 300, 20), angle=90)
     # The bar covers x 150 to 170. A button that touches it there does not overlap.
     beside = ChangeScreen("Beside", Rect(170, 90, 60, 40), screen=1)
-    _project(tmp_path, Screen(1, "Main", (go, beside, bar)))
+    _project(tmp_path, micro_screen(1, "Main", (go, beside, bar)))
 
 
 AT = (0, 0, 200, 100)
@@ -949,10 +952,10 @@ def _tiny(number: int) -> Rect:
 def test_a_title_has_1_to_32_characters(tmp_path: Path, title: str) -> None:
     reason = "In C-more Micro, a screen needs a title of 1 to 32 characters."
     with pytest.raises(ValueError, match=reason):
-        write_micro(tmp_path / "p.mgp", [Screen(1, title)], [], click="serial")
+        write_micro(tmp_path / "p.mgp", [micro_screen(1, title)], [], click="serial")
     with pytest.raises(LayoutError, match=reason), panel(PANEL_EA3_4IN), screen(1, title):
         text("A")
-    _project(tmp_path, Screen(1, "N" * 32))
+    _project(tmp_path, micro_screen(1, "N" * 32))
 
 
 def test_an_object_cannot_start_outside_the_panel() -> None:
@@ -968,7 +971,7 @@ def test_a_tag_name_and_a_string_have_at_most_40_characters(tmp_path: Path) -> N
             Tag("TEXT", T.ASCII_STRING, data_count=2 * (length // 2)),
         ]
 
-    _project(tmp_path, Screen(1, "Main"), tags=tags(40))
+    _project(tmp_path, micro_screen(1, "Main"), tags=tags(40))
     name, count = _refused(tags=tags(42))
     assert "its name has 42 characters. The most in C-more Micro is 40." in name
     assert "data_count is 42. A string has at most 40 characters" in count
@@ -989,7 +992,7 @@ def test_a_tag_name_and_a_string_have_at_most_40_characters(tmp_path: Path) -> N
 def test_a_screen_has_a_limit_of_objects(
     tmp_path: Path, make: Callable[[int], Any], most: int, what: str
 ) -> None:
-    _project(tmp_path, Screen(1, "Main", tuple(make(n) for n in range(most))))
+    _project(tmp_path, micro_screen(1, "Main", tuple(make(n) for n in range(most))))
     (problem,) = _refused(*(make(n) for n in range(most + 1)))
     assert f"it has {most + 1} {what}. The most in C-more Micro is {most}." in problem
 
@@ -1020,13 +1023,13 @@ def test_what_is_refused_does_not_count_as_a_use(monkeypatch: pytest.MonkeyPatch
 
 def test_another_suffix_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=r"does not end in \.mgp"):
-        write_micro(tmp_path / "p.eap9", [Screen(1, "Main")], [], click="serial")
+        write_micro(tmp_path / "p.eap9", [micro_screen(1, "Main")], [], click="serial")
 
 
 @pytest.mark.parametrize("click", ["Serial", "usb", None, 107])
 def test_another_connection_is_refused(tmp_path: Path, click: Any) -> None:
     with pytest.raises(ValueError, match="Pass 'serial' or 'ethernet'"):
-        write_micro(tmp_path / "p.mgp", [Screen(1, "Main")], [], click=click)
+        write_micro(tmp_path / "p.mgp", [micro_screen(1, "Main")], [], click=click)
 
 
 @pytest.mark.parametrize("click", micro._CLICKS)
@@ -1039,7 +1042,7 @@ def test_each_base_has_its_connection(click: str) -> None:
 def test_tags_need_windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
     with pytest.raises(JetError, match="write_micro can write tags only on Windows"):
-        write_micro(tmp_path / "p.mgp", [Screen(1, "Main")], [BIT], click="serial")
+        write_micro(tmp_path / "p.mgp", [micro_screen(1, "Main")], [BIT], click="serial")
     assert not list(tmp_path.iterdir())
 
 
@@ -1068,7 +1071,7 @@ def test_the_page_color_is_the_background(tmp_path: Path) -> None:
     project = _project(tmp_path, *hmi.screens)
     color = PLANT_LIGHT.page.back
     # Every other byte is that of the blank screen.
-    blank = _project(tmp_path, Screen(1, "Main")).screens[0].settings
+    blank = _project(tmp_path, micro_screen(1, "Main")).screens[0].settings
     assert project.screens[0].settings == blank[:1] + bytes((color,)) + blank[2:]
     filled = f'height="272" fill="{hex_color(color)}"'
     assert filled in to_svg(hmi.screens[0], PANEL_EA3_4IN)
@@ -1080,10 +1083,12 @@ def test_the_name_of_the_page_stays_reserved() -> None:
     assert "ST_Page" in problem
 
 
-def test_screens_of_a_micro_panel_fit_an_ea9_project(tmp_path: Path) -> None:
+def test_screens_of_a_micro_panel_fit_an_ea9_project_for_the_named_panel(tmp_path: Path) -> None:
     with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
         text("A")
-    write_ea9(tmp_path / "p.eap9", hmi.screens, [])
+    with pytest.raises(ValueError, match="cannot write the screens of a C-more Micro"):
+        write_ea9(tmp_path / "p.eap9", hmi.screens, [])
+    write_ea9(tmp_path / "p.eap9", [replace(hmi.screens[0], panel=PANEL_4IN)], [])
 
 
 def test_the_other_panels_are_not_micro() -> None:
