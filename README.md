@@ -85,6 +85,7 @@ Import `tags.csv` in C-more's Tag Name Database, then `events.xls` in the Event 
 - **The command**: `pull`, `diff` and `push` change an open project. `status`, `list` and `get` show it. [Guide](https://pyrung.com/pycmore/guides/command/)
 - **CLICK nicknames**: `pycmore add-nicknames` adds tags from a nickname CSV of CLICK or ClickNick, and moves the tags whose address changed. [Guide](https://pyrung.com/pycmore/guides/nicknames/)
 - **Screen pictures**: `pycmore screenshot` saves one screen or every screen of the open project as PNG files. [Guide](https://pyrung.com/pycmore/guides/screenshots/)
+- **Screens from Python** (early work): write screens as Python code, look at a preview, and import them in C-more. [Guide](https://pyrung.com/pycmore/guides/screens/)
 - **Files from Python**: read and write the files of the Tag Name Database, the Event Manager, the Message Database and Language Edit. [Guide](https://pyrung.com/pycmore/guides/files/)
 - **File formats**: the columns and limits of each file. [Notes](https://pyrung.com/pycmore/formats/)
 

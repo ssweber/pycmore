@@ -306,8 +306,10 @@ def recipe_button(
 
     A value that its tag cannot hold is an error, and so are two tags with the same address in the
     PLC. For a Floating_PT_32 tag, pass at most 6 digits, and at most 6 of them after the decimal
-    point. No test on a panel has shown whether a short text clears the rest of a longer text in
-    the tag. To be sure, fill the text with spaces.
+    point.
+
+    No one has pressed such a button on a panel, so no one has seen what a panel writes. A short text
+    may leave the rest of a longer text in the tag. To be sure, fill the text with spaces.
 
     *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``, as for `button`.
     """

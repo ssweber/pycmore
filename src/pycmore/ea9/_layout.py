@@ -225,8 +225,11 @@ class PanelSize:
 
 
 PANEL_4IN = PanelSize(480, 272, small=True)
+"""A 4 inch CM5 panel of 480 x 272 pixels, in landscape."""
 PANEL_7IN = PanelSize(800, 480)
+"""A 7 inch CM5 panel of 800 x 480 pixels, in landscape."""
 PANEL_EA3_4IN = PanelSize(480, 272, micro=True, small=True)
+"""The EA3-T4CL, a C-more Micro of 480 x 272 pixels, in landscape. `write_micro` writes its screens."""
 
 
 # The records of the tree. `arrange` checks their values.

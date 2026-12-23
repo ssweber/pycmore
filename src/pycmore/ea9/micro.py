@@ -53,6 +53,7 @@ from ._rect import Rect
 from ._schema import FontRef, Names, TagRef
 from ._source import tag_database
 from ._values import character_problem, shown
+from .build import _Panel
 from .kinds import CLASSES
 from .objects import RawObject, Screen, ScreenObject
 from .project import (
@@ -69,6 +70,7 @@ from .project import (
     _screen_problems,
     _tag_names,
     _tag_problems,
+    panel_contents,
 )
 
 __all__ = ["Loss", "ScreenProject", "read_micro", "write_micro"]
@@ -479,17 +481,22 @@ def _read_object(
 
 def write_micro(
     path: str | Path,
-    screens: Iterable[Screen],
-    tags: Mapping[str, Tag] | Iterable[Tag],
+    screens: _Panel | Iterable[Screen],
+    tags: Mapping[str, Tag] | Iterable[Tag] | None = None,
     *,
     click: Click,
 ) -> None:
-    """Write the `.mgp` project with *screens* and *tags* to *path*, for an EA3-T4CL in landscape.
+    """Write a project with *screens* to *path*, an `.mgp` file for an EA3-T4CL in landscape::
 
-    Build the screens with ``panel(PANEL_EA3_4IN)`` of `pycmore.ea9.build`. The project has one PLC, a
-    CLICK with the device name `DEV001`. *click* says how it is connected: ``"serial"`` or
-    ``"ethernet"``. A tag is an internal tag or a tag of that CLICK. The `protocol_id` of such a tag can
-    be 107 (serial) or 113 (Ethernet). The project gets the tag with the protocol of *click*.
+        write_micro("conveyor.mgp", hmi, click="ethernet")
+
+    *screens* is the `hmi` of a ``panel(PANEL_EA3_4IN)`` block, and the project gets its tags too. Or
+    pass the screens and the *tags* on their own. The tags are then a list, or a dict by name.
+
+    The project has one PLC, a CLICK with the device name `DEV001`. *click* says how it is connected:
+    ``"serial"`` or ``"ethernet"``. A tag is an internal tag or a tag of that CLICK. The `protocol_id` of
+    such a tag can be 107 (serial) or 113 (Ethernet). The project gets the tag with the protocol of
+    *click*.
 
     This function refuses what `write_ea9` refuses. It also refuses these:
 
@@ -518,18 +525,19 @@ def write_micro(
     EA1-PGM.
 
     pycmore calculates three settings that EA9 does not have or does not need. They are the order of the
-    objects that an operator can press, the data type of a number, and the page color of a screen from
-    `pycmore.ea9.build`.
+    objects that an operator can press, the data type of a number, and the page color of a screen.
 
     As in `write_ea9`, a condition of `when` on a Discrete tag becomes equal to 1 or equal to 0.
 
-    If this function raises, it writes no file, and a file that is already at *path* stays as it was.
+    This function replaces a file that is already at *path* without asking. If it raises, it writes no
+    file, and the old file stays as it was.
 
     Raises:
         TypeError: An item of *screens* is not a `Screen`, or an item of *tags* is not a `Tag`.
-        ValueError: *click* is not valid, or the project is not valid. Each line of the message names
-            one problem, with its screen and object or its tag.
-        JetError: This is not Windows and there are tags, or the Jet database refused the tags, or it
+        ValueError: *click* is not valid, the panel has another size than `PANEL_EA3_4IN`, or the
+            project is not valid. Each line of the message names one problem, with its screen and
+            object or its tag.
+        RuntimeError: This is not Windows and there are tags, or the Jet database refused the tags, or it
             does not hold them as they were passed.
         OSError: The file cannot be written.
     """
@@ -538,6 +546,7 @@ def write_micro(
         raise ValueError(f"{path.name!r} does not end in .mgp. EA1-PGM opens no other name.")
     if not isinstance(click, str) or click not in _CLICKS:
         raise ValueError(f"click is {shown(click)}. Pass 'serial' or 'ethernet'.")
+    screens, tags = panel_contents(screens, tags, micro=True)
     base = _base(click)
     pages = unique_records(screens, Screen, lambda screen: screen.number, "number")
     records = {

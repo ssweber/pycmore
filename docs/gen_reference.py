@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import argparse
+import inspect
+import re
 import shutil
+import warnings
 from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
 from importlib import import_module
 from pathlib import Path
+from typing import Any
 
 PACKAGE = "pycmore"
+SCREENS = "pycmore.screens"
 DOCS_DIR = Path(__file__).resolve().parent
 
 
@@ -20,6 +25,7 @@ class ReferencePage:
     title: str
     summary: str
     symbols: tuple[str, ...]
+    package: str = PACKAGE
 
 
 # _validate_manifest stops the build if these pages and pycmore.__all__ differ.
@@ -117,6 +123,117 @@ PAGES: tuple[ReferencePage, ...] = (
 )
 
 
+def _screen_pages() -> tuple[ReferencePage, ReferencePage]:
+    """Return the page of the functions of ``pycmore.screens``, and the page of its enums."""
+    module = import_module(SCREENS)
+    enums = tuple(name for name in module.__all__ if _is_enum(getattr(module, name)))
+    # A user passes these two by name, and not only in `settings=`.
+    enums = tuple(name for name in enums if name not in ("ButtonAction", "FontName"))
+    others = [name for name in module.__all__ if name not in enums]
+    others = tuple(sorted(others, key=str.islower, reverse=True))  # The functions first.
+    return (
+        ReferencePage("screens", "Screens API", inspect.getdoc(module) or "", others, SCREENS),
+        ReferencePage("screen-settings", "Screen settings API", _settings_tables(), enums, SCREENS),
+    )
+
+
+def _is_enum(value: object) -> bool:
+    return isinstance(value, type) and issubclass(value, Enum)
+
+
+def _decided(function: str) -> set[str]:
+    """Return the settings that *function* always refuses, because an argument decides them."""
+    module = import_module(SCREENS)
+    call = getattr(module, function)
+    settings = [
+        prop.path for prop in import_module("pycmore.ea9._calls").KINDS[function].cls.SETTINGS
+    ]
+    sample: dict[str, Any] = {"tag": "A", "feedback": "B", "limits": (0, 9), "values": {"A": 1}}
+    sample |= {"step": 1, "to": 1, "language": 1}
+    parameters = inspect.signature(call).parameters.values()
+    needed = [p for p in parameters if p.default is p.empty and p.kind is not p.VAR_KEYWORD]
+    texts = ["x" for p in needed if p.kind is not p.KEYWORD_ONLY]
+    options = {p.name: sample[p.name] for p in needed if p.kind is p.KEYWORD_ONLY}
+    # An optional tag can decide other settings than a call without it.
+    calls = [options]
+    if any(p.name == "tag" and p not in needed for p in parameters):
+        calls.append({**options, "tag": "A"})
+    if any(p.name == "tags" for p in parameters):
+        calls = [{"tag": "A", "states": {1: "x", 2: "y"}}, {"tags": {"A": "x", "B": "y"}}]
+    found = []
+    for arguments in calls:
+        try:
+            with warnings.catch_warnings(), module.panel(module.PANEL_7IN), module.screen(1):
+                warnings.simplefilter("ignore")
+                call(*texts, settings=dict.fromkeys(settings), **arguments)
+        except module.LayoutError as error:
+            pattern = r"settings\['([^']+)'\] sets a field that \w+= decides"
+            found.append(set(re.findall(pattern, str(error))))
+    return set.intersection(*found)
+
+
+def _color_table() -> list[str]:
+    """Return the colors 0 to 127 as an HTML table, with the number of each in its color."""
+    palette = import_module("pycmore.ea9._palette")
+    small = "min-width:0;padding:.6em"  # All 16 columns then fit on the page.
+    cells = [
+        f'<td style="background:#{color};color:#{palette.PALETTE[text]};{small}">{number}</td>'
+        for number, color in enumerate(palette.PALETTE)
+        for text in [max(0, 15, key=lambda other: palette.contrast(other, number))]
+    ]
+    rows = ["<tr>" + "".join(cells[n : n + 16]) + "</tr>" for n in range(0, len(cells), 16)]
+    return ["<table>", *rows, "</table>"]
+
+
+def _settings_tables() -> str:
+    """Return a table for each function of ``pycmore.screens`` that accepts ``settings=``."""
+    kinds = import_module("pycmore.ea9._calls").KINDS
+    lines = [
+        "The settings that `settings=` of each function accepts, and the values of each. "
+        "They can still change in any release. [Screens from Python]"
+        "(../../guides/screens.md#settings-without-an-argument) has an example.",
+        "",
+        "If you pass an argument that sets the same thing, pycmore refuses the setting and names "
+        "the argument. The tables leave out a setting that an argument always decides.",
+        "",
+        "pycmore cannot set a password. Set it in C-more after the import.",
+        "",
+        "## Colors",
+        "",
+        "A setting for a color takes one of these numbers. CM5 panels and the C-more Micro "
+        "EA3-T4CL have the same numbers. Tests compared some of the colors, and not all 128, with "
+        "those in the programming software. Nobody has compared them on a panel.",
+        "",
+        *_color_table(),
+    ]
+    for function in sorted(kinds):
+        left_out = {"name", "password", *_decided(function)}
+        lines += ["", f"## Settings of {function}", "", "| Setting | Values |", "|---|---|"]
+        lines += [
+            f"| `{prop.path}` | {_values(prop.rule)} |"
+            for prop in kinds[function].cls.SETTINGS
+            if prop.path not in left_out
+        ]
+    return "\n".join(lines)
+
+
+def _values(rule: Any) -> str:
+    """Return the values that *rule* accepts, with a link if it is an enum."""
+    inner = getattr(rule, "rule", None)
+    if inner is not None:
+        return f"a tuple. Each value: {_values(inner)}"
+    enum = getattr(rule, "enum", None)
+    if enum is not None:
+        name = enum.__name__
+        page = "screens.md" if name == "ButtonAction" else ""
+        return f"[`{name}`]({page}#{SCREENS}.{name})"
+    named = {"TagRef": "the name of a tag", "FontRef": "a `Font`", "PictureRef": "a picture"}
+    if type(rule).__name__ in named:
+        return named[type(rule).__name__]
+    text = rule.accepts.removeprefix("It takes ").removesuffix(".")
+    return text.removesuffix(", and False writes no property")
+
+
 def _validate_manifest() -> None:
     """Raise ``RuntimeError`` if PAGES and ``pycmore.__all__`` disagree."""
     exported = set(import_module(PACKAGE).__all__)
@@ -148,13 +265,19 @@ def _write_text(output_dir: Path, relative_path: Path, text: str) -> Path:
 
 def _write_reference_page(page: ReferencePage, output_dir: Path) -> Path:
     lines = [f"# {page.title}", "", page.summary, ""]
-    package = import_module(PACKAGE)
+    package = import_module(page.package)
     for symbol in page.symbols:
-        lines.append(f"::: {PACKAGE}.{symbol}")
+        lines.append(f"::: {page.package}.{symbol}")
         value = getattr(package, symbol)
-        if isinstance(value, type) and issubclass(value, Enum):
+        if _is_enum(value):
             # The members of an enum have no docstrings. List them all the same.
             lines.extend(["    options:", "      show_if_no_docstring: true"])
+        elif symbol == "Theme":
+            # Its other methods are for pycmore itself.
+            lines.extend(["    options:", "      members: [with_fonts]"])
+        elif symbol in ("panel", "write_ea9", "write_micro"):
+            # Their annotations name classes that are not public.
+            lines.extend(["    options:", "      show_signature_annotations: false"])
         lines.append("")
     return _write_text(output_dir, Path("reference/api") / f"{page.slug}.md", "\n".join(lines))
 
@@ -163,16 +286,19 @@ def _write_index(output_dir: Path) -> Path:
     lines = [
         "# API Reference",
         "",
-        "Every public function and class of pycmore. Import each one from `pycmore`. "
-        "[Files from Python](../guides/files.md) shows how they work together.",
+        "Every public function and class of pycmore. Import each one from `pycmore`, and those of "
+        "the last two pages from `pycmore.screens`. "
+        "[Files from Python](../guides/files.md) and "
+        "[Screens from Python](../guides/screens.md) show how they work together.",
         "",
         "In 0.1, only the names in `pycmore.__all__` are stable. If a release renames or "
-        "removes one, the changelog lists it under Breaking changes.",
+        "removes one, the changelog lists it under Breaking changes. `pycmore.screens` can still "
+        "change in any release.",
         "",
         "## Pages",
         "",
     ]
-    for page in PAGES:
+    for page in (*PAGES, *_screen_pages()):
         names = ", ".join(f"`{symbol}`" for symbol in page.symbols)
         lines.append(f"- [{page.title}](api/{page.slug}.md): {names}")
     return _write_text(output_dir, Path("reference/index.md"), "\n".join(lines))
@@ -184,7 +310,8 @@ def generate(output_dir: Path = DOCS_DIR) -> tuple[Path, ...]:
     reference_dir = output_dir / "reference"
     if reference_dir.exists():
         shutil.rmtree(reference_dir)
-    return (*(_write_reference_page(page, output_dir) for page in PAGES), _write_index(output_dir))
+    pages = (*PAGES, *_screen_pages())
+    return (*(_write_reference_page(page, output_dir) for page in pages), _write_index(output_dir))
 
 
 def main() -> int:

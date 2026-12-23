@@ -19,6 +19,7 @@ SECTIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
             ("Command details", "guides/command-details.md"),
             ("CLICK nicknames", "guides/nicknames.md"),
             ("Screen pictures", "guides/screenshots.md"),
+            ("Screens from Python", "guides/screens.md"),
             ("Files from Python", "guides/files.md"),
             ("Known limits", "limits.md"),
         ),
@@ -33,6 +34,8 @@ SECTIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
             ("Language Edit API", "reference/api/language.md"),
             ("CLICK API", "reference/api/click.md"),
             ("Colors API", "reference/api/colors.md"),
+            ("Screens API", "reference/api/screens.md"),
+            ("Screen settings API", "reference/api/screen-settings.md"),
         ),
     ),
     (

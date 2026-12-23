@@ -106,9 +106,9 @@ def test_limits_and_decimals_can_need_more_digits_than_the_type_has() -> None:
     assert "The limits need 8 digits." in limits
     assert "its number has at most 7 digits" in limits
     assert "so none is left before the point." in decimals
-    assert decimals.endswith("In pycmore.ea9.build, that is decimals=.")
-    assert more.endswith("In pycmore.ea9.build, that is decimals=.")
-    assert digits.endswith("Pass total_digits of at most 5. In pycmore.ea9.build, that is digits=.")
+    assert decimals.endswith("In pycmore.screens, that is decimals=.")
+    assert more.endswith("In pycmore.screens, that is decimals=.")
+    assert digits.endswith("Pass total_digits of at most 5. In pycmore.screens, that is digits=.")
 
 
 @pytest.mark.parametrize("add", NUMBERS)

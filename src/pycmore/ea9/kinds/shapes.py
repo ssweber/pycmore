@@ -60,8 +60,8 @@ _BLACK, _RED = 0, 16
 class RectangleStyle(IntEnum):
     """The form of a rectangle.
 
-    `Rectangle.corner` is the radius of a rounded corner in pixels. For a trapezoid and a
-    parallelogram it is a part of the width, such as 0.25. `Rectangle.sides` is for a polygon.
+    The setting `corner` of a `box` is the radius of a rounded corner in pixels. For a trapezoid and a
+    parallelogram it is a part of the width, such as 0.25. The setting `sides` is for a polygon.
     """
 
     RECTANGLE = 0
@@ -80,7 +80,7 @@ class LineStyle(IntEnum):
 
 
 class LineEnds(IntEnum):
-    """The arrows of a line. `Line.turn` says where the line starts."""
+    """The arrows of a `line`. Its setting `turn` says where the line starts."""
 
     NONE = 0
     END = 1

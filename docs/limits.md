@@ -182,7 +182,7 @@ C-more refused every FTP action that pycmore's tests imported. `write_events_all
 
 ## Untested
 
-Nobody has run a project from `pycmore convert-screens` on a panel. The screens are for a panel of 800 x 480 pixels. C-more imports them into a project for a panel of another size without a message. [`pycmore add-screens`](guides/command-details.md#what-add-screens-checks) compares the sizes. These cases of the command have been tested only with a stand-in for C-more:
+Nobody has run a project from `pycmore convert-screens` on a panel. The project is for a panel of 800 x 480 pixels. C-more imports its screens into a project for a panel of another size without a message. [`pycmore add-screens`](guides/command-details.md#what-add-screens-checks) compares the sizes. These cases of the command have been tested only with a stand-in for C-more:
 
 - You turned off the "Start a Project" window that C-more shows when it starts.
 - C-more shows its "What's New" window.

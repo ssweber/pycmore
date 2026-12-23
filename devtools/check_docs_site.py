@@ -15,6 +15,8 @@ EXPECTED_REFERENCE_SOURCES = {
     PurePosixPath("reference/api/language.md"),
     PurePosixPath("reference/api/click.md"),
     PurePosixPath("reference/api/colors.md"),
+    PurePosixPath("reference/api/screens.md"),
+    PurePosixPath("reference/api/screen-settings.md"),
 }
 EXPECTED_AUTHORED_SOURCES = {
     PurePosixPath("index.md"),
@@ -24,6 +26,7 @@ EXPECTED_AUTHORED_SOURCES = {
     PurePosixPath("guides/nicknames.md"),
     PurePosixPath("guides/screenshots.md"),
     PurePosixPath("guides/files.md"),
+    PurePosixPath("guides/screens.md"),
     PurePosixPath("limits.md"),
     PurePosixPath("formats/index.md"),
     PurePosixPath("formats/tags.md"),

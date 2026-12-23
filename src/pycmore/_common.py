@@ -85,6 +85,17 @@ def check_length(owner: str, name: str, text: str, limit: int, *, markup: bool =
         )
 
 
+_NOT_IN_FILE_NAMES = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def screen_file_name(number: int, name: str, suffix: str) -> str:
+    """Return the file name of the picture of a screen: ``<number> - <name><suffix>``.
+
+    Each character that Windows refuses in a file name becomes ``_``.
+    """
+    return f"{number} - {_NOT_IN_FILE_NAMES.sub('_', name)}{suffix}"
+
+
 def shown(value: object) -> str:
     """Return `repr` of *value*, or words for a number too long for Python to turn into text."""
     try:

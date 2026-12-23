@@ -6,6 +6,57 @@ panel and one CLICK. `devtools/ea9_base.py` makes it.
 
 Bytes that pycmore does not decode stay as they are in the base. Each screen gets the undecoded
 bytes of the base's blank screen, unless it has its own `head` and `settings`.
+
+What `write_ea9` refuses
+------------------------
+
+The `head` and `settings` of a `Screen` that was read from a file are bytes that pycmore does
+not decode. They are copied as they are, and they may refer to things of that file's
+project.
+
+`extra` is for the settings that have no field in the dataclass of the object. `write_ea9`
+refuses the property of a field in `extra`, also with a value that the field
+cannot hold. It also refuses a property that has the key of a field and another ID.
+
+A number of a tag, a font, a keypad or a screen is right only in its own project. So
+`write_ea9` refuses every `RawObject`. It also refuses these settings in the `extra` of an
+object:
+
+- A setting whose value is a 16-bit number, with an ID such as 0x3065, unless it is a color
+  or a fill effect. This includes an ID that pycmore does not know.
+- EXPRSTRING (0x6747) and CALCSTR (0x1748). An expression can name tags.
+- SOUNDNAME (0x63BE) and PASSWORDGROUP (0x241D). They can name a sound and a password group
+  of another project.
+- PASSWORD (0x141B) and PASSWORDMASTER (0x141C), unless they are False.
+- SOUNDLIBRARY (0x23BD) with the value 1, a sound from the library.
+- A setting of `REFUSED_EXTRA` of the type, such as GOTOSCREEN of a `ChangeScreen`.
+
+A text cannot have half of a surrogate pair, or an ASCII control character other than a tab
+and a line break. This rule also covers `extra`.
+
+Both editors accept a file in which two objects of a screen have the same name. `write_ea9`
+refuses it. Case does not count.
+
+It refuses an object without a tag that the object or an option of it needs, such as
+`use_display_tag`. It also refuses a tag of a data type that a field does not accept.
+`SETTINGS` of each object type has a `TagRef` for each such field, with the data types. Both
+editors accept a push button, a lamp or a numeric entry whose own tag has another type. The
+property list of the editor does not offer such a tag for the other fields, and nobody has
+tested whether the editors accept the file. If a builder function got ``visible="N"``, the tag
+N must be Discrete. For a number, pass a condition of `when`. A comparison of `visibility` or
+`focus` that is always or never true for the type of its tag is refused too, and so is a
+fraction for a tag that holds whole numbers.
+
+For a Discrete tag, C-more 9.03 shows only ON or OFF, and not the comparison. So `write_ea9`
+writes ``when("Fault", "!=", 1)`` as equal to 0. It refuses another comparison than equal that
+does not come from `when`.
+
+It refuses `password` for every object type. pycmore cannot set the password group yet, and nobody
+knows whether a panel asks for a password without a group. Set the password in C-more after the
+import.
+
+An object type can have more rules. The docstring of its class in `pycmore.ea9.kinds` lists
+them.
 """
 
 from __future__ import annotations
@@ -46,6 +97,7 @@ from ._container import EA9, Container, Format, format_container, parse_containe
 from ._convert import screen_fonts, screen_pictures, screen_to_record
 from ._fonts import EA9_FONTS, PanelFonts, _read_list, add_fonts
 from ._images import Picture, add_pictures
+from ._layout import PANEL_EA3_4IN
 from ._object import ProjectContents, StyledObject
 from ._records import Kind, ScreenRecord, _cut, format_screen, parse_screen
 from ._schema import (
@@ -58,6 +110,7 @@ from ._schema import (
     SoundType,
 )
 from ._values import character_problem, shown
+from .build import _Panel
 from .objects import RawObject, Screen, ScreenObject
 
 PANEL_WIDTH, PANEL_HEIGHT = 800, 480  # The panel of `_BASE`.
@@ -106,18 +159,51 @@ _PASSWORDS = (0x141B, 0x141C)  # PASSWORD and PASSWORDMASTER
 _SOUND = 0x23BD  # SOUNDLIBRARY. Some types have a field for it.
 
 
+def panel_contents(
+    screens: _Panel | Iterable[Screen],
+    tags: Mapping[str, Tag] | Iterable[Tag] | None,
+    *,
+    micro: bool,
+) -> tuple[Iterable[Screen], Mapping[str, Tag] | Iterable[Tag]]:
+    """Return the screens and the tags that `write_ea9`, or `write_micro` with *micro*, has to write."""
+    if isinstance(screens, _Panel):
+        size = screens.size
+        if size.micro != micro:
+            raise ValueError(
+                "write_micro writes only the screens of a C-more Micro. Pass PANEL_EA3_4IN to panel, or "
+                "use write_ea9 for these screens."
+                if micro
+                else "write_ea9 cannot write the screens of a C-more Micro. Use write_micro, or pass "
+                "another size to panel, such as PANEL_4IN."
+            )
+        if micro and (size.width, size.height) != (PANEL_EA3_4IN.width, PANEL_EA3_4IN.height):
+            raise ValueError(
+                f"The screens are for a C-more Micro of {size.width} x {size.height} pixels. write_micro "
+                "writes only a project for the EA3-T4CL in landscape, which has 480 x 272. Pass "
+                "PANEL_EA3_4IN to panel."
+            )
+        tags = screens.tags if tags is None else tags
+        screens = screens.all_screens("write_micro" if micro else "write_ea9")
+    return screens, () if tags is None else tags
+
+
 def write_ea9(
     path: str | Path,
-    screens: Iterable[Screen],
-    tags: Mapping[str, Tag] | Iterable[Tag],
+    screens: _Panel | Iterable[Screen],
+    tags: Mapping[str, Tag] | Iterable[Tag] | None = None,
     *,
     workspace: str | Path | None = None,
     click: Click | None = None,
 ) -> None:
-    """Write the `.eap9` project with *screens* and *tags* to *path*.
+    """Write a project with *screens* to *path*, an `.eap9` file that C-more 9.03 can open::
 
-    The panel is 800 x 480 pixels. An object can extend past its right or lower edge, and C-more
-    9.03 draws that part on the gray area around the panel.
+        write_ea9("conveyor.eap9", hmi, workspace="plant")
+
+    *screens* is the `hmi` of a `panel` block, and the file gets its tags too. Or pass the screens and
+    the *tags* on their own. The tags are then a list, or a dict by name.
+
+    The panel of the file always has 800 x 480 pixels. An object can extend past its right or lower edge,
+    and C-more 9.03 draws that part on the gray area around the panel.
 
     The file has every tag of *tags*, also those that no screen uses. A tag is an internal tag or a
     tag of the CLICK of the file, the only PLC that it has. This function refuses a tag that
@@ -128,69 +214,24 @@ def write_ea9(
     the tags, with its number in the project. So the import adds no device, and can find the tags of
     the project. If the devices of the project change, pull again and write the file again.
 
-    Without *workspace*, the file has the CLICK `DEV001` with the number 2, on Ethernet. *click*
-    sets another one without a workspace. The settings of the connection, such as the IP address,
-    are never those of your project. The IP address is empty.
+    Without *workspace*, the file has the CLICK `DEV001` with the number 2, on Ethernet. The settings of
+    the connection, such as the IP address, are never those of your project. The IP address is empty.
 
-    The `head` and `settings` of a `Screen` that was read from a file are bytes that pycmore does
-    not decode. They are copied as they are, and they may refer to things of that file's
-    project.
+    This function also refuses what a screen cannot have, such as two objects with the same name, or an
+    object whose tag has the wrong data type. It refuses the setting `password`. Nobody knows whether a
+    panel asks for a password without a password group, which pycmore cannot set. Set the password in
+    C-more after the import.
 
-    `extra` is for the settings that have no field in the dataclass of the object. This
-    function refuses the property of a field in `extra`, also with a value that the field
-    cannot hold. It also refuses a property that has the key of a field and another ID.
-
-    A number of a tag, a font, a keypad or a screen is right only in its own project. So this
-    function refuses every `RawObject`. It also refuses these settings in the `extra` of an
-    object:
-
-    - A setting whose value is a 16-bit number, with an ID such as 0x3065, unless it is a color
-      or a fill effect. This includes an ID that pycmore does not know.
-    - EXPRSTRING (0x6747) and CALCSTR (0x1748). An expression can name tags.
-    - SOUNDNAME (0x63BE) and PASSWORDGROUP (0x241D). They can name a sound and a password group
-      of another project.
-    - PASSWORD (0x141B) and PASSWORDMASTER (0x141C), unless they are False.
-    - SOUNDLIBRARY (0x23BD) with the value 1, a sound from the library.
-    - A setting of `REFUSED_EXTRA` of the type, such as GOTOSCREEN of a `ChangeScreen`.
-
-    A text cannot have half of a surrogate pair, or an ASCII control character other than a tab
-    and a line break. This rule also covers `extra`.
-
-    Both editors accept a file in which two objects of a screen have the same name. This function
-    refuses it. Case does not count.
-
-    It refuses an object without a tag that the object or an option of it needs, such as
-    `use_display_tag`. It also refuses a tag of a data type that a field does not accept.
-    `SETTINGS` of each object type has a `TagRef` for each such field, with the data types. Both
-    editors accept a push button, a lamp or a numeric entry whose own tag has another type. The
-    property list of the editor does not offer such a tag for the other fields, and nobody has
-    tested whether the editors accept the file. If a builder function got ``visible="N"``, the tag
-    N must be Discrete. For a number, pass a condition of `when`. A comparison of `visibility` or
-    `focus` that is always or never true for the type of its tag is refused too, and so is a
-    fraction for a tag that holds whole numbers.
-
-    For a Discrete tag, C-more 9.03 shows only ON or OFF, and not the comparison. So this function
-    writes ``when("Fault", "!=", 1)`` as equal to 0. It refuses another comparison than equal that
-    does not come from `when`.
-
-    It refuses `password` for every object type. pycmore cannot set the password group yet, and nobody
-    knows whether a panel asks for a password without a group. Set the password in C-more after the
-    import.
-
-    An object type can have more rules. The docstring of its class in `pycmore.ea9.kinds` lists
-    them.
-
-    If this function raises, it writes no file, and a file that is already at *path* stays as
-    it was.
+    This function replaces a file that is already at *path* without asking, also one that pycmore did
+    not write. If it raises, it writes no file, and the old file stays as it was.
 
     Raises:
-        TypeError: An item of *screens* is not a `Screen`, or an item of *tags* is not a `Tag`, or
-            *click* is not a `Click`.
+        TypeError: An item of *screens* is not a `Screen`, or an item of *tags* is not a `Tag`.
         ValueError: The project is not valid. Each line of the message names one problem, with
-            its screen and object or its tag. Or the caller passed both *workspace* and *click*,
-            or the project of *workspace* has no CLICK that matches the tags.
-        JetError: This is not Windows and there are tags or another CLICK than `DEV001`, or the Jet
-            database refused them, or it does not hold them as they were passed.
+            its screen and object or its tag. Or the project of *workspace* has no CLICK that
+            matches the tags.
+        RuntimeError: This is not Windows and there are tags or another CLICK than `DEV001`, or the
+            Jet database refused them, or it does not hold them as they were passed.
         OSError: The file cannot be written.
     """
     path = Path(path)
@@ -200,6 +241,7 @@ def write_ea9(
         raise ValueError("Pass workspace or click, not both. The workspace has the CLICK.")
     if click is not None and not isinstance(click, Click):
         raise TypeError(f"click is {type(click).__name__}. Pass a Click, or pass workspace.")
+    screens, tags = panel_contents(screens, tags, micro=False)
     pages = unique_records(screens, Screen, lambda screen: screen.number, "number")
     records = _unique_tags(tags)
     if workspace is not None:
