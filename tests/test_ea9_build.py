@@ -1178,7 +1178,7 @@ _LONG = "x" * 501
 _ARGUMENTS = {
     "panel": {
         "size": ((800, 480), PanelSize(40000, 480)),
-        "theme": (None, "dark"),
+        "theme": (5, "dark"),
         "tags": (5, [*[Tag("Bit", TagDataType.DISCRETE)] * 2]),
         **_SPACE,
     },

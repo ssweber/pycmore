@@ -44,8 +44,9 @@ from ._schema import (
     Text,
 )
 from ._sizes import BUTTON, SMALL_TITLE_BUTTON, TITLE_BUTTON, TOUCH, Size
+from ._theme_file import ThemeFile
 from ._values import shown
-from .themes import PLANT_LIGHT, Style, Theme
+from .themes import LIMITS, PLANT_LIGHT, Style, Theme
 
 NO_RECT = Rect(0, 0, 1, 1)
 """The rectangle of an object that waits for its place."""
@@ -216,6 +217,8 @@ class PanelContext:
     theme: Theme
     #: The tags of the project by name, or None if the caller did not pass ``tags=``.
     tags: Mapping[str, Tag] | None = None
+    #: The file that the theme is from, for a message about one of its values.
+    file: ThemeFile = ThemeFile()
 
 
 def panel_context() -> PanelContext:
@@ -479,6 +482,8 @@ class Call:
             obj = self._with_settings(obj, settings)
         if style is not None:
             obj = self._with_style(obj, style, str(role))
+        if not self.problems:
+            self._check_sizes(obj, str(role))
         shape, in_front, refused = self.cls.SHAPE, "", False
         if _layout.is_micro():
             # `pycmore.ea9.build` checks what the theme sets, when it knows the look.
@@ -753,6 +758,26 @@ class Call:
             if value is not None and get_field(obj, path) is None
         }
         return with_fields(obj, fields)
+
+    def _check_sizes(self, obj: StyledObject, role: str) -> None:
+        """Warn about a font of ``settings=`` or ``style=`` that is smaller than the theme allows."""
+        theme = current_theme()
+        # A text has the limit of the font that the theme gives it. These two fonts mark that limit.
+        marks = {"smallest_label": Font("Arial", 1), "smallest_text": Font("Arial", 2)}
+        marked = replace(theme, **{name: marks[limit] for name, limit in LIMITS.items()})
+        look = obj.look(marked, role)
+        if obj.shown_label():
+            look["label.font"] = marks["smallest_label"]
+        found = []
+        for limit, mark in marks.items():
+            paths = [path for path, value in look.items() if value == mark]
+            sizes = [font.size for path in paths if (font := get_field(obj, path)) is not None]
+            least = getattr(theme, limit)
+            if least is not None and sizes and min(sizes) < least:
+                place = panel_context().file.place(limit)
+                found.append(f"a font of {min(sizes)} points, below your {limit} of {least}{place}")
+        if found:
+            self.warnings.append(f"has {', and '.join(found)}.")
 
     def _frame(self, value: object) -> Frame:
         """Return the frame *value*, or the nearest one that the panel has, with a warning."""
