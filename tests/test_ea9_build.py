@@ -352,7 +352,7 @@ def test_an_entry_can_have_11_digits(arguments, total):
             "These limits need more digits than an entry can have. The most is 11.",
         ),
         ({"limits": (0, 10**5000)}, "limits is <a number with over 4300 digits>."),
-        ({"limits": (0, 1.5), "decimals": 11}, "With decimals=11, the entry needs 12 digits."),
+        ({"limits": (0, 1.5), "decimals": 11}, "With decimals=11, the number needs 12 digits."),
     ],
 )
 def test_an_entry_cannot_have_more_than_11_digits(arguments, problem):

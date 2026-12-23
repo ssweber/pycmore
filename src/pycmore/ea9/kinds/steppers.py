@@ -500,14 +500,17 @@ class Thumbwheel(StyledObject):
     def _line(self) -> Lines:
         return Lines(("0",), self.number.font or DEFAULT_FONT)
 
-    def _least_height(self) -> int:
-        """Return the height at which C-more 9.03 shows the digits whole. It can be some pixels too large."""
+    def least_height(self) -> int:
+        """Return the height at which C-more 9.03 shows the digits whole. It can be some pixels too large.
+
+        The lowest row of a digit is faint, and this height does not count it.
+        """
         line = self._line()
         # C-more puts the middle of the line in the middle of the wheel. The digits are 0.77 font sizes high,
         # or higher in a font whose digits are below that middle.
-        digit = max(2 * line.digit_height - line.line_height, round(0.77 * line.size))
-        # Each button above or below a digit has a fifth of the height of the wheels, and 4 pixels. Enter and
-        # Cancel have an eighth of the height, and 11 pixels. Pictures of 2026-12-23 showed these parts.
+        digit = max(2 * (line.digit_height - 1) - line.line_height, round(0.77 * line.size))
+        # C-more 9.03 was observed to use these parts: each button above or below a digit has a fifth of the
+        # height of the wheels, and 4 pixels. Enter and Cancel have an eighth of the height, and 11 pixels.
         height = (digit + 8) * 5 / 3
         if self.object_style == ThumbwheelStyle.ENTER:
             height = (height + 11) * 8 / 7
@@ -515,11 +518,11 @@ class Thumbwheel(StyledObject):
         return edges + math.ceil(height)
 
     def standard_height(self, height: int) -> int:
-        return max(super().standard_height(height), self._least_height())
+        return max(super().standard_height(height), self.least_height())
 
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         found = self._width_problem(rect.width, self.known_tag(project, "tag"))
-        least = self._least_height()
+        least = self.least_height()
         if rect.height >= least:
             return found
         low = f"C-more would cut off its digits. Make it at least {least} pixels high."

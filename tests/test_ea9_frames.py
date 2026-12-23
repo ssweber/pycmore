@@ -1,7 +1,7 @@
 """Check that a number has room inside its frame and its label, or that an error says why not.
 
-The sizes are from pictures of C-more 9.03 and EA1-PGM 4.51 on 2026-12-23. The scripts put each object on a
-screen at many sizes, one pixel apart.
+The heights are from C-more 9.03 and EA1-PGM 4.51, which showed each object at heights one pixel apart. The
+widths can be one pixel too large, if a comment does not say more.
 """
 
 from __future__ import annotations
@@ -12,10 +12,11 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9._draw import text_edges
+from pycmore.ea9._draw import micro_text_edges, text_edges
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._layout import PANEL_7IN, LayoutError, PanelSize
 from pycmore.ea9._object import Label, ProjectContents
+from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Frame
 from pycmore.ea9.build import (
     PANEL_EA3_4IN,
@@ -26,18 +27,22 @@ from pycmore.ea9.build import (
     screen,
     thumbwheel,
 )
+from pycmore.ea9.kinds.numbers import NumericDisplay, Scaling
 from pycmore.ea9.kinds.steppers import ThumbwheelStyle
 from pycmore.tags import Tag, TagDataType
 
+BOX = Rect(0, 0, 200, 96)
 WORD = Tag("Word", TagDataType.UNSIGNED_INT_16)
 ARIAL_11, BOLD_14, BOLD_22 = Font("Arial", 11), Font("Arial", 14, True), Font("Arial", 22, True)
 LABEL = Label(text="8", font=ARIAL_11)
-# 123 in Arial 14 bold is 29 pixels wide in C-more 9.03, and its digits end 16 pixels below the top of the
-# line. In EA1-PGM 4.51, it needs 33 and 22 pixels.
-NUMBER, MICRO_NUMBER = (29, 16), (33, 22)
-# The least widths at which C-more 9.03 showed 123 whole: a display with a label and one without, then an
-# entry with a label and one without. With the label, the least height is 5 pixels more than the width.
-# Without it, it is 13 pixels less. With one pixel less, C-more cut off the number.
+# pycmore gives 123 in Arial 14 bold 29 pixels of width in C-more 9.03. Its digits end 17 pixels below the
+# top of the line. In EA1-PGM 4.51, it needs 33 and 22 pixels.
+NUMBER, MICRO_NUMBER = (29, 17), (33, 22)
+# Widths at which C-more 9.03 showed 123 whole: a display with a label and one without, then an entry with a
+# label and one without. They can be one pixel too large, because the number is 28.4 pixels wide.
+# `test_a_wider_font_needs_the_width_that_c_more_showed` has exact ones. With the label, the least height is
+# 6 pixels more than the width. Without it, it is 12 pixels less. With one pixel less height, the 3 lost its
+# lowest row.
 WIDTHS = {
     Frame.NONE: (31, 29, 31, 29),
     Frame.DEFAULT: (50, 40, 47, 37),
@@ -127,11 +132,29 @@ def test_a_number_needs_the_size_that_c_more_showed(
 ) -> None:
     display, display_alone, entry, entry_alone = widths
 
-    assert least_size(numeric_display, frame) == (display, display + 5)
-    assert least_size(numeric_entry, frame) == (entry, entry + 5)
+    assert least_size(numeric_display, frame) == (display, display + 6)
+    assert least_size(numeric_entry, frame) == (entry, entry + 6)
     for groove, width in ((True, display_alone), (False, entry_alone)):
         edges = text_edges(frame, None, groove=groove)
-        assert edges == (width - NUMBER[0], width - 13 - NUMBER[1])
+        assert edges == (width - NUMBER[0], width - 12 - NUMBER[1])
+
+
+@pytest.mark.parametrize(
+    ("frame", "display", "entry"),
+    [
+        (Frame.SIMPLE, 49, 49),
+        (Frame.DEFAULT, 68, 65),
+        (Frame.THREE_D_1, 84, 81),
+        (Frame.CLASSIC, 76, 65),
+        (Frame.GRAY_2, 64, 57),
+    ],
+)
+def test_a_wider_font_needs_the_width_that_c_more_showed(
+    frame: Frame, display: int, entry: int
+) -> None:
+    # With one pixel less, C-more 9.03 showed 12 instead of 123.
+    assert least_size(numeric_display, frame, BOLD_22)[0] == display
+    assert least_size(numeric_entry, frame, BOLD_22)[0] == entry
 
 
 @pytest.mark.parametrize(("frame", "widths"), MICRO_WIDTHS.items())
@@ -140,8 +163,8 @@ def test_a_number_needs_the_size_that_ea1_pgm_showed(frame: Frame, widths: tuple
         (numeric_display, numeric_entry), (True, False), widths, strict=True
     ):
         side = width - MICRO_NUMBER[0]
-        assert text_edges(frame, None, groove=groove, micro=True) == (side, side)
-        assert text_edges(frame, LABEL, groove=groove, micro=True) == (side, side + 17)
+        assert micro_text_edges(frame, None, groove=groove, height=0) == (side, side)
+        assert micro_text_edges(frame, LABEL, groove=groove, height=0) == (side, side + 17)
         if frame != Frame.THREE_D_3:
             assert least_size(add, frame, size=PANEL_EA3_4IN) == (width, width + 6)
 
@@ -153,19 +176,19 @@ def test_every_frame_has_its_depth() -> None:
 def test_a_number_that_the_frame_3d2_cuts_off_is_an_error() -> None:
     (problem,) = size_errors(numeric_display, Frame.THREE_D_2, BOLD_22, height=76)
 
-    assert "leave 21 pixels of height for the number, which needs 26." in problem
-    assert problem.endswith("Make it at least 81 pixels high.")
+    assert "leave 21 pixels of height for the number, which needs 27." in problem
+    assert problem.endswith("Make it at least 82 pixels high.")
 
 
 @pytest.mark.parametrize(
     ("frame", "label", "position", "height"),
     [
-        (Frame.NONE, "8\n8", 0, 51),
-        (Frame.THREE_D_2, "8\n8", 0, 86),
-        (Frame.THREE_D_3, "8\n8", 0, 76),
-        (Frame.NONE, "8", 1, 37),
-        (Frame.SIMPLE, "8", 1, 37),
-        (Frame.THREE_D_2, "8", 1, 71),
+        (Frame.NONE, "8\n8", 0, 52),
+        (Frame.THREE_D_2, "8\n8", 0, 87),
+        (Frame.THREE_D_3, "8\n8", 0, 77),
+        (Frame.NONE, "8", 1, 38),
+        (Frame.SIMPLE, "8", 1, 38),
+        (Frame.THREE_D_2, "8", 1, 72),
     ],
 )
 def test_the_label_takes_the_height_that_c_more_showed(
@@ -179,12 +202,14 @@ def test_the_label_takes_the_height_that_c_more_showed(
 @pytest.mark.parametrize(
     ("font", "height"),
     [
-        (Font("Verdana", 18), 44),
-        (Font("Georgia", 18), 47),
-        (Font("Impact", 18), 45),
-        (Font("Comic Sans MS", 18), 48),
-        (Font("Times New Roman", 22), 47),
-        (Font("Arial", 48), 78),
+        (Font("Verdana", 18), 45),
+        (Font("Impact", 18), 46),
+        (Font("Trebuchet MS", 18), 44),
+        (Font("Comic Sans MS", 10), 36),
+        (Font("Comic Sans MS", 15), 44),
+        (Font("Tahoma", 36), 70),
+        (Font("Times New Roman", 41), 70),
+        (Font("Georgia", 36), 74),
     ],
 )
 def test_the_digits_of_a_font_need_the_height_that_c_more_showed(font: Font, height: int) -> None:
@@ -309,8 +334,22 @@ def test_the_label_takes_the_height_that_ea1_pgm_showed(
     label = Label(text="\n".join("8" * lines), font=font)
 
     # The frame Line takes 2 pixels.
-    edges = text_edges(Frame.SIMPLE, label, groove=False, micro=True, height=height)
+    edges = micro_text_edges(Frame.SIMPLE, label, groove=False, height=height)
     assert edges[1] == 2 + taken
+
+
+@pytest.mark.parametrize("groove", [False, True])
+@pytest.mark.parametrize("frame", MICRO_WIDTHS)
+@pytest.mark.parametrize(("lines", "last"), [(2, 71), (3, 88), (4, 105), (5, 122)])
+def test_the_label_gets_one_more_line_at_the_same_height_in_every_frame(
+    lines: int, last: int, frame: Frame, groove: bool
+) -> None:
+    def taken(height: int) -> int:
+        label = Label(text="\n".join("8" * lines), font=ARIAL_11)
+        return micro_text_edges(frame, label, groove=groove, height=height)[1]
+
+    assert taken(last) == taken(0)
+    assert taken(last + 1) == taken(0) + 17
 
 
 def test_a_call_without_a_height_gets_one_at_which_ea1_pgm_shows_the_number() -> None:
@@ -340,7 +379,62 @@ def test_scaling_can_give_a_number_more_digits_than_its_type() -> None:
         assert list(obj.problems(contents)) == []
         return obj.fitted(contents).total_digits
 
-    # C-more 9.03 showed 6 digits of such a number.
+    # C-more 9.03 accepted a number of this type with 6 digits.
     assert digits() == 6
     assert digits(digits=6) == 6
     assert digits(digits=3) == 3
+
+
+@pytest.mark.parametrize(
+    ("limit", "decimals", "digits"),
+    [(99999.4, 0, 5), (99999.9, 0, 6), (99999.96, 1, 7), (-99999.9, 0, 6), (99999999, 3, 11)],
+)
+def test_the_digits_of_a_scaled_number_are_those_of_the_rounded_limit(
+    limit: float, decimals: int, digits: int
+) -> None:
+    scaling = Scaling(enabled=True, display1=0, display2=limit)
+    obj = NumericDisplay(
+        "N", BOX, tag="Word", total_digits=None, fractional_digits=decimals, scaling=scaling
+    )
+    contents = ProjectContents({"Word": WORD}, {1})
+
+    assert [*obj.problems(contents)] == []
+    assert obj.fitted(contents).total_digits == digits
+
+
+@pytest.mark.parametrize(
+    ("limit", "decimals", "needed"),
+    [
+        (4294967295, 3, 13),
+        (1e12, 0, 13),
+        (99999999.9999, 3, 12),
+        (-(10**11), 0, 12),
+        (1e300, 0, 301),
+    ],
+)
+@pytest.mark.parametrize("total", [None, 11])
+def test_a_scaled_number_of_more_than_11_digits_is_an_error(
+    limit: float, decimals: int, needed: int, total: int | None
+) -> None:
+    scaling = Scaling(enabled=True, display1=0, display2=limit)
+    obj = NumericDisplay(
+        "N", BOX, tag="Word", total_digits=total, fractional_digits=decimals, scaling=scaling
+    )
+    contents = ProjectContents({"Word": WORD}, {1})
+
+    (problem,) = obj.problems(contents)
+    assert problem.startswith("scaling.display1 is 0 and scaling.display2 is ")
+    assert f"With decimals={decimals}, the number needs {needed} digits." in problem
+    unscaled = replace(obj, total_digits=None, scaling=replace(scaling, enabled=False))
+    assert [*unscaled.problems(contents)] == []
+
+
+def test_the_call_reports_a_scaled_number_of_more_than_11_digits() -> None:
+    settings = {"scaling.enabled": True, "scaling.display1": 0, "scaling.display2": 1e12}
+    settings |= {"scaling.plc1": 0, "scaling.plc2": 65535}
+    with (
+        pytest.raises(LayoutError, match="the number needs 13 digits. The most is 11."),
+        panel(PANEL_7IN),
+        screen(1, "Test", title_bar=False),
+    ):
+        numeric_display("N", tag=WORD, settings=settings)

@@ -17,6 +17,7 @@ from .._draw import (
     Lines,
     between_sides,
     box_inside,
+    micro_text_edges,
     text_edges,
     text_lines,
 )
@@ -269,7 +270,9 @@ class _Number(StyledObject):
     def _edges(self, *, micro: bool, height: int = 0) -> tuple[int, int]:
         """Return the width and the height that the frame and the label take."""
         frame, label, groove = self.shown_frame(), self.shown_label(), not self.PRESSABLE
-        return text_edges(frame, label, groove=groove, micro=micro, height=height)
+        if micro:
+            return micro_text_edges(frame, label, groove=groove, height=height)
+        return text_edges(frame, label, groove=groove)
 
     def _line(self) -> Lines:
         return Lines(("0",), self.value.font or DEFAULT_FONT)
@@ -302,11 +305,19 @@ class _Number(StyledObject):
     def _digits_of_type(self, data_type: str) -> int | None:
         shown_as = next((item.value for item in self.extra if item.id == _DATATYPE), None)
         most = _FORMAT_DIGITS.get((data_type, shown_as), TYPE_DIGITS.get(data_type))
-        if most is None or not self.scaling.enabled:
-            return most
-        # Scaling can make the number longer than those of its type. C-more 9.03 then shows more digits.
+        # Scaling can make the number longer than those of its type. C-more 9.03 accepts more digits then.
+        return None if most is None else min(MAX_DIGITS, max(most, self._scaled_digits()))
+
+    def _scaled_digits(self) -> int:
+        """Return the digits of the longer display limit of `scaling`, or 0 if it is off.
+
+        A number in the PLC that is outside the limits of `scaling` can have more digits on the screen.
+        pycmore does not count them.
+        """
+        if not self.scaling.enabled:
+            return 0
         ends = (self.scaling.display1 or 0, self.scaling.display2 or 0)
-        return min(MAX_DIGITS, max(most, _digits_of(ends, self.fractional_digits or 0)))
+        return _digits_of(ends, self.fractional_digits or 0)
 
     def _widths(self, project: ProjectContents, *, any_type: bool = False) -> tuple[int, int, str]:
         """Return the width that the frame takes, the one that the longest number needs, and that number.
@@ -372,6 +383,12 @@ class _Number(StyledObject):
         )
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
+        if reason := _too_many_digits(self._scaled_digits(), self.fractional_digits or 0):
+            yield (
+                f"scaling.display1 is {self.scaling.display1} and scaling.display2 is "
+                f"{self.scaling.display2}. {reason}"
+            )
+            return
         # A dataclass holds no more fractional than total digits. So the fraction needs its own
         # check only without a total.
         path = "total_digits" if self.total_digits is not None else "fractional_digits"
@@ -458,7 +475,10 @@ class NumericEntry(_Number):
       `display_tag` if `use_display_tag` is True. The most is 4 for BCD_int_16, 5 for a 16-bit
       integer, 7 for Floating_PT_32, 8 for BCD_int_32 and 10 for a 32-bit integer. If
       DATATYPE (0x267D) in `extra` shows an unsigned integer as octal, the most is 6 for 16
-      bits and 11 for 32 bits. As hex, it is 4 and 8.
+      bits and 11 for 32 bits. As hex, it is 4 and 8. If `scaling` is on, the most is at least the
+      number of digits of its display limits. A number in the PLC that is outside the limits of
+      `scaling` can have more digits, and pycmore does not count them.
+    - The display limits of `scaling` have more than 11 digits.
     - `fractional_digits` is more than that limit, if `total_digits` is None.
     - `range` is on, and a limit is missing or outside the data type of `tag`, or the lowest one is
       not below the highest one. A limit with a fraction does not fit a whole number, unless
@@ -721,8 +741,15 @@ def _whole(call: Call, argument: str, value: object, least: int) -> int | None:
 
 
 def _digits_of(limits: Sequence[float], places: int) -> int:
-    """Return how many digits the longer one of *limits* has with *places* digits after the point."""
-    return max(len(str(int(abs(limit)))) for limit in limits) + places
+    """Return how many digits the longer one of *limits* has, rounded to *places* digits after the point."""
+    return max(len(f"{abs(limit):.{places}f}".replace(".", "")) for limit in limits)
+
+
+def _too_many_digits(needed: int, places: int) -> str | None:
+    """Return why a number cannot have the *needed* digits, *places* of them after the point, or None."""
+    if needed <= MAX_DIGITS:
+        return None
+    return f"With decimals={places}, the number needs {needed} digits. {_MOST_DIGITS}"
 
 
 def _set_digits(call: Call, limits: object, digits: object, decimals: object) -> None:
@@ -762,8 +789,7 @@ def _set_digits(call: Call, limits: object, digits: object, decimals: object) ->
             "range.maximum": limits[1],
         }
         needed = _digits_of(limits, places)
-        if needed > MAX_DIGITS:
-            reason = f"With decimals={places}, the entry needs {needed} digits. {most}"
+        if reason := _too_many_digits(needed, places):
             call.wrong("limits", limits, reason)
             return
         if digits is not None and digits < needed:

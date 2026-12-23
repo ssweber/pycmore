@@ -755,13 +755,14 @@ def test_write_ea9_says_visible_for_a_condition_of_visible() -> None:
 
 # The height of a number
 
-# The least height at which every digit was whole in C-more 9.03, on 2026-12-23, for a display and for an
-# entry. With one pixel less, the digits lost a row. The value font was Arial bold, and the label had one line.
+# The least height at which 123 was whole in C-more 9.03, on 2026-12-23, for a display and for an entry. With
+# one pixel less, the 3 lost its lowest row, which is faint. The value font was Arial bold, and the label had
+# one line.
 WHOLE_DIGITS = [
-    (PLANT_LIGHT, 22, 46, 46),
-    (PLANT_LIGHT, 14, 36, 36),
-    (CLASSIC, 22, 81, 78),
-    (CLASSIC, 14, 71, 68),
+    (PLANT_LIGHT, 22, 47, 47),
+    (PLANT_LIGHT, 14, 37, 37),
+    (CLASSIC, 22, 82, 79),
+    (CLASSIC, 14, 72, 69),
 ]
 # The least height at which EA1-PGM 4.51 showed the number at all, on the same day, by the frame. The value
 # font was Arial bold, and the label had one line in Arial 11.
