@@ -7,6 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from pycmore.ea9 import _theme_file
+
+REPOSITORY = Path(__file__).resolve().parents[1]
 FOLDER = Path(r"C:\Program Files (x86)\AutomationDirect")
 EA_PGM = FOLDER / "C-more HMI Ver9.03" / "EA-PGM.exe"
 # The marker, the variable that asks for its tests, what they do, and the program that they need.
@@ -27,6 +30,16 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         for item in items:
             if mark in item.keywords:
                 item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def keep_theme_files_of_the_computer_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """End the search for a ``pycmore.toml`` at the repository and at the folder of the temporary files."""
+    ends = (REPOSITORY, tmp_path_factory.getbasetemp().resolve())
+    is_last = _theme_file._is_last
+    monkeypatch.setattr(_theme_file, "_is_last", lambda folder: folder in ends or is_last(folder))
 
 
 @pytest.fixture(autouse=True)

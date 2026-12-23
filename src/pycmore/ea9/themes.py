@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, fields, replace
 from typing import TypeVar
 
-from ._fonts import Font
+from ._fonts import LAST_SIZE, Font
 from ._object import StyledObject, colored, get_field, with_fields
 from ._palette import contrast
 from ._schema import FRAME, Frame, FrameName
@@ -18,6 +18,15 @@ from ._sizes import FONTS, SMALL_FONTS
 from ._values import shown
 
 _Object = TypeVar("_Object", bound=StyledObject)
+
+LIMITS = {
+    "title_font": "smallest_text",
+    "value_font": "smallest_text",
+    "button_font": "smallest_text",
+    "label_font": "smallest_label",
+    "note_font": "smallest_label",
+}
+"""The field of a `Theme` that limits the size of each of its fonts."""
 
 
 @dataclass(frozen=True)
@@ -77,6 +86,15 @@ class Theme:
     *frame* is a name of `FrameName`, such as ``"raised"``. The names ``none``, ``simple``, ``raised``,
     ``double`` and ``default`` work on every panel. On a C-more Micro, `panel` replaces another frame with
     ``raised`` or ``double`` and warns once. A button of a C-more Micro gets ``simple`` in place of ``none``.
+
+    *smallest_label* and *smallest_text* are sizes in points. `panel` warns about each font of the theme that
+    is smaller, and each call warns about a smaller font in its ``style=`` or ``settings=``. Without them,
+    there is no such warning.
+
+    - *smallest_label* is for the label above an object, a `text`, the numbers of a scale and the texts of an
+      alarm list.
+    - *smallest_text* is for the text on a button or a lamp, a value, the title of a screen and the label of
+      a `group`.
     """
 
     page: Colors  # The background of a screen.
@@ -103,6 +121,8 @@ class Theme:
     value_font: Font | None = None
     button_font: Font | None = None
     note_font: Font | None = None  # The small text at the divisions of a scale.
+    smallest_label: int | None = None
+    smallest_text: int | None = None
 
     def __post_init__(self) -> None:
         for item in fields(self):
@@ -111,6 +131,12 @@ class Theme:
                 object.__setattr__(self, "frame", _held_frame("theme", value))
             elif item.name == "border":
                 Colors(value, value)
+            elif item.name.startswith("smallest_"):
+                if value is not None and (type(value) is not int or not 1 <= value <= LAST_SIZE):
+                    raise ValueError(
+                        f"The {item.name} of a theme is {shown(value)}. Use a whole number of 1 to "
+                        f"{LAST_SIZE}."
+                    )
             elif item.name.endswith("_font"):
                 if value is not None and not isinstance(value, Font):
                     raise TypeError(f"Pass {item.name} of a theme as a Font.")

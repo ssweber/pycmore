@@ -47,6 +47,29 @@ font, pass them a `Style`. A value in ``settings=`` replaces the one of the styl
     button("Start", tag="Start", style=flat)
     button("Stop", tag="Stop", style=replace(flat, font=Font(FontName.VERDANA, 14)))
 
+To get a warning about a text that is too small for your operators, set the limits of the theme in points.
+`Theme` says which texts each of them is for::
+
+    panel(PANEL_7IN, replace(PLANT_LIGHT, smallest_label=11, smallest_text=16))
+
+The look of a whole project can stand in the file ``pycmore.toml``. Put it beside the Python file that
+contains the `panel` call, or in a folder above it. A `panel` without a theme reads it. You can also put the keys below ``[tool.pycmore]`` in
+``pyproject.toml``::
+
+    theme = "plant_light"
+    frame = "raised"
+    smallest_text = 16
+    button_font = { name = "Verdana", size = 16, bold = true }
+    run = { text = 0, back = 90 }
+
+    [panel_4in]
+    smallest_text = 11
+    button_font = { name = "Verdana", size = 11, bold = true }
+
+``theme`` is ``plant_light``, ``plant_light_plain_buttons``, ``plant_dark`` or ``classic``. Every other key is
+a field of `Theme`. The keys below ``[panel_4in]`` are only for a 4 inch panel. In
+``pyproject.toml``, that table is ``[tool.pycmore.panel_4in]``.
+
 A text or a label that lies on a `group`, a `box` or a `circle` gets the color of that area. It must
 lie on it with its whole object.
 
@@ -106,6 +129,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import fields, replace
 from functools import partial
 from itertools import pairwise
+from pathlib import Path
 from typing import Any, TypeVar
 
 from ..tags import Tag, _unique_tags
@@ -150,6 +174,7 @@ from ._sizes import (
     TITLE_GAP,
     TITLE_HEIGHT,
 )
+from ._theme_file import ThemeFile, read_theme
 from ._values import character_problem, shown
 from .kinds import *
 from .kinds import FUNCTIONS
@@ -157,7 +182,15 @@ from .kinds.screen_buttons import ChangeScreen
 from .kinds.shapes import Rectangle
 from .kinds.texts import StaticText
 from .objects import Screen
-from .themes import CLASSIC, PLANT_DARK, PLANT_LIGHT, PLANT_LIGHT_PLAIN_BUTTONS, Style, Theme
+from .themes import (
+    CLASSIC,
+    LIMITS,
+    PLANT_DARK,
+    PLANT_LIGHT,
+    PLANT_LIGHT_PLAIN_BUTTONS,
+    Style,
+    Theme,
+)
 
 __all__ = [
     "CLASSIC",
@@ -200,8 +233,10 @@ _Item = TypeVar("_Item")
 class _Panel:
     """The block of a panel."""
 
-    def __init__(self, block: Any) -> None:
+    def __init__(self, block: Any, theme_file: Path | None) -> None:
         self._block = block
+        self.theme_file = theme_file
+        """The file that the theme is from, or None."""
 
     @property
     def screens(self) -> tuple[Screen, ...]:
@@ -223,13 +258,21 @@ class _Panel:
 
 def panel(
     size: PanelSize,
-    theme: Theme = PLANT_LIGHT,
+    theme: Theme | None = None,
     *,
     tags: Mapping[str, Tag] | Iterable[Tag] | None = None,
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
 ) -> _Panel:
     """Collect the screens of a panel of *size* with the colors and fonts of *theme*.
+
+    Without *theme*, the theme is that of the file ``pycmore.toml``, or of ``[tool.pycmore]`` in
+    ``pyproject.toml``. pycmore looks in the folder of the Python file that contains the `panel` call, and then
+    in each folder above it. It reads the first file that it finds. The last folder is the one that has
+    ``.git`` or ``.hg``, or your home folder. If the Python file is below neither of them, pycmore looks only
+    in the folder of that file. Code without a file, as in a notebook, starts in the current folder. If pycmore
+    finds nothing, the theme is `PLANT_LIGHT`. ``hmi.theme_file`` is the path of the file that pycmore read, or
+    None. If you pass *theme*, pycmore reads no file.
 
     *tags* is the tags of the project, as `write_ea9` accepts them. The name of a tag in a call then
     counts as that `Tag`: a number gets the digits and the width for its data type, and an error about the
@@ -251,44 +294,62 @@ def panel(
     warnings come first.
 
     Raises:
-        LayoutError: a value is not allowed, or the panel does not have a font of *theme*. Or, when
-            the block closes, a screen has a problem.
+        LayoutError: a value is not allowed, the file of the theme has a mistake, or the panel does not have
+            a font of the theme. Or, when the block closes, a screen has a problem.
     """
     source = _layout._source(1, "panel")
     problems: list[str] = []
-    warning = ""
+    warnings: list[str] = []
     known = None
     if tags is not None:
         try:
             known = _unique_tags(tags)
         except (TypeError, ValueError) as error:
             problems.append(f"panel() at {source}: tags is not valid. {error}")
+    file = ThemeFile()
+    if theme is None:
+        file = read_theme(source.file, small=isinstance(size, PanelSize) and size.small)
+        theme = file.theme
+        problems += file.problems
     if not isinstance(theme, Theme):
         problems.append(f"panel() at {source} has theme={shown(theme)}. Pass a Theme.")
     elif isinstance(size, PanelSize):
         problems += [
-            f"panel() at {source}: {item.name} of the theme is not valid. {problem}"
+            f"panel() at {source}: {item.name} of the theme{file.place(item.name)} is not valid. {problem}"
             for item in fields(theme)
             if isinstance(font := getattr(theme, item.name), Font)
             and (problem := panel_fonts(size.micro).missing(font))
         ]
         theme = theme.with_fonts(small=size.small)
         if size.micro:
-            warning = _frame_warning(theme)
-    context = PanelContext(theme, known)
+            warnings += _frame_warning(theme, file)
+        warnings += _small_fonts(theme, file)
+    context = PanelContext(theme, known, file)
     try:
         block = _layout.panel(size, gap=gap, padding=padding, context=context, depth=2)
     except LayoutError as error:
         raise LayoutError([*error.problems, *problems]) from None
     if problems:
         raise LayoutError(problems)
-    if warning:
+    for warning in warnings:
         block.warn(warning)
-    return _Panel(block)
+    return _Panel(block, file.path)
 
 
-def _frame_warning(theme: Theme) -> str:
-    """Return a warning if some objects of a C-more Micro cannot have the frame of *theme*, or nothing."""
+def _small_fonts(theme: Theme, file: ThemeFile) -> list[str]:
+    """Return a warning for each font of *theme* that is smaller than the theme allows."""
+    # A font that the file does not set can be a standard font, which the user has never seen.
+    return [
+        f"The {name} of the theme has {font.size} points{file.place(name)}, below your {limit} of "
+        f"{least}{file.place(limit)}."
+        + ("" if file.place(name) else f" Set {name} to a larger font.")
+        for name, limit in LIMITS.items()
+        if (font := getattr(theme, name)) and (least := getattr(theme, limit)) and font.size < least
+    ]
+
+
+def _frame_warning(theme: Theme, file: ThemeFile) -> list[str]:
+    """Return a warning if some objects of a C-more Micro cannot have the frame of *theme*."""
     frame = FRAME.held(theme.frame)
     near = nearest_frame(frame)
     if near != frame:
@@ -298,8 +359,8 @@ def _frame_warning(theme: Theme) -> str:
             f"On a C-more Micro, a button cannot have that frame, so it gets {shown(Frame.SIMPLE)}."
         )
     else:
-        return ""
-    return f"The frame of the theme is {shown(frame)}. {end}"
+        return []
+    return [f"The frame of the theme is {shown(frame)}{file.place('frame')}. {end}"]
 
 
 def _area(name: str, rect: Rect, role: str, theme: Theme) -> StaticText:

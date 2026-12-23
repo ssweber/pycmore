@@ -22,6 +22,7 @@ from pycmore.ea9.build import (
     box,
     button,
     gauge,
+    group,
     lamp,
     message,
     numeric_display,
@@ -316,6 +317,93 @@ def test_the_frame_of_a_style_gives_a_warning_for_each_call_on_a_micro() -> None
     assert [obj.frame for obj in objects] == [Frame.THREE_D_3, Frame.THREE_D_3, Frame.THREE_D_1]
     assert len(warnings) == 2
     assert all("so it gets the nearest one, 'double'." in warning for warning in warnings)
+
+
+# The smallest sizes of a text
+
+LIMITED = replace(PLANT_LIGHT, smallest_label=10, smallest_text=16)
+
+
+def small(size: int) -> Font:
+    return Font("Arial", size)
+
+
+@pytest.mark.parametrize(
+    ("add", "limit"),
+    [
+        (lambda s: button("A", tag="Bit", style=s), "smallest_text of 16"),
+        (lambda s: numeric_display("A", tag="Word", style=s), "smallest_text of 16"),
+        (lambda s: text("A", role="title", style=s), "smallest_text of 16"),
+        (lambda s: text("A", style=s), "smallest_label of 10"),
+        (lambda s: text("A", role="page", style=s), "smallest_label of 10"),
+        (lambda s: alarm_list(style=s), "smallest_label of 10"),
+    ],
+)
+def test_a_small_font_of_a_call_is_a_warning(add: Any, limit: str) -> None:
+    least = int(limit.split()[-1])
+    _, (warning,) = built(lambda: add(Style(font=small(least - 1))), theme=LIMITED)
+    assert warning.startswith('Screen 1 "Test": ')
+    assert warning.endswith(f" has a font of {least - 1} points, below your {limit}.")
+    assert built(lambda: add(Style(font=small(least))), theme=LIMITED)[1] == []
+    # Without a limit, every size is fine.
+    assert built(lambda: add(Style(font=small(least - 1))))[1] == []
+
+
+def test_a_call_gets_one_warning_for_all_its_small_fonts() -> None:
+    fonts = {"on.font": small(15), "off.font": small(14), "label.font": small(9)}
+    objects, warnings = built(
+        lambda: [
+            lamp("A", tag="Bit", settings=fonts),
+            gauge("B", tag="Word", limits=(0, 9), settings={"divisions.font": small(8)}),
+            lamp("C", tag="Bit", settings=fonts, style=Style(font=small(8))),
+        ],
+        theme=LIMITED,
+    )
+    assert [re.sub(r"^.*? has ", "", warning) for warning in warnings] == [
+        "a font of 9 points, below your smallest_label of 10, and a font of 14 points, below your "
+        "smallest_text of 16.",
+        "a font of 8 points, below your smallest_label of 10.",
+        "a font of 9 points, below your smallest_label of 10, and a font of 14 points, below your "
+        "smallest_text of 16.",
+    ]
+    assert objects[0].off.font == small(14)
+
+
+@pytest.mark.parametrize(
+    ("size", "fonts"),
+    [
+        (PANEL_7IN, [("label_font", 11, "label"), ("note_font", 10, "label")]),
+        (
+            PANEL_EA3_4IN,
+            [
+                ("title_font", 14, "text"),
+                ("button_font", 11, "text"),
+                ("label_font", 10, "label"),
+                ("note_font", 10, "label"),
+            ],
+        ),
+    ],
+)
+def test_a_small_font_of_the_theme_is_one_warning_for_the_panel(size: Any, fonts: Any) -> None:
+    def fill() -> None:
+        with group("Pump"):
+            for word in "ABC":
+                lamp(word, tag="Bit")
+
+    _, warnings = built(fill, size, replace(PLANT_LIGHT, smallest_label=12, smallest_text=15))
+    assert warnings == [
+        f"The {name} of the theme has {points} points, below your smallest_{kind} of "
+        f"{12 if kind == 'label' else 15}. Set {name} to a larger font."
+        for name, points, kind in fonts
+    ]
+
+
+@pytest.mark.parametrize("value", [0, 501, 12.0, "12", True])
+def test_a_smallest_size_is_a_whole_number(value: Any) -> None:
+    with pytest.raises(ValueError) as caught:
+        replace(PLANT_LIGHT, smallest_text=value)
+    words = f"The smallest_text of a theme is {value!r}. Use a whole number of 1 to 500."
+    assert str(caught.value) == words
 
 
 def test_an_object_that_a_caller_builds_accepts_a_name() -> None:
