@@ -29,9 +29,9 @@ projects. The script prints these numbers:
   every property.
 
 A `Group` is an object, and so is each object in it. A property that is False needs no field value,
-because a field that is False writes no property. DISPLAYFRAME needs no field either. C-more 9.03 drew a
-StaticText, a Switch, a KeyButton and a Recipe the same with it on and off. The frame type decides,
-and it has a field.
+because a field that is False writes no property. DISPLAYFRAME does not count either. C-more 9.03 drew
+a StaticText, a Switch, a KeyButton and a Recipe the same with it on and off. The script assumes the
+same for the other types.
 
 The output has the names of files as you passed them. A project from a folder or from FILE has a
 position instead of a name. The output has no text, tag or object name of a project.

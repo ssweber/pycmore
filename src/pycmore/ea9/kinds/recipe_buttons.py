@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 
 from ...live._project import CLICK_PROTOCOLS
 from ...tags import Tag, TagDataType
-from .._calls import Call, Common, adds
+from .._calls import Call, Common, _cut, adds
 from .._draw import Face, text_lines
 from .._object import Caption, Label, ProjectContents, StyledObject, colored
 from .._schema import (
@@ -48,10 +48,12 @@ __all__ = ["Recipe", "RecipeType", "recipe_button"]
 
 _MOST = 99  # The most values in C-more's table of a recipe.
 _ANY_TAG = TagTypes(frozenset(TagDataType), "Pass a tag for each value.")
-_ONLY_VALUES = "C-more would then not write the values of this object."
+_TEXT = Text(128)
+_OWN_VALUES = "It says where the values come from. Without it, C-more writes those of the object."
 # In C-more 9.03, the dialog of a recipe fails on a larger number.
 _LARGEST_FLOAT = 7.9e28
 _PRINTABLE = re.compile("[ -~]+")
+_ADDRESS = re.compile("([A-Z]+)([0-9]{1,9})", re.IGNORECASE)
 # The CLICK addresses that the help of C-more 9.03 calls Read Only.
 _READ_ONLY = re.compile("(X|XD|SC|SD)[0-9]+", re.IGNORECASE)
 
@@ -90,6 +92,10 @@ class Recipe(StyledObject):
     `write_ea9` sets `data_types` from the types of the tags. `RecipeType.DISCRETE` says that the
     number stands for True or False, and `write_ea9` then refuses a tag of another type.
 
+    A tag with no number and no text gets 0, which is off for a Discrete tag. The sample projects of
+    the EA9 editor have such rows, all of them for Discrete tags. pycmore assumes that the editor
+    leaves out the number of a bit that is off. `write_ea9` writes the 0.
+
     The help of C-more says that the recipe also loads when `load_tag` comes on, while
     `use_load_tag` is on and the screen with the object is active.
 
@@ -104,7 +110,7 @@ class Recipe(StyledObject):
         *rows(
             ("tags", 0xB085, Each(TagRef(_ANY_TAG, needed=True), _MOST, gaps=False)),
             ("numbers", 0xD57C, Each(NUMBER, _MOST)),
-            ("texts", 0xE57E, Each(Text(128), _MOST)),
+            ("texts", 0xE57E, Each(_TEXT, _MOST)),
             ("data_types", 0xA57D, Each(choice(RecipeType), _MOST)),
             ("use_load_tag", 0x1760, FLAG),
             ("load_tag", 0x30A0, TagRef(DISCRETE, "use_load_tag")),
@@ -121,8 +127,9 @@ class Recipe(StyledObject):
     PRESSABLE: ClassVar[bool] = True
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {0x2678: "RECIPE", 0xA57B: "SOURCESELECTARRAY"}
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK | dict.fromkeys(
-        EXTRA_NAMES, _ONLY_VALUES
+        EXTRA_NAMES, _OWN_VALUES
     )
+    ARGUMENTS: ClassVar[Mapping[str, str]] = {"tags": "values"}
     # What a press writes and when, PASSWORDMASTER and PASSWORDGROUP.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(
         {"tags", "numbers", "texts", "data_types", "use_load_tag", "load_tag", 0x141C, 0x241D}
@@ -142,16 +149,19 @@ class Recipe(StyledObject):
     notification: Notification = field(default_factory=Notification)
     password: bool = False
 
-    def _values(self) -> Iterator[tuple[str, bool | float | str | None]]:
+    def _values(self) -> Iterator[tuple[str, bool | float | str]]:
         """Yield each tag with its value."""
         for n, name in enumerate(self.tags or ()):
             number, text, kind = (
                 values[n] if values and n < len(values) else None
                 for values in (self.numbers, self.texts, self.data_types)
             )
-            if kind == RecipeType.DISCRETE and number in (0, 1):
-                number = bool(number)
-            yield name, number if text is None else text
+            value = number if text is None else text
+            if value is None:
+                value = "" if kind == RecipeType.TEXT else 0
+            if kind == RecipeType.DISCRETE and value in (0, 1):
+                value = bool(value)
+            yield name, value
 
     def used_tags(self) -> Iterator[tuple[str, str, TagTypes]]:
         values = {f"tags[{n}]": value for n, (_, value) in enumerate(self._values())}
@@ -169,16 +179,26 @@ class Recipe(StyledObject):
         for path in ("numbers", "texts", "data_types"):
             if names and len(getattr(self, path) or ()) > len(names):
                 yield f"{path} has more values than tags has tags. {_ANY_TAG.choose}"
+        owners: dict[tuple[str, str], str] = {}
         for n, (name, value) in enumerate(self._values()):
-            reason = _value_problem(value, known.get(f"tags[{n}]"))
+            tag = known.get(f"tags[{n}]")
+            reason = _value_problem(value, tag)
             if name in names[:n]:
-                reason = "The tag has another value too. Pass each tag one time."
+                reason = "The tag is there twice. Pass each tag one time."
             if reason:
                 yield f"values has {shown(value)} for {name!r}. {reason}"
+            for address in _addresses(tag) if tag else ():
+                if (other := owners.setdefault(address, name)) != name:
+                    yield (
+                        f"values has {other!r} and {name!r}, which both write to {address[1]} of "
+                        f"{address[0]}. Pass only one of them."
+                    )
+                    break
 
     def fitted(self, project: ProjectContents) -> Self:
-        found = tuple(_TYPES[project.tags[name].data_type] for name in self.tags or ())
-        return replace(super().fitted(project), data_types=found or None)
+        types = tuple(_TYPES[project.tags[name].data_type] for name in self.tags or ())
+        numbers = _numbers([value for _, value in self._values()])
+        return replace(super().fitted(project), data_types=types or None, numbers=numbers)
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         return {
@@ -195,10 +215,19 @@ class Recipe(StyledObject):
         return f"A press writes {', '.join(found)}." if found else None
 
 
-def _types_for(value: bool | float | str | None) -> TagTypes:
+def _addresses(tag: Tag) -> list[tuple[str, str]]:
+    """Return the device and the address of each value that *tag* has in a CLICK."""
+    found = _ADDRESS.fullmatch(tag.address)
+    if found is None or tag.protocol_id not in CLICK_PROTOCOLS:
+        return []
+    bank, first = found[1].upper(), int(found[2])
+    # A TXT address holds one character, and a CLICK has 1000 of them.
+    count = min(tag.data_count, 1000) if bank == "TXT" else 1
+    return [(tag.device_name, f"{bank}{number}") for number in range(first, first + count)]
+
+
+def _types_for(value: bool | float | str) -> TagTypes:
     """Return the types of tag that *value* is for."""
-    if value is None:
-        return _ANY_TAG
     said = f"The value {shown(value)}"
     if isinstance(value, str):
         text = frozenset({TagDataType.ASCII_STRING})
@@ -209,13 +238,11 @@ def _types_for(value: bool | float | str | None) -> TagTypes:
     return TagTypes(numbers, f"{said} is a number, and an Ascii_String tag holds a text.")
 
 
-def _value_problem(value: bool | float | str | None, tag: Tag | None) -> str | None:
+def _value_problem(value: bool | float | str, tag: Tag | None) -> str | None:
     """Return why a recipe cannot write *value* to *tag*, or None.
 
     *tag* has one of the types of `_types_for`, or it is None if it is not known.
     """
-    if value is None:
-        return "Pass a number or a text."
     if isinstance(value, str) and not _PRINTABLE.fullmatch(value):
         if not value:
             return "C-more shows no value for an empty text. Pass a space."
@@ -257,6 +284,11 @@ def _array(values: Sequence[Any]) -> tuple[Any, ...] | None:
     return tuple(values[:last]) or None
 
 
+def _numbers(values: Sequence[bool | float | str]) -> tuple[float | None, ...] | None:
+    """Return `Recipe.numbers` for *values*. A text has no number, and a bit is 0 or 1."""
+    return _array([None if isinstance(v, str) else int(v) if v in (0, 1) else v for v in values])
+
+
 @adds(Recipe, size=(160, 80), prefix="RC")
 def recipe_button(
     text: str,
@@ -267,12 +299,14 @@ def recipe_button(
 ) -> None:
     """Add a push button that writes a value to each of several tags.
 
-    *values* maps 1 to 99 tags to their values, such as ``{"Speed": 100, "Heat": True}``. Each tag is
-    a `Tag` or the name of a tag. True and False are for a Discrete tag. A string is always a text for
-    an Ascii_String tag, and never the name of a tag to copy.
+    *values* maps 1 to 99 tags to their values, such as ``{"Speed": 100, "Heat": True}``. Each tag
+    is a `Tag` or the name of a tag. True and False are for a Discrete tag. A string is always a
+    text for an Ascii_String tag, and never the name of a tag to copy.
 
-    A value that its tag cannot hold is an error. For a Floating_PT_32 tag, pass at most 6 digits. No test on a panel has shown whether a short text clears the rest of a
-    longer text in the tag. To be sure, fill the text with spaces.
+    A value that its tag cannot hold is an error, and so are two tags with the same address in the
+    PLC. For a Floating_PT_32 tag, pass at most 6 digits, and at most 6 of them after the decimal
+    point. No test on a panel has shown whether a short text clears the rest of a longer text in
+    the tag. To be sure, fill the text with spaces.
 
     *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``, as for `button`.
     """
@@ -281,17 +315,24 @@ def recipe_button(
     if not isinstance(values, Mapping) or not 1 <= len(values) <= _MOST:
         reason = f"Pass a mapping from each tag to its value, with 1 to {_MOST} tags."
         call.wrong("values", values, reason)
-    elif call.tags(values, argument="values"):
+    else:
+        problems = []
         for tag, value in values.items():
-            if not isinstance(value, str | bool) and NUMBER.check(value):
+            reason = None
+            if isinstance(value, str):
+                # The rule of `texts` would name the place of the text and not its tag.
+                if reason := _TEXT.check(value):
+                    is_text = isinstance(tag, Tag) and tag.data_type == TagDataType.ASCII_STRING
+                    reason = _value_problem(value, tag if is_text else None) or reason
+            elif not isinstance(value, bool) and NUMBER.check(value):
                 reason = "Pass True, False, a text, or a finite number that a double holds exactly."
-                call.problems.append(f"values has {shown(value)} for {shown(tag)}. {reason}")
-        if not call.problems:
+            if reason:
+                problems.append(f"values has {_cut(value)} for {shown(tag)}. {reason}")
+        call.problems += problems
+        if not problems and call.tags(values, argument="values"):
             bit, found = RecipeType.DISCRETE, list(values.values())
             fields = {
-                "numbers": _array(
-                    [None if isinstance(v, str) else int(v) if v in (0, 1) else v for v in found]
-                ),
+                "numbers": _numbers(found),
                 "texts": _array([v if isinstance(v, str) else None for v in found]),
                 "data_types": _array([bit if isinstance(v, bool) else None for v in found]),
             }

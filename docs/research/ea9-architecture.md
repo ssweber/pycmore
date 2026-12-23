@@ -359,13 +359,14 @@ C-more 9.03 showed these facts on 2026-12-22, when it converted probe projects.
 
 ## Recipe buttons
 
-On 2026-12-22, a `Recipe` was read back in the dialog of C-more 9.03, for one value or more of each data
-type. The table of the dialog showed each value as the file had it, except as the list below says.
+On 2026-12-22, a script opened the dialog of a `Recipe` in C-more 9.03 and read its table. The recipe had
+at least one value of each data type. The table showed each value as the file had it, except as the list
+below says.
 
 | Setting | Value |
 | --- | --- |
 | DESTTAGIDARRAY (0xB085) | The tag of each row, at most 99 |
-| SOURCEVALUEARRAY (0xD57C) | The number of a row |
+| SOURCEVALUEARRAY (0xD57C) | The number of a row. In the samples, some rows of a Discrete tag have no number. pycmore reads them as off |
 | SOURCESTRVALUEARRAY (0xE57E) | The text of a row |
 | DATATYPEARRAY (0xA57D) | 0 Discrete, 1 signed, 2 unsigned, 3 hexadecimal, 4 octal, 5 BCD, 6 floating point, 7 text. A row without it is Discrete |
 | RECIPE (0x2678) | 0 or missing: the values of the object. 1: a row of a recipe sheet |

@@ -161,7 +161,8 @@ def _differences(obj: StyledObject, face: Face | None) -> list[str]:
             found.append(f"{name} (not read)")
         elif name in no_look or item.id in no_look:
             continue
-        # The frame type says which frame to draw. DISPLAYFRAME matters only without one.
+        # The frame type says which frame to draw. Without one, C-more 9.03 drew four types the same
+        # with and without DISPLAYFRAME. No test has covered the other types, so it gets a mark.
         elif item.id == _DISPLAYFRAME and frame is not None:
             continue
         else:

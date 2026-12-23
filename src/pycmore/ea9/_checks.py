@@ -20,11 +20,18 @@ from ._values import shown
 
 
 def written(obj: StyledObject, path: str) -> str:
-    """Return *path*, or the words of the caller for a condition that `visible=` has set."""
+    """Return the words of the caller for the field at *path*, if they differ, or *path*."""
+    if argument := obj.ARGUMENTS.get(path.partition("[")[0]):
+        return argument
     group, _, last = path.partition(".")
     if group != "visibility" or not (obj.visibility.bit or obj.visibility.from_when):
         return path
     return "visible" if last == "tag" else f"visible.{last}"
+
+
+def names_tag(field: str, tag: str) -> str:
+    """Return the start of the problem that *field*, in the words of the caller, names *tag*."""
+    return f"{field} {'has' if field in ('tags', 'values') else 'is'} {tag!r}"
 
 
 def needed_tag_problems(obj: StyledObject) -> Iterator[str]:
@@ -45,9 +52,8 @@ def type_problems(
     for path, name, types in obj.used_tags():
         tag = tags.get(name)
         if tag is not None and tag.data_type not in types.types:
-            what = said(path)
-            what += " has" if what in ("tags", "values") else " is"
-            yield f"{what} {name!r}, a tag of the type {tag.data_type}. {types.choose}"
+            what = names_tag(said(path), name)
+            yield f"{what}, a tag of the type {tag.data_type}. {types.choose}"
 
 
 _COMPARE: dict[Condition, Callable[[float, float], bool]] = {

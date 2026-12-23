@@ -2,8 +2,9 @@
 
 `convert_ea9` converts a project with recipe buttons on a hidden desktop, and the runner opens the
 `.cmpv`. The test then opens the dialog of each button and compares its table with the values of the
-call. It closes the dialog with Cancel and never saves the project. The folder ``reopened`` of the
-temporary folder gets a picture of the screen and of each dialog.
+call. It closes the dialog with Cancel and never saves the project. Then C-more imports the screen into
+a copy of base_T7W.cmpv, as a user does, and the test compares the same tables. The folder ``reopened``
+of the temporary folder gets a picture of the screen and of each dialog.
 
 The test runs only with PYCMORE_LIVE=1, as tests/test_cli_live.py does.
 """
@@ -11,6 +12,7 @@ The test runs only with PYCMORE_LIVE=1, as tests/test_cli_live.py does.
 from __future__ import annotations
 
 import ctypes
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -28,7 +30,8 @@ from pycmore.live._screens import Screen as ListedScreen
 from pycmore.live._screens import ScreenTimes, _Camera
 from pycmore.tags import Tag, TagDataType
 from tests.test_cli_live import cli
-from tests.test_cmore_runner import cd, cr
+from tests.test_cmore_runner import FIXTURES, cd, cr
+from tests.test_ea9_messages_live import import_screens
 from tests.test_ea9_sheet import es
 
 T = TagDataType
@@ -62,9 +65,12 @@ MANY = [Tag(f"M{n}", T.SIGNED_INT_16) for n in range(99)]
 OPTIONS = [Tag("Remote", T.DISCRETE), Tag("Loaded", T.DISCRETE), Tag("Seen", T.DISCRETE)]
 
 
+PAGE = ListedScreen(7, "Recipes")  # The project of the import has a screen 1.
+
+
 def build_recipes() -> Screen:
     """Return the screen of the project."""
-    with panel(PANEL_7IN) as hmi, screen(1, "Recipes"), row():
+    with panel(PANEL_7IN) as hmi, screen(PAGE.number, PAGE.name), row():
         recipe_button("Types", values={t: v[1] for t, v in zip(TYPED, VALUES, strict=True)})
         recipe_button("Many", values={tag: 100 - n for n, tag in enumerate(MANY)}, role="start")
         settings = {
@@ -114,14 +120,33 @@ class _System(es._SessionSystem):
         return self._from_msaa(hwnd, read, _win32._LIST_TIMEOUT)
 
 
-def _dialog(s: Any, desktop: Any, obj: Recipe) -> tuple[list[str | None], set[str]]:
+Found = dict[str, tuple[list[str | None], set[str]]]
+
+
+def _dialogs(s: Any, desktop: Any, page: Screen, label: str) -> Found:
+    """Return what the dialog of each recipe button of *page* shows in the open project."""
+    recipes = [obj for obj in page.objects if isinstance(obj, Recipe)]
+    return {obj.name: _dialog(s, desktop, obj, label) for obj in recipes}
+
+
+def _check(found: Found) -> None:
+    """Compare what the dialogs show with the calls in `build_recipes`."""
+    assert {name: rows for name, (rows, _) in found.items()} == EXPECTED
+    for name, (_, texts) in found.items():
+        assert name in texts
+        options = {"Remote", "Loaded", "Seen"}
+        assert texts & options == (options if name == "RC_Cola" else set())
+
+
+def _dialog(s: Any, desktop: Any, obj: Recipe, label: str) -> tuple[list[str | None], set[str]]:
     """Open the dialog of *obj* with a double-click. Return the rows of its table, and the texts of
-    its controls that are not disabled."""
+    its controls that are not disabled. The name of its picture starts with *label*."""
     system: Any = es._OnDesktop(desktop, _System(desktop.temp_folder))
     camera = _Camera(
         system, select_target(system, pid=s.pid), ScreenTimes(), time.monotonic, time.sleep
     )
-    shown = camera.showing(ListedScreen(1, "Recipes"))
+    camera.show(PAGE, camera.screen_list())
+    shown = camera.showing(PAGE)
     assert shown is not None
     canvas = shown[1]
     left, top, *_ = canvas.rect
@@ -130,7 +155,7 @@ def _dialog(s: Any, desktop: Any, obj: Recipe) -> tuple[list[str | None], set[st
     system.post_double_click(canvas.hwnd, left + x, top + y)
     dialog = s.settle("recipe", (), target=lambda w: w.title == "Recipe" and w.enabled)
     controls = [c for c in desktop.controls(dialog.hwnd) if c.visible and c.enabled]
-    s.dump(f"dialog_{obj.name}")
+    s.dump(f"{label}_{obj.name}")
     (table,) = [c for c in controls if cd.is_class(c.cls, "syslistview32")]
     rows = system.rows(table.hwnd)
     s.click("recipe", dialog, "Cancel")
@@ -146,6 +171,8 @@ def test_cmore_shows_each_value_of_a_recipe_as_the_caller_wrote_it(tmp_path: Pat
     write_ea9(source, [page], [*TYPED, *MANY, *OPTIONS])
     out = tmp_path / "reopened"
     out.mkdir()
+    target = out / "target.cmpv"
+    shutil.copyfile(FIXTURES / "base" / "base_T7W.cmpv", target)
     owner = "live test of the recipe buttons"
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
         with cd.StartTurn(lock.path):
@@ -155,16 +182,14 @@ def test_cmore_shows_each_value_of_a_recipe_as_the_caller_wrote_it(tmp_path: Pat
             s.start()
             s.open(converted)
             code, shots = cli(desktop, "screenshot", "--all", str(out / "shots"), "--pid", str(pid))
-            found = {
-                obj.name: _dialog(s, desktop, obj)
-                for obj in page.objects
-                if isinstance(obj, Recipe)
-            }
+            converted_shows = _dialogs(s, desktop, page, "converted")
+            s.close()
+            s.open(target)
+            names = import_screens(s, converted)
+            imported_shows = _dialogs(s, desktop, page, "imported")
             s.close()
 
     assert code == 0, shots
-    assert {name: rows for name, (rows, _) in found.items()} == EXPECTED
-    for name, (_, texts) in found.items():
-        assert name in texts
-        options = {"Remote", "Loaded", "Seen"}
-        assert texts & options == (options if name == "RC_Cola" else set())
+    assert len(names) == 1
+    _check(converted_shows)
+    _check(imported_shows)

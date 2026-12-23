@@ -36,6 +36,7 @@ from ..live._project import (
 from ..tags import Tag, _unique_tags
 from ._checks import (
     comparison_problems,
+    names_tag,
     needed_tag_problems,
     type_problems,
     with_bit_values,
@@ -379,7 +380,7 @@ def _object_problems(obj: StyledObject, contents: ProjectContents) -> Iterator[s
         )
     for path, name in _references(obj):
         if name not in tags:
-            yield f"{written(obj, path)} is {name!r}. There is no tag with that name in tags."
+            yield f"{names_tag(written(obj, path), name)}. There is no tag with that name in tags."
     yield from needed_tag_problems(obj)
     yield from type_problems(obj, tags)
     yield from comparison_problems(obj, tags)

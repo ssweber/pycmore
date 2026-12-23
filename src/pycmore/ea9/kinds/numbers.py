@@ -144,8 +144,8 @@ NO_KEYPAD = "object_style is STYLE_2, and a press then opens no keypad. Leave it
 
 _HANDSHAKE = TagTypes(
     DISCRETE.types,
-    "Pass a Discrete tag. C-more waits for this tag after each entry, and shows an error if it does not "
-    "come on in time.",
+    "Pass a Discrete tag. C-more waits for this tag after the notification, and shows an error if it "
+    "does not come on in time.",
 )
 
 VALUE = group(
