@@ -110,7 +110,9 @@ from ._schema import (
     Prop,
     SoundType,
 )
+from ._sheets import SHEETS, format_sheets
 from ._values import character_problem, shown
+from .kinds.recipe_lists import CallRecipe, RecipeSheet
 from .objects import RawObject, Screen, ScreenObject
 
 if TYPE_CHECKING:
@@ -122,6 +124,7 @@ _BASE = Path(__file__).with_name("base_t7cl.eap9.gz")
 _PICTURES = 3  # The section that holds the pictures.
 _DATABASE = 6  # The section that holds the Jet database.
 _DATABASE_HEAD = 48  # The bytes before the database in that section. They are six dates.
+_MOST_SHEETS = 99
 _FIRST_SYSTEM_TAG = 30001  # User tags count from 1, and the system tags follow at 30001.
 # `extra` can have only settings that have no field in the dataclass of the object.
 # A setting whose value is a 16-bit number has an ID of the kind `Kind.WORD`, such as 0x3065.
@@ -274,6 +277,7 @@ def _check(
         *_click_problems(tags, click),
         *_screen_problems(screens, tags),
         *_font_problems(screens, EA9_FONTS),
+        *_sheet_problems(screens),
     ]
     if problems:
         raise ValueError("\n".join(problems))
@@ -450,6 +454,36 @@ def _font_problems(screens: Iterable[Screen], fonts: PanelFonts) -> Iterator[str
                     yield f"{owner}: {path} is not valid. {problem}"
 
 
+def _recipe_sheets(screens: Iterable[Screen]) -> Iterator[tuple[str, str, RecipeSheet]]:
+    """Yield the place, the sheet name and the recipes of each object that has a recipe sheet."""
+    for screen in screens:
+        for obj in screen.objects:
+            if isinstance(obj, CallRecipe) and obj.sheet and obj.recipes:
+                where = f"Screen {screen.number} {screen.title!r}, {obj.described()}"
+                yield where, obj.sheet, obj.recipes
+
+
+def _sheet_problems(screens: Iterable[Screen]) -> Iterator[str]:
+    """Yield a problem for each two recipe sheets with the same name, and one for too many."""
+    sheets: dict[str, tuple[str, str, RecipeSheet]] = {}
+    for where, name, recipes in _recipe_sheets(screens):
+        # C-more makes a file for each sheet, so upper and lower case do not count.
+        first = sheets.setdefault(name.casefold(), (where, name, recipes))
+        if first[1:] != (name, recipes):
+            advice = "Pass the same recipes in the same order, or another name."
+            if first[1] != name:
+                advice = (
+                    "The names differ only in upper and lower case, and Windows treats them as one "
+                    "file. Use one spelling, or two names that differ in more."
+                )
+            yield (
+                f"{where}: the sheet {name!r} is not the same as the sheet {first[1]!r} of {first[0]}. "
+                f"{advice}"
+            )
+    if len(sheets) > _MOST_SHEETS:
+        yield f"There are {len(sheets)} recipe sheets. A project holds at most {_MOST_SHEETS}."
+
+
 def _extra_problems(owner: str, obj: StyledObject) -> Iterator[str]:
     """Yield a problem for each setting in `extra` that the project cannot have."""
     fields = {prop.id & 0xFFF: prop for prop in obj.SETTINGS}
@@ -519,6 +553,8 @@ def _build(
         images = sections[_PICTURES]
         assert images is not None  # The base has it.
         sections[_PICTURES], pictures = add_pictures(images, shown)
+    if sheets := {name: recipes.text(tags) for _, name, recipes in _recipe_sheets(screens)}:
+        sections[SHEETS] = format_sheets(sheets)
     numbers = {name: number for number, name in enumerate(tags, 1)}
     records = tuple(
         format_screen(

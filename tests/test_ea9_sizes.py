@@ -38,6 +38,7 @@ from pycmore.ea9.build import (
     numeric_entry,
     panel,
     recipe_button,
+    recipe_list,
     row,
     screen,
     screen_button,
@@ -147,6 +148,13 @@ CALLS: dict[str, Callable[[], object]] = {
     "recipe_button": lambda: recipe_button("Cola", values={"Bit": True}),
     "recipe_button label": lambda: recipe_button(
         "Cola", values={"Bit": True}, settings={"label.shown": True, "label.text": "P1"}
+    ),
+    "recipe_list": lambda: recipe_list("Recipes", sheet="Drinks", recipes={"Cola": {"Bit": True}}),
+    "recipe_list label": lambda: recipe_list(
+        "Recipes",
+        sheet="Drinks",
+        recipes={"Cola": {"Bit": True}},
+        settings={"label.shown": True, "label.text": "P1"},
     ),
     "lamp": lambda: lamp("Running", tag="Bit"),
     "switch": lambda: switch("Pump", tag="Bit"),

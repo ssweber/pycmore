@@ -26,6 +26,7 @@ from pycmore.ea9.build import (
     numeric_entry,
     panel,
     recipe_button,
+    recipe_list,
     screen,
     selector,
     switch,
@@ -490,6 +491,7 @@ def test_write_ea9_refuses_a_password_in_extra(tmp_path: Any, cls: Any, key: int
         lambda settings: text_entry("Go", tag="S", settings=settings),
         lambda settings: language_button("Go", language=1, settings=settings),
         lambda settings: recipe_button("Go", values={"N": 1}, settings=settings),
+        lambda settings: recipe_list("Go", sheet="S", recipes={"R": {"N": 1}}, settings=settings),
     ],
 )
 def test_the_call_refuses_a_password_without_a_group(fill: Callable[[Any], None]) -> None:

@@ -1425,7 +1425,7 @@ def _choices(conflicts: list[Conflict], folder: Path, unpushed: bool) -> list[st
 
 def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     from .ea9._source import SourceError, read_source
-    from .live._add_screens import check_tags, choice, panel_size
+    from .live._add_screens import check_tags, choice, panel_size, sheet_conflicts
     from .live._jet import JetError
     from .live._project import Change, field_changes
     from .live._workspace import TAGS_FILE
@@ -1448,6 +1448,7 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
         raise _changed_since_pull(args, changed)
     edits = records.tags
     check = check_tags(source.tags, source.devices, project, edits)
+    sheets = sheet_conflicts(source.sheets, target.folder)
     unpushed = read != base.files
     right = max(screen.right for screen in source.screens)
     bottom = max(screen.bottom for screen in source.screens)
@@ -1472,6 +1473,8 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
         },
         "changes": _changes_json(changes),
         "waiting": check.waiting,
+        "sheets": list(source.sheets),
+        "sheet_conflicts": [{"sheet": name, "reason": why} for name, why in sheets.items()],
         "notes": check.notes,
         "conflicts": [
             {
@@ -1504,7 +1507,7 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
             f"{panel[0]} x {panel[1]}. C-more imports them all the same, and a part of them is "
             "outside the panel."
         )
-    if check.conflicts or (too_large and not args.force):
+    if check.conflicts or sheets or (too_large and not args.force):
         what = []
         details = []
         if number := len(check.conflicts):
@@ -1512,6 +1515,14 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
             for conflict in check.conflicts:
                 details += _conflict_lines(conflict, path.name)
             details += _choices(check.conflicts, folder, unpushed)
+        if sheets:
+            what.append(f"an import would leave out recipe sheets of {path.name}")
+            details += [f"{name}: {why}." for name, why in sheets.items()]
+            details.append(
+                "C-more keeps the sheet of the project and shows no message. In your code, give your "
+                "sheet another name, or the values of the project. Or delete the sheet of the project "
+                "in C-more, in the Recipe Database. Then run add-screens again."
+            )
         if too_large:
             what.append("the screens do not fit on the panel")
             details.append(size)
@@ -1524,7 +1535,7 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
         message = " and ".join(what)
         raise Failure(
             EXIT_REFUSED,
-            "conflicts" if check.conflicts else "panel",
+            "conflicts" if check.conflicts or sheets else "panel",
             f"{message[0].upper()}{message[1:]}, so pycmore wrote nothing.",
             details,
             data,
@@ -1542,6 +1553,7 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
         *_change_lines(changes),
         f"screens: {len(source.screens)} to import",
         *(f"  #{s.number} {s.title}" for s in source.screens),
+        *(f"recipe sheet: {name}" for name in source.sheets),
         *check.notes,
     ]
     if size:

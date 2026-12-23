@@ -42,6 +42,9 @@ In each case where C-more added a tag, the imported object used the added tag.
 imported tag only with the tag of the same name, and never uses an earlier `Name(1)`. An import of
 the project's own `Hex Word`, DH11, used that tag although `Hex Word(1)` existed.
 
+**A recipe sheet** does not use the added tag. It names its tags by text, so it uses the project's tag of
+that name. "Recipe sheets" in [ea9-architecture.md](ea9-architecture.md) describes the run.
+
 ## Devices
 
 C-more compares the `DeviceID` of a tag in the file with that of the project's tag. It does not

@@ -94,7 +94,7 @@ SHOWS_BOTH_TEXTS = {"switch"}
 
 # The words that a function can require. Any other argument needs a default.
 REQUIRED = {"label", "text", "file", "tag", "tags", "states", "to", "limits", "feedback"}
-REQUIRED |= {"step", "values", "interval", "language"}
+REQUIRED |= {"step", "values", "interval", "language", "sheet", "recipes"}
 # The words that only a form can require. Without a form they need a default.
 IN_A_FORM = {"on", "off"}
 
@@ -163,6 +163,19 @@ WORDS = {
     ),
     # What a press writes to each of several tags.
     "values": Word({Mapping[Any, float | bool | str]: ({"A": 1}, {"B": 1})}, (5, {})),
+    # The name of a table in C-more, the values of each of its rows, and whether an operator can
+    # change them.
+    "sheet": Word({str: ("Drinks", "Juices")}, (5, "a/b")),
+    "recipes": Word(
+        {
+            Mapping[str, Mapping[Any, float | bool | str]]: (
+                {"Cola": {"A": 1}},
+                {"Cola": {"A": 1}, "Water": {"A": 2}},
+            )
+        },
+        (5, {}),
+    ),
+    "edit": Word({bool: (True, False)}, (1, None)),
     # The seconds between two points of a trend.
     "interval": Word({float: (1, 5)}, ("a", 0)),
     # Past alarms, or the active ones.
@@ -391,6 +404,8 @@ def check_tags(function: str, form: int) -> None:
     expected = {arguments[word] for word in ("tag", "feedback") if word in arguments}
     for word in ("tags", "values"):
         expected |= set(arguments.get(word, ()))
+    for values in arguments.get("recipes", {}).values():
+        expected |= set(values)
     assert {name for _, name, _ in obj.used_tags()} == expected
     held = {value for _, _, value in obj.items() if isinstance(value, str | Picture)}
     for word in ("tags", "states"):

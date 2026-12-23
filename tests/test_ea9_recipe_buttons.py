@@ -404,6 +404,42 @@ def test_tags_with_different_addresses_are_accepted(first: Tag, second: Tag, val
     assert recipe({first: value, second: value}).tags == ("P", "Q")
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"visible": "GoAlias"},
+        {"settings": {"use_load_tag": True, "load_tag": "GoAlias"}},
+        {
+            "settings": {
+                "notification.enabled": True,
+                "notification.tag": "GoAlias",
+                "notification.handshake_tag": "Seen",
+            }
+        },
+        {
+            "settings": {
+                "notification.enabled": True,
+                "notification.tag": "Seen",
+                "notification.handshake_tag": "GoAlias",
+            }
+        },
+    ],
+    ids=["visible", "load", "notification", "handshake"],
+)
+def test_a_tag_that_a_press_does_not_write_can_have_an_address_of_the_values(
+    tmp_path: Path, arguments: dict[str, Any]
+) -> None:
+    tags = [click(name, T.DISCRETE, "C1") for name in ("Go", "GoAlias")]
+    tags.append(click("Seen", T.DISCRETE, "C2"))
+    with panel(PANEL_7IN, tags=tags) as hmi, screen(1, "Test", title_bar=False):
+        recipe_button("Cola", values={"Go": False}, **arguments)
+
+    obj = hmi.screens[0].objects[-1]
+    assert isinstance(obj, Recipe) and obj.tags == ("Go",)
+    assert "GoAlias" in [name for _, name, _ in obj.used_tags()]
+    assert list(_screen_problems(hmi.screens, {tag.tag_name: tag for tag in tags})) == []
+
+
 def test_settings_cannot_change_the_values() -> None:
     for path, value in {
         "tags": ("A",),

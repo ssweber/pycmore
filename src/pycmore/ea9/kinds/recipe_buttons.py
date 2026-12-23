@@ -50,6 +50,7 @@ __all__ = ["Recipe", "RecipeType", "recipe_button"]
 _MOST = 99  # The most values in C-more's table of a recipe.
 _ANY_TAG = TagTypes(frozenset(TagDataType), "Pass a tag for each value.")
 _TEXT = Text(128)
+TWICE = "The tag is there twice. Pass each tag one time."
 _OWN_VALUES = "It says where the values come from. Without it, C-more writes those of the object."
 # In C-more 9.03, the dialog of a recipe fails on a larger number.
 _LARGEST_FLOAT = 7.9e28
@@ -167,7 +168,7 @@ class Recipe(StyledObject):
     def used_tags(self) -> Iterator[tuple[str, str, TagTypes]]:
         values = {f"tags[{n}]": value for n, (_, value) in enumerate(self._values())}
         for path, name, types in super().used_tags():
-            yield path, name, _types_for(values[path]) if path in values else types
+            yield path, name, types_for(values[path]) if path in values else types
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         names = self.tags or ()
@@ -183,18 +184,13 @@ class Recipe(StyledObject):
         owners: dict[tuple[str, str], str] = {}
         for n, (name, value) in enumerate(self._values()):
             tag = known.get(f"tags[{n}]")
-            reason = _value_problem(value, tag)
+            reason = value_problem(value, tag)
             if name in names[:n]:
-                reason = "The tag is there twice. Pass each tag one time."
+                reason = TWICE
             if reason:
                 yield f"values has {shown(value)} for {name!r}. {reason}"
-            for address in _addresses(tag) if tag else ():
-                if (other := owners.setdefault(address, name)) != name:
-                    yield (
-                        f"values has {other!r} and {name!r}, which both write to {address[1]} of "
-                        f"{address[0]}. Pass only one of them."
-                    )
-                    break
+            if tag and (other := address_problem("values", tag, owners)):
+                yield other
 
     def fitted(self, project: ProjectContents) -> Self:
         types = tuple(_TYPES[project.tags[name].data_type] for name in self.tags or ())
@@ -227,7 +223,22 @@ def _addresses(tag: Tag) -> list[tuple[str, str]]:
     return [(tag.device_name, f"{bank}{number}") for number in range(first, first + count)]
 
 
-def _types_for(value: bool | float | str) -> TagTypes:
+def address_problem(argument: str, tag: Tag, owners: dict[tuple[str, str], str]) -> str | None:
+    """Return the problem if *tag* has an address of a tag in *owners*, or None.
+
+    *argument* is the name of the argument that has the tags. *owners* has the addresses of the tags
+    before *tag*, and gets those of *tag*.
+    """
+    for address in _addresses(tag):
+        if (other := owners.setdefault(address, tag.tag_name)) != tag.tag_name:
+            return (
+                f"{argument} has {other!r} and {tag.tag_name!r}, which both write to "
+                f"{address[1]} of {address[0]}. Pass only one of them."
+            )
+    return None
+
+
+def types_for(value: bool | float | str) -> TagTypes:
     """Return the types of tag that *value* is for."""
     said = f"The value {shown(value)}"
     if isinstance(value, str):
@@ -239,10 +250,25 @@ def _types_for(value: bool | float | str) -> TagTypes:
     return TagTypes(numbers, f"{said} is a number, and an Ascii_String tag holds a text.")
 
 
-def _value_problem(value: bool | float | str, tag: Tag | None) -> str | None:
+def plain_problem(value: object, tag: object) -> str | None:
+    """Return why no recipe can have *value*, or None. `value_problem` has the rules for each tag.
+
+    *tag* is the tag or its name, for the text of the problem.
+    """
+    if isinstance(value, str):
+        # The rule of `texts` would name the place of the text and not its tag.
+        if reason := _TEXT.check(value):
+            is_text = isinstance(tag, Tag) and tag.data_type == TagDataType.ASCII_STRING
+            return value_problem(value, tag if is_text else None) or reason
+    elif not isinstance(value, bool) and NUMBER.check(value):
+        return "Pass True, False, a text, or a finite number that a double holds exactly."
+    return None
+
+
+def value_problem(value: bool | float | str, tag: Tag | None) -> str | None:
     """Return why a recipe cannot write *value* to *tag*, or None.
 
-    *tag* has one of the types of `_types_for`, or it is None if it is not known.
+    *tag* has one of the types of `types_for`, or it is None if it is not known.
     """
     if isinstance(value, str) and not _PRINTABLE.fullmatch(value):
         if not value:
@@ -319,18 +345,11 @@ def recipe_button(
         reason = f"Pass a mapping from each tag to its value, with 1 to {_MOST} tags."
         call.wrong("values", values, reason)
     else:
-        problems = []
-        for tag, value in values.items():
-            reason = None
-            if isinstance(value, str):
-                # The rule of `texts` would name the place of the text and not its tag.
-                if reason := _TEXT.check(value):
-                    is_text = isinstance(tag, Tag) and tag.data_type == TagDataType.ASCII_STRING
-                    reason = _value_problem(value, tag if is_text else None) or reason
-            elif not isinstance(value, bool) and NUMBER.check(value):
-                reason = "Pass True, False, a text, or a finite number that a double holds exactly."
-            if reason:
-                problems.append(f"values has {_cut(value)} for {shown(tag)}. {reason}")
+        problems = [
+            f"values has {_cut(value)} for {shown(tag)}. {reason}"
+            for tag, value in values.items()
+            if (reason := plain_problem(value, tag))
+        ]
         call.problems += problems
         if not problems and call.tags(values, argument="values"):
             bit, found = RecipeType.DISCRETE, list(values.values())

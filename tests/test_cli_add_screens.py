@@ -25,6 +25,7 @@ from pycmore.ea9 import project as ea9_project
 from pycmore.ea9._click import Click, workspace_click
 from pycmore.ea9._container import Container, format_container, parse_container
 from pycmore.ea9._records import ObjectRecord, format_screen, parse_screen
+from pycmore.ea9._sheets import SHEETS, format_sheets
 from pycmore.ea9._source import read_source
 from pycmore.live._add_screens import FIXES, Check, check_tags, choice
 from pycmore.live._cmore import StepTimes
@@ -62,8 +63,10 @@ def write_screens(
     rect: tuple[int, int, int, int] = (0, 0, 800, 480),
     titles: tuple[str, ...] = ("Pump 1", "Pump 2"),
     click: Click = Click(),  # noqa: B008
+    sheets: dict[str, str] | None = None,
 ) -> None:
     """Write an `.eap9` with *tags* on *click*, and a screen for each of *titles*, numbered from 1.
+    *sheets* has the text of each recipe sheet.
 
     The first screen has an object with the rectangle *rect*, and the others have a small one.
 
@@ -83,6 +86,7 @@ def write_screens(
     head = sections[6]
     assert head is not None
     sections[6] = head[:48] + json.dumps(tables).encode()
+    sections[SHEETS] = format_sheets(sheets or {})
     blank = parse_screen(base.screens[0])
     screens = []
     for number, title in enumerate(titles, 1):
@@ -170,6 +174,88 @@ def test_a_tag_that_the_project_lacks_goes_into_tags_csv_and_push_adds_it(bench:
     result = bench.add_json([BIT, pump, internal])
     assert result["counts"]["tags"]["unchanged"] == 3
     assert (result["written"], result["ready"]) == (False, True)
+
+
+DRINKS = "\t!Speed:S16\r\n'Cola\t100\r\n'Water\t140\r\n"
+
+
+def project_sheet(bench: Bench, name: str, text: str) -> None:
+    """Put a recipe sheet into the project, as C-more keeps it in its working folder."""
+    (folder,) = (bench.folder / "temp").glob("CMv9 (*)")
+    (folder / "Recipe").mkdir(exist_ok=True)
+    (folder / "Recipe" / f"{name}.csv").write_bytes(f"\ufeff{text}".encode("utf-16-le"))
+
+
+def test_a_sheet_that_the_project_lacks_or_has_can_be_imported(bench: Bench) -> None:
+    project_sheet(bench, "Other", "\t!Speed:S16\r\n'Cola\t5\r\n")
+    result = bench.add_json([BIT], sheets={"Drinks": DRINKS})
+    assert (result["exit_code"], result["ready"]) == (EXIT_OK, True)
+    assert (result["sheets"], result["sheet_conflicts"]) == (["Drinks"], [])
+
+    project_sheet(bench, "Drinks", DRINKS)
+    code, text = bench.add([BIT], sheets={"Drinks": DRINKS})
+    assert code == EXIT_OK
+    assert "recipe sheet: Drinks" in text
+
+
+def test_a_number_that_the_project_writes_in_another_way_is_the_same(bench: Bench) -> None:
+    project_sheet(bench, "Drinks", "\t!Temp:F32.1\r\n'Cola\t4.0\r\n'Water\t-0.50\r\n")
+    mine = "\t!Temp:F32.1\r\n'Cola\t4\r\n'Water\t-0.5\r\n"
+    assert bench.add_json([BIT], sheets={"Drinks": mine})["sheet_conflicts"] == []
+
+
+def test_a_text_that_looks_like_a_number_is_a_text(bench: Bench) -> None:
+    project_sheet(bench, "Drinks", "\t!Code:A\r\n'Cola\t'4.0\r\n")
+    result = bench.add_json([BIT], sheets={"Drinks": "\t!Code:A\r\n'Cola\t'4\r\n"})
+    (conflict,) = result["sheet_conflicts"]
+    assert conflict["reason"].endswith("They differ in: Cola")
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "reason"),
+    [
+        ("Drinks", DRINKS.replace("140", "141"), "They differ in: Water"),
+        ("Drinks", DRINKS.replace("140", "140.5"), "They differ in: Water"),
+        ("Drinks", DRINKS + "'Milk\t3\r\n", "They differ in: Milk"),
+        ("Drinks", DRINKS.replace("S16", "U16"), "They differ in: the row of the tags"),
+        (
+            "Drinks",
+            "\t!Speed:S16\r\n'Water\t140\r\n'Cola\t100\r\n",
+            "They differ in: the order of the recipes",
+        ),
+        ("drinks", DRINKS, "the project has it as drinks, with other upper and lower case"),
+    ],
+)
+def test_a_sheet_that_the_import_would_leave_out_is_refused(
+    bench: Bench, name: str, text: str, reason: str
+) -> None:
+    before = bench.tags_file.read_bytes()
+    project_sheet(bench, name, text)
+    pump = click("Pump1_Cmd", "C150")
+
+    result = bench.add_json([BIT, pump], sheets={"Drinks": DRINKS})
+    assert (result["exit_code"], result["error"]["code"]) == (EXIT_REFUSED, "conflicts")
+    (conflict,) = result["sheet_conflicts"]
+    assert conflict["sheet"] == "Drinks" and conflict["reason"].endswith(reason)
+    assert (result["written"], result["ready"]) == (False, False)
+    assert bench.tags_file.read_bytes() == before
+
+    code, said = bench.add([BIT, pump], "--force", sheets={"Drinks": DRINKS})
+    assert code == EXIT_REFUSED
+    assert (
+        "An import would leave out recipe sheets of pumps.eap9, so pycmore wrote nothing." in said
+    )
+    assert f"{reason}." in said
+    assert "C-more keeps the sheet of the project and shows no message." in said
+
+
+def test_a_sheet_that_pycmore_cannot_read_is_refused(bench: Bench) -> None:
+    (folder,) = (bench.folder / "temp").glob("CMv9 (*)")
+    (folder / "Recipe" / "Drinks.csv").mkdir(parents=True)  # Nobody can read a folder as a file.
+    result = bench.add_json([BIT], sheets={"Drinks": DRINKS})
+    assert result["exit_code"] == EXIT_REFUSED
+    (conflict,) = result["sheet_conflicts"]
+    assert conflict["reason"].startswith("pycmore could not read ")
 
 
 def test_the_text_says_when_the_import_can_start_and_what_to_tick(bench: Bench) -> None:
