@@ -313,8 +313,8 @@ def _check_shown(call: Call, held: RecipeSheet) -> None:
                     if what == "recipes"
                     else "Use a recipe_button for each recipe, which can write 99 tags."
                 )
-            unsure = "nobody knows if an operator can reach the others"
-            call.warnings.append(f"shows {seen} of {count} {what}, and {unsure}. {advice}")
+            drag = "The operator must drag the table to see the others."
+            call.warnings.append(f"shows {seen} of {count} {what}. {drag} {advice}")
 
 
 @adds(CallRecipe, size=BUTTON, small=SMALL_BUTTON, labeled=LABELED_BUTTON, prefix="RL")
@@ -336,16 +336,17 @@ def recipe_list(
     most 10000000000. *sheet* is the name of the table in C-more. Two lists can show the same sheet
     if their recipes are the same, in the same order.
 
-    The operator selects a row and presses Write. With *edit*, the operator can also change the values
-    and save them on the panel. Anyone at the panel can do so, because pycmore cannot set a password
-    yet. The saved values are then not in your code, and the next transfer of the project overwrites
-    them.
+    The operator presses the number of a row, opens the menu with the three lines, and presses Write
+    and then OK. With *edit*, the operator can also change the values and save them on the panel.
+    Anyone at the panel can do so, because pycmore cannot set a password yet. The saved values are
+    then not in your code, and the next transfer of the project overwrites them.
 
     The table opens with up to 10 recipes and 5 tags in view. For more, pass ``sheet_rows`` and
-    ``sheet_columns`` in *settings*, 20 at most. pycmore warns if some recipes or tags are not in view.
+    ``sheet_columns`` in *settings*, 20 at most. pycmore warns if some recipes or tags are not in
+    view. The operator drags the table to see them.
 
     An import does not replace a sheet that the project has already. ``pycmore add-screens`` compares
-    the two. No one has used such a table on a panel.
+    the two.
     """
     call = Call("recipe_list", text, common, label=label, look=look)
     call.text("text", text, "content.text")

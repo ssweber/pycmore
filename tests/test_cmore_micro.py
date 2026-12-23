@@ -419,12 +419,12 @@ def test_stop_redirection_raises_if_it_cannot() -> None:
     ("editor", "stopped"), [(cd.MICRO, [5]), (cd.CM5, []), (cd.EA9, [])], ids=lambda e: str(e)[:20]
 )
 def test_only_ea1_pgm_loses_the_redirection(
-    monkeypatch: pytest.MonkeyPatch, editor: cd.Editor, stopped: list[int]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, editor: cd.Editor, stopped: list[int]
 ) -> None:
     handles: list[int] = []
     monkeypatch.setattr(cd, "_stop_redirection", handles.append)
     desktop = object.__new__(cd.Win32Desktop)
-    desktop.editor = editor
+    desktop.editor, desktop.watch = editor, cd.cmore_network.Watch(tmp_path)
     desktop._prepare_process(5)
     assert handles == stopped
     # A hook with another name in the base class would never run.
@@ -441,6 +441,7 @@ def test_a_launch_stops_the_redirection_and_sees_a_child(
     stop = cd._stop_redirection
     monkeypatch.setattr(cd, "_stop_redirection", lambda h: (handles.append(h), stop(h)))
     desktop = cd.Win32Desktop()
+    desktop.watch = cd.cmore_network.Watch(tmp_path)
     try:
         version = desktop.file_version(exe)
         assert version is not None

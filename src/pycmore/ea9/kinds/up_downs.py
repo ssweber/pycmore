@@ -350,6 +350,14 @@ _WHEEL_TAGS = TagTypes(
 )
 
 
+def _most_wheels(tag: Tag | None, data_type: object) -> int | None:
+    """Return the most wheels for *tag* and the format *data_type*, or None for another type of tag."""
+    most = None if tag is None else _WHEELS.get(tag.data_type)
+    if most is None or not isinstance(data_type, int) or data_type not in _FORMAT_WHEELS:
+        return most
+    return _FORMAT_WHEELS[NumberFormat(data_type)]
+
+
 def _wheels_of(data_type: object) -> int:
     """Return the most wheels for the format *data_type*, or for a decimal number."""
     if isinstance(data_type, int) and data_type in _FORMAT_WHEELS:
@@ -381,8 +389,8 @@ class Thumbwheel(StyledObject):
     the editor allows. These are 5 for Unsigned_int_16 and 4 for BCD_int_16. For Unsigned_int_16 as
     octal the most is 6, and as hex it is 4. If `wheels` is None, `write_ea9` writes the most.
 
-    With fewer wheels, C-more can show and write a number without its first digits. The help says
-    so for the digits of other objects, and no one has tested it for a thumbwheel.
+    With fewer wheels, C-more can show and write a number without its first digits. `thumbwheel` has
+    an example from C-more's simulator.
 
     `write_ea9` refuses an interlock in `extra`, because C-more drops it. It also refuses every
     `password`, because pycmore cannot set the password group yet.
@@ -540,10 +548,7 @@ class Thumbwheel(StyledObject):
 
     def _most_wheels(self, tag: Tag | None) -> int | None:
         """Return the most wheels for *tag* and `data_type`, or None for another type of tag."""
-        most = None if tag is None else _WHEELS.get(tag.data_type)
-        if most is None or self.data_type is None:
-            return most
-        return _FORMAT_WHEELS.get(self.data_type, most)
+        return _most_wheels(tag, self.data_type)
 
     def fitted(self, project: ProjectContents) -> Self:
         tag = project.tags.get(self.tag or "")
@@ -663,9 +668,9 @@ def up_down(
     """Add two buttons that change a number by *step*, with *label* above them.
 
     One button adds *step* to the number, and the other one subtracts it. *limits* is the lowest and
-    the highest number that the buttons can set. No one has tested what a button does at the end of
-    the data type of the tag, so pass *limits*. The number changes again and again while the
-    operator holds the button.
+    the highest number that the buttons can set. Without *limits*, a Signed_int_16 stopped at 32767
+    and at -32768 in C-more's simulator. For another type, pass *limits*, because no one has tested what
+    a button does at its end. The number changes again and again while the operator holds the button.
 
     ``settings={"object_style": "one_button"}`` leaves one button. The setting ``"operation"``
     says whether it adds or subtracts.
@@ -703,8 +708,10 @@ def thumbwheel(
     *tag* must be of the type Unsigned_int_16 or BCD_int_16. For another type, or for limits, use
     `numeric_entry`. *digits* is the number of wheels. Without it, the thumbwheel has 5 for
     Unsigned_int_16 and 4 for BCD_int_16, which are the most. Pass fewer only if the PLC keeps the
-    number that short. We assume that 4 wheels show 12345 as 2345, and that Enter then writes 2345.
-    No one has tested it.
+    number that short, because the wheels leave out the first digits of a longer one. In C-more's
+    simulator, 4 wheels show 12345 as 2345. Enter without a change leaves 12345 in the tag. After one
+    press on the + of the last wheel, Enter writes 2346. pycmore warns if the tag can have more digits
+    than there are wheels.
 
     A press opens a larger thumbwheel with Enter and Cancel. For wheels that turn in place, pass
     ``settings={"object_style": "direct"}``. Each press then writes the number at once. The
@@ -716,11 +723,28 @@ def thumbwheel(
     call.label(label)
     if digits is not None:
         call.set("digits", digits, {"wheels": digits})
-    call.tag(tag)
+    name = call.tag(tag)
     size, small, parts = None, None, (1, 1)
+    given = call.setting("wheels") if digits is None else digits
+    data_type = call.setting("data_type")
+
+    def say(known: Tag | None) -> str | None:
+        most = _most_wheels(known, data_type)
+        if known is None or not most or type(given) is not int or not 0 < given < most:
+            return None
+        octal, hexadecimal = data_type == NumberFormat.OCTAL, data_type == NumberFormat.HEX
+        top = ("7" if octal else "F" if hexadecimal else "9") * given
+        top += " in octal" if octal else " in hexadecimal" if hexadecimal else ""
+        more = f'"wheels": {most} in settings' if digits is None else f"digits={most}"
+        return (
+            f"shows {given} of the {most} digits that {known.tag_name} can have. Above {top}, the "
+            "operator sees a wrong number, and a change writes the number without its first digits. "
+            f"Pass {more}, or make sure that the PLC never has a number above {top}."
+        )
+
+    call.warn_by_type(name or "", say)
     style = call.setting("object_style", ThumbwheelStyle.POPUP)
     if style != ThumbwheelStyle.POPUP:
-        given = call.setting("wheels") if digits is None else digits
         # A wrong number of wheels has its own problem.
         fits = type(given) is int and 0 < given <= max(_FORMAT_WHEELS.values())
         wheels = given if fits else _wheels_of(call.setting("data_type"))

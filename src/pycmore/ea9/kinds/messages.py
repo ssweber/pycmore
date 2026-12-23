@@ -150,14 +150,14 @@ class AlarmView(IntEnum):
 class AlarmFilter(IntEnum):
     """Which alarms the Alarm Summary shows.
 
-    What each filter shows is taken from the names of the choices in the editor. By these names, an
-    alarm that ended before anybody confirmed it is not active. `"show_all_alarms"` is the only filter
-    that has both such alarms and the active ones. It also has the alarms that ended and are
-    confirmed. An unconfirmed alarm is one that needs a confirmation and has none. Nobody has checked
-    in C-more what the filters do with an alarm that ended unconfirmed.
+    In C-more's simulator, an alarm that ended before anybody confirmed it is not active.
+    `"show_all_alarms"`, `"show_deactivated_alarms_only"` and `"show_unconfirmed_alarms_only"` show it.
+    The last of them also shows the active alarms without a confirmation. All alarms of that test
+    needed one.
 
-    With `"show_confirmed_alarms_only"`, the editor of C-more 9.03 shows none of its example alarms,
-    although two of them are confirmed. The preview shows two. Nobody has checked what a panel shows.
+    In the simulator, a confirmation in a list with `"show_active_alarms_only"` does not show in a
+    list with another filter, and the other way around. `alarm_list` says which filter to use where
+    operators confirm.
     """
 
     SHOW_ALL_ALARMS = 0
@@ -213,7 +213,13 @@ class SortItem(IntEnum):
 
 
 class SortOrder(IntEnum):
-    """The order of the column that an Alarm Summary is sorted by."""
+    """The order of an alarm list, by the name that the editor gives it.
+
+    In C-more's simulator, `"ascending"` puts the newest alarm at the top of an Alarm Summary that is
+    sorted by `"activated"`. In the Historical Alarm View, `"descending"` does that. In an
+    Alarm Summary that is sorted by `"alarm_number"`, `"ascending"` puts the lowest number at the top.
+    Nobody has tried the other columns.
+    """
 
     ASCENDING = 0
     DESCENDING = 1
@@ -312,11 +318,17 @@ class AlarmButtons:
 
 @dataclass(frozen=True)
 class AlarmSort:
-    """The order of the alarms. By default, the newest is at the top."""
+    """The order of the alarms when the screen opens.
+
+    If `order` is None and the list is sorted by `"activated"`, the default of `item`,
+    `Theme.style` sets `order` so that the newest alarm is at the top. For another `item`, the
+    default is C-more's own, `"ascending"`. With `touch_header`, the operator can press the name of a
+    column to turn the order. It is on if it is None.
+    """
 
     enabled: bool | None = True
     item: SortItem | None = None
-    order: SortOrder | None = SortOrder.DESCENDING
+    order: SortOrder | None = None
     touch_header: bool | None = None
 
 
@@ -534,6 +546,10 @@ class AlarmMessage2(StyledObject):
         found: dict[str, Any] = {"frame": theme.frame}
         if self.rows.grid is not False:
             found["rows.grid_color"] = theme.label.text
+        if self.sort.enabled is not False and not self.sort.item:
+            # The newest alarm is at the top. `SortOrder` describes how the two views differ.
+            past_view = self._view() == AlarmView.HISTORICAL_ALARM_VIEW
+            found["sort.order"] = SortOrder.DESCENDING if past_view else SortOrder.ASCENDING
         past = self._view() != AlarmView.ALARM_COUNT and not self._shows_only_active()
         for name, pair in colors.items():
             found |= {f"{name}.text_color": pair.text, f"{name}.back_color": pair.back}
@@ -838,7 +854,12 @@ class AlarmMessage2(StyledObject):
             number = str(n + 1)
             texts |= {"message": f"Message-{number}", "row_number": number, "alarm_number": number}
             found.append((colors, texts))
-        newest_first = self.sort.enabled is not False and self.sort.order == SortOrder.DESCENDING
+        descending = self.sort.order == SortOrder.DESCENDING
+        if self.sort.enabled is False:
+            newest_first = past
+        else:
+            by_number = self.sort.item == SortItem.ALARM_NUMBER
+            newest_first = descending if past or by_number else not descending
         return found[::-1] if newest_first else found
 
     def _draw_line(
@@ -909,8 +930,25 @@ def alarm_list(*, history: bool = False, **common: Unpack[Common[AlarmListSettin
     If the operator must not miss such an alarm, add a list with ``history=True``, or show every
     alarm with ``settings={"summary": "show_all_alarms"}``.
 
-    The newest alarm is at the top. The operator can scroll, read the details of an alarm and
-    confirm it. The button Clear All is off, because it clears every alarm of the panel.
+    C-more does not share every confirmation between the lists of a project:
+
+    - An alarm that is confirmed in a list of active alarms stays unconfirmed in every list with
+      another filter. C-more's simulator and a CM5-T4W showed this. In the simulator, the lists of
+      active alarms on different screens shared their confirmations.
+    - The lists with another filter and those with ``history=True`` share their confirmations. A list
+      of active alarms does not show them. C-more's simulator showed this.
+
+    So if the project has several lists, let the operators confirm in one with
+    ``settings={"summary": "show_unconfirmed_alarms_only"}``. It has every alarm that waits
+    for a confirmation, also one that has ended. Tell the operators not to confirm in a list of
+    active alarms, or leave out its buttons with ``settings={"buttons.shown": False}``.
+
+    In C-more's simulator, the newest alarm is at the top. A small arrow marks the column that sorts
+    the list. If the operator presses the name of that column, the order turns around until the screen
+    opens again.
+
+    The operator can scroll, read the details of an alarm and confirm it. The button Clear All is
+    off, because it clears every alarm of the panel.
 
     The list fills the width of its container. It is 240 pixels high, or 196 on a 4 inch panel. Pass
     ``grow=1`` to fill the height too, or if there is less room. A list with past alarms needs about

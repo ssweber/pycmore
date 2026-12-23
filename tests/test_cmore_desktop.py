@@ -221,8 +221,8 @@ def test_command_posts_an_allowed_command() -> None:
     assert desktop.commands == [(1, cd.EVENT_MANAGER)]
 
 
-@pytest.mark.parametrize("command_id", [40302, 40445, 40244, 40292, 40520, cd.SAVE_PROJECT])
-def test_command_refuses_a_panel_command_and_names_it(command_id: int) -> None:
+@pytest.mark.parametrize("command_id", sorted(cd._NEVER))
+def test_command_refuses_a_listed_command_and_names_it(command_id: int) -> None:
     desktop = FakeDesktop()
     with pytest.raises(cd.ForbiddenCommandError, match=cd._NEVER[command_id]):
         desktop.command(1, command_id)
@@ -234,6 +234,14 @@ def test_command_refuses_an_unknown_id() -> None:
     with pytest.raises(cd.ForbiddenCommandError, match="no name in the runner"):
         desktop.command(1, 12345)
     assert desktop.commands == []
+
+
+def test_only_cmore_9_03_may_start_the_simulator() -> None:
+    assert cd.check_command(cd.SIMULATION) == "Simulation"
+    for editor in (cd.EA9, cd.MICRO):
+        with pytest.raises(cd.ForbiddenCommandError):
+            cd.check_command(cd.SIMULATION, editor)
+    assert set(cd.ALLOWED_COMMANDS) - set(cd.EA9_COMMANDS) == {cd.SIMULATION}
 
 
 def test_no_forbidden_command_is_allowed() -> None:
@@ -1347,6 +1355,7 @@ time.sleep(60)
     monkeypatch.setenv("PYCMORE_TEST_OUT", str(out))
     monkeypatch.setattr(_hidden, "_SHUTDOWN_TIMEOUT", 1.0)
     desktop = cd.Win32Desktop()
+    desktop.watch = cd.cmore_network.Watch(tmp_path)
     try:
         pid = desktop._launch(Path(sys.executable), tmp_path)
         end = cd.time.monotonic() + 30
@@ -1390,6 +1399,7 @@ os._exit(0)
     monkeypatch.setenv("PYTHONPATH", str(tmp_path))
     monkeypatch.setenv("PYCMORE_TEST_OUT", str(out))
     desktop = cd.Win32Desktop()
+    desktop.watch = cd.cmore_network.Watch(tmp_path)
     try:
         pid = desktop._launch(Path(sys.executable), temp)
         end = cd.time.monotonic() + 30

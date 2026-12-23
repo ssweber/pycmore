@@ -309,7 +309,7 @@ def _alarms(**changes: Any) -> AlarmMessage2:
         "buttons": AlarmButtons(True, (False,) * 3 + (True,) * 4 + (False,) * 3, font),
         "date_format": YearDate.DD_MMM_YY,
         "time_format": ClockTime.HOURS_24_SECONDS,
-        "sort": AlarmSort(True, None, SortOrder.DESCENDING),
+        "sort": AlarmSort(True, None, SortOrder.ASCENDING),
     }
     return AlarmMessage2(**(fields | changes))
 
@@ -455,7 +455,7 @@ DRAWN = {
         "rows.grid_color": 5,
     },
     **{"header.title": False, "header.text_color": 5, "header.back_color": 5},
-    **{"buttons.each": SEVEN, "sort.order": SortOrder.ASCENDING},
+    **{"buttons.each": SEVEN, "sort.order": SortOrder.DESCENDING},
 }
 
 
@@ -755,7 +755,7 @@ def test_the_preview_follows_the_settings() -> None:
             column_order=(0, 1, 2, 5, 4, 3, 6, 7, 8),
             date_format=YearDate.MM_DD_DASHES,
             time_format=ClockTime.HOURS_12,
-            sort=AlarmSort(order=SortOrder.ASCENDING),
+            sort=AlarmSort(order=SortOrder.DESCENDING),
             summary=AlarmFilter.SHOW_ACTIVE_ALARMS_ONLY,
             buttons=AlarmButtons(False),
         )
@@ -775,6 +775,39 @@ def test_the_preview_follows_the_filter(summary: int | None, numbers: str) -> No
     kind = None if summary is None else AlarmFilter(summary)
     found = [text for text in _texts(_alarms(summary=kind)) if text.startswith("Message-")]
     assert found == [f"Message-{number}" for number in numbers]
+
+
+@pytest.mark.parametrize(
+    ("history", "settings", "numbers"),
+    [
+        (False, {}, "21"),
+        (False, {"sort.order": SortOrder.ASCENDING}, "21"),
+        (False, {"sort.order": SortOrder.DESCENDING}, "12"),
+        (False, {"sort.enabled": False}, "12"),
+        (True, {}, "321"),
+        (True, {"sort.order": SortOrder.ASCENDING}, "123"),
+        (True, {"sort.order": SortOrder.DESCENDING}, "321"),
+        (True, {"sort.enabled": False}, "321"),
+    ],
+)
+def test_the_preview_has_the_order_of_the_simulator(
+    history: bool, settings: dict[str, Any], numbers: str
+) -> None:
+    # C-more's simulator showed each view in this order. Message-1 is the oldest alarm.
+    found = _texts(_add(history=history, settings=settings))
+    messages = [text for text in found if text.startswith("Message-")]
+    assert messages == [f"Message-{number}" for number in numbers]
+
+
+@pytest.mark.parametrize(
+    ("order", "numbers"), [({}, "12"), ({"sort.order": SortOrder.DESCENDING}, "21")]
+)
+def test_a_list_by_alarm_number_starts_with_the_lowest(order: dict[str, Any], numbers: str) -> None:
+    obj = _add(settings={"sort.item": SortItem.ALARM_NUMBER, **order})
+    # The theme sets an order only for a list that is sorted by time.
+    assert obj.sort.order == order.get("sort.order")
+    svg = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+    assert re.findall(r">Message-(\d)<", svg) == list(numbers)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")

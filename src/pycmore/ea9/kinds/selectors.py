@@ -371,8 +371,7 @@ def selector(
     - *tag* and *states*, for a tag that holds an integer. *states* has the text of each button by
       the number that it writes: ``states={1: "Hand", 2: "Off", 4: "Auto"}``. C-more gives each
       button one bit of the number. So the numbers are 1, 2, 4, 8 and so on, in this order. There are
-      2 to 16 buttons. The help of C-more 9.03 gives these numbers. No one has checked them on a
-      panel.
+      2 to 16 buttons. In C-more's simulator, the first four buttons wrote 1, 2, 4 and 8.
     - *tags*, for a Discrete tag for each button: ``tags={"Hand": "Hand", "Auto": "Auto"}``. A press
       turns the tag of the button on and the other tags off. There are 2 to 8 buttons.
 

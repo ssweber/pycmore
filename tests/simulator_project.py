@@ -1,0 +1,300 @@
+"""The project that `tests/test_simulator_live.py` runs in the simulator, for a CM5-T4W.
+
+Each screen has its own tags, so the tests do not depend on their order. The only exception is the test
+of the screen that the panel shows at the start, which must be the first. `ShowPopupWindow` and
+`LineTrendGraph` have no function in pycmore, so `EXTRA` has their records.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+from cmore_simulator import marks
+
+from pycmore import (
+    AlarmAction,
+    Event,
+    ScreenTrigger,
+    Tag,
+    TagAction,
+    TagDataType,
+    TagTrigger,
+    write_events_all_xls,
+)
+from pycmore.ea9._container import format_container, parse_container
+from pycmore.ea9._records import ObjectRecord, Property, format_screen, parse_screen
+from pycmore.ea9.kinds.messages import AlarmFilter
+from pycmore.screens import (
+    PANEL_4IN,
+    PLANT_LIGHT,
+    alarm_list,
+    box,
+    button,
+    grid,
+    numeric_display,
+    numeric_entry,
+    panel,
+    recipe_button,
+    recipe_list,
+    row,
+    screen,
+    screen_button,
+    screen_list,
+    selector,
+    stack,
+    text_display,
+    thumbwheel,
+    up_down,
+    when,
+    write_ea9,
+)
+
+BIT, S16, U16 = TagDataType.DISCRETE, TagDataType.SIGNED_INT_16, TagDataType.UNSIGNED_INT_16
+BITS = (
+    "Entered Held Start_Bit Stop_Bit Pair_Run Unlock Hidden Show_A Show_B Show_D Ask Plain "
+    "Covered Pump_Run In_A Recipe_Bit Alarm_1 Alarm_2 Alarm_3 Alarm_4"
+)
+NUMBERS = "Percent Number Level Step_Up Step_Down Mode Recipe_Int Value_1 Value_2 Value_3"
+TAGS = [
+    *(Tag(name, BIT) for name in BITS.split()),
+    *(Tag(name, S16) for name in NUMBERS.split()),
+    Tag("Wheel", U16),
+    Tag("Recipe_Float", TagDataType.FLOATING_PT_32),
+    Tag("Same_Float", TagDataType.FLOATING_PT_32),
+    Tag("Words", TagDataType.ASCII_STRING, data_count=20),
+    Tag("Same_Words", TagDataType.ASCII_STRING, data_count=20),
+]
+NUMBER_OF = {tag.tag_name: number for number, tag in enumerate(TAGS, 1)}
+RECIPES = {f"Recipe {n}": {f"Value_{c}": 10 * n + c for c in (1, 2, 3)} for n in range(1, 13)}
+
+# The blank project has a screen 1. The Screen List of the simulator shows 13 rows. The screens after
+# the alarms are the contents of the windows, and no test opens them.
+START, LIMITS, HELD, NUMBER, WINDOWS, TREND, OTHER, BUTTONS, ALARMS = range(1, 10)
+WINDOW_A, WINDOW_B, WINDOW_D, WINDOW_ASK = 101, 102, 103, 104
+# The color of a box in the window A and in the window B, where the two windows overlap.
+GREEN, YELLOW = 32, 24
+LINE_COLOR = 51  # Of the trend.
+
+
+def popup(name: str, number: int, tag: str, rect: tuple[int, int, int, int], *, modal: bool):
+    """Return the frame of a popup window that shows screen *number* while *tag* is on."""
+    values = {0x61F6: name, 0x36A5: number, 0x3074: NUMBER_OF[tag], 0x26CA: 0 if modal else 1}
+    return ObjectRecord("ShowPopupWindow", rect, tuple(Property(*item) for item in values.items()))
+
+
+def trend(name: str, rect: tuple[int, int, int, int], points: int, *, scroll: bool):
+    """Return a trend of the tag Level from 0 to 100, with a point each second."""
+    array = {0xB08D: NUMBER_OF["Level"], 0xA699: 4, 0xA69A: 1, 0xB0CF: LINE_COLOR, 0xE69B: name}
+    values: dict[int, object] = {
+        0x61F6: name,
+        0x5355: 100.0,
+        0x235C: points,
+        0x335B: 10 * points if scroll else points,
+        0x235D: 1,
+        0x369E: 1,
+        0x14BE: scroll,
+        0x21FB: 16,
+        0x30FC: 13,
+        0x30C9: 15,
+        0x30E6: 2,
+        0x3127: 2,
+        0x3126: 12,
+        0x1765: False,
+    } | dict.fromkeys(
+        (0x1303, 0x1304, 0x14BD, 0x169C, 0x11FA, 0x12F9, 0x12FA, 0x1301, 0x1259), False
+    )
+    values |= {0x12F5: False, 0x12FC: False}
+    items = [Property(id_, ((0, value),)) for id_, value in array.items()]
+    items += [Property(id_, value) for id_, value in values.items()]  # ty: ignore[invalid-argument-type]
+    return ObjectRecord("LineTrendGraph", rect, tuple(items))
+
+
+# The rectangle of each window on the panel. Its content starts one pixel further in.
+RECT_A, RECT_B = (200, 60, 360, 200), (320, 60, 470, 200)
+RECT_D = (180, 60, 380, 200)
+TREND_RECT, SCROLL_RECT = (4, 80, 234, 260), (244, 80, 474, 260)
+EXTRA: Mapping[int, tuple[ObjectRecord, ...]] = {
+    WINDOWS: (
+        popup("Frame A", WINDOW_A, "Show_A", RECT_A, modal=False),
+        popup("Frame B", WINDOW_B, "Show_B", RECT_B, modal=False),
+        popup("Frame D", WINDOW_D, "Show_D", RECT_D, modal=True),
+        popup("Frame Ask", WINDOW_ASK, "Ask", RECT_D, modal=True),
+    ),
+    TREND: (
+        trend("Trend", TREND_RECT, 30, scroll=False),
+        trend("Scroll", SCROLL_RECT, 10, scroll=True),
+    ),
+}
+
+
+def plain(number: int, title: str):
+    return screen(number, title, title_bar=False, padding=4, gap=6)
+
+
+def build():
+    """Return the `hmi` with all screens."""
+    size: dict[str, Any] = {"width": 108, "height": 90}
+    with panel(PANEL_4IN, PLANT_LIGHT, tags=TAGS) as hmi:
+        with plain(LIMITS, "Limits"):
+            with row(gap=2):
+                marks("Percent", 0, 50, 500)
+                for n in (1, 2, 3):
+                    marks(f"Value_{n}", 0, 120 + n)
+            with row():
+                numeric_entry(
+                    "0 to 100",
+                    tag="Percent",
+                    decimals=1,
+                    digits=4,
+                    limits=(0, 100),
+                    width=200,
+                    height=100,
+                )
+                recipe_list("Table", sheet="Recipes", recipes=RECIPES, **size)
+            screen_list(to=[2, 3, 4, 5], height=100, settings={"content.back_blink": True})
+
+        with plain(HELD, "Held"):
+            with row(gap=2):
+                for tag in "Held Start_Bit Stop_Bit Pair_Run Unlock Hidden Entered".split():
+                    marks(tag, 0, 1)
+            with row():
+                button("Hold", tag="Held", visible=when("Held", "==", 0), **size)
+                with stack(**size):
+                    button("Stop", tag="Stop_Bit", visible="Pair_Run")
+                    button("Start", tag="Start_Bit", visible=when("Pair_Run", "==", 0))
+            with row():
+                button("Unlock", tag="Unlock", action="toggle", **size)
+                button("Secret", tag="Hidden", action="toggle", visible="Unlock", **size)
+
+        with plain(NUMBER, "Numbers"):
+            with row(gap=2):
+                marks("Wheel", 0, 2345, 2346, 12345, 12346)
+                marks("Step_Up", 32765, 32767, -32768)
+                marks("Step_Down", -32765, -32768, 32767)
+                marks("Mode", 0, 1, 2, 4, 8)
+            with row():
+                thumbwheel("Four", tag="Wheel", digits=4, width=150, height=100)
+                up_down("Up", tag="Step_Up", step=10, width=150, height=100)
+                up_down("Down", tag="Step_Down", step=10, width=150, height=100)
+            with row():
+                states = {1: "Hand", 2: "Off", 4: "Auto", 8: "Test"}
+                selector("Mode", tag="Mode", states=states, width=350, height=90)
+                values = {"Wheel": 12345, "Step_Up": 32765, "Step_Down": -32765}
+                recipe_button("Set", values=values, width=80, height=80)
+
+        with plain(WINDOWS, "Windows"):
+            with row(gap=2):
+                for tag in BITS.split()[7:15]:
+                    marks(tag, 0, 1)
+                marks("Number", 0, 12)
+            with grid(2, gap=4, at=(4, 24, 170, 200)):
+                for words, tag in (
+                    ("A", "Show_A"),
+                    ("B", "Show_B"),
+                    ("D", "Show_D"),
+                    ("Ask", "Ask"),
+                    ("Plain", "Plain"),
+                    ("Run", "Pump_Run"),
+                ):
+                    button(words, tag=tag, action="toggle", grow=1)
+            button("Covered", tag="Covered", action="toggle", at=(204, 130, 90, 60))
+
+        with plain(TREND, "Trend"), row():
+            for level in (20, 80):
+                recipe_button(f"Level {level}", values={"Level": level}, width=108, height=64)
+
+        with plain(OTHER, "Other"):
+            with row():
+                for level in (20, 80):
+                    recipe_button(f"Level {level}", values={"Level": level}, width=108, height=60)
+            # The Screen List has no free row for another screen. So this screen has the list of past
+            # alarms, in the place that the lists have on the screens with the alarms.
+            alarm_list(history=True, grow=1)
+
+        with plain(BUTTONS, "Recipe buttons"):
+            with row(gap=2):
+                marks("Recipe_Bit", 0, 1)
+                marks("Recipe_Int", 0, -5, 7)
+            with row():
+                first = {"Recipe_Bit": True, "Recipe_Int": -5, "Recipe_Float": 12.5}
+                then = {"Recipe_Bit": False, "Recipe_Int": 7, "Recipe_Float": -2.5}
+                recipe_button(
+                    "First", values={**first, "Words": "A long text"}, width=108, height=64
+                )
+                recipe_button("Then", values={**then, "Words": "Tea"}, width=108, height=64)
+                recipe_button("Only Tea", values={"Same_Words": "Tea"}, width=108, height=64)
+                numeric_entry("Type", tag="Same_Float", decimals=1, digits=4, width=108, height=64)
+            with row():
+                for tag in ("Recipe_Float", "Same_Float"):
+                    numeric_display(
+                        "Float", tag=tag, name=tag, decimals=1, digits=4, width=228, height=64
+                    )
+            with row():
+                for tag in ("Words", "Same_Words"):
+                    text_display("Words", tag=tag, name=tag, longest_text=12, width=228, height=64)
+
+        for shown in AlarmFilter:
+            with plain(ALARMS + shown, shown.name.replace("_", " ").capitalize()):
+                with row():
+                    for n in range(1, 5):
+                        button(f"{n}", tag=f"Alarm_{n}", action="toggle", width=60, height=60)
+                alarm_list(grow=1, settings={"summary": shown})
+
+        # The windows. Each has empty space at the bottom right for the frame of the window.
+        with plain(WINDOW_A, "Window A"):
+            button("In A", tag="In_A", action="toggle", at=(4, 4, 70, 60))
+            box(at=(110, 0, 48, 138), settings={"on_color": GREEN})
+        with plain(WINDOW_B, "Window B"):
+            box(at=(0, 0, 48, 138), settings={"on_color": YELLOW})
+        with plain(WINDOW_D, "Window D"):
+            numeric_entry("In D", tag="Number", digits=4, limits=(0, 9999), at=(4, 4, 90, 60))
+            button("Close D", tag="Show_D", action="set_off", at=(100, 4, 90, 60))
+            screen_button("Go", to=OTHER, at=(4, 70, 90, 60))
+        with plain(WINDOW_ASK, "Window Ask"):
+            values = {"Pump_Run": False, "Ask": False}
+            recipe_button("Yes", values=values, at=(4, 4, 90, 60))
+            button("No", tag="Ask", action="set_off", at=(100, 4, 90, 60))
+    return hmi
+
+
+EVENTS = [
+    *(
+        Event(
+            number=n,
+            name=f"Alarm {n}",
+            trigger=TagTrigger.for_tag(Tag(f"Alarm_{n}", BIT)),
+            # The width of the text tells the alarms apart in a picture.
+            actions=[AlarmAction(["W" * 4 * n], require_confirmation=True, show_banner=False)],
+        )
+        for n in range(1, 5)
+    ),
+    Event(
+        number=5,
+        name="Start opens",
+        trigger=ScreenTrigger(START),
+        actions=[TagAction("Entered", on=True)],
+    ),
+    # These two do what the program of a PLC does with a Start and a Stop button.
+    *(
+        Event(number=n, name=tag, trigger=TagTrigger(tag), actions=[TagAction("Pair_Run", on=on)])
+        for n, tag, on in ((6, "Start_Bit", True), (7, "Stop_Bit", False))
+    ),
+]
+
+
+def write(folder: Path) -> tuple[Path, Path]:
+    """Write the project and its events to *folder*, and return the two paths."""
+    project, events = folder / "simulator.eap9", folder / "events.xls"
+    write_ea9(project, build())
+    container = parse_container(project.read_bytes())
+    records = []
+    for data in container.screens:
+        record = parse_screen(data)
+        objects = (*record.objects, *EXTRA.get(record.number, ()))
+        records.append(format_screen(replace(record, objects=objects)))
+    project.write_bytes(format_container(replace(container, screens=tuple(records))))
+    write_events_all_xls(events, EVENTS)
+    return project, events

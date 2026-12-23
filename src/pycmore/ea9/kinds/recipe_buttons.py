@@ -337,8 +337,9 @@ def recipe_button(
     PLC. For a Floating_PT_32 tag, pass at most 6 digits, and at most 6 of them after the decimal
     point.
 
-    No one has pressed such a button on a panel, so no one has seen what a panel writes. A short text
-    may leave the rest of a longer text in the tag. To be sure, fill the text with spaces.
+    In C-more's simulator, a press wrote a bit, a whole number, a decimal number and a text. A
+    `text_display` then showed a short text without the rest of the longer text before it. No one has
+    checked whether the rest stays in a PLC. To be sure, fill the text with spaces.
 
     *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``, as for `button`.
     """

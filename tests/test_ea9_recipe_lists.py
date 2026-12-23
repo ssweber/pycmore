@@ -255,7 +255,7 @@ def test_a_recipe_or_a_tag_that_is_out_of_view_is_a_warning(
     errors, (said,) = report(lambda: button(table(recipes, tags), settings=settings))
     assert errors == ()
     assert 'recipe_list "Recipes"' in said
-    assert f"shows {seen}, and nobody knows if an operator can reach the others. " in said
+    assert f"shows {seen}. The operator must drag the table to see the others. " in said
     assert said.endswith(advice)
     assert ("It can show at most 20." in said) == (max(recipes, tags) > 20)
 

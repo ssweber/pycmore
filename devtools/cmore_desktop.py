@@ -17,7 +17,8 @@ anything:
 
 - ``Desktop.launch`` refuses an EA-PGM whose file version is not that of its ``Editor``.
 - ``Desktop.command`` sends a ``WM_COMMAND`` only if its id is in ``ALLOWED_COMMANDS``, or in
-  ``MICRO_COMMANDS`` for EA1-PGM. An id can mean another command there.
+  ``MICRO_COMMANDS`` for EA1-PGM. An id can mean another command there. For EA-PGM 6.80, the
+  list is ``EA9_COMMANDS``.
 - ``Desktop.press`` presses only a push button, split button, check box or radio button that
   MSAA reports as available and visible.
 - ``Desktop.select`` selects an item only in a combo box that MSAA reports as available and
@@ -76,6 +77,8 @@ from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
 from typing import Any
 from xml.etree import ElementTree
+
+import cmore_network
 
 from pycmore.live import _hidden
 
@@ -179,6 +182,8 @@ DUPLICATE_SCREEN = 40340
 # 2026 that opened both dialogs with them.
 LANGUAGE_IMPORT = 40369
 LANGUAGE_EXPORT = 40376
+# From the File menu in the resources of EA-PGM.exe 9.03. In EA1-PGM, Simulation is 40324.
+SIMULATION = 40325
 
 ALLOWED_COMMANDS = {
     OPEN_PROJECT: "Open Project",
@@ -195,7 +200,11 @@ ALLOWED_COMMANDS = {
     DUPLICATE_SCREEN: "Duplicate Screen",
     LANGUAGE_IMPORT: "Language Edit Import",
     LANGUAGE_EXPORT: "Language Edit Export",
+    SIMULATION: "Simulation",
 }
+
+# The commands for EA-PGM 6.80. The user approved the simulator of 9.03 only.
+EA9_COMMANDS = {id_: name for id_, name in ALLOWED_COMMANDS.items() if id_ != SIMULATION}
 
 # The commands for EA1-PGM. The ids are in the File menu of EA1-PGM.exe 4.51. Other ids of
 # ALLOWED_COMMANDS mean something else there: 40397 is its Tag Name Database, and 40396 is its Tag
@@ -221,6 +230,7 @@ _NEVER = {
     40244: "Update Firmware",
     40292: "Save as Protected",
     40302: "Project Transfer",
+    40324: "Save the active screen",
     40445: "Read From Panel",
     40520: "Change Panel IP/Name",
 }
@@ -262,19 +272,28 @@ class LockHeldError(RuntimeError):
     """Raised when other runs hold every slot of the C-more lock that this run could use."""
 
 
+def _commands(editor: Editor) -> tuple[str, dict[int, str]]:
+    """Return the commands that the runner may send to *editor*, and the name of that list."""
+    if editor == MICRO:
+        return "MICRO_COMMANDS", MICRO_COMMANDS
+    if editor == EA9:
+        return "EA9_COMMANDS", EA9_COMMANDS
+    return "ALLOWED_COMMANDS", ALLOWED_COMMANDS
+
+
 def check_command(command_id: int, editor: Editor = CM5) -> str:
     """Return the name of *command_id* if the runner may send it to *editor*.
 
     Raise ForbiddenCommandError if not.
     """
-    micro = editor == MICRO
-    name = (MICRO_COMMANDS if micro else ALLOWED_COMMANDS).get(command_id)
+    listed, commands = _commands(editor)
+    name = commands.get(command_id)
     if name is None:
-        never = _MICRO_NEVER if micro else _NEVER
+        never = _MICRO_NEVER if editor == MICRO else _NEVER
         what = never.get(command_id, "a command with no name in the runner")
         raise ForbiddenCommandError(
             f"The runner refused to send WM_COMMAND {command_id} ({what}). "
-            f"It sends only the commands in {'MICRO' if micro else 'ALLOWED'}_COMMANDS."
+            f"It sends only the commands in {listed}."
         )
     return name
 
@@ -386,13 +405,44 @@ class Desktop(_hidden.Desktop):
     allowed_commands = ALLOWED_COMMANDS
     #: The program that ``launch`` started, or CM5 before ``launch``.
     editor: Editor = CM5
+    #: The watch over the network connections. ``cmore_session`` sets it.
+    watch: cmore_network.Watch | None = None
     _children: frozenset[int] = frozenset()
 
     def launch(self, exe: Path, temp: Path, editor: Editor = CM5) -> int:
-        """Start *exe* as the base class does, and accept only the commands of *editor*."""
+        """Start *exe* as the base class does, and accept only the commands of *editor*.
+
+        Raise PanelNotAllowedError, before anything starts, if EA-PGM 9.03 has saved the address
+        of a panel that the user did not allow, or if the watch cannot read the connections. Raise
+        AllowFileError if it cannot read which panels are allowed. ``cmore_network`` says why.
+        """
         self.editor = editor
-        self.allowed_commands = MICRO_COMMANDS if editor == MICRO else ALLOWED_COMMANDS
+        self.allowed_commands = _commands(editor)[1]
+        if self.watch is not None:
+            folder = self.watch.folder
+            allowed = cmore_network.allowed_addresses(folder)
+            if editor == CM5:
+                cmore_network.check_saved(self.saved_panels(exe), allowed, folder)
+            self.watch.start(allowed, self.connections, self._end_all)
         return super().launch(exe, temp, editor)
+
+    def saved_panels(self, exe: Path) -> dict[str, str]:
+        """Return what *exe* has saved for each panel. Only ``Win32Desktop`` reads it."""
+        return {}
+
+    def connections(self) -> set[cmore_network.Connection]:
+        """Return each connection of a process of this desktop to another computer. Only
+        ``Win32Desktop`` reads them."""
+        return set()
+
+    def _end_processes(self) -> None:
+        """End every process of this desktop. The thread of the watch calls it."""
+        self.shutdown()
+
+    def _end_all(self) -> bool:
+        """End every process of this desktop, and return whether all have ended."""
+        self._end_processes()
+        return self.all_ended()
 
     def check_processes(self) -> None:
         """Raise ExtraProcessError if EA1-PGM started a process that ``MICRO_CHILDREN`` does not
@@ -417,9 +467,12 @@ class Desktop(_hidden.Desktop):
     def command(self, hwnd: int, command_id: int) -> str:
         """Post WM_COMMAND *command_id* to *hwnd* and return the command's name.
 
-        ``check_command`` comes first, because its message names the command that it refuses.
+        ``check_command`` comes first, because its message names the command that it refuses. If
+        the watch over the connections has found a problem, raise PanelNotAllowedError.
         """
         check_command(command_id, self.editor)
+        if self.watch is not None:
+            self.watch.check()
         return super().command(hwnd, command_id)
 
     def select(self, hwnd: int, text: str, notification: int = CBN_SELCHANGE) -> Selected:
@@ -1017,6 +1070,11 @@ def cmore_session(
     all the same. It raises LockHeldError if other runs hold every slot of the lock, and nothing
     starts.
 
+    A ``cmore_network.Watch`` looks at the network connections during the session. If C-more
+    connects to another computer that the user did not allow, or if the watch cannot do its work, the
+    session ends C-more and raises PanelNotAllowedError. If EA-PGM 9.03 has saved the address of such
+    a panel, or if the list of allowed panels cannot be read, nothing starts.
+
     Only one run at a time starts EA-PGM. The session waits for its ``StartTurn``, and gives it
     back once EA-PGM shows its first dialog. If the turn does not come in time, it raises
     StartTimeoutError, and nothing starts.
@@ -1037,12 +1095,28 @@ def cmore_session(
         path = lock_path if lock_path is not None else default_lock_path()
         lock = CmoreLock(path, owner, micro=editor == MICRO)
     turn = StartTurn(path)
-    session = _hidden.hidden_session(factory, exe=exe, editor=editor)
-    with lock, turn, closing(session), session as started:
-        _wait_started(*started, editor)
-        turn.release()
-        yield started
-        started[0].check_processes()
+    watch = cmore_network.Watch(path.parent)
+
+    def watched() -> Desktop:
+        desktop = factory()
+        desktop.watch = watch
+        return desktop
+
+    session = _hidden.hidden_session(watched, exe=exe, editor=editor)
+    try:
+        with lock, turn, closing(session), session as started:
+            _wait_started(*started, editor)
+            turn.release()
+            yield started
+            started[0].check_processes()
+    except Exception as exc:
+        # The error that the caller got says only that EA-PGM ended. The watch knows why.
+        watch.stop()
+        watch.check(exc)
+        raise
+    finally:
+        watch.stop()
+    watch.check()
 
 
 def wait_window(
@@ -1199,11 +1273,39 @@ class _JobAccounting(ctypes.Structure):
 class Win32Desktop(_hidden.Win32Desktop, Desktop):
     """The real desktop, with the runner's commands, combo boxes, lists and crash records."""
 
+    # The program of each process in the job.
+    _programs: dict[int, str] = {}
+
     def cmore_processes(self) -> list[int]:
         names = self._process_names()
         return [pid for pid, name in names.items() if name.casefold() in _PROGRAMS]
 
+    def saved_panels(self, exe: Path) -> dict[str, str]:
+        version = self.file_version(exe)
+        return {} if version is None else cmore_network.saved_panels(version)
+
+    def connections(self) -> set[cmore_network.Connection]:
+        try:
+            pids = self._job_pids()
+        except OSError:
+            if self._closed:  # ``shutdown`` closed the job while the watch looked.
+                return set()
+            raise
+        # Read a name while its process runs. Windows does not list a process that has ended, but
+        # its connection can still be in the table.
+        known = self._programs
+        if not pids <= known.keys():
+            known = known | self._process_names()
+        self._programs = {pid: known[pid] for pid in pids if pid in known}
+        found = cmore_network.remote_addresses(pids)
+        return {(self._programs.get(pid, ""), address) for pid, address in found}
+
     def _prepare_process(self, handle: int) -> None:
+        # The process is in the job and has not run yet. If the watch finds a problem after this
+        # check, it ends the job, and with it this process.
+        if self.watch is None:
+            raise DesktopError("The runner starts C-more only with a watch over its connections.")
+        self.watch.check()
         if self.editor == MICRO:
             _stop_redirection(handle)
 

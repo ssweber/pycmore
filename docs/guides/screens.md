@@ -2,7 +2,7 @@
 
 Write the screens of a panel as Python code, look at a preview, and import them into your C-more project.
 
-**This is early work.** The module `pycmore.screens` can change in any release. Nobody has run one of its screens on a panel yet.
+**This is early work.** The module `pycmore.screens` can change in any release. One project of test screens has run on a CM5-T4W. Nobody has run one on another panel.
 
 You need Windows, Python 3.11 or later and C-more 9.03. For a C-more Micro, you need C-more Micro 4.51 instead. pycmore writes tags of a CLICK and internal tags, and no tags of another PLC. Install pycmore with `pip install "pycmore[click]"`.
 
@@ -217,13 +217,13 @@ write_ea9("drinks.eap9", hmi)
 
 C-more calls the table a recipe sheet. `sheet=` is its name in your project. With `edit=True`, the operator can also change the values and save them on the panel. Anyone at the panel can do that, because pycmore cannot set a password yet. The next transfer of the project overwrites the values that the operator saved.
 
-The table opens with up to 10 recipes and 5 tags in view. pycmore warns if you have more, because nobody knows if an operator can reach the others. For up to 20 of each, set `sheet_rows` and `sheet_columns`, as in `settings={"sheet_rows": 14}`. If you have more than 20 recipes, split them over several sheets, each with its own `recipe_list`. If a recipe has more than 20 tags, use a `recipe_button` for each recipe. It can write 99 tags.
+The table opens with up to 10 recipes and 5 tags in view. The operator drags the table to see the others, and pycmore warns that this is necessary. To show up to 20 of each, set `sheet_rows` and `sheet_columns`, as in `settings={"sheet_rows": 14}`. If you have more than 20 recipes, split them over several sheets, each with its own `recipe_list`. If a recipe has more than 20 tags, use a `recipe_button` for each recipe. It can write 99 tags.
 
 **An import does not replace a recipe sheet.** If your project has a sheet with the same name, C-more keeps that one and shows no message. The table on the panel then has the old values. `pycmore add-screens` compares the sheets and refuses if they differ. If you import by hand, compare them yourself in C-more, in the Recipe Database.
 
 **A recipe sheet can write to a wrong tag.** The sheet names its tags by text. If your project has a tag `Speed` with another address or data type than the `Speed` in your code, an import by hand adds yours as `Speed(1)`. The sheet still says `Speed`, so it uses the tag of the project. C-more shows no message. To avoid this, run `pycmore add-screens` before each import. It refuses if one of the tags differs. Without it, compare each tag of your recipes with the Tag Name Database before you import: the exact name, the PLC, the address, the data type, the length of a text and the retentive setting.
 
-**Test each recipe on the panel.** Nobody has pressed a `recipe_button` or loaded a recipe from a `recipe_list` on a panel.
+**Test each recipe on the panel.** One recipe from a `recipe_list` was loaded on a CM5-T4W. In the simulator of C-more, a `recipe_button` wrote numbers, bits and texts. Nobody has tested either with a PLC.
 
 ## Repeated tiles and many screens
 
@@ -331,7 +331,7 @@ Stop shows while the pump runs, and Start shows while it stands still. The text 
 
 All objects of a stack get the size of the largest one. In C-more, they lie in one place and have names such as `IL_Pump_1` and `IL_Pump_1_2`. The list at the top of the Property List selects one by its name. The preview draws only the last object of a stack. The editor of C-more shows the first one, because it draws them all.
 
-Nobody has tried a stack with buttons on a panel yet. Try yours before you use it. Let your PLC act on the rising edge of a button's bit. Then a bit that stays on does not start the pump again. C-more may leave the bit on if the button gets hidden while the operator holds it.
+Two stacks were tried on a CM5-T4W. In the first one, a button was hidden by its own bit during the press, and the bit went off at the release. In the second one, a Start and a Stop button took turns, as here. When the pump's bit changed during a press, the press did not go on to the button that appeared there. No PLC was connected. So try yours before you use it, and let your PLC act on the rising edge of a button's bit. Then a bit that stays on does not start the pump again.
 
 Here the operator has no Stop while `Pump1_Run` is off. If you need one that always shows, place it beside the stack, without `visible=`.
 
@@ -568,6 +568,6 @@ For some of the others, you can use this instead:
 - It does not transfer a project to a panel.
 - It writes no messages, alarms or passwords into the `.eap9` file. `lookup_text` and `alarm_list` show the messages and the alarms of your project. Set a password in C-more after the import.
 
-**Test each screen on the panel before you use it.** Nobody has checked the sizes, the colors and the reaction to a finger on any panel. pycmore does not claim that a theme meets a standard.
+**Test each screen on the panel before you use it.** One person has tried the sizes and the touch of the test screens on a CM5-T4W. Nobody has checked another panel. pycmore does not claim that a theme meets a standard.
 
 **Do not rely on a panel for the safety of people.** A button on a screen is not an emergency stop. Wire the emergency stop as your safety standard requires.
