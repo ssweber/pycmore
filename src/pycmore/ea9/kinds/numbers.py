@@ -12,14 +12,12 @@ from .. import _layout
 from .._calls import Call, Common, adds
 from .._draw import (
     DEFAULT_FONT,
-    FRAME_3D,
-    FRAME_SIMPLE,
     WHITE,
     Face,
     Lines,
     between_sides,
     box_inside,
-    strip_height,
+    text_edges,
     text_lines,
 )
 from .._object import Label, ProjectContents, StyledObject, ValueStyle, colored
@@ -74,18 +72,6 @@ __all__ = [
 
 MAX_DIGITS = 11
 """The most digits that the editor allows for a number."""
-
-# What each frame adds to the height of the label and the number in EA1-PGM 4.51, in pixels. In a lower
-# object it shows no number. A test on 2026-12-22 showed these heights for a display with a label of one
-# line. For other labels they are an assumption. Frame 1 is Theme.
-_MICRO_FRAMES = {None: 3, 0: 3, 1: 13, FRAME_SIMPLE: 10, FRAME_3D: 12}
-
-# What each frame takes from the width of a display, in pixels, by the number of the frame. If the number
-# needs more than the rest, C-more 9.03 and EA1-PGM 4.51 break it into two lines. EA1-PGM leaves out the
-# second line if the object is low. Tests on 2026-12-22 showed these widths.
-_SIDES = {None: 2, 0: 2, 1: 21, 2: 29, 3: 25, 4: 29, 5: 23, 6: 21, 7: 17, 8: 25, 9: 25, 10: 25}
-_SIDES |= {11: 25, 12: 18, FRAME_SIMPLE: 2, 18: 27, 24: 37, FRAME_3D: 37, 29: 21, 30: 21}
-_MICRO_SIDES = {None: 0, 0: 0, 1: 10, FRAME_SIMPLE: 6, FRAME_3D: 9}
 
 
 @dataclass(frozen=True)
@@ -280,31 +266,30 @@ class _Number(StyledObject):
         """Return the tag whose number the object shows."""
         return self.tag
 
-    def _edges(self) -> int:
-        """Return the height of the label, the frame around it and the inner frame."""
-        # In a large rectangle, because a box that has no room has the size 0.
-        large = Rect(0, 0, 1000, 1000)
-        box = box_inside(large, self.shown_frame(), self.shown_label())
-        return large.height - between_sides(box, self.shown_frame()).height
+    def _edges(self, *, micro: bool, height: int = 0) -> tuple[int, int]:
+        """Return the width and the height that the frame and the label take."""
+        frame, label, groove = self.shown_frame(), self.shown_label(), not self.PRESSABLE
+        return text_edges(frame, label, groove=groove, micro=micro, height=height)
 
     def _line(self) -> Lines:
         return Lines(("0",), self.value.font or DEFAULT_FONT)
 
-    def _heights(self) -> tuple[int, int]:
-        """Return the height that the label and the frames need, and the one that the number needs."""
-        if _layout.is_micro():
-            label, most = self.shown_label(), max(_MICRO_FRAMES.values())
-            edges = _MICRO_FRAMES.get(self.shown_frame(), most) + (
-                strip_height(label) if label else 0
-            )
-            return edges, self._line().line_height
-        # C-more 9.03 puts a line that is too high at the top of its room. In a display with the 3D
-        # frame, it draws a light line over the lowest 2 pixels of the room.
-        over = 2 if self.shown_frame() == FRAME_3D and not self.PRESSABLE else 0
-        return self._edges() + over, self._line().digit_height
+    def _heights(self, height: int) -> tuple[int, int]:
+        """Return what the label and the frames take from *height*, and what the number needs."""
+        line, micro = self._line(), _layout.is_micro()
+        # C-more 9.03 puts a line that is too high at the top of its room, so its digits can still be whole.
+        needed = line.micro_height if micro else line.digit_height
+        return self._edges(micro=micro, height=height)[1], needed
 
     def standard_height(self, height: int) -> int:
-        return max(height, self._edges() + self._line().line_height, sum(self._heights()))
+        # A large rectangle, because a box that has no room has the size 0.
+        large = Rect(0, 0, 1000, 1000)
+        box = box_inside(large, self.shown_frame(), self.shown_label())
+        drawn = large.height - between_sides(box, self.shown_frame()).height
+        least = max(height, drawn + self._line().line_height, sum(self._heights(0)))
+        # In EA1-PGM, a label of several lines can leave too little room at one height and enough at the next.
+        heights = range(least, least + 40)
+        return next((h for h in heights if not self._height_problem(Rect(0, 0, 1, h))), least)
 
     def _number_tag(self, project: ProjectContents) -> Tag | None:
         """Return the tag whose number the object shows, or None if *project* does not have it."""
@@ -316,7 +301,12 @@ class _Number(StyledObject):
 
     def _digits_of_type(self, data_type: str) -> int | None:
         shown_as = next((item.value for item in self.extra if item.id == _DATATYPE), None)
-        return _FORMAT_DIGITS.get((data_type, shown_as), TYPE_DIGITS.get(data_type))
+        most = _FORMAT_DIGITS.get((data_type, shown_as), TYPE_DIGITS.get(data_type))
+        if most is None or not self.scaling.enabled:
+            return most
+        # Scaling can make the number longer than those of its type. C-more 9.03 then shows more digits.
+        ends = (self.scaling.display1 or 0, self.scaling.display2 or 0)
+        return min(MAX_DIGITS, max(most, _digits_of(ends, self.fractional_digits or 0)))
 
     def _widths(self, project: ProjectContents, *, any_type: bool = False) -> tuple[int, int, str]:
         """Return the width that the frame takes, the one that the longest number needs, and that number.
@@ -334,11 +324,9 @@ class _Number(StyledObject):
         # A tag can put the point at any place. With one digit after it, the number has the most commas.
         obj = replace(self, fractional_digits=1) if self.use_decimal_point_tag else self
         number = ("-" if signed else "") + obj._written("8" * total, before="0")
-        sides = _MICRO_SIDES if project.micro else _SIDES
-        side = sides.get(self.shown_frame(), max(sides.values()))
-        if self.PRESSABLE:
-            # The frame of an entry has no inner part.
-            side = max(0, side - 4) if project.micro else min(side, 34 if side == 37 else 18)
+        # If the number needs more than the rest, C-more 9.03 and EA1-PGM 4.51 break it into two lines.
+        # EA1-PGM leaves out the second line if the object is low.
+        side = self._edges(micro=project.micro)[0]
         needed = self._line().number_width(number, micro=project.micro)
         return side, needed, number
 
@@ -366,16 +354,21 @@ class _Number(StyledObject):
 
     def _height_problem(self, rect: Rect) -> str | None:
         """Return why the number does not fit in the height of *rect*, or None."""
-        edges, needed = self._heights()
+        edges, needed = self._heights(rect.height)
         if rect.height >= edges + needed:
             return None
         label = self.shown_label()
         several = label is not None and len(text_lines(label.text, label.font).lines) > 1
-        fewer = ", or give its label fewer lines" if several else ""
+        fix = f"Make it at least {edges + needed} pixels high"
+        if several:
+            fix = (
+                "Give its label one line"
+                if _layout.is_micro()
+                else f"{fix}, or give its label fewer lines"
+            )
         return (
             f"Its {'label and its ' if label else ''}frame leave{'' if label else 's'} "
-            f"{max(0, rect.height - edges)} pixels of height for the number, which needs {needed}. Make "
-            f"it at least {edges + needed} pixels high{fewer}."
+            f"{max(0, rect.height - edges)} pixels of height for the number, which needs {needed}. {fix}."
         )
 
     def problems(self, project: ProjectContents) -> Iterator[str]:

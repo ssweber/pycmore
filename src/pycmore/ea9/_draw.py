@@ -16,12 +16,48 @@ from ._fonts import Font, cell
 from ._images import Picture, data_address, drawn_size
 from ._palette import PALETTE
 from ._rect import Rect
-from ._schema import Alignment, LabelAlignment, LabelPosition
+from ._schema import Alignment, Frame, LabelAlignment, LabelPosition
 
 if TYPE_CHECKING:
     from ._object import Caption, Label, ValueStyle
 
 FRAME_NONE, FRAME_SIMPLE, FRAME_3D = 0, 16, 25
+
+# How far each frame of C-more 9.03 moves the text away from the side of the object, in pixels. The second
+# number counts only for a lamp or a display. Their text is in a groove, which is one pixel wider at the
+# right and at the bottom. Pictures of 2026-12-23 showed these depths. `text_edges` adds them up.
+_DEPTHS = {
+    Frame.NONE: (0, 0),
+    Frame.SIMPLE: (0, 0),
+    Frame.DEFAULT: (4, 1),
+    Frame.THREE_D_1: (8, 1),
+    Frame.THREE_D_2: (8, 1),
+    Frame.THREE_D_3: (4, 4),
+    Frame.THREE_D_4: (4, 0),
+    Frame.THREE_D_5: (4, 1),
+    Frame.THREE_D_6: (4, 1),
+    Frame.AQUA: (4, 5),
+    Frame.BLACK: (4, 3),
+    Frame.CLASSIC: (4, 5),
+    Frame.CLASSIC_2: (3, 4),
+    Frame.GRAY_1: (3, 3),
+    Frame.GRAY_2: (2, 3),
+    Frame.GRAY_3: (4, 3),
+    Frame.GRAY_4: (4, 3),
+    Frame.GRAY_5: (4, 3),
+    Frame.GREEN: (4, 3),
+}
+# What each frame of EA1-PGM 4.51 takes from the width and from the height, for both sides together. The
+# second number counts only for a lamp or a display. EA1-PGM calls these frames None, Theme, Line and
+# Button-1. Button-2 takes as much as Button-1. The last row is Button-3, the counterpart of 3D3. pycmore
+# refuses it for C-more Micro, and takes its depth for a frame that is not in this table.
+_MICRO_DEPTHS = {
+    Frame.NONE: (0, 0),
+    Frame.DEFAULT: (6, 4),
+    Frame.SIMPLE: (2, 4),
+    Frame.THREE_D_1: (5, 4),
+    Frame.THREE_D_3: (8, 4),
+}
 
 # The preview uses these for a color or a font that is None. The editor's defaults are not known.
 _TEXT = 0  # black
@@ -78,6 +114,27 @@ _FAMILIES = {
     "Trebuchet MS": (1.16, 0.99, 0.94, 0.97, 1.05),
     "Verdana": (1.22, 1.11, 1.14, 1.17, 1.28),
 }
+# The parts of a line in font sizes, from the font files: from the top of the line to the lowest pixel of the
+# digits, then from the top to the baseline, and from the baseline to the bottom of the line.
+_LINE_PARTS = {
+    "Arial": (0.918, 0.9053, 0.2119),
+    "Arial Black": (1.113, 1.1006, 0.3096),
+    "Comic Sans MS": (1.149, 1.1021, 0.2915),
+    "Courier New": (0.848, 0.8325, 0.3003),
+    "Georgia": (1.101, 0.917, 0.2192),
+    "Impact": (1.025, 1.0088, 0.2109),
+    "Kino MT": (0.899, 0.895, 0.2373),
+    "Tahoma": (1.018, 1.0005, 0.2065),
+    "Times New Roman": (0.906, 0.8911, 0.2163),
+    "Trebuchet MS": (0.954, 0.939, 0.2222),
+    "Verdana": (1.022, 1.0054, 0.21),
+}
+# The height of a line of Arial in Windows, by the size in points: regular, then bold. EA1-PGM uses it.
+_POINTS = (8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 48, 60, 72)
+_WINDOWS_LINES = (
+    (14, 15, 16, 17, 18, 22, 24, 27, 32, 33, 36, 40, 42, 49, 55, 60, 72, 89, 107),
+    (14, 15, 16, 18, 19, 22, 24, 29, 32, 34, 37, 41, 44, 51, 56, 62, 75, 93, 111),
+)
 # The widths of a digit, of "-", of "." or ",", and of "%" in thousandths of the font size, from the font
 # files: first in the regular font, then in the bold one. Each includes the italic. For a digit it is the
 # widest one. The fonts with equally wide characters are not here, because `Lines.width` has their widths.
@@ -293,12 +350,33 @@ class Lines:
     def digit_height(self) -> int:
         """The height of a line down to the lowest pixel of its digits.
 
-        The digits have nothing below the baseline, except those of Georgia. In the font files, the part
-        below it is 0.2065 font sizes for Tahoma and 0.21 or more for the others. For a font that only
-        C-more Micro has, pycmore does not know that part, so the result is the full height of the line.
+        For a font that only C-more Micro has, it is the full height of the line.
         """
-        below = 0.21 if self.font.name in _FAMILIES and self.font.name != "Georgia" else 0
-        return self.line_height - round(self.size * below)
+        parts = _LINE_PARTS.get(self.font.name)
+        return self.line_height if parts is None else math.ceil(self.size * parts[0])
+
+    @property
+    def label_height(self) -> int:
+        """The height of a line of a label in C-more 9.03. It can be too large, but not too small."""
+        parts = _LINE_PARTS.get(self.font.name)
+        if parts is None:
+            return self.line_height
+        # C-more rounds the part above the baseline and the part below it up, from 1/64 of a pixel.
+        return sum(math.ceil(round(self.size * part * 64) / 64) for part in parts[1:])
+
+    @property
+    def micro_height(self) -> int:
+        """The height of a line in EA1-PGM 4.51. It can be too large, but not too small.
+
+        EA1-PGM shows no number if the object has less room than a line.
+        """
+        name, points = self.font.name, self.font.size
+        if name != "Arial":
+            return self.line_height
+        if points in _POINTS:
+            italic = self.font.italic * (2 if points > 40 else 1)
+            return _WINDOWS_LINES[self.font.bold][_POINTS.index(points)] + italic
+        return math.ceil(round(points * 4 / 3) * 1.15) + 2
 
     @property
     def _name(self) -> str:
@@ -499,18 +577,51 @@ def box_inside(rect: Rect, frame: int | None, label: Label | None) -> Box:
     if label is None:
         return box
     strip = strip_height(label)
-    # Below the strip are a black line and a white line. The 3D frame has one more row of strip.
-    edge, used = {FRAME_SIMPLE: (1, strip + 3), FRAME_3D: (9, strip + 11)}.get(
-        FRAME_NONE if frame is None else frame, (0, strip)
-    )
+    edge = _drawn_side(frame)
+    # Below the strip are a black line and a white line.
+    used = edge + strip + (2 if edge else 0)
     top, bottom = (edge, used) if label.position == LabelPosition.BOTTOM else (used, edge)
     return box.inset(edge, top, edge, bottom)
 
 
 def between_sides(box: Box, frame: int | None) -> Box:
-    """Return *box* without the sides of the frame type *frame*."""
-    depth = {FRAME_SIMPLE: 1, FRAME_3D: 9}.get(FRAME_NONE if frame is None else frame, 0)
+    """Return *box* without the sides of the frame type *frame*, if the preview draws it."""
+    depth = _drawn_side(frame)
     return box.inset(depth, depth, depth, depth)
+
+
+def _drawn_side(frame: int | None) -> int:
+    """Return how wide the preview draws each side of *frame*. It draws only Simple and 3D1."""
+    return _DEPTHS[Frame(frame)][0] + 1 if frame in (FRAME_SIMPLE, FRAME_3D) else 0
+
+
+def text_edges(
+    frame: int | None, label: Label | None, *, groove: bool, micro: bool = False, height: int = 0
+) -> tuple[int, int]:
+    """Return what *frame* and *label* take from the width and from the height of an object.
+
+    The rest is the room of its text. *groove* is True for a lamp or a display. *micro* is for EA1-PGM
+    4.51, where a label of several lines takes more of an object with a larger *height*.
+    """
+    table, deepest = (_MICRO_DEPTHS, Frame.THREE_D_3) if micro else (_DEPTHS, Frame.THREE_D_1)
+    side, inner = table.get(frame or FRAME_NONE, table[deepest])
+    inner = inner if groove else 0
+    sides = side + inner if micro else 2 * side + 2 * inner + (inner > 0)
+    if label is None:
+        return sides, sides
+    caption = text_lines(label.text, label.font)
+    if micro:
+        # EA1-PGM gives a label of several lines as many lines as fit, until one line and 4 pixels are left.
+        # Two lines become at most 10, and three at most 19.
+        line, count = caption.micro_height, len(caption.lines)
+        count = max(count, min(9 * count - 8, (height - 4) // line - 1))
+        return sides, sides + line * count
+    # C-more 9.03 draws the frame twice: around the object, and around the part without the label. Each side
+    # is then one pixel wider. Below the strip are a black line and a white line.
+    sides += 2 * (side + 1)
+    # In the frames None and Simple, a label below the text takes one pixel more.
+    lines = 3 if side == 0 and label.position == LabelPosition.BOTTOM else 2
+    return sides, sides + lines + caption.label_height * len(caption.lines) + 1
 
 
 def label_growth(label: Label) -> int:
