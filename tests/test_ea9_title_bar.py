@@ -692,8 +692,8 @@ def _example(function: Any) -> dict[str, Any]:
     """Return the names that the example in the docstring of *function* can use, and its code."""
     doc = inspect.getdoc(function)
     assert doc is not None
-    lines = doc.partition("::\n\n")[2].split("\n\n")[0]
-    names: dict[str, Any] = {"code": dedent(lines)}
+    lines = doc.partition(":\n\n    ")[2].split("\n\n")[0]
+    names: dict[str, Any] = {"code": dedent("    " + lines)}
     exec("from pycmore.ea9.build import *", names)
     return names
 
