@@ -38,6 +38,7 @@ from .._schema import (
     content_rows,
     rows,
 )
+from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
 from .._values import shown
 from .numbers import NOTIFICATION, Notification
 
@@ -289,7 +290,7 @@ def _numbers(values: Sequence[bool | float | str]) -> tuple[float | None, ...] |
     return _array([None if isinstance(v, str) else int(v) if v in (0, 1) else v for v in values])
 
 
-@adds(Recipe, size=(160, 80), prefix="RC")
+@adds(Recipe, size=BUTTON, small=SMALL_BUTTON, labeled=LABELED_BUTTON, prefix="RC")
 def recipe_button(
     text: str,
     *,
@@ -337,4 +338,4 @@ def recipe_button(
                 "data_types": _array([bit if isinstance(v, bool) else None for v in found]),
             }
             call.set("values", values, fields)
-    call.place(role, size=(160, 96) if call.shows_label else None)
+    call.place(role)

@@ -14,8 +14,8 @@ into the rectangle of each object::
 A screen stacks its objects from top to bottom, as `column` does. `row` places them from
 left to right, and `grid` places them in cells.
 
-**Size.** An object with no size has the standard size of its kind. ``grow=1`` or more makes
-it fill.
+**Size.** An object with no size has the standard size of its kind. A kind has one for a 4 inch panel
+and one for every larger panel. ``grow=1`` or more makes the object fill.
 
 A grid fills its space unless you give it ``width=`` or ``height=``. A row or a column fills
 across the direction of the screen, row or column that it is in. Along that direction it is as
@@ -64,6 +64,16 @@ top and bottom, and an item that does not fill the width of its column or grid c
 left. A text is therefore level with the middle of a taller button next to it. ``vertical=`` and
 ``horizontal=`` change the position.
 
+**stretch.** ``horizontal="stretch"`` makes an object as wide as its column or its cell, and
+``vertical="stretch"`` makes it as high as its row or its cell::
+
+    with column(grow=1):
+        button("Start", tag="Start", horizontal="stretch")
+
+If a column has no width of its own, a stretched object still counts with its standard width. The same
+holds for the height in a row. A stretched number never gets narrower than its longest value needs.
+``grow=1`` stretches the object too, but it also divides the space along the row or column.
+
 **at.** ``at=(x, y, width, height)`` places an object or a container at an exact position,
 counted from the corner of the container that it is in. The object takes no space in that
 container.
@@ -103,7 +113,7 @@ hard to use, such as an object that is too small for a finger or an argument tha
 
 **gap and padding.** ``gap`` is the space between two neighbors. ``padding`` is the space
 inside the edge of a container. It is one number, or two: left and right, then top and
-bottom.
+bottom. The gaps and the padding of a screen are 16 pixels, or 8 on a 4 inch panel, unless you choose them.
 
 **with.** Use each call to `panel`, `screen`, `row`, `column`, `group` or `grid` in one ``with``
 statement. When a screen or a panel closes, it reports each call in it that had no ``with``
@@ -127,24 +137,20 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from itertools import accumulate
 from operator import is_
 from types import FrameType
 from typing import Any, NamedTuple
 
 from ._rect import NO_PLACE, Rect
+from ._sizes import GAP, SMALL_GAP, TOUCH, Size
 from ._values import shown
 
-#: The space between two neighbors, in pixels.
-GAP = 16
-#: The space inside the edge of a screen, in pixels. Other containers have none.
-SCREEN_PADDING = 16
-#: The smallest width and height of an object that an operator presses, in pixels.
-TOUCH = 60
 # The largest coordinate that a screen holds.
 _MAX_SIDE = 0x7FFF
 
-_HORIZONTAL = ("left", "center", "right")
-_VERTICAL = ("top", "center", "bottom")
+_HORIZONTAL = ("left", "center", "right", "stretch")
+_VERTICAL = ("top", "center", "bottom", "stretch")
 _SIDES = ("width", "height")
 _AXES = ("x", "y")
 _ALIGN = ("horizontal", "vertical")
@@ -200,17 +206,22 @@ class PanelSize:
     `micro` says that the panel is a C-more Micro. Objects may not overlap there, also not with
     ``on_top=True``. Only a group, or a shape without a fill or a condition, may lie behind
     other objects.
+
+    `small` says that the panel is a 4 inch panel. Its objects, gaps and fonts are then smaller. pycmore
+    does not guess that from the number of pixels. The EA3-T6CL has only 320 x 240 pixels, but they are
+    larger.
     """
 
     width: int
     height: int
     touch: int = TOUCH
     micro: bool = False
+    small: bool = False
 
 
-PANEL_4IN = PanelSize(480, 272)
+PANEL_4IN = PanelSize(480, 272, small=True)
 PANEL_7IN = PanelSize(800, 480)
-PANEL_EA3_4IN = PanelSize(480, 272, micro=True)
+PANEL_EA3_4IN = PanelSize(480, 272, micro=True, small=True)
 
 
 # The records of the tree. `arrange` checks their values.
@@ -257,7 +268,7 @@ class Leaf:
 
     make: Callable[[Rect], object]
     kind: str
-    size: tuple[int | None, int | None]
+    size: Size
     pressable: bool
     text: str | None = None
     tag: str | None = None
@@ -562,9 +573,13 @@ def _fixed(node: Node, axis: int) -> int | None:
     """
     if (size := _explicit(node, axis)) is not None:
         return size
-    if isinstance(node, Leaf) and not _grow(node):
+    if isinstance(node, Leaf) and not _grow(node) and not _stretches(node, axis):
         return _standard(node, axis)
     return None
+
+
+def _stretches(node: Node, axis: int) -> bool:
+    return getattr(node.options, _ALIGN[axis]) == "stretch"
 
 
 def _pixels(track: object) -> int | None:
@@ -902,11 +917,20 @@ class _Solver:
                 continue
             if axis == main:
                 way = "from left to right" if axis == 0 else "from top to bottom"
+                advice = "Use spacer() to move an object."
+                if value == "stretch":
+                    advice = "Use grow=1 to make an object fill the space."
                 self.warn(
-                    node,
-                    f"has {_ALIGN[axis]}=. A {parent.kind} places its objects {way}. Use spacer() to "
-                    "move an object.",
+                    node, f"has {_ALIGN[axis]}=. A {parent.kind} places its objects {way}. {advice}"
                 )
+            elif value == "stretch":
+                if sized[axis]:
+                    side = _SIDES[axis]
+                    self.warn(
+                        node,
+                        f'has {side}= and {_ALIGN[axis]}="stretch". Both set the {side}, and {side}= '
+                        "counts. Remove one.",
+                    )
             elif _fixed(node, axis) is None:
                 self.warn(
                     node,
@@ -935,12 +959,14 @@ class _Solver:
         tight: bool,
         what: str,
         any_type: int = 0,
+        items: Sequence[bool] = (),
     ) -> tuple[list[int], bool]:
         """Divide *has* pixels of *box*. Return the lengths, and True if there is too little space.
 
         *edges* is the padding on both sides together, and the gap. *natural* has the length of each part
         if nothing grows. With *tight*, the parts get these lengths. *any_type* is the width of the numbers
-        that `Leaf.any_type` made this wide.
+        that `Leaf.any_type` made this wide. *items* is for a screen. It has False for each part that is
+        a spacer.
         """
         padding, gap = edges
         gaps = gap * max(len(specs) - 1, 0)
@@ -958,10 +984,18 @@ class _Solver:
                     needs.append(f"the padding needs {shown(padding)}")
                 listed = f"{', '.join(needs[:-1])} and {needs[-1]}"
                 advice = ""
+                ends = accumulate(natural, lambda end, length: end + gap + length)
+                count = sum(e + padding <= has and i for e, i in zip(ends, items, strict=False))
                 if left < 0 <= left + any_type:
                     advice = (
-                        " If you pass the Tag or digits= for a number, and not only the name of its tag, "
-                        "the number can be narrower."
+                        " pycmore does not know the type of a tag that you pass by its name. If you pass "
+                        "panel(tags=...), the Tag or digits=, the number can be narrower."
+                    )
+                elif 0 < count < sum(items):
+                    which = f"The first {count}" if count > 1 else "Only the first"
+                    advice = (
+                        f" {which} of its {sum(items)} items fit{'s' * (count == 1)}. You can put the "
+                        "others on another screen."
                     )
                 self.warn(
                     box,
@@ -1002,17 +1036,27 @@ class _Solver:
         natural = [_natural(child, main, main) for child in kept]
         least = [_least(child, main) for child in kept]
         edges = (2 * padding[main], gap)
+        items = [not isinstance(child, Spacer) for child in kept] if box.kind == "screen" else []
         while True:
-            wide = [
+            any_type = sum(
                 child.least
                 for child, (fixed, _) in zip(kept, specs, strict=True)
                 if isinstance(child, Leaf)
                 and child.any_type
                 and _explicit(child, main) is None
                 and fixed == _least(child, main)
-            ]
+            )
             lengths, short = self.split(
-                box, main, size[main], edges, specs, natural, tight[main], "objects", sum(wide)
+                box,
+                main,
+                size[main],
+                edges,
+                specs,
+                natural,
+                tight[main],
+                "objects",
+                any_type,
+                items,
             )
             # A growing number whose share is too narrow gets its least. The others divide the rest.
             small = [n for n in range(len(kept)) if specs[n][0] is None and lengths[n] < least[n]]
@@ -1361,6 +1405,12 @@ def context() -> object:
     """Return the *context* of the open panel, or None."""
     stack = _STACK.get()
     return stack[-1].context if stack else None
+
+
+def is_small() -> bool:
+    """Return True if the open panel is a 4 inch panel."""
+    stack = _STACK.get()
+    return bool(stack) and stack[-1].size.small
 
 
 def is_micro() -> bool:
@@ -1755,8 +1805,8 @@ class _Container(_Block):
 def panel(
     size: PanelSize,
     *,
-    gap: int = GAP,
-    padding: int | tuple[int, int] = SCREEN_PADDING,
+    gap: int | None = None,
+    padding: int | tuple[int, int] | None = None,
     context: object = None,
     depth: int = 1,
 ) -> _Panel:
@@ -1764,13 +1814,17 @@ def panel(
 
     *gap* is the gap of each screen, row, column and grid that is given none. *padding* is
     the padding of each screen that is given none. It is one number, or two: left and right,
-    then top and bottom. `context` returns *context* inside the panel. *depth* is the number
-    of calls from the line of the user to `panel`, as for `place`.
+    then top and bottom. Without them, both are 16 pixels, or 8 on a 4 inch panel. `context`
+    returns *context* inside the panel. *depth* is the number of calls from the line of the user to
+    `panel`, as for `place`.
 
     Raises:
         LayoutError: a value is not allowed.
     """
     source = _source(depth, "panel")
+    standard = SMALL_GAP if isinstance(size, PanelSize) and size.small else GAP
+    gap = standard if gap is None else gap
+    padding = standard if padding is None else padding
     if isinstance(size, PanelSize):
         problems = [
             f"panel() at {source} has size.{name}={shown(value)}. Use a whole number of {least} to "
@@ -1916,7 +1970,7 @@ def place(
     make: Callable[[Rect], object],
     *,
     kind: str,
-    size: tuple[int | None, int | None],
+    size: Size,
     pressable: bool,
     text: str | None = None,
     tag: str | None = None,

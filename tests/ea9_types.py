@@ -65,7 +65,7 @@ Row = tuple[str, Any, str]
 
 def _fonts() -> dict[Font, int]:
     themed = [
-        getattr(theme, item.name)
+        getattr(theme.with_fonts(), item.name)
         for theme in THEMES
         for item in fields(Theme)
         if item.name.endswith("_font")

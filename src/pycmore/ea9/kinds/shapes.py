@@ -33,6 +33,7 @@ from .._schema import (
     choice,
     rows,
 )
+from .._sizes import BUTTON, SMALL_BUTTON
 
 if TYPE_CHECKING:
     from .._rect import Rect
@@ -421,7 +422,7 @@ def _role(call: Call, tag: object, role: str | None, common: Common) -> str:
     return "run" if role is None else role
 
 
-@adds(Rectangle, size=(160, 80), prefix="BX")
+@adds(Rectangle, size=BUTTON, small=SMALL_BUTTON, prefix="BX")
 def box(*, tag: object = None, role: str | None = None, **common: Unpack[Common]) -> None:
     """Add a filled rectangle.
 
@@ -443,7 +444,7 @@ def box(*, tag: object = None, role: str | None = None, **common: Unpack[Common]
     call.place(_role(call, tag, role, common))
 
 
-@adds(Circle, size=(80, 80), prefix="CI")
+@adds(Circle, size=(80, 80), small=(60, 60), prefix="CI")
 def circle(*, tag: object = None, role: str | None = None, **common: Unpack[Common]) -> None:
     """Add a filled circle. It becomes an ellipse if its width and height differ.
 

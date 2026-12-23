@@ -122,7 +122,9 @@ def test_a_language_button_has_every_argument() -> None:
         frame=PLANT_LIGHT.frame,
         visibility=Visibility(True, "Shown", Condition.EQUAL, 1),
         language_index=2,
-        content=Caption("Deutsch", colors.text, colors.back, font=PLANT_LIGHT.button_font),
+        content=Caption(
+            "Deutsch", colors.text, colors.back, font=PLANT_LIGHT.with_fonts().button_font
+        ),
         object_style=ObjectStyle.STYLE_2,
     )
 

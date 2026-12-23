@@ -104,13 +104,13 @@ def test_a_clock_has_every_argument() -> None:
         hours_24=False,
         seconds=True,
         date_format=ClockDate.MM_DD_YY,
-        value=ValueStyle(colors.text, colors.back, font=PLANT_LIGHT.button_font),
+        value=ValueStyle(colors.text, colors.back, font=PLANT_LIGHT.with_fonts().button_font),
         label=Label(
             shown=True,
             text="Time",
             text_color=label.text,
             back_color=label.back,
-            font=PLANT_LIGHT.label_font,
+            font=PLANT_LIGHT.with_fonts().label_font,
             position=LabelPosition.TOP,
         ),
     )

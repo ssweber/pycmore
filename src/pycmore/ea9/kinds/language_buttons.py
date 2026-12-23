@@ -24,6 +24,7 @@ from .._schema import (
     content_rows,
     rows,
 )
+from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
 
 if TYPE_CHECKING:
     from ..themes import Theme
@@ -85,7 +86,7 @@ class SetLanguage(StyledObject):
         return Face(text_lines(content.text, content.font), content, content.alignment)
 
 
-@adds(SetLanguage, size=(160, 80), prefix="LG")
+@adds(SetLanguage, size=BUTTON, small=SMALL_BUTTON, labeled=LABELED_BUTTON, prefix="LG")
 def language_button(text: str, *, language: int, **common: Unpack[Common]) -> None:
     """Add a push button that shows the texts of the panel in the language with the number *language*.
 
@@ -102,4 +103,4 @@ def language_button(text: str, *, language: int, **common: Unpack[Common]) -> No
         call.set("language", language, {"language_index": language - 1})
     else:
         call.wrong("language", language, f"Pass the number of a language, 1 to {_LANGUAGES}.")
-    call.place("neutral", size=(160, 96) if call.shows_label else None)
+    call.place("neutral")

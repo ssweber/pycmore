@@ -329,13 +329,17 @@ _OBJECT: dict[str, Any] = {
         "Speed",
         PLANT_LIGHT.label.text,
         PLANT_LIGHT.label.back,
-        font=PLANT_LIGHT.label_font,
+        font=PLANT_LIGHT.with_fonts().label_font,
         position=LabelPosition.TOP,
     ),
 }
 _PAGE = PLANT_LIGHT.label
 _TICKS = Divisions(
-    shown=True, minor=2, color=_PAGE.text, tick_numbers=True, font=PLANT_LIGHT.note_font
+    shown=True,
+    minor=2,
+    color=_PAGE.text,
+    tick_numbers=True,
+    font=PLANT_LIGHT.with_fonts().note_font,
 )
 
 
@@ -363,7 +367,7 @@ def test_slider_sets_every_field_from_its_arguments() -> None:
             justify=Justify.LEADING_SPACES,
             text_color=setpoint.text,
             back_color=setpoint.back,
-            font=PLANT_LIGHT.button_font,
+            font=PLANT_LIGHT.with_fonts().button_font,
         ),
         range=Range(minimum=-10, maximum=90),
         scaling=Scaling(),
@@ -389,7 +393,7 @@ def test_bar_sets_every_field_from_its_arguments() -> None:
             justify=Justify.LEADING_SPACES,
             text_color=reading.text,
             back_color=reading.back,
-            font=PLANT_LIGHT.button_font,
+            font=PLANT_LIGHT.with_fonts().button_font,
         ),
         range=Range(minimum=-10, maximum=90),
         bipolar=Bipolar(),
@@ -416,7 +420,7 @@ def test_gauge_sets_every_field_from_its_arguments() -> None:
             shown=True,
             justify=Justify.LEADING_SPACES,
             text_color=0,
-            font=PLANT_LIGHT.button_font,
+            font=PLANT_LIGHT.with_fonts().button_font,
         ),
         range=Range(minimum=-10, maximum=200),
         scaling=Scaling(),
@@ -442,7 +446,9 @@ def test_stepper_sets_every_field_from_its_arguments() -> None:
         subtract_amount=5,
         rollover=False,
         content=Caption(
-            text_color=neutral.text, back_color=neutral.back, font=PLANT_LIGHT.button_font
+            text_color=neutral.text,
+            back_color=neutral.back,
+            font=PLANT_LIGHT.with_fonts().button_font,
         ),
         range=Range(True, -10, 90),
     )
@@ -474,7 +480,7 @@ def test_thumbwheel_sets_every_field_from_its_arguments() -> None:
         number=NumberArea(
             setpoint.text,
             setpoint.back,
-            font=PLANT_LIGHT.value_font,
+            font=PLANT_LIGHT.with_fonts().value_font,
             frame=WheelFrame.LINE,
             frame_color=_PAGE.text,
         ),

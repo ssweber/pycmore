@@ -318,15 +318,18 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
       and a thin border. The white behind all objects is also a guess. A screen of
       `pycmore.ea9.build` sets these on each object. On a C-more Micro, it sets the background color
       of the screen, and the picture shows that color.
-    - For a C-more Micro, the frames are those of EA9. EA1-PGM draws its own frames. The size of the
-      letters is that of C-more 9.03. Nobody has measured the letters of EA1-PGM.
+    - For a C-more Micro, every frame is the simple frame of EA9. The frames of EA1-PGM look different,
+      and some take a few pixels more. The size of the letters is that of C-more 9.03. So a number
+      without a red mark can still be too high or too wide for EA1-PGM. The functions of
+      `pycmore.ea9.build` and `write_micro` check that.
     - A screen list shows "Screen 3" in place of the name of screen 3. All its buttons look as if
       another screen is open.
     - A switch is a simple drawing of the picture that C-more shows. It points at the same text.
     - A number shows digits, such as 1234, and not the value of a tag. If `total_digits` is None and
-      the call got a `Tag`, the number has the most digits of its data type. If the call got only the
-      name of the tag, the number has 4 digits, or `fractional_digits` if that is larger. The `<title>`
-      then says so. How the editor writes a number with no digit before the point is an assumption.
+      the call knew the data type, the number has the most digits of that type. The call knows it from a
+      `Tag` or from ``panel(tags=...)``. Otherwise the number has 4 digits, or `fractional_digits` if that
+      is larger. The `<title>` then says so. How the editor writes a number with no digit before the point
+      is an assumption.
 
     Raises:
         TypeError: *screen* is not a `Screen`, or *size* is not a `PanelSize`.
@@ -344,6 +347,7 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
         raise ValueError(f"state is {shown(state)}. Pass 'off' or 'on'.")
 
     page = background(screen.settings) if size.micro else None
+    micro = size.micro
     panel = Box(0, 0, size.width, size.height)
     boxes = [
         _raw(obj.record)[0] if isinstance(obj, RawObject) else _box(obj) for obj in screen.objects
@@ -394,7 +398,7 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
         out.append(f"<g><title>{clean(title)}</title>")
         outside = _outside(box, size)
         # An object outside the panel has its edge mark, and no mark for its texts.
-        obj.draw(Canvas(out, [] if outside else marks), state)
+        obj.draw(Canvas(out, [] if outside else marks, micro), state)
         out.append("</g>")
         if outside:
             marks += _edge_mark(what, box, size, taken)

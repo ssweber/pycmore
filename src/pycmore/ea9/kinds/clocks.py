@@ -25,6 +25,7 @@ from .._schema import (
     group,
     rows,
 )
+from .._sizes import TOUCH
 from .._values import shown
 
 if TYPE_CHECKING:
@@ -129,15 +130,16 @@ class DigitalClock(StyledObject):
         return Face(Lines(texts[self.content], font), self.value, empty=WHITE)
 
 
-@adds(DigitalClock, size=(240, 96), prefix="CK")
+@adds(DigitalClock, size=(240, 96), small=(228, TOUCH), prefix="CK")
 def clock(label: str, **common: Unpack[Common]) -> None:
     """Add the time and the date of the panel, with *label* above them.
 
     The clock shows 24 hours, seconds and a date such as 22-DEC-26. Set `content`, `hours_24`,
-    `seconds` or `date_format` in ``settings=`` to change that. A clock with 12 hours is wider,
-    because it also shows AM or PM. C-more writes the date below the time if both do not fit on one
-    line, and it can cut the date off there.
+    `seconds` or `date_format` in ``settings=`` to change that. A clock with 12 hours also shows AM or
+    PM, so it is wider on a panel that is larger than 4 inch. C-more writes the date below the time if
+    both do not fit on one line, and it can cut the date off there.
     """
     call = Call("clock", label, common)
     call.label(label)
-    call.place("reading", size=(_WIDTH_12, 96) if call.setting("hours_24") is False else None)
+    size = (_WIDTH_12, 96) if call.setting("hours_24") is False else None
+    call.place("reading", size=size, small=(228, TOUCH))

@@ -450,7 +450,7 @@ def test_a_row_of_numbers_with_their_own_width_is_only_too_long() -> None:
     assert "needs 1064 pixels of width and has 768." in warning
 
 
-ADVICE = "If you pass the Tag or digits= for a number"
+ADVICE = "If you pass panel(tags=...), the Tag or digits=, the number can be narrower."
 
 
 @pytest.mark.parametrize(

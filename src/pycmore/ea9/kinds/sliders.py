@@ -178,7 +178,7 @@ class Slider(Scale):
         canvas.out.append(stroke_element(handle, "#808080"))
 
 
-@adds(Slider, size=(320, 160), prefix="SL")
+@adds(Slider, size=(320, 160), small=(228, 128), prefix="SL")
 def slider(
     label: str,
     *,
@@ -214,8 +214,8 @@ def slider(
     call.tag(tag)
     style = call.setting("object_style", SliderStyle.RIGHT)
     upright = style in (None, SliderStyle.UP, SliderStyle.DOWN)
-    size = (176, 320) if upright else (320, 160)
+    size, small = ((176, 320), (110, 172)) if upright else ((320, 160), (228, 128))
     if call.setting("input_type", SliderInput.DIRECT) != SliderInput.DIRECT:
-        # The buttons Enter and Cancel need room below the track.
-        size = (size[0], size[1] + 48)
-    call.place("setpoint", size=size)
+        # The buttons Enter and Cancel need room below the track, and side by side.
+        size, small = (size[0], size[1] + 48), (max(small[0], 156), small[1] + 40)
+    call.place("setpoint", size=size, small=small)

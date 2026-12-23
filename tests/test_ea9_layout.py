@@ -850,7 +850,7 @@ def test_an_object_with_a_width_that_is_too_high_for_its_row():
             button(width=100)
 
     (problem,) = warnings_of(build)
-    assert problem.endswith("Remove 16 pixels.")
+    assert problem.endswith("has 64. Remove 16 pixels.")
 
 
 def test_grow_above_1_in_a_grid():
@@ -1501,7 +1501,7 @@ def test_a_panel_without_warnings_has_none():
         ({"grow": -1}, "has grow=-1. Use a whole number of 0 or more."),
         ({"grow": True}, "has grow=True. Use a whole number of 0 or more."),
         ({"on_top": 1}, "has on_top=1. Use True or False."),
-        ({"horizontal": "middle"}, 'Use one of "left", "center", "right".'),
+        ({"horizontal": "middle"}, 'Use one of "left", "center", "right", "stretch".'),
         ({"at": (1, 2, 3)}, "has at=(1, 2, 3). Use (x, y, width, height) in whole pixels"),
         ({"at": (1, 2, 0, 3)}, "with a width and height of 1 or more."),
     ],

@@ -233,9 +233,9 @@ def read_micro(path: str | Path) -> ScreenProject:
         screen, found = _read_screen(record, read)
         screens.append(screen)
         losses += found
-    return ScreenProject(
-        PanelSize(width, height, micro=True), click, tuple(screens), tags, tuple(losses)
-    )
+    small = {width, height} == {PANEL_EA3_4IN.width, PANEL_EA3_4IN.height}
+    panel = PanelSize(width, height, micro=True, small=small)
+    return ScreenProject(panel, click, tuple(screens), tags, tuple(losses))
 
 
 _DEVICES = "SELECT * FROM [Device] ORDER BY [DeviceID]"

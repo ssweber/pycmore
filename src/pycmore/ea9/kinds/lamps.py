@@ -22,6 +22,7 @@ from .._schema import (
     Prop,
     tag_row,
 )
+from .._sizes import BUTTON, SMALL_BUTTON
 
 if TYPE_CHECKING:
     from ..themes import Theme
@@ -67,7 +68,7 @@ class IndicatorLight(StyledObject):
         return Face(lines, shown, shown.alignment, sunken=True, unused=frozenset({other}))
 
 
-@adds(IndicatorLight, size=(160, 80), prefix="IL")
+@adds(IndicatorLight, size=BUTTON, small=SMALL_BUTTON, prefix="IL")
 def lamp(
     label: str,
     *,

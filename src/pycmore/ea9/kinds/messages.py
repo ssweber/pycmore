@@ -11,7 +11,6 @@ from ...tags import TagDataType
 from .._calls import Call, Common, adds
 from .._draw import (
     DEFAULT_FONT,
-    FRAME_3D,
     LIGHT_GRAY,
     PAD,
     WHITE,
@@ -22,6 +21,7 @@ from .._draw import (
     add_text,
     hex_color,
     rect_element,
+    side_of,
     stroke_element,
 )
 from .._fonts import Font
@@ -48,6 +48,7 @@ from .._schema import (
     rows,
     tag_row,
 )
+from .._sizes import TOUCH
 from .._values import shown
 
 if TYPE_CHECKING:
@@ -115,7 +116,7 @@ class LookupText(StyledObject):
         return Face(Lines(("Message",), DEFAULT_FONT), ValueStyle(), self.alignment)
 
 
-@adds(LookupText, size=(None, 96), prefix="MD")
+@adds(LookupText, size=(None, 96), small=(None, TOUCH), prefix="MD")
 def message(label: str, *, tag: object, **common: Unpack[Common]) -> None:
     """Add the text of the message with the number in *tag*, with *label* above it.
 
@@ -681,7 +682,7 @@ class AlarmMessage2(StyledObject):
 
     def _edge(self) -> int:
         """Return the width of the frame on each side."""
-        return 9 if self.shown_frame() == FRAME_3D else 1
+        return max(1, side_of(self.shown_frame()))
 
     def _view(self) -> AlarmView:
         return AlarmView.ALARM_SUMMARY if self.view is None else self.view
@@ -837,7 +838,7 @@ def _button_problem(each: tuple[bool | None, ...] | None, view: AlarmView) -> st
     return None
 
 
-@adds(AlarmMessage2, size=(None, 240), prefix="AL")
+@adds(AlarmMessage2, size=(None, 240), small=(None, 196), prefix="AL")
 def alarm_list(*, history: bool = False, **common: Unpack[Common]) -> None:
     """Add a list of the active alarms, or of the past ones with ``history=True``.
 
@@ -853,10 +854,10 @@ def alarm_list(*, history: bool = False, **common: Unpack[Common]) -> None:
     The newest alarm is at the top. The operator can scroll, read the details of an alarm and
     confirm it. The button Clear All is off, because it clears every alarm of the panel.
 
-    The list fills the width of its container, and is 240 pixels high. Pass ``grow=1`` to fill the
-    height too, or if there is less room. A list with past alarms needs about 620 pixels of width.
-    In a narrower list, the operator must scroll sideways to see every time. A list with no room for
-    three alarms gets a warning, and one with no room for any alarm is an error.
+    The list fills the width of its container. It is 240 pixels high, or 196 on a 4 inch panel. Pass
+    ``grow=1`` to fill the height too, or if there is less room. A list with past alarms needs about
+    620 pixels of width. In a narrower list, the operator must scroll sideways to see every time. A
+    list with no room for three alarms gets a warning, and one with no room for any alarm is an error.
 
     C-more draws the buttons 39 pixels high, whatever the size of the list. Every other object that
     an operator presses has at least 60 pixels. So the buttons are hard to press with gloves. The

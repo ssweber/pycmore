@@ -32,6 +32,7 @@ from .._schema import (
     choice,
     rows,
 )
+from .._sizes import TOUCH
 from .numbers import FOCUS, FOCUS_NEEDS_STYLE_2, NO_KEYPAD, VALUE, Focus
 
 if TYPE_CHECKING:
@@ -44,7 +45,6 @@ STRING = TagTypes(
 )
 _STRING_TAG = rows(("tag", 0x3075, TagRef(STRING, needed=True)), ("byte_swap", 0x16AC, FLAG))
 _ALIGNMENT = rows(("alignment", 0x228F, choice(Alignment)))
-_SIZE = (360, 96)
 _LENGTH = Int(1, 0x7FFF)
 _CAPITALS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _WORD = 8  # The characters that a line can lose, because the next word does not fit in it.
@@ -262,7 +262,7 @@ def _set_longest(call: Call, longest_text: int | None) -> None:
         call.set("longest_text", longest_text, {"longest_text": longest_text})
 
 
-@adds(DynamicText, size=_SIZE, prefix="TD")
+@adds(DynamicText, size=(360, 96), small=(228, TOUCH), prefix="TD")
 def text_display(
     label: str, *, tag: object, longest_text: int | None = None, **common: Unpack[Common]
 ) -> None:
@@ -270,8 +270,8 @@ def text_display(
 
     *tag* is a tag of the type Ascii_String. Its `data_count` is the most characters that it can
     hold. C-more continues a long text on the next line, and cuts off what does not fit. About 16
-    capital letters fit in the standard size in every theme. Pass ``width=`` and ``height=`` for a
-    longer text.
+    capital letters fit in the standard size in every theme, and about 12 on a 4 inch panel. Pass
+    ``width=`` and ``height=`` for a longer text.
 
     `write_ea9` refuses a tag that can hold more characters than fit. If its texts are always
     shorter, pass the number of characters of the longest one as *longest_text*. C-more then cuts
@@ -284,7 +284,7 @@ def text_display(
     call.place("reading")
 
 
-@adds(TextEntry, size=_SIZE, prefix="TE")
+@adds(TextEntry, size=(360, 96), small=(228, TOUCH), prefix="TE")
 def text_entry(
     label: str, *, tag: object, longest_text: int | None = None, **common: Unpack[Common]
 ) -> None:

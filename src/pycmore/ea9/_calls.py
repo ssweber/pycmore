@@ -17,7 +17,8 @@ from typing import Any, TypedDict, TypeVar
 
 from ..tags import Tag
 from . import _layout
-from ._checks import comparison_problems, type_problems
+from ._checks import comparison_problems, type_problems, unknown_tag_problems
+from ._draw import frame_growth
 from ._fonts import Font, panel_fonts
 from ._micro import BEHIND, may_lie_behind, missing, only_fill_hides, refusals
 from ._object import ProjectContents, StyledObject, get_field, reason_for, with_fields
@@ -33,6 +34,7 @@ from ._schema import (
     TagRef,
     Text,
 )
+from ._sizes import TOUCH, Size
 from ._values import shown
 from .themes import PLANT_LIGHT, Theme
 
@@ -107,7 +109,9 @@ class Kind:
 
     function: Callable[..., None]
     cls: type[StyledObject]
-    size: tuple[int | None, int | None]
+    size: Size
+    small: Size
+    labeled: tuple[Size, Size] | None
     prefix: str
     forms: tuple[tuple[str, ...], ...]
 
@@ -121,14 +125,17 @@ _Function = TypeVar("_Function", bound=Callable[..., None])
 def adds(
     cls: type[StyledObject],
     *,
-    size: tuple[int | None, int | None],
+    size: Size,
+    small: Size | None = None,
+    labeled: tuple[Size, Size] | None = None,
     prefix: str,
     forms: tuple[tuple[str, ...], ...] = (),
 ) -> Callable[[_Function], _Function]:
     """Register the function below this decorator as one that adds a *cls* to a screen.
 
-    *size* is the standard width and height. An object fills a side that is None. *prefix* starts
-    the name of each object that has no ``name=``.
+    *size* is the standard width and height, and *small* is that for a 4 inch panel, if it differs. An
+    object fills a side that is None. *labeled* has both sizes for a call whose ``settings=`` adds a label.
+    *prefix* starts the name of each object that has no ``name=``.
 
     *forms* is for a function that takes one of several groups of arguments, such as
     ``(("tag", "states"), ("tags",))``. The default of each of these arguments is None. The function
@@ -137,7 +144,7 @@ def adds(
 
     def register(function: _Function) -> _Function:
         name = getattr(function, "__name__", "")
-        KINDS[name] = Kind(function, cls, size, prefix, forms)
+        KINDS[name] = Kind(function, cls, size, small or size, labeled, prefix, forms)
         return function
 
     return register
@@ -190,11 +197,25 @@ def held_text(argument: str, value: object, problems: list[str]) -> str | None:
     return None
 
 
-def current_theme() -> Theme:
-    """Return the theme of the open panel."""
+@dataclass(frozen=True)
+class PanelContext:
+    """What `pycmore.ea9.build.panel` passes on to the calls inside its block."""
+
+    theme: Theme
+    #: The tags of the project by name, or None if the caller did not pass ``tags=``.
+    tags: Mapping[str, Tag] | None = None
+
+
+def panel_context() -> PanelContext:
+    """Return the context of the open panel."""
     found = _layout.context()
     # Outside a panel, the layout function that follows raises.
-    return found if isinstance(found, Theme) else PLANT_LIGHT
+    return found if isinstance(found, PanelContext) else PanelContext(PLANT_LIGHT)
+
+
+def current_theme() -> Theme:
+    """Return the theme of the open panel."""
+    return panel_context().theme
 
 
 def _name_of(tag: object) -> str | None:
@@ -217,7 +238,7 @@ class Make:
     role: str
     #: The pixels to leave free at the left and right, and at the top, of the rectangle.
     inset: tuple[int, int] = (0, 0)
-    #: The tags that the caller passed as a `Tag`, by name.
+    #: The tags that the call knows, by name.
     tags: Mapping[str, Tag] = field(default_factory=dict)
 
     def __call__(self, rect: Rect, theme: Theme | None = None) -> StyledObject:
@@ -256,13 +277,16 @@ class Call:
         # Each argument as the caller wrote it, and the paths of the fields that it sets.
         self._arguments: list[tuple[str, object, dict[str, Any]]] = []
         self._tag: str | None = None
-        # The tags that the caller passed as a `Tag`, by name.
-        self._tags: dict[str, Tag] = {}
+        # The tags that the checks know, by name: those of the panel. If the panel has none, those that
+        # the caller passed to this call as a `Tag`.
+        self._project_tags = panel_context().tags
+        self._passed_tags: dict[str, Tag] = {}
+        self._tags = self._passed_tags if self._project_tags is None else self._project_tags
 
     def _name_of(self, tag: object) -> str | None:
         """Return the name of *tag*, or None if it is not a tag. Keep a `Tag` for the checks."""
         if isinstance(tag, Tag):
-            self._tags[tag.tag_name] = tag
+            self._passed_tags[tag.tag_name] = tag
         return _name_of(tag)
 
     def setting(self, path: str, default: object = None) -> object:
@@ -393,18 +417,19 @@ class Call:
         self,
         role: object,
         *,
-        size: tuple[int | None, int | None] | None = None,
+        size: Size | None = None,
+        small: Size | None = None,
         parts: tuple[int, int] | None = (1, 1),
         spans: int | None = None,
     ) -> None:
         """Add the object with the look of *role* to the open block.
 
         *size* is the standard size of this call, if it depends on the arguments, such as on the
-        number of states. `StyledObject.standard_height` adds room for a higher label. *parts* is
-        the number of columns and rows of buttons in the object. The layout checks that each button
-        is large enough for a finger. Pass None if the `size_warning` of the type checks that. *spans*
-        is for an object, such as a line, that fills the space across its row or column.
-        `_layout.Leaf` describes it.
+        number of states. *small* is that for a 4 inch panel. Without it, *size* is for every panel.
+        `StyledObject.standard_height` adds room for a higher label. *parts* is the number of columns
+        and rows of buttons in the object. The layout checks that each button is large enough for a
+        finger. Pass None if the `size_warning` of the type checks that. *spans* is for an object, such
+        as a line, that fills the space across its row or column. `_layout.Leaf` describes it.
         """
         common: dict[str, Any] = dict(self._common)
         name, visible = common.pop("name", None), common.pop("visible", None)
@@ -432,6 +457,8 @@ class Call:
                     f' To remove the fill of the {self.function}, pass settings={{"fill": False}}.'
                 )
         kind = KINDS[self.function]
+        if kind.labeled and self.shows_label:
+            size, small = kind.labeled
         width, height = size or kind.size
         # `Make` sets the look later, because the colors depend on the area below the object. The
         # frame and the fonts do not depend on it, so measure a copy with the look. `look` can fail
@@ -439,13 +466,26 @@ class Call:
         styled = obj if self.problems else current_theme().style(obj, str(role))
         if not refused:
             self._check_tags(obj)
+        more = 0
+        if _layout.is_small():
+            width, height = small or size or kind.small
+            if styled.shown_label() and not _layout.is_micro():
+                # The sizes for 4 inch have the height for a thin frame only, so that more objects fit.
+                more = frame_growth(styled.shown_frame())
+                height = height and height + more
         checked_inside = obj.PRESSABLE and obj.PRESSED_INSIDE
-        if height is not None:
-            height = styled.standard_height(height)
         project = ProjectContents(self._tags, None, _layout.is_micro())
+        if height is not None:
+            height = styled.standard_height(height, project)
         least, any_type = styled.standard_width(1, project), False
         if width is not None:
             width = styled.standard_width(width, project)
+            if more and height:
+                # A frame with thick sides can leave too little width too.
+                buttons = _pressed(styled, width, height)[0] if checked_inside else width
+                fault = _fault(styled, project, width, height, TOUCH)
+                if buttons < (parts or (1, 1))[0] * TOUCH or any(fault):
+                    width += more // 2
             # With a known type or number of digits, the object cannot be narrower.
             narrower = Rect(0, 0, max(least - 1, 1), 1000)
             any_type = least > 1 and not styled.size_problem(narrower, touch=1, project=project)
@@ -480,7 +520,10 @@ class Call:
         )
 
     def _check_tags(self, obj: StyledObject) -> None:
-        """Report each known tag of a wrong type, and each tag that *obj* needs.
+        """Report each tag that is wrong, and each tag that *obj* needs and does not have.
+
+        A tag is wrong if its type does not fit, or if it is not in the tags of the panel. So is a `Tag` that
+        differs from the one there.
 
         If this call has another problem, *obj* is not complete. Then only the types are checked,
         because no other setting changes them. `pycmore.ea9.build` calls `StyledObject.problems` for a
@@ -492,6 +535,15 @@ class Call:
             blank = self.cls("?", NO_RECT)
             refused = [r.path for r in refusals(obj) if r.path is not None]
             obj = with_fields(obj, {path: get_field(blank, path) for path in refused})
+        if self._project_tags is not None:
+            self.problems.extend(unknown_tag_problems(obj, self._project_tags, self._said))
+            for name, tag in self._passed_tags.items():
+                known = self._project_tags.get(name, tag)
+                if (tag.data_type, tag.data_count) != (known.data_type, known.data_count):
+                    self.problems.append(
+                        f"The Tag {name!r} has the type {tag.data_type} and data_count {tag.data_count}. "
+                        f"In tags, it has {known.data_type} and {known.data_count}. Pass its name instead."
+                    )
         self.problems.extend(type_problems(obj, self._tags, self._said))
         if not complete:
             return

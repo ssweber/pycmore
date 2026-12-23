@@ -114,9 +114,9 @@ TEXT_GROUPS = (Caption, ValueStyle, Label)
 class ProjectContents:
     """What an object can refer to in the project that `write_ea9` writes.
 
-    The functions in `pycmore.ea9.build` check an object before there is a project. `tags` then has only
-    the tags that the caller passed as a `Tag`, and `screens` is None. So a type says nothing about a
-    tag that is not in `tags`. `write_ea9` reports that itself.
+    The functions in `pycmore.ea9.build` check an object before there is a project. `tags` then has the
+    tags of ``panel(tags=...)``, or only those that the caller passed as a `Tag`, and `screens` is None. So
+    a type says nothing about a tag that is not in `tags`. `write_ea9` reports that itself.
 
     `micro` is True for a project of C-more Micro.
     """
@@ -193,7 +193,7 @@ class StyledObject:
     first object. The file does not hold this field.
     """
     known_tags: Mapping[str, Tag] = field(default_factory=dict, compare=False, repr=False)
-    """The tags that the call got as a `Tag`, by name, for the preview. The file does not hold them."""
+    """The tags that the call knew, by name, for the preview. The file does not hold them."""
 
     def __post_init__(self) -> None:
         cls = type(self)
@@ -453,10 +453,11 @@ class StyledObject:
         """
         return box_inside(rect, self.shown_frame(), self.shown_label())
 
-    def standard_height(self, height: int) -> int:
+    def standard_height(self, height: int, project: ProjectContents) -> int:
         """Return the standard height for the label of the object. *height* has room for one line.
 
         A higher label adds to it only if an operator presses the object and `PRESSED_INSIDE` is True.
+        *project* is that of `size_problem`.
         """
         label = self.shown_label()
         if label is None or not (self.PRESSABLE and self.PRESSED_INSIDE):
@@ -475,9 +476,9 @@ class StyledObject:
         """Return why the object cannot have the size of *rect*, or None.
 
         The layout calls this for an object with the look of its theme. *touch* is the smallest size
-        for a finger, in pixels. *project* has the tags that the caller passed as a `Tag`. The layout
-        itself checks the part that `pressed_box` returns. A type overrides this if it would show
-        something wrong or nothing at all, such as a number without its lower half.
+        for a finger, in pixels. *project* has the tags that the call knows. The layout itself checks
+        the part that `pressed_box` returns. A type overrides this if it would show something wrong or
+        nothing at all, such as a number without its lower half.
         """
         return None
 
@@ -593,7 +594,7 @@ def with_fields(obj: _Object, values: Mapping[str, Any]) -> _Object:
     return replace(obj, **changes)
 
 
-def colored(group: str, colors: Colors, font: Font) -> dict[str, Any]:
+def colored(group: str, colors: Colors, font: Font | None) -> dict[str, Any]:
     """Return the values of the two colors and the font of *group*, for `StyledObject.look`."""
     return {
         f"{group}.text_color": colors.text,

@@ -1,8 +1,8 @@
 """Check the tags that an object names, before C-more sees the file.
 
 `write_ea9` calls these for every object. A function that adds an object calls them for the tags that
-it knows, which are those that the caller passed as a `Tag`. So the caller gets the problem together
-with the problems of the layout.
+it knows, which are those of ``panel(tags=...)`` and those that the caller passed as a `Tag`. So the
+caller gets the problem together with the problems of the layout.
 """
 
 from __future__ import annotations
@@ -39,6 +39,19 @@ def needed_tag_problems(obj: StyledObject) -> Iterator[str]:
     for path, switch, types in obj.missing_tags():
         why = "" if switch is None else f"{switch} is {shown(get_field(obj, switch))}, and "
         yield f"{why}{path} is None. {types.choose}"
+
+
+def unknown_tag_problems(
+    obj: StyledObject, tags: Mapping[str, Tag], said: Callable[[str], str] | None = None
+) -> Iterator[str]:
+    """Yield a problem for each field of *obj* whose tag is not in *tags*, the tags of the project.
+
+    *said* is that of `type_problems`.
+    """
+    said = said or partial(written, obj)
+    for path, name, _ in obj.used_tags():
+        if name not in tags:
+            yield f"{names_tag(said(path), name)}. There is no tag with that name in tags."
 
 
 def type_problems(

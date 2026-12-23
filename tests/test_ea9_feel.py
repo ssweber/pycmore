@@ -67,10 +67,10 @@ from pycmore.tags import Tag, TagDataType
 from .test_ea9_images import png
 
 THEMES = {
-    "light": PLANT_LIGHT,
-    "plain": PLANT_LIGHT_PLAIN_BUTTONS,
-    "dark": PLANT_DARK,
-    "classic": CLASSIC,
+    "light": PLANT_LIGHT.with_fonts(),
+    "plain": PLANT_LIGHT_PLAIN_BUTTONS.with_fonts(),
+    "dark": PLANT_DARK.with_fonts(),
+    "classic": CLASSIC.with_fonts(),
 }
 LONG = "x" * 501
 SCREENS = frozenset(range(1, 100))

@@ -22,7 +22,9 @@ To add a type:
      room for only one alarm.
    - `NO_LOOK`, `EXTRA_NAMES`, `REFUSED_EXTRA` and `FIXED` describe the settings that have no field.
 
-3. Write the function, with `adds` above it. Start it with `Call`, pass each argument to `text`,
+3. Write the function, with `adds` above it. Its `size` is for larger panels, and its `small` for a
+   4 inch panel. The docstring of `pycmore.ea9._sizes` has the grid of the small sizes.
+   Start it with `Call`, pass each argument to `text`,
    `label`, `tag` or `set`, and end with `place`. Report a wrong value with `wrong`. A problem
    that you add this way gets the line of the caller. The arguments of `Common` need no code. If
    the function takes one of several groups of arguments, name them in `forms` of `adds`.

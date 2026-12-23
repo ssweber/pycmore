@@ -77,6 +77,9 @@ from pycmore.tags import Tag, TagDataType
 from .ea9_reports import report
 from .ea9_types import TABLE, choices
 
+# Many screens here are wrong on purpose, so their warnings are expected. `report` still collects them.
+pytestmark = pytest.mark.filterwarnings("ignore::pycmore.ea9.build.LayoutWarning")
+
 RECT = Rect(10, 20, 300, 200)
 BIT = Tag("Bit", TagDataType.DISCRETE)
 WORD = Tag("Word", TagDataType.SIGNED_INT_16)

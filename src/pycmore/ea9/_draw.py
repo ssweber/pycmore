@@ -506,10 +506,14 @@ def add_text(
 
 @dataclass(frozen=True)
 class Canvas:
-    """The elements of a picture. `marks` are on top of the elements of all objects."""
+    """The elements of a picture. `marks` are on top of the elements of all objects.
+
+    `micro` is True for a picture of a C-more Micro.
+    """
 
     out: list[str] = field(default_factory=list)
     marks: list[str] = field(default_factory=list)
+    micro: bool = False
 
 
 @dataclass(frozen=True)
@@ -582,7 +586,7 @@ def box_inside(rect: Rect, frame: int | None, label: Label | None) -> Box:
     if label is None:
         return box
     strip = strip_height(label)
-    edge = _drawn_side(frame)
+    edge = side_of(frame)
     # Below the strip are a black line and a white line.
     used = edge + strip + (2 if edge else 0)
     top, bottom = (edge, used) if label.position == LabelPosition.BOTTOM else (used, edge)
@@ -590,14 +594,21 @@ def box_inside(rect: Rect, frame: int | None, label: Label | None) -> Box:
 
 
 def between_sides(box: Box, frame: int | None) -> Box:
-    """Return *box* without the sides of the frame type *frame*, if the preview draws it."""
-    depth = _drawn_side(frame)
+    """Return *box* without the sides of the frame type *frame*."""
+    depth = side_of(frame)
     return box.inset(depth, depth, depth, depth)
 
 
-def _drawn_side(frame: int | None) -> int:
-    """Return how wide the preview draws each side of *frame*. It draws only Simple and 3D1."""
-    return _DEPTHS[Frame(frame)][0] + 1 if frame in (FRAME_SIMPLE, FRAME_3D) else 0
+def side_of(frame: int | None) -> int:
+    """Return how wide each side of *frame* is in the layout and in the preview.
+
+    That is one pixel more than C-more 9.03 takes from a text without a label.
+    """
+    return _depths(frame)[0] + 1 if frame else 0
+
+
+def _depths(frame: int | None) -> tuple[int, int]:
+    return _DEPTHS.get(frame or FRAME_NONE, _DEPTHS[Frame.THREE_D_1])
 
 
 def text_edges(frame: int | None, label: Label | None, *, groove: bool) -> tuple[int, int]:
@@ -606,7 +617,7 @@ def text_edges(frame: int | None, label: Label | None, *, groove: bool) -> tuple
     The rest is the room of its text. *groove* is True for a lamp or a display. `micro_text_edges` is
     for C-more Micro.
     """
-    side, inner = _DEPTHS.get(frame or FRAME_NONE, _DEPTHS[Frame.THREE_D_1])
+    side, inner = _depths(frame)
     sides = 2 * side + (2 * inner + (inner > 0) if groove else 0)
     if label is None:
         return sides, sides
@@ -641,6 +652,23 @@ def micro_text_edges(
     return sides, sides + line * count
 
 
+def frame_growth(frame: int | None) -> int:
+    """Return how much more height *frame* takes in C-more 9.03 than the simple frame, with a label.
+
+    C-more draws the frame twice: around the object, and around the part without the label.
+    """
+    return 4 * _depths(frame)[0]
+
+
+def drawn_frame(frame: int | None, *, micro: bool) -> int | None:
+    """Return the frame that the preview draws for *frame*.
+
+    The frames of EA1-PGM take 1 to 4 pixels on each side. Of the frames that the preview can draw, the
+    simple one is the closest.
+    """
+    return FRAME_SIMPLE if micro and frame else frame
+
+
 def label_growth(label: Label) -> int:
     """Return how many pixels *label* is higher than a label with one line in a small font."""
     return strip_height(label) - _STRIP
@@ -658,7 +686,7 @@ def draw_control(
 
     Return the box between the sides of the frame, without the label.
     """
-    out = canvas.out
+    out, frame = canvas.out, drawn_frame(frame, micro=canvas.micro)
     box = Box(rect.x, rect.y, rect.width, rect.height)
     back = face.back
     inside = box_inside(rect, frame, label)
