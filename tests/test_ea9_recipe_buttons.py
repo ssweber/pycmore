@@ -186,7 +186,9 @@ def test_a_recipe_button_has_every_argument() -> None:
         data_types=(None, RecipeType.DISCRETE, None, None, RecipeType.DISCRETE),
         use_load_tag=True,
         load_tag="Remote",
-        content=Caption("Cola", colors.text, colors.back, font=PLANT_LIGHT.button_font),
+        content=Caption(
+            "Cola", colors.text, colors.back, font=PLANT_LIGHT.with_fonts().button_font
+        ),
         object_style=ObjectStyle.STYLE_2,
         notification=Notification(True, "Loaded", "Seen"),
     )

@@ -41,6 +41,7 @@ from .._schema import (
     group,
     rows,
 )
+from .._sizes import TOUCH, Size
 
 if TYPE_CHECKING:
     from ..themes import Theme
@@ -70,8 +71,6 @@ class SelectorStyle(IntEnum):
 _MOST_TAGS, _MOST_BITS = 8, 16  # The most buttons with a tag each, and with a bit each.
 _COLUMNS = (SelectorStyle.COLUMN, SelectorStyle.ROUND_COLUMN)
 _ROUND = (SelectorStyle.ROUND_ROW, SelectorStyle.ROUND_COLUMN)
-_LISTED = (160, 64)  # The standard size of a button in a column.
-_WIDTH = 120  # The standard width of a button in a row.
 # In the 3D frame, the label and both frames take 54 pixels of the height. That is the most of all
 # themes. So each button has 60 pixels or more in every theme.
 _HEIGHT = 116  # The standard height of a row, with its label.
@@ -315,7 +314,13 @@ def _set_states(call: Call, states: object) -> int | None:
     return count
 
 
-@adds(RadioButton, size=(240, _HEIGHT), prefix="SE", forms=(("tag", "states"), ("tags",)))
+@adds(
+    RadioButton,
+    size=(240, _HEIGHT),
+    small=(152, 94),
+    prefix="SE",
+    forms=(("tag", "states"), ("tags",)),
+)
 def selector(
     label: str,
     *,
@@ -360,16 +365,20 @@ def selector(
                 call.wrong(
                     "tags", tags, "It has a tag two times. Pass another tag for each button."
                 )
-    size: tuple[int | None, int | None] | None = None
+    size: Size | None = None
+    small: Size | None = None
     parts = (1, 1)
     if count is not None:
         call.set("states" if tags is None else "tags", tags or states, {"button_count": count})
         settings = common.get("settings")
         style = settings.get("object_style") if isinstance(settings, Mapping) else None
         if style in _COLUMNS:
-            size, parts = (_LISTED[0], count * _LISTED[1] + _STRIP), (1, count)
+            size, small = (160, count * 64 + _STRIP), (110, count * TOUCH + 24)
+            parts = (1, count)
         else:
             # Many buttons share the width that there is.
-            width = count * _WIDTH if count * _WIDTH <= 6 * _WIDTH else None
-            size, parts = (width, _HEIGHT), (count, 1)
-    call.place("neutral", size=size, parts=parts)
+            many = count > 6
+            size = (None if many else count * 120, _HEIGHT)
+            small = (None if many else count * 76, 94)
+            parts = (count, 1)
+    call.place("neutral", size=size, small=small, parts=parts)

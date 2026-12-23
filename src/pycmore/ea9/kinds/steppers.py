@@ -517,8 +517,8 @@ class Thumbwheel(StyledObject):
         edges = text_edges(self.shown_frame(), self.shown_label(), groove=False)[1]
         return edges + math.ceil(height)
 
-    def standard_height(self, height: int) -> int:
-        return max(super().standard_height(height), self.least_height())
+    def standard_height(self, height: int, project: ProjectContents) -> int:
+        return max(super().standard_height(height, project), self.least_height())
 
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         found = self._width_problem(rect.width, self.known_tag(project, "tag"))
@@ -640,7 +640,7 @@ def _plus_minus(box: Box, sign: int, color: int) -> list[str]:
     return parts
 
 
-@adds(IncDecValue, size=(200, 120), prefix="ID")
+@adds(IncDecValue, size=(200, 120), small=(149, 94), prefix="ID")
 def stepper(
     label: str,
     *,
@@ -676,7 +676,7 @@ def stepper(
     call.place("neutral", parts=(2, 1) if double else (1, 1))
 
 
-@adds(Thumbwheel, size=(200, 136), prefix="TW")
+@adds(Thumbwheel, size=(200, 136), small=(149, 94), prefix="TW")
 def thumbwheel(
     label: str,
     *,
@@ -704,7 +704,7 @@ def thumbwheel(
     if digits is not None:
         call.set("digits", digits, {"wheels": digits})
     call.tag(tag)
-    size, parts = None, (1, 1)
+    size, small, parts = None, None, (1, 1)
     style = call.setting("object_style", ThumbwheelStyle.POPUP)
     if style != ThumbwheelStyle.POPUP:
         given = call.setting("wheels") if digits is None else digits
@@ -714,5 +714,6 @@ def thumbwheel(
         # Each button above or below a digit has a finger's size. The rest is for the digits, the
         # label, the frames, and the buttons Enter and Cancel.
         height = 400 if style == ThumbwheelStyle.ENTER else 368
-        size, parts = (wheels * 64 + 48, height), (wheels, 2)
-    call.place("setpoint", size=size, parts=parts)
+        size, small = (wheels * 64 + 48, height), (wheels * 64 + 24, height - 32)
+        parts = (wheels, 2)
+    call.place("setpoint", size=size, small=small, parts=parts)

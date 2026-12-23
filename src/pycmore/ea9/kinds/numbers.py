@@ -17,6 +17,7 @@ from .._draw import (
     Lines,
     between_sides,
     box_inside,
+    drawn_frame,
     micro_text_edges,
     text_edges,
     text_lines,
@@ -55,6 +56,7 @@ from .._schema import (
     rows,
     tag_row,
 )
+from .._sizes import TOUCH
 from .._values import shown
 
 if TYPE_CHECKING:
@@ -284,11 +286,12 @@ class _Number(StyledObject):
         needed = line.micro_height if micro else line.digit_height
         return self._edges(micro=micro, height=height)[1], needed
 
-    def standard_height(self, height: int) -> int:
+    def standard_height(self, height: int, project: ProjectContents) -> int:
         # A large rectangle, because a box that has no room has the size 0.
         large = Rect(0, 0, 1000, 1000)
-        box = box_inside(large, self.shown_frame(), self.shown_label())
-        drawn = large.height - between_sides(box, self.shown_frame()).height
+        frame = drawn_frame(self.shown_frame(), micro=project.micro)
+        box = box_inside(large, frame, self.shown_label())
+        drawn = large.height - between_sides(box, frame).height
         least = max(height, drawn + self._line().line_height, sum(self._heights(0)))
         # In EA1-PGM, a label of several lines can leave too little room at one height and enough at the next.
         heights = range(least, least + 40)
@@ -824,7 +827,7 @@ def _set_suffix(call: Call, value: object) -> None:
         call.text("suffix", value, "suffix")
 
 
-@adds(NumericEntry, size=(200, 96), prefix="NE")
+@adds(NumericEntry, size=(200, 96), small=(110, TOUCH), prefix="NE")
 def numeric_entry(
     label: str,
     *,
@@ -849,7 +852,7 @@ def numeric_entry(
     call.place("setpoint")
 
 
-@adds(NumericDisplay, size=(200, 96), prefix="ND")
+@adds(NumericDisplay, size=(200, 96), small=(110, TOUCH), prefix="ND")
 def numeric_display(
     label: str,
     *,
@@ -874,12 +877,13 @@ def numeric_display(
     most 7 digits for this type, and a 32-bit float is exact to about 7 digits.
 
     Leave out *width*, and the object is wide enough for its longest number. If you pass the name of the
-    tag, pycmore does not know its data type here. Without *digits*, the object then has room for the
-    longest number of every type. Pass the `Tag` or *digits* to get a smaller object.
+    tag, pycmore knows its data type only from ``panel(tags=...)``. Without the data type and without
+    *digits*, the object has room for the longest number of every type. So pass ``tags=`` to `panel`, or
+    the `Tag` or *digits* here, to get a smaller object.
 
     If the object is too narrow, C-more shows only a part of the number. So pycmore refuses a *width*, or a
-    width in *at*, that is too small. If you pass the name of the tag, `write_ea9` reports that. With
-    *grow*, the object never gets narrower than its longest number.
+    width in *at*, that is too small. If pycmore does not know the data type here, `write_ea9` reports
+    that. With *grow*, the object never gets narrower than its longest number.
     """
     call = Call("numeric_display", label, common)
     _set_digits(call, None, digits, decimals)

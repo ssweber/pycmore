@@ -259,7 +259,7 @@ def test_a_message_has_every_argument() -> None:
             text="Step",
             text_color=colors.text,
             back_color=colors.back,
-            font=PLANT_LIGHT.label_font,
+            font=PLANT_LIGHT.with_fonts().label_font,
             position=LabelPosition.TOP,
         ),
     )
@@ -283,7 +283,7 @@ def test_a_message_without_a_tag_is_refused(tmp_path: Path) -> None:
 
 def _alarms(**changes: Any) -> AlarmMessage2:
     """Return the list that `_add` gets in the default theme, with *changes*."""
-    theme, font = PLANT_LIGHT, PLANT_LIGHT.label_font
+    theme, font = PLANT_LIGHT, PLANT_LIGHT.with_fonts().label_font
 
     def colors(role: str) -> AlarmColors:
         pair = theme.colors(role)

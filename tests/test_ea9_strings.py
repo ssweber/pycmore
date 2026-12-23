@@ -123,7 +123,7 @@ LOOK: dict[str, Any] = {
         text="Recipe",
         text_color=COLORS.text,
         back_color=COLORS.back,
-        font=PLANT_LIGHT.label_font,
+        font=PLANT_LIGHT.with_fonts().label_font,
         position=LabelPosition.TOP,
     ),
 }
@@ -143,7 +143,7 @@ def test_a_text_display_has_every_argument() -> None:
     assert hmi.screens[0].objects[1] == DynamicText(
         "Shown name",
         Rect(10, 20, 300, 100),
-        value=ValueStyle(colors.text, colors.back, font=PLANT_LIGHT.value_font),
+        value=ValueStyle(colors.text, colors.back, font=PLANT_LIGHT.with_fonts().value_font),
         byte_swap=True,
         alignment=Alignment.LEFT,
         **LOOK,
@@ -164,7 +164,7 @@ def test_a_text_entry_has_every_argument() -> None:
     assert hmi.screens[0].objects[1] == TextEntry(
         "Entered name",
         Rect(10, 20, 300, 100),
-        value=ValueStyle(colors.text, colors.back, font=PLANT_LIGHT.value_font),
+        value=ValueStyle(colors.text, colors.back, font=PLANT_LIGHT.with_fonts().value_font),
         keypad=11005,
         byte_swap=True,
         **LOOK,

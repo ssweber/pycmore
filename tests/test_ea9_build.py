@@ -55,8 +55,12 @@ from pycmore.ea9.objects import (
     StaticText,
 )
 from pycmore.ea9.svg import to_svg
+from pycmore.tags import Tag, TagDataType
 
 from .ea9_reports import report
+
+# Many screens here are wrong on purpose, so their warnings are expected. `report` still collects them.
+pytestmark = pytest.mark.filterwarnings("ignore::pycmore.ea9.build.LayoutWarning")
 
 HERE = __file__
 
@@ -123,7 +127,10 @@ def pumps() -> tuple[Screen, ...]:
 def _button(name, x, tag, label, color):
     text_color, back_color = color
     caption = Caption(
-        text=label, text_color=text_color, back_color=back_color, font=PLANT_LIGHT.button_font
+        text=label,
+        text_color=text_color,
+        back_color=back_color,
+        font=PLANT_LIGHT.with_fonts().button_font,
     )
     return PushButton(
         name,
@@ -143,7 +150,7 @@ def _label(value):
         position=LabelPosition.TOP,
         text_color=2,
         back_color=13,
-        font=PLANT_LIGHT.label_font,
+        font=PLANT_LIGHT.with_fonts().label_font,
     )
 
 
@@ -154,16 +161,20 @@ def test_the_example_has_these_objects():
     page = StaticText(
         "ST_Page",
         Rect(0, 0, 800, 480),
-        content=Caption(text=" ", text_color=2, back_color=13, font=PLANT_LIGHT.note_font),
+        content=Caption(
+            text=" ", text_color=2, back_color=13, font=PLANT_LIGHT.with_fonts().note_font
+        ),
         frame=0,
     )
     title = StaticText(
         "ST_Title",
         Rect(0, 0, 800, 52),
-        content=Caption(text="Pump 1", text_color=15, back_color=4, font=PLANT_LIGHT.title_font),
+        content=Caption(
+            text="Pump 1", text_color=15, back_color=4, font=PLANT_LIGHT.with_fonts().title_font
+        ),
         frame=0,
     )
-    button_font = PLANT_LIGHT.button_font
+    button_font = PLANT_LIGHT.with_fonts().button_font
     running = IndicatorLight(
         "IL_Running",
         Rect(368, 68, 160, 80),
@@ -182,7 +193,7 @@ def test_the_example_has_these_objects():
             NumericEntry("x", Rect(0, 0, 1, 1)).value,
             text_color=0,
             back_color=15,
-            font=PLANT_LIGHT.value_font,
+            font=PLANT_LIGHT.with_fonts().value_font,
         ),
         range=Range(enabled=True, minimum=0, maximum=1800),
         total_digits=None,
@@ -483,7 +494,7 @@ def test_a_screen_button_goes_to_its_screen():
         "neutral",
     )
     assert result.content.back_color == PLANT_LIGHT.neutral.back
-    assert (result.content.font, result.frame) == (PLANT_LIGHT.button_font, 16)
+    assert (result.content.font, result.frame) == (PLANT_LIGHT.with_fonts().button_font, 16)
 
 
 def test_a_bar_of_screen_buttons_shows_the_open_screen():
@@ -537,7 +548,7 @@ def test_a_text_is_32_high_and_as_wide_as_its_container():
 
     assert result.rect == Rect(16, 68, 768, 32)
     assert (result.name, result.content.text) == ("ST_Pumps", "Pumps")
-    assert result.content.font == PLANT_LIGHT.title_font
+    assert result.content.font == PLANT_LIGHT.with_fonts().title_font
 
 
 def test_the_standard_sizes():
@@ -983,8 +994,8 @@ def test_the_panel_has_the_texts_of_its_warnings():
 def test_an_object_that_extends_past_its_group_can_overlap_another_one(size, side, at, covered):
     def fill():
         with group("A", **side):
-            button("One", tag="Bit")
-            button("Three", tag="Bit")
+            button("One", tag="Bit", width=160, height=80)
+            button("Three", tag="Bit", width=160, height=80)
         lamp("Two", tag="Bit", at=at)
 
     errors, warned = report(lambda: one_screen(fill, size=size, title_bar=False))
@@ -1146,6 +1157,7 @@ _ARGUMENTS = {
     "panel": {
         "size": ((800, 480), PanelSize(40000, 480)),
         "theme": (None, "dark"),
+        "tags": (5, [*[Tag("Bit", TagDataType.DISCRETE)] * 2]),
         **_SPACE,
     },
     "screen": {

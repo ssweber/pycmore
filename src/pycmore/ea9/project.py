@@ -36,11 +36,10 @@ from ..live._project import (
 from ..tags import Tag, _unique_tags
 from ._checks import (
     comparison_problems,
-    names_tag,
     needed_tag_problems,
     type_problems,
+    unknown_tag_problems,
     with_bit_values,
-    written,
 )
 from ._click import DEFAULT_CLICK, Click, workspace_click
 from ._container import EA9, Container, Format, format_container, parse_container
@@ -378,9 +377,7 @@ def _object_problems(obj: StyledObject, contents: ProjectContents) -> Iterator[s
             f"its rectangle starts at ({rect.x}, {rect.y}). Each number must be 0 or more, because "
             "C-more does not show what is left of the panel or above it."
         )
-    for path, name in _references(obj):
-        if name not in tags:
-            yield f"{names_tag(written(obj, path), name)}. There is no tag with that name in tags."
+    yield from unknown_tag_problems(obj, tags)
     yield from needed_tag_problems(obj)
     yield from type_problems(obj, tags)
     yield from comparison_problems(obj, tags)

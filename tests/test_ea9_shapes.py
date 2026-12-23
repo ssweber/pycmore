@@ -62,7 +62,7 @@ from tests.ea9_types import (
 
 from .ea9_reports import report
 
-LIGHT = PLANT_LIGHT
+LIGHT = PLANT_LIGHT.with_fonts()
 RUN, IDLE, FAULT = LIGHT.run.back, LIGHT.idle.back, LIGHT.fault.back
 FILL, ADVANCED = 0x36BA, 0x11FA
 

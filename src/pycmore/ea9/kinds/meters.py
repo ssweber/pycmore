@@ -702,7 +702,7 @@ class AnalogMeter(Scale):
             canvas.out.append(stroke_element(digits, "#000000"))
 
 
-@adds(BarMeter, size=(320, 160), prefix="BM")
+@adds(BarMeter, size=(320, 160), small=(228, 128), prefix="BM")
 def bar(
     label: str,
     *,
@@ -729,18 +729,18 @@ def bar(
     call.label(label)
     set_limits(call, limits)
     call.tag(tag)
-    size, style = (288, 288), call.setting("object_style", BarStyle.RIGHT)
+    style = call.setting("object_style", BarStyle.RIGHT)
+    size, small = None, None
     if style in (None, BarStyle.UP, BarStyle.DOWN):
-        size = (168, 320)
-    elif style in (BarStyle.RIGHT, BarStyle.LEFT):
-        size = None
-    else:
+        size, small = (168, 320), (110, 172)
+    elif style not in (BarStyle.RIGHT, BarStyle.LEFT):
         # The hole of a thicker ring has no room for the digits of a tag with 32 bits.
         call.default("bar_width", _BUILD_RING_WIDTH)
-    call.place("reading", size=size)
+        size, small = (288, 288), (196, 196)
+    call.place("reading", size=size, small=small)
 
 
-@adds(AnalogMeter, size=(280, 200), prefix="AM")
+@adds(AnalogMeter, size=(280, 200), small=(228, 128), prefix="AM")
 def gauge(
     label: str,
     *,
@@ -772,8 +772,11 @@ def gauge(
         _set_zones(call, zones, limits if valid else None)
     call.tag(tag)
     start, sweep = call.setting("start_angle", 270), call.setting("sweep", 180)
-    # An arc that goes below its center needs more height.
-    call.place("reading", size=None if (start, sweep) == (270, 180) else (288, 288))
+    size, small = None, None
+    if (start, sweep) != (270, 180):
+        # An arc that goes below its center needs more height.
+        size, small = (288, 288), (212, 196)
+    call.place("reading", size=size, small=small)
 
 
 def _set_zones(call: Call, zones: object, limits: tuple[float, float] | None) -> None:

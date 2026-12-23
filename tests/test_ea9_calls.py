@@ -569,4 +569,4 @@ def test_the_4_inch_panel_is_480_x_272() -> None:
     (obj,) = added(lambda: button("Go", tag="T", grow=1), PANEL_4IN)
 
     assert (PANEL_4IN.width, PANEL_4IN.height) == (480, 272)
-    assert (obj.rect.right, obj.rect.bottom) == (480 - 16, 272 - 16)
+    assert (obj.rect.right, obj.rect.bottom) == (480 - 8, 272 - 8)

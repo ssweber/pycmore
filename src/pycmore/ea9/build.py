@@ -20,6 +20,9 @@ panel behind its objects and a label. `pycmore.ea9._layout` describes the rules.
 add an object, and `row`, `column`, `grid` and `group`, also accept these options: ``width=``,
 ``height=``, ``grow=``, ``at=``, ``horizontal=``, ``vertical=`` and ``on_top=``.
 
+On a 4 inch panel, `PANEL_4IN` or `PANEL_EA3_4IN`, the standard sizes, the gaps and the fonts are smaller
+than on a larger panel. Three rows of four buttons fit there below the title bar.
+
 Every function that adds an object also accepts ``visible=``, ``name=`` and ``settings=``::
 
     lamp("Fault", tag="Fault", role="fault", visible="Fault")
@@ -36,6 +39,8 @@ and its path ends in ``font``. `FontName` lists the fonts of each kind of panel:
 To change a font on every screen, change the theme::
 
     panel(PANEL_7IN, replace(PLANT_LIGHT, label_font=Font(FontName.VERDANA, 11)))
+
+The size of the panel decides each font that the theme does not set.
 
 A text or a label that lies on a `group`, a `box` or a `circle` gets the color of that area. It must
 lie on it with its whole object.
@@ -60,8 +65,17 @@ past the right or the lower edge. The preview of `pycmore.ea9.svg.to_svg` shows 
 ``hmi.warnings`` has the texts of the warnings. To get an error instead, call
 ``warnings.simplefilter("error", LayoutWarning)`` first.
 
-You can pass a tag as its name or as a `Tag`. The data type of a `Tag` is checked together with the
-layout. For a name, `write_ea9` checks the data type, because it gets the list of all tags.
+You can pass a tag as its name or as a `Tag`. Give the tags of the project to the panel, and each name
+stands for its `Tag`::
+
+    with panel(PANEL_7IN, tags=tags) as hmi:
+        with screen(1, "Pumps"):
+            numeric_display("Speed", tag="Speed")
+    write_ea9("pumps.eap9", hmi.screens, tags)
+
+The number then has the digits and the width for the data type of `Speed`. An error about a tag names the
+line of your code. Without ``tags=``, pycmore knows only the data type of a `Tag` that you pass. For a
+name, `write_ea9` then checks the tag.
 
 The panel `PANEL_EA3_4IN` is the EA3-T4CL, a C-more Micro in landscape. Write its screens with
 `pycmore.ea9.micro.write_micro`. The code of a screen is the same as for the other panels. A type, a
@@ -79,14 +93,17 @@ fill::
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable, Mapping
 from dataclasses import fields, replace
 from typing import Any
 
+from ..tags import Tag, _unique_tags
 from . import _layout
 from ._calls import (
     NAME_LENGTH,
     NO_RECT,
     Make,
+    PanelContext,
     apply,
     current_theme,
     held_text,
@@ -111,6 +128,7 @@ from ._micro import page_settings, refusals, title_problem
 from ._object import Caption, ProjectContents, StyledObject
 from ._rect import Rect
 from ._schema import LAST_SCREEN, Alignment, ButtonAction
+from ._sizes import GROUP_PADDING, SMALL_GROUP_PADDING
 from ._values import character_problem, shown
 from .kinds import *
 from .kinds import FUNCTIONS
@@ -147,8 +165,6 @@ __all__ = [
 
 #: The height of the title bar of a screen, in pixels.
 TITLE_HEIGHT = 52
-#: The space inside the edge of a group, in pixels.
-GROUP_PADDING = 12
 _PAGE_NAME = "ST_Page"
 _TITLE_NAME = "ST_Title"
 # The editor may show a text of its own for a text that is not set.
@@ -183,13 +199,21 @@ def panel(
     size: PanelSize,
     theme: Theme = PLANT_LIGHT,
     *,
-    gap: int = _layout.GAP,
-    padding: int | tuple[int, int] = _layout.SCREEN_PADDING,
+    tags: Mapping[str, Tag] | Iterable[Tag] | None = None,
+    gap: int | None = None,
+    padding: int | tuple[int, int] | None = None,
 ) -> _Panel:
     """Collect the screens of a panel of *size* with the colors and fonts of *theme*.
 
+    *tags* is the tags of the project, as `write_ea9` accepts them. The name of a tag in a call then
+    counts as that `Tag`: a number gets the digits and the width for its data type, and an error about the
+    tag names the line of the call. A name that is not in *tags* is such an error too. So is a `Tag` whose
+    data type or `data_count` differs from the one in *tags*. `write_ea9` checks everything again with the
+    tags that you pass to it. Pass a list if you use the tags again, because `panel` reads an iterator to
+    its end.
+
     *gap* is the space between two neighbors. *padding* is the space inside the edges of the
-    area below the title bar.
+    area below the title bar. Without them, both are 16 pixels, or 8 on a 4 inch panel.
 
     All problems of a panel come in one round, each once. Two things wait: the later checks of an object
     whose own argument or setting was refused or that got no place, and, if a call stands in the wrong
@@ -205,6 +229,12 @@ def panel(
     """
     source = _layout._source(1, "panel")
     problems: list[str] = []
+    known = None
+    if tags is not None:
+        try:
+            known = _unique_tags(tags)
+        except (TypeError, ValueError) as error:
+            problems.append(f"panel() at {source}: tags is not valid. {error}")
     if not isinstance(theme, Theme):
         problems.append(f"panel() at {source} has theme={shown(theme)}. Pass a Theme.")
     elif isinstance(size, PanelSize):
@@ -214,8 +244,10 @@ def panel(
             if isinstance(font := getattr(theme, item.name), Font)
             and (problem := panel_fonts(size.micro).missing(font))
         ]
+        theme = theme.with_fonts(small=size.small)
+    context = PanelContext(theme, known)
     try:
-        block = _layout.panel(size, gap=gap, padding=padding, context=theme, depth=2)
+        block = _layout.panel(size, gap=gap, padding=padding, context=context, depth=2)
     except LayoutError as error:
         raise LayoutError([*error.problems, *problems]) from None
     if problems:
@@ -298,7 +330,7 @@ def group(
     label: str,
     *,
     gap: int | None = None,
-    padding: int | tuple[int, int] = GROUP_PADDING,
+    padding: int | tuple[int, int] | None = None,
     width: int | None = None,
     height: int | None = None,
     grow: int | None = None,
@@ -316,7 +348,8 @@ def group(
                     button("Start", tag=f"Pump{n}_Start")
 
     A group accepts the options of `column`. In a row it is as wide as its widest object or its
-    label. A group can be in another group.
+    label. A group can be in another group. Without *padding*, it leaves 12 pixels inside its edge, or 8 on
+    a 4 inch panel.
 
     C-more gets a Rectangle for the panel and a StaticText for the label. The panel comes before the
     objects, so C-more draws it behind them. A group has no ``visible=``, because that would hide
@@ -342,7 +375,9 @@ def group(
     )
     lines = text_lines(held, font)
 
-    # Without padding, the label would cover the edge of the panel.
+    if padding is None:
+        padding = SMALL_GROUP_PADDING if _layout.is_small() else GROUP_PADDING
+    # With a padding of 0, the label would cover the edge of the panel.
     across, down = _layout._sides(padding) or (GROUP_PADDING, GROUP_PADDING)
     inset = (int(across == 0), int(down == 0))
     wide = lines.free_width() + 2 * inset[0]

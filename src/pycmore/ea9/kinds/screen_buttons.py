@@ -35,6 +35,7 @@ from .._schema import (
     group,
     rows,
 )
+from .._sizes import BUTTON, SMALL_BUTTON, TOUCH
 from .._values import shown
 from .numbers import in_build
 
@@ -117,7 +118,7 @@ class ChangeScreen(StyledObject):
         return Face(text_lines(content.text, content.font), content, content.alignment)
 
 
-@adds(ChangeScreen, size=(160, 80), prefix="SB")
+@adds(ChangeScreen, size=BUTTON, small=SMALL_BUTTON, prefix="SB")
 def screen_button(
     text: str,
     *,
@@ -179,10 +180,12 @@ _MOST = 16
 """The most buttons in a row or a column of a `ScreenSelector`."""
 _COLUMNS = 4  # The columns of a grid if nobody says how many.
 _BUTTON = (160, 64)  # The standard size of a button in a column or a grid.
-_POPUP = (160, 80)  # The standard size of the button that opens the list.
 _EDGE = 3  # The pixels between the edge of the list and its buttons.
+_SMALL_HEIGHT = TOUCH + 2 * _EDGE  # The standard height of a row on a 4 inch panel.
 # What a label and its frame take of the height in the 3D frame. That is the most of all themes.
 _LABEL = 36
+# The same for the simple frame. `Call.place` adds the room for another frame on a 4 inch panel.
+_SMALL_LABEL = 20
 
 
 @dataclass(frozen=True)
@@ -464,7 +467,7 @@ def _without_counts(settings: Mapping[str, object]) -> tuple[dict[str, object], 
     return kept, problems
 
 
-@adds(ScreenSelector, size=(None, 80), prefix="SS")
+@adds(ScreenSelector, size=(None, 80), small=(None, _SMALL_HEIGHT), prefix="SS")
 def screen_list(*, to: Sequence[int], **common: Unpack[Common]) -> None:
     """Add a row with a button for each screen of *to*. A press shows that screen.
 
@@ -488,8 +491,10 @@ def screen_list(*, to: Sequence[int], **common: Unpack[Common]) -> None:
         common["settings"] = settings
     call = Call("screen_list", None, common)
     call.problems += problems
+    is_small = _layout.is_small()
+    button = SMALL_BUTTON if is_small else _BUTTON
     width: int | None = None
-    height, parts = 80, (1, 1)
+    height, parts = _SMALL_HEIGHT if is_small else 80, (1, 1)
     numbers = _screen_numbers(call, to)
     if numbers is not None:
         style, count = settings.get("object_style"), len(numbers)
@@ -498,12 +503,13 @@ def screen_list(*, to: Sequence[int], **common: Unpack[Common]) -> None:
         if style == ScreenListStyle.GRID:
             columns = _count(settings, "button_columns", min(count, _COLUMNS))
             lines = _count(settings, "button_rows", -(-count // columns))
-            height = lines * _BUTTON[1] + 2 * _EDGE
+            height = lines * button[1] + 2 * _EDGE
         elif style == ScreenListStyle.COLUMN:
             columns, lines = 1, count
-            width, height = _BUTTON[0], lines * _BUTTON[1] + 2 * _EDGE
+            width, height = button[0], lines * button[1] + 2 * _EDGE
         if settings.get("object_type") == ScreenListType.POPUP:
-            width, height = _POPUP  # The list opens over the screen, and C-more places it.
+            # The list opens over the screen, and C-more places it.
+            width, height = SMALL_BUTTON if is_small else BUTTON
         else:
             # Every screen of the list has a button, so the buttons that turn the page do nothing.
             fields |= {"next_page": False, "previous_page": False}
@@ -534,5 +540,5 @@ def screen_list(*, to: Sequence[int], **common: Unpack[Common]) -> None:
                 parts = (columns, lines)
         call.set("to", to, fields)
     if call.shows_label:
-        height += _LABEL
+        height += _SMALL_LABEL if is_small else _LABEL
     call.place("neutral", size=(width, height), parts=parts)

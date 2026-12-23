@@ -51,6 +51,7 @@ from .._schema import (
     rows,
     tag_row,
 )
+from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
 
 if TYPE_CHECKING:
     from ..themes import Theme
@@ -213,7 +214,7 @@ def _set_action(call: Call, action: object) -> None:
         call.wrong("action", action, f"Pass a member of {members(ButtonAction)}.")
 
 
-@adds(PushButton, size=(160, 80), prefix="PB")
+@adds(PushButton, size=BUTTON, small=SMALL_BUTTON, prefix="PB")
 def button(
     text: str,
     *,
@@ -287,7 +288,7 @@ class IndicatorButton(_Button):
         )
 
 
-@adds(IndicatorButton, size=(160, 80), prefix="LB")
+@adds(IndicatorButton, size=BUTTON, small=SMALL_BUTTON, labeled=LABELED_BUTTON, prefix="LB")
 def lamp_button(
     text: str,
     *,
@@ -319,7 +320,7 @@ def lamp_button(
     name = call.tag(tag)
     if call.tag(feedback, "feedback", "feedback") == name and name is not None:
         call.wrong("feedback", feedback, "It is the same as tag. Use button().")
-    call.place(role, size=(160, 96) if call.shows_label else None)
+    call.place(role)
 
 
 class SwitchStyle(IntEnum):
@@ -339,12 +340,12 @@ _SIDEWAYS = (SwitchStyle.SLIDE_ACROSS, SwitchStyle.LEVER_ACROSS)
 _UPRIGHT = (SwitchStyle.SLIDE_UP, SwitchStyle.LEVER_UP)
 # The standard sizes of the pictures that need more than the usual room for "ON" and "OFF". The 3D
 # frame leaves the least room of all themes. In a smaller switch, C-more 9.03 breaks "OFF" into two
-# lines or draws it over the picture.
+# lines or draws it over the picture. The second size is that for a 4 inch panel.
 _SIZES = {
-    SwitchStyle.SLIDE_ACROSS: (256, 144),
-    SwitchStyle.LEVER_ACROSS: (240, 144),
-    SwitchStyle.SLIDE_UP: (160, 168),
-    SwitchStyle.LEVER_UP: (160, 168),
+    SwitchStyle.SLIDE_ACROSS: ((256, 144), (208, 94)),
+    SwitchStyle.LEVER_ACROSS: ((240, 144), (208, 94)),
+    SwitchStyle.SLIDE_UP: ((160, 168), (110, 128)),
+    SwitchStyle.LEVER_UP: ((160, 168), (110, 128)),
 }
 
 
@@ -504,7 +505,7 @@ def _draw_switch(canvas: Canvas, box: Box, style: SwitchStyle, on: bool) -> None
         out.append(rect_element(lamp, _LAMP_ON if on else _LAMP_OFF))
 
 
-@adds(Switch, size=(160, 144), prefix="SW")
+@adds(Switch, size=(160, 144), small=(110, 94), prefix="SW")
 def switch(
     label: str,
     *,
@@ -532,5 +533,5 @@ def switch(
     call.text("off", off, "off.text")
     call.tag(tag)
     style = call.setting("object_style")
-    size = next((size for known, size in _SIZES.items() if known == style), None)
-    call.place("neutral", size=size)
+    size, small = next((sizes for known, sizes in _SIZES.items() if known == style), (None, None))
+    call.place("neutral", size=size, small=small)

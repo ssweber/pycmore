@@ -60,7 +60,7 @@ class StaticText(StyledObject):
         return Face(lines, content, content.alignment, empty=None)
 
 
-@adds(StaticText, size=(None, 32), prefix="ST")
+@adds(StaticText, size=(None, 32), small=(None, 24), prefix="ST")
 def text(
     text: str,
     *,

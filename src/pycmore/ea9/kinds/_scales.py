@@ -855,16 +855,7 @@ class Scale(StyledObject):
         if not (found := missing(self)):
             return None
         # The width does not depend on the height, so find the least of each alone.
-        sizes = range(1, _HIGHEST)
-
-        def least(side: int) -> int:
-            def fits(size: int) -> bool:
-                both = (_HIGHEST, size) if side else (size, _HIGHEST)
-                return all(room.fits(side) for room in self._rooms(*both, data_type))
-
-            return bisect_left(sizes, True, key=fits) + 1
-
-        width, height = least(0), least(1)
+        width, height = self._least(0, data_type), self._least(1, data_type)
         width, height = max(rect.width, width), max(rect.height, height)
         ways = self._ways_smaller(enough)
         # A size that is larger than the panel helps only if nothing else does.
@@ -876,6 +867,27 @@ class Scale(StyledObject):
         same = [room for room in found if room.part == found[0].part]
         problem = max(same, key=lambda room: max(room.least)).problem()
         return f"{problem} {_choices(*ways)}" if ways else problem
+
+    def _least(self, side: int, data_type: str | None) -> int:
+        """Return the least width (*side* 0) or height (*side* 1), or `_HIGHEST` if none is enough."""
+        sizes = range(1, _HIGHEST)
+        return bisect_left(sizes, True, key=lambda size: self._fits(side, size, data_type)) + 1
+
+    def _fits(self, side: int, size: int, data_type: str | None) -> bool:
+        """Return True if the width (*side* 0) or the height (*side* 1) *size* is enough."""
+        both = (_HIGHEST, size) if side else (size, _HIGHEST)
+        return all(room.fits(side) for room in self._rooms(*both, data_type))
+
+    def standard_height(self, height: int, project: ProjectContents) -> int:
+        # An arc with a number of 32 bits in it needs more height than one with a shorter number. With only
+        # the name of the tag, the number can be the longest one.
+        height = super().standard_height(height, project)
+        tag = self.known_tag(project, "tag")
+        data_type = TagDataType.SIGNED_INT_32 if tag is None else tag.data_type
+        if self._fits(1, height, data_type):
+            return height
+        needed = self._least(1, data_type)
+        return needed if needed < _HIGHEST else height
 
     def _ways_larger(self) -> list[str]:
         """Return a change of settings that helps only together with a larger size."""

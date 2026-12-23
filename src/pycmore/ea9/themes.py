@@ -14,6 +14,7 @@ from ._fonts import Font
 from ._object import StyledObject, colored, get_field, with_fields
 from ._palette import contrast
 from ._schema import FRAME
+from ._sizes import FONTS, SMALL_FONTS
 from ._values import shown
 
 _Object = TypeVar("_Object", bound=StyledObject)
@@ -34,7 +35,15 @@ class Colors:
 
 @dataclass(frozen=True, kw_only=True)
 class Theme:
-    """The colors of each role, the frame of the controls and the fonts."""
+    """The colors of each role, the frame of the controls and the fonts.
+
+    A font that is None is the standard font for the size of the panel. For example, a button has Arial 11
+    bold on a 4 inch panel and Arial 16 bold on a larger one. If you set a font, every panel with this theme
+    uses it. To read or change a standard font, call `with_fonts` first::
+
+        font = PLANT_LIGHT.with_fonts().button_font
+        replace(PLANT_LIGHT, button_font=replace(font, size=12))
+    """
 
     page: Colors  # The background of a screen.
     title: Colors  # The title bar.
@@ -55,11 +64,11 @@ class Theme:
     pressed: Colors | None = None  # The ON state of a button, instead of its role's colors.
     # The button of the screen that is shown. None gives it the colors of the title bar.
     current: Colors | None = None
-    title_font: Font = Font("Arial", 20, bold=True)
-    label_font: Font = Font("Arial", 11)
-    value_font: Font = Font("Arial", 22, bold=True)
-    button_font: Font = Font("Arial", 16, bold=True)
-    note_font: Font = Font("Arial", 10)
+    title_font: Font | None = None
+    label_font: Font | None = None
+    value_font: Font | None = None
+    button_font: Font | None = None
+    note_font: Font | None = None  # The small text at the divisions of a scale.
 
     def __post_init__(self) -> None:
         for item in fields(self):
@@ -70,18 +79,26 @@ class Theme:
             elif item.name == "border":
                 Colors(value, value)
             elif item.name.endswith("_font"):
-                if not isinstance(value, Font):
+                if value is not None and not isinstance(value, Font):
                     raise TypeError(f"Pass {item.name} of a theme as a Font.")
             elif not isinstance(value, Colors) and not (
                 value is None and item.name in ("pressed", "current")
             ):
                 raise TypeError(f"Pass {item.name} of a theme as Colors.")
 
+    def with_fonts(self, *, small: bool = False) -> Theme:
+        """Return the theme with a standard font in each field that has none.
+
+        *small* is `PanelSize.small`.
+        """
+        fonts = SMALL_FONTS if small else FONTS
+        return replace(self, **{n: font for n, font in fonts.items() if getattr(self, n) is None})
+
     def style(self, obj: _Object, role: str) -> _Object:
         """Return *obj* with each unset color, font and frame set to the value of *role*.
 
         A value that *obj* sets stays. So does a property of `extra`. The label gets colors and
-        a font only if it is shown.
+        a font only if it is shown. A font that is None in this theme is that of a 7 inch panel.
 
         Raises:
             TypeError: *obj* is not an object that has roles.
@@ -95,9 +112,10 @@ class Theme:
                 f"{type_name} {obj.name!r}: role is {shown(role)}. "
                 f"Pass one of {', '.join(obj.ROLES)}."
             )
-        values = obj.look(self, role)
+        theme = self.with_fonts()
+        values = obj.look(theme, role)
         if obj.shown_label() is not None:
-            values |= colored("label", self.label, self.label_font)
+            values |= colored("label", theme.label, theme.label_font)
         ids = {prop.path: prop.id for prop in obj.SETTINGS}
         kept = {item.id for item in obj.extra}
         unset = {
