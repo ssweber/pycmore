@@ -260,7 +260,7 @@ does not have it, the limits are off, even if the file has a maximum. These fact
 
 `read_micro` gives such an entry `Range(enabled=False, maximum=9999.0)`, and `write_micro` keeps the limits
 off. If the limits are on and the minimum is missing, the minimum is 0. If the maximum is missing, the field
-stays None and `write_micro` refuses the entry, because no file shows which maximum EA1-PGM then uses.
+stays None and `write_micro` refuses the entry. `move_screens` uses 65535, the value that EA1-PGM leaves out.
 
 The files cannot show what a panel does. The help (topic CMM198) says that a panel shows an error for a
 number outside the limits if the box is set. Nobody has tested an entry on a panel, with or without the box.
@@ -279,6 +279,83 @@ pycmore writes only buttons for a screen by its number. For any GOTOSCREEN but 3
 SCREENNAME, `read_micro` leaves `screen` at None and adds a loss that says what the button does. That is so
 even if the file also has a number in 0x36A5. `write_micro` refuses the whole button and says to remove it. So
 such a button cannot become one for screen 1.
+
+## Moving a project to a CM5 panel
+
+```python
+from pycmore.ea9.build import PANEL_7IN
+from pycmore.ea9.micro import read_micro
+from pycmore.ea9.move import move_screens
+from pycmore.ea9.project import write_ea9
+
+old = read_micro("line3.mgp")
+new = move_screens(old, PANEL_7IN)
+write_ea9("line3.eap9", new.screens, new.tags)
+```
+
+`move_screens` in `move.py` makes a CM5 project from the screens of `read_micro`. The user gets the old screen,
+larger, with the same tags and functions. If an object or a function would be lost, `MoveError` lists it. With
+`allow_loss=True`, the rest moves, and `new.losses` lists what did not.
+
+- **New panel:** only `PANEL_7IN`, because `write_ea9` writes for no other panel.
+- **Old panel:** only an EA3-T4CL, EA3-T6CL, EA3-T8CL or EA3-T10CL in landscape. The file names the type of its
+  panel, and `read_micro` puts these four into `model`. Every other panel is refused: the ones with 128 x 64
+  pixels, the monochrome ones and the EA1 ones.
+- **Places:** both directions get one factor. For a panel of 480 x 272, it is 5/3. The function calculates the
+  edges of an object and not its size, so objects that touch still do.
+- **Page:** a text without a frame has the color of the page and fills the panel, as in `pycmore.ea9.build`.
+- **Themes:** the function uses no theme, no `Style` and no smallest size of a button or a font. The look
+  comes from the old project.
+- **Texts:** C-more 9.03 cuts a text that does not fit. So each text and label that does not fit, in any
+  language, gets a smaller font and a note. The smallest is 6 points. If that does not fit either, the note says
+  that C-more cuts the text. Both programs start another line before a word that does not fit. A text may not
+  have more lines than it had in EA1-PGM.
+- **Tags:** a CLICK on the serial port or on Ethernet becomes `DEV001` on Ethernet. For another PLC, or for two
+  PLCs, the user passes `tags=`. An object is lost if its tag is then internal and was not, or the reverse. It is
+  also lost if the tag has another kind of number: float, signed, unsigned or BCD. The same is true if the tag
+  has 16 bits instead of 32, because 16 bits do not hold every number. From 16 to 32 bits is a note.
+- **Changed screens:** the user can change the screens between `read_micro` and `move_screens`. Each object has
+  in `unread` what its fields could not hold. `replace` keeps that, so a copy has it too, and a new name, another
+  screen or a second file changes nothing for the object. If the user gives the field another value, that value
+  counts and there is no loss. A setting without a field can be in `extra`. The user drops it by removing it
+  there. In all other cases, such as to choose the value that the field already has, the user builds a new
+  object. It has no loss. The notes about a group and the Tab Index belong to the number of the screen. They are
+  missing if that number changes.
+- **Notes:** a `Loss` with `note` is no error. It is a changed look, or something to set in C-more.
+- **Left out:** an object with a delay, a function key or a number in octal or hexadecimal does not move,
+  because nobody knows what it would do without the setting.
+
+### The defaults of EA1-PGM
+
+EA1-PGM and C-more 9.03 can have different defaults. So `move_screens` writes a value for each setting that the
+file does not have. `_DEFAULTS` in `move.py` has these values. To find them, we wrote 1152 objects with every
+color, frame, effect and alignment, and with a few values of each number. EA1-PGM 4.51 left out one value of each
+setting when it saved them. `tests/test_micro_move_live.py` checks that it leaves out these.
+
+### The settings of a screen
+
+A screen has 11 bytes of settings. We changed bytes 0 and 2 and looked at the pictures of EA1-PGM. Byte 3 is the
+second half of the number in our reading, but no run has a background screen above 255.
+
+| Byte | Meaning |
+| --- | --- |
+| 0 | With 1, the picture of the screen in the list has a small blue icon. It may be a password. |
+| 1 | The page color |
+| 2 and 3 | The number of the background screen |
+| 5 | The number of numeric entries |
+
+`read_micro` keeps the bytes in `Screen.settings` and reports none of them. `move_screens` reports a background
+screen, and every byte other than 1 and 5 that differs from a blank screen, as a loss.
+
+### What C-more 9.03 did
+
+On December 23, 2026, C-more 9.03 imported a moved project that EA1-PGM had saved. The tags and their uses were
+right, and so were the places, the numbers and the flags of each object. The test cannot read the texts and the fonts
+in C-more's files, so we compared those in the pictures. Two things look different:
+
+- C-more 9.03 draws a number in the middle of its object. EA1-PGM draws it at the right, or at the left with
+  `TRAILING_SPACES`.
+- The frames have the same names but other shapes and shadows.
 
 ## What EA1-PGM did
 

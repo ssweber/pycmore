@@ -29,6 +29,7 @@ from ._fonts import MICRO_FONTS, _entry_font, _read_list
 from ._layout import PANEL_EA3_4IN, PanelSize
 from ._micro import (
     BEHIND,
+    COLOR_PANELS,
     MAX_DYNAMIC,
     MAX_STATIC,
     MAX_STRING,
@@ -47,7 +48,7 @@ from ._micro import (
     refusals,
     title_problem,
 )
-from ._object import ProjectContents, StyledObject, get_field, with_fields
+from ._object import ProjectContents, StyledObject, Unread, get_field, with_fields
 from ._records import ObjectRecord, ScreenRecord, parse_project
 from ._rect import Rect
 from ._schema import FontRef, Names, TagRef
@@ -90,13 +91,16 @@ _PAGE = Rect(0, 0, PANEL_EA3_4IN.width, PANEL_EA3_4IN.height)
 
 @dataclass(frozen=True)
 class Loss:
-    """A part of a project file that `write_micro` would not write again.
+    """A part of a project file that `write_micro` would not write again, or that `move_screens` changes.
 
     `kind` is the type of the object, or what else the loss is about, such as ``Tag`` or ``Panel``. `name`
     is its name. `screen` is the number of its screen, or None. `setting` is the field, or the editor's
     name of a setting without a field. `value` is the value of the field, or the value in the file if no field
     can hold it. In the file, a delay is a place in a list and not a number of seconds. `setting` is None
     if the loss is about the whole thing, or if `reason` names the fields.
+
+    `note` is True if `move_screens` moves the screens in spite of the loss. Only the look changes then, or
+    there is something to set or check in C-more. `read_micro` leaves it False.
     """
 
     screen: int | None
@@ -105,12 +109,13 @@ class Loss:
     reason: str
     setting: str | None = None
     value: object = None
+    note: bool = False
 
     def __str__(self) -> str:
         where = "" if self.screen is None else f"Screen {self.screen}, "
         named = "" if self.name is None else f" {self.name!r}"
         what = "" if self.setting is None else f"{self.setting} is {shown(self.value)}. "
-        return f"{where}{self.kind}{named}: {what}{self.reason}"
+        return f"{'Note: ' if self.note else ''}{where}{self.kind}{named}: {what}{self.reason}"
 
 
 @dataclass(frozen=True)
@@ -120,7 +125,9 @@ class ScreenProject:
     `panel` is the size of the panel. `click` says how the CLICK is connected, as `write_micro` accepts it.
     It is None if the PLC is not a CLICK. `screens` are in the order of their numbers. `tags` has the tags
     of the user by name, with the device and the protocol of the file. `losses` lists what `write_micro`
-    would not write again.
+    would not write again. In the result of `move_screens`, it lists what differs from the old project.
+    `model` is the name of the panel, such as ``EA3-T4CL``, if it is a color panel of the EA3 series. Otherwise
+    it is None.
     """
 
     panel: PanelSize
@@ -128,6 +135,7 @@ class ScreenProject:
     screens: tuple[Screen, ...]
     tags: dict[str, Tag]
     losses: tuple[Loss, ...]
+    model: str | None = None
 
 
 def read_micro(path: str | Path) -> ScreenProject:
@@ -153,6 +161,9 @@ def read_micro(path: str | Path) -> ScreenProject:
 
     The `screen` of a `ChangeScreen` is None if the button goes to the previous screen, for example.
     `losses` says what the button does. `write_micro` refuses the button until you remove it.
+
+    Each object also has in `unread` what its fields could not hold, so that `move_screens` knows it for a
+    copy of the object too.
 
     An object is a `RawObject` if pycmore has no dataclass for its type in C-more Micro. The type then has
     the name from the file, such as ``TxScrollText``. The objects of a group are on the screen without the
@@ -239,7 +250,8 @@ def read_micro(path: str | Path) -> ScreenProject:
         losses += found
     small = {width, height} == {PANEL_EA3_4IN.width, PANEL_EA3_4IN.height}
     panel = PanelSize(width, height, micro=True, small=small)
-    return ScreenProject(panel, click, tuple(screens), tags, tuple(losses))
+    model = COLOR_PANELS.get(panel_type)
+    return ScreenProject(panel, click, tuple(screens), tags, tuple(losses), model)
 
 
 _DEVICES = "SELECT * FROM [Device] ORDER BY [DeviceID]"
@@ -430,12 +442,19 @@ def _read_object(
         raw = RawObject(replace(record, type_name=MICRO.prefix + record.type_name))
         return raw, [Loss(None, record.type_name, record.name, reason)]
 
+    paths = {prop.id: prop.path for prop in obj.SETTINGS}
+
     def loss(key: int, value: object, reason: str) -> Loss:
-        field = next((prop.path for prop in obj.SETTINGS if prop.id == key), None)
-        setting = field or obj.setting_name(key) or f"{key:#06x}"
+        setting = paths.get(key) or obj.setting_name(key) or f"{key:#06x}"
         return Loss(None, type(obj).__name__, obj.name, reason, setting, value)
 
+    def unread(key: int, value: object, reason: str) -> Unread:
+        has = get_field(obj, paths[key]) if key in paths else None
+        return Unread(loss(key, value, reason).setting or "", value, reason, has)
+
     losses = [loss(item.id, item.value, reason) for item, reason in lost]
+    # What the fields lack. A setting without a field can be in `extra` instead.
+    kept = [unread(item.id, item.value, reason) for item, reason in lost]
     if (written := data_type_property(obj, contents.tags)) is not None:
         found = [item for item in record.properties if item.id == written.id]
         if found == [written]:
@@ -443,6 +462,7 @@ def _read_object(
         elif not found:
             reason = f"write_micro writes {written.value}, the number for the data type of the tag."
             losses.append(loss(written.id, None, reason))
+            kept.append(unread(written.id, None, reason))
     rules = {prop.id: prop.rule for prop in obj.SETTINGS}
     counts = Counter(item.id for item in obj.extra)
     for item in obj.extra:
@@ -465,6 +485,8 @@ def _read_object(
                 reason = f"It is the number of {unread_fonts[value]}, which no Font can hold."
         elif isinstance(rule, TagRef):
             reason = "The project has no tag with this number, or pycmore cannot use its name."
+        if rule is not None and value != get_field(obj, paths[item.id]):
+            kept.append(unread(item.id, value, reason))
         losses.append(loss(item.id, value, f"{reason} It is in extra, and write_micro refuses it."))
     refused = {r.path: (r.value, r.reason) for r in refusals(replace(obj, extra=()))}
     for path, rule, font in obj.items():
@@ -478,7 +500,7 @@ def _read_object(
             Loss(None, type(obj).__name__, obj.name, f"write_micro refuses it: {problem}")
             for problem in _object_problems(accepted, contents)
         ]
-    return obj, losses
+    return replace(obj, unread=tuple(kept)) if kept else obj, losses
 
 
 def write_micro(

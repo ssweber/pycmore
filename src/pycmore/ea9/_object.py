@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, field, fields, replace
 from functools import cache
-from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeVar, get_type_hints
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self, TypeVar, get_type_hints
 
 from ..tags import Tag
 from ._draw import Box, Canvas, Face, box_inside, draw_control, label_growth
@@ -161,6 +161,18 @@ def get_field(obj: object, path: str) -> Any:
     return obj
 
 
+class Unread(NamedTuple):
+    """A setting in a file of C-more Micro that no field of the object could hold."""
+
+    setting: str
+    """The path of the field, or the editor's name of a setting without a field."""
+    value: object
+    """The value in the file, or None if the setting is missing there and should not be."""
+    reason: str
+    has: object
+    """The value that `read_micro` gave the field. It is None for a setting without a field."""
+
+
 # The settings that `StyledObject` has a field for. Some types of the editor lack one of them.
 _COMMON = (*FRAME_TYPE, *VISIBILITY, *END)
 
@@ -226,6 +238,14 @@ class StyledObject:
     """The tags that the call knew, by name, for the preview. The file does not hold them."""
     in_stack: bool = field(default=False, compare=False, repr=False)
     """True if the object lies above another one in a `stack`. The preview then leaves it out."""
+    unread: tuple[Unread, ...] = field(default=(), compare=False, repr=False)
+    """The settings that no field of the object could hold, from `read_micro` for `move_screens`.
+
+    A setting that has no field and is in `extra` is not here.
+
+    `replace` keeps it, so a copy has it too, with any name and on any screen. An entry no longer counts if you
+    give its field another value than `Unread.has`. An object that you build yourself has none.
+    """
 
     def __post_init__(self) -> None:
         cls = type(self)

@@ -17,7 +17,7 @@ import pytest
 from pycmore.ea9 import _micro, micro
 from pycmore.ea9._convert import _all_names, _object_record
 from pycmore.ea9._fonts import Font
-from pycmore.ea9._object import ProjectContents, StyledObject
+from pycmore.ea9._object import ProjectContents, StyledObject, get_field
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import LABEL, ButtonAction, Maps
@@ -154,6 +154,22 @@ def test_each_setting_is_in_the_object_or_a_loss(name: str) -> None:
         if "label" not in obj.groups():
             ignored |= LABEL_IDS
         assert not twice or key in ignored or not _is_accepted(obj), what
+
+
+@pytest.mark.parametrize("name", _micro.TYPES)
+def test_each_lost_setting_is_in_the_object_itself(name: str) -> None:
+    # `move_screens` looks only at the object, because the user can copy it or put it on another screen.
+    for record, key in _changed(name):
+        obj, losses = _read(record)
+        if isinstance(obj, RawObject):
+            continue
+        paths = {prop.id: prop.path for prop in obj.SETTINGS}
+        named = {item.setting for item in obj.unread}
+        named |= {paths.get(i.id) or obj.setting_name(i.id) or f"{i.id:#06x}" for i in obj.extra}
+        for loss in losses:
+            if loss.setting is None or loss.setting in named:
+                continue
+            assert get_field(obj, loss.setting) == loss.value, f"{key:#06x} {loss}"
 
 
 def test_a_button_with_another_target_has_no_screen() -> None:
