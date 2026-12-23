@@ -92,9 +92,9 @@ class Recipe(StyledObject):
     `write_ea9` sets `data_types` from the types of the tags. `RecipeType.DISCRETE` says that the
     number stands for True or False, and `write_ea9` then refuses a tag of another type.
 
-    A tag with no number and no text gets 0, which is off for a Discrete tag. The sample projects of
-    the EA9 editor have such rows, all of them for Discrete tags. pycmore assumes that the editor
-    leaves out the number of a bit that is off. `write_ea9` writes the 0.
+    A Discrete tag with no number is off. The sample projects of the EA9 editor have such rows, and
+    pycmore assumes that the editor leaves out the number of a bit that is off. `write_ea9` writes
+    the 0. It refuses a tag of another type that has no value.
 
     The help of C-more says that the recipe also loads when `load_tag` comes on, while
     `use_load_tag` is on and the screen with the object is active.
@@ -158,7 +158,7 @@ class Recipe(StyledObject):
             )
             value = number if text is None else text
             if value is None:
-                value = "" if kind == RecipeType.TEXT else 0
+                value = "" if kind == RecipeType.TEXT else False
             if kind == RecipeType.DISCRETE and value in (0, 1):
                 value = bool(value)
             yield name, value

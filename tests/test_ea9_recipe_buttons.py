@@ -455,21 +455,31 @@ def test_write_ea9_refuses_an_object_that_is_not_complete(
     assert message in found_by_write(tmp_path, obj, WORD)
 
 
-def test_a_row_without_a_number_is_off_or_0() -> None:
-    """The samples of the EA9 editor have such rows for Discrete tags."""
-    level = Tag("Level", T.FLOATING_PT_32)
+def test_a_discrete_tag_without_a_number_is_off() -> None:
+    """The samples of the EA9 editor have such rows."""
     kinds = (RecipeType.SIGNED, None, RecipeType.DISCRETE)
-    obj = Recipe(
-        "R", RECT, tags=("Speed", "Heat", "Door", "Level"), numbers=(350,), data_types=kinds
-    )
-    tags = {tag.tag_name: tag for tag in (WORD, BIT, Tag("Door", T.DISCRETE), level)}
+    obj = Recipe("R", RECT, tags=("Speed", "Heat", "Door"), numbers=(350,), data_types=kinds)
+    tags = {tag.tag_name: tag for tag in (WORD, BIT, Tag("Door", T.DISCRETE))}
 
     page = Screen(1, "Test", (obj,))
-    said = "A press writes 350 to Speed, 0 to Heat, False to Door, 0 to Level."
+    said = "A press writes 350 to Speed, False to Heat, False to Door."
     assert said in to_svg(page, PANEL_7IN)
     assert list(_screen_problems([page], tags)) == []
     written = obj.fitted(ProjectContents(tags, {1}))
-    assert (written.numbers, written.data_types) == ((350, 0, 0, 0), (1, 0, 0, 6))
+    assert (written.numbers, written.data_types) == ((350, 0, 0), (1, 0, 0))
+
+
+@pytest.mark.parametrize("kinds", [(), (RecipeType.SIGNED,), (RecipeType.TEXT,)])
+@pytest.mark.parametrize("data_type", [T.SIGNED_INT_16, T.FLOATING_PT_32, T.ASCII_STRING])
+def test_another_tag_without_a_value_is_an_error(
+    kinds: tuple[RecipeType, ...], data_type: T
+) -> None:
+    kinds = (RecipeType.SIGNED, *kinds)
+    obj = Recipe("R", RECT, tags=("Speed", "Rate"), numbers=(350,), data_types=kinds)
+    rate = Tag("Rate", data_type, data_count=8 if data_type == T.ASCII_STRING else 1)
+
+    problems = list(_screen_problems([Screen(1, "Test", (obj,))], {"Speed": WORD, "Rate": rate}))
+    assert problems and all("'Rate'" in problem for problem in problems)
 
 
 @pytest.mark.parametrize(
