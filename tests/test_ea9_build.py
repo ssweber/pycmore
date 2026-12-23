@@ -19,6 +19,7 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9.build import (
     CLASSIC,
     PANEL_7IN,
+    PANEL_EA3_4IN,
     PLANT_DARK,
     PLANT_LIGHT,
     PLANT_LIGHT_PLAIN_BUTTONS,
@@ -968,6 +969,63 @@ def test_the_panel_has_the_texts_of_its_warnings():
     assert [o.rect.x for o in hmi.screens[0].objects if o.name.startswith("PB_")] == [
         16 + 176 * n for n in range(5)
     ]
+
+
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["cm5", "micro"])
+@pytest.mark.parametrize(
+    ("side", "at", "covered"),
+    [
+        ({"width": 100}, (130, 30, 160, 80), "One"),
+        ({"height": 100}, (16, 170, 160, 80), "Three"),
+    ],
+    ids=["right", "below"],
+)
+def test_an_object_that_extends_past_its_group_can_overlap_another_one(size, side, at, covered):
+    def fill():
+        with group("A", **side):
+            button("One", tag="Bit")
+            button("Three", tag="Bit")
+        lamp("Two", tag="Bit", at=at)
+
+    errors, warned = report(lambda: one_screen(fill, size=size, title_bar=False))
+
+    # A C-more Micro refuses an overlap. The lamp does not touch the panel of the group.
+    (found,) = [text for text in (*errors, *warned) if "overlaps" in text]
+    assert found in (errors if size.micro else warned)
+    assert 'lamp "Two" (Bit)' in found and f'overlaps button "{covered}"' in found
+
+
+def test_a_text_in_a_row_that_is_too_long_has_the_width_of_its_text():
+    def fill(width):
+        with row():
+            for n in range(4):
+                text(f"Pump {n}")
+                button("Go", tag="Bit", width=width)
+
+    tight = added_quietly(lambda: fill(200))
+    wide = {o.rect.width for o in tight if isinstance(o, StaticText)}
+    (label,) = {o.rect.width for o in added(lambda: fill(20 + 60)) if isinstance(o, StaticText)}
+
+    assert len(wide) == 1 and min(wide) > 50
+    # Where the row fits, the texts divide what is left.
+    assert label == (768 - 7 * 16 - 4 * 80) // 4
+
+
+def test_the_advice_of_a_row_with_texts_leaves_room_for_them():
+    def fill(width):
+        with row():
+            for n in range(4):
+                text(f"Pump {n}")
+                button("Go", tag="Bit", width=width)
+
+    _, (warned,) = report(lambda: one_screen(lambda: fill(200)))
+    remove = int(warned.partition("Remove ")[2].partition(" ")[0])
+    widths = {
+        o.rect.width
+        for o in added(lambda: fill(200 - -(-remove // 4)))
+        if isinstance(o, StaticText)
+    }
+    assert min(widths) > 50
 
 
 def test_a_group_that_is_too_narrow_is_built_with_its_label():

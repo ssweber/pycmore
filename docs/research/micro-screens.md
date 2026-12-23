@@ -169,7 +169,7 @@ C-more after the import.
 - A tag name has at most 40 characters, and a string tag holds at most 40.
 - A project has at most 2046 tags in use.
 - A screen has at most 255 texts and shapes, and at most 64 objects of the other types.
-- Each object lies inside 480 x 272 pixels.
+- No object starts left of the panel or above it. An object can extend past the right or the lower edge.
 - A font is Arial or one that C-more Micro 4.51 ships: the 13 KOYO fonts and the 8 DSEG fonts.
   C-more Micro does not ship Arial, but most computers have it. `Font` accepts one size for a KOYO
   font, the one that draws it with the pixels in its name.

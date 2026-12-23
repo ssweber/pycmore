@@ -93,10 +93,10 @@ with ``on_top=True``.
 
 **What does not fit.** Every object keeps its size, and pycmore builds the screen. If a row, a column
 or a grid has too little space, its last objects extend past its right or bottom edge, never past the
-left or the top. Then nothing in it grows: a growing object gets its standard size, or 1 pixel if it has
-none, and a growing spacer gets nothing. If something extends past its row, column, cell or group, the
-items that follow it move, so that they do not overlap. An item with ``at=`` does not move and moves
-nothing. `LayoutWarning` tells you about each of these, and about everything else that is only ugly or
+left or the top. Then nothing in it grows. A growing object gets its standard size. A text gets the
+width of its longest line, and another object without a standard size gets 1 pixel. A growing spacer gets
+nothing. If something extends past its row, column, cell or group, the items that follow it move, so that
+they do not overlap. An item with ``at=`` does not move and moves nothing. `LayoutWarning` tells you about each of these, and about everything else that is only ugly or
 hard to use, such as an object that is too small for a finger or an argument that has no effect.
 `LayoutError` is for a value that is not allowed, and for a screen that would show something false.
 
@@ -240,8 +240,10 @@ class Leaf:
     `spans` is for an object that fills the space across its row or column, but asks for only this
     number of pixels there. For a line it is 0. `shape` is for an object that may lie behind others,
     if it has `at`.
-    `least` is the smallest width that the layout gives the object if it grows. For a number, that is
-    the width of its longest value.
+    `least` is the width that the object needs for what it shows, such as the longest value of a number.
+    An object that has a standard width never gets less when it grows. Another one, such as a text, gets
+    this width if nothing in its row grows. `any_type` says that `least` has room for a number of every
+    type, because the caller passed only the name of the tag.
     `inside` returns the width and height that an object of a given size leaves for its buttons. If
     it is None, the buttons have all of the object.
     `fault` gets a width, a height and the smallest size for a finger. It returns why the object cannot
@@ -270,6 +272,7 @@ class Leaf:
     in_front: str = ""
     refused: bool = False
     least: int = 1
+    any_type: bool = False
 
 
 @dataclass(frozen=True)
@@ -539,15 +542,16 @@ def _extent(node: Node, axis: int, main: int) -> _Spec | None:
         needed = len(flow) < len(node.children) or any(isinstance(item, Leaf) for item in flow)
         return (None, 1) if needed else None
     sizes = [size for size, _ in extents if size is not None]
-    if len(sizes) < len(extents):
-        return None, 1
-    padding = _sides(node.padding)
+    return (None, 1) if len(sizes) < len(extents) else (_total(node, axis, sizes), 0)
+
+
+def _total(box: Box, axis: int, sizes: Sequence[int]) -> int:
+    """Return the pixels along *axis* that *box* needs for items of *sizes*, its gaps and its padding."""
     # `_Solver` reports a padding or a gap that is not allowed.
-    edges = 0 if padding is None else 2 * padding[axis]
-    if axis != own:
-        return max(sizes) + edges, 0
-    gap = node.gap if isinstance(node.gap, int) and node.gap > 0 else 0
-    return sum(sizes) + gap * (len(sizes) - 1) + edges, 0
+    edges = 2 * (_sides(box.padding) or (0, 0))[axis]
+    if _main_axis(box) == 1 - axis:
+        return max(sizes, default=0) + edges
+    return sum(sizes) + (_sides(box.gap) or (0, 0))[axis] * max(len(sizes) - 1, 0) + edges
 
 
 def _fixed(node: Node, axis: int) -> int | None:
@@ -615,26 +619,23 @@ def _natural(node: Node, axis: int, main: int | None) -> int:
     if isinstance(node, Spacer):
         return 0
     if isinstance(node, Leaf):
-        return (node.spans if axis != main else None) or _standard(node, axis) or 1
+        spans = node.spans if axis != main else None
+        return spans or _standard(node, axis) or (1 if axis else node.least)
     own = _main_axis(node)
     flow = [child for child in node.children if child.options.at is None]
-    # `_Solver` reports a value that is not allowed.
-    gap = (_sides(node.gap) or (0, 0))[axis]
     if own is None:
+        # `_Solver` reports a value that is not allowed.
         columns = _tracks(node.columns, 1) or [(None, 1)]
         rows = _tracks(node.rows, -(-len(flow) // len(columns))) or [(None, 1)]
         sizes = _in_tracks(flow, columns, rows, axis)
     else:
         sizes = [_natural(item, axis, own) for item in flow if _extent(item, axis, own)]
-        if axis != own:
-            sizes = [max(sizes, default=0)]
-    edges = 2 * (_sides(node.padding) or (0, 0))[axis]
-    return max(1, sum(sizes) + gap * (len(sizes) - 1) + edges)
+    return max(1, _total(node, axis, sizes))
 
 
 def _least(node: Node, axis: int) -> int:
-    """Return `Leaf.least` of *node* for the width. It is 0 for the height and for another item."""
-    return node.least if isinstance(node, Leaf) and axis == 0 else 0
+    """Return the smallest size that *node* gets when it grows, or 0 if it has none."""
+    return node.least if isinstance(node, Leaf) and axis == 0 and node.size[0] else 0
 
 
 class _Solver:
@@ -932,11 +933,13 @@ class _Solver:
         natural: Sequence[int],
         tight: bool,
         what: str,
+        any_type: int = 0,
     ) -> tuple[list[int], bool]:
         """Divide *has* pixels of *box*. Return the lengths, and True if there is too little space.
 
         *edges* is the padding on both sides together, and the gap. *natural* has the length of each part
-        if nothing grows. With *tight*, the parts get these lengths.
+        if nothing grows. With *tight*, the parts get these lengths. *any_type* is the width of the numbers
+        that `Leaf.any_type` made this wide.
         """
         padding, gap = edges
         gaps = gap * max(len(specs) - 1, 0)
@@ -953,10 +956,16 @@ class _Solver:
                 if padding:
                     needs.append(f"the padding needs {shown(padding)}")
                 listed = f"{', '.join(needs[:-1])} and {needs[-1]}"
+                advice = ""
+                if left < 0 <= left + any_type:
+                    advice = (
+                        " If you pass the Tag or digits= for a number, and not only the name of its tag, "
+                        "the number can be narrower."
+                    )
                 self.warn(
                     box,
                     f"needs {shown(need)} pixels of {_SIDES[axis]} and has {shown(has)}. "
-                    f"{listed[0].upper()}{listed[1:]}. Remove {shown(need - has)} pixels.",
+                    f"{listed[0].upper()}{listed[1:]}. Remove {shown(need - has)} pixels.{advice}",
                 )
             return list(natural), True
         left = has - gaps - padding - sum(size for size, _ in specs if size is not None)
@@ -993,8 +1002,13 @@ class _Solver:
         least = [_least(child, main) for child in kept]
         edges = (2 * padding[main], gap)
         while True:
+            wide = [
+                child.least
+                for child, (fixed, _) in zip(kept, specs, strict=True)
+                if isinstance(child, Leaf) and child.any_type and fixed == _least(child, main)
+            ]
             lengths, short = self.split(
-                box, main, size[main], edges, specs, natural, tight[main], "objects"
+                box, main, size[main], edges, specs, natural, tight[main], "objects", sum(wide)
             )
             # A growing number whose share is too narrow gets its least. The others divide the rest.
             small = [n for n in range(len(kept)) if specs[n][0] is None and lengths[n] < least[n]]
@@ -1198,57 +1212,50 @@ class _Solver:
             for earlier, other in leaves[:index]
         ]
         reported: set[tuple[int, int]] = set()
-        # A group that overlaps an object has one problem, so its panel is compared first.
-        for inside in (True, False):
-            for earlier, later, chain, other_chain in pairs:
-                if (earlier.groups == later.groups) is not inside:
-                    continue
-                # As in `drawing_order`.
-                lower, upper = sorted((earlier, later), key=lambda found: found.tops)
-                covers = _is_shape(upper) and (lower.part == "panel" or not _is_shape(lower))
-                # On a C-more Micro, `on_top` does not allow an object above a control or a text.
-                hidden = self.micro and earlier.tops != later.tops and not _is_shape(lower)
-                if not inside:
-                    # With on_top, an object of a group can come above one that the panel is below.
-                    own = chain[-1] in earlier.groups or other_chain[-1] in later.groups
-                    done = any((a, b) in reported for a in other_chain for b in chain)
-                    if own or done or not (covers or hidden):
-                        continue
-                elif not (covers or hidden) and (
-                    earlier.tops != later.tops or _is_background(lower.node)
-                ):
-                    continue
-                over = [
-                    min(
-                        earlier.area[0][axis] + earlier.area[1][axis],
-                        later.area[0][axis] + later.area[1][axis],
-                    )
-                    - max(earlier.area[0][axis], later.area[0][axis])
-                    for axis in (0, 1)
-                ]
-                if min(over) <= 0:
-                    continue
-                reported.add((other_chain[-1], chain[-1]))
-                size = f"{over[0]} x {over[1]} pixels"
-                if "label" in (lower.part, upper.part):
-                    label, other = (lower, upper) if lower.part == "label" else (upper, lower)
-                    advice = "Move it below the label."
-                    if other.node.options.at is not None:
-                        end = label.area[0][1] + label.area[1][1] - other.inside[0][1]
-                        advice = f"Use a y of {end} or more in at=."
-                    self.overlap(
-                        other.node, f"covers {size} of the label of {_name(label.node)}. {advice}"
-                    )
-                    continue
-                # Name the object with `at` first, because the caller can move it.
-                first, second = later.node, earlier.node
-                if first.options.at is None and second.options.at is not None:
-                    first, second = second, first
-                self.overlap(
-                    first,
-                    f"overlaps {_name(second)} by {size}. "
-                    f"{_overlap_advice(lower, upper, first, covers=covers)}",
+        # The panel of a group comes before its objects. So an object that overlaps the group has one
+        # problem, and not one for each object in the group.
+        for earlier, later, chain, other_chain in pairs:
+            over = [
+                min(
+                    earlier.area[0][axis] + earlier.area[1][axis],
+                    later.area[0][axis] + later.area[1][axis],
                 )
+                - max(earlier.area[0][axis], later.area[0][axis])
+                for axis in (0, 1)
+            ]
+            if min(over) <= 0 or other_chain[-1] in later.groups:
+                continue
+            # As in `drawing_order`.
+            lower, upper = sorted((earlier, later), key=lambda found: found.tops)
+            covers = _is_shape(upper) and (lower.part == "panel" or not _is_shape(lower))
+            # On a C-more Micro, `on_top` does not allow an object above a control or a text.
+            hidden = self.micro and earlier.tops != later.tops and not _is_shape(lower)
+            allowed = earlier.tops != later.tops or _is_background(lower.node)
+            if allowed and not (covers or hidden):
+                continue
+            if any((a, b) in reported for a in other_chain for b in chain):
+                continue
+            reported.add((other_chain[-1], chain[-1]))
+            size = f"{over[0]} x {over[1]} pixels"
+            if "label" in (lower.part, upper.part):
+                label, other = (lower, upper) if lower.part == "label" else (upper, lower)
+                advice = "Move it below the label."
+                if other.node.options.at is not None:
+                    end = label.area[0][1] + label.area[1][1] - other.inside[0][1]
+                    advice = f"Use a y of {end} or more in at=."
+                self.overlap(
+                    other.node, f"covers {size} of the label of {_name(label.node)}. {advice}"
+                )
+                continue
+            # Name the object with `at` first, because the caller can move it.
+            first, second = later.node, earlier.node
+            if first.options.at is None and second.options.at is not None:
+                first, second = second, first
+            self.overlap(
+                first,
+                f"overlaps {_name(second)} by {size}. "
+                f"{_overlap_advice(lower, upper, first, covers=covers)}",
+            )
 
     def overlap(self, node: Node, text: str) -> None:
         """Warn that *node* overlaps another object. On a C-more Micro, report it.
@@ -1926,15 +1933,16 @@ def place(
     in_front: str = "",
     refused: bool = False,
     least: int = 1,
+    any_type: bool = False,
     depth: int = 1,
 ) -> None:
     """Add an object to the open block.
 
     A function such as ``button()`` calls this. *kind* is its name. `Leaf` describes *make*,
-    *size*, *name*, *problems*, *parts*, *spans*, *shape*, *inside*, *fault*, *in_front*, *refused* and
-    *least*. *pressable* says that an operator presses the object. Errors and warnings show *text*,
-    *tag* and the line that called the function. *depth* is the number of functions between that line
-    and `place`.
+    *size*, *name*, *problems*, *parts*, *spans*, *shape*, *inside*, *fault*, *in_front*, *refused*,
+    *least* and *any_type*. *pressable* says that an operator presses the object. Errors and warnings
+    show *text*, *tag* and the line that called the function. *depth* is the number of functions between
+    that line and `place`.
 
     Raises:
         LayoutError: no `screen` block is open.
@@ -1960,5 +1968,6 @@ def place(
         in_front,
         refused,
         least,
+        any_type,
     )
     _innermost(kind, source, leaf).children.append(leaf)

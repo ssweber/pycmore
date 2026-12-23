@@ -450,6 +450,41 @@ def test_a_row_of_numbers_with_their_own_width_is_only_too_long() -> None:
     assert "needs 1064 pixels of width and has 768." in warning
 
 
+ADVICE = "If you pass the Tag or digits= for a number"
+
+
+@pytest.mark.parametrize(
+    ("options", "advised"),
+    [
+        ({"tag": "Word"}, True),
+        ({"tag": WORD}, False),
+        ({"tag": "Word", "digits": 5}, False),
+        ({"tag": "Word", "settings": {"total_digits": 5}}, False),
+    ],
+)
+def test_a_row_that_is_too_long_says_that_the_tag_can_help(options: Any, advised: bool) -> None:
+    def fill() -> None:
+        with row():
+            for n in range(4):
+                text(f"T{n}", width=100)
+            for n in range(2):
+                numeric_display(f"N{n}", grow=1, **options)
+
+    # The numbers have 288 pixels. Two of 32 bits need 336.
+    _, warned = widths(fill)
+    assert [ADVICE in text for text in warned] == [True] * advised
+
+
+def test_a_row_that_no_tag_would_shorten_does_not_name_the_tag() -> None:
+    def fill() -> None:
+        with row():
+            text("A", width=900)
+            numeric_display("N", tag="Long", grow=1)
+
+    _, (warning,) = widths(fill)
+    assert "needs" in warning and ADVICE not in warning
+
+
 def test_a_width_in_at_that_is_too_small_is_an_error() -> None:
     (problem,) = problems(lambda: numeric_display("N", tag=LONG, at=(0, 0, 100, 96)))
 

@@ -440,9 +440,12 @@ class Call:
         if height is not None:
             height = styled.standard_height(height)
         project = ProjectContents(self._tags, None, _layout.is_micro())
-        least = 1
+        least, any_type = styled.standard_width(1, project), False
         if width is not None:
-            width, least = (styled.standard_width(each, project) for each in (width, least))
+            width = styled.standard_width(width, project)
+            # With a known type or number of digits, the object cannot be narrower.
+            narrower = Rect(0, 0, max(least - 1, 1), 1000)
+            any_type = least > 1 and not styled.size_problem(narrower, touch=1, project=project)
         words = self._shown if isinstance(self._shown, str) else ""
         words = re.sub(r"[^A-Za-z0-9]+", "_", words).strip("_")
         _layout.place(
@@ -456,6 +459,7 @@ class Call:
             kind=self.function,
             size=(width, height),
             least=least,
+            any_type=any_type,
             parts=parts or (1, 1),
             inside=partial(_pressed, styled) if checked_inside and not self.problems else None,
             fault=None if self.problems else partial(_fault, styled, project),

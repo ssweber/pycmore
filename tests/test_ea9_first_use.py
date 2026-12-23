@@ -1035,5 +1035,9 @@ def test_an_object_without_a_place_has_no_problem_with_a_size(points: int) -> No
 def test_an_alarm_list_has_one_problem_for_the_finger(shown: bool, width: int, height: int) -> None:
     settings = {"buttons.shown": shown}
     found = reported(lambda: alarm_list(width=width, height=height, settings=settings))
-    assert len(found) == (shown or width < 60 or height < 60)
+    # Room for no alarm is an error. The rest is one warning. Six buttons need 362 pixels.
+    no_alarm = height == 20 or (shown and height == 59)
+    flawed = width < (362 if shown else 60) or (height < 60 and not no_alarm)
+    assert ["no room for an alarm" in problem for problem in found].count(True) == no_alarm
+    assert len(found) == no_alarm + flawed
     assert sum(problem.count("finger") for problem in found) <= 1 + (height == 59)

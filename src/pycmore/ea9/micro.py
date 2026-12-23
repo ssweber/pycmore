@@ -168,8 +168,8 @@ def read_micro(path: str | Path) -> ScreenProject:
 
     `losses` also names what `write_micro` refuses of a single object. Examples are a font that C-more Micro
     does not ship, limits without a maximum, and an object that starts left of the panel or above it. It
-    does not name what `write_micro` refuses of a tag or of a whole screen, such as two objects that overlap or have the same
-    name. `write_micro` then raises an error with the names.
+    does not name what `write_micro` refuses of a tag or of a whole screen, such as two objects that
+    overlap or have the same name. `write_micro` then raises an error with the names.
 
     Raises:
         ValueError: The file is not an `.mgp` project that pycmore can read. The message names the file.

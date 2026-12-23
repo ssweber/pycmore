@@ -329,6 +329,10 @@ class Lines:
             total += 1000 if unicodedata.east_asian_width(char) in "WF" else 600
         return total * self.size / 1000, exact
 
+    def free_width(self) -> int:
+        """Return the width of an object that shows each line on one line, with 3 pixels on each side."""
+        return max(int(self.width(line)[0]) for line in self.lines) + 7
+
     def number_width(self, number: str, *, micro: bool) -> int:
         """Return the pixels that *number*, with its prefix and suffix, needs at most.
 

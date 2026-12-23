@@ -19,7 +19,7 @@ To add a type:
      and the frame.
    - `size_problem` says why the object cannot have a size, because it would show something wrong or
      nothing at all. `size_warning` says what is only ugly or hard to use at a size, such as a list with
-     no room for a row.
+     room for only one alarm.
    - `NO_LOOK`, `EXTRA_NAMES`, `REFUSED_EXTRA` and `FIXED` describe the settings that have no field.
 
 3. Write the function, with `adds` above it. Start it with `Call`, pass each argument to `text`,

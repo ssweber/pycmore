@@ -1769,7 +1769,7 @@ def _random_tracks(rng: random.Random):
 def _random_node(rng: random.Random, depth: int):
     chance = rng.random()
     if depth < 3 and chance < 0.3:
-        return _random_box(rng, depth + 1, rng.choice(["row", "column", "grid"]))
+        return _random_box(rng, depth + 1, rng.choice(["row", "column", "grid", "group"]))
     if chance > 0.92:
         size = rng.randrange(1, 40) if rng.random() < 0.3 else None
         values: dict = {rng.choice(["width", "height"]): size}
@@ -1781,18 +1781,41 @@ def _random_node(rng: random.Random, depth: int):
         (width, rng.randrange(1, 80)),
         rng.random() < 0.1,
         options=_random_options(rng, box=False),
+        source=_random_source(rng),
     )
 
 
+def _random_source(rng: random.Random) -> _layout.Source:
+    """Return a line of its own, so that a warning names one item."""
+    return _layout.Source("tree", rng.randrange(10**12))
+
+
 def _random_box(rng: random.Random, depth: int, kind: str) -> Box:
+    children = tuple(_random_node(rng, depth) for _ in range(rng.randrange(0, 5)))
+    backdrop = None
+    if kind == "group":
+        label, backdrop = (
+            Leaf(
+                lambda rect: rect,
+                "group",
+                (None, high),
+                False,
+                source=_random_source(rng),
+                spans=rng.randrange(1, 120),
+                shape=high is None,
+            )
+            for high in (20, None)
+        )
+        children = (label, *children)
     return Box(
         kind,
-        tuple(_random_node(rng, depth) for _ in range(rng.randrange(0, 5))),
+        children,
         gap=rng.choice([0, 1, 3, 8, 16]),
         padding=rng.choice([0, 0, 0, 2, 16]),
         columns=_random_tracks(rng),
         rows=_random_tracks(rng) if rng.random() < 0.2 else None,
         options=Options() if depth == 0 else _random_options(rng, box=True),
+        backdrop=backdrop,
     )
 
 
@@ -1860,6 +1883,8 @@ def _wanted(node, axis: int, direction: int) -> int | str | None:
     if node.options.grow:
         return _GROWS
     if isinstance(node, Leaf):
+        if node.spans is not None and axis != direction:
+            return node.spans
         return _GROWS if node.size[axis] is None else node.size[axis]
     if node.kind == "grid":
         return _GROWS
@@ -1950,10 +1975,65 @@ def _flow(box: Box):
                 yield child
 
 
+def _covering(box: Box, tops: frozenset[int] = frozenset(), groups: tuple[int, ...] = ()):
+    """Yield each leaf below *box* and the panel of each group, in the order of the calls.
+
+    With each come the items with `on_top` around it, and the lines of its groups and of itself.
+    """
+    for child in box.children:
+        above = tops | {id(child)} if child.options.on_top else tops
+        if isinstance(child, Leaf):
+            yield child, above, (*groups, child.source.line)
+        elif isinstance(child, Box) and child.backdrop is not None:
+            chain = (*groups, child.backdrop.source.line)
+            yield child.backdrop, above, chain
+            yield from _covering(child, above, chain)
+        elif isinstance(child, Box):
+            yield from _covering(child, above, groups)
+
+
+def _check_overlaps(root: Box, placed, warned) -> tuple[int, int]:
+    """Compare the warnings about overlaps with a check of all pairs.
+
+    A pair in two groups that overlap, or in a group that the other one overlaps, has no warning of its
+    own. Return the number of warnings, and how many are about an object that extends past its group.
+    """
+    order = {id(p.node): n for n, p in enumerate(_layout.drawing_order(placed))}
+    areas = {id(p.node): p.rect for p in placed}
+    panels = {leaf.source.line: areas[id(leaf)] for leaf, *_ in _covering(root) if leaf.shape}
+    pairs = []
+    for (a, tops_a, chain_a), (b, tops_b, chain_b) in itertools.combinations(_covering(root), 2):
+        if chain_a == chain_b[: len(chain_a)] or _apart(areas[id(a)], areas[id(b)]):
+            continue
+        # A panel may lie below an object that has an on_top=True more, and never above another item.
+        above = a if order[id(a)] > order[id(b)] else b
+        if tops_a == tops_b or above.shape:
+            pairs.append((chain_a, chain_b))
+    wanted = {
+        frozenset((a[-1], b[-1]))
+        for a, b in pairs
+        if not any((a, b) != (c, d) and c == a[: len(c)] and d == b[: len(d)] for c, d in pairs)
+    }
+    said = [
+        frozenset((source.line, int(found[1])))
+        for source, text in warned
+        if (found := re.search(r"(?:overlaps|of the label of) .* at tree:(\d+)", text))
+    ]
+    assert len(said) == len(set(said))
+    assert set(said) == wanted
+    beyond = 0
+    for a, b in pairs:
+        outer = [panels[line] for line in (a[-2:-1] + b[-2:-1])]
+        rects = [areas[id(leaf)] for leaf, _, chain in _covering(root) if chain in (a, b)]
+        beyond += frozenset((a[-1], b[-1])) in wanted and any(
+            not _within(rect, panel) for rect in rects for panel in outer
+        )
+    return len(said), beyond
+
+
 def _check_too_large(root: Box, placed) -> bool:
     """Check the objects of a screen that has a warning."""
     by_node = {id(p.node): p for p in placed}
-    assert len([p for p in placed if isinstance(p.node, Leaf)]) == len(list(_on_top(root)))
     for item in placed:
         # Nothing extends past the left or the upper edge of its container.
         assert item.rect.x >= item.inside.x and item.rect.y >= item.inside.y
@@ -1971,13 +2051,18 @@ def _check_too_large(root: Box, placed) -> bool:
 def test_random_trees():
     rng = random.Random(20261221)
     screen_rect = Rect(0, 0, 800, 480)
-    laid_out = checked_edges = leaves_seen = ordered = too_large = 0
+    laid_out = checked_edges = leaves_seen = ordered = too_large = overlaps = beyond = 0
     extents: Counter[str] = Counter()
     for _ in range(6000):
         root = _random_box(rng, 0, "column")
         placed, problems, warned = arrange(root, screen_rect)
         if problems:
             continue
+        found = _check_overlaps(root, placed, warned)
+        overlaps, beyond = overlaps + found[0], beyond + found[1]
+        # The panel of a group lies behind its objects.
+        panels = {id(leaf) for leaf, *_ in _covering(root) if leaf.shape}
+        placed = [p for p in placed if id(p.node) not in panels]
         if warned:
             too_large += _check_too_large(root, placed)
             continue
@@ -2009,6 +2094,8 @@ def test_random_trees():
     # Enough trees have to fit, and enough not to, for the checks to mean something.
     assert laid_out > 1000
     assert too_large > 1000
+    assert overlaps > 500
+    assert beyond > 100
     assert leaves_seen > 1500
     assert checked_edges > 500
     assert ordered > 500

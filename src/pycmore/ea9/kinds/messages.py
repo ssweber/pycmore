@@ -330,7 +330,8 @@ ALARM_BUTTONS = (
 _RESET_COUNT, _CLEAR_ALL = 8, 9
 # The order on the screen. Clear All is next to Details.
 _BUTTON_ORDER = (3, 4, 5, _CLEAR_ALL, 6, 7, _RESET_COUNT)
-_ROWS = 3  # A list with room for fewer alarms is refused.
+# A list with room for fewer alarms gets a warning. One with room for none is refused.
+_ROWS = 3
 # The fields of `AlarmColumns` by the number of each `AlarmColumn`. The message has no field.
 _COLUMNS = tuple(column.name.lower() for column in AlarmColumn)
 # The order that C-more 9.03 shows for a list without `column_order`.
@@ -584,11 +585,26 @@ class AlarmMessage2(StyledObject):
             found["rows.selected_back_color"] = "rows.selected is NONE. Leave one of them out."
         return found
 
+    def _height_for(self, alarms: int) -> int:
+        """Return the height of the list that shows *alarms* alarms."""
+        height = 2 * self._edge() + alarms * _line_height(self.rows.font)
+        if self._button_texts():
+            height += _BUTTON_HEIGHT
+        if self.header.shown is not False:
+            height += (1 if self.header.title is False else 2) * _line_height(self.header.font)
+        return height
+
+    def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
+        if rect.height >= self._height_for(1):
+            return None
+        least = max(self._height_for(_ROWS), touch)
+        return f"It has no room for an alarm. Make the list at least {least} pixels high."
+
     def size_warning(self, rect: Rect, *, touch: int) -> str | None:
         edge = 2 * self._edge()
         found = []
         if count := len(self._button_texts()):
-            width = (rect.width - edge) // count
+            width = max(0, rect.width - edge) // count
             if width < touch:
                 each = f"Each of its {count} buttons" if count > 1 else "Its button"
                 found.append(
@@ -598,16 +614,13 @@ class AlarmMessage2(StyledObject):
                 )
         elif rect.width < touch:
             found.append(f"A finger needs a width of {touch} pixels.")
-        needed = edge + _ROWS * _line_height(self.rows.font) + (_BUTTON_HEIGHT if count else 0)
-        if self.header.shown is not False:
-            lines = 1 if self.header.title is False else 2
-            needed += lines * _line_height(self.header.font)
-        if rect.height < needed:
+        needed = self._height_for(_ROWS)
+        if self._height_for(1) <= rect.height < needed:
             found.append(
                 f"It has no room for {_ROWS} alarms. Make the list at least {max(needed, touch)} pixels "
                 "high."
             )
-        elif rect.height < touch:
+        elif self._height_for(1) <= rect.height < touch:
             found.append(f"A finger needs a height of {touch} pixels.")
         return " ".join(found) or None
 
@@ -843,7 +856,7 @@ def alarm_list(*, history: bool = False, **common: Unpack[Common]) -> None:
     The list fills the width of its container, and is 240 pixels high. Pass ``grow=1`` to fill the
     height too, or if there is less room. A list with past alarms needs about 620 pixels of width.
     In a narrower list, the operator must scroll sideways to see every time. A list with no room for
-    three alarms is an error.
+    three alarms gets a warning, and one with no room for any alarm is an error.
 
     C-more draws the buttons 39 pixels high, whatever the size of the list. Every other object that
     an operator presses has at least 60 pixels. So the buttons are hard to press with gloves. The

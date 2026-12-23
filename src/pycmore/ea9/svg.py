@@ -295,8 +295,8 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     - A static text with no text, no background and no frame is an outline.
     - An object that extends past the right or the lower edge of the panel is drawn in full. The area
       around the panel is then gray, and a dashed line on top of all objects shows the edge.
-    - C-more cuts off what is left of the panel or above it, and so does the picture. An object that is
-      there with its whole size is a small outline at the nearest edge, with its type and name.
+    - C-more cuts off what is left of the panel or above it, and so does the picture. An object that lies
+      wholly left of the panel or above it is a small outline at the nearest edge, with its type and name.
     - A text that is too wide or too tall for its box is not cut. A red dashed rectangle marks
       it. The preview does not wrap a long text, and the editor probably wraps a static text. C-more
       9.03 breaks a number that is too wide into two lines, and the second line can be cut off.

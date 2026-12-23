@@ -345,8 +345,7 @@ def group(
     # Without padding, the label would cover the edge of the panel.
     across, down = _layout._sides(padding) or (GROUP_PADDING, GROUP_PADDING)
     inset = (int(across == 0), int(down == 0))
-    # Three pixels are free on each side of a text.
-    wide = max(int(lines.width(each)[0]) for each in lines.lines) + 7 + 2 * inset[0]
+    wide = lines.free_width() + 2 * inset[0]
     label_height = lines.line_height * len(lines.lines) + 4 + inset[1]
 
     def leaf(

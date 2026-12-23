@@ -146,7 +146,7 @@ class StyledObject:
     ROLES: ClassVar[tuple[str, ...]]
     """The roles that `Theme.style` accepts for the type. There is at least one."""
     PRESSABLE: ClassVar[bool] = False
-    """True if an operator presses the object, so that it must not be too small for a finger."""
+    """True if an operator presses the object, so that the layout warns if it is too small for a finger."""
     SHAPE: ClassVar[bool] = False
     """True if an object that is placed with ``at=`` may lie behind the objects that follow it."""
     PRESSED_INSIDE: ClassVar[bool] = True
@@ -462,6 +462,7 @@ class StyledObject:
         """Return the standard width of the object, which is *width* or more.
 
         *project* is that of `size_problem`. A type overrides this if what it shows can need more room.
+        The layout also uses this for an object with no standard width in a row that is too long.
         """
         return width
 

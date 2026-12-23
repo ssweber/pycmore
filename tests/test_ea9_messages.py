@@ -21,9 +21,11 @@ from pycmore.ea9.build import (
     LayoutError,
     Theme,
     alarm_list,
+    button,
     message,
     numeric_entry,
     panel,
+    row,
     screen,
 )
 from pycmore.ea9.kinds.messages import (
@@ -546,6 +548,27 @@ def test_a_list_has_room_for_three_alarms(
     assert [text for text in _texts(obj) if text.startswith("Message-")] == [
         f"Message-{number}" for number in "321"
     ]
+
+
+def test_a_list_with_no_room_for_an_alarm_is_an_error() -> None:
+    # A row of the list is 19 pixels high.
+    assert "no room for 3 alarms" in _warned(height=136 - 2 * 19)
+    for height in (10, 136 - 2 * 19 - 1):
+        with pytest.raises(LayoutError) as caught:
+            _place(height=height)
+        (problem,) = caught.value.problems
+        assert problem.endswith("no room for an alarm. Make the list at least 136 pixels high.")
+
+
+def test_a_list_of_one_pixel_has_buttons_without_a_width() -> None:
+    def fill() -> None:
+        with panel(PANEL_7IN), screen(1, "Test"), row():
+            button("Go", tag="Bit", width=768)
+            alarm_list()
+
+    errors, found = report(fill)
+    assert errors == ()
+    assert any("Each of its 6 buttons is 0 pixels wide" in text for text in found)
 
 
 def test_a_list_that_other_objects_leave_no_room_for_is_a_warning() -> None:
