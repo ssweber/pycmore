@@ -13,7 +13,7 @@ from typing import TypeVar
 from ._fonts import Font
 from ._object import StyledObject, colored, get_field, with_fields
 from ._palette import contrast
-from ._schema import FRAME
+from ._schema import FRAME, FrameName
 from ._sizes import FONTS, SMALL_FONTS
 from ._values import shown
 
@@ -43,6 +43,10 @@ class Theme:
 
         font = PLANT_LIGHT.with_fonts().button_font
         replace(PLANT_LIGHT, button_font=replace(font, size=12))
+
+    *frame* is a name of `FrameName`, such as ``"raised"``. The names ``none``, ``simple``, ``raised``,
+    ``double`` and ``default`` work on every panel. On a C-more Micro, `panel` replaces another frame with
+    ``raised`` or ``double`` and warns once.
     """
 
     page: Colors  # The background of a screen.
@@ -60,7 +64,7 @@ class Theme:
     reset: Colors
     panel: Colors  # A quiet area behind other objects, and the texts and labels on it.
     border: int  # The color of a line, and of the edge of a shape or a group.
-    frame: int
+    frame: FrameName | int
     pressed: Colors | None = None  # The ON state of a button, instead of its role's colors.
     # The button of the screen that is shown. None gives it the colors of the title bar.
     current: Colors | None = None
@@ -76,6 +80,7 @@ class Theme:
             if item.name == "frame":
                 if problem := FRAME.check(value):
                     raise ValueError(f"The frame of a theme is {shown(value)}. {problem}")
+                object.__setattr__(self, "frame", FRAME.held(value))
             elif item.name == "border":
                 Colors(value, value)
             elif item.name.endswith("_font"):
@@ -160,7 +165,7 @@ PLANT_LIGHT = Theme(
     reset=Colors(15, 53),
     panel=Colors(2, 14),
     border=8,
-    frame=16,
+    frame="simple",
 )
 """The default theme: light gray, a soft green running lamp, green Start and red Stop."""
 
@@ -183,7 +188,7 @@ PLANT_DARK = Theme(
     reset=Colors(15, 53),
     panel=Colors(14, 3),
     border=7,
-    frame=16,
+    frame="simple",
     # The title bar is as dark as the page, so it cannot mark a button.
     current=Colors(0, 13),
 )
@@ -204,5 +209,5 @@ CLASSIC = Theme(
     reset=Colors(15, 51),
     panel=Colors(0, 13),
     border=7,
-    frame=25,
+    frame="raised",
 )

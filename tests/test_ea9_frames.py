@@ -66,7 +66,7 @@ WIDTHS = {
 }
 # The least widths at which EA1-PGM 4.51 showed 123 whole, for a display and for an entry. With a label, the
 # least height is 6 pixels more than the width. Without one, it is 11 pixels less. With one pixel less, it
-# showed no number. pycmore refuses the frame Button-3, whose room is that of an unknown frame.
+# showed no number.
 MICRO_WIDTHS = {
     Frame.NONE: (33, 33),
     Frame.DEFAULT: (43, 39),
@@ -165,8 +165,7 @@ def test_a_number_needs_the_size_that_ea1_pgm_showed(frame: Frame, widths: tuple
         side = width - MICRO_NUMBER[0]
         assert micro_text_edges(frame, None, groove=groove, height=0) == (side, side)
         assert micro_text_edges(frame, LABEL, groove=groove, height=0) == (side, side + 17)
-        if frame != Frame.THREE_D_3:
-            assert least_size(add, frame, size=PANEL_EA3_4IN) == (width, width + 6)
+        assert least_size(add, frame, size=PANEL_EA3_4IN) == (width, width + 6)
 
 
 def test_every_frame_has_its_depth() -> None:
@@ -177,7 +176,14 @@ def test_a_number_that_the_frame_3d2_cuts_off_is_an_error() -> None:
     (problem,) = size_errors(numeric_display, Frame.THREE_D_2, BOLD_22, height=76)
 
     assert "leave 21 pixels of height for the number, which needs 27." in problem
-    assert problem.endswith("Make it at least 82 pixels high.")
+    thinner = ", or choose a frame that takes less room, such as 'simple'."
+    assert problem.endswith(f"Make it at least 82 pixels high{thinner}")
+
+    (wide,) = size_errors(numeric_display, Frame.THREE_D_2, BOLD_22, height=90, width=60)
+    assert wide.endswith(f" pixels wide{thinner}")
+    # The frame `simple` hardly takes any room.
+    (problem,) = size_errors(numeric_display, Frame.SIMPLE, BOLD_22, height=40)
+    assert problem.endswith(" pixels high.")
 
 
 @pytest.mark.parametrize(

@@ -284,8 +284,8 @@ def test_an_alarm_list_fits_in_landscape(history: bool) -> None:
 
 
 @pytest.mark.parametrize("size", [PANEL_EA3_4IN, MICRO_PORTRAIT], ids=["landscape", "portrait"])
-# The other frames do not fit each type of a C-more Micro.
-@pytest.mark.parametrize("frame", [Frame.DEFAULT, Frame.SIMPLE, Frame.THREE_D_1])
+# A C-more Micro has only one more frame, None, and a button cannot have it.
+@pytest.mark.parametrize("frame", [Frame.DEFAULT, Frame.SIMPLE, Frame.THREE_D_1, Frame.THREE_D_3])
 def test_the_types_of_a_micro_have_no_problem(size: PanelSize, frame: Frame) -> None:
     for name in ("button", "lamp", "screen_button", "text", "box", "circle"):
         added(CALLS[name], size, framed(frame))

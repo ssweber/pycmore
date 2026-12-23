@@ -131,10 +131,10 @@ from ._layout import (
     spacer,
     title_bar,
 )
-from ._micro import page_settings, refusals, title_problem
+from ._micro import nearest_frame, page_settings, refusals, title_problem
 from ._object import Caption, ProjectContents, StyledObject
 from ._rect import Rect
-from ._schema import LAST_SCREEN, Alignment, ButtonAction
+from ._schema import FRAME, LAST_SCREEN, Alignment, ButtonAction, Frame
 from ._sizes import (
     GAP,
     GROUP_PADDING,
@@ -248,6 +248,7 @@ def panel(
     """
     source = _layout._source(1, "panel")
     problems: list[str] = []
+    warning = ""
     known = None
     if tags is not None:
         try:
@@ -264,6 +265,8 @@ def panel(
             and (problem := panel_fonts(size.micro).missing(font))
         ]
         theme = theme.with_fonts(small=size.small)
+        if size.micro:
+            theme, warning = _micro_theme(theme)
     context = PanelContext(theme, known)
     try:
         block = _layout.panel(size, gap=gap, padding=padding, context=context, depth=2)
@@ -271,7 +274,24 @@ def panel(
         raise LayoutError([*error.problems, *problems]) from None
     if problems:
         raise LayoutError(problems)
+    if warning:
+        block.warn(warning)
     return _Panel(block)
+
+
+def _micro_theme(theme: Theme) -> tuple[Theme, str]:
+    """Return *theme* with a frame that C-more Micro has, and a warning if that changes a frame."""
+    frame = FRAME.held(theme.frame)
+    near = nearest_frame(frame)
+    if near != frame:
+        end = f"A C-more Micro does not have it, so the objects get the nearest one, {shown(near)}."
+    elif frame == Frame.NONE:
+        end = (
+            f"On a C-more Micro, a button cannot have that frame, so it gets {shown(Frame.SIMPLE)}."
+        )
+    else:
+        return theme, ""
+    return replace(theme, frame=near), f"The frame of the theme is {shown(frame)}. {end}"
 
 
 def _area(name: str, rect: Rect, role: str, theme: Theme) -> StaticText:

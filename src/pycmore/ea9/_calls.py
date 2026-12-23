@@ -20,14 +20,23 @@ from . import _layout
 from ._checks import comparison_problems, type_problems, unknown_tag_problems
 from ._draw import frame_growth
 from ._fonts import Font, panel_fonts
-from ._micro import BEHIND, may_lie_behind, missing, only_fill_hides, refusals
+from ._micro import (
+    BEHIND,
+    may_lie_behind,
+    missing,
+    nearest_frame,
+    only_fill_hides,
+    refusals,
+)
 from ._object import ProjectContents, StyledObject, get_field, reason_for, with_fields
 from ._rect import Rect
 from ._schema import (
+    FRAME,
     NUMBER,
     Condition,
     Each,
     Flag,
+    Frame,
     LabelPosition,
     LanguageText,
     Rule,
@@ -248,7 +257,18 @@ class Make:
         # A label can get only 1 pixel, in a group that is too narrow for it.
         width, height = max(1, rect.width - 2 * side), max(1, rect.height - top)
         rect = Rect(rect.x + side, rect.y + top, width, height)
-        return (theme or self.theme).style(replace(self.obj, rect=rect), self.role)
+        return _styled(replace(self.obj, rect=rect), theme or self.theme, self.role)
+
+
+def _styled(obj: StyledObject, theme: Theme, role: str) -> StyledObject:
+    """Return *obj* with the look of *theme*.
+
+    On a C-more Micro, a button cannot have the frame ``none``, so it gets ``simple``. `panel` warns.
+    """
+    styled = theme.style(obj, role)
+    if not _layout.is_micro() or styled.frame is None:
+        return styled
+    return replace(styled, frame=nearest_frame(FRAME.held(styled.frame), type(styled)))
 
 
 class Call:
@@ -268,6 +288,7 @@ class Call:
         #: The dataclass of the object. A function that adds one of several types can change it.
         self.cls = KINDS[function].cls
         self.problems: list[str] = []
+        self.warnings: list[str] = []
         self._shown = shown
         self._common = common
         self._defaults: dict[str, Any] = {}
@@ -464,7 +485,7 @@ class Call:
         # `Make` sets the look later, because the colors depend on the area below the object. The
         # frame and the fonts do not depend on it, so measure a copy with the look. `look` can fail
         # if an argument has a problem. Then measure the object without the look.
-        styled = obj if self.problems else current_theme().style(obj, str(role))
+        styled = obj if self.problems else _styled(obj, current_theme(), str(role))
         if not refused:
             self._check_tags(obj)
         more = 0
@@ -519,6 +540,7 @@ class Call:
             shape=shape,
             in_front=in_front,
             refused=refused,
+            warnings=tuple(self.warnings),
             depth=2,
             **common,
         )
@@ -652,7 +674,7 @@ class Call:
                     if problem := panel_fonts(_layout.is_micro()).missing(value):
                         self.problems.append(f"{where} is not valid. {problem}")
                 if len(self.problems) == count:
-                    fields[path] = value
+                    fields[path] = self._frame(value) if path == "frame" and not unset else value
         if self.problems:
             # The checks of several values together wait until each value is right.
             with contextlib.suppress(ValueError):
@@ -689,6 +711,17 @@ class Call:
                     f"Add {switch!r}: True to settings."
                 )
         return changed
+
+    def _frame(self, value: object) -> Frame:
+        """Return the frame *value*, or the nearest one that the panel has, with a warning."""
+        frame = FRAME.held(value)
+        near = nearest_frame(frame, self.cls) if _layout.is_micro() else frame
+        if near != frame:
+            self.warnings.append(
+                f"has the frame {shown(frame)}. On a C-more Micro, a {self.function} cannot have that "
+                f"frame, so it gets the nearest one, {shown(near)}."
+            )
+        return near
 
     def _with_names(self, value: object) -> object:
         """Return *value* with the name of each `Tag` in it."""

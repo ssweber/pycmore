@@ -116,10 +116,19 @@ EA1-PGM saves the delays of a button. pycmore refuses them for the reason in "Wh
 
 Some values are missing too:
 
-- **Frames:** C-more Micro has eight frames of its own. pycmore uses None, Theme (the default, 1), Line for
-  Simple (16) and Button-1 for 3D1 (25), and refuses any other frame. Their numbers depend on the type. For
-  a button and a screen button, Theme is 0, Line 1 and Button-1 2, and there is no None. For the other
-  types, None is 0, Theme 1, Line 2 and Button-1 3.
+- **Frames:** C-more Micro has eight frames of its own. pycmore uses five of them:
+
+  | Name in pycmore | Frame of EA9 | Frame of EA1-PGM | Number | Number for a button |
+  | --- | --- | --- | --- | --- |
+  | `none` | None (0) | None | 0 | |
+  | `default` | Default (1) | Theme | 1 | 0 |
+  | `simple` | Simple (16) | Line | 2 | 1 |
+  | `raised` | 3D1 (25) | Button-2 | 4 | 3 |
+  | `double` | 3D3 (18) | Button-3 | 5 | 4 |
+
+  A button and a screen button cannot have the frame None. `write_micro` refuses it there, and refuses the
+  14 other frames of EA9 on every object. The functions of `pycmore.ea9.build` give the nearest frame of
+  these five and warn. We compared pictures of C-more 9.03 and EA1-PGM 4.51 to choose the nearest frame.
 - **Fill effects:** EA1-PGM draws the ten effects Mixed1 to Mixed5a as an empty box or as a solid color.
   pycmore refuses them. The other 45 look as their names in EA9 say.
 - **Line styles:** EA1-PGM draws the edge of a rectangle or a circle as a solid line. pycmore refuses the
@@ -198,8 +207,8 @@ the file that `write_micro` would not write again. It names the screen, the obje
 says why:
 
 - **Other types:** an object of a type without a row in the table is a `RawObject`, such as a bar graph.
-- **Values without a counterpart:** for example, the frames Button-2 to Button-4 and Display. The field is
-  then None.
+- **Values without a counterpart:** for example, the frames Button-4 and Display. The field is then None.
+- **The frame Button-1:** the object gets `raised`, and `write_micro` writes Button-2.
 - **Values that no field can hold:** for example, a number outside the limits of the field, or a setting that
   the file has twice. The field is None. `extra` has each value, and `write_micro` refuses the object, even if
   both values are equal.

@@ -431,9 +431,7 @@ def _read_object(
         setting = field or obj.setting_name(key) or f"{key:#06x}"
         return Loss(None, type(obj).__name__, obj.name, reason, setting, value)
 
-    losses = [
-        loss(item.id, item.value, f"{reason} The object does not have it.") for item, reason in lost
-    ]
+    losses = [loss(item.id, item.value, reason) for item, reason in lost]
     if (written := data_type_property(obj, contents.tags)) is not None:
         found = [item for item in record.properties if item.id == written.id]
         if found == [written]:

@@ -134,7 +134,14 @@ def _fixture(folder: Path) -> Path:
 @pytest.mark.parametrize("source", [_written, _fixture], ids=["pycmore", "EA1-PGM"])
 def test_each_setting_is_in_its_field(tmp_path: Path, source: Any) -> None:
     project = read_micro(source(tmp_path))
-    assert project.losses == ()
+    # EA1-PGM saved the fixture with Button-1. pycmore reads that as `raised` and writes Button-2.
+    button_1 = [
+        (screen.number, obj.name, "frame")
+        for screen in fields.SCREENS
+        for obj in screen.objects
+        if source is _fixture and isinstance(obj, StyledObject) and obj.frame == 25
+    ]
+    assert [(loss.screen, loss.name, loss.setting) for loss in project.losses] == button_1
     assert project.tags == {tag.tag_name: tag for tag in fields.TAGS}
     assert [screen.title for screen in project.screens] == [s.title for s in fields.SCREENS]
     for wanted, screen in zip(fields.SCREENS, project.screens, strict=True):

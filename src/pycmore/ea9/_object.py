@@ -21,6 +21,7 @@ from ._rect import NO_PLACE, Rect
 from ._schema import (
     DISCRETE,
     END,
+    FRAME,
     FRAME_TYPE,
     NO_PASSWORD_GROUP,
     SETTING_NAMES,
@@ -29,6 +30,8 @@ from ._schema import (
     Alignment,
     Condition,
     Each,
+    Frame,
+    FrameName,
     LabelAlignment,
     LabelPosition,
     Prop,
@@ -181,7 +184,7 @@ class StyledObject:
     name: str
     rect: Rect
     _: KW_ONLY
-    frame: int | None = None
+    frame: FrameName | int | None = None
     visibility: Visibility = field(default_factory=Visibility)
     locked: bool = False
     description: str | None = None
@@ -530,6 +533,12 @@ class StyledObject:
         """
         return None
 
+    def or_thinner_frame(self) -> str:
+        """Return the end of a sentence that says how to get more room, or nothing for a thin frame."""
+        if self.shown_frame() in (None, Frame.NONE, Frame.SIMPLE):
+            return ""
+        return f", or choose a frame that takes less room, such as {shown(Frame.SIMPLE)}"
+
     def shown_label(self) -> Label | None:
         """Return the label that the object shows, or None."""
         label = getattr(self, "label", None)
@@ -538,7 +547,7 @@ class StyledObject:
     def shown_frame(self) -> int | None:
         """Return the frame number of the object from its field or its `extra`, or None."""
         if self.frame is not None:
-            return self.frame
+            return FRAME.held(self.frame)
         (frame,) = FRAME_TYPE
         for item in self.extra:
             if item.id == frame.id and isinstance(item.value, int):

@@ -353,9 +353,9 @@ class _Number(StyledObject):
         side, needed, number = self._widths(project)
         if width >= side + needed:
             return None
-        fewer = ""
+        fewer = self.or_thinner_frame()
         if self.total_digits is None:
-            fewer = ", or pass digits= if the number is always shorter"
+            fewer += ", or pass digits= if the number is always shorter"
         return (
             f"Its frame leaves {max(0, width - side)} pixels of width for the number, which needs {needed} "
             f"for {number}. C-more would show only a part of it. Make it at least {side + needed} pixels "
@@ -373,7 +373,7 @@ class _Number(StyledObject):
             return None
         label = self.shown_label()
         several = label is not None and len(text_lines(label.text, label.font).lines) > 1
-        fix = f"Make it at least {edges + needed} pixels high"
+        fix = f"Make it at least {edges + needed} pixels high{self.or_thinner_frame()}"
         if several:
             fix = (
                 "Give its label one line"
@@ -429,9 +429,8 @@ class _Number(StyledObject):
         return obj
 
     def face(self, state: str) -> Face:
-        return Face(
-            Lines((self._digits(),), self.value.font or DEFAULT_FONT), self.value, empty=WHITE
-        )
+        lines = Lines((self._digits(),), self.value.font or DEFAULT_FONT)
+        return Face(lines, self.value, empty=WHITE, sunken=not self.PRESSABLE)
 
     def _digits(self) -> str:
         """Return the digits that the preview shows: 12.34 for 4 digits, 2 after the point."""

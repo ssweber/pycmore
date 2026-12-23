@@ -463,7 +463,14 @@ def font_pages() -> list[Screen]:
 
 
 # The names of the frames in EA1-PGM, if their numbers follow the list in its dialog.
-_FRAMES = {None: "the default", 0: "None", 1: "Theme", 16: "Line", 25: "Button-1"}
+_FRAMES: dict[Any, str] = {
+    None: "the default",
+    0: "None",
+    1: "Theme",
+    16: "Line",
+    25: "Button-2",
+    18: "Button-3",
+}
 # What the picture cannot show, by the name of the field or of its group. `off` is the look while the
 # bit is off. EA1-PGM shows a button and a lamp as they are while the bit is on.
 _UNSEEN = {"name", "description", "action", "visibility", "range", "scaling", "tag", "screen"}

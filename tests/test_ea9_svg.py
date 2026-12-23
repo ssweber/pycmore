@@ -25,6 +25,7 @@ from pycmore.ea9._schema import (
     ButtonAction,
     Condition,
     Frame,
+    FrameName,
     Justify,
     ObjectStyle,
 )
@@ -156,11 +157,11 @@ def test_each_type_with_each_frame_is_drawn_at_its_rectangle(cls: type[Any], fra
         obj = replace(obj, content=Caption(back_color=33))
     root = draw(obj)
     [group] = groups(root)
-    if frame in (None, 0, 16, 25):
+    if frame in (None, 0, 16, 18, 25):
         assert not outlines(root)
     else:
         assert len(outlines(root)) == 1
-        assert f"frame type {frame}" in title(group)
+        assert f"frame {frame!r}" in title(group)
     points = [p.split(",") for e in group.iter(f"{NS}polygon") for p in e.get("points", "").split()]
     xs, ys = [int(x) for x, _ in points], [int(y) for _, y in points]
     bevel = bool(points) and (min(xs), min(ys), max(xs), max(ys)) == (16, 68, 202, 172)
@@ -185,6 +186,15 @@ def test_3d_frame_with_a_label():
     assert (25, 93, 168, 1, "#000000") in drawn
     assert (25, 94, 168, 1, "#ffffff") in drawn
     assert (25, 95, 168, 68, "#" + PALETTE[32]) in drawn
+
+
+def test_the_double_frame_with_a_label():
+    label = Label(shown=True, text="Running", font=LABEL_FONT)
+    obj = lamp(frame="double", label=label, off=Caption(back_color=32))
+    drawn = boxes(draw(obj))
+    assert (21, 89, 176, 1, "#000000") in drawn
+    assert (21, 90, 176, 1, "#ffffff") in drawn
+    assert (21, 91, 176, 76, "#" + PALETTE[32]) in drawn
 
 
 def test_label_at_the_bottom_is_below_the_face():
@@ -487,10 +497,10 @@ def test_displayframe_is_marked_only_without_a_frame_type():
     assert title(groups(root)[0]) == "StaticText T. Not shown: DISPLAYFRAME."
 
 
-@pytest.mark.parametrize("frame", [16, 25])
-def test_frame_of_a_static_text_without_a_back_color_is_marked(frame: int):
+@pytest.mark.parametrize("frame", ["simple", "raised", "double"])
+def test_frame_of_a_static_text_without_a_back_color_is_marked(frame: FrameName):
     root = draw(StaticText("T", RECT, frame=frame, content=Caption(text="x")))
-    assert title(groups(root)[0]) == f"StaticText T. Not shown: frame type {frame}."
+    assert title(groups(root)[0]) == f"StaticText T. Not shown: frame {frame!r}."
     assert len(outlines(root)) == 1
     assert not outlines(draw(StaticText("T", RECT, frame=frame, content=Caption(back_color=1))))
 

@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 import pytest
 
-from pycmore.ea9 import _micro, build, micro
+from pycmore.ea9 import _calls, _micro, build, micro
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._container import MICRO, parse_container
 from pycmore.ea9._draw import hex_color
@@ -202,7 +202,9 @@ def test_the_type_of_a_screen_button_has_another_name(tmp_path: Path) -> None:
 
 @windows
 @pytest.mark.parametrize(
-    ("theme", "frames"), [(PLANT_LIGHT, (1, 2)), (CLASSIC, (2, 3))], ids=["simple", "3d"]
+    ("theme", "frames"),
+    [(PLANT_LIGHT, (1, 2)), (CLASSIC, (3, 4)), (replace(PLANT_LIGHT, frame="double"), (4, 5))],
+    ids=["simple", "raised", "double"],
 )
 def test_a_frame_has_the_number_of_c_more_micro(
     tmp_path: Path, theme: Any, frames: tuple[int, int]
@@ -311,8 +313,8 @@ def test_extra_can_choose_the_data_type(tmp_path: Path) -> None:
         ),
         (
             PushButton("X", RECT, tag="BIT", frame=4),
-            "frame is Frame.CLASSIC. In C-more Micro, it can be only one of Frame: DEFAULT, THREE_D_1, "
-            "SIMPLE.",
+            "frame is 'classic'. In C-more Micro, it can be only one of 'simple', 'raised', 'double', "
+            "'default'.",
         ),
         (
             NumericEntry("X", RECT, tag="W", keypad=11402),
@@ -348,7 +350,7 @@ def test_extra_can_choose_the_data_type(tmp_path: Path) -> None:
         ),
         (
             PushButton("X", RECT, tag="BIT", frame=0),
-            "frame is Frame.NONE. In C-more Micro, it can be only one of Frame: DEFAULT, ",
+            "frame is 'none'. In C-more Micro, it can be only one of 'simple', 'raised', ",
         ),
         (
             PushButton("X", RECT, tag="BIT", press_delay=True),
@@ -630,11 +632,6 @@ def test_an_overlap_is_an_error_only_on_a_c_more_micro() -> None:
             "settings['locked'] is True. A PushButton does not have this setting in C-more Micro.",
         ),
         (
-            lambda: button("Go", tag="BIT", settings={"frame": 4}),
-            "settings['frame'] is Frame.CLASSIC. In C-more Micro, it can be only one of Frame: "
-            "DEFAULT, THREE_D_1, SIMPLE.",
-        ),
-        (
             lambda: numeric_entry("N", tag="N", settings={"keypad": 11001}),
             "settings['keypad'] is 11001. In C-more Micro, it can be only one of 11401, 11404.",
         ),
@@ -910,16 +907,17 @@ def test_a_shape_has_no_bit() -> None:
     assert "tag is 'BIT'. A Line does not have this setting in C-more Micro." in found[0]
 
 
-def test_a_theme_that_does_not_fit_is_named_once() -> None:
-    theme = replace(PLANT_LIGHT, frame=5)
+def test_a_theme_that_does_not_fit_is_named_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    # `panel` replaces a frame that C-more Micro does not have. Without that, the screen names the theme.
+    monkeypatch.setattr(build, "_micro_theme", lambda theme: (theme, ""))
+    monkeypatch.setattr(_calls, "nearest_frame", lambda frame, cls: frame)
+    theme = replace(PLANT_LIGHT, frame="classic2")
     with pytest.raises(LayoutError) as caught, panel(PANEL_EA3_4IN, theme), screen(1, "Main"):
         screen_button("A", to=1)
         screen_button("B", to=1)
     (problem,) = caught.value.problems
     assert problem.startswith('Screen 1 "Main": The theme does not fit screen_button "A" at ')
-    assert (
-        " and 1 more: frame is Frame.CLASSIC_2. In C-more Micro, it can be only one of " in problem
-    )
+    assert " and 1 more: frame is 'classic2'. In C-more Micro, it can be only one of " in problem
     assert problem.endswith("Change the theme.")
 
 

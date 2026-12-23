@@ -494,7 +494,8 @@ class Thumbwheel(StyledObject):
         if width >= least:
             return None
         return (
-            f"C-more would cut off the sides of its digits. Make it at least {least} pixels wide."
+            f"C-more would cut off the sides of its digits. Make it at least {least} pixels wide"
+            f"{self.or_thinner_frame()}."
         )
 
     def _line(self) -> Lines:
@@ -525,7 +526,8 @@ class Thumbwheel(StyledObject):
         least = self.least_height()
         if rect.height >= least:
             return found
-        low = f"C-more would cut off its digits. Make it at least {least} pixels high."
+        low = "C-more would cut off its digits. Make it at least "
+        low += f"{least} pixels high{self.or_thinner_frame()}."
         return f"{low} {found}" if found else low
 
     def _most_wheels(self, tag: Tag | None) -> int | None:

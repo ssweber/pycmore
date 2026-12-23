@@ -12,6 +12,7 @@ from functools import cache
 from ._calls import COMPARISONS
 from ._draw import (
     FRAME_3D,
+    FRAME_DOUBLE,
     FRAME_NONE,
     FRAME_SIMPLE,
     PAD,
@@ -168,11 +169,12 @@ def _differences(obj: StyledObject, face: Face | None) -> list[str]:
         else:
             found.append(name)
 
-    if frame not in (None, FRAME_NONE, FRAME_SIMPLE, FRAME_3D):
-        found.append(f"frame type {frame}")
-    elif frame in (FRAME_SIMPLE, FRAME_3D) and face is not None and face.back is None:
-        # Without a back color, the preview draws a thin border in place of the frame.
-        found.append(f"frame type {frame}")
+    # Without a back color, the preview draws a thin border in place of the frame.
+    bare = face is not None and face.back is None
+    if frame not in (None, FRAME_NONE) and (
+        bare or frame not in (FRAME_SIMPLE, FRAME_3D, FRAME_DOUBLE)
+    ):
+        found.append(f"frame {shown(frame)}")
     return list(dict.fromkeys(found))
 
 
@@ -267,7 +269,7 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     An object gets a magenta dashed outline on top of all objects if it has a setting that the
     preview does not draw and that may change the look. The `<title>` of the object names the
     settings. The preview draws the texts, the colors, the fonts, the alignment, the label, the
-    digits and the frame types 0 (no frame), 16 (Simple) and 25 (the 3D frame of `CLASSIC`).
+    digits and the frames ``none``, ``simple``, ``raised`` and ``double``.
     These settings have no mark, because they do not change the look: the name, the description,
     the tags, the action, the screen that a button shows, the delays, the sound, the password, the
     lock, the keypad, the range, scaling, focus, notification and the style of a numeric entry. The
@@ -279,8 +281,7 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     - `visibility.enabled` without a tag, or with a part of the condition that no field can hold
     - `justify`, DATATYPE or a decimal point that comes from a tag
     - `object_style` of a button or a lamp
-    - a frame type that the preview does not draw, and the Simple or the 3D frame of a static
-      text without a back color
+    - every other frame, and the frame of a static text without a back color
     - DISPLAYFRAME on an object with no frame type
     - a value in `extra` that the field cannot hold, such as a font number that was not in
       the font map

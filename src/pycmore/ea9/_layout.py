@@ -269,6 +269,7 @@ class Leaf:
     allow that, and is empty if it does.
     `refused` says that the panel does not have the kind, so the caller must remove the object.
     `arrange` then reports `problems` and calculates the layout without the object.
+    `warnings` are about the arguments, like `problems`, but the object is built all the same.
     """
 
     make: Callable[[Rect], object]
@@ -290,6 +291,7 @@ class Leaf:
     refused: bool = False
     least: int = 1
     any_type: bool = False
+    warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -791,6 +793,8 @@ class _Solver:
             tops = (*tops, len(self.found))
         position = len(self.found)
         self.found.append(_Found(node, area, inside, tops, groups, part))
+        for text in node.warnings if isinstance(node, Leaf) else ():
+            self.warn(node, text)
         if part == "label":
             assert isinstance(node, Leaf) and node.spans is not None
             if node.spans > area[1][0]:
@@ -1577,6 +1581,10 @@ class _Panel(_Block):
         """The text of each `LayoutWarning` about the screens that have closed."""
         return tuple(text for _, text in self._warnings)
 
+    def warn(self, text: str) -> None:
+        """Add a warning about the call of `panel`."""
+        self._warnings.append((self.source, text))
+
     @property
     def screens(self) -> tuple[Any, ...]:
         """The screens whose `screen` block closed without an error.
@@ -2077,13 +2085,14 @@ def place(
     refused: bool = False,
     least: int = 1,
     any_type: bool = False,
+    warnings: tuple[str, ...] = (),
     depth: int = 1,
 ) -> None:
     """Add an object to the open block.
 
     A function such as ``button()`` calls this. *kind* is its name. `Leaf` describes *make*,
     *size*, *name*, *problems*, *parts*, *spans*, *shape*, *inside*, *fault*, *in_front*, *refused*,
-    *least* and *any_type*. *pressable* says that an operator presses the object. Errors and warnings
+    *least*, *any_type* and *warnings*. *pressable* says that an operator presses the object. Errors and warnings
     show *text*, *tag* and the line that called the function. *depth* is the number of functions between
     that line and `place`.
 
@@ -2112,5 +2121,6 @@ def place(
         refused,
         least,
         any_type,
+        warnings,
     )
     _innermost(kind, source, leaf).children.append(leaf)
