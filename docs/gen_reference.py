@@ -175,7 +175,7 @@ def _is_enum(value: object) -> bool:
     return isinstance(value, type) and issubclass(value, Enum)
 
 
-# What a function always refuses although no argument decides it.
+# What a function refuses, although no argument decides it, unless the value changes nothing.
 REFUSED = {
     "alarm_list": {"count.text_color", "count.back_color"},
     "circle": {"angle"},
@@ -218,9 +218,8 @@ def accepted(function: str) -> dict[str, Any]:
         calls.append({**options, "tag": "A"})
     if any(p.name == "tags" for p in parameters):
         calls = [{"tag": "A", "states": {1: "x", 2: "y"}}, {"tags": {"A": "x", "B": "y"}}]
-    if (
-        function == "picture"
-    ):  # The file does not exist. That is one more problem, and not the last.
+    if function == "picture":
+        # The file does not exist. pycmore reports that and still checks the settings.
         still, tagged = {"file": "a.png"}, {"tag": "A"}
         calls = [still, {**still, "visible": "A"}, {**tagged, "on": "a.png", "off": "a.png"}]
         calls.append({**tagged, "states": {1: "a.png"}})
