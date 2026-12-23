@@ -754,7 +754,7 @@ def test_a_read_button_cannot_go_to_another_target(
             _screens(GO, replace(GO, name="Away", screen=5)),
             [],
             "^Screen 4 'Pumps', ChangeScreen 'Away': screen is 5. There is no screen with that "
-            "number in screens. In pycmore.ea9.build, that is to=.$",
+            "number in screens. In pycmore.ea9.build, that is to=, back= or next=.$",
         ),
         (
             _screens(replace(GO, screen=None)),

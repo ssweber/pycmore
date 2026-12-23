@@ -16,6 +16,7 @@ from pycmore.ea9._calls import Common
 from pycmore.ea9._convert import screen_fonts, screen_from_record, screen_to_record
 from pycmore.ea9._records import ScreenRecord
 from pycmore.ea9._rect import Rect
+from pycmore.ea9._schema import Alignment
 from pycmore.ea9.build import (
     CLASSIC,
     PANEL_7IN,
@@ -33,6 +34,7 @@ from pycmore.ea9.build import (
     lamp,
     numeric_display,
     numeric_entry,
+    pages,
     panel,
     row,
     screen,
@@ -89,7 +91,8 @@ def one_screen(fill, *, size=PANEL_7IN, theme=PLANT_LIGHT, **options) -> Any:
 
 def added(fill, **options) -> list[Any]:
     """Return the objects of *fill*, without the page and the title bar."""
-    return [o for o in one_screen(fill, **options).objects if o.name not in ("ST_Page", "ST_Title")]
+    own = ("ST_Page", "ST_TitleBar", "ST_Title")
+    return [o for o in one_screen(fill, **options).objects if o.name not in own]
 
 
 def added_quietly(fill) -> list[Any]:
@@ -134,7 +137,7 @@ def _button(name, x, tag, label, color):
     )
     return PushButton(
         name,
-        Rect(x, 68, 160, 80),
+        Rect(x, 76, 160, 80),
         tag=tag,
         action=ButtonAction.MOMENTARY_ON,
         on=caption,
@@ -166,18 +169,24 @@ def test_the_example_has_these_objects():
         ),
         frame=0,
     )
+    bar = StaticText(
+        "ST_TitleBar",
+        Rect(0, 0, 800, 60),
+        content=Caption(
+            text=" ", text_color=15, back_color=4, font=PLANT_LIGHT.with_fonts().title_font
+        ),
+        frame=0,
+    )
     title = StaticText(
         "ST_Title",
-        Rect(0, 0, 800, 52),
-        content=Caption(
-            text="Pump 1", text_color=15, back_color=4, font=PLANT_LIGHT.with_fonts().title_font
-        ),
+        Rect(16, 0, 784, 60),
+        content=replace(bar.content, text="Pump 1", alignment=Alignment.LEFT),
         frame=0,
     )
     button_font = PLANT_LIGHT.with_fonts().button_font
     running = IndicatorLight(
         "IL_Running",
-        Rect(368, 68, 160, 80),
+        Rect(368, 76, 160, 80),
         tag="Pump1_Run",
         label=_label("Running"),
         on=Caption(text="ON", text_color=0, back_color=90, font=button_font),
@@ -186,7 +195,7 @@ def test_the_example_has_these_objects():
     )
     speed = NumericEntry(
         "NE_Speed_rpm",
-        Rect(16, 164, 200, 96),
+        Rect(16, 172, 200, 96),
         tag="Pump1_Speed",
         label=_label("Speed, rpm"),
         value=replace(
@@ -201,6 +210,7 @@ def test_the_example_has_these_objects():
     )
     assert screens[0].objects == (
         page,
+        bar,
         title,
         _button("PB_Start", 16, "Pump1_Start", "Start", (0, 33)),
         _button("PB_Stop", 192, "Pump1_Stop", "Stop", (15, 18)),
@@ -317,7 +327,7 @@ def test_a_line_break_is_written_as_the_editor_writes_it():
             fill()
 
     (result,) = hmi.screens
-    _, title, pushed, shown, entry, static = list[Any](result.objects)
+    _, _, title, pushed, shown, entry, static = list[Any](result.objects)
     assert result.title == title.content.text == "q\r\nr"
     assert (pushed.off.text, pushed.on.text) == ("a\r\nb", "c\r\nd")
     assert (shown.label.text, shown.on.text, shown.off.text) == ("e\r\nf", "g\r\nh", "i\r\nj")
@@ -455,7 +465,7 @@ def test_a_numeric_display_is_a_reading():
     assert result == PLANT_LIGHT.style(
         NumericDisplay(
             "ND_Speed_rpm",
-            Rect(16, 68, 200, 96),
+            Rect(16, 76, 200, 96),
             tag="S",
             label=_label("Speed, rpm"),
             total_digits=None,
@@ -487,7 +497,7 @@ def test_a_screen_button_goes_to_its_screen():
     assert result == PLANT_LIGHT.style(
         ChangeScreen(
             "SB_Pump_2_Details",
-            Rect(16, 68, 160, 80),
+            Rect(16, 76, 160, 80),
             screen=2,
             content=Caption(text="Pump 2\r\nDetails"),
         ),
@@ -540,13 +550,13 @@ def test_a_text_in_a_row_is_level_with_the_middle_of_its_neighbors():
 
     middles = {o.rect.y + o.rect.height / 2 for o in added(fill)}
 
-    assert middles == {68 + 396 / 2}
+    assert middles == {76 + 388 / 2}
 
 
 def test_a_text_is_32_high_and_as_wide_as_its_container():
     (result,) = added(lambda: text("Pumps", role="title"))
 
-    assert result.rect == Rect(16, 68, 768, 32)
+    assert result.rect == Rect(16, 76, 768, 32)
     assert (result.name, result.content.text) == ("ST_Pumps", "Pumps")
     assert result.content.font == PLANT_LIGHT.with_fonts().title_font
 
@@ -630,13 +640,14 @@ def test_the_theme_of_the_panel():
     result = one_screen(lambda: button("Go", tag="T", role="start"), theme=PLANT_DARK)
 
     assert result.objects[0].content.back_color == PLANT_DARK.page.back
-    assert result.objects[2].off.back_color == PLANT_DARK.start.back
+    assert result.objects[1].content.back_color == PLANT_DARK.title.back
+    assert result.objects[3].off.back_color == PLANT_DARK.start.back
 
 
 def test_at_counts_from_the_area_below_the_title_bar():
     (result,) = added(lambda: lamp("L", tag="T", at=(10, 0, 100, 40)))
 
-    assert result.rect == Rect(10, 52, 100, 40)
+    assert result.rect == Rect(10, 60, 100, 40)
 
 
 def test_objects_on_top_follow_the_others_and_keep_their_names():
@@ -688,7 +699,8 @@ def test_a_screen_that_a_helper_opens():
         with page(1):
             lamp("L", tag="T")
 
-    assert [o.name for o in hmi.screens[0].objects] == ["ST_Page", "ST_Title", "IL_L"]
+    names = [o.name for o in hmi.screens[0].objects]
+    assert names == ["ST_Page", "ST_TitleBar", "ST_Title", "IL_L"]
 
 
 def test_the_layout_functions_are_those_of_the_layout_module():
@@ -806,7 +818,11 @@ any_text: Any = text
         (lambda: any_lamp("L", tag="T", name="n" * 41), "It has 41 characters. The most is 40."),
         (
             lambda: any_lamp("L", tag="T", name="st_title"),
-            "has name='st_title'. That is the name of an object that the screen adds itself.",
+            "has name='st_title'. That is the name of the title.",
+        ),
+        (
+            lambda: any_lamp("L", tag="T", name="st_titlebar"),
+            "has name='st_titlebar'. That is the name of an object that the screen adds itself.",
         ),
     ],
 )
@@ -946,9 +962,9 @@ def test_a_screen_that_a_project_cannot_hold(number, title, options, problem):
 
 
 def test_a_panel_that_is_too_low_for_the_title_bar():
-    (problem,) = problems_of(lambda: None, size=PanelSize(800, 52))
+    (problem,) = problems_of(lambda: None, size=PanelSize(800, 60))
 
-    assert "has a title bar of 52 pixels, and the panel is 52 pixels high" in problem
+    assert "has a title bar of 60 pixels, and the panel is 60 pixels high" in problem
 
 
 def test_outside_the_area_below_the_title_bar():
@@ -956,7 +972,7 @@ def test_outside_the_area_below_the_title_bar():
     errors, (problem,) = report(lambda: one_screen(fill))
 
     assert errors == ()
-    assert problem.endswith("ends at y = 440. The area below the title bar is 428 pixels high.")
+    assert problem.endswith("ends at y = 440. The area below the title bar is 420 pixels high.")
 
 
 def test_the_panel_has_the_texts_of_its_warnings():
@@ -1079,6 +1095,12 @@ def _call_screen(**kw):
             pass
 
 
+def _call_pages(**kw):
+    with panel(PANEL_7IN):
+        for _ in pages(**_given(kw, {"title": "P", "items": [1], "per_screen": 1, "start": 1})):
+            pass
+
+
 def _call_button(**kw):
     one_screen(lambda: button(**_given(kw, {"text": "B", "tag": "T"})))
 
@@ -1163,9 +1185,21 @@ _ARGUMENTS = {
     "screen": {
         "number": ("1", 70000),
         "title": (None, "a\tb"),
+        "back": ("2", 1000),
+        "next": (True, 0),
         "title_bar": (None, 1),
         **_SPACE,
     },
+    "pages": {
+        "title": (None, "a\tb"),
+        "items": (5, "Pump 1"),
+        "per_screen": ("4", 0),
+        "start": ("1", 0),
+        "back": ("2", 1000),
+        "next": (True, 0),
+        **_SPACE,
+    },
+    "title_bar": {},
     "button": {
         "text": (None, _LONG),
         "tag": (5, ""),
@@ -1225,6 +1259,8 @@ _ARGUMENTS = {
 _CALLS = {
     "panel": (_call_panel, 1),
     "screen": (_call_screen, 2),
+    "pages": (_call_pages, 2),
+    "title_bar": (build.title_bar, 0),
     "button": (_call_button, 1),
     "lamp": (_call_lamp, 1),
     "numeric_entry": (_call_numeric_entry, 1),

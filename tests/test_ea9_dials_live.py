@@ -147,7 +147,7 @@ def test_every_object_of_the_project_fits_its_tag() -> None:
     contents = ProjectContents({tag.tag_name: tag for tag in TAGS}, range(1, 10))
     objects = [obj for page in build_dials() for obj in page.objects]
 
-    assert len(objects) == 4 * 7 + 4 * 2 + 4 + 4 + 7 + 4 + 2
+    assert len(objects) == 4 * 8 + 4 * 3 + 4 + 4 + 7 + 4 + 2
     for obj in objects:
         assert isinstance(obj, StyledObject)
         assert [*obj.problems(contents)] == []

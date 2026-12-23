@@ -575,7 +575,7 @@ def test_the_builder_refuses_a_delay(name: str) -> None:
 def test_the_builder_accepts_what_c_more_micro_does_not_need() -> None:
     with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
         box(settings={"advanced": True, "angle": 0, "locked": False})
-    assert len(hmi.screens[0].objects) == 2
+    assert [type(obj) for obj in hmi.screens[0].objects] == [StaticText, StaticText, Rectangle]
 
 
 def test_the_research_page_lists_the_missing_settings() -> None:
@@ -687,14 +687,15 @@ def test_the_page_text_of_another_panel_is_refused() -> None:
     with panel(PANEL_4IN) as hmi, screen(1, "Main"), build.grid(3):
         for number in range(5):
             screen_button(str(number), to=1, grow=1)
-    (problem,) = _named(hmi.screens[0].objects)
+    problem, strip = _named(hmi.screens[0].objects)
     behind = (
-        "StaticText 'ST_Page': it lies behind StaticText 'ST_Title', ChangeScreen 'SB_0' from "
-        'screen_button "0" at '
+        "StaticText 'ST_Page': it lies behind StaticText 'ST_TitleBar', StaticText 'ST_Title' from "
+        "the title at "
     )
     assert behind in problem
-    assert "and 3 more." in problem
+    assert "and 4 more." in problem
     assert problem.endswith("build the screen with panel(PANEL_EA3_4IN).")
+    assert strip.startswith("StaticText 'ST_TitleBar': it lies behind StaticText 'ST_Title' from ")
 
 
 def test_two_objects_that_overlap_past_the_edge_are_refused() -> None:
@@ -828,7 +829,7 @@ def test_a_group_is_a_frame_with_the_colors_of_the_page(theme: Any) -> None:
 
 def test_a_group_and_a_box_may_lie_behind(tmp_path: Path) -> None:
     with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
-        box(at=(0, 0, 480, 220), settings={"fill": False})
+        box(at=(0, 0, 480, 212), settings={"fill": False})
         with build.row():
             with group("Pump 1"):
                 screen_button("Go", to=1)
@@ -889,7 +890,7 @@ def test_a_shape_and_a_text_need_no_extension(tmp_path: Path) -> None:
         circle(visible="BIT", width=60)
         line(visible="BIT")
     project = _project(tmp_path, *hmi.screens, tags=[BIT])
-    _, shown, words, round_, bar = [_properties(obj) for obj in project.screens[0].objects]
+    _, _, shown, words, round_, bar = [_properties(obj) for obj in project.screens[0].objects]
     for found in (shown, words, round_, bar):
         assert 0x11FA not in found
     assert all(each[0x13E9] is True for each in (shown, words, round_, bar))
@@ -1037,9 +1038,12 @@ def test_the_same_code_gives_the_same_objects() -> None:
         return hmi.screens
 
     (ea9,), (small,) = screens(PANEL_4IN), screens(PANEL_EA3_4IN)
-    page, *rest = ea9.objects
-    assert page.name == "ST_Page"
-    assert small.objects == tuple(rest)
+    page, bar, *rest = ea9.objects
+    strip, *others = small.objects
+    assert (page.name, bar.name, strip.name) == ("ST_Page", "ST_TitleBar", "ST_TitleBar")
+    # On a C-more Micro the bar is only where no other object is.
+    assert strip == replace(bar, rect=Rect(0, 0, 8, 60))
+    assert others == rest
     assert ea9.settings is None
 
 

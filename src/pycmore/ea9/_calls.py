@@ -34,7 +34,7 @@ from ._schema import (
     TagRef,
     Text,
 )
-from ._sizes import TOUCH, Size
+from ._sizes import BUTTON, SMALL_TITLE_BUTTON, TITLE_BUTTON, TOUCH, Size
 from ._values import shown
 from .themes import PLANT_LIGHT, Theme
 
@@ -425,7 +425,8 @@ class Call:
         """Add the object with the look of *role* to the open block.
 
         *size* is the standard size of this call, if it depends on the arguments, such as on the
-        number of states. *small* is that for a 4 inch panel. Without it, *size* is for every panel.
+        number of states. *small* is that for a 4 inch panel and for the title bar of every panel.
+        Without it, *size* is for all of them.
         `StyledObject.standard_height` adds room for a higher label. *parts* is the number of columns
         and rows of buttons in the object. The layout checks that each button is large enough for a
         finger. Pass None if the `size_warning` of the type checks that. *spans* is for an object, such
@@ -467,8 +468,11 @@ class Call:
         if not refused:
             self._check_tags(obj)
         more = 0
-        if _layout.is_small():
+        in_title_bar = _layout.in_title_bar()
+        if _layout.is_small() or in_title_bar:
             width, height = small or size or kind.small
+            if in_title_bar and (size or kind.size) == BUTTON:
+                width, height = SMALL_TITLE_BUTTON if _layout.is_small() else TITLE_BUTTON
             if styled.shown_label() and not _layout.is_micro():
                 # The sizes for 4 inch have the height for a thin frame only, so that more objects fit.
                 more = frame_growth(styled.shown_frame())

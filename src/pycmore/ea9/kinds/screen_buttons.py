@@ -110,7 +110,7 @@ class ChangeScreen(StyledObject):
         elif project.screens is not None and self.screen not in project.screens:
             yield (
                 f"screen is {self.screen}. There is no screen with that number in screens."
-                f"{in_build('to')}"
+                f"{in_build('to=, back= or next')}"
             )
 
     def face(self, state: str) -> Face:
