@@ -16,10 +16,10 @@
 
 You choose no color, font or position. The theme of the panel sets the colors and fonts of
 each role. `row`, `column`, `grid` and `spacer` place the objects. `group` is a column with a
-panel behind its objects and a label. `stack` puts objects in one spot. `pycmore.ea9._layout`
-describes the rules. The functions that add an object, and `row`, `column`, `grid`, `group` and
-`stack`, also accept these options: ``width=``,
-``height=``, ``grow=``, ``at=``, ``horizontal=``, ``vertical=`` and ``on_top=``.
+panel behind its objects and a label. `stack` puts objects in one spot. `popup` makes a window over a
+screen. `pycmore.ea9._layout` describes the rules. The functions that add an object, and `row`,
+`column`, `grid`, `group` and `stack`, also accept these options: ``width=``, ``height=``,
+``grow=``, ``at=``, ``horizontal=``, ``vertical=`` and ``on_top=``.
 
 Each panel has a constant, such as `PANEL_10IN`. ``PANEL_10IN.portrait`` is the same panel in portrait. On a
 4 inch panel, `PANEL_4IN` or `PANEL_EA3_4IN`, the standard sizes, the gaps and the fonts are smaller than on
@@ -152,6 +152,8 @@ from ._calls import (
     held_text,
     panel_context,
     screen_field,
+    tag_name,
+    tag_problems,
     when,
     wrong,
 )
@@ -176,7 +178,7 @@ from ._layout import (
     spacer,
     title_bar,
 )
-from ._micro import nearest_frame, page_settings, title_problem
+from ._micro import nearest_frame, page_settings, refusals, title_problem
 from ._object import Caption, ProjectContents, StyledObject, with_fields
 from ._rect import NO_PLACE, Rect
 from ._schema import FRAME, LAST_SCREEN, ActionName, Alignment, ButtonAction, Frame, FrameName
@@ -192,15 +194,18 @@ from ._sizes import (
 )
 from ._theme_file import ThemeFile, read_theme
 from ._values import character_problem, shown
+from ._windows import Window, add_windows, screen_below
 from .kinds import *
 from .kinds import FUNCTIONS
+from .kinds.buttons import PushButton
 from .kinds.numbers import TYPE_DIGITS
+from .kinds.popup_windows import ShowPopupWindow, WindowType
 from .kinds.screen_buttons import ChangeScreen
 from .kinds.shapes import Rectangle
 from .kinds.sliders import Slider
 from .kinds.texts import StaticText
 from .objects import Screen
-from .svg import to_svg
+from .svg import popup_svg, to_svg
 from .themes import (
     CLASSIC,
     LIMITS,
@@ -241,6 +246,7 @@ __all__ = [
     "group",
     "pages",
     "panel",
+    "popup",
     "row",
     "screen",
     "spacer",
@@ -291,7 +297,13 @@ class _Panel:
     def __exit__(self, kind: object, error: object, traceback: object) -> None:
         # If the block lost a screen, its title would be reported as wrong. Do not look up titles then.
         if kind is None and not self._block._lost(None):
-            self._find_titles()
+            try:
+                self._find_titles()
+                self._add_windows()
+            except BaseException as fault:
+                # Without this, the block would stay open, and every later panel() would fail.
+                self._block.__exit__(type(fault), fault, fault.__traceback__)
+                raise
         self._block.__exit__(kind, error, traceback)
         self._complete = kind is None
 
@@ -313,6 +325,17 @@ class _Panel:
             new = [with_fields(o, found.get((screen.number, o.name), {})) for o in screen.objects]
             self._block._screens[n] = replace(screen, objects=tuple(new))
 
+    def _add_windows(self) -> None:
+        """Put the window of each `popup` on the screens that it opens over, or report the problem."""
+        if self._block._open.problems:
+            return
+        screens, problems, warnings = add_windows(
+            self._block.context, self._block._screens, _number
+        )
+        self._block._screens[:] = screens
+        self._block._open.problems += problems
+        self._block._warnings += warnings
+
     def all_screens(self, caller: str) -> tuple[Screen, ...]:
         """Return the screens for *caller*, or raise `LayoutError` if some of them can be missing."""
         if not self._complete:
@@ -329,11 +352,14 @@ class _Panel:
 
         `panel` describes it.
         """
+        screens = self.all_screens("save_preview()")
         pictures = {
-            screen_file_name(screen.number, screen.title[:60], ".svg"): to_svg(
-                screen, self.size, state=state
+            screen_file_name(screen.number, screen.title[:60], ".svg"): (
+                popup_svg(*below, screen, self.size, state)
+                if (below := screen_below(screens, screen.number))
+                else to_svg(screen, self.size, state=state)
             )
-            for screen in self.all_screens("save_preview()")
+            for screen in screens
         }
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
@@ -592,19 +618,22 @@ def _screen(
     gap: int | None,
     padding: int | tuple[int, int] | None,
     also: str = "",  # A second title that finds the screen.
+    end: Sequence[_layout.Node] = (),  # More at the end of the title bar.
+    problems: Sequence[str] = (),
 ) -> _layout._Screen:
-    """Return the block of a screen for `screen` or `pages`. The errors name the line that called them."""
-    problems: list[str] = []
+    """Return the block for `screen`, `pages` or `popup`. The errors name the line that called them."""
+    problems = [*problems]
     if type(title_bar) is not bool:
         problems.append(wrong("title_bar", title_bar, "Pass True or False."))
         title_bar = True
     title = _check_screen(number, title, title_bar, problems)
     # A title with a problem may not fit into a text.
     source = _layout._source(2, "title bar")
-    bar = _title_bar("" if problems else title, back, next, source, problems)
+    first, last = _title_bar("" if problems else title, back, next, source, problems)
     if not title_bar and (back, next) != (None, None):
         problems.append("back= and next= need the title bar. Remove title_bar=False.")
     reserved = (_PAGE_NAME, _BAR_NAME) if title_bar else (_PAGE_NAME,)
+    whole = _layout.open_size()  # `finish` gets the size of the window for a popup.
 
     def finish(
         number: int,
@@ -643,8 +672,12 @@ def _screen(
             objects.append(obj)
         if problems:
             return None
+        top = TITLE_HEIGHT if title_bar else 0
+        context.rooms[number] = Rect(0, top, size.width, size.height - top)
         for node, obj in added:
             assert isinstance(node.make, Make)
+            if node.make.role == "stop":
+                context.stops.add((number, obj.name))
             # The preview calls this for the same objects, so it marks each text that gets a warning.
             flaws = obj.text_flaws(micro=size.micro, way=node.make.way)
             if flaws:
@@ -652,7 +685,7 @@ def _screen(
                 if node.kind == "group":
                     what = "has too little room for its label."
                 warned.append(_layout.warning(node, " ".join([what, *map("".join, flaws)])))
-        return Screen(number, title, (*behind, *objects), settings=settings, panel=size)
+        return Screen(number, title, (*behind, *objects), settings=settings, panel=whole)
 
     block = _layout.screen(
         number,
@@ -663,7 +696,7 @@ def _screen(
         reserved=reserved,
         problems=problems,
         finish=finish,
-        bar=bar,
+        bar=(first, (*last, *end)),
         depth=3,
     )
     block.known_as = (number if isinstance(number, int) else None, *filter(None, (title, also)))
@@ -671,6 +704,149 @@ def _screen(
         if type(to) in (int, str) and finds(to, block.known_as):
             block.flaws.append(f"{argument}= is the screen itself. Pass another screen.")
     return block
+
+
+def popup(
+    number: int,
+    title: str = "",
+    *,
+    tag: object,
+    over: int | str | Sequence[int | str] | None = None,
+    modal: bool = True,
+    close: str | None = "Close",
+    at: tuple[int, int, int, int] | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    gap: int | None = None,
+    padding: int | tuple[int, int] | None = None,
+) -> _layout._Screen:
+    """Collect the objects of a window that opens over a screen while the bit *tag* is on:
+
+        with screen(1, "Pumps"):
+            screen_button("Pump 1", to="Pump 1")
+        with popup(101, "Pump 1", tag="Show_Pump1"):
+            numeric_display("Speed, rpm", tag="Pump1_Speed")
+
+    **While the window is open, no button of the screen below works, not even Stop.** Put a Stop into the
+    window, or pass ``modal=False``. The operator can then use what the window does not cover.
+
+    pycmore gives a warning if a window keeps the operator from a Stop. pycmore knows a Stop only by
+    ``role="stop"``. The warning ends if the window has a button that does the same: one with the same *tag*,
+    *action* and ``visible=``, or a `recipe_button` with the same *values*. There is no warning in this case: the
+    operator leaves a window with a Stop open, opens a second window on another screen and comes back, and the
+    second window then lies over the first.
+
+    A `screen_button` with the title or the number of the popup turns the bit *tag* on. A
+    ``button(tag="Show_Pump1", action="set_on")`` does the same, and so can the PLC. *tag* is a `Tag` or the
+    name of a tag. An internal tag is enough. Each window needs its own bit.
+
+    The window has a title bar with *title* and a button that turns the bit off. *close* is the text of that
+    button. Pass ``close=None`` to leave it out. pycmore then gives a warning if the operator has no other
+    button that always closes the window.
+
+    *over* is the screen that the window opens over, by its title or its number, or a list of screens. Without
+    it, the window opens over each screen that has a button for *tag*. Pass it if only the PLC turns the bit
+    on. A popup can also open over another popup.
+
+    The window is as large as its objects need, and opens in the middle of the area below the title bar. An
+    `alarm_list` has no width of its own, so pass ``width=`` to it or to the popup. *width* and *height* set the
+    size of the window in pixels. ``at=(x, y, width, height)`` sets its place too, and counts from the lower
+    edge of the title bar. *gap* and *padding* are those of `screen`.
+
+    In C-more, the contents are a screen of the project, with the number *number*. In C-more's simulator:
+
+    - The window that opened last lies on top. A keypad opens over it.
+    - A touch on an empty part of a window presses nothing below it.
+    - A `screen_button` in a window changes the whole panel to the other screen. The bit stays on, so the
+      window is open again when the operator comes back.
+
+    A C-more Micro has no such window. Use a screen with ``back=`` there.
+    """
+    problems: list[str] = []
+    context, source = panel_context(), _layout._source(1, "popup")
+    theme = context.theme
+    if type(modal) is not bool:
+        problems.append(wrong("modal", modal, "Pass True or False."))
+    passed = {tag.tag_name: tag} if isinstance(tag, Tag) else {}
+    window = ShowPopupWindow(
+        "?",
+        NO_RECT,
+        window_type=WindowType.MODAL if modal else WindowType.MODELESS,
+        hidden=True,
+        added_by=f"popup() at {source}",
+        known_tags=passed if context.tags is None else context.tags,
+    )
+    if (name := tag_name(tag)) is None:
+        problems.append(wrong("tag", tag, "Pass a Tag, or the name of a tag."))
+    else:
+        window = apply(window, "tag", tag, lambda old: replace(old, tag=name), problems)
+        problems += tag_problems(window, context.tags, passed, lambda path: path)
+    if _layout.is_micro():
+        problems = [str(next(refusals(window)))]
+    several = isinstance(over, Sequence) and not isinstance(over, str)
+    if over is not None:
+        screen_field("over", over, "over", problems, several=several)
+    least, most = TITLE_HEIGHT + 2 * _layout.WINDOW_EDGE + 1, _layout._MAX_SIDE - TITLE_HEIGHT
+    for argument, value in (("width", width), ("height", height)):
+        if value is not None and not (_layout._is_whole(value, least) and value <= most):
+            problems.append(wrong(argument, value, f"Use a whole number of {least} to {most}."))
+            width = height = None
+    if at is not None:
+        reason = ""
+        if not _layout._is_at(at) or min(at[:2]) < 0:
+            reason = "Pass (x, y, width, height) in whole pixels."
+        elif (width, height) != (None, None):
+            reason = "It has the size of the window too. Remove width= and height=."
+        elif min(at[2:]) < least or max(at[0] + at[2], at[1] + at[3]) > most:
+            reason = f"Use a width and a height of {least} or more. The window can end at {most} at most."
+        if reason:
+            problems.append(wrong("at", at, reason))
+            at = None
+        else:
+            width, height = at[2:]
+
+    end = []
+    if close is not None:
+        held = held_text("close", close, problems) or "?"
+        if not held.strip():
+            reason = "Pass a text, or None for a window without this button."
+            problems.append(wrong("close", close, reason))
+        text = Caption(text=held)
+        button = apply(
+            PushButton("?", NO_RECT, tag=window.tag, action=ButtonAction.SET_OFF),
+            "close",
+            close,
+            lambda old: replace(old, on=text, off=text),
+            problems,
+        )
+        wide = text_lines(held, theme.button_font).free_width() + 16
+        make = _bar_make(button, "PB_Close", tags=window.known_tags)
+        end = [_bar_button(make, "close", source, wide)]
+    block = _screen(number, title, None, None, True, gap, padding, end=end, problems=problems)
+    block.name = "popup"
+    block.window = width, height
+    screens = tuple(over) if several and isinstance(over, Sequence) else (over,)
+    context.windows.append(
+        Window(
+            block,
+            theme.style(window, "title"),
+            None if over is None else screens,
+            None if at is None else at[:2],
+        )
+    )
+    return block
+
+
+def _bar_make(button: StyledObject | None, name: str, **more: Any) -> Make:
+    way = "Use a theme with a smaller button_font"
+    return Make(button, name, current_theme(), "neutral", way=way, **more)
+
+
+def _bar_button(make: Make, argument: str, source: _layout.Source, width: int = 0) -> _layout.Leaf:
+    """Return the button of *argument* in the title bar. It is at least *width* pixels wide."""
+    size = SMALL_TITLE_BUTTON if _layout.is_small() else TITLE_BUTTON
+    size = max(size[0] or 0, width), size[1]
+    return _layout.Leaf(make, f"the {argument}= button", size, pressable=True, source=source)
 
 
 def _title_bar(
@@ -711,10 +887,8 @@ def _title_bar(
             continue
         field, targets = screen_field(argument, to, "screen", problems)
         button = ChangeScreen("?", NO_RECT, content=Caption(text=text), **field) if field else None
-        way = "Use a theme with a smaller button_font"
-        make = Make(button, f"SB_{text}", theme, "neutral", way=way, targets=targets)
-        kind = f"the {argument}= button"
-        last.append(_layout.Leaf(make, kind, size, pressable=True, source=source))
+        make = _bar_make(button, f"SB_{text}", targets=targets)
+        last.append(_bar_button(make, argument, source))
     return first, last
 
 

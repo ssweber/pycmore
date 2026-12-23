@@ -6,7 +6,7 @@ and the colors without C-more. `to_svg` describes what the preview does not show
 
 from __future__ import annotations
 
-from dataclasses import fields
+from dataclasses import fields, replace
 from functools import cache
 
 from ._calls import COMPARISONS, KINDS
@@ -26,12 +26,13 @@ from ._draw import (
     stroke_element,
 )
 from ._fonts import Font
-from ._layout import PanelSize
+from ._layout import WINDOW_EDGE, PanelSize
 from ._micro import background
 from ._object import TEXT_GROUPS, StyledObject, get_field
 from ._records import ObjectRecord
 from ._schema import VISIBILITY, Condition, LanguageText
 from ._values import shown
+from .kinds.popup_windows import ShowPopupWindow
 from .objects import RawObject, Screen
 
 __all__ = ["to_svg"]
@@ -250,6 +251,24 @@ def _raw(record: ObjectRecord) -> tuple[Box, str]:
     return box, what
 
 
+def popup_svg(
+    below: Screen, window: ShowPopupWindow, screen: Screen, size: PanelSize, state: str
+) -> str:
+    """Return the picture of *screen* in its *window* over the screen *below*, which is paler."""
+    rect, edge = window.rect, WINDOW_EDGE
+    inside = replace(size, width=rect.width - 2 * edge, height=rect.height - 2 * edge)
+    place = f'<svg x="{rect.x + edge}" y="{rect.y + edge}" '
+    return "\n".join(
+        [
+            to_svg(below, size, state=state).removesuffix("</svg>\n").rstrip(),
+            f'<rect width="{size.width}" height="{size.height}" fill="#ffffff" fill-opacity="0.6"/>',
+            to_svg(screen, inside, state=state).replace("<svg ", place, 1).rstrip(),
+            stroke_element(_box(window), hex_color(window.frame_color or 0)),
+            "</svg>\n",
+        ]
+    )
+
+
 def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     """Return an approximate picture of *screen* on a panel of *size* as SVG.
 
@@ -281,6 +300,9 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     An object with a visibility condition is drawn as if the condition is true. The `<title>` names
     the condition, such as "Shown while Step >= 3." Of the objects of a `stack`, only the last one in the code
     is drawn, because it shows if no other condition is true.
+
+    A `ShowPopupWindow` is not drawn. `hmi.save_preview` draws each popup in its place, with the screen
+    below it.
 
     Other marks:
 

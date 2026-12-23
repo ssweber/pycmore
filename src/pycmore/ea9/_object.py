@@ -160,13 +160,14 @@ class ProjectContents:
     a type says nothing about a tag that is not in `tags`. `write_ea9` reports that itself.
 
     `micro` is True for a project of C-more Micro. `panel` is the panel of the screen, so that no advice
-    names a size that is larger.
+    names a size that is larger. `windows` has the screens that are the contents of a popup window.
     """
 
     tags: Mapping[str, Tag]
     screens: Collection[int] | None
     micro: bool = False
     panel: PanelSize = PANEL_7IN
+    windows: Collection[int] = ()
 
 
 def get_field(obj: object, path: str) -> Any:

@@ -340,6 +340,54 @@ Here the operator has no Stop while `Pump1_Run` is off. If you need one that alw
 
 The help of C-more warns that `visible=` slows down the update of a screen. So use it where the operator needs it, and not for every object.
 
+### A window over a screen
+
+`popup` makes a window that opens over a screen while a bit is on:
+
+```python
+from pycmore import Tag, TagDataType, click_tag
+from pycmore.screens import PANEL_7IN, button, lamp, numeric_display, numeric_entry
+from pycmore.screens import panel, popup, row, screen, screen_button
+
+tags = [
+    Tag("Show_Pump1", TagDataType.DISCRETE),  # an internal tag of the panel
+    click_tag("Pump1_Run", "Y1"),
+    click_tag("Pump1_Start", "C1"),
+    click_tag("Pump1_Stop", "C2"),
+    click_tag("Pump1_Speed", "DS1"),
+    click_tag("Pump1_Hours", "DS2"),
+]
+
+with panel(PANEL_7IN, tags=tags) as hmi:
+    with screen(1, "Pumps"):
+        with row():
+            lamp("Pump 1", tag="Pump1_Run", on="RUN", off="STOP")
+            button("Stop", tag="Pump1_Stop", role="stop")
+            screen_button("Details", to="Pump 1")
+    with popup(101, "Pump 1", tag="Show_Pump1"):
+        with row():
+            numeric_entry("Speed, rpm", tag="Pump1_Speed", limits=(0, 1800))
+            numeric_display("Hours", tag="Pump1_Hours")
+        with row():
+            button("Start", tag="Pump1_Start", role="start")
+            button("Stop", tag="Pump1_Stop", role="stop")
+
+hmi.save_preview("preview")
+```
+
+![A window with the title Pump 1, a Close button, two numbers, Start and Stop, over a paler screen](images/popup.svg)
+
+**While the window is open, no button of the screen below works, not even Stop.** So this window has a Stop of its own. Without it, pycmore gives a warning. pycmore knows a Stop only by `role="stop"`, so pass that to each Stop. If the operator needs the screen beside the window, pass `modal=False`. Then place the window with `at=` where it covers no Stop.
+
+- A `screen_button` to the title of the popup turns the bit on. So does a `button` with `action="set_on"`, and so can your PLC.
+- The Close button in the title bar turns the bit off. `close="No"` gives it another text, for example in a window that asks "Start pump 1?".
+- The window opens over each screen that has a button for its bit. If only the PLC turns the bit on, name the screens, as in `over=["Pumps", "Tanks"]`.
+- The window is as large as its objects need. `width=`, `height=` or `at=` changes that.
+
+In C-more, the contents of the window are a screen of your project, here with the number 101. The screen below has an object `PW_101`, which C-more calls a Popup Window Frame. That object is hidden in the editor, because it would cover the screen. The Object Layer List shows it.
+
+These windows were tried only in C-more's simulator, and not on a panel.
+
 ## Another panel size
 
 The function above gets the size of the panel, so the same code makes the screens for a 4 inch panel:
@@ -605,6 +653,7 @@ For some of the others, you can use this instead:
 | `recipe_list` | a `button` for each recipe, as for `recipe_button` |
 | `lookup_text` | a `lamp` for each message, each with its own bit from your CLICK |
 | `alarm_list` | a `lamp` for each alarm, but it keeps no list of past alarms |
+| `popup` | a `screen` with `back=` |
 
 ## What pycmore does not do
 

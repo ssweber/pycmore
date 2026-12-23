@@ -472,7 +472,8 @@ def test_each_function_and_type_without_a_row_is_tested() -> None:
     missing = {name for name, kind in KINDS.items() if kind.cls.__name__ not in _micro.TYPES}
     assert missing == {name.partition(" ")[0] for name in WITHOUT_A_ROW}
     types = {type(_on_another_panel(add)).__name__ for add in WITHOUT_A_ROW.values()}
-    assert types == CLASSES.keys() - _micro.TYPES.keys()
+    # tests/test_ea9_popup_windows.py has the test of `popup`, which is a block.
+    assert types | {"ShowPopupWindow"} == CLASSES.keys() - _micro.TYPES.keys()
 
 
 @pytest.mark.parametrize("name", WITHOUT_A_ROW)

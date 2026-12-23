@@ -56,6 +56,7 @@ TYPES = {
     "Rectangle": 50304,
     "Circle": 50303,
     "Line": 50301,
+    "ShowPopupWindow": 50351,
 }
 # The fill colors of a shape are an array. Its index is 0 while the bit is on.
 FILL_COLORS = 0xD7
@@ -78,6 +79,7 @@ TAG_KEYS = {
     "Rectangle": 0x76,
     "Circle": 0x76,
     "Line": 0x76,
+    "ShowPopupWindow": 0x7D,
 }
 # The settings of a type that have another key in C-more than in EA9.
 OTHER_KEYS = {
@@ -96,6 +98,7 @@ DEFAULTS = {
     "total_digits": 5,
     "screen": 1,
     "line_width": 2,
+    "window_type": 0,
 }
 # C-more has one setting for a delay and its time, in half seconds. It has no flag.
 DELAYS = {"press_delay_seconds": 0x3BA, "release_delay_seconds": 0x3BC}

@@ -58,15 +58,18 @@ pytestmark = pytest.mark.cmore
 POINTS = cs.CM5.points
 
 # The contents of a window start one pixel further in than its frame.
-A, D, ASK = (
-    cs.Window(number, rect[0] + 1, rect[1] + 1)
-    for number, rect in (
-        (project.WINDOW_A, project.RECT_A),
-        (project.WINDOW_D, project.RECT_D),
-        (project.WINDOW_ASK, project.RECT_D),
+A, D, ASK, E, F = (
+    cs.Window(number, at[0] + 1, at[1] + 1)
+    for number, at in (
+        (project.WINDOW_A, project.AT_A),
+        (project.WINDOW_D, project.AT_D),
+        (project.WINDOW_ASK, project.AT_ASK),
+        (project.WINDOW_E, project.AT_E),
+        (project.WINDOW_F, project.AT_E),
     )
 )
 OVERLAP = (340, 130)  # A point where the windows A and B overlap.
+BOX_E = (300, 200)  # A point in the box of the windows E and F.
 
 
 # ---------------------------------------------------------------- what the panel showed too
@@ -136,7 +139,7 @@ def windows(sim: cs.Simulator) -> Generator[cs.Simulator]:
     """The screen with the popup windows. Each test closes what it opened."""
     sim.open(project.WINDOWS)
     yield sim
-    assert [sim.value(tag) for tag in ("Show_A", "Show_B", "Show_D", "Ask")] == [0, 0, 0, 0]
+    assert [tag for tag in project.SHOWN if sim.value(tag)] == []
 
 
 def test_a_touch_on_an_empty_part_of_a_modeless_window_presses_nothing(
@@ -195,6 +198,26 @@ def test_a_screen_button_in_a_window_changes_the_panel(windows: cs.Simulator) ->
     sim.open(project.WINDOWS)
     assert sim.value("Show_D") == 1
     sim.press("Close D", window=D)  # The window is open again, so its button works.
+
+
+def test_a_window_opens_from_a_window_and_stays_on_top(windows: cs.Simulator) -> None:
+    sim = windows
+    sim.press("D")
+    sim.press("E", window=D)
+    assert sim.picture().at(*BOX_E) == cs.color(project.YELLOW)
+    # E is modal, so it also blocks the window that it came from.
+    sim.press("Close D", window=D)
+    assert (sim.value("Show_D"), sim.value("Show_E")) == (1, 1)
+    sim.open(project.OTHER)
+    sim.open(project.WINDOWS)
+    assert sim.picture().at(*BOX_E) == cs.color(project.YELLOW)
+    sim.press("Close E", window=E)
+    # F is modeless, so the window that it came from works beside it.
+    sim.press("F", window=D)
+    assert sim.picture().at(*BOX_E) == cs.color(project.GREEN)
+    sim.press("Close D", window=D)
+    assert (sim.value("Show_D"), sim.value("Show_F")) == (0, 1)
+    sim.press("Close F", window=F)
 
 
 def test_a_recipe_button_answers_a_question_and_closes_its_window(windows: cs.Simulator) -> None:

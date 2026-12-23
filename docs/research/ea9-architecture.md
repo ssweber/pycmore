@@ -476,6 +476,35 @@ In C-more's simulator, an entry with `limits=(0, 100), decimals=1` on a Signed_i
 100.0, and wrote 1000 at its right end. `tests/test_simulator_live.py` repeats both. No one has tried these
 limits on a panel, or the zones of a gauge with decimals on a panel or in the simulator.
 
+## Popup windows
+
+A `ShowPopupWindow` shows a screen of the project in a window over the screen that has the object. On
+2026-12-23, scripts imported such windows into a project for a CM5-T4W, and ran it in the simulator of C-more
+9.03. No sample of the EA9 editor has one.
+
+| Setting | Value |
+| --- | --- |
+| TRIGGERTAGID (0x3074) | The window is open while this Discrete tag is on |
+| SCREENNUMBER (0x36A5) | The screen in the window |
+| WINDOWTYPE (0x26CA) | 0 or missing: modal. 1: modeless |
+| FRAMECOLOR (0x311D) | The line around the window, 1 pixel wide on each side. The contents start inside it, at the top left |
+| HIDE (0x11FF) | The editor does not draw the window. An import keeps it, and the window opens in the simulator |
+| SHOWTITLEBAR (0x1700) | Missing: C-more draws no title bar of its own. pycmore writes one of texts and a button |
+| INTERLOCKTAGID (0x307B) | An import drops it without a message |
+
+In the simulator:
+
+- A touch on an empty part of a modeless window presses nothing below it.
+- While a modal window is open, a touch beside it does nothing. This is also so for a window below it.
+- The window that opened last is on top. When the operator comes back to a screen with two open windows, the
+  later object of the screen is on top.
+- A momentary button opens the window until the operator lets go, also if the window is modal.
+- A window on the contents of another window never opened. pycmore puts both on the screen below.
+- A `ChangeScreen` in a window changes the whole panel. The bit stays on, and the window is open again when the
+  operator comes back.
+
+No one has tried these windows on a panel.
+
 ## Recipe buttons
 
 On 2026-12-22, a script opened the dialog of a `Recipe` in C-more 9.03 and read its table. The recipe had
