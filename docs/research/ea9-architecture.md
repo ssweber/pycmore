@@ -341,6 +341,8 @@ C-more 9.03 showed these facts on 2026-12-22, when it converted probe projects.
 | OBJECTSTYLE of a `Line` | The arrows: 0 none, 1 at the end, 2 at the start, 3 at both |
 | TURN (0x2452) of a `Line` | The corner where the line starts: 0 top left, 1 top right, 2 bottom left, 3 bottom right |
 | ELLIPSE (0x1453) of a `Circle` | On: it fills its rectangle. Off: a circle in the middle of it |
+| TRANSPARENT (0x16A9) of a `StaticText` | On: the text shows what is behind it |
+| DISPLAYFRAME (0x11F9) | A `StaticText`, a `Switch`, a `KeyButton` and a `Recipe` look the same with it on and off. The frame type decides |
 
 - A `Line` goes from corner to corner of its rectangle, so a rectangle that is 2 pixels high gives a
   tilted line. A horizontal line needs a height of 1, whatever its LINEWIDTH.
@@ -354,6 +356,27 @@ C-more 9.03 showed these facts on 2026-12-22, when it converted probe projects.
   `convert_ea9` refuses such a project. So pycmore has no `Frame`, and `group` uses a `Rectangle`.
 - No one has checked on a panel which color a shape has if it has EXTENSION and a fill but no tag.
   pycmore writes the same color for on and off.
+
+## Recipe buttons
+
+On 2026-12-22, a script opened the dialog of a `Recipe` in C-more 9.03 and read its table. The recipe had
+at least one value of each data type. The table showed each value as the file had it, except as the list
+below says.
+
+| Setting | Value |
+| --- | --- |
+| DESTTAGIDARRAY (0xB085) | The tag of each row, at most 99 |
+| SOURCEVALUEARRAY (0xD57C) | The number of a row. In the samples, some rows of a Discrete tag have no number. pycmore reads them as off |
+| SOURCESTRVALUEARRAY (0xE57E) | The text of a row |
+| DATATYPEARRAY (0xA57D) | 0 Discrete, 1 signed, 2 unsigned, 3 hexadecimal, 4 octal, 5 BCD, 6 floating point, 7 text. A row without it is Discrete |
+| RECIPE (0x2678) | 0 or missing: the values of the object. 1: a row of a recipe sheet |
+| WRITEEVENT (0x1760), WRITEEVENTTAGID (0x30A0) | The dialog calls them Use Write Event Tag. The tag loads the recipe while the screen is active |
+
+- The numbers 3 and 4 are from the program files of C-more. No run has used them.
+- The table shows 6 decimals: 1/3 is 0.333333. It shows nothing for an empty text.
+- C-more does not check a value: the table showed 40000 for a signed 16-bit tag. `write_ea9` refuses it.
+- A number beyond about 7.9e28 makes the dialog fail with a .NET error.
+- No one has pressed such a button on a panel. So no one has seen what a panel writes.
 
 ## One runner, two editors
 

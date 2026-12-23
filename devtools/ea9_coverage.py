@@ -29,7 +29,9 @@ projects. The script prints these numbers:
   every property.
 
 A `Group` is an object, and so is each object in it. A property that is False needs no field value,
-because a field that is False writes no property.
+because a field that is False writes no property. DISPLAYFRAME does not count either. C-more 9.03 drew
+a StaticText, a Switch, a KeyButton and a Recipe the same with it on and off. The script assumes the
+same for the other types.
 
 The output has the names of files as you passed them. A project from a folder or from FILE has a
 position instead of a name. The output has no text, tag or object name of a project.
@@ -56,6 +58,7 @@ from pycmore.ea9.objects import RawObject
 
 SAMPLES = Path(r"C:\Program Files (x86)\AutomationDirect\C-more_EA9_V6\Project")
 SETTINGS = Path(__file__).with_name("ea9_settings.json")
+_DISPLAYFRAME = 0x11F9
 GOALS = (80, 95, 99)
 """The shares, in percent, that the list of types marks."""
 _IMAGES = 3  # The section with the pictures.
@@ -127,7 +130,7 @@ def read_project(name: str, project: ProjectRecord) -> Project:
             gaps = {
                 (item.type_name, prop.id, prop.id in fields)
                 for prop in obj.extra
-                if not (prop.id in fields and prop.value is False)
+                if prop.id != _DISPLAYFRAME and not (prop.id in fields and prop.value is False)
             }
             uses.append(ObjectUse(item.type_name, tuple(sorted(gaps))))
         screens.append(tuple(uses))

@@ -155,6 +155,11 @@ class StyledObject:
     """The editor's names of settings with no field, by property ID, that `SETTING_NAMES` lacks."""
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = {}
     """Why `write_ea9` refuses a setting in `extra`, by property ID."""
+    ARGUMENTS: ClassVar[Mapping[str, str]] = {}
+    """The argument that sets a field with another name, by the path of the field.
+
+    The errors about a tag name the argument.
+    """
     FIXED: ClassVar[tuple[Property, ...]] = ()
     """Settings with no field that `write_ea9` gives every object of the type.
 

@@ -25,6 +25,7 @@ from pycmore.ea9.build import (
     language_button,
     numeric_entry,
     panel,
+    recipe_button,
     screen,
     selector,
     switch,
@@ -37,6 +38,7 @@ from pycmore.ea9.kinds import (
     NumericEntry,
     PushButton,
     RadioButton,
+    Recipe,
     ScreenSelector,
     SetLanguage,
     Switch,
@@ -243,6 +245,7 @@ def test_the_knob_of_the_preview_points_at_the_text_of_the_state() -> None:
         ScreenSelector,
         TextEntry,
         SetLanguage,
+        Recipe,
         AlarmMessage2,
     ],
 )
@@ -486,6 +489,7 @@ def test_write_ea9_refuses_a_password_in_extra(tmp_path: Any, cls: Any, key: int
         lambda settings: numeric_entry("Go", tag="N", settings=settings),
         lambda settings: text_entry("Go", tag="S", settings=settings),
         lambda settings: language_button("Go", language=1, settings=settings),
+        lambda settings: recipe_button("Go", values={"N": 1}, settings=settings),
     ],
 )
 def test_the_call_refuses_a_password_without_a_group(fill: Callable[[Any], None]) -> None:

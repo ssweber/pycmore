@@ -441,9 +441,9 @@ def test_every_setting_of_the_editor_is_drawn_marked_or_proven(kind: str, key: i
     root = draw(_twice(kind, key, path), state=state)
     no_look = editor in NO_LOOK or (kind, editor) in NO_LOOK_OF_TYPE
     if not no_look and not path:
-        assert editor in title(groups(root)[0]) or editor in ("TRANSPARENT", "DISPLAYFRAME")
-    # TRANSPARENT is drawn. DISPLAYFRAME has no mark here, because the object has a frame type.
-    quiet = no_look or editor in ("TRANSPARENT", "DISPLAYFRAME")
+        assert editor in title(groups(root)[0]) or editor == "DISPLAYFRAME"
+    # DISPLAYFRAME has no mark here, because the object has a frame type.
+    quiet = no_look or editor == "DISPLAYFRAME"
     assert len(outlines(root)) == (0 if quiet else 1)
 
 
@@ -606,7 +606,7 @@ def test_an_object_with_a_condition_keeps_its_other_marks():
 def test_transparent_text_has_no_background():
     content = Caption(text="x", back_color=17)
     opaque = StaticText("T", RECT, frame=0, content=content)
-    clear = replace(opaque, extra=(Property(0x16A9, True),))
+    clear = replace(opaque, transparent=True)
     assert "#" + PALETTE[17] in fills(groups(draw(opaque))[0])
     root = draw(clear)
     assert "#" + PALETTE[17] not in fills(groups(root)[0])
@@ -620,9 +620,7 @@ def test_transparent_text_has_no_background():
     [
         StaticText("T", RECT, frame=0),
         StaticText("T", RECT, frame=0, content=Caption(text=" ")),
-        StaticText(
-            "T", RECT, frame=0, content=Caption(back_color=1), extra=(Property(0x16A9, True),)
-        ),
+        StaticText("T", RECT, frame=0, content=Caption(back_color=1), transparent=True),
     ],
 )
 def test_static_text_with_nothing_to_show_is_outlined(obj: StaticText):
