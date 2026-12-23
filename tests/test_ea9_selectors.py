@@ -315,7 +315,9 @@ def test_write_ea9_refuses_a_selector_that_does_not_fit(
 
 @pytest.mark.parametrize("style", SelectorStyle)
 def test_the_preview_shows_the_buttons_in_their_direction(style: SelectorStyle) -> None:
-    settings = {"object_style": style}
+    # A round button in the frame "raised" has no room for "Hand" in the standard font.
+    small = Font("Arial", 11)
+    settings = {"object_style": style, "on.font": small, "off.font": small}
     obj = added(lambda: selector("Mode", tag="N", states=STATES, settings=settings))
     svg = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
     places = []

@@ -255,6 +255,8 @@ class Make:
     inset: tuple[int, int] = (0, 0)
     #: The tags that the call knows, by name.
     tags: Mapping[str, Tag] = field(default_factory=dict)
+    #: What the user can do if a text has too little room, as in `Canvas.way`.
+    way: str | None = None
 
     def __call__(self, rect: Rect, theme: Theme | None = None) -> StyledObject:
         """Return the object in *rect* with the look of *theme*, or of its own theme."""
@@ -298,6 +300,7 @@ class Call:
         self._shown = shown
         self._common = common
         self._defaults: dict[str, Any] = {}
+        self._by_type: list[tuple[str, Callable[[Tag | None], str | None]]] = []
         # Each path that `settings` cannot set, with the argument that decides its value and the
         # argument that the caller uses to change it.
         self._decided: dict[str, tuple[str, str]] = {}
@@ -399,6 +402,17 @@ class Call:
             self._tag = name
         self.set(argument, value, {path: (name,) if array else name})
         return name
+
+    def warn_by_type(self, name: str, say: Callable[[Tag | None], str | None]) -> None:
+        """Add the warning that *say* returns for the tag *name*, or for None if its type is not known.
+
+        `place` calls *say*, because ``visible=`` and ``settings=`` can have the `Tag` too.
+        """
+        self._by_type.append((name, say))
+
+    def known(self, name: str) -> Tag | None:
+        """Return the tag *name*, or None if neither the panel nor this call has its `Tag`."""
+        return self._tags.get(name)
 
     def tags(
         self, value: object, path: str = "tags", *texts: str, argument: str = "tags"
@@ -504,6 +518,8 @@ class Call:
         styled = obj if self.problems else _styled(obj, current_theme(), str(role))
         if not refused:
             self._check_tags(obj)
+        if not self.problems:
+            self.warnings += filter(None, (say(self.known(name)) for name, say in self._by_type))
         more = 0
         in_title_bar = _layout.in_title_bar()
         if _layout.is_small() or in_title_bar:

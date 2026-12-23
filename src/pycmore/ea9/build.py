@@ -83,7 +83,10 @@ your own objects between the title and these buttons. `pages` puts a long list o
 links them.
 
 In every text you can write ``\\n`` for a new line. The project file holds it as ``\\r\\n``,
-so it counts as two characters toward the limit of the text.
+so it counts as two characters toward the limit of the text. C-more breaks a long text at its
+spaces, but not a label. A text that does not fit gets a warning. pycmore does not know the names of
+the screens on the buttons of a `screen_list`, the messages of `message` and `alarm_list`, or the texts in
+a tag. It warns only if one line of them has no room.
 
 Each object gets a name from its kind and its text, such as ``PB_Start``. Pass ``name=`` to
 choose it.
@@ -134,7 +137,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from .._common import screen_file_name
-from ..tags import Tag, _unique_tags
+from ..tags import Tag, TagDataType, _unique_tags
 from . import _layout
 from ._calls import (
     NAME_LENGTH,
@@ -164,7 +167,7 @@ from ._layout import (
 )
 from ._micro import nearest_frame, page_settings, title_problem
 from ._object import Caption, ProjectContents, StyledObject
-from ._rect import Rect
+from ._rect import NO_PLACE, Rect
 from ._schema import FRAME, LAST_SCREEN, Alignment, ButtonAction, Frame, FrameName
 from ._sizes import (
     GAP,
@@ -180,6 +183,7 @@ from ._theme_file import ThemeFile, read_theme
 from ._values import character_problem, shown
 from .kinds import *
 from .kinds import FUNCTIONS
+from .kinds.numbers import TYPE_DIGITS
 from .kinds.screen_buttons import ChangeScreen
 from .kinds.shapes import Rectangle
 from .kinds.sliders import Slider
@@ -539,6 +543,7 @@ def _screen(
         placed: tuple[_layout.Placed, ...],
         size: PanelSize,
         problems: list[str],
+        warned: list[_layout.Warned],
     ) -> Screen | None:
         theme = current_theme()
         behind: list[StyledObject] = [
@@ -559,6 +564,15 @@ def _screen(
         problems += _object_problems(added)
         if problems:
             return None
+        for node, obj in added:
+            assert isinstance(node.make, Make)
+            # The preview calls this for the same objects, so it marks each text that gets a warning.
+            flaws = obj.text_flaws(micro=size.micro, way=node.make.way)
+            if flaws:
+                what = f"is {obj.rect.width} x {obj.rect.height} pixels."
+                if node.kind == "group":
+                    what = "has too little room for its label."
+                warned.append(_layout.warning(node, " ".join([what, *map("".join, flaws)])))
         objects = (obj for _, obj in added)
         return Screen(number, title, (*behind, *objects), settings=settings)
 
@@ -595,16 +609,20 @@ def _title_bar(
     first = [space((SMALL_GAP if small else GAP) - TITLE_GAP), space(None)]
     if title.strip():
         content = Caption(text=title, alignment=Alignment.LEFT)
-        needed = text_lines(title, theme.title_font).free_width()
         first[1] = _layout.Leaf(
-            Make(StaticText(_TITLE_NAME, NO_RECT, content=content), _TITLE_NAME, theme, "title"),
+            Make(
+                StaticText(_TITLE_NAME, NO_RECT, content=content),
+                _TITLE_NAME,
+                theme,
+                "title",
+                way="Use a shorter title, or a theme with a smaller title_font",
+            ),
             "the title",
             (None, None),
             pressable=False,
             source=source,
             name=_TITLE_NAME,
-            least=needed,
-            fault=partial(_title_fault, needed),
+            least=text_lines(title, theme.title_font).free_width(),
         )
     if back is None and next is None:
         return first, ()
@@ -616,20 +634,11 @@ def _title_bar(
             continue
         button = ChangeScreen("?", NO_RECT, content=Caption(text=text))
         button = apply(button, argument, to, partial(replace, screen=to), problems)
-        make = Make(button if button.screen else None, f"SB_{text}", theme, "neutral")
+        way = "Use a theme with a smaller button_font"
+        make = Make(button if button.screen else None, f"SB_{text}", theme, "neutral", way=way)
         kind = f"the {argument}= button"
         last.append(_layout.Leaf(make, kind, size, pressable=True, source=source))
     return first, last
-
-
-def _title_fault(needed: int, width: int, height: int, touch: int) -> tuple[None, str | None]:
-    """Return a warning if the title has less than the *needed* pixels of width for one line."""
-    if width >= needed:
-        return None, None
-    return None, (
-        f"Its text needs {needed} pixels of width. Shorten the text by {needed - width} pixels, or give it "
-        "more room."
-    )
 
 
 def _uncovered(bar: Rect, placed: tuple[_layout.Placed, ...]) -> list[Rect]:
@@ -717,6 +726,7 @@ def group(
                 theme,
                 role,
                 (inset[0], inset[1]) if inset else (0, 0),
+                way="Make the group {more} pixels wider, or use a shorter text or a smaller font",
             ),
             "group",
             (None, high),
@@ -872,9 +882,30 @@ def _object_problems(objects: list[tuple[_layout.Leaf, StyledObject]]) -> list[s
     problems = []
     for node, obj in objects:
         assert isinstance(node.make, Make)
-        for problem in obj.problems(ProjectContents(node.make.tags, None, _layout.is_micro())):
+        project = ProjectContents(node.make.tags, None, _layout.is_micro())
+        for problem in [*obj.problems(project)] or _problems_of_each_type(obj, project):
             problems.append(f"{_layout._name(node)}: {problem}")
     return problems
+
+
+def _problems_of_each_type(obj: StyledObject, project: ProjectContents) -> list[str]:
+    """Return a problem if the tag of *obj* is not known, and its numbers are wrong for every data type."""
+    for path, name, types in obj.used_tags():
+        if path != "tag" or name in project.tags or not types.types <= TYPE_DIGITS.keys():
+            continue
+        found = {}
+        for each in sorted(types.types):
+            tags = {**project.tags, name: Tag(name, each)}
+            # The layout has checked the size, also for a type that is not known.
+            found[each] = [*replace(obj, rect=NO_PLACE).problems(replace(project, tags=tags))]
+        if found and all(found.values()):
+            floating = TagDataType.FLOATING_PT_32
+            example = floating if floating in found else min(found)
+            return [
+                f"pycmore does not know the data type of {name!r}, but the numbers are wrong for every type. "
+                f"For {example}: {' '.join(found[example])}"
+            ]
+    return []
 
 
 def _objects(

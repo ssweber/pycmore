@@ -357,9 +357,19 @@ def test_a_line_break_counts_as_two_characters():
     ],
 )
 def test_an_entry_can_have_11_digits(arguments, total):
-    (result,) = added(lambda: numeric_entry("S", tag="T", **arguments))
+    # No number of a tag has 11 digits, so only a scaled number can.
+    ends = {"plc1": 0, "plc2": 100, "display1": 0, "display2": 10**10}
+    if "decimals" in arguments:
+        ends["display2"] = 1
+    scaling = {"scaling.enabled": True, **{f"scaling.{key}": end for key, end in ends.items()}}
+    (result,) = added(lambda: numeric_entry("S", tag="T", settings=scaling, **arguments))
 
     assert result.total_digits == total
+
+    (problem,) = problems_of(lambda: numeric_entry("S", tag="T", **arguments))
+    assert (
+        "does not know the data type of 'T', but the numbers are wrong for every type." in problem
+    )
 
 
 @pytest.mark.parametrize(

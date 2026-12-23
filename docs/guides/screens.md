@@ -185,6 +185,7 @@ hmi.save_preview("preview")
 - A `button` keeps its tag on only while the operator presses it. `ButtonAction` has the other actions.
 - `visible=` takes a Discrete tag, or a comparison with `when`. The object shows only while it is on or true.
 - The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
+- `gauge`, `bar` and `slider` take `digits=` and `decimals=` for their numbers. If the tag holds whole numbers, C-more only puts a point between the digits. A scale with `limits=(0, 100), decimals=1` then shows 0.0 to 10.0.
 
 The [API reference](../reference/api/screens.md) lists every object, such as `bar`, `slider`, `clock` and `picture`, with its arguments.
 
@@ -373,6 +374,10 @@ LayoutWarning: Screen 1 "Pumps": the row needs 582 pixels of width and has 464. 
 
 The preview shows the edge of the panel as a dashed line. `hmi.warnings` has the texts of the warnings.
 
+A text that C-more does not show in full gets a warning too, and the preview has a red dashed outline around it. C-more breaks a long text at a space, but not a label. The preview shows one state and the first language. If a text does not fit in another state or language, the warning names it, and the outline is around the whole object. It is also around the whole object if a text does not fit in an upper object of a `stack`. pycmore does not know your messages, the screen names in a `screen_list` or the text in a tag. It warns about these only if one line has no room.
+
+A gray dashed outline at the right edge of an `alarm_list` means that some columns are hidden. That gets no warning.
+
 A wrong tag, a wrong value, or a gauge that is too small for its numbers is an error. You get it when the `panel` block ends. It lists the problems of all screens, each with the line of your code. pycmore writes no file.
 
 `write_ea9` checks more when it writes, such as a button to a screen that does not exist. It then raises a `ValueError` and writes no file.
@@ -498,7 +503,7 @@ smallest_text = 11
 
 - If you pass a theme, as in `panel(PANEL_7IN, PLANT_LIGHT)`, pycmore reads no file. `hmi.theme_file` is the path of the file that it read, or None.
 - `smallest_label` and `smallest_text` are the smallest sizes that your operators can read. You choose them. pycmore warns about each smaller font, and builds the screen all the same. `smallest_label` is for labels, a `text`, the numbers of a scale and an alarm list. `smallest_text` is for buttons, lamps, values, screen titles and the label of a `group`.
-- The other keys are the fields of [`Theme`](../reference/api/screens.md#pycmore.screens.Theme). If a key or a value is wrong, `panel` raises a `LayoutError` that names the file and the line.
+- The other keys are the fields of [`Theme`](../reference/api/screens.md#pycmore.screens.Theme), such as `alarm_button_font` for the buttons of an `alarm_list`. If a key or a value is wrong, `panel` raises a `LayoutError` that names the file and the line.
 
 ## Into your project
 

@@ -14,7 +14,7 @@ from ._fonts import LAST_SIZE, Font
 from ._object import StyledObject, colored, get_field, with_fields
 from ._palette import contrast
 from ._schema import FRAME, Frame, FrameName
-from ._sizes import FONTS, SMALL_FONTS
+from ._sizes import FONTS, SMALL_ALARM_BUTTON_FONT, SMALL_FONTS
 from ._values import shown
 
 _Object = TypeVar("_Object", bound=StyledObject)
@@ -25,6 +25,7 @@ LIMITS = {
     "button_font": "smallest_text",
     "label_font": "smallest_label",
     "note_font": "smallest_label",
+    "alarm_button_font": "smallest_label",
 }
 """The field of a `Theme` that limits the size of each of its fonts."""
 
@@ -88,7 +89,10 @@ class Theme:
     - `title_font` is for the title of a screen, and for a `text` with the role ``title``.
     - `button_font` is for the text of a button, a lamp, a switch, a selector and a clock, for the label
       of a group, and for the value that a bar, a gauge or a slider shows as digits.
-    - `label_font` is for the label above an object, for a `text`, and for an alarm list.
+    - `label_font` is for the label above an object, for a `text`, and for the header and
+      the rows of an alarm list.
+    - `alarm_button_font` is for the buttons of an alarm list. If it is None, they have the `label_font`. With
+      the standard fonts of a 4 inch panel, they have Arial 9.
     - `value_font` is for the value in a numeric or text display or entry, and in a thumbwheel.
     - `note_font` is for the numbers at the scale of a bar, a gauge or a slider, and for a `text` with
       the role ``page``.
@@ -131,6 +135,8 @@ class Theme:
     value_font: Font | None = None
     button_font: Font | None = None
     note_font: Font | None = None  # The small text at the divisions of a scale.
+    # The buttons of an alarm list. None is label_font, or Arial 9 with the standard fonts of a 4 inch panel.
+    alarm_button_font: Font | None = None
     smallest_label: int | None = None
     smallest_text: int | None = None
 
@@ -161,6 +167,12 @@ class Theme:
         *small* is `PanelSize.small`.
         """
         fonts = SMALL_FONTS if small else FONTS
+        if (
+            small
+            and self.label_font is None
+            and (self.smallest_label or 0) <= SMALL_ALARM_BUTTON_FONT.size
+        ):
+            fonts = fonts | {"alarm_button_font": SMALL_ALARM_BUTTON_FONT}
         return replace(self, **{n: font for n, font in fonts.items() if getattr(self, n) is None})
 
     def style(self, obj: _Object, role: str) -> _Object:

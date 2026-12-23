@@ -32,7 +32,6 @@ from ._object import TEXT_GROUPS, StyledObject, get_field
 from ._records import ObjectRecord
 from ._schema import VISIBILITY, Condition, LanguageText
 from ._values import shown
-from .kinds import CLASSES
 from .objects import RawObject, Screen
 
 __all__ = ["to_svg"]
@@ -62,6 +61,7 @@ _CONDITION = {prop.id for prop in VISIBILITY}
 _DISPLAYFRAME = 0x11F9
 
 _MARK = "#ff00ff"  # The color of the marks for what the preview does not draw.
+_CUT = "#ff0000", ' stroke-dasharray="3 2"'  # The mark of an object with a cut text.
 _NAME_FONT = Font("Arial", 9)  # The font of a type and name on a mark.
 _AROUND = 16  # The pixels to show beyond an object that extends past the panel.
 
@@ -87,17 +87,6 @@ def _solid(cls: type[StyledObject]) -> frozenset[str]:
     """
     groups = cls.groups().items()
     return frozenset(f"{name}.back_effect" for name, group in groups if group in TEXT_GROUPS)
-
-
-@cache
-def _placeholders(cls: type[StyledObject]) -> frozenset[str]:
-    """Return the texts that the editor puts in the languages that the user did not write.
-
-    A placeholder that is an ordinary word, such as ``On``, counts only for the types that the
-    editor puts it in, because a user can write it. One in capital letters counts for every type.
-    """
-    capitals = {text for each in CLASSES.values() for text in each.PLACEHOLDERS if text.isupper()}
-    return cls.PLACEHOLDERS | capitals | {""}
 
 
 def _unused_groups(obj: StyledObject, face: Face | None) -> set[str]:
@@ -183,7 +172,7 @@ def _languages_differ(obj: StyledObject, face: Face | None) -> bool:
     A text that the editor put there, such as ``STATIC TEXT``, does not count.
     """
     unused = _unused_groups(obj, face)
-    placeholders = _placeholders(type(obj))
+    placeholders = obj.placeholders()
     for path, rule, value in obj.items():
         if not isinstance(rule, LanguageText) or not _used(path, unused):
             continue
@@ -300,9 +289,20 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
       around the panel is then gray, and a dashed line on top of all objects shows the edge.
     - C-more cuts off what is left of the panel or above it, and so does the picture. An object that lies
       wholly left of the panel or above it is a small outline at the nearest edge, with its type and name.
-    - A text that is too wide or too tall for its box is not cut. A red dashed rectangle marks
-      it. The preview does not wrap a long text, and the editor probably wraps a static text. C-more
-      9.03 breaks a number that is too wide into two lines, and the second line can be cut off.
+    - The preview breaks a long text where C-more does, at a space or in a word that is too wide.
+      A label stays on its lines. A red dashed rectangle marks a text or a label that C-more does
+      not show whole, and a word that it breaks. The picture shows all of it.
+    - The picture shows one state and the first language, and only the last object of a `stack`. If C-more does
+      not show a text whole in another state or language, or in another object of the stack, the red dashed
+      rectangle is around the object. The `<title>` names the text, and the state or the language.
+    - The functions of `pycmore.ea9.build` give a warning about a text for each object that has a red
+      rectangle here, and for no other object.
+    - `Message`, `Text` and the names on the buttons of a static screen list are examples, because the
+      preview does not know the texts that C-more shows there. They get a red rectangle only if there is
+      no room for one line.
+    - A gray dashed rectangle at the right of an alarm list means that more columns are out of view.
+    - The red rectangle also marks a number that is too wide or too tall. C-more 9.03 breaks such a
+      number into two lines, and the second line can be cut off.
 
     A picture is inside the SVG as a PNG. A `MultiStateBitmap` shows the picture of its lowest value,
     also if *state* is ``on``. C-more's editor shows the picture of the value 0, or nothing if there
@@ -371,6 +371,11 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     taken: list[Box] = []  # The names on the marks.
     for obj in screen.objects:
         if isinstance(obj, StyledObject) and obj.in_stack:
+            flaws = ["".join(flaw) for flaw in obj.text_flaws(state, micro=micro)]
+            if flaws and not _outside(box := _box(obj), size):
+                what = f"{type(obj).__name__} {obj.name}. {' '.join(flaws)}"
+                out.append(f"<g><title>{clean(what)}</title></g>")
+                marks.append(stroke_element(box, *_CUT))
             continue
         if isinstance(obj, RawObject):
             box, what = _raw(obj.record)
@@ -398,16 +403,21 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
             notes.append(remark)
         if _languages_differ(obj, face):
             notes.append("The other languages differ from the first.")
+        outside = _outside(box, size)
+        hidden = [start + flaw for start, flaw in obj.text_flaws(state, micro=micro) if start]
+        notes += hidden
         title = f"{what}. {' '.join(notes)}" if notes else what
         out.append(f"<g><title>{clean(title)}</title>")
-        outside = _outside(box, size)
         # An object outside the panel has its edge mark, and no mark for its texts.
         obj.draw(Canvas(out, [] if outside else marks, micro), state)
         out.append("</g>")
         if outside:
             marks += _edge_mark(what, box, size, taken)
-        elif outlined:
+            continue
+        if outlined:
             marks.append(_outline(box))
+        if hidden:
+            marks.append(stroke_element(box, *_CUT))
     out += marks
     if extends:
         # Dark dashes on a light line can be seen on every color.

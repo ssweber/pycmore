@@ -46,8 +46,9 @@ from ._scales import (
     Widest,
     display_rows,
     division_rows,
+    set_scale,
 )
-from .numbers import SCALING, set_limits
+from .numbers import SCALING
 
 if TYPE_CHECKING:
     from ..themes import Theme
@@ -184,6 +185,8 @@ def slider(
     *,
     tag: object,
     limits: tuple[float, float],
+    digits: int | None = None,
+    decimals: int | None = None,
     **common: Unpack[Common],
 ) -> None:
     """Add a slider that changes a number, with *label* above it.
@@ -195,6 +198,10 @@ def slider(
     *limits* is the number at each end, the lowest first. The operator drags the handle, and
     C-more writes the number when the operator releases it. The number goes up to the right. For an
     upright slider, pass ``settings={"object_style": SliderStyle.UP}``.
+
+    `numeric_display` explains *digits* and *decimals*. They count for the scale too. For a tag that
+    holds whole numbers, *limits* are the numbers in the PLC, without a point. So a tag that counts
+    in tenths needs ``limits=(0, 100), decimals=1`` for a scale from 0.0 to 10.0.
 
     A long number at the end of the scale, such as 10000, does not fit over its division. C-more
     then moves the number inside the slider. A wider slider does not help, because C-more makes
@@ -208,10 +215,8 @@ def slider(
     -2147483648 for the type Signed_int_32. The error names the size and the settings that help.
     """
     call = Call("slider", label, common)
-    call.default("given", call.given)
     call.label(label)
-    set_limits(call, limits)
-    call.tag(tag)
+    set_scale(call, tag, limits, digits, decimals)
     style = call.setting("object_style", SliderStyle.RIGHT)
     upright = style in (None, SliderStyle.UP, SliderStyle.DOWN)
     size, small = ((176, 320), (110, 172)) if upright else ((320, 160), (228, 128))

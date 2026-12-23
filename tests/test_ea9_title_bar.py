@@ -41,7 +41,7 @@ from pycmore.ea9.build import (
 from pycmore.ea9.objects import ChangeScreen, Screen, StaticText
 from pycmore.ea9.svg import to_svg
 
-from .ea9_reports import Report, report
+from .ea9_reports import Report, cut_texts, report
 
 PORTRAIT = PanelSize(272, 480, small=True)
 PANELS = [PANEL_4IN, PANEL_7IN, PORTRAIT, PANEL_EA3_4IN]
@@ -185,24 +185,45 @@ def test_back_and_next_need_the_title_bar() -> None:
 # The title.
 
 
-@pytest.mark.parametrize(("size", "missing"), [(PANEL_4IN, 12), (PORTRAIT, 220)])
-def test_a_title_that_is_too_long(size: PanelSize, missing: int) -> None:
+@pytest.mark.parametrize(
+    ("size", "title", "lines"),
+    [
+        # How C-more 9.03 showed these titles between the left edge and Back. In those with a number, it cut
+        # off the end, because the title needs that many lines.
+        (PANEL_4IN, LONG, None),
+        (PANEL_4IN, "Raw water pumping station north, pumps", None),
+        (PANEL_4IN, "One\nTwo\nThree", None),
+        (PANEL_4IN, "One\nTwo\nThree\nFour", 4),
+        (PORTRAIT, "Pumps of building 2, north", None),
+        (PORTRAIT, LONG, 4),
+        (PANEL_7IN, "Raw water pumping station north, all alarms and trends", None),
+        (PANEL_7IN, "One\nTwo\nThree", 3),
+    ],
+)
+def test_a_title_can_have_as_many_lines_as_c_more_showed(
+    size: PanelSize, title: str, lines: int | None
+) -> None:
     def fill() -> None:
-        with panel(size) as hmi, screen(11, LONG, back=10, next=12):
+        with panel(size) as hmi, screen(11, title, back=10, next=12):
             pass
         kept.append(hmi.screens[0])
 
     kept: list[Screen] = []
-    errors, (warned,) = report(fill)
+    errors, found = report(fill)
 
     assert errors == ()
-    assert warned.startswith(f"{__file__}:{fill.__code__.co_firstlineno + 1}: ")
-    assert f"Shorten the text by {missing} pixels, or give it more room." in warned
+    assert len(found) == len(cut_texts(kept, size, found)) == (lines is not None)
+    for warned in found:
+        assert warned.startswith(f"{__file__}:{fill.__code__.co_firstlineno + 1}: ")
+        assert f"pixels of height for {lines} lines and has 60." in warned
+        # `screen` has no argument for a larger title.
+        assert warned.endswith(" Use a shorter title, or a theme with a smaller title_font.")
     # Back and Next stay on the panel.
-    title, back, after = list[Any](kept[0].objects[2:])
-    assert (title.rect.right, back.rect.right, after.rect.right) == (
-        size.width - 136,
-        size.width - 68,
+    shown, back, after = list[Any](kept[0].objects[2:])
+    each = 68 if size.small else 92
+    assert (shown.rect.right, back.rect.right, after.rect.right) == (
+        size.width - 2 * each,
+        size.width - each,
         size.width,
     )
 
@@ -233,10 +254,11 @@ def test_a_title_that_is_too_long_takes_the_room_of_the_others() -> None:
         kept.append(hmi.screens[0])
 
     kept: list[Screen] = []
-    errors, (warned,) = report(fill)
+    errors, (cut,) = report(fill)
 
     assert errors == ()
-    assert "the title is " in warned
+    # The text beside the title has almost no room left.
+    assert 'text "Line 3"' in cut and "C-more breaks the word 'Line'" in cut
     title, words, back, after = list[Any](kept[0].objects[2:])
     assert title.rect.width > 300 and words.rect.right <= back.rect.x
     assert (back.rect.right, after.rect.right) == (412, 480)
@@ -249,10 +271,8 @@ def test_the_warning_and_the_preview_agree_about_a_long_title() -> None:
         return bool(hmi.warnings), "#ff0000" in to_svg(hmi.screens[0], PANEL_4IN)
 
     found: list[tuple[bool, bool]] = []
-    report(lambda: found.extend(marked(count) for count in range(18, 25)))
-    assert {warned for warned, _ in found} == {False, True}
-    # The warning leaves some pixels free at the right, so it can come one letter earlier.
-    assert sum(warned != mark for warned, mark in found) <= 1
+    report(lambda: found.extend(marked(count) for count in range(18, 35)))
+    assert set(found) == {(False, False), (True, True)}
 
 
 def test_the_title_and_the_rest_of_the_bar_are_reserved_names() -> None:

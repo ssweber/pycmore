@@ -209,7 +209,8 @@ def test_a_style_sets_the_frame_and_the_fonts_of_an_object() -> None:
         lambda: [
             button("A", tag="Bit", style=FULL),
             lamp("B", tag="Bit", style=FULL),
-            text("C", style=FULL),
+            # In the standard height, C-more 9.03 cuts off the lower part of this font in this frame.
+            text("C", style=FULL, height=40),
             button("D", tag="Bit"),
         ]
     )

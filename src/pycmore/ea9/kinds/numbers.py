@@ -430,7 +430,8 @@ class _Number(StyledObject):
 
     def face(self, state: str) -> Face:
         lines = Lines((self._digits(),), self.value.font or DEFAULT_FONT)
-        return Face(lines, self.value, empty=WHITE, sunken=not self.PRESSABLE)
+        advice = "pass a smaller digits= or a smaller font"
+        return Face(lines, self.value, empty=WHITE, sunken=not self.PRESSABLE, advice=advice)
 
     def _digits(self) -> str:
         """Return the digits that the preview shows: 12.34 for 4 digits, 2 after the point."""
@@ -660,6 +661,9 @@ def are_limits(value: object) -> TypeGuard[Sequence[float]]:
 LIMITS_WANTED = "Pass (lowest, highest), two numbers with the lowest first."
 
 
+UNKNOWN_TYPE = "pycmore does not know the data type. Pass tags= to panel(), or a Tag here."
+
+
 def set_limits(call: Call, limits: object, more: Mapping[str, Any] | None = None) -> bool:
     """Set `range` to *limits*, and the fields of *more*. Return False if they are not valid."""
     if not are_limits(limits):
@@ -731,12 +735,14 @@ def range_problems(limits: Range, tag: Tag | None, *, fractions: bool = False) -
 _MOST_DIGITS = f"The most is {MAX_DIGITS}."
 
 
-def _whole(call: Call, argument: str, value: object, least: int) -> int | None:
+def digit_count(
+    call: Call, argument: str, value: object, least: int, most: int = MAX_DIGITS
+) -> int | None:
     """Return *value* if it is None or a number of digits. Report every other value."""
     if isinstance(value, int) and not isinstance(value, bool) and value >= least:
-        if value <= MAX_DIGITS:
+        if value <= most:
             return value
-        call.wrong(argument, value, _MOST_DIGITS)
+        call.wrong(argument, value, f"The most is {most}.")
     elif value is not None:
         call.wrong(argument, value, f"Use a whole number of {least} or more.")
     return None
@@ -761,8 +767,8 @@ def _set_digits(call: Call, limits: object, digits: object, decimals: object) ->
     certain. *limits* do not count, because the PLC can write a number outside them.
     """
     most, count = _MOST_DIGITS, len(call.problems)
-    places = _whole(call, "decimals", decimals, 0) or 0
-    digits = _whole(call, "digits", digits, 1)
+    places = digit_count(call, "decimals", decimals, 0) or 0
+    digits = digit_count(call, "digits", digits, 1)
     if not are_limits(limits):
         if limits is not None:
             call.wrong("limits", limits, LIMITS_WANTED)
@@ -842,12 +848,39 @@ def numeric_entry(
     *limits* is the lowest and the highest number that the operator can enter. The PLC can write a
     number outside them, so they do not change how many digits the entry shows. `numeric_display`
     explains *digits*, *decimals*, *suffix* and the width.
+
+    For a tag that holds whole numbers, *decimals* only puts a point between the digits. The dialog of
+    C-more accepts only whole numbers as the limits of such a tag. So *limits* are probably numbers in the
+    PLC, such as 45, and not what the operator sees, such as 4.5. No one has tested that on a panel, and
+    pycmore warns about such a call.
     """
     call = Call("numeric_entry", label, common)
     _set_digits(call, limits, digits, decimals)
     call.label(label)
     _set_suffix(call, suffix)
-    call.tag(tag)
+    name = call.tag(tag)
+    places = decimals or call.setting("fractional_digits")
+
+    def say(known: Tag | None) -> str | None:
+        if not isinstance(places, int) or not places or limits is None:
+            return None
+        if any(limit != int(limit) for limit in limits):
+            return None
+        point = (
+            "C-more only puts a point between the digits. Its dialog accepts only whole limits there, so the "
+            f"operator can probably enter at most {limits[1] / 10**places:.{places}f}. No one has tested that "
+            "on a panel."
+        )
+        if known is None:
+            return (
+                f"accepts numbers up to {shown(limits[1])} only if {name!r} is a Floating_PT_32 tag. For a "
+                f"tag that holds whole numbers, {point} {UNKNOWN_TYPE}"
+            )
+        if known.data_type not in WHOLE_NUMBERS:
+            return None
+        return f"has decimals, and its tag has the type {known.data_type}. {point}"
+
+    call.warn_by_type(name or "", say)
     call.place("setpoint")
 
 
@@ -863,8 +896,9 @@ def numeric_display(
 ) -> None:
     """Add a number that the operator can only read, with *label* above it.
 
-    *decimals* is the number of digits after the point, 0 by default. *suffix* follows the number, such
-    as a unit.
+    *decimals* is the number of digits after the point, 0 by default. For a tag that holds whole
+    numbers, C-more only puts a point between the digits, so 45 shows as 4.5 with ``decimals=1``.
+    *suffix* follows the number, such as a unit.
 
     *digits* is the number of all digits. Leave it out, and the number has as many as the data type of
     the tag can need: 5 for 16 bits, 10 for 32 bits, 4 and 8 for BCD, and 7 for Floating_PT_32. Pass

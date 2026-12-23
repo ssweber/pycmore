@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import re
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import replace
 from typing import Any, NamedTuple
 
-from pycmore.ea9._layout import LayoutError, LayoutWarning
+from pycmore.ea9._layout import LayoutError, LayoutWarning, PanelSize
+from pycmore.ea9._object import StyledObject
+from pycmore.ea9.objects import Screen, StaticText
+from pycmore.ea9.svg import to_svg
+
+CUT = re.compile(
+    "C-more (breaks the|cuts off the|has no room for|leaves out a part of|shows only the icons)"
+)
+"""The start of each warning that C-more does not show a text whole."""
 
 
 class Report(NamedTuple):
@@ -14,6 +24,37 @@ class Report(NamedTuple):
 
     errors: tuple[str, ...]
     warnings: tuple[str, ...]
+
+
+def cut_texts(screens: Iterable[Screen], size: PanelSize, warned: Iterable[str]) -> dict[str, str]:
+    """Return the warnings about texts by the call that added the object.
+
+    Check for each object that the preview has a red mark if there is such a warning, and none if there is
+    not. That must be so in the picture of each state.
+    """
+    cut = [text for text in warned if CUT.search(text)]
+    found: dict[str, str] = {}
+    named: set[str] = set()
+    for screen in screens:
+        for obj in screen.objects:
+            assert isinstance(obj, StyledObject)
+            call = obj.added_by or "the screen itself"
+            alone = replace(screen, objects=(obj,))
+            red = {"#ff0000" in to_svg(alone, size, state=state) for state in ("off", "on")}
+            # A warning names the object and its size. A group is a rectangle and a label, and the user does
+            # not know the size of the label.
+            of = f" is {obj.rect.width} x {obj.rect.height} pixels. "
+            if grouped := call.startswith("group "):
+                of = " has too little room for its label. "
+            words = f"Screen {screen.number} ", call.rpartition(" at ")[0], of
+            said = [text for text in cut if all(word in text for word in words)]
+            if grouped and not isinstance(obj, StaticText):
+                said = []
+            assert red == {bool(said)}, (call, said)
+            found.update((call, text) for text in said)
+            named.update(said)
+    assert set(cut) == named, "A warning is about no object."
+    return found
 
 
 def report(fill: Callable[[], Any]) -> Report:

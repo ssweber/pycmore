@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import operator
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Set
 from dataclasses import KW_ONLY, dataclass, field, fields, replace
 from functools import cache
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self, TypeVar, get_type_hints
@@ -24,6 +24,7 @@ from ._schema import (
     END,
     FRAME,
     FRAME_TYPE,
+    LANGUAGES,
     NO_PASSWORD_GROUP,
     SETTING_NAMES,
     UNKNOWN,
@@ -35,6 +36,7 @@ from ._schema import (
     FrameName,
     LabelAlignment,
     LabelPosition,
+    LanguageText,
     Prop,
     Rule,
     TagRef,
@@ -177,6 +179,10 @@ class Unread(NamedTuple):
 _COMMON = (*FRAME_TYPE, *VISIBILITY, *END)
 
 
+_CAPITALS: set[str] = set()
+"""The placeholders in capital letters of all types. They count for every type."""
+
+
 @dataclass(frozen=True)
 class StyledObject:
     """An object with a dataclass. The class has the name of the type in the EA9 editor."""
@@ -219,6 +225,15 @@ class StyledObject:
 
     The preview looks for a text in capital letters in the objects of every type.
     """
+
+    def __init_subclass__(cls) -> None:
+        # A user can write a text such as "On", so it counts only for the types that the editor puts it in.
+        _CAPITALS.update(text for text in cls.PLACEHOLDERS if text.isupper())
+
+    @classmethod
+    def placeholders(cls) -> Set[str]:
+        """Return the texts that the editor puts in the languages that the user did not write."""
+        return cls.PLACEHOLDERS | _CAPITALS | {""}
 
     name: str
     rect: Rect
@@ -540,6 +555,61 @@ class StyledObject:
         The layout warns about it and builds the object. *touch* is that of `size_problem`.
         """
         return None
+
+    def states(self) -> dict[str, str]:
+        """Return each state that `draw` accepts, with words that say when the object is in it.
+
+        Together, the states show every text of the object in every font that it can have.
+        """
+        return {"off": "while it is off", "on": "while it is on"}
+
+    def languages(self) -> Iterator[tuple[int, Self]]:
+        """Yield the number of each language, and the object with only the texts of that language.
+
+        Leave out a language with the same texts as an earlier one. A text that the editor put there, such as
+        ``STATIC TEXT``, counts as the text of the first language.
+        """
+
+        def text(value: Any, n: int) -> Any:
+            if not isinstance(value, tuple):
+                return value
+            return value[0] if value[n] in self.placeholders() else value[n]
+
+        earlier: list[dict[str, Any]] = []
+        for n in range(LANGUAGES):
+            texts: dict[str, Any] = {}
+            for prop in self.SETTINGS:
+                value = get_field(self, prop.path)
+                if isinstance(prop.rule, LanguageText):
+                    texts[prop.path] = text(value, n)
+                elif isinstance(prop.rule, Each) and isinstance(prop.rule.rule, LanguageText):
+                    texts[prop.path] = value and tuple(text(each, n) for each in value)
+            if texts not in earlier:
+                earlier.append(texts)
+                yield n + 1, with_fields(self, texts)
+
+    def text_flaws(
+        self, state: str = "off", *, micro: bool, way: str | None = None
+    ) -> list[tuple[str, str]]:
+        """Return what is wrong with each text in any state and any language.
+
+        The warnings and the red marks of the preview both come from here. Each item has two parts. The second
+        is a sentence. The first is the start of that sentence, such as "In language 2, while it is on, ". It is
+        empty if the object looks like that in *state* and the first language. *way* is `Canvas.way`.
+        """
+        states = self.states()
+        found: dict[str, str] = {}
+        for number, obj in self.languages():
+            for each in sorted(states, key=lambda name: name != state):
+                canvas = Canvas(micro=micro, way=way)
+                obj.draw(canvas, each)
+                when = [f"in language {number}"] if number > 1 else []
+                when += [states[each]] if each != state else []
+                start = "".join(f"{part}, " for part in when)
+                for flaw in canvas.flaws:
+                    # A label or a text that several looks have is there only once.
+                    found.setdefault(flaw, start[:1].upper() + start[1:])
+        return [(start, flaw) for flaw, start in found.items()]
 
     def fitted(self, project: ProjectContents) -> Self:
         """Return the object as `write_ea9` writes it to *project*.

@@ -13,10 +13,12 @@ from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment, Condition
 from pycmore.ea9.build import (
+    PANEL_4IN,
     PANEL_7IN,
     PANEL_EA3_4IN,
     PLANT_LIGHT,
     LayoutError,
+    PanelSize,
     box,
     button,
     circle,
@@ -60,7 +62,7 @@ from tests.ea9_types import (
     write,
 )
 
-from .ea9_reports import report
+from .ea9_reports import cut_texts, report
 
 LIGHT = PLANT_LIGHT.with_fonts()
 RUN, IDLE, FAULT = LIGHT.run.back, LIGHT.idle.back, LIGHT.fault.back
@@ -870,7 +872,39 @@ def test_a_label_that_is_wider_than_its_group_is_a_warning() -> None:
 
     for fill in (narrow, cell):
         (problem,) = warnings_of(fill)
-        assert f'group "{label}" (called from' in problem and "has a label that needs" in problem
+        assert f'group "{label}" (called from' in problem
+        assert f"C-more cuts off the text {label!r}, which needs " in problem
+        assert "has too little room for its label. " in problem
+        assert re.search(
+            r"Make the group \d+ pixels wider, or use a shorter text or a smaller font\.$", problem
+        )
+
+
+@pytest.mark.parametrize(
+    ("size", "cut", "whole"),
+    [(PANEL_7IN, (180, 192), (196, 204)), (PANEL_4IN, (116, 124), (128, 136))],
+)
+def test_the_label_of_a_group_needs_the_width_that_c_more_showed(
+    size: PanelSize, cut: tuple[int, int], whole: tuple[int, int]
+) -> None:
+    """C-more 9.03 left out the last word of "Pump number one" at the widths of *cut*."""
+
+    def warned(width: int, label: str = "Pump number one") -> str:
+        def fill() -> None:
+            with panel(size) as hmi, screen(1, "Test", title_bar=False):
+                with group(label, width=width):
+                    pass
+            screens.extend(hmi.screens)
+
+        screens: list[Screen] = []
+        return " ".join(cut_texts(screens, size, report(fill).warnings).values())
+
+    assert all(map(warned, cut)) and not any(map(warned, whole))
+    # The width in the warning is enough.
+    for label in ("Pump number one", "Pump number one\nand its valve"):
+        for width in (100, *cut):
+            (more,) = re.findall(r"Make the group (\d+) pixels wider", warned(width, label))
+            assert not warned(width + int(more), label)
 
 
 @pytest.mark.parametrize("label", ["", " ", "\n"])

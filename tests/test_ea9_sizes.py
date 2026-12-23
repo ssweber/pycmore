@@ -408,7 +408,8 @@ def test_the_panel_decides_the_fonts(size: PanelSize, fonts: dict[str, Font]) ->
     assert title.content.font == fonts["title_font"]
     assert go.off.font == fonts["button_font"]
     assert (number.label.font, number.value.font) == (fonts["label_font"], fonts["value_font"])
-    assert set(fonts) == {f.name for f in fields(Theme) if f.name.endswith("_font")}
+    names = {f.name for f in fields(Theme) if f.name.endswith("_font")}
+    assert set(fonts) == names - {"alarm_button_font"}
 
 
 @pytest.mark.parametrize("size", [PANEL_4IN, PANEL_7IN])

@@ -53,3 +53,6 @@ SMALL_FONTS = {
     "value_font": Font("Arial", 18, bold=True),
     "note_font": Font("Arial", 10),
 }
+SMALL_ALARM_BUTTON_FONT = Font("Arial", 9)
+"""The standard `Theme.alarm_button_font` of a 4 inch panel. With Arial 10, C-more 9.03 leaves out the
+texts of the buttons in the frames "raised" and "3d2", in a list that fills the width of 480 pixels."""

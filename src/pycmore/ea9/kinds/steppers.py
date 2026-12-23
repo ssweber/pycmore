@@ -597,7 +597,8 @@ class Thumbwheel(StyledObject):
                 button = Box(x, top, BUTTON[0], height)
                 canvas.out.append(rect_element(button, hex_color(LIGHT_GRAY)))
                 canvas.out.append(stroke_element(button, "#808080"))
-                add_text(canvas, Lines((text,), Font("Arial", 8)), button, 0)
+                other = "set object_style to POPUP, which has no Enter and Cancel here"
+                add_text(canvas, Lines((text,), Font("Arial", 8)), button, 0, other=other)
             box = self._wheels_box(box)
         # The preview does not know the data type of the tag, so it shows the most wheels.
         wheels = self.wheels or _wheels_of(self.data_type)

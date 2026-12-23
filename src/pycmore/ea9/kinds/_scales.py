@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from bisect import bisect_left
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import KW_ONLY, dataclass, field
+from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
 from fractions import Fraction
 from itertools import combinations
@@ -56,13 +56,17 @@ from .numbers import (
     SCALING,
     SIGNED,
     TYPE_DIGITS,
+    UNKNOWN_TYPE,
     Range,
     Scaling,
+    digit_count,
     in_build,
     range_problems,
+    set_limits,
 )
 
 if TYPE_CHECKING:
+    from .._calls import Call
     from ..themes import Theme
 
 __all__ = ["NO_FILL", "DigitalDisplay", "DivisionPosition", "Divisions"]
@@ -385,7 +389,49 @@ class Track:
         return rooms
 
 
+def set_scale(
+    call: Call, tag: object, limits: tuple[float, float], digits: object, decimals: object
+) -> bool:
+    """Set what `slider`, `bar` and `gauge` have in common. Return False if *limits* are not valid."""
+    call.default("given", call.given)
+    valid, count = set_limits(call, limits), len(call.problems)
+    total = digit_count(call, "digits", digits, 1)
+    places = digit_count(call, "decimals", decimals, 0, _MOST_DECIMALS)
+    if total is not None and places is not None and places > total:
+        call.wrong("decimals", decimals, f"It must be at most digits, which is {total}.")
+    if len(call.problems) == count:
+        if total is not None:
+            call.set("digits", digits, {"display.total_digits": total})
+        if places is not None:
+            call.set("decimals", decimals, {"display.fractional_digits": places})
+    name = call.tag(tag)
+    if not valid or name is None:
+        return valid
+    places = places or call.setting("display.fractional_digits")
+    high = limits[1]
+
+    def say(known: Tag | None) -> str | None:
+        if known or not isinstance(places, int) or not places:
+            return None
+        if any(limit != int(limit) for limit in limits):
+            return None
+        return (
+            f"has a scale up to {shown(high)} only if {name!r} is a Floating_PT_32 tag, as in the "
+            "preview. For a tag that holds whole numbers, C-more only puts a point between the "
+            f"digits, and the scale ends at {high / 10**places:.{places}f}. {UNKNOWN_TYPE}"
+        )
+
+    call.warn_by_type(name, say)
+    return valid
+
+
 _MARK = 8  # The length of the mark of a large division.
+# The arguments of `slider`, `bar` and `gauge` that set a field.
+_ARGUMENTS = {
+    "display.total_digits": "digits",
+    "display.fractional_digits": "decimals",
+    "divisions.decimals": "decimals",
+}
 _HIGHEST = 4000  # More pixels than a side of any panel has.
 _LONGER = (
     "C-more writes a longer number next to a division with an exponent, such as 1.00e+02. No one "
@@ -451,8 +497,11 @@ class Scale(StyledObject):
     def completed(self, data_type: str | None) -> Self:
         """Return the object with the fields that depend on its range and on *data_type*.
 
-        The preview does not know the data type, and passes None. `_looks_whole` then decides.
+        If *data_type* is None, `_looks_whole` decides.
         """
+        if data_type is not None:
+            name = self.tag or ""
+            self = replace(self, known_tags={name: Tag(name, data_type)})
         if (limits := self.limits()) is None:
             return self
         low, high = limits
@@ -537,7 +586,8 @@ class Scale(StyledObject):
         pairs = [("divisions.decimals", "display.fractional_digits")]
         for paths in (*pairs, ("display.total_digits",), ("divisions.major",)):
             if given := [path for path in paths if get_field(self, path) is not None]:
-                changes.append((f"leave out {' and '.join(given)}", dict.fromkeys(given)))
+                said = " and ".join(dict.fromkeys(map(self._said, given)))
+                changes.append((f"leave out {said}", dict.fromkeys(given)))
         for path in ("divisions.tick_numbers", "display.shown"):
             if get_field(self, path) is not False:
                 changes.append(self._hidden(path))
@@ -568,6 +618,12 @@ class Scale(StyledObject):
         numbers = [path for path in others if path.endswith("_digits")]
         return text, dict.fromkeys(numbers) | dict.fromkeys(paths, False)
 
+    def _said(self, path: str) -> str:
+        """Return the argument that sets the field at *path*, or *path* if `settings=` sets it."""
+        argument = _ARGUMENTS.get(path)
+        by_call = self.given is not None and path not in self.given
+        return argument if argument and by_call else path
+
     def _shown_problems(self, tag: Tag, ways: Sequence[str]) -> Iterator[str]:
         """Yield why C-more would show wrong numbers. *ways* are the changes that prevent it."""
         found: list[str] = []
@@ -581,11 +637,20 @@ class Scale(StyledObject):
                 f"{obj.display.fractional_digits}. C-more uses one of them for both. Pass only one."
             )
             return
+        if whole and ticks and not digits and self.display.fractional_digits:
+            path = "display.fractional_digits"
+            found.append(
+                f"{self._said(path)} is {self.display.fractional_digits}, and display.shown is not "
+                f"on. The tag {tag.tag_name!r} is of the type {tag.data_type}. Without the digits, "
+                f"C-more shows its scale without a point. {_choices(*ways, 'show the digits')}"
+            )
         if ticks:
             found.extend(obj._tick_problems(tag, ways))
         # For a Floating_PT_32 tag, both can complain about the same number of decimals.
         if digits and (whole or not found):
-            found.extend(obj._digit_problems(tag, ways))
+            path = "display.total_digits"
+            chosen = get_field(self, path) is not None and self._said(path) != path
+            found.extend(obj._digit_problems(tag, ways, chosen=chosen))
         yield from found or (obj._length_problems(tag, ways) if ticks else ())
 
     # Without a flag in the file, C-more shows the divisions with their numbers, and no digits.
@@ -646,8 +711,8 @@ class Scale(StyledObject):
             )
         elif decimals < needed:
             yield (
-                f"divisions.decimals is {decimals}. {parts} the numbers next to them need {needed}. "
-                f"{_choices(*ways, 'pass a range with fewer digits')}{in_build('limits')}"
+                f"{self._said('divisions.decimals')} is {decimals}. {parts} the numbers next to "
+                f"them need {needed}. {_choices(*ways, 'pass a range with fewer digits')}{in_build('limits')}"
             )
 
     def _length_problems(self, tag: Tag, ways: Sequence[str]) -> Iterator[str]:
@@ -664,47 +729,58 @@ class Scale(StyledObject):
                 f"{in_build('limits')}"
             )
 
-    def _digit_problems(self, tag: Tag, ways: Sequence[str]) -> Iterator[str]:
-        """Yield why the digits could show another number than the tag has."""
+    def _digit_problems(self, tag: Tag, ways: Sequence[str], *, chosen: bool) -> Iterator[str]:
+        """Yield why the digits could show another number than the tag has.
+
+        *chosen* is True if the call has *digits*. As in `numeric_display`, they can then be fewer
+        than the tag can need, but they must be enough for the range.
+        """
         low, high = self.limits() or (0, 100)
         total, part = self.display.total_digits or 0, self.display.fractional_digits or 0
         most = TYPE_DIGITS[TagDataType(tag.data_type)]
         what = f"The tag {tag.tag_name!r} is of the type {tag.data_type}"
-        # With display.total_digits in `settings=`, display.shown cannot be False.
-        in_settings = "display.total_digits" in (self.given or ())
-        hide = "" if in_settings else f", or {self._hidden('display.shown')[0]}"
+        digits = self._said("display.total_digits")
+        decimals = self._said("display.fractional_digits")
+        whole = tag.data_type in WHOLE_NUMBERS
+        # In a whole number, the point only divides the digits.
+        needed = _whole_digits(low, high) + (0 if whole else part)
         if total > most:
             yield (
-                f"display.total_digits is {total}. {what}, and its number has at most {most} "
-                "digits. Leave out display.total_digits."
+                f"{digits} is {total}. {what}, and its number has at most {most} digits. Leave out "
+                f"{digits}."
             )
-        elif tag.data_type in WHOLE_NUMBERS:
-            if part > total:
-                yield (
-                    f"display.fractional_digits is {part}. It must be at most "
-                    f"display.total_digits, which is {total}."
-                )
-            elif total < most:
-                yield (
-                    f"display.total_digits is {total}. {what}, and its number can have {most} "
-                    "digits. The help of C-more says that it leaves out the first digits of a "
-                    f"longer number. Leave out display.total_digits{hide}."
-                )
-        elif not part and total <= _whole_digits(low, high):
+        elif whole and part > total:
+            yield f"{decimals} is {part}. It must be at most {digits}, which is {total}."
+        elif chosen and total < needed:
             yield (
-                f"display.total_digits is {total}. A number above the range, {shown(low)} to "
+                f"{digits} is {total}. The numbers from {shown(low)} to {shown(high)} need {needed} "
+                f"digits. {_choices(*ways, 'pass a range with fewer digits')}{in_build('limits')}"
+            )
+        elif whole:
+            if not chosen and total < most:
+                # With display.total_digits in `settings=`, display.shown cannot be False.
+                in_settings = "display.total_digits" in (self.given or ())
+                hide = "" if in_settings else f", or {self._hidden('display.shown')[0]}"
+                yield (
+                    f"{digits} is {total}. {what}, and its number can have {most} digits. The help "
+                    "of C-more says that it leaves out the first digits of a longer number. Leave "
+                    f"out {digits}{hide}."
+                )
+        elif not chosen and not part and total <= _whole_digits(low, high):
+            yield (
+                f"{digits} is {total}. A number above the range, {shown(low)} to "
                 f"{shown(high)}, can need more digits. {_LONGER} "
                 f"{_choices(*ways, 'pass a smaller range')}{in_build('limits')}"
             )
-        elif total - part <= _whole_digits(low, high):
+        elif not chosen and total - part <= _whole_digits(low, high):
             yield (
-                f"display.total_digits is {total}, with {part} after the point. A number above the "
+                f"{digits} is {total}, with {part} after the point. A number above the "
                 f"range, {shown(low)} to {shown(high)}, can need more digits before the point. "
                 f"{_LONGER} {_choices(*ways, 'pass a range with fewer digits')}{in_build('limits')}"
             )
         elif Fraction(1, 10**part) > (_exact(high) - _exact(low)) / 10:
             yield (
-                f"display.fractional_digits is {part}. The digits then show less than 10 steps of "
+                f"{decimals} is {part}. The digits then show less than 10 steps of "
                 f"the range, {shown(low)} to {shown(high)}. "
                 f"{_choices(*ways, 'pass a larger range')}{in_build('limits')}"
             )
@@ -744,22 +820,30 @@ class Scale(StyledObject):
     def _looks_whole(self) -> bool:
         """Return True if the preview takes the tag for one that holds whole numbers.
 
-        The preview does not know the data type of the tag. `write_ea9` sets `total_digits` to 7 and
-        `divisions.decimals` only for a Floating_PT_32 tag.
+        If the call did not know the data type of the tag, a number with a point is one of a
+        Floating_PT_32 tag.
         """
         display = self.display
+        if (data_type := self._known_type()) is not None:
+            return data_type in WHOLE_NUMBERS
         return (
             all(limit == int(limit) for limit in self.limits() or ())
             and display.total_digits != TYPE_DIGITS[TagDataType.FLOATING_PT_32]
             and self.divisions.decimals is None
+            and not display.fractional_digits
         )
+
+    def _known_type(self) -> str | None:
+        """Return the data type of the tag, or None if the call did not know it."""
+        tag = self.known_tags.get(self.tag or "")
+        return tag.data_type if tag is not None and tag.data_type in TYPE_DIGITS else None
 
     def guess(self) -> str | None:
         notes = []
-        if self._shows_digits() and self.display.fractional_digits and self._looks_whole():
+        if self._shows_digits() and self.display.fractional_digits and not self._known_type():
             notes.append(
-                "The numbers are those of a tag that holds whole numbers. For a Floating_PT_32 "
-                "tag, C-more shows other numbers."
+                "The numbers are those of a Floating_PT_32 tag. For a tag that holds whole numbers, "
+                "C-more puts the point into the number of the PLC."
             )
         if self._numbers_reach_outside():
             notes.append(
@@ -770,7 +854,7 @@ class Scale(StyledObject):
 
     def _numbers_reach_outside(self) -> bool:
         """Return True if the first or the last number does not fit the width of the object."""
-        obj = self.completed(None)
+        obj = self.completed(self._known_type())
         track = obj.straight(obj._inside(Canvas(), self.rect))
         if track is None or not track.lying:
             return False
@@ -936,7 +1020,7 @@ class Scale(StyledObject):
         return box.inset(4, 4, 4, 4)
 
     def draw(self, canvas: Canvas, state: str) -> None:
-        self.completed(None).draw_inside(canvas, self._inside(canvas, self.rect))
+        self.completed(self._known_type()).draw_inside(canvas, self._inside(canvas, self.rect))
 
     def draw_inside(self, canvas: Canvas, box: Box) -> None:
         """Draw the scale of a completed object in *box*."""

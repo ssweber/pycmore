@@ -9,7 +9,18 @@ from typing import TYPE_CHECKING, Any, ClassVar, Unpack
 
 from ...tags import TagDataType
 from .._calls import Call, Common, adds
-from .._draw import Box, Canvas, Face, add_text, between_sides, draw_control, hex_color, text_lines
+from .._draw import (
+    Box,
+    Canvas,
+    Face,
+    add_text,
+    between_sides,
+    draw_control,
+    fit_text,
+    hex_color,
+    text_edges,
+    text_lines,
+)
 from .._object import Caption, Label, ProjectContents, StyledObject, ValueStyle, colored
 from .._rect import Rect
 from .._schema import (
@@ -260,35 +271,57 @@ class RadioButton(StyledObject):
         elif len(set(tags)) < count:
             yield "tags has a tag two times. Pass another tag for each button."
 
+    def states(self) -> dict[str, str]:
+        others = range(2, (self.button_count or 3) + 1)
+        return {
+            "off": "while no button is on",
+            "on": "while button 1 is on",
+            **{f"on {n}": f"while button {n} is on" for n in others},
+        }
+
     def draw(self, canvas: Canvas, state: str) -> None:
         frame = self.shown_frame()
         back = Face(text_lines("", None), ValueStyle(back_color=self.back_color))
         box = draw_control(canvas, self.rect, frame, self.shown_label(), back)
         count = self.button_count or 3
+        size = self.rect.width, self.rect.height
+        columns, lines = (1, count) if self.object_style in _COLUMNS else (count, 1)
+        # Each button has the frame again.
+        across, down = text_edges(frame, self.shown_label(), groove=False)
+        side = text_edges(frame, None, groove=False)[0]
+        room = (size[0] - across) // columns - side, (size[1] - down) // lines - side
         for n in range(count):
             left, top, right, bottom = box.x, box.y, box.right, box.bottom
             if self.object_style in _COLUMNS:
                 top, bottom = (box.y + box.height * k // count for k in (n, n + 1))
             else:
                 left, right = (box.x + box.width * k // count for k in (n, n + 1))
-            if right <= left or bottom <= top:
-                continue
-            on = state == "on" and n == 0
+            # A button without any room still has its text, which then gets a mark.
+            right, bottom = max(right, left + 1), max(bottom, top + 1)
+            on = state == ("on" if n == 0 else f"on {n + 1}")
             style, texts = (self.on, self.on_texts) if on else (self.off, self.off_texts)
             text = texts[n] if texts is not None and n < len(texts) else None
             face = Face(text_lines(text, style.font), style, style.alignment)
+            cell = Box(left, top, right - left, bottom - top)
             if self.object_style in _ROUND:
-                radius = min(right - left, bottom - top) // 2 - 2
+                radius = max(min(cell.width, cell.height) // 2 - 2, 0)
                 fill = "none" if style.back_color is None else hex_color(style.back_color)
                 canvas.out.append(
                     f'<circle cx="{(left + right) // 2}" cy="{(top + bottom) // 2}" '
-                    f'r="{max(radius, 0)}" fill="{fill}" stroke="#525152" stroke-width="4"/>'
+                    f'r="{radius}" fill="{fill}" stroke="#525152" stroke-width="4"/>'
                 )
                 color = style.text_color or 0
-                cell = Box(left, top, right - left, bottom - top)
-                add_text(canvas, face.lines, cell, color, style.alignment or Alignment.MIDDLE)
+                # C-more 9.03 keeps the text in a square inside the circle.
+                square = int(1.4 * radius)
+                shown, flaw = fit_text(canvas, face.lines, (square, square), size, share=(0, 0))
+                inset = (cell.width - square) // 2, (cell.height - square) // 2
+                cell, alignment = cell.inset(*inset, *inset), style.alignment or Alignment.MIDDLE
+                add_text(canvas, shown, cell, color, alignment, flaw, checked=True)
                 continue
-            draw_control(canvas, Rect(left, top, right - left, bottom - top), frame, None, face)
+            share = 1 / columns, 1 / lines
+            fitted = fit_text(canvas, face.lines, room, size, share=share)
+            rect = Rect(left, top, right - left, bottom - top)
+            draw_control(canvas, rect, frame, None, face, fitted)
 
 
 def _set_states(call: Call, states: object) -> int | None:

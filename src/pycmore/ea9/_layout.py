@@ -482,6 +482,12 @@ def _never_both(node: Node, other: Node) -> bool:
     return one is not None and two is not None and one.never_with(two)
 
 
+def warning(node: Node, text: str) -> Warned:
+    """Return the warning that *node* and then *text* say."""
+    # Python prints the file and the line of `source` before the text.
+    return node.source, f"{_words(node)}{node.source.notes} {text}"
+
+
 def _is_background(node: Node) -> bool:
     """Return True if *node* is a shape that the caller placed with `at`."""
     return isinstance(node, Leaf) and node.shape and node.options.at is not None
@@ -715,8 +721,7 @@ class _Solver:
 
     def warn(self, node: Node, text: str) -> None:
         """Add the warning that *node* and then *text* say."""
-        # Python prints the file and the line of `source` before the text.
-        self.warnings.append((node.source, f"{_words(node)}{node.source.notes} {text}"))
+        self.warnings.append(warning(node, text))
 
     def lose(self, start: int) -> None:
         """Note that the items of `found` from *start* have no position."""
@@ -831,15 +836,6 @@ class _Solver:
         self.found.append(_Found(node, area, inside, tops, groups, part))
         for text in node.warnings if isinstance(node, Leaf) else ():
             self.warn(node, text)
-        if part == "label":
-            assert isinstance(node, Leaf) and node.spans is not None
-            if node.spans > area[1][0]:
-                self.warn(
-                    node,
-                    f"has a label that needs {node.spans} pixels of width, and there are "
-                    f"{area[1][0]}. Make the group wider, or make the label shorter or break it into "
-                    "lines.",
-                )
         if isinstance(node, Box):
             if node.backdrop is not None:
                 self.found.append(_Found(node.backdrop, area, inside, tops, groups, "panel"))
@@ -1706,8 +1702,9 @@ class _Panel(_Block):
             error.add_note("\n".join(["The screens before this error have problems too:", *found]))
 
 
-Finish = Callable[[int, str, tuple[Placed, ...], PanelSize, list[str]], object]
-"""Return the screen. Add the problems of its objects to the list. If there is a problem, return None."""
+Finish = Callable[[int, str, tuple[Placed, ...], PanelSize, list[str], list[Warned]], object]
+"""Return the screen. Add the problems and the warnings about its objects to the two lists. If there is a
+problem, return None."""
 
 
 def _layout_screen(
@@ -1716,6 +1713,7 @@ def _layout_screen(
     placed: tuple[Placed, ...],
     size: PanelSize,
     problems: list[str],
+    warned: list[Warned],
 ) -> ScreenLayout | None:
     if problems:
         return None
@@ -1843,7 +1841,7 @@ class _Screen(_Block):
             bar=(bar, Rect(0, 0, size.width, top)) if top else None,
         )
         problems += found
-        screen = self.finish(self.number, self.title, placed, size, problems)
+        screen = self.finish(self.number, self.title, placed, size, problems, warned)
         if finished and not problems:
             self._panel.screens.append(screen)
         title = f' "{_one_line(self.title)}"' if self.title else ""
