@@ -376,7 +376,7 @@ def test_a_thumbwheel_with_too_few_wheels_loses_the_first_digit(sim: cs.Simulato
     assert sim.value("Wheel") == 2346
 
 
-def test_a_stepper_stops_at_the_end_of_the_data_type(sim: cs.Simulator) -> None:
+def test_an_up_down_stops_at_the_end_of_the_data_type(sim: cs.Simulator) -> None:
     sim.open(project.NUMBER)
     sim.press("Set")
     assert (sim.value("Step_Up"), sim.value("Step_Down")) == (32765, -32765)
