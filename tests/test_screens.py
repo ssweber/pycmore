@@ -99,6 +99,7 @@ def test_write_ea9_writes_a_panel(tmp_path: Path) -> None:
     assert (tmp_path / "panel.eap9").read_bytes() == (tmp_path / "screens.eap9").read_bytes()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Reading the tags needs the Jet database.")
 def test_write_micro_writes_a_panel(tmp_path: Path) -> None:
     with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
         text("Hall 3")
