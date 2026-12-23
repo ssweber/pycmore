@@ -18,6 +18,8 @@ Pulled plant.cmpv into plant:
   1 event
 ```
 
+If you only want to try pycmore, you need no project. Skip this step, and leave out `workspace="plant"` at the end of the script. The file then has a CLICK with the name `DEV001` on Ethernet.
+
 Then run this script next to the folder `plant`:
 
 ```python
@@ -484,6 +486,15 @@ C-more Micro Programming Software 4.51 opens the `.mgp` file. Set the IP address
 To add the screens to a project that you have, open that project in C-more Micro. Choose File > Import > Project Data and open `pumps.mgp`. Tick Screen Data and Tag Name Database. Without the second tick, the tags lose their PLC addresses.
 
 Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title. Objects cannot overlap, but a shape without a fill can lie behind others.
+
+For some of the others, you can use this instead:
+
+| On a CM5 panel | On a C-more Micro |
+|---|---|
+| `bar`, `gauge` | `numeric_display` |
+| `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
+| `message` | a `lamp` with a text for each state |
+| `alarm_list` | a `lamp` for each alarm |
 
 ## What pycmore does not do
 
