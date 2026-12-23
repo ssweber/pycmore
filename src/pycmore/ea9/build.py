@@ -9,8 +9,8 @@
                     numeric_display("Flow, l/min", tag=f"Pump{n}_Flow")
                 numeric_entry("Speed, rpm", tag=f"Pump{n}_Speed", limits=(0, 1800))
                 with row():
-                    screen_button("Pump 1", to=1)
-                    screen_button("Pump 2", to=2)
+                    screen_button("Pump 1", to="Pump 1")
+                    screen_button("Pump 2", to="Pump 2")
 
     hmi.screens  # a tuple of `pycmore.ea9.objects.Screen`
 
@@ -131,7 +131,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import fields, replace
-from functools import partial
+from difflib import get_close_matches
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, TypeVar
@@ -146,7 +146,10 @@ from ._calls import (
     PanelContext,
     apply,
     current_theme,
+    finds,
     held_text,
+    panel_context,
+    screen_field,
     when,
     wrong,
 )
@@ -166,7 +169,7 @@ from ._layout import (
     title_bar,
 )
 from ._micro import nearest_frame, page_settings, title_problem
-from ._object import Caption, ProjectContents, StyledObject
+from ._object import Caption, ProjectContents, StyledObject, with_fields
 from ._rect import NO_PLACE, Rect
 from ._schema import FRAME, LAST_SCREEN, ActionName, Alignment, ButtonAction, Frame, FrameName
 from ._sizes import (
@@ -271,8 +274,29 @@ class _Panel:
         return self
 
     def __exit__(self, kind: object, error: object, traceback: object) -> None:
+        # If the block lost a screen, its title would be reported as wrong. Do not look up titles then.
+        if kind is None and not self._block._lost(None):
+            self._find_titles()
         self._block.__exit__(kind, error, traceback)
         self._complete = kind is None
+
+    def _find_titles(self) -> None:
+        """Set the number of each screen that a call named by its title, or report the problem."""
+        context, problems = self._block.context, self._block._open.problems
+        found: dict[tuple[int, str], dict[str, Any]] = {}
+        for number, name, said, (argument, path, to) in context.targets:
+            several = isinstance(to, tuple)
+            parts = to if several else (to,)
+            numbers = tuple(_number(part, context.screens, several) for part in parts)
+            reasons = [each for each in numbers if isinstance(each, str)]
+            if not reasons and len(set(map(shown, numbers))) < len(numbers):
+                reasons = ["It has a screen two times. Pass each screen one time."]
+            problems += [f"{said}: {wrong(argument, to, why)}" for why in reasons]
+            if not problems:  # A number that is not valid may not fit into a dict.
+                found.setdefault((number, name), {})[path] = numbers if several else numbers[0]
+        for n, screen in enumerate(self._block._screens if found and not problems else ()):
+            new = [with_fields(o, found.get((screen.number, o.name), {})) for o in screen.objects]
+            self._block._screens[n] = replace(screen, objects=tuple(new))
 
     def all_screens(self, caller: str) -> tuple[Screen, ...]:
         """Return the screens for *caller*, or raise `LayoutError` if some of them can be missing."""
@@ -301,6 +325,25 @@ class _Panel:
         for name, picture in pictures.items():
             (folder / name).write_text(picture, encoding="utf-8", newline="\n")
         return [folder / name for name in pictures]
+
+
+def _number(to: Any, screens: list[tuple[Any, ...]], several: bool) -> Any:
+    """Return the number of the screen *to*, or a text that says why there is none."""
+    if not isinstance(to, str):
+        return to
+    found = {shown(known[0]): known[0] for known in screens if finds(to, known)}
+    what = f"the title {shown(to)}" if several else "that title"
+    if len(found) > 1:
+        return f"These screens have {what}: {', '.join(found)}. Pass the number."
+    if found:
+        return found.popitem()[1]
+    more = " Pass the title of a screen of this panel, or its number."
+    titles = {t.casefold(): t.replace("\r\n", "\n") for known in screens for t in known[1:]}
+    if to in [shown(known[0]) for known in screens]:
+        more = f" For the screen with the number {to}, pass {to} without quotes."
+    elif close := get_close_matches(to.casefold(), titles, n=1):
+        more = f" Did you mean {shown(titles[close[0]])}?"
+    return f"There is no screen with {what}.{more}"
 
 
 def panel(
@@ -435,8 +478,8 @@ def screen(
     number: int,
     title: str = "",
     *,
-    back: int | None = None,
-    next: int | None = None,
+    back: int | str | None = None,
+    next: int | str | None = None,
     title_bar: bool = True,
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
@@ -446,10 +489,19 @@ def screen(
     The title bar shows *title* at the left. ``title_bar=False`` leaves the bar out. *gap* and *padding*
     replace those of the panel for this screen.
 
-    *back* and *next* are the numbers of other screens. The title bar then has a `screen_button` with the
-    text "Back" or "Next" at its right end. If you pass only one of them, the place of the other button
-    stays empty, so that no button moves when the operator changes screens. For a button with another text,
-    use `title_bar`.
+    *back* and *next* are the numbers or the titles of other screens. The title bar then has a
+    `screen_button` with the text "Back" or "Next" at its right end. If you pass only one of them, the place
+    of the other button stays empty, so that no button moves when the operator changes screens. For a button
+    with another text, use `title_bar`.
+
+    A title, as in ``back="Overview"``, finds a screen of the same `panel` block, also a later one. These
+    rules hold for every argument that accepts a title:
+
+    - Capitals, spaces and line breaks must match exactly. If two screens have the title, pass the number.
+    - A string is always a title. So ``"2"`` finds a screen with the title "2", and not screen 2.
+    - The title that you pass to `pages` finds the first of its screens. "Pumps 2 of 3" finds the second.
+    - A screen has one title for all languages.
+    - A title that no screen has is an error when the `panel` block closes. `write_ea9` checks a number.
 
     If the screen has a problem, the `panel` block raises `LayoutError` when it closes. If something on
     it only does not fit, the block issues a `LayoutWarning`.
@@ -463,8 +515,8 @@ def pages(
     *,
     per_screen: int,
     start: int,
-    back: int | None = None,
-    next: int | None = None,
+    back: int | str | None = None,
+    next: int | str | None = None,
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
 ) -> Iterator[list[_Item]]:
@@ -479,7 +531,8 @@ def pages(
     The loop opens one screen after the other and gets the items of that screen as a list. The screens
     here are 10, 11 and 12, with the titles "Pumps 1 of 3" to "Pumps 3 of 3". Back and Next link the
     screens. Pass *back* to give the first screen a Back button, and *next* to give the last screen a Next
-    button. Both are screen numbers. Without items there is no screen.
+    button. Each is the number or the title of a screen. ``to="Pumps"`` leads to the first screen, here 10.
+    Without items there is no screen.
 
     The body of the loop is like that of a `screen` block, and *gap* and *padding* are those of `screen`.
     Do not leave the loop with ``break``, ``return`` or an exception.
@@ -489,7 +542,7 @@ def pages(
     """
     source = _layout._source(1, "pages")
     problems: list[str] = []
-    held_text("title", title, problems)
+    title = held_text("title", title, problems) or ""
     if isinstance(items, str) or not isinstance(items, Iterable):
         problems.append(wrong("items", items, "Pass a list with what the screens show."))
     for name, value in (("per_screen", per_screen), ("start", start)):
@@ -510,6 +563,7 @@ def pages(
             title_bar=True,
             gap=gap,
             padding=padding,
+            also="" if number > start else title,
         )
         block.name = "pages"  # `_layout` then finds the body of the screen in the loop.
         with block:
@@ -519,11 +573,12 @@ def pages(
 def _screen(
     number: int,
     title: str,
-    back: int | None,
-    next: int | None,
+    back: int | str | None,
+    next: int | str | None,
     title_bar: bool,
     gap: int | None,
     padding: int | tuple[int, int] | None,
+    also: str = "",  # A second title that finds the screen.
 ) -> _layout._Screen:
     """Return the block of a screen for `screen` or `pages`. The errors name the line that called them."""
     problems: list[str] = []
@@ -563,6 +618,16 @@ def _screen(
             name = _free_name(_BAR_NAME, taken) if n else _BAR_NAME
             behind.append(_area(name, area, "title", theme))
         problems += _object_problems(added)
+        context = panel_context()
+        context.screens.append(block.known_as)
+        objects = []
+        for node, obj in added:
+            for target in node.make.targets if isinstance(node.make, Make) else ():
+                said = f"{block.said}: {obj.added_by}"
+                context.targets.append((number, obj.name, said, target))
+                # `write_ea9` refuses None. So nobody can write the screen before `panel` sets the number.
+                obj = with_fields(obj, {target[1]: None})
+            objects.append(obj)
         if problems:
             return None
         for node, obj in added:
@@ -574,7 +639,6 @@ def _screen(
                 if node.kind == "group":
                     what = "has too little room for its label."
                 warned.append(_layout.warning(node, " ".join([what, *map("".join, flaws)])))
-        objects = (obj for _, obj in added)
         return Screen(number, title, (*behind, *objects), settings=settings)
 
     block = _layout.screen(
@@ -589,11 +653,10 @@ def _screen(
         bar=bar,
         depth=3,
     )
+    block.known_as = (number if isinstance(number, int) else None, *filter(None, (title, also)))
     for argument, to in (("back", back), ("next", next)):
-        if type(to) is int and to == number:
-            block.flaws.append(
-                f"{argument}= is the screen itself. Pass the number of another screen."
-            )
+        if type(to) in (int, str) and finds(to, block.known_as):
+            block.flaws.append(f"{argument}= is the screen itself. Pass another screen.")
     return block
 
 
@@ -633,10 +696,10 @@ def _title_bar(
         if to is None:
             last.append(space(size[0]))
             continue
-        button = ChangeScreen("?", NO_RECT, content=Caption(text=text))
-        button = apply(button, argument, to, partial(replace, screen=to), problems)
+        field, targets = screen_field(argument, to, "screen", problems)
+        button = ChangeScreen("?", NO_RECT, content=Caption(text=text), **field) if field else None
         way = "Use a theme with a smaller button_font"
-        make = Make(button if button.screen else None, f"SB_{text}", theme, "neutral", way=way)
+        make = Make(button, f"SB_{text}", theme, "neutral", way=way, targets=targets)
         kind = f"the {argument}= button"
         last.append(_layout.Leaf(make, kind, size, pressable=True, source=source))
     return first, last

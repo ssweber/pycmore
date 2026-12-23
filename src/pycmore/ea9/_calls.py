@@ -33,6 +33,7 @@ from ._object import ProjectContents, StyledObject, get_field, reason_for, with_
 from ._rect import Rect
 from ._schema import (
     FRAME,
+    LAST_SCREEN,
     NUMBER,
     OPTION_OF,
     OPTIONS,
@@ -40,6 +41,7 @@ from ._schema import (
     Each,
     Flag,
     Frame,
+    Int,
     LabelPosition,
     LanguageText,
     Rule,
@@ -226,6 +228,46 @@ def held_text(argument: str, value: object, problems: list[str]) -> str | None:
     return None
 
 
+#: An argument that names a screen by its title, the path of the field for the number, and the value of the
+#: argument: a title, or a tuple of numbers and titles. The panel sets the field when it closes.
+Target = tuple[str, str, Any]
+
+
+def screen_field(
+    argument: str, to: object, path: str, problems: list[str], *, several: bool = False
+) -> tuple[dict[str, Any], tuple[Target, ...]]:
+    """Return the field at *path* for the screen *to*, and the target if *to* has a title.
+
+    The title can be that of a later screen, so the field has the number 1 in place of it. With *several*,
+    *to* is a list of screens. If *to* is not valid, report the problem and return no field.
+    """
+    parts = tuple(to) if several and isinstance(to, Sequence) and not isinstance(to, str) else (to,)
+    reason = None
+    if several and (parts == (to,) or not parts):
+        reason = 'Pass the numbers or titles of the screens, as in (1, "Pumps").'
+    for part in () if reason else parts:
+        if isinstance(part, bool) or not isinstance(part, int | str):
+            reason = "Pass the number or the title of a screen."
+        elif isinstance(part, int):
+            reason = Int(1, LAST_SCREEN).check(part)
+        if reason:
+            reason = f"One of its screens is {shown(part)}. {reason}" if several else reason
+            break
+    if not reason and len(set(parts)) < len(parts):
+        reason = "It has a screen two times. Pass each screen one time."
+    if reason:
+        problems.append(wrong(argument, to, reason))
+        return {}, ()
+    numbers = tuple(1 if isinstance(part, str) else part for part in parts)
+    target = (argument, path, parts if several else to)
+    return {path: numbers if several else numbers[0]}, (target,) if numbers != parts else ()
+
+
+def finds(to: object, known_as: tuple[object, ...]) -> bool:
+    """Return True if *to* is the number or a title of the screen with the names *known_as*."""
+    return (_written(to) if isinstance(to, str) else to) in known_as
+
+
 @dataclass(frozen=True)
 class PanelContext:
     """What `pycmore.ea9.build.panel` passes on to the calls inside its block."""
@@ -235,6 +277,11 @@ class PanelContext:
     tags: Mapping[str, Tag] | None = None
     #: The file that the theme is from, for a message about one of its values.
     file: ThemeFile = ThemeFile()
+    #: `known_as` of each screen that has closed.
+    screens: list[tuple[object, ...]] = field(default_factory=list)
+    #: The number of the screen that has the object, the name of the object, the start of an error message
+    #: about it, and its target.
+    targets: list[tuple[int, str, str, Target]] = field(default_factory=list)
 
 
 def panel_context() -> PanelContext:
@@ -273,6 +320,8 @@ class Make:
     tags: Mapping[str, Tag] = field(default_factory=dict)
     #: What the user can do if a text has too little room, as in `Canvas.way`.
     way: str | None = None
+    #: What `screen_field` returned for the arguments with a title.
+    targets: tuple[Target, ...] = ()
 
     def __call__(self, rect: Rect, theme: Theme | None = None) -> StyledObject:
         """Return the object in *rect* with the look of *theme*, or of its own theme."""
@@ -319,6 +368,7 @@ class Call:
         self.cls = KINDS[function].cls
         self.problems: list[str] = []
         self.warnings: list[str] = []
+        self._targets: tuple[Target, ...] = ()
         self._shown = shown
         self._common = common
         self._options = {name: value for name, value in options.items() if value is not None}
@@ -446,6 +496,13 @@ class Call:
     def known(self, name: str) -> Tag | None:
         """Return the tag *name*, or None if neither the panel nor this call has its `Tag`."""
         return self._tags.get(name)
+
+    def screen(self, argument: str, value: object, path: str, *, several: bool = False) -> Any:
+        """Set the field at *path* to what `screen_field` returns for *value*. Return it, or None."""
+        fields, targets = screen_field(argument, value, path, self.problems, several=several)
+        self._targets += targets
+        self.set(argument, value, fields)
+        return fields.get(path)
 
     def tags(
         self, value: object, path: str = "tags", *texts: str, argument: str = "tags"
@@ -590,6 +647,7 @@ class Call:
                 current_theme(),
                 str(role),
                 tags=self._tags,
+                targets=self._targets,
             ),
             kind=self.function,
             size=(width, height),

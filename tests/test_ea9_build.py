@@ -831,11 +831,11 @@ any_text: Any = text
         ),
         (
             lambda: any_screen_button("Go", to=None),
-            'screen_button "Go": to is None. Pass the number of a screen.',
+            'screen_button "Go": to is None. Pass the number or the title of a screen.',
         ),
         (
             lambda: any_screen_button("Go", to=True),
-            'screen_button "Go": to is True. It must be 1 to 999.',
+            'screen_button "Go": to is True. Pass the number or the title of a screen.',
         ),
         (lambda: any_lamp("L", tag="T", name=""), "name is ''. Pass a name."),
         (lambda: any_lamp("L", tag="T", name="n" * 41), "It has 41 characters. The most is 40."),

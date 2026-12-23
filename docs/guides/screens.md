@@ -165,7 +165,7 @@ tags = [
 ]
 
 with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Mixer", next=2):
+    with screen(1, "Mixer", next="Alarms"):
         with row():
             switch("Automatic", tag="Auto")
             button("Forward", on="Reverse", tag="Reverse", action="toggle")
@@ -174,7 +174,7 @@ with panel(PANEL_7IN, tags=tags) as hmi:
         with row(grow=1):
             gauge("Speed, rpm", tag="Speed", limits=(0, 1800), grow=1)
             selector("Mode", tag="Mode", states={1: "Off", 2: "Slow", 4: "Fast"}, grow=1)
-    with screen(2, "Alarms", back=1):
+    with screen(2, "Alarms", back="Mixer"):
         alarm_list(grow=1)
 
 hmi.save_preview("preview")
@@ -254,10 +254,10 @@ def pump_tile(name):
 def pump_screens(size):
     with panel(size, tags=pump_tags) as hmi:
         with screen(1, "Menu"):
-            screen_button("Pumps", to=10)
+            screen_button("Pumps", to="Pumps")
         for part in pages("Pumps", pumps, per_screen=4, start=10):
             with title_bar():
-                screen_button("Menu", to=1)
+                screen_button("Menu", to="Menu")
             with grid(4):
                 for name in part:
                     pump_tile(name)
@@ -272,6 +272,8 @@ hmi.save_preview("preview/7 inch")
 
 `pages` makes a screen for each part of the list. Here they are the screens 10, 11 and 12, "Pumps 1 of 3" to "Pumps 3 of 3". It adds Back and Next. `title_bar` adds your own objects to the bar at the top.
 
+`to=`, `back=` and `next=` accept the title of a screen or its number. `to="Pumps"` finds the first of the screens that `pages` makes. A screen still has a number, because C-more and your PLC know it by that number, and it should not change when you add a screen. A title finds only the screens of the same `panel` block. If you write the screens of two panels into one file, use the number between them. `write_ea9` refuses a button to a screen that is not in the file.
+
 `role=` says what an object is for, such as `"start"`, `"stop"` or `"fault"`. The theme of the panel gives each role its colors. To change them on every screen, pass another theme, such as `panel(PANEL_7IN, PLANT_DARK, tags=tags)`. [Your own look](#your-own-look) shows how to make one.
 
 If the screens differ in their titles or in the number of objects, write the loop yourself. `back=` and `next=` of `screen` add the same buttons:
@@ -281,10 +283,10 @@ areas = {"Well": pumps[:2], "Filter": pumps[2:6], "Tank": pumps[6:]}
 
 with panel(PANEL_7IN, tags=pump_tags) as hmi:
     with screen(1, "Menu"):
-        for number, area in enumerate(areas, start=20):
-            screen_button(area, to=number)
+        for area in areas:
+            screen_button(area, to=f"{area} pumps")
     for number, (area, names) in enumerate(areas.items(), start=20):
-        with screen(number, f"{area} pumps", back=1):
+        with screen(number, f"{area} pumps", back="Menu"):
             with grid(4):
                 for name in names:
                     pump_tile(name)
@@ -378,9 +380,9 @@ A text that C-more does not show in full gets a warning too, and the preview has
 
 A gray dashed outline at the right edge of an `alarm_list` means that some columns are hidden. That gets no warning.
 
-A wrong tag, a wrong value, or a gauge that is too small for its numbers is an error. You get it when the `panel` block ends. It lists the problems of all screens, each with the line of your code. pycmore writes no file.
+A wrong tag, a wrong value, a title that no screen has, or a gauge that is too small for its numbers is an error. You get it when the `panel` block ends. It lists the problems of all screens, each with the line of your code. pycmore writes no file.
 
-`write_ea9` checks more when it writes, such as a button to a screen that does not exist. It then raises a `ValueError` and writes no file.
+`write_ea9` checks more when it writes, such as a button with the number of a screen that does not exist. It then raises a `ValueError` and writes no file.
 
 ```python
 with panel(PANEL_4IN, tags=pump_tags) as hmi:
@@ -453,7 +455,7 @@ hmi.save_preview("preview", state="on")
 - **`value_font`** is for number and text displays and entries. A gauge, a bar, a slider and a clock use `button_font`. So the gauge gets its larger digits from a `Style` here. The numbers of a scale use `note_font`. [`Theme`](../reference/api/screens.md#pycmore.screens.Theme) says what each font is for.
 - **A `Style`** is for the objects that you pass it to. It has `frame`, `font` and `label_font`. Every function that adds an object accepts `style=`. `row`, `column`, `grid`, `group`, `screen` and `panel` do not. `partial` makes a function that passes the style each time.
 - **`settings=`** replaces a value of the `Style`, and a `Style` replaces a value of the theme. An argument such as `font=` replaces a value of the `Style` too.
-- Back and Next have the frame of the theme. For flat ones on a `screen`, leave out `back=` and `next=`, and put `screen_button("Back", to=1, style=flat)` in a `title_bar` block. `pages` always adds its own Back and Next. To make those flat, set `frame="none"` in the theme.
+- Back and Next have the frame of the theme. For flat ones on a `screen`, leave out `back=` and `next=`, and put `screen_button("Back", to="Menu", style=flat)` in a `title_bar` block. `pages` always adds its own Back and Next. To make those flat, set `frame="none"` in the theme.
 - A font in a theme is for every panel size. For a 4 inch panel, make a second theme with a smaller font.
 
 ### The frames

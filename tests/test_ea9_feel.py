@@ -143,8 +143,10 @@ WORDS = {
         },
         (5, {}),
     ),
-    # The screen that a press shows, or several.
-    "to": Word({int: (1, 2), Sequence[int]: ((1,), (1, 2))}, ("2", 1000)),
+    # The screen that a press shows, or several: a number or a title. `_add` has a screen "Test".
+    "to": Word(
+        {int | str: (2, "Test"), Sequence[int | str]: ((2,), ("Test", 2))}, (1.5, "No such title")
+    ),
     # `check_roles` passes each role of the type.
     "role": Word({str: (None, None)}, (5, "no such role")),
     "action": Word({ActionName: ("toggle", "set_on")}, (7, "TOGGLE")),

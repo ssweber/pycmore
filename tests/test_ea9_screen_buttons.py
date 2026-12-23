@@ -193,11 +193,13 @@ def test_a_popup_has_the_size_of_one_button() -> None:
             {"look": 2, "button_columns": 2, "button_rows": 2},
             "It has 5 screens, and the grid has 2 x 2 buttons. Set button_rows to 3 or more.",
         ),
-        ((1, 2, 1), {}, "It has a number two times. Pass each screen one time."),
-        ((1, 0), {}, "One of its numbers is 0. It must be 1 to 999."),
-        ((1, True), {}, "One of its numbers is True. It must be 1 to 999."),
-        (3, {}, "Pass the numbers of the screens, such as (1, 2, 3)."),
-        ((), {}, "Pass the numbers of the screens, such as (1, 2, 3)."),
+        ((1, 2, 1), {}, "It has a screen two times. Pass each screen one time."),
+        ((1, 0), {}, "One of its screens is 0. It must be 1 to 999."),
+        ((1, True), {}, "One of its screens is True. Pass the number or the title of a screen."),
+        ((None, "A"), {}, "One of its screens is None. Pass the number or the title of a screen."),
+        ("Pumps", {}, 'Pass the numbers or titles of the screens, as in (1, "Pumps").'),
+        (3, {}, 'Pass the numbers or titles of the screens, as in (1, "Pumps").'),
+        ((), {}, 'Pass the numbers or titles of the screens, as in (1, "Pumps").'),
     ],
 )
 def test_to_is_refused(to: Any, settings: Any, reason: str) -> None:
