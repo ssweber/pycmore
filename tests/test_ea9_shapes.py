@@ -14,6 +14,7 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment, Condition
 from pycmore.ea9.build import (
     PANEL_7IN,
+    PANEL_EA3_4IN,
     PLANT_LIGHT,
     LayoutError,
     box,
@@ -280,6 +281,16 @@ def test_a_text_with_a_condition_is_advanced() -> None:
 
     assert not plain.fitted(CONTENTS).advanced
     assert replace(plain, visibility=SHOWN).fitted(CONTENTS).advanced
+
+
+def test_a_text_can_be_transparent() -> None:
+    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+        text("Tank 1", settings={"transparent": True})
+    obj = hmi.screens[0].objects[-1]
+    assert isinstance(obj, StaticText) and obj.transparent
+    with pytest.raises(LayoutError, match="No test has shown what a C-more Micro does with it."):
+        with panel(PANEL_EA3_4IN), screen(1, "Test"):
+            text("Tank 1", settings={"transparent": True})
 
 
 def test_a_line_without_a_tag_does_not_take_its_color_from_a_bit() -> None:

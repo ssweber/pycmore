@@ -15,29 +15,31 @@ if TYPE_CHECKING:
 
 __all__ = ["StaticText", "text"]
 
-_TRANSPARENT = 0x16A9
-
 
 @dataclass(frozen=True)
 class StaticText(StyledObject):
-    """A text that does not change."""
+    """A text that does not change.
+
+    With `transparent`, the text has no background, and `content.back_color` has no effect.
+    """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
         *content_rows(500),
-        *rows(("advanced", 0x11FA, FLAG)),
+        *rows(("advanced", 0x11FA, FLAG), ("transparent", 0x16A9, FLAG)),
         *VISIBILITY,
         *END,
     )
     ROLES: ClassVar[tuple[str, ...]] = ("label", "title", "page")
-    # `face` uses TRANSPARENT.
-    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({_TRANSPARENT, "advanced"})
+    DRAWN: ClassVar[frozenset[str]] = frozenset({"transparent"})
+    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({"advanced"})
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"STATIC TEXT"})
 
     _: KW_ONLY
     content: Caption = field(default_factory=Caption)
     advanced: bool = False
+    transparent: bool = False
 
     def fitted(self, project: ProjectContents) -> Self:
         # Without `advanced`, C-more turns the condition off when it converts the text.
@@ -52,7 +54,7 @@ class StaticText(StyledObject):
 
     def face(self, state: str) -> Face:
         content = self.content
-        if any(item.id == _TRANSPARENT and item.value for item in self.extra):
+        if self.transparent:
             content = replace(content, back_color=None)
         lines = text_lines(content.text, content.font)
         return Face(lines, content, content.alignment, empty=None)
@@ -70,6 +72,9 @@ def text(
     It has no standard width, so it is as wide as its container unless you give it
     ``width=``. In a row that is too long, it is as wide as its longest line. *role* is ``label``,
     ``title`` or ``page``.
+
+    The background has the color of the area below the text. Pass
+    ``settings={"transparent": True}`` to show what is behind the text, such as a picture.
     """
     call = Call("text", text, common)
     call.text("text", text, "content.text")

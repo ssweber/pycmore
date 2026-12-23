@@ -159,12 +159,16 @@ _ON_OFF = {
     *(0x30DD, 0x30DE, 0x312F, 0x6295, 0x1296, 0x3297, 0x2299),
 }
 _DELAYS = {0x13B9, 0x23BA, 0x13BB, 0x23BC}
+_TRANSPARENT = 0x16A9
 # Settings that EA1-PGM saves, but pycmore refuses because nobody knows what a panel does with them.
-_UNPROVEN: Mapping[int, str] = dict.fromkeys(
-    _DELAYS,
-    "EA1-PGM does not show this delay in its dialog, and its help does not name it. So nobody knows "
-    "what a C-more Micro does with it.",
-)
+_UNPROVEN: Mapping[int, str] = {
+    **dict.fromkeys(
+        _DELAYS,
+        "EA1-PGM does not show this delay in its dialog, and its help does not name it. So nobody knows "
+        "what a C-more Micro does with it.",
+    ),
+    _TRANSPARENT: "No test has shown what a C-more Micro does with it.",
+}
 _NUMBER = {
     *(
         0x3065,
@@ -230,7 +234,7 @@ TYPES: Mapping[str, MicroType] = {
     ),
     "StaticText": MicroType(
         "StaticText",
-        frozenset(_COMMON | _TEXT | {0x11FA, 0x16A9}),
+        frozenset(_COMMON | _TEXT | {0x11FA, _TRANSPARENT}),
         ignored=frozenset({0x11FA}),
         static=True,
         values=_NO_EXTENSION,

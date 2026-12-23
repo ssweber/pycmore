@@ -96,7 +96,7 @@ rectangle around it.
 | `NumericEntry` | `value.back_blink`, `label.back_effect`, all of `focus`, all of `notification`, `password`, `locked` |
 | `NumericDisplay` | `value.back_blink`, `label.back_effect`, `locked` |
 | `ChangeScreen` | `content.back_blink`, `locked` |
-| `StaticText` | `advanced`, `content.text_blink`, `content.back_blink`, `locked` |
+| `StaticText` | `advanced`, `transparent`, `content.text_blink`, `content.back_blink`, `locked` |
 | `Rectangle` | `advanced`, `tag`, `off_color`, `angle`, `locked` |
 | `Circle` | `advanced`, `tag`, `off_color`, `angle`, `locked` |
 | `Line` | `advanced`, `fill`, `tag`, `on_color`, `off_color`, `locked` |

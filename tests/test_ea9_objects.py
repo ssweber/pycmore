@@ -176,6 +176,7 @@ FIELDS: dict[str, list[tuple[str, Any, str]]] = {
         *COMMON,
         *caption_rows("content", "Object Text"),
         ("advanced", True, "Misc/Advanced"),
+        ("transparent", True, "TRANSPARENT"),
     ],
 }
 CASES = [(name, *case) for name, cases in FIELDS.items() for case in cases]
@@ -223,8 +224,7 @@ WITHOUT_A_FIELD = {
         "LABELBACKEFFECT", "INTERLOCKVALUE", "LABELTEXT", "SCREENNAME",
     },
     "StaticText": {
-        "DISPLAYFRAME", "HIDE", "TRANSPARENT", "SCROLL", "HORIZONTAL", "UPDATEINTERVAL",
-        "UPDATETIME",
+        "DISPLAYFRAME", "HIDE", "SCROLL", "HORIZONTAL", "UPDATEINTERVAL", "UPDATETIME",
     },
 }  # fmt: skip
 

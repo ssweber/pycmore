@@ -24,7 +24,8 @@ sys.path.insert(0, str(DEVTOOLS))
 import ea9_coverage as ec  # noqa: E402
 
 NAME = 0x61F6
-DISPLAYFRAME = 0x11F9  # A setting that no dataclass has a field for.
+HIDE = 0x11FF  # A setting that no dataclass has a field for.
+DISPLAYFRAME = 0x11F9
 VISIBLE = 0x13E9
 KEYPAD = 0x36C9
 TAG = 0x3065
@@ -57,16 +58,21 @@ def test_an_object_with_a_field_for_each_property_is_complete() -> None:
 
 
 def test_a_gap_is_a_property_with_no_field_or_with_a_value_that_the_field_cannot_hold() -> None:
-    record = obj("PushButton", Property(DISPLAYFRAME, True), Property(FRAME, 200))
+    record = obj("PushButton", Property(HIDE, True), Property(FRAME, 200))
     read = ec.read_project("p", project((record,)))
     assert read.objects[0].gaps == (
-        ("PushButton", DISPLAYFRAME, False),
+        ("PushButton", HIDE, False),
         ("PushButton", FRAME, True),
     )
 
 
 def test_a_field_that_is_false_covers_a_property_that_is_false() -> None:
     read = ec.read_project("p", project((obj("PushButton", Property(VISIBLE, False)),)))
+    assert read.objects[0].gaps == ()
+
+
+def test_displayframe_is_no_gap() -> None:
+    read = ec.read_project("p", project((obj("PushButton", Property(DISPLAYFRAME, True)),)))
     assert read.objects[0].gaps == ()
 
 
@@ -152,7 +158,7 @@ def test_the_output_names_files_as_given_and_has_no_text_of_a_project(
     monkeypatch.chdir(tmp_path)
     folder = tmp_path / "folder"
     folder.mkdir()
-    data = format_project(project((obj("PushButton", Property(DISPLAYFRAME, True)),)))
+    data = format_project(project((obj("PushButton", Property(HIDE, True)),)))
     (folder / "Private.eap9").write_bytes(data)
     (folder / "notes.txt").write_text("no project")
     (tmp_path / "given.eap9").write_bytes(data)
@@ -163,7 +169,7 @@ def test_the_output_names_files_as_given_and_has_no_text_of_a_project(
     done = capsys.readouterr()
 
     assert code == 1
-    assert "PushButton 0x11f9 DISPLAYFRAME" in done.out
+    assert "PushButton 0x11ff HIDE" in done.out
     projects = done.out.split("  project\n")[1].splitlines()
     assert [line.split("%")[-1].split("-")[-1].strip() for line in projects] == [
         "folder, file 1",

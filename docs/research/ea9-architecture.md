@@ -341,6 +341,8 @@ C-more 9.03 showed these facts on 2026-12-22, when it converted probe projects.
 | OBJECTSTYLE of a `Line` | The arrows: 0 none, 1 at the end, 2 at the start, 3 at both |
 | TURN (0x2452) of a `Line` | The corner where the line starts: 0 top left, 1 top right, 2 bottom left, 3 bottom right |
 | ELLIPSE (0x1453) of a `Circle` | On: it fills its rectangle. Off: a circle in the middle of it |
+| TRANSPARENT (0x16A9) of a `StaticText` | On: the text shows what is behind it |
+| DISPLAYFRAME (0x11F9) | A `StaticText`, a `Switch`, a `KeyButton` and a `Recipe` look the same with it on and off. The frame type decides |
 
 - A `Line` goes from corner to corner of its rectangle, so a rectangle that is 2 pixels high gives a
   tilted line. A horizontal line needs a height of 1, whatever its LINEWIDTH.
