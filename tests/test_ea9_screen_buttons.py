@@ -29,6 +29,7 @@ from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import CLASSIC, PLANT_DARK, Theme
 
+from .ea9_reports import report
 from .ea9_types import (
     COMMON,
     FONT,
@@ -80,6 +81,12 @@ def added(fill: Callable[[], None], theme: Theme = CLASSIC) -> Any:
         fill()
     (_, obj) = hmi.screens[0].objects
     return obj
+
+
+def warning(fill: Callable[[], None]) -> str:
+    errors, (found,) = report(lambda: added(fill))
+    assert errors == ()
+    return found
 
 
 def problem(fill: Callable[[], None]) -> str:
@@ -199,12 +206,12 @@ def test_to_is_refused(to: Any, settings: Any, reason: str) -> None:
     assert "to is " in found and reason in found
 
 
-def test_buttons_that_are_too_small_for_a_finger_are_refused() -> None:
+def test_buttons_that_are_too_small_for_a_finger_are_a_warning() -> None:
     def fill() -> None:
         with column(width=300):
             screen_list(to=(1, 2, 3, 4, 5, 6))
 
-    assert "Each of its 6 buttons is 49 x 74 pixels." in problem(fill)
+    assert "Each of its 6 buttons is 49 x 74 pixels." in warning(fill)
 
 
 @pytest.mark.parametrize(("path", "value"), [("next_page", True), ("all_screens", True)])
@@ -464,6 +471,6 @@ def test_each_button_has_room_for_a_finger_in_every_theme(
 
 
 def test_the_edge_of_the_list_is_not_part_of_a_button() -> None:
-    found = problem(lambda: screen_list(to=(1, 2), height=60))
+    found = warning(lambda: screen_list(to=(1, 2), height=60))
 
     assert "Each of its 2 buttons is 381 x 54 pixels." in found

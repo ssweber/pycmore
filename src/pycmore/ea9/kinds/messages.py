@@ -584,7 +584,7 @@ class AlarmMessage2(StyledObject):
             found["rows.selected_back_color"] = "rows.selected is NONE. Leave one of them out."
         return found
 
-    def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
+    def size_warning(self, rect: Rect, *, touch: int) -> str | None:
         edge = 2 * self._edge()
         found = []
         if count := len(self._button_texts()):

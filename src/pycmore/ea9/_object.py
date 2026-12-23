@@ -470,8 +470,15 @@ class StyledObject:
 
         The layout calls this for an object with the look of its theme. *touch* is the smallest size
         for a finger, in pixels. *project* has the tags that the caller passed as a `Tag`. The layout
-        itself checks the part that `pressed_box` returns. A type overrides this if it needs room for
-        something else, or if C-more draws a part of it at a fixed size.
+        itself checks the part that `pressed_box` returns. A type overrides this if it would show
+        something wrong or nothing at all, such as a number without its lower half.
+        """
+        return None
+
+    def size_warning(self, rect: Rect, *, touch: int) -> str | None:
+        """Return what is ugly or hard to use if the object has the size of *rect*, or None.
+
+        The layout warns about it and builds the object. *touch* is that of `size_problem`.
         """
         return None
 

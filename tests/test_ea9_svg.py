@@ -634,9 +634,9 @@ def test_static_text_with_nothing_to_show_is_outlined(obj: StaticText):
 @pytest.mark.parametrize(
     ("rect", "corner"),
     [
-        (Rect(900, 10, 50, 50), (792.5, 10.5)),
         (Rect(-100, -100, 50, 50), (0.5, 0.5)),
-        (Rect(30, 480, 50, 50), (30.5, 472.5)),
+        (Rect(-50, 30, 50, 50), (0.5, 30.5)),
+        (Rect(700, -50, 50, 50), (700.5, 0.5)),
     ],
 )
 def test_object_outside_the_panel_is_marked_at_the_nearest_edge(rect: Rect, corner: tuple):
@@ -653,7 +653,7 @@ def test_object_outside_the_panel_is_marked_at_the_nearest_edge(rect: Rect, corn
 
 def test_names_of_marks_past_the_same_corner_do_not_cover_each_other():
     far = [
-        PushButton(name, Rect(900, 600, 50, 50), off=Caption(text="W" * 40))
+        PushButton(name, Rect(-90, -60, 50, 50), off=Caption(text="W" * 40))
         for name in ("A", "B", "C")
     ]
     root = draw(*far)
@@ -663,9 +663,49 @@ def test_names_of_marks_past_the_same_corner_do_not_cover_each_other():
 
 
 def test_name_on_an_outline_at_the_right_edge_stays_in_the_panel():
-    raw = ObjectRecord("Meter", (790, 10, 840, 40), (Property(0x61F6, "a long name"),))
+    raw = ObjectRecord("Meter", (790, 10, 800, 40), (Property(0x61F6, "a long name"),))
     [item] = draw(RawObject(raw)).findall(f"{NS}text")
     assert float(item.get("x", "0")) < 800 - 80
+
+
+@pytest.mark.parametrize(
+    ("rect", "size"),
+    [
+        (Rect(750, 10, 100, 50), ("866", "496")),
+        (Rect(10, 460, 50, 50), ("816", "526")),
+        (Rect(900, 600, 50, 50), ("966", "666")),
+    ],
+)
+@pytest.mark.parametrize("raw", [False, True])
+def test_object_past_the_right_or_the_lower_edge_is_drawn_in_full(
+    rect: Rect, size: tuple[str, str], raw: bool
+):
+    inside = PushButton("B", Rect(0, 0, 60, 60), frame=16)
+    record = ObjectRecord("Meter", (rect.x, rect.y, rect.right, rect.bottom), ())
+    past = RawObject(record) if raw else PushButton("P", rect, frame=16)
+    root = draw(inside, past)
+
+    assert (root.get("width"), root.get("height")) == size
+    assert root.get("viewBox") == f"0 0 {size[0]} {size[1]}"
+    gray, page, *_, light, dark = root
+    assert (gray.get("fill"), gray.get("width"), gray.get("height")) == ("#c0c0c0", *size)
+    assert (page.get("fill"), page.get("width"), page.get("height")) == ("#ffffff", "800", "480")
+    # The edge of the panel is on top of all objects. Its dashes show on light and dark objects.
+    for item in (light, dark):
+        assert item.tag == f"{NS}rect" and item.get("fill") == "none"
+        assert float(item.get("width", "0")) + float(item.get("x", "0")) * 2 == 800
+    assert (light.get("stroke"), light.get("stroke-dasharray")) == ("#ffffff", None)
+    assert (dark.get("stroke"), dark.get("stroke-dasharray")) == ("#000000", "6 6")
+    found = outlines(root) if raw else groups(root)[1].findall(f"{NS}rect")
+    assert any(float(item.get("x", "0")) >= rect.x for item in found)
+
+
+def test_a_screen_that_fits_has_no_edge_and_no_gray_area():
+    root = draw(PushButton("B", Rect(740, 420, 60, 60), frame=16))
+
+    assert (root.get("width"), root.get("height")) == ("800", "480")
+    assert not [item for item in root.iter() if item.get("stroke-dasharray")]
+    assert not [item for item in root if item.get("fill") == "#c0c0c0"]
 
 
 def test_name_of_an_outline_is_on_top_of_later_objects():

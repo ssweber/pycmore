@@ -383,7 +383,7 @@ class _OnePicture(_Bitmap):
         for name, problem in self._image().problems(white=self.WHITE_IS_CLEAR):
             yield f"{name} {problem}"
 
-    def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
+    def size_warning(self, rect: Rect, *, touch: int) -> str | None:
         """Return why an alignment that the caller of `picture` set has no effect, or None."""
         if self.alignment is None or self.source is None:
             return None

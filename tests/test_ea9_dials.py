@@ -31,7 +31,6 @@ from pycmore.ea9.build import (
     panel,
     row,
     screen,
-    selector,
     slider,
     stepper,
     thumbwheel,
@@ -66,6 +65,7 @@ from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
 
+from .ea9_reports import report
 from .ea9_types import (
     COMMON,
     FONT,
@@ -1138,8 +1138,11 @@ def test_the_standard_size_leaves_room_for_a_finger(
     for side, part in (("width", parts[0]), ("height", parts[1])):
         less = getattr(box, side) - 60 * part + 1
         size = getattr(obj.rect, side) - less * (3 if part == 2 and side == "height" else 1)
-        with pytest.raises(LayoutError, match="and what it shows leave .* pixels to press"):
-            built(partial(add, **{side: size}), theme)
+        errors, found = report(partial(built, partial(add, **{side: size}), theme))
+        # A thumbwheel without buttons of its own is then also too narrow for its digits.
+        cut = isinstance(obj, Thumbwheel) and parts == (1, 1) and side == "width"
+        assert ["cut off the sides of its digits" in error for error in errors] == [True] * cut
+        assert re.search("and what it shows leave .* pixels to press", " ".join(found))
 
 
 @pytest.mark.parametrize("theme", THEMES)
@@ -1182,59 +1185,20 @@ def test_the_standard_size_leaves_room_for_the_scale(
     assert obj.room_problem(obj.rect, None) is None
 
 
-@pytest.mark.parametrize(("function", "count"), [(gauge, 2), (bar, 3), (slider, 3)])
-def test_the_layout_offers_to_let_an_object_with_a_scale_grow(function: Any, count: int) -> None:
-    def add(**size: int) -> None:
-        with panel(PANEL_7IN), screen(1, "Test"):
-            for n in range(count):
-                function(f"S{n}", tag="S", limits=(0, 100), **size)
-
-    hint = r"Remove \d+ pixels\. Or set grow=1 for \w+ \"S0\" .* and \w+ \"S1\""
-    with pytest.raises(LayoutError, match=hint):
-        add()
-    add(grow=1)
-
-
 @pytest.mark.parametrize(("function", "least"), [(slider, 112), (bar, 105), (gauge, 126)])
-def test_the_layout_offers_to_grow_only_in_a_row_that_is_high_enough(
-    function: Any, least: int
-) -> None:
+def test_objects_with_a_scale_grow_in_a_row_that_is_high_enough(function: Any, least: int) -> None:
     def add(height: int, **size: int) -> None:
         with panel(PANEL_7IN), screen(1, "Test"), row(height=height):
             for n in range(3):
                 function(f"S{n}", tag="S", limits=(0, 100), **size)
 
-    def advised(height: int) -> list[bool]:
-        with pytest.raises(LayoutError) as caught:
-            add(height)
-        return ["Or set grow=1" in problem for problem in caught.value.problems]
-
-    # The first problem is that of the row, and its advice names all the objects.
-    assert advised(least)[0]
-    add(least, grow=1)
-    assert not any(advised(least - 1))
+    assert report(partial(add, least, grow=1)) == ((), ())
+    # With their standard size they are too wide for the row. They keep it, and can be read.
+    errors, found = report(partial(add, least))
+    assert errors == () and "the row needs" in found[0]
+    # The numbers of a scale that is too low cover each other, so that is an error.
     with pytest.raises(LayoutError, match=rf"Make it at least \d+ x {least} pixels"):
         add(least - 1, grow=1)
-
-
-@pytest.mark.parametrize("states", [2, 4])
-def test_the_layout_offers_to_grow_only_if_a_neighbor_keeps_its_room(states: int) -> None:
-    def add(**size: Any) -> None:
-        with panel(PANEL_7IN), screen(1, "Test"), row():
-            for n in range(3):
-                slider(f"S{n}", tag="S", limits=(0, 100), **size)
-            selector("M", tag="S", states={1 << n: f"{n}" for n in range(states)}, grow=1)
-
-    with pytest.raises(LayoutError, match="Remove 241 pixels") as caught:
-        add()
-    # The selector gets 180 pixels if the sliders grow. That is enough for two buttons.
-    if states == 2:
-        assert "Or set grow=1 for slider" in str(caught.value)
-        add(grow=1)
-    else:
-        assert "grow=1" not in str(caught.value)
-        with pytest.raises(LayoutError, match="Each of its 4 buttons is 44 x"):
-            add(grow=1)
 
 
 def _least(function: Any, settings: dict[str, Any], theme: Any, **size: int) -> tuple[int, int]:

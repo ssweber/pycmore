@@ -6,6 +6,7 @@ it shows only a part of the number on the first line. Both look like another num
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
@@ -22,17 +23,22 @@ from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     PLANT_DARK,
     PLANT_LIGHT,
+    column,
+    grid,
+    group,
     numeric_display,
     numeric_entry,
     panel,
     row,
     screen,
+    text,
     thumbwheel,
 )
 from pycmore.ea9.kinds import NumberFormat
 from pycmore.ea9.objects import NumericDisplay, Screen
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
+from tests.ea9_reports import report
 
 T = TagDataType
 WORD, LONG = Tag("Word", T.SIGNED_INT_16), Tag("Long", T.SIGNED_INT_32)
@@ -67,8 +73,7 @@ def problems(fill: Callable[[], object], **options: Any) -> tuple[str, ...]:
 def refused(obj: Any, *tags: Tag, micro: bool = False) -> list[str]:
     """Return what `write_ea9` or `write_micro` reports about *obj*."""
     known = {tag.tag_name: tag for tag in tags}
-    size = (480, 272) if micro else (800, 480)
-    return [*project._screen_problems([Screen(1, "One", (obj,))], known, size, micro=micro)]  # noqa: SLF001
+    return [*project._screen_problems([Screen(1, "One", (obj,))], known, micro=micro)]  # noqa: SLF001
 
 
 # The digits
@@ -350,14 +355,102 @@ def test_a_width_that_is_too_small_is_an_error() -> None:
     assert refused(own, LONG) == []
 
 
-def test_grow_can_make_a_number_too_narrow() -> None:
-    def fill(tag: Tag | str) -> None:
+# A number that grows. In the light theme, the longest number of 32 bits needs 168 pixels.
+
+
+def widths(fill: Callable[[], object]) -> tuple[list[int], list[str]]:
+    """Return the widths of the objects of *fill*, and the warnings without their file and line."""
+    hmi = panel(PANEL_7IN, PLANT_LIGHT)
+
+    def build() -> None:
+        with hmi, screen(1, "Test", title_bar=False):
+            fill()
+
+    found = report(build)
+    assert found.errors == ()
+    # The first object is the page.
+    objects: Any = hmi.screens[0].objects[1:]
+    for obj in objects:
+        assert refused(obj, WORD, LONG, COUNT) == []
+    texts = [text.split("LayoutWarning: ")[-1] for text in found.warnings]
+    return [obj.rect.width for obj in objects], texts
+
+
+@pytest.mark.parametrize("tag", [LONG, "Long"])
+def test_a_growing_number_gets_the_width_of_its_longest_value(tag: Any) -> None:
+    def fill() -> None:
         with row():
-            numeric_display("A", tag="Word", width=700)
-            numeric_display("B", tag=tag, grow=1)
+            numeric_display("N", tag=tag, grow=1)
+            for n in range(2):
+                text(f"T{n}", grow=2)
 
-    (known,) = problems(lambda: fill(LONG))
-    (written,) = refused(built(lambda: fill("Long")), LONG)
+    # The row has 768 pixels, and 736 without its gaps. An equal share would be 147.
+    assert widths(fill) == ([168, 284, 284], [])
 
-    assert "Make it at least 168 pixels wide" in known
-    assert "Make it at least 168 pixels wide" in written
+
+def test_a_row_of_growing_numbers_that_need_more_than_it_has_is_too_long() -> None:
+    def fill() -> None:
+        with row():
+            text("A", width=600)
+            numeric_display("N", tag=LONG, grow=1)
+
+    found, (warning,) = widths(fill)
+
+    assert found == [600, 200]
+    assert "needs 816 pixels of width and has 768." in warning
+
+
+@pytest.mark.parametrize("tag", [LONG, "Long"])
+@pytest.mark.parametrize("add", [numeric_display, numeric_entry])
+@pytest.mark.parametrize(
+    "container",
+    [
+        lambda: column(width=100),
+        lambda: column(at=(0, 0, 100, 200)),
+        lambda: row(width=100),
+        lambda: grid(["100px", 1]),
+        lambda: group("G", width=100),
+    ],
+    ids=["column", "at", "row", "grid", "group"],
+)
+def test_a_growing_number_extends_past_a_narrow_container(
+    container: Any, add: Any, tag: Any
+) -> None:
+    def fill() -> None:
+        with container():
+            add("N", tag=tag, grow=1)
+
+    found, warned = widths(fill)
+
+    assert found[-1] in (168, 200)
+    assert any(re.search(r"needs \d+ pixels of width and (.* )?has \d+\.", text) for text in warned)
+
+
+def test_a_growing_thumbwheel_gets_the_width_of_its_digits() -> None:
+    def fill() -> None:
+        with row():
+            text("A", width=680)
+            thumbwheel("B", tag=COUNT, grow=1)
+
+    found, (warning,) = widths(fill)
+
+    assert found[1] > 72, "the row has 72 pixels left"
+    assert "The objects need" in warning
+
+
+def test_a_row_of_numbers_with_their_own_width_is_only_too_long() -> None:
+    def fill() -> None:
+        with row():
+            for name in "ABCDE":
+                numeric_display(name, tag="Long")
+
+    found, (warning,) = widths(fill)
+
+    assert found == [200] * 5
+    assert "needs 1064 pixels of width and has 768." in warning
+
+
+def test_a_width_in_at_that_is_too_small_is_an_error() -> None:
+    (problem,) = problems(lambda: numeric_display("N", tag=LONG, at=(0, 0, 100, 96)))
+
+    assert "Make it at least 168 pixels wide" in problem

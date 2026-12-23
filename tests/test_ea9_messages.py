@@ -16,7 +16,6 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment, Condition, LabelPosition
 from pycmore.ea9.build import (
     CLASSIC,
-    PANEL_4IN,
     PANEL_7IN,
     PLANT_LIGHT,
     LayoutError,
@@ -52,6 +51,7 @@ from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
 
 from .ea9_candidates import build_ea9_messages
+from .ea9_reports import report
 from .ea9_types import (
     COMMON,
     FONT,
@@ -495,10 +495,9 @@ def _place(theme: Theme = PLANT_LIGHT, **arguments: Any) -> AlarmMessage2:
     return obj
 
 
-def _refused(theme: Theme = PLANT_LIGHT, **arguments: Any) -> str:
-    with pytest.raises(LayoutError) as caught:
-        _place(theme, **arguments)
-    (problem,) = caught.value.problems
+def _warned(theme: Theme = PLANT_LIGHT, **arguments: Any) -> str:
+    errors, (problem,) = report(lambda: _place(theme, **arguments))
+    assert errors == ()
     return problem
 
 
@@ -518,7 +517,7 @@ PAGES = (False,) * 3 + (True, False, False, True) + (False,) * 3
 def test_each_button_is_wide_enough_for_a_finger(
     theme: Theme, settings: dict[str, Any], least: int, count: int
 ) -> None:
-    problem = _refused(theme, width=least - 1, settings=settings)
+    problem = _warned(theme, width=least - 1, settings=settings)
     assert f"Each of its {count} buttons is 59 pixels wide, and a finger needs 60" in problem
     assert f"at least {least} pixels wide" in problem
     assert _place(theme, width=least, settings=settings).rect.width == least
@@ -540,7 +539,7 @@ def test_a_list_without_buttons_can_be_narrow() -> None:
 def test_a_list_has_room_for_three_alarms(
     theme: Theme, settings: dict[str, Any], least: int
 ) -> None:
-    problem = _refused(theme, height=least - 1, settings=settings)
+    problem = _warned(theme, height=least - 1, settings=settings)
     assert "no room for 3 alarms" in problem and f"at least {least} pixels high" in problem
     # The example has two active alarms. The preview shows the third row of all alarms too.
     obj = _place(theme, height=least, settings=settings | {"summary": 0})
@@ -549,33 +548,18 @@ def test_a_list_has_room_for_three_alarms(
     ]
 
 
-def test_a_list_that_other_objects_leave_no_room_for_is_refused() -> None:
-    with pytest.raises(LayoutError, match="needs [0-9]+ pixels of height"):
+def test_a_list_that_other_objects_leave_no_room_for_is_a_warning() -> None:
+    def fill() -> None:
         with panel(PANEL_7IN), screen(1, "Test"):
             for name in "ABC":
                 numeric_entry(name, tag=name)
             alarm_list()
+
+    errors, (problem,) = report(fill)
+    assert errors == () and re.search("needs [0-9]+ pixels of height", problem)
     # Three entries of 96 pixels and three gaps leave 112 pixels, too few for a list that grows.
     assert _place().rect.height == 240
     assert _place(grow=1).rect.height == 448
-
-
-def test_the_error_of_a_list_that_is_too_high_names_grow() -> None:
-    with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_4IN), screen(1, "Test"):
-            alarm_list()
-    (problem,) = caught.value.problems
-    assert re.search(r"Remove 52 pixels\. Or set grow=1 for alarm_list at .*:\d+\.$", problem)
-    with pytest.raises(LayoutError, match=r"grow=1 for alarm_list at .* and alarm_list at"):
-        with panel(PANEL_7IN), screen(1, "Test"):
-            alarm_list()
-            alarm_list(history=True)
-    with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN), screen(1, "Test"):
-            for name in "ABC":
-                numeric_entry(name, tag=name)
-            alarm_list()
-    assert "grow=1" not in str(caught.value)
 
 
 @pytest.mark.parametrize("order", [(5,), (0, 1, 2, 3, 4, 5, 6, 7, 7)])

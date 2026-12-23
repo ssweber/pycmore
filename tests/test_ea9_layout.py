@@ -1,4 +1,4 @@
-"""Test the rectangles that `pycmore.ea9._layout` calculates and the errors that it raises."""
+"""Test the rectangles that `pycmore.ea9._layout` calculates, its errors and its warnings."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ import itertools
 import random
 import re
 import threading
+import warnings
 from collections import Counter
-from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import pytest
 
@@ -19,6 +19,7 @@ from pycmore.ea9._layout import (
     PANEL_7IN,
     Box,
     LayoutError,
+    LayoutWarning,
     Leaf,
     Options,
     PanelSize,
@@ -33,6 +34,8 @@ from pycmore.ea9._layout import (
     spacer,
 )
 from pycmore.ea9._rect import Rect
+
+from .ea9_reports import report
 
 HERE = __file__
 
@@ -103,6 +106,20 @@ def problems_of(build, size=PANEL_7IN, **options) -> tuple[str, ...]:
         layout_of(build, size, **options)
     # The tests of the messages do not repeat the lines of the test helpers.
     return tuple(re.sub(r" \(called from [^)]*\)", "", p) for p in caught.value.problems)
+
+
+def warned_of(
+    build, size=PANEL_7IN, **options
+) -> tuple[list[tuple[int, int, int, int]], list[str]]:
+    """Return the rectangles of a screen that is built with warnings, and the warnings."""
+    found = []
+    errors, texts = report(lambda: found.extend(layout_of(build, size, **options)))
+    assert errors == ()
+    return found, [re.sub(r" \(called from [^)]*\)", "", text) for text in texts]
+
+
+def warnings_of(build, size=PANEL_7IN, **options) -> list[str]:
+    return warned_of(build, size, **options)[1]
 
 
 # The two screens of the design.
@@ -313,7 +330,7 @@ def test_on_top_allows_an_overlap():
         lamp(at=(20, 20, 30, 30))
 
     # The last lamp overlaps the lamp that has on_top, and the text.
-    (problem,) = problems_of(build)
+    (problem,) = warnings_of(build)
     assert "overlaps text" in problem
 
     def allowed():
@@ -331,7 +348,7 @@ def test_on_top_of_a_container_does_not_allow_an_overlap_inside_it():
             lamp("One", at=(0, 0, 100, 100))
             lamp("Two", at=(50, 50, 100, 100))
 
-    (problem,) = problems_of(build)
+    (problem,) = warnings_of(build)
     assert 'lamp "Two"' in problem and 'overlaps lamp "One"' in problem
 
 
@@ -372,7 +389,7 @@ def test_a_call_without_with_is_a_problem_of_its_screen():
         with column():
             where.append(line())
             grid(2)
-            lamp(width=900)
+            lamp(width=0)
         where.append(line())
         column()
         where.append(line())
@@ -724,18 +741,18 @@ def test_an_error_from_a_helper_names_the_line_in_the_screen():
 
     def tile():
         where.append(line())
-        lamp(width=900)
+        lamp(width=0)
 
     with pytest.raises(LayoutError) as caught:
         with panel(PANEL_7IN):
             with screen(1):
                 where.append(line())
                 tile()
-                lamp(width=900)
+                lamp(width=0)
 
     first, second = caught.value.problems
     body, helper = (number_of(text) + 1 for text in where)
-    assert f"lamp at {HERE}:{helper} (called from {HERE}:{body}) needs" in first
+    assert f"lamp at {HERE}:{helper} (called from {HERE}:{body}) has" in first
     # The second lamp is in the body of the screen itself.
     assert "called from" not in second
 
@@ -746,13 +763,34 @@ def test_each_call_of_a_line_in_a_loop_has_its_number():
             with screen(1):
                 where = line()
                 for _ in range(3):
-                    lamp(width=900)
+                    lamp(width=0)
 
-    first, second, third = (p.split(" needs ")[0] for p in caught.value.problems)
+    first, second, third = (p.split(" has ")[0] for p in caught.value.problems)
     number = number_of(where) + 2
     assert first.endswith(f"{HERE}:{number}")
     assert second.endswith(f"{HERE}:{number} (call 2)")
     assert third.endswith(f"{HERE}:{number} (call 3)")
+
+
+def test_a_warning_from_a_helper_names_the_same_lines():
+    where: list[str] = []
+
+    def tile():
+        where.append(line())
+        lamp(width=900)
+
+    def build():
+        with panel(PANEL_7IN), screen(1):
+            where.append(line())
+            for _ in range(2):
+                tile()
+
+    first, second = report(build).warnings
+    body, helper = number_of(where[0]) + 2, number_of(where[1]) + 1
+    assert first.startswith(
+        f"{HERE}:{helper}: Screen 1: lamp (called from {HERE}:{body}) needs 900 pixels"
+    )
+    assert f"lamp (called from {HERE}:{body}, call 2) needs" in second
 
 
 @contextlib.contextmanager
@@ -765,14 +803,14 @@ def test_a_screen_that_a_helper_opens_names_the_line_in_its_body():
     where: list[str] = []
 
     def tile():
-        lamp(width=900)
+        lamp(width=0)
 
     with pytest.raises(LayoutError) as caught:
         with panel(PANEL_7IN):
             with page(1):
                 where.append(line())
                 tile()
-                lamp(width=900)
+                lamp(width=0)
 
     first, second = caught.value.problems
     assert f"(called from {HERE}:{number_of(where[0]) + 1})" in first
@@ -781,7 +819,7 @@ def test_a_screen_that_a_helper_opens_names_the_line_in_its_body():
 
 def test_a_text_with_a_line_break_stays_on_one_line():
     def build():
-        lamp("two\nlines", tag="a\r\nb", width=900)
+        lamp("two\nlines", tag="a\r\nb", width=0)
 
     with pytest.raises(LayoutError) as caught:
         with panel(PANEL_7IN):
@@ -806,12 +844,12 @@ def test_a_wrong_at_hides_no_problem_inside():
     assert [p.split(" has ")[1].split("=")[0] for p in problems] == ["at", "width", "gap"]
 
 
-def test_no_hint_about_grow_for_an_object_with_a_size_along_the_row():
+def test_an_object_with_a_width_that_is_too_high_for_its_row():
     def build():
         with row(height=64):
             button(width=100)
 
-    (problem,) = problems_of(build)
+    (problem,) = warnings_of(build)
     assert problem.endswith("Remove 16 pixels.")
 
 
@@ -820,7 +858,7 @@ def test_grow_above_1_in_a_grid():
         with grid(1):
             lamp(grow=2)
 
-    (problem,) = problems_of(build)
+    (problem,) = warnings_of(build)
     assert problem.endswith("has grow=2. In a grid, 2 has the same effect as 1. Use grow=1.")
 
 
@@ -838,7 +876,7 @@ def test_a_spacer_option_with_no_effect(block, layout, key):
         with block():
             spacer(**layout)
 
-    (problem,) = problems_of(build)
+    (problem,) = warnings_of(build)
     assert f"has {key}={layout[key]}, which has no effect in a " in problem
 
 
@@ -849,7 +887,7 @@ def test_a_spacer_that_takes_no_space(block, side):
         with block():
             spacer(grow=0)
 
-    (problem,) = problems_of(build)
+    (problem,) = warnings_of(build)
     assert problem.endswith(
         f"has grow=0 and no {side}, so it takes no space. Remove the spacer, or give it a {side}."
     )
@@ -1001,10 +1039,11 @@ def test_a_row_that_is_too_high_for_the_screen():
             with row():
                 lamp()
 
-    (problem,) = problems_of(build)
+    found, (problem,) = warned_of(build)
 
-    assert "the screen at" in problem
-    assert "needs 496 pixels of height and has 480." in problem
+    assert "the screen needs 496 pixels of height and has 480." in problem
+    # The lamps keep their size and their gaps. The last one is in the padding of the screen.
+    assert found == [(16, 16 + 96 * n, 160, 80) for n in range(5)]
 
 
 def _nothing():
@@ -1163,7 +1202,7 @@ def test_an_empty_row_reports_its_values():
     assert names == ["gap", "grow", "padding"]
 
 
-# Errors.
+# Warnings about what does not fit. The screen is built.
 
 
 def test_does_not_fit_along_a_column():
@@ -1175,12 +1214,13 @@ def test_does_not_fit_along_a_column():
                 button(height=64)
 
     where = ""
-    where_problems = problems_of(build)
+    found, texts = warned_of(build)
 
-    assert where_problems == (
-        f'Screen 1 "Test": the column at {HERE}:{number_of(where) + 1} needs 224 pixels '
-        "of height and has 176. The objects need 192 and the gaps need 32. Remove 48 pixels.",
-    )
+    assert found == [(16, 16, 160, 64), (16, 96, 160, 64), (16, 176, 160, 64)]
+    assert texts == [
+        f'{HERE}:{number_of(where) + 1}: Screen 1 "Test": the column needs 224 pixels of height and '
+        "has 176. The objects need 192 and the gaps need 32. Remove 48 pixels.",
+    ]
 
 
 def test_does_not_fit_with_padding():
@@ -1188,7 +1228,7 @@ def test_does_not_fit_with_padding():
         with row(padding=50, width=100):
             lamp(width=10)
 
-    (problem,) = problems_of(build)
+    (problem,) = warnings_of(build)
     assert problem.endswith(
         "needs 110 pixels of width and has 100. The objects need 10, the gaps need 0 and the "
         "padding needs 100. Remove 10 pixels."
@@ -1200,9 +1240,10 @@ def test_padding_wider_than_the_cross_direction():
         with row(padding=(0, 50), height=90):
             lamp(grow=1)
 
-    (problem,) = problems_of(build)
-    assert "the row at" in problem
-    assert problem.endswith("needs 101 pixels of height and has 90. Remove 11 pixels.")
+    found, (problem,) = warned_of(build)
+    # The lamp has the standard height.
+    assert found == [(16, 66, 768, 80)]
+    assert problem.endswith("the row needs 101 pixels of height and has 90. Remove 11 pixels.")
 
 
 def test_an_object_that_does_not_fit_across():
@@ -1210,117 +1251,80 @@ def test_an_object_that_does_not_fit_across():
         with row(height=64):
             button("Run")
             lamp(height=70)
+        lamp()
 
-    first, second = problems_of(build)
-    assert first.startswith(f'Screen 1 "Test": button "Run" at {HERE}:')
-    assert "needs 80 pixels of height and the row at" in first
-    assert first.endswith("has 64. Remove 16 pixels. Or set grow=1.")
+    found, (first, second) = warned_of(build)
+    assert first.startswith(f"{HERE}:")
+    assert '"Test": button "Run" needs 80 pixels of height and the row at' in first
+    assert first.endswith("has 64. Remove 16 pixels.")
     assert second.endswith("has 64. Remove 6 pixels.")
+    # The last lamp moves down by the 16 pixels, so that it is not behind the button.
+    assert found == [(16, 16, 160, 80), (192, 16, 160, 70), (16, 112, 160, 80)]
 
 
 def test_an_object_that_does_not_fit_its_cell():
     def build():
         with grid(columns=10):
             button(tag="Pump1_Cmd")
+            lamp(grow=1)
 
-    (problem,) = problems_of(build)
-    assert f"button (Pump1_Cmd) at {HERE}:" in problem
-    assert "needs 160 pixels of width and its cell in the grid at" in problem
-    assert problem.endswith("has 63. Remove 97 pixels. Or set grow=1.")
-
-
-def _sized(name, size, *, least=(1, 1), **options):
-    """Return an object with the standard size *size* that needs at least the size *least*."""
-
-    def fault(width, height, touch):
-        return None if width >= least[0] and height >= least[1] else "It has no room."
-
-    return Leaf(
-        lambda rect: rect, name, size, False, options=Options(**options), source="x:1", fault=fault
-    )
-
-
-def _advised(box: Box, width: int, height: int) -> list[bool]:
-    """Return for each problem of *box* whether it ends with the advice to set grow=1."""
-    _, problems = arrange(box, Rect(0, 0, width, height))
-    return ["Or set grow=1" in problem for problem in problems]
-
-
-def test_the_advice_to_grow_counts_the_size_across():
-    low = [_sized(name, (300, 120), least=(100, 110)) for name in "ab"]
-    # Both objects are too wide, and each is too high. One alone would keep the width of the other.
-    assert _advised(Box("row", tuple(low)), 400, 110) == [True, False, False]
-    assert _advised(Box("row", tuple(low)), 400, 100) == [False, False, False]
-
-
-def test_the_advice_to_grow_counts_the_objects_that_grow_already():
-    def row_with(least: int) -> Box:
-        wide = _sized("wide", (500, 50), least=(100, 1))
-        return Box("row", (wide, _sized("other", (100, 50), least=(least, 1), grow=1)), gap=0)
-
-    assert _advised(row_with(200), 400, 100) == [True]
-    assert _advised(row_with(201), 400, 100) == [False]
-
-
-def test_the_advice_to_grow_counts_the_rest_of_the_screen():
-    narrow = Box("row", (_sized("wide", (400, 50)),))
-
-    def screen_with(least: int) -> Box:
-        return Box("column", (narrow, _sized("list", (100, 100), least=(1, least), grow=1)), gap=0)
-
-    # The row fills half of the screen if an object in it grows.
-    assert _advised(screen_with(100), 300, 200) == [True]
-    assert _advised(screen_with(101), 300, 200) == [False]
-
-
-def test_the_advice_to_grow_leads_to_no_overlap():
-    def grid_with(y: int) -> Box:
-        corner = _sized("corner", (50, 50), at=(50, y, 50, 50))
-        return Box("grid", (_sized("wide", (150, 50)), corner))
-
-    # The object is 50 pixels high. If it grows, it fills the 200 pixels of its cell.
-    assert _advised(grid_with(150), 100, 200) == [False]
-    assert _advised(Box("grid", (_sized("wide", (150, 50)),)), 100, 200) == [True]
-
-
-def test_all_the_advice_to_grow_works_together():
-    wide, narrow = _sized("wide", (400, 80), least=(300, 1)), _sized("narrow", (100, 80))
-
-    # Each advice works alone. If both objects grow, the wide one gets only half of the row.
-    assert _advised(Box("row", (narrow,), gap=0), 520, 60) == [True]
-    assert _advised(Box("row", (wide, narrow), gap=0), 520, 60) == [True, False]
-    assert _advised(Box("row", (narrow, wide), gap=0), 520, 60) == [True, False]
-    assert _advised(Box("row", (wide, narrow), gap=0), 600, 60) == [True, True]
-
-
-def test_the_advice_to_grow_is_not_for_an_object_with_another_problem():
-    wrong = replace(_sized("wide", (150, 50)), problems=("It has a wrong tag.",))
-    assert _advised(Box("grid", (wrong,)), 100, 200) == [False, False]
-
-
-def test_a_screen_with_many_objects_tries_only_some_advice(monkeypatch):
-    tried = []
-    works = _layout._Solver.works
-    monkeypatch.setattr(
-        _layout._Solver, "works", lambda *arguments: tried.append(1) or works(*arguments)
-    )
-    grown = _advised(
-        Box("grid", tuple(_sized("wide", (150, 5)) for _ in range(300)), columns=20, gap=0),
-        800,
-        480,
-    )
-    # One more layout follows all the advice together.
-    assert grown.count(True) == len(tried) - 1 == _layout._TRIAL_ITEMS // 300
+    found, (problem,) = warned_of(build)
+    assert "button (Pump1_Cmd) needs 160 pixels of width and its cell in the grid at" in problem
+    assert problem.endswith("has 63. Remove 97 pixels.")
+    assert found == [(16, 200, 160, 80), (192, 16, 63, 448)]
 
 
 def test_more_objects_than_cells():
     def build():
-        with grid(columns=2, rows=1):
+        with grid(columns=2, rows=1, height=80):
             for _ in range(3):
                 lamp()
 
-    (problem,) = problems_of(build)
+    found, (problem,) = warned_of(build)
     assert problem.endswith("has 3 objects and 2 cells. Add rows or columns, or remove objects.")
+    assert found == [(16, 16, 160, 80), (408, 16, 160, 80), (16, 112, 160, 80)]
+
+
+def test_nothing_grows_in_a_row_that_is_too_long():
+    def build():
+        with row(height=80):
+            button(width=760)
+            button(grow=1)
+            spacer()
+            lamp(grow=3)
+
+    found, (problem,) = warned_of(build)
+    assert "The objects need 1080 and the gaps need 48. Remove 360 pixels." in problem
+    # The spacer has no width, and there is a gap on each side of it.
+    assert found == [(16, 16, 760, 80), (792, 16, 160, 80), (984, 16, 160, 80)]
+
+
+def test_nothing_grows_in_a_block_of_a_row_that_is_too_long():
+    def build():
+        with row(height=200):
+            button(width=760)
+            with column(grow=1):
+                button(grow=1)
+                with row():
+                    lamp(grow=1)
+                    lamp(grow=1)
+
+    found, problems = warned_of(build)
+    assert len(problems) == 1
+    # The column is as wide as its row of two lamps, and has all of its height.
+    assert found[1:] == [(792, 16, 336, 92), (792, 124, 160, 92), (968, 124, 160, 92)]
+
+
+def test_a_block_that_ends_past_its_place_moves_the_next_object():
+    def build():
+        with row(height=80):
+            with column(width=100):
+                lamp(width=300)
+            button()
+
+    found, (problem,) = warned_of(build)
+    assert "lamp needs 300 pixels of width and the column at" in problem
+    assert found == [(16, 16, 300, 80), (332, 16, 160, 80)]
 
 
 def test_grow_values_that_leave_no_pixel():
@@ -1329,11 +1333,12 @@ def test_grow_values_that_leave_no_pixel():
             lamp(grow=1000)
             lamp(grow=1)
 
-    (problem,) = problems_of(build)
+    found, (problem,) = warned_of(build)
     assert problem.endswith(
         "has grow values that leave 0 pixels of width for one of its objects. Use grow values "
         "that are closer together."
     )
+    assert [width for _, _, width, _ in found] == [160, 160]
 
 
 def test_too_small_to_press():
@@ -1346,13 +1351,11 @@ def test_too_small_to_press():
             entry("Speed", tag="Pump1_Speed", grow=1, width=None)
             lamp(height=1, width=1)
 
-    problems = problems_of(build)
-
-    assert problems == (
-        f'Screen 1 "Test": numeric_entry "Speed" (Pump1_Speed) at {HERE}:'
-        f"{number_of(where) + 1} is 751 x 48 pixels. An object that an operator presses "
-        "must be at least 60 x 60 on this panel.",
-    )
+    assert warnings_of(build) == [
+        f'{HERE}:{number_of(where) + 1}: Screen 1 "Test": numeric_entry "Speed" (Pump1_Speed) is '
+        "751 x 48 pixels. An object that an operator presses should be at least 60 x 60 on this "
+        "panel.",
+    ]
 
 
 def test_the_touch_size_comes_from_the_panel():
@@ -1360,19 +1363,33 @@ def test_the_touch_size_comes_from_the_panel():
         button(width=40, height=40)
 
     assert layout_of(build, PanelSize(800, 480, touch=40)) == [(16, 16, 40, 40)]
-    assert "at least 60 x 60" in problems_of(build)[0]
+    assert "at least 60 x 60" in warnings_of(build)[0]
 
 
 def test_outside_the_panel():
     def build():
         lamp("Fault", tag="Pump1_Fault", at=(700, 16, 144, 48))
-        lamp(at=(-4, 470, 20, 20))
+        lamp(at=(4, 470, 20, 20))
+        lamp(at=(900, 16, 20, 20))
 
-    first, second, third = problems_of(build)
-    assert first.startswith(f'Screen 1 "Test": lamp "Fault" (Pump1_Fault) at {HERE}:')
-    assert first.endswith("ends at x = 844. The panel is 800 pixels wide.")
-    assert second.endswith("starts at x = -4. It must be 0 or more.")
-    assert third.endswith("ends at y = 490. The panel is 480 pixels high.")
+    found, (first, second, third) = warned_of(build)
+    assert first.startswith(f"{HERE}:")
+    assert first.endswith(
+        'lamp "Fault" (Pump1_Fault) ends at x = 844. The panel is 800 pixels wide.'
+    )
+    assert second.endswith("ends at y = 490. The panel is 480 pixels high.")
+    assert third.endswith("ends at x = 920. The panel is 800 pixels wide.")
+    assert found == [(700, 16, 144, 48), (4, 470, 20, 20), (900, 16, 20, 20)]
+
+
+def test_a_position_that_is_not_possible():
+    # C-more cuts off what is left of the panel or above it.
+    (problem,) = problems_of(lambda: lamp(at=(-4, 0, 20, 20)))
+    assert problem.endswith("starts at x = -4. It must be 0 or more.")
+    (problem,) = problems_of(lambda: lamp(at=(0, 32760, 20, 20)))
+    assert problem.endswith(
+        "ends at the position 32780. A project file holds positions up to 32767."
+    )
 
 
 def test_outside_a_container():
@@ -1380,7 +1397,7 @@ def test_outside_a_container():
         with column(width=300):
             lamp(at=(200, 0, 144, 48))
 
-    (problem,) = problems_of(build)
+    (problem,) = warnings_of(build)
     assert "ends at x = 344 in the column at" in problem
     assert problem.endswith("The column is 300 pixels wide.")
 
@@ -1390,13 +1407,90 @@ def test_overlap():
         lamp(at=(16, 16, 144, 48))
         label("Pump 1", high=48)
 
-    (problem,) = problems_of(build)
-    assert problem.startswith(f'Screen 1 "Test": lamp at {HERE}:')
-    assert 'overlaps text "Pump 1" at' in problem
+    (problem,) = warnings_of(build)
+    assert '"Test": lamp overlaps text "Pump 1" at' in problem
     assert problem.endswith(
         "by 144 x 48 pixels. Move one of them. If visible= never shows both "
         "at the same time, set on_top=True on the lamp."
     )
+
+
+# How the warnings come.
+
+
+def _too_wide():
+    lamp(width=900)
+
+
+def test_a_warning_comes_once_with_the_line_of_the_call():
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("default")
+        with panel(PANEL_7IN) as hmi:
+            with screen(1):
+                where = line()
+                lamp(width=900)
+            assert caught == []  # Nothing before the panel closes.
+            assert len(hmi.warnings) == 1
+
+    (found,) = caught
+    printed = warnings.formatwarning(
+        found.message, found.category, found.filename, found.lineno, line=""
+    )
+    text = "Screen 1: lamp needs 900 pixels of width and the screen at"
+    assert printed.startswith(f"{HERE}:{number_of(where) + 1}: LayoutWarning: {text}")
+    assert hmi.warnings == (str(found.message),)
+
+
+@pytest.mark.parametrize("action", ["error", "ignore"])
+def test_a_filter_for_warnings_leaves_the_panel_complete(action):
+    with warnings.catch_warnings():
+        warnings.simplefilter(action, LayoutWarning)
+        raised = pytest.raises(LayoutWarning, match="needs 900 pixels")
+        with raised if action == "error" else contextlib.nullcontext():
+            with panel(PANEL_7IN) as hmi:
+                with screen(1):
+                    _too_wide()
+                with screen(2):
+                    _too_wide()
+
+    assert _layout._STACK.get() == ()
+    assert [s.number for s in hmi.screens] == [1, 2]
+    assert len(hmi.warnings) == 2
+
+
+@pytest.mark.parametrize("action", ["always", "error"])
+def test_errors_and_warnings_come_in_one_round(action):
+    def both():
+        _too_wide()
+        lamp(width=0)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter(action, LayoutWarning)
+        (problem,) = problems_of(both)
+
+    assert "has width=0" in problem
+    assert len(caught) == (action == "always")
+
+
+def test_an_exception_of_the_caller_comes_without_warnings():
+    def broken():
+        _too_wide()
+        raise KeyError
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(KeyError):
+            layout_of(broken)
+
+
+def test_a_panel_without_warnings_has_none():
+    with panel(PANEL_7IN) as hmi:
+        with screen(1):
+            lamp()
+    assert hmi.warnings == ()
+
+
+# Errors.
 
 
 @pytest.mark.parametrize(
@@ -1410,13 +1504,6 @@ def test_overlap():
         ({"horizontal": "middle"}, 'Use one of "left", "center", "right".'),
         ({"at": (1, 2, 3)}, "has at=(1, 2, 3). Use (x, y, width, height) in whole pixels"),
         ({"at": (1, 2, 0, 3)}, "with a width and height of 1 or more."),
-        ({"at": (0, 0, 9, 9), "width": 9}, "at= sets the position and the size. Remove width=."),
-        ({"grow": 1, "height": 80}, "and height=. In a screen, both set the height. Remove one."),
-        ({"vertical": "bottom"}, "from top to bottom. Use spacer() to move an object."),
-        (
-            {"grow": 1, "horizontal": "center"},
-            "fills the width, so horizontal= cannot move it. Remove horizontal=.",
-        ),
     ],
 )
 def test_a_value_that_is_not_allowed(layout, message):
@@ -1428,23 +1515,53 @@ def test_a_value_that_is_not_allowed(layout, message):
     assert message in problem
 
 
+@pytest.mark.parametrize(
+    ("layout", "rect", "message"),
+    [
+        (
+            {"at": (0, 0, 9, 9), "width": 8},
+            (0, 0, 9, 9),
+            "at= sets the position and the size. Remove width=.",
+        ),
+        (
+            {"grow": 1, "height": 80},
+            (16, 16, 768, 80),
+            "and height=. In a screen, both set the height, so grow has no effect. Remove one.",
+        ),
+        (
+            {"vertical": "bottom"},
+            (16, 16, 160, 80),
+            "from top to bottom. Use spacer() to move an object.",
+        ),
+        (
+            {"grow": 1, "horizontal": "center"},
+            (16, 16, 768, 448),
+            "fills the width, so horizontal= cannot move it. Remove horizontal=.",
+        ),
+    ],
+)
+def test_an_option_without_effect_is_a_warning(layout, rect, message):
+    found, (problem,) = warned_of(lambda: lamp(**layout))
+    assert '"Test": lamp ' in problem and message in problem
+    assert found == [rect]
+
+
 def test_grow_with_width_and_height_in_a_grid():
     def build():
         with grid(1):
             lamp(grow=1, width=10, height=10)
 
-    (problem,) = problems_of(build)
+    (problem,) = warnings_of(build)
     assert problem.endswith("has grow=1, width= and height=, so grow has no effect. Remove it.")
 
 
-def test_a_container_cannot_have_grow_0():
+def test_a_container_with_grow_0():
     def build():
         with row(grow=0):
             lamp()
 
-    (problem,) = problems_of(build)
-    assert "the row at" in problem
-    assert problem.endswith("has grow=0. Leave grow out, or use 1 or more to make it fill.")
+    (problem,) = warnings_of(build)
+    assert problem.endswith("the row has grow=0. Leave grow out, or use 1 or more to make it fill.")
 
 
 @pytest.mark.parametrize(
@@ -1459,13 +1576,14 @@ def test_a_container_cannot_have_grow_0():
         (lambda: grid(32768), "has columns=32768. Use a count of 1 to 32767"),
         (lambda: grid(10**5000), "has columns=<a number with over 4300 digits>."),
         (lambda: grid(["9" * 5000 + "px"]), "has columns=['999"),
-        (lambda: grid(["9" * 100 + "px"]), "pixels"),
+        (lambda: grid(["9" * 100 + "px", 1]), "ends at the position 1000"),
         (lambda: grid(2, rows=["1em"]), "has rows=['1em']. Use a count"),
     ],
 )
 def test_a_container_value_that_is_not_allowed(build, message):
     def filled():
         with build():
+            lamp()
             lamp()
 
     (problem,) = problems_of(filled)
@@ -1492,10 +1610,10 @@ def test_screen_numbers():
 
 def test_one_error_lists_every_problem():
     def build():
-        button(width=10)
-        with row(height=30):
+        button(width=0)
+        with row(gap=-1):
             lamp()
-        lamp(at=(900, 0, 10, 10))
+        lamp(at=(-1, 0, 10, 10))
 
     with pytest.raises(LayoutError) as caught:
         layout_of(build)
@@ -1515,12 +1633,9 @@ def test_a_container_that_does_not_fit_causes_no_other_problems():
         with column(padding=300):
             button("Three", grow=1)
 
-    problems = problems_of(build)
+    problems = warnings_of(build)
 
-    assert [p.split(" needs ")[0].split(" at ")[0].split(": ")[1] for p in problems] == [
-        "the row",
-        "the column",
-    ]
+    assert [p.split(" needs ")[0].split(": ")[-1] for p in problems] == ["the row", "the column"]
 
 
 # Blocks in the wrong place.
@@ -1594,7 +1709,7 @@ def test_a_layout_error_closes_every_block():
     with pytest.raises(LayoutError):
         with panel(PANEL_7IN):
             with screen(1):
-                lamp(width=5000)
+                lamp(width=0)
     assert _layout._STACK.get() == ()
 
 
@@ -1607,10 +1722,10 @@ def test_the_caller_line_of_a_block_and_of_an_object():
             where.append(line())
             lamp()
 
-    (problem,) = problems_of(build)
+    (problem,) = warnings_of(build)
 
     lines = [number_of(text) + 1 for text in where]
-    assert f"lamp at {HERE}:{lines[1]} needs" in problem
+    assert problem.startswith(f"{HERE}:{lines[1]}: ") and "lamp needs" in problem
     assert f"the row at {HERE}:{lines[0]} has" in problem
 
 
@@ -1825,15 +1940,46 @@ def _check_together(box: Box, order: list[int]) -> None:
                 assert positions == list(range(positions[0], positions[-1] + 1))
 
 
+def _flow(box: Box):
+    """Yield each leaf that has no `at`, also in no block around it."""
+    for child in box.children:
+        if child.options.at is None and not child.options.on_top:
+            if isinstance(child, Box):
+                yield from _flow(child)
+            elif isinstance(child, Leaf):
+                yield child
+
+
+def _check_too_large(root: Box, placed) -> bool:
+    """Check the objects of a screen that has a warning."""
+    by_node = {id(p.node): p for p in placed}
+    assert len([p for p in placed if isinstance(p.node, Leaf)]) == len(list(_on_top(root)))
+    for item in placed:
+        # Nothing extends past the left or the upper edge of its container.
+        assert item.rect.x >= item.inside.x and item.rect.y >= item.inside.y
+        assert min(item.rect.width, item.rect.height) >= 1 or not isinstance(item.node, Leaf)
+        options = item.node.options
+        if isinstance(item.node, Leaf) and options.at is None and not options.grow:
+            sizes = options.width or item.node.size[0], options.height or item.node.size[1]
+            assert sizes[0] in (None, item.rect.width)
+            assert sizes[1] == item.rect.height
+    flow = [by_node[id(leaf)].rect for leaf in _flow(root)]
+    assert all(_apart(a, b) for a, b in itertools.combinations(flow, 2))
+    return True
+
+
 def test_random_trees():
     rng = random.Random(20261221)
     screen_rect = Rect(0, 0, 800, 480)
-    laid_out = checked_edges = leaves_seen = ordered = 0
+    laid_out = checked_edges = leaves_seen = ordered = too_large = 0
     extents: Counter[str] = Counter()
     for _ in range(6000):
         root = _random_box(rng, 0, "column")
-        placed, problems = arrange(root, screen_rect)
+        placed, problems, warned = arrange(root, screen_rect)
         if problems:
+            continue
+        if warned:
+            too_large += _check_too_large(root, placed)
             continue
         laid_out += 1
         by_node = {id(p.node): p.rect for p in placed}
@@ -1860,98 +2006,11 @@ def test_random_trees():
                 if not tops[id(earlier.node)] ^ tops[id(later.node)]:
                     assert _apart(earlier.rect, later.rect)
         checked_edges += _check_edges(root, screen_rect, by_node)
-    # Enough trees have to fit for the checks to mean something.
+    # Enough trees have to fit, and enough not to, for the checks to mean something.
     assert laid_out > 1000
+    assert too_large > 1000
     assert leaves_seen > 1500
     assert checked_edges > 500
     assert ordered > 500
     assert extents["fitted"] > 100
     assert extents["left out"] > 100
-
-
-def _random_advice_node(rng: random.Random, depth: int, count: Iterator[int]):
-    """Return an object, often too large for its place, or a container of such objects."""
-    options: dict = {}
-    if depth < 3 and rng.random() < 0.35:
-        kind = rng.choice(["row", "row", "column", "grid"])
-        if rng.random() < 0.4:
-            options["width"] = rng.randrange(100, 700)
-        if rng.random() < 0.4:
-            options["height"] = rng.randrange(60, 300)
-        return replace(_random_advice_box(rng, depth + 1, kind, count), options=Options(**options))
-    if rng.random() < 0.25:
-        options["grow"] = rng.randrange(1, 3)
-    elif rng.random() < 0.2:
-        options[rng.choice(["width", "height"])] = rng.randrange(40, 200)
-    elif rng.random() < 0.1:
-        options["at"] = (rng.randrange(400), rng.randrange(300), 50, 50)
-    width, height = rng.randrange(60, 400), rng.randrange(60, 250)
-    least = (rng.randrange(20, width), rng.randrange(20, height))
-    node = _sized("lamp", (width, height), least=least, **options)
-    knows_size = rng.random() < 0.6
-    return replace(
-        node,
-        source=f"x:{next(count)}",
-        pressable=rng.random() < 0.3,
-        fault=node.fault if knows_size else None,
-    )
-
-
-def _random_advice_box(rng: random.Random, depth: int, kind: str, count: Iterator[int]) -> Box:
-    nodes = tuple(_random_advice_node(rng, depth, count) for _ in range(rng.randrange(1, 5)))
-    return Box(kind, nodes, gap=8, columns=rng.randrange(1, 4), source=f"x:{next(count)}")
-
-
-def _follow(box: Box, sources: set[str]) -> Box:
-    """Return *box* with grow=1 for each object whose place in the source is in *sources*."""
-
-    def followed(node):
-        if isinstance(node, Box):
-            return _follow(node, sources)
-        if node.source not in sources:
-            return node
-        return replace(node, options=replace(node.options, grow=1))
-
-    return replace(box, children=tuple(map(followed, box.children)))
-
-
-def _problems_and_advice(box: Box, rect: Rect) -> list[tuple[str, set[str]]]:
-    """Return each problem without its advice, and the objects that the advice names."""
-    found = []
-    for whole in arrange(box, rect)[1]:
-        problem, _, names = whole.partition(" Or set grow=1")
-        sources = re.findall(r"x:\d+", names)
-        if names == ".":
-            # The advice is for the object that the problem names first.
-            sources = re.findall(r"x:\d+", problem)[:1]
-        found.append((problem, set(sources)))
-    return found
-
-
-def test_random_advice_to_grow():
-    rng = random.Random(20261222)
-    rect = Rect(0, 0, 800, 480)
-    counts: Counter[str] = Counter()
-    for _ in range(600):
-        root = _random_advice_box(rng, 0, "column", itertools.count(1))
-        before = _problems_and_advice(root, rect)
-        advice = [sources for _, sources in before if sources]
-        for sources in [*advice, set().union(*advice)] if advice else []:
-            solved = [problem for problem, named in before if named and named <= sources]
-            after = [problem for problem, _ in _problems_and_advice(_follow(root, sources), rect)]
-            assert not Counter(after) - Counter(problem for problem, _ in before)
-            assert not set(solved) & set(after)
-            assert not any(re.match(rf"lamp at {source}\b", p) for source in sources for p in after)
-            counts["advice"] += 1
-            counts["no problem left"] += not after
-        for problem, named in before:
-            subject = re.match(r"lamp at (x:\d+) needs", problem)
-            if subject and not named:
-                counts["no advice"] += 1
-                # Advice that would solve every problem is left out only if other advice is there.
-                if not _problems_and_advice(_follow(root, {subject[1]}), rect):
-                    assert advice
-    # Enough trees have to have advice for the checks to mean something.
-    assert counts["advice"] > 150
-    assert counts["no problem left"] > 20
-    assert counts["no advice"] > 150

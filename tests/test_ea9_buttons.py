@@ -49,6 +49,7 @@ from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import CLASSIC, Theme
 from pycmore.tags import Tag, TagDataType
 
+from .ea9_reports import report
 from .ea9_types import (
     COMMON,
     FONT,
@@ -542,11 +543,12 @@ def test_the_standard_texts_fit_beside_the_picture(
 
 
 def test_a_switch_has_room_for_a_finger_inside_its_label_and_frame() -> None:
-    found = problem(lambda: switch("S", tag="T", height=60))
+    errors, (found,) = report(lambda: added(lambda: switch("S", tag="T", height=60)))
 
+    assert errors == ()
     assert (
         "is 160 x 60 pixels. Its label, its frame and what it shows leave 142 x 24 pixels to press. "
-        "An object that an operator presses must be at least 60 x 60" in found
+        "An object that an operator presses should be at least 60 x 60" in found
     )
 
 
@@ -570,8 +572,9 @@ def test_the_check_for_a_finger_counts_the_frame_and_the_font_of_the_theme(
     lowest = placed(standard.rect.height - spare)
     assert lowest.pressed_box(lowest.rect).height == PANEL_7IN.touch
 
-    with pytest.raises(LayoutError, match=f"leave [0-9]+ x {PANEL_7IN.touch - 1} pixels to press"):
-        placed(lowest.rect.height - 1)
+    errors, (found,) = report(lambda: placed(lowest.rect.height - 1))
+    assert errors == ()
+    assert re.search(f"leave [0-9]+ x {PANEL_7IN.touch - 1} pixels to press", found)
 
 
 @pytest.mark.parametrize("theme", THEMES)

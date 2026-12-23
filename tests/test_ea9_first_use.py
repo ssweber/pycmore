@@ -74,6 +74,7 @@ from pycmore.ea9.objects import PushButton, Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
 
+from .ea9_reports import report
 from .ea9_types import TABLE, choices
 
 RECT = Rect(10, 20, 300, 200)
@@ -95,6 +96,17 @@ def problems(fill: Callable[[], object], size: Any = PANEL_7IN) -> tuple[str, ..
     with pytest.raises(LayoutError) as caught, panel(size), screen(1, "Test"):
         fill()
     return caught.value.problems
+
+
+def said_about(fill: Callable[[], object], size: Any = PANEL_7IN) -> tuple[str, ...]:
+    """Return the errors and then the warnings of a screen."""
+
+    def build_screen() -> None:
+        with panel(size), screen(1, "Test"):
+            fill()
+
+    errors, found = report(build_screen)
+    return (*errors, *found)
 
 
 def added(fill: Callable[[], object]) -> Any:
@@ -331,7 +343,7 @@ def test_the_problems_of_all_screens_come_together() -> None:
             with screen(2, "Good"):
                 button("B", tag="Bit")
             with screen(3, "Three"):
-                button("C", tag=BIT, width=5000)
+                button("C", tag=BIT, width=0)
             with screen(3, "Again"):
                 button("D", tag="Bit")
 
@@ -359,9 +371,9 @@ def test_the_problems_of_the_layout_and_of_a_tag_come_together() -> None:
         button("Wide", tag="Bit", width=5000)
         numeric_entry("N", tag=WORD, limits=(0, 40000))
 
-    found = " ".join(problems(fill))
-    assert "needs 5000" in found or "5000 pixels" in found
-    assert "40000" in found
+    limits, wide = said_about(fill)
+    assert "40000" in limits
+    assert "needs 5000" in wide
 
 
 def two_lamps(**options: Any) -> None:
@@ -408,15 +420,15 @@ MISTAKES: dict[str, tuple[Callable[[], object], str]] = {
     "forgotten with": (lambda: row(), "was never opened"),
 }
 # These checks need the places of the objects, so they need the whole screen.
-PLACES = {"width of the screen", "position", "overlap"}
+PLACES = {"size for a finger", "width of the screen", "position", "overlap"}
 
 
 @pytest.mark.parametrize("first", MISTAKES)
 def test_two_mistakes_on_one_screen_come_in_one_round(first: str) -> None:
     one, said = MISTAKES[first]
-    assert [said in problem for problem in problems(one)] == [True]
+    assert [said in problem for problem in said_about(one)] == [True]
     for other, also in MISTAKES.values():
-        found = problems(lambda: (one(), other()))  # noqa: B023
+        found = said_about(lambda: (one(), other()))  # noqa: B023
         if one is not other:
             assert len(found) == 2, found
         assert any(said in problem for problem in found)
@@ -425,13 +437,16 @@ def test_two_mistakes_on_one_screen_come_in_one_round(first: str) -> None:
 
 @pytest.mark.parametrize("first", MISTAKES)
 def test_the_mistakes_of_two_screens_come_in_one_round(first: str) -> None:
-    for second in MISTAKES:
-        with pytest.raises(LayoutError) as caught, panel(PANEL_7IN):
+    def fill(second: str) -> None:
+        with panel(PANEL_7IN):
             with screen(1, "One"):
                 MISTAKES[first][0]()
             with screen(1, "\0", title_bar=5):  # ty: ignore[invalid-argument-type]
                 MISTAKES[second][0]()
-        found = caught.value.problems
+
+    for second in MISTAKES:
+        errors, warned = report(lambda: fill(second))  # noqa: B023
+        found = errors + warned
         words = [
             MISTAKES[first][1],
             MISTAKES[second][1],
@@ -578,16 +593,18 @@ def test_all_mistakes_in_the_numbers_of_an_entry_come_together() -> None:
 
 
 def test_a_number_that_is_too_low_can_also_be_too_small_for_a_finger() -> None:
-    low, small = problems(lambda: numeric_entry("N", tag="W", width=30, height=40))
+    low, small = said_about(lambda: numeric_entry("N", tag="W", width=30, height=40))
     assert "for the number" in low and "at least 60 x 60" in small
 
 
 def test_a_theme_that_does_not_fit_comes_with_the_other_mistakes() -> None:
-    theme = replace(PLANT_LIGHT, frame=Frame.CLASSIC_2)
-    with pytest.raises(LayoutError) as caught, panel(PANEL_EA3_4IN, theme), screen(1, "Test"):
-        button("A", tag="Bit", width=5000)
-        button("B", tag=5)
-    refused, wide, look = caught.value.problems
+    def fill() -> None:
+        theme = replace(PLANT_LIGHT, frame=Frame.CLASSIC_2)
+        with panel(PANEL_EA3_4IN, theme), screen(1, "Test"):
+            button("A", tag="Bit", width=5000)
+            button("B", tag=5)
+
+    (refused, look), (wide,) = report(fill)
     assert "tag is 5" in refused and "needs 5000 pixels" in wide
     assert "The theme does not fit button" in look
 
@@ -635,7 +652,7 @@ def test_the_values_of_a_picture_are_checked_with_the_layout() -> None:
         button("Wide", tag="Bit", width=5000)
         picture(tag=WORD, states={0: LOGO, 40000: LOGO}, height=60)
 
-    wide, states = problems(fill)
+    states, wide = said_about(fill)
     assert "5000" in wide
     assert "test_ea9_first_use.py:" in states
     assert "values has 40000. The tag 'Word' is of the type Signed_int_16" in states
@@ -941,18 +958,15 @@ def test_write_ea9_accepts_what_the_builder_accepts(tmp_path: Path) -> None:
 
 
 def reported(fill: Callable[[], object], size: Any = PANEL_7IN) -> set[str]:
-    """Return the problems of *fill* without the places of the calls.
+    """Return the errors and warnings of *fill* without the places of the calls.
 
     An object with a refused value is measured without its look. That can add 1 pixel, so leave out the
     problems of the space on the screen.
     """
-    try:
-        with panel(size), screen(1, "Test"):
-            fill()
-    except LayoutError as error:
-        found = {re.sub(r" at \S+:\d+( \([^)]*\))?", "", problem) for problem in error.problems}
-        return {problem for problem in found if not re.search(r"Remove \d+ pixels\.$", problem)}
-    return set()
+    # A warning starts with its place.
+    place = r"^\S+:\d+: | at \S+:\d+( \([^)]*\))?"
+    found = {re.sub(place, "", problem) for problem in said_about(fill, size)}
+    return {problem for problem in found if not re.search(r"Remove \d+ pixels\.$", problem)}
 
 
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["ea9", "micro"])
@@ -1008,10 +1022,10 @@ def test_an_object_without_a_place_has_no_problem_with_a_size(points: int) -> No
             ({"at": (700, 0, 320, 300)}, "320 x 300"),
             ({"width": 0, "height": 300}, "no size"),
         ):
-            found = problems(lambda: add("G", **options, **place))  # noqa: B023
+            found = said_about(lambda: add("G", **options, **place))  # noqa: B023
             assert not any("1000 x 1000" in problem for problem in found)
-            # One problem is of the place. The size check can add one for the size that it names.
-            assert len(found) - 1 == sum(f" is {size} pixels." in problem for problem in found)
+            # One of them is about the place. The checks of the type name the size of the object.
+            assert len(found) - 1 == sum(f" {size} pixels" in problem for problem in found)
 
 
 @pytest.mark.parametrize("shown", [True, False])

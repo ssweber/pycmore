@@ -203,7 +203,7 @@ says why:
   the file has twice. The field is None. `extra` has each value, and `write_micro` refuses the object, even if
   both values are equal.
 - **Refused objects:** what `write_micro` refuses of a single object, such as a delay, a font that C-more Micro
-  does not ship, or an object outside the panel.
+  does not ship, or an object that starts left of the panel or above it.
 - **Groups:** the objects of a group are on the screen without it.
 - **The project:** a panel other than the EA3-T4CL, another PLC or other settings of the CLICK, pictures,
   messages and alarms.

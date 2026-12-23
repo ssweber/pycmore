@@ -858,9 +858,9 @@ def numeric_display(
     tag, pycmore does not know its data type here. Without *digits*, the object then has room for the
     longest number of every type. Pass the `Tag` or *digits* to get a smaller object.
 
-    If the object is too narrow, C-more shows only a part of the number. So pycmore refuses a *width* that
-    is too small. It also refuses the object if *grow* or *at* makes it too narrow. If you pass the name of
-    the tag, `write_ea9` reports that.
+    If the object is too narrow, C-more shows only a part of the number. So pycmore refuses a *width*, or a
+    width in *at*, that is too small. If you pass the name of the tag, `write_ea9` reports that. With
+    *grow*, the object never gets narrower than its longest number.
     """
     call = Call("numeric_display", label, common)
     _set_digits(call, None, digits, decimals)

@@ -5,10 +5,8 @@ from __future__ import annotations
 import base64
 import random
 import re
-from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
-from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +45,7 @@ from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import PLANT_LIGHT, Theme
 from pycmore.tags import Tag, TagDataType
 
+from .ea9_reports import report
 from .ea9_types import (
     COMMON,
     PICTURES,
@@ -375,8 +374,8 @@ def test_an_alignment_works_only_for_a_picture_with_its_own_size(draw: Draw) -> 
         lambda: picture(file, width=80, visible="Run", settings=settings),
         in_a_small_space,
     ):
-        (problem,) = problems(fill)
-        assert f"{__file__}:" in problem
+        errors, (problem,) = report(lambda: added(fill))  # noqa: B023
+        assert errors == () and f"{__file__}:" in problem
         assert "settings['alignment'] has no effect there" in problem
         assert "pass grow=1 and no size, in a space of at least 40 x 20 pixels." in problem
     # The advice works.
@@ -398,28 +397,6 @@ def test_a_frame_needs_room_for_the_picture(draw: Draw, arguments: tuple[str, ..
     assert "is 18 x 40 pixels. Each side of the frame is 9 pixels wide" in problem
     assert "Make the object larger than 18 x 18 pixels, or remove the frame." in problem
     assert added(lambda: fill(large)).frame == 25
-
-
-def test_the_advice_to_grow_counts_the_alignment_and_the_frame(draw: Draw) -> None:
-    wide, small = draw("wide.png", 100, 40, RED), draw("small.png", 90, 40, RED)
-
-    def aligned(width: int, **size: Any) -> None:
-        with column(width=width):
-            picture(wide, settings={"alignment": Alignment.TOP_LEFT}, **size)
-
-    # The picture gets smaller, so the alignment would have no effect.
-    (found,) = problems(lambda: aligned(80))
-    assert found.endswith("Remove 20 pixels.")
-    assert "settings['alignment'] has no effect" in problems(lambda: aligned(80, grow=1))[0]
-
-    def framed(width: int, **size: Any) -> None:
-        with column(width=width):
-            picture(tag="Run", on=small, off=wide, settings={"frame": 25}, **size)
-
-    # Each side of the frame is 9 pixels wide.
-    assert problems(lambda: framed(19))[0].endswith("Remove 81 pixels. Or set grow=1.")
-    assert added(lambda: framed(19, grow=1)).rect.width == 19
-    assert problems(lambda: framed(18))[0].endswith("Remove 82 pixels.")
 
 
 FILES = [
@@ -500,46 +477,6 @@ def random_items(
     return items
 
 
-def test_the_advice_to_grow_works_on_random_screens(tmp_path: Path) -> None:
-    rng = random.Random(20261222)
-    counts: Counter[str] = Counter()
-
-    def numbers_in(message: str) -> frozenset[int]:
-        return frozenset(int(number) for number in re.findall(r"picture [\"(]p(\d+)[\")]", message))
-
-    def found(items: list[Item], growing: frozenset[int]) -> list[tuple[str, frozenset[int]]]:
-        """Return each problem without its advice, and the pictures that the advice names."""
-        try:
-            with panel(PANEL_7IN), screen(1, "Test", title_bar=False):
-                for item in items:
-                    item.fill(growing)
-        except LayoutError as error:
-            parts = [problem.partition(" Or set grow=1") for problem in error.problems]
-            # Advice without a name is for the picture that the problem is about.
-            return [
-                (problem, numbers_in(problem if names == "." else names) if advice else frozenset())
-                for problem, advice, names in parts
-            ]
-        return []
-
-    for _ in range(150):
-        items = random_items(rng, tmp_path, count(1), 0)
-        before = found(items, frozenset())
-        advice = [numbers for _, numbers in before if numbers]
-        for growing in [*advice, frozenset().union(*advice)] if advice else []:
-            solved = {problem for problem, named in before if named and named <= growing}
-            after = [problem for problem, _ in found(items, growing)]
-            assert not Counter(after) - Counter(problem for problem, _ in before)
-            assert not solved & set(after)
-            counts["advice"] += 1
-            counts["no problem left"] += not after
-        counts["no advice"] += sum(" needs " in problem and not named for problem, named in before)
-    # Enough screens have to have advice for the checks to mean something.
-    assert counts["advice"] > 50
-    assert counts["no problem left"] > 10
-    assert counts["no advice"] > 20
-
-
 def test_an_object_gets_another_size_from_its_files(draw: Draw) -> None:
     file = draw("large.png", 600, 300, HALF, CLEAR, RED)
     decided = ("picture", "stretch", "keep_ratio", "transparent", "transparent_color")
@@ -609,8 +546,8 @@ def test_a_picture_may_lie_behind_objects_but_not_over_a_control(draw: Draw) -> 
         picture(file, at=(0, 0, 200, 200))
 
     assert added(behind).content.text == "Tank"
-    (found,) = problems(over)
-    assert "place the picture" not in found
+    errors, (found,) = report(lambda: added(over))
+    assert errors == () and "place the picture" not in found
     assert "call picture() first, so that the picture lies behind" in found
 
 

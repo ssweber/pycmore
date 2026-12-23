@@ -17,8 +17,9 @@ To add a type:
    - `draw` replaces the preview of a control, for a shape or a picture.
    - `pressed_box` returns what an operator can press, if that is less than the part inside the label
      and the frame.
-   - `size_problem` says why the object cannot have a size, such as a list with no room for a row or
-     a part that C-more draws at a fixed size.
+   - `size_problem` says why the object cannot have a size, because it would show something wrong or
+     nothing at all. `size_warning` says what is only ugly or hard to use at a size, such as a list with
+     no room for a row.
    - `NO_LOOK`, `EXTRA_NAMES`, `REFUSED_EXTRA` and `FIXED` describe the settings that have no field.
 
 3. Write the function, with `adds` above it. Start it with `Call`, pass each argument to `text`,

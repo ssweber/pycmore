@@ -59,6 +59,8 @@ from tests.ea9_types import (
     write,
 )
 
+from .ea9_reports import report
+
 LIGHT = PLANT_LIGHT
 RUN, IDLE, FAULT = LIGHT.run.back, LIGHT.idle.back, LIGHT.fault.back
 FILL, ADVANCED = 0x36BA, 0x11FA
@@ -178,6 +180,12 @@ def problems_of(fill: Any) -> tuple[str, ...]:
     with pytest.raises(LayoutError) as caught:
         shapes(fill)
     return caught.value.problems
+
+
+def warnings_of(fill: Any) -> tuple[str, ...]:
+    errors, found = report(lambda: shapes(fill))
+    assert errors == ()
+    return found
 
 
 def rects(objects: list[Any]) -> list[tuple[int, int, int, int]]:
@@ -433,8 +441,8 @@ def test_a_shape_that_covers_an_earlier_object_is_an_overlap() -> None:
         button("Go", tag="Bit", at=(20, 20, 160, 80))
         box(at=(0, 0, 400, 300))
 
-    (problem,) = problems_of(fill)
-    assert re.search(r"box at .* overlaps button .*Or call box\(\) first, so that the box", problem)
+    (problem,) = warnings_of(fill)
+    assert re.search(r"box .* overlaps button .*Or call box\(\) first, so that the box", problem)
 
 
 def test_a_shape_without_at_is_not_behind() -> None:
@@ -442,7 +450,7 @@ def test_a_shape_without_at_is_not_behind() -> None:
         box()
         button("Go", tag="Bit", at=(20, 20, 160, 80))
 
-    (problem,) = problems_of(fill)
+    (problem,) = warnings_of(fill)
     assert "overlaps box" in problem and "on_top" not in problem
     assert problem.endswith("Or place the box itself with at=, so that the box lies behind.")
 
@@ -517,7 +525,7 @@ def test_no_shape_covers_a_control(first: Any, second: Any, advice: str) -> None
         first()
         second()
 
-    (problem,) = problems_of(fill)
+    (problem,) = warnings_of(fill)
     assert problem.endswith(f" pixels. {advice}")
 
 
@@ -527,7 +535,7 @@ def test_a_shape_that_leaves_its_group_with_on_top_covers_nothing() -> None:
         with group("Pump", at=(0, 0, 300, 200)):
             box(on_top=True)
 
-    (problem,) = problems_of(fill)
+    (problem,) = warnings_of(fill)
     assert 'button "STOP"' in problem and "overlaps box at" in problem
     assert problem.endswith("remove on_top=True, so that the box lies behind.")
 
@@ -796,7 +804,7 @@ def test_an_object_that_overlaps_a_group_has_one_problem() -> None:
             lamp("L", tag="Bit")
         lamp("Other", tag="Bit", at=(20, 20, 160, 80))
 
-    (problem,) = problems_of(fill)
+    (problem,) = warnings_of(fill)
     assert 'lamp "Other" (Bit)' in problem and 'overlaps group "Pump"' in problem
 
 
@@ -806,7 +814,7 @@ def test_two_objects_that_overlap_in_a_group_are_reported() -> None:
             lamp("L", tag="Bit")
             lamp("Other", tag="Bit", at=(20, 40, 160, 80))
 
-    (problem,) = problems_of(fill)
+    (problem,) = warnings_of(fill)
     assert 'overlaps lamp "L"' in problem
 
 
@@ -831,13 +839,13 @@ def test_an_object_that_covers_the_label_of_its_group_gets_the_y_below_it() -> N
 
         return inside
 
-    (problem,) = problems_of(fill(0))
-    assert re.search(r'box at .* covers 188 x 27 pixels of the label of group "Pump" at', problem)
+    (problem,) = warnings_of(fill(0))
+    assert re.search(r'box .* covers 188 x 27 pixels of the label of group "Pump" at', problem)
     assert problem.endswith("Use a y of 39 or more in at=.")
     assert len(shapes(fill(39))) == 3
 
 
-def test_a_label_that_is_wider_than_its_group_is_refused() -> None:
+def test_a_label_that_is_wider_than_its_group_is_a_warning() -> None:
     label = "A very long label for a narrow group"
 
     def narrow() -> None:
@@ -850,8 +858,8 @@ def test_a_label_that_is_wider_than_its_group_is_refused() -> None:
                 pass
 
     for fill in (narrow, cell):
-        (problem,) = problems_of(fill)
-        assert f'group "{label}" at' in problem and "has a label that needs" in problem
+        (problem,) = warnings_of(fill)
+        assert f'group "{label}" (called from' in problem and "has a label that needs" in problem
 
 
 @pytest.mark.parametrize("label", ["", " ", "\n"])
@@ -864,12 +872,12 @@ def test_an_empty_label_is_refused(label: str) -> None:
     assert "Pass a text. For a panel without a label, place a box() with at=" in problem
 
 
-def test_an_error_about_space_names_the_group() -> None:
+def test_a_warning_about_space_names_the_group() -> None:
     def fill() -> None:
         with group("Pump", height=60):
             lamp("L", tag="Bit")
 
-    assert any(re.search(r'group "Pump" at .* needs \d+ pixels', p) for p in problems_of(fill))
+    assert any(re.search(r'group "Pump" .* needs \d+ pixels', p) for p in warnings_of(fill))
 
 
 def test_the_label_of_a_group_leaves_the_edge_free() -> None:

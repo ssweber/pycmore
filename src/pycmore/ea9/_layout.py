@@ -49,8 +49,12 @@ a row keeps its width, and does not change the height of the row.
 column. ``grow=2`` gets twice as many pixels as ``grow=1``. A growing object also fills the
 space across the row or column, unless you give it a size in that direction. So
 ``button(grow=1)`` in a row is as high as the row, and ``button(grow=1, height=80)`` in a row
-is 80 pixels high. You cannot set both ``grow`` and the size along the row or column. In a
-grid, a growing object fills its cell.
+is 80 pixels high. If you set both ``grow`` and the size along the row or column, the size counts. In
+a grid, a growing object fills its cell.
+
+A growing number never gets narrower than its longest value needs. If its share of a row is less, it
+gets the width of that value, and the other growing objects divide the rest. If its column or its cell
+is narrower, it extends past the right edge of it.
 
 Some kinds have no standard size in one direction. A text has no standard width, for
 example. Such an object fills that direction also with ``grow=0``.
@@ -74,7 +78,8 @@ object above an earlier one, so ``on_top`` also changes the order of the objects
 - Then each outermost object or container that has ``on_top=True`` follows, with everything in
   it. Inside such a container the same two rules apply again.
 
-In each group the order is that of the calls.
+In each group the order is that of the calls. Another overlap is an error on a C-more Micro, and a
+warning on every other panel.
 
 **A shape behind objects.** A shape, such as a box, may lie behind other objects if you place the
 shape itself with ``at=`` and call it before them. A shape without ``at=`` may not. A shape
@@ -85,6 +90,15 @@ with a fill or a condition may not lie behind other objects.
 panel fills the rectangle of the group. The objects inside do not overlap the panel. For an object
 outside, the group counts as one object. A group may never lie over a control or a text, not even
 with ``on_top=True``.
+
+**What does not fit.** Every object keeps its size, and pycmore builds the screen. If a row, a column
+or a grid has too little space, its last objects extend past its right or bottom edge, never past the
+left or the top. Then nothing in it grows: a growing object gets its standard size, or 1 pixel if it has
+none, and a growing spacer gets nothing. If something extends past its row, column, cell or group, the
+items that follow it move, so that they do not overlap. An item with ``at=`` does not move and moves
+nothing. `LayoutWarning` tells you about each of these, and about everything else that is only ugly or
+hard to use, such as an object that is too small for a finger or an argument that has no effect.
+`LayoutError` is for a value that is not allowed, and for a screen that would show something false.
 
 **gap and padding.** ``gap`` is the space between two neighbors. ``padding`` is the space
 inside the edge of a container. It is one number, or two: left and right, then top and
@@ -104,17 +118,17 @@ except those that pycmore can find only when the blocks are closed, such as an o
 from __future__ import annotations
 
 import contextlib
-import copy
 import inspect
 import re
 import sys
+import warnings
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from operator import is_
 from types import FrameType
-from typing import Any
+from typing import Any, NamedTuple
 
 from ._rect import NO_PLACE, Rect
 from ._values import shown
@@ -135,24 +149,47 @@ _AXES = ("x", "y")
 _ALIGN = ("horizontal", "vertical")
 _ALIGN_DEFAULT = ("left", "center")
 # A size that everything fits in, for the checks of an item that has no usable position.
-_ROOMY = 1_000_000
-# `_Solver.add_advice` calculates the whole screen again for each advice that it tries. It tries at
-# most this number divided by the number of items on the screen: 100 for a screen with 100 items.
-# Checking the advice together can take as many layouts again. Without a limit, a screen with 300
-# objects that are all too large takes many seconds.
-_TRIAL_ITEMS = 10_000
+_ROOMY_AREA = ((0, 0), (1_000_000, 1_000_000))
 # The ASCII control characters other than a tab and a line break.
 _CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 class LayoutError(ValueError):
-    """Raised when a layout does not fit, or a layout function is called in the wrong place."""
+    """Raised when pycmore cannot build a screen, or a layout function is called in the wrong place."""
 
     def __init__(self, problems: Sequence[str]) -> None:
         self.problems = tuple(problems)
         super().__init__("\n".join(self.problems))
         #: The row, column, group or grid that the error ended, for the checks of what is in it.
         self.unfinished: tuple[Box, ...] = ()
+
+
+class LayoutWarning(UserWarning):
+    """Issued for each thing that does not fit, is hard to use or has no effect.
+
+    pycmore builds the panel all the same. To get an error instead, call
+    ``warnings.simplefilter("error", LayoutWarning)``.
+    """
+
+
+@dataclass(frozen=True)
+class Source:
+    """The place of a call in the code of the caller.
+
+    `notes` says which call it is, if several calls have the same line.
+    """
+
+    file: str
+    line: int
+    notes: str = ""
+
+    def __str__(self) -> str:
+        return f"{self.file}:{self.line}{self.notes}"
+
+
+_NOWHERE = Source("?", 0)
+#: The call that a warning is about, and the text.
+Warned = tuple[Source, str]
 
 
 @dataclass(frozen=True)
@@ -203,10 +240,12 @@ class Leaf:
     `spans` is for an object that fills the space across its row or column, but asks for only this
     number of pixels there. For a line it is 0. `shape` is for an object that may lie behind others,
     if it has `at`.
+    `least` is the smallest width that the layout gives the object if it grows. For a number, that is
+    the width of its longest value.
     `inside` returns the width and height that an object of a given size leaves for its buttons. If
     it is None, the buttons have all of the object.
-    `fault` is for a type that knows the size that it needs. It gets a width, a height and the
-    smallest size for a finger, and returns why the object cannot have that size, or None.
+    `fault` gets a width, a height and the smallest size for a finger. It returns why the object cannot
+    have that size, or None, and what is only ugly or hard to use at that size, or None.
     `in_front` is for an error about an object above this one. It says why ``on_top=True`` does not
     allow that, and is empty if it does.
     `refused` says that the panel does not have the kind, so the caller must remove the object.
@@ -220,16 +259,17 @@ class Leaf:
     text: str | None = None
     tag: str | None = None
     options: Options = field(default_factory=Options)
-    source: str = "?"
+    source: Source = _NOWHERE
     name: str | None = None
     problems: tuple[str, ...] = ()
     parts: tuple[int, int] = (1, 1)
     spans: int | None = None
     shape: bool = False
     inside: Callable[[int, int], tuple[int, int]] | None = None
-    fault: Callable[[int, int, int], str | None] | None = None
+    fault: Callable[[int, int, int], tuple[str | None, str | None]] | None = None
     in_front: str = ""
     refused: bool = False
+    least: int = 1
 
 
 @dataclass(frozen=True)
@@ -237,7 +277,7 @@ class Spacer:
     """Empty space."""
 
     options: Options = field(default_factory=Options)
-    source: str = "?"
+    source: Source = _NOWHERE
 
 
 @dataclass(frozen=True)
@@ -254,7 +294,7 @@ class Box:
     columns: int | Sequence[int | str] = 1
     rows: int | Sequence[int | str] | None = None
     options: Options = field(default_factory=Options)
-    source: str = "?"
+    source: Source = _NOWHERE
     backdrop: Leaf | None = None
 
 
@@ -290,6 +330,7 @@ class ScreenLayout:
 
 _Pair = tuple[int, int]
 _Area = tuple[_Pair, _Pair]
+_Flags = tuple[bool, bool]
 # A size in pixels, or None and the share of the pixels that are left.
 _Spec = tuple[int | None, int]
 
@@ -299,9 +340,6 @@ class _Found:
     node: Node
     area: _Area
     inside: _Area
-    #: False if a problem moved this item or one of its containers. The overlap check
-    #: skips the item, because its position means nothing.
-    sound: bool
     #: `Placed.on_top` of the item.
     tops: tuple[int, ...]
     #: The position in the tree of each group that the item is in, the outermost first.
@@ -310,18 +348,14 @@ class _Found:
     part: str = ""
 
 
-@dataclass(frozen=True)
-class _Advice:
-    """The advice to set grow=1 for *nodes*."""
+class _Slot(NamedTuple):
+    """The place of an item in a row, column or grid."""
 
-    nodes: tuple[Leaf, ...]
-    #: The position in `_Solver.problems` of each problem that the advice solves, and the text
-    #: that then ends the problem.
-    ends: list[tuple[int, str]] = field(default_factory=list)
-
-
-class _NewProblem(Exception):
-    """Raised when a layout that follows advice has a problem that it did not have before."""
+    area: _Area
+    #: Where its cell ends on the right and at the bottom.
+    end: _Pair
+    #: For the width and the height: True if there is too little space, so nothing in the item grows.
+    tight: _Flags
 
 
 def arrange(
@@ -332,8 +366,8 @@ def arrange(
     reserved: Sequence[str] = (),
     micro: bool = False,
     finished: bool = True,
-) -> tuple[tuple[Placed, ...], list[str]]:
-    """Return the rectangle of each item below *box*, which fills *rect*, and every problem.
+) -> tuple[tuple[Placed, ...], list[str], list[Warned]]:
+    """Return the rectangle of each item below *box*, which fills *rect*, the problems and the warnings.
 
     The items are in the order of the calls, and a container comes before its items. A spacer
     with a size of 0 is left out, and so is a row or column that takes no space. No object may have
@@ -344,21 +378,23 @@ def arrange(
     """
     solver = _Solver(touch, micro)
     box = solver.without_refused(box)
-    area = ((rect.x, rect.y), (rect.width, rect.height))
-    if finished:
-        solver.solve(box, area, reserved)
-        solver.add_advice(box, area, reserved)
-    else:
-        solver.solve(box, ((0, 0), (_ROOMY, _ROOMY)), reserved, sound=False)
+    area = ((rect.x, rect.y), (rect.width, rect.height)) if finished else _ROOMY_AREA
+    solver.box(box, area)
+    if not finished:
+        solver.lose(0)
+    solver.check_edges()
+    unplaced = solver.lost | solver.refused
+    solver.check_overlaps()
+    solver.check_names(reserved)
     placed = []
     for found in solver.found:
         rect = NO_PLACE
-        if found.sound and id(found.node) not in solver.unplaced:
+        if id(found.node) not in unplaced:
             if min(found.area[1]) <= 0:
                 continue
             rect = Rect(*found.area[0], *found.area[1])
         placed.append(Placed(found.node, rect, _rect(found.inside), found.tops))
-    return tuple(placed), solver.problems
+    return tuple(placed), solver.problems, solver.warnings
 
 
 def drawing_order(placed: Sequence[Placed]) -> list[Placed]:
@@ -384,18 +420,22 @@ def _one_line(text: object) -> str:
     return "\\n".join(printable.splitlines())
 
 
-def _name(node: Node) -> str:
+def _words(node: Node) -> str:
+    """Return the kind of *node*, and its text and its tag if it has them."""
     if isinstance(node, Leaf):
         words = [node.kind]
         if node.text is not None:
             words.append(f'"{_one_line(node.text)}"')
         if node.tag:
             words.append(f"({_one_line(node.tag)})")
-        return f"{' '.join(words)} at {node.source}"
+        return " ".join(words)
     if isinstance(node, Box) and node.backdrop is not None:
-        return _name(node.backdrop)
-    kind = node.kind if isinstance(node, Box) else "spacer"
-    return f"the {kind} at {node.source}"
+        return _words(node.backdrop)
+    return f"the {node.kind if isinstance(node, Box) else 'spacer'}"
+
+
+def _name(node: Node) -> str:
+    return f"{_words(node)} at {node.source}"
 
 
 def _is_background(node: Node) -> bool:
@@ -532,103 +572,94 @@ def _pixels(track: object) -> int | None:
         return None
 
 
-def _exchanged(box: Box, nodes: dict[int, Leaf]) -> Box:
-    """Return *box* with other objects. *nodes* has the new object for the `id` of an old one."""
-    return replace(
-        box,
-        children=tuple(
-            _exchanged(child, nodes) if isinstance(child, Box) else nodes.get(id(child), child)
-            for child in box.children
-        ),
-    )
+def _tracks(value: object, default: int) -> list[_Spec] | None:
+    """Return the columns or rows of a grid, or None if *value* is not a count or a list of tracks."""
+    if value is None:
+        return [(None, 1)] * default
+    # More tracks than the largest panel has pixels cannot fit.
+    if isinstance(value, int) and _is_whole(value, 1) and value <= _MAX_SIDE:
+        return [(None, 1)] * value
+    if not isinstance(value, list | tuple) or not value:
+        return None
+    specs: list[_Spec] = []
+    for track in value:
+        if _is_whole(track, 1):
+            specs.append((None, track))
+        elif pixels := _pixels(track):
+            specs.append((pixels, 0))
+        else:
+            return None
+    return specs
+
+
+def _in_tracks(
+    flow: Sequence[Node], columns: Sequence[_Spec], rows: Sequence[_Spec], axis: int
+) -> list[int]:
+    """Return the size of each column (axis 0) or row (axis 1) of a grid if nothing in it grows."""
+    specs = (columns, rows)[axis]
+    sizes = [1 if size is None else size for size, _ in specs]
+    for index, child in enumerate(flow):
+        number = divmod(index, len(columns))[1 - axis]
+        if number < len(specs) and specs[number][0] is None:
+            sizes[number] = max(sizes[number], _natural(child, axis, None))
+    return sizes
+
+
+def _natural(node: Node, axis: int, main: int | None) -> int:
+    """Return the pixels that *node* needs along *axis* if nothing in it grows.
+
+    *main* is the direction of the row or column that it is in, or None in a grid.
+    """
+    if (size := _explicit(node, axis)) is not None:
+        return size
+    if isinstance(node, Spacer):
+        return 0
+    if isinstance(node, Leaf):
+        return (node.spans if axis != main else None) or _standard(node, axis) or 1
+    own = _main_axis(node)
+    flow = [child for child in node.children if child.options.at is None]
+    # `_Solver` reports a value that is not allowed.
+    gap = (_sides(node.gap) or (0, 0))[axis]
+    if own is None:
+        columns = _tracks(node.columns, 1) or [(None, 1)]
+        rows = _tracks(node.rows, -(-len(flow) // len(columns))) or [(None, 1)]
+        sizes = _in_tracks(flow, columns, rows, axis)
+    else:
+        sizes = [_natural(item, axis, own) for item in flow if _extent(item, axis, own)]
+        if axis != own:
+            sizes = [max(sizes, default=0)]
+    edges = 2 * (_sides(node.padding) or (0, 0))[axis]
+    return max(1, sum(sizes) + gap * (len(sizes) - 1) + edges)
+
+
+def _least(node: Node, axis: int) -> int:
+    """Return `Leaf.least` of *node* for the width. It is 0 for the height and for another item."""
+    return node.least if isinstance(node, Leaf) and axis == 0 else 0
 
 
 class _Solver:
     def __init__(self, touch: int, micro: bool = False) -> None:
         self.touch = touch
         self.micro = micro
-        # The answers of `Leaf.fault`, which is slow for a scale. `add_advice` asks again for many
-        # sizes that `solve` has asked for.
-        self.faults: dict[tuple[object, int, int], str | None] = {}
-        #: The problems that `report` accepts, and how many times. None accepts every problem.
-        self.allowed: Counter[str] | None = None
-        self.start()
-
-    def start(self) -> None:
-        """Forget the results of an earlier `solve`."""
         self.problems: list[str] = []
+        self.warnings: list[Warned] = []
         self.found: list[_Found] = []
         #: The `id` of each item with a problem in its own values, size or name.
         self.refused: set[int] = set()
-        #: The items of `refused` whose own values or size are wrong, so that they have no place.
-        self.unplaced: set[int] = set()
-        #: Advice that nobody has tried, by the `id` of its objects. `add_advice` tries it.
-        self.advice: dict[tuple[int, ...], _Advice] = {}
-
-    def solve(self, box: Box, area: _Area, reserved: Sequence[str], *, sound: bool = True) -> None:
-        self.box(box, area, sound=sound, tops=(), groups=())
-        self.unplaced = set(self.refused)
-        self.check_overlaps()
-        self.check_names(reserved)
-
-    def add_advice(self, box: Box, area: _Area, reserved: Sequence[str]) -> None:
-        """Add the advice to set grow=1 to each problem that it solves.
-
-        Each advice that it adds works alone, and all of them also work together. On a screen
-        with many items it does not try all the advice, and leaves out the rest.
-        """
-        most = _TRIAL_ITEMS // max(len(self.found), 1)
-        tried = list(self.advice.values())[:most]
-        good = [advice for advice in tried if self.works([advice], box, area, reserved)]
-        if len(good) > 1 and not self.works(good, box, area, reserved):
-            together = good[:1]
-            for advice in good[1:]:
-                if self.works([*together, advice], box, area, reserved):
-                    together.append(advice)
-            good = together
-        for advice in good:
-            for problem, text in advice.ends:
-                self.problems[problem] += text
-
-    def works(
-        self, followed: Sequence[_Advice], box: Box, area: _Area, reserved: Sequence[str]
-    ) -> bool:
-        """Calculate the layout again as if the caller *followed* the advice.
-
-        Return True if the layout then accepts the objects that the advice names, and has no
-        problem that it does not have without the advice.
-        """
-        growing = {
-            id(node): replace(node, options=replace(node.options, grow=1))
-            for advice in followed
-            for node in advice.nodes
-        }
-        trial = copy.copy(self)
-        trial.start()
-        trial.allowed = Counter(self.problems)
-        trial.allowed.subtract(
-            self.problems[problem] for advice in followed for problem, _ in advice.ends
-        )
-        try:
-            trial.solve(_exchanged(box, growing), area, reserved)
-        except _NewProblem:
-            return False
-        named = {id(node) for node in growing.values()}
-        return not named & trial.refused and all(
-            found.sound for found in trial.found if id(found.node) in named
-        )
+        #: The `id` of each item whose position cannot be calculated.
+        self.lost: set[int] = set()
 
     def report(self, problem: str) -> None:
-        if self.allowed is not None:
-            self.allowed[problem] -= 1
-            if self.allowed[problem] < 0:
-                raise _NewProblem
         self.problems.append(problem)
 
-    def advise(self, nodes: Sequence[Leaf], text: str) -> None:
-        """Note advice for the last problem. *text* follows the problem if the advice works."""
-        advice = self.advice.setdefault(tuple(map(id, nodes)), _Advice(tuple(nodes)))
-        advice.ends.append((len(self.problems) - 1, text))
+    def warn(self, node: Node, text: str) -> None:
+        """Add the warning that *node* and then *text* say."""
+        # Python prints the file and the line of `source` before the text.
+        self.warnings.append((node.source, f"{_words(node)}{node.source.notes} {text}"))
+
+    def lose(self, start: int) -> None:
+        """Note that the items of `found` from *start* have no position."""
+        self.lost.update(id(found.node) for found in self.found[start:])
 
     def without_refused(self, box: Box) -> Box:
         """Report each object below *box* that has `refused`, and return a copy without them.
@@ -649,11 +680,14 @@ class _Solver:
         self,
         box: Box,
         area: _Area,
-        *,
-        sound: bool,
-        tops: tuple[int, ...],
-        groups: tuple[int, ...],
-    ) -> None:
+        tight: _Flags = (False, False),
+        tops: tuple[int, ...] = (),
+        groups: tuple[int, ...] = (),
+    ) -> _Pair:
+        """Place the items of *box*, and return where they end on the right and at the bottom.
+
+        *tight* is that of `_Slot`. If an item ends after its cell, the items that follow it move.
+        """
         for child in box.children:
             before = len(self.problems)
             self.check_options(child, box)
@@ -661,35 +695,39 @@ class _Solver:
                 self.refused.add(id(child))
         flow = [child for child in box.children if child.options.at is None]
         if box.kind == "grid":
-            areas = self.grid(box, flow, area)
+            slots, columns = self.grid(box, flow, area, tight)
         else:
-            areas = self.line(box, flow, area)
-        flow_areas = iter(areas)
+            slots = self.line(box, flow, area, tight)
+            columns = len(flow) if box.kind == "row" else 1
+        # How far the items of a line and of the lines below it move, and the end of all items.
+        right, down, below = 0, 0, 0
+        ends = area[0]
+        numbered = enumerate(slots)
         for child in box.children:
-            if child.options.at is None:
-                found = next(flow_areas)
-                if found is None:
-                    if isinstance(child, Box):
-                        self.left_out(child)
-                    continue
-                child_area, fits = found
-            else:
-                exact = self.exact(child, box, area)
-                if exact is None:
-                    # Check the values inside it, in a space that everything fits in.
-                    exact = ((0, 0), (_ROOMY, _ROOMY)), False
-                child_area, fits = exact
+            if child.options.at is not None:
+                before, start = len(self.problems), len(self.found)
+                child_area = self.exact(child, box, area)
+                wrong = len(self.problems) > before
+                self.item(child, child_area, area, (False, False), tops, groups)
+                if wrong:
+                    self.lose(start)
+                continue
+            index, slot = next(numbered)
+            if index % columns == 0:
+                right, down = 0, below
+            if slot is None:
+                if isinstance(child, Box):
+                    self.left_out(child)
+                continue
+            ((x, y), size), end, child_tight = slot
             # The label of a group is its first item.
             part = "label" if box.backdrop is not None and child is box.children[0] else ""
-            self.item(
-                child,
-                child_area,
-                area,
-                sound=sound and fits,
-                tops=tops,
-                groups=groups,
-                part=part,
-            )
+            child_area = ((x + right, y + down), size)
+            last = self.item(child, child_area, area, child_tight, tops, groups, part)
+            right = max(right, last[0] - end[0])
+            below = max(below, last[1] - end[1])
+            ends = max(ends[0], last[0]), max(ends[1], last[1])
+        return ends
 
     def left_out(self, box: Box) -> None:
         """Check the values of a row or column that takes no space, and of what is in it.
@@ -716,69 +754,67 @@ class _Solver:
         node: Node,
         area: _Area,
         inside: _Area,
-        *,
-        sound: bool,
+        tight: _Flags,
         tops: tuple[int, ...],
         groups: tuple[int, ...],
-        part: str,
-    ) -> None:
+        part: str = "",
+    ) -> _Pair:
+        """Add *node* to `found` with what is in it, and return its end as `box` does."""
+        end = area[0][0] + area[1][0], area[0][1] + area[1][1]
         if node.options.on_top is True:
             # The number of items before this one is its position in the tree.
             tops = (*tops, len(self.found))
         position = len(self.found)
-        self.found.append(_Found(node, area, inside, sound, tops, groups, part))
-        if part == "label" and sound:
+        self.found.append(_Found(node, area, inside, tops, groups, part))
+        if part == "label":
             assert isinstance(node, Leaf) and node.spans is not None
             if node.spans > area[1][0]:
-                self.refused.add(id(node))
-                self.report(
-                    f"{_name(node)} has a label that needs {node.spans} pixels of width, and there "
-                    f"are {area[1][0]}. Make the group wider, or make the label shorter or break "
-                    "it into lines."
+                self.warn(
+                    node,
+                    f"has a label that needs {node.spans} pixels of width, and there are "
+                    f"{area[1][0]}. Make the group wider, or make the label shorter or break it into "
+                    "lines.",
                 )
         if isinstance(node, Box):
             if node.backdrop is not None:
-                self.found.append(_Found(node.backdrop, area, inside, sound, tops, groups, "panel"))
+                self.found.append(_Found(node.backdrop, area, inside, tops, groups, "panel"))
                 groups = (*groups, position)
-            self.box(node, area, sound=sound, tops=tops, groups=groups)
-            return
-        width, height = area[1]
-        # A size below 1 has its own problem. An object with a refused value can get another size later.
-        if not isinstance(node, Leaf) or min(width, height) <= 0 or id(node) in self.refused:
-            return
-        for fault in self.size_faults(node, width, height):
-            self.refused.add(id(node))
-            self.report(f"{_name(node)} is {width} x {height} pixels.{fault}")
+            last = self.box(node, area, tight, tops, groups)
+            return max(end[0], last[0]), max(end[1], last[1])
+        # An object with a refused value can get another size later. `check_edges` reports a size that no
+        # project file can hold.
+        if isinstance(node, Leaf) and id(node) not in self.refused and max(area[1]) <= _MAX_SIDE:
+            self.check_size(node, *area[1])
+        return end
 
-    def size_faults(self, node: Leaf, width: int, height: int) -> Iterator[str]:
-        """Yield each reason why *node* cannot be *width* x *height* pixels."""
-        fault = None
-        if node.fault is not None:
-            key = (node.fault, width, height)
-            if key not in self.faults:
-                self.faults[key] = node.fault(width, height, self.touch)
-            fault = self.faults[key]
-        if fault:
-            yield f" {fault}"
-        if node.pressable:
-            columns, rows = node.parts
-            pressed = node.inside(width, height) if node.inside else (width, height)
-            each = (pressed[0] // columns, pressed[1] // rows)
-            if min(each) < self.touch:
-                buttons = ""
-                if pressed != (width, height):
-                    buttons = (
-                        f" Its label, its frame and what it shows leave {pressed[0]} x "
-                        f"{pressed[1]} pixels to press."
-                    )
-                if node.parts != (1, 1):
-                    buttons += (
-                        f" Each of its {columns * rows} buttons is {each[0]} x {each[1]} pixels."
-                    )
-                yield (
-                    f"{buttons} An object that an operator presses must be at least {self.touch} x "
-                    f"{self.touch} on this panel."
-                )
+    def check_size(self, node: Leaf, width: int, height: int) -> None:
+        """Report why *node* cannot be *width* x *height* pixels, and warn if that is too small."""
+        what = f"is {width} x {height} pixels."
+        problem, flaw = node.fault(width, height, self.touch) if node.fault else (None, None)
+        if problem:
+            self.refused.add(id(node))
+            self.report(f"{_name(node)} {what} {problem}")
+        if flaw:
+            self.warn(node, f"{what} {flaw}")
+        if not node.pressable:
+            return
+        columns, rows = node.parts
+        pressed = node.inside(width, height) if node.inside else (width, height)
+        each = (pressed[0] // columns, pressed[1] // rows)
+        if min(each) >= self.touch:
+            return
+        if pressed != (width, height):
+            what += (
+                f" Its label, its frame and what it shows leave {pressed[0]} x {pressed[1]} pixels "
+                "to press."
+            )
+        if node.parts != (1, 1):
+            what += f" Each of its {columns * rows} buttons is {each[0]} x {each[1]} pixels."
+        self.warn(
+            node,
+            f"{what} An object that an operator presses should be at least {self.touch} x "
+            f"{self.touch} on this panel.",
+        )
 
     def check_options(self, node: Node, parent: Box) -> None:
         options = node.options
@@ -808,16 +844,17 @@ class _Solver:
             if value is not None and value not in choices:
                 allowed = ", ".join(f'"{choice}"' for choice in choices)
                 self.report(f"{name} has {_ALIGN[axis]}={shown(value)}. Use one of {allowed}.")
+        # The rest has no effect, and the layout ignores it.
         if options.at is not None:
             for key in ("width", "height", "grow", "horizontal", "vertical"):
                 if getattr(options, key) is not None:
-                    self.report(
-                        f"{name} has at= and {key}=. at= sets the position and the size. "
-                        f"Remove {key}=."
+                    self.warn(
+                        node,
+                        f"has at= and {key}=. at= sets the position and the size. Remove {key}=.",
                     )
             return
         if isinstance(node, Box) and grow == 0:
-            self.report(f"{name} has grow=0. Leave grow out, or use 1 or more to make it fill.")
+            self.warn(node, "has grow=0. Leave grow out, or use 1 or more to make it fill.")
         main = _main_axis(parent)
         sized = [getattr(options, side) is not None for side in _SIDES]
         if isinstance(node, Spacer):
@@ -827,30 +864,35 @@ class _Solver:
             elif sized[1 - main]:
                 unused = [_SIDES[1 - main]]
             for key in unused:
-                self.report(
-                    f"{name} has {key}={shown(getattr(options, key))}, which has no effect in a "
-                    f"{parent.kind}. Remove {key}=."
+                self.warn(
+                    node,
+                    f"has {key}={shown(getattr(options, key))}, which has no effect in a "
+                    f"{parent.kind}. Remove {key}=.",
                 )
             if main is None:
                 return
             if grow == 0 and not sized[main]:
-                self.report(
-                    f"{name} has grow=0 and no {_SIDES[main]}, so it takes no space. Remove the "
-                    f"spacer, or give it a {_SIDES[main]}."
+                self.warn(
+                    node,
+                    f"has grow=0 and no {_SIDES[main]}, so it takes no space. Remove the spacer, or "
+                    f"give it a {_SIDES[main]}.",
                 )
         elif grow and grow > 1 and main is None and not all(sized):
-            self.report(
-                f"{name} has grow={shown(grow)}. In a grid, {shown(grow)} has the same effect as 1. "
-                "Use grow=1."
+            self.warn(
+                node,
+                f"has grow={shown(grow)}. In a grid, {shown(grow)} has the same effect as 1. Use "
+                "grow=1.",
             )
         if grow and main is not None and sized[main]:
-            self.report(
-                f"{name} has grow={shown(grow)} and {_SIDES[main]}=. In a {parent.kind}, both set the "
-                f"{_SIDES[main]}. Remove one."
+            self.warn(
+                node,
+                f"has grow={shown(grow)} and {_SIDES[main]}=. In a {parent.kind}, both set the "
+                f"{_SIDES[main]}, so grow has no effect. Remove one.",
             )
         elif grow and all(sized):
-            self.report(
-                f"{name} has grow={shown(grow)}, width= and height=, so grow has no effect. Remove it."
+            self.warn(
+                node,
+                f"has grow={shown(grow)}, width= and height=, so grow has no effect. Remove it.",
             )
         for axis in (0, 1):
             value = getattr(options, _ALIGN[axis])
@@ -858,14 +900,16 @@ class _Solver:
                 continue
             if axis == main:
                 way = "from left to right" if axis == 0 else "from top to bottom"
-                self.report(
-                    f"{name} has {_ALIGN[axis]}=. A {parent.kind} places its objects {way}. "
-                    "Use spacer() to move an object."
+                self.warn(
+                    node,
+                    f"has {_ALIGN[axis]}=. A {parent.kind} places its objects {way}. Use spacer() to "
+                    "move an object.",
                 )
             elif _fixed(node, axis) is None:
-                self.report(
-                    f"{name} fills the {_SIDES[axis]}, so {_ALIGN[axis]}= cannot move it. "
-                    f"Remove {_ALIGN[axis]}=."
+                self.warn(
+                    node,
+                    f"fills the {_SIDES[axis]}, so {_ALIGN[axis]}= cannot move it. Remove "
+                    f"{_ALIGN[axis]}=.",
                 )
 
     def pair(self, box: Box, name: str, value: object) -> _Pair:
@@ -879,43 +923,60 @@ class _Solver:
         return 0, 0
 
     def split(
-        self, box: Box, axis: int, has: int, padding: int, gap: int, specs: list[_Spec], what: str
+        self,
+        box: Box,
+        axis: int,
+        has: int,
+        edges: _Pair,
+        specs: Sequence[_Spec],
+        natural: Sequence[int],
+        tight: bool,
+        what: str,
     ) -> tuple[list[int], bool]:
-        """Divide *has* pixels of *box*, and return the lengths and whether they fit."""
+        """Divide *has* pixels of *box*. Return the lengths, and True if there is too little space.
+
+        *edges* is the padding on both sides together, and the gap. *natural* has the length of each part
+        if nothing grows. With *tight*, the parts get these lengths.
+        """
+        padding, gap = edges
         gaps = gap * max(len(specs) - 1, 0)
-        fixed = sum(1 if size is None else size for size, _ in specs)
-        need = fixed + gaps + 2 * padding
-        inner = has - gaps - 2 * padding
-        if need > has:
-            parts = [f"the {what} need {shown(fixed)}", f"the gaps need {shown(gaps)}"]
-            if padding:
-                parts.append(f"the padding needs {shown(2 * padding)}")
-            listed = f"{', '.join(parts[:-1])} and {parts[-1]}"
-            self.report(
-                f"{_name(box)} needs {shown(need)} pixels of {_SIDES[axis]} and has {shown(has)}. "
-                f"{listed[0].upper()}{listed[1:]}. Remove {shown(need - has)} pixels."
-            )
-            # A growing item gets all the space, so that its own items cause no more problems.
-            room = max(has, 1)
-            return [room if size is None else size for size, _ in specs], False
-        left = inner - sum(size for size, _ in specs if size is not None)
+        # An object needs 1 pixel to grow, and a spacer none.
+        least = [min(size, 1) for size in natural]
+        parts = zip(specs, least, strict=True)
+        fixed = sum(least if size is None else size for (size, _), least in parts)
+        left = has - fixed - gaps - padding
+        if tight or left < 0:
+            total = sum(natural)
+            need = total + gaps + padding
+            if need > has:
+                needs = [f"the {what} need {shown(total)}", f"the gaps need {shown(gaps)}"]
+                if padding:
+                    needs.append(f"the padding needs {shown(padding)}")
+                listed = f"{', '.join(needs[:-1])} and {needs[-1]}"
+                self.warn(
+                    box,
+                    f"needs {shown(need)} pixels of {_SIDES[axis]} and has {shown(has)}. "
+                    f"{listed[0].upper()}{listed[1:]}. Remove {shown(need - has)} pixels.",
+                )
+            return list(natural), True
+        left = has - gaps - padding - sum(size for size, _ in specs if size is not None)
         total = sum(weight for size, weight in specs if size is None)
         lengths = [left * weight // total if size is None else size for size, weight in specs]
         growing = [index for index, (size, _) in enumerate(specs) if size is None]
-        if growing:
-            rest = left - sum(lengths[index] for index in growing)
-            for index in growing[:rest]:
-                lengths[index] += 1
-            if any(lengths[index] < 1 for index in growing):
-                self.report(
-                    f"{_name(box)} has grow values that leave 0 pixels of {_SIDES[axis]} for one "
-                    "of its objects. Use grow values that are closer together."
-                )
-                return [max(length, 1) for length in lengths], False
-        return lengths, True
+        rest = left - sum(lengths[index] for index in growing)
+        for index in growing[:rest]:
+            lengths[index] += 1
+        if any(length < size for length, size in zip(lengths, least, strict=True)):
+            self.warn(
+                box,
+                f"has grow values that leave 0 pixels of {_SIDES[axis]} for one of its objects. Use "
+                "grow values that are closer together.",
+            )
+            return list(natural), True
+        return lengths, False
 
-    def line(self, box: Box, flow: list[Node], area: _Area) -> list[tuple[_Area, bool] | None]:
-        """Return the area of each item of a row, column or screen, and whether it fits.
+    def line(self, box: Box, flow: list[Node], area: _Area, tight: _Flags) -> list[_Slot | None]:
+        """Return the place of each item of a row, column or screen.
 
         An item that takes no space has None.
         """
@@ -926,101 +987,87 @@ class _Solver:
         padding = self.pair(box, "padding", box.padding)
         gap = self.gap(box)
         extents = [_extent(child, main, main) for child in flow]
-        kept = [extent is not None for extent in extents]
-        flow = [child for child, keep in zip(flow, kept, strict=True) if keep]
+        kept = [child for child, extent in zip(flow, extents, strict=True) if extent is not None]
         specs = [extent for extent in extents if extent is not None]
-        lengths, fits = self.split(box, main, size[main], padding[main], gap, specs, "objects")
-        # The types that know the size that they need, such as a list of alarms, can shrink.
-        shrinking = [
-            node
-            for node, (length, _) in zip(flow, specs, strict=True)
-            if isinstance(node, Leaf)
-            and node.fault is not None
-            and length is not None
-            and _explicit(node, main) is None
-        ]
-        if shrinking and not fits:
-            self.advise(shrinking, f" Or set grow=1 for {' and '.join(map(_name, shrinking))}.")
+        natural = [_natural(child, main, main) for child in kept]
+        least = [_least(child, main) for child in kept]
+        edges = (2 * padding[main], gap)
+        while True:
+            lengths, short = self.split(
+                box, main, size[main], edges, specs, natural, tight[main], "objects"
+            )
+            # A growing number whose share is too narrow gets its least. The others divide the rest.
+            small = [n for n in range(len(kept)) if specs[n][0] is None and lengths[n] < least[n]]
+            if not small:
+                break
+            for n in small:
+                specs[n] = least[n], 0
         room = size[cross] - 2 * padding[cross]
-        across = [_fixed(child, cross) for child in flow]
+        across = [_fixed(child, cross) for child in kept]
+        narrow = tight[cross]
         needed = 2 * padding[cross] + (1 if None in across else 0)
         if needed > size[cross]:
-            self.report(
-                f"{_name(box)} needs {shown(needed)} pixels of {_SIDES[cross]} and has "
-                f"{shown(size[cross])}. Remove {shown(needed - size[cross])} pixels."
+            self.warn(
+                box,
+                f"needs {shown(needed)} pixels of {_SIDES[cross]} and has {shown(size[cross])}. "
+                f"Remove {shown(needed - size[cross])} pixels.",
             )
-            room = max([1, size[cross], *(side for side in across if side is not None)])
-            fits = False
-        areas = []
+            room, narrow = max([1, *(_natural(child, cross, main) for child in kept)]), True
+        places = []
         position = origin[main] + padding[main]
-        for child, length, fixed in zip(flow, lengths, across, strict=True):
-            start, side, inside = self.across(
-                child, cross, main, origin[cross] + padding[cross], room, fixed, _name(box)
+        for child, (fixed, _), length, side in zip(kept, specs, lengths, across, strict=True):
+            start, side = self.across(child, cross, origin[cross] + padding[cross], room, side, box)
+            corner = (position, start) if main == 0 else (start, position)
+            wide, high = (length, side) if main == 0 else (side, length)
+            flags = (short and fixed is None, narrow)
+            places.append(
+                _Slot(
+                    (corner, (wide, high)),
+                    (corner[0] + wide, corner[1] + high),
+                    flags if main == 0 else (flags[1], flags[0]),
+                )
             )
-            child_origin = (position, start) if main == 0 else (start, position)
-            child_size = (length, side) if main == 0 else (side, length)
-            areas.append(((child_origin, child_size), fits and inside))
             position += length + gap
-        placed = iter(areas)
-        return [next(placed) if keep else None for keep in kept]
+        placed = iter(places)
+        return [None if extent is None else next(placed) for extent in extents]
 
     def across(
-        self,
-        node: Node,
-        axis: int,
-        main: int | None,
-        start: int,
-        room: int,
-        fixed: int | None,
-        where: str,
-    ) -> tuple[int, int, bool]:
-        """Return the position and size of *node* in *room* pixels, and whether it fits."""
+        self, node: Node, axis: int, start: int, room: int, fixed: int | None, box: Box
+    ) -> _Pair:
+        """Return the position and the size of *node* in *room* pixels of *box*."""
         if fixed is None:
-            return start, room, True
+            if (fixed := _least(node, axis)) <= room:
+                return start, room
         if fixed > room:
-            self.report(
-                f"{_name(node)} needs {shown(fixed)} pixels of {_SIDES[axis]} and {where} has "
-                f"{shown(room)}. Remove {shown(fixed - room)} pixels."
+            where = f"its cell in {_name(box)}" if box.kind == "grid" else _name(box)
+            self.warn(
+                node,
+                f"needs {shown(fixed)} pixels of {_SIDES[axis]} and {where} has {shown(room)}. "
+                f"Remove {shown(fixed - room)} pixels.",
             )
-            # grow cannot go with a size along a row or column.
-            sized_along = main is not None and _explicit(node, main) is not None
-            if isinstance(node, Leaf) and _explicit(node, axis) is None and not sized_along:
-                self.advise([node], " Or set grow=1.")
-            return start, fixed, False
+            return start, fixed
         align = getattr(node.options, _ALIGN[axis]) or _ALIGN_DEFAULT[axis]
         if align == "center":
             start += (room - fixed) // 2
         elif align in ("right", "bottom"):
             start += room - fixed
-        return start, fixed, True
+        return start, fixed
 
     def tracks(self, box: Box, name: str, value: object, default: int) -> list[_Spec]:
         """Return the columns or rows of a grid. *value* is a count or a list of tracks."""
-        if value is None:
-            return [(None, 1)] * default
-        # More tracks than the largest panel has pixels cannot fit.
-        if isinstance(value, int) and _is_whole(value, 1) and value <= _MAX_SIDE:
-            return [(None, 1)] * value
-        specs: list[_Spec] = []
-        if isinstance(value, list | tuple):
-            for track in value:
-                if _is_whole(track, 1):
-                    specs.append((None, track))
-                elif pixels := _pixels(track):
-                    specs.append((pixels, 0))
-                else:
-                    break
-            else:
-                if specs:
-                    return specs
+        specs = _tracks(value, default)
+        if specs is not None:
+            return specs
         self.report(
             f"{_name(box)} has {name}={shown(value)}. Use a count of 1 to {_MAX_SIDE}, or a "
             'list such as ["120px", 1, 2].'
         )
         return [(None, 1)] * max(default, 1)
 
-    def grid(self, box: Box, flow: list[Node], area: _Area) -> list[tuple[_Area, bool]]:
-        """Return the area of each item of a grid, and whether it fits."""
+    def grid(
+        self, box: Box, flow: list[Node], area: _Area, tight: _Flags
+    ) -> tuple[list[_Slot], int]:
+        """Return the place of each item of a grid, and the number of columns."""
         origin, size = area
         padding = self.pair(box, "padding", box.padding)
         gap = self.pair(box, "gap", box.gap)
@@ -1029,18 +1076,30 @@ class _Solver:
         rows = self.tracks(box, "rows", box.rows, needed_rows)
         cells = len(columns) * len(rows)
         if len(flow) > cells:
-            self.report(
-                f"{_name(box)} has {len(flow)} objects and {cells} cells. Add rows or columns, "
-                "or remove objects."
+            self.warn(
+                box,
+                f"has {len(flow)} objects and {cells} cells. Add rows or columns, or remove objects.",
             )
         starts: list[list[int]] = []
         lengths: list[list[int]] = []
-        fits = True
+        short: list[list[bool]] = []
         for axis, specs, what in ((0, columns, "columns"), (1, rows, "rows")):
-            length, inside = self.split(
-                box, axis, size[axis], padding[axis], gap[axis], specs, what
+            length, less = self.split(
+                box,
+                axis,
+                size[axis],
+                (2 * padding[axis], gap[axis]),
+                specs,
+                _in_tracks(flow, columns, rows, axis),
+                tight[axis],
+                what,
             )
-            fits = fits and inside
+            flags = [less and fixed is None for fixed, _ in specs]
+            if axis == 1:
+                # The objects without a cell go into rows below the grid, as high as its last row.
+                more = max(0, needed_rows - len(rows))
+                length += length[-1:] * more
+                flags += flags[-1:] * more
             position = origin[axis] + padding[axis]
             start = []
             for each in length:
@@ -1048,31 +1107,25 @@ class _Solver:
                 position += each + gap[axis]
             starts.append(start)
             lengths.append(length)
-        areas = []
+            short.append(flags)
+        slots = []
         for index, child in enumerate(flow):
-            # The grid has reported that it has too few cells. Each extra object goes into
-            # the last cell, so that its own values are still checked.
-            cell = min(index, cells - 1)
-            row, column = divmod(cell, len(columns))
-            found = [
-                self.across(
-                    child,
-                    axis,
-                    None,
-                    starts[axis][number],
-                    lengths[axis][number],
-                    _fixed(child, axis),
-                    f"its cell in {_name(box)}",
+            row, column = divmod(index, len(columns))
+            x, y = starts[0][column], starts[1][row]
+            wide, high = lengths[0][column], lengths[1][row]
+            left, width = self.across(child, 0, x, wide, _fixed(child, 0), box)
+            top, height = self.across(child, 1, y, high, _fixed(child, 1), box)
+            slots.append(
+                _Slot(
+                    ((left, top), (width, height)),
+                    (x + wide, y + high),
+                    (short[0][column], short[1][row]),
                 )
-                for axis, number in enumerate((column, row))
-            ]
-            child_area = ((found[0][0], found[1][0]), (found[0][1], found[1][1]))
-            sound = fits and found[0][2] and found[1][2] and index < cells
-            areas.append((child_area, sound))
-        return areas
+            )
+        return slots, len(columns)
 
-    def exact(self, node: Node, box: Box, area: _Area) -> tuple[_Area, bool] | None:
-        """Return the area of an item with `at`, and whether it is inside *box*."""
+    def exact(self, node: Node, box: Box, area: _Area) -> _Area:
+        """Return the area of an item with `at`. If a value is not allowed, report it."""
         at = node.options.at
         if not (
             isinstance(at, tuple)
@@ -1084,18 +1137,16 @@ class _Solver:
                 f"{_name(node)} has at={shown(at)}. Use (x, y, width, height) in whole pixels, with "
                 "a width and height of 1 or more."
             )
-            return None
+            # Check the values inside it, in a space that everything fits in.
+            return _ROOMY_AREA
         origin, size = area
-        fits = True
         for axis in (0, 1):
             start, end = at[axis], at[axis] + at[axis + 2]
             if start < 0:
-                fits = False
                 self.report(
                     f"{_name(node)} starts at {_AXES[axis]} = {shown(start)}. It must be 0 or more."
                 )
             if end > size[axis]:
-                fits = False
                 extent = "wide" if axis == 0 else "high"
                 if box.kind == "screen" and axis == 1 and origin[1] > 0:
                     tail = f". The area below the title bar is {size[axis]} pixels {extent}."
@@ -1103,8 +1154,20 @@ class _Solver:
                     tail = f". The panel is {size[axis]} pixels {extent}."
                 else:
                     tail = f" in {_name(box)}. The {box.kind} is {size[axis]} pixels {extent}."
-                self.report(f"{_name(node)} ends at {_AXES[axis]} = {shown(end)}{tail}")
-        return ((origin[0] + at[0], origin[1] + at[1]), (at[2], at[3])), fits
+                self.warn(node, f"ends at {_AXES[axis]} = {shown(end)}{tail}")
+        return (origin[0] + at[0], origin[1] + at[1]), (at[2], at[3])
+
+    def check_edges(self) -> None:
+        """Report each object that ends at a position that a project file cannot hold."""
+        for found in self.found:
+            end = max(map(sum, zip(*found.area, strict=True)))
+            if end <= _MAX_SIDE or id(found.node) in self.lost or not isinstance(found.node, Leaf):
+                continue
+            self.lost.add(id(found.node))
+            self.report(
+                f"{_name(found.node)} ends at the position {shown(end)}. A project file holds "
+                f"positions up to {_MAX_SIDE}."
+            )
 
     def check_names(self, reserved: Sequence[str]) -> None:
         # C-more may not tell names apart that differ only in the case of their letters.
@@ -1127,7 +1190,7 @@ class _Solver:
             # The panel of a group stands for the group, whose position is one lower.
             (found, (*found.groups, index - (found.part == "panel")))
             for index, found in enumerate(self.found)
-            if found.sound and isinstance(found.node, Leaf)
+            if id(found.node) not in self.lost and isinstance(found.node, Leaf)
         ]
         pairs = [
             (earlier, later, chain, other)
@@ -1173,19 +1236,29 @@ class _Solver:
                     if other.node.options.at is not None:
                         end = label.area[0][1] + label.area[1][1] - other.inside[0][1]
                         advice = f"Use a y of {end} or more in at=."
-                    self.report(
-                        f"{_name(other.node)} covers {size} of the label of {_name(label.node)}. "
-                        f"{advice}"
+                    self.overlap(
+                        other.node, f"covers {size} of the label of {_name(label.node)}. {advice}"
                     )
                     continue
                 # Name the object with `at` first, because the caller can move it.
                 first, second = later.node, earlier.node
                 if first.options.at is None and second.options.at is not None:
                     first, second = second, first
-                self.report(
-                    f"{_name(first)} overlaps {_name(second)} by {size}. "
-                    f"{_overlap_advice(lower, upper, first, covers=covers)}"
+                self.overlap(
+                    first,
+                    f"overlaps {_name(second)} by {size}. "
+                    f"{_overlap_advice(lower, upper, first, covers=covers)}",
                 )
+
+    def overlap(self, node: Node, text: str) -> None:
+        """Warn that *node* overlaps another object. On a C-more Micro, report it.
+
+        EA1-PGM says that such objects may not work on the panel.
+        """
+        if self.micro:
+            self.report(f"{_name(node)} {text}")
+        else:
+            self.warn(node, text)
 
 
 # The `with` blocks.
@@ -1204,6 +1277,8 @@ class _Open:
     #: The problems and the numbers of the screens that have closed. For a panel only.
     problems: list[str] = field(default_factory=list)
     numbers: list[object] = field(default_factory=list)
+    #: The warnings about the screens that have closed. For a panel only.
+    warnings: list[Warned] = field(default_factory=list)
     #: What the function that called `panel` gave it.
     context: object = None
     #: The number that the caller gave the screen. For a screen only.
@@ -1217,7 +1292,7 @@ class _Open:
     #: The frame that has the body of the screen, while the screen is open.
     frame: FrameType | None = None
     #: The place of the call in the code of the caller.
-    source: str = "?"
+    source: Source = _NOWHERE
     #: How many calls of each kind in the screen had each place in the source.
     calls: Counter[str] = field(default_factory=Counter)
 
@@ -1245,30 +1320,30 @@ def _body(frame: FrameType) -> FrameType:
     return frame
 
 
-def _source(up: int, call_name: str) -> str:
-    """Return ``file:line`` of the frame *up* levels above the caller of this function.
+def _source(up: int, call_name: str) -> Source:
+    """Return the line of the frame *up* levels above the caller of this function.
 
-    In an open screen, the result can end with notes in parentheses. ``called from`` names the
+    In an open screen, the result can have notes in parentheses. ``called from`` names the
     line in the body of the screen that led to the call. ``call 2`` says that the screen
     reaches the same lines for a second call to *call_name*, as in a loop.
     """
     call = sys._getframe(up + 1)
-    text = _line(call)
+    source = Source(call.f_code.co_filename, call.f_lineno)
     screen = next((block for block in _STACK.get() if block.frame is not None), None)
     if screen is None:
-        return text
+        return source
     notes = []
     frame = call
     while frame is not None and frame is not screen.frame:
         frame = frame.f_back
     if frame is not None and frame is not call:
         notes.append(f"called from {_line(frame)}")
-    place_in_source = " ".join([text, *notes])
+    place_in_source = " ".join([str(source), *notes])
     counted = f"{call_name} {place_in_source}"
     screen.calls[counted] += 1
     if (number := screen.calls[counted]) > 1:
         notes.append(f"call {number}")
-    return f"{text} ({', '.join(notes)})" if notes else text
+    return replace(source, notes=f" ({', '.join(notes)})") if notes else source
 
 
 def context() -> object:
@@ -1300,7 +1375,7 @@ def _inside() -> str:
     return f" It is inside {stack[-1].kind}() at {stack[-1].source}." if stack else ""
 
 
-def _innermost(call: str, source: str, *objects: Leaf) -> _Open:
+def _innermost(call: str, source: Source, *objects: Leaf) -> _Open:
     """Return the block that a call to *call* adds *objects* to."""
     stack = _STACK.get()
     if not stack or stack[-1].kind == "panel":
@@ -1315,7 +1390,7 @@ class _Block:
     The `with` statement pushes an `_Open` on entry and removes it on exit.
     """
 
-    def __init__(self, name: str, source: str) -> None:
+    def __init__(self, name: str, source: Source) -> None:
         self.name = name
         self.source = source
         self._open: _Open | None = None
@@ -1393,7 +1468,7 @@ class _Panel(_Block):
         size: PanelSize,
         gap: int,
         padding: int | tuple[int, int],
-        source: str,
+        source: Source,
         context: object,
     ) -> None:
         super().__init__("panel", source)
@@ -1402,6 +1477,12 @@ class _Panel(_Block):
         self.gap = gap
         self.padding = padding
         self._screens: list[Any] = []
+        self._warnings: list[Warned] = []
+
+    @property
+    def warnings(self) -> tuple[str, ...]:
+        """The text of each `LayoutWarning` about the screens that have closed."""
+        return tuple(text for _, text in self._warnings)
 
     @property
     def screens(self) -> tuple[Any, ...]:
@@ -1424,6 +1505,7 @@ class _Panel(_Block):
                 self.gap,
                 self.padding,
                 screens=self._screens,
+                warnings=self._warnings,
                 context=self.context,
             )
         )
@@ -1436,20 +1518,31 @@ class _Panel(_Block):
         if kind is None or isinstance(error, LayoutError):
             # A call without `with` comes first, because it can be the reason for the others.
             problems = [*self._lost(finished=kind is None), *found]
-            if problems and isinstance(error, LayoutError):
-                raise LayoutError([*problems, *error.problems]) from error
-            if problems:
-                raise LayoutError(problems)
+            if isinstance(error, LayoutError):
+                problems += error.problems
+            try:
+                for source, text in self._warnings:
+                    warnings.warn_explicit(text, LayoutWarning, source.file, source.line)
+            finally:
+                # The error also comes if a filter turns the warnings into errors.
+                if problems:
+                    raise LayoutError(problems) from (
+                        error if isinstance(error, LayoutError) else None
+                    )
         elif found and isinstance(error, Exception):
             error.add_note("\n".join(["The screens before this error have problems too:", *found]))
 
 
 Finish = Callable[[int, str, tuple[Placed, ...], PanelSize, list[str]], object]
-"""Return the screen. If it has problems, add those of its objects to the list and return None."""
+"""Return the screen. Add the problems of its objects to the list. If there is a problem, return None."""
 
 
 def _layout_screen(
-    number: int, title: str, placed: tuple[Placed, ...], size: PanelSize, problems: list[str]
+    number: int,
+    title: str,
+    placed: tuple[Placed, ...],
+    size: PanelSize,
+    problems: list[str],
 ) -> ScreenLayout | None:
     if problems:
         return None
@@ -1464,7 +1557,7 @@ class _Screen(_Block):
         title: str,
         gap: int | None,
         padding: int | tuple[int, int] | None,
-        source: str,
+        source: Source,
         top: int,
         reserved: Sequence[str],
         problems: Sequence[str],
@@ -1545,7 +1638,7 @@ class _Screen(_Block):
                 f"{size.height} pixels high. Set title_bar=False."
             )
             top = 0
-        placed, found = arrange(
+        placed, found, warned = arrange(
             box,
             Rect(0, top, size.width, size.height - top),
             touch=size.touch,
@@ -1562,6 +1655,7 @@ class _Screen(_Block):
         name = f"Screen {shown(self.number)}{title}"
         # The panel reports the problems of all its screens when it closes.
         self._panel.problems += [f"{name}: {problem}" for problem in problems]
+        self._panel.warnings += [(source, f"{name}: {text}") for source, text in warned]
 
 
 class _Container(_Block):
@@ -1569,7 +1663,7 @@ class _Container(_Block):
         self,
         kind: str,
         options: Options,
-        source: str,
+        source: Source,
         gap: int | tuple[int, int] | None,
         padding: int | tuple[int, int],
         columns: int | Sequence[int | str] = 1,
@@ -1718,7 +1812,8 @@ def screen(
     and *problems* are names that no object may have and faults to report with the screen.
     When the block closes without a problem, the panel gets what *finish* returns. `Finish` describes
     *finish*. If the screen has a problem, the panel raises `LayoutError` when its own block closes,
-    with the problems of all screens. *depth* is as for `place`.
+    with the problems of all screens. It also issues the warnings of all screens then. *depth* is as for
+    `place`.
     """
     source = _source(depth, "screen")
     return _Screen(number, title, gap, padding, source, top, reserved, problems, finish)
@@ -1798,8 +1893,8 @@ def grid(
 def spacer(*, width: int | None = None, height: int | None = None, grow: int | None = None) -> None:
     """Add empty space to the open block.
 
-    A spacer with no size along its row or column fills like an object with ``grow=1``. It cannot
-    have ``grow=0`` without a size there, because it would then take no space.
+    A spacer with no size along its row or column fills like an object with ``grow=1``. With
+    ``grow=0`` and no size there, it takes no space.
     """
     source = _source(1, "spacer")
     options = Options(width=width, height=height, grow=grow)
@@ -1827,18 +1922,19 @@ def place(
     spans: int | None = None,
     shape: bool = False,
     inside: Callable[[int, int], tuple[int, int]] | None = None,
-    fault: Callable[[int, int, int], str | None] | None = None,
+    fault: Callable[[int, int, int], tuple[str | None, str | None]] | None = None,
     in_front: str = "",
     refused: bool = False,
+    least: int = 1,
     depth: int = 1,
 ) -> None:
     """Add an object to the open block.
 
     A function such as ``button()`` calls this. *kind* is its name. `Leaf` describes *make*,
-    *size*, *name*, *problems*, *parts*, *spans*, *shape*, *inside*, *fault*, *in_front* and
-    *refused*. *pressable* says that an operator presses the object. Error messages show *text*, *tag*
-    and the line that called the function. *depth* is the number of functions between that line and
-    `place`.
+    *size*, *name*, *problems*, *parts*, *spans*, *shape*, *inside*, *fault*, *in_front*, *refused* and
+    *least*. *pressable* says that an operator presses the object. Errors and warnings show *text*,
+    *tag* and the line that called the function. *depth* is the number of functions between that line
+    and `place`.
 
     Raises:
         LayoutError: no `screen` block is open.
@@ -1863,5 +1959,6 @@ def place(
         fault,
         in_front,
         refused,
+        least,
     )
     _innermost(kind, source, leaf).children.append(leaf)
