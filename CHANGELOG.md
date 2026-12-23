@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- pycmore now has the license MPL-2.0. 0.1.0 had the MIT license. If you give somebody a program that contains pycmore, read [what the license asks of you](https://github.com/ssweber/pycmore#license).
+
 ### Added
 
 - `pycmore add-screens` checks the tags of an `.eap9` file against the project that is open in C-more, before you import its screens. It lists every tag for which C-more would add a second one, such as `Pump1_Cmd(1)`. It adds the tags that the project lacks to the workspace. [Guide](https://pyrung.com/pycmore/guides/command/#check-screens-before-an-import)

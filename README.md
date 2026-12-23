@@ -104,4 +104,10 @@ make                          # Install, lint and test
 
 ## License
 
-[MIT](https://github.com/ssweber/pycmore/blob/main/LICENSE)
+Copyright (c) 2026 ssweber. This Source Code Form is subject to the terms of the [Mozilla Public License, v. 2.0](https://github.com/ssweber/pycmore/blob/main/LICENSE).
+
+- You can use pycmore at work and in closed programs.
+- If you give somebody a program that contains pycmore, tell them where to get pycmore's source. If you changed files of pycmore, make your changed files available under the MPL.
+- The license does not cover the screens and files that you make with pycmore.
+
+Versions 0.0.1 and 0.1.0 have the [MIT license](https://github.com/ssweber/pycmore/blob/v0.1.0/LICENSE).
