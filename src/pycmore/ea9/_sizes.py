@@ -7,8 +7,8 @@ objects and at the edge. The other sizes for 4 inch are parts of that grid:
 - 60, 94, 128 and 196 pixels of height are a third, a half, two thirds and all of it.
 - 110, 149, 228 and 464 pixels of width are a quarter, a third, a half and all of it.
 
-The function of each type has its two sizes in `adds`. This module has what several modules use. `TOUCH` and
-`SMALL_FONTS` were chosen on a computer, and nobody has tried them on a 4 inch panel.
+The function of each type has its two sizes in `adds`. This module has what several modules use. `TOUCH`,
+`SMALL_FONTS` and the sizes of the title bar were chosen on a computer. Nobody has tried them on a panel.
 """
 
 from __future__ import annotations
@@ -30,6 +30,13 @@ BUTTON, SMALL_BUTTON = (160, 80), (110, TOUCH)
 """A button, a lamp or a box."""
 LABELED_BUTTON = (160, 96), (110, 94)
 """Both sizes of a button with a label above the part that the operator presses."""
+
+TITLE_HEIGHT = 60
+"""The height of the title bar on every panel."""
+TITLE_BUTTON, SMALL_TITLE_BUTTON = (88, TOUCH), (64, TOUCH)
+"""A button in the title bar, such as Back and Next."""
+TITLE_GAP = 4
+"""The space between two neighbors in the title bar."""
 
 FONTS = {
     "title_font": Font("Arial", 20, bold=True),

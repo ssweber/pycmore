@@ -315,8 +315,7 @@ def test_three_rows_of_four_fit_a_4_inch_panel() -> None:
 def test_the_grid_of_the_sizes() -> None:
     gap, (width, height) = _sizes.SMALL_GAP, _sizes.SMALL_BUTTON
     assert 4 * width + 3 * gap <= 480 - 2 * gap
-    # `_sizes` leaves 60 pixels for a title bar.
-    assert 3 * height + 2 * gap == 272 - 60 - 2 * gap
+    assert 3 * height + 2 * gap == 272 - _sizes.TITLE_HEIGHT - 2 * gap
 
 
 def test_the_frame_of_a_theme_makes_a_labeled_object_larger() -> None:

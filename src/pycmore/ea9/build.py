@@ -49,6 +49,10 @@ Each screen gets the page color of the theme behind all objects, and a title bar
 top. You place your objects in the area below the bar. On a screen with a title bar, ``at=``
 counts from the lower edge of the bar.
 
+``back=`` and ``next=`` put buttons to other screens at the right end of the title bar. `title_bar` adds
+your own objects between the title and these buttons. `pages` puts a long list on several screens and
+links them.
+
 In every text you can write ``\\n`` for a new line. The project file holds it as ``\\r\\n``,
 so it counts as two characters toward the limit of the text.
 
@@ -93,9 +97,11 @@ fill::
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import fields, replace
-from typing import Any
+from functools import partial
+from itertools import pairwise
+from typing import Any, TypeVar
 
 from ..tags import Tag, _unique_tags
 from . import _layout
@@ -123,15 +129,26 @@ from ._layout import (
     grid,
     row,
     spacer,
+    title_bar,
 )
 from ._micro import page_settings, refusals, title_problem
 from ._object import Caption, ProjectContents, StyledObject
 from ._rect import Rect
 from ._schema import LAST_SCREEN, Alignment, ButtonAction
-from ._sizes import GROUP_PADDING, SMALL_GROUP_PADDING
+from ._sizes import (
+    GAP,
+    GROUP_PADDING,
+    SMALL_GAP,
+    SMALL_GROUP_PADDING,
+    SMALL_TITLE_BUTTON,
+    TITLE_BUTTON,
+    TITLE_GAP,
+    TITLE_HEIGHT,
+)
 from ._values import character_problem, shown
 from .kinds import *
 from .kinds import FUNCTIONS
+from .kinds.screen_buttons import ChangeScreen
 from .kinds.shapes import Rectangle
 from .kinds.texts import StaticText
 from .objects import Screen
@@ -155,20 +172,22 @@ __all__ = [
     "column",
     "grid",
     "group",
+    "pages",
     "panel",
     "row",
     "screen",
     "spacer",
+    "title_bar",
     "when",
     *FUNCTIONS,
 ]
 
-#: The height of the title bar of a screen, in pixels.
-TITLE_HEIGHT = 52
 _PAGE_NAME = "ST_Page"
+_BAR_NAME = "ST_TitleBar"
 _TITLE_NAME = "ST_Title"
 # The editor may show a text of its own for a text that is not set.
 _BLANK = " "
+_Item = TypeVar("_Item")
 
 
 class _Panel:
@@ -255,33 +274,117 @@ def panel(
     return _Panel(block)
 
 
-def _static(name: str, value: str, role: str, theme: Theme, width: int, height: int) -> StaticText:
-    """Return a text of the screen itself, at the top of the panel."""
-    rect = Rect(0, 0, width, height)
-    return theme.style(StaticText(name, rect, content=Caption(text=value)), role)
+def _area(name: str, rect: Rect, role: str, theme: Theme) -> StaticText:
+    """Return an area of the screen itself with the back color of *role*."""
+    return theme.style(StaticText(name, rect, content=Caption(text=_BLANK)), role)
 
 
 def screen(
     number: int,
     title: str = "",
     *,
+    back: int | None = None,
+    next: int | None = None,
     title_bar: bool = True,
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
 ) -> _layout._Screen:
     """Collect the objects of one screen.
 
-    The title bar shows *title* across the top of the screen. ``title_bar=False`` leaves the
-    bar out. *gap* and *padding* replace those of the panel for this screen.
+    The title bar shows *title* at the left. ``title_bar=False`` leaves the bar out. *gap* and *padding*
+    replace those of the panel for this screen.
+
+    *back* and *next* are the numbers of other screens. The title bar then has a `screen_button` with the
+    text "Back" or "Next" at its right end. If you pass only one of them, the place of the other button
+    stays empty, so that no button moves when the operator changes screens. For a button with another text,
+    use `title_bar`.
 
     If the screen has a problem, the `panel` block raises `LayoutError` when it closes. If something on
     it only does not fit, the block issues a `LayoutWarning`.
     """
+    return _screen(number, title, back, next, title_bar, gap, padding)
+
+
+def pages(
+    title: str,
+    items: Iterable[_Item],
+    *,
+    per_screen: int,
+    start: int,
+    back: int | None = None,
+    next: int | None = None,
+    gap: int | None = None,
+    padding: int | tuple[int, int] | None = None,
+) -> Iterator[list[_Item]]:
+    """Put *items* on several screens, with *per_screen* of them on each::
+
+        pumps = [f"Pump{n}" for n in range(1, 11)]
+        for part in pages("Pumps", pumps, per_screen=4, start=10):
+            with grid(4):
+                for pump in part:
+                    lamp(pump, tag=f"{pump}_Run")
+
+    The loop opens one screen after the other and gets the items of that screen as a list. The screens
+    here are 10, 11 and 12, with the titles "Pumps 1 of 3" to "Pumps 3 of 3". Back and Next link the
+    screens. Pass *back* to give the first screen a Back button, and *next* to give the last screen a Next
+    button. Both are screen numbers. Without items there is no screen.
+
+    The body of the loop is like that of a `screen` block, and *gap* and *padding* are those of `screen`.
+    Do not leave the loop with ``break``, ``return`` or an exception.
+
+    Raises:
+        LayoutError: *title*, *items*, *per_screen* or *start* is not allowed.
+    """
+    source = _layout._source(1, "pages")
+    problems: list[str] = []
+    held_text("title", title, problems)
+    if isinstance(items, str) or not isinstance(items, Iterable):
+        problems.append(wrong("items", items, "Pass a list with what the screens show."))
+    for name, value in (("per_screen", per_screen), ("start", start)):
+        if not _layout._is_whole(value, 1):
+            problems.append(wrong(name, value, "Use a whole number of 1 or more."))
+    if problems:
+        raise LayoutError([f"pages() at {source}: {problem}" for problem in problems])
+    rest = list(items)
+    parts = [rest[n : n + per_screen] for n in range(0, len(rest), per_screen)]
+    last = start + len(parts) - 1
+    for number, part in enumerate(parts, start):
+        place = f"{number - start + 1} of {len(parts)}"
+        block = _screen(
+            number,
+            f"{title} {place}" if title else place,
+            back=number - 1 if number > start else back,
+            next=number + 1 if number < last else next,
+            title_bar=True,
+            gap=gap,
+            padding=padding,
+        )
+        block.name = "pages"  # `_layout` then finds the body of the screen in the loop.
+        with block:
+            yield part
+
+
+def _screen(
+    number: int,
+    title: str,
+    back: int | None,
+    next: int | None,
+    title_bar: bool,
+    gap: int | None,
+    padding: int | tuple[int, int] | None,
+) -> _layout._Screen:
+    """Return the block of a screen for `screen` or `pages`. The errors name the line that called them."""
     problems: list[str] = []
     if type(title_bar) is not bool:
         problems.append(wrong("title_bar", title_bar, "Pass True or False."))
         title_bar = True
     title = _check_screen(number, title, title_bar, problems)
+    # A title with a problem may not fit into a text.
+    source = _layout._source(2, "title bar")
+    bar = _title_bar("" if problems else title, back, next, source, problems)
+    if not title_bar and (back, next) != (None, None):
+        problems.append("back= and next= need the title bar. Remove title_bar=False.")
+    reserved = (_PAGE_NAME, _BAR_NAME) if title_bar else (_PAGE_NAME,)
 
     def finish(
         number: int,
@@ -292,38 +395,113 @@ def screen(
     ) -> Screen | None:
         theme = current_theme()
         behind: list[StyledObject] = [
-            _static(_PAGE_NAME, _BLANK, "page", theme, size.width, size.height)
+            _area(_PAGE_NAME, Rect(0, 0, size.width, size.height), "page", theme)
         ]
         settings = None
+        areas = [Rect(0, 0, size.width, TITLE_HEIGHT)] if title_bar else []
         if size.micro:
             # EA1-PGM warns about objects that overlap, and every object would overlap the page.
             behind, settings = [], page_settings(theme.page.back)
-        if title_bar:
-            # A title with a problem may not fit into a text.
-            shown_title = _BLANK if problems else title or _BLANK
-            bar = _static(_TITLE_NAME, shown_title, "title", theme, size.width, TITLE_HEIGHT)
-            behind.append(bar)
-        added = _objects(placed, [o.name for o in behind])
+            if title_bar:
+                areas = _uncovered(areas[0], placed)
+        taken: set[str] = {name.casefold() for name in reserved}
+        added = _objects(placed, taken, TITLE_HEIGHT if title_bar else 0)
+        for n, area in enumerate(areas):
+            name = _free_name(_BAR_NAME, taken) if n else _BAR_NAME
+            behind.append(_area(name, area, "title", theme))
         problems += _object_problems(added)
         if size.micro:
-            named = [("the title bar", obj) for obj in behind]
+            named = [("the title bar", obj) for obj in behind[:1]]
             problems += _look_problems([*named, *((_layout._name(n), obj) for n, obj in added)])
         if problems:
             return None
         objects = (obj for _, obj in added)
         return Screen(number, title, (*behind, *objects), settings=settings)
 
-    return _layout.screen(
+    block = _layout.screen(
         number,
         title,
         gap=gap,
         padding=padding,
         top=TITLE_HEIGHT if title_bar else 0,
-        reserved=(_PAGE_NAME, _TITLE_NAME) if title_bar else (_PAGE_NAME,),
+        reserved=reserved,
         problems=problems,
         finish=finish,
-        depth=2,
+        bar=bar,
+        depth=3,
     )
+    for argument, to in (("back", back), ("next", next)):
+        if type(to) is int and to == number:
+            block.flaws.append(
+                f"{argument}= is the screen itself. Pass the number of another screen."
+            )
+    return block
+
+
+def _title_bar(
+    title: str, back: object, next: object, source: _layout.Source, problems: list[str]
+) -> tuple[Sequence[_layout.Node], Sequence[_layout.Node]]:
+    """Return what the title bar has before and after the objects of the `title_bar` blocks."""
+    theme, small = current_theme(), _layout.is_small()
+
+    def space(width: int | None) -> _layout.Spacer:
+        return _layout.Spacer(_layout.Options(width=width))
+
+    # The title starts above the left edge of the objects.
+    first = [space((SMALL_GAP if small else GAP) - TITLE_GAP), space(None)]
+    if title.strip():
+        content = Caption(text=title, alignment=Alignment.LEFT)
+        needed = text_lines(title, theme.title_font).free_width()
+        first[1] = _layout.Leaf(
+            Make(StaticText(_TITLE_NAME, NO_RECT, content=content), _TITLE_NAME, theme, "title"),
+            "the title",
+            (None, None),
+            pressable=False,
+            source=source,
+            name=_TITLE_NAME,
+            least=needed,
+            fault=partial(_title_fault, needed),
+        )
+    if back is None and next is None:
+        return first, ()
+    size = SMALL_TITLE_BUTTON if small else TITLE_BUTTON
+    last: list[_layout.Node] = []
+    for argument, text, to in (("back", "Back", back), ("next", "Next", next)):
+        if to is None:
+            last.append(space(size[0]))
+            continue
+        button = ChangeScreen("?", NO_RECT, content=Caption(text=text))
+        button = apply(button, argument, to, partial(replace, screen=to), problems)
+        make = Make(button if button.screen else None, f"SB_{text}", theme, "neutral")
+        kind = f"the {argument}= button"
+        last.append(_layout.Leaf(make, kind, size, pressable=True, source=source))
+    return first, last
+
+
+def _title_fault(needed: int, width: int, height: int, touch: int) -> tuple[None, str | None]:
+    """Return a warning if the title has less than the *needed* pixels of width for one line."""
+    if width >= needed:
+        return None, None
+    return None, (
+        f"Its text needs {needed} pixels of width. Shorten the text by {needed - width} pixels, or give it "
+        "more room."
+    )
+
+
+def _uncovered(bar: Rect, placed: tuple[_layout.Placed, ...]) -> list[Rect]:
+    """Return the parts of *bar* that no object of *placed* covers, from left to right."""
+    rects = [item.rect for item in placed if isinstance(item.node, _layout.Leaf)]
+    rects = sorted((rect for rect in rects if rect.y < bar.bottom), key=lambda rect: rect.y)
+    edges = {x for rect in rects for x in (rect.x, rect.right) if bar.x < x < bar.right}
+    found = []
+    for left, right in pairwise(sorted({bar.x, bar.right, *edges})):
+        y = bar.y
+        for rect in (*rects, Rect(left, bar.bottom, 1, 1)):
+            if rect.x < right and left < rect.right:
+                if rect.y > y:
+                    found.append(Rect(left, y, right - left, rect.y - y))
+                y = max(y, rect.bottom)
+    return found
 
 
 def group(
@@ -472,14 +650,13 @@ def _object_problems(objects: list[tuple[_layout.Leaf, StyledObject]]) -> list[s
 
 
 def _objects(
-    placed: tuple[_layout.Placed, ...], behind: list[str]
+    placed: tuple[_layout.Placed, ...], taken: set[str], bar_height: int
 ) -> list[tuple[_layout.Leaf, StyledObject]]:
     """Return the named objects of *placed* with their leaves, in the order that C-more draws them.
 
     An object whose own argument or setting has a problem is left out, because it is not complete.
-    *behind* is the names that the screen has already used.
+    *taken* is the names that the screen has already used. The names of the objects are added to it.
     """
-    taken = {name.casefold() for name in behind}
     leaves = [
         item
         for item in placed
@@ -502,7 +679,10 @@ def _objects(
     for item in _layout.drawing_order(leaves):
         assert isinstance(item.node, _layout.Leaf) and isinstance(item.node.make, Make)
         make = item.node.make
-        obj = make(item.rect, _theme_below(make, item.rect, drawn))
+        below = _theme_below(make, item.rect, drawn)
+        if below is None and item.rect.bottom <= bar_height:
+            below = make.theme.on(make.theme.title.back, "title")
+        obj = make(item.rect, below)
         name = names.get(id(item), obj.name)
         call = _layout._name(item.node)
         obj = replace(obj, name=name, added_by=call, known_tags=make.tags)
