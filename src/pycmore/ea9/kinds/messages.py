@@ -113,7 +113,7 @@ class LookupText(StyledObject):
         return {"frame": theme.frame}
 
     def face(self, state: str) -> Face:
-        return Face(Lines(("Message",), DEFAULT_FONT), ValueStyle(), self.alignment)
+        return Face(Lines(("Message",), DEFAULT_FONT), ValueStyle(), self.alignment, sunken=True)
 
 
 @adds(LookupText, size=(None, 96), small=(None, TOUCH), prefix="MD")
@@ -599,7 +599,8 @@ class AlarmMessage2(StyledObject):
         if rect.height >= self._height_for(1):
             return None
         least = max(self._height_for(_ROWS), touch)
-        return f"It has no room for an alarm. Make the list at least {least} pixels high."
+        needed = f"Make the list at least {least} pixels high{self.or_thinner_frame()}."
+        return f"It has no room for an alarm. {needed}"
 
     def size_warning(self, rect: Rect, *, touch: int) -> str | None:
         edge = 2 * self._edge()

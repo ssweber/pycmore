@@ -1172,7 +1172,7 @@ _OPTIONS = {
     "on_top": (None, 2),
 }
 # Both values of `settings` have a wrong type. `test_ea9_calls.py` tests its paths and values.
-_COMMON = {**_OPTIONS, "visible": (5, ""), "settings": ("a", 5)}
+_COMMON = {**_OPTIONS, "visible": (5, ""), "settings": ("a", 5), "style": (5, "simple")}
 _SPACE = {"gap": ("a", -1), "padding": ("a", -1)}
 _LONG = "x" * 501
 _ARGUMENTS = {

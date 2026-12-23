@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import _sizes, project
-from pycmore.ea9._calls import KINDS
+from pycmore.ea9._calls import KINDS, when
 from pycmore.ea9._draw import side_of, text_edges, text_lines
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._schema import Frame
@@ -284,8 +284,8 @@ def test_an_alarm_list_fits_in_landscape(history: bool) -> None:
 
 
 @pytest.mark.parametrize("size", [PANEL_EA3_4IN, MICRO_PORTRAIT], ids=["landscape", "portrait"])
-# The other frames do not fit each type of a C-more Micro.
-@pytest.mark.parametrize("frame", [Frame.DEFAULT, Frame.SIMPLE, Frame.THREE_D_1])
+# A C-more Micro has only one more frame, None, and a button cannot have it.
+@pytest.mark.parametrize("frame", [Frame.DEFAULT, Frame.SIMPLE, Frame.THREE_D_1, Frame.THREE_D_3])
 def test_the_types_of_a_micro_have_no_problem(size: PanelSize, frame: Frame) -> None:
     for name in ("button", "lamp", "screen_button", "text", "box", "circle"):
         added(CALLS[name], size, framed(frame))
@@ -498,6 +498,22 @@ def test_a_tag_that_differs_from_that_of_the_panel(other: Tag) -> None:
     # A `Tag` that differs in something else, such as its address, is fine.
     same = replace(TEXT, address="TXT1", device_name="DEV001", protocol_id=113)
     assert said(lambda: text_display("N", tag=same), tags=TAGS)[0] == ()
+
+
+@pytest.mark.parametrize("tags", [None, [Tag("Speed", T.SIGNED_INT_16)]])
+def test_two_different_tags_with_one_name_in_a_call(tags: Any) -> None:
+    one, two = Tag("Speed", T.SIGNED_INT_16), Tag("Speed", T.SIGNED_INT_32)
+    for first, second in ((one, two), (two, one)):
+        errors, _ = said(
+            lambda: numeric_display("S", tag=first, visible=when(second, ">", 0)),  # noqa: B023
+            tags=tags,
+        )
+        assert "Two different Tags have the name 'Speed': " in errors[0]
+        assert errors[0].endswith("Pass the same Tag.")
+    assert said(lambda: numeric_display("S", tag=one, visible=when(one, ">", 0)), tags=tags) == (
+        (),
+        (),
+    )
 
 
 def test_too_many_digits_are_an_error_at_the_call() -> None:

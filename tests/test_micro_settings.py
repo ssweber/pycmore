@@ -179,7 +179,7 @@ def test_the_other_numbers_are_those_of_ea1_pgm() -> None:
     assert _printed("JUSTIFY") == {j.value: j.name.replace("_", " ").title() for j in Justify}
     frames = _printed("DISPLAYFRAMEEX")
     named = {ea9: frames[number or 0] for ea9, number in _VALUES[_FRAME].items()}
-    assert named == {0: "None", 1: "Theme", 16: "Line", 25: "Button-1"}
+    assert named == {0: "None", 1: "Theme", 16: "Line", 25: "Button-2", 18: "Button-3"}
 
 
 def test_the_target_of_a_screen_button_has_the_number_of_ea1_pgm() -> None:

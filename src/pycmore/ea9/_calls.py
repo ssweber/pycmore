@@ -20,14 +20,23 @@ from . import _layout
 from ._checks import comparison_problems, type_problems, unknown_tag_problems
 from ._draw import frame_growth
 from ._fonts import Font, panel_fonts
-from ._micro import BEHIND, may_lie_behind, missing, only_fill_hides, refusals
+from ._micro import (
+    BEHIND,
+    may_lie_behind,
+    missing,
+    nearest_frame,
+    only_fill_hides,
+    refusals,
+)
 from ._object import ProjectContents, StyledObject, get_field, reason_for, with_fields
 from ._rect import Rect
 from ._schema import (
+    FRAME,
     NUMBER,
     Condition,
     Each,
     Flag,
+    Frame,
     LabelPosition,
     LanguageText,
     Rule,
@@ -36,7 +45,7 @@ from ._schema import (
 )
 from ._sizes import BUTTON, SMALL_TITLE_BUTTON, TITLE_BUTTON, TOUCH, Size
 from ._values import shown
-from .themes import PLANT_LIGHT, Theme
+from .themes import PLANT_LIGHT, Style, Theme
 
 NO_RECT = Rect(0, 0, 1, 1)
 """The rectangle of an object that waits for its place."""
@@ -66,6 +75,8 @@ class Common(TypedDict, total=False):
 
     ``settings`` sets fields of the dataclass that no argument sets, by their path, such as
     ``{"press_delay": True, "on.text_blink": True}``. The theme does not change them.
+
+    ``style`` is a `Style`, which chooses the frame and the fonts in place of the theme.
     """
 
     width: int | None
@@ -78,6 +89,7 @@ class Common(TypedDict, total=False):
     name: str | None
     visible: object
     settings: Mapping[str, object] | None
+    style: Style | None
 
 
 @dataclass(frozen=True)
@@ -248,7 +260,18 @@ class Make:
         # A label can get only 1 pixel, in a group that is too narrow for it.
         width, height = max(1, rect.width - 2 * side), max(1, rect.height - top)
         rect = Rect(rect.x + side, rect.y + top, width, height)
-        return (theme or self.theme).style(replace(self.obj, rect=rect), self.role)
+        return _styled(replace(self.obj, rect=rect), theme or self.theme, self.role)
+
+
+def _styled(obj: StyledObject, theme: Theme, role: str) -> StyledObject:
+    """Return *obj* with the look of *theme*.
+
+    On a C-more Micro, a button cannot have the frame ``none``, so it gets ``simple``. `panel` warns.
+    """
+    styled = theme.style(obj, role)
+    if not _layout.is_micro() or styled.frame is None:
+        return styled
+    return replace(styled, frame=nearest_frame(FRAME.held(styled.frame), type(styled)))
 
 
 class Call:
@@ -268,6 +291,7 @@ class Call:
         #: The dataclass of the object. A function that adds one of several types can change it.
         self.cls = KINDS[function].cls
         self.problems: list[str] = []
+        self.warnings: list[str] = []
         self._shown = shown
         self._common = common
         self._defaults: dict[str, Any] = {}
@@ -286,7 +310,12 @@ class Call:
     def _name_of(self, tag: object) -> str | None:
         """Return the name of *tag*, or None if it is not a tag. Keep a `Tag` for the checks."""
         if isinstance(tag, Tag):
-            self._passed_tags[tag.tag_name] = tag
+            other = self._passed_tags.setdefault(tag.tag_name, tag)
+            if (tag.data_type, tag.data_count) != (other.data_type, other.data_count):
+                self.problems.append(
+                    f"Two different Tags have the name {tag.tag_name!r}: {other.data_type} with data_count "
+                    f"{other.data_count}, and {tag.data_type} with {tag.data_count}. Pass the same Tag."
+                )
         return _name_of(tag)
 
     def setting(self, path: str, default: object = None) -> object:
@@ -434,7 +463,7 @@ class Call:
         """
         common: dict[str, Any] = dict(self._common)
         name, visible = common.pop("name", None), common.pop("visible", None)
-        settings = common.pop("settings", None)
+        settings, style = common.pop("settings", None), common.pop("style", None)
         if name is not None:
             self.set("name", name, {"name": name})
         if visible is not None:
@@ -448,6 +477,8 @@ class Call:
             )
         if settings is not None:
             obj = self._with_settings(obj, settings)
+        if style is not None:
+            obj = self._with_style(obj, style, str(role))
         shape, in_front, refused = self.cls.SHAPE, "", False
         if _layout.is_micro():
             # `pycmore.ea9.build` checks what the theme sets, when it knows the look.
@@ -464,7 +495,7 @@ class Call:
         # `Make` sets the look later, because the colors depend on the area below the object. The
         # frame and the fonts do not depend on it, so measure a copy with the look. `look` can fail
         # if an argument has a problem. Then measure the object without the look.
-        styled = obj if self.problems else current_theme().style(obj, str(role))
+        styled = obj if self.problems else _styled(obj, current_theme(), str(role))
         if not refused:
             self._check_tags(obj)
         more = 0
@@ -519,6 +550,7 @@ class Call:
             shape=shape,
             in_front=in_front,
             refused=refused,
+            warnings=tuple(self.warnings),
             depth=2,
             **common,
         )
@@ -652,7 +684,7 @@ class Call:
                     if problem := panel_fonts(_layout.is_micro()).missing(value):
                         self.problems.append(f"{where} is not valid. {problem}")
                 if len(self.problems) == count:
-                    fields[path] = value
+                    fields[path] = self._frame(value) if path == "frame" and not unset else value
         if self.problems:
             # The checks of several values together wait until each value is right.
             with contextlib.suppress(ValueError):
@@ -689,6 +721,49 @@ class Call:
                     f"Add {switch!r}: True to settings."
                 )
         return changed
+
+    def _with_style(self, obj: StyledObject, style: object, role: str) -> StyledObject:
+        """Return *obj* with what `style=` sets and `settings=` leaves open."""
+        if not isinstance(style, Style):
+            self.wrong("style", style, 'Pass a Style, such as Style(frame="simple").')
+            return obj
+        for name, font in (("font", style.font), ("label_font", style.label_font)):
+            if font and (problem := panel_fonts(_layout.is_micro()).missing(font)):
+                self.problems.append(f"style.{name} is not valid. {problem}")
+        if self.problems:
+            return obj
+        theme = current_theme()
+        reasons = theme.style(obj, role).ignored()
+        paths = [path for path in obj.look(theme, role) if reason_for(path, reasons) is None]
+        # The numbers of a scale keep the font of the theme, because they are smaller than the value.
+        fonts = [path for path in paths if path.endswith(".font") and path != "divisions.font"]
+        found = {
+            "frame": (style.frame, [path for path in paths if path == "frame"]),
+            "setting for a font": (style.font, fonts),
+            "label": (style.label_font, ["label.font"] if obj.shown_label() else []),
+        }
+        wanted = {what: places for what, (value, places) in found.items() if value is not None}
+        if wanted and not any(wanted.values()):
+            missing_parts = " and no ".join(", no ".join(wanted).rsplit(", no ", 1))
+            self.warnings.append(f"has style=, which changes nothing. It has no {missing_parts}.")
+        fields = {
+            path: self._frame(value) if path == "frame" else value
+            for value, places in found.values()
+            for path in places
+            if value is not None and get_field(obj, path) is None
+        }
+        return with_fields(obj, fields)
+
+    def _frame(self, value: object) -> Frame:
+        """Return the frame *value*, or the nearest one that the panel has, with a warning."""
+        frame = FRAME.held(value)
+        near = nearest_frame(frame, self.cls) if _layout.is_micro() else frame
+        if near != frame:
+            self.warnings.append(
+                f"has the frame {shown(frame)}. On a C-more Micro, a {self.function} cannot have that "
+                f"frame, so it gets the nearest one, {shown(near)}."
+            )
+        return near
 
     def _with_names(self, value: object) -> object:
         """Return *value* with the name of each `Tag` in it."""

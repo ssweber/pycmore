@@ -307,7 +307,9 @@ def test_a_number_of_a_list_becomes_its_name(cls: Any, prop: Prop, rule: Choice)
         assert held is member
 
     wrong: Any = (9999,) if type(prop.rule) is Each else 9999
-    with pytest.raises(ValueError, match=f"Pass a member of {rule.enum.__name__}: "):
+    enum = rule.enum.__name__
+    words = "Pass one of 'none', 'simple', " if rule.enum is Frame else f"Pass a member of {enum}: "
+    with pytest.raises(ValueError, match=words):
         with_fields(cls("X", RECT), {prop.path: wrong})
 
 
@@ -600,16 +602,16 @@ def test_a_number_that_is_too_low_can_also_be_too_small_for_a_finger() -> None:
     assert "for the number" in low and "at least 60 x 60" in small
 
 
-def test_a_theme_that_does_not_fit_comes_with_the_other_mistakes() -> None:
+def test_a_theme_with_a_mistake_comes_with_the_other_mistakes() -> None:
     def fill() -> None:
         theme = replace(PLANT_LIGHT, frame=Frame.CLASSIC_2)
         with panel(PANEL_EA3_4IN, theme), screen(1, "Test"):
             button("A", tag="Bit", width=5000)
             button("B", tag=5)
 
-    (refused, look), (wide,) = report(fill)
+    (refused,), (look, wide) = report(fill)
     assert "tag is 5" in refused and "needs 5000 pixels" in wide
-    assert "The theme does not fit button" in look
+    assert "The frame of the theme is 'classic2'." in look
 
     font = replace(PLANT_LIGHT, button_font=Font("Tahoma", 14))
     for size, theme, words in (

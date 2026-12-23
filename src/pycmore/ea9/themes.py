@@ -13,7 +13,7 @@ from typing import TypeVar
 from ._fonts import Font
 from ._object import StyledObject, colored, get_field, with_fields
 from ._palette import contrast
-from ._schema import FRAME
+from ._schema import FRAME, Frame, FrameName
 from ._sizes import FONTS, SMALL_FONTS
 from ._values import shown
 
@@ -33,6 +33,36 @@ class Colors:
                 raise ValueError(f"A color number is {shown(value)}. It must be 0 to 127.")
 
 
+def _held_frame(owner: str, frame: FrameName | int) -> Frame:
+    if problem := FRAME.check(frame):
+        raise ValueError(f"The frame of a {owner} is {shown(frame)}. {problem}")
+    return FRAME.held(frame)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Style:
+    """The frame and the fonts that a call gives its object with ``style=``::
+
+        flat = Style(frame="simple")
+        button("Start", tag="Start", style=flat)
+
+    A field that is None comes from the theme. An object ignores a field that it has no use for, such as
+    *label_font* on a button. A value in ``settings=`` replaces the one of the style. `dataclasses.replace`
+    makes a variant.
+    """
+
+    frame: FrameName | int | None = None
+    font: Font | None = None  # The text or the value on the object.
+    label_font: Font | None = None  # The label of the object.
+
+    def __post_init__(self) -> None:
+        if self.frame is not None:
+            object.__setattr__(self, "frame", _held_frame("style", self.frame))
+        for name in ("font", "label_font"):
+            if not isinstance(getattr(self, name), Font | None):
+                raise TypeError(f"Pass {name} of a style as a Font.")
+
+
 @dataclass(frozen=True, kw_only=True)
 class Theme:
     """The colors of each role, the frame of the controls and the fonts.
@@ -43,6 +73,10 @@ class Theme:
 
         font = PLANT_LIGHT.with_fonts().button_font
         replace(PLANT_LIGHT, button_font=replace(font, size=12))
+
+    *frame* is a name of `FrameName`, such as ``"raised"``. The names ``none``, ``simple``, ``raised``,
+    ``double`` and ``default`` work on every panel. On a C-more Micro, `panel` replaces another frame with
+    ``raised`` or ``double`` and warns once. A button of a C-more Micro gets ``simple`` in place of ``none``.
     """
 
     page: Colors  # The background of a screen.
@@ -60,7 +94,7 @@ class Theme:
     reset: Colors
     panel: Colors  # A quiet area behind other objects, and the texts and labels on it.
     border: int  # The color of a line, and of the edge of a shape or a group.
-    frame: int
+    frame: FrameName | int
     pressed: Colors | None = None  # The ON state of a button, instead of its role's colors.
     # The button of the screen that is shown. None gives it the colors of the title bar.
     current: Colors | None = None
@@ -74,8 +108,7 @@ class Theme:
         for item in fields(self):
             value = getattr(self, item.name)
             if item.name == "frame":
-                if problem := FRAME.check(value):
-                    raise ValueError(f"The frame of a theme is {shown(value)}. {problem}")
+                object.__setattr__(self, "frame", _held_frame("theme", value))
             elif item.name == "border":
                 Colors(value, value)
             elif item.name.endswith("_font"):
@@ -160,7 +193,7 @@ PLANT_LIGHT = Theme(
     reset=Colors(15, 53),
     panel=Colors(2, 14),
     border=8,
-    frame=16,
+    frame="simple",
 )
 """The default theme: light gray, a soft green running lamp, green Start and red Stop."""
 
@@ -183,7 +216,7 @@ PLANT_DARK = Theme(
     reset=Colors(15, 53),
     panel=Colors(14, 3),
     border=7,
-    frame=16,
+    frame="simple",
     # The title bar is as dark as the page, so it cannot mark a button.
     current=Colors(0, 13),
 )
@@ -204,5 +237,5 @@ CLASSIC = Theme(
     reset=Colors(15, 51),
     panel=Colors(0, 13),
     border=7,
-    frame=25,
+    frame="raised",
 )

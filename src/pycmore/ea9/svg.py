@@ -12,6 +12,7 @@ from functools import cache
 from ._calls import COMPARISONS
 from ._draw import (
     FRAME_3D,
+    FRAME_DOUBLE,
     FRAME_NONE,
     FRAME_SIMPLE,
     PAD,
@@ -130,7 +131,7 @@ def _condition(obj: StyledObject) -> str | None:
     return f"{visibility.tag} {sign} {value}"
 
 
-def _differences(obj: StyledObject, face: Face | None) -> list[str]:
+def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]:
     """Return the settings of *obj* that the picture with *face* may not show."""
     cls = type(obj)
     drawn, solid = _drawn(cls), _solid(cls)
@@ -168,11 +169,11 @@ def _differences(obj: StyledObject, face: Face | None) -> list[str]:
         else:
             found.append(name)
 
-    if frame not in (None, FRAME_NONE, FRAME_SIMPLE, FRAME_3D):
-        found.append(f"frame type {frame}")
-    elif frame in (FRAME_SIMPLE, FRAME_3D) and face is not None and face.back is None:
-        # Without a back color, the preview draws a thin border in place of the frame.
-        found.append(f"frame type {frame}")
+    # Without a back color, the preview draws a thin border in place of the frame.
+    bare = face is not None and face.back is None
+    frames = (FRAME_SIMPLE,) if micro else (FRAME_SIMPLE, FRAME_3D, FRAME_DOUBLE)
+    if frame not in (None, FRAME_NONE) and (bare or frame not in frames):
+        found.append(f"frame {shown(frame)}")
     return list(dict.fromkeys(found))
 
 
@@ -267,7 +268,8 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     An object gets a magenta dashed outline on top of all objects if it has a setting that the
     preview does not draw and that may change the look. The `<title>` of the object names the
     settings. The preview draws the texts, the colors, the fonts, the alignment, the label, the
-    digits and the frame types 0 (no frame), 16 (Simple) and 25 (the 3D frame of `CLASSIC`).
+    digits and the frames ``none``, ``simple``, ``raised`` and ``double``. For a C-more Micro, it draws
+    only ``none`` and ``simple``.
     These settings have no mark, because they do not change the look: the name, the description,
     the tags, the action, the screen that a button shows, the delays, the sound, the password, the
     lock, the keypad, the range, scaling, focus, notification and the style of a numeric entry. The
@@ -279,8 +281,7 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     - `visibility.enabled` without a tag, or with a part of the condition that no field can hold
     - `justify`, DATATYPE or a decimal point that comes from a tag
     - `object_style` of a button or a lamp
-    - a frame type that the preview does not draw, and the Simple or the 3D frame of a static
-      text without a back color
+    - every other frame, and the frame of a static text without a back color
     - DISPLAYFRAME on an object with no frame type
     - a value in `extra` that the field cannot hold, such as a font number that was not in
       the font map
@@ -318,9 +319,9 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
       and a thin border. The white behind all objects is also a guess. A screen of
       `pycmore.ea9.build` sets these on each object. On a C-more Micro, it sets the background color
       of the screen, and the picture shows that color.
-    - For a C-more Micro, every frame is the simple frame of EA9. The frames of EA1-PGM look different,
-      and some take a few pixels more. The size of the letters is that of C-more 9.03. So a number
-      without a red mark can still be too high or too wide for EA1-PGM. The functions of
+    - For a C-more Micro, the picture shows ``simple`` as the simple frame of EA9. EA1-PGM draws it
+      differently, and it can take a few pixels more. The size of the letters is that of C-more 9.03. So a
+      number without a red mark can still be too high or too wide for EA1-PGM. The functions of
       `pycmore.ea9.build` and `write_micro` check that.
     - A screen list shows "Screen 3" in place of the name of screen 3. All its buttons look as if
       another screen is open.
@@ -383,7 +384,7 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
             notes.append(f"Shown while {condition}.")
         shown_while = len(notes)
         face = obj.face(state)
-        if differences := _differences(obj, face):
+        if differences := _differences(obj, face, micro):
             notes.append(f"Not shown: {', '.join(differences)}.")
         if guess := obj.guess():
             notes.append(guess)

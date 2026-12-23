@@ -21,7 +21,7 @@ from ._schema import Alignment, Frame, LabelAlignment, LabelPosition
 if TYPE_CHECKING:
     from ._object import Caption, Label, ValueStyle
 
-FRAME_NONE, FRAME_SIMPLE, FRAME_3D = 0, 16, 25
+FRAME_NONE, FRAME_SIMPLE, FRAME_3D, FRAME_DOUBLE = 0, 16, 25, 18
 
 # How far each frame of C-more 9.03 moves the text away from the side of the object, in pixels. The second
 # number counts only for a lamp or a display. Their text is in a groove, which is one pixel wider at the
@@ -49,8 +49,7 @@ _DEPTHS = {
 }
 # What each frame of EA1-PGM 4.51 takes from the width and from the height, for both sides together. In a
 # lamp or a display, each frame but None takes `_MICRO_GROOVE` more. EA1-PGM calls these frames None, Theme,
-# Line and Button-1. Button-2 takes as much as Button-1. The last row is Button-3, the counterpart of 3D3.
-# pycmore refuses it for C-more Micro, and takes its depth for a frame that is not in this table.
+# Line, Button-2 and Button-3. pycmore writes no other frame for C-more Micro.
 _MICRO_DEPTHS = {
     Frame.NONE: 0,
     Frame.DEFAULT: 6,
@@ -276,6 +275,10 @@ _LAMP_TOP: _Bands = ((1, -0.86), (4, -0.5), (1, -0.57), (1, -0.72), (1, -0.86), 
 _LAMP_TOP += ((1, -0.125),)
 _LAMP_SIDE: _Bands = ((2, -0.86), (3, -0.72), (1, -0.57), (2, -0.5), (1, -0.2), (1, -0.125))
 _LAMP_BOTTOM: _Bands = ((2, -0.86), (3, -0.72), (1, -0.57), (2, -0.5), (2, 2 / 3))
+# The double frame, and its groove around the face of a lamp.
+_DOUBLE: _Bands = ((4, -0.5),)
+_DOUBLE_LAMP: _Bands = ((4, -0.5), (3, 2 / 3), (3, -0.5))
+_LIGHT, _DARK = (1, 2 / 3), (1, -2 / 3)
 
 
 def bevel(box: Box, color: int, top: _Bands, side: _Bands, bottom: _Bands) -> list[str]:
@@ -566,7 +569,7 @@ class Face:
     empty: int | None = LIGHT_GRAY
     """The back color if `style` has none. None draws no background."""
     sunken: bool = False
-    """True if the 3D frame has a groove around the face, as on a lamp."""
+    """True if `raised` and `double` have a groove around the face, as on a lamp or a display."""
     unused: frozenset[str] = frozenset()
     """The groups of fields that this state does not use, such as `on`."""
     picture: ShownPicture | None = None
@@ -695,7 +698,8 @@ def draw_control(
         strip = strip_height(label)
         below = label.position == LabelPosition.BOTTOM
         label_back = LIGHT_GRAY if label.back_color is None else label.back_color
-        margin = {FRAME_SIMPLE: 1, FRAME_3D: 8}.get(frame if frame is not None else -1, 0)
+        margins = {FRAME_SIMPLE: 1, FRAME_3D: 8, FRAME_DOUBLE: 5}
+        margin = margins.get(frame if frame is not None else -1, 0)
         inner = box.inset(margin, margin, margin, margin)
         height = strip + (1 if frame == FRAME_3D else 0)
         height = min(height, inner.height)
@@ -706,13 +710,15 @@ def draw_control(
 
         if frame == FRAME_3D:
             out += bevel(box, label_back, _RAISED_TOP, _RAISED_SIDE, _RAISED_SIDE)
+        elif frame == FRAME_DOUBLE:
+            out += bevel(box, label_back, (*_DOUBLE, _LIGHT), _DOUBLE, (*_DOUBLE, _DARK))
         else:
             out.append(rect_element(box, hex_color(label_back)))
-        if frame in (FRAME_SIMPLE, FRAME_3D) and inside.height:
+        if frame in (FRAME_SIMPLE, FRAME_3D, FRAME_DOUBLE) and inside.height:
             black = inside.bottom + 1 if below else inside.y - 2
             white = inside.bottom if below else inside.y - 1
             # In the Simple frame, the black line is one pixel short on each side.
-            line = inside if frame == FRAME_3D else inside.inset(1, 0, 1, 0)
+            line = inside.inset(1, 0, 1, 0) if frame == FRAME_SIMPLE else inside
             out.append(rect_element(Box(line.x, black, line.width, 1), "#000000"))
             out.append(rect_element(Box(inside.x, white, inside.width, 1), "#ffffff"))
 
@@ -723,6 +729,9 @@ def draw_control(
             out += bevel(inside, back, _LAMP_TOP, _LAMP_SIDE, _LAMP_BOTTOM)
         else:
             out += bevel(inside, back, _RAISED_TOP, _RAISED_SIDE, _RAISED_SIDE)
+    elif frame == FRAME_DOUBLE and back is not None:
+        sides = _DOUBLE_LAMP if face.sunken else _DOUBLE
+        out += bevel(inside, back, (*sides, _LIGHT), sides, (*sides, _DARK))
     else:
         if back is not None:
             out.append(rect_element(inside, hex_color(back)))

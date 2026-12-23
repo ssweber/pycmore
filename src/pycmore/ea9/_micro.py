@@ -29,7 +29,7 @@ from typing import Any
 from ..tags import Tag, TagDataType
 from ._object import StyledObject, get_field
 from ._records import ObjectRecord, Property
-from ._schema import LABEL, Choice, FillEffect, ObjectStyle, members
+from ._schema import LABEL, Choice, FillEffect, Frame, ObjectStyle, members
 from ._values import shown
 
 MAX_TAG_NAME = 40
@@ -78,9 +78,15 @@ _MIXED = {*range(112, 118), *range(128, 132)}
 _EFFECTS = {int(effect): int(effect) for effect in sorted(FillEffect) if effect not in _MIXED}
 _VALUES: Mapping[int, Mapping[int, int | None]] = {
     **dict.fromkeys((0x328D, 0x3292, 0x3297), _EFFECTS),
-    # Print.ini in the program folder has the numbers of the frames: None is 0, Theme 1, Line 2 and Button-1
-    # 3. Line stands for Simple (16), and Button-1 for 3D1 (25).
-    _FRAME: {0: 0, 1: 1, 16: 2, 25: 3},
+    # Print.ini in the program folder has the numbers of the frames: None is 0, Theme 1, Line 2, Button-1 3,
+    # Button-2 4 and Button-3 5. Button-1 hardly looks raised, so Button-2 is "raised".
+    _FRAME: {
+        Frame.NONE: 0,
+        Frame.DEFAULT: 1,
+        Frame.SIMPLE: 2,
+        Frame.THREE_D_1: 4,
+        Frame.THREE_D_3: 5,
+    },
     # The keypad. C-more Micro has only its own.
     0x36C9: {11401: None, 11404: None},
 }
@@ -97,7 +103,12 @@ _BY_NUMBER = Property(_GOTOSCREEN, 3)
 # Bits 0 to 11 of the IDs, as in `Property.key`.
 _TARGET_KEYS = {number & 0xFFF for number in (_GOTOSCREEN, _SCREENNAME, _SCREENNUMBER)}
 # A button cannot have the frame None, so its numbers start at Theme.
-_BUTTON_FRAME = {_FRAME: {1: 0, 16: 1, 25: 2}}
+_BUTTON_FRAME: Mapping[int, Mapping[int, int | None]] = {
+    _FRAME: {Frame.DEFAULT: 0, Frame.SIMPLE: 1, Frame.THREE_D_1: 3, Frame.THREE_D_3: 4}
+}
+# Of the frames that C-more Micro does not have, these look most like 3D3 there, and the others like 3D1.
+# They were chosen by eye.
+_LIKE_DOUBLE = {Frame.AQUA, Frame.BLACK, Frame.GRAY_3, Frame.GRAY_4, Frame.GREEN}
 
 # The number of each data type in DATATYPE, from Print.ini in the program folder. It is an assumption that
 # EA1-PGM uses 1, an unsigned integer, if the number is missing.
@@ -292,6 +303,19 @@ def _values(kind: MicroType, key: int) -> Mapping[int, int | None] | None:
 def _named(type_name: str, article: str = "a") -> str:
     """Return *type_name* after *article*, which is ``a`` or ``A``."""
     return f"{article}{'n' if type_name[0] in 'AEIOU' else ''} {type_name}"
+
+
+def nearest_frame(frame: Frame, cls: type[StyledObject] | None = None) -> Frame:
+    """Return *frame* if C-more Micro has it, or the frame there that looks most like it.
+
+    With *cls*, return a frame that an object of that type can have. A button cannot have the frame None.
+    """
+    kind = None if cls is None else TYPES.get(cls.__name__)
+    if frame == Frame.NONE and kind is not None and kind.values is _BUTTON_FRAME:
+        return Frame.SIMPLE
+    if frame in _VALUES[_FRAME]:
+        return frame
+    return Frame.THREE_D_3 if frame in _LIKE_DOUBLE else Frame.THREE_D_1
 
 
 def missing(cls: type[StyledObject], path: str) -> str | None:
@@ -528,15 +552,19 @@ def ea9_record(
         if item.id in dropped or (once and (item == _BY_NUMBER or _is_off(item, flags))):
             continue
         if item.id == _SCREENNUMBER and elsewhere:
-            lost.append(
-                (item, "The button may go to another place than the screen of this number.")
-            )
+            why = "The button may go to another place than the screen of this number."
+            lost.append((item, f"{why} {_NOT_KEPT}"))
         elif not once or (values := _values(kind, item.id)) is None:
             kept.append(item)
         elif found := [n for n, own in values.items() if own is not None and own == item.value]:
             kept.append(Property(item.id, found[0]))
+        # In the list of each type, Button-1 follows Line.
+        elif item.id == _FRAME and item.value == (values[Frame.SIMPLE] or 0) + 1:
+            kept.append(Property(item.id, Frame.THREE_D_1))
+            why = "This is Button-1 of EA1-PGM. The object has 'raised', and write_micro writes Button-2."
+            lost.append((item, why))
         else:
-            lost.append((item, "pycmore has no such value for C-more Micro."))
+            lost.append((item, f"pycmore has no such value for C-more Micro. {_NOT_KEPT}"))
     for path, key in ids.items():
         if key not in kind.defaults or counts[key] or (key == _SCREENNUMBER and elsewhere):
             continue
@@ -546,6 +574,7 @@ def ea9_record(
     return replace(record, type_name=cls.__name__, properties=tuple(kept)), tuple(lost)
 
 
+_NOT_KEPT = "The object does not have it."
 _LABEL_SHOWN = next(prop.id for prop in LABEL if prop.path == "label.shown")
 
 

@@ -25,12 +25,13 @@ from pycmore.ea9._records import (
     parse_project,
 )
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import ButtonAction, Condition
+from pycmore.ea9._schema import ButtonAction, Condition, Frame
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.micro import Loss, ScreenProject, read_micro, write_micro
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
+    IndicatorLight,
     NumericDisplay,
     NumericEntry,
     PushButton,
@@ -289,6 +290,21 @@ def test_a_frame_without_a_counterpart_is_a_loss(tmp_path: Path) -> None:
     assert _reasons(project) == [
         "Screen 1, PushButton 'PB': frame is 5. pycmore has no such value for C-more Micro. The object "
         "does not have it."
+    ]
+
+
+@windows
+@pytest.mark.parametrize(
+    ("cls", "number"), [(PushButton, 2), (IndicatorLight, 3)], ids=["button", "lamp"]
+)
+def test_button_1_becomes_raised_and_is_a_loss(tmp_path: Path, cls: Any, number: int) -> None:
+    project = _change(
+        _write(tmp_path, cls("PB", RECT, tag="BIT", frame="raised")), _with(x21FB=number)
+    )
+    assert _only(project).frame is Frame.THREE_D_1
+    assert _reasons(project) == [
+        f"Screen 1, {cls.__name__} 'PB': frame is {number}. This is Button-1 of EA1-PGM. The object has "
+        "'raised', and write_micro writes Button-2."
     ]
 
 

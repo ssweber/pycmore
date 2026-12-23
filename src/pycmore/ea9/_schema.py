@@ -16,12 +16,13 @@ of its rule has no property. The editor then uses its default. That value is Non
 
 from __future__ import annotations
 
+import difflib
 import math
 import operator
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal, get_args
 
 from ..tags import TagDataType
 from ._fonts import Font
@@ -177,8 +178,35 @@ NO_INTERLOCK = dict.fromkeys(
 LIBRARY_SOUND = "A sound from the library has a name that pycmore cannot check."
 
 
+FrameName = Literal[
+    "none",
+    "simple",
+    "raised",
+    "double",
+    "default",
+    "3d2",
+    "3d4",
+    "3d5",
+    "3d6",
+    "aqua",
+    "black",
+    "classic",
+    "classic2",
+    "gray1",
+    "gray2",
+    "gray3",
+    "gray4",
+    "gray5",
+    "green",
+]
+"""The name of a frame. The first five work on every panel."""
+
+
 class Frame(IntEnum):
-    """The frame around an object. The editor calls the frames with THREE_D 3D1 to 3D6."""
+    """The frame around an object. The editor calls the frames with THREE_D 3D1 to 3D6.
+
+    A caller writes the name of `FrameName`, and an object shows it: `frame='raised'`.
+    """
 
     NONE = 0
     DEFAULT = 1
@@ -199,6 +227,24 @@ class Frame(IntEnum):
     GRAY_4 = 9
     GRAY_5 = 10
     GREEN = 11
+
+    @property
+    def written(self) -> str:
+        """The name in quotes, as a caller writes it."""
+        return repr(next(name for name, frame in FRAMES.items() if frame is self))
+
+    def __repr__(self) -> str:
+        return self.written
+
+
+_EDITOR_FRAMES: Mapping[str, Frame] = {
+    frame.name.lower().replace("three_d_", "3d").replace("_", ""): frame for frame in Frame
+}
+FRAMES: Mapping[str, Frame] = {
+    name: _EDITOR_FRAMES[{"raised": "3d1", "double": "3d3"}.get(name, name)]
+    for name in get_args(FrameName)
+}
+"""The frame of each name in `FrameName`."""
 
 
 class FillEffect(IntEnum):
@@ -264,8 +310,11 @@ class FillEffect(IntEnum):
 def members(enum: type[IntEnum], values: Collection[int] | None = None) -> str:
     """Return the name of *enum* and those of its members, for a message.
 
-    With *values*, name only the members with these numbers.
+    With *values*, name only the members with these numbers. A frame has the name that a caller writes.
     """
+    if enum is Frame:
+        found = (frame for frame in FRAMES.values() if values is None or frame in values)
+        return ", ".join(frame.written for frame in found)
     names = [item.name for item in enum if values is None or item in values]
     return f"{enum.__name__}: {', '.join(names)}"
 
@@ -426,6 +475,29 @@ class Choice(Rule):
 
 def choice(enum: type[IntEnum]) -> Choice:
     return Choice(frozenset(enum), enum)
+
+
+@dataclass(frozen=True)
+class FrameChoice(Choice):
+    """A frame. The caller writes its name, and the number of the editor works too."""
+
+    @property
+    def accepts(self) -> str:
+        return f"It takes one of {members(Frame)}."
+
+    def check(self, value: object) -> str | None:
+        if (isinstance(value, str) and value in FRAMES) or super().check(value) is None:
+            return None
+        if isinstance(value, str):
+            word = value.casefold()
+            if word in _EDITOR_FRAMES and word not in FRAMES:
+                return f"C-more's {word.upper()} is {_EDITOR_FRAMES[word].written} here."
+            if close := difflib.get_close_matches(word, FRAMES, n=1):
+                return f"Did you mean {close[0]!r}?"
+        return f"Pass one of {members(Frame)}."
+
+    def held(self, value: Any) -> Frame:
+        return FRAMES[value] if isinstance(value, str) else Frame(value)
 
 
 @dataclass(frozen=True)
@@ -771,7 +843,7 @@ FONT = FontRef()
 COLOR = Int(0, 127)
 EFFECT = choice(FillEffect)
 NUMBER = Number()
-FRAME = choice(Frame)
+FRAME = FrameChoice(frozenset(Frame), Frame)
 
 
 @dataclass(frozen=True)

@@ -15,10 +15,10 @@ __all__ = ["character_problem", "shown"]
 def shown(value: object) -> str:
     """Return *value* as a caller writes it, such as `ButtonAction.TOGGLE` for a member of an enum.
 
-    A `Tag` is shown by its name.
+    A `Tag` is shown by its name, and a frame by the name of `FrameName`.
     """
     if isinstance(value, Enum):
-        return f"{type(value).__name__}.{value.name}"
+        return getattr(value, "written", f"{type(value).__name__}.{value.name}")
     if isinstance(value, tuple) and any(isinstance(item, Enum | Tag) for item in value):
         return f"({', '.join(map(shown, value))}{',' if len(value) == 1 else ''})"
     if isinstance(value, Mapping) and any(isinstance(key, Enum | Tag) for key in value):

@@ -135,7 +135,7 @@ def _buttons() -> Screen:
         button = PushButton(
             f"PB {action.name}",
             _cell(n),
-            frame=(1, 16, 25)[n % 3],
+            frame=(1, 16, 25, 18)[n % 4],
             tag=TAGS[n].tag_name,
             action=action,
             object_style=ObjectStyle(n % 2),
@@ -162,7 +162,7 @@ def _lamps() -> Screen:
         IndicatorLight(
             f"IL {n}",
             _cell(n),
-            frame=(0, 1, 16, 25)[n % 4],
+            frame=(0, 1, 16, 25, 18)[n % 5],
             tag="C BIT",
             object_style=ObjectStyle(n % 2),
             on=_caption(n + 2, f"On {n}", LARGE),
@@ -258,7 +258,7 @@ def _texts() -> Screen:
         return replace(_caption(n, f"Text {n}"), text_blink=False)
 
     objects: list[ScreenObject] = [
-        StaticText(f"ST {n}", _cell(n), frame=(0, 1, 16, 25)[n % 4], content=texts(n))
+        StaticText(f"ST {n}", _cell(n), frame=(0, 16, 25, 18)[n % 4], content=texts(n))
         for n in range(4)
     ]
     objects.append(
@@ -463,7 +463,14 @@ def font_pages() -> list[Screen]:
 
 
 # The names of the frames in EA1-PGM, if their numbers follow the list in its dialog.
-_FRAMES = {None: "the default", 0: "None", 1: "Theme", 16: "Line", 25: "Button-1"}
+_FRAMES: dict[Any, str] = {
+    None: "the default",
+    0: "None",
+    1: "Theme",
+    16: "Line",
+    25: "Button-2",
+    18: "Button-3",
+}
 # What the picture cannot show, by the name of the field or of its group. `off` is the look while the
 # bit is off. EA1-PGM shows a button and a lamp as they are while the bit is on.
 _UNSEEN = {"name", "description", "action", "visibility", "range", "scaling", "tag", "screen"}
