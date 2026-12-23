@@ -40,6 +40,7 @@ from pycmore.ea9.build import (
     screen,
     screen_button,
     spacer,
+    stack,
     text,
 )
 from pycmore.ea9.kinds import FUNCTIONS
@@ -1141,6 +1142,14 @@ def _call_column(**kw):
     one_screen(fill)
 
 
+def _call_stack(**kw):
+    def fill():
+        with stack(**kw):
+            lamp("L", tag="T")
+
+    one_screen(fill)
+
+
 def _call_group(**kw):
     def fill():
         with group(**_given(kw, {"label": "G"})):
@@ -1252,6 +1261,7 @@ _ARGUMENTS = {
     },
     "row": {**_SPACE, **_OPTIONS},
     "column": {**_SPACE, **_OPTIONS},
+    "stack": _OPTIONS,
     "group": {"label": (None, _LONG), **_SPACE, **_OPTIONS},
     "grid": {"columns": ("x", 0), "rows": (1.5, 0), **_SPACE, **_OPTIONS},
     "spacer": {key: _OPTIONS[key] for key in ("width", "height", "grow")},
@@ -1269,6 +1279,7 @@ _CALLS = {
     "text": (_call_text, 1),
     "row": (_call_row, 2),
     "column": (_call_column, 2),
+    "stack": (_call_stack, 2),
     "group": (_call_group, 2),
     "grid": (_call_grid, 2),
     "spacer": (_call_spacer, 1),

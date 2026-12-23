@@ -63,11 +63,22 @@ The function calculates these settings of EA1-PGM:
 
 ## Objects that overlap
 
-EA1-PGM has the warning "Overlapping objects may not work on the panel as expected". So pycmore refuses two
-objects that overlap, also with `on_top=True`. The error names both. For the same reason, the page color is
-the background of the screen, because a text over the whole page would overlap every object.
+EA1-PGM has the warning "Overlapping objects may not work on the panel as expected". The help says that
+EA1-PGM shows it when the user sends the project to a panel, and that the user can turn it off. In the
+AutomationDirect forum, a user of an EA3-T6CL wrote in the thread
+[Overlaying indicators](https://community.automationdirect.com/s/question/0D53u000025Wk1pCAC/overlaying-indicators-ea3t6cl)
+that an indicator on top covered only some of the objects below it. Another order of the objects had no
+effect on the panel. Nobody in the thread found the reason.
 
-One case is allowed. A shape without a fill or a condition may lie behind other objects. The samples
+So pycmore refuses two objects that overlap and can show at the same time, also with `on_top=True`. The
+error names both. For the same reason, the page color is the background of the screen, because a text over
+the whole page would overlap every object.
+
+Two objects may overlap if their conditions never show both. Such conditions compare the same tag, as in
+`when("State", "==", 1)` and `when("State", "==", 2)`. On 2026-12-23, EA1-PGM 4.51 opened and saved a
+project with such objects in one spot, and changed nothing. Nobody has tried that on a panel.
+
+One more case is allowed. A shape without a fill or a condition may lie behind other objects. The samples
 of AutomationDirect do this:
 
 - On each of the four screens of "EA3-T4CL Example 3", rectangles lie behind the push buttons, screen

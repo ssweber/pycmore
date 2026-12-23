@@ -505,9 +505,9 @@ def write_micro(
     - An object type, a setting, a value or a font that C-more Micro does not have.
     - A press delay or a release delay. EA1-PGM does not show them, so nobody knows what a
       panel does with them.
-    - Two objects that overlap, because EA1-PGM warns that they may not work on the panel. Only a shape
-      without a fill or a condition may lie behind other objects. The frame of a `group` is such a
-      shape.
+    - Two objects that overlap, because EA1-PGM warns that they may not work on the panel. They may overlap
+      if their conditions never show both. A shape without a fill or a condition, such as the frame of a
+      `group`, may also lie behind other objects.
     - A screen without a title, or with a title of more than 32 characters.
     - A tag name of more than 40 characters, and a string tag for more than 40 characters.
     - More than 2046 tags that a screen uses.

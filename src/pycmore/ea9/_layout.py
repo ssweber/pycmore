@@ -80,16 +80,20 @@ container.
 
 **on_top.** You can set ``on_top=True`` on an object and on a container. Two objects may
 overlap if one of them has an ``on_top=True``, its own or a container's, that the other does
-not have. A shape and a group cannot use it to lie over a control or a text. On a C-more Micro, no
-object may lie over a control or a text, also not with ``on_top=True``. C-more draws a later
-object above an earlier one, so ``on_top`` also changes the order of the objects of a screen:
+not have. A shape and a group cannot use it to lie over a control or a text. On a C-more Micro, an
+object may lie over a control or a text only if their conditions never show both. C-more draws a
+later object above an earlier one, so ``on_top`` also changes the order of the objects of a screen:
 
 - The objects with no ``on_top=True`` on them or around them come first.
 - Then each outermost object or container that has ``on_top=True`` follows, with everything in
   it. Inside such a container the same two rules apply again.
 
-In each group the order is that of the calls. Another overlap is an error on a C-more Micro, and a
+In each group the order is that of the calls, except in a stack. Another overlap is an error on a C-more Micro, and a
 warning on every other panel.
+
+**stack.** A stack gives all its objects the rectangle of the largest one. Its first object lies on top, and
+each one lies above those that follow it. A stack grows if one of its objects does.
+A text or another object without a standard size gets the size of the others.
 
 **A shape behind objects.** A shape, such as a box, may lie behind other objects if you place the
 shape itself with ``at=`` and call it before them. A shape without ``at=`` may not. A shape
@@ -208,9 +212,9 @@ Warned = tuple[Source, str]
 class PanelSize:
     """The size of a panel in pixels, and the smallest size that an operator can press.
 
-    `micro` says that the panel is a C-more Micro. Objects may not overlap there, also not with
-    ``on_top=True``. Only a group, or a shape without a fill or a condition, may lie behind
-    other objects.
+    `micro` says that the panel is a C-more Micro. Two objects that can show at the same time may not
+    overlap there, also not with ``on_top=True``. Only a group, or a shape without a fill or a
+    condition, may lie behind other objects.
 
     `small` says that the panel is a 4 inch panel. Its objects, gaps and fonts are then smaller. pycmore
     does not guess that from the number of pixels. The EA3-T6CL has only 320 x 240 pixels, but they are
@@ -273,6 +277,9 @@ class Leaf:
     `refused` says that the panel does not have the kind, so the caller must remove the object.
     `arrange` then reports `problems` and calculates the layout without the object.
     `warnings` are about the arguments, like `problems`, but the object is built all the same.
+    `condition` is a `Visibility` if the object shows only while that is true.
+    `moved` is by how many places C-more draws the object later than the order of the calls says. A
+    `stack` sets it, because its first object lies on top.
     """
 
     make: Callable[[Rect], object]
@@ -295,6 +302,8 @@ class Leaf:
     least: int = 1
     any_type: bool = False
     warnings: tuple[str, ...] = ()
+    condition: Any = None
+    moved: int = 0
 
 
 @dataclass(frozen=True)
@@ -307,7 +316,7 @@ class Spacer:
 
 @dataclass(frozen=True)
 class Box:
-    """A screen, row, column, group or grid.
+    """A screen, row, column, group, grid or stack.
 
     `columns` and `rows` are for a grid only. `backdrop` is the object behind the items of a group.
     """
@@ -431,9 +440,10 @@ def drawing_order(placed: Sequence[Placed]) -> list[Placed]:
     If an item has every `on_top` of another item and at least one more, it comes after that
     item. The items in a container that has `on_top` stay together.
     """
-    # A tuple sorts before each longer tuple that starts with it. The sort keeps the order of
-    # the calls among items with equal tuples.
-    return sorted(placed, key=lambda item: item.on_top)
+    # A tuple sorts before each longer tuple that starts with it. Items with equal tuples keep the
+    # order of the calls, except in a stack.
+    places = {id(item): index + getattr(item.node, "moved", 0) for index, item in enumerate(placed)}
+    return sorted(placed, key=lambda item: (item.on_top, places[id(item)]))
 
 
 def _rect(area: _Area) -> Rect:
@@ -464,6 +474,12 @@ def _words(node: Node) -> str:
 
 def _name(node: Node) -> str:
     return f"{_words(node)} at {node.source}"
+
+
+def _never_both(node: Node, other: Node) -> bool:
+    """Return True if the conditions of the two objects never show both."""
+    one, two = (each.condition if isinstance(each, Leaf) else None for each in (node, other))
+    return one is not None and two is not None and one.never_with(two)
 
 
 def _is_background(node: Node) -> bool:
@@ -506,8 +522,8 @@ def _overlap_advice(lower: _Found, upper: _Found, first: Node, *, covers: bool) 
 
 
 def _main_axis(box: Box) -> int | None:
-    """Return 0 for a row or a title bar, None for a grid, and 1 for a column, a group or a screen."""
-    return {"row": 0, "title bar": 0, "grid": None}.get(box.kind, 1)
+    """Return 0 for a row or a title bar, 1 for a column, a group or a screen, and otherwise None."""
+    return {"row": 0, "title bar": 0, "grid": None, "stack": None}.get(box.kind, 1)
 
 
 def _is_whole(value: object, least: int) -> bool:
@@ -539,11 +555,11 @@ def _standard(node: Leaf, axis: int) -> int | None:
     return value if _is_whole(value, 1) else None
 
 
-def _extent(node: Node, axis: int, main: int) -> _Spec | None:
+def _extent(node: Node, axis: int, main: int | None) -> _Spec | None:
     """Return the space that *node* asks for along *axis*, or None if it asks for none.
 
-    *main* is the direction of the screen, row or column that *node* is in. The result is a
-    size in pixels, or None and the weight with which the item grows.
+    *main* is the direction of the screen, row or column that *node* is in, or None in a stack. The
+    result is a size in pixels, or None and the weight with which the item grows.
     """
     if (size := _explicit(node, axis)) is not None:
         return size, 0
@@ -558,10 +574,19 @@ def _extent(node: Node, axis: int, main: int) -> _Spec | None:
         standard = _standard(node, axis)
         return (None, 1) if standard is None else (standard, 0)
     own = _main_axis(node)
-    if own is None:
+    if node.kind == "grid":
         return None, 1
     flow = [child for child in node.children if child.options.at is None]
-    extents = [found for child in flow if (found := _extent(child, axis, own)) is not None]
+    asked = [_extent(child, axis, own) for child in flow]
+    if node.kind == "stack" and any(_fixed(child, axis) for child in flow):
+        # An object without a standard size, such as a text, takes that of the others if it has room.
+        asked = [
+            (_natural(child, axis, None), 0)
+            if isinstance(child, Leaf) and not _grow(child)
+            else found
+            for child, found in zip(flow, asked, strict=True)
+        ]
+    extents = [found for found in asked if found is not None]
     if not extents:
         # An object, and an item with `at`, needs a container that has a place.
         needed = len(flow) < len(node.children) or any(isinstance(item, Leaf) for item in flow)
@@ -574,7 +599,7 @@ def _total(box: Box, axis: int, sizes: Sequence[int]) -> int:
     """Return the pixels along *axis* that *box* needs for items of *sizes*, its gaps and its padding."""
     # `_Solver` reports a padding or a gap that is not allowed.
     edges = 2 * (_sides(box.padding) or (0, 0))[axis]
-    if _main_axis(box) == 1 - axis:
+    if box.kind == "stack" or _main_axis(box) == 1 - axis:
         return max(sizes, default=0) + edges
     return sum(sizes) + (_sides(box.gap) or (0, 0))[axis] * max(len(sizes) - 1, 0) + edges
 
@@ -586,9 +611,11 @@ def _fixed(node: Node, axis: int) -> int | None:
     """
     if (size := _explicit(node, axis)) is not None:
         return size
-    if isinstance(node, Leaf) and not _grow(node) and not _stretches(node, axis):
-        return _standard(node, axis)
-    return None
+    if _grow(node) or _stretches(node, axis):
+        return None
+    if isinstance(node, Box) and node.kind == "stack":
+        return (_extent(node, axis, None) or (None,))[0]
+    return _standard(node, axis) if isinstance(node, Leaf) else None
 
 
 def _stretches(node: Node, axis: int) -> bool:
@@ -652,7 +679,7 @@ def _natural(node: Node, axis: int, main: int | None) -> int:
         return spans or _standard(node, axis) or (1 if axis else node.least)
     own = _main_axis(node)
     flow = [child for child in node.children if child.options.at is None]
-    if own is None:
+    if node.kind == "grid":
         # `_Solver` reports a value that is not allowed.
         columns = _tracks(node.columns, 1) or [(None, 1)]
         rows = _tracks(node.rows, -(-len(flow) // len(columns))) or [(None, 1)]
@@ -664,6 +691,8 @@ def _natural(node: Node, axis: int, main: int | None) -> int:
 
 def _least(node: Node, axis: int) -> int:
     """Return the smallest size that *node* gets when it grows, or 0 if it has none."""
+    if isinstance(node, Box) and node.kind == "stack":
+        return max((_least(child, axis) for child in node.children), default=0)
     return node.least if isinstance(node, Leaf) and axis == 0 and node.size[0] else 0
 
 
@@ -678,6 +707,8 @@ class _Solver:
         self.refused: set[int] = set()
         #: The `id` of each item whose position cannot be calculated.
         self.lost: set[int] = set()
+        #: The position in the tree of the stack that an item is in, by the `id` of the item.
+        self.stacks: dict[int, int] = {}
 
     def report(self, problem: str) -> None:
         self.problems.append(problem)
@@ -726,6 +757,8 @@ class _Solver:
         flow = [child for child in box.children if child.options.at is None]
         if box.kind == "grid":
             slots, columns = self.grid(box, flow, area, tight)
+        elif box.kind == "stack":
+            slots, columns = self.stack(box, flow, area), 1
         else:
             slots = self.line(box, flow, area, tight)
             columns = len(flow) if _main_axis(box) == 0 else 1
@@ -854,6 +887,18 @@ class _Solver:
         if isinstance(node, Leaf):
             for problem in node.problems:
                 self.report(f"{name}: {problem}")
+        if parent.kind == "stack":
+            if not isinstance(node, Leaf):
+                self.report(
+                    f"{name} is in a stack, which holds only objects, such as a lamp. Use one stack for "
+                    "each spot."
+                )
+            for key in ("at", "on_top"):
+                if getattr(options, key):
+                    self.report(
+                        f"{name} has {key}=. A stack puts all its objects in one spot, and decides "
+                        f"which one is on top. Remove {key}=."
+                    )
         for side in _SIDES:
             value = getattr(options, side)
             if value is not None and not _is_whole(value, 1):
@@ -912,7 +957,7 @@ class _Solver:
         elif grow and grow > 1 and main is None and not all(sized):
             self.warn(
                 node,
-                f"has grow={shown(grow)}. In a grid, {shown(grow)} has the same effect as 1. Use "
+                f"has grow={shown(grow)}. In a {parent.kind}, {shown(grow)} has the same effect as 1. Use "
                 "grow=1.",
             )
         if grow and main is not None and sized[main]:
@@ -946,7 +991,7 @@ class _Solver:
                         f'has {side}= and {_ALIGN[axis]}="stretch". Both set the {side}, and {side}= '
                         "counts. Remove one.",
                     )
-            elif _fixed(node, axis) is None:
+            elif parent.kind == "stack" or _fixed(node, axis) is None:
                 self.warn(
                     node,
                     f"fills the {_SIDES[axis]}, so {_ALIGN[axis]}= cannot move it. Remove "
@@ -1208,6 +1253,25 @@ class _Solver:
             )
         return slots, len(columns)
 
+    def stack(self, box: Box, flow: list[Node], area: _Area) -> list[_Slot]:
+        """Return the place of each item of a stack. All of them have the same."""
+        origin, size = area
+        wide, high = (
+            max([size[n], *(self.across(node, n, 0, size[n], None, box)[1] for node in flow)])
+            for n in (0, 1)
+        )
+        for node in flow:
+            self.stacks[id(node)] = len(self.found) - 1
+            for side, pixels in zip(_SIDES, (wide, high), strict=True):
+                if (own := getattr(node.options, side)) not in (None, pixels):
+                    self.warn(
+                        node,
+                        f"has {side}={shown(own)}, and its stack gives every object {pixels} pixels of "
+                        f"{side}. Remove {side}=, or set it on the stack.",
+                    )
+        end = origin[0] + wide, origin[1] + high
+        return [_Slot((origin, (wide, high)), end, (False, False))] * len(flow)
+
     def exact(self, node: Node, box: Box, area: _Area) -> _Area:
         """Return the area of an item with `at`. If a value is not allowed, report it."""
         at = node.options.at
@@ -1276,8 +1340,12 @@ class _Solver:
 
     def check_overlaps(self) -> None:
         leaves = [
-            # The panel of a group stands for the group, whose position is one lower.
-            (found, (*found.groups, index - (found.part == "panel")))
+            # The panel of a group stands for the group, one position lower. An object stands for its
+            # stack.
+            (
+                found,
+                (*found.groups, self.stacks.get(id(found.node), index - (found.part == "panel"))),
+            )
             for index, found in enumerate(self.found)
             if id(found.node) not in self.lost and isinstance(found.node, Leaf)
         ]
@@ -1298,7 +1366,9 @@ class _Solver:
                 - max(earlier.area[0][axis], later.area[0][axis])
                 for axis in (0, 1)
             ]
-            if min(over) <= 0 or other_chain[-1] in later.groups:
+            if min(over) <= 0 or other_chain[-1] in later.groups or chain == other_chain:
+                continue
+            if self.micro and _never_both(earlier.node, later.node):
                 continue
             # As in `drawing_order`.
             lower, upper = sorted((earlier, later), key=lambda found: found.tops)
@@ -1798,6 +1868,7 @@ class _Container(_Block):
         *,
         backdrop: Leaf | None = None,
         first: tuple[Leaf, ...] = (),
+        finish: Callable[[tuple[Node, ...]], tuple[Node, ...]] | None = None,
     ) -> None:
         # A call in the wrong place raises here, as the call for an object does.
         _innermost(kind, source, *first)
@@ -1809,6 +1880,8 @@ class _Container(_Block):
         self.rows = rows
         self.backdrop = backdrop
         self.first = first
+        #: Gets the items when the block closes, and returns those to place.
+        self.finish = finish
 
     def __enter__(self) -> None:
         self._claim()
@@ -1855,9 +1928,12 @@ class _Container(_Block):
             return
         block = self._open
         assert block is not None
+        children = (*self.first, *block.children, *(ended.unfinished if ended else ()))
+        if self.finish and not ended:
+            children = self.finish(children)
         box = Box(
             self.name,
-            (*self.first, *block.children, *(ended.unfinished if ended else ())),
+            children,
             gap=block.gap if self.gap is None else self.gap,
             padding=self.padding,
             columns=self.columns,
@@ -2089,15 +2165,16 @@ def place(
     least: int = 1,
     any_type: bool = False,
     warnings: tuple[str, ...] = (),
+    condition: Any = None,
     depth: int = 1,
 ) -> None:
     """Add an object to the open block.
 
     A function such as ``button()`` calls this. *kind* is its name. `Leaf` describes *make*,
     *size*, *name*, *problems*, *parts*, *spans*, *shape*, *inside*, *fault*, *in_front*, *refused*,
-    *least*, *any_type* and *warnings*. *pressable* says that an operator presses the object. Errors and warnings
-    show *text*, *tag* and the line that called the function. *depth* is the number of functions between
-    that line and `place`.
+    *least*, *any_type*, *warnings* and *condition*. *pressable* says that an operator presses the object.
+    Errors and warnings show *text*, *tag* and the line that called the function. *depth* is the number of
+    functions between that line and `place`.
 
     Raises:
         LayoutError: no `screen` block is open.
@@ -2125,5 +2202,6 @@ def place(
         least,
         any_type,
         warnings,
+        condition,
     )
     _innermost(kind, source, leaf).children.append(leaf)

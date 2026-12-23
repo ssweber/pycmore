@@ -7,8 +7,9 @@ groups of fields that several types share, such as `Caption` and `Label`, are he
 
 from __future__ import annotations
 
+import operator
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, field, fields, replace
 from functools import cache
 from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeVar, get_type_hints
@@ -87,6 +88,16 @@ class Label:
     position: LabelPosition | None = None
 
 
+COMPARE: dict[Condition, Callable[[float, float], bool]] = {
+    Condition.EQUAL: operator.eq,
+    Condition.NOT_EQUAL: operator.ne,
+    Condition.LESS: operator.lt,
+    Condition.GREATER: operator.gt,
+    Condition.LESS_OR_EQUAL: operator.le,
+    Condition.GREATER_OR_EQUAL: operator.ge,
+}
+
+
 @dataclass(frozen=True)
 class Visibility:
     """Shows the object only while the comparison of a tag with `value` is true.
@@ -107,6 +118,20 @@ class Visibility:
     value: float | None = None
     bit: bool = field(default=False, compare=False, repr=False)
     from_when: bool = field(default=False, compare=False, repr=False)
+
+    def never_with(self, other: Visibility) -> bool:
+        """Return True if this condition and *other* can never be true together."""
+        if not self.enabled or not other.enabled or self.tag is None or self.tag != other.tag:
+            return False
+        # The tag of a condition holds whole numbers, so a result can change only next to one of the values.
+        # `panel` and `write_micro` refuse a value that is not a whole number.
+        values = [1 if each.value is None else each.value for each in (self, other)]
+        numbers = {value + step for value in values for step in (-1, 0, 1)}
+        return not any(self._is_true(number) and other._is_true(number) for number in numbers)
+
+    def _is_true(self, number: float) -> bool:
+        value = 1 if self.value is None else self.value
+        return COMPARE[self.condition or Condition.EQUAL](number, value)
 
 
 TEXT_GROUPS = (Caption, ValueStyle, Label)
@@ -199,6 +224,8 @@ class StyledObject:
     """
     known_tags: Mapping[str, Tag] = field(default_factory=dict, compare=False, repr=False)
     """The tags that the call knew, by name, for the preview. The file does not hold them."""
+    in_stack: bool = field(default=False, compare=False, repr=False)
+    """True if the object lies above another one in a `stack`. The preview then leaves it out."""
 
     def __post_init__(self) -> None:
         cls = type(self)

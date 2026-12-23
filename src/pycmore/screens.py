@@ -3,7 +3,7 @@
 This module can still change in any release. The names in `pycmore.__all__` are stable.
 
 These options work for every function that adds an object, such as `button`. The signatures below
-call them `**common`. All but the last four also work for `row`, `column`, `grid` and `group`:
+call them `**common`. All but the last four also work for `row`, `column`, `grid`, `group` and `stack`:
 
 - `width=` and `height=`: the size in pixels.
 - `grow=1`: fill the space that is left. An object with `grow=2` gets twice as much of it.
@@ -73,6 +73,7 @@ from .ea9.build import (
     selector,
     slider,
     spacer,
+    stack,
     stepper,
     switch,
     text,
@@ -213,6 +214,7 @@ __all__: list[str] = [
     "selector",
     "slider",
     "spacer",
+    "stack",
     "stepper",
     "switch",
     "text",

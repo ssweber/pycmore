@@ -147,7 +147,7 @@ A screen places its objects from top to bottom, as `column` does. `row` places t
 | `horizontal="stretch"` | It is as wide as its column or its grid cell, and keeps its height. In a row, `vertical="stretch"` does the same for the height. |
 | `at=(x, y, width, height)` | It has an exact place, counted from the corner of the block around it. On a screen, that is the corner below the title bar. |
 
-`spacer()` adds empty space, and it pushes what follows to the end of the row. `row`, `column`, `grid` and `group` accept these options too.
+`spacer()` adds empty space, and it pushes what follows to the end of the row. `row`, `column`, `grid`, `group` and `stack` accept these options too.
 
 ### More objects
 
@@ -289,35 +289,50 @@ with panel(PANEL_7IN, tags=pump_tags) as hmi:
                     pump_tile(name)
 ```
 
-### A lamp for two bits
+### Several objects in one spot
 
-A `lamp` has one tag. For a pump lamp that is green while the pump runs and red on a fault, put two lamps in the same place. The upper one shows only while there is no fault:
+`stack` places objects in one spot, one above the other. `visible=` says when each of them shows:
 
 ```python
 from pycmore import click_tag
-from pycmore.screens import PANEL_7IN, column, lamp, panel, row, screen, when
+from pycmore.screens import PANEL_7IN, button, lamp, panel, row, screen, stack, text, when
 
-tags = []
-for n in (1, 2):
-    tags += [click_tag(f"Pump{n}_Run", f"Y{n}"), click_tag(f"Pump{n}_Fault", f"C{n}")]
-
-
-def pump_lamp(name):
-    place = (0, 0, 160, 80)
-    no_fault = when(f"{name}_Fault", "==", 0)
-    with column(width=160, height=80):
-        lamp(name, tag=f"{name}_Fault", role="fault", on="FAULT", at=place)
-        lamp(name, tag=f"{name}_Run", on="RUN", off="STOP", at=place, on_top=True, visible=no_fault)
-
+tags = [
+    click_tag("Pump1_Run", "Y1"),
+    click_tag("Pump1_Manual", "C1"),
+    click_tag("Pump1_Fault", "C2"),
+    click_tag("Pump1_Start", "C3"),
+    click_tag("Pump1_Stop", "C4"),
+]
 
 with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Pumps"):
+    with screen(1, "Pump 1"):
         with row():
-            pump_lamp("Pump1")
-            pump_lamp("Pump2")
+            with stack():
+                lamp("Pump 1", tag="Pump1_Fault", role="fault", on="FAULT", visible="Pump1_Fault")
+                lamp("Pump 1", tag="Pump1_Manual", role="warning", on="MANUAL", visible="Pump1_Manual")
+                lamp("Pump 1", tag="Pump1_Run", on="RUN", off="STOP")
+            with stack():
+                button("Stop", tag="Pump1_Stop", role="stop", visible="Pump1_Run")
+                button("Start", tag="Pump1_Start", role="start", visible=when("Pump1_Run", "==", 0))
+            text("Call service", visible="Pump1_Fault")
+
+hmi.save_preview("preview")
 ```
 
-The preview draws every object, also one that `visible=` hides. So it shows only the upper lamp. On a C-more Micro this is an error, because objects cannot overlap there.
+![A lamp that says STOP, a Start button and the text Call service](images/stacks.svg)
+
+The first object lies on top. So the lamps read like `if`, `elif` and `else`: FAULT if there is a fault, else MANUAL in manual, else RUN or STOP. Write the most important object first, and the one without a `visible=` last. Outside a stack it is the other way round: with `at=` and `on_top=True`, a later object lies above an earlier one.
+
+Stop shows while the pump runs, and Start shows while it stands still. The text shows that `visible=` also works without a stack.
+
+All objects of a stack get the size of the largest one. In C-more, they lie in one place and have names such as `IL_Pump_1` and `IL_Pump_1_2`. The list at the top of the Property List selects one by its name. The preview draws only the last object of a stack. The editor of C-more shows the first one, because it draws them all.
+
+Nobody has tried a stack with buttons on a panel yet. Try yours before you use it. Let your PLC act on the rising edge of a button's bit. Then a bit that stays on does not start the pump again. C-more may leave the bit on if the button gets hidden while the operator holds it.
+
+Here the operator has no Stop while `Pump1_Run` is off. If you need one that always shows, place it beside the stack, without `visible=`.
+
+The help of C-more warns that `visible=` slows down the update of a screen. So use it where the operator needs it, and not for every object.
 
 ## Another panel size
 
@@ -522,7 +537,9 @@ C-more Micro Programming Software 4.51 opens the `.mgp` file. Set the IP address
 
 To add the screens to a project that you have, open that project in C-more Micro. Choose File > Import > Project Data and open `pumps.mgp`. Tick Screen Data and Tag Name Database. Without the second tick, the tags lose their PLC addresses.
 
-Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title. Objects cannot overlap, but a shape without a fill can lie behind others.
+Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
+
+Two objects may overlap only if they never show at the same time, or if the lower one is a shape without a fill. So each object of a `stack` needs its own `visible=` there. For two objects, use a pair such as `visible="Fault"` and `visible=when("Fault", "==", 0)`. For more objects, let your PLC write a number, and give each object its own value, such as `visible=when("State", "==", 2)`.
 
 For some of the others, you can use this instead:
 

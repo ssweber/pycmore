@@ -357,6 +357,42 @@ C-more 9.03 showed these facts on 2026-12-22, when it converted probe projects.
 - No one has checked on a panel which color a shape has if it has EXTENSION and a fill but no tag.
   pycmore writes the same color for on and off.
 
+## Conditions and objects in one spot
+
+An object has one condition: VISIBLE (0x13E9), VISIBLETAGID (0x307D), VISIBLECONDITION (0x23EB) and
+VISIBLEVALUE (0x53EC). `devtools/ea9_settings.json` has these four for every type of the editor except
+`ShowPopupWindow`. So an object cannot depend on two tags. For a Discrete tag, the editor offers the values
+ON and OFF, and no comparison.
+
+So if three objects of a `stack` depend on three bits, several can show at the same time, and the upper one
+covers the others.
+
+On 2026-12-23, C-more 9.03 imported a screen with stacks of lamps, buttons and a picture. It kept the place,
+the order, the tag and the condition of each object. It leaves out the condition "equal" and the value 1,
+because they are its defaults. The editor draws every object, whatever its condition, so it shows the
+highest object of each stack. That is the first one in the code, and the last one in the file.
+
+What the documents of AutomationDirect say:
+
+- The [help](https://cdn.automationdirect.com/static/helpfiles/c-more/cm5/Content/187.htm) says that
+  visibility has a significant cost in CPU resources and noticeably affects how fast a screen updates.
+- The page about the
+  [graphics of the EA9](https://www.automationdirect.com/c-more/ea9/features/graphics-features) says that
+  objects may overlap. If both can be pressed, only the upper one works. A button below a bitmap works.
+  So `stack` warns about an object that lies above a button and leaves a part of it free for a touch.
+- We found no document that says what a hidden button does with a touch. In the
+  [forum](https://community.automationdirect.com/s/question/0D53u000025WjovCAC/disable-cmore-micro-touch-when-operation-running),
+  users of a C-more Micro hide a button to disable it.
+
+The editor does not show the following. Only a panel can:
+
+- Whether a press on the spot of a hidden button reaches the visible button below it.
+- Whether a momentary button writes the 0 if it gets hidden while the operator holds it. If it does not, the
+  bit stays on. A PLC program that acts on the rising edge does not start the machine again then.
+- Whether C-more draws the lower object again when the upper one gets hidden.
+- Whether both objects, or none, show for a moment when the condition changes.
+- Which objects show if the panel loses the connection to the PLC, so that it cannot read the tag.
+
 ## Recipe buttons
 
 On 2026-12-22, a script opened the dialog of a `Recipe` in C-more 9.03 and read its table. The recipe had

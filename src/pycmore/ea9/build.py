@@ -16,8 +16,9 @@
 
 You choose no color, font or position. The theme of the panel sets the colors and fonts of
 each role. `row`, `column`, `grid` and `spacer` place the objects. `group` is a column with a
-panel behind its objects and a label. `pycmore.ea9._layout` describes the rules. The functions that
-add an object, and `row`, `column`, `grid` and `group`, also accept these options: ``width=``,
+panel behind its objects and a label. `stack` puts objects in one spot. `pycmore.ea9._layout`
+describes the rules. The functions that add an object, and `row`, `column`, `grid`, `group` and
+`stack`, also accept these options: ``width=``,
 ``height=``, ``grow=``, ``at=``, ``horizontal=``, ``vertical=`` and ``on_top=``.
 
 On a 4 inch panel, `PANEL_4IN` or `PANEL_EA3_4IN`, the standard sizes, the gaps and the fonts are smaller
@@ -112,8 +113,8 @@ name, `write_ea9` then checks the tag.
 The panel `PANEL_EA3_4IN` is the EA3-T4CL, a C-more Micro in landscape. Write its screens with
 `pycmore.ea9.micro.write_micro`. The code of a screen is the same as for the other panels. A type, a
 setting, a value or a font that C-more Micro does not have is a problem of the screen. So is an object
-that lies over a control or a text, also with ``on_top=True``. A screen needs a title of 1 to 32
-characters.
+that lies over a control or a text, also with ``on_top=True``, unless their conditions never show
+both. A screen needs a title of 1 to 32 characters.
 
 On a C-more Micro, pycmore refuses a filled shape behind other objects. So `group` draws only a frame there,
 and the texts and labels in it have the colors of the page. To place a `box` behind objects, remove its
@@ -181,6 +182,7 @@ from .kinds import *
 from .kinds import FUNCTIONS
 from .kinds.screen_buttons import ChangeScreen
 from .kinds.shapes import Rectangle
+from .kinds.sliders import Slider
 from .kinds.texts import StaticText
 from .objects import Screen
 from .svg import to_svg
@@ -219,6 +221,7 @@ __all__ = [
     "row",
     "screen",
     "spacer",
+    "stack",
     "title_bar",
     "when",
     *FUNCTIONS,
@@ -739,6 +742,107 @@ def group(
     )
 
 
+def stack(
+    *,
+    width: int | None = None,
+    height: int | None = None,
+    grow: int | None = None,
+    at: tuple[int, int, int, int] | None = None,
+    horizontal: str | None = None,
+    vertical: str | None = None,
+    on_top: bool = False,
+) -> _layout._Container:
+    """Place the objects of the block in one spot, one above the other:
+
+        with stack():
+            lamp("Pump 1", tag="Pump1_Fault", role="fault", on="FAULT", visible="Pump1_Fault")
+            lamp("Pump 1", tag="Pump1_Manual", role="warning", on="MANUAL", visible="Pump1_Manual")
+            lamp("Pump 1", tag="Pump1_Run", on="RUN", off="STOP")
+
+    The first object lies on top, and covers the others while its ``visible=`` is true. So the code reads like
+    ``if``, ``elif`` and ``else``: write the most important object first, and the one without a ``visible=``
+    last. Outside a stack it is the other way round: with ``at=`` and ``on_top=True``, a later object lies
+    above an earlier one. A `circle`, or a `picture` with clear parts, covers only a part.
+
+    All objects get the size of the largest one, also a `text`, which fills the width elsewhere. The options
+    are those of `column`. A stack holds only objects, and no block such as `row`. In C-more, all of them lie in
+    one place, so select one by its name.
+
+    On a C-more Micro, only one object may show at a time, because EA1-PGM warns about objects that overlap.
+    For two objects, pass ``visible="Fault"`` to one and ``visible=when("Fault", "==", 0)`` to the other. For
+    more, compare one number with another value in each ``visible=``.
+    """
+    options = _layout.Options(width, height, grow, at, horizontal, vertical, on_top)
+    source = _layout._source(1, "stack")
+    return _layout._Container("stack", options, source, None, 0, finish=_stacked)
+
+
+def _stacked(nodes: tuple[_layout.Node, ...]) -> tuple[_layout.Node, ...]:
+    """Return the objects of a stack with their places in the drawing order, and with what is wrong."""
+    found: list[_layout.Leaf] = []  # The lowest first, so the last call first.
+    for node in reversed(nodes):
+        if not (isinstance(node, _layout.Leaf) and isinstance(node.make, Make) and node.make.obj):
+            return nodes  # The layout reports the problem of this one.
+        obj = replace(node.make.obj, in_stack=bool(found))
+        node = replace(
+            node, make=replace(node.make, obj=obj), moved=2 * len(found) + 1 - len(nodes)
+        )
+        found.append(_above(node, found))
+    return tuple(reversed(found))
+
+
+def _above(node: _layout.Leaf, lower: list[_layout.Leaf]) -> _layout.Leaf:
+    """Return *node* with what is wrong because it lies above *lower* in a stack."""
+    lower = [each for each in lower if not _layout._never_both(node, each)]
+    if not lower:
+        return node
+    if _layout.is_micro():
+        problem = (
+            f"It can show at the same time as {_layout._name(lower[-1])}. On a C-more Micro, only one "
+            'object of a stack may show at a time. For two objects, pass visible="Fault" to one and '
+            'visible=when("Fault", "==", 0) to the other. For more, let the PLC write one number, and '
+            'compare it with another value in each visible=, as in when("State", "==", 1).'
+        )
+        return replace(node, problems=(*node.problems, problem))
+    warnings = list(node.warnings)
+    if node.condition is None:
+        warnings.append(
+            f"has no visible=, so it always lies above {_layout._name(lower[-1])}. Give it a visible=, "
+            "or write it last."
+        )
+    # A touch goes through a lamp, and through the label of a control.
+    own = _area_to_press(node)
+    for each in reversed(lower):
+        if (area := _area_to_press(each)) is None:
+            continue
+        if (
+            own
+            and own[0] <= area[0]
+            and own[1] <= area[1]
+            and own[2] >= area[2]
+            and own[3] >= area[3]
+        ):
+            continue
+        warnings.append(
+            f"can lie above {_layout._name(each)}{', and its label takes no touch' if own else ''}. A touch "
+            "may then press the object that the operator does not see. Give the lower one a visible= that is "
+            "false while this one shows."
+        )
+        break
+    return replace(node, warnings=tuple(warnings))
+
+
+def _area_to_press(node: _layout.Leaf) -> tuple[float, float, float, float] | None:
+    """Return the edges of what an operator can press, in a rectangle with room for every label."""
+    rect = Rect(0, 0, 1000, 1000)
+    made: Any = node.make(rect)
+    # `node.pressable` is about the size of a finger, so it is False for a slider and an alarm list.
+    if not (made.PRESSABLE or isinstance(made, Slider)):
+        return None
+    box = made.pressed_box(rect)
+    return box.x, box.y, box.right, box.bottom
+
+
 def _check_screen(number: object, title: object, title_bar: bool, problems: list[str]) -> str:
     """Add to *problems* what a screen of the project cannot hold. Return the title to write."""
     held = held_text("title", title, problems)
@@ -827,6 +931,7 @@ def _theme_below(make: Make, rect: Rect, drawn: list[tuple[StyledObject, str]]) 
         (color, role, below.visibility)
         for below, role in reversed(drawn)
         if (color := below.surface(rect)) is not None
+        and not below.visibility.never_with(make.obj.visibility)
     ]
     if not areas:
         return None
