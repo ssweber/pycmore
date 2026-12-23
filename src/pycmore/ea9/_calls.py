@@ -45,7 +45,7 @@ from ._schema import (
 )
 from ._sizes import BUTTON, SMALL_TITLE_BUTTON, TITLE_BUTTON, TOUCH, Size
 from ._values import shown
-from .themes import PLANT_LIGHT, Theme
+from .themes import PLANT_LIGHT, Style, Theme
 
 NO_RECT = Rect(0, 0, 1, 1)
 """The rectangle of an object that waits for its place."""
@@ -75,6 +75,8 @@ class Common(TypedDict, total=False):
 
     ``settings`` sets fields of the dataclass that no argument sets, by their path, such as
     ``{"press_delay": True, "on.text_blink": True}``. The theme does not change them.
+
+    ``style`` is a `Style`, which chooses the frame and the fonts in place of the theme.
     """
 
     width: int | None
@@ -87,6 +89,7 @@ class Common(TypedDict, total=False):
     name: str | None
     visible: object
     settings: Mapping[str, object] | None
+    style: Style | None
 
 
 @dataclass(frozen=True)
@@ -455,7 +458,7 @@ class Call:
         """
         common: dict[str, Any] = dict(self._common)
         name, visible = common.pop("name", None), common.pop("visible", None)
-        settings = common.pop("settings", None)
+        settings, style = common.pop("settings", None), common.pop("style", None)
         if name is not None:
             self.set("name", name, {"name": name})
         if visible is not None:
@@ -469,6 +472,8 @@ class Call:
             )
         if settings is not None:
             obj = self._with_settings(obj, settings)
+        if style is not None:
+            obj = self._with_style(obj, style, str(role))
         shape, in_front, refused = self.cls.SHAPE, "", False
         if _layout.is_micro():
             # `pycmore.ea9.build` checks what the theme sets, when it knows the look.
@@ -711,6 +716,37 @@ class Call:
                     f"Add {switch!r}: True to settings."
                 )
         return changed
+
+    def _with_style(self, obj: StyledObject, style: object, role: str) -> StyledObject:
+        """Return *obj* with what `style=` sets and `settings=` leaves open."""
+        if not isinstance(style, Style):
+            self.wrong("style", style, 'Pass a Style, such as Style(frame="simple").')
+            return obj
+        for name, font in (("font", style.font), ("label_font", style.label_font)):
+            if font and (problem := panel_fonts(_layout.is_micro()).missing(font)):
+                self.problems.append(f"style.{name} is not valid. {problem}")
+        if self.problems:
+            return obj
+        theme = current_theme()
+        reasons = theme.style(obj, role).ignored()
+        paths = [path for path in obj.look(theme, role) if reason_for(path, reasons) is None]
+        # The numbers of a scale keep the font of the theme, because they are smaller than the value.
+        fonts = [path for path in paths if path.endswith(".font") and path != "divisions.font"]
+        found = {
+            "frame": (style.frame, [path for path in paths if path == "frame"]),
+            "text or value": (style.font, fonts),
+            "label": (style.label_font, ["label.font"] if obj.shown_label() else []),
+        }
+        wanted = {what: places for what, (value, places) in found.items() if value is not None}
+        if wanted and not any(wanted.values()):
+            self.warnings.append(f"gets nothing from style=. It has no {' and no '.join(wanted)}.")
+        fields = {
+            path: self._frame(value) if path == "frame" else value
+            for value, places in found.values()
+            for path in places
+            if value is not None and get_field(obj, path) is None
+        }
+        return with_fields(obj, fields)
 
     def _frame(self, value: object) -> Frame:
         """Return the frame *value*, or the nearest one that the panel has, with a warning."""

@@ -1,4 +1,4 @@
-"""Tests of the names of the frames, in `settings=` and in a theme, on both families of panels."""
+"""Tests of the names of the frames and of `Style`, on both families of panels."""
 
 from __future__ import annotations
 
@@ -14,12 +14,18 @@ from pycmore.ea9._schema import FRAMES, Frame, FrameName
 from pycmore.ea9.build import (
     PANEL_7IN,
     PANEL_EA3_4IN,
+    Font,
+    FontName,
     PanelSize,
+    Style,
+    box,
     button,
+    gauge,
     lamp,
     numeric_display,
     panel,
     screen,
+    stepper,
     text,
 )
 from pycmore.ea9.objects import PushButton
@@ -149,6 +155,136 @@ def test_a_button_of_a_micro_cannot_be_without_a_frame() -> None:
     (warning,) = warnings
     assert "button \"A\" (Bit) has the frame 'none'. " in warning
     assert warning.endswith("so it gets the nearest one, 'simple'.")
+
+
+def test_an_error_about_the_room_of_a_micro_comes_with_the_frame_that_it_shows() -> None:
+    def fill() -> None:
+        with panel(PANEL_EA3_4IN), screen(1, "Test"):
+            numeric_display("A", tag="Word", height=40, width=100, settings={"frame": "aqua"})
+
+    (problem,), (warning,) = report(fill)
+    assert "leave" in problem and problem.endswith("takes less room, such as 'simple'.")
+    assert "it gets the nearest one, 'double'." in warning
+
+
+# Style
+
+VERDANA, ARIAL = Font(FontName.VERDANA, 14), Font("Arial", 9)
+FULL = Style(frame="raised", font=VERDANA, label_font=ARIAL)
+
+
+def test_a_style_sets_the_frame_and_the_fonts_of_an_object() -> None:
+    (press, light, words, plain), warnings = built(
+        lambda: [
+            button("A", tag="Bit", style=FULL),
+            lamp("B", tag="Bit", style=FULL),
+            text("C", style=FULL),
+            button("D", tag="Bit"),
+        ]
+    )
+    assert (press.frame, press.on.font, press.off.font) == (Frame.THREE_D_1, VERDANA, VERDANA)
+    assert (light.frame, light.on.font, light.off.font) == (Frame.THREE_D_1, VERDANA, VERDANA)
+    assert light.label.font == ARIAL
+    assert (words.frame, words.content.font) == (Frame.THREE_D_1, VERDANA)
+    assert plain.frame is Frame.SIMPLE and plain.on.font not in (VERDANA, None)
+    # `press` has no label, so one style fits every object without a warning.
+    assert press.label.font is None
+    assert warnings == []
+
+
+def test_settings_go_before_the_style_and_the_style_before_the_theme() -> None:
+    theme = replace(PLANT_LIGHT, frame="double", button_font=ARIAL)
+    look = {"frame": "none", "on.font": ARIAL}
+    (one, two), warnings = built(
+        lambda: [
+            button("A", tag="Bit", style=FULL, settings=look),
+            button("B", tag="Bit", style=Style(font=VERDANA)),
+        ],
+        theme=theme,
+    )
+    assert (one.frame, one.on.font, one.off.font) == (Frame.NONE, ARIAL, VERDANA)
+    # What a style leaves out comes from the theme.
+    assert (two.frame, two.on.font) == (Frame.THREE_D_3, VERDANA)
+    assert warnings == []
+
+
+def test_a_style_keeps_the_colors_of_the_role() -> None:
+    (one, two), _ = built(
+        lambda: [button(t, tag="Bit", role="stop", style=s) for t, s in (("A", FULL), ("B", None))]
+    )
+    assert (one.off.text_color, one.off.back_color) == (two.off.text_color, two.off.back_color)
+
+
+def test_the_numbers_of_a_scale_keep_the_font_of_the_theme() -> None:
+    (meter,), _ = built(lambda: gauge("A", tag="Word", limits=(0, 100), style=FULL))
+    assert (meter.display.font, meter.label.font) == (VERDANA, ARIAL)
+    assert meter.divisions.font not in (VERDANA, ARIAL)
+
+
+def test_an_object_gets_the_size_that_its_style_needs() -> None:
+    (thin, thick), warnings = built(
+        lambda: [
+            stepper("A", tag="Word", step=1),
+            stepper("B", tag="Word", step=1, style=Style(frame="classic")),
+        ],
+        PanelSize(480, 272, small=True),
+    )
+    assert thick.rect.height > thin.rect.height
+    assert warnings == []
+
+
+@pytest.mark.parametrize(
+    ("add", "style", "words"),
+    [
+        (lambda s: box(style=s), Style(frame="simple"), "frame"),
+        (lambda s: box(style=s), FULL, "frame and no text or value and no label"),
+        (lambda s: button("A", tag="Bit", style=s), Style(label_font=ARIAL), "label"),
+    ],
+)
+def test_a_style_that_does_nothing_is_a_warning(add: Any, style: Style, words: str) -> None:
+    _, (warning,) = built(lambda: add(style))
+    assert warning.endswith(f" gets nothing from style=. It has no {words}.")
+
+
+def test_an_empty_style_is_like_no_style() -> None:
+    assert Style() == Style(frame=None, font=None, label_font=None)
+    _, warnings = built(lambda: [box(style=Style()), button("A", tag="Bit", style=Style())])
+    assert warnings == []
+
+
+def test_a_style_names_what_is_wrong() -> None:
+    with pytest.raises(ValueError) as caught:
+        Style(frame="rised")  # ty: ignore[invalid-argument-type]
+    assert str(caught.value) == "The frame of a style is 'rised'. Did you mean 'raised'?"
+    with pytest.raises(TypeError, match="Pass label_font of a style as a Font."):
+        Style(label_font=9)  # ty: ignore[invalid-argument-type]
+    assert Style(frame=25) == Style(frame="raised")
+    assert replace(FULL, frame="none").frame is Frame.NONE
+
+    def fill() -> None:
+        with panel(PANEL_EA3_4IN), screen(1, "Test"):
+            button("A", tag="Bit", style="simple")  # ty: ignore[invalid-argument-type]
+            button("B", tag="Bit", style=Style(font=Font(FontName.VERDANA, 14)))
+
+    (first, second), _ = report(fill)
+    assert "style is 'simple'. Pass a Style, such as Style(frame=\"simple\")." in first
+    assert "style.font is not valid. " in second
+
+
+def test_the_frame_of_a_style_gives_a_warning_for_each_call_on_a_micro() -> None:
+    aqua = Style(frame="aqua")
+    objects, warnings = built(
+        lambda: [
+            button("A", tag="Bit", style=aqua),
+            lamp("B", tag="Bit", style=aqua),
+            # The frame of the style is not used here, so there is nothing to say.
+            lamp("C", tag="Bit", style=aqua, settings={"frame": "raised"}),
+        ],
+        PANEL_EA3_4IN,
+    )
+    assert [obj.frame for obj in objects] == [Frame.THREE_D_3, Frame.THREE_D_3, Frame.THREE_D_1]
+    assert len(warnings) == 2
+    assert all("so it gets the nearest one, 'double'." in warning for warning in warnings)
 
 
 def test_an_object_that_a_caller_builds_accepts_a_name() -> None:

@@ -13,7 +13,7 @@ from typing import TypeVar
 from ._fonts import Font
 from ._object import StyledObject, colored, get_field, with_fields
 from ._palette import contrast
-from ._schema import FRAME, FrameName
+from ._schema import FRAME, Frame, FrameName
 from ._sizes import FONTS, SMALL_FONTS
 from ._values import shown
 
@@ -31,6 +31,35 @@ class Colors:
         for value in (self.text, self.back):
             if type(value) is not int or not 0 <= value <= 127:
                 raise ValueError(f"A color number is {shown(value)}. It must be 0 to 127.")
+
+
+def _held_frame(owner: str, frame: FrameName | int) -> Frame:
+    if problem := FRAME.check(frame):
+        raise ValueError(f"The frame of a {owner} is {shown(frame)}. {problem}")
+    return FRAME.held(frame)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Style:
+    """The frame and the fonts that a call gives its object with ``style=``::
+
+        flat = Style(frame="simple")
+        button("Start", tag="Start", style=flat)
+
+    What a style leaves out, or the object does not have, comes from the theme. ``settings=`` goes before the
+    style. `dataclasses.replace` makes a variant.
+    """
+
+    frame: FrameName | int | None = None
+    font: Font | None = None  # The text or the value on the object.
+    label_font: Font | None = None  # The label of the object.
+
+    def __post_init__(self) -> None:
+        if self.frame is not None:
+            object.__setattr__(self, "frame", _held_frame("style", self.frame))
+        for name in ("font", "label_font"):
+            if not isinstance(getattr(self, name), Font | None):
+                raise TypeError(f"Pass {name} of a style as a Font.")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -78,9 +107,7 @@ class Theme:
         for item in fields(self):
             value = getattr(self, item.name)
             if item.name == "frame":
-                if problem := FRAME.check(value):
-                    raise ValueError(f"The frame of a theme is {shown(value)}. {problem}")
-                object.__setattr__(self, "frame", FRAME.held(value))
+                object.__setattr__(self, "frame", _held_frame("theme", value))
             elif item.name == "border":
                 Colors(value, value)
             elif item.name.endswith("_font"):

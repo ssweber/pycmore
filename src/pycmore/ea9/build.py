@@ -23,7 +23,7 @@ add an object, and `row`, `column`, `grid` and `group`, also accept these option
 On a 4 inch panel, `PANEL_4IN` or `PANEL_EA3_4IN`, the standard sizes, the gaps and the fonts are smaller
 than on a larger panel. Three rows of four buttons fit there below the title bar.
 
-Every function that adds an object also accepts ``visible=``, ``name=`` and ``settings=``::
+Every function that adds an object also accepts ``visible=``, ``name=``, ``settings=`` and ``style=``::
 
     lamp("Fault", tag="Fault", role="fault", visible="Fault")
     button("Next", tag="Step_Next", visible=when("Step", "<", 5))
@@ -36,11 +36,16 @@ and its path ends in ``font``. `FontName` lists the fonts of each kind of panel:
 
     text("Line 3", height=40, settings={"content.font": Font(FontName.VERDANA, 24)})
 
-To change a font on every screen, change the theme::
+To change a font or the frame on every screen, change the theme. `FrameName` lists the frames::
 
-    panel(PANEL_7IN, replace(PLANT_LIGHT, label_font=Font(FontName.VERDANA, 11)))
+    panel(PANEL_7IN, replace(PLANT_LIGHT, frame="raised", label_font=Font(FontName.VERDANA, 11)))
 
-The size of the panel decides each font that the theme does not set.
+The size of the panel decides each font that the theme does not set. To give some objects another frame or
+font, pass them a `Style`. In a single call, ``settings=`` goes before the style::
+
+    flat = Style(frame="simple")
+    button("Start", tag="Start", style=flat)
+    button("Stop", tag="Stop", style=replace(flat, font=Font(FontName.VERDANA, 14)))
 
 A text or a label that lies on a `group`, a `box` or a `circle` gets the color of that area. It must
 lie on it with its whole object.
@@ -134,7 +139,7 @@ from ._layout import (
 from ._micro import nearest_frame, page_settings, refusals, title_problem
 from ._object import Caption, ProjectContents, StyledObject
 from ._rect import Rect
-from ._schema import FRAME, LAST_SCREEN, Alignment, ButtonAction, Frame
+from ._schema import FRAME, LAST_SCREEN, Alignment, ButtonAction, Frame, FrameName
 from ._sizes import (
     GAP,
     GROUP_PADDING,
@@ -152,7 +157,7 @@ from .kinds.screen_buttons import ChangeScreen
 from .kinds.shapes import Rectangle
 from .kinds.texts import StaticText
 from .objects import Screen
-from .themes import CLASSIC, PLANT_DARK, PLANT_LIGHT, PLANT_LIGHT_PLAIN_BUTTONS, Theme
+from .themes import CLASSIC, PLANT_DARK, PLANT_LIGHT, PLANT_LIGHT_PLAIN_BUTTONS, Style, Theme
 
 __all__ = [
     "CLASSIC",
@@ -165,9 +170,11 @@ __all__ = [
     "ButtonAction",
     "Font",
     "FontName",
+    "FrameName",
     "LayoutError",
     "LayoutWarning",
     "PanelSize",
+    "Style",
     "Theme",
     "column",
     "grid",

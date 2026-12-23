@@ -183,6 +183,7 @@ COMMON_BAD = {
     "name": (5, "n" * 41),
     "visible": (5, ""),
     "settings": ("a", 5),
+    "style": (5, "simple"),
 }
 
 
