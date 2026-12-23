@@ -1,0 +1,363 @@
+"""Check that a number of `pycmore.ea9.build` has enough digits and enough width, or that an error says why not.
+
+C-more leaves out the first digits of a number that has more than its object. If the object is too narrow,
+it shows only a part of the number on the first line. Both look like another number.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from typing import Any
+
+import pytest
+
+from pycmore.ea9 import project
+from pycmore.ea9._draw import Lines
+from pycmore.ea9._fonts import Font
+from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, LayoutError, PanelSize
+from pycmore.ea9._object import ProjectContents
+from pycmore.ea9.build import (
+    CLASSIC,
+    PANEL_EA3_4IN,
+    PLANT_DARK,
+    PLANT_LIGHT,
+    numeric_display,
+    numeric_entry,
+    panel,
+    row,
+    screen,
+    thumbwheel,
+)
+from pycmore.ea9.kinds import NumberFormat
+from pycmore.ea9.objects import NumericDisplay, Screen
+from pycmore.ea9.svg import to_svg
+from pycmore.tags import Tag, TagDataType
+
+T = TagDataType
+WORD, LONG = Tag("Word", T.SIGNED_INT_16), Tag("Long", T.SIGNED_INT_32)
+COUNT, FLOAT = Tag("Count", T.UNSIGNED_INT_16), Tag("Float", T.FLOATING_PT_32)
+POINT = Tag("Point", T.UNSIGNED_INT_16)
+NUMBERS = [display, entry] = [numeric_display, numeric_entry]
+DIGITS = {
+    T.SIGNED_INT_16: 5,
+    T.SIGNED_INT_32: 10,
+    T.UNSIGNED_INT_16: 5,
+    T.UNSIGNED_INT_32: 10,
+    T.BCD_INT_16: 4,
+    T.BCD_INT_32: 8,
+    T.FLOATING_PT_32: 7,
+}
+
+
+def built(fill: Callable[[], object], size: PanelSize = PANEL_7IN, theme: Any = PLANT_LIGHT) -> Any:
+    """Return the last object that *fill* adds to a screen."""
+    with panel(size, theme) as hmi, screen(1, "Test", title_bar=False):
+        fill()
+    return hmi.screens[0].objects[-1]
+
+
+def problems(fill: Callable[[], object], **options: Any) -> tuple[str, ...]:
+    """Return what the `panel` block reports about the calls of *fill*."""
+    with pytest.raises(LayoutError) as caught:
+        built(fill, **options)
+    return caught.value.problems
+
+
+def refused(obj: Any, *tags: Tag, micro: bool = False) -> list[str]:
+    """Return what `write_ea9` or `write_micro` reports about *obj*."""
+    known = {tag.tag_name: tag for tag in tags}
+    size = (480, 272) if micro else (800, 480)
+    return [*project._screen_problems([Screen(1, "One", (obj,))], known, size, micro=micro)]  # noqa: SLF001
+
+
+# The digits
+
+
+@pytest.mark.parametrize(("data_type", "most"), DIGITS.items())
+@pytest.mark.parametrize("add", NUMBERS)
+def test_the_type_of_the_tag_decides_the_digits(add: Any, data_type: Any, most: int) -> None:
+    tag = Tag("N", data_type)
+    contents = ProjectContents({"N": tag}, {1})
+
+    for given in (tag, "N"):
+        obj = built(lambda: add("N", tag=given))  # noqa: B023
+        assert obj.fitted(contents).total_digits == most
+    assert built(lambda: add("N", tag=tag, digits=2)).fitted(contents).total_digits == 2
+
+
+def test_limits_do_not_reduce_the_digits() -> None:
+    obj = built(lambda: numeric_entry("N", tag=WORD, limits=(0, 100)))
+
+    assert obj.fitted(ProjectContents({"Word": WORD}, {1})).total_digits == 5
+
+
+def test_limits_and_decimals_can_need_more_digits_than_the_type_has() -> None:
+    (limits,) = problems(lambda: numeric_entry("N", tag=FLOAT, limits=(0, 10**7)))
+    (decimals,) = problems(lambda: numeric_display("N", tag=FLOAT, decimals=7))
+    (more,) = problems(lambda: numeric_display("N", tag=WORD, decimals=6))
+    (digits,) = problems(lambda: numeric_display("N", tag=WORD, digits=6))
+
+    assert "The limits need 8 digits." in limits
+    assert "its number has at most 7 digits" in limits
+    assert "so none is left before the point." in decimals
+    assert decimals.endswith("In pycmore.ea9.build, that is decimals=.")
+    assert more.endswith("In pycmore.ea9.build, that is decimals=.")
+    assert digits.endswith("Pass total_digits of at most 5. In pycmore.ea9.build, that is digits=.")
+
+
+@pytest.mark.parametrize("add", NUMBERS)
+def test_the_preview_shows_the_digits_of_a_known_type(add: Any) -> None:
+    def preview(**options: Any) -> str:
+        return to_svg(Screen(1, "One", (built(lambda: add("N", **options)),)), PANEL_7IN)
+
+    assert ">1234567890<" in preview(tag=LONG)
+    assert ">12345<" in preview(tag=WORD)
+    assert ">1234<" in preview(tag="Long")
+    assert ">123<" in preview(tag=LONG, digits=3)
+    assert "The picture has 4 digits." in preview(tag="Long")
+    assert "The picture has" not in preview(tag=LONG)
+
+
+# The width
+
+ARIAL_14, ARIAL_18, ARIAL_28 = (Font("Arial", points) for points in (14, 18, 28))
+BOLD_14, BOLD_18, BOLD_22, BOLD_28 = (Font("Arial", n, bold=True) for n in (14, 18, 22, 28))
+# The least width at which C-more 9.03 showed -12345 on one line, on 2026-12-22, for a display and for an
+# entry. It broke the number into two lines when the object had one pixel less.
+WHOLE = [
+    (16, ARIAL_14, 55, 55),
+    (16, ARIAL_18, 74, 74),
+    (25, ARIAL_14, 90, 87),
+    (1, ARIAL_14, 74, 71),
+    (0, ARIAL_14, 55, 55),
+    (2, BOLD_14, 82, 71),
+    (24, BOLD_14, 90, 87),
+    (18, BOLD_14, 80, 71),
+    (12, BOLD_14, 71, 71),
+]
+# The same for EA1-PGM 4.51. With one pixel less, it left out the 5 or put it on a second line.
+WHOLE_MICRO = [
+    (16, ARIAL_14, 67, 63),
+    (16, ARIAL_18, 79, 75),
+    (16, ARIAL_28, 123, 119),
+    (16, BOLD_22, 96, 92),
+    (16, BOLD_28, 123, 119),
+    (25, BOLD_18, 82, 78),
+    (1, BOLD_18, 83, 79),
+    (0, BOLD_18, 73, 73),
+    # For a bold font without a file, Windows makes each character one pixel wider. EA1-PGM showed all these
+    # displays, and the entries in bold KOYO8x16LO and bold DSEG7 Classic. The other entries are calculated.
+    (16, Font("KOYO8x16LO", 12), 54, 50),
+    (16, Font("KOYO8x16LO", 12, bold=True), 60, 56),
+    (16, Font("KOYO8x16LO", 12, bold=True, italic=True), 60, 56),
+    (16, Font("KOYO16x32LO", 24, bold=True), 108, 104),
+    (16, Font("DSEG7 Classic", 14), 102, 98),
+    (16, Font("DSEG7 Classic", 14, bold=True), 108, 104),
+    (16, Font("DSEG14 Modern", 20, bold=True), 144, 140),
+]
+# The least width at which C-more 9.03 showed -12345% on one line, in a display with the frame Simple.
+OTHER_FONTS = [
+    (Font("Arial Black", 14), 86),
+    (Font("Comic Sans MS", 18, bold=True), 110),
+    (Font("Tahoma", 18), 100),
+    (Font("Tahoma", 18, bold=True), 116),
+    (Font("Times New Roman", 18), 88),
+    (Font("Times New Roman", 18, bold=True), 92),
+    (Font("Trebuchet MS", 18, bold=True), 98),
+    (Font("Verdana", 18), 110),
+    (Font("Verdana", 18, bold=True), 124),
+    (Font("Courier New", 18), 101),
+    (Font("Courier New", 18, bold=True), 103),
+]
+# The widths of texts by the font files that C-more 9.03 ships, in pixels.
+FILE_WIDTHS = [
+    (Font("Verdana", 18, bold=True), "-88888 m³/h", 171),
+    (Font("Comic Sans MS", 18, bold=True), "-88888 WWW", 174),
+    (Font("Comic Sans MS", 18, bold=True), "-88888 €", 114),
+    (Font("Arial", 22, bold=True), "-88888 ‰", 123),
+    (Font("Arial", 22), "-88888 °C", 127),
+    (Font("Arial", 22), "-88888 ÄÖÜ", 156),
+    (Font("Kino MT", 18), "-88888 #", 81),
+    (Font("Trebuchet MS", 18, bold=True, italic=True), "-88888%", 97),
+    (Font("Tahoma", 18, bold=True), "-88888 l/s", 128),
+    (Font("Georgia", 18, italic=True), "-88888 ½", 112),
+]
+# The widths that Windows (GDI) gives with the fonts of C-more Micro 4.51.
+GDI_WIDTHS = [
+    (ARIAL_14, "-88888 rpm", 99),
+    (BOLD_14, "-88888 rpm", 103),
+    (Font("Arial", 14, italic=True), "-88888 rpm", 100),
+    (Font("Arial", 14, bold=True, italic=True), "-88888 rpm", 104),
+    (ARIAL_18, "-88888 rpm", 122),
+    (Font("Arial", 22), "-88888 rpm", 149),
+    (ARIAL_28, "-88888 WWW", 241),
+    (ARIAL_14, "-88888 ‰", 83),
+    (Font("Arial", 80), "-88888", 336),
+    (Font("KOYO8x16LO", 12, bold=True), "-88888 rpm", 90),
+    (Font("KOYO16x32LO", 24, bold=True), "-8,888,888,888", 238),
+    (Font("KOYO8x16LO", 12), "-88888 €", 72),
+]
+
+
+def least_width(
+    add: Any, frame: int, font: Font, size: PanelSize = PANEL_7IN, tag: Tag = WORD, **options: Any
+) -> int:
+    """Return the smallest width that pycmore accepts for a number."""
+    small = replace(size, touch=1)
+    # C-more Micro does not have the font of the labels.
+    theme = replace(PLANT_LIGHT, frame=frame, value_font=font, label_font=Font("Arial", 11))
+
+    def fits(width: int) -> bool:
+        try:
+            built(lambda: add("N", tag=tag, width=width, height=200, **options), small, theme)
+        except LayoutError as error:
+            assert f"at least {width} pixels wide" not in str(error)
+            assert "pixels wide" in str(error)
+            return False
+        return True
+
+    return next(width for width in range(20, 400) if fits(width))
+
+
+@pytest.mark.parametrize(("frame", "font", "shown", "entered"), WHOLE)
+def test_a_number_needs_the_width_that_c_more_showed(
+    frame: int, font: Font, shown: int, entered: int
+) -> None:
+    assert least_width(numeric_display, frame, font) == shown
+    assert least_width(numeric_entry, frame, font) == entered
+
+
+@pytest.mark.parametrize(("frame", "font", "shown", "entered"), WHOLE_MICRO)
+def test_a_number_needs_the_width_that_ea1_pgm_showed(
+    frame: int, font: Font, shown: int, entered: int
+) -> None:
+    assert least_width(numeric_display, frame, font, PANEL_EA3_4IN) == shown
+    assert least_width(numeric_entry, frame, font, PANEL_EA3_4IN) == entered
+
+
+@pytest.mark.parametrize(("font", "least"), OTHER_FONTS)
+def test_a_number_in_another_font_gets_at_most_three_pixels_more(font: Font, least: int) -> None:
+    found = least_width(numeric_display, 16, font, suffix="%")
+
+    assert 0 <= found - least <= 3
+
+
+@pytest.mark.parametrize(
+    ("font", "text", "real", "micro"),
+    [(*row, False) for row in FILE_WIDTHS] + [(*row, True) for row in GDI_WIDTHS],
+)
+def test_the_calculated_width_is_never_too_small(
+    font: Font, text: str, real: int, micro: bool
+) -> None:
+    assert Lines((text,), font).number_width(text, micro=micro) >= real
+
+
+def test_the_width_counts_the_commas_the_point_and_the_suffix() -> None:
+    commas = {"comma_separator": True}
+
+    # C-more 9.03 and EA1-PGM 4.51 needed the first number of each line. The second number is what pycmore
+    # adds, because it rounds up. For EA1-PGM, it adds some pixels for each character of the suffix.
+    assert least_width(display, 16, BOLD_22, tag=FLOAT, decimals=3, suffix="%") == 153 + 1
+    assert least_width(display, 16, BOLD_22, suffix=" rpm") == 150
+    micro: dict[str, Any] = {"font": ARIAL_14, "size": PANEL_EA3_4IN}
+    assert least_width(display, 16, tag=LONG, settings=commas, **micro) == 137
+    assert least_width(entry, 16, tag=LONG, settings=commas, **micro) == 133
+    assert least_width(display, 16, tag=FLOAT, decimals=3, suffix="%", **micro) == 111 + 2
+    assert least_width(display, 16, suffix=" rpm", **micro) == 105 + 8
+
+
+def test_a_point_from_a_tag_counts_once() -> None:
+    settings = {"use_decimal_point_tag": True, "decimal_point_tag": POINT}
+
+    found = least_width(display, 16, BOLD_22, settings=settings)
+    assert found == least_width(display, 16, BOLD_22, decimals=1)
+    assert found > least_width(display, 16, BOLD_22)
+
+
+def test_a_thumbwheel_needs_the_width_that_c_more_showed() -> None:
+    settings = {"number.font": BOLD_22}
+    found = least_width(thumbwheel, 16, BOLD_22, tag=COUNT, settings=settings)
+
+    # The sides of the digits were cut off at 92 pixels and not at 94.
+    assert 94 <= found <= 97
+
+
+def test_a_thumbwheel_in_hex_has_room_for_the_letters() -> None:
+    settings = {"number.font": BOLD_22, "data_type": NumberFormat.HEX}
+    found = least_width(thumbwheel, 16, BOLD_22, tag=COUNT, settings=settings)
+
+    # Four digits C are 81 pixels wide by the font file, and four digits 0 are 63 pixels wide.
+    digits = least_width(
+        thumbwheel, 16, BOLD_22, tag=COUNT, digits=4, settings={"number.font": BOLD_22}
+    )
+    assert found - digits == 81 - 63
+
+
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_4IN, PANEL_EA3_4IN], ids=["7", "4", "micro"])
+@pytest.mark.parametrize(
+    "theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC], ids=["light", "dark", "classic"]
+)
+@pytest.mark.parametrize("add", NUMBERS)
+def test_a_call_without_a_width_never_gets_an_error_about_it(
+    add: Any, theme: Any, size: PanelSize
+) -> None:
+    for font in (theme.value_font, Font("Arial", 28, bold=True)):
+        large = replace(theme, value_font=font)
+        for options in ({}, {"decimals": 2}, {"suffix": " rpm"}, {"digits": 3}):
+            for data_type in DIGITS:
+                tag = Tag("N", data_type)
+                for given in (tag, "N"):
+                    obj = built(lambda: add("N", tag=given, **options), size, large)  # noqa: B023
+                    assert refused(obj, tag, micro=size.micro) == []
+
+
+@pytest.mark.parametrize("data_type", [None, NumberFormat.OCTAL, NumberFormat.HEX])
+def test_a_thumbwheel_without_a_width_never_gets_an_error_about_it(data_type: Any) -> None:
+    theme = replace(CLASSIC, value_font=Font("Arial", 48, bold=True))
+    settings = {} if data_type is None else {"data_type": data_type}
+    for given in (COUNT, "Count"):
+        obj = built(lambda: thumbwheel("N", tag=given, settings=settings), theme=theme)  # noqa: B023
+        assert refused(obj, COUNT) == []
+
+
+def test_the_standard_width_grows_only_if_the_number_needs_it() -> None:
+    def width(theme: Any, **options: Any) -> int:
+        return built(lambda: numeric_display("N", **options), theme=theme).rect.width
+
+    assert width(PLANT_LIGHT, tag="Long") == 200
+    assert width(CLASSIC, tag=WORD) == 200
+    assert width(CLASSIC, tag=LONG) == width(CLASSIC, tag="Word") == 203
+
+
+def test_a_width_that_is_too_small_is_an_error() -> None:
+    (known,) = problems(lambda: numeric_display("N", tag=LONG, width=100))
+    named = built(lambda: numeric_display("N", tag="Long", width=100))
+    (written,) = refused(named, LONG)
+    wheels = built(lambda: thumbwheel("N", tag="Count", width=80))
+
+    assert "is 100 x 96 pixels. Its frame leaves 98 pixels of width for the number" in known
+    assert "it is 100 pixels wide, and its tag 'Long' is of the type Signed_int_32." in written
+    for problem in (known, written):
+        assert "which needs 166 for -8888888888." in problem
+        assert problem.endswith(
+            "Make it at least 168 pixels wide, or pass digits= if the number is always shorter."
+        )
+    assert refused(named, replace(LONG, data_type=T.BCD_INT_16)) == []
+    assert "it is 80 pixels wide." in "".join(refused(wheels, COUNT))
+    # An object that you build yourself can be narrow.
+    own = NumericDisplay("X", replace(named.rect, width=30), tag="Long", value=named.value)
+    assert refused(own, LONG) == []
+
+
+def test_grow_can_make_a_number_too_narrow() -> None:
+    def fill(tag: Tag | str) -> None:
+        with row():
+            numeric_display("A", tag="Word", width=700)
+            numeric_display("B", tag=tag, grow=1)
+
+    (known,) = problems(lambda: fill(LONG))
+    (written,) = refused(built(lambda: fill("Long")), LONG)
+
+    assert "Make it at least 168 pixels wide" in known
+    assert "Make it at least 168 pixels wide" in written

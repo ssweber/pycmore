@@ -414,7 +414,7 @@ def _object_problems(objects: list[tuple[_layout.Leaf, StyledObject]]) -> list[s
     problems = []
     for node, obj in objects:
         assert isinstance(node.make, Make)
-        for problem in obj.problems(ProjectContents(node.make.tags, None)):
+        for problem in obj.problems(ProjectContents(node.make.tags, None, _layout.is_micro())):
             problems.append(f"{_layout._name(node)}: {problem}")
     return problems
 
@@ -452,7 +452,8 @@ def _objects(
         make = item.node.make
         obj = make(item.rect, _theme_below(make, item.rect, drawn))
         name = names.get(id(item), obj.name)
-        obj = replace(obj, name=name, added_by=_layout._name(item.node))
+        call = _layout._name(item.node)
+        obj = replace(obj, name=name, added_by=call, known_tags=make.tags)
         drawn.append((obj, make.role))
         found.append((item.node, obj))
     return found

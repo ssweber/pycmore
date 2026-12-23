@@ -80,6 +80,13 @@ MAX_DIGITS = 11
 # line. For other labels they are an assumption. Frame 1 is Theme.
 _MICRO_FRAMES = {None: 3, 0: 3, 1: 13, FRAME_SIMPLE: 10, FRAME_3D: 12}
 
+# What each frame takes from the width of a display, in pixels, by the number of the frame. If the number
+# needs more than the rest, C-more 9.03 and EA1-PGM 4.51 break it into two lines. EA1-PGM leaves out the
+# second line if the object is low. Tests on 2026-12-22 showed these widths.
+_SIDES = {None: 2, 0: 2, 1: 21, 2: 29, 3: 25, 4: 29, 5: 23, 6: 21, 7: 17, 8: 25, 9: 25, 10: 25}
+_SIDES |= {11: 25, 12: 18, FRAME_SIMPLE: 2, 18: 27, 24: 37, FRAME_3D: 37, 29: 21, 30: 21}
+_MICRO_SIDES = {None: 0, 0: 0, 1: 10, FRAME_SIMPLE: 6, FRAME_3D: 9}
+
 
 @dataclass(frozen=True)
 class Range:
@@ -208,6 +215,8 @@ TYPE_DIGITS = {
     TagDataType.BCD_INT_32: 8,
     TagDataType.FLOATING_PT_32: 7,
 }
+SIGNED = {TagDataType.SIGNED_INT_16, TagDataType.SIGNED_INT_32, TagDataType.FLOATING_PT_32}
+"""The types whose numbers can have a minus sign. C-more does not count it as a digit."""
 # DATATYPE (0x267D) says how an unsigned integer is shown: 2 is octal and 3 is hex.
 _DATATYPE = 0x267D
 _FORMAT_DIGITS = {
@@ -297,7 +306,66 @@ class _Number(StyledObject):
     def standard_height(self, height: int) -> int:
         return max(height, self._edges() + self._line().line_height, sum(self._heights()))
 
+    def _number_tag(self, project: ProjectContents) -> Tag | None:
+        """Return the tag whose number the object shows, or None if *project* does not have it."""
+        return self.known_tag(project, "tag" if self.shown_tag() == self.tag else "display_tag")
+
+    def _most_digits(self, tag: Tag | None) -> int | None:
+        """Return the most digits that a number of *tag* has, or None for no tag or one without numbers."""
+        return None if tag is None else self._digits_of_type(tag.data_type)
+
+    def _digits_of_type(self, data_type: str) -> int | None:
+        shown_as = next((item.value for item in self.extra if item.id == _DATATYPE), None)
+        return _FORMAT_DIGITS.get((data_type, shown_as), TYPE_DIGITS.get(data_type))
+
+    def _widths(self, project: ProjectContents, *, any_type: bool = False) -> tuple[int, int, str]:
+        """Return the width that the frame takes, the one that the longest number needs, and that number.
+
+        The longest number is empty if neither `total_digits` nor *project* says how many digits it has. With
+        *any_type*, it is then the longest one of all types, with a minus sign.
+        """
+        tag = self._number_tag(project)
+        total = self.total_digits or self._most_digits(tag)
+        if total is None and any_type:
+            total = max(self._digits_of_type(each) or 0 for each in TYPE_DIGITS)
+        if total is None:
+            return 0, 0, ""
+        signed = any_type if tag is None else tag.data_type in SIGNED or self.scaling.enabled
+        # A tag can put the point at any place. With one digit after it, the number has the most commas.
+        obj = replace(self, fractional_digits=1) if self.use_decimal_point_tag else self
+        number = ("-" if signed else "") + obj._written("8" * total, before="0")
+        sides = _MICRO_SIDES if project.micro else _SIDES
+        side = sides.get(self.shown_frame(), max(sides.values()))
+        if self.PRESSABLE:
+            # The frame of an entry has no inner part.
+            side = max(0, side - 4) if project.micro else min(side, 34 if side == 37 else 18)
+        needed = self._line().number_width(number, micro=project.micro)
+        return side, needed, number
+
+    def standard_width(self, width: int, project: ProjectContents) -> int:
+        side, needed, _ = self._widths(project, any_type=True)
+        return max(width, side + needed)
+
+    def _width_problem(self, width: int, project: ProjectContents) -> str | None:
+        """Return why the longest number does not fit in an object that is *width* pixels wide, or None."""
+        side, needed, number = self._widths(project)
+        if width >= side + needed:
+            return None
+        fewer = ""
+        if self.total_digits is None:
+            fewer = ", or pass digits= if the number is always shorter"
+        return (
+            f"Its frame leaves {max(0, width - side)} pixels of width for the number, which needs {needed} "
+            f"for {number}. C-more would show only a part of it. Make it at least {side + needed} pixels "
+            f"wide{fewer}."
+        )
+
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
+        found = (self._height_problem(rect), self._width_problem(rect.width, project))
+        return " ".join(filter(None, found)) or None
+
+    def _height_problem(self, rect: Rect) -> str | None:
+        """Return why the number does not fit in the height of *rect*, or None."""
         edges, needed = self._heights()
         if rect.height >= edges + needed:
             return None
@@ -314,24 +382,38 @@ class _Number(StyledObject):
         # A dataclass holds no more fractional than total digits. So the fraction needs its own
         # check only without a total.
         path = "total_digits" if self.total_digits is not None else "fractional_digits"
-        digits = getattr(self, path)
-        name = self.shown_tag()
-        tag = self.known_tag(project, "tag" if name == self.tag else "display_tag")
-        most = None if tag is None else TYPE_DIGITS.get(tag.data_type)
-        if digits is None or tag is None or most is None:
+        digits = getattr(self, path) or 0
+        tag = self._number_tag(project)
+        most = self._most_digits(tag)
+        if tag is None or most is None:
             return
-        shown_as = next((item.value for item in self.extra if item.id == _DATATYPE), None)
-        if isinstance(shown_as, int):
-            most = _FORMAT_DIGITS.get((tag.data_type, shown_as), most)
+        what = (
+            f"The tag {tag.tag_name!r} is of the type {tag.data_type}, and its number has at most"
+        )
         if digits > most:
+            argument = "digits" if path == "total_digits" else "decimals"
             yield (
-                f"{path} is {digits}. The tag {name!r} is of the type {tag.data_type}, and its "
-                f"number has at most {most} digits. Pass {path} of at most {most}."
-            ) + (
-                " In pycmore.ea9.build, lower digits, decimals or limits."
-                if path == "total_digits"
-                else ""
+                f"{path} is {digits}. {what} {most} digits. Pass {path} of at most {most}."
+                f"{in_build(argument)}"
             )
+        elif self.total_digits is None and tag.data_type not in WHOLE_NUMBERS and digits == most:
+            yield (
+                f"{path} is {digits}. {what} {most} digits, so none is left before the point. Pass {path} "
+                f"of at most {most - 1}.{in_build('decimals')}"
+            )
+        elif self.placed and self.added_by is not None:
+            # The layout has checked the width only if it knew the tag.
+            if problem := self._width_problem(self.rect.width, project):
+                yield (
+                    f"it is {self.rect.width} pixels wide, and its tag {tag.tag_name!r} is of the type "
+                    f"{tag.data_type}. {problem}"
+                )
+
+    def fitted(self, project: ProjectContents) -> Self:
+        obj = super().fitted(project)
+        if obj.total_digits is None:
+            obj = replace(obj, total_digits=obj._most_digits(obj._number_tag(project)))
+        return obj
 
     def face(self, state: str) -> Face:
         return Face(
@@ -340,10 +422,26 @@ class _Number(StyledObject):
 
     def _digits(self) -> str:
         """Return the digits that the preview shows: 12.34 for 4 digits, 2 after the point."""
+        total = self._shown_digits() or max(4, self.fractional_digits or 0)
+        return self._written("".join(str((index + 1) % 10) for index in range(total)))
+
+    def _shown_digits(self) -> int | None:
+        """Return the digits that C-more shows, or None if the preview does not know the type of the tag."""
+        tag = self._number_tag(ProjectContents(self.known_tags, None))
+        return self.total_digits or self._most_digits(tag)
+
+    def remark(self) -> str | None:
+        if self._shown_digits() is not None:
+            return None
+        return (
+            f"The picture has {max(4, self.fractional_digits or 0)} digits. C-more shows as many as a "
+            "number of the type of the tag can have."
+        )
+
+    def _written(self, digits: str, before: str = "") -> str:
+        """Return *digits* as the object shows them. *before* stands before a point without a digit."""
         part = self.fractional_digits or 0
-        total = max(4, part) if self.total_digits is None else self.total_digits
-        digits = "".join(str((index + 1) % 10) for index in range(total))
-        whole, fraction = digits[: total - part], digits[total - part :]
+        whole, fraction = digits[: len(digits) - part] or before, digits[len(digits) - part :]
         if self.comma_separator:
             head = len(whole) % 3
             groups = [whole[:head]] + [whole[i : i + 3] for i in range(head, len(whole), 3)]
@@ -379,6 +477,10 @@ class NumericEntry(_Number):
 
     An entry on a Floating_PT_32 tag needs another keypad than the default (11401). If its keypad
     is the default or None, `write_ea9` writes the keypad 11404.
+
+    If `total_digits` is None, `write_ea9` writes the most digits that the data type of the tag allows. It
+    then also refuses limits with more digits, and a number of a Floating_PT_32 tag with no digit before
+    the point. It refuses an object of `pycmore.ea9.build` that is too narrow for its longest number.
 
     `write_ea9` refuses every `password`, because pycmore cannot set the password group yet.
 
@@ -462,7 +564,8 @@ class NumericEntry(_Number):
             # The limits are those of the scaled number, which can be outside the type of the tag.
             tag = None if self.scaling.enabled else self.known_tag(project, "tag")
             has_point = bool(self.fractional_digits or self.use_decimal_point_tag)
-            yield from range_problems(self.range, tag, fractions=has_point)
+            found = [*range_problems(self.range, tag, fractions=has_point)]
+            yield from found or self._limit_problems(project)
         # With STYLE_2, `ignored` refuses the keypad.
         if self.keypad is None or self.object_style == ObjectStyle.STYLE_2:
             return
@@ -477,10 +580,24 @@ class NumericEntry(_Number):
             return
         yield f"keypad is {self.keypad}. {why} Pass one of {', '.join(map(str, choices))}."
 
+    def _limit_problems(self, project: ProjectContents) -> Iterator[str]:
+        """Yield that the digits that `fitted` sets are too few for the limits, if they are."""
+        most = self._most_digits(tag := self._number_tag(project))
+        if tag is None or most is None or self.total_digits is not None:
+            return
+        limits = (self.range.minimum or 0, self.range.maximum or 0)
+        if (needed := _digits_of(limits, self.fractional_digits or 0)) > most:
+            yield (
+                f"The limits need {needed} digits. The tag {tag.tag_name!r} is of the type "
+                f"{tag.data_type}, and its number has at most {most} digits. In pycmore.ea9.build, lower "
+                "decimals or limits."
+            )
+
     def fitted(self, project: ProjectContents) -> Self:
+        obj = super().fitted(project)
         if self._is_on_float(project) and self.keypad in (None, NumericEntry.keypad):
-            return replace(self, keypad=_FLOAT_KEYPAD)
-        return self
+            return replace(obj, keypad=_FLOAT_KEYPAD)
+        return obj
 
 
 @dataclass(frozen=True)
@@ -488,7 +605,8 @@ class NumericDisplay(_Number):
     """A number that the operator can only read.
 
     The defaults of `total_digits` and `scaling` are those of `NumericEntry`. `write_ea9` refuses
-    the same `total_digits` and `fractional_digits` as for a `NumericEntry`.
+    the same `total_digits`, `fractional_digits` and widths as for a `NumericEntry`, and it writes the same
+    number of digits for None.
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -609,8 +727,17 @@ def _whole(call: Call, argument: str, value: object, least: int) -> int | None:
     return None
 
 
+def _digits_of(limits: Sequence[float], places: int) -> int:
+    """Return how many digits the longer one of *limits* has with *places* digits after the point."""
+    return max(len(str(int(abs(limit)))) for limit in limits) + places
+
+
 def _set_digits(call: Call, limits: object, digits: object, decimals: object) -> None:
-    """Set the digits of a number, and the limits of an entry."""
+    """Set the digits of a number, and the limits of an entry.
+
+    Without *digits*, the data type of the tag decides, and only `StyledObject.fitted` knows it for
+    certain. *limits* do not count, because the PLC can write a number outside them.
+    """
     most, count = _MOST_DIGITS, len(call.problems)
     places = _whole(call, "decimals", decimals, 0) or 0
     digits = _whole(call, "digits", digits, 1)
@@ -623,7 +750,7 @@ def _set_digits(call: Call, limits: object, digits: object, decimals: object) ->
     if digits is not None and places > digits:
         call.wrong("decimals", decimals, f"It must be at most digits, which is {digits}.")
         return
-    needed, bounds = None, None
+    bounds = None
     if limits is not None:
         if any(abs(limit) >= 10**MAX_DIGITS for limit in limits):
             reason = f"These limits need more digits than an entry can have. {most}"
@@ -641,25 +768,24 @@ def _set_digits(call: Call, limits: object, digits: object, decimals: object) ->
             "range.minimum": limits[0],
             "range.maximum": limits[1],
         }
-        needed = max(len(str(int(abs(limit)))) for limit in limits) + places
+        needed = _digits_of(limits, places)
         if needed > MAX_DIGITS:
             reason = f"With decimals={places}, the entry needs {needed} digits. {most}"
             call.wrong("limits", limits, reason)
             return
         if digits is not None and digits < needed:
             call.problems.append(f"digits is {digits}. The limits need {needed} digits.")
-    total = digits if digits is not None else needed
-    if total is None and places >= (NumericEntry.total_digits or 0):
-        total = places + 1
-        if total > MAX_DIGITS:
-            call.wrong("decimals", decimals, f"The number then needs {total} digits. {most}")
-            return
     # The total comes first, because a dataclass holds no more decimals than digits.
     if digits is not None:
-        call.set("digits", digits, {"total_digits": total})
-    elif total is not None:
-        argument, value = ("decimals", decimals) if limits is None else ("limits", limits)
-        call.set(argument, value, {"total_digits": total}, instead="digits")
+        call.set("digits", digits, {"total_digits": digits})
+    else:
+        if places == MAX_DIGITS:
+            call.wrong("decimals", decimals, f"The number then needs {places + 1} digits. {most}")
+            return
+        call.default("total_digits", None)
+        if limits is not None:
+            # Only for `digits=` does the call check that the limits have no more digits.
+            call.decide("digits", "total_digits")
     if places:
         call.set("decimals", decimals, {"fractional_digits": places})
     elif decimals is not None:
@@ -692,12 +818,9 @@ def numeric_entry(
 ) -> None:
     """Add a number that the operator can change, with *label* above it.
 
-    *limits* is the lowest and the highest number that the operator can enter. *decimals* is
-    the number of digits after the point, 0 by default, and *digits* the number of all digits. If
-    you give no *digits*, the entry has as many as the limits and the decimals need. Without limits
-    it has 4, or one more than *decimals* if that is larger. An entry has at most 11 digits.
-    *suffix* follows the number, such as a unit. The data type of the tag can allow fewer
-    digits, and then `write_ea9` refuses the project.
+    *limits* is the lowest and the highest number that the operator can enter. The PLC can write a
+    number outside them, so they do not change how many digits the entry shows. `numeric_display`
+    explains *digits*, *decimals*, *suffix* and the width.
     """
     call = Call("numeric_entry", label, common)
     _set_digits(call, limits, digits, decimals)
@@ -719,10 +842,25 @@ def numeric_display(
 ) -> None:
     """Add a number that the operator can only read, with *label* above it.
 
-    *decimals* is the number of digits after the point, 0 by default, and *digits* the number of all
-    digits. If you give no *digits*, the number has 4, or one more than *decimals* if that is
-    larger. A number has at most 11 digits. *suffix* follows the number, such as a unit. The data
-    type of the tag can allow fewer digits, and then `write_ea9` refuses the project.
+    *decimals* is the number of digits after the point, 0 by default. *suffix* follows the number, such
+    as a unit.
+
+    *digits* is the number of all digits. Leave it out, and the number has as many as the data type of
+    the tag can need: 5 for 16 bits, 10 for 32 bits, 4 and 8 for BCD, and 7 for Floating_PT_32. Pass
+    fewer only if the PLC keeps the number that short. The help of the EA9 editor says that C-more leaves
+    out the first digits of a longer number, so 12345 shows as 2345 with 4 digits. pycmore does not
+    report that.
+
+    A Floating_PT_32 tag can hold a number with more than 7 digits before the point. The editor allows at
+    most 7 digits for this type, and a 32-bit float is exact to about 7 digits.
+
+    Leave out *width*, and the object is wide enough for its longest number. If you pass the name of the
+    tag, pycmore does not know its data type here. Without *digits*, the object then has room for the
+    longest number of every type. Pass the `Tag` or *digits* to get a smaller object.
+
+    If the object is too narrow, C-more shows only a part of the number. So pycmore refuses a *width* that
+    is too small. It also refuses the object if *grow* or *at* makes it too narrow. If you pass the name of
+    the tag, `write_ea9` reports that.
     """
     call = Call("numeric_display", label, common)
     _set_digits(call, None, digits, decimals)

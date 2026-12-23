@@ -463,6 +463,41 @@ class Thumbwheel(StyledObject):
                 f"{tag.data_type}, and its thumbwheel has at most {most} wheels. Pass wheels of at "
                 f"most {most}.{in_build('digits')}"
             )
+        elif tag is not None and self.placed and self.added_by is not None:
+            # The layout has checked the width only if it knew the tag.
+            if problem := self._width_problem(self.rect.width, tag):
+                yield f"it is {self.rect.width} pixels wide. {problem}"
+
+    def _least_width(self, tag: Tag | None, wheels: int) -> int:
+        """Return the width that the digits need, with *wheels* wheels if nobody knows how many it has.
+
+        In a narrower thumbwheel, C-more 9.03 cut off the sides of the digits. That was with the frame
+        Simple. For other frames, the width is calculated.
+        """
+        large, frame = Rect(0, 0, 1000, 1000), self.shown_frame()
+        sides = large.width - between_sides(super().pressed_box(large), frame).width
+        count = self.wheels or self._most_wheels(tag) or wheels
+        line = Lines(("0",), self.number.font or DEFAULT_FONT)
+        digits = "0ABCDEF" if self.data_type == NumberFormat.HEX else "0"
+        widest = max(line.number_width(digit * count, micro=False) for digit in digits)
+        # Between two digits are the sides of their wheels, 3 pixels together.
+        return sides + widest + 3 * count
+
+    def standard_width(self, width: int, project: ProjectContents) -> int:
+        most = _wheels_of(self.data_type)
+        return max(width, self._least_width(self.known_tag(project, "tag"), most))
+
+    def _width_problem(self, width: int, tag: Tag | None) -> str | None:
+        """Return why the digits do not fit in a thumbwheel that is *width* pixels wide, or None."""
+        least = self._least_width(tag, min(_WHEELS.values()))
+        if width >= least:
+            return None
+        return (
+            f"C-more would cut off the sides of its digits. Make it at least {least} pixels wide."
+        )
+
+    def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
+        return self._width_problem(rect.width, self.known_tag(project, "tag"))
 
     def _most_wheels(self, tag: Tag | None) -> int | None:
         """Return the most wheels for *tag* and `data_type`, or None for another type of tag."""

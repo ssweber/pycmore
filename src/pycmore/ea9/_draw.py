@@ -6,6 +6,7 @@ overrides `StyledObject.draw` and adds its own elements to the `Canvas`.
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -77,6 +78,38 @@ _FAMILIES = {
     "Trebuchet MS": (1.16, 0.99, 0.94, 0.97, 1.05),
     "Verdana": (1.22, 1.11, 1.14, 1.17, 1.28),
 }
+# The widths of a digit, of "-", of "." or ",", and of "%" in thousandths of the font size, from the font
+# files: first in the regular font, then in the bold one. Each includes the italic. For a digit it is the
+# widest one. The fonts with equally wide characters are not here, because `Lines.width` has their widths.
+_NUMBER_WIDTHS = {
+    "Arial": ((556.2, 333.1, 278, 889.2), (556.2, 333.1, 278, 889.2)),
+    "Arial Black": ((667, 334, 334, 1000), (667, 334, 334, 1000)),
+    "Comic Sans MS": ((611, 417, 277, 821), (611, 611, 434, 821)),
+    "Georgia": ((614, 375, 270, 818), (702, 379, 329, 880)),
+    "Impact": ((542, 295, 185, 693), (542, 295, 185, 693)),
+    "Kino MT": ((594, 219, 250, 834), (594, 219, 250, 834)),
+    "Tahoma": ((546, 364, 303, 977), (637, 432, 313, 1199)),
+    "Times New Roman": ((500, 334, 250, 834), (500, 334, 250, 1000)),
+    "Trebuchet MS": ((525, 368, 368, 601), (586, 368, 368, 733)),
+    "Verdana": ((636, 455, 364, 1077), (711, 480, 362, 1272)),
+}
+# The width of the characters 32 to 126 in the widest of these fonts, and of some characters of units.
+_WIDEST = dict(
+    zip(
+        map(chr, range(32, 127)),
+        map(
+            int,
+            "434 403 588 868 711 1272 890 434 544 544 711 868 434 611 434 690 "
+            "711 711 711 711 711 711 711 711 711 711 455 455 868 868 868 617 "
+            "1011 778 778 778 834 723 672 834 914 547 667 834 686 1034 847 851 "
+            "733 877 798 723 723 834 778 1129 809 778 723 544 690 544 868 711 "
+            "711 668 700 667 700 667 509 700 713 366 404 671 355 1059 713 687 "
+            "700 700 534 611 472 713 650 980 669 670 597 711 637 711 868".split(),
+        ),
+        strict=True,
+    )
+)
+_WIDEST |= {"°": 611, "²": 655, "³": 655, "µ": 722, "±": 868, "€": 716, "Ω": 960}
 # C-more 9.03 draws these one pixel smaller than the others.
 _SMALLER = {"Arial", "Verdana"}
 
@@ -295,6 +328,37 @@ class Lines:
                 continue
             total += 1000 if unicodedata.east_asian_width(char) in "WF" else 600
         return total * self.size / 1000, exact
+
+    def number_width(self, number: str, *, micro: bool) -> int:
+        """Return the pixels that *number*, with its prefix and suffix, needs at most.
+
+        *micro* is for EA1-PGM 4.51. It rounds a font size to the nearest pixel.
+        """
+        # The result can be too large, but never too small. So a character whose width in this font is not
+        # known counts as wide as in the widest font, or as two font sizes if it is not in `_WIDEST`. Only a
+        # few characters, such as the Arabic ligatures, are wider than that.
+        # Windows draws the characters for EA1-PGM. It gives each one a whole number of pixels, and it can
+        # make a letter of Arial some pixels wider than in the font file. It adds a pixel for a bold font
+        # that has no file.
+        name, bold = self.font.name, self.font.bold
+        known, koyo = _NUMBER_WIDTHS.get(name), cell(name) is not None
+        size = self.size if koyo or not micro else round(self.font.size * 4 / 3)
+        total: float = 0
+        for char in number:
+            key = "0" if "0" <= char <= "9" else char.replace(",", ".")
+            if known and key in "0-.%":
+                part = known[bold]["0-.%".index(key)]
+            elif " " <= char <= ("\xff" if koyo else "~") and (known is None or name == "Arial"):
+                # The widths in the tables of Arial are rounded.
+                part = self.width(char)[0] / self.size * 1000 + 0.2
+            else:
+                part = 2000 if koyo else _WIDEST.get(char, 2000)
+            pixels = part * size / 1000
+            if micro:
+                pixels = int(pixels + 0.5) + (bold and known is None)
+                pixels += 0 if koyo or key in "0-." else 2 + size // 24
+            total += pixels
+        return math.ceil(total - 1e-6)
 
 
 def text_lines(text: str | tuple[str, ...] | None, font: Font | None) -> Lines:

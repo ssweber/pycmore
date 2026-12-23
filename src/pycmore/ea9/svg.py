@@ -314,10 +314,10 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     - A screen list shows "Screen 3" in place of the name of screen 3. All its buttons look as if
       another screen is open.
     - A switch is a simple drawing of the picture that C-more shows. It points at the same text.
-    - A number shows digits, such as 1234, and not the value of a tag. A `total_digits`
-      of None counts as 4, or as `fractional_digits` if that is larger. How the editor writes
-      more than four digits, the comma separator and a number with no digit before the
-      point is an assumption.
+    - A number shows digits, such as 1234, and not the value of a tag. If `total_digits` is None and
+      the call got a `Tag`, the number has the most digits of its data type. If the call got only the
+      name of the tag, the number has 4 digits, or `fractional_digits` if that is larger. The `<title>`
+      then says so. How the editor writes a number with no digit before the point is an assumption.
 
     Raises:
         TypeError: *screen* is not a `Screen`, or *size* is not a `PanelSize`.

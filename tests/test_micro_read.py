@@ -31,6 +31,7 @@ from pycmore.ea9.micro import Loss, ScreenProject, read_micro, write_micro
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
+    NumericDisplay,
     NumericEntry,
     PushButton,
     Range,
@@ -53,6 +54,17 @@ WORD = Tag("WORD", TagDataType.SIGNED_INT_16, "DS1", "DEV001", 107)
 BIT = Tag("BIT", TagDataType.DISCRETE, "C1", "DEV001", 107)
 TEXT = StaticText("ST", RECT, content=Caption("Text", font=FONT))
 ENTRY = NumericEntry("NE", RECT, tag="WORD")
+
+# The most digits of a number of each type
+DIGITS = {
+    TagDataType.SIGNED_INT_16: 5,
+    TagDataType.SIGNED_INT_32: 10,
+    TagDataType.UNSIGNED_INT_16: 5,
+    TagDataType.UNSIGNED_INT_32: 10,
+    TagDataType.BCD_INT_16: 4,
+    TagDataType.BCD_INT_32: 8,
+    TagDataType.FLOATING_PT_32: 7,
+}
 
 LIMITS, HIGHEST, DATATYPE, TARGET = 0x1353, 0x5355, 0x267D, 0x26A4
 
@@ -103,10 +115,17 @@ def _only(project: ScreenProject) -> Any:
 
 
 def _as_read(obj: Any) -> Any:
-    """Return *obj* as `read_micro` returns it. `write_micro` writes these two in only one way."""
+    """Return *obj* as `read_micro` returns it.
+
+    `write_micro` changes three settings: `advanced` of a text, `total_digits` of None, and a condition that
+    is not equal.
+    """
     if isinstance(obj, StaticText):
         # EA1-PGM has no EXTENSION. `StaticText.fitted` sets it again for a text with a condition.
         obj = replace(obj, advanced=False)
+    if isinstance(obj, NumericEntry | NumericDisplay) and obj.total_digits is None:
+        [tag] = [tag for tag in candidates.TAGS if tag.tag_name == obj.tag]
+        obj = replace(obj, total_digits=DIGITS[tag.data_type])
     visibility = obj.visibility
     if visibility.tag in ("C BIT", "X BIT") and visibility.condition is Condition.NOT_EQUAL:
         visibility = replace(visibility, condition=Condition.EQUAL, value=1 - visibility.value)
