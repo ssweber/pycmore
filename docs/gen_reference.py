@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from enum import Enum
 from importlib import import_module
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 PACKAGE = "pycmore"
 SCREENS = "pycmore.screens"
@@ -205,6 +205,12 @@ def _settings_tables() -> str:
         "those in the programming software. Nobody has compared them on a panel.",
         "",
         *_color_table(),
+        "",
+        "## Frames",
+        "",
+        "The setting `frame` takes one of these names: "
+        + ", ".join(f'`"{name}"`' for name in get_args(import_module(SCREENS).FrameName))
+        + ". [The frames](../../guides/screens.md#the-frames) describes them.",
     ]
     for function in sorted(kinds):
         left_out = {"name", "password", *_decided(function)}
@@ -225,6 +231,8 @@ def _values(rule: Any) -> str:
     enum = getattr(rule, "enum", None)
     if enum is not None:
         name = enum.__name__
+        if name == "Frame":  # A user writes the name of a frame. The enum is not public.
+            return "[the name of a frame](#frames)"
         page = "screens.md" if name == "ButtonAction" else ""
         return f"[`{name}`]({page}#{SCREENS}.{name})"
     named = {"TagRef": "the name of a tag", "FontRef": "a `Font`", "PictureRef": "a picture"}

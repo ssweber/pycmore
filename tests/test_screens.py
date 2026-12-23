@@ -7,7 +7,7 @@ import inspect
 import sys
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -35,6 +35,8 @@ STOP = Tag("Stop", TagDataType.DISCRETE)
 
 # An argument decides these settings, so no error about `settings=` names their enums.
 ONLY_ARGUMENTS = {"AlarmView", "RecipeType", "TagOption"}
+# A user writes a frame as one of the names in `FrameName`, so its enum is not public.
+NOT_PUBLIC = ONLY_ARGUMENTS | {"Frame"}
 
 
 def _panel(size: Any = PANEL_7IN, tags: Any = (RUN,)) -> Any:
@@ -57,16 +59,16 @@ def test_the_module_has_every_enum_that_a_setting_takes() -> None:
                 rule = rule.rule
             if getattr(rule, "enum", None) is not None:
                 enums.add(rule.enum.__name__)
-    assert enums - set(screens.__all__) == ONLY_ARGUMENTS
+    assert enums - set(screens.__all__) == NOT_PUBLIC
     extra = {name for name in screens.__all__ if name not in build.__all__} - enums
-    assert extra == {"write_ea9", "write_micro"}
+    assert extra == {"Colors", "write_ea9", "write_micro"}
 
 
 @pytest.mark.parametrize("name", screens.__all__)
 def test_every_name_has_a_docstring_without_private_modules(name: str) -> None:
     value = getattr(screens, name)
-    if not callable(value):
-        return  # A constant has its docstring in the source only.
+    if not callable(value) or name == "FrameName":
+        return  # A constant and a `Literal` have their docstring in the source only.
     doc = value.__doc__
     assert doc, name
     if isinstance(value, type) and issubclass(value, Enum):
@@ -185,3 +187,7 @@ def test_the_settings_page_leaves_out_what_an_argument_always_decides() -> None:
     page = generator._settings_tables()
     assert not [name for name in ONLY_ARGUMENTS if name in page]
     assert page.count("<td") == 128
+    # The page has the names of the frames, and no name of the private enum.
+    assert all(f'`"{name}"`' in page for name in get_args(screens.FrameName))
+    assert "| `frame` | [the name of a frame](#frames) |" in page
+    assert "screens.Frame)" not in page

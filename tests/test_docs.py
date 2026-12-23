@@ -6,6 +6,7 @@ command against the fakes of EA-PGM and `EA_.mdb`, and compares the output with 
 that the page tells the reader to add to `tags.csv`, and a ```json block before a transcript is an
 event for `events.json`. The ```python blocks of a page run in order, in one namespace. If a block
 about screens gives a `LayoutError` or a `LayoutWarning`, the ```text block after it has the message.
+A ```toml block is the file `pycmore.toml` of the blocks after it.
 
 The preview of the screens that a page builds is in `docs/guides/images/`. If you change such a
 screen, run this file with PYCMORE_WRITE_PICTURES=1 to write the pictures again.
@@ -66,6 +67,8 @@ PICTURES = {
     "pumps.svg": "preview/7 inch/11 - Pumps 2 of 3.svg",
     "pumps-4-inch.svg": "preview/4 inch/11 - Pumps 2 of 3.svg",
     "too-wide.svg": "preview/too wide/1 - Pumps.svg",
+    "look.svg": "preview/1 - Pump.svg",
+    "frames.svg": "preview/1 - Frames.svg",
 }
 
 
@@ -270,6 +273,8 @@ def run_python(page: Path, *, pyrung: bool = False) -> None:
     namespace: dict[str, Any] = {}
     found = blocks(page)
     for (language, text), (_, after) in pairwise([*found, ("", "")]):
+        if language == "toml":
+            Path("pycmore.toml").write_text(text, encoding="utf-8")
         if language == "python" and ("from pyrung" in text) == pyrung:
             said = said_by(compile(text, page_name(page), "exec"), namespace)
             shown = MESSAGE.search(after)
@@ -371,6 +376,31 @@ def test_the_pictures_are_those_of_the_examples(
             images.mkdir(exist_ok=True)
             (images / name).write_text(picture, encoding="utf-8")
         assert (images / name).read_text(encoding="utf-8") == picture, name
+
+
+@pytest.mark.parametrize("size", ["PANEL_7IN", "PANEL_4IN", "PANEL_EA3_4IN"])
+def test_a_panel_reads_the_example_of_pycmore_toml(
+    size: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (example,) = [text for language, text in blocks(SCREENS_PAGE) if language == "toml"]
+    file = tmp_path / "pycmore.toml"
+    code = f"""
+from pycmore.screens import {size}, numeric_display, panel, screen
+
+with panel({size}) as hmi, screen(1, "Main"):
+    numeric_display("Speed", tag="Speed")
+"""
+    names = {}
+    for key in ("", "speed = 1\n"):  # The second file has a key that `panel` refuses.
+        file.write_text(key + example, encoding="utf-8")
+        said = said_by(compile(code, "hmi.py", "exec"), names)
+        assert [kind for kind, _ in said] == (["LayoutError"] if key else [])
+        if not key:
+            assert names["hmi"].theme_file == file
+            assert names["hmi"].screens[0].objects[-1].value.font.size == (
+                30 if size == "PANEL_7IN" else 22
+            )
 
 
 def test_docs_pages_name_no_person_and_no_local_path() -> None:

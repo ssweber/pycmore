@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import lru_cache, partial
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from .._common import unique_records
 from ..live._jet import JetError, Table
@@ -53,7 +53,6 @@ from ._rect import Rect
 from ._schema import FontRef, Names, TagRef
 from ._source import tag_database
 from ._values import character_problem, shown
-from .build import _Panel
 from .kinds import CLASSES
 from .objects import RawObject, Screen, ScreenObject
 from .project import (
@@ -72,6 +71,9 @@ from .project import (
     _tag_problems,
     panel_contents,
 )
+
+if TYPE_CHECKING:
+    from .build import _Panel
 
 __all__ = ["Loss", "ScreenProject", "read_micro", "write_micro"]
 

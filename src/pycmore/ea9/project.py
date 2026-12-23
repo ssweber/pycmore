@@ -72,6 +72,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .._common import unique_records
 from ..live._jet import JetDatabase, JetError
@@ -110,8 +111,10 @@ from ._schema import (
     SoundType,
 )
 from ._values import character_problem, shown
-from .build import _Panel
 from .objects import RawObject, Screen, ScreenObject
+
+if TYPE_CHECKING:
+    from .build import _Panel
 
 PANEL_WIDTH, PANEL_HEIGHT = 800, 480  # The panel of `_BASE`.
 
@@ -166,6 +169,9 @@ def panel_contents(
     micro: bool,
 ) -> tuple[Iterable[Screen], Mapping[str, Tag] | Iterable[Tag]]:
     """Return the screens and the tags that `write_ea9`, or `write_micro` with *micro*, has to write."""
+    # `pycmore convert-screens` imports this module. It never needs `build`, which reads `pycmore.toml`.
+    from .build import _Panel
+
     if isinstance(screens, _Panel):
         size = screens.size
         if size.micro != micro:

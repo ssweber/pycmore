@@ -52,7 +52,7 @@ def _held_frame(owner: str, frame: FrameName | int) -> Frame:
 class Style:
     """The frame and the fonts that a call gives its object with ``style=``::
 
-        flat = Style(frame="simple")
+        flat = Style(frame="none")
         button("Start", tag="Start", style=flat)
 
     A field that is None comes from the theme. An object ignores a field that it has no use for, such as
@@ -82,6 +82,8 @@ class Theme:
 
         font = PLANT_LIGHT.with_fonts().button_font
         replace(PLANT_LIGHT, button_font=replace(font, size=12))
+
+    Each font is for these texts:
 
     - `title_font` is for the title of a screen, and for a `text` with the role ``title``.
     - `button_font` is for the text of a button, a lamp, a switch, a selector and a clock, for the label
@@ -274,4 +276,4 @@ CLASSIC = Theme(
     border=7,
     frame="raised",
 )
-"""A theme with a gray page and the thick frame 3D1."""
+"""A theme with a gray page and the frame ``raised``."""

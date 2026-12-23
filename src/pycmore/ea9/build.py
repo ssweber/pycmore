@@ -43,7 +43,7 @@ To change a font or the frame on every screen, change the theme. `FrameName` lis
 The size of the panel decides each font that the theme does not set. To give some objects another frame or
 font, pass them a `Style`. A value in ``settings=`` replaces the one of the style::
 
-    flat = Style(frame="simple")
+    flat = Style(frame="none")
     button("Start", tag="Start", style=flat)
     button("Stop", tag="Stop", style=replace(flat, font=Font(FontName.VERDANA, 14)))
 
@@ -53,8 +53,8 @@ To get a warning about a text that is too small for your operators, set the limi
     panel(PANEL_7IN, replace(PLANT_LIGHT, smallest_label=11, smallest_text=16))
 
 The look of a whole project can stand in the file ``pycmore.toml``. Put it beside the Python file that
-contains the `panel` call, or in a folder above it. A `panel` without a theme reads it. You can also put the keys below ``[tool.pycmore]`` in
-``pyproject.toml``::
+contains the `panel` call, or in a folder above it. A `panel` without a theme reads it. You can also put the
+keys below ``[tool.pycmore]`` in ``pyproject.toml``::
 
     theme = "plant_light"
     frame = "raised"
@@ -322,8 +322,7 @@ def panel(
     in each folder above it. It reads the first file that it finds. The last folder is the one that has
     ``.git`` or ``.hg``, or your home folder. If the Python file is below neither of them, pycmore looks only
     in the folder of that file. Code without a file, as in a notebook, starts in the current folder. If pycmore
-    finds nothing, the theme is `PLANT_LIGHT`. ``hmi.theme_file`` is the path of the file that pycmore read, or
-    None. If you pass *theme*, pycmore reads no file.
+    finds nothing, the theme is `PLANT_LIGHT`. If you pass *theme*, pycmore reads no file.
 
     *gap* is the space between two neighbors. *padding* is the space inside the edges of the
     area below the title bar. Without them, both are 16 pixels, or 8 on a 4 inch panel.
@@ -345,8 +344,9 @@ def panel(
     correct these, the next run can report more. pycmore cannot check an object completely if one of its
     arguments was refused.
 
-    It also issues a `LayoutWarning` for each thing that does not fit, is hard to use or has no effect, and
-    for each frame that a C-more Micro does not have. If there is an error too, the warnings come first.
+    The block also issues a `LayoutWarning` for each thing that does not fit, is hard to use or has no
+    effect, for each text below the smallest size of the theme, and for each frame that a C-more Micro does
+    not have. If there is an error too, the warnings come first.
 
     Raises:
         LayoutError: a value is not allowed, the file of the theme has a mistake, or the panel does not have

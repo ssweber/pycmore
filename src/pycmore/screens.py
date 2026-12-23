@@ -3,7 +3,7 @@
 This module can still change in any release. The names in `pycmore.__all__` are stable.
 
 These options work for every function that adds an object, such as `button`. The signatures below
-call them `**common`. All but the last three also work for `row`, `column`, `grid` and `group`:
+call them `**common`. All but the last four also work for `row`, `column`, `grid` and `group`:
 
 - `width=` and `height=`: the size in pixels.
 - `grow=1`: fill the space that is left. An object with `grow=2` gets twice as much of it.
@@ -13,6 +13,7 @@ call them `**common`. All but the last three also work for `row`, `column`, `gri
 - `on_top=True`: the object may lie over others.
 - `visible=`: a Discrete tag, or a condition of `when`. The object shows while it is on or true.
 - `name=`: the name of the object in C-more.
+- `style=`: a `Style`, with a frame and fonts for this object in place of those of the theme.
 - `settings=`: a dict with settings that have no argument. "Screen settings API" lists them.
 """
 
@@ -20,7 +21,6 @@ from .ea9._schema import (
     Alignment,
     Condition,
     FillEffect,
-    Frame,
     Justify,
     LabelAlignment,
     LabelPosition,
@@ -38,9 +38,11 @@ from .ea9.build import (
     ButtonAction,
     Font,
     FontName,
+    FrameName,
     LayoutError,
     LayoutWarning,
     PanelSize,
+    Style,
     Theme,
     alarm_list,
     bar,
@@ -117,6 +119,7 @@ from .ea9.kinds import (
 )
 from .ea9.micro import write_micro
 from .ea9.project import write_ea9
+from .ea9.themes import Colors
 
 __all__: list[str] = [
     "CLASSIC",
@@ -136,12 +139,13 @@ __all__: list[str] = [
     "ClockDate",
     "ClockStyle",
     "ClockTime",
+    "Colors",
     "Condition",
     "DivisionPosition",
     "FillEffect",
     "Font",
     "FontName",
-    "Frame",
+    "FrameName",
     "GaugeEffect",
     "GaugeStyle",
     "Justify",
@@ -170,6 +174,7 @@ __all__: list[str] = [
     "SoundType",
     "StepOperation",
     "StepperStyle",
+    "Style",
     "SwitchStyle",
     "Theme",
     "ThumbwheelStyle",

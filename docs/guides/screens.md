@@ -355,7 +355,95 @@ with panel(PANEL_7IN, tags=tags) as hmi:
 
 [Screen settings API](../reference/api/screen-settings.md) lists the settings of each object and their values. If you mistype a name, the error suggests the right one.
 
-<!-- style -->
+## Your own look
+
+Here all buttons are flat, all numbers have a larger font, and a lamp that is on is blue:
+
+```python
+from dataclasses import replace
+from functools import partial
+
+from pycmore import click_tag
+from pycmore.screens import PANEL_4IN, PANEL_7IN, PLANT_LIGHT, Colors, Font, Style, button
+from pycmore.screens import gauge, lamp, numeric_display, panel, row, screen
+
+tags = [click_tag("Start", "C1"), click_tag("Stop", "C2")]
+tags += [click_tag("Run", "Y1"), click_tag("Speed", "DS1")]
+large = Font("Arial", 30, bold=True)
+theme = replace(PLANT_LIGHT, value_font=large, run=Colors(text=15, back=52))
+flat = Style(frame="none")
+flat_button = partial(button, style=flat)
+
+with panel(PANEL_7IN, theme, tags=tags) as hmi:
+    with screen(1, "Pump"):
+        with row():
+            flat_button("Start", tag="Start", role="start")
+            flat_button("Stop", tag="Stop", role="stop")
+            lamp("Running", tag="Run")
+            numeric_display("Speed, rpm", tag="Speed")
+        gauge("Speed, rpm", tag="Speed", limits=(0, 1800), grow=1, style=Style(font=large))
+
+hmi.save_preview("preview", state="on")
+```
+
+![Two buttons without an edge, a blue lamp, and a number and a gauge with large digits](images/look.svg)
+
+- **A theme** is for every object of the panel. It has the frame, the fonts, and the colors of each role, such as `run` for a lamp. The [table of colors](../reference/api/screen-settings.md#colors) shows the numbers for `Colors`.
+- **`value_font`** is for number and text displays and entries. A gauge, a bar, a slider and a clock use `button_font`. So the gauge gets its larger digits from a `Style` here. [`Theme`](../reference/api/screens.md#pycmore.screens.Theme) says what each font is for.
+- **A `Style`** is for the objects that you pass it to. It has `frame`, `font` and `label_font`. Every function that adds an object accepts `style=`. `row`, `column`, `grid`, `group`, `screen` and `panel` do not. `partial` makes a function that passes the style each time.
+- **`settings=`** replaces a value of the `Style`, and a `Style` replaces a value of the theme.
+- The buttons of `back=`, `next=` and `pages` have the frame of the theme. For a flat one, put `screen_button("Back", to=1, style=flat)` in a `title_bar` block instead.
+
+### The frames
+
+```python
+with panel(PANEL_4IN, tags=tags) as hmi:
+    with screen(1, "Frames"), row():
+        for frame in ("none", "simple", "raised", "double"):
+            lamp(frame, tag="Run", style=Style(frame=frame))
+
+hmi.save_preview("preview")
+```
+
+![Four lamps with the frames none, simple, raised and double](images/frames.svg)
+
+The preview draws only these four frames. An object with another frame gets a dashed magenta outline. The table says how C-more 9.03 draws all 19:
+
+| Frame | Look | On a C-more Micro |
+|---|---|---|
+| `none` | no edge | the same, but a button gets `simple` |
+| `simple` | a thin line, and a shade at the bottom | the same |
+| `raised`, `default` | a beveled edge, with a dark groove around a lamp or a number. The edge of `raised` is wider. | the same |
+| `double` | a thick line, with two more lines around a lamp or a number | the same |
+| `3d2`, `3d6` | as `raised` and `default`, but with a light groove | `raised` |
+| `3d5` | almost as `default` | `raised` |
+| `3d4`, `gray5` | a light edge at the left and the top, and a darker one at the right and the bottom | `raised` |
+| `classic`, `classic2` | as `3d4`, with black lines. The edge of `classic` is wider. | `raised` |
+| `gray1`, `gray2` | thin white and black lines | `raised` |
+| `gray3`, `gray4`, `black`, `aqua`, `green` | a dark gray, white, black, blue or green edge | `double` |
+
+If a C-more Micro shows another frame than the one that you chose, you get a warning. The preview of a C-more Micro draws only `none` and `simple`. A C-more Micro has the font Arial and the fonts of [`FontName`](../reference/api/screens.md#pycmore.screens.FontName) from `KOYO4X6LO` on. Another font is an error there.
+
+### One look for a whole project
+
+Write the theme into a file named `pycmore.toml`. Put it beside the Python file that calls `panel`, or in a folder above it in the same repository. Each `panel` without a theme reads the file:
+
+```toml
+theme = "plant_light"  # or plant_light_plain_buttons, plant_dark, classic
+frame = "raised"
+value_font = { name = "Arial", size = 30, bold = true }
+run = { text = 15, back = 52 }
+smallest_label = 10  # points
+smallest_text = 14
+
+[panel_4in]  # replaces these keys on a 4 inch panel
+value_font = { name = "Arial", size = 22, bold = true }
+smallest_text = 11
+```
+
+- If you pass a theme, as in `panel(PANEL_7IN, PLANT_LIGHT)`, pycmore reads no file. `hmi.theme_file` is the path of the file that it read, or None.
+- `smallest_label` and `smallest_text` are the smallest sizes that your operators can read. You choose them. pycmore warns about each smaller font, and builds the screen all the same. `smallest_label` is for labels, a `text`, the numbers of a scale and an alarm list. `smallest_text` is for buttons, lamps, values, screen titles and the label of a `group`.
+- The other keys are the fields of [`Theme`](../reference/api/screens.md#pycmore.screens.Theme). If a key or a value is wrong, `panel` raises a `LayoutError` that names the file and the line.
 
 ## Into your project
 
