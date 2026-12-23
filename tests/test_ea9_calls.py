@@ -398,10 +398,10 @@ def test_settings_that_depend_on_each_other_are_set_together() -> None:
         ({"rect": None}, "The layout sets the rectangle. Use width=, height= or at=."),
         (
             {"extra": ()},
-            "settings['extra'] is not a setting. The class PushButton in "
-            "pycmore.ea9.kinds.buttons has the settings.",
+            "settings['extra'] is not a setting. "
+            '"Screen settings API" in the docs of pycmore lists the settings of button.',
         ),
-        ({5: True}, "settings[5] is not a setting. The class PushButton"),
+        ({5: True}, 'settings[5] is not a setting. "Screen settings API" in the docs'),
         ({"press_delay": 5}, "settings['press_delay'] is 5. Pass True or False."),
         ({"locked": None}, "settings['locked'] is None. Pass True or False."),
         ({"on.back_color": 200}, "settings['on.back_color'] is 200. It must be 0 to 127."),

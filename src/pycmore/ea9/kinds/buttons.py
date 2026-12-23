@@ -324,7 +324,7 @@ def lamp_button(
 
 
 class SwitchStyle(IntEnum):
-    """The picture of a `Switch`. C-more calls them Switch 1 to Switch 7."""
+    """The picture of a `switch`. C-more calls them Switch 1 to Switch 7."""
 
     ROTARY = 0
     SLIDE_ACROSS = 1

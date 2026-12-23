@@ -152,7 +152,7 @@ class AlarmFilter(IntEnum):
     in C-more what the filters do with an alarm that ended unconfirmed.
 
     With SHOW_CONFIRMED_ALARMS_ONLY, the editor of C-more 9.03 shows none of its example alarms,
-    although two of them are confirmed. `to_svg` shows two. Nobody has checked what a panel shows.
+    although two of them are confirmed. The preview shows two. Nobody has checked what a panel shows.
     """
 
     SHOW_ALL_ALARMS = 0
@@ -208,12 +208,14 @@ class SortItem(IntEnum):
 
 
 class SortOrder(IntEnum):
+    """The order of the column that an Alarm Summary is sorted by."""
+
     ASCENDING = 0
     DESCENDING = 1
 
 
 class AlarmColumn(IntEnum):
-    """A column of the list, for `AlarmMessage2.column_order`."""
+    """A column of an alarm list, for its setting `column_order`."""
 
     ROW_NUMBER = 0
     CURSOR_ICON = 1

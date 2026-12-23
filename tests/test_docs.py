@@ -4,7 +4,12 @@ A ```text block whose commands start with `> pycmore` is a transcript. The test 
 command against the fakes of EA-PGM and `EA_.mdb`, and compares the output with the block.
 `convert-screens` runs against a fake of the C-more that pycmore starts. A ```csv block is a line
 that the page tells the reader to add to `tags.csv`, and a ```json block before a transcript is an
-event for `events.json`. The ```python blocks of a page run in order, in one namespace.
+event for `events.json`. The ```python blocks of a page run in order, in one namespace. If a block
+about screens gives a `LayoutError` or a `LayoutWarning`, the ```text block after it has the message.
+A ```toml block is the file `pycmore.toml` of the blocks after it.
+
+The preview of the screens that a page builds is in `docs/guides/images/`. If you change such a
+screen, run this file with PYCMORE_WRITE_PICTURES=1 to write the pictures again.
 """
 
 from __future__ import annotations
@@ -12,17 +17,21 @@ from __future__ import annotations
 import functools
 import io
 import json
+import os
 import re
 import shlex
 import shutil
+import sys
+import warnings
 from collections.abc import Callable
 from datetime import datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from pycmore import read_events_xls, read_tags_csv
+from pycmore import click_tag, read_events_xls, read_tags_csv, screens
 from pycmore.cli import EXIT_OK, Env, main
 from pycmore.live._cmore import StepTimes
 from pycmore.live._win32 import Capture
@@ -45,8 +54,22 @@ TRANSCRIPT_PAGES = [
     "docs/guides/command.md",
     "docs/guides/command-details.md",
     "docs/guides/nicknames.md",
+    "docs/guides/screens.md",
     "docs/guides/screenshots.md",
 ]
+SCREENS_PAGE = DOCS / "guides" / "screens.md"
+# Each picture of that page, and the file that the examples of the page save.
+PICTURES = {
+    "conveyor.svg": "preview/1 - Conveyor.svg",
+    "rows.svg": "preview/1 - Rows.svg",
+    "groups.svg": "preview/2 - Groups.svg",
+    "objects.svg": "preview/1 - Mixer.svg",
+    "pumps.svg": "preview/7 inch/11 - Pumps 2 of 3.svg",
+    "pumps-4-inch.svg": "preview/4 inch/11 - Pumps 2 of 3.svg",
+    "too-wide.svg": "preview/too wide/1 - Pumps.svg",
+    "look.svg": "preview/1 - Pump.svg",
+    "frames.svg": "preview/1 - Frames.svg",
+}
 
 
 def page_name(page: Path) -> str:
@@ -187,6 +210,12 @@ def test_commands_print_what_the_page_shows(
         convert = converter(tmp_path / "converter")
         run(["pull", "plant"], system, db)
         edit_for_command_page(workspace)
+    if name.endswith("screens.md"):
+        pytest.importorskip("pyclickplc")
+        system.capture_result = picture(800, 480)
+        tags = [click_tag("Jog", "C1"), click_tag("Speed", "DS1")]
+        write_screens(tmp_path / "conveyor.eap9", tags, titles=("Conveyor",))
+        convert = converter(tmp_path / "converter")
     if name.endswith("nicknames.md"):
         pytest.importorskip("pyclickplc")
         write_nicknames(tmp_path / "nicknames.csv")
@@ -210,6 +239,9 @@ def test_commands_print_what_the_page_shows(
                     line.replace("\\", "/") for line in shown
                 ], command
                 commands += 1
+        elif language == "bash" and name.endswith("screens.md"):
+            for command in text.splitlines():
+                run(shlex.split(command.removeprefix("pycmore ")), system, db, convert)
     assert commands
 
 
@@ -239,9 +271,37 @@ def run_python(page: Path, *, pyrung: bool = False) -> None:
     pyrung is not a dependency of pycmore, so most environments do not have it.
     """
     namespace: dict[str, Any] = {}
-    for language, text in blocks(page):
+    found = blocks(page)
+    for (language, text), (_, after) in pairwise([*found, ("", "")]):
+        if language == "toml":
+            Path("pycmore.toml").write_text(text, encoding="utf-8")
         if language == "python" and ("from pyrung" in text) == pyrung:
-            exec(compile(text, page_name(page), "exec"), namespace)
+            said = said_by(compile(text, page_name(page), "exec"), namespace)
+            shown = MESSAGE.search(after)
+            assert said == ([(shown[1], without_places(shown[2]))] if shown else [])
+
+
+MESSAGE = re.compile(r"(LayoutError|LayoutWarning): (.*)")
+
+
+def without_places(message: str) -> str:
+    """Return *message* without the name and the line number of the script."""
+    return re.sub(r"[^\s(]+:\d+", "PLACE", message.strip())
+
+
+def said_by(code: Any, namespace: dict[str, Any]) -> list[tuple[str, str]]:
+    """Run *code*. Return the `LayoutError` that it raises, or each `LayoutWarning`."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            exec(code, namespace)
+        except screens.LayoutError as error:
+            return [("LayoutError", without_places(str(error)))]
+    return [
+        ("LayoutWarning", without_places(str(warning.message)))
+        for warning in caught
+        if warning.category is screens.LayoutWarning
+    ]
 
 
 def test_the_public_tag_script_writes_only_public_tags(
@@ -285,7 +345,57 @@ def test_python_examples_run(page: Path, tmp_path: Path, monkeypatch: pytest.Mon
         write_nicknames(tmp_path / "nicknames.csv")
         write_nicknames(tmp_path / "line2.csv")
     monkeypatch.chdir(tmp_path)
+    if page == SCREENS_PAGE:
+        prepare_screens(tmp_path, monkeypatch)
     run_python(page)
+
+
+def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pull the workspace `plant` into *folder*, for the examples about screens."""
+    run(["pull", "plant"], FakeSystem(folder / "temp"), plant())
+    if sys.platform != "win32":
+        # The writers need Windows for the tags. Everything else runs everywhere.
+        for writer in ("write_ea9", "write_micro"):
+            monkeypatch.setattr(screens, writer, lambda *args, **options: None)
+
+
+def test_the_pictures_are_those_of_the_examples(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("pyclickplc")
+    shown = re.findall(r"\(images/(.+?)\)", SCREENS_PAGE.read_text(encoding="utf-8"))
+    assert shown == list(PICTURES)
+    write_nicknames(tmp_path / "nicknames.csv")
+    monkeypatch.chdir(tmp_path)
+    prepare_screens(tmp_path, monkeypatch)
+    run_python(SCREENS_PAGE)
+    images = SCREENS_PAGE.parent / "images"
+    for name, saved in PICTURES.items():
+        picture = Path(saved).read_text(encoding="utf-8")
+        if os.environ.get("PYCMORE_WRITE_PICTURES") == "1":
+            images.mkdir(exist_ok=True)
+            (images / name).write_text(picture, encoding="utf-8")
+        assert (images / name).read_text(encoding="utf-8") == picture, name
+
+
+@pytest.mark.parametrize(
+    ("size", "points"), [("PANEL_7IN", 30), ("PANEL_4IN", 22), ("PANEL_EA3_4IN", 22)]
+)
+def test_a_panel_reads_the_example_of_pycmore_toml(
+    size: str, points: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`panel` refuses a file with a wrong key, so this test fails if the page shows one."""
+    monkeypatch.chdir(tmp_path)
+    (example,) = [text for language, text in blocks(SCREENS_PAGE) if language == "toml"]
+    Path("pycmore.toml").write_text(example, encoding="utf-8")
+    code = f"""
+with panel({size}) as hmi, screen(1, "Main"):
+    numeric_display("Speed", tag="Speed")
+"""
+    names = dict(vars(screens))
+    assert said_by(compile(code, "hmi.py", "exec"), names) == []
+    assert names["hmi"].theme_file == tmp_path / "pycmore.toml"
+    assert names["hmi"].screens[0].objects[-1].value.font.size == points
 
 
 def test_docs_pages_name_no_person_and_no_local_path() -> None:

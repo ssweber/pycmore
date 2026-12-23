@@ -814,7 +814,9 @@ class Call:
             close += [p for p in paths if p.rpartition(".")[2] == end and p not in close]
         if close:
             return f"Did you mean {' or '.join(map(repr, close))}?"
-        return f"The class {self.cls.__name__} in {self.cls.__module__} has the settings."
+        return (
+            f'"Screen settings API" in the docs of pycmore lists the settings of {self.function}.'
+        )
 
 
 def _pressed(obj: StyledObject, width: int, height: int) -> tuple[int, int]:

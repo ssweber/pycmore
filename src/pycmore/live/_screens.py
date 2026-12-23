@@ -33,6 +33,7 @@ from functools import partial
 from pathlib import Path
 from typing import TypeVar
 
+from .._common import screen_file_name
 from ._cmore import (
     IGNORED_CLASSES,
     TITLE,
@@ -60,7 +61,6 @@ from ._win32 import (
 SCREEN_LIST_TITLE = "Screen List"
 _SCREEN = re.compile(r"#(\d+) ?(.*)", re.DOTALL)
 _ITEM = re.compile(r"(\d+) - ?(.*)", re.DOTALL)
-_NOT_IN_FILE_NAMES = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 #: How far from the left edge of an item pycmore tries to double-click, in pixels, if the list
 #: does not find the item in the middle of its rectangle.
 _CLICK_INSETS = (8, 24)
@@ -158,11 +158,8 @@ class ScreenTimes:
 
 
 def file_name(screen: Screen) -> str:
-    """Return the file name of the picture of *screen*: ``<number> - <name>.png``.
-
-    Each character that Windows refuses in a file name becomes ``_``.
-    """
-    return f"{screen.number} - {_NOT_IN_FILE_NAMES.sub('_', screen.name)}.png"
+    """Return the file name of the picture of *screen*, as `screen_file_name` makes it."""
+    return screen_file_name(screen.number, screen.name, ".png")
 
 
 def _screen_of(title: str | None, project: str) -> Screen | None:

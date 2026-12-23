@@ -751,7 +751,7 @@ def test_write_ea9_refuses_a_range_that_does_not_fit_the_tag(
 
     found = [problem for problem in problems if re.search(message, problem)]
     assert found, problems
-    assert all("In pycmore.ea9.build, that is limits=." in problem for problem in found)
+    assert all("In pycmore.screens, that is limits=." in problem for problem in found)
 
 
 @pytest.mark.parametrize("cls", SCALES)
@@ -978,9 +978,9 @@ def test_the_start_of_a_bipolar_bar_must_fit(
 @pytest.mark.parametrize(
     ("bands", "message"),
     [
-        ({"low": Band(True)}, "low.value is None. Pass the edge of the band. In pycmore.ea9"),
+        ({"low": Band(True)}, "low.value is None. Pass the edge of the band. In pycmore.screens"),
         ({"low": Band(True, value=101)}, "low.value is 101. It must be in the range"),
-        ({"low": Band(True, value=2.5)}, "whole number. In pycmore.ea9.build, that is zones=."),
+        ({"low": Band(True, value=2.5)}, "whole number. In pycmore.screens, that is zones=."),
         (
             {"low": Band(True, value=50), "high": Band(True, value=50)},
             "high.value is 50. It must be more than low.value, which is 50",

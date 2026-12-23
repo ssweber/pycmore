@@ -43,7 +43,7 @@ To change a font or the frame on every screen, change the theme. `FrameName` lis
 The size of the panel decides each font that the theme does not set. To give some objects another frame or
 font, pass them a `Style`. A value in ``settings=`` replaces the one of the style::
 
-    flat = Style(frame="simple")
+    flat = Style(frame="none")
     button("Start", tag="Start", style=flat)
     button("Stop", tag="Stop", style=replace(flat, font=Font(FontName.VERDANA, 14)))
 
@@ -53,8 +53,8 @@ To get a warning about a text that is too small for your operators, set the limi
     panel(PANEL_7IN, replace(PLANT_LIGHT, smallest_label=11, smallest_text=16))
 
 The look of a whole project can stand in the file ``pycmore.toml``. Put it beside the Python file that
-contains the `panel` call, or in a folder above it. A `panel` without a theme reads it. You can also put the keys below ``[tool.pycmore]`` in
-``pyproject.toml``::
+contains the `panel` call, or in a folder above it. A `panel` without a theme reads it. You can also put the
+keys below ``[tool.pycmore]`` in ``pyproject.toml``::
 
     theme = "plant_light"
     frame = "raised"
@@ -103,7 +103,7 @@ stands for its `Tag`::
     with panel(PANEL_7IN, tags=tags) as hmi:
         with screen(1, "Pumps"):
             numeric_display("Speed", tag="Speed")
-    write_ea9("pumps.eap9", hmi.screens, tags)
+    write_ea9("pumps.eap9", hmi)
 
 The number then has the digits and the width for the data type of `Speed`. An error about a tag names the
 line of your code. Without ``tags=``, pycmore knows only the data type of a `Tag` that you pass. For a
@@ -132,6 +132,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any, TypeVar
 
+from .._common import screen_file_name
 from ..tags import Tag, _unique_tags
 from . import _layout
 from ._calls import (
@@ -182,6 +183,7 @@ from .kinds.screen_buttons import ChangeScreen
 from .kinds.shapes import Rectangle
 from .kinds.texts import StaticText
 from .objects import Screen
+from .svg import to_svg
 from .themes import (
     CLASSIC,
     LIMITS,
@@ -233,10 +235,18 @@ _Item = TypeVar("_Item")
 class _Panel:
     """The block of a panel."""
 
-    def __init__(self, block: Any, theme_file: Path | None) -> None:
+    def __init__(self, block: Any, tags: Mapping[str, Tag], theme_file: Path | None) -> None:
         self._block = block
+        self._complete = False
+        self.tags = tags
+        """The tags of ``panel(tags=...)`` by name."""
         self.theme_file = theme_file
         """The file that the theme is from, or None."""
+
+    @property
+    def size(self) -> PanelSize:
+        """The size of the panel."""
+        return self._block.size
 
     @property
     def screens(self) -> tuple[Screen, ...]:
@@ -254,6 +264,35 @@ class _Panel:
 
     def __exit__(self, kind: object, error: object, traceback: object) -> None:
         self._block.__exit__(kind, error, traceback)
+        self._complete = kind is None
+
+    def all_screens(self, caller: str) -> tuple[Screen, ...]:
+        """Return the screens for *caller*, or raise `LayoutError` if some of them can be missing."""
+        if not self._complete:
+            raise LayoutError(
+                [
+                    "The panel block is still open, or an error ended it, so screens can be missing. "
+                    f"Call {caller} after the block."
+                ]
+            )
+        return self.screens
+
+    def save_preview(self, folder: str | Path, *, state: str = "off") -> list[Path]:
+        """Save an SVG picture of each screen in *folder*, and return the paths.
+
+        `panel` describes it.
+        """
+        pictures = {
+            screen_file_name(screen.number, screen.title[:60], ".svg"): to_svg(
+                screen, self.size, state=state
+            )
+            for screen in self.all_screens("save_preview()")
+        }
+        folder = Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, picture in pictures.items():
+            (folder / name).write_text(picture, encoding="utf-8", newline="\n")
+        return [folder / name for name in pictures]
 
 
 def panel(
@@ -264,34 +303,50 @@ def panel(
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
 ) -> _Panel:
-    """Collect the screens of a panel of *size* with the colors and fonts of *theme*.
+    """Collect the screens of a panel of *size* with the colors and fonts of *theme*:
+
+        with panel(PANEL_7IN, tags=tags) as hmi:
+            with screen(1, "Conveyor"):
+                numeric_display("Speed, rpm", tag="Speed")
+
+        hmi.save_preview("preview")
+        write_ea9("conveyor.eap9", hmi)
+
+    *tags* is the tags of the project: a list of `Tag`, or a dict from `read_tags_csv`. The name of a tag
+    in a call then counts as that `Tag`: a number gets the digits and the width for its data type, and an
+    error about the tag names the line of the call. A name that is not in *tags* is such an error too. So
+    is a `Tag` whose data type or `data_count` differs from the one in *tags*.
 
     Without *theme*, the theme is that of the file ``pycmore.toml``, or of ``[tool.pycmore]`` in
     ``pyproject.toml``. pycmore looks in the folder of the Python file that contains the `panel` call, and then
     in each folder above it. It reads the first file that it finds. The last folder is the one that has
     ``.git`` or ``.hg``, or your home folder. If the Python file is below neither of them, pycmore looks only
     in the folder of that file. Code without a file, as in a notebook, starts in the current folder. If pycmore
-    finds nothing, the theme is `PLANT_LIGHT`. ``hmi.theme_file`` is the path of the file that pycmore read, or
-    None. If you pass *theme*, pycmore reads no file.
-
-    *tags* is the tags of the project, as `write_ea9` accepts them. The name of a tag in a call then
-    counts as that `Tag`: a number gets the digits and the width for its data type, and an error about the
-    tag names the line of the call. A name that is not in *tags* is such an error too. So is a `Tag` whose
-    data type or `data_count` differs from the one in *tags*. `write_ea9` checks everything again with the
-    tags that you pass to it. Pass a list if you use the tags again, because `panel` reads an iterator to
-    its end.
+    finds nothing, the theme is `PLANT_LIGHT`. If you pass *theme*, pycmore reads no file.
 
     *gap* is the space between two neighbors. *padding* is the space inside the edges of the
     area below the title bar. Without them, both are 16 pixels, or 8 on a 4 inch panel.
 
-    All problems of a panel come in one round, each once. Two things wait: the later checks of an object
-    whose own argument or setting was refused or that got no place, and, if a call stands in the wrong
-    place or has no ``with``, whatever pycmore could not check because the blocks were not closed. That
-    error always names the cause.
+    After the block, `hmi` has these:
 
-    When the block closes, it also issues a `LayoutWarning` for each thing that does not fit, is hard to
-    use or has no effect, and for each frame that a C-more Micro does not have. If there is an error too, the
-    warnings come first.
+    - `hmi.save_preview(folder, state="off")` saves a picture of each screen in *folder* and returns the
+      paths. It makes the folder if it is missing, and replaces a file that has the same name. The names
+      are like ``1 - Conveyor.svg``, with at most 60 characters of the title. With ``state="on"``, the
+      lamps and the buttons look as they do while their tags are on. A picture is a drawing by pycmore, and
+      C-more draws some pixels differently. If a setting can change the look and pycmore does not draw it,
+      the object has a dashed magenta outline. Point at the object in a browser to read which setting that
+      is. A text that is too long for its object has a dashed red outline.
+    - `hmi.warnings` is a tuple with the text of each `LayoutWarning`.
+    - `hmi.screens`, `hmi.tags` and `hmi.size` are what `write_ea9` and `write_micro` read.
+    - `hmi.theme_file` is the path of the file that pycmore read the theme from, or None.
+
+    When the block closes, it raises one `LayoutError` with the problems of all screens. After you
+    correct these, the next run can report more. pycmore cannot check an object completely if one of its
+    arguments was refused.
+
+    The block also issues a `LayoutWarning` for each thing that does not fit, is hard to use or has no
+    effect. It issues one for each font below the smallest size of the theme, and for each frame that a
+    C-more Micro does not have. If there is an error too, the warnings come first.
 
     Raises:
         LayoutError: a value is not allowed, the file of the theme has a mistake, or the panel does not have
@@ -333,7 +388,7 @@ def panel(
         raise LayoutError(problems)
     for warning in warnings:
         block.warn(warning)
-    return _Panel(block, file.path)
+    return _Panel(block, known or {}, file.path)
 
 
 def _small_fonts(theme: Theme, file: ThemeFile) -> list[str]:
@@ -405,7 +460,7 @@ def pages(
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
 ) -> Iterator[list[_Item]]:
-    """Put *items* on several screens, with *per_screen* of them on each::
+    """Put *items* on several screens, with *per_screen* of them on each:
 
         pumps = [f"Pump{n}" for n in range(1, 11)]
         for part in pages("Pumps", pumps, per_screen=4, start=10):
@@ -603,7 +658,7 @@ def group(
     vertical: str | None = None,
     on_top: bool = False,
 ) -> _layout._Container:
-    """Place the objects of the block from top to bottom on a panel, with *label* above them::
+    """Place the objects of the block from top to bottom on a panel, with *label* above them:
 
         with row():
             for n in (1, 2):

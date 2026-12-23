@@ -333,7 +333,7 @@ def test_the_limits_of_an_entry_must_fit_its_tag(
     else:
         (problem,) = found
         assert re.search(message, problem)
-        assert problem.endswith("In pycmore.ea9.build, that is limits=.")
+        assert problem.endswith("In pycmore.screens, that is limits=.")
     off = replace(entry, range=replace(entry.range, enabled=False))
     assert _problems(_screens(off), [Tag("Word", data_type)]) == []
 
@@ -548,7 +548,7 @@ def test_the_fraction_alone_is_checked_against_the_tag(cls: type) -> None:
     assert _problems(_screens(obj), tags) == []
     (problem,) = _problems(_screens(replace(obj, fractional_digits=11)), tags)
     assert problem.endswith(
-        "has at most 4 digits. Pass fractional_digits of at most 4. In pycmore.ea9.build, that is decimals=."
+        "has at most 4 digits. Pass fractional_digits of at most 4. In pycmore.screens, that is decimals=."
     )
 
 
@@ -754,7 +754,7 @@ def test_a_read_button_cannot_go_to_another_target(
             _screens(GO, replace(GO, name="Away", screen=5)),
             [],
             "^Screen 4 'Pumps', ChangeScreen 'Away': screen is 5. There is no screen with that "
-            "number in screens. In pycmore.ea9.build, that is to=, back= or next=.$",
+            "number in screens. In pycmore.screens, that is to=, back= or next=.$",
         ),
         (
             _screens(replace(GO, screen=None)),
@@ -895,7 +895,7 @@ def test_a_number_has_at_most_the_digits_of_its_tag(
         assert problem == (
             f"Screen 4 'Pumps', {cls.__name__} 'x': total_digits is {most + 1}. The tag 'N' is "
             f"of the type {data_type}, and its number has at most {most} digits. Pass "
-            f"total_digits of at most {most}. In pycmore.ea9.build, that is digits=."
+            f"total_digits of at most {most}. In pycmore.screens, that is digits=."
         )
 
 

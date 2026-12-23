@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="272" viewBox="0 0 480 272" xml:space="preserve">
+<rect x="0" y="0" width="480" height="272" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="480" height="272" fill="#d6d3d6"/>
+</g>
+<g><title>StaticText ST_TitleBar</title>
+<rect x="0" y="0" width="480" height="60" fill="#424142"/>
+</g>
+<g><title>StaticText ST_Title</title>
+<rect x="8" y="0" width="472" height="60" fill="#424142"/>
+<text x="11" y="36.12" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="17" font-weight="bold" fill="#ffffff" textLength="60.47" lengthAdjust="spacingAndGlyphs">Frames</text>
+</g>
+<g><title>IndicatorLight IL_none</title>
+<rect x="8" y="84" width="110" height="60" fill="#d6d3d6"/>
+<rect x="8" y="100" width="110" height="44" fill="#c6c3c6"/>
+<text x="63" y="126.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" fill="#424142" textLength="26" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="63" y="96.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="26.69" lengthAdjust="spacingAndGlyphs">none</text>
+</g>
+<g><title>IndicatorLight IL_simple</title>
+<rect x="126" y="84" width="110" height="60" fill="#d6d3d6"/>
+<rect x="128" y="101" width="106" height="1" fill="#000000"/>
+<rect x="127" y="102" width="108" height="1" fill="#ffffff"/>
+<rect x="127" y="103" width="108" height="40" fill="#c6c3c6"/>
+<rect x="127" y="103" width="108" height="1" fill="#636163"/>
+<rect x="127" y="103" width="1" height="40" fill="#636163"/>
+<rect x="234" y="103" width="1" height="40" fill="#636163"/>
+<rect x="127" y="133" width="108" height="2" fill="#bcb9bc"/>
+<rect x="127" y="135" width="108" height="2" fill="#adaaad"/>
+<rect x="127" y="137" width="108" height="2" fill="#9e9c9e"/>
+<rect x="127" y="139" width="108" height="2" fill="#949294"/>
+<rect x="127" y="141" width="108" height="2" fill="#848284"/>
+<rect x="126.5" y="84.5" width="109" height="59" fill="none" stroke="#6b696b"/>
+<rect x="126" y="143" width="110" height="1" fill="#8e8c8e"/>
+<text x="181" y="127.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" fill="#424142" textLength="26" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="181" y="97.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="34.67" lengthAdjust="spacingAndGlyphs">simple</text>
+</g>
+<g><title>IndicatorLight IL_raised</title>
+<rect x="244" y="68" width="110" height="92" fill="#d6d3d6"/>
+<polygon points="244,68 354,68 353,69 245,69" fill="#6b696b"/>
+<polygon points="245,69 353,69 349,73 249,73" fill="#f1f0f1"/>
+<polygon points="249,73 349,73 348,74 250,74" fill="#e3e1e3"/>
+<polygon points="250,74 348,74 347,75 251,75" fill="#dedbde"/>
+<polygon points="251,75 347,75 346,76 252,76" fill="#dad7da"/>
+<polygon points="244,160 354,160 352,158 246,158" fill="#6b696b"/>
+<polygon points="246,158 352,158 349,155 249,155" fill="#aba8ab"/>
+<polygon points="249,155 349,155 348,154 250,154" fill="#bbb8bb"/>
+<polygon points="250,154 348,154 346,152 252,152" fill="#cbc8cb"/>
+<polygon points="244,68 244,160 246,158 246,70" fill="#6b696b"/>
+<polygon points="246,70 246,158 249,155 249,73" fill="#aba8ab"/>
+<polygon points="249,73 249,155 250,154 250,74" fill="#bbb8bb"/>
+<polygon points="250,74 250,154 252,152 252,76" fill="#cbc8cb"/>
+<polygon points="354,68 354,160 352,158 352,70" fill="#6b696b"/>
+<polygon points="352,70 352,158 349,155 349,73" fill="#aba8ab"/>
+<polygon points="349,73 349,155 348,154 348,74" fill="#bbb8bb"/>
+<polygon points="348,74 348,154 346,152 346,76" fill="#cbc8cb"/>
+<rect x="253" y="93" width="92" height="1" fill="#000000"/>
+<rect x="253" y="94" width="92" height="1" fill="#ffffff"/>
+<rect x="253" y="95" width="92" height="56" fill="#c6c3c6"/>
+<polygon points="253,95 345,95 344,96 254,96" fill="#1b1b1b"/>
+<polygon points="254,96 344,96 340,100 258,100" fill="#636163"/>
+<polygon points="258,100 340,100 339,101 259,101" fill="#555355"/>
+<polygon points="259,101 339,101 338,102 260,102" fill="#373637"/>
+<polygon points="260,102 338,102 337,103 261,103" fill="#1b1b1b"/>
+<polygon points="261,103 337,103 336,104 262,104" fill="#9e9c9e"/>
+<polygon points="262,104 336,104 335,105 263,105" fill="#adaaad"/>
+<polygon points="253,151 345,151 343,149 255,149" fill="#1b1b1b"/>
+<polygon points="255,149 343,149 340,146 258,146" fill="#373637"/>
+<polygon points="258,146 340,146 339,145 259,145" fill="#555355"/>
+<polygon points="259,145 339,145 337,143 261,143" fill="#636163"/>
+<polygon points="261,143 337,143 335,141 263,141" fill="#ecebec"/>
+<polygon points="253,95 253,151 255,149 255,97" fill="#1b1b1b"/>
+<polygon points="255,97 255,149 258,146 258,100" fill="#373637"/>
+<polygon points="258,100 258,146 259,145 259,101" fill="#555355"/>
+<polygon points="259,101 259,145 261,143 261,103" fill="#636163"/>
+<polygon points="261,103 261,143 262,142 262,104" fill="#9e9c9e"/>
+<polygon points="262,104 262,142 263,141 263,105" fill="#adaaad"/>
+<polygon points="345,95 345,151 343,149 343,97" fill="#1b1b1b"/>
+<polygon points="343,97 343,149 340,146 340,100" fill="#373637"/>
+<polygon points="340,100 340,146 339,145 339,101" fill="#555355"/>
+<polygon points="339,101 339,145 337,143 337,103" fill="#636163"/>
+<polygon points="337,103 337,143 336,142 336,104" fill="#9e9c9e"/>
+<polygon points="336,104 336,142 335,141 335,105" fill="#adaaad"/>
+<text x="299" y="127.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" fill="#424142" textLength="26" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="299" y="89.82" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="32.68" lengthAdjust="spacingAndGlyphs">raised</text>
+</g>
+<g><title>IndicatorLight IL_double</title>
+<rect x="362" y="76" width="110" height="76" fill="#d6d3d6"/>
+<polygon points="362,76 472,76 468,80 366,80" fill="#6b696b"/>
+<polygon points="366,80 468,80 467,81 367,81" fill="#f1f0f1"/>
+<polygon points="362,152 472,152 468,148 366,148" fill="#6b696b"/>
+<polygon points="366,148 468,148 467,147 367,147" fill="#474647"/>
+<polygon points="362,76 362,152 366,148 366,80" fill="#6b696b"/>
+<polygon points="472,76 472,152 468,148 468,80" fill="#6b696b"/>
+<rect x="367" y="97" width="100" height="1" fill="#000000"/>
+<rect x="367" y="98" width="100" height="1" fill="#ffffff"/>
+<rect x="367" y="99" width="100" height="48" fill="#c6c3c6"/>
+<polygon points="367,99 467,99 463,103 371,103" fill="#636163"/>
+<polygon points="371,103 463,103 460,106 374,106" fill="#ecebec"/>
+<polygon points="374,106 460,106 457,109 377,109" fill="#636163"/>
+<polygon points="377,109 457,109 456,110 378,110" fill="#ecebec"/>
+<polygon points="367,147 467,147 463,143 371,143" fill="#636163"/>
+<polygon points="371,143 463,143 460,140 374,140" fill="#ecebec"/>
+<polygon points="374,140 460,140 457,137 377,137" fill="#636163"/>
+<polygon points="377,137 457,137 456,136 378,136" fill="#424142"/>
+<polygon points="367,99 367,147 371,143 371,103" fill="#636163"/>
+<polygon points="371,103 371,143 374,140 374,106" fill="#ecebec"/>
+<polygon points="374,106 374,140 377,137 377,109" fill="#636163"/>
+<polygon points="467,99 467,147 463,143 463,103" fill="#636163"/>
+<polygon points="463,103 463,143 460,140 460,106" fill="#ecebec"/>
+<polygon points="460,106 460,140 457,137 457,109" fill="#636163"/>
+<text x="417" y="127.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" fill="#424142" textLength="26" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="417" y="93.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="36.02" lengthAdjust="spacingAndGlyphs">double</text>
+</g>
+</svg>

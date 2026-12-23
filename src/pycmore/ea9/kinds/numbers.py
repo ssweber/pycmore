@@ -604,7 +604,7 @@ class NumericEntry(_Number):
         if (needed := _digits_of(limits, self.fractional_digits or 0)) > most:
             yield (
                 f"The limits need {needed} digits. The tag {tag.tag_name!r} is of the type "
-                f"{tag.data_type}, and its number has at most {most} digits. In pycmore.ea9.build, lower "
+                f"{tag.data_type}, and its number has at most {most} digits. In pycmore.screens, lower "
                 "decimals or limits."
             )
 
@@ -675,8 +675,8 @@ _FLOAT_LIMIT = 1e10
 
 
 def in_build(argument: str) -> str:
-    """Return a sentence with the argument that sets a field in `pycmore.ea9.build`."""
-    return f" In pycmore.ea9.build, that is {argument}=."
+    """Return a sentence with the argument that sets a field in `pycmore.screens`."""
+    return f" In pycmore.screens, that is {argument}=."
 
 
 def number_problem(
@@ -684,7 +684,7 @@ def number_problem(
 ) -> str | None:
     """Return why the number at *path* does not fit the data type of *tag*, or None.
 
-    *argument* sets the number in `pycmore.ea9.build`. With *fractions*, a tag that holds whole
+    *argument* sets the number in `pycmore.screens`. With *fractions*, a tag that holds whole
     numbers can have a number with a fraction, because the object shows its number in another way.
     """
     if value is None or tag is None:

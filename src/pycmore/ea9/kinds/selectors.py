@@ -60,7 +60,7 @@ class TagOption(IntEnum):
 
 
 class SelectorStyle(IntEnum):
-    """The direction and the shape of the buttons of a `RadioButton`."""
+    """The direction and the shape of the buttons of a `selector`."""
 
     ROW = 0
     COLUMN = 1

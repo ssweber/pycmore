@@ -147,14 +147,14 @@ def screen_button(
 
 
 class ScreenListType(IntEnum):
-    """Whether a `ScreenSelector` shows its buttons, or one button that opens the list."""
+    """Whether a `screen_list` shows its buttons, or one button that opens the list."""
 
     STATIC = 0
     POPUP = 1
 
 
 class ScreenListText(IntEnum):
-    """What stands on the buttons of a `ScreenSelector`."""
+    """What stands on the buttons of a `screen_list`."""
 
     SCREEN_NUMBER = 0
     SCREEN_NAME = 1
@@ -162,7 +162,7 @@ class ScreenListText(IntEnum):
 
 
 class ScreenListStyle(IntEnum):
-    """How a `ScreenSelector` places its buttons."""
+    """How a `screen_list` places its buttons."""
 
     ROW = 0
     COLUMN = 1

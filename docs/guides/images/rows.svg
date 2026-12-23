@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>StaticText ST_TitleBar</title>
+<rect x="0" y="0" width="800" height="60" fill="#424142"/>
+</g>
+<g><title>StaticText ST_Title</title>
+<rect x="16" y="0" width="784" height="60" fill="#424142"/>
+<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="66.67" lengthAdjust="spacingAndGlyphs">Rows</text>
+</g>
+<g><title>PushButton PB_Open_1</title>
+<rect x="16" y="76" width="160" height="80" fill="#c6c3c6"/>
+<rect x="16" y="76" width="160" height="1" fill="#636163"/>
+<rect x="16" y="76" width="1" height="80" fill="#636163"/>
+<rect x="175" y="76" width="1" height="80" fill="#636163"/>
+<rect x="16" y="146" width="160" height="2" fill="#bcb9bc"/>
+<rect x="16" y="148" width="160" height="2" fill="#adaaad"/>
+<rect x="16" y="150" width="160" height="2" fill="#9e9c9e"/>
+<rect x="16" y="152" width="160" height="2" fill="#949294"/>
+<rect x="16" y="154" width="160" height="2" fill="#848284"/>
+<text x="96" y="123.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="67.8" lengthAdjust="spacingAndGlyphs">Open 1</text>
+</g>
+<g><title>PushButton PB_Open_2</title>
+<rect x="192" y="76" width="240" height="80" fill="#c6c3c6"/>
+<rect x="192" y="76" width="240" height="1" fill="#636163"/>
+<rect x="192" y="76" width="1" height="80" fill="#636163"/>
+<rect x="431" y="76" width="1" height="80" fill="#636163"/>
+<rect x="192" y="146" width="240" height="2" fill="#bcb9bc"/>
+<rect x="192" y="148" width="240" height="2" fill="#adaaad"/>
+<rect x="192" y="150" width="240" height="2" fill="#9e9c9e"/>
+<rect x="192" y="152" width="240" height="2" fill="#949294"/>
+<rect x="192" y="154" width="240" height="2" fill="#848284"/>
+<text x="312" y="123.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="67.8" lengthAdjust="spacingAndGlyphs">Open 2</text>
+</g>
+<g><title>PushButton PB_Open_3</title>
+<rect x="624" y="76" width="160" height="80" fill="#c6c3c6"/>
+<rect x="624" y="76" width="160" height="1" fill="#636163"/>
+<rect x="624" y="76" width="1" height="80" fill="#636163"/>
+<rect x="783" y="76" width="1" height="80" fill="#636163"/>
+<rect x="624" y="146" width="160" height="2" fill="#bcb9bc"/>
+<rect x="624" y="148" width="160" height="2" fill="#adaaad"/>
+<rect x="624" y="150" width="160" height="2" fill="#9e9c9e"/>
+<rect x="624" y="152" width="160" height="2" fill="#949294"/>
+<rect x="624" y="154" width="160" height="2" fill="#848284"/>
+<text x="704" y="123.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="67.8" lengthAdjust="spacingAndGlyphs">Open 3</text>
+</g>
+<g><title>PushButton PB_Open_4</title>
+<rect x="16" y="172" width="251" height="292" fill="#c6c3c6"/>
+<rect x="16" y="172" width="251" height="1" fill="#636163"/>
+<rect x="16" y="172" width="1" height="292" fill="#636163"/>
+<rect x="266" y="172" width="1" height="292" fill="#636163"/>
+<rect x="16" y="454" width="251" height="2" fill="#bcb9bc"/>
+<rect x="16" y="456" width="251" height="2" fill="#adaaad"/>
+<rect x="16" y="458" width="251" height="2" fill="#9e9c9e"/>
+<rect x="16" y="460" width="251" height="2" fill="#949294"/>
+<rect x="16" y="462" width="251" height="2" fill="#848284"/>
+<text x="141.5" y="325.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="67.8" lengthAdjust="spacingAndGlyphs">Open 4</text>
+</g>
+<g><title>PushButton PB_Open_5</title>
+<rect x="283" y="172" width="501" height="292" fill="#c6c3c6"/>
+<rect x="283" y="172" width="501" height="1" fill="#636163"/>
+<rect x="283" y="172" width="1" height="292" fill="#636163"/>
+<rect x="783" y="172" width="1" height="292" fill="#636163"/>
+<rect x="283" y="454" width="501" height="2" fill="#bcb9bc"/>
+<rect x="283" y="456" width="501" height="2" fill="#adaaad"/>
+<rect x="283" y="458" width="501" height="2" fill="#9e9c9e"/>
+<rect x="283" y="460" width="501" height="2" fill="#949294"/>
+<rect x="283" y="462" width="501" height="2" fill="#848284"/>
+<text x="533.5" y="325.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="67.8" lengthAdjust="spacingAndGlyphs">Open 5</text>
+</g>
+</svg>

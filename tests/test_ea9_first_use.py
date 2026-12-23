@@ -642,7 +642,7 @@ def test_a_screen_button_waits_for_the_list_of_screens() -> None:
     assert problem.startswith(
         "Screen 1 'One', ChangeScreen 'SB_Next' from screen_button \"Next\" at "
     )
-    assert "In pycmore.ea9.build, that is to=, back= or next=." in problem
+    assert "In pycmore.screens, that is to=, back= or next=." in problem
     assert "There is no screen with that number" in problem
 
 

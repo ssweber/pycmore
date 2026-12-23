@@ -751,7 +751,7 @@ def gauge(
 ) -> None:
     """Add a gauge with a needle that shows a number, with *label* above it.
 
-    *limits* is the number at each end, the lowest first. *zones* colors parts of the scale::
+    *limits* is the number at each end, the lowest first. *zones* colors parts of the scale:
 
         gauge("Pressure", tag="Pressure", limits=(0, 200),
               zones={"warning": (150, 180), "fault": (180, 200)})

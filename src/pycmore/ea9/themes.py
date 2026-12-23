@@ -50,9 +50,9 @@ def _held_frame(owner: str, frame: FrameName | int) -> Frame:
 
 @dataclass(frozen=True, kw_only=True)
 class Style:
-    """The frame and the fonts that a call gives its object with ``style=``::
+    """The frame and the fonts that a call gives its object with ``style=``:
 
-        flat = Style(frame="simple")
+        flat = Style(frame="none")
         button("Start", tag="Start", style=flat)
 
     A field that is None comes from the theme. An object ignores a field that it has no use for, such as
@@ -78,10 +78,20 @@ class Theme:
 
     A font that is None is the standard font for the size of the panel. For example, a button has Arial 11
     bold on a 4 inch panel and Arial 16 bold on a larger one. If you set a font, every panel with this theme
-    uses it. To read or change a standard font, call `with_fonts` first::
+    uses it. To read or change a standard font, call `with_fonts` first:
 
         font = PLANT_LIGHT.with_fonts().button_font
         replace(PLANT_LIGHT, button_font=replace(font, size=12))
+
+    Each font is for these texts:
+
+    - `title_font` is for the title of a screen, and for a `text` with the role ``title``.
+    - `button_font` is for the text of a button, a lamp, a switch, a selector and a clock, for the label
+      of a group, and for the value that a bar, a gauge or a slider shows as digits.
+    - `label_font` is for the label above an object, for a `text`, and for an alarm list.
+    - `value_font` is for the value in a numeric or text display or entry, and in a thumbwheel.
+    - `note_font` is for the numbers at the scale of a bar, a gauge or a slider, and for a `text` with
+      the role ``page``.
 
     *frame* is a name of `FrameName`, such as ``"raised"``. The names ``none``, ``simple``, ``raised``,
     ``double`` and ``default`` work on every panel. On a C-more Micro, `panel` replaces another frame with
@@ -246,6 +256,7 @@ PLANT_DARK = Theme(
     # The title bar is as dark as the page, so it cannot mark a button.
     current=Colors(0, 13),
 )
+"""A theme with a dark page and light texts."""
 
 CLASSIC = Theme(
     page=Colors(0, 12),
@@ -265,3 +276,4 @@ CLASSIC = Theme(
     border=7,
     frame="raised",
 )
+"""A theme with a gray page and the frame ``raised``."""

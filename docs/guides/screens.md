@@ -1,0 +1,508 @@
+# Screens from Python
+
+Write the screens of a panel as Python code, look at a preview, and import them into your C-more project.
+
+**This is early work.** The module `pycmore.screens` can change in any release. Nobody has run one of its screens on a panel yet.
+
+You need Windows, Python 3.11 or later and C-more 9.03. For a C-more Micro, you need C-more Micro 4.51 instead. pycmore writes tags of a CLICK and internal tags, and no tags of another PLC. Install pycmore with `pip install "pycmore[click]"`.
+
+## A complete example
+
+Open your project in C-more. In a terminal, copy its tags into a folder:
+
+```text
+> pycmore pull plant
+Pulled plant.cmpv into plant:
+  4 tags
+  1 message
+  1 event
+```
+
+If you only want to try pycmore, you need no project. Skip this step, and leave out `workspace="plant"` at the end of the script. The file then has a CLICK with the name `DEV001` on Ethernet.
+
+Then run this script next to the folder `plant`:
+
+```python
+from pycmore import click_tag
+from pycmore.screens import PANEL_7IN, button, lamp, numeric_display
+from pycmore.screens import panel, row, screen, write_ea9
+
+tags = [
+    click_tag("Jog", "C1"),  # a bit
+    click_tag("Speed", "DS1"),  # a whole number
+]
+
+with panel(PANEL_7IN, tags=tags) as hmi:
+    with screen(1, "Conveyor"):
+        with row():
+            button("Jog", tag="Jog")
+            lamp("Jogging", tag="Jog")
+            numeric_display("Speed, rpm", tag="Speed")
+
+hmi.save_preview("preview")
+write_ea9("conveyor.eap9", hmi, workspace="plant")
+```
+
+`save_preview` saves `preview/1 - Conveyor.svg`. Open it in a browser:
+
+![A screen with a Jog button, a lamp and a number in one row](images/conveyor.svg)
+
+You gave no position, size, color or font. `row` places the objects from left to right. The tag `Jog` is on while the operator presses the button. The number has room for five digits, because the tag at `DS1` can need five. The preview has no values from the PLC, so it shows digits such as 12345.
+
+`write_ea9` writes `conveyor.eap9`, a project file with the screen and the two tags. `workspace="plant"` gives the file the CLICK of your project. If the folder has a `conveyor.eap9` already, `write_ea9` replaces it without asking, also if pycmore did not write it.
+
+Compare the tags of the file with your project, and add the two tags to it:
+
+```bash
+pycmore add-screens conveyor.eap9 plant
+pycmore push plant
+```
+
+Save the project in C-more. Then convert the file, so that C-more can import it:
+
+```bash
+pycmore convert-screens conveyor.eap9
+```
+
+This makes `conveyor.cmpv`. When you convert the file again after a change, add `--force` to replace the old one. Import the screen in C-more:
+
+1. Choose File > Import > Project Data and open `conveyor.cmpv`.
+2. Tick Screen Data and Tag Name Database, and nothing else. Select all screens and press OK.
+
+[Into your project](#into-your-project) says what these steps do and what to check afterwards.
+
+## Tags
+
+Each object names its tag. Pass the tags to `panel(tags=...)`. All of them go into the file. You can make them in three ways:
+
+```python
+import pyclickplc
+
+from pycmore import Tag, click_tag, read_tags_csv, tags_from_nicknames
+
+# From the nicknames that you exported from CLICK or ClickNick
+tags = tags_from_nicknames(pyclickplc.read_csv("nicknames.csv"))
+
+# From the project that you pulled
+tags = read_tags_csv("plant/tags.csv")
+
+# By hand
+tags = [
+    click_tag("Pump Run", "Y1"),
+    Tag("Batch Count", "Signed_int_32"),  # an internal tag of the panel
+]
+```
+
+- `click_tag` and `tags_from_nicknames` put the tags on the device `DEV001`. If the CLICK has another name in C-more, pass that name as `device_name=`.
+- If the CLICK is on the serial port, also pass `protocol_id=107`. `pycmore push` cannot add such a tag. Add the tags in C-more yourself, and pull again before you run `add-screens`.
+- The import adds every tag of the file to your project, also a tag that no screen uses. So pass only the nicknames that the panel needs. [CLICK nicknames](nicknames.md#choose-the-nicknames) shows how to choose them.
+- pycmore checks each tag before it writes the file. A name that is not in `tags` is an error, and so is a number tag for a lamp.
+
+## Rows, columns, grids and groups
+
+```python
+from pycmore import click_tag
+from pycmore.screens import PANEL_7IN, button, grid, group, lamp, numeric_display, numeric_entry
+from pycmore.screens import panel, row, screen, spacer
+
+tags = [click_tag(f"Valve{n}", f"C{n}") for n in range(1, 7)] + [
+    click_tag("Level", "DS1"),
+    click_tag("Setpoint", "DS2"),
+]
+
+with panel(PANEL_7IN, tags=tags) as hmi:
+    with screen(1, "Rows"):
+        with row():
+            button("Open 1", tag="Valve1")
+            button("Open 2", tag="Valve2", width=240)
+            spacer()
+            button("Open 3", tag="Valve3")
+        with row(grow=1):
+            button("Open 4", tag="Valve4", grow=1)
+            button("Open 5", tag="Valve5", grow=2)
+    with screen(2, "Groups"):
+        with row():
+            with group("Tank", grow=1):
+                numeric_display("Level, mm", tag="Level")
+                numeric_entry("Setpoint, mm", tag="Setpoint", limits=(0, 2000), horizontal="stretch")
+            with group("Valves", grow=2):
+                with grid(3):
+                    for n in range(1, 7):
+                        lamp(f"Valve {n}", tag=f"Valve{n}", on="OPEN", off="CLOSED", horizontal="stretch")
+
+hmi.save_preview("preview")
+```
+
+![Two rows. The buttons of the second row fill the rest of the screen, and the right one is twice as wide](images/rows.svg)
+
+![Two groups with a label each. The right one has a grid of six lamps](images/groups.svg)
+
+A screen places its objects from top to bottom, as `column` does. `row` places them from left to right. `grid(3)` fills three equal columns, row by row. `group` is a column with a label and a panel behind it.
+
+| You write | What the object does |
+|---|---|
+| nothing | It has the standard size for the panel. A number gets wider if its longest value needs more room. |
+| `width=240`, `height=100` | It has that size in pixels. |
+| `grow=1` | It fills the space that is left, in both directions. `grow=2` gets twice as much of the row or column. |
+| `horizontal="stretch"` | It is as wide as its column or its grid cell, and keeps its height. In a row, `vertical="stretch"` does the same for the height. |
+| `at=(x, y, width, height)` | It has an exact place, counted from the corner of the block around it. On a screen, that is the corner below the title bar. |
+
+`spacer()` adds empty space, and it pushes what follows to the end of the row. `row`, `column`, `grid` and `group` accept these options too.
+
+### More objects
+
+```python
+from pycmore import click_tag
+from pycmore.screens import PANEL_7IN, ButtonAction, alarm_list, button, gauge, lamp, panel, row
+from pycmore.screens import screen, selector, switch, text, when
+
+tags = [
+    click_tag("Auto", "C1"),
+    click_tag("Reverse", "C2"),
+    click_tag("Fault", "C3"),
+    click_tag("Speed", "DS1"),
+    click_tag("Mode", "DS2"),
+]
+
+with panel(PANEL_7IN, tags=tags) as hmi:
+    with screen(1, "Mixer", next=2):
+        with row():
+            switch("Automatic", tag="Auto")
+            button("Forward", on="Reverse", tag="Reverse", action=ButtonAction.TOGGLE)
+            lamp("Fault", tag="Fault", role="fault", on="FAULT", off="OK")
+            text("Too fast", width=160, visible=when("Speed", ">", 1500))
+        with row(grow=1):
+            gauge("Speed, rpm", tag="Speed", limits=(0, 1800), grow=1)
+            selector("Mode", tag="Mode", states={1: "Off", 2: "Slow", 4: "Fast"}, grow=1)
+    with screen(2, "Alarms", back=1):
+        alarm_list(grow=1)
+
+hmi.save_preview("preview")
+```
+
+![A switch, a button, a lamp, a text, a gauge and a selector with three buttons](images/objects.svg)
+
+- A `button` keeps its tag on only while the operator presses it. `ButtonAction` has the other actions.
+- `visible=` takes a Discrete tag, or a comparison with `when`. The object shows only while it is on or true.
+- The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
+
+The [API reference](../reference/api/screens.md) lists every object, such as `bar`, `slider`, `clock`, `picture` and `recipe_button`, with its arguments.
+
+## Repeated tiles and many screens
+
+Write your own function for what repeats. It calls the same functions. The objects go into the `with` block in which you call it:
+
+```python
+from pycmore import click_tag
+from pycmore.screens import PANEL_4IN, PANEL_7IN, button, column, grid, lamp, pages
+from pycmore.screens import panel, screen, screen_button, title_bar
+
+pumps = [f"Pump{n}" for n in range(1, 11)]
+pump_tags = []
+for n, name in enumerate(pumps, start=1):
+    pump_tags += [
+        click_tag(f"{name}_Run", f"Y{n}"),
+        click_tag(f"{name}_Start", f"C{n}"),
+        click_tag(f"{name}_Stop", f"C{100 + n}"),
+    ]
+
+
+def pump_tile(name):
+    with column():
+        lamp(name, tag=f"{name}_Run", grow=1)
+        button("Start", tag=f"{name}_Start", role="start", grow=1)
+        button("Stop", tag=f"{name}_Stop", role="stop", grow=1)
+
+
+def pump_screens(size):
+    with panel(size, tags=pump_tags) as hmi:
+        with screen(1, "Menu"):
+            screen_button("Pumps", to=10)
+        for part in pages("Pumps", pumps, per_screen=4, start=10):
+            with title_bar():
+                screen_button("Menu", to=1)
+            with grid(4):
+                for name in part:
+                    pump_tile(name)
+    return hmi
+
+
+hmi = pump_screens(PANEL_7IN)
+hmi.save_preview("preview/7 inch")
+```
+
+![The second of three screens, with the pumps 5 to 8, and with Menu, Back and Next in the title bar](images/pumps.svg)
+
+`pages` makes a screen for each part of the list. Here they are the screens 10, 11 and 12, "Pumps 1 of 3" to "Pumps 3 of 3". It adds Back and Next. `title_bar` adds your own objects to the bar at the top.
+
+`role=` says what an object is for, such as `"start"`, `"stop"` or `"fault"`. The theme of the panel gives each role its colors. To change them on every screen, pass another theme, such as `panel(PANEL_7IN, PLANT_DARK, tags=tags)`. [Your own look](#your-own-look) shows how to make one.
+
+If the screens differ in their titles or in the number of objects, write the loop yourself. `back=` and `next=` of `screen` add the same buttons:
+
+```python
+areas = {"Well": pumps[:2], "Filter": pumps[2:6], "Tank": pumps[6:]}
+
+with panel(PANEL_7IN, tags=pump_tags) as hmi:
+    with screen(1, "Menu"):
+        for number, area in enumerate(areas, start=20):
+            screen_button(area, to=number)
+    for number, (area, names) in enumerate(areas.items(), start=20):
+        with screen(number, f"{area} pumps", back=1):
+            with grid(4):
+                for name in names:
+                    pump_tile(name)
+```
+
+### A lamp for two bits
+
+A `lamp` has one tag. For a pump lamp that is green while the pump runs and red on a fault, put two lamps in the same place. The upper one shows only while there is no fault:
+
+```python
+from pycmore import click_tag
+from pycmore.screens import PANEL_7IN, column, lamp, panel, row, screen, when
+
+tags = []
+for n in (1, 2):
+    tags += [click_tag(f"Pump{n}_Run", f"Y{n}"), click_tag(f"Pump{n}_Fault", f"C{n}")]
+
+
+def pump_lamp(name):
+    place = (0, 0, 160, 80)
+    no_fault = when(f"{name}_Fault", "==", 0)
+    with column(width=160, height=80):
+        lamp(name, tag=f"{name}_Fault", role="fault", on="FAULT", at=place)
+        lamp(name, tag=f"{name}_Run", on="RUN", off="STOP", at=place, on_top=True, visible=no_fault)
+
+
+with panel(PANEL_7IN, tags=tags) as hmi:
+    with screen(1, "Pumps"):
+        with row():
+            pump_lamp("Pump1")
+            pump_lamp("Pump2")
+```
+
+The preview draws every object, also one that `visible=` hides. So it shows only the upper lamp. On a C-more Micro this is an error, because objects cannot overlap there.
+
+## Another panel size
+
+The function above gets the size of the panel, so the same code makes the screens for a 4 inch panel:
+
+```python
+hmi = pump_screens(PANEL_4IN)
+hmi.save_preview("preview/4 inch")
+```
+
+![The same screen on a 4 inch panel, with smaller buttons and texts](images/pumps-4-inch.svg)
+
+The standard sizes, the gaps and the fonts are smaller on a 4 inch panel. An object that an operator presses should have at least 60 x 60 pixels. If it is smaller, you get a warning.
+
+For another panel, pass its pixels, such as `PanelSize(1024, 600)`. For a 4 inch panel in portrait, pass `PanelSize(272, 480, small=True)`.
+
+The size is for the layout only. An `.eap9` file from pycmore is always a project for a 7 inch panel of 800 x 480 pixels. C-more does not scale the screens when you import them into a project for another panel. So pass the size of the panel of your project.
+
+## Warnings and errors
+
+If something does not fit, you get a warning, and pycmore builds the screen all the same. Five lamps are too wide for a 4 inch panel:
+
+```python
+with panel(PANEL_4IN, tags=pump_tags) as hmi:
+    with screen(1, "Pumps"):
+        with row():
+            for name in pumps[:5]:
+                lamp(name, tag=f"{name}_Run")
+
+hmi.save_preview("preview/too wide")
+```
+
+```text
+LayoutWarning: Screen 1 "Pumps": the row needs 582 pixels of width and has 464. The objects need 550 and the gaps need 32. Remove 118 pixels.
+```
+
+![The fifth lamp extends past the right edge of the panel, which is a dashed line](images/too-wide.svg)
+
+The preview shows the edge of the panel as a dashed line. `hmi.warnings` has the texts of the warnings.
+
+A wrong tag, a wrong value, or a gauge that is too small for its numbers is an error. You get it when the `panel` block ends. It lists the problems of all screens, each with the line of your code. pycmore writes no file.
+
+`write_ea9` checks more when it writes, such as a button to a screen that does not exist. It then raises a `ValueError` and writes no file.
+
+```python
+with panel(PANEL_4IN, tags=pump_tags) as hmi:
+    with screen(1, "Pumps"):
+        lamp("Pump 1", tag="Pump1_Rum")
+```
+
+```text
+LayoutError: Screen 1 "Pumps": lamp "Pump 1" (Pump1_Rum) at pumps.py:3: tag is 'Pump1_Rum'. There is no tag with that name in tags.
+```
+
+## Settings without an argument
+
+`settings=` sets what has no argument of its own:
+
+```python
+from pycmore import click_tag
+from pycmore.screens import PANEL_7IN, Font, FontName, SwitchStyle, button, panel, row, screen
+from pycmore.screens import switch, text
+
+tags = [click_tag("Light", "C1"), click_tag("Reset", "C2")]
+
+with panel(PANEL_7IN, tags=tags) as hmi:
+    with screen(1, "Settings"):
+        text("Hall 3", height=40, settings={"content.font": Font(FontName.VERDANA, 24)})
+        with row():
+            switch("Light", tag="Light", settings={"object_style": SwitchStyle.LEVER_UP})
+            button("Reset", tag="Reset", settings={"press_delay": True, "press_delay_seconds": 2})
+```
+
+[Screen settings API](../reference/api/screen-settings.md) lists the settings of each object and their values. If you mistype a name, the error suggests the right one.
+
+## Your own look
+
+Here all buttons are flat, the values have a larger font, and a lamp that is on is blue:
+
+```python
+from dataclasses import replace
+from functools import partial
+
+from pycmore import click_tag
+from pycmore.screens import PANEL_4IN, PANEL_7IN, PLANT_LIGHT, Colors, Font, Style, button
+from pycmore.screens import gauge, lamp, numeric_display, panel, row, screen
+
+tags = [click_tag("Start", "C1"), click_tag("Stop", "C2")]
+tags += [click_tag("Run", "Y1"), click_tag("Speed", "DS1")]
+large = Font("Arial", 30, bold=True)
+theme = replace(PLANT_LIGHT, value_font=large, run=Colors(text=15, back=52))
+flat = Style(frame="none")
+flat_button = partial(button, style=flat)
+
+with panel(PANEL_7IN, theme, tags=tags) as hmi:
+    with screen(1, "Pump"):
+        with row():
+            flat_button("Start", tag="Start", role="start")
+            flat_button("Stop", tag="Stop", role="stop")
+            lamp("Running", tag="Run")
+            numeric_display("Speed, rpm", tag="Speed")
+        gauge("Speed, rpm", tag="Speed", limits=(0, 1800), grow=1, style=Style(font=large))
+
+hmi.save_preview("preview", state="on")
+```
+
+![Two buttons without an edge, a blue lamp, and a number and a gauge with large digits](images/look.svg)
+
+- **A theme** is for every object of the panel. It has the frame, the fonts, and the colors of each role, such as `run` for a lamp. The [table of colors](../reference/api/screen-settings.md#colors) shows the numbers for `Colors`.
+- **`value_font`** is for number and text displays and entries. A gauge, a bar, a slider and a clock use `button_font`. So the gauge gets its larger digits from a `Style` here. The numbers of a scale use `note_font`. [`Theme`](../reference/api/screens.md#pycmore.screens.Theme) says what each font is for.
+- **A `Style`** is for the objects that you pass it to. It has `frame`, `font` and `label_font`. Every function that adds an object accepts `style=`. `row`, `column`, `grid`, `group`, `screen` and `panel` do not. `partial` makes a function that passes the style each time.
+- **`settings=`** replaces a value of the `Style`, and a `Style` replaces a value of the theme.
+- Back and Next have the frame of the theme. For flat ones on a `screen`, leave out `back=` and `next=`, and put `screen_button("Back", to=1, style=flat)` in a `title_bar` block. `pages` always adds its own Back and Next. To make those flat, set `frame="none"` in the theme.
+- A font in a theme is for every panel size. For a 4 inch panel, make a second theme with a smaller font.
+
+### The frames
+
+```python
+with panel(PANEL_4IN, tags=tags) as hmi:
+    with screen(1, "Frames"), row():
+        for frame in ("none", "simple", "raised", "double"):
+            lamp(frame, tag="Run", style=Style(frame=frame))
+
+hmi.save_preview("preview")
+```
+
+![Four lamps with the frames none, simple, raised and double](images/frames.svg)
+
+The preview draws only these four frames. An object with another frame gets a dashed magenta outline. The table says how C-more 9.03 draws all 19:
+
+| Frame | Look | On a C-more Micro |
+|---|---|---|
+| `none` | no edge | the same, but a button gets `simple` |
+| `simple` | a thin line, and a shade at the bottom | the same |
+| `raised`, `default` | a beveled edge, with a dark groove around a lamp or a number. The edge of `raised` is wider. | the same |
+| `double` | a thick line, with two more lines around a lamp or a number | the same |
+| `3d2` | as `raised`, but with a light groove | `raised` |
+| `3d6` | as `default`, but with a light groove | `raised` |
+| `3d5` | almost as `default` | `raised` |
+| `3d4`, `gray5` | a light edge at the left and the top, and a darker one at the right and the bottom | `raised` |
+| `classic`, `classic2` | as `3d4`, with black lines. The edge of `classic` is wider. | `raised` |
+| `gray1`, `gray2` | thin white and black lines | `raised` |
+| `gray3`, `gray4`, `black`, `aqua`, `green` | a dark gray, white, black, blue or green edge | `double` |
+
+If you choose a frame that a C-more Micro does not have, pycmore warns you and uses the one in the table. The preview of a C-more Micro draws only `none` and `simple`. A C-more Micro has Arial and the fonts that [`FontName`](../reference/api/screens.md#pycmore.screens.FontName) lists from `KOYO4X6LO` to the end. Any other font raises a `LayoutError`.
+
+### One look for a whole project
+
+Write the theme into a file named `pycmore.toml`. Put it beside the Python file that calls `panel`, or in a folder above it in the same repository. Each `panel` without a theme reads the file:
+
+```toml
+theme = "plant_light"  # or plant_light_plain_buttons, plant_dark, classic
+frame = "raised"
+value_font = { name = "Arial", size = 30, bold = true }
+run = { text = 15, back = 52 }
+smallest_label = 10  # points
+smallest_text = 14
+
+[panel_4in]  # replaces these keys on a 4 inch panel
+value_font = { name = "Arial", size = 22, bold = true }
+smallest_text = 11
+```
+
+- If you pass a theme, as in `panel(PANEL_7IN, PLANT_LIGHT)`, pycmore reads no file. `hmi.theme_file` is the path of the file that it read, or None.
+- `smallest_label` and `smallest_text` are the smallest sizes that your operators can read. You choose them. pycmore warns about each smaller font, and builds the screen all the same. `smallest_label` is for labels, a `text`, the numbers of a scale and an alarm list. `smallest_text` is for buttons, lamps, values, screen titles and the label of a `group`.
+- The other keys are the fields of [`Theme`](../reference/api/screens.md#pycmore.screens.Theme). If a key or a value is wrong, `panel` raises a `LayoutError` that names the file and the line.
+
+## Into your project
+
+pycmore never adds a screen to your project. C-more does that when you import the file. The steps are:
+
+1. **`pycmore add-screens`** compares the tags of the file with your project. It also compares the size of the screens with the panel, if C-more shows the whole screen at a zoom of 100%. Otherwise it prints the size that the screens need, and you must check the panel yourself. It adds the missing tags to `plant/tags.csv`. If the import would use a wrong tag, it refuses and says why.
+2. **`pycmore push`** writes the new tags into the open project. Save the project in C-more afterwards.
+3. **`pycmore convert-screens`** makes a `.cmpv` file from the `.eap9` file. It starts a C-more of its own that you do not see.
+4. **File > Import > Project Data** in C-more adds the screens and their tags.
+
+[The pycmore command](command.md#check-screens-before-an-import) describes the first three.
+
+You can also convert the file by hand. C-more 9.03 opens an `.eap9` file, and you do not need the EA9 software. Open `conveyor.eap9`, confirm the conversion, and use Save Project As to save it as a `.cmpv` file. Then open your own project and import that file. The conversion is necessary, because File > Import > Project Data refuses an `.eap9` file.
+
+After the import, check these before you save:
+
+- **Tags.** Look in the Tag Name Database for a name such as `Jog(1)`. C-more adds such a tag without a message if your project has a tag `Jog` with another address or data type. The imported screens then use `Jog(1)`.
+- **Screen numbers.** If a number is taken, C-more gives the screen another one. It also changes the imported buttons that go to that screen. If your PLC changes screens by number, compare the numbers there too.
+- **Every screen.** Open each one and compare it with the preview.
+
+**A second import adds the screens again.** It does not replace those of the first one. Delete the old screens in C-more first. Then check each button on your other screens that opened a deleted screen.
+
+## C-more Micro
+
+The panel EA3-T4CL uses the same code. Pass `PANEL_EA3_4IN`, and write the project with `write_micro`:
+
+```python
+from pycmore.screens import PANEL_EA3_4IN, write_micro
+
+hmi = pump_screens(PANEL_EA3_4IN)
+write_micro("pumps.mgp", hmi, click="ethernet")  # or "serial"
+```
+
+C-more Micro Programming Software 4.51 opens the `.mgp` file. Set the IP address of your CLICK there, in the Panel Manager.
+
+To add the screens to a project that you have, open that project in C-more Micro. Choose File > Import > Project Data and open `pumps.mgp`. Tick Screen Data and Tag Name Database. Without the second tick, the tags lose their PLC addresses.
+
+Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title. Objects cannot overlap, but a shape without a fill can lie behind others.
+
+For some of the others, you can use this instead:
+
+| On a CM5 panel | On a C-more Micro |
+|---|---|
+| `bar`, `gauge` | `numeric_display` |
+| `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
+| `message` | a `lamp` with a text for each state |
+| `alarm_list` | a `lamp` for each alarm |
+
+## What pycmore does not do
+
+- It does not change a screen that you drew in C-more. An import only adds screens.
+- It does not import the screens into the project that you have open. You do that in C-more.
+- It does not transfer a project to a panel.
+- It writes no messages, alarms or passwords into the `.eap9` file. `message` and `alarm_list` show the messages and the alarms of your project. Set a password in C-more after the import.
+
+**Test each screen on the panel before you use it.** Nobody has checked the sizes, the colors and the reaction to a finger on any panel. pycmore does not claim that a theme meets a standard.
+
+**Do not rely on a panel for the safety of people.** A button on a screen is not an emergency stop. Wire the emergency stop as your safety standard requires.
