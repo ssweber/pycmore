@@ -412,9 +412,10 @@ def test_the_longest_language_decides() -> None:
 
 def test_the_longest_language_of_a_label_decides() -> None:
     label = Label(shown=True, text=("L", "A long label", *("L",) * 7), font=Font("Arial", 10))
-    [moved], losses = _moved(_button(rect=Rect(9, 9, 76, 60), frame="raised", label=label))
+    [moved], losses = _moved(_button(rect=Rect(9, 9, 60, 60), frame="raised", label=label))
     assert moved.label.font.size < 16
-    wide, _ = text_edges(moved.shown_frame(), moved.shown_label(), groove=False)
+    # In C-more 9.03, a label has the whole width between the sides of the frame.
+    wide, _ = text_edges(moved.shown_frame(), None, groove=False)
     width = text_lines("A long label", moved.label.font).width("A long label")[0]
     assert width <= moved.rect.width - wide
     assert "label.font" in {loss.setting for loss in losses}
@@ -431,11 +432,14 @@ def test_a_long_text_keeps_the_lines_that_the_micro_gives_it() -> None:
 
 @pytest.mark.parametrize(
     ("text", "lines"),
-    [("Pump running now", 3), ("Pumpenstation", float("inf")), ("Tank 12", 1), ("A\n\nB", 3)],
+    [("Pump running now", 3), ("Pumpenstation", None), ("Tank 12", 1), ("A\n\nB", 3)],
 )
-def test_wrapped_counts_the_lines_that_c_more_draws(text: str, lines: float) -> None:
-    # The first three are from pictures of C-more 9.03, with 70 pixels between the sides of the frame.
-    assert text_lines(text, Font("Arial", 12)).wrapped(70) == lines
+def test_wrapped_counts_the_lines_that_c_more_draws(text: str, lines: int | None) -> None:
+    # The first three are from pictures of C-more 9.03, with 70 pixels between the sides of the frame. It
+    # breaks the word "Pumpenstation".
+    for strict in (False, True):
+        found, broken = text_lines(text, Font("Arial", 12)).wrapped(70, micro=False, strict=strict)
+        assert (None if broken else len(found.lines)) == lines
 
 
 def test_a_hidden_label_with_a_font_does_not_matter() -> None:

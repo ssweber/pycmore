@@ -10,14 +10,14 @@ from typing import Any, Literal
 from ..live._project import CLICK_PROTOCOL, CLICK_PROTOCOLS
 from ..tags import Tag, _unique_tags
 from ._click import PLC_DEVICE
-from ._draw import PAD, micro_text_edges, text_edges, text_lines
+from ._draw import PAD, Canvas, fit_text, micro_text_edges, text_edges, text_lines
 from ._fonts import EA9_FONTS, LAST_SIZE, Font, FontName
 from ._layout import PANEL_7IN, PanelSize
 from ._micro import _DATATYPE, TYPES, _other_target, background, data_type_property, page_settings
 from ._object import Caption, ProjectContents, StyledObject, get_field, with_fields
 from ._records import Property
 from ._rect import Rect
-from ._schema import _LANGUAGES, Alignment, FillEffect, FontRef, Frame, Justify
+from ._schema import LANGUAGES, Alignment, FillEffect, FontRef, Frame, Justify
 from ._values import shown
 from .build import _BLANK, _PAGE_NAME, _free_name
 from .kinds.shapes import RectangleStyle
@@ -313,7 +313,9 @@ class _Mover:
             was = [get_field(new, path) for path in shrink]
             sizes = dict.fromkeys(tuple(_smaller(f, n) for f in was) for n in range(100, 0, -2))
             tries = (with_fields(new, dict(zip(shrink, each, strict=True))) for each in sizes)
-            new = next((t for t in tries if all(self._fits(t, obj, p) for p in check)), new)
+            new = next(
+                (t for t in tries if all(self._fits(t, obj, p, strict=True) for p in check)), new
+            )
         for path in paths:
             font, text = get_field(new, path), path.replace(".font", ".text")
             if not path.startswith("value") and not self._fits(new, obj, path):
@@ -334,38 +336,54 @@ class _Mover:
             name = FontName.ARIAL
         return replace(font, name=name, size=min(LAST_SIZE, max(1, int(font.size * self.factor))))
 
-    def _fits(self, new: StyledObject, old: StyledObject, path: str) -> bool:
-        """Return True if the number or the text with the font at *path* fits in *new* in every language."""
+    def _fits(
+        self, new: StyledObject, old: StyledObject, path: str, *, strict: bool = False
+    ) -> bool:
+        """Return True if the number or the text with the font at *path* fits in *new* in every language.
+
+        If *strict*, a text must also fit by some pixels, and it may not have more lines than in *old*.
+        """
         if path == "value.font":
             texts = {path: value for path, _, value in new.items() if isinstance(value, tuple)}
-            count = _LANGUAGES if texts else 1
+            count = LANGUAGES if texts else 1
             each = ({key: value[n] for key, value in texts.items()} for n in range(count))
             numbers = (with_fields(new, fields) for fields in each)
             return not any(n.size_problem(n.rect, touch=0, project=self.contents) for n in numbers)
         group = path.removesuffix(".font")
         texts, label = getattr(new, group).text, getattr(new.shown_label(), "text", None)
         # The lines of the label change the room of the text, so both are in the same language.
-        both = [t if isinstance(t, tuple) else (t,) * _LANGUAGES for t in (texts, label)]
-        return all(_text_fits(new, old, group, *pair) for pair in set(zip(*both, strict=True)))
+        both = [t if isinstance(t, tuple) else (t,) * LANGUAGES for t in (texts, label)]
+        pairs = set(zip(*both, strict=True))
+        return all(_text_fits(new, old, group, *pair, strict=strict) for pair in pairs)
 
 
-def _text_fits(new: StyledObject, old: StyledObject, group: str, text: Any, label: Any) -> bool:
+def _text_fits(
+    new: StyledObject, old: StyledObject, group: str, text: Any, label: Any, *, strict: bool
+) -> bool:
     """Do the work of `_Mover._fits` for *text* and the text *label* of the label, in one language."""
     caption, groove = getattr(new, group), not new.PRESSABLE
     lines = text_lines(text, caption.font)
     if not "".join(lines.lines).strip() or not getattr(caption, "shown", True):
         return True
     labels = [part and replace(part, text=label) for part in (new.shown_label(), old.shown_label())]
-    wide, high = text_edges(new.shown_frame(), labels[0], groove=groove)
+    canvas, size, named = Canvas(strict=strict), (new.rect.width, new.rect.height), group == "label"
+    # The room of the label is the whole object between the sides of the frame.
+    above = None if named else labels[0]
+    wide, high = text_edges(new.shown_frame(), above, groove=groove and not named)
     column, row = caption.alignment % 3, caption.alignment // 3
-    width = new.rect.width - wide - PAD * (column != 1)
-    height = new.rect.height - high - PAD * (row != 1)
-    if group == "label":  # C-more does not break a label into lines.
-        return max(lines.width(line)[0] for line in lines.lines) <= width and height >= 0
+    room = (
+        size[0] - wide - PAD * (strict and column != 1),
+        size[1] - high - PAD * (strict and row != 1),
+    )
+    lines, flaw = fit_text(canvas, lines, room, size, breaks=not named, label=named)
+    if flaw or named or not strict:
+        return flaw is None
     wide, _ = micro_text_edges(old.shown_frame(), labels[1], groove=groove, height=old.rect.height)
     # The text may not have more lines than in *old*, the object of the Micro.
-    most = text_lines(text, getattr(old, group).font).wrapped(old.rect.width - wide)
-    return (count := lines.wrapped(width)) <= most and count * lines.line_height <= height
+    was, broken = text_lines(text, getattr(old, group).font).wrapped(
+        old.rect.width - wide, micro=True
+    )
+    return broken is not None or len(lines.lines) <= len(was.lines)
 
 
 def _smaller(font: Font, percent: int) -> Font:

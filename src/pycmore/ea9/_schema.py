@@ -30,7 +30,7 @@ from ._images import Picture
 from ._records import _cut, _encode_text
 from ._values import character_problem, shown
 
-_LANGUAGES = 9  # A text that C-more can translate has one part for each language.
+LANGUAGES = 9  # A text that C-more can translate has one part for each language.
 LAST_SCREEN = 999
 """The highest screen number. The editor refuses a number outside 1 to 999."""
 
@@ -588,7 +588,7 @@ class LanguageText(Rule):
     def check(self, value: object) -> str | None:
         if isinstance(value, str):
             parts: tuple[object, ...] = (value,)
-        elif isinstance(value, tuple) and len(value) == _LANGUAGES:
+        elif isinstance(value, tuple) and len(value) == LANGUAGES:
             if all(isinstance(part, str) for part in value) and len(set(value)) == 1:
                 return "Its nine texts are equal. Pass that text as a string."
             parts = value
@@ -602,13 +602,13 @@ class LanguageText(Rule):
         return None
 
     def encode(self, value: Any) -> str:
-        return "\t".join((value,) * _LANGUAGES if isinstance(value, str) else value)
+        return "\t".join((value,) * LANGUAGES if isinstance(value, str) else value)
 
     def decode(self, stored: Any) -> Any:
         if not isinstance(stored, str):
             return UNKNOWN
         parts = tuple(stored.split("\t"))
-        if len(parts) != _LANGUAGES:
+        if len(parts) != LANGUAGES:
             return UNKNOWN
         value = parts[0] if len(set(parts)) == 1 else parts
         return UNKNOWN if self.check(value) else value

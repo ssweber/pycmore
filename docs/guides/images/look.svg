@@ -93,8 +93,8 @@
 <text x="631.5" y="452.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="26.69" lengthAdjust="spacingAndGlyphs">1800</text>
 <polygon points="400.0,248.5 396.0,448.0 404.0,448.0" fill="#212021"/>
 <circle cx="400.0" cy="448.0" r="8" fill="#212021"/>
-<rect x="364" y="384" width="71" height="52" fill="#848284"/>
-<text x="399.5" y="424.04" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="39" font-weight="bold" fill="#000000" textLength="65.05" lengthAdjust="spacingAndGlyphs">900</text>
-<rect x="364.5" y="384.5" width="70" height="51" fill="none" stroke="#000000"/>
+<rect x="354" y="384" width="92" height="52" fill="#848284"/>
+<text x="400" y="424.04" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="39" font-weight="bold" fill="#000000" textLength="86.74" lengthAdjust="spacingAndGlyphs">  900</text>
+<rect x="354.5" y="384.5" width="91" height="51" fill="none" stroke="#000000"/>
 </g>
 </svg>

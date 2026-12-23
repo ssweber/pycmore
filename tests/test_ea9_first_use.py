@@ -74,7 +74,7 @@ from pycmore.ea9.objects import PushButton, Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
 
-from .ea9_reports import report
+from .ea9_reports import CUT, report
 from .ea9_types import TABLE, choices
 
 # Many screens here are wrong on purpose, so their warnings are expected. `report` still collects them.
@@ -330,8 +330,18 @@ def test_a_plain_number_for_the_data_type_does_not_crash(add: Any) -> None:
     """The check of the format reads the name of `data_type`, which a plain number does not have."""
     # A thumbwheel does not accept a signed tag, and the format of a refused tag is not checked.
     more, tag, number = ({"step": 1}, WORD, 3) if add is stepper else ({}, COUNT, 0)
-    obj = added(lambda: add("S", tag=tag.tag_name, settings={"data_type": number}, **more))
+    settings = {"data_type": number}
+    obj = with_fields(added(lambda: add("S", tag=tag.tag_name, **more)), settings)
 
+    def fill() -> None:
+        add("S", tag=tag.tag_name, settings=settings, **more)
+
+    if add is stepper:
+        assert added(fill).data_type is NumberFormat(number)
+    else:
+        # No type that a thumbwheel accepts is signed, so this is an error also for an unknown tag.
+        (problem,) = problems(fill)
+        assert "wrong for every type" in problem and "data_type is SIGNED" in problem
     assert obj.data_type is NumberFormat(number)
     found = list(project._screen_problems([Screen(1, "One", (obj,))], {tag.tag_name: tag}))  # noqa: SLF001
     assert any("NumberFormat." in text or "data_type" in text for text in found)
@@ -1038,7 +1048,10 @@ def test_an_object_without_a_place_has_no_problem_with_a_size(points: int) -> No
 )
 def test_an_alarm_list_has_one_problem_for_the_finger(shown: bool, width: int, height: int) -> None:
     settings = {"buttons.shown": shown}
-    found = reported(lambda: alarm_list(width=width, height=height, settings=settings))
+    said = reported(lambda: alarm_list(width=width, height=height, settings=settings))
+    # The texts of the list have a warning of their own.
+    found = [problem for problem in said if not CUT.search(problem)]
+    assert len(said) - len(found) <= 1
     # Room for no alarm is an error. The rest is one warning. Six buttons need 362 pixels.
     no_alarm = height == 20 or (shown and height == 59)
     flawed = width < (362 if shown else 60) or (height < 60 and not no_alarm)

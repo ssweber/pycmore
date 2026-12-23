@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterator, Mapping
-from dataclasses import KW_ONLY, dataclass, field
+from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Unpack
 
@@ -113,7 +114,10 @@ class LookupText(StyledObject):
         return {"frame": theme.frame}
 
     def face(self, state: str) -> Face:
-        return Face(Lines(("Message",), DEFAULT_FONT), ValueStyle(), self.alignment, sunken=True)
+        lines = Lines(("Message",), DEFAULT_FONT)
+        # C-more offers no font with less than 8 points for a message.
+        least = Font("Arial", 8)
+        return Face(lines, ValueStyle(), self.alignment, sunken=True, example=least)
 
 
 @adds(LookupText, size=(None, 96), small=(None, TOUCH), prefix="MD")
@@ -388,7 +392,19 @@ _COUNT_COLUMNS = ("cursor_icon", "alarm_number", "message")
 _COUNT_SORT = (None, SortItem.ACTIVATED_DATE_TIME, SortItem.ALARM_NO, SortItem.MESSAGE)
 _TIMED = ("activated", "confirmed", "deactivated")
 _HIDDEN = 16  # The width of the mark for columns that are out of view.
-_ICON = 30  # The width of the icon of a button.
+# The icon of each button, as lines around its middle.
+_ICON = 16
+_ICON_LINES = {
+    "Page Up": "M-7 0L0 -7L7 0M-7 7L0 0L7 7",
+    "Page Down": "M-7 -7L0 0L7 -7M-7 0L0 7L7 0",
+    "Line Up": "M-7 3L0 -4L7 3",
+    "Line Down": "M-7 -3L0 4L7 -3",
+    "Confirm": "M-7 0L-2 5L7 -5",
+    "Confirm All": "M-7 -3L-2 2L7 -8M-7 2L-2 7L7 -3",
+    "Clear All": "M-7 -5H7M-3 -5V-7H3V-5M-5 -5L-4 7H4L5 -5M0 -2V4",
+    "Reset Count": "M5 -5A7 7 0 1 0 7 0M6 -9V-4H1M-2 -2V3M2 -2V3",
+    "Detail": "M-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M0 -1V4M0 -4V-3",
+}
 _SELECTED = 50  # C-more draws a blue rectangle around the selected row.
 
 
@@ -520,7 +536,7 @@ class AlarmMessage2(StyledObject):
         return found | {
             "header.font": theme.label_font,
             "rows.font": theme.label_font,
-            "buttons.font": theme.label_font,
+            "buttons.font": theme.alarm_button_font or theme.label_font,
             "rows.back_color": theme.reading.back,
             # An active alarm has no time in the column Deactivated, and an icon shows whether it is
             # confirmed. A row of the past alarms has a time only in the column of its own event.
@@ -674,11 +690,11 @@ class AlarmMessage2(StyledObject):
         if selected is not None:
             canvas.out.append(stroke_element(selected, hex_color(_SELECTED)))
         if sum(columns.values()) > inside.width:
-            # The operator must scroll sideways to see the other columns.
+            # The operator can scroll sideways to the other columns, so this is not a red mark.
             canvas.marks.append(
                 stroke_element(
                     Box(inside.right - _HIDDEN, inside.y, _HIDDEN, max(y - inside.y, 0)),
-                    "#ff0000",
+                    "#808080",
                     ' stroke-dasharray="3 2"',
                 )
             )
@@ -732,17 +748,52 @@ class AlarmMessage2(StyledObject):
         # The setting has the name Details. C-more writes Detail on the button.
         return ["Detail" if text == "Details" else text for text in texts]
 
+    def _two_lines(self, font: Font) -> bool:
+        """Return True if two lines in *font* fit on a button."""
+        return 2 * Lines(("",), font).line_height <= 42 - 2 * max(1, self._edge() - 1)
+
+    def _width_for_texts(self, font: Font) -> int:
+        """Return the width of a list that shows the texts of its buttons in *font*.
+
+        C-more 9.03 shows the texts of all buttons or of none. It breaks a text such as Page Down if
+        two lines fit. A list without the button Confirm has the same limit.
+        """
+        side = max(1, self._edge() - 1)
+        lines = Lines(("Confirm", "Line Down"), font)
+        needed = lines.width(lines.lines[0 if self._two_lines(font) else 1])[0] + 15 + 2 * side
+        return math.ceil(len(self._button_texts()) * needed) + 2 * side
+
     def _draw_buttons(self, canvas: Canvas, strip: Box, texts: list[str]) -> None:
         font = self.buttons.font or DEFAULT_FONT
         width = strip.width // len(texts)
+        room = width - 22 - 2 * max(1, self._edge() - 1)
+        needed = self._width_for_texts(font)
+        with_texts = needed <= self.rect.width
+        if not with_texts:
+            # C-more offers no font with less than 8 points.
+            smaller = self._width_for_texts(replace(font, size=8)) <= self.rect.width
+            canvas.flag(
+                "C-more shows only the icons of its buttons, because their texts do not fit. For the "
+                f"texts, make the list at least {needed} pixels wide"
+                f"{', or pass a smaller buttons.font in settings' if smaller else ''}.",
+                *(strip.x, strip.y, strip.width, strip.height),
+            )
         for n, text in enumerate(texts):
             button = Box(strip.x + n * width, strip.y, width, strip.height)
             canvas.out.append(rect_element(button, hex_color(12)))
             canvas.out.append(stroke_element(button, "#808080"))
-            line = Lines((text,), font)
-            # C-more shows only the icon if the text does not fit next to it.
-            if line.width(text)[0] + _ICON <= width:
-                add_text(canvas, line, button, 0)
+            broken = self._two_lines(font) and Lines((text,), font).width(text)[0] > room
+            lines = Lines(tuple(text.split()) if broken else (text,), font)
+            wide = math.ceil(max(lines.width(line)[0] for line in lines.lines))
+            left = button.x + (width - _ICON - (5 + wide if with_texts else 0)) // 2
+            x, y = left + _ICON // 2, button.y + button.height // 2
+            canvas.out.append(
+                f'<path d="{_ICON_LINES[text]}" transform="translate({x} {y})" '
+                'fill="none" stroke="#000000" stroke-width="2"/>'
+            )
+            if with_texts:
+                beside = Box(left + _ICON + 5, button.y, wide, button.height)
+                add_text(canvas, lines, beside, 0)
 
     def _columns(self, width: int) -> dict[str, int]:
         """Return the width of each column that the list shows, from left to right.
@@ -865,6 +916,12 @@ def alarm_list(*, history: bool = False, **common: Unpack[Common]) -> None:
     C-more draws the buttons 39 pixels high, whatever the size of the list. Every other object that
     an operator presses has at least 60 pixels. So the buttons are hard to press with gloves. The
     layout checks only their width.
+
+    If the texts of the buttons do not fit, C-more shows only their icons, and the list gets a
+    warning. With the standard fonts of a 4 inch panel the texts have 9 points, and a list as wide as the
+    panel shows them in every frame. On an upright 4 inch panel, the list is too narrow for them.
+    `Theme.alarm_button_font` sets the font of every list, and
+    ``settings={"buttons.font": Font("Arial", 8)}`` that of one list.
     """
     call = Call("alarm_list", None, common)
     if type(history) is not bool:

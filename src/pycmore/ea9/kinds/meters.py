@@ -56,8 +56,9 @@ from ._scales import (
     display_rows,
     division_rows,
     least_size,
+    set_scale,
 )
-from .numbers import LIMITS_WANTED, SCALING, are_limits, in_build, number_problem, set_limits
+from .numbers import LIMITS_WANTED, SCALING, are_limits, in_build, number_problem
 
 if TYPE_CHECKING:
     from ..themes import Theme
@@ -708,12 +709,18 @@ def bar(
     *,
     tag: object,
     limits: tuple[float, float],
+    digits: int | None = None,
+    decimals: int | None = None,
     **common: Unpack[Common],
 ) -> None:
     """Add a bar that shows a number, with *label* above it.
 
     *limits* is the number at each end, the lowest first. The bar grows to the right. For an
     upright bar, such as the level of a tank, pass ``settings={"object_style": BarStyle.UP}``.
+
+    `numeric_display` explains *digits* and *decimals*. They count for the scale too. For a tag that
+    holds whole numbers, *limits* are the numbers in the PLC, without a point. So a tag that counts
+    in tenths needs ``limits=(0, 100), decimals=1`` for a scale from 0.0 to 10.0.
 
     With a style such as ``BarStyle.CIRCLE_1``, the bar is a ring with the digits in its hole. The
     ring takes a quarter of the radius. ``settings={"bar_width": 40}`` makes it 40 % of the radius,
@@ -725,10 +732,8 @@ def bar(
     A bar has one color. To show which part of the range is a warning or a fault, use `gauge`.
     """
     call = Call("bar", label, common)
-    call.default("given", call.given)
     call.label(label)
-    set_limits(call, limits)
-    call.tag(tag)
+    set_scale(call, tag, limits, digits, decimals)
     style = call.setting("object_style", BarStyle.RIGHT)
     size, small = None, None
     if style in (None, BarStyle.UP, BarStyle.DOWN):
@@ -746,6 +751,8 @@ def gauge(
     *,
     tag: object,
     limits: tuple[float, float],
+    digits: int | None = None,
+    decimals: int | None = None,
     zones: Mapping[str, tuple[float, float] | tuple[tuple[float, float], ...]] | None = None,
     **common: Unpack[Common],
 ) -> None:
@@ -761,16 +768,18 @@ def gauge(
     the scale is gray. The zones must be inside *limits*, and they cannot overlap. A scale has at
     most five parts, and each gray part counts.
 
+    `numeric_display` explains *digits* and *decimals*. They count for the scale too. For a tag that
+    holds whole numbers, *limits* are the numbers in the PLC, without a point. So a tag that counts
+    in tenths needs ``limits=(0, 100), decimals=1`` for a scale from 0.0 to 10.0.
+
     `write_ea9` refuses a gauge that is too small for the longest number of its tag, such as
     -2147483648 for the type Signed_int_32. The error names the size and the settings that help.
     """
     call = Call("gauge", label, common)
-    call.default("given", call.given)
     call.label(label)
-    valid = set_limits(call, limits)
+    valid = set_scale(call, tag, limits, digits, decimals)
     if zones is not None:
         _set_zones(call, zones, limits if valid else None)
-    call.tag(tag)
     start, sweep = call.setting("start_angle", 270), call.setting("sweep", 180)
     size, small = None, None
     if (start, sweep) != (270, 180):

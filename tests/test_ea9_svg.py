@@ -363,20 +363,25 @@ def test_spaces_are_kept():
 def test_text_that_is_too_wide_is_marked_and_not_cut():
     long = "W" * 40
     root = draw(lamp(off=Caption(text=long)))
-    assert texts(groups(root)[0]) == [long]
-    [mark] = marks(root)
-    assert float(mark.get("width", "0")) > RECT.width
+    lines = texts(groups(root)[0])
+    # C-more breaks a word that is too wide, and so does the picture. It shows every letter.
+    assert "".join(lines) == long and len(lines) == 4
+    assert len(marks(root)) == 1
     assert "clip" not in to_svg(Screen(1, "s", (lamp(off=Caption(text=long)),)), PANEL_7IN)
     assert not marks(draw(lamp(off=Caption(text="fits"))))
+    [mark] = marks(draw(lamp(label=Label(shown=True, text=long))))
+    assert float(mark.get("width", "0")) > RECT.width
 
 
 def test_too_wide_label_is_marked():
     assert marks(draw(lamp(label=Label(shown=True, text="W" * 40))))
 
 
-@pytest.mark.parametrize(("alignment", "narrowest"), [(Alignment.MIDDLE, 57), (Alignment.LEFT, 60)])
-def test_text_that_is_wider_than_its_space_is_marked(alignment: Alignment, narrowest: int):
-    # "WWWW" in Arial 12 is 4 * 944 * 15 / 1000 = 56.64 pixels wide.
+@pytest.mark.parametrize("alignment", [Alignment.MIDDLE, Alignment.LEFT])
+def test_text_that_is_wider_than_its_space_is_marked(alignment: Alignment):
+    # "WWWW" in Arial 12 is 4 * 944 * 15 / 1000 = 56.64 pixels wide. The estimate can be 3 too large.
+    narrowest = 54
+
     def marked(width: int) -> bool:
         content = Caption(text="WWWW", back_color=1, alignment=alignment)
         return bool(marks(draw(StaticText("T", Rect(0, 0, width, 40), content=content))))

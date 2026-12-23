@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+import sys
 import unicodedata
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -68,28 +69,48 @@ DEFAULT_FONT = Font("Arial", 12)
 PAD = 3  # The pixels between a text and the side of its box that it is aligned with.
 _STRIP = 16  # The smallest height of a label strip.
 
-# These are the widths of the Arial characters 32 to 126, in thousandths of the font size.
-_REGULAR_WIDTHS = tuple(
-    map(
-        int,
-        "278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 "
-        "556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 "
-        "1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 "
-        "667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 "
-        "333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 "
-        "556 556 333 500 278 556 500 722 500 500 500 334 260 334 584".split(),
-    )
+# The characters 32 to 126 and 160 to 255, and some that labels often have. The two tables have their widths
+# in the font files of Arial, in thousandths of the font size.
+_CHARACTERS = [*map(chr, (*range(32, 127), *range(160, 256))), *"–—‘’“”„•…€™ΩμΔ≤≥≠≈←↑→↓√∞łŁđıœŒďľť"]
+
+
+def _widths(numbers: str) -> dict[str, int]:
+    return dict(zip(_CHARACTERS, map(int, numbers.split()), strict=True))
+
+
+_REGULAR_WIDTHS = _widths(
+    "278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 "
+    "556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 "
+    "1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 "
+    "667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 "
+    "333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 "
+    "556 556 333 500 278 556 500 722 500 500 500 334 260 334 584 "
+    "278 333 556 556 556 556 260 556 333 737 370 556 584 333 737 552 "
+    "400 549 333 333 333 576 537 333 333 333 365 556 834 834 834 611 "
+    "667 667 667 667 667 667 1000 722 667 667 667 667 278 278 278 278 "
+    "722 722 778 778 778 778 778 584 778 722 722 722 722 667 667 611 "
+    "556 556 556 556 556 556 889 500 556 556 556 556 278 278 278 278 "
+    "556 556 556 556 556 556 556 549 611 556 556 556 556 500 556 500 "
+    "556 1000 222 222 333 333 333 350 1000 556 1000 748 576 668 549 549 "
+    "549 549 1000 500 1000 500 549 713 222 556 556 278 944 1000 615 292 "
+    "375 "
 )
-_BOLD_WIDTHS = tuple(
-    map(
-        int,
-        "278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 "
-        "556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 "
-        "975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 "
-        "667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 "
-        "333 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 "
-        "611 611 389 556 333 611 556 778 556 556 500 389 280 389 584".split(),
-    )
+_BOLD_WIDTHS = _widths(
+    "278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 "
+    "556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 "
+    "975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 "
+    "667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 "
+    "333 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 "
+    "611 611 389 556 333 611 556 778 556 556 500 389 280 389 584 "
+    "278 333 556 556 556 556 280 556 333 737 370 556 584 333 737 552 "
+    "400 549 333 333 333 576 556 333 333 333 365 556 834 834 834 611 "
+    "722 722 722 722 722 722 1000 722 667 667 667 667 278 278 278 278 "
+    "722 722 778 778 778 778 778 584 778 722 722 722 722 667 667 611 "
+    "556 556 556 556 556 556 889 556 556 556 556 556 278 278 278 278 "
+    "611 611 611 611 611 611 611 549 611 611 611 611 611 556 611 556 "
+    "556 1000 278 278 500 500 500 350 1000 556 1000 802 612 719 549 549 "
+    "549 549 1000 500 1000 500 549 713 278 611 611 278 944 1000 719 385 "
+    "479 "
 )
 
 # How the fonts of C-more 9.03 differ from Arial. The first number is the height of a line, in font sizes.
@@ -392,50 +413,87 @@ class Lines:
         name = self.font.name
         return name if name in _FAMILIES or name.startswith("DSEG") else "Arial"
 
-    def width(self, line: str) -> tuple[float, bool]:
-        """Return the estimated width of *line*, and True if the width of each character is known."""
+    def width(self, line: str) -> tuple[float, float]:
+        """Return the estimated width of *line*, and that of its characters whose width is not known."""
         name, bold = self.font.name, self.font.bold
         table = _BOLD_WIDTHS if bold else _REGULAR_WIDTHS
         family = _FAMILIES.get(name, _FAMILIES["Arial"])
         letters, digits = family[3:] if bold else family[1:3]
         total: float = 0
+        unknown: float = 0
         koyo = cell(name) is not None
         exact = koyo or (name == self._name and letters == digits == 1)
+        last = "\xff" if koyo else "~" if name.startswith("DSEG") else chr(sys.maxunicode)
         for char in line:
-            code = ord(char)
-            in_table = 32 <= code <= 126
-            exact = exact and in_table
-            if in_table or koyo:
+            # An accent does not change the width of a letter, except of an i. The accents of Latin-1 are in
+            # the table. The Vietnamese letters with a horn are up to 14 percent of the font size wider than
+            # that, so a text with several of them can be cut without a warning.
+            part = table.get(char) or table.get(unicodedata.normalize("NFD", char)[0])
+            known = exact and part is not None and char <= last
+            if part is not None or koyo:
                 fixed = _fixed_width(name, char)
                 factor = digits if "0" <= char <= "9" else letters
-                total += table[code - 32] * factor if fixed is None else fixed
-                continue
-            if unicodedata.combining(char):
-                continue
-            total += 1000 if unicodedata.east_asian_width(char) in "WF" else 600
-        return total * self.size / 1000, exact
-
-    def wrapped(self, room: float) -> float:
-        """Return how many lines the text has in *room* pixels, or infinity if a word is wider.
-
-        C-more 9.03 and EA1-PGM 4.51 start another line before a word that does not fit. They break a word
-        that is wider than the room. They do not do this in a label.
-        """
-        count: float = 0
-        for line in self.lines:
-            words = line.split(" ")
-            if any(self.width(word)[0] > room for word in words):
-                return math.inf
-            count, begun = count + 1, words[0]
-            for word in words[1:]:
-                begun += f" {word}"
-                if self.width(begun.rstrip())[0] > room:
-                    count, begun = count + 1, word
-        return count
+                part = (part or 0) * factor if fixed is None else fixed
+            elif unicodedata.combining(char):
+                part = 0
+            else:
+                part = 1000 if unicodedata.east_asian_width(char) in "WF" else 600
+            total += part
+            unknown += 0 if known else part
+        return total * self.size / 1000, unknown * self.size / 1000
 
     def free_width(self) -> int:
         """Return the width of an object that shows each line on one line, with 3 pixels on each side."""
         return max(int(self.width(line)[0]) for line in self.lines) + 7
+
+    def text_width(self, line: str, *, micro: bool) -> tuple[float, float]:
+        """Return the estimated width of *line*, and the least that C-more can need for it."""
+        width, unknown = self.width(line)
+        if micro and cell(self.font.name) is None:
+            factor = round(self.font.size * 4 / 3) / self.size
+            width, unknown = width * factor, unknown * factor
+        known = width - unknown
+        # C-more 9.03 was observed to move some letters closer together, such as those of "To", by up to 2
+        # percent of a line. EA1-PGM rounds the width of each character.
+        least = known / 1.1 if micro else max(min(known - 3, known * 0.96), 0)
+        return width, least + unknown / 1.25
+
+    def text_height(self, *, micro: bool) -> int:
+        """Return the least height that shows each line whole. The descent of the last can be cut."""
+        # An empty line at the end can be cut too.
+        count = max((n for n, line in enumerate(self.lines, 1) if line.strip()), default=1)
+        if not micro:
+            return self.label_height * (count - 1) + self._height_of(0)
+        # EA1-PGM shows the first line also if a part of it has no room, but no other line.
+        return self.micro_height * count - (self._height_of(1) + 1 if count == 1 else 0)
+
+    def wrapped(self, room: int, *, micro: bool, strict: bool = False) -> tuple[Lines, str | None]:
+        """Return the lines as C-more breaks them in *room* pixels, and the first word that it breaks.
+
+        C-more 9.03 and EA1-PGM break a line at a space, and leave out the spaces there. They break a
+        word only if it is too wide for a line of its own, and then after any letter. A hyphen does not
+        count as a space. Spaces at the start can fill a line, and spaces at the end never do. *strict* is
+        `Canvas.strict`.
+        """
+
+        def fits(text: str) -> bool:
+            return self.text_width(text, micro=micro)[not strict] <= room
+
+        lines, broken = [], None
+        for rest in self.lines:
+            while len(rest.strip()) > 1 and not fits(rest.rstrip()):
+                end = next((n for n in range(len(rest) - 1, 1, -1) if fits(rest[:n])), 1)
+                space, word = rest.rfind(" ", 0, end + 1), rest.split()[0]
+                # No one has seen where C-more breaks a text in an East Asian script.
+                wide = any(unicodedata.east_asian_width(char) in "WF" for char in word)
+                if space > 0:
+                    end = space
+                elif not fits(word) and not wide:
+                    broken = broken or word
+                lines.append(rest[:end])
+                rest = rest[end:].lstrip(" ")
+            lines.append(rest)
+        return Lines(tuple(lines), self.font), broken
 
     def number_width(self, number: str, *, micro: bool) -> int:
         """Return the pixels that *number*, with its prefix and suffix, needs at most.
@@ -482,15 +540,25 @@ def add_text(
     box: Box,
     color: int,
     alignment: int = Alignment.MIDDLE,
+    flaw: str | None = None,
+    *,
+    checked: bool = False,
+    other: str = "use a smaller font",
 ) -> None:
     """Draw *content* in *box*, placed as *alignment* says.
 
-    A text that is too wide or too tall for the box is not cut. It also gets a red dashed
-    rectangle in the marks of *canvas*, which are on top of all objects.
+    A text is never cut. If *flaw* says what is wrong with it, it gets a red dashed rectangle in the marks of
+    *canvas*, which are on top of all objects. A text that is not *checked* yet, such as a number, is checked
+    here. *other* is what the user can do then besides a larger object.
     """
+    if not checked:
+        room = box.width, box.height
+        flaw = fit_text(canvas, content, room, room, share=(0, 0), breaks=False, other=other)[1]
     column, row = alignment % 3, alignment // 3
     height = content.line_height * len(content.lines)
     top = (box.y + PAD, box.y + (box.height - height) / 2, box.bottom - PAD - height)[row]
+    if flaw and height > box.height:
+        top = box.y
     x = (box.x + PAD, box.x + box.width / 2, box.right - PAD)[column]
     anchor = ("start", "middle", "end")[column]
     font = content.font
@@ -502,39 +570,48 @@ def add_text(
     for index, line in enumerate(content.lines):
         if not line.strip():
             continue
-        width, exact = content.width(line)
+        width, unknown = content.width(line)
         widest = max(widest, width)
         baseline = top + index * content.line_height + content.line_height / 2
         baseline += 0.36 * content.size
         # A viewer without the font then draws the line at the right width.
         length = ""
-        if exact:
+        if not unknown:
             length = f' textLength="{decimal(width)}" lengthAdjust="spacingAndGlyphs"'
         canvas.out.append(
             f'<text x="{decimal(x)}" y="{decimal(baseline)}" text-anchor="{anchor}" style="white-space:pre" '
             f"font-family=\"'{clean(family)}', Arial, Helvetica, sans-serif\" "
             f'font-size="{content.size}"{style} fill="{hex_color(color)}"{length}>{clean(line)}</text>'
         )
-    # A centered text fills its box. A text at a side starts `PAD` pixels inside it.
-    too_wide = widest > box.width - (0 if column == 1 else PAD)
-    too_tall = height > box.height - (0 if row == 1 else PAD)
-    if widest and (too_wide or too_tall):
-        canvas.marks.append(
-            f'<rect x="{decimal(x - widest * column / 2)}" y="{decimal(top)}" width="{decimal(widest)}" '
-            f'height="{height}" fill="none" stroke="#ff0000" stroke-dasharray="3 2"/>'
-        )
+    if flaw:
+        canvas.flag(flaw, x - widest * column / 2, top, widest, height)
 
 
 @dataclass(frozen=True)
 class Canvas:
     """The elements of a picture. `marks` are on top of the elements of all objects.
 
-    `micro` is True for a picture of a C-more Micro.
+    `micro` is True for a picture of a C-more Micro. `flaws` says what is wrong with each text that has a red
+    mark. The warnings are the same sentences. `way` is what they tell the user to do. If it is None,
+    that is a larger object or a shorter text. In `way`, ``{more}`` stands for the pixels of width that are
+    missing. If `strict`, a text also counts as wrong if it is only a few pixels too long, or if the descent of
+    its last line is cut. `move_screens` chooses a font with that.
     """
 
     out: list[str] = field(default_factory=list)
     marks: list[str] = field(default_factory=list)
     micro: bool = False
+    flaws: list[str] = field(default_factory=list)
+    way: str | None = None
+    strict: bool = False
+
+    def flag(self, flaw: str, x: float, y: float, width: float, height: float) -> None:
+        """Add the sentence *flaw* and a red mark at the text that it is about."""
+        self.flaws.append(flaw)
+        self.marks.append(
+            f'<rect x="{decimal(x)}" y="{decimal(y)}" width="{decimal(width)}" height="{decimal(height)}" '
+            'fill="none" stroke="#ff0000" stroke-dasharray="3 2"/>'
+        )
 
 
 @dataclass(frozen=True)
@@ -591,6 +668,13 @@ class Face:
     unused: frozenset[str] = frozenset()
     """The groups of fields that this state does not use, such as `on`."""
     picture: ShownPicture | None = None
+    advice: str = "use a smaller font"
+    """What the user can do for a value that has no room, besides a larger object."""
+    example: Font | None = None
+    """The smallest font of the text that C-more shows here, if the preview does not know that text.
+
+    The preview then only checks that one line has room.
+    """
 
     @property
     def back(self) -> int | None:
@@ -635,8 +719,8 @@ def _depths(frame: int | None) -> tuple[int, int]:
 def text_edges(frame: int | None, label: Label | None, *, groove: bool) -> tuple[int, int]:
     """Return what *frame* and *label* take from the width and the height of an object in C-more 9.03.
 
-    The rest is the room of its text. *groove* is True for a lamp or a display. `micro_text_edges` is
-    for C-more Micro.
+    The rest is the room of its text. *groove* is True for a lamp, a display or a static
+    text. `micro_text_edges` is for C-more Micro.
     """
     side, inner = _depths(frame)
     sides = 2 * side + (2 * inner + (inner > 0) if groove else 0)
@@ -673,6 +757,82 @@ def micro_text_edges(
     return sides, sides + line * count
 
 
+def _edges(
+    frame: int | None, label: Label | None, groove: bool, height: int, *, micro: bool
+) -> tuple[int, int]:
+    if micro:
+        return micro_text_edges(frame, label, groove=groove, height=height)
+    return text_edges(frame, label, groove=groove)
+
+
+def fit_text(
+    canvas: Canvas,
+    lines: Lines,
+    room: tuple[int, int],
+    size: tuple[int, int],
+    *,
+    share: tuple[float, float] = (1, 1),
+    breaks: bool = True,
+    label: bool = False,
+    other: str = "",
+) -> tuple[Lines, str | None]:
+    """Return *lines* as C-more breaks them, and what is wrong with them.
+
+    Only this function decides whether C-more shows a text whole. *room* is the width and the height that
+    the text has in an object of *size*. If the object grows by one pixel, its text gets *share*, or an
+    unknown part if that is 0. Without *breaks*, C-more keeps each line. *label* is True for the label of an
+    object. *other* is what the user can do besides a larger object, if that is not a shorter text.
+
+    A text that C-more shows whole should never count as wrong, so one that is a few pixels too long can go
+    unnoticed.
+    """
+    micro = canvas.micro
+
+    # The width that shows each line without a break.
+    whole = max((lines.text_width(line, micro=micro)[0] for line in lines.lines), default=0)
+
+    def flaw(side: int, what: str, needed: int, shorter: str) -> str:
+        more = size[side] + math.ceil((needed - room[side]) / (share[side] or 1))
+        larger = f"at least {more} pixels {('wide', 'high')[side]}" if share[side] else "larger"
+        way = canvas.way or f"Make it {larger}, or {other or shorter}"
+        if "{more}" in way:
+            wider = math.ceil(whole - room[0])
+            way = way.replace("{more}", str(wider)) if wider > 0 else "Give the label fewer lines"
+        count = len(lines.lines)
+        of = f"height for {count} line{'s' * (count > 1)}" if side else "width"
+        what = "leaves out a part of its label" if label else what
+        return f"C-more {what}, which needs {needed} pixels of {of} and has {max(room[side], 0)}. {way}."
+
+    text = " ".join(filter(None, map(str.strip, lines.lines)))
+    if not text:
+        return lines, None
+    if breaks:
+        lines, word = lines.wrapped(room[0], micro=micro, strict=canvas.strict)
+        what, shorter = f"breaks the word {word!r}", "use a shorter word or a smaller font"
+    else:
+        part = not canvas.strict
+        wide = [n for n in lines.lines if lines.text_width(n, micro=micro)[part] > room[0]]
+        word = max(wide, key=lambda line: lines.width(line)[0], default=None)
+        what, shorter = f"has no room for the text {word!r}", "use a shorter text or a smaller font"
+    if word is not None:
+        width = math.ceil(lines.text_width(word, micro=micro)[0])
+        if label:
+            shorter = "break the label into lines" if " " in word.strip() else shorter
+        return lines, flaw(0, what, width, shorter)
+    needed = lines.text_height(micro=micro)
+    if canvas.strict:
+        needed = lines.line_height * len(lines.lines)
+    if needed <= room[1]:
+        return lines, None
+    what = f"{'cuts off' if breaks else 'has no room for'} the text {text!r}"
+    shorter = "use a shorter text or a smaller font"
+    if label:
+        shorter = (
+            "give the label fewer lines" if len(lines.lines) > 1 else "use a smaller font for it"
+        )
+    return lines, flaw(1, what, needed, shorter)
+
+
 def frame_growth(frame: int | None) -> int:
     """Return how much more height *frame* takes in C-more 9.03 than the simple frame, with a label.
 
@@ -701,13 +861,38 @@ def strip_height(label: Label) -> int:
 
 
 def draw_control(
-    canvas: Canvas, rect: Rect, frame: int | None, label: Label | None, face: Face
+    canvas: Canvas,
+    rect: Rect,
+    frame: int | None,
+    label: Label | None,
+    face: Face,
+    fitted: tuple[Lines, str | None] | None = None,
 ) -> Box:
     """Draw *face* in the frame type *frame*, with *label* above or below it.
 
-    Return the box between the sides of the frame, without the label.
+    Return the box between the sides of the frame, without the label. *fitted* is what `fit_text` returns. Pass
+    it if the text has another room than the rest of *rect*.
     """
-    out, frame = canvas.out, drawn_frame(frame, micro=canvas.micro)
+    micro = canvas.micro
+    # A `Caption` is for a text of the screen. A `ValueStyle` is for a value from the PLC.
+    used, taken = _edges(frame, label, face.sunken, rect.height, micro=micro)
+    size = rect.width, rect.height
+    room = rect.width - used, rect.height - taken
+    if face.example:
+        needed = Lines(("",), face.example).text_height(micro=micro)
+        flaw = (
+            f"C-more has no room for one line of its text. That needs {needed} pixels of height, and the "
+            f"object leaves {max(room[0], 0)} x {max(room[1], 0)} pixels. Make it larger."
+        )
+        fitted = face.lines, flaw if room[0] < 1 or room[1] < needed else None
+    elif fitted is None:
+        written = hasattr(face.style, "text")
+        other = "" if written else face.advice
+        fitted = fit_text(canvas, face.lines, room, size, breaks=written, other=other)
+    lines, flaw = fitted
+    sides, ends = _edges(frame, None, False, rect.height, micro=micro)
+    label_room = rect.width - sides, rect.height - ends
+    out, frame = canvas.out, drawn_frame(frame, micro=micro)
     box = Box(rect.x, rect.y, rect.width, rect.height)
     back = face.back
     inside = box_inside(rect, frame, label)
@@ -765,9 +950,12 @@ def draw_control(
 
     color = _TEXT if face.style.text_color is None else face.style.text_color
     alignment = Alignment.MIDDLE if face.alignment is None else face.alignment
-    add_text(canvas, face.lines, inside, color, alignment)
+    add_text(canvas, lines, inside, color, alignment, flaw, checked=True)
     if label is not None and label_box is not None:
         color = _TEXT if label.text_color is None else label.text_color
         side = LabelAlignment.MIDDLE if label.alignment is None else label.alignment
-        add_text(canvas, text_lines(label.text, label.font), label_box, color, side)
+        caption = text_lines(label.text, label.font)
+        # C-more does not break a line of a label. It leaves out the words that do not fit.
+        flaw = fit_text(canvas, caption, label_room, size, breaks=False, label=True)[1]
+        add_text(canvas, caption, label_box, color, side, flaw, checked=True)
     return room

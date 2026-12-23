@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+import itertools
 import operator
 import re
 import sys
@@ -28,9 +29,10 @@ from pycmore.ea9 import build, project
 from pycmore.ea9._calls import KINDS, Call, Common, adds
 from pycmore.ea9._convert import screen_from_record
 from pycmore.ea9._draw import Face, text_lines
-from pycmore.ea9._fonts import _font_map, _read_list
+from pycmore.ea9._fonts import Font, _font_map, _read_list
 from pycmore.ea9._images import Picture, data_address, parse_images, read_picture
-from pycmore.ea9._layout import PANEL_7IN, LayoutError
+from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, LayoutError
+from pycmore.ea9._micro import TYPES
 from pycmore.ea9._object import (
     Caption,
     Label,
@@ -64,6 +66,7 @@ from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
 
+from .ea9_reports import cut_texts, report
 from .test_ea9_images import png
 
 THEMES = {
@@ -484,6 +487,73 @@ def test_the_shortest_call_works(
         assert "Not shown" not in svg and "Nothing to show" not in svg
     tags = _tags(obj)
     assert _written(tmp_path / "a.eap9", _screens(obj), tags) == [_fitted(obj, tags)]
+
+
+CUT_TEXT = "Unconfirmed alarms of the raw water station"
+NINE = ("Go", *(CUT_TEXT[:40],) * 8)
+BIG = Font("Arial", 24, bold=True)
+
+
+def _looks(function: str) -> list[dict[str, Any]]:
+    """Return settings for each style of the object, for each of its fonts and for a second language."""
+    cls = KINDS[function].cls
+    hints = get_type_hints(cls)
+    paths = {prop.path: prop.rule for prop in cls.SETTINGS}
+    looks: list[dict[str, Any]] = [
+        {path: value}
+        for path in ("object_style", "object_type")
+        if path in hints
+        for value in get_args(hints[path])[0]
+    ]
+    looks = [{}, *looks]
+    if "content.text" in paths:
+        looks += [look | {"content.text": text} for look in looks for text in (CUT_TEXT[:40], NINE)]
+    if "label.text" in paths:
+        looks.append({"label.shown": True, "label.text": NINE})
+    return looks + [{path: BIG} for path in paths if path.endswith(".font")]
+
+
+# These three have no small sizes, and a C-more Micro does not have them.
+LARGE_ONLY = {"bar", "gauge", "slider"}
+
+
+@pytest.mark.parametrize("function", FUNCTIONS)
+def test_the_red_marks_of_the_preview_and_the_warnings_agree(function: str) -> None:
+    """Try many looks and sizes. Every object with a red mark has a warning, and no other object has one."""
+    large = {"label_font": BIG, "button_font": BIG, "value_font": BIG, "note_font": BIG}
+    raised, thick = replace(PLANT_LIGHT, frame="raised"), replace(PLANT_LIGHT, **large)
+    small = [] if function in LARGE_ONLY else [(40, 40), (70, 160), (160, 70)]
+    sizes = [
+        dict(zip(("width", "height"), size, strict=False)) for size in ((), *small, (300, 200))
+    ]
+    good = _good(function)
+    if "label" in good:
+        good["label"] = "The raw water pump of the north station"
+    names = [p.name for p in _parameters(function) if p.kind is not p.KEYWORD_ONLY]
+    first = [good.pop(name) for name in names if name in good]
+    compared = cut = translated = 0
+    for size, theme in ((PANEL_7IN, raised), (PANEL_4IN, thick), (PANEL_EA3_4IN, thick)):
+        if size.micro and KINDS[function].cls.__name__ not in TYPES:
+            continue
+        for look, rect in itertools.product(_looks(function), sizes):
+            screens: list[Screen] = []
+
+            def fill(
+                size: Any = size, theme: Any = theme, look: Any = look, rect: Any = rect
+            ) -> None:
+                with build.panel(size, theme) as hmi, build.screen(1, "Test", title_bar=False):
+                    KINDS[function].function(*first, **good, **rect, settings=look)
+                screens.extend(hmi.screens)  # noqa: B023
+
+            found = cut_texts(screens, size, report(fill).warnings)
+            compared, cut = compared + len(screens), cut + len(found)
+            if NINE in look.values() and "label.text" in look and screens:
+                assert all("In language 2, " in text for text in found.values())
+                translated += len(found)
+    assert compared
+    assert cut or function in ("box", "circle", "line", "picture")
+    looks = [look for look in _looks(function) if "label.text" in look]
+    assert translated or not looks or "label" in good or "label" in names
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Only Windows has Jet.")

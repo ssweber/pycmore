@@ -117,9 +117,9 @@
 <text x="378.5" y="452.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="26.69" lengthAdjust="spacingAndGlyphs">1800</text>
 <polygon points="204.0,302.2 200.0,448.0 208.0,448.0" fill="#212021"/>
 <circle cx="204.0" cy="448.0" r="8" fill="#212021"/>
-<rect x="184" y="406" width="39" height="30" fill="#848284"/>
-<text x="203.5" y="428.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="33.36" lengthAdjust="spacingAndGlyphs">900</text>
-<rect x="184.5" y="406.5" width="38" height="29" fill="none" stroke="#000000"/>
+<rect x="179" y="406" width="50" height="30" fill="#848284"/>
+<text x="204" y="428.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="44.48" lengthAdjust="spacingAndGlyphs">  900</text>
+<rect x="179.5" y="406.5" width="49" height="29" fill="none" stroke="#000000"/>
 </g>
 <g><title>RadioButton SE_Mode</title>
 <rect x="408" y="236" width="376" height="228" fill="#d6d3d6"/>

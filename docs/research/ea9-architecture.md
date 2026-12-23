@@ -230,6 +230,42 @@ We compared the estimate with four texts in 11 fonts and four styles, in picture
 0.95 to 1.25 of the drawn width. Only the number in Kino MT is outside that, with up to 1.52: pycmore
 gives each digit the width of the 0, which is much wider than the others.
 
+`Lines.wrapped` breaks a text as C-more 9.03 and EA1-PGM do. In pictures of both, a button, a lamp and
+a static text break at a space. A word breaks only if it is wider than the object, and then after any
+letter, also in "Semi-automatic" and "Auto/Manual". If there are too many lines, C-more 9.03 starts at
+the top and cuts off the last one, and EA1-PGM leaves out each line that does not fit. Neither
+breaks a label. They leave out the words, or the letters of the only word, that do not fit.
+
+The buttons of a selector, a pop-up screen list and a stepper with one button break a text in the same
+way. A round button of a selector has only the square inside its circle for the text. A sideways switch
+gives each text a fifth of its width and breaks it. The other switches never break a line.
+
+Only `fit_text` decides whether C-more shows a text in full. It also judges the labels, the values, the
+titles and the label of a group. The preview puts its sentence next to the red mark that it draws. To warn,
+`panel` calls `StyledObject.text_flaws` for each finished object. That method draws the object on an empty
+canvas in each state and each language, and collects the sentences. `to_svg` calls it too. If only a text
+that the picture does not show is wrong, `to_svg` marks the whole object. That can be a text in another state,
+in another language or in an upper object of a `stack`. So an object has a red mark exactly if it has a
+warning about a text. A type with other states than off and on, such as a selector, lists them in `states`.
+`move_screens` chooses the fonts for a Micro project with `fit_text` too, without the tolerance below.
+
+With Back and Next in the bar, C-more 9.03 showed two lines of a title on a 7 inch panel, and three on a 4
+inch panel. It showed the label "Pump number one" of a group in full from a width of 196 pixels on a 7
+inch panel and 128 on a 4 inch panel. `fit_text` gives the same results in steps of 4 pixels.
+
+There is one known gap. If an object with a label is only just high enough for C-more to draw its face, the
+face covers the lower part of the label for about 4 pixels of height. `fit_text` says nothing about the
+label then. The text of the object has no room at that height, so an object with a text gets a warning.
+
+The estimated width can be larger than the drawn one. The check subtracts the largest such error: 3 pixels
+or 4 percent, whichever is more, for a font with exact widths, 9 percent on C-more Micro, and 20 percent
+for the other fonts. A text that is too long by less than that gets no warning.
+
+The tables of Arial have the widths of ASCII, Latin-1 and some symbols, from the font files. An accented
+letter that is not in them is as wide as the letter without the accent. A character with another width, such
+as a Cyrillic letter, gets the 20 percent only for itself. In C-more 9.03, words such as "Überlastschutz",
+"12m³/h²·µm" and "Łódź–Žižkov" were whole from a width within 2 pixels of the estimate.
+
 ### Every project starts from a base
 
 A project also holds panel settings, a network section and a Jet database. We will not build

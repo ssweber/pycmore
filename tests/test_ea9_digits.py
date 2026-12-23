@@ -7,6 +7,7 @@ it shows only a part of the number on the first line. Both look like another num
 from __future__ import annotations
 
 import re
+import warnings
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
@@ -16,14 +17,16 @@ import pytest
 from pycmore.ea9 import project
 from pycmore.ea9._draw import Lines
 from pycmore.ea9._fonts import Font
-from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, LayoutError, PanelSize
+from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, LayoutError, LayoutWarning, PanelSize
 from pycmore.ea9._object import ProjectContents
 from pycmore.ea9.build import (
     CLASSIC,
     PANEL_EA3_4IN,
     PLANT_DARK,
     PLANT_LIGHT,
+    bar,
     column,
+    gauge,
     grid,
     group,
     numeric_display,
@@ -31,8 +34,10 @@ from pycmore.ea9.build import (
     panel,
     row,
     screen,
+    slider,
     text,
     thumbwheel,
+    when,
 )
 from pycmore.ea9.kinds import NumberFormat
 from pycmore.ea9.objects import NumericDisplay, Screen
@@ -496,3 +501,135 @@ def test_a_width_in_at_that_is_too_small_is_an_error() -> None:
     (problem,) = problems(lambda: numeric_display("N", tag=LONG, at=(0, 0, 100, 96)))
 
     assert "Make it at least 168 pixels wide" in problem
+
+
+SCALES = [slider, bar, gauge]
+
+
+def scale_of(add: Any, tag: Any, **options: Any) -> tuple[list[str], tuple[str, ...]]:
+    """Return the numbers that the preview draws next to the scale, and the warnings of the panel."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", LayoutWarning)
+        with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+            add("Pressure", tag=tag, **options)
+    picture = to_svg(hmi.screens[0], PANEL_7IN)
+    numbers = re.findall(r">(-?[\d.]+)</text>", picture)
+    return sorted(set(numbers), key=float), hmi.warnings
+
+
+@pytest.mark.parametrize("add", SCALES)
+@pytest.mark.parametrize(
+    ("tag", "options", "ends"),
+    [
+        # C-more 9.03 showed these ends for limits=(0, 100).
+        (WORD, {}, ("0", "100")),
+        (WORD, {"digits": 3}, ("0", "100")),
+        (WORD, {"decimals": 1}, ("0.0", "10.0")),
+        (WORD, {"digits": 4, "decimals": 2}, ("0.00", "1.00")),
+        (FLOAT, {"decimals": 1}, ("0.0", "100.0")),
+        (FLOAT, {"digits": 4, "decimals": 1}, ("0.0", "100.0")),
+        (FLOAT, {"decimals": 1, "settings": {"display.shown": False}}, ("0.0", "100.0")),
+    ],
+)
+def test_the_preview_shows_the_scale_that_c_more_showed(
+    add: Any, tag: Tag, options: Any, ends: tuple[str, str]
+) -> None:
+    numbers, found = scale_of(add, tag, limits=(0, 100), **options)
+
+    assert (numbers[0], numbers[-1]) == ends
+    assert found == ()
+
+
+@pytest.mark.parametrize("add", SCALES)
+def test_a_scale_with_a_point_needs_the_data_type_of_its_tag(add: Any) -> None:
+    numbers, (warning,) = scale_of(add, "Pressure", limits=(0, 10), decimals=1)
+
+    assert numbers[-1] == "10.0"
+    assert "has a scale up to 10 only if 'Pressure' is a Floating_PT_32 tag" in warning
+    assert "the scale ends at 1.0" in warning
+    by_setting = scale_of(add, "P", limits=(0, 10), settings={"display.fractional_digits": 1})
+    assert by_setting[0] == numbers and len(by_setting[1]) == 1
+    # The PLC cannot hold 1.5 in a whole number, and without a point both types show the same.
+    assert scale_of(add, "Pressure", limits=(0, 1.5), decimals=1)[1] == ()
+    assert scale_of(add, "Pressure", limits=(0, 10))[1] == ()
+    # Another argument of the call can have the tag with its type.
+    shown_by = when(Tag("Pressure", TagDataType.SIGNED_INT_16), ">", 3)
+    numbers, warned = scale_of(add, "Pressure", limits=(0, 10), decimals=1, visible=shown_by)
+    assert (numbers[-1], warned) == ("1.0", ())
+
+
+@pytest.mark.parametrize("add", SCALES)
+@pytest.mark.parametrize(
+    ("tag", "limits", "options", "message"),
+    [
+        (WORD, (0, 1000), {"digits": 3}, "digits is 3. The numbers from 0 to 1000 need 4 digits."),
+        (FLOAT, (0, 100), {"digits": 4, "decimals": 2}, "need 5 digits. Leave out decimals"),
+        (WORD, (1.5, 8), {"decimals": 1}, "range.minimum is 1.5.*holds whole numbers"),
+        (WORD, (0, 10), {"digits": 2, "decimals": 3}, "decimals is 3. It must be at most digits"),
+        (WORD, (0, 10), {"decimals": 8}, "decimals is 8. The most is 7."),
+        (WORD, (0, 10), {"digits": 6}, "digits is 6.*at most 5 digits. Leave out digits."),
+        # C-more 9.03 showed 0 to 100 here, and not 0.0 to 10.0.
+        (
+            WORD,
+            (0, 100),
+            {"decimals": 1, "settings": {"display.shown": False}},
+            "C-more shows its scale without a point. Leave out decimals",
+        ),
+    ],
+)
+def test_a_scale_that_would_show_wrong_numbers_is_an_error(
+    add: Any, tag: Tag, limits: Any, options: Any, message: str
+) -> None:
+    (problem,) = problems(lambda: add("Pressure", tag=tag, limits=limits, **options))
+
+    assert re.search(message, problem), problem
+
+
+@pytest.mark.parametrize("add", SCALES)
+@pytest.mark.parametrize(
+    ("limits", "options", "message"),
+    [
+        ((0, 3000), {"digits": 3}, "The numbers from 0 to 3000 need 4 digits."),
+        ((0, 1.5), {"decimals": 0}, "decimals is 0."),
+    ],
+)
+def test_numbers_that_are_wrong_for_every_type_need_no_known_type(
+    add: Any, limits: Any, options: Any, message: str
+) -> None:
+    (problem,) = problems(lambda: add("Pressure", tag="Pressure", limits=limits, **options))
+
+    assert (
+        "pycmore does not know the data type of 'Pressure', but the numbers are wrong for "
+        in problem
+    )
+    assert "For Floating_PT_32: " in problem and message in problem
+    # One type is enough to accept the call, such as Floating_PT_32 for a limit with a point.
+    assert scale_of(add, "Pressure", limits=(0, 1.5))[1] == ()
+    assert scale_of(add, "Pressure", limits=(0, 100000))[1] == ()
+
+
+def test_limits_that_no_type_can_hold_are_an_error() -> None:
+    (problem,) = problems(lambda: numeric_entry("N", tag="N", limits=(0, 5_000_000_000)))
+
+    assert "the numbers are wrong for every type" in problem and "at most 7 digits" in problem
+
+
+def test_an_entry_in_tenths_warns_that_no_one_has_tested_its_limits() -> None:
+    def fill(tag: Any, **options: Any) -> tuple[str, ...]:
+        return scale_of(numeric_entry, tag, **options)[1]
+
+    (warning,) = fill(WORD, limits=(0, 100), decimals=1)
+    assert (
+        "has decimals, and its tag has the type Signed_int_16. C-more only puts a point" in warning
+    )
+    assert "at most 10.0. No one has tested that on a panel." in warning
+    # Without the type, the entry says the same as a scale. `visible=` can give the type too.
+    (unknown,) = fill("Pressure", limits=(0, 100), decimals=1)
+    assert "accepts numbers up to 100 only if 'Pressure' is a Floating_PT_32 tag" in unknown
+    assert "at most 10.0." in unknown and "Pass tags= to panel(), or a Tag here." in unknown
+    shown_by = when(Tag("Pressure", TagDataType.SIGNED_INT_16), ">", 3)
+    (known,) = fill("Pressure", limits=(0, 100), decimals=1, visible=shown_by)
+    assert "its tag has the type Signed_int_16" in known
+    assert fill("Pressure", limits=(1.5, 8), decimals=1) == ()
+    assert fill(FLOAT, limits=(0, 100), decimals=1) == ()
+    assert fill(WORD, limits=(1, 8)) == fill(WORD, decimals=1) == ()

@@ -835,15 +835,16 @@ def test_a_tag_in_tenths_can_have_a_point(cls: Any) -> None:
         fitted = obj.fitted(project)
         assert (fitted.display.total_digits, fitted.display.fractional_digits) == (5, 1)
         # The middle of the range is 500. C-more puts the point into the numbers of the divisions.
-        for each in (obj, fitted):
-            assert "50.0" in _texts(each)
-            assert ("20.0" in _texts(each)) == (divisions not in hidden)
-            assert "200" not in _texts(each)
-        # The same digits on a tag with a point.
-        assert "500.0" in _texts(obj.fitted(_project(T.FLOATING_PT_32, "S")))
+        assert "50.0" in _texts(fitted)
+        assert ("20.0" in _texts(fitted)) == (divisions not in hidden)
+        assert "200" not in _texts(fitted)
+        # The same digits on a tag with a point, or on one that the preview does not know.
+        for each in (obj, obj.fitted(_project(T.FLOATING_PT_32, "S"))):
+            assert "500.0" in _texts(each)
+            assert ("200.0" in _texts(each)) == (divisions not in hidden)
         assert "500" in _texts(replace(obj, display=DigitalDisplay(shown=True)))
         # The preview does not know the tag, so it marks the object that no project has fitted.
-        note = "For a Floating_PT_32 tag, C-more shows other numbers."
+        note = "For a tag that holds whole numbers, C-more puts the point into"
         assert note in _svg(obj)
         assert note not in _svg(obj.fitted(_project(T.FLOATING_PT_32, "S")))
         assert note not in _svg(replace(obj, display=DigitalDisplay(shown=True)))

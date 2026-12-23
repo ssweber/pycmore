@@ -415,10 +415,12 @@ class ScreenSelector(StyledObject):
             top, bottom = (box.y + box.height * n // len(lines) for n in (line, line + 1))
             for column, text in enumerate(texts):
                 left, right = (box.x + box.width * n // len(texts) for n in (column, column + 1))
-                if not text or right <= left or bottom <= top:
+                if not text:
                     continue
-                rect = Rect(left, top, right - left, bottom - top)
-                face = Face(text_lines(text, self.on.font), self.off, self.on.alignment)
+                # A button without any room still has its text, which then gets a mark.
+                rect = Rect(left, top, max(right - left, 1), max(bottom - top, 1))
+                name = text_lines(text, self.on.font)
+                face = Face(name, self.off, self.on.alignment, example=name.font)
                 draw_control(canvas, rect, frame, None, face)
 
 

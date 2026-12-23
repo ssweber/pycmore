@@ -85,7 +85,10 @@ class _String(StyledObject):
 
     def face(self, state: str) -> Face:
         lines = Lines(("Text",), self.value.font or DEFAULT_FONT)
-        return Face(lines, self.value, self.alignment, empty=WHITE, sunken=not self.PRESSABLE)
+        sunken = not self.PRESSABLE
+        return Face(
+            lines, self.value, self.alignment, empty=WHITE, sunken=sunken, example=lines.font
+        )
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         tag = self.known_tag(project, "tag")

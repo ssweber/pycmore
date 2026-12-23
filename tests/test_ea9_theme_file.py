@@ -319,7 +319,7 @@ FONT = '{ name = "Verdana", size = 16, bold = true }'
         (
             "font = 1",
             "'font' is not a key of this file. Use one of title_font, value_font, button_font, "
-            "label_font, note_font.",
+            "label_font, note_font, alarm_button_font.",
         ),
         (
             "[panel_4in]\npanel_4in = 1",

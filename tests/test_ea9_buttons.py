@@ -549,9 +549,10 @@ def test_the_standard_texts_fit_beside_the_picture(
 
 
 def test_a_switch_has_room_for_a_finger_inside_its_label_and_frame() -> None:
-    errors, (found,) = report(lambda: added(lambda: switch("S", tag="T", height=60)))
+    errors, (found, texts) = report(lambda: added(lambda: switch("S", tag="T", height=60)))
 
     assert errors == ()
+    assert "C-more has no room for the text 'OFF'" in texts
     assert (
         "is 160 x 60 pixels. Its label, its frame and what it shows leave 142 x 24 pixels to press. "
         "An object that an operator presses should be at least 60 x 60" in found

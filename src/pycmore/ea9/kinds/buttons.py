@@ -15,6 +15,7 @@ from .._draw import (
     add_text,
     decimal,
     draw_control,
+    fit_text,
     rect_element,
     stroke_element,
     text_lines,
@@ -447,9 +448,19 @@ class Switch(_Button):
         style = SwitchStyle(self.object_style or 0)
         _draw_switch(canvas, box, style, state == "on")
         places = _text_places(box, style)
-        for text, (place, alignment) in zip((self.off, self.on), places, strict=False):
-            lines = text_lines(text.text, text.font)
-            add_text(canvas, lines, place, text.text_color or 0, alignment)
+        texts = [text_lines(text.text, text.font) for text in (self.off, self.on)]
+        colors = self.off.text_color or 0, self.on.text_color or 0
+        size = self.rect.width, self.rect.height
+        for n, (place, alignment) in enumerate(places):
+            room, share = place.width, (0.2 if style in _SIDEWAYS else 1, 0.25)
+            if style == SwitchStyle.ROTARY:
+                # Both texts are on one line, and the longer one can take more than half of it.
+                room = box.width - max(
+                    texts[1 - n].text_width(t, micro=canvas.micro)[1] for t in texts[1 - n].lines
+                )
+            room, breaks = (int(room), place.height), style in _SIDEWAYS
+            lines, flaw = fit_text(canvas, texts[n], room, size, share=share, breaks=breaks)
+            add_text(canvas, lines, place, colors[n], alignment, flaw, checked=True)
 
 
 _DARK, _METAL, _LIGHT = "#202020", "#b0b0b0", "#f0f0f0"

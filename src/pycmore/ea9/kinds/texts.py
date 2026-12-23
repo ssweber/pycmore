@@ -57,7 +57,7 @@ class StaticText(StyledObject):
         if self.transparent:
             content = replace(content, back_color=None)
         lines = text_lines(content.text, content.font)
-        return Face(lines, content, content.alignment, empty=None)
+        return Face(lines, content, content.alignment, empty=None, sunken=True)
 
 
 @adds(StaticText, size=(None, 32), small=(None, 24), prefix="ST")
@@ -70,8 +70,9 @@ def text(
     """Add a text that does not change.
 
     It has no standard width, so it is as wide as its container unless you give it
-    ``width=``. In a row that is too long, it is as wide as its longest line. *role* is ``label``,
-    ``title`` or ``page``.
+    ``width=``. In a row that is too long, it is as wide as its longest line. Its standard height has
+    room for one line. For a text that C-more breaks into several lines, pass ``height=``. *role* is
+    ``label``, ``title`` or ``page``.
 
     The background has the color of the area below the text. Pass
     ``settings={"transparent": True}`` to show what is behind the text, such as a picture.
