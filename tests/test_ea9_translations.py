@@ -269,6 +269,7 @@ def test_an_object_with_another_name_loses_its_translation() -> None:
     assert "add name='PB_Start'" in str(lost)
     assert new.kind == "row"
     assert "The file has no row for 1 text of your screens: 'Start'." in str(new)
+    assert "An import does not change it. To translate it too, export" in str(new)
 
 
 def test_a_file_with_only_the_changed_rows() -> None:

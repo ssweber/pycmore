@@ -10,7 +10,7 @@ from typing import Any, Literal
 from ..live._project import CLICK_PROTOCOL, CLICK_PROTOCOLS
 from ..tags import Tag, _unique_tags
 from ._click import PLC_DEVICE
-from ._draw import PAD, Canvas, fit_text, text_lines, text_room
+from ._draw import PAD, Canvas, fit_text, size_flaws, text_lines, text_room
 from ._fonts import EA9_FONTS, LAST_SIZE, Font, FontName
 from ._micro import _DATATYPE, TYPES, _other_target, background, data_type_property, page_settings
 from ._object import Caption, ProjectContents, StyledObject, get_field, with_fields
@@ -387,7 +387,7 @@ def _buttons_fit(new: StyledObject, *, strict: bool) -> bool:
     canvas = Canvas(strict=strict)
     for state in new.states():
         new.draw(canvas, state)
-    return not canvas.flaws
+    return not size_flaws(canvas.flaws)
 
 
 def _text_fits(

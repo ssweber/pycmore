@@ -416,10 +416,11 @@ def language_report(
     )
     missing = [each.text for each in found.values() if not each.rows and _plain(each.text)]
     if missing:
+        them = "it" if len(set(missing)) == 1 else "them"
         problems.append(
             LanguageProblem(
                 f"The file has no row for {_counted(missing)} of your screens: {_listed(missing)}. An import "
-                "does not change them. To translate them too, export Language Edit from C-more again.",
+                f"does not change {them}. To translate {them} too, export Language Edit from C-more again.",
                 "row",
             )
         )

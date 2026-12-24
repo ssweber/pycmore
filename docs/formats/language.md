@@ -294,7 +294,7 @@ project." It still imports the other rows of the file.
 
 An `OnText` of 500 characters was accepted. No run tested a longer one.
 
-The limits hold for every language. A later run imported each of the four rows with a text at its limit
+pycmore applies the limits to every language. A later run imported each of the four rows with a text at its limit
 in Language2 and in Language9, and C-more accepted them. It refused each text with one character more.
 On a CM5-T4W project, C-more refused a `LabelText` of 41 characters and an `OffText` of 501 in
 Language2 too. No run tested Language3 to Language8.

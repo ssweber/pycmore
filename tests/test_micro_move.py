@@ -397,13 +397,19 @@ def test_a_text_and_its_label_keep_their_proportions() -> None:
     assert {loss.setting for loss in losses} == {"on.font", "off.font", "label.font"}
 
 
-def _selector(rect: Rect, size: int, label: Label | None = None, **more: Any) -> TriStateSwitch:
+def _selector(
+    rect: Rect,
+    size: int,
+    label: Label | None = None,
+    texts: tuple[str, str, str] = ("OFF", "HAND", "AUTO"),
+    **more: Any,
+) -> TriStateSwitch:
     return TriStateSwitch(
         "TS",
         rect,
         frame=Frame.SIMPLE,
         tags=(None, "BIT", "INSIDE"),
-        texts=("OFF", "HAND", "AUTO"),
+        texts=texts,
         font=Font("Arial", size),
         label=label or Label(),
         **more,
@@ -423,6 +429,24 @@ def test_the_texts_of_a_selector_fit_after_the_move(label: Label | None) -> None
     assert [(loss.setting, loss.note) for loss in losses if loss.setting == "font"] == [
         ("font", True)
     ]
+
+
+@pytest.mark.parametrize(
+    ("rect", "text", "size"),
+    [
+        (Rect(10, 10, 150, 40), "Auffahren schnell \u2192", 15),
+        (Rect(10, 10, 240, 60), "Up \u2192", 16),
+    ],
+    ids=["narrow", "wide"],
+)
+def test_a_character_that_the_font_lacks_does_not_change_the_size(
+    rect: Rect, text: str, size: int
+) -> None:
+    """Arial has no arrow in C-more 9.03, and a smaller font does not help."""
+    old = _selector(rect, 10, texts=("Off", text, "Zu"))
+    [moved], losses = _moved(old)
+    assert moved.font == Font("Arial", size)
+    assert not [loss for loss in losses if "C-more cuts it" in loss.reason]
 
 
 def test_a_selector_without_room_for_its_texts_gets_a_note() -> None:

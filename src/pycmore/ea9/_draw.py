@@ -10,7 +10,7 @@ import math
 import re
 import sys
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from functools import lru_cache, partial
 from typing import TYPE_CHECKING
@@ -608,6 +608,11 @@ class FontFlaw(str):
     """What is wrong with a text because of its characters. The other flaws are about its size."""
 
     __slots__ = ()
+
+
+def size_flaws(flaws: Iterable[str]) -> list[str]:
+    """Return the *flaws* that more room or a smaller font can remove."""
+    return [flaw for flaw in flaws if not isinstance(flaw, FontFlaw)]
 
 
 def font_flaw(lines: Lines, *, micro: bool) -> FontFlaw | None:
