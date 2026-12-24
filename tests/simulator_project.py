@@ -104,7 +104,7 @@ TAGS += [
         for name in ("Unsigned", "Cond_Unsigned", "Steps_Unsigned", "State", "Digits")
     ),
     *(Tag(name, TagDataType.UNSIGNED_INT_32) for name in ("Long", "Cond_Long")),
-    *(Tag(name, F32) for name in ("Float", "Decimal", "Same_Decimal")),
+    *(Tag(name, F32) for name in ("Float", "Decimal", "Same_Decimal", "Digits_Float")),
     *(Tag(name, TEXT, data_count=10) for name in ("Typed", "Same_Typed")),
     Tag("Long_Text", TEXT, data_count=40),
 ]
@@ -459,11 +459,11 @@ def add_entries() -> None:
     tenths = {"scaling.enabled": True, **{f"scaling.{name}": end for name, end in ends.items()}}
     with plain(ENTRIES, "Entries"):
         with row():
-            marks("Below_0", -200, 0)
+            marks("Below_0", -200, 0, 200)
             marks("Unsigned", 0, 60_000)
             marks("Long", 0, 4_000_000_000)
             marks("Scaled", 0, 1000)
-            marks("Scaled_Tenths", 0, 1000)
+            marks("Scaled_Tenths", 0, 1000, 2000)
         with row():
             numeric_entry("-20 to 20", tag="Below_0", limits=(-20, 20), decimals=1, digits=4)
             numeric_entry("-5 to 99.5", tag="Decimal", limits=(-5, 99.5), decimals=1, digits=5)
@@ -563,15 +563,19 @@ def add_texts() -> None:
     with plain(TEXTS, "Texts"):
         with row(gap=5):
             text_entry("Typed", tag="Typed", width=200)
-            recipe_button("ab12", values={"Same_Typed": "ab12"}, **SMALL)
+            values = {"Same_Typed": "ab12", "Digits": 23456, "Digits_Float": 23456}
+            recipe_button("ab12", values=values, **SMALL)
             for n, words in (
                 (1, "ABCDEFGH IJKLMNOP QRST"),
                 (2, "ABCDEFGH IJKLMNOP UVWX"),
                 (3, "XBCDEFGH IJKLMNOP QRST"),
             ):
-                values = {"Long_Text": words, "Message_No": n, "Digits": (0, 1234, 2345, 12345)[n]}
+                number = (0, 1234, 2345, 12345)[n]
+                values = {"Digits": number, "Digits_Float": number, "Message_No": n}
+                values = {**values, "Long_Text": words}
                 recipe_button(f"{n}", values=values, width=44, height=60)
-            recipe_button("0", values={"Message_No": 0}, width=44, height=60)
+            values = {"Message_No": 0, "Digits": 13456, "Digits_Float": 13456}
+            recipe_button("0", values=values, width=44, height=60)
         with row():
             for tag in ("Typed", "Same_Typed"):
                 text_display("Text", tag=tag, name=f"Shows {tag}", width=200)
@@ -579,14 +583,15 @@ def add_texts() -> None:
             text_display("Long", tag="Long_Text", name="Long", longest_text=6, width=160)
             lookup_text("Message", tag="Message_No", name="Message", width=200)
         with row():
-            numeric_display("4 digits", tag="Digits", digits=4, name="4 digits", width=160)
+            for tag in ("Digits", "Digits_Float"):
+                numeric_display("4 digits", tag=tag, digits=4, name=tag, width=160)
 
 
 def add_states(pictures: dict[str, Path]) -> None:
     with plain(STATES, "States"):
         with row():
-            marks("Steps", -3, 5, 25)
-            marks("Steps_Unsigned", 0, 5, 65_530, 65_535)
+            marks("Steps", -3, 25)
+            marks("Steps_Unsigned", 0, 65_535)
         with row():
             for n in (0, 1, 2, 3, 5):
                 recipe_button(f"{n}", values={"State": n}, **SMALL)
@@ -598,7 +603,7 @@ def add_states(pictures: dict[str, Path]) -> None:
         with row():
             up_down("Steps", tag="Steps", step=10, limits=(-3, 25))
             up_down("Unsigned", tag="Steps_Unsigned", step=10)
-            for words, n, large in (("Low", 5, 5), ("High", 20, 65_530)):
+            for words, n, large in (("Low", 21, 23), ("High", 1, 65_512)):
                 values = {"Steps": n, "Steps_Unsigned": large}
                 recipe_button(words, values=values, **SMALL)
 

@@ -353,16 +353,20 @@ def wait_for_points(sim: cs.Simulator, rect: tuple[int, int, int, int], columns:
     sim.wait("The trend has too few points", lambda: len(line(sim, rect)) >= columns, timeout=60)
 
 
-def wait_for_level(sim: cs.Simulator, rect: tuple[int, int, int, int]) -> int:
-    """Wait until the line of the trend at *rect* has one height, after a press on a level. Return it."""
-    time.sleep(2)  # Until the trend has a point with the level.
+def wait_for_20(sim: cs.Simulator) -> int:
+    """Wait until the whole line of the trend with buttons is at the level 20. Return its height.
+
+    A line at the level 80 is in the upper half, so an old line at that level does not count.
+    """
+    left, top, right, bottom = project.SCROLL_RECT
 
     def is_level() -> bool:
-        heights = line(sim, rect)
-        return len(heights) >= 0.8 * (rect[2] - rect[0]) and len(set(heights)) == 1
+        heights = line(sim, project.SCROLL_RECT)
+        full = len(heights) >= 0.8 * (right - left)
+        return full and len(set(heights)) == 1 and heights[0] < (bottom - top) / 2
 
-    sim.wait("The line of the trend is not level", is_level, timeout=30)
-    return line(sim, rect)[-1]
+    sim.wait("The line of the trend is not at 20", is_level, timeout=30)
+    return line(sim, project.SCROLL_RECT)[-1]
 
 
 def test_a_trend_records_while_another_screen_is_shown(sim: cs.Simulator) -> None:
@@ -387,7 +391,7 @@ def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
     sim.open(project.TREND)
     sim.press("Level 20")
     wait_for_points(sim, project.TREND_RECT, 60)
-    low = wait_for_level(sim, project.SCROLL_RECT)
+    low = wait_for_20(sim)
     for left, top, right, bottom in (project.TREND_RECT, project.SCROLL_RECT):
         middle = (top + bottom) // 2
         sim.drag((left + 30, middle), (right - 30, middle))
@@ -410,7 +414,7 @@ def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
 def test_pause_stops_only_the_picture_of_a_trend(sim: cs.Simulator) -> None:
     sim.open(project.TREND)
     sim.press("Level 20")
-    low = wait_for_level(sim, project.SCROLL_RECT)
+    low = wait_for_20(sim)
     sim.tap(trend_button("pause"))
     paused = line(sim, project.SCROLL_RECT)
     sim.press("Level 80")
@@ -428,7 +432,7 @@ def test_pause_stops_only_the_picture_of_a_trend(sim: cs.Simulator) -> None:
 def test_stop_leaves_a_gap_and_clear_removes_the_line(sim: cs.Simulator) -> None:
     sim.open(project.TREND)
     sim.press("Level 20")
-    low = wait_for_level(sim, project.SCROLL_RECT)
+    low = wait_for_20(sim)
     sim.tap(trend_button("stop"))
     sim.press("Level 80")
     time.sleep(4)
@@ -706,24 +710,18 @@ def shown_by_gauge(sim: cs.Simulator, name: str) -> tuple[list[float], cs.Color]
 
 def test_the_zones_of_a_gauge_with_decimals_are_what_the_operator_sees(sim: cs.Simulator) -> None:
     run, warning, fault = (PLANT_LIGHT.colors(role).back for role in project.ZONES)
-    expected = dict(
-        zip(
-            project.GAUGE_NUMBERS,
-            (
-                (0, _NORMAL_COLOR),
-                (0, _NORMAL_COLOR),
-                (0.2, _NORMAL_COLOR),
-                (0.2, run),
-                (0.5, warning),
-                (0.8, warning),
-                (0.8, fault),
-                (1, fault),
-            ),
-            strict=True,
-        )
-    )
     sim.open(project.GAUGES)
-    for number, (part, color) in expected.items():
+    # Each number changes the needle or the color, so a press that is lost does not pass.
+    for number, part, color in (
+        (20.1, 0.2, run),
+        (-5, 0, _NORMAL_COLOR),
+        (19.9, 0.2, _NORMAL_COLOR),
+        (0, 0, _NORMAL_COLOR),
+        (50, 0.5, warning),
+        (105, 1, fault),
+        (79.9, 0.8, warning),
+        (80, 0.8, fault),
+    ):
         sim.press(f"{number}")
         for tag in ("Tenths", "Float"):
             assert shown_by_gauge(sim, tag) == ([part], cs.color(color)), (number, tag)
@@ -731,13 +729,14 @@ def test_the_zones_of_a_gauge_with_decimals_are_what_the_operator_sees(sim: cs.S
 
 def test_a_bar_with_decimals_is_as_long_as_its_number(sim: cs.Simulator) -> None:
     sim.open(project.BARS)
-    # The bar From 25 has black from 25.0 to its number.
+    # The bar From 25 has black from 25.0 to its number. Each number changes the bars, so a press that is
+    # lost does not pass.
     for number, part, high, low in (
         (-60, 0, 25, -50),
-        (-50, 0, 25, -50),
         (-25, 0.25, 25, -25),
-        (0, 0.5, 25, 0),
+        (-50, 0, 25, -50),
         (50, 1, 50, 25),
+        (0, 0.5, 25, 0),
         (60, 1, 50, 25),
     ):
         sim.press(f"{number}")
@@ -773,23 +772,25 @@ def test_a_slider_with_decimals_writes_both_limits(sim: cs.Simulator) -> None:
 
 
 def test_a_trend_has_the_limits_and_the_minutes_of_its_call(sim: cs.Simulator) -> None:
-    left, top, right, bottom = 40, 80, 476, 200  # Of the graph without its buttons.
-    rect = left, top, right, bottom
+    # Of the graph without its buttons and without the line under its label.
+    rect = left, top, right, bottom = 40, 95, 476, 200
     sim.open(project.HALF)
-    heights = {}
-    for number in (0, 1000, 505):
-        sim.press(f"{number}")
+    picture = sim.settle()
+    white = [y for y in range(top, bottom) if picture.at(300, y) == cs.WHITE]
+    base, room = bottom - max(white), max(white) - min(white) + 1  # The upper edge is a gray line.
+    assert room > 80
+    # The trend has only the number 0 before the 505. If its scale followed the numbers, 505 would be at
+    # the upper edge of the plot, and not at half its height.
+    for number in (505, 0, 1000):
         start = time.monotonic()
+        sim.press(f"{number}")
         time.sleep(2)
-        heights[number] = line(sim, rect)[-1]
-    low, high = heights[0], heights[1000]
-    assert high - low > 80
-    assert heights[505] == pytest.approx(low + 0.505 * (high - low), abs=2)
-    time.sleep(10 - (time.monotonic() - start))
-    graph = line(sim, rect)
-    half = sum(height == heights[505] for height in graph)
-    # The panel reads the tag once a second, so the 10 seconds can be a little shorter or longer.
-    assert half / 430 == pytest.approx(10 / 60, abs=0.04)
+        height = line(sim, rect)[-1]
+        assert height == pytest.approx(base + room * number / 1000, abs=3), number
+    time.sleep(max(0, 10 - (time.monotonic() - start)))
+    graph, seconds = line(sim, rect), time.monotonic() - start
+    # The panel reads the tag once a second, so the line can be a little shorter or longer.
+    assert graph.count(height) / 430 == pytest.approx(seconds / 60, abs=0.04)
 
 
 # ---------------------------------------------------------------- entries
@@ -800,6 +801,7 @@ def test_an_entry_accepts_the_numbers_of_its_limits_and_no_other(sim: cs.Simulat
     for text, tag, number, result in (
         ("-20 to 20", "Below_0", "-20.0", -200),
         ("-20 to 20", "Below_0", "-20.1", None),
+        ("-20 to 20", "Below_0", "20.0", 200),
         ("-20 to 20", "Below_0", "20.1", None),
         ("To 60000", "Unsigned", "60000", 60_000),
         ("To 60000", "Unsigned", "60001", None),
@@ -809,6 +811,7 @@ def test_an_entry_accepts_the_numbers_of_its_limits_and_no_other(sim: cs.Simulat
         ("Scaled", "Scaled", "100", 1000),
         ("Scaled", "Scaled", "101", None),
         ("Tenths", "Scaled_Tenths", "50.0", 1000),
+        ("Tenths", "Scaled_Tenths", "100.0", 2000),
         ("Tenths", "Scaled_Tenths", "100.1", None),
     ):
         before = sim.value(tag)
@@ -868,44 +871,58 @@ def inks(sim: cs.Simulator, name: str) -> int:
 # ---------------------------------------------------------------- buttons, switches and selectors
 
 
+def wait_for_value(sim: cs.Simulator, tag: str, number: float, timeout: float) -> None:
+    sim.wait(f"{tag} did not get {number}", lambda: sim.value(tag) == number, timeout)
+
+
 def test_the_action_of_a_button_changes_its_tag(sim: cs.Simulator) -> None:
+    """The panel does not show that it received a press which changes no tag.
+
+    So the test presses three times on Set while the bit is on, and on Clear while it is off. A panel that
+    changes the bit back passes only if it receives none of the three.
+    """
     sim.open(project.PRESSES)
     assert sim.value("Off_Held") == 0  # No one has pressed the button yet.
     for _ in range(2):
         with sim.held("Off"):
             assert sim.value("Off_Held") == 0
         assert sim.value("Off_Held") == 1
-    for text, state in (("Set", 1), ("Set", 1), ("Clear", 0), ("Clear", 0)):
-        sim.press(text)
-        assert sim.value("Set_Bit") == state
+    for text, state in (("Set", 1), ("Clear", 0)):
+        for _ in range(4):
+            sim.press(text)
+            assert sim.value("Set_Bit") == state
 
 
 def test_a_press_that_is_shorter_than_press_delay_does_nothing(sim: cs.Simulator) -> None:
+    """Measure how long each object must be held.
+
+    The panel does not show that it received a short press, so the short presses alone would prove nothing.
+    """
     sim.open(project.PRESSES)
-    sim.press("Slow", hold=0.6)
-    assert sim.value("Slow_Bit") == 0
-    with sim.held("Slow"):
-        sim.wait("The button did not react", lambda: sim.value("Slow_Bit") == 1, 3)
-    assert sim.value("Slow_Bit") == 0
-    for hold, state in ((2.5, 0), (3.5, 1)):
-        sim.press("Long", hold=hold)
-        assert sim.value("Long_Bit") == state
-    for text, tag in (("A", "Slow_A"), ("B", "Slow_B")):
-        part = (0.25 if text == "A" else 0.75, 0.7)
-        before = sim.value("Slow_A")
-        sim.press("Slow select", part=part, hold=0.6)
-        assert (sim.value(tag), sim.value("Slow_A")) == (0, before)
-        sim.press("Slow select", part=part, hold=1.5)
-        assert (sim.value(tag), sim.value("Slow_A")) == (1, tag == "Slow_A")
+    middle = 0.5, 0.5
+    for text, part, tag, delay, after in (
+        ("Slow", middle, "Slow_Bit", 1, 0),
+        ("Long", middle, "Long_Bit", 3, 1),
+        ("Slow select", (0.25, 0.7), "Slow_A", 1, 1),
+        ("Slow select", (0.75, 0.7), "Slow_B", 1, 1),
+    ):
+        sim.press(text, part=part, hold=delay / 2)
+        assert sim.value(tag) == 0, tag
+        start = time.monotonic()
+        with sim.held(text, part):
+            wait_for_value(sim, tag, 1, delay + 3)
+            assert time.monotonic() - start > delay, tag
+        assert sim.value(tag) == after, tag
+    assert sim.value("Slow_A") == 0  # The press on B turned it off.
 
 
 def test_release_delay_keeps_the_bit_on_after_the_press(sim: cs.Simulator) -> None:
     sim.open(project.PRESSES)
-    sim.press("Late")
     start = time.monotonic()
-    assert sim.value("Late_Bit") == 1
-    sim.wait("The bit stayed on", lambda: sim.value("Late_Bit") == 0, 4)
-    assert time.monotonic() - start > 0.7
+    sim.press("Late")
+    # If the bit was never on, or went off with the release, the wait ends too early.
+    sim.wait("The bit stayed on", lambda: sim.value("Late_Bit") == 0, 6)
+    assert time.monotonic() - start > 1.5
 
 
 def test_a_lamp_button_writes_one_bit_and_shows_another(sim: cs.Simulator) -> None:
@@ -948,11 +965,16 @@ def test_a_switch_points_at_its_state(sim: cs.Simulator) -> None:
 
 
 def test_a_selector_with_tags_turns_one_on_and_the_others_off(sim: cs.Simulator) -> None:
+    """The panel does not show that it received a press on the button that is on already.
+
+    So the test presses that button three times. A panel that turns its tag off passes only if it receives
+    none of the three.
+    """
     sim.open(project.PRESSES)
     tags = "Sel_A", "Sel_B", "Sel_C"
     assert [sim.value(tag) for tag in tags] == [0, 0, 0]
     left, top, right, _ = edges(sim, "SE_Select")
-    for chosen in (0, 1, 2, 2, 0):
+    for chosen in (0, 1, 2, 2, 2, 2, 0):
         sim.press("Select", part=((chosen + 0.5) / 3, 0.7))
         assert [sim.value(tag) for tag in tags] == [n == chosen for n in range(3)]
         corners = [left + 8 + n * (right - left) // 3 for n in range(3)]
@@ -968,10 +990,16 @@ def test_an_up_down_stops_at_its_limits_and_at_the_ends_of_an_unsigned_tag(
     sim.open(project.STATES)
     for text, part, ends in (("High", 0.25, (25, 65_535)), ("Low", 0.75, (-3, 0))):
         sim.press(text)
-        for _ in range(2):
-            sim.press("Steps", part=(part, 0.7))
-            sim.press("Unsigned", part=(part, 0.7))
-            assert (sim.value("Steps"), sim.value("Steps_Unsigned")) == ends
+        for (name, tag), end in zip(
+            (("Steps", "Steps"), ("Unsigned", "Steps_Unsigned")), ends, strict=True
+        ):
+            # The number changes again and again during one press. It needs three steps to the end, so the
+            # press still works when the number must stay.
+            with sim.held(name, (part, 0.7)):
+                wait_for_value(sim, tag, end, 10)
+                time.sleep(2)
+                assert sim.value(tag) == end
+            assert sim.value(tag) == end
 
 
 # ---------------------------------------------------------------- windows that open during a press
@@ -1007,25 +1035,31 @@ def test_an_operator_types_a_text(sim: cs.Simulator) -> None:
     sim.press("Typed")
     for key in ("a", "b", "1", "2", "Enter"):
         sim.tap(POINTS[f"letters {key}"])
+    assert inks(sim, "Shows Same_Typed") > 0
     assert sim.pixels("Shows Typed") == sim.pixels("Shows Same_Typed")
 
 
 def test_what_a_text_a_message_and_a_number_show_if_they_do_not_fit(sim: cs.Simulator) -> None:
     sim.open(project.TEXTS)
-    texts, messages, numbers = {}, {}, {}
-    for n in (1, 2, 3):
-        sim.press(f"{n}")
-        texts[n], numbers[n] = sim.pixels("Long"), sim.pixels("4 digits")
-        messages[n] = inks(sim, "Message")
+    texts, messages, wholes, floats = {}, {}, {}, {}
+    # They have the numbers 1234, 2345, 12345, 13456 and 23456.
+    for n in ("1", "2", "3", "0", "ab12"):
+        sim.press(n)
+        assert inks(sim, "Digits") and inks(sim, "Digits_Float")
+        wholes[n], floats[n] = sim.pixels("Digits"), sim.pixels("Digits_Float")
+        texts[n], messages[n] = sim.pixels("Long"), (inks(sim, "Message"), sim.pixels("Message"))
     # The texts 1 and 2 differ only in their last word, and 3 in its first letter.
-    assert texts[1] == texts[2] != texts[3]
+    assert texts["1"] == texts["2"] != texts["3"]
     # Message 2 is longer than message 1. The project has no message 3, and the panel says so.
-    assert 0 < messages[1] < messages[2]
-    assert messages[3] > 0
-    # 12345 does not show as the number 2345.
-    assert numbers[3] != numbers[2] != numbers[1]
-    sim.press("0")
-    assert inks(sim, "Message") == 0
+    assert 0 < messages["1"][0] < messages["2"][0]
+    assert messages["3"][0] > 0
+    assert messages["3"][1] != messages["2"][1]
+    assert messages["0"][0] == 0
+    # Each whole number with 5 digits shows as ####, so all of them look the same.
+    assert wholes["1"] != wholes["2"] != wholes["3"] == wholes["0"] == wholes["ab12"]
+    # 12345 and 13456 show as 1e+04, and 23456 as 2e+04.
+    assert wholes["3"] != floats["3"] == floats["0"] != floats["ab12"]
+    assert floats["ab12"] != wholes["ab12"]
 
 
 def test_a_picture_with_states_shows_that_of_the_number(sim: cs.Simulator) -> None:

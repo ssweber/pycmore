@@ -259,9 +259,12 @@ class Simulator:
                 break
         else:
             most = self.program.rows
-            raise SimulatorError(
-                f"{screen!r} is not in the first or the last {most} rows of the list."
+            ends = (
+                f"the first {most}"
+                if self.program.bar_ends is None
+                else f"the first or the last {most}"
             )
+            raise SimulatorError(f"{screen!r} is not in {ends} rows of the list.")
         row, (x, y) = listed.index(numbers[0]), self.program.first_row
         with self._pressed(self._list, (x, y + row * self.program.row_height)):
             time.sleep(0.15)
@@ -295,9 +298,9 @@ class Simulator:
         return self._middle(found[0], window, part)
 
     @contextmanager
-    def held(self, text: str) -> Generator[None]:
-        """Hold the object with *text* during the ``with`` block."""
-        with self._pressed(self._panel, self.place(text)):
+    def held(self, text: str, part: Part = (0.5, 0.5)) -> Generator[None]:
+        """Hold the object with *text* during the ``with`` block. *part* is that of `press`."""
+        with self._pressed(self._panel, self.place(text, part)):
             yield
         self.settle()
 

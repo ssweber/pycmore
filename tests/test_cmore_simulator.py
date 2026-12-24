@@ -197,8 +197,13 @@ def test_open_scrolls_a_long_screen_list_to_its_ends(tmp_path: Path) -> None:
         sim.open(number)
         assert desktop.shown == sim.shown == number
     for number in (rows + 1, last - rows):
-        with pytest.raises(cs.SimulatorError, match=f"{number} is not in the first or the last"):
+        with pytest.raises(cs.SimulatorError, match=f"{number} is not in the first or the last 13"):
             sim.open(number)
+    # No test scrolls the list of C-more Micro.
+    micro = cs.Simulator(fake, T4CL, hmi.screens, tmp_path, (PANEL, CONTROL))
+    desktop.program, desktop.first, desktop.shown = T4CL, 0, 1
+    with pytest.raises(cs.SimulatorError, match=f"{last} is not in the first 4 rows"):
+        micro.open(last)
 
 
 def test_a_press_goes_to_the_object_with_the_text(
