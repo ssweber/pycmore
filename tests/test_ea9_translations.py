@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import re
+import sys
 import warnings
 from collections.abc import Iterable
 from dataclasses import replace
@@ -551,6 +552,7 @@ def test_nothing_changes(tmp_path: Path) -> None:
     assert path.read_bytes() == data
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
 def test_the_file_of_the_screens_gives_the_same_problems(tmp_path: Path) -> None:
     """The command reads the screens from the `.eap9` file."""
     screens, tags = build_project()
