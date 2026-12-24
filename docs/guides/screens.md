@@ -268,6 +268,36 @@ with panel(PANEL_4IN, tags=tags) as hmi:
         trend(tags=names, limits=(0, 120), minutes=60, grow=1)
 ```
 
+### Valves
+
+A `valve` shows the two limit switches of a valve:
+
+```python
+from pycmore.screens import PANEL_7IN, panel, row, screen, stack, valve
+
+with panel(PANEL_7IN) as hmi:
+    with screen(1, "Valves"):
+        with row():
+            for n in (1, 2, 3):
+                valve(f"V{n}", opened=f"V{n}_Open", closed=f"V{n}_Closed")
+        with row():
+            v4 = {"opened": "V4_Open", "closed": "V4_Closed"}
+            with stack():
+                fault = {"texts": ("OPEN", "CLOSED", "FAULT")}
+                valve("V4", **v4, visible="V4_Open", settings=fault)
+                valve("V4", **v4)
+
+hmi.save_preview("preview")
+```
+
+It says OPEN while only the first tag is on, and CLOSED while only the second one is on. Otherwise it says MOVING.
+
+**MOVING can also mean a fault of the switches.** C-more has the same look for both tags off and for both tags on. If you want to see the fault, use two valves in a `stack`, as for V4. The upper one shows only while `V4_Open` is on, so its third text shows only while both tags are on. Both were seen in C-more's simulator.
+
+For a valve with one limit switch, use a `lamp`, such as `lamp("V5", tag="V5_Open", on="OPEN", off="NOT OPEN")`. pycmore refuses a `valve` with one tag, because C-more then shows a wrong state.
+
+An open valve is white, a closed one is gray, and any other one is yellow. None of the colors says that a state is safe. `settings={"back_colors": (33, 18, 24)}` changes them, in the same order as the texts. `look="left"` puts the actuator at the left side.
+
 ## Repeated tiles and many screens
 
 Write your own function for what repeats. It calls the same functions. The objects go into the `with` block in which you call it:
@@ -696,6 +726,7 @@ For some of the others, you can use this instead:
 | `lookup_text` | a `lamp` for each message, each with its own bit from your CLICK |
 | `alarm_list` | a `lamp` for each alarm, but it keeps no list of past alarms |
 | `popup` | a `screen` with `back=` |
+| `valve` | two `lamp`s, one for each limit switch |
 
 ## What pycmore does not do
 

@@ -31,6 +31,7 @@ from pycmore.screens import (
     alarm_list,
     box,
     button,
+    column,
     grid,
     numeric_display,
     numeric_entry,
@@ -50,6 +51,7 @@ from pycmore.screens import (
     thumbwheel,
     trend,
     up_down,
+    valve,
     when,
     write_ea9,
 )
@@ -58,7 +60,8 @@ from tests.test_ea9_images import png
 BIT, S16, U16 = TagDataType.DISCRETE, TagDataType.SIGNED_INT_16, TagDataType.UNSIGNED_INT_16
 BITS = (
     "Entered Held Start_Bit Stop_Bit Pair_Run Unlock Hidden Show_A Show_B Show_D Show_E Show_F Ask Plain "
-    "Show_T Trend_Add Trend_On Trend_Clear Covered Pump_Run In_A Pic_Go Pic_Fed Pic_Slow Recipe_Bit Alarm_1 Alarm_2 Alarm_3 Alarm_4"
+    "Show_T Trend_Add Trend_On Trend_Clear Covered Pump_Run In_A Pic_Go Pic_Fed Pic_Slow Recipe_Bit "
+    "Alarm_1 Alarm_2 Alarm_3 Alarm_4 Show_Valves V_Open V_Closed"
 )
 NUMBERS = (
     "Percent Number Level Step_Up Step_Down One_Step Mode Recipe_Int Value_1 Value_2 Value_3 Slide"
@@ -81,6 +84,7 @@ RECIPES = {f"Recipe {n}": {f"Value_{c}": 10 * n + c for c in (1, 2, 3)} for n in
 # the alarms are the contents of the windows, and no test opens them.
 START, LIMITS, HELD, NUMBER, WINDOWS, TREND, OTHER, BUTTONS, ALARMS = range(1, 10)
 WINDOW_A, WINDOW_B, WINDOW_D, WINDOW_ASK, WINDOW_E, WINDOW_F, WINDOW_T = range(101, 108)
+VALVES = 120
 # The color of a box in the window A and in the window B, where the two windows overlap.
 GREEN, YELLOW = 32, 24
 LINE_COLOR = 51  # Of the trends.
@@ -230,6 +234,7 @@ def build_with(pictures: dict[str, Path]):
             with row():
                 for level in (20, 80):
                     recipe_button(f"Level {level}", values={"Level": level}, width=108, height=60)
+                button("Valves", tag="Show_Valves", action="toggle", width=108, height=60)
             # The Screen List has no free row for another screen. So this screen has the list of past
             # alarms, in the place that the lists have on the screens with the alarms.
             alarm_list(history=True, grow=1, settings=ALARM_FONTS)
@@ -299,7 +304,38 @@ def build_with(pictures: dict[str, Path]):
                 trend(tag="Level", limits=(0, 100), settings=settings, at=place)
         with popup(WINDOW_ASK, "Window Ask", tag="Ask", close="No", at=AT_ASK):
             recipe_button("Yes", values={"Pump_Run": False, "Ask": False}, at=(4, 4, 90, 60))
+        valves()
     return hmi
+
+
+# The window with the valves lies over the list on the screen OTHER. Its content is one pixel further in.
+AT_VALVES = (4, 70, 472, 198)
+# The colors of a valve that is open, closed, and neither or both.
+VALVE_COLORS = (32, 18, 24)
+VALVE_FAULT = 56
+
+
+def valves() -> None:
+    """Add a window with three valves for the same two switches."""
+    tags: Any = {"opened": "V_Open", "closed": "V_Closed"}
+    with popup(VALVES, "Valves", tag="Show_Valves", modal=False, at=AT_VALVES), row():
+        with column(gap=0):
+            for tag in ("V_Open", "V_Closed"):
+                button(tag, tag=tag, action="toggle", width=80, height=60)
+        with column(gap=2):
+            for tag in ("V_Open", "V_Closed"):
+                marks(tag, 0, 1)
+        valve("Colors", **tags, settings={"back_colors": VALVE_COLORS})
+        # Only one look of this valve has a text, and all have the same color.
+        texts = ("OPEN", " ", " ")
+        valve("Text", **tags, settings={"texts": texts, "back_colors": (VALVE_FAULT,) * 3})
+        with stack():
+            fault = {
+                "texts": ("OPEN", "CLOSED", "FAULT"),
+                "back_colors": (*VALVE_COLORS[:2], VALVE_FAULT),
+            }
+            valve("Fault", **tags, name="Upper", visible="V_Open", settings=fault)
+            valve("Fault", **tags, name="Lower", settings={"back_colors": VALVE_COLORS})
 
 
 EVENTS = [

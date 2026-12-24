@@ -41,6 +41,7 @@ LOOKS = {
     "screen_list": "The words arrange the buttons. Each button shows the same screen in each.",
     "selector": "The words arrange the buttons and make them square or round.",
     "slider": "The words are the direction of the scale. A press writes the number at that place.",
+    "valve": "It has no press. The words are the side of the actuator.",
     "switch": "The words are pictures. A press changes the tag to its other state in each.",
 }
 # Here `object_style` changes what a press does, so `settings=` calls it as C-more does.
@@ -108,7 +109,7 @@ def test_the_functions_that_have_each_argument() -> None:
             has = fields <= {prop.path for prop in kind.cls.SETTINGS}
             assert (name in kind.arguments) == has, (function, name)
     assert [function for function, kind in KINDS.items() if "font" in kind.arguments] == ["text"]
-    assert len(OPTIONAL) == 27
+    assert len(OPTIONAL) == 28
 
 
 def test_look_never_changes_what_a_press_does() -> None:

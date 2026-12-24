@@ -57,6 +57,7 @@ from pycmore.ea9.build import (
     thumbwheel,
     trend,
     up_down,
+    valve,
 )
 from pycmore.ea9.kinds import FUNCTIONS
 from pycmore.ea9.objects import (
@@ -171,6 +172,7 @@ CALLS: dict[str, Callable[[], object]] = {
     "lookup_text": lambda: lookup_text("Step", tag="UNSIGNED_INT_16"),
     "selector": lambda: selector("Mode", tag="UNSIGNED_INT_16", states=STATES),
     "up_down": lambda: up_down("Speed", tag="UNSIGNED_INT_16", step=1),
+    "valve": lambda: valve("V1", opened="Bit", closed="Bit2"),
     "text": lambda: text("Pump 1"),
     "text_display": lambda: text_display("Name", tag="Name"),
     "text_entry": lambda: text_entry("Name", tag="Name"),
@@ -451,6 +453,7 @@ LABELED: dict[str, Callable[..., object]] = {
     "lookup_text": partial(lookup_text, tag="UNSIGNED_INT_16"),
     "selector": partial(selector, tag="UNSIGNED_INT_16", states=STATES),
     "up_down": partial(up_down, tag="UNSIGNED_INT_16", step=1),
+    "valve": partial(valve, opened="Bit", closed="Bit2"),
     "text": text,
     "text_display": partial(text_display, tag="Name"),
     "text_entry": partial(text_entry, tag="Name"),

@@ -92,6 +92,7 @@ from .strings import *
 from .texts import *
 from .trends import *
 from .up_downs import *
+from .valves import *
 
 CLASSES: dict[str, type[StyledObject]] = {
     name: item

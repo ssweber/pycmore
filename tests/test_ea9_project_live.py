@@ -60,6 +60,7 @@ TYPES = {
     "ShowPopupWindow": 50351,
     "BitmapButton": 50311,
     "DynamicBitmap": 50311,
+    "ValveIndicator": 50343,
 }
 # The fill colors of a shape are an array. Its index is 0 while the bit is on.
 FILL_COLORS = 0xD7
