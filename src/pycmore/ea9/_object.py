@@ -156,8 +156,8 @@ class ProjectContents:
     """What an object can refer to in the project that `write_ea9` writes.
 
     The functions in `pycmore.ea9.build` check an object before there is a project. `tags` then has the
-    tags of ``panel(tags=...)``, or only those that the caller passed as a `Tag`, and `screens` is None. So
-    a type says nothing about a tag that is not in `tags`. `write_ea9` reports that itself.
+    tags that the panel knows (`pycmore.ea9._checks.PanelTags`), and `screens` is None. So a type says
+    nothing about a tag that is not in `tags`. `write_ea9` reports that itself.
 
     `micro` is True for a project of C-more Micro. `panel` is the panel of the screen, so that no advice
     names a size that is larger. `windows` has the screens that are the contents of a popup window.
@@ -287,7 +287,7 @@ class StyledObject:
     It is None for an object that you build yourself. The file does not hold this field.
     """
     known_tags: Mapping[str, Tag] = field(default_factory=dict, compare=False, repr=False)
-    """The tags that the call knew, by name, for the preview. The file does not hold them."""
+    """The tags of the panel, by name. The file does not hold them."""
     in_stack: bool = field(default=False, compare=False, repr=False)
     """True if the object lies above another one in a `stack`. The preview then leaves it out."""
     unread: tuple[Unread, ...] = field(default=(), compare=False, repr=False)
@@ -455,10 +455,17 @@ class StyledObject:
                 for path, _, name in prop.rule.items(prop.path, value):
                     yield path, name, types
 
+    def writes(self, path: str) -> bool:
+        """Return whether C-more writes to the tag at *path*, a path of `used_tags`.
+
+        `TagRef.writes` says so. A type overrides this for a tag that has no field of its own.
+        """
+        return path.partition("[")[0] in _written_paths(type(self))
+
     def known_tag(self, project: ProjectContents, path: str) -> Tag | None:
         """Return the tag of the field at *path*, or None if *project* does not have it.
 
-        Return None too if the field does not accept the type of the tag. `type_problems` in `_checks`
+        Return None too if the field does not accept the type of the tag. `tag_problems` in `_checks`
         reports that, and a check of what the tag can hold has no meaning then.
         """
         for field_path, name, types in self.used_tags():
@@ -789,6 +796,12 @@ def _groups(cls: type[StyledObject]) -> dict[str, type]:
     names = dict.fromkeys(p.path.split(".")[0] for p in cls.SETTINGS if "." in p.path)
     hints = get_type_hints(cls)
     return {name: hints[name] for name in names}
+
+
+@cache
+def _written_paths(cls: type[StyledObject]) -> frozenset[str]:
+    rules = {p.path: p.rule.rule if isinstance(p.rule, Each) else p.rule for p in cls.SETTINGS}
+    return frozenset(p for p, rule in rules.items() if isinstance(rule, TagRef) and rule.writes)
 
 
 @cache

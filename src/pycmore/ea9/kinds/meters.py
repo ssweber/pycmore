@@ -186,7 +186,7 @@ def _band(
         ("color", color, COLOR),
         ("source", source, choice(BandSource)),
         ("value", value, NUMBER),
-        ("tag", tag, TagRef(NUMERIC, f"{name}.source")),
+        ("tag", tag, TagRef(NUMERIC, f"{name}.source", writes=False)),
     )
 
 
@@ -206,7 +206,7 @@ class BarMeter(Scale):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *tag_row(NUMERIC),
+        *tag_row(NUMERIC, writes=False),
         *rows(
             ("object_style", 0x2674, choice(BarStyle)),
             ("bar_color", 0x30D1, COLOR),
@@ -550,7 +550,7 @@ class AnalogMeter(Scale):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *tag_row(NUMERIC),
+        *tag_row(NUMERIC, writes=False),
         *rows(
             ("object_style", 0x2674, choice(GaugeStyle)),
             ("movement", 0x2698, choice(Movement)),

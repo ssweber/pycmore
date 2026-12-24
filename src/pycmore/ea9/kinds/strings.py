@@ -41,7 +41,14 @@ __all__ = ["DynamicText", "TextEntry", "text_display", "text_entry"]
 STRING = TagTypes(
     frozenset({TagDataType.ASCII_STRING}), f"Pass a tag of the type {TagDataType.ASCII_STRING}."
 )
-_STRING_TAG = rows(("tag", 0x3075, TagRef(STRING, needed=True)), ("byte_swap", 0x16AC, FLAG))
+
+
+def _string_tag(*, writes: bool) -> tuple[Prop, ...]:
+    return rows(
+        ("tag", 0x3075, TagRef(STRING, needed=True, writes=writes)), ("byte_swap", 0x16AC, FLAG)
+    )
+
+
 _ALIGNMENT = rows(("alignment", 0x228F, choice(Alignment)))
 _LENGTH = Int(1, 0x7FFF)
 _CAPITALS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -175,7 +182,7 @@ class DynamicText(_String):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *_STRING_TAG,
+        *_string_tag(writes=False),
         *VALUE,
         *_ALIGNMENT,
         *LABEL,
@@ -214,7 +221,7 @@ class TextEntry(_String):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *_STRING_TAG,
+        *_string_tag(writes=True),
         *ENTRY_STYLE,
         *rows(("keypad", 0x36C9, Int(0, 0xFFFF))),
         *VALUE,

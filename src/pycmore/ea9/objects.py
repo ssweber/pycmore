@@ -99,6 +99,9 @@ class Screen:
     `panel` is the panel that the screen was built for. `write_micro` needs it, and both writers refuse
     screens for different panels in one file. The file of a screen does not have it, so it does not count
     when you compare two screens.
+
+    `warned` has the warnings about the addresses of tags that the `panel` block gave. A writer does not
+    give them again.
     """
 
     number: int
@@ -109,6 +112,7 @@ class Screen:
     settings: bytes | None = None
     note: str = ""
     panel: PanelSize | None = field(default=None, compare=False)
+    warned: tuple[str, ...] = field(default=(), compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.panel, PanelSize | None):

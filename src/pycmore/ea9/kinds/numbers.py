@@ -179,7 +179,7 @@ DIGITS = rows(
 )
 DECIMAL_POINT_TAG = rows(
     ("use_decimal_point_tag", 0x1682, FLAG),
-    ("decimal_point_tag", 0x306D, TagRef(DECIMAL_POINT, "use_decimal_point_tag")),
+    ("decimal_point_tag", 0x306D, TagRef(DECIMAL_POINT, "use_decimal_point_tag", writes=False)),
 )
 RANGE = group(
     "range",
@@ -198,15 +198,15 @@ SCALING = group(
 FOCUS = group(
     "focus",
     ("enabled", 0x13F1, FLAG),
-    ("tag", 0x3092, TagRef(COMPARED, "focus.enabled")),
+    ("tag", 0x3092, TagRef(COMPARED, "focus.enabled", writes=False)),
     ("condition", 0x23F2, choice(Condition)),
     ("value", 0x53F3, NUMBER),
 )
 NOTIFICATION = group(
     "notification",
     ("enabled", 0x1515, FLAG),
-    ("tag", 0x3083, TagRef(DISCRETE, "notification.enabled")),
-    ("handshake_tag", 0x3084, TagRef(_HANDSHAKE, "notification.enabled")),
+    ("tag", 0x3083, TagRef(DISCRETE, "notification.enabled", writes=True)),
+    ("handshake_tag", 0x3084, TagRef(_HANDSHAKE, "notification.enabled", writes=False)),
     ("timeout", 0x4516, Int(0, 0xFFFF)),
 )
 _TOTAL, _FRACTION = 0x2684, 0x2685  # The IDs of `total_digits` and `fractional_digits`.
@@ -272,7 +272,7 @@ class Pointed(StyledObject):
     def in_file(self, project: ProjectContents) -> tuple[Self, list[str], list[str]]:
         if self.from_call is None:
             return self, [], []
-        obj, problems, (call, known) = self, [], self.from_call
+        obj, problems, (call, _) = self, [], self.from_call
         limited = any(get_field(o, path) is not None for o in (self, call) for path in self.IN_TAG)
         paths = (self.POINT, *self.IN_TAG, *self.OTHER_POINT) if limited else ()
         # No decimals are the same as 0 decimals.
@@ -282,15 +282,6 @@ class Pointed(StyledObject):
                 f"{', '.join(changed)} changed after the call that added the object, so pycmore cannot tell "
                 "which numbers the operator sees. Change the call instead, such as limits=(0, 50), decimals=2."
             )
-        for path in ("tag", "display_tag"):
-            before, now = call.known_tag(known, path), self.known_tag(project, path)
-            if before and now and _is_whole(before) != _is_whole(now):
-                doubt = ", so the numbers of the call can be wrong" if limited else ""
-                problems.append(
-                    f"{path} is {now.tag_name!r}, a tag of the type {now.data_type}. The call that added the "
-                    f"object got a tag of the type {before.data_type}. Only one of these types holds whole "
-                    f"numbers{doubt}. Use the same type in both places."
-                )
         if not problems and (tag := self.known_tag(project, "tag")) is not None:
             obj, problems = self.in_tag(tag)
         return obj, problems, [] if problems else self.warnings_left(project)
@@ -666,14 +657,14 @@ class NumericEntry(_Number):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *tag_row(NUMERIC),
+        *tag_row(NUMERIC, writes=True),
         *ENTRY_STYLE,
         *rows(("keypad", 0x36C9, Int(0, 0xFFFF))),
         *VALUE,
         *DIGITS,
         *rows(
             ("use_display_tag", 0x1681, FLAG),
-            ("display_tag", 0x306C, TagRef(NUMERIC, "use_display_tag")),
+            ("display_tag", 0x306C, TagRef(NUMERIC, "use_display_tag", writes=False)),
         ),
         *DECIMAL_POINT_TAG,
         *LABEL,
@@ -789,7 +780,7 @@ class NumericDisplay(_Number):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *tag_row(NUMERIC),
+        *tag_row(NUMERIC, writes=False),
         *VALUE,
         *DIGITS,
         *DECIMAL_POINT_TAG,

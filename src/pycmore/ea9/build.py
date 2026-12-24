@@ -112,8 +112,8 @@ stands for its `Tag`::
     write_ea9("pumps.eap9", hmi)
 
 The number then has the digits and the width for the data type of `Speed`. An error about a tag names the
-line of your code. Without ``tags=``, pycmore knows only the data type of a `Tag` that you pass. For a
-name, `write_ea9` then checks the tag.
+line of your code. A `Tag` that you pass to an object also belongs to the panel, and goes into the file. If
+the panel does not know a name, and you did not pass ``tags=``, `write_ea9` checks the tag.
 
 The panels `PANEL_EA3_4IN` and `PANEL_EA3_6IN` are the EA3-T4CL and the EA3-T6CL, two C-more Micro panels.
 Write their screens with `pycmore.ea9.micro.write_micro`. The code of a screen is the same
@@ -153,10 +153,10 @@ from ._calls import (
     panel_context,
     screen_field,
     tag_name,
-    tag_problems,
     when,
     wrong,
 )
+from ._checks import PanelTags, address_warnings, tag_problems
 from ._draw import text_lines
 from ._fonts import Font, FontName, panel_fonts
 from ._layout import (
@@ -268,11 +268,9 @@ _Item = TypeVar("_Item")
 class _Panel:
     """The block of a panel."""
 
-    def __init__(self, block: Any, tags: Mapping[str, Tag], theme_file: Path | None) -> None:
+    def __init__(self, block: Any, theme_file: Path | None) -> None:
         self._block = block
         self._complete = False
-        self.tags = tags
-        """The tags of ``panel(tags=...)`` by name."""
         self.theme_file = theme_file
         """The file that the theme is from, or None."""
 
@@ -280,6 +278,20 @@ class _Panel:
     def size(self) -> PanelSize:
         """The size of the panel."""
         return self._block.size
+
+    @property
+    def tags(self) -> dict[str, Tag]:
+        """The tags of ``panel(tags=...)`` and each `Tag` that an object got, by name."""
+        return dict(self._block.context.tags.known)
+
+    def tags_with(self, tags: Mapping[str, Tag] | Iterable[Tag]) -> dict[str, Tag]:
+        """Return *tags*, the ``tags=`` of a writer, in place of those of ``panel(tags=...)``.
+
+        A `Tag` that the panel has only from an object stays, unless *tags* has one with its name.
+        """
+        found = self._block.context.tags
+        only = found.passed.keys() - (found.listed or {}).keys()
+        return {name: tag for name, tag in found.known.items() if name in only} | _unique_tags(tags)
 
     @property
     def screens(self) -> tuple[Screen, ...]:
@@ -329,17 +341,30 @@ class _Panel:
     def _add_windows(self) -> None:
         """Put the window of each `popup` on the screens that it opens over, or report the problem.
 
-        Also add the warnings about objects that do not fit together.
+        Also add the warnings about objects that do not fit together, and give each object all tags of the
+        panel. A later call can have passed one of them.
         """
         if self._block._open.problems:
             return
         screens, problems, warnings = add_windows(
             self._block.context, self._block._screens, _number
         )
-        self._block._screens[:] = screens
+        tags = self.tags
+        warned = tuple(address_warnings(screens, tags))
+        self._block._screens[:] = [
+            replace(
+                screen,
+                objects=tuple(
+                    replace(obj, known_tags=tags) if isinstance(obj, StyledObject) else obj
+                    for obj in screen.objects
+                ),
+                warned=warned,
+            )
+            for screen in screens
+        ]
         self._block._open.problems += problems
         self._block._warnings += warnings
-        for text in scale_warnings(screens):
+        for text in (*scale_warnings(screens), *warned):
             self._block.warn(text)
 
     def all_screens(self, caller: str) -> tuple[Screen, ...]:
@@ -412,8 +437,11 @@ def panel(
 
     *tags* is the tags of the project: a list of `Tag`, or a dict from `read_tags_csv`. The name of a tag
     in a call then counts as that `Tag`: a number gets the digits and the width for its data type, and an
-    error about the tag names the line of the call. A name that is not in *tags* is such an error too. So
-    is a `Tag` whose data type or `data_count` differs from the one in *tags*.
+    error about the tag names the line of the call. A name that the panel does not know is such an error too.
+
+    The panel also gets each `Tag` that you pass to an object. It is an error if the panel has another tag
+    with that name, for example with another address. If two names on the screens have the same address, you
+    get a `LayoutWarning`.
 
     Without *theme*, the theme is that of the file ``pycmore.toml``, or of ``[tool.pycmore]`` in
     ``pyproject.toml``. pycmore looks in the folder of the Python file that contains the `panel` call, and then
@@ -477,7 +505,7 @@ def panel(
         if size.micro:
             warnings += _frame_warning(theme, file)
         warnings += _small_fonts(theme, file)
-    context = PanelContext(theme, known, file)
+    context = PanelContext(theme, PanelTags(known), file)
     try:
         block = _layout.panel(size, gap=gap, padding=padding, context=context, depth=2)
     except LayoutError as error:
@@ -486,7 +514,7 @@ def panel(
         raise LayoutError(problems)
     for warning in warnings:
         block.warn(warning)
-    return _Panel(block, known or {}, file.path)
+    return _Panel(block, file.path)
 
 
 def _small_fonts(theme: Theme, file: ThemeFile) -> list[str]:
@@ -773,20 +801,22 @@ def popup(
     theme = context.theme
     if type(modal) is not bool:
         problems.append(wrong("modal", modal, "Pass True or False."))
-    passed = {tag.tag_name: tag} if isinstance(tag, Tag) else {}
+    if isinstance(tag, Tag) and (problem := context.tags.add(tag, f"popup() at {source}")):
+        problems.append(problem)
     window = ShowPopupWindow(
         "?",
         NO_RECT,
         window_type=WindowType.MODAL if modal else WindowType.MODELESS,
         hidden=True,
         added_by=f"popup() at {source}",
-        known_tags=passed if context.tags is None else context.tags,
+        known_tags=context.tags.known,
     )
     if (name := tag_name(tag)) is None:
         problems.append(wrong("tag", tag, "Pass a Tag, or the name of a tag."))
     else:
         window = apply(window, "tag", tag, lambda old: replace(old, tag=name), problems)
-        problems += tag_problems(window, context.tags, passed, lambda path: path)
+        whole = context.tags.listed is not None
+        problems += tag_problems(window, window.known_tags, whole=whole)
     if _layout.is_micro():
         problems = [str(next(refusals(window)))]
     several = isinstance(over, Sequence) and not isinstance(over, str)

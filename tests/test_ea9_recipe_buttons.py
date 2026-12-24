@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9._layout import LayoutWarning
 from pycmore.ea9._object import Caption, Label, ProjectContents, Visibility
 from pycmore.ea9._records import Property
 from pycmore.ea9._rect import Rect
@@ -285,11 +286,6 @@ def test_a_float_tag_refuses_a_number_that_would_change(value: float, instead: s
         (NAME, "123456789", "The text has 9 characters, and the tag holds 8."),
         (REAL, 8e28, "The dialog of a recipe fails on a number beyond 7.9e+28."),
         ("Any", "", "C-more shows no value for an empty text. Pass a space."),
-        (
-            Tag("Input", T.DISCRETE, "X001", "DEV001", 113),
-            True,
-            "The address X001 is read-only in C-more. Pass another tag.",
-        ),
     ],
 )
 def test_a_value_that_its_tag_cannot_get_is_refused(tag: Any, value: Any, reason: str) -> None:
@@ -432,8 +428,9 @@ def test_a_tag_that_a_press_does_not_write_can_have_an_address_of_the_values(
 ) -> None:
     tags = [click(name, T.DISCRETE, "C1") for name in ("Go", "GoAlias")]
     tags.append(click("Seen", T.DISCRETE, "C2"))
-    with panel(PANEL_7IN, tags=tags) as hmi, screen(1, "Test", title_bar=False):
-        recipe_button("Cola", values={"Go": False}, **arguments)
+    with pytest.warns(LayoutWarning, match="'Go' and 'GoAlias' have the same address, C1 of A"):
+        with panel(PANEL_7IN, tags=tags) as hmi, screen(1, "Test", title_bar=False):
+            recipe_button("Cola", values={"Go": False}, **arguments)
 
     obj = hmi.screens[0].objects[-1]
     assert isinstance(obj, Recipe) and obj.tags == ("Go",)

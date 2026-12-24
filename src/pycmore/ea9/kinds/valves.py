@@ -9,6 +9,7 @@ from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
 from .._calls import Call, Common, adds
+from .._checks import same_address
 from .._draw import (
     Box,
     Canvas,
@@ -105,7 +106,7 @@ class ValveIndicator(StyledObject):
 
     - only one tag, because C-more then shows a wrong state. In C-more's simulator, a valve with only
       `opened` was closed while the tag was off, and moving while it was on.
-    - the same tag for both
+    - the same tag, or two tags with the same address, for both
     - a tuple that does not have three entries
     - a size that leaves no room for the valve
     - a fill effect for the valve in `extra`, because C-more drops it
@@ -115,8 +116,8 @@ class ValveIndicator(StyledObject):
         *NAME,
         *FRAME_TYPE,
         *rows(
-            ("opened", 0x3090, TagRef(DISCRETE, needed=True)),
-            ("closed", 0x3091, TagRef(DISCRETE, needed=True)),
+            ("opened", 0x3090, TagRef(DISCRETE, needed=True, writes=False)),
+            ("closed", 0x3091, TagRef(DISCRETE, needed=True, writes=False)),
             ("object_style", 0x2674, choice(ValveStyle)),
             ("text_position", 0x228F, choice(TextPosition)),
             ("texts", 0xE29E, Each(LanguageText(40), _STATES, gaps=False)),
@@ -184,10 +185,18 @@ class ValveIndicator(StyledObject):
         }
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
+        both = ""
         if self.opened is not None and self.opened == self.closed:
+            both = f"opened and closed are both {self.opened!r}"
+        opened, closed = self.known_tag(project, "opened"), self.known_tag(project, "closed")
+        if not both and opened and same_address(opened, closed):
+            both = (
+                f"opened is {self.opened!r} and closed is {self.closed!r}, and both have the address "
+                f"{opened.address} of {opened.device_name}"
+            )
+        if both:
             yield (
-                f"opened and closed are both {self.opened!r}. The valve would never be open or closed. "
-                "Pass a tag for each limit switch."
+                f"{both}. The valve would never be open or closed. Pass a tag for each limit switch."
             )
         for name in _ARRAYS:
             if (value := getattr(self, name)) is not None and len(value) != _STATES:

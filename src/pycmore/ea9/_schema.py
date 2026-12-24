@@ -735,6 +735,9 @@ class TagRef(Ref):
 
     `write_ea9` refuses a tag of another data type than those of `types`.
 
+    `writes` says whether C-more writes to the tag, such as when an operator presses the object, or only
+    reads it. Each type must say it.
+
     `needed` says when an object needs the tag: True for always, False for never, or the path of the
     setting that needs it while it is on. `StyledObject.is_on` says when a setting is on. A type
     must choose one. None is for a type that has not chosen, and tests/test_ea9_first_use.py refuses it.
@@ -743,6 +746,7 @@ class TagRef(Ref):
     table: ClassVar[str] = "tags"
     types: TagTypes
     needed: bool | str | None = None
+    writes: bool = field(kw_only=True)
 
     def check(self, value: object) -> str | None:
         if not isinstance(value, str) or not value:
@@ -1026,7 +1030,7 @@ LABEL = group(
 VISIBILITY = group(
     "visibility",
     ("enabled", 0x13E9, FLAG),
-    ("tag", 0x307D, TagRef(COMPARED, "visibility.enabled")),
+    ("tag", 0x307D, TagRef(COMPARED, "visibility.enabled", writes=False)),
     ("condition", 0x23EB, choice(Condition)),
     ("value", 0x53EC, NUMBER),
 )
@@ -1041,6 +1045,9 @@ def content_rows(limit: int) -> tuple[Prop, ...]:
     )
 
 
-def tag_row(types: TagTypes) -> tuple[Prop, ...]:
-    """Return the row of the tag that an object shows or changes. Every object needs it."""
-    return rows(("tag", 0x3065, TagRef(types, needed=True)))
+def tag_row(types: TagTypes, *, writes: bool) -> tuple[Prop, ...]:
+    """Return the row of the tag that an object shows or changes. Every object needs it.
+
+    *writes* is that of `TagRef`.
+    """
+    return rows(("tag", 0x3065, TagRef(types, needed=True, writes=writes)))

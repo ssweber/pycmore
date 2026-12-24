@@ -73,7 +73,7 @@ This makes `conveyor.cmpv`. When you convert the file again after a change, add 
 
 ## Tags
 
-Each object names its tag. Pass the tags to `panel(tags=...)`. All of them go into the file. You can make them in three ways:
+Each object names its tag. Pass the tags to `panel(tags=...)`. All of them go into the file, and so does a `Tag` that you pass to an object. You can make them in three ways:
 
 ```python
 import pyclickplc
@@ -97,6 +97,9 @@ tags = [
 - If the CLICK is on the serial port, also pass `protocol_id=107`. `pycmore push` cannot add such a tag. Add the tags in C-more yourself, and pull again before you run `add-screens`.
 - The import adds every tag of the file to your project, also a tag that no screen uses. So pass only the nicknames that the panel needs. [CLICK nicknames](nicknames.md#choose-the-nicknames) shows how to choose them.
 - pycmore checks each tag before it writes the file. A name that is not in `tags` is an error, and so is a number tag for a lamp.
+- Two different tags with one name are an error, also in two `panel` blocks whose screens go into one file. A button on an address that C-more can only read, such as X001, is an error too.
+- If two names on your screens have the same address, you get a warning.
+- `write_ea9(..., tags=...)` gives the same screens other addresses, for example for a second machine. Pass every tag of `panel(tags=...)` that a screen uses, with the same data type. A `Tag` that you passed only to an object keeps its address, unless `tags` has one with its name.
 
 ## Rows, columns, grids and groups
 

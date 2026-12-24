@@ -11,14 +11,15 @@ import contextlib
 import difflib
 import inspect
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+import sys
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any, Generic, TypedDict, TypeVar
 
 from ..tags import Tag
 from . import _layout
-from ._checks import comparison_problems, type_problems, unknown_tag_problems, with_bit_values
+from ._checks import PanelTags, comparison_problems, tag_problems, with_bit_values
 from ._draw import drawn_frame, frame_growth
 from ._fonts import Font, panel_fonts
 from ._micro import (
@@ -274,8 +275,7 @@ class PanelContext:
     """What `pycmore.ea9.build.panel` passes on to the calls inside its block."""
 
     theme: Theme
-    #: The tags of the project by name, or None if the caller did not pass ``tags=``.
-    tags: Mapping[str, Tag] | None = None
+    tags: PanelTags = field(default_factory=PanelTags)
     #: The file that the theme is from, for a message about one of its values.
     file: ThemeFile = ThemeFile()
     #: `known_as` of each screen that has closed.
@@ -309,29 +309,6 @@ def tag_name(tag: object) -> str | None:
         return tag.tag_name
     name = tag if isinstance(tag, str) else getattr(tag, "name", None)
     return name if isinstance(name, str) else None
-
-
-def tag_problems(
-    obj: StyledObject,
-    project: Mapping[str, Tag] | None,
-    passed: Mapping[str, Tag],
-    said: Callable[[str], str],
-) -> Iterator[str]:
-    """Yield a problem for each tag of *obj* that is not in the project, or that has a wrong type.
-
-    *project* is the tags of the panel, or None. *passed* is those that the caller passed as a `Tag`.
-    *said* is that of `type_problems`.
-    """
-    if project is not None:
-        yield from unknown_tag_problems(obj, project, said)
-        for name, tag in passed.items():
-            known = project.get(name, tag)
-            if (tag.data_type, tag.data_count) != (known.data_type, known.data_count):
-                yield (
-                    f"The Tag {name!r} has the type {tag.data_type} and data_count {tag.data_count}. "
-                    f"In tags, it has {known.data_type} and {known.data_count}. Pass its name instead."
-                )
-    yield from type_problems(obj, passed if project is None else project, said)
 
 
 @dataclass(frozen=True)
@@ -412,21 +389,24 @@ class Call:
         # Each argument as the caller wrote it, and the paths of the fields that it sets.
         self._arguments: list[tuple[str, object, dict[str, Any]]] = []
         self._tag: str | None = None
-        # The tags that the checks know, by name: those of the panel. If the panel has none, those that
-        # the caller passed to this call as a `Tag`.
-        self._project_tags = panel_context().tags
-        self._passed_tags: dict[str, Tag] = {}
-        self._tags = self._passed_tags if self._project_tags is None else self._project_tags
+        self._panel_tags = panel_context().tags
+        # The line that called *function*.
+        self._place = f"{function}() at {_layout._line(sys._getframe(2))}"
+        # Each `Tag` that the panel refused, because it knows another one with that name.
+        self._refused_tags: dict[str, Tag] = {}
+
+    @property
+    def _tags(self) -> Mapping[str, Tag]:
+        """The tags that the checks know, by name."""
+        known = self._panel_tags.known
+        return {**known, **self._refused_tags} if self._refused_tags else known
 
     def _name_of(self, tag: object) -> str | None:
-        """Return the name of *tag*, or None if it is not a tag. Keep a `Tag` for the checks."""
-        if isinstance(tag, Tag):
-            other = self._passed_tags.setdefault(tag.tag_name, tag)
-            if (tag.data_type, tag.data_count) != (other.data_type, other.data_count):
-                self.problems.append(
-                    f"Two different Tags have the name {tag.tag_name!r}: {other.data_type} with data_count "
-                    f"{other.data_count}, and {tag.data_type} with {tag.data_count}. Pass the same Tag."
-                )
+        """Return the name of *tag*, or None if it is not a tag. Add a `Tag` to those of the panel."""
+        if isinstance(tag, Tag) and (problem := self._panel_tags.add(tag, self._place)):
+            self._refused_tags[tag.tag_name] = tag
+            if problem not in self.problems:
+                self.problems.append(problem)
         return tag_name(tag)
 
     def setting(self, name: str, default: object = None) -> object:
@@ -707,10 +687,10 @@ class Call:
     def _check_tags(self, obj: StyledObject) -> None:
         """Report each tag that is wrong, and each tag that *obj* needs and does not have.
 
-        A tag is wrong if its type does not fit, or if it is not in the tags of the panel. So is a `Tag` that
-        differs from the one there.
+        `tag_problems` says which tags are wrong. If the panel has no ``tags=``, a name that it does not know
+        is not wrong, because `write_ea9` can get the tag.
 
-        If this call has another problem, *obj* is not complete. Then only the types are checked,
+        If this call has another problem, *obj* is not complete. Then only the tags that it has are checked,
         because no other setting changes them. `pycmore.ea9.build` calls `StyledObject.problems` for a
         complete object when the screen closes.
         """
@@ -720,7 +700,8 @@ class Call:
             blank = self.cls("?", NO_RECT)
             refused = [r.path for r in refusals(obj) if r.path is not None]
             obj = with_fields(obj, {path: get_field(blank, path) for path in refused})
-        self.problems.extend(tag_problems(obj, self._project_tags, self._passed_tags, self._said))
+        whole = self._panel_tags.listed is not None
+        self.problems.extend(tag_problems(obj, self._tags, self._said, whole=whole))
         if not complete:
             return
         for path, switch, types in obj.missing_tags():

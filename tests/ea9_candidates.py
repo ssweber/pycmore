@@ -127,12 +127,13 @@ def _cell(number: int, height: int = 90) -> Rect:
 def _buttons() -> Screen:
     theme, objects = PLANT_LIGHT, _frame(PLANT_LIGHT, "Buttons, plant light")
     actions = [*ButtonAction, None]
+    pressed = BITS[2:]  # C-more cannot write to an input, X.
     for n, action in enumerate(actions):
         name = "No action" if action is None else action.name
         button = PushButton(
             f"PB {name}",
             _cell(n),
-            tag=BITS[n].tag_name,
+            tag=pressed[n].tag_name,
             action=action,
             object_style=ObjectStyle(n % 2),
             on=Caption(text=f"{name} on"),
