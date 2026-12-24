@@ -128,7 +128,7 @@ with panel(PANEL_7IN, tags=tags) as hmi:
             with group("Valves", grow=2):
                 with grid(3):
                     for n in range(1, 7):
-                        lamp(f"Valve {n}", tag=f"Valve{n}", on="OPEN", off="CLOSED", horizontal="stretch")
+                        lamp(f"Valve {n}", tag=f"Valve{n}", on="OPEN", off="NOT OPEN", horizontal="stretch")
 
 hmi.save_preview("preview")
 ```
@@ -267,6 +267,36 @@ with panel(PANEL_4IN, tags=tags) as hmi:
     with screen(1, "Temperatures", padding=(8, 6)):
         trend(tags=names, limits=(0, 120), minutes=60, grow=1)
 ```
+
+### Valves
+
+A `valve` shows the two limit switches of a valve:
+
+```python
+from pycmore.screens import PANEL_7IN, panel, row, screen, stack, valve
+
+with panel(PANEL_7IN) as hmi:
+    with screen(1, "Valves"):
+        with row():
+            for n in (1, 2, 3):
+                valve(f"V{n}", opened=f"V{n}_Open", closed=f"V{n}_Closed")
+        with row():
+            v4 = {"opened": "V4_Open", "closed": "V4_Closed"}
+            with stack():
+                fault = {"texts": ("OPEN", "CLOSED", "FAULT"), "back_colors": (15, 8, 17)}
+                valve("V4", **v4, visible="V4_Open", settings=fault)
+                valve("V4", **v4)
+
+hmi.save_preview("preview")
+```
+
+It says OPEN while only the first tag is on, and CLOSED while only the second one is on. Otherwise it says MOVING.
+
+**MOVING can also mean a fault of the switches.** C-more has the same look for both tags off and for both tags on. If you want to see the fault, use two valves in a `stack`, as for V4. The upper one shows only while `V4_Open` is on, so its third text and its third color, red, show only while both tags are on. C-more's simulator showed MOVING for a single valve, and FAULT for the stack.
+
+For a valve with one limit switch, use a `lamp`, such as `lamp("V5", tag="V5_Open", on="OPEN", off="NOT OPEN")`. pycmore refuses a `valve` with one tag, because C-more then shows a wrong state.
+
+An open valve is white, a closed one is gray, and any other one is yellow. None of the colors says that a state is safe. `settings={"back_colors": (33, 18, 24)}` changes them, in the same order as the texts. `look="left"` puts the actuator at the left side.
 
 ## Repeated tiles and many screens
 
@@ -420,7 +450,7 @@ hmi.save_preview("preview")
 **While the window is open, no button of the screen below works, not even Stop.** So this window has a Stop of its own. Without it, pycmore gives a warning. pycmore knows a Stop only by `role="stop"`, so pass that to each Stop. If the operator needs the screen beside the window, pass `modal=False`. Then place the window with `at=` where it covers no Stop.
 
 - A `screen_button` to the title of the popup turns the bit on. So does a `button` with `action="set_on"`, and so can your PLC.
-- The Close button in the title bar turns the bit off. `close="No"` gives it another text, for example in a window that asks "Start pump 1?".
+- The Close button in the title bar turns the bit off. `close="No"` gives it another text, for example in a window that asks "Start pump 1?". Never put a question before a Stop. The operator must be able to stop the pump with one press.
 - The window opens over each screen that has a button for its bit. If only the PLC turns the bit on, name the screens, as in `over=["Pumps", "Tanks"]`.
 - The window is as large as its objects need. `width=`, `height=` or `at=` changes that.
 
@@ -696,6 +726,28 @@ For some of the others, you can use this instead:
 | `lookup_text` | a `lamp` for each message, each with its own bit from your CLICK |
 | `alarm_list` | a `lamp` for each alarm, but it keeps no list of past alarms |
 | `popup` | a `screen` with `back=` |
+| `valve` | two `lamp`s, one for each limit switch |
+
+## Objects without a function
+
+pycmore has no function for these objects of the EA9 editor. Another function does the job, or you add the object in C-more after the import:
+
+| Object in the EA9 editor | What you can do |
+|---|---|
+| Step Switch, Tri-State Switch | A `selector` shows all choices at once. |
+| Multi-State Text Indicator | `lookup_text` shows a message of your project for each number. Or put a `text` for each number into a `stack`, such as `text("IDLE", visible=when("State", "==", 0))`. |
+| Triggered Text | A `lamp` with `on=` and `off=`. |
+| Bitmap Text, Triangle | A `picture` from a PNG file. |
+| QR | A `picture` with a PNG of the code. The code then never changes. Make the PNG in the size that you need, and scan it on the panel. |
+| Frame | A `box`, or a `group` with a label. |
+| Analog Clock | `clock` shows the time in digits. |
+| Key Button | `numeric_entry` and `text_entry` open a keypad of C-more. |
+| Volume Control, Adjust Display, Activate Screen Saver, Increment/Decrement Hour | Add it in C-more. |
+| PID Faceplate Bar Meter, PID Faceplate Trend Graph | C-more 9.03 removes them when it converts the file. Use a `bar` for each number, and a `trend` for the graph. |
+
+C-more 9.03 also has objects and settings that the EA9 editor does not have, such as the Pipe and the Polyline. No `.eap9` file can have them, so pycmore cannot write them.
+
+**Put what you add by hand on a screen of its own, if you can.** If you change your code later, you delete the old screens in C-more and import the new ones. Everything that you added to an old screen is then gone.
 
 ## What pycmore does not do
 

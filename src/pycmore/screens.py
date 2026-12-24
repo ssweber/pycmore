@@ -91,6 +91,7 @@ from .ea9.build import (
     title_bar,
     trend,
     up_down,
+    valve,
     when,
 )
 from .ea9.micro import write_micro
@@ -160,6 +161,7 @@ __all__: list[str] = [
     "thumbwheel",
     "title_bar",
     "trend",
+    "valve",
     "when",
     "write_ea9",
     "write_micro",

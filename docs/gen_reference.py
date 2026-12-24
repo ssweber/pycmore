@@ -56,6 +56,7 @@ OBJECTS = {
     "thumbwheel": ("Thumbwheel", "Thumbwheel"),
     "trend": ("Line Trend Graph", "Line Chart"),
     "up_down": ("Increment/Decrement Value", "Increment/Decrement Value"),
+    "valve": ("Valve Indicator", "Tri-State Indicator"),
 }
 
 

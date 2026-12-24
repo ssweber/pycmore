@@ -100,7 +100,7 @@ SHOWS_BOTH_TEXTS = {"switch"}
 REQUIRED = {"label", "text", "file", "tag", "tags", "states", "to", "limits", "feedback"}
 REQUIRED |= {"step", "values", "language", "sheet", "recipes"}
 # The words that only a form can require. Without a form they need a default.
-IN_A_FORM = {"on", "off"}
+IN_A_FORM = {"on", "off", "opened", "closed"}
 
 
 @dataclass(frozen=True)
@@ -124,6 +124,9 @@ WORDS = {
     # The tag that the object shows or changes, a second tag that it shows, and several tags.
     "tag": Word({object: ("The tag", "Another tag")}, (5, "")),
     "feedback": Word({object: ("Feedback", "Other feedback")}, (5, "")),
+    # The tags of the two limit switches of a valve.
+    "opened": Word({object: ("Opened", "Other opened")}, (5, "")),
+    "closed": Word({object: ("Closed", "Other closed")}, (5, "")),
     # A mapping gives each tag its text.
     "tags": Word(
         {
@@ -441,7 +444,9 @@ def check_tags(function: str, form: int) -> None:
     """Check that the object has the tags of the caller and no other, and the texts of a mapping."""
     arguments = _good(function, form)
     obj = _add(function, arguments)
-    expected = {arguments[word] for word in ("tag", "feedback") if word in arguments}
+    expected = {
+        arguments[word] for word in ("tag", "feedback", "opened", "closed") if word in arguments
+    }
     for word in ("tags", "values"):
         expected |= set(arguments.get(word, ()))
     for values in arguments.get("recipes", {}).values():

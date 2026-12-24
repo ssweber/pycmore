@@ -275,6 +275,45 @@ def test_a_picture_button_with_a_press_delay_ignores_a_short_press(sim: cs.Simul
     assert (sim.value("Pic_Slow"), shown_picture(sim, "Slow")) == (1, "on")
 
 
+# ---------------------------------------------------------------- the valves
+
+
+def valve_part(sim: cs.Simulator, name: str, top: float, bottom: float) -> set[cs.Color]:
+    """Return the colors in the middle of the valve *name*, from *top* to *bottom* of its height."""
+    (screen,) = [screen for screen in project.build().screens if screen.number == project.VALVES]
+    (rect,) = [obj.rect for obj in screen.objects if getattr(obj, "name", None) == name]
+    picture, (left, up) = sim.settle(), (project.AT_VALVES[0] + 1, project.AT_VALVES[1] + 1)
+    start, end = (up + rect.y + int(rect.height * part) for part in (top, bottom))
+    columns = range(left + rect.x + rect.width // 4, left + rect.x + rect.width * 3 // 4)
+    return {picture.at(x, y) for x in columns for y in range(start, end)}
+
+
+def test_a_valve_shows_each_state_of_its_two_switches(sim: cs.Simulator) -> None:
+    window = cs.Window(project.VALVES, project.AT_VALVES[0] + 1, project.AT_VALVES[1] + 1)
+    opened, closed, between = map(cs.color, project.VALVE_COLORS)
+    fault = cs.color(project.VALVE_FAULT)
+    sim.open(project.OTHER)
+    sim.press("Valves")
+    for press, state, color, sure in (
+        (None, (0, 0), between, between),
+        ("V_Open", (1, 0), opened, opened),
+        # Both switches are on. One valve alone cannot tell this from a valve that moves.
+        ("V_Closed", (1, 1), between, fault),
+        ("V_Open", (0, 1), closed, closed),
+        ("V_Closed", (0, 0), between, between),
+    ):
+        if press:
+            sim.press(press, window=window)
+        assert (sim.value("V_Open", window), sim.value("V_Closed", window)) == state
+        colors = {opened, closed, between, fault}
+        assert valve_part(sim, "VA_Colors", 0.5, 0.85) & colors == {color}, state
+        assert valve_part(sim, "Lower", 0.5, 0.85) & colors == {sure}, state
+        # The text is dark on a light area, below the lines under the label.
+        dark = min(sum(pixel) for pixel in valve_part(sim, "VA_Text", 0.28, 0.42))
+        assert (dark < 200) == (state == (1, 0)), state
+    sim.press("Valves")
+
+
 # ---------------------------------------------------------------- the trend
 
 

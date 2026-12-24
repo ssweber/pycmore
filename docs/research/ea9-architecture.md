@@ -375,6 +375,40 @@ The types with several pictures:
 C-more's editor shows only one state of these types. No one has checked the other states on a
 panel or in the simulator.
 
+## The valve
+
+C-more 9.03 turns a `ValveIndicator` into a Tri-State Indicator. These facts come from a conversion of 41 objects,
+and from three projects in the simulator of a CM5-T4W, on 2026-12-23.
+
+| OPENTAGID (0x3090) | CLOSETAGID (0x3091) | The entry of each array that C-more shows |
+| --- | --- | --- |
+| on | off | 0, open |
+| off | on | 1, closed |
+| off | off | 2, in travel |
+| on | on | 2, in travel |
+| on | no tag | 2, in travel |
+| off | no tag | 1, closed |
+| no tag | on | 1, closed |
+| no tag | off | 2, in travel |
+| no tag | no tag | 1, closed |
+
+- With one tag, the look is wrong, and C-more reports no problem. So `write_ea9` needs both tags.
+- C-more's editor always draws the closed look.
+- The conversion drops the fill effects of the valve, TEXTBACKEFFECTARRAY (0xB2A0). DISPLAYFRAME (0x11F9)
+  has no visible effect. The other settings arrive.
+- OBJECTSTYLE (0x2674) is the side of the actuator: 0 below, 1 above, 2 right, 3 left.
+- TEXTBACKCOLORARRAY (0xB10F) fills the valve. Its outline is always black. TEXTBACKBLINKARRAY (0x92A1) changes
+  between that color and its complement.
+- TEXTTRANSPARENT (0x16F2) replaces the gray area behind the valve with the back color of the label, or with the page
+  if there is no label. The edges of the frame stay gray, and so does the shade at the bottom of the frame Simple.
+  In a dark theme, a light text at the bottom is hard to read there. So `valve` has its text at the top.
+- TEXTALIGNMENT (0x228F) is the place of the text. A text at a side gets 30% of the width or of the height that
+  the frame and the label leave. The valve is a square in the middle of the rest, with a margin of 5 pixels. C-more
+  turns the text at the left and at the right side.
+- With the text on the actuator, the valve gets the whole room. The actuator is 5/7 as long and about 0.19 times as
+  thick as the valve is wide.
+- C-more breaks a word that is too long, and leaves out each line that has no room. It shows no message.
+
 ## Shapes and frames
 
 C-more 9.03 showed these facts on 2026-12-22, when it converted probe projects.

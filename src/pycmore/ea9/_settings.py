@@ -57,12 +57,14 @@ SortOrder = Literal["ascending", "descending"]
 SoundType = Literal["beep"]
 StepOperation = Literal["add", "subtract"]
 SwitchStyle = Literal["rotary", "slide_across", "slide_up", "lever_across", "lever_up", "rocker_across", "rocker_up"]
+TextPosition = Literal["top", "bottom", "left", "right", "on_object"]
 ThumbwheelStyle = Literal["popup", "enter", "direct"]
 TrendDate = Literal["dd_mmm_yy", "dd_mm_yy", "mm_dd_yy", "yy_mm_dd"]
 TrendLine = Literal["thin_solid", "thin_dashed", "thin_dotted", "thick_solid", "thick_dashed", "thick_dotted"]
 TrendPoint = Literal["none", "circle", "triangle", "square"]
 TrendTime = Literal["hours_12", "hours_12_seconds", "hours_24", "hours_24_seconds"]
 UpDownStyle = Literal["one_button", "up_down"]
+ValveStyle = Literal["up", "down", "right", "left"]
 WheelFrame = Literal["frame", "line", "none"]
 WheelMark = Literal["triangle", "plus_minus"]
 YearDate = Literal["dd_mmm_yy", "yyyy_mm_dd_dashes", "yy_mm_dd_dashes", "mm_dd_yy_dashes", "dd_mm_yy_dashes", "mm_dd_dashes", "yyyy_mm_dd", "yy_mm_dd", "mm_dd_yy", "dd_mm_yy", "mm_dd"]
@@ -672,6 +674,22 @@ _UpDownSettings = TypedDict("_UpDownSettings", {
     "locked": bool,
     "description": str,
 }, total=False)
+_ValveSettings = TypedDict("_ValveSettings", {
+    "frame": FrameName,
+    "opened": str | Tag,
+    "closed": str | Tag,
+    "look": ValveStyle,
+    "text_position": TextPosition,
+    "texts": tuple[str | tuple[str, ...] | None, ...],
+    "text_colors": tuple[int | None, ...],
+    "back_colors": tuple[int | None, ...],
+    "text_font": Font,
+    "text_blink": tuple[bool | None, ...],
+    "back_blink": tuple[bool | None, ...],
+    "transparent": bool,
+    "locked": bool,
+    "description": str,
+}, total=False)
 
 
 class AlarmListSettings(_AlarmListSettings, _Header, _Rows, _Active, _ActiveConfirmed, _Inactive, _Columns, _Buttons, _Sort, _Visibility):
@@ -788,3 +806,7 @@ class TrendSettings(_Visibility, _Label, _TrendSettings, _XAxis, _YAxis, _Button
 
 class UpDownSettings(_Visibility, _Label, _Range, _Content2, _UpDownSettings):
     """The settings of `up_down`."""
+
+
+class ValveSettings(_Visibility, _Label, _ValveSettings):
+    """The settings of `valve`."""
