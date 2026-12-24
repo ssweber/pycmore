@@ -20,9 +20,9 @@ from pycmore.live._jet import (
     JetError,
     Param,
     Statement,
-    check_worker,
     encoded_script,
     powershell_path,
+    run_worker,
 )
 from pycmore.live._project import insert as insert_row
 from pycmore.live._project import update as update_row
@@ -89,7 +89,7 @@ def test_the_encoded_worker_fits_on_a_command_line() -> None:
 
 @windows
 def test_worker_starts_in_32_bit_powershell_with_the_jet_provider() -> None:
-    check_worker()
+    assert run_worker({"op": "hello"}) == {"bits": 32, "version": 1}
 
 
 @windows

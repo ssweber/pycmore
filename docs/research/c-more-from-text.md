@@ -1,5 +1,11 @@
 # C-more from Text: Build List & Gaps
 
+This plan is from before pycmore, and nobody updates it. pycmore does not need the template project that
+the plan starts with, because [`pycmore.screens`](../guides/screens.md) writes the screens from Python.
+[Files from Python](../guides/files.md) covers the tags, events, messages and texts, and
+[the `pycmore` command](../guides/command.md) covers a project that is open in C-more.
+[Language Edit](../formats/language.md) says what C-more did with the rows of such a file.
+
 Oct 20, 2026 · @Sam
 
 ## The idea

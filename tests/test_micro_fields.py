@@ -1,6 +1,6 @@
 """Test that `read_micro` puts each setting of a project that EA1-PGM 4.51 saved in the right field.
 
-`spike/micro/field_fixture.py` makes the fixture from `tests/micro_fields.py`. A reader and a writer that
+`devtools/micro_field_fixture.py` makes the fixture from `tests/micro_fields.py`. A reader and a writer that
 swap the same two settings agree with each other, so the fixture alone does not prove that a setting is in
 the right field. This is the proof for each setting:
 

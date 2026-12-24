@@ -10,7 +10,6 @@ import struct
 import tracemalloc
 import zlib
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -29,7 +28,6 @@ from pycmore.ea9._images import (
     drawn_size,
     format_images,
     parse_images,
-    read_picture,
 )
 
 HEAD = b"EA-IMG  \0\0\x34\x06" + bytes(4) + b"\x09" + bytes(36) + bytes(range(1, 8))
@@ -673,17 +671,6 @@ def test_the_data_address_holds_the_picture() -> None:
 
 
 # ---------------------------------------------------------------- files
-
-
-def test_read_picture_names_the_file(tmp_path: Path) -> None:
-    good, bad = tmp_path / "pump.png", tmp_path / "pump.gif"
-    good.write_bytes(GOOD)
-    bad.write_bytes(b"GIF89a")
-    assert read_picture(good) == Picture(1, 1, b"\x01\x02\x03")
-    with pytest.raises(ValueError, match=r"^'pump\.gif': The file is not a PNG"):
-        read_picture(bad)
-    with pytest.raises(FileNotFoundError):
-        read_picture(tmp_path / "none.png")
 
 
 def test_a_file_that_expands_too_far_is_not_expanded() -> None:

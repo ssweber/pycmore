@@ -413,7 +413,7 @@ in C-more's files, so we compared those in the pictures. Two things look differe
 
 ## What EA1-PGM did
 
-`tests/test_micro_project_live.py` has the live tests, and `spike/micro/run_screens.py` runs them. The tests
+`tests/test_micro_project_live.py` has the live tests, and `devtools/micro_run_screens.py` runs them. The tests
 write a list of what each object must look like, next to each picture. We compared each picture with its
 list on December 22, 2026.
 

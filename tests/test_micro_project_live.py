@@ -2,7 +2,7 @@
 
     PYCMORE_LIVE=1 uv run pytest tests/test_micro_project_live.py
 
-`spike/micro/run_screens.py` runs the tests that have not passed yet. Only one run at a time may use
+`devtools/micro_run_screens.py` runs the tests that have not passed yet. Only one run at a time may use
 EA1-PGM. A run of EA-PGM 9.03 may go on beside it.
 
 The projects are those of `tests/micro_candidates.py`. Each run saves a picture of EA1-PGM in its folder.
@@ -108,7 +108,7 @@ def test_an_import_brings_the_screens_and_tags(tmp_path: Path) -> None:
     own = micro_screen(900, "Own", (StaticText("ST", Rect(4, 4, 90, 30), content=Caption("Own")),))
     write_micro(target, [own], [Tag("OWN TAG", TagDataType.DISCRETE)], click="serial")
     out = tmp_path / "out"
-    script = ROOT / "spike" / "micro" / "import_screens.py"
+    script = ROOT / "devtools" / "micro_import_screens.py"
     command = [sys.executable, str(script), str(target), str(source), "--out", str(out), "--tags"]
     done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=300)
     assert done.returncode == 0, done.stderr

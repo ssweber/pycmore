@@ -1,6 +1,6 @@
 """Run the live tests of `write_micro` in the hidden EA1-PGM, and skip those that have passed.
 
-    uv run python spike/micro/run_screens.py --out DIR
+    uv run python devtools/micro_run_screens.py --out DIR
 
 First it makes the blank project for a CLICK on Ethernet, if the package does not have it. That adds the
 file `src/pycmore/ea9/base_ea3_t4cl_ethernet.mgp.gz`. Then it runs each test of
@@ -27,10 +27,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "devtools"))
-
 import cmore_desktop as cd
+
+ROOT = Path(__file__).resolve().parents[1]
 
 TESTS = "tests/test_micro_project_live.py"
 BASE = ROOT / "src" / "pycmore" / "ea9" / "base_ea3_t4cl_ethernet.mgp.gz"
@@ -48,7 +47,7 @@ def check_lock(lock: Path) -> None:
     """Raise Stopped if a run holds the slot of the C-more lock that EA1-PGM needs, or has left it
     behind."""
     try:
-        with cd.CmoreLock(lock, "run_screens.py checks the lock", micro=True):
+        with cd.CmoreLock(lock, "micro_run_screens.py checks the lock", micro=True):
             pass
     except cd.LockHeldError as error:
         raise Stopped(str(error)) from None
@@ -93,7 +92,7 @@ def make_base(out: Path) -> bool:
         return True
     folder = out / "base"
     shutil.rmtree(folder, ignore_errors=True)
-    new = ("spike/micro/new_project.py", "blank", "--out", str(folder), "--plc", PLC)
+    new = ("devtools/micro_new_project.py", "blank", "--out", str(folder), "--plc", PLC)
     pack = ("devtools/micro_base.py", str(folder / "blank.mgp"), "--click", "ethernet")
     return run(*new, log=out / "base_new.log") and run(*pack, log=out / "base_pack.log")
 
@@ -118,8 +117,12 @@ def step_name(test: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--list", action="store_true", help="only list the steps, and start nothing")
-    parser.add_argument("--only", metavar="NAME", default="", help="run only the steps with NAME in it")
+    parser.add_argument(
+        "--list", action="store_true", help="only list the steps, and start nothing"
+    )
+    parser.add_argument(
+        "--only", metavar="NAME", default="", help="run only the steps with NAME in it"
+    )
     args = parser.parse_args()
     steps = {step_name(test): test for test in tests()}
     wanted = [name for name in ("base", *steps) if args.only in name]

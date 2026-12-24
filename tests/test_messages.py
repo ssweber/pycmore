@@ -8,7 +8,6 @@ import pytest
 
 from pycmore import Color, _xls
 from pycmore.messages import (
-    MAX_MESSAGES_PER_OBJECT,
     Message,
     _rows,
     format_messages_xls,
@@ -155,7 +154,7 @@ def test_candidate_holds_cases_that_no_fixture_holds() -> None:
 
 def test_max_candidate_has_the_most_messages_one_object_shows() -> None:
     messages = build_max_messages()
-    assert len(messages) == MAX_MESSAGES_PER_OBJECT == 255
+    assert len(messages) == 255
     assert len({m.number for m in messages}) == 255
 
 

@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "devtools"), str(Path(__file__).resolve().parent)]
+sys.path.insert(0, str(ROOT / "devtools"))
 
 import cmore_desktop as cd
 import cmore_runner as cr

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -56,16 +56,10 @@ from .ea9_types import (
     check_round_trip,
     check_settings,
 )
-from .jet_memory import remembered
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
 
-
-@pytest.fixture(scope="module", autouse=True)
-def _jet_memory() -> Iterator[None]:
-    with remembered():
-        yield
-
+pytestmark = pytest.mark.usefixtures("jet_memory")
 
 T = TagDataType
 _AXES = [

@@ -3,11 +3,14 @@ fake desktop start at once."""
 
 import os
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from pycmore.ea9 import _theme_file
+
+from .jet_memory import remembered
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 FOLDER = Path(r"C:\Program Files (x86)\AutomationDirect")
@@ -48,6 +51,13 @@ def keep_theme_files_of_the_computer_out(
     monkeypatch.setattr(
         _theme_file, "_read", lambda path, small: None if path == own else read(path, small)
     )
+
+
+@pytest.fixture(scope="module")
+def jet_memory() -> Iterator[None]:
+    """Let the tests of a file ask the Jet database only once for each database and request."""
+    with remembered():
+        yield
 
 
 @pytest.fixture(autouse=True)

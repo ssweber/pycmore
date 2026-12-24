@@ -1,7 +1,7 @@
 """Let the hidden EA1-PGM 4.51 save a project of `tests/micro_fields.py`, and picture its screens.
 
-    uv run python spike/micro/field_fixture.py run --project selectors --out DIR
-    uv run python spike/micro/field_fixture.py store --project selectors --out DIR
+    uv run python devtools/micro_field_fixture.py run --project selectors --out DIR
+    uv run python devtools/micro_field_fixture.py store --project selectors --out DIR
 
 The projects are `fields` and `selectors`. EA1-PGM saved `fields.mgp` with the frame Button-1. pycmore writes
 Button-2 for it, so do not store `fields` again, or the tests lose the only file with Button-1.
@@ -29,8 +29,8 @@ import os
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "devtools"), str(ROOT)]
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 from ea9_base import private_texts
 

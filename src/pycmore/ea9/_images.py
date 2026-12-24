@@ -26,7 +26,6 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import accumulate, chain, pairwise
-from pathlib import Path
 from typing import NamedTuple
 
 from ._values import shown
@@ -856,18 +855,3 @@ def decode_picture(data: bytes, *, background: Color | None = None) -> Picture:
             "Pass background=(red, green, blue), the color behind the picture."
         )
     return file.on((0, 0, 0))  # No pixel is mixed with this color.
-
-
-def read_picture(path: str | Path, *, background: Color | None = None) -> Picture:
-    """Return the picture in the PNG or BMP file *path*, as `decode_picture` does.
-
-    Raises:
-        OSError: The file cannot be read.
-        ValueError: `decode_picture` refuses the file. The message names the file.
-    """
-    path = Path(path)
-    data = path.read_bytes()
-    try:
-        return decode_picture(data, background=background)
-    except ValueError as error:
-        raise ValueError(f"{path.name!r}: {error}") from None

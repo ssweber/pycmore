@@ -38,6 +38,8 @@ the bytes of the file. `write_messages_xls` returns the number of messages writt
   3. One row for each message.
 - The file has no end row.
 
+One Message Display object can show at most 255 messages. pycmore does not check that.
+
 ## Columns
 
 | Column | Field | Values in the fixture |

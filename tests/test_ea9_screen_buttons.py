@@ -6,18 +6,16 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
 import pytest
 
-from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._palette import PALETTE
 from pycmore.ea9._panels import PANEL_7IN
 from pycmore.ea9._schema import Alignment, Condition, ObjectStyle
-from pycmore.ea9.build import column, panel, screen, screen_list
+from pycmore.ea9.build import column, screen_list
 from pycmore.ea9.kinds import (
     ButtonOrder,
     ScreenListStyle,
@@ -28,9 +26,9 @@ from pycmore.ea9.kinds import (
 from pycmore.ea9.objects import Caption, Screen, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
-from pycmore.ea9.themes import CLASSIC, PLANT_DARK, Theme
+from pycmore.ea9.themes import PLANT_DARK, Theme
 
-from .ea9_reports import report
+from .ea9_one_call import added, problem, warning
 from .ea9_types import (
     COMMON,
     FONT,
@@ -74,27 +72,6 @@ FIELDS = [
     ("off.back_color", 104, f"{INACTIVE}/Back Color"),
     ("off.back_effect", 17, f"{INACTIVE}/Back Color effect"),
 ]
-
-
-def added(fill: Callable[[], None], theme: Theme = CLASSIC) -> Any:
-    """Return the object that *fill* adds to a screen."""
-    with panel(PANEL_7IN, theme) as hmi, screen(1, "Test", title_bar=False):
-        fill()
-    (_, obj) = hmi.screens[0].objects
-    return obj
-
-
-def warning(fill: Callable[[], None]) -> str:
-    errors, (found,) = report(lambda: added(fill))
-    assert errors == ()
-    return found
-
-
-def problem(fill: Callable[[], None]) -> str:
-    with pytest.raises(LayoutError) as caught:
-        added(fill)
-    (found,) = caught.value.problems
-    return found
 
 
 def test_every_field_has_a_row() -> None:
