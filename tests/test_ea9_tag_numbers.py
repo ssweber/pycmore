@@ -329,6 +329,8 @@ def test_a_number_of_the_operator_in_place_of_that_of_the_tag_warns(
             (ENTRY, partial(text, "T", visible=when("Level", comparison, value)))
             for comparison, value in (
                 *((">", 800), (">=", 900), (">", 0), (">", 5), (">", 50), (">", 100)),
+                # An alarm above or below the limits.
+                *((">", 1000), (">", 1050), (">=", 1200), ("==", 1050), ("<", -50), ("<", -600)),
                 *(
                     ("<", 100),
                     ("<", 20),
@@ -341,7 +343,10 @@ def test_a_number_of_the_operator_in_place_of_that_of_the_tag_warns(
                 ),
             )
         ),
-        *((ENTRY, partial(recipe_button, "R", values={"Level": n})) for n in (0, 50, 100, 500)),
+        *(
+            (ENTRY, partial(recipe_button, "R", values={"Level": n}))
+            for n in (0, 50, 100, 500, 1050, 4990, -600)
+        ),
         (NARROW, partial(recipe_button, "R", values={"Level": 0})),
         (NARROW, partial(recipe_button, "R", values={"Level": 200})),
         # The gauge puts the point into the edges of its zones, so 5.0 is 50 in the tag.
@@ -375,12 +380,12 @@ def test_a_number_that_can_be_right_gives_no_warning(first: Fill, second: Fill) 
         (ENTRY, partial(up_down, "U", tag="Level", step=1, limits=(0, 10000)), "0.0 to 1000.0", "0.0 to 100.0, pass 0 to 1000"),
         (BELOW, partial(trend, tag="Level", limits=(-10000, 0)), "-1000.0 to 0.0", "-100.0 to 0.0, pass -1000 to 0"),
         (ENTRY, partial(text, "T", visible=when("Level", ">", 8000)), "800.0", "80.0, pass 800"),
-        (ENTRY, partial(text, "T", visible=when("Level", ">", 1000)), "100.0", "10.0, pass 100"),
+        (ENTRY, partial(text, "T", visible=when("Level", ">", 5000)), "500.0", "50.0, pass 500"),
         (ENTRY, partial(text, "T", visible=when("Level", "==", 5000)), "500.0", "50.0, pass 500"),
         (BELOW, partial(text, "T", visible=when("Level", "<=", -8000)), "-800.0", "-80.0, pass -800"),
         (ENTRY, partial(recipe_button, "R", values={"Level": 5000}), "500.0", "50.0, pass 500"),
         # No other place for the point fits, so the warning has only the limits.
-        (ENTRY, partial(recipe_button, "R", values={"Level": 1234}), "123.4", None),
+        (ENTRY, partial(recipe_button, "R", values={"Level": 12345}), "1234.5", None),
         (NARROW, partial(recipe_button, "R", values={"Level": 5}), "0.5", None),
     ],
 )  # fmt: skip

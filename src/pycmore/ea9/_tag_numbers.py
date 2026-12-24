@@ -252,9 +252,16 @@ def _is_far(numbers: tuple[float, ...], there: _Limits) -> bool:
 
 
 def _is_outside(numbers: tuple[float, ...], there: _Limits) -> bool:
-    """Return whether a number is outside the limits. 0 is the same number with a point and without."""
+    """Return whether a number is too small for the limits, or at least 5 times too large.
+
+    The sign does not count. A number just above the limits can be right, such as that of an alarm. 0 is the
+    same number with a point and without.
+    """
     (value,) = numbers
-    return value != 0 and not there.low <= value <= there.high
+    if value == 0 or there.low <= value <= there.high:
+        return False
+    smallest = 0 if there.low <= 0 <= there.high else min(abs(there.low), abs(there.high))
+    return abs(value) < smallest or abs(value) >= 5 * there.largest
 
 
 def _is_misleading(condition: Condition, value: float, there: _Limits) -> bool:
@@ -262,23 +269,21 @@ def _is_misleading(condition: Condition, value: float, there: _Limits) -> bool:
 
     It is wrong in each of these cases:
 
-    - It is never true inside the limits.
+    - `_is_outside` is true for *value*, and the comparison is never true inside the limits.
     - *value* is outside them, and inside as the operator reads it.
     - It is true for at least 4/5 of the limits, and for less than half as the operator reads it. So
       ``when("Level", ">", 80)`` is wrong for 0.0 to 100.0. The comparison is true above 8.0.
     """
-    if value == 0:
-        return False
     never = {
         Condition.GREATER: value >= there.high,
         Condition.GREATER_OR_EQUAL: value > there.high,
         Condition.LESS: value <= there.low,
         Condition.LESS_OR_EQUAL: value < there.low,
-        Condition.EQUAL: _is_outside((value,), there),
+        Condition.EQUAL: True,
     }
     seen = [value * 10**places for places in range(1, there.places + 1)]
-    if never.get(condition) or (
-        _is_outside((value,), there) and any(there.low <= each <= there.high for each in seen)
+    if _is_outside((value,), there) and (
+        never.get(condition) or any(there.low <= each <= there.high for each in seen)
     ):
         return True
 

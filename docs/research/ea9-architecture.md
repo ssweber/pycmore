@@ -526,9 +526,10 @@ converting it and the warnings. `problems` then checks the converted object. The
 - A range has at most a fifth of the limits, or at least five times the limits. With the point one digit further,
   its largest number must also be about that of the limits. So a close view gets no warning. The sign does not
   count.
-- The value of a recipe is outside the limits.
-- A comparison is never true inside the limits, or it is true for at least 4/5 of them and for less than half as
-  the operator reads it. So `when("Level", ">", 80)` gets a warning for 0.0 to 100.0.
+- The value of a recipe is too small for the limits, or at least five times too large. A number just above the
+  limits can be right, such as that of an alarm.
+- A comparison is never true inside the limits, and its value is wrong by the same measure.
+- A comparison is true for at least 4/5 of the limits, and for less than half as the operator reads it. So `when("Level", ">", 80)` gets a warning for 0.0 to 100.0.
 
 The limits are those of each object with a point. If none of them has limits, they are the widest range of an
 object that uses the number in the tag, such as a `trend`. A number gets a warning only if it fits none of the
