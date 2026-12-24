@@ -1064,7 +1064,7 @@ def test_every_tag_of_the_project_is_in_the_database(tmp_path: Path) -> None:
         assert (row["DataCount"], row["Retentive"]) == (tag.data_count, tag.retentive)
         assert (row["Bit"], row["Flag"], row["ArrayStart"], row["ArrayEnd"]) == (255, 255, 0, 0)
     uses = {row["TagName"]: row["Ref"] for row in added}
-    assert (uses["X bit"], uses["C bit"], uses["TXT text"]) == (2, 13, 0)
+    assert (uses["X bit"], uses["C bit"], uses["TXT text"]) == (1, 13, 0)
     section, base_section = file.sections[6], base.sections[6]
     assert section is not None and base_section is not None
     assert section[:48] == base_section[:48]

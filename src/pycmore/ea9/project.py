@@ -88,12 +88,14 @@ from ..live._project import (
 )
 from ..tags import Tag, _unique_tags
 from ._checks import (
+    address_warnings,
+    changed_type_problems,
     comparison_problems,
     needed_tag_problems,
-    type_problems,
-    unknown_tag_problems,
+    panel_problems,
     with_bit_values,
 )
+from ._checks import tag_problems as object_tag_problems
 from ._click import DEFAULT_CLICK, Click, workspace_click
 from ._container import EA9, Container, Format, format_container, parse_container
 from ._convert import screen_fonts, screen_pictures, screen_to_record
@@ -179,7 +181,7 @@ def panel_contents(
     from .build import _Panel
 
     if isinstance(screens, _Panel):
-        tags = screens.tags if tags is None else tags
+        tags = screens.tags if tags is None else screens.tags_with(tags)
         screens = screens.all_screens("write_micro" if micro else "write_ea9")
     return screens, () if tags is None else tags
 
@@ -235,8 +237,17 @@ def write_ea9(
 
         write_ea9("conveyor.eap9", hmi, workspace="plant")
 
-    *screens* is the `hmi` of a `panel` block, and the file gets its tags too. Or pass the screens and
-    the *tags* on their own. The tags are then a list, or a dict by name.
+    *screens* is the `hmi` of a `panel` block, and the file gets its tags too. These are the tags of
+    ``panel(tags=...)`` and each `Tag` that you passed to an object.
+
+    *tags*, a list or a dict by name, replaces the tags of ``panel(tags=...)``, so it needs each of them that
+    a screen uses. A `Tag` that the panel has only from an object stays, unless *tags* has one with its name.
+    So you can add the address of a tag that the panel knows only by its name, or write the same screens for
+    a second machine with other addresses. The data type and the length of a text must be those that the
+    panel used. You can also pass the screens without the `hmi`, and then *tags* needs all tags.
+
+    *screens* can be those of several `panel` blocks. If two of the panels have different tags with one name,
+    it is an error, whatever *tags* has.
 
     The screens can be for any CM5 panel, but all of them must be for the same one. The panel of the file
     always has 800 x 480 pixels. C-more 9.03 also converts and imports the objects outside that area, and
@@ -291,6 +302,7 @@ def write_ea9(
     system = _system_tags() if records and sys.platform == "win32" else {}
     whole = tuple(pages.values())
     _check(whole, records, system, click)
+    _warn_about_addresses(whole, records)
     contents = ProjectContents(records, set(pages))
     fitted = tuple(_fitted(screen, contents) for screen in whole)
     if fitted != whole:
@@ -385,6 +397,14 @@ def _click_problems(tags: Mapping[str, Tag], click: Click) -> Iterator[str]:
         )
 
 
+def _warn_about_addresses(screens: tuple[Screen, ...], tags: Mapping[str, Tag]) -> None:
+    """Give each of the `address_warnings` that no panel of *screens* has given."""
+    given = {text for screen in screens for text in screen.warned}
+    for text in address_warnings(screens, tags):
+        if text not in given:
+            warnings.warn(text, LayoutWarning, stacklevel=3)
+
+
 def _fitted(screen: Screen, contents: ProjectContents) -> Screen:
     """Return *screen* with each object as the project with *contents* needs it.
 
@@ -451,6 +471,7 @@ def _screen_problems(
             for problem in _object_problems(obj, contents):
                 yield f"{owner}: {problem}"
             yield from _extra_problems(owner, obj)
+    yield from panel_problems(screens)
 
 
 def _object_problems(obj: StyledObject, contents: ProjectContents) -> Iterator[str]:
@@ -464,9 +485,11 @@ def _object_problems(obj: StyledObject, contents: ProjectContents) -> Iterator[s
             f"its rectangle starts at ({rect.x}, {rect.y}). Each number must be 0 or more, because "
             "C-more does not show what is left of the panel or above it."
         )
-    yield from unknown_tag_problems(obj, tags)
+    if changed := [*changed_type_problems(obj, tags)]:
+        yield from changed
+        return  # The other checks would judge numbers that are for another type.
+    yield from object_tag_problems(obj, tags)
     yield from needed_tag_problems(obj)
-    yield from type_problems(obj, tags)
     yield from comparison_problems(obj, tags)
     yield from obj.all_problems(contents)
     yield from obj.ignored_problems()

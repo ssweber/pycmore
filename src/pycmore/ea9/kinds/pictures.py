@@ -560,7 +560,7 @@ class DynamicBitmap(_Bitmap):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *tag_row(DISCRETE),
+        *tag_row(DISCRETE, writes=False),
         *_STATES,
         *VISIBILITY,
         *END,
@@ -621,8 +621,8 @@ class BitmapButton(DynamicBitmap, _Button):
         *NAME,
         *FRAME_TYPE,
         *rows(
-            ("tag", 0x3067, TagRef(DISCRETE, needed=True)),  # BUTTONTAGID
-            ("feedback", 0x3066, TagRef(DISCRETE, needed=True)),  # INDICATORTAGID
+            ("tag", 0x3067, TagRef(DISCRETE, needed=True, writes=True)),  # BUTTONTAGID
+            ("feedback", 0x3066, TagRef(DISCRETE, needed=True, writes=False)),  # INDICATORTAGID
         ),
         *ACTION,
         *_STATES,
@@ -711,7 +711,7 @@ class MultiStateBitmap(_Bitmap):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *tag_row(_INTEGER),
+        *tag_row(_INTEGER, writes=False),
         *rows(
             ("count", 0x32DC, Int(0, _MOST_STATES)),
             ("values", 0xC2D1, Each(Int(0, 2**31 - 1), _MOST_STATES, gaps=False)),

@@ -1,21 +1,90 @@
 """Check the tags that an object names, before C-more sees the file.
 
 `write_ea9` calls these for every object. A function that adds an object calls them for the tags that
-it knows, which are those of ``panel(tags=...)`` and those that the caller passed as a `Tag`. So the
-caller gets the problem together with the problems of the layout.
+the panel knows, `PanelTags`. So the caller gets the problem together with the problems of the layout.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
-from dataclasses import replace
+import re
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import fields, replace
 from functools import partial
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from ..live._project import CLICK_PROTOCOLS
 from ..tags import Tag, TagDataType
 from ._object import COMPARE, StyledObject, get_field
 from ._schema import WHOLE_NUMBERS, Condition
 from ._values import shown
+
+if TYPE_CHECKING:
+    from .objects import Screen
+
+_ADDRESS = re.compile("([A-Z]+)([0-9]{1,9})", re.IGNORECASE)
+# The banks of a CLICK that the help of C-more 9.03 calls Read Only ("AutomationDirect CLICK Modbus
+# Addressing"). A CLICK lets other devices write to a few of the SC and SD addresses. No one has tested
+# whether C-more can. `write_ea9` refuses each tag in XD, SC and SD anyway.
+_READ_ONLY = ("X", "XD", "SC", "SD")
+
+
+def _address(tag: Tag) -> tuple[str, str, int] | None:
+    """Return the device, the bank and the number of the address of *tag* in a CLICK, or None."""
+    found = _ADDRESS.fullmatch(tag.address)
+    if found is None or tag.protocol_id not in CLICK_PROTOCOLS:
+        return None
+    return tag.device_name, found[1].upper(), int(found[2])
+
+
+def same_address(one: Tag | None, two: Tag | None) -> bool:
+    """Return whether both tags are there and have the same address in a PLC."""
+    return bool(one and two and (place := _address(one)) and place == _address(two))
+
+
+def _differences(one: Tag, two: Tag) -> tuple[str, str] | None:
+    """Return the fields in which the tags differ, with the values of each tag, or None."""
+    differ = [
+        item.name
+        for item in fields(Tag)
+        if getattr(one, item.name) != getattr(two, item.name)
+        and not (item.name == "address" and same_address(one, replace(one, address=two.address)))
+    ]
+    if not differ:
+        return None
+    this, that = (
+        " and ".join(f"{name} {str(getattr(tag, name))!r}" for name in differ) for tag in (one, two)
+    )
+    return this, that
+
+
+class PanelTags:
+    """The tags that a panel knows: those of ``panel(tags=...)``, and each `Tag` that a call passed."""
+
+    def __init__(self, listed: Mapping[str, Tag] | None = None) -> None:
+        #: The tags of ``panel(tags=...)``, or None if the caller did not pass any.
+        self.listed = listed
+        #: All tags by name. `add` replaces this mapping, so whoever has it sees no later tag.
+        self.known: Mapping[str, Tag] = dict(listed or {})
+        #: The name of each `Tag` that a call passed, with the place of the first of these calls.
+        self.passed: dict[str, str] = {}
+
+    def add(self, tag: Tag, place: str) -> str | None:
+        """Add *tag*, which the call at *place* passed. Return why that is wrong, or None."""
+        name = tag.tag_name
+        other = self.known.get(name)
+        if other is None:
+            self.known = {**self.known, name: tag}
+        elif differ := _differences(tag, other):
+            first = (
+                "of panel(tags=...)" if name in (self.listed or ()) else f"of {self.passed[name]}"
+            )
+            this, that = differ
+            return (
+                f"Two different tags have the name {name!r}. The one of this call has {this}. The one "
+                f"{first} has {that}. Pass the same Tag, or give one of them another name."
+            )
+        self.passed.setdefault(name, place)
+        return None
 
 
 def written(obj: StyledObject, path: str) -> str:
@@ -40,32 +109,131 @@ def needed_tag_problems(obj: StyledObject) -> Iterator[str]:
         yield f"{why}{path} is None. {types.choose}"
 
 
-def unknown_tag_problems(
-    obj: StyledObject, tags: Mapping[str, Tag], said: Callable[[str], str] | None = None
+def tag_problems(
+    obj: StyledObject,
+    tags: Mapping[str, Tag],
+    said: Callable[[str], str] | None = None,
+    *,
+    whole: bool = True,
 ) -> Iterator[str]:
-    """Yield a problem for each field of *obj* whose tag is not in *tags*, the tags of the project.
+    """Yield a problem for each field of *obj* that cannot have its tag.
 
-    *said* is that of `type_problems`.
+    *tags* are those of the project. With *whole* False, more of them can follow, so a name that is not
+    in *tags* is no problem. *said* returns the words of the caller for the path of a field. Without it,
+    `written` does.
     """
     said = said or partial(written, obj)
-    for path, name, _ in obj.used_tags():
-        if name not in tags:
-            yield f"{names_tag(said(path), name)}. There is no tag with that name in tags."
-
-
-def type_problems(
-    obj: StyledObject, tags: Mapping[str, Tag], said: Callable[[str], str] | None = None
-) -> Iterator[str]:
-    """Yield a problem for each field of *obj* whose tag has a wrong data type.
-
-    *said* returns the words of the caller for the path of a field. Without it, `written` does.
-    """
-    said = said or partial(written, obj)
+    # The addresses that the object writes for each field, with the name of the tag.
+    owners: dict[tuple[str, str, str, int], str] = {}
+    found: dict[str, None] = {}  # A field of a recipe can name a tag several times.
     for path, name, types in obj.used_tags():
+        what, tag = names_tag(said(path), name), tags.get(name)
+        if tag is None:
+            if whole:
+                found[f"{what}. There is no tag with that name in tags."] = None
+        elif tag.data_type not in types.types:
+            found[f"{what}, a tag of the type {tag.data_type}. {types.choose}"] = None
+        elif obj.writes(path) and (place := _address(tag)):
+            device, bank, first = place
+            if bank in _READ_ONLY:
+                found[
+                    f"{what}. The address {tag.address} is read-only in C-more. Pass another tag."
+                ] = None
+            # A TXT address holds one character, and a CLICK has 1000 of them.
+            count = min(tag.data_count, 1000) if bank == "TXT" else 1
+            for number in range(first, first + count):
+                field = path.partition("[")[0]
+                other = owners.setdefault((field, device, bank, number), name)
+                if other != name:
+                    found[
+                        f"{said(path)} has {other!r} and {name!r}, which both write to {bank}{number} of "
+                        f"{device}. Pass only one of them."
+                    ] = None
+                    break
+    yield from found
+
+
+def changed_type_problems(obj: StyledObject, tags: Mapping[str, Tag]) -> Iterator[str]:
+    """Yield a problem for each tag of *obj* with another type in *tags* than its call knew.
+
+    The digits, the width and the conditions of the object come from the type that the call knew. If
+    somebody gave a field another name after the call, the type counts too.
+    """
+    if obj.from_call is None:
+        return
+    call, known = obj.from_call
+    before: dict[str, dict[str, Tag | None]] = {}  # A `CallRecipe` has all its tags at one path.
+    for path, name, _ in call.used_tags():
+        before.setdefault(path, {})[name] = known.tags.get(name)
+    for path, name, _ in {item[:2]: item for item in obj.used_tags()}.values():
+        there = before.get(path, {})
+        only = next(iter(there.values())) if len(there) == 1 else None
+        old, new = there.get(name, only), tags.get(name)
+        if old and new and _kind(old) != _kind(new):
+            yield (
+                f"{names_tag(written(obj, path), name)}, a tag of the type {_kind(new)}. The call that added "
+                f"the object got a tag of the type {_kind(old)}. The digits, the size and the conditions "
+                "of the object are for that type. Use the same type in both places."
+            )
+
+
+def _kind(tag: Tag) -> str:
+    """Return the data type of *tag*, and the length of a text."""
+    if tag.data_type != TagDataType.ASCII_STRING:
+        return str(tag.data_type)
+    return f"{tag.data_type} with data_count {tag.data_count}"
+
+
+def address_warnings(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iterator[str]:
+    """Yield a warning for each two names on *screens* that *tags* gives the same address in a PLC.
+
+    Two texts that only share some of their characters get none, because a part of a text can be meant.
+    """
+    first: dict[tuple[str, str, int], tuple[str, str]] = {}
+    seen = set()
+    for _, call, name in _uses(screens):
         tag = tags.get(name)
-        if tag is not None and tag.data_type not in types.types:
-            what = names_tag(said(path), name)
-            yield f"{what}, a tag of the type {tag.data_type}. {types.choose}"
+        if name in seen or tag is None or (place := _address(tag)) is None:
+            continue
+        seen.add(name)
+        other, owner = first.setdefault(place, (name, call))
+        if other != name:
+            yield (
+                f"The tags {other!r} and {name!r} have the same address, {tag.address} of "
+                f"{tag.device_name}. So they are one tag in the PLC. {owner} uses {other!r}, and "
+                f"{call} uses {name!r}. Correct one address, or use one name for both."
+            )
+
+
+def panel_problems(screens: Iterable[Screen]) -> Iterator[str]:
+    """Yield a problem for each name on *screens* that two panels know as different tags."""
+    first: dict[str, tuple[Tag, str]] = {}
+    found = set()
+    for obj, call, name in _uses(screens):
+        tag = obj.known_tags.get(name)
+        if tag is None or name in found:
+            continue
+        other, owner = first.setdefault(name, (tag, call))
+        if differ := _differences(other, tag):
+            found.add(name)
+            yield (
+                f"Two panels have different tags with the name {name!r}. The one of {owner} has "
+                f"{differ[0]}. The one of {call} has {differ[1]}. Use the same Tag in both panels, "
+                "or give one of them another name."
+            )
+
+
+def _uses(screens: Iterable[Screen]) -> Iterator[tuple[StyledObject, str, str]]:
+    """Yield each object of *screens*, its call and its screen as a text, and the name of each of its tags."""
+    for screen in screens:
+        for obj in screen.objects:
+            if isinstance(obj, StyledObject):
+                call = f"{_call(obj)} on screen {screen.number}"
+                yield from ((obj, call, name) for _, name, _ in obj.used_tags())
+
+
+def _call(obj: StyledObject) -> str:
+    return obj.added_by or obj.described()
 
 
 def _comparisons(obj: StyledObject, tags: Mapping[str, Tag]) -> Iterator[tuple[str, Any, Tag]]:
@@ -96,7 +264,7 @@ def comparison_problems(
     """Yield a problem for each comparison of *obj* that its tag does not allow.
 
     Such a comparison is the same for every value of the tag, or C-more ignores it. *said* is that of
-    `type_problems`.
+    `tag_problems`.
     """
     said = said or partial(written, obj)
     for name, group, tag in _comparisons(obj, tags):

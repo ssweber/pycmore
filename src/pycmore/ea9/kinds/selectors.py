@@ -143,7 +143,7 @@ class RadioButton(StyledObject):
             ("tag_option", 0x2676, choice(TagOption)),
             ("button_count", 0x2675, Int(2, _MOST_BITS)),
             # `problems` compares the number of tags with that of the buttons.
-            ("tags", 0xB08D, Each(TagRef(_EITHER, needed=False), _MOST_BITS)),
+            ("tags", 0xB08D, Each(TagRef(_EITHER, needed=False, writes=True), _MOST_BITS)),
             ("object_style", 0x2674, choice(SelectorStyle)),
             ("back_color", 0x30C9, COLOR),
             ("back_effect", 0x3686, EFFECT),

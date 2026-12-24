@@ -57,7 +57,9 @@ picture, needs a `Ref` and a table of numbers in `Maps`. If a setting depends on
 on the type of a tag, set it in `fitted`.
 
 `TagRef.needed` says when an object needs the tag: always, never, or while an option is on. The type
-needs no other check for that. A time has the rule `Seconds`.
+needs no other check for that. `TagRef.writes` says whether C-more writes to the tag, such as when
+an operator presses the object. If it does, pycmore refuses a read-only address. A time has the rule
+`Seconds`.
 
 A choice from a list of C-more has the rule `choice` with an enum. A caller writes the name of a member in
 small letters, and the rule accepts it, so the function needs no code for it. If an argument sets such a

@@ -171,7 +171,7 @@ class PushButton(_TextButton):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *tag_row(DISCRETE),
+        *tag_row(DISCRETE, writes=True),
         *ACTION,
         *STYLE,
         *ON,
@@ -262,8 +262,8 @@ class IndicatorButton(_TextButton):
         *NAME,
         *FRAME_TYPE,
         *rows(
-            ("tag", 0x3067, TagRef(DISCRETE, needed=True)),  # BUTTONTAGID
-            ("feedback", 0x3066, TagRef(DISCRETE, needed=True)),  # INDICATORTAGID
+            ("tag", 0x3067, TagRef(DISCRETE, needed=True, writes=True)),  # BUTTONTAGID
+            ("feedback", 0x3066, TagRef(DISCRETE, needed=True, writes=False)),  # INDICATORTAGID
         ),
         *ACTION,
         *STYLE,
@@ -411,7 +411,7 @@ class Switch(_TextButton):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *tag_row(DISCRETE),
+        *tag_row(DISCRETE, writes=True),
         *ACTION,
         *rows(("object_style", 0x2674, choice(SwitchStyle)), ("back_color", 0x30C9, COLOR)),
         *_words("on", 0x6290, 0x30DB, 0x312E, 0x1291),

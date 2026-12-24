@@ -387,7 +387,7 @@ def one_popup(*args: Any, **options: Any) -> Callable[[], None]:
         ({"tag": "Nothing"}, "tag is 'Nothing'. There is no tag with that name in tags."),
         (
             {"tag": Tag("Show", TagDataType.ASCII_STRING, data_count=4)},
-            "Pass its name instead.",
+            "Two different tags have the name 'Show'.",
         ),
         ({"modal": 1}, "modal is 1. Pass True or False."),
         ({"close": 5}, "close is 5. Pass a string."),

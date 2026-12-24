@@ -87,7 +87,8 @@ def test_a_writer_reads_the_screens_and_the_tags_of_a_panel() -> None:
 
 
 def test_tags_that_the_caller_passes_replace_those_of_the_panel() -> None:
-    assert panel_contents(_panel(), [RUN, STOP], micro=False)[1] == [RUN, STOP]
+    tags = {"Run": RUN, "Stop": STOP}
+    assert panel_contents(_panel(), [RUN, STOP], micro=False)[1] == tags
 
 
 def test_a_writer_accepts_screens_and_tags_on_their_own() -> None:

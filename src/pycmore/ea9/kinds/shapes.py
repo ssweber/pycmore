@@ -137,7 +137,7 @@ _LINE = rows(
 _ANGLE = rows(("angle", 0x36B9, Angle(-360, 360)))
 _FILL = rows(
     ("fill", 0x36BA, _OnOffNumber()),
-    ("tag", 0x3076, TagRef(DISCRETE, needed=False)),
+    ("tag", 0x3076, TagRef(DISCRETE, needed=False, writes=False)),
     ("on_color", 0x30D7, COLOR),
     ("off_color", 0x30D8, COLOR),
 )

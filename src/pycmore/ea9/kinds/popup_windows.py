@@ -53,7 +53,7 @@ class ShowPopupWindow(StyledObject):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *rows(
-            ("tag", 0x3074, TagRef(DISCRETE, needed=True)),
+            ("tag", 0x3074, TagRef(DISCRETE, needed=True, writes=False)),
             ("screen", 0x36A5, Int(1, LAST_SCREEN)),
             ("window_type", 0x26CA, choice(WindowType)),
             ("frame_color", 0x311D, COLOR),

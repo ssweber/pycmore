@@ -99,7 +99,7 @@ class Slider(Scale):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *tag_row(NUMERIC),
+        *tag_row(NUMERIC, writes=True),
         *rows(
             ("object_style", 0x2674, choice(SliderStyle)),
             ("input_type", 0x26C7, choice(SliderInput)),

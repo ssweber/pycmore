@@ -220,8 +220,8 @@ class IncDecValue(StyledObject):
         *NAME,
         *FRAME_TYPE,
         *rows(
-            ("read_tag", 0x306A, TagRef(NUMERIC, needed=False)),
-            ("write_tag", 0x306B, TagRef(NUMERIC, needed=True)),
+            ("read_tag", 0x306A, TagRef(NUMERIC, needed=False, writes=False)),
+            ("write_tag", 0x306B, TagRef(NUMERIC, needed=True, writes=True)),
             ("object_style", 0x2674, choice(UpDownStyle)),
             ("data_type", 0x267D, choice(NumberFormat)),
             ("operation", 0x267E, choice(StepOperation)),
@@ -399,7 +399,7 @@ class Thumbwheel(StyledObject):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *tag_row(_WHEEL_TAGS),
+        *tag_row(_WHEEL_TAGS, writes=True),
         *rows(
             ("object_style", 0x2674, choice(ThumbwheelStyle)),
             ("wheels", 0x367C, Int(1, 6)),

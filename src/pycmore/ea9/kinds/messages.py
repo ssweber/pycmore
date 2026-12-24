@@ -98,7 +98,7 @@ class LookupText(StyledObject):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *tag_row(WHOLE),
+        *tag_row(WHOLE, writes=False),
         *rows(("alignment", 0x228F, choice(Alignment))),
         *LABEL,
         *VISIBILITY,

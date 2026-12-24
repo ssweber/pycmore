@@ -158,10 +158,16 @@ def test_an_object_without_limits_can_change_its_decimals_later() -> None:
     assert refused(replace(obj, fractional_digits=2), WORD) == []
 
 
-def test_a_display_has_no_numbers_that_another_kind_of_tag_makes_wrong() -> None:
-    (problem,) = refused(built(lambda: numeric_display("N", tag=FLOAT)), WORD)
+@pytest.mark.parametrize("other", [WORD, Tag("N", T.UNSIGNED_INT_32)])
+def test_the_type_of_a_tag_must_be_that_of_the_call(other: Tag) -> None:
+    unsigned = Tag("N", T.UNSIGNED_INT_16)
+    obj = built(lambda: numeric_display("N", tag=unsigned))
 
-    assert problem.endswith("holds whole numbers. Use the same type in both places.")
+    assert refused(obj, unsigned) == []
+    (problem,) = refused(obj, other)
+    assert f": tag is 'N', a tag of the type {other.data_type}. The call that added" in problem
+    assert "got a tag of the type Unsigned_int_16. The digits, the size" in problem
+    assert problem.endswith("Use the same type in both places.")
 
 
 @pytest.mark.parametrize("add", LIMITED)
@@ -180,13 +186,8 @@ def test_a_limit_that_the_tag_cannot_hold_is_an_error_with_both_numbers(add: Any
 
 
 @pytest.mark.parametrize("add", LIMITED)
-def test_the_type_of_the_tag_in_write_ea9_counts(add: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    # The limits fit the tag of the call, but not the one in the file. The advice must work.
-    unsigned = Tag("N", T.UNSIGNED_INT_16)
-    obj = built(lambda: add("N", tag=unsigned, limits=(0, 5000), decimals=1))
-    (problem,) = refused(obj, WORD)
-    assert "is 5000, and" in problem and "from -3276.8 to 3276.7, lower" in problem
-    obj = built(lambda: add("N", tag=unsigned, limits=(0, 3276.7), decimals=1, width=700))
+def test_the_advice_about_a_limit_works(add: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    obj = built(lambda: add("N", tag="N", limits=(0, 3276.7), decimals=1, width=700))
     assert in_file(obj, WORD, monkeypatch)[HIGH] == 32767
 
 

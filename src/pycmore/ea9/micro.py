@@ -70,6 +70,7 @@ from .project import (
     _screen_problems,
     _tag_names,
     _tag_problems,
+    _warn_about_addresses,
     check_panels,
     panel_contents,
 )
@@ -525,8 +526,8 @@ def write_micro(
         write_micro("conveyor.mgp", hmi, click="ethernet")
 
     *screens* is the `hmi` of a `panel` block with `PANEL_EA3_4IN`, `PANEL_EA3_6IN` or the `portrait` of one
-    of them, and the project gets its tags too. Or pass the screens and the *tags* on their own. The tags are
-    then a list, or a dict by name.
+    of them, and the project gets its tags too. *tags* is that of `write_ea9`. You can also pass the screens
+    without the `hmi`, and then *tags* needs all tags.
 
     The project is for the panel in the `panel` field of the screens, and all of them must have the same one.
     Screens from a `panel` block and from `read_micro` have it. If you make a `Screen` yourself, pass it.
@@ -599,6 +600,7 @@ def write_micro(
     system = _system_tags(click) if records else {}
     whole = tuple(pages.values())
     _check(whole, records, system)
+    _warn_about_addresses(whole, records)
     contents = ProjectContents(records, set(pages), micro=True)
     fitted = tuple(_fitted(screen, contents) for screen in whole)
     if fitted != whole:

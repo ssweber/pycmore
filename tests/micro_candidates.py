@@ -140,12 +140,13 @@ def micro_screen(
 
 def _buttons() -> Screen:
     objects: list[ScreenObject] = []
+    pressed = [TAGS[0], *TAGS[2:5]]  # C-more cannot write to an input, X.
     for n, action in enumerate(ButtonAction):
         button = PushButton(
             f"PB {action.name}",
             _cell(n),
             frame=(1, 16, 25, 18)[n % 4],
-            tag=TAGS[n].tag_name,
+            tag=pressed[n % len(pressed)].tag_name,
             action=action,
             object_style=ObjectStyle(n % 2),
             on=_caption(2 * n, f"On {n}"),

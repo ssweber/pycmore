@@ -38,7 +38,7 @@ class IndicatorLight(StyledObject):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *tag_row(DISCRETE),
+        *tag_row(DISCRETE, writes=False),
         *STYLE,
         *ON,
         *OFF,

@@ -40,7 +40,6 @@ from .._values import shown
 from .numbers import _FLOAT_LIMIT
 from .recipe_buttons import (
     TWICE,
-    address_problem,
     plain_problem,
     types_for,
     value_problem,
@@ -216,6 +215,11 @@ class CallRecipe(StyledObject):
             for types in kinds.values():
                 yield "recipes", name, types
 
+    def writes(self, path: str) -> bool:
+        if path == "recipes":
+            return self.access in (RecipeAccess.LOAD, RecipeAccess.EDIT)
+        return super().writes(path)
+
     def problems(self, project: ProjectContents) -> Iterator[str]:
         name = self.sheet or ""
         if name != name.strip() or not _SHEET_NAME.fullmatch(name) or _DEVICE.fullmatch(name):
@@ -227,16 +231,13 @@ class CallRecipe(StyledObject):
         tags = [project.tags.get(name) for name in self.recipes.tags]
         for recipe, values in self.recipes.recipes:
             for name, tag, value in zip(self.recipes.tags, tags, values, strict=False):
-                # `type_problems` reports a tag of another type.
+                # `tag_problems` reports a tag of another type.
                 fits = tag is not None and tag.data_type in types_for(value).types
                 reason = plain_problem(value, name) or value_problem(value, tag if fits else None)
                 if reason is None and not isinstance(value, str) and abs(value) > _FLOAT_LIMIT:
                     reason = f"C-more allows at most {_FLOAT_LIMIT:.0f} in a recipe sheet."
                 if reason:
                     yield f"recipes has {_cut(value)} for {name!r} in {recipe!r}. {reason}"
-        owners: dict[tuple[str, str], str] = {}
-        found = (address_problem("recipes", tag, owners) for tag in tags if tag)
-        yield from filter(None, found)
 
     def ignored(self) -> dict[str, str]:
         reason = "an operator cannot edit the recipes. To allow it, pass edit=True."

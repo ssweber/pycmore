@@ -273,13 +273,15 @@ def _good_with(function: str, argument: str) -> dict[str, Any]:
     return _good(function, next((n for n, form in enumerate(forms) if argument in form), 0))
 
 
-def _add(function: str, arguments: dict[str, Any], theme: str = "light") -> Any:
+def _add(
+    function: str, arguments: dict[str, Any], theme: str = "light", tags: list[Tag] | None = None
+) -> Any:
     """Return the object of a screen that only *function* fills."""
     adds = KINDS[function].function
     positional = [p.name for p in _parameters(function) if p.kind is not p.KEYWORD_ONLY]
     first = [arguments[name] for name in positional if name in arguments]
     rest = {k: v for k, v in arguments.items() if k not in positional}
-    with build.panel(PANEL_7IN, THEMES[theme]) as hmi:
+    with build.panel(PANEL_7IN, THEMES[theme], tags=tags) as hmi:
         with build.screen(1, "Test", title_bar=False):
             adds(*first, **rest)  # The call.
     ((_, obj),) = [screen.objects for screen in hmi.screens]
@@ -493,6 +495,26 @@ def test_the_operator_sees_the_texts(function: str, form: int) -> None:
 @pytest.mark.parametrize(("function", "form"), SHORTEST)
 def test_the_object_has_the_tags_of_the_caller(function: str, form: int) -> None:
     check_tags(function, form)
+
+
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
+def test_a_tag_that_an_object_writes_has_no_read_only_address(function: str, form: int) -> None:
+    arguments = _good(function, form)
+    tags = [
+        replace(tag, address=f"X{n:03}", device_name="A", protocol_id=113)
+        for n, tag in enumerate(_tags(_add(function, arguments)), 1)
+    ]
+    errors = report(lambda: _add(function, arguments, tags=tags)).errors
+
+    # An operator also moves a slider, and cannot change the tags of a trend.
+    presses = {"slider": True, "trend": False}.get(function, KINDS[function].cls.PRESSABLE)
+    written = {arguments["tag"]} if "tag" in arguments else set()
+    for word in ("tags", "values"):
+        written |= set(arguments.get(word, ()))
+    for values in arguments.get("recipes", {}).values():
+        written |= set(values)
+    text = r"(?:is|has) '([^']+)'\. The address X[0-9]+ is read-only in C-more\. Pass another tag\."
+    assert set(re.findall(text, "\n".join(errors))) == (written if presses else set())
 
 
 @pytest.mark.parametrize("function", FUNCTIONS)
@@ -724,7 +746,7 @@ class Glow(StyledObject):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *tag_row(DISCRETE),
+        *tag_row(DISCRETE, writes=False),
         *ON,
         *OFF,
         *LABEL,

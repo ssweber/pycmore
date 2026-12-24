@@ -60,7 +60,7 @@ class Several(StyledObject):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *rows(
-            ("tags", TAG_ARRAY, Each(TagRef(COMPARED), 8)),
+            ("tags", TAG_ARRAY, Each(TagRef(COMPARED, writes=False), 8)),
             ("texts", TEXT_ARRAY, Each(LanguageText(40), 8)),
             ("fonts", FONT_ARRAY, Each(FONT, 8)),
             ("all_screens", ALL_SCREENS, ON_OFF),

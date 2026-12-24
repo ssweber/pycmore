@@ -118,7 +118,16 @@ class _Windows:
                 )
         if not isinstance(obj, ChangeScreen) or obj.screen not in self.windows:
             return obj
-        kept = ("rect", "frame", "visibility", "locked", "description", "added_by", "known_tags")
+        kept = (
+            "rect",
+            "frame",
+            "visibility",
+            "locked",
+            "description",
+            "added_by",
+            "known_tags",
+            "from_call",
+        )
         return PushButton(
             obj.name,
             **{name: getattr(obj, name) for name in (*kept, "in_stack")},

@@ -9,7 +9,6 @@ from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
-from ...live._project import CLICK_PROTOCOLS
 from ...tags import Tag, TagDataType
 from .._calls import Call, Common, _cut, adds
 from .._draw import Face, text_lines
@@ -56,9 +55,6 @@ _OWN_VALUES = "It says where the values come from. Without it, C-more writes tho
 # In C-more 9.03, the dialog of a recipe fails on a larger number.
 _LARGEST_FLOAT = 7.9e28
 _PRINTABLE = re.compile("[ -~]+")
-_ADDRESS = re.compile("([A-Z]+)([0-9]{1,9})", re.IGNORECASE)
-# The CLICK addresses that the help of C-more 9.03 calls Read Only.
-_READ_ONLY = re.compile("(X|XD|SC|SD)[0-9]+", re.IGNORECASE)
 
 
 class RecipeType(IntEnum):
@@ -111,12 +107,12 @@ class Recipe(StyledObject):
         *NAME,
         *FRAME_TYPE,
         *rows(
-            ("tags", 0xB085, Each(TagRef(_ANY_TAG, needed=True), _MOST, gaps=False)),
+            ("tags", 0xB085, Each(TagRef(_ANY_TAG, needed=True, writes=True), _MOST, gaps=False)),
             ("numbers", 0xD57C, Each(NUMBER, _MOST)),
             ("texts", 0xE57E, Each(_TEXT, _MOST)),
             ("data_types", 0xA57D, Each(choice(RecipeType), _MOST)),
             ("use_load_tag", 0x1760, FLAG),
-            ("load_tag", 0x30A0, TagRef(DISCRETE, "use_load_tag")),
+            ("load_tag", 0x30A0, TagRef(DISCRETE, "use_load_tag", writes=False)),
         ),
         *STYLE,
         *content_rows(40),
@@ -173,7 +169,7 @@ class Recipe(StyledObject):
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         names = self.tags or ()
-        # `type_problems` reports a tag of another type.
+        # `tag_problems` reports a tag of another type.
         known = {
             path: project.tags[name]
             for path, name, types in self.used_tags()
@@ -182,7 +178,6 @@ class Recipe(StyledObject):
         for path in ("numbers", "texts", "data_types"):
             if names and len(getattr(self, path) or ()) > len(names):
                 yield f"{path} has more values than tags has tags. {_ANY_TAG.choose}"
-        owners: dict[tuple[str, str], str] = {}
         for n, (name, value) in enumerate(self._values()):
             tag = known.get(f"tags[{n}]")
             reason = value_problem(value, tag)
@@ -190,8 +185,6 @@ class Recipe(StyledObject):
                 reason = TWICE
             if reason:
                 yield f"values has {shown(value)} for {name!r}. {reason}"
-            if tag and (other := address_problem("values", tag, owners)):
-                yield other
 
     def fitted(self, project: ProjectContents) -> Self:
         types = tuple(_TYPES[project.tags[name].data_type] for name in self.tags or ())
@@ -211,32 +204,6 @@ class Recipe(StyledObject):
     def remark(self) -> str | None:
         found = [f"{shown(value)} to {name}" for name, value in self._values()]
         return f"A press writes {', '.join(found)}." if found else None
-
-
-def _addresses(tag: Tag) -> list[tuple[str, str]]:
-    """Return the device and the address of each value that *tag* has in a CLICK."""
-    found = _ADDRESS.fullmatch(tag.address)
-    if found is None or tag.protocol_id not in CLICK_PROTOCOLS:
-        return []
-    bank, first = found[1].upper(), int(found[2])
-    # A TXT address holds one character, and a CLICK has 1000 of them.
-    count = min(tag.data_count, 1000) if bank == "TXT" else 1
-    return [(tag.device_name, f"{bank}{number}") for number in range(first, first + count)]
-
-
-def address_problem(argument: str, tag: Tag, owners: dict[tuple[str, str], str]) -> str | None:
-    """Return the problem if *tag* has an address of a tag in *owners*, or None.
-
-    *argument* is the name of the argument that has the tags. *owners* has the addresses of the tags
-    before *tag*, and gets those of *tag*.
-    """
-    for address in _addresses(tag):
-        if (other := owners.setdefault(address, tag.tag_name)) != tag.tag_name:
-            return (
-                f"{argument} has {other!r} and {tag.tag_name!r}, which both write to "
-                f"{address[1]} of {address[0]}. Pass only one of them."
-            )
-    return None
 
 
 def types_for(value: bool | float | str) -> TagTypes:
@@ -277,8 +244,6 @@ def value_problem(value: bool | float | str, tag: Tag | None) -> str | None:
         return "Pass only printable ASCII characters. No test has shown what a PLC gets for others."
     if tag is None:
         return None
-    if tag.protocol_id in CLICK_PROTOCOLS and _READ_ONLY.fullmatch(tag.address):
-        return f"The address {tag.address} is read-only in C-more. Pass another tag."
     if isinstance(value, str):
         if len(value) <= tag.data_count:
             return None
