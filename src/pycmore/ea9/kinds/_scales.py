@@ -127,11 +127,11 @@ class Divisions:
 class DigitalDisplay:
     """The number that a slider, a bar or a gauge shows in digits.
 
-    For a tag that holds whole numbers, C-more's simulator showed #### in a bar for a number with more
-    digits than its `total_digits`, 4. So if `total_digits` is None, `write_ea9` writes the most that the
-    data type of the tag has. If the file has no such number, C-more uses 5. It uses the same limit for the
-    numbers next to the divisions, so it shows ##### for 100000. `Divisions` describes
-    `fractional_digits` for a Floating_PT_32 tag.
+    In C-more's simulator, a bar with `total_digits` 4 showed #### for 12345 in a tag that holds whole
+    numbers. So if `total_digits` is None, `write_ea9` writes the most that the data type of the tag has.
+    If the file has no such number, C-more uses 5. It uses the same limit for the numbers next to the
+    divisions, so it shows ##### for 100000. `Divisions` describes `fractional_digits` for a
+    Floating_PT_32 tag.
 
     In a number from a tag that holds whole numbers, `fractional_digits` only puts a point. So 1000
     becomes 100.0, which is right for a tag that counts in tenths. C-more puts the point into the
@@ -416,8 +416,8 @@ _ARGUMENTS = {
 }
 _HIGHEST = 4000  # More pixels than a side of any panel has.
 _LONGER = (
-    "C-more writes a longer number with an exponent, such as 1.00e+02 next to a division and 1e+04 "
-    "in the digits."
+    "C-more writes a longer number next to a division with an exponent, such as 1.00e+02. In C-more's "
+    "simulator, the digits of a bar showed 1e+04 for 12345."
 )
 
 
@@ -756,7 +756,8 @@ class Scale(Pointed):
                 hide = "" if in_settings else f", or {self._hidden('display.shown')[0]}"
                 yield (
                     f"{digits} is {total}. {what}, and its number can have {most} digits. "
-                    f"C-more shows {'#' * total} for a longer number. Leave out {digits}{hide}."
+                    f"In C-more's simulator, a bar showed only # signs for a longer number. "
+                    f"Leave out {digits}{hide}."
                 )
         elif not chosen and not part and total <= _whole_digits(low, high):
             yield (

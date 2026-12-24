@@ -339,11 +339,17 @@ class Pointed(StyledObject):
         tags = [self.known_tag(project, path) for path in ("tag", "display_tag" if two else "tag")]
         own, other = ({_is_whole(tag)} if tag else {True, False} for tag in tags)
         if scaled and (places or by_tag) and True in own | other:
+            names = (
+                "scaling.display1, scaling.display2 and limits"
+                if limits
+                else "scaling.display1 and scaling.display2"
+            )
             yield (
                 "has scaling, and decimals or a tag that sets the point. If its tag holds whole numbers, "
-                "C-more's simulator rounds the scaled number to a whole number and only puts a point into it. "
-                "A scaled 100 then shows as 10.0 with one decimal. So pass scaling.display1, scaling.display2 "
-                "and limits without the point, such as 1000 for 100.0. pycmore writes them as you passed them."
+                "C-more's simulator makes the scaled number a whole number and only puts a point into it. "
+                f"A scaled 100 then shows as 10.0 with one decimal. So pass {names} without the point, such as "
+                "1000 for 100.0. If you already do, ignore this warning. pycmore writes the numbers as you "
+                "passed them."
             )
         elif by_tag and limits and True in own:
             yield (
@@ -1007,10 +1013,10 @@ def numeric_entry(
     enter 0.0 to 100.0. For a tag that holds whole numbers, pycmore writes them as 0 to 1000, because C-more
     then compares the number in the tag. Numbers of the range in ``settings=`` change in the same way.
 
-    With ``"scaling.enabled"`` in *settings*, *limits* are scaled numbers. For a tag that holds whole numbers,
-    C-more also scales to whole numbers, and *decimals* only puts a point into the result. pycmore then writes
-    *limits* and the numbers of the scaling as you pass them. So for 0.0 to 100.0, pass ``limits=(0, 1000)``
-    and ``"scaling.display2": 1000``.
+    With ``"scaling.enabled"`` in *settings*, C-more's simulator compared *limits* with the scaled number. For a
+    tag that holds whole numbers, it made the scaled number a whole number, and *decimals* only put a point
+    into it. pycmore then writes *limits* and the numbers of the scaling as you pass them. So for 0.0 to 100.0,
+    pass ``limits=(0, 1000)`` and ``"scaling.display2": 1000``.
     """
     call = Call("numeric_entry", label, common)
     _set_digits(call, limits, digits, decimals)

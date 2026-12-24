@@ -512,7 +512,7 @@ converting it and the warnings. `problems` then checks the converted object. The
 | `zones` of `gauge`, `bipolar.value` of `bar` | They are on the same scale as the limits | Moves the point |
 | The edge of a band from a tag | It is the number in that tag | Nothing. The docstring of `gauge` says so |
 | `divisions.major`, `divisions.minor` | They count divisions. C-more rounds the numbers next to the divisions | Picks them for the limits in the tag |
-| `scaling.*`, and `limits` with scaling | The simulator compares the scaled number, which is whole too. It only puts a point into that number | Leaves them as they are and warns if there are decimals |
+| `scaling.*`, and `limits` with scaling | The simulator compares the scaled number. It makes that number whole and only puts a point into it | Leaves them as they are and warns if there are decimals |
 | `limits` with `use_decimal_point_tag` | C-more ignores FRACTIONAL, says the help | Leaves them as they are and warns |
 | `limits` with a `display_tag`, if only one of the two tags holds whole numbers | The simulator compares the number for `tag`, but its keypad shows the limits wrong, such as 1000 or 100..0 for 100.0 | Moves the point for `tag` and warns |
 | `limits` of `numeric_entry` on a C-more Micro | C-more's simulator compares the number in the tag. No one has tested a panel | Moves the point |

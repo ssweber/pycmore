@@ -442,9 +442,9 @@ def test_numbers_with_scaling_stay_as_they_are_with_a_warning(
 ) -> None:
     for tag in (WORD, "N"):
         (warning,) = warned(numeric_entry, tag, limits=(0, 100), settings=SCALING)
-        assert "and limits without the point, such as 1000 for 100.0" in warning
+        assert "scaling.display2 and limits without the point, such as 1000 for 100.0." in warning
         (warning,) = warned(numeric_display, tag, settings=SCALING)
-        assert "and limits without the point, such as 1000 for 100.0" in warning
+        assert "scaling.display2 without the point, such as 1000 for 100.0." in warning
     assert warned(numeric_entry, FLOAT, limits=(0, 100), settings=SCALING) == ()
 
     obj = built(lambda: numeric_entry("N", tag=WORD, limits=(0, 100), decimals=1, settings=SCALING))
