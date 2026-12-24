@@ -1015,7 +1015,8 @@ def test_a_button_changes_its_color_as_a_plain_button_does(draw: Draw) -> None:
     theme = replace(PLANT_LIGHT, pressed=pressed)
 
     own = buttons(lambda: picture_button(file, tag="Go"), theme)
-    other = buttons(lambda: picture_button(file, tag="Go", lamp="Run"), theme)
+    # This one gives a warning, because nothing on it changes.
+    other = added(lambda: picture_button(file, tag="Go", lamp="Run"), theme)
 
     # The color says that the bit is on. With another bit, only its pictures say that.
     assert (own.on.back_color, own.off.back_color) == (pressed.back, theme.neutral.back)
@@ -1027,8 +1028,8 @@ def test_a_button_changes_its_color_as_a_plain_button_does(draw: Draw) -> None:
 
 @pytest.mark.parametrize("role", ["neutral", "start", "stop", "reset", "run"])
 def test_a_button_has_the_color_of_its_role(draw: Draw, role: str) -> None:
-    file = draw("gear.png", 70, 60, RED)
-    obj = buttons(lambda: picture_button(file, tag="Go", lamp="Run", role=role))
+    on, off = draw("on.png", 70, 60, RED), draw("off.png", 70, 60, HALF)
+    obj = buttons(lambda: picture_button(tag="Go", lamp="Run", role=role, on=on, off=off))
     plain = buttons(lambda: button("Go", tag="Go", role=role))
 
     assert obj.on.back_color == obj.off.back_color == plain.off.back_color

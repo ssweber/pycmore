@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9._fonts import Font
 from pycmore.ea9._panels import PanelSize
 from pycmore.ea9._schema import Press
 from pycmore.ea9.build import (
@@ -37,7 +38,7 @@ from pycmore.ea9.build import (
 )
 from pycmore.ea9.kinds import LineTrendGraph, PushButton, Recipe
 from pycmore.ea9.objects import NumericEntry
-from pycmore.ea9.themes import Colors, replace
+from pycmore.ea9.themes import Colors, Style, replace
 from pycmore.tags import Tag
 
 from .ea9_reports import report
@@ -141,10 +142,70 @@ def test_a_state_that_the_operator_sees_gets_no_warning(fill: Callable[[], Any])
     ids=["picture_button", "button"],
 )
 def test_a_button_that_shows_another_bit_gets_the_advice_of_a_lamp(add: Any) -> None:
-    (warning,) = said(partial(add, **RUN))
-    assert UNSEEN in warning and warning.endswith("Add a lamp with tag='Run' to the screen.")
+    (warning,) = [each for each in said(partial(add, **RUN)) if UNSEEN in each]
+    assert warning.endswith("Add a lamp with tag='Run' to the screen.")
     assert "on=" not in warning
-    assert said(both(partial(add, **RUN), partial(lamp, "Pump", tag="Run"))) == []
+    found = said(both(partial(add, **RUN), partial(lamp, "Pump", tag="Run")))
+    assert not [each for each in found if UNSEEN in each]
+
+
+SETS: dict[str, Any] = {"tag": "Command", "lamp": "Fed"}
+NOT_LIT = "looks the same while 'Fed' is on and off"
+
+
+@pytest.mark.parametrize(
+    ("add", "advice"),
+    [
+        (
+            partial(button, "Pump", role="stop"),
+            "Pass on= with what the button shows while 'Fed' is on",
+        ),
+        (partial(button, "Pump", role="neutral"), "Pass on= with what the button shows"),
+        (partial(button, "Pump", on="Pump", role="stop"), "Pass on= with what the button shows"),
+        # A style is for both states.
+        (
+            partial(button, "Pump", role="stop", style=Style(font=Font("Arial", 18))),
+            "Pass on= with what the button shows",
+        ),
+        (
+            partial(button, "Pump", role="stop", action="toggle"),
+            "Pass on= with what the button shows",
+        ),
+        (partial(picture_button, FILE), "Pass two pictures, one as on= and the other as off="),
+        (partial(picture_button, on=FILE, off=FILE), "Pass two pictures, one as on= and"),
+    ],
+)
+def test_a_lamp_that_changes_nothing_gets_a_warning(add: Any, advice: str) -> None:
+    (warning,) = [each for each in said(partial(add, **SETS)) if NOT_LIT in each]
+    assert " has lamp='Fed', and it " in warning
+    assert "So the operator cannot see the state of 'Fed'. " in warning
+    assert advice in warning and warning.endswith(", or leave lamp= out.")
+    # Another lamp for the bit does not give this lamp= a use.
+    found = said(both(partial(add, **SETS), partial(lamp, "Fed", tag="Fed")))
+    assert len([each for each in found if NOT_LIT in each]) == 1
+
+
+STOP_LAMP = partial(button, "Pump", role="stop", **SETS)
+
+
+@pytest.mark.parametrize(
+    "add",
+    [
+        partial(button, "Pump", **SETS),
+        partial(STOP_LAMP, on="Pump runs"),
+        partial(STOP_LAMP, settings={"on.back_color": 90}),
+        partial(STOP_LAMP, settings={"off.text_color": 90}),
+        partial(STOP_LAMP, settings={"on.text_blink": True}),
+        partial(STOP_LAMP, settings={"on.font": Font("Arial", 18)}),
+        partial(picture_button, on=FILE, off=OTHER, **SETS),
+        partial(picture_button, FILE, settings={"on.back_color": 90}, **SETS),
+        # Without lamp=, there is nothing to see.
+        partial(button, "Pump", tag="Command"),
+        partial(picture_button, FILE, tag="Command"),
+    ],
+)
+def test_a_lamp_that_the_operator_sees_gets_no_warning(add: Any) -> None:
+    assert said(add) == []
 
 
 def test_a_toggle_in_a_popup_can_have_its_lamp_on_any_screen() -> None:
@@ -314,7 +375,7 @@ STOP = partial(button, "Stop", tag="Run", action="set_off")
     [
         (partial(button, "Start", tag="Run"), partial(button, "Stop", tag="Run")),
         (partial(button, "Start", tag="Run", action="set_off"), STOP),
-        (partial(button, "Start", tag="Run"), partial(button, "S", tag="Run", lamp="Fb")),
+        (partial(button, "Start", tag="Run"), partial(button, "S", tag="Run", lamp="Fb", on="T")),
         (partial(recipe_button, "Start", values={"Run": False}), STOP),
         # The recipe also sets a speed.
         (partial(recipe_button, "Start", values={"Run": False, "Speed": 5}), STOP),

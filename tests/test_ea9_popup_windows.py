@@ -713,7 +713,7 @@ def test_the_advice_about_a_stop_works(fill: Any) -> None:
 STOPS: dict[str, Callable[..., Any]] = {
     "button": lambda **more: button("Stop", **STOP, **more),
     "picture_button": lambda **more: picture_button(FILE, **STOP, **more),
-    "button with a lamp": lambda **more: button("Stop", lamp="Run", **STOP, **more),
+    "button with a lamp": lambda **more: button("Stop", lamp="Run", on="Runs", **STOP, **more),
     "switch": lambda **more: switch("Stop", **STOP, **more),
     "recipe_button": lambda **more: recipe_button("Stop", values={"Stop": 1}, role="stop", **more),
 }
