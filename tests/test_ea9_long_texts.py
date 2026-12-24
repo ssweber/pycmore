@@ -27,7 +27,6 @@ from pycmore.ea9.build import (
     gauge,
     group,
     lamp,
-    lamp_button,
     language_button,
     numeric_display,
     pages,
@@ -350,18 +349,20 @@ ADDS = {
     "button": lambda words, **more: button(words, tag="Bit", **more),
     "lamp": lambda words, **more: lamp("L", tag="Bit", on=words, off=words, **more),
     "lamp on": lambda words, **more: lamp("L", tag="Bit", on=words, off="1", **more),
-    "lamp_button": lambda words, **more: lamp_button(words, tag="Bit", feedback="Run", **more),
+    "button with a lamp": lambda words, **more: button(words, tag="Bit", lamp="Run", **more),
     "screen_button": lambda words, **more: screen_button(words, to=1, **more),
     "language_button": lambda words, **more: language_button(words, language=2, **more),
     "recipe_button": lambda words, **more: recipe_button(words, values={"Speed": 1}, **more),
     "text": lambda words, **more: text(words, **more),
 }
 
+NOT_ON_MICRO = ("button with a lamp", "language_button", "recipe_button")
+
 
 @pytest.mark.parametrize("add", ADDS.values(), ids=ADDS)
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["7 inch", "Micro"])
 def test_the_warning_names_a_size_that_helps(add: Any, size: PanelSize) -> None:
-    if size.micro and add in [ADDS[f"{kind}_button"] for kind in ("lamp", "language", "recipe")]:
+    if size.micro and add in [ADDS[name] for name in NOT_ON_MICRO]:
         pytest.skip("pycmore cannot write this button for C-more Micro.")
     warned = flaws_of(lambda: add("Unconfirmed", width=60, height=100), size)
     assert "C-more breaks the word 'Unconfirmed', which needs " in warned

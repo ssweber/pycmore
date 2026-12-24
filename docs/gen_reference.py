@@ -35,7 +35,6 @@ OBJECTS = {
     "clock": ("Digital Clock", "Clock"),
     "gauge": ("Analog Meter", "Analog Meter"),
     "lamp": ("Indicator Light", "Button/Indicator"),
-    "lamp_button": ("Indicator Button", "Button/Indicator"),
     "language_button": ("Set Language", "System Control"),
     "line": ("Line", "Line"),
     "numeric_display": ("Numeric Display", "Numeric Entry/Display"),
@@ -188,23 +187,14 @@ REFUSED = {
 }
 
 
-def _classes(function: str) -> tuple[Any, ...]:
-    """Return the types of the objects that *function* adds. Only `picture` has more than one."""
-    if function != "picture":
-        return (import_module("pycmore.ea9._calls").KINDS[function].cls,)
-    module = import_module("pycmore.ea9.kinds.pictures")
-    names = ("StaticBitmap", "AnimationBitmap", "DynamicBitmap", "MultiStateBitmap")
-    return tuple(getattr(module, name) for name in names)
-
-
 def accepted(function: str) -> dict[str, Any]:
     """Return the settings that *function* accepts in one of its forms, by name."""
     module = import_module(SCREENS)
     call, kind = getattr(module, function), import_module("pycmore.ea9._calls").KINDS[function]
     settings: dict[str, Any] = {}
-    for cls in _classes(function):
+    for cls in kind.classes:
         settings = {**kind.settings(cls), **settings}
-    sample: dict[str, Any] = {"tag": "A", "feedback": "B", "limits": (0, 9), "values": {"A": 1}}
+    sample: dict[str, Any] = {"tag": "A", "limits": (0, 9), "values": {"A": 1}}
     sample |= {
         "step": 1,
         "to": (1,) if function == "screen_list" else 1,
@@ -223,6 +213,8 @@ def accepted(function: str) -> dict[str, Any]:
     if any(p.name == "tags" for p in parameters):
         one = {"tag": "A", "states": {1: "x", 2: "y"}} if function == "selector" else {"tag": "A"}
         calls = [{**options, **one}, {**options, "tags": {"A": "x", "B": "y"}}]
+    if function == "button":
+        calls.append({**options, "lamp": "B"})
     if function == "picture":
         # The file does not exist. pycmore reports that and still checks the settings.
         still, tagged = {"file": "a.png"}, {"tag": "A"}
@@ -328,6 +320,8 @@ def _settings_tables() -> str:
         called = f"C-more calls this object {ea9}."
         if cm5 != ea9:
             called = f"The EA9 editor calls this object {ea9}, and C-more 9.03 calls it {cm5}."
+        if function == "button":
+            called += " With `lamp=`, the EA9 editor calls it Indicator Button. The table is for both."
         if function == "picture":
             called += (
                 " A picture with a tag is another object there. The table has the settings of all forms "
@@ -336,7 +330,7 @@ def _settings_tables() -> str:
         lines += ["", f"## Settings of {function}", "", called, ""]
         lines += ["| Setting | C-more | Values |", "|---|---|---|"]
         settings = accepted(function).values()
-        names = {n: name for cls in _classes(function) for n, name in _editor_names(cls).items()}
+        names = {n: name for cls in kinds[function].classes for n, name in _editor_names(cls).items()}
         lines += [
             f"| `{setting.name}` | {names.get(setting.props[0].id, '')} | {_values(setting.rule)} |"
             for setting in settings

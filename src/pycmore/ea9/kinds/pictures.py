@@ -50,7 +50,7 @@ from .._schema import (
 )
 from .._sizes import TOUCH
 from .._values import shown
-from .buttons import ACTION, PRESS, PushButton, _Button, _set_action
+from .buttons import ACTION, PRESS, PushButton, _Button, _set_action, _set_lamp
 from .shapes import Angle
 
 if TYPE_CHECKING:
@@ -608,7 +608,7 @@ class DynamicBitmap(_Bitmap):
 class BitmapButton(DynamicBitmap, _Button):
     """A button that shows a picture for each state of a Discrete tag, and changes a Discrete tag.
 
-    A press changes `tag`. The button shows the picture of `on` while `feedback` is on. Give it the same tag
+    A press changes `tag`. The button shows the picture of `on` while `lamp` is on. Give it the same tag
     in both fields if it shows the tag that it changes.
 
     `write_ea9` refuses these:
@@ -622,7 +622,7 @@ class BitmapButton(DynamicBitmap, _Button):
         *FRAME_TYPE,
         *rows(
             ("tag", 0x3067, TagRef(DISCRETE, needed=True, writes=True)),  # BUTTONTAGID
-            ("feedback", 0x3066, TagRef(DISCRETE, needed=True, writes=False)),  # INDICATORTAGID
+            ("lamp", 0x3066, TagRef(DISCRETE, needed=True, writes=False)),  # INDICATORTAGID
         ),
         *ACTION,
         *_STATES,
@@ -636,16 +636,16 @@ class BitmapButton(DynamicBitmap, _Button):
     SHAPE: ClassVar[bool] = False
     SUNKEN: ClassVar[bool] = False
     COUNTS_FRAME: ClassVar[bool] = True
-    NO_LOOK: ClassVar[frozenset[str | int]] = _Button.NO_LOOK | {"feedback"}
+    NO_LOOK: ClassVar[frozenset[str | int]] = _Button.NO_LOOK | {"lamp"}
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"BITMAP BUTTON"})
 
     _: KW_ONLY
-    feedback: str | None = None
+    lamp: str | None = None
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         plain = theme.colors(role)
         # A button that shows its own tag changes during a press, as the one of `button` does.
-        pressed = theme.pressed if self.feedback == self.tag else None
+        pressed = theme.pressed if self.lamp == self.tag else None
         colors = {"on": (pressed or plain).back, "off": plain.back}
         if self.frame is not None and self.shown_frame() == Frame.NONE:
             colors = dict.fromkeys(colors, NO_COLOR)  # The caller wants the bare picture.
@@ -927,6 +927,9 @@ def _size(files: Sequence[PictureFile], common: Common[Any]) -> tuple[int, int]:
 
 @adds(
     StaticBitmap,
+    AnimationBitmap,
+    DynamicBitmap,
+    MultiStateBitmap,
     size=(1, 1),
     prefix="PI",
     forms=(("file",), ("tag", "on", "off"), ("tag", "states")),
@@ -1003,9 +1006,9 @@ def picture_button(
     file: str | Path | None = None,
     *,
     tag: object,
+    lamp: object = None,
     on: str | Path | None = None,
     off: str | Path | None = None,
-    feedback: object = None,
     role: str = "neutral",
     action: ActionName = "momentary_on",
     label: str | None = None,
@@ -1020,15 +1023,16 @@ def picture_button(
     - *on* and *off*, for a picture for each state of the bit:
       ``picture_button(tag="Light", on="lit.png", off="dark.png", action="toggle")``.
 
-    The button shows the bit of *tag*. If the PLC decides whether a press has an effect, pass *feedback* too.
-    *tag* is then the command, such as ``"Pump1_Start"``, and the button shows *feedback*, such as
-    ``"Pump1_Run"``.
+    The button shows the bit of *tag*. If the PLC decides whether a press has an effect, pass *lamp* too.
+    *tag* is then the command, such as ``"Pump1_Start"``, and the button shows the bit *lamp*, such as
+    ``"Pump1_Run"``. Pass *on* and *off* then, because only the pictures show the state of *lamp*.
 
     By default, *tag* is on while the operator presses the button, as for `button`. `ActionName` has every
     action. *label* is a text above the button. Say there what the button does if the picture does not.
 
-    The button has the frame of a `button`. *role* is one of the roles of `button`, and gives it the color
-    behind the picture. Pass ``role="stop"`` for a Stop, so that pycmore can warn if something covers it.
+    The button has the frame of a `button`. *role* is ``neutral``, ``start``, ``stop``, ``reset`` or
+    ``run``, and gives it the color behind the picture. With *lamp*, it has that color in both states.
+    Pass ``role="stop"`` for a Stop, so that pycmore can warn if something covers it.
 
     The button is as large as the picture and its frame, and at least 60 x 60 pixels, so that a finger can
     press it. `picture` describes the files and the sizes. For a picture without a frame and a back color, pass
@@ -1041,10 +1045,10 @@ def picture_button(
     files = _files(call, paths) if form else None
     _set_action(call, action)
     held = call.tag(tag)
-    if feedback is not None:
-        call.tag(feedback, "feedback", "feedback")
+    if lamp is not None:
+        _set_lamp(call, lamp, held)
     elif held is not None:
-        call.set("tag", tag, {"feedback": held}, instead="feedback")
+        call.set("tag", tag, {"lamp": held}, instead="lamp")
     _decide(call)
     size = (TOUCH, TOUCH)
     if files:

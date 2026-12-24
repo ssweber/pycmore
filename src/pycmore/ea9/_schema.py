@@ -157,7 +157,7 @@ class LabelPosition(IntEnum):
 
 
 class ObjectStyle(IntEnum):
-    """The shape of a button or a lamp."""
+    """The shape of a button or a lamp. C-more calls them Style 1 and Style 2."""
 
     RECTANGLE = 0
     ROUND = 1

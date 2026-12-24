@@ -40,7 +40,6 @@ from pycmore.ea9.build import (
     grid,
     group,
     lamp,
-    lamp_button,
     line,
     numeric_display,
     numeric_entry,
@@ -422,8 +421,8 @@ def _add_switch(**common: Any) -> None:
     switch("S", tag="BIT", **common)
 
 
-def _add_lamp_button(**common: Any) -> None:
-    lamp_button("S", tag="BIT", feedback="B", **common)
+def _add_button_with_a_lamp(**common: Any) -> None:
+    button("S", tag="BIT", lamp="B", **common)
 
 
 def _add_selector(**common: Any) -> None:
@@ -438,7 +437,7 @@ def _add_screen_list(**common: Any) -> None:
 # the name of the function.
 WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "switch": _add_switch,
-    "lamp_button": _add_lamp_button,
+    "button with a lamp": _add_button_with_a_lamp,
     "selector": _add_selector,
     "screen_list": _add_screen_list,
     "slider": partial(build.slider, "S", tag="W", limits=(0, 9)),
@@ -474,7 +473,11 @@ def _on_another_panel(add: Callable[[], None]) -> Any:
 
 
 def test_each_function_and_type_without_a_row_is_tested() -> None:
-    missing = {name for name, kind in KINDS.items() if kind.cls.__name__ not in _micro.TYPES}
+    missing = {
+        name
+        for name, kind in KINDS.items()
+        if not {cls.__name__ for cls in kind.classes} <= _micro.TYPES.keys()
+    }
     assert missing == {name.partition(" ")[0] for name in WITHOUT_A_ROW}
     types = {type(_on_another_panel(add)).__name__ for add in WITHOUT_A_ROW.values()}
     # tests/test_ea9_popup_windows.py has the test of `popup`, which is a block.
@@ -499,6 +502,7 @@ def test_a_type_without_a_row_is_named(name: str) -> None:
     errors.append(_refused(obj))
     errors.append(_refused(obj, CHANGE, tags=tags))
     others = {
+        "button with a lamp": "Leave lamp= out, and add a lamp for that bit.",
         "recipe_table_button": "Use a button for each recipe",
         "valve": "Use two lamps instead",
     }

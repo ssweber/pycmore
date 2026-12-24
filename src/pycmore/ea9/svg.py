@@ -131,7 +131,8 @@ def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]
     no_look = _NO_LOOK | cls.NO_LOOK
     paths = {prop.id: prop.path for prop in cls.SETTINGS}
     # What `settings=` calls each field, such as `look`.
-    known = [s for kind in KINDS.values() if kind.cls is cls for s in kind.settings().values()]
+    kinds = [kind for kind in KINDS.values() if cls in kind.classes]
+    known = [setting for kind in kinds for setting in kind.settings(cls).values()]
     names = {prop.path: setting.name for setting in known for prop in setting.props}
     if _condition(obj) is not None:
         no_look |= {"visibility.enabled"}

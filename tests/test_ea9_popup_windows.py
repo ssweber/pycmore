@@ -31,7 +31,6 @@ from pycmore.ea9.build import (
     box,
     button,
     lamp,
-    lamp_button,
     numeric_display,
     numeric_entry,
     panel,
@@ -548,7 +547,7 @@ def test_a_button_on_a_screen_without_the_window_gets_a_warning() -> None:
         (lambda: button("Off", tag="Show", action="toggle"), True),
         (lambda: button("Off", tag="Show", action="set_off", visible="Other"), False),
         (lambda: button("Off", tag="Other", action="set_off"), False),
-        (lambda: lamp_button("Off", tag="Other", feedback="Show", action="set_off"), False),
+        (lambda: button("Off", tag="Other", lamp="Show", action="set_off"), False),
         (lambda: recipe_button("Yes", values={"Show": False, "Speed": 5}), True),
         (lambda: recipe_button("Yes", values={"Show": True, "Speed": 5}), False),
     ],
@@ -714,7 +713,7 @@ def test_the_advice_about_a_stop_works(fill: Any) -> None:
 STOPS: dict[str, Callable[..., Any]] = {
     "button": lambda **more: button("Stop", **STOP, **more),
     "picture_button": lambda **more: picture_button(FILE, **STOP, **more),
-    "lamp_button": lambda **more: lamp_button("Stop", feedback="Run", **STOP, **more),
+    "button with a lamp": lambda **more: button("Stop", lamp="Run", **STOP, **more),
     "switch": lambda **more: switch("Stop", **STOP, **more),
     "recipe_button": lambda **more: recipe_button("Stop", values={"Stop": 1}, role="stop", **more),
 }
@@ -725,13 +724,18 @@ def test_a_window_over_a_stop_of_each_function_gets_a_warning(function: str) -> 
     stop = STOPS[function]
     errors, (warning,) = said(plant(stop=stop))
     assert not errors
-    assert f"the operator cannot press {function} " in warning
+    assert f"the operator cannot press {function.partition(' ')[0]} " in warning
     # The same Stop in the window ends the warning.
     assert said(plant(stop, stop)) == ([], [])
 
 
 def test_the_test_of_the_stops_has_each_function_that_can_be_one() -> None:
-    assert set(STOPS) == {name for name, kind in KINDS.items() if "stop" in kind.cls.ROLES}
+    types = set()
+    for stop in STOPS.values():
+        with panel(PANEL_7IN) as hmi, screen(1, "S"):
+            stop()
+        types.add(type(hmi.screens[0].objects[-1]))
+    assert types == {cls for kind in KINDS.values() for cls in kind.classes if "stop" in cls.ROLES}
 
 
 def in_a_stack(*fills: Callable[[], Any]) -> Callable[[], None]:
@@ -870,7 +874,7 @@ def set_on_and_set_off() -> None:
         # These two start the pump.
         (lambda: button("Jog", tag="Run"), lambda: button("Stop", **RUN_OFF)),
         (
-            lambda: lamp_button("Start", tag="Run", feedback="Other"),
+            lambda: button("Start", tag="Run", lamp="Other"),
             lambda: button("Stop", **RUN_OFF),
         ),
         # This one starts another pump.

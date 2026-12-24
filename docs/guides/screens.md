@@ -186,7 +186,8 @@ hmi.save_preview("preview")
 ![A switch, a button, a lamp, a text, a gauge and a selector with three buttons](images/objects.svg)
 
 - A `button` keeps its tag on only while the operator presses it. With `action="toggle"`, each press changes the tag to its other state. Such a button looks the same in both states unless you pass `on=`. Then pycmore gives a warning, unless something else on the screen shows the tag. [`ActionName`](../reference/api/screens.md#pycmore.screens.ActionName) lists the other actions.
-- `picture_button("gear.png", tag="Setup")` is a button with a picture from a PNG or BMP file. With `on=` and `off=`, it has a picture for each state of its bit. With `feedback=`, it shows the state of another bit, such as that of the pump that it starts. `role="stop"` gives it the color of a Stop.
+- `button("Start", tag="Pump1_Start", lamp="Pump1_Run", on="Runs")` writes one bit and shows another. It has the text "Runs" and the color of its role only while Pump1_Run is on. Use `lamp=` if your PLC decides whether a press has an effect. The operator then sees that the pump runs, and not only that he pressed the button.
+- `picture_button("gear.png", tag="Setup")` is a button with a picture from a PNG or BMP file. With `on=` and `off=`, it has a picture for each state of its bit. With `lamp=`, it shows the state of another bit, as a `button` does. `role="stop"` gives it the color of a Stop.
 - `visible=` takes a Discrete tag, or a comparison with `when`. The object shows only while it is on or true.
 - The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
 - `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` accept `digits=` and `decimals=`. Their `limits=` and `zones=` are the numbers that the operator sees. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point into the number, so the PLC gets 505 for 50.5. Then pass the same `decimals=` to each object of the tag. pycmore gives a warning if one object shows 505 as 50.5 and another one as 505 or 5.05. If a tag sets the point of an object, pycmore can only compare it with an object without a point.
@@ -451,7 +452,7 @@ hmi.save_preview("preview")
 
 ![A window with the title Pump 1, a Close button, two numbers, Start and Stop, over a paler screen](images/popup.svg)
 
-**While the window is open, no button of the screen below works, not even Stop.** So this window has a Stop of its own. Without it, pycmore gives a warning. pycmore knows a Stop only by `role="stop"`, so pass that to each Stop. `button`, `lamp_button`, `picture_button`, `recipe_button` and `switch` accept it. A Stop in the window does not count if another object can cover it. [Several objects in one spot](#several-objects-in-one-spot) says when an object counts. If the operator needs the screen beside the window, pass `modal=False`. Then place the window with `at=` where it covers no Stop.
+**While the window is open, no button of the screen below works, not even Stop.** So this window has a Stop of its own. Without it, pycmore gives a warning. pycmore knows a Stop only by `role="stop"`, so pass that to each Stop. `button`, `picture_button`, `recipe_button` and `switch` accept it. A Stop in the window does not count if another object can cover it. [Several objects in one spot](#several-objects-in-one-spot) says when an object counts. If the operator needs the screen beside the window, pass `modal=False`. Then place the window with `at=` where it covers no Stop.
 
 - A `screen_button` to the title of the popup turns the bit on. So does a `button` with `action="set_on"`, and so can your PLC.
 - The Close button in the title bar turns the bit off. `close="No"` gives it another text, for example in a window that asks "Start pump 1?". Never put a question before a Stop. The operator must be able to stop the pump with one press.
@@ -716,7 +717,7 @@ To add the screens to a project that you have, open that project in C-more Micro
 
 The EA3-T6CL has fewer pixels than the EA3-T4CL, but they are almost twice as large. So it uses the same sizes, and fewer objects fit: in landscape, two rows of two buttons below the title bar. In portrait, two buttons beside each other fit only with `width=100`. For lamps with a label such as "Pump 1", use `grid(3)` there. In `grid(4)`, C-more Micro leaves out a part of the label. An object that an operator presses should have at least 40 x 40 pixels there.
 
-Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
+Rows, columns, grids and groups work as on the other panels. These objects work: `button` without `lamp=`, `lamp`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
 
 Two objects may overlap only if they never show at the same time, or if the lower one is a shape without a fill. So each object of a `stack` needs its own `visible=` there. For two objects, use a pair such as `visible="Fault"` and `visible=when("Fault", "==", 0)`. For more objects, let your PLC write a number, and give each object its own value, such as `visible=when("State", "==", 2)`.
 
@@ -725,6 +726,7 @@ For some of the others, you can use this instead:
 | On a CM5 panel | On a C-more Micro |
 |---|---|
 | `bar`, `gauge`, `trend` | `numeric_display` |
+| `button` with `lamp=` | a `button`, and a `lamp` beside it |
 | `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
 | `recipe_table_button` | a `button` for each recipe, as for `recipe_button` |
 | `text_lookup` | a `lamp` for each message, each with its own bit from your CLICK |

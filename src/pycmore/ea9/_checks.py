@@ -258,7 +258,7 @@ def press_warnings(screens: Iterable[Screen], context: PanelContext) -> Iterator
         for tag, effect in obj.press_effect().items():
             if effect is Press.TOGGLE and obj.looks_same() and tag not in seen[number]:
                 advice = f"Pass on= with what the button shows while {tag!r} is on, or add"
-                if getattr(obj, "feedback", None) not in (None, tag):
+                if getattr(obj, "lamp", None) not in (None, tag):
                     advice = "Add"  # There, on= shows the state of the other tag.
                 advice += f" a lamp with tag={tag!r} to the {'window' if number in windows else 'screen'}."
                 yield (

@@ -34,7 +34,6 @@ LOOKS = {
     "button": "The words are shapes. A press does the same in both.",
     "gauge": "It has no press. The words are scales with other angles.",
     "lamp": "It has no press.",
-    "lamp_button": "The same two shapes as a button.",
     "language_button": "The same two shapes as a button.",
     "recipe_button": "The same two shapes as a button.",
     "recipe_table_button": "The same two shapes as a button.",
@@ -51,19 +50,22 @@ STYLES = {
     "thumbwheel": "With direct, each press writes the number.",
     "up_down": "With one_button, no press can change the number in the other direction.",
 }
+# With `lamp=`, a button is an object of another type.
+WITH_A_LAMP = {"lamp": "The lamp"}
 OPTIONAL = [
-    (function, name)
+    pytest.param(function, more, name, id=f"{function}-{'lamp-' if more else ''}{name}")
     for function, kind in KINDS.items()
+    for more in ({}, WITH_A_LAMP)[: 2 if function == "button" else 1]
     for name in OPTIONS
     if name in {p.name for p in feel._optional(function)}
 ]
 
 
-def _call(function: str, **more: Any) -> Any:
+def _call(function: str, /, **more: Any) -> Any:
     return feel._add(function, feel._good(function) | more)
 
 
-def _problems(function: str, **more: Any) -> tuple[str, ...]:
+def _problems(function: str, /, **more: Any) -> tuple[str, ...]:
     with pytest.raises(LayoutError) as caught:
         _call(function, **more)
     return caught.value.problems
@@ -135,9 +137,9 @@ def test_a_function_without_look_names_the_setting_of_c_more(function: str) -> N
     assert "settings['look'] is not a setting. Use 'object_style' instead." in problem
 
 
-@pytest.mark.parametrize("function", ["button", "lamp_button"])
-def test_release_delay_has_the_seconds(function: str) -> None:
-    obj = _call(function, settings={"release_delay": 2.5})
+@pytest.mark.parametrize("more", [{}, WITH_A_LAMP], ids=["button", "lamp"])
+def test_release_delay_has_the_seconds(more: dict[str, Any]) -> None:
+    obj = _call("button", settings={"release_delay": 2.5}, **more)
     assert (obj.release_delay, obj.release_delay_seconds) == (True, 2.5)
 
 
@@ -149,14 +151,14 @@ def test_an_entry_with_one_path_does_not_hide_a_switch(monkeypatch: pytest.Monke
     assert "settings['display.total_digits'] has no effect, because display.shown is not" in problem
 
 
-@pytest.mark.parametrize(("function", "name"), OPTIONAL)
+@pytest.mark.parametrize(("function", "form", "name"), OPTIONAL)
 def test_the_argument_and_the_setting_write_the_same_bytes(
-    function: str, name: str, tmp_path: Path, without_jet: None
+    function: str, form: dict[str, Any], name: str, tmp_path: Path, without_jet: None
 ) -> None:
     for value in _values(function, name):
         files = []
         for more in ({name: value}, {"settings": {name: value}}):
-            obj = _call(function, **more)
+            obj = _call(function, **form, **more)
             assert get_field(obj, OPTIONS[name][-1]) is not None
             path = tmp_path / f"{len(files)}.eap9"
             write_ea9(path, [Screen(1, "Test", (obj,)), Screen(2, "Other")], feel._tags(obj))
@@ -164,19 +166,23 @@ def test_the_argument_and_the_setting_write_the_same_bytes(
         assert files[0] == files[1], value
 
 
-@pytest.mark.parametrize(("function", "name"), OPTIONAL)
-def test_a_wrong_value_has_the_same_reason_in_both_places(function: str, name: str) -> None:
+@pytest.mark.parametrize(("function", "form", "name"), OPTIONAL)
+def test_a_wrong_value_has_the_same_reason_in_both_places(
+    function: str, form: dict[str, Any], name: str
+) -> None:
     for value in (5.75, True, feel.WORDS[name].bad[1]):
-        (argument,) = _problems(function, **{name: value})
-        (setting,) = _problems(function, settings={name: value})
+        (argument,) = _problems(function, **form, **{name: value})
+        (setting,) = _problems(function, **form, settings={name: value})
         assert f": {name} is" in argument
         assert setting == argument.replace(f": {name} is", f": settings['{name}'] is")
 
 
-@pytest.mark.parametrize(("function", "name"), OPTIONAL)
-def test_the_same_setting_in_both_places_is_an_error(function: str, name: str) -> None:
+@pytest.mark.parametrize(("function", "form", "name"), OPTIONAL)
+def test_the_same_setting_in_both_places_is_an_error(
+    function: str, form: dict[str, Any], name: str
+) -> None:
     value = _values(function, name)[0]
-    (problem,) = _problems(function, **{name: value, "settings": {name: value}})
+    (problem,) = _problems(function, **form, **{name: value, "settings": {name: value}})
     assert f"settings['{name}'] sets a field that {name}= decides. Use {name}= instead." in problem
 
 
@@ -195,9 +201,10 @@ def test_the_error_for_the_old_name_gives_the_argument(function: str) -> None:
 
 @pytest.mark.parametrize("function", KINDS)
 def test_settings_can_set_every_field(function: str) -> None:
-    kind = KINDS[function]
-    props = [prop for setting in kind.settings().values() for prop in setting.props]
-    assert sorted(prop.path for prop in props) == sorted(prop.path for prop in kind.cls.SETTINGS)
+    for cls in KINDS[function].classes:
+        settings = KINDS[function].settings(cls)
+        props = [prop for setting in settings.values() for prop in setting.props]
+        assert sorted(prop.path for prop in props) == sorted(prop.path for prop in cls.SETTINGS)
 
 
 def test_a_label_that_is_the_first_argument_is_not_a_setting() -> None:
@@ -212,9 +219,17 @@ def test_none_in_settings_turns_the_option_off() -> None:
     assert (obj.label.shown, obj.label.text, obj.object_style) == (False, None, None)
 
 
-@pytest.mark.parametrize("function", ["button", "lamp_button", "switch"])
-def test_a_release_delay_without_effect_is_reported_once(function: str) -> None:
-    more = {} if function == "switch" else {"action": "toggle"}
+@pytest.mark.parametrize(
+    ("function", "more"),
+    [
+        ("button", {"action": "toggle"}),
+        ("button", {"action": "toggle", **WITH_A_LAMP}),
+        ("switch", {}),
+    ],
+)
+def test_a_release_delay_without_effect_is_reported_once(
+    function: str, more: dict[str, Any]
+) -> None:
     (problem,) = _problems(function, settings={"release_delay": 2}, **more)
     assert problem.count("settings['release_delay'] has no effect") == 1
 

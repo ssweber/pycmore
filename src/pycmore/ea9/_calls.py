@@ -137,6 +137,8 @@ class Kind:
 
     function: Callable[..., None]
     cls: type[StyledObject]
+    #: Every type that the function can add, with `cls` first.
+    classes: tuple[type[StyledObject], ...]
     size: Size
     small: Size
     labeled: tuple[Size, Size] | None
@@ -157,7 +159,7 @@ _Function = TypeVar("_Function", bound=Callable[..., None])
 
 def adds(
     cls: type[StyledObject],
-    *,
+    *others: type[StyledObject],
     size: Size,
     small: Size | None = None,
     labeled: tuple[Size, Size] | None = None,
@@ -165,6 +167,8 @@ def adds(
     forms: tuple[tuple[str, ...], ...] = (),
 ) -> Callable[[_Function], _Function]:
     """Register the function below this decorator as one that adds a *cls* to a screen.
+
+    *others* are the types that it adds instead for some arguments. The function then sets `Call.cls`.
 
     *size* is the standard width and height, and *small* is that for a 4 inch panel, if it differs. An
     object fills a side that is None. *labeled* has both sizes for a call that adds a label with ``label=``.
@@ -178,7 +182,9 @@ def adds(
     def register(function: _Function) -> _Function:
         name = getattr(function, "__name__", "")
         arguments = frozenset(inspect.signature(function).parameters)
-        KINDS[name] = Kind(function, cls, size, small or size, labeled, prefix, forms, arguments)
+        KINDS[name] = Kind(
+            function, cls, (cls, *others), size, small or size, labeled, prefix, forms, arguments
+        )
         return function
 
     return register
@@ -375,6 +381,8 @@ class Call:
         self.function = function
         #: The dataclass of the object. A function that adds one of several types can change it.
         self.cls = KINDS[function].cls
+        #: The start of the name of an object without ``name=``. Such a function can change it too.
+        self.prefix = KINDS[function].prefix
         self.problems: list[str] = []
         self.warnings: list[str] = []
         self._targets: tuple[Target, ...] = ()
@@ -670,7 +678,7 @@ class Call:
         _blocks.place(
             Make(
                 None if self.problems else obj,
-                f"{kind.prefix}_{words}"[:NAME_LENGTH].rstrip("_"),
+                f"{self.prefix}_{words}"[:NAME_LENGTH].rstrip("_"),
                 current_theme(),
                 str(role),
                 tags=self._tags,
@@ -730,7 +738,7 @@ class Call:
         self.problems.extend(comparison_problems(obj, self._tags, self._said))
 
     def _said(self, path: str) -> str:
-        """Return what the caller wrote for the field at *path*, such as `feedback`."""
+        """Return what the caller wrote for the field at *path*, such as `lamp`."""
         path = path.partition("[")[0]
         if path not in self._decided:
             return self._names.get(path, f"settings[{path!r}]")

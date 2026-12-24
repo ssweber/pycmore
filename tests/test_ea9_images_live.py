@@ -163,7 +163,7 @@ def build_buttons(tile: Path, valve: Path, large: Path) -> tuple[Screen, ...]:
     with panel(PANEL_7IN, PLANT_LIGHT) as light, screen(4, "Buttons"):
         with row():
             picture_button(tile, tag="Go")
-            picture_button(tag="Go", on=tile, off=valve, feedback="Run", label="Valve")
+            picture_button(tag="Go", on=tile, off=valve, lamp="Run", label="Valve")
             picture_button(valve, tag="Go", width=150)
             picture_button(valve, tag="Go", settings={"frame": "none"})
             picture_button(

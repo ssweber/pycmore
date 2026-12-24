@@ -101,10 +101,10 @@ SHOWS_BOTH_TEXTS = {"switch"}
 
 
 # The words that a function can require. Any other argument needs a default.
-REQUIRED = {"label", "text", "file", "tag", "tags", "states", "to", "limits", "feedback"}
+REQUIRED = {"label", "text", "file", "tag", "tags", "states", "to", "limits"}
 REQUIRED |= {"step", "values", "language", "sheet", "recipes"}
 # The words that only a form can require. Without a form they need a default.
-IN_A_FORM = {"on", "off", "opened", "closed"}
+IN_A_FORM = {"on", "off", "opened", "closed", "lamp"}
 
 
 @dataclass(frozen=True)
@@ -125,9 +125,9 @@ WORDS = {
     "text": Word({str: ("Start", "Stop")}, (None, LONG)),
     "label": Word({str: ("Speed", "Flow")}, (None, LONG)),
     "file": Word({str | Path: PICTURES}, (5, "no such file.png")),
-    # The tag that the object shows or changes, a second tag that it shows, and several tags.
+    # The tag that the object shows or changes, the bit that lights a button instead, and several tags.
     "tag": Word({object: ("The tag", "Another tag")}, (5, "")),
-    "feedback": Word({object: ("Feedback", "Other feedback")}, (5, "")),
+    "lamp": Word({object: ("The lamp", "Another lamp")}, (5, "")),
     # The tags of the two limit switches of a valve.
     "opened": Word({object: ("Opened", "Other opened")}, (5, "")),
     "closed": Word({object: ("Closed", "Other closed")}, (5, "")),
@@ -249,9 +249,13 @@ def _values(function: str, parameter: inspect.Parameter) -> tuple[Any, Any]:
     return WORDS[parameter.name].good[annotation]
 
 
+# With an optional argument, these functions add another type of object. So the tests call them with it too.
+OTHER_TYPE = {"button": ((), ("lamp",))}
+
+
 def _forms(function: str) -> tuple[tuple[str, ...], ...]:
     """Return the groups of arguments of which each call needs one. Most functions have none."""
-    return KINDS[function].forms or ((),)
+    return KINDS[function].forms or OTHER_TYPE.get(function, ((),))
 
 
 # The shortest calls of each function: its name and the number of the form.
@@ -388,9 +392,9 @@ def check_signature(function: str) -> None:
     assert not {p.name for p in parameters} & set(Common.__annotations__)
 
 
-def check_roles(function: str, theme: str) -> None:
+def check_roles(function: str, theme: str, form: int = 0) -> None:
     """Check that each role of the type has a look in *theme*, and that ``role=`` gives it."""
-    good = _good(function)
+    good = _good(function, form)
     plain = _add(function, good, theme)
     # The colors of the caller win over those of a role, so the object must not have any yet.
     plain = with_fields(plain, dict.fromkeys(plain.look(THEMES[theme], plain.ROLES[0])))
@@ -458,7 +462,7 @@ def check_tags(function: str, form: int) -> None:
     arguments = _good(function, form)
     obj = _add(function, arguments)
     expected = {
-        arguments[word] for word in ("tag", "feedback", "opened", "closed") if word in arguments
+        arguments[word] for word in ("tag", "lamp", "opened", "closed") if word in arguments
     }
     for word in ("tags", "values"):
         expected |= set(arguments.get(word, ()))
@@ -478,9 +482,9 @@ def test_the_signature_has_only_shared_words(function: str) -> None:
 
 
 @pytest.mark.parametrize("theme", THEMES)
-@pytest.mark.parametrize("function", FUNCTIONS)
-def test_each_role_has_a_look(function: str, theme: str) -> None:
-    check_roles(function, theme)
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
+def test_each_role_has_a_look(function: str, form: int, theme: str) -> None:
+    check_roles(function, theme, form)
 
 
 @pytest.mark.parametrize(
@@ -602,10 +606,10 @@ def test_a_setting_cannot_contradict_an_argument(function: str) -> None:
         good = _good_with(function, p.name)
         added = [(value, _add(function, good | {p.name: value})) for value in _values(function, p)]
         for (value, obj), (_, other) in itertools.permutations(added, 2):
-            for name, setting in kind.settings().items():
+            if type(obj) is not type(other):
+                continue
+            for name, setting in kind.settings(type(obj)).items():
                 path = setting.props[-1].path
-                if type(obj) is not kind.cls or type(other) is not kind.cls:
-                    continue
                 held = get_field(other, path)
                 if held is None or held == get_field(obj, path):
                     continue
@@ -681,8 +685,8 @@ def _looks(function: str) -> list[dict[str, Any]]:
 LARGE_ONLY = {"bar", "gauge", "slider"}
 
 
-@pytest.mark.parametrize("function", FUNCTIONS)
-def test_the_red_marks_of_the_preview_and_the_warnings_agree(function: str) -> None:
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
+def test_the_red_marks_of_the_preview_and_the_warnings_agree(function: str, form: int) -> None:
     """Try many looks and sizes. Every object with a red mark has a warning, and no other object has one."""
     large = {"label_font": BIG, "button_font": BIG, "value_font": BIG, "note_font": BIG}
     raised, thick = replace(PLANT_LIGHT, frame="raised"), replace(PLANT_LIGHT, **large)
@@ -690,7 +694,7 @@ def test_the_red_marks_of_the_preview_and_the_warnings_agree(function: str) -> N
     sizes = [
         dict(zip(("width", "height"), size, strict=False)) for size in ((), *small, (300, 200))
     ]
-    good = _good(function)
+    good = _good(function, form)
     if "label" in good:
         good["label"] = "The raw water pump of the north station"
     names = [p.name for p in _parameters(function) if p.kind is not p.KEYWORD_ONLY]
@@ -823,6 +827,19 @@ def test_each_class_describes_its_type(name: str) -> None:
     # `EXTRA_NAMES`, `REFUSED_EXTRA` and the IDs of `NO_LOOK` name settings, not misspelled ones.
     for key in [*cls.REFUSED_EXTRA, *(key for key in cls.NO_LOOK if isinstance(key, int))]:
         assert key in {prop.id for prop in cls.SETTINGS} or cls.setting_name(key), hex(key)
+
+
+def test_each_function_names_every_type_that_it_adds() -> None:
+    for function, kind in KINDS.items():
+        found = {type(_add(function, _good(function, n))) for n in range(len(_forms(function)))}
+        if function == "picture":
+            found.add(type(_add(function, _good(function) | {"visible": "Shown"})))
+        assert found == set(kind.classes)
+        assert kind.classes[0] is kind.cls
+    # `popup` is a block, and adds the last type.
+    assert {cls for kind in KINDS.values() for cls in kind.classes} == {
+        cls for name, cls in CLASSES.items() if name != "ShowPopupWindow"
+    }
 
 
 def test_every_dataclass_of_a_type_is_in_the_list() -> None:

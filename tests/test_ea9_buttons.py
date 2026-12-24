@@ -1,4 +1,4 @@
-"""Tests of the switch and the lamp button in `pycmore.ea9.kinds.buttons`.
+"""Tests of the switch and the button with a lamp in `pycmore.ea9.kinds.buttons`.
 
 `tests/test_ea9_objects.py` tests the push button.
 """
@@ -23,10 +23,10 @@ from pycmore.ea9._schema import ButtonAction, Condition, LabelPosition, SoundTyp
 from pycmore.ea9.build import (
     button,
     group,
-    lamp_button,
     language_button,
     numeric_entry,
     panel,
+    picture_button,
     recipe_button,
     recipe_table_button,
     screen,
@@ -69,6 +69,7 @@ from .ea9_types import (
     check_round_trip,
     check_settings,
 )
+from .test_ea9_feel import PICTURES
 
 
 def words_rows(prefix: str, group: str) -> list[tuple[str, Any, str]]:
@@ -99,14 +100,14 @@ SWITCH = [
     ("object_style", SwitchStyle.LEVER_UP, "General/Object Style"),
     ("back_color", 77, "General/Back Color"),
 ]
-LAMP_BUTTON = [
+WITH_A_LAMP = [
     *COMMON,
     *LABEL,
     *caption_rows("on", "On Text"),
     *caption_rows("off", "Off Text"),
     *PRESS,
     ("tag", "tag2", "General/Button Tag"),
-    ("feedback", "tag3", "General/Indicator Tag"),
+    ("lamp", "tag3", "General/Indicator Tag"),
     ("action", ButtonAction.SET_ON, "General/Object Type"),
     ("object_style", 1, "General/Object Style"),
 ]
@@ -287,21 +288,21 @@ def test_a_switch_has_no_back_color_for_a_text() -> None:
     assert "settings['on.back_color'] is not a setting." in found
 
 
-# The lamp button.
+# A button with a lamp.
 
 
-def test_every_field_of_a_lamp_button_has_a_row() -> None:
-    check_fields_are_complete(IndicatorButton, LAMP_BUTTON)
+def test_every_field_of_a_button_with_a_lamp_has_a_row() -> None:
+    check_fields_are_complete(IndicatorButton, WITH_A_LAMP)
 
 
-@pytest.mark.parametrize(("path", "value", "label"), LAMP_BUTTON)
-def test_a_field_of_a_lamp_button_writes_the_property_of_its_label(
+@pytest.mark.parametrize(("path", "value", "label"), WITH_A_LAMP)
+def test_a_field_of_a_button_with_a_lamp_writes_the_property_of_its_label(
     path: str, value: Any, label: str
 ) -> None:
     check_field(IndicatorButton, path, value, label)
 
 
-def test_the_settings_of_a_lamp_button_agree_with_the_table() -> None:
+def test_the_settings_of_a_button_with_a_lamp_agree_with_the_table() -> None:
     check_settings(
         IndicatorButton,
         without_a_field={
@@ -311,16 +312,16 @@ def test_the_settings_of_a_lamp_button_agree_with_the_table() -> None:
     )  # fmt: skip
 
 
-def test_a_lamp_button_reads_back_as_it_was_written() -> None:
-    check_round_trip(IndicatorButton, LAMP_BUTTON)
+def test_a_button_with_a_lamp_reads_back_as_it_was_written() -> None:
+    check_round_trip(IndicatorButton, WITH_A_LAMP)
 
 
-def test_lamp_button_puts_each_argument_in_its_field() -> None:
+def test_a_button_with_a_lamp_puts_each_argument_in_its_field() -> None:
     obj = added(
-        lambda: lamp_button(
+        lambda: button(
             "Start",
             tag="Pump_Start",
-            feedback="Pump_Run",
+            lamp="Pump_Run",
             on="Runs",
             role="warning",
             action="momentary_off",
@@ -336,7 +337,7 @@ def test_lamp_button_puts_each_argument_in_its_field() -> None:
         "LB_1",
         obj.rect,
         tag="Pump_Start",
-        feedback="Pump_Run",
+        lamp="Pump_Run",
         action=ButtonAction.MOMENTARY_OFF,
         frame=25,
         on=Caption(text="Runs", text_color=0, back_color=24, font=font),
@@ -350,31 +351,107 @@ def test_lamp_button_puts_each_argument_in_its_field() -> None:
 
 def test_the_lamp_of_the_button_shows_without_another_text() -> None:
     for theme in THEMES:
-        obj = added(lambda: lamp_button("Start", tag="A", feedback="B"), theme)
+        obj = added(lambda: button("Start", tag="A", lamp="B"), theme)
 
         assert (obj.on.text, obj.off.text) == ("Start", "Start")
         assert obj.action == ButtonAction.MOMENTARY_ON
         assert obj.on.back_color != obj.off.back_color
 
 
-def test_a_feedback_that_is_the_tag_is_refused() -> None:
-    found = problem(lambda: lamp_button("Start", tag="A", feedback="A"))
+@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("role", IndicatorButton.ROLES)
+def test_a_button_with_a_lamp_has_the_color_of_its_role_while_the_lamp_is_on(
+    role: Any, theme: Theme
+) -> None:
+    obj = added(lambda: button("Go", tag="A", lamp="B", role=role), theme)
 
-    assert "feedback is 'A'. It is the same as tag. Use button()." in found
+    look, neutral = getattr(theme, role), theme.neutral
+    dark = look if role == "stop" else neutral
+    assert (obj.on.back_color, obj.on.text_color) == (look.back, look.text)
+    assert (obj.off.back_color, obj.off.text_color) == (dark.back, dark.text)
 
 
-def test_a_lamp_button_needs_both_tags(tmp_path: Any) -> None:
+@pytest.mark.parametrize("theme", THEMES)
+def test_a_button_without_a_role_is_neutral_and_with_a_lamp_it_runs(theme: Theme) -> None:
+    def button_with(**options: Any) -> Any:
+        return added(lambda: button("Go", tag="A", name="N", **options), theme)
+
+    assert button_with() == button_with(role="neutral")
+    assert button_with(lamp="B") == button_with(lamp="B", role="run")
+    assert button_with(lamp="B") != button_with(lamp="B", role="neutral")
+
+
+@pytest.mark.parametrize("role", ["warning", "fault"])
+def test_a_role_of_a_lamp_without_a_lamp_says_to_pass_one(role: Any) -> None:
+    found = problem(lambda: button("Go", tag="A", role=role))
+
+    assert f"role is '{role}'. Only a button with a lamp has this role. Pass lamp= with" in found
+    assert "or pass one of neutral, start, stop, reset, run." in found
+
+
+def test_a_wrong_role_names_the_roles_of_the_button_that_the_call_makes() -> None:
+    wrong: Any = "stopp"
+    plain = problem(lambda: button("Go", tag="A", role=wrong))
+    lit = problem(lambda: button("Go", tag="A", lamp="B", role=wrong))
+
+    assert "Pass one of neutral, start, stop, reset, run." in plain
+    assert "Pass one of neutral, start, stop, reset, run, warning, fault." in lit
+
+
+@pytest.mark.parametrize(
+    "add",
+    [
+        lambda: button("Start", tag="A", lamp="A"),
+        lambda: button("Start", tag=Tag("A", TagDataType.DISCRETE), lamp="A"),
+        lambda: picture_button(PICTURES[0], tag="A", lamp="A"),
+    ],
+    ids=["button", "a Tag", "picture_button"],
+)
+def test_a_lamp_that_is_the_tag_is_refused(add: Any) -> None:
+    found = problem(add)
+
+    assert "lamp is 'A'. It is the same as tag. Leave lamp= out, and the " in found
+    assert found.endswith(" shows its tag.")
+
+
+@pytest.mark.parametrize("options", [{}, {"lamp": "B"}], ids=["without a lamp", "with a lamp"])
+def test_settings_are_no_second_way_to_pass_the_lamp(options: dict[str, Any]) -> None:
+    def said(setting: str) -> str:
+        return problem(lambda: button("Go", tag="A", settings={setting: "C"}, **options))
+
+    assert "settings['lamp'] sets a field that lamp= decides. Use lamp= instead." in said("lamp")
+    assert "settings['feedback'] is not a setting." in said("feedback")
+
+
+def test_the_settings_of_a_button_work_with_a_lamp_too() -> None:
+    settings: Any = {"look": "round", "on.back_blink": True, "label.text_color": 5}
+    obj = added(lambda: button("Go", tag="A", lamp="B", label="P", settings=settings))
+
+    assert isinstance(obj, IndicatorButton)
+    assert (obj.object_style, obj.on.back_blink, obj.label.text_color) == (1, True, 5)
+    wrong: Any = {"on.back_blink": 7}
+    assert "settings['on.back_blink'] is 7." in problem(
+        lambda: button("Go", tag="A", lamp="B", settings=wrong)
+    )
+
+
+def test_the_names_of_the_two_buttons_start_with_the_letters_of_their_types() -> None:
+    assert added(lambda: button("Go", tag="A")).name == "PB_Go"
+    assert added(lambda: button("Go", tag="A", lamp="B")).name == "LB_Go"
+
+
+def test_a_button_with_a_lamp_needs_both_tags(tmp_path: Any) -> None:
     text = refused(tmp_path, IndicatorButton("B", RECT))
 
     assert "tag is None. Pass a Discrete tag." in text
-    assert "feedback is None. Pass a Discrete tag." in text
+    assert "lamp is None. Pass a Discrete tag." in text
 
 
-def test_both_tags_of_a_lamp_button_are_discrete(tmp_path: Any) -> None:
+def test_both_tags_of_a_button_with_a_lamp_are_discrete(tmp_path: Any) -> None:
     number = Tag("N", TagDataType.SIGNED_INT_16)
-    text = refused(tmp_path, IndicatorButton("B", RECT, tag="N", feedback="N"), number)
+    text = refused(tmp_path, IndicatorButton("B", RECT, tag="N", lamp="N"), number)
 
-    for path in ("tag", "feedback"):
+    for path in ("tag", "lamp"):
         assert f"{path} is 'N', a tag of the type Signed_int_16. Pass a Discrete tag." in text
 
 
@@ -384,8 +461,8 @@ CLASSES: list[Any] = [PushButton, IndicatorButton, BitmapButton, Switch]
 _SHOWN = Image(Picture(1, 1, bytes(3)))
 # What a type needs besides its tag.
 NEEDED: dict[Any, dict[str, Any]] = {
-    IndicatorButton: {"feedback": "T"},
-    BitmapButton: {"feedback": "T", "on": _SHOWN, "off": _SHOWN},
+    IndicatorButton: {"lamp": "T"},
+    BitmapButton: {"lamp": "T", "on": _SHOWN, "off": _SHOWN},
 }
 MOMENTARY = (ButtonAction.MOMENTARY_ON, ButtonAction.MOMENTARY_OFF)
 
@@ -494,9 +571,7 @@ def test_write_ea9_refuses_a_password_in_extra(tmp_path: Any, cls: Any, key: int
     "fill",
     [
         lambda settings: button("Go", tag="A", action="toggle", settings=settings),
-        lambda settings: lamp_button(
-            "Go", tag="A", feedback="B", action="set_on", settings=settings
-        ),
+        lambda settings: button("Go", tag="A", lamp="B", action="set_on", settings=settings),
         lambda settings: switch("Go", tag="A", settings=settings),
         lambda settings: selector("Go", tag="N", states={1: "a", 2: "b"}, settings=settings),
         lambda settings: numeric_entry("Go", tag="N", settings=settings),
@@ -517,7 +592,7 @@ def test_the_call_refuses_a_password_without_a_group(fill: Callable[[Any], None]
     "fill",
     [
         lambda: button("Go", tag="A", settings={"password": True}),
-        lambda: lamp_button("Go", tag="A", feedback="B", settings={"password": True}),
+        lambda: button("Go", tag="A", lamp="B", settings={"password": True}),
         lambda: switch("Go", tag="A", settings={"password": True}, press_delay=2),
     ],
 )
@@ -596,8 +671,8 @@ def test_the_check_for_a_finger_counts_the_frame_and_the_font_of_the_theme(
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_a_lamp_button_with_a_label_has_room_for_a_finger(theme: Theme) -> None:
+def test_a_button_with_a_lamp_and_a_label_has_room_for_a_finger(theme: Theme) -> None:
     settings = {"label": "Pump"}
-    obj = added(lambda: lamp_button("Go", tag="A", feedback="B", settings=settings), theme)
+    obj = added(lambda: button("Go", tag="A", lamp="B", settings=settings), theme)
 
     assert obj.pressed_box(obj.rect).height >= PANEL_7IN.touch

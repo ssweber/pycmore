@@ -138,7 +138,7 @@ class Notification:
 
 class EntryStyle(IntEnum):
     """What a press on an entry does. `"keypad"` opens a keypad. `"no_keypad"` opens none, because an
-    input device such as a bar code reader enters the value."""
+    input device such as a bar code reader enters the value. C-more calls them Style 1 and Style 2."""
 
     KEYPAD = 0
     NO_KEYPAD = 1

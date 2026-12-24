@@ -721,10 +721,6 @@ class LampSettings(_Visibility, _Label, _On, _Off, _LampSettings):
     """The settings of `lamp`."""
 
 
-class LampButtonSettings(_Visibility, _Label, _ButtonSettings, _On, _Off):
-    """The settings of `lamp_button`."""
-
-
 class LanguageButtonSettings(_Visibility, _Label, _LanguageButtonSettings, _Content):
     """The settings of `language_button`."""
 

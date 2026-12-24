@@ -35,7 +35,6 @@ from pycmore.ea9.build import (
     grid,
     group,
     lamp,
-    lamp_button,
     language_button,
     numeric_display,
     numeric_entry,
@@ -147,10 +146,8 @@ def rects(objects: list[Any]) -> list[tuple[int, int, int, int]]:
 CALLS: dict[str, Callable[[], object]] = {
     "button": lambda: button("Start", tag="Bit"),
     "button label": lambda: button("Start", tag="Bit", label="P1"),
-    "lamp_button": lambda: lamp_button("Start", tag="Bit", feedback="Bit2"),
-    "lamp_button label": lambda: lamp_button(
-        "Start", tag="Bit", feedback="Bit2", settings={"label": "P1"}
-    ),
+    "button lamp": lambda: button("Start", tag="Bit", lamp="Bit2"),
+    "button lamp label": lambda: button("Start", tag="Bit", lamp="Bit2", settings={"label": "P1"}),
     "language_button": lambda: language_button("Deutsch", language=1),
     "recipe_button": lambda: recipe_button("Cola", values={"Bit": True}),
     "recipe_button label": lambda: recipe_button(
@@ -445,7 +442,7 @@ def test_a_typical_text_fits_in_the_standard_size(words: str, frame: Any, size: 
 LABELED: dict[str, Callable[..., object]] = {
     "button": partial(button, tag="Bit"),
     "button label": lambda words, **look: button("Go", tag="Bit", label=words, **look),
-    "lamp_button": partial(lamp_button, tag="Bit", feedback="Bit2"),
+    "button lamp": partial(button, tag="Bit", lamp="Bit2"),
     "language_button": partial(language_button, language=1),
     "recipe_button": partial(recipe_button, values={"Bit": True}),
     "recipe_table_button": partial(
@@ -559,7 +556,7 @@ def test_three_lamps_with_a_label_fit_beside_each_other_on_an_upright_ea3_t6cl()
 @pytest.mark.parametrize("size", PANELS)
 def test_a_standard_label_adds_nothing_to_the_standard_height(size: str) -> None:
     small = PANELS[size].small
-    for name in ("lamp_button label", "switch", "up_down", "thumbwheel"):
+    for name in ("button lamp label", "switch", "up_down", "thumbwheel"):
         kind = KINDS[name.partition(" ")[0]]
         full, less = kind.labeled if kind.labeled and "label" in name else (kind.size, kind.small)
         (obj,) = added(CALLS[name], PANELS[size])

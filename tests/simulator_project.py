@@ -38,7 +38,6 @@ from pycmore.screens import (
     gauge,
     grid,
     lamp,
-    lamp_button,
     numeric_display,
     numeric_entry,
     panel,
@@ -218,7 +217,7 @@ def build_with(pictures: dict[str, Path]):
                 button("Secret", tag="Hidden", action="toggle", visible="Unlock", **size)
                 tall: dict[str, Any] = {"width": 72, "height": 90, **pictures}
                 picture_button(tag="Pic_Go", name="Go", **tall)
-                picture_button(tag="Pic_Fed", name="Fed", feedback="Held", action="toggle", **tall)
+                picture_button(tag="Pic_Fed", name="Fed", lamp="Held", action="toggle", **tall)
                 picture_button(tag="Pic_Slow", name="Slow", action="toggle", press_delay=1, **tall)
 
         with plain(NUMBER, "Numbers"):
@@ -523,10 +522,10 @@ def add_presses() -> None:
             button("Slow", tag="Slow_Bit", press_delay=1, **size)
             button("Long", tag="Long_Bit", press_delay=3, action="toggle", **size)
             button("Late", tag="Late_Bit", settings={"release_delay": 1.5}, **size)
-            lamp_button(
+            button(
                 "I",
                 tag="Command",
-                feedback="Set_Bit",
+                lamp="Set_Bit",
                 on="MMM",
                 role="fault",
                 name="Command",

@@ -132,7 +132,7 @@ ROWS: dict[type, list[Any]] = {
     BitmapButton: [
         *COMMON,
         ("tag", "tag1", "General/Button Tag"),
-        ("feedback", "tag2", "General/Indicator Tag"),
+        ("lamp", "tag2", "General/Indicator Tag"),
         ("action", ButtonAction.SET_OFF, "General/Object Type"),
         *image_rows("on", ONE, 5),
         *image_rows("off", TWO, 6),
@@ -963,7 +963,7 @@ def test_a_button_gets_every_argument(draw: Draw) -> None:
     obj = buttons(
         lambda: picture_button(
             tag="Start",
-            feedback="Run",
+            lamp="Run",
             on=on,
             off=off,
             action="momentary_off",
@@ -979,7 +979,7 @@ def test_a_button_gets_every_argument(draw: Draw) -> None:
         Rect(16, 16, 70 + 2 + 2, 80 + 2 + 23),
         frame=Frame.SIMPLE,
         tag="Start",
-        feedback="Run",
+        lamp="Run",
         action=ButtonAction.MOMENTARY_OFF,
         on=Image(solid(70, 60, RED), 7),
         off=Image(solid(60, 80, BLUE), PLANT_LIGHT.neutral.back),
@@ -1003,7 +1003,7 @@ def test_a_button_gets_every_argument(draw: Draw) -> None:
 def test_a_button_with_one_file_shows_it_in_both_states(draw: Draw) -> None:
     obj = buttons(lambda: picture_button(draw("gear.png", 80, 70, RED), tag="Setup"))
 
-    assert (obj.name, obj.tag, obj.feedback) == ("BB_gear", "Setup", "Setup")
+    assert (obj.name, obj.tag, obj.lamp) == ("BB_gear", "Setup", "Setup")
     assert obj.action == ButtonAction.MOMENTARY_ON
     assert obj.on.picture == obj.off.picture == solid(80, 70, RED)
     assert (obj.rect.width, obj.rect.height) == (82, 72)
@@ -1015,7 +1015,7 @@ def test_a_button_changes_its_color_as_a_plain_button_does(draw: Draw) -> None:
     theme = replace(PLANT_LIGHT, pressed=pressed)
 
     own = buttons(lambda: picture_button(file, tag="Go"), theme)
-    other = buttons(lambda: picture_button(file, tag="Go", feedback="Run"), theme)
+    other = buttons(lambda: picture_button(file, tag="Go", lamp="Run"), theme)
 
     # The color says that the bit is on. With another bit, only its pictures say that.
     assert (own.on.back_color, own.off.back_color) == (pressed.back, theme.neutral.back)
@@ -1028,7 +1028,7 @@ def test_a_button_changes_its_color_as_a_plain_button_does(draw: Draw) -> None:
 @pytest.mark.parametrize("role", ["neutral", "start", "stop", "reset", "run"])
 def test_a_button_has_the_color_of_its_role(draw: Draw, role: str) -> None:
     file = draw("gear.png", 70, 60, RED)
-    obj = buttons(lambda: picture_button(file, tag="Go", feedback="Run", role=role))
+    obj = buttons(lambda: picture_button(file, tag="Go", lamp="Run", role=role))
     plain = buttons(lambda: button("Go", tag="Go", role=role))
 
     assert obj.on.back_color == obj.off.back_color == plain.off.back_color
@@ -1116,7 +1116,7 @@ def test_a_small_button_gets_a_warning(draw: Draw, height: int) -> None:
         ({"file": "A", "on": "A"}, "This call has"),
         ({"file": "no.png"}, "There is no file"),
         ({"file": "A", "tag": 5}, "tag is 5. Pass a Tag, or the name of a tag."),
-        ({"file": "A", "feedback": ""}, "feedback is ''."),
+        ({"file": "A", "lamp": ""}, "lamp is ''."),
         ({"file": "A", "action": "press"}, "action is 'press'."),
         ({"file": "A", "settings": {"password": True}}, "settings['password'] has no effect"),
         (
@@ -1128,7 +1128,7 @@ def test_a_small_button_gets_a_warning(draw: Draw, height: int) -> None:
             "settings['release_delay'] has no effect",
         ),
         ({"file": "A", "settings": {"sound": "sound_library"}}, "sound_library"),
-        ({"file": "A", "settings": {"feedback": "Run"}}, "feedback"),
+        ({"file": "A", "settings": {"lamp": "Run"}}, "lamp"),
         ({"file": "A", "settings": {"on.stretch": True}}, "on.stretch"),
     ],
 )
@@ -1146,7 +1146,7 @@ def test_wrong_arguments_of_a_button(draw: Draw, arguments: dict[str, Any], mess
 @pytest.mark.parametrize(
     ("fields", "message"),
     [
-        ({"feedback": None}, "feedback is None. Pass a Discrete tag."),
+        ({"lamp": None}, "lamp is None. Pass a Discrete tag."),
         ({"tag": None}, "tag is None. Pass a Discrete tag."),
         ({"release_delay": True}, "release_delay is True. It has no effect"),
         ({"on": Image(ONE, keep_ratio=True)}, "on.keep_ratio is True. It has no effect"),
@@ -1156,7 +1156,7 @@ def test_wrong_arguments_of_a_button(draw: Draw, arguments: dict[str, Any], mess
 def test_the_project_refuses_a_button_that_does_not_work(
     tmp_path: Path, without_jet: None, fields: dict[str, Any], message: str
 ) -> None:
-    good: dict[str, Any] = {"tag": "Run", "feedback": "Run", "on": Image(ONE), "off": Image(TWO)}
+    good: dict[str, Any] = {"tag": "Run", "lamp": "Run", "on": Image(ONE), "off": Image(TWO)}
     obj = BitmapButton("B", RECT, **(good | fields))
 
     assert message in problem_of(tmp_path, obj, Tag("Run", TagDataType.DISCRETE))

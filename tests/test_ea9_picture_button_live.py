@@ -87,7 +87,7 @@ def build_buttons(folder: Path) -> Screen:
             picture_button(
                 **both,
                 tag="One",
-                feedback="Two",
+                lamp="Two",
                 action="momentary_off",
                 label="Valve",
                 press_delay=2,
