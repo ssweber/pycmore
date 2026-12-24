@@ -30,7 +30,7 @@ from pycmore.ea9.build import (
     panel,
     popup,
     recipe_button,
-    recipe_list,
+    recipe_table_button,
     row,
     screen,
     screen_button,
@@ -320,7 +320,7 @@ def test_a_number_that_c_more_scales_or_a_real_number_gives_no_warning() -> None
         (NARROW, partial(recipe_button, "R", values={"Speed": 50, "Level": 50}), "5.0", "50.0", "500"),
         (
             NARROW,
-            partial(recipe_list, "R", sheet="S", recipes={"A": {"Level": 500}, "B": {"Level": 50}}),
+            partial(recipe_table_button, "R", sheet="S", recipes={"A": {"Level": 500}, "B": {"Level": 50}}),
             "5.0",
             "50.0",
             "500",
@@ -608,7 +608,10 @@ OVEN = [
     partial(numeric_display, "Oven", tag="Speed", decimals=1),
     partial(text, "HOT", visible=when("Speed", ">=", 600)),
     partial(
-        recipe_list, "Bread", sheet="B", recipes={"Rye": {"Speed": 2200}, "Rolls": {"Speed": 1800}}
+        recipe_table_button,
+        "Bread",
+        sheet="B",
+        recipes={"Rye": {"Speed": 2200}, "Rolls": {"Speed": 1800}},
     ),
 ]
 FREEZER = [

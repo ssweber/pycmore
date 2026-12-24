@@ -28,7 +28,6 @@ from pycmore.ea9.build import (
     column,
     grid,
     lamp,
-    lamp_button,
     pages,
     panel,
     row,
@@ -381,7 +380,7 @@ def test_a_button_with_a_label_keeps_the_size_that_it_needs(size: PanelSize) -> 
         with panel(size) as hmi, screen(11, "Pumps"):
             with title_bar():
                 label = {"label": "P1"}
-                lamp_button("Start", tag="T", feedback="On", settings=label)
+                button("Start", tag="T", lamp="On", settings=label)
         kept.append(hmi.screens[0])
 
     kept: list[Screen] = []

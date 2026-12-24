@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..live._project import CLICK_PROTOCOLS
 from ..tags import Tag, TagDataType
-from ._object import COMPARE, StyledObject, get_field
+from ._object import COMPARE, Caption, StyledObject, get_field
 from ._schema import WHOLE_NUMBERS, Condition, Press
 from ._values import shown
 
@@ -255,10 +255,20 @@ def press_warnings(screens: Iterable[Screen], context: PanelContext) -> Iterator
     anywhere = set().union(*seen.values())
     seen |= dict.fromkeys(windows, anywhere)
     for number, obj in found:
+        lamp = getattr(obj, "lamp", None)
+        # A `picture_button` without lamp= has its own tag in the field `lamp`.
+        if lamp is not None and lamp not in obj.press_effect() and obj.looks_same():
+            advice = f"Pass on= with what the button shows while {lamp!r} is on"
+            if not isinstance(getattr(obj, "on", None), Caption):
+                advice = "Pass two pictures, one as on= and the other as off="
+            yield (
+                f"{call_of(obj)} has lamp={lamp!r}, and it looks the same while {lamp!r} is on and off. So the "
+                f"operator cannot see the state of {lamp!r}. {advice}, or leave lamp= out."
+            )
         for tag, effect in obj.press_effect().items():
             if effect is Press.TOGGLE and obj.looks_same() and tag not in seen[number]:
                 advice = f"Pass on= with what the button shows while {tag!r} is on, or add"
-                if getattr(obj, "feedback", None) not in (None, tag):
+                if lamp not in (None, tag):
                     advice = "Add"  # There, on= shows the state of the other tag.
                 advice += f" a lamp with tag={tag!r} to the {'window' if number in windows else 'screen'}."
                 yield (

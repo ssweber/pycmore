@@ -263,7 +263,7 @@ def test_a_picture_button_shows_its_other_picture_during_a_press(sim: cs.Simulat
     assert (sim.value("Pic_Go"), shown_picture(sim, "Go")) == (0, "off")
 
 
-def test_a_picture_button_with_a_feedback_shows_only_that_bit(sim: cs.Simulator) -> None:
+def test_a_picture_button_with_a_lamp_shows_only_that_bit(sim: cs.Simulator) -> None:
     sim.open(project.HELD)
     sim.press("Fed")
     assert (sim.value("Pic_Fed"), shown_picture(sim, "Fed")) == (1, "off")
@@ -927,7 +927,7 @@ def test_release_delay_keeps_the_bit_on_after_the_press(sim: cs.Simulator) -> No
     assert time.monotonic() - start > 1.2
 
 
-def test_a_lamp_button_writes_one_bit_and_shows_another(sim: cs.Simulator) -> None:
+def test_a_button_with_a_lamp_writes_one_bit_and_shows_another(sim: cs.Simulator) -> None:
     sim.open(project.PRESSES)
     texts = {}
     for text, state in (("Clear", 0), ("Set", 1)):

@@ -27,9 +27,7 @@ from pycmore.ea9.build import (
     gauge,
     group,
     lamp,
-    lamp_button,
     language_button,
-    lookup_text,
     numeric_display,
     pages,
     panel,
@@ -42,6 +40,7 @@ from pycmore.ea9.build import (
     switch,
     text,
     text_display,
+    text_lookup,
     thumbwheel,
     up_down,
     when,
@@ -350,18 +349,20 @@ ADDS = {
     "button": lambda words, **more: button(words, tag="Bit", **more),
     "lamp": lambda words, **more: lamp("L", tag="Bit", on=words, off=words, **more),
     "lamp on": lambda words, **more: lamp("L", tag="Bit", on=words, off="1", **more),
-    "lamp_button": lambda words, **more: lamp_button(words, tag="Bit", feedback="Run", **more),
+    "button with a lamp": lambda words, **more: button(words, tag="Bit", lamp="Run", **more),
     "screen_button": lambda words, **more: screen_button(words, to=1, **more),
     "language_button": lambda words, **more: language_button(words, language=2, **more),
     "recipe_button": lambda words, **more: recipe_button(words, values={"Speed": 1}, **more),
     "text": lambda words, **more: text(words, **more),
 }
 
+NOT_ON_MICRO = ("button with a lamp", "language_button", "recipe_button")
+
 
 @pytest.mark.parametrize("add", ADDS.values(), ids=ADDS)
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["7 inch", "Micro"])
 def test_the_warning_names_a_size_that_helps(add: Any, size: PanelSize) -> None:
-    if size.micro and add in [ADDS[f"{kind}_button"] for kind in ("lamp", "language", "recipe")]:
+    if size.micro and add in [ADDS[name] for name in NOT_ON_MICRO]:
         pytest.skip("pycmore cannot write this button for C-more Micro.")
     warned = flaws_of(lambda: add("Unconfirmed", width=60, height=100), size)
     assert "C-more breaks the word 'Unconfirmed', which needs " in warned
@@ -665,14 +666,14 @@ def test_the_title_bar_warns_about_its_buttons_and_the_lines_of_the_title() -> N
 def test_no_message_says_that_an_example_does_not_fit() -> None:
     # C-more shows the names of the screens, a message or a text from the PLC there.
     assert fits(partial(screen_list, to=(1, 2, 3)), 70, 60)
-    assert fits(partial(lookup_text, "M", tag="Int"), 40, 60)
+    assert fits(partial(text_lookup, "M", tag="Int"), 40, 60)
     assert fits(partial(text_display, "T", tag="Words"), 30, 60)
 
 
 @pytest.mark.parametrize(
     "add",
     [
-        partial(lookup_text, "Step", tag="Int"),
+        partial(text_lookup, "Step", tag="Int"),
         partial(text_display, "Step", tag="Words"),
         partial(screen_list, to=(1, 2, 3)),
     ],

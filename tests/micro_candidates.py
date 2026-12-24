@@ -207,7 +207,7 @@ def _entries() -> Screen:
         _cell(8, height=80),
         frame=25,
         tag="DH WORD",
-        object_style=EntryStyle.STYLE_1,
+        object_style=EntryStyle.KEYPAD,
         value=_value(8),
         justify=Justify.LEADING_ZEROS,
         total_digits=5,

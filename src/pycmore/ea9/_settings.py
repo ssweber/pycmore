@@ -25,7 +25,7 @@ ClockStyle = Literal["time", "date", "time_and_date"]
 ClockTime = Literal["hours_24_seconds", "hours_24", "hours_12_seconds", "hours_12"]
 Condition = Literal["equal", "not_equal", "less", "greater", "less_or_equal", "greater_or_equal"]
 DivisionPosition = Literal["left_top", "right_bottom"]
-EntryStyle = Literal["style_1", "style_2"]
+EntryStyle = Literal["keypad", "no_keypad"]
 FillEffect = Literal["solid", "horizontal_1", "horizontal_2", "horizontal_3", "horizontal_4", "horizontal_1a", "horizontal_2a", "horizontal_3a", "horizontal_4a", "vertical_1", "vertical_2", "vertical_3", "vertical_4", "vertical_1a", "vertical_2a", "vertical_3a", "vertical_4a", "diagonal_up_1", "diagonal_up_2", "diagonal_up_3", "diagonal_up_4", "diagonal_up_1a", "diagonal_up_2a", "diagonal_up_3a", "diagonal_up_4a", "diagonal_down_1", "diagonal_down_2", "diagonal_down_3", "diagonal_down_4", "diagonal_down_1a", "diagonal_down_2a", "diagonal_down_3a", "diagonal_down_4a", "corner_1", "corner_2", "corner_3", "corner_4", "corner_1a", "corner_2a", "corner_3a", "corner_4a", "center_1", "center_2", "center_1a", "center_2a", "mixed_1", "mixed_2", "mixed_3", "mixed_4", "mixed_5", "mixed_1a", "mixed_2a", "mixed_3a", "mixed_4a", "mixed_5a"]
 GaugeEffect = Literal["none", "effect_1", "effect_2"]
 GaugeStyle = Literal["style_1", "style_2", "style_3", "style_4", "style_5", "style_6", "style_7", "style_8"]
@@ -39,7 +39,7 @@ LineStyle = Literal["solid", "dash", "dot"]
 Movement = Literal["clockwise", "counter_clockwise"]
 NeedleStyle = Literal["thin_line", "needle"]
 NumberFormat = Literal["signed", "unsigned", "octal", "hex", "bcd", "floating_point"]
-ObjectStyle = Literal["style_1", "style_2"]
+ObjectStyle = Literal["rectangle", "round"]
 OtherValue = Literal["error_message", "nothing", "last_picture"]
 RecipeAccess = Literal["edit", "look", "load"]
 RectangleStyle = Literal["rectangle", "rounded", "trapezoid", "parallelogram", "polygon"]
@@ -359,12 +359,6 @@ _LineSettings = TypedDict("_LineSettings", {
     "description": str,
     "turn": LineStart,
 }, total=False)
-_LookupTextSettings = TypedDict("_LookupTextSettings", {
-    "frame": FrameName,
-    "alignment": Alignment,
-    "locked": bool,
-    "description": str,
-}, total=False)
 _NumericDisplaySettings = TypedDict("_NumericDisplaySettings", {
     "frame": FrameName,
     "justify": Justify,
@@ -447,7 +441,7 @@ _RecipeButtonSettings = TypedDict("_RecipeButtonSettings", {
     "locked": bool,
     "description": str,
 }, total=False)
-_RecipeListSettings = TypedDict("_RecipeListSettings", {
+_RecipeTableButtonSettings = TypedDict("_RecipeTableButtonSettings", {
     "frame": FrameName,
     "access": RecipeAccess,
     "title_bar": bool,
@@ -565,6 +559,12 @@ _TextEntrySettings = TypedDict("_TextEntrySettings", {
     "byte_swap": bool,
     "object_style": EntryStyle,
     "keypad": int,
+    "alignment": Alignment,
+    "locked": bool,
+    "description": str,
+}, total=False)
+_TextLookupSettings = TypedDict("_TextLookupSettings", {
+    "frame": FrameName,
     "alignment": Alignment,
     "locked": bool,
     "description": str,
@@ -721,20 +721,12 @@ class LampSettings(_Visibility, _Label, _On, _Off, _LampSettings):
     """The settings of `lamp`."""
 
 
-class LampButtonSettings(_Visibility, _Label, _ButtonSettings, _On, _Off):
-    """The settings of `lamp_button`."""
-
-
 class LanguageButtonSettings(_Visibility, _Label, _LanguageButtonSettings, _Content):
     """The settings of `language_button`."""
 
 
 class LineSettings(_Visibility, _LineSettings):
     """The settings of `line`."""
-
-
-class LookupTextSettings(_Visibility, _Label, _LookupTextSettings):
-    """The settings of `lookup_text`."""
 
 
 class NumericDisplaySettings(_Visibility, _Label, _Scaling, _Value, _NumericDisplaySettings):
@@ -757,8 +749,8 @@ class RecipeButtonSettings(_Visibility, _Label, _Content, _Notification, _Recipe
     """The settings of `recipe_button`."""
 
 
-class RecipeListSettings(_Visibility, _Label, _Content, _RecipeListSettings):
-    """The settings of `recipe_list`."""
+class RecipeTableButtonSettings(_Visibility, _Label, _Content, _RecipeTableButtonSettings):
+    """The settings of `recipe_table_button`."""
 
 
 class ScreenButtonSettings(_Visibility, _Content, _ScreenButtonSettings):
@@ -791,6 +783,10 @@ class TextDisplaySettings(_Visibility, _Label, _Value, _TextDisplaySettings):
 
 class TextEntrySettings(_Visibility, _Label, _Value, _Focus, _TextEntrySettings):
     """The settings of `text_entry`."""
+
+
+class TextLookupSettings(_Visibility, _Label, _TextLookupSettings):
+    """The settings of `text_lookup`."""
 
 
 class ThumbwheelSettings(_Visibility, _Label, _ThumbwheelSettings, _Up, _Number, _Down):

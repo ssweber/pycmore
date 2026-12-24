@@ -35,14 +35,12 @@ from pycmore.ea9.build import (
     grid,
     group,
     lamp,
-    lamp_button,
     language_button,
-    lookup_text,
     numeric_display,
     numeric_entry,
     panel,
     recipe_button,
-    recipe_list,
+    recipe_table_button,
     row,
     screen,
     screen_button,
@@ -54,6 +52,7 @@ from pycmore.ea9.build import (
     text,
     text_display,
     text_entry,
+    text_lookup,
     thumbwheel,
     trend,
     up_down,
@@ -147,17 +146,17 @@ def rects(objects: list[Any]) -> list[tuple[int, int, int, int]]:
 CALLS: dict[str, Callable[[], object]] = {
     "button": lambda: button("Start", tag="Bit"),
     "button label": lambda: button("Start", tag="Bit", label="P1"),
-    "lamp_button": lambda: lamp_button("Start", tag="Bit", feedback="Bit2"),
-    "lamp_button label": lambda: lamp_button(
-        "Start", tag="Bit", feedback="Bit2", settings={"label": "P1"}
-    ),
+    "button lamp": lambda: button("Start", tag="Bit", lamp="Bit2"),
+    "button lamp label": lambda: button("Start", tag="Bit", lamp="Bit2", settings={"label": "P1"}),
     "language_button": lambda: language_button("Deutsch", language=1),
     "recipe_button": lambda: recipe_button("Cola", values={"Bit": True}),
     "recipe_button label": lambda: recipe_button(
         "Cola", values={"Bit": True}, settings={"label": "P1"}
     ),
-    "recipe_list": lambda: recipe_list("Recipes", sheet="Drinks", recipes={"Cola": {"Bit": True}}),
-    "recipe_list label": lambda: recipe_list(
+    "recipe_table_button": lambda: recipe_table_button(
+        "Recipes", sheet="Drinks", recipes={"Cola": {"Bit": True}}
+    ),
+    "recipe_table_button label": lambda: recipe_table_button(
         "Recipes",
         sheet="Drinks",
         recipes={"Cola": {"Bit": True}},
@@ -169,13 +168,13 @@ CALLS: dict[str, Callable[[], object]] = {
     "screen_list": lambda: screen_list(to=(1, 2, 3)),
     "clock": lambda: clock("Time"),
     "clock 12": lambda: clock("Time", settings={"hours_24": False}),
-    "lookup_text": lambda: lookup_text("Step", tag="UNSIGNED_INT_16"),
     "selector": lambda: selector("Mode", tag="UNSIGNED_INT_16", states=STATES),
     "up_down": lambda: up_down("Speed", tag="UNSIGNED_INT_16", step=1),
     "valve": lambda: valve("V1", opened="Bit", closed="Bit2"),
     "text": lambda: text("Pump 1"),
     "text_display": lambda: text_display("Name", tag="Name"),
     "text_entry": lambda: text_entry("Name", tag="Name"),
+    "text_lookup": lambda: text_lookup("Step", tag="UNSIGNED_INT_16"),
     "thumbwheel": lambda: thumbwheel("Speed", tag="UNSIGNED_INT_16"),
     "box": lambda: box(),
     "circle": lambda: circle(),
@@ -443,21 +442,23 @@ def test_a_typical_text_fits_in_the_standard_size(words: str, frame: Any, size: 
 LABELED: dict[str, Callable[..., object]] = {
     "button": partial(button, tag="Bit"),
     "button label": lambda words, **look: button("Go", tag="Bit", label=words, **look),
-    "lamp_button": partial(lamp_button, tag="Bit", feedback="Bit2"),
+    "button lamp": partial(button, tag="Bit", lamp="Bit2"),
     "language_button": partial(language_button, language=1),
     "recipe_button": partial(recipe_button, values={"Bit": True}),
-    "recipe_list": partial(recipe_list, sheet="Drinks", recipes={"Cola": {"Bit": True}}),
+    "recipe_table_button": partial(
+        recipe_table_button, sheet="Drinks", recipes={"Cola": {"Bit": True}}
+    ),
     "screen_button": partial(screen_button, to=2),
     "lamp": partial(lamp, tag="Bit"),
     "switch": partial(switch, tag="Bit"),
     "clock": clock,
-    "lookup_text": partial(lookup_text, tag="UNSIGNED_INT_16"),
     "selector": partial(selector, tag="UNSIGNED_INT_16", states=STATES),
     "up_down": partial(up_down, tag="UNSIGNED_INT_16", step=1),
     "valve": partial(valve, opened="Bit", closed="Bit2"),
     "text": text,
     "text_display": partial(text_display, tag="Name"),
     "text_entry": partial(text_entry, tag="Name"),
+    "text_lookup": partial(text_lookup, tag="UNSIGNED_INT_16"),
     "thumbwheel": partial(thumbwheel, tag="UNSIGNED_INT_16"),
     "numeric_display": partial(numeric_display, tag="FLOATING_PT_32"),
     "numeric_entry": partial(numeric_entry, tag="FLOATING_PT_32"),
@@ -555,7 +556,7 @@ def test_three_lamps_with_a_label_fit_beside_each_other_on_an_upright_ea3_t6cl()
 @pytest.mark.parametrize("size", PANELS)
 def test_a_standard_label_adds_nothing_to_the_standard_height(size: str) -> None:
     small = PANELS[size].small
-    for name in ("lamp_button label", "switch", "up_down", "thumbwheel"):
+    for name in ("button lamp label", "switch", "up_down", "thumbwheel"):
         kind = KINDS[name.partition(" ")[0]]
         full, less = kind.labeled if kind.labeled and "label" in name else (kind.size, kind.small)
         (obj,) = added(CALLS[name], PANELS[size])

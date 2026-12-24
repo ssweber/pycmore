@@ -113,7 +113,7 @@ def test_a_language_button_has_every_argument() -> None:
             at=(10, 20, 300, 100),
             name="German",
             visible="Shown",
-            settings={"look": "style_2"},
+            settings={"look": "round"},
         )
     colors = PLANT_LIGHT.neutral
     assert hmi.screens[0].objects[1] == SetLanguage(
@@ -125,7 +125,7 @@ def test_a_language_button_has_every_argument() -> None:
         content=Caption(
             "Deutsch", colors.text, colors.back, font=PLANT_LIGHT.with_fonts().button_font
         ),
-        object_style=ObjectStyle.STYLE_2,
+        object_style=ObjectStyle.ROUND,
     )
 
 

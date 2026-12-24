@@ -30,7 +30,8 @@ To add a type:
    Start it with `Call`, pass each argument to `text`,
    `label`, `tag` or `set`, and end with `place`. Report a wrong value with `wrong`. A problem
    that you add this way gets the line of the caller. The arguments of `Common` need no code. If
-   the function takes one of several groups of arguments, name them in `forms` of `adds`.
+   the function takes one of several groups of arguments, name them in `forms` of `adds`. If it adds one
+   of several types, pass all of them to `adds`, and set `Call.cls` before you pass the arguments on.
    If the object has a field of `OPTIONS` in `pycmore.ea9._schema`, give the function that argument, such
    as `look`, and pass it on to `Call`. The function needs no other code for it.
    `settings=` must not contradict an argument. `set` keeps it from the fields that you set. If the
@@ -44,7 +45,7 @@ To add a type:
    you add one.
 6. Add one test for each function that passes every argument with its own value, and that compares
    the object with the whole object that you expect. The feel test cannot see that a function writes
-   *tag* and *feedback* into each other's fields, or the lowest limit into `range.maximum`.
+   *tag* and *lamp* into each other's fields, or the lowest limit into `range.maximum`.
 
 `SETTINGS` has rows of shared groups from `_schema`, such as `NAME` and `LABEL`, and own rows::
 
@@ -94,7 +95,7 @@ from .numbers import *
 from .pictures import *
 from .popup_windows import *
 from .recipe_buttons import *
-from .recipe_lists import *
+from .recipe_table_buttons import *
 from .screen_buttons import *
 from .selectors import *
 from .shapes import *

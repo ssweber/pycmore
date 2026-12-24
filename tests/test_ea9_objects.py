@@ -266,6 +266,9 @@ NAMES_OF_LABELS = {
     ">=": "GREATER_OR_EQUAL",
     "Sound(Sound Library)": "SOUND_LIBRARY",
     "Middle": "CENTER",  # The editor calls the other two in its column Top Center and Bottom Center.
+    # Two labels that do not say what the style is. The members do.
+    "Style 1": "RECTANGLE",
+    "Style 2": "ROUND",
 }
 
 

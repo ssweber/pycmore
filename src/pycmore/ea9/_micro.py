@@ -29,7 +29,7 @@ from typing import Any
 from ..tags import Tag, TagDataType
 from ._object import StyledObject, get_field
 from ._records import ObjectRecord, Property
-from ._schema import LABEL, Choice, FillEffect, Frame, ObjectStyle, listed
+from ._schema import LABEL, Choice, FillEffect, Frame, listed
 from ._values import shown
 
 MAX_TAG_NAME = 40
@@ -234,8 +234,9 @@ TYPES: Mapping[str, MicroType] = {
             | {0x306C, 0x325B, 0x1353, 0x5354, 0x5355, 0x2674, 0x1681, 0x36C9, 0x276D}
         ),
         ignored=frozenset({0x325B}),  # The fill effect of the label.
-        # Style 2 uses the function keys of the panel. In EA9, it is for another input device.
-        values={0x2674: {ObjectStyle.STYLE_1: 0}},
+        # Only the style with a keypad. The other one uses the function keys of the panel there. In EA9, it is
+        # for another input device.
+        values={0x2674: {0: 0}},
         defaults={
             **_DIGITS,
             0x5354: 0.0,  # The lowest number that an operator can enter.

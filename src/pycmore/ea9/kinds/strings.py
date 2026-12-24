@@ -30,7 +30,15 @@ from .._schema import (
     rows,
 )
 from .._sizes import TOUCH
-from .numbers import ENTRY_STYLE, FOCUS, FOCUS_NEEDS_STYLE_2, NO_KEYPAD, VALUE, EntryStyle, Focus
+from .numbers import (
+    ENTRY_STYLE,
+    FOCUS,
+    FOCUS_NEEDS_NO_KEYPAD,
+    UNUSED_KEYPAD,
+    VALUE,
+    EntryStyle,
+    Focus,
+)
 
 if TYPE_CHECKING:
     from .._settings import TextDisplaySettings, TextEntrySettings
@@ -222,14 +230,14 @@ class DynamicText(_String):
 class TextEntry(_String):
     """A text in a tag that the operator can change.
 
-    With `"style_2"` as `object_style`, the operator enters the text with an external
+    With `"no_keypad"` as `object_style`, the operator enters the text with an external
     device, such as a bar code reader, and a press opens no keypad.
 
     `write_ea9` refuses these:
 
     - a `keypad` other than 11005 and 11405, the editor's keypads for a text
-    - a `focus` without `"style_2"`, because it has no effect
-    - a `keypad` other than the default with `"style_2"`, because it has no effect
+    - a `focus` without `"no_keypad"`, because it has no effect
+    - a `keypad` other than the default with `"no_keypad"`, because it has no effect
     - every `password`, because pycmore cannot set the password group yet
     - an interlock in `extra`, because C-more drops it
     """
@@ -273,13 +281,13 @@ class TextEntry(_String):
     password: bool = False
 
     def ignored(self) -> dict[str, str]:
-        if self.object_style != EntryStyle.STYLE_2:
-            return {"focus": FOCUS_NEEDS_STYLE_2}
-        return {"keypad": NO_KEYPAD}
+        if self.object_style != EntryStyle.NO_KEYPAD:
+            return {"focus": FOCUS_NEEDS_NO_KEYPAD}
+        return {"keypad": UNUSED_KEYPAD}
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         yield from super().problems(project)
-        if self.object_style != EntryStyle.STYLE_2 and self.keypad not in _KEYPADS:
+        if self.object_style != EntryStyle.NO_KEYPAD and self.keypad not in _KEYPADS:
             yield (
                 f"keypad is {self.keypad}. The project has only the editor's keypads. "
                 f"Pass one of {', '.join(map(str, _KEYPADS))}."
@@ -331,7 +339,7 @@ def text_entry(
     a tag that can hold more characters than fit, and *longest_text* changes that as for
     `text_display`. It does not limit what the operator can enter.
 
-    ``settings={"object_style": "style_2"}`` takes the keypad away, for an input device such as a bar
+    ``settings={"object_style": "no_keypad"}`` takes the keypad away, for an input device such as a bar
     code reader.
     """
     call = Call("text_entry", label, common)

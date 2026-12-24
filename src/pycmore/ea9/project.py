@@ -119,7 +119,7 @@ from ._sheets import SHEETS, format_sheets
 from ._tag_numbers import number_warnings
 from ._values import character_problem, shown
 from .kinds.popup_windows import shown_in_windows
-from .kinds.recipe_lists import CallRecipe, RecipeSheet
+from .kinds.recipe_table_buttons import CallRecipe, RecipeSheet
 from .objects import RawObject, Screen, ScreenObject
 
 if TYPE_CHECKING:

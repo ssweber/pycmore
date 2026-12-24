@@ -259,6 +259,7 @@ class ScreenSelector(StyledObject):
             ("back_color", 0x30DE, COLOR),
             ("back_effect", 0x3297, EFFECT),
         ),
+        # The help of C-more 8.23 shows a square for Style 1 of this button, and a circle for Style 2.
         *rows(("popup_style", 0x2738, choice(ObjectStyle))),
         *content_rows(40),
         *LABEL,

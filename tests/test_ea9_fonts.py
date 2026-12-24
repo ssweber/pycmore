@@ -196,7 +196,7 @@ def _add(size: PanelSize, function: str, form: int, settings: dict[str, object])
 def test_each_object_names_a_font_in_the_same_way(
     function: str, form: int, size: PanelSize, good: Font, bad: Font, problem: str
 ) -> None:
-    cls = KINDS[function].cls
+    cls = type(_add(PANEL_7IN, function, form, {}))
     if size.micro and cls.__name__ not in TYPES:
         pytest.skip(f"C-more Micro has no {cls.__name__}.")
     rules = {prop.path: prop.rule for prop in cls.SETTINGS}

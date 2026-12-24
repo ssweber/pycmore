@@ -25,12 +25,12 @@ from pycmore.ea9.build import (
     gauge,
     group,
     lamp,
-    lookup_text,
     numeric_display,
     panel,
     screen,
     text,
     text_display,
+    text_lookup,
     up_down,
 )
 from pycmore.ea9.objects import PushButton
@@ -273,7 +273,7 @@ def test_an_object_gets_the_size_that_its_style_needs() -> None:
         (lambda s: box(style=s), FULL, "frame, no setting for a font and no label"),
         (lambda s: button("A", tag="Bit", style=s), Style(label_font=ARIAL), "label"),
         (
-            lambda s: lookup_text("A", tag="Word", style=s),
+            lambda s: text_lookup("A", tag="Word", style=s),
             Style(font=VERDANA),
             "setting for a font",
         ),

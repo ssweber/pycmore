@@ -186,7 +186,8 @@ hmi.save_preview("preview")
 ![A switch, a button, a lamp, a text, a gauge and a selector with three buttons](images/objects.svg)
 
 - A `button` keeps its tag on only while the operator presses it. With `action="toggle"`, each press changes the tag to its other state. Such a button looks the same in both states unless you pass `on=`. Then pycmore gives a warning, unless something else on the screen shows the tag. [`ActionName`](../reference/api/screens.md#pycmore.screens.ActionName) lists the other actions.
-- `picture_button("gear.png", tag="Setup")` is a button with a picture from a PNG or BMP file. With `on=` and `off=`, it has a picture for each state of its bit. With `feedback=`, it shows the state of another bit, such as that of the pump that it starts. `role="stop"` gives it the color of a Stop.
+- `button("Start", tag="Pump1_Start", lamp="Pump1_Run", on="Runs")` writes one bit and shows another. It has the text "Runs" and the color of a running pump only while Pump1_Run is on. That color is the one of the role `run`, which a button with `lamp=` has if you pass no `role=`. A Stop keeps its color in both states, so pass `on=` there. Use `lamp=` if your PLC decides whether a press has an effect. The operator then sees that the pump runs, and not only that the button was pressed.
+- `picture_button("gear.png", tag="Setup")` is a button with a picture from a PNG or BMP file. With `on=` and `off=`, it has a picture for each state of its bit. With `lamp=`, it shows the state of another bit, as a `button` does. `role="stop"` gives it the color of a Stop.
 - `visible=` takes a Discrete tag, or a comparison with `when`. The object shows only while it is on or true.
 - The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
 - `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` accept `digits=` and `decimals=`. Their `limits=` and `zones=` are the numbers that the operator sees. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point into the number, so the PLC gets 505 for 50.5. Then pass the same `decimals=` to each object of the tag. pycmore gives a warning if one object shows 505 as 50.5 and another one as 505 or 5.05. If a tag sets the point of an object, pycmore can only compare it with an object without a point.
@@ -196,10 +197,10 @@ The [API reference](../reference/api/screens.md) lists every object, such as `ba
 
 ### Recipes
 
-A `recipe_button` writes a value to each of several tags. A `recipe_list` opens a table of recipes on the panel. The operator selects a row and presses Write:
+A `recipe_button` writes a value to each of several tags. A `recipe_table_button` is a button that opens a table of recipes on the panel. The operator selects a row and presses Write:
 
 ```python
-from pycmore.screens import PANEL_7IN, panel, recipe_button, recipe_list, row, screen, write_ea9
+from pycmore.screens import PANEL_7IN, panel, recipe_button, recipe_table_button, row, screen, write_ea9
 from pycmore.tags import Tag, TagDataType
 
 tags = [
@@ -215,7 +216,7 @@ DRINKS = {
 with panel(PANEL_7IN, tags=tags) as hmi:
     with screen(1, "Recipes"), row():
         recipe_button("Cola", values=DRINKS["Cola"])
-        recipe_list("All drinks", sheet="Drinks", recipes=DRINKS)
+        recipe_table_button("All drinks", sheet="Drinks", recipes=DRINKS)
 
 write_ea9("drinks.eap9", hmi)
 ```
@@ -224,13 +225,13 @@ C-more calls the table a recipe sheet. `sheet=` is its name in your project. Wit
 
 To load a recipe, the operator presses the number of its row, opens the menu with the three-line button, and presses Write and then OK. A press on a value selects only that value, and Write stays gray.
 
-The table opens with up to 10 recipes and 5 tags in view. The operator drags the table to see the others, and pycmore warns that this is necessary. To show up to 20 of each, set `sheet_rows` and `sheet_columns`, as in `settings={"sheet_rows": 14}`. If you have more than 20 recipes, split them over several sheets, each with its own `recipe_list`. If a recipe has more than 20 tags, use a `recipe_button` for each recipe. It can write 99 tags.
+The table opens with up to 10 recipes and 5 tags in view. The operator drags the table to see the others, and pycmore warns that this is necessary. To show up to 20 of each, set `sheet_rows` and `sheet_columns`, as in `settings={"sheet_rows": 14}`. If you have more than 20 recipes, split them over several sheets, each with its own `recipe_table_button`. If a recipe has more than 20 tags, use a `recipe_button` for each recipe. It can write 99 tags.
 
 **An import does not replace a recipe sheet.** If your project has a sheet with the same name, C-more keeps that one and shows no message. The table on the panel then has the old values. `pycmore add-screens` compares the sheets and refuses if they differ. If you import by hand, compare them yourself in C-more, in the Recipe Database.
 
 **A recipe sheet can write to a wrong tag.** The sheet names its tags by text. If your project has a tag `Speed` with another address or data type than the `Speed` in your code, an import by hand adds yours as `Speed(1)`. The sheet still says `Speed`, so it uses the tag of the project. C-more shows no message. To avoid this, run `pycmore add-screens` before each import. It refuses if one of the tags differs. Without it, compare each tag of your recipes with the Tag Name Database before you import: the exact name, the PLC, the address, the data type, the length of a text and the retentive setting.
 
-**Test each recipe on the panel.** One recipe from a `recipe_list` was loaded on a CM5-T4W. In the simulator of C-more, a `recipe_button` wrote numbers, bits and texts. Nobody has tested either with a PLC.
+**Test each recipe on the panel.** One recipe from a `recipe_table_button` was loaded on a CM5-T4W. In the simulator of C-more, a `recipe_button` wrote numbers, bits and texts. Nobody has tested either with a PLC.
 
 ### Trends
 
@@ -451,7 +452,7 @@ hmi.save_preview("preview")
 
 ![A window with the title Pump 1, a Close button, two numbers, Start and Stop, over a paler screen](images/popup.svg)
 
-**While the window is open, no button of the screen below works, not even Stop.** So this window has a Stop of its own. Without it, pycmore gives a warning. pycmore knows a Stop only by `role="stop"`, so pass that to each Stop. `button`, `lamp_button`, `picture_button`, `recipe_button` and `switch` accept it. A Stop in the window does not count if another object can cover it. [Several objects in one spot](#several-objects-in-one-spot) says when an object counts. If the operator needs the screen beside the window, pass `modal=False`. Then place the window with `at=` where it covers no Stop.
+**While the window is open, no button of the screen below works, not even Stop.** So this window has a Stop of its own. Without it, pycmore gives a warning. pycmore knows a Stop only by `role="stop"`, so pass that to each Stop. `button`, `picture_button`, `recipe_button` and `switch` accept it. A Stop in the window does not count if another object can cover it. [Several objects in one spot](#several-objects-in-one-spot) says when an object counts. If the operator needs the screen beside the window, pass `modal=False`. Then place the window with `at=` where it covers no Stop.
 
 - A `screen_button` to the title of the popup turns the bit on. So does a `button` with `action="set_on"`, and so can your PLC.
 - The Close button in the title bar turns the bit off. `close="No"` gives it another text, for example in a window that asks "Start pump 1?". Never put a question before a Stop. The operator must be able to stop the pump with one press.
@@ -697,7 +698,7 @@ After the import, check these before you save:
 - **Screen numbers.** If a number is taken, C-more gives the screen another one. It also changes the imported buttons that go to that screen. If your PLC changes screens by number, compare the numbers there too.
 - **Every screen.** Open each one and compare it with the preview.
 
-**A second import adds the screens again.** It does not replace those of the first one. Delete the old screens in C-more first. If you changed the recipes of a `recipe_list`, delete its sheet in the Recipe Database too. Then check each button on your other screens that opened a deleted screen.
+**A second import adds the screens again.** It does not replace those of the first one. Delete the old screens in C-more first. If you changed the recipes of a `recipe_table_button`, delete its sheet in the Recipe Database too. Then check each button on your other screens that opened a deleted screen.
 
 ## C-more Micro
 
@@ -716,7 +717,7 @@ To add the screens to a project that you have, open that project in C-more Micro
 
 The EA3-T6CL has fewer pixels than the EA3-T4CL, but they are almost twice as large. So it uses the same sizes, and fewer objects fit: in landscape, two rows of two buttons below the title bar. In portrait, two buttons beside each other fit only with `width=100`. For lamps with a label such as "Pump 1", use `grid(3)` there. In `grid(4)`, C-more Micro leaves out a part of the label. An object that an operator presses should have at least 40 x 40 pixels there.
 
-Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
+Rows, columns, grids and groups work as on the other panels. These objects work: `button` without `lamp=`, `lamp`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
 
 Two objects may overlap only if they never show at the same time, or if the lower one is a shape without a fill. So each object of a `stack` needs its own `visible=` there. For two objects, use a pair such as `visible="Fault"` and `visible=when("Fault", "==", 0)`. For more objects, let your PLC write a number, and give each object its own value, such as `visible=when("State", "==", 2)`.
 
@@ -725,9 +726,10 @@ For some of the others, you can use this instead:
 | On a CM5 panel | On a C-more Micro |
 |---|---|
 | `bar`, `gauge`, `trend` | `numeric_display` |
+| `button` with `lamp=` | a `button`, and a `lamp` beside it |
 | `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
-| `recipe_list` | a `button` for each recipe, as for `recipe_button` |
-| `lookup_text` | a `lamp` for each message, each with its own bit from your CLICK |
+| `recipe_table_button` | a `button` for each recipe, as for `recipe_button` |
+| `text_lookup` | a `lamp` for each message, each with its own bit from your CLICK |
 | `alarm_list` | a `lamp` for each alarm, but it keeps no list of past alarms |
 | `popup` | a `screen` with `back=` |
 | `valve` | two `lamp`s, one for each limit switch |
@@ -739,7 +741,7 @@ pycmore has no function for these objects of the EA9 editor. Another function do
 | Object in the EA9 editor | What you can do |
 |---|---|
 | Step Switch, Tri-State Switch | A `selector` shows all choices at once. |
-| Multi-State Text Indicator | `lookup_text` shows a message of your project for each number. Or put a `text` for each number into a `stack`, such as `text("IDLE", visible=when("State", "==", 0))`. |
+| Multi-State Text Indicator | `text_lookup` shows a message of your project for each number. Or put a `text` for each number into a `stack`, such as `text("IDLE", visible=when("State", "==", 0))`. |
 | Triggered Text | A `lamp` with `on=` and `off=`. |
 | Bitmap Text, Triangle | A `picture` from a PNG file. |
 | QR | A `picture` with a PNG of the code. The code then never changes. Make the PNG in the size that you need, and scan it on the panel. |
@@ -758,7 +760,7 @@ C-more 9.03 also has objects and settings that the EA9 editor does not have, suc
 - It does not change a screen that you drew in C-more. An import only adds screens.
 - It does not import the screens into the project that you have open. You do that in C-more.
 - It does not transfer a project to a panel.
-- It writes no messages, alarms or passwords into the `.eap9` file. `lookup_text` and `alarm_list` show the messages and the alarms of your project. Set a password in C-more after the import.
+- It writes no messages, alarms or passwords into the `.eap9` file. `text_lookup` and `alarm_list` show the messages and the alarms of your project. Set a password in C-more after the import.
 
 **Test each screen on the panel before you use it.** One person has tried the sizes and the touch of the test screens on a CM5-T4W. Nobody has checked another panel. pycmore does not claim that a theme meets a standard.
 

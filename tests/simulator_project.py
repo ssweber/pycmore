@@ -38,8 +38,6 @@ from pycmore.screens import (
     gauge,
     grid,
     lamp,
-    lamp_button,
-    lookup_text,
     numeric_display,
     numeric_entry,
     panel,
@@ -47,7 +45,7 @@ from pycmore.screens import (
     picture_button,
     popup,
     recipe_button,
-    recipe_list,
+    recipe_table_button,
     row,
     screen,
     screen_button,
@@ -59,6 +57,7 @@ from pycmore.screens import (
     text,
     text_display,
     text_entry,
+    text_lookup,
     thumbwheel,
     trend,
     up_down,
@@ -197,7 +196,7 @@ def build_with(pictures: dict[str, Path]):
                     width=164,
                     height=104,
                 )
-                recipe_list("Table", sheet="Recipes", recipes=RECIPES, **size)
+                recipe_table_button("Table", sheet="Recipes", recipes=RECIPES, **size)
                 slider("Slide", tag="Slide", limits=(0, 100), decimals=1, width=182, height=108)
             screen_list(to=[2, 3, 4, 5], height=100, settings={"content.back_blink": True})
 
@@ -218,7 +217,7 @@ def build_with(pictures: dict[str, Path]):
                 button("Secret", tag="Hidden", action="toggle", visible="Unlock", **size)
                 tall: dict[str, Any] = {"width": 72, "height": 90, **pictures}
                 picture_button(tag="Pic_Go", name="Go", **tall)
-                picture_button(tag="Pic_Fed", name="Fed", feedback="Held", action="toggle", **tall)
+                picture_button(tag="Pic_Fed", name="Fed", lamp="Held", action="toggle", **tall)
                 picture_button(tag="Pic_Slow", name="Slow", action="toggle", press_delay=1, **tall)
 
         with plain(NUMBER, "Numbers"):
@@ -523,10 +522,10 @@ def add_presses() -> None:
             button("Slow", tag="Slow_Bit", press_delay=1, **size)
             button("Long", tag="Long_Bit", press_delay=3, action="toggle", **size)
             button("Late", tag="Late_Bit", settings={"release_delay": 1.5}, **size)
-            lamp_button(
+            button(
                 "I",
                 tag="Command",
-                feedback="Set_Bit",
+                lamp="Set_Bit",
                 on="MMM",
                 role="fault",
                 name="Command",
@@ -582,7 +581,7 @@ def add_texts() -> None:
                 text_display("Text", tag=tag, name=f"Shows {tag}", width=200)
         with row():
             text_display("Long", tag="Long_Text", name="Long", longest_text=6, width=160)
-            lookup_text("Message", tag="Message_No", name="Message", width=200)
+            text_lookup("Message", tag="Message_No", name="Message", width=200)
         with row():
             for tag in ("Digits", "Digits_Float"):
                 numeric_display("4 digits", tag=tag, digits=4, name=tag, width=160)

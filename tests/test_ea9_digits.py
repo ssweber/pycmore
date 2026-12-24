@@ -88,6 +88,7 @@ def refused(obj: Any, *tags: Tag, micro: bool = False) -> list[str]:
 
 @pytest.mark.parametrize(("data_type", "most"), DIGITS.items())
 @pytest.mark.parametrize("add", NUMBERS)
+@pytest.mark.filterwarnings("ignore:.* shows 2 of the")
 def test_the_type_of_the_tag_decides_the_digits(add: Any, data_type: Any, most: int) -> None:
     tag = Tag("N", data_type)
     contents = ProjectContents({"N": tag}, {1})

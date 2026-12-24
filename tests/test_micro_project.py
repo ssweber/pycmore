@@ -40,7 +40,6 @@ from pycmore.ea9.build import (
     grid,
     group,
     lamp,
-    lamp_button,
     line,
     numeric_display,
     numeric_entry,
@@ -327,8 +326,8 @@ def test_extra_can_choose_the_data_type(tmp_path: Path) -> None:
             "keypad is 11402. In C-more Micro, it can be",
         ),
         (
-            NumericEntry("X", RECT, tag="W", object_style=EntryStyle.STYLE_2),
-            "it can be only 'style_1'.",
+            NumericEntry("X", RECT, tag="W", object_style=EntryStyle.NO_KEYPAD),
+            "it can be only 'keypad'.",
         ),
         (
             PushButton("X", RECT, tag="BIT", extra=(Property(0x141C, True),)),
@@ -418,12 +417,33 @@ def test_the_builder_does_not_say_how_to_set_a_password(function: Any, tag: str)
     assert "does not have this setting in C-more Micro. Leave it out." in found
 
 
+@pytest.mark.parametrize("role", ["warning", "fault"])
+def test_the_advice_for_a_role_of_a_lamp_works(role: Any) -> None:
+    (error,) = _problems(lambda: button("Go", tag="BIT", role=role))
+    assert f"role is '{role}'. Only a button with a lamp has this role. pycmore cannot" in error
+    advice = "Pass one of neutral, start, stop, reset, run, and add a lamp with role="
+    assert error.endswith(f"{advice}'{role}' beside the button.")
+
+    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
+        button("Go", tag="BIT", role="run")
+        lamp("Go", tag="B", role=role)
+    assert not list(micro._micro_problems(hmi.screens, False))  # noqa: SLF001
+
+
+def test_a_setting_for_the_lamp_of_a_button_says_to_add_a_lamp() -> None:
+    settings: Any = {"lamp": "B"}
+    (error,) = _problems(lambda: button("Go", tag="BIT", settings=settings))
+    assert "settings['lamp'] is 'B'. pycmore cannot write such a button for C-more Micro." in error
+    assert error.endswith("Leave it out, and add a lamp for that bit.")
+    assert "lamp=" not in error
+
+
 def _add_switch(**common: Any) -> None:
     switch("S", tag="BIT", **common)
 
 
-def _add_lamp_button(**common: Any) -> None:
-    lamp_button("S", tag="BIT", feedback="B", **common)
+def _add_button_with_a_lamp(**common: Any) -> None:
+    button("S", tag="BIT", lamp="B", **common)
 
 
 def _add_selector(**common: Any) -> None:
@@ -438,7 +458,7 @@ def _add_screen_list(**common: Any) -> None:
 # the name of the function.
 WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "switch": _add_switch,
-    "lamp_button": _add_lamp_button,
+    "button with a lamp": _add_button_with_a_lamp,
     "selector": _add_selector,
     "screen_list": _add_screen_list,
     "slider": partial(build.slider, "S", tag="W", limits=(0, 9)),
@@ -446,15 +466,17 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "thumbwheel": partial(build.thumbwheel, "S", tag="W"),
     "bar": partial(build.bar, "S", tag="W", limits=(0, 9)),
     "gauge": partial(build.gauge, "S", tag="W", limits=(0, 9)),
-    "lookup_text": partial(build.lookup_text, "S", tag="W"),
     "alarm_list": build.alarm_list,
     "trend": partial(build.trend, "S", tag="W", limits=(0, 9)),
     "text_display": partial(build.text_display, "S", tag="A"),
     "text_entry": partial(build.text_entry, "S", tag="A"),
+    "text_lookup": partial(build.text_lookup, "S", tag="W"),
     "clock": partial(build.clock, "S"),
     "language_button": partial(build.language_button, "S", language=2),
     "recipe_button": partial(build.recipe_button, "S", values={"W": 1}),
-    "recipe_list": partial(build.recipe_list, "S", sheet="S", recipes={"R": {"W": 1}}),
+    "recipe_table_button": partial(
+        build.recipe_table_button, "S", sheet="S", recipes={"R": {"W": 1}}
+    ),
     "picture of a file": partial(build.picture, FILES[0]),
     "picture with a condition": partial(build.picture, FILES[0], visible="BIT"),
     "picture for a bit": partial(build.picture, tag="BIT", on=FILES[0], off=FILES[1]),
@@ -472,7 +494,11 @@ def _on_another_panel(add: Callable[[], None]) -> Any:
 
 
 def test_each_function_and_type_without_a_row_is_tested() -> None:
-    missing = {name for name, kind in KINDS.items() if kind.cls.__name__ not in _micro.TYPES}
+    missing = {
+        name
+        for name, kind in KINDS.items()
+        if not {cls.__name__ for cls in kind.classes} <= _micro.TYPES.keys()
+    }
     assert missing == {name.partition(" ")[0] for name in WITHOUT_A_ROW}
     types = {type(_on_another_panel(add)).__name__ for add in WITHOUT_A_ROW.values()}
     # tests/test_ea9_popup_windows.py has the test of `popup`, which is a block.
@@ -496,7 +522,11 @@ def test_a_type_without_a_row_is_named(name: str) -> None:
     errors.append(_problems(lambda: add(settings={"none": 1})))
     errors.append(_refused(obj))
     errors.append(_refused(obj, CHANGE, tags=tags))
-    others = {"recipe_list": "Use a button for each recipe", "valve": "Use two lamps instead"}
+    others = {
+        "button with a lamp": "Leave lamp= out, and add a lamp for that bit.",
+        "recipe_table_button": "Use a button for each recipe",
+        "valve": "Use two lamps instead",
+    }
     advice = others.get(name, "Remove it.")
     for number, (each,) in enumerate(errors):
         assert "pycmore cannot write a" in each, number
@@ -556,7 +586,7 @@ def test_the_layout_warnings_are_those_after_the_removal() -> None:
 @pytest.mark.parametrize(
     "settings",
     [
-        {"object_style": EntryStyle.STYLE_2, "keypad": 11401},
+        {"object_style": EntryStyle.NO_KEYPAD, "keypad": 11401},
         {"focus.enabled": True},
     ],
 )
@@ -564,7 +594,7 @@ def test_the_builder_gives_no_advice_for_a_style_that_is_missing(settings: Any) 
     # On the other panels, a keypad needs one style and a focus the other.
     (found,) = _problems(lambda: numeric_entry("N", tag="N", settings=settings))
     assert "in C-more Micro" in found or "In C-more Micro" in found
-    assert "STYLE_2, " not in found and "no effect" not in found
+    assert "Set object_style" not in found and "no effect" not in found
 
 
 @pytest.mark.parametrize("function", [box, circle])

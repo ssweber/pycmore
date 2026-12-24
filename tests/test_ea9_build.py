@@ -35,7 +35,6 @@ from pycmore.ea9.build import (
     grid,
     group,
     lamp,
-    lamp_button,
     numeric_display,
     numeric_entry,
     pages,
@@ -617,11 +616,11 @@ def test_a_label_with_more_lines_makes_a_lamp_only_as_high_as_it_needs(theme: An
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS])
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_4IN], ids=["7 inch", "4 inch"])
 @pytest.mark.parametrize("label", ["Pump", "Pump\nmotor", "Pump\nmotor\ntwo"])
-def test_a_button_with_a_label_has_the_size_of_a_lamp_button(theme: Any, size: Any, label: str):
+def test_a_button_with_a_label_has_the_size_of_one_with_a_lamp(theme: Any, size: Any, label: str):
     def fill():
         with row():
             button("B", tag="T", label=label)
-            lamp_button("B", tag="T", feedback="F", label=label)
+            button("B", tag="T", lamp="F", label=label)
 
     one, two = added(fill, size=size, theme=theme)
     assert (one.rect.width, one.rect.height) == (two.rect.width, two.rect.height)
@@ -1264,6 +1263,7 @@ _ARGUMENTS = {
     "button": {
         "text": (None, _LONG),
         "tag": (5, ""),
+        "lamp": (5, ""),
         "on": (5, _LONG),
         "role": ([], "go"),
         "action": (0, "TOGGLE"),
@@ -1279,7 +1279,7 @@ _ARGUMENTS = {
         "on": (None, _LONG),
         "off": (5, "a\tb"),
         "role": (None, "stop"),
-        "look": (5, "round"),
+        "look": (5, "oval"),
         "name": (5, "n" * 41),
         **_COMMON,
     },

@@ -256,7 +256,7 @@ def test_write_ea9_keeps_a_comparison_with_a_number() -> None:
 def test_a_dataclass_cannot_compare_a_bit_with_another_comparison_than_equal(
     condition: Condition, value: float | None, bit: int
 ) -> None:
-    (obj,) = added(lambda: numeric_entry("N", tag="N", settings={"object_style": "style_2"}))
+    (obj,) = added(lambda: numeric_entry("N", tag="N", settings={"object_style": "no_keypad"}))
     group: dict[str, Any] = {"enabled": True, "tag": "B", "condition": condition, "value": value}
     obj = replace(obj, visibility=Visibility(**group), focus=replace(obj.focus, **group))
     tags = BITS | {"N": Tag("N", TagDataType.SIGNED_INT_16)}
@@ -277,7 +277,7 @@ def test_a_dataclass_cannot_compare_a_bit_with_another_comparison_than_equal(
 def test_a_comparison_with_a_bit_and_no_value_counts_as_one(
     condition: Condition, result: str
 ) -> None:
-    (obj,) = added(lambda: numeric_entry("N", tag="N", settings={"object_style": "style_2"}))
+    (obj,) = added(lambda: numeric_entry("N", tag="N", settings={"object_style": "no_keypad"}))
     group: dict[str, Any] = {"enabled": True, "tag": "B", "condition": condition}
     obj = replace(obj, visibility=Visibility(**group), focus=replace(obj.focus, **group))
     tags = BITS | {"N": Tag("N", TagDataType.SIGNED_INT_16)}
@@ -291,7 +291,7 @@ def test_a_comparison_with_a_bit_and_no_value_counts_as_one(
 
 def test_the_comparison_of_a_focus_is_checked_while_it_is_on() -> None:
     settings = {
-        "object_style": "style_2",
+        "object_style": "no_keypad",
         "focus.enabled": True,
         "focus.tag": "B",
         "focus.value": 2,
@@ -412,7 +412,7 @@ def test_settings_that_depend_on_each_other_are_set_together() -> None:
             "10, in steps of 0.5.",
         ),
         (
-            {"object_style": "style_2"},
+            {"object_style": "no_keypad"},
             "settings['object_style'] is not a setting. Use look= instead, or 'look' in settings.",
         ),
         ({"press_delay_seconds": 2}, "Use press_delay= instead, or 'press_delay' in settings."),
@@ -497,7 +497,7 @@ def test_the_switch_of_a_group_can_come_from_an_argument_or_the_settings() -> No
 
 @pytest.mark.parametrize("path", ["range.maximum", "scaling.plc1", "focus.value"])
 def test_each_group_of_an_entry_has_its_switch(path: str) -> None:
-    settings = {"object_style": "style_2", path: 1}
+    settings = {"object_style": "no_keypad", path: 1}
     (problem,) = problems(lambda: numeric_entry("N", tag="T", settings=settings))
 
     assert f"because {path.partition('.')[0]}.enabled is not on" in problem
@@ -510,9 +510,9 @@ def test_an_entry_with_a_keypad_has_no_focus(add: Any) -> None:
     found = problems(lambda: add("N", tag="T", settings=settings))
 
     assert len(found) == 2
-    assert all("Set object_style to 'style_2'" in problem for problem in found)
+    assert all("set object_style to 'no_keypad'" in problem for problem in found)
     assert added(lambda: add("N", tag="T", settings={"focus.enabled": False}))
-    (obj,) = added(lambda: add("N", tag="T", settings=settings | {"object_style": "style_2"}))
+    (obj,) = added(lambda: add("N", tag="T", settings=settings | {"object_style": "no_keypad"}))
     assert not list(obj.ignored_problems())
     assert list(replace(obj, object_style=None).ignored_problems())
 
@@ -521,11 +521,11 @@ def test_an_entry_with_a_keypad_has_no_focus(add: Any) -> None:
 def test_an_entry_for_an_input_device_has_no_keypad(add: Any) -> None:
     keypad = 11005 if add is text_entry else 11402
     assert added(lambda: add("N", tag="T", settings={"keypad": keypad}))
-    (obj,) = added(lambda: add("N", tag="T", settings={"object_style": "style_2"}))
+    (obj,) = added(lambda: add("N", tag="T", settings={"object_style": "no_keypad"}))
     assert not list(obj.ignored_problems())
-    settings = {"object_style": "style_2", "keypad": keypad}
+    settings = {"object_style": "no_keypad", "keypad": keypad}
     (problem,) = problems(lambda: add("N", tag="T", settings=settings))
-    assert "settings['keypad'] has no effect, because object_style is 'style_2'" in problem
+    assert "settings['keypad'] has no effect, because object_style is 'no_keypad'" in problem
     assert list(replace(obj, keypad=keypad).ignored_problems())
 
 
@@ -534,7 +534,7 @@ def test_an_entry_for_an_input_device_has_no_keypad(add: Any) -> None:
 def test_a_keypad_for_an_input_device_is_one_problem(
     keypad: int, kind: TagDataType, tmp_path: Path
 ) -> None:
-    (obj,) = added(lambda: numeric_entry("N", tag="T", settings={"object_style": "style_2"}))
+    (obj,) = added(lambda: numeric_entry("N", tag="T", settings={"object_style": "no_keypad"}))
     screens = [Screen(1, "One", (replace(obj, keypad=keypad),))]
     with pytest.raises(ValueError, match=f"keypad is {keypad}. It has no effect") as caught:
         write_ea9(tmp_path / "a.eap9", screens, [Tag("T", kind)])
@@ -544,7 +544,7 @@ def test_a_keypad_for_an_input_device_is_one_problem(
 
 def test_an_entry_for_an_input_device_on_a_float_tag_is_written() -> None:
     """`write_ea9` gives it the keypad for such a tag, and must not refuse its own value."""
-    (obj,) = added(lambda: numeric_entry("N", tag="T", settings={"object_style": "style_2"}))
+    (obj,) = added(lambda: numeric_entry("N", tag="T", settings={"object_style": "no_keypad"}))
     tags = {"T": Tag("T", TagDataType.FLOATING_PT_32)}
     fitted = obj.fitted(ProjectContents(tags, {1}))
     assert fitted.keypad == 11404

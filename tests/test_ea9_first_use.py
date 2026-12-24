@@ -51,9 +51,7 @@ from pycmore.ea9.build import (
     grid,
     group,
     lamp,
-    lamp_button,
     line,
-    lookup_text,
     numeric_display,
     numeric_entry,
     panel,
@@ -67,6 +65,7 @@ from pycmore.ea9.build import (
     text,
     text_display,
     text_entry,
+    text_lookup,
     thumbwheel,
     trend,
     up_down,
@@ -81,7 +80,7 @@ from pycmore.tags import Tag, TagDataType
 
 from .ea9_reports import CUT, report
 from .ea9_types import TABLE, choices
-from .test_ea9_feel import SHORTEST, _good
+from .test_ea9_feel import SHORTEST, _add, _good
 from .test_ea9_images import png
 
 # Many screens here are wrong on purpose, so their warnings are expected. `report` still collects them.
@@ -146,7 +145,7 @@ def switched_on(cls: type[StyledObject], switch: str) -> StyledObject:
     """Return an object of *cls* with no tag, and with the setting at *switch* on."""
     obj: Any = cls("X", RECT)
     if hasattr(obj, "object_style") and switch == "focus.enabled":
-        obj = replace(obj, object_style=EntryStyle.STYLE_2)  # It has no effect with a keypad.
+        obj = replace(obj, object_style=EntryStyle.NO_KEYPAD)  # It has no effect with a keypad.
     on: Any = {"sample_by": SampleBy.TAG, "source": BandSource.TAG}
     on = on.get(switch.rpartition(".")[2], True)
     if switch.endswith(".source"):
@@ -213,14 +212,14 @@ def test_an_object_that_shows_on_a_condition_needs_the_tag() -> None:
 
 # A tag can be a Tag
 
-FITS = {"tag": WORD, "feedback": BIT}
+FITS = {"tag": WORD, "lamp": BIT}
 
 
 @pytest.mark.parametrize(
     ("fill", "path", "name"),
     [
         (lambda: button("B", tag=BIT), "tag", "Bit"),
-        (lambda: lamp_button("B", tag="Other", feedback=BIT), "feedback", "Bit"),
+        (lambda: button("B", tag="Other", lamp=BIT), "lamp", "Bit"),
         (lambda: text("T", visible=BIT), "visibility.tag", "Bit"),
         (lambda: text("T", visible=when(WORD, ">", 3)), "visibility.tag", "Word"),
         (lambda: selector("S", tags={BIT: "Hand", "Auto": "Auto"}), "tags", ("Bit", "Auto")),
@@ -240,13 +239,13 @@ def test_a_tag_can_be_a_tag(fill: Any, path: str, name: object) -> None:
 def test_the_type_of_a_tag_is_checked_with_the_layout() -> None:
     def fill() -> None:
         button("Start", tag=WORD)
-        lamp_button("Run", tag=BIT, feedback=FLOAT)
+        button("Run", tag=BIT, lamp=FLOAT)
         text("Late", visible=NAME)
         text("Never", visible=when(BIT, "==", 7))
 
     start, run, late, never = problems(fill)
     assert "tag is 'Word', a tag of the type Signed_int_16. Pass a Discrete tag." in start
-    assert "feedback is 'Float', a tag of the type Floating_PT_32." in run
+    assert "lamp is 'Float', a tag of the type Floating_PT_32." in run
     assert "visible is 'Name', a tag of the type Ascii_String." in late
     assert "visible.value is 7" in never
     assert len({re.search(r"\.py:(\d+)", found)[1] for found in (start, run, late, never)}) == 4  # ty: ignore[not-subscriptable]
@@ -857,8 +856,8 @@ def test_only_a_label_of_several_lines_can_have_fewer(lines: int) -> None:
 TAGGED: dict[str, Callable[[Any], None]] = {
     "button": lambda tag: button("X", tag=tag),
     "lamp": lambda tag: lamp("X", tag=tag),
-    "lamp_button": lambda tag: lamp_button("X", tag=tag, feedback="Second"),
-    "lamp_button feedback": lambda tag: lamp_button("X", tag="Second", feedback=tag),
+    "button with a lamp": lambda tag: button("X", tag=tag, lamp="Second"),
+    "lamp of a button": lambda tag: button("X", tag="Second", lamp=tag),
     "switch": lambda tag: switch("X", tag=tag),
     "numeric_entry": lambda tag: numeric_entry("X", tag=tag, limits=(0, 1)),
     "numeric_display": lambda tag: numeric_display("X", tag=tag),
@@ -876,7 +875,7 @@ TAGGED: dict[str, Callable[[Any], None]] = {
     ),
     "text_display": lambda tag: text_display("X", tag=tag),
     "text_entry": lambda tag: text_entry("X", tag=tag),
-    "lookup_text": lambda tag: lookup_text("X", tag=tag),
+    "text_lookup": lambda tag: text_lookup("X", tag=tag),
     "selector": lambda tag: selector("X", tag=tag, states={1: "a", 2: "b"}),
     "selector tags": lambda tag: selector("X", tags={tag: "a", "Second": "b"}),
     "box": lambda tag: box(tag=tag),
@@ -933,9 +932,7 @@ ODD += [(), (1,), ("x",), (None,), [], {}, BIT, WORD, Frame.SIMPLE, "1", "\0"]
 
 CALLS: dict[str, Callable[[dict[str, Any]], None]] = {
     "PushButton": lambda settings: button("B", tag="Bit", settings=settings),
-    "IndicatorButton": lambda settings: lamp_button(
-        "B", tag="Bit", feedback=BIT, settings=settings
-    ),
+    "IndicatorButton": lambda settings: button("B", tag="Bit", lamp=BIT, settings=settings),
     "IndicatorLight": lambda settings: lamp("L", tag=BIT, settings=settings),
     "NumericEntry": lambda settings: numeric_entry("N", tag=WORD, settings=settings),
     "NumericDisplay": lambda settings: numeric_display("N", tag="Word", settings=settings),
@@ -1006,9 +1003,9 @@ def test_an_odd_value_of_a_setting_is_a_problem_and_not_a_crash(name: str, size:
 
 @pytest.mark.parametrize(("function", "form"), SHORTEST)
 def test_a_micro_refuses_a_type_that_it_does_not_have(function: str, form: int) -> None:
-    if KINDS[function].cls.__name__ in TYPES:
-        pytest.skip("C-more Micro has this type.")
     arguments = _good(function, form)
+    if type(_add(function, arguments)).__name__ in TYPES:
+        pytest.skip("C-more Micro has this type.")
     first = [arguments.pop(name) for name in ("text", "label", "file") if name in arguments]
     with pytest.raises(LayoutError, match="for C-more Micro") as caught:
         with panel(PANEL_EA3_4IN), screen(1, "Test"):

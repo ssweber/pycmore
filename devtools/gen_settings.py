@@ -60,7 +60,7 @@ TYPES = {
 
 
 def class_name(function: str) -> str:
-    """Return the name of the type for *function*, such as `LampButtonSettings`."""
+    """Return the name of the type for *function*, such as `ScreenButtonSettings`."""
     return function.title().replace("_", "") + "Settings"
 
 

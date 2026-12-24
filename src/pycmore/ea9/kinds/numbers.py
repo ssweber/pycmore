@@ -137,21 +137,21 @@ class Notification:
 
 
 class EntryStyle(IntEnum):
-    """What a press on an entry does. `"style_1"` opens a keypad. `"style_2"` opens none, because an
-    input device such as a bar code reader enters the value."""
+    """What a press on an entry does. `"keypad"` opens a keypad. `"no_keypad"` opens none, because an
+    input device such as a bar code reader enters the value. C-more calls them Style 1 and Style 2."""
 
-    STYLE_1 = 0
-    STYLE_2 = 1
+    KEYPAD = 0
+    NO_KEYPAD = 1
 
 
 ENTRY_STYLE = rows(("object_style", 0x2674, choice(EntryStyle)))
-FOCUS_NEEDS_STYLE_2 = (
+FOCUS_NEEDS_NO_KEYPAD = (
     "C-more has an object focus only for an entry with the style for an external input device, such "
-    "as a bar code reader. Set object_style to 'style_2', or leave focus out. With 'style_2', a "
+    "as a bar code reader. Leave focus out, or set object_style to 'no_keypad'. With 'no_keypad', a "
     "press opens no keypad."
 )
 """Why the settings of `Focus` have no effect on an entry with a keypad."""
-NO_KEYPAD = "object_style is 'style_2', and a press then opens no keypad. Leave it out."
+UNUSED_KEYPAD = "object_style is 'no_keypad'. A press then opens no keypad. Leave keypad out."
 """Why `keypad` has no effect on an entry for an input device."""
 
 _HANDSHAKE = TagTypes(
@@ -708,8 +708,8 @@ class NumericEntry(_Number):
 
     `write_ea9` also refuses these, because they have no effect:
 
-    - a `focus` without `"style_2"` as `object_style`
-    - a `keypad` other than the default or 11404 with the `object_style` `"style_2"`
+    - a `focus` without `"no_keypad"` as `object_style`
+    - a `keypad` other than the default or 11404 with the `object_style` `"no_keypad"`
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -770,10 +770,10 @@ class NumericEntry(_Number):
     password: bool = False
 
     def ignored(self) -> dict[str, str]:
-        if self.object_style != EntryStyle.STYLE_2:
-            return {"focus": FOCUS_NEEDS_STYLE_2}
+        if self.object_style != EntryStyle.NO_KEYPAD:
+            return {"focus": FOCUS_NEEDS_NO_KEYPAD}
         # `fitted` sets this keypad itself.
-        return {} if self.keypad == _FLOAT_KEYPAD else {"keypad": NO_KEYPAD}
+        return {} if self.keypad == _FLOAT_KEYPAD else {"keypad": UNUSED_KEYPAD}
 
     def shown_tag(self) -> str | None:
         return self.display_tag if self.use_display_tag and self.display_tag else self.tag
@@ -795,8 +795,8 @@ class NumericEntry(_Number):
             tag = None if self.scaling.enabled else self.known_tag(project, "tag")
             found = [*range_problems(self.range, tag, self.said)]
             yield from found or self._limit_problems(project)
-        # With STYLE_2, `ignored` refuses the keypad.
-        if self.keypad is None or self.object_style == EntryStyle.STYLE_2:
+        # With NO_KEYPAD, `ignored` refuses the keypad.
+        if self.keypad is None or self.object_style == EntryStyle.NO_KEYPAD:
             return
         if self.keypad not in _KEYPADS:
             why, choices = "The project has only the editor's keypads.", _KEYPADS
@@ -1092,7 +1092,7 @@ def numeric_entry(
     must be enough for *limits*, and pycmore gives no warning about a longer number. `numeric_display`
     explains *digits*, *decimals*, *suffix* and the width.
 
-    A press opens a keypad. ``settings={"object_style": "style_2"}`` takes the keypad away, for an input
+    A press opens a keypad. ``settings={"object_style": "no_keypad"}`` takes the keypad away, for an input
     device such as a bar code reader.
 
     *limits* are the numbers that the operator sees. With ``limits=(0, 100), decimals=1``, the operator can

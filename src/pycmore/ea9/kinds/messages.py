@@ -55,7 +55,7 @@ from .._values import shown
 
 if TYPE_CHECKING:
     from .._rect import Rect
-    from .._settings import AlarmListSettings, LookupTextSettings
+    from .._settings import AlarmListSettings, TextLookupSettings
     from ..themes import Theme
 
 __all__ = [
@@ -77,7 +77,7 @@ __all__ = [
     "SortOrder",
     "YearDate",
     "alarm_list",
-    "lookup_text",
+    "text_lookup",
 ]
 
 WHOLE = TagTypes(
@@ -123,7 +123,7 @@ class LookupText(StyledObject):
 
 
 @adds(LookupText, size=(None, 96), small=(None, TOUCH), prefix="MD")
-def lookup_text(label: str, *, tag: object, **common: Unpack[Common[LookupTextSettings]]) -> None:
+def text_lookup(label: str, *, tag: object, **common: Unpack[Common[TextLookupSettings]]) -> None:
     """Add the text of the message with the number in *tag*, with *label* above it.
 
     The messages are those of the message database of the project that you import the screen into.
@@ -134,7 +134,7 @@ def lookup_text(label: str, *, tag: object, **common: Unpack[Common[LookupTextSe
     "MESSAGE 3 NOT PROGRAMMED" in C-more's simulator. For 0, the simulator shows nothing. So add a message for
     each number that the tag can have.
     """
-    call = Call("lookup_text", label, common)
+    call = Call("text_lookup", label, common)
     call.label(label)
     call.tag(tag)
     call.place("reading")

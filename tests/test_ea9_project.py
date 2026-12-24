@@ -836,7 +836,7 @@ _WHOLE_OR_BIT = [
             _WHOLE_OR_BIT,
         ),
         (
-            lambda name: replace(ENTRY, object_style=EntryStyle.STYLE_2, focus=Focus(tag=name)),
+            lambda name: replace(ENTRY, object_style=EntryStyle.NO_KEYPAD, focus=Focus(tag=name)),
             "focus.tag",
             _WHOLE_OR_BIT,
         ),

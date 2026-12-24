@@ -7,6 +7,7 @@ from dataclasses import KW_ONLY, dataclass, field
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
+from .. import _blocks
 from .._calls import Call, Common, adds
 from .._draw import (
     Box,
@@ -57,7 +58,7 @@ from .._schema import (
 from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
 
 if TYPE_CHECKING:
-    from .._settings import ButtonSettings, LampButtonSettings, SwitchSettings
+    from .._settings import ButtonSettings, SwitchSettings
     from ..themes import Theme
 
 __all__ = [
@@ -66,7 +67,6 @@ __all__ = [
     "Switch",
     "SwitchStyle",
     "button",
-    "lamp_button",
     "switch",
 ]
 
@@ -86,6 +86,8 @@ _EFFECTS: Mapping[ButtonAction, object] = {
     ButtonAction.SET_ON: True,
     ButtonAction.SET_OFF: False,
 }
+# The roles of a lamp that only a button with a lamp has.
+_LAMP_ROLES = ("warning", "fault")
 # SOUNDNAME, PASSWORDMASTER and PASSWORDGROUP. They have no field.
 _NO_FIELD = (0x63BE, 0x141C, 0x241D)
 
@@ -131,8 +133,8 @@ class _Button(StyledObject):
 
     def seen_tags(self) -> set[str]:
         used = {path: name for path, name, _ in self.used_tags()}
-        # A button with `feedback` shows that tag, and not the one that it changes.
-        state = used.pop("feedback", used.get("tag"))
+        # A button with `lamp` shows that tag, and not the one that it changes.
+        state = used.pop("lamp", used.get("tag"))
         used.pop("tag", None)
         return {*used.values(), *([] if state is None or self.looks_same() else [state])}
 
@@ -242,41 +244,19 @@ def _set_action(call: Call, action: object) -> None:
         call.set("action", action, {"action": action})
 
 
-@adds(PushButton, size=BUTTON, small=SMALL_BUTTON, labeled=LABELED_BUTTON, prefix="PB")
-def button(
-    text: str,
-    *,
-    tag: object,
-    on: str | None = None,
-    role: str = "neutral",
-    action: ActionName = "momentary_on",
-    label: str | None = None,
-    look: Literal["style_1", "style_2"] | None = None,
-    press_delay: float | None = None,
-    **common: Unpack[Common[ButtonSettings]],
-) -> None:
-    """Add a push button that changes a discrete tag.
-
-    The panel shows *text* while the tag is off, and *on* while the tag is on. Without *on*, it
-    shows *text* in both states.
-
-    By default, the tag is on while the operator presses the button. The editor's own default
-    is Toggle. Pass ``action="toggle"`` for it. `ActionName` has every action. *tag* is a `Tag` or the
-    name of a tag. *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``.
-    With ``press_delay=2``, the button reacts only after the operator has pressed it for 2 seconds.
-    """
-    call = Call("button", text, common, label=label, look=look, press_delay=press_delay)
-    _set_texts(call, text, on)
-    _set_action(call, action)
-    call.tag(tag)
-    call.place(role)
+def _set_lamp(call: Call, lamp: object, tag: str | None) -> None:
+    """Set the bit *lamp* that lights a button. *tag* is the name of the tag that a press changes."""
+    if call.tag(lamp, "lamp", "lamp") == tag and tag is not None:
+        call.wrong(
+            "lamp", lamp, "It is the same as tag. Leave lamp= out, and the button shows its tag."
+        )
 
 
 @dataclass(frozen=True)
 class IndicatorButton(_TextButton):
-    """A button that changes the discrete tag `tag`, and shows the discrete tag `feedback`.
+    """A button that changes the discrete tag `tag`, and shows the discrete tag `lamp`.
 
-    The button has the text and the colors of `on` while `feedback` is on. `write_ea9` refuses a
+    The button has the text and the colors of `on` while `lamp` is on. `write_ea9` refuses a
     button that has only one of the two tags. It also refuses the sound `"sound_library"`,
     because pycmore cannot check its name, and the settings that `PushButton` refuses.
     """
@@ -286,7 +266,7 @@ class IndicatorButton(_TextButton):
         *FRAME_TYPE,
         *rows(
             ("tag", 0x3067, TagRef(DISCRETE, needed=True, writes=True)),  # BUTTONTAGID
-            ("feedback", 0x3066, TagRef(DISCRETE, needed=True, writes=False)),  # INDICATORTAGID
+            ("lamp", 0x3066, TagRef(DISCRETE, needed=True, writes=False)),  # INDICATORTAGID
         ),
         *ACTION,
         *STYLE,
@@ -298,19 +278,20 @@ class IndicatorButton(_TextButton):
         *PASSWORD,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("run", "warning", "fault", "stop")
-    NO_LOOK: ClassVar[frozenset[str | int]] = _Button.NO_LOOK | {"feedback"}
+    ROLES: ClassVar[tuple[str, ...]] = (*PushButton.ROLES, *_LAMP_ROLES)
+    NO_LOOK: ClassVar[frozenset[str | int]] = _Button.NO_LOOK | {"lamp"}
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"INDICATOR BUTTON", "On", "Off"})
+    MICRO_ADVICE: ClassVar[str] = "Leave lamp= out, and add a lamp for that bit."
 
     _: KW_ONLY
-    feedback: str | None = None
+    lamp: str | None = None
     object_style: ObjectStyle | None = None
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         return {
             "frame": theme.frame,
             **colored("on", theme.colors(role), theme.button_font),
-            # The Stop of `button` has its color in both states too.
+            # A Stop without a lamp has its color in both states too.
             **colored(
                 "off", theme.colors(role) if role == "stop" else theme.neutral, theme.button_font
             ),
@@ -323,44 +304,73 @@ class IndicatorButton(_TextButton):
         )
 
 
-@adds(IndicatorButton, size=BUTTON, small=SMALL_BUTTON, labeled=LABELED_BUTTON, prefix="LB")
-def lamp_button(
+@adds(
+    PushButton,
+    IndicatorButton,
+    size=BUTTON,
+    small=SMALL_BUTTON,
+    labeled=LABELED_BUTTON,
+    prefix="PB",
+)
+def button(
     text: str,
     *,
     tag: object,
-    feedback: object,
+    lamp: object = None,
     on: str | None = None,
-    role: str = "run",
+    role: str | None = None,
     action: ActionName = "momentary_on",
     label: str | None = None,
-    look: Literal["style_1", "style_2"] | None = None,
+    look: Literal["rectangle", "round"] | None = None,
     press_delay: float | None = None,
-    **common: Unpack[Common[LampButtonSettings]],
+    **common: Unpack[Common[ButtonSettings]],
 ) -> None:
-    """Add a push button that changes the discrete tag *tag* and shows the discrete tag *feedback*.
+    """Add a push button that changes the discrete tag *tag*.
 
-    Use it if the PLC decides whether a press has an effect. For example, *tag* is the command to
-    start a pump, and *feedback* is on while the pump runs. If the button shows the tag that it
-    changes, use `button`.
+    The panel shows *text* while the tag is off, and *on* while the tag is on. Without *on*, it
+    shows *text* in both states.
 
-    The panel shows *text* while *feedback* is off, and *on* while it is on. Without *on*, it shows
-    *text* in both states. *role* is ``run``, ``warning`` or ``fault``, as for `lamp`, or ``stop``. It
-    sets the color of the button while *feedback* is on.
+    If the PLC decides whether a press has an effect, pass *lamp* too. *tag* is then the command, such as
+    ``"Pump1_Start"``, and *lamp* is the bit that lights the button, such as ``"Pump1_Run"``. The button
+    then shows *text* and *on* for the state of *lamp*, and nothing on it shows *tag*.
 
-    Pass ``role="stop"`` for a Stop, so that pycmore can warn if something covers it. A Stop has its color
-    also while *feedback* is off. So pass *on* if the operator should see *feedback* on it.
+    *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``, and with *lamp* also ``warning`` or
+    ``fault``. Without *role*, a button is ``neutral``, and a button with *lamp* is ``run``. With *lamp*, the
+    button has the color of its role only while *lamp* is on, and otherwise that of a neutral button. Only a
+    Stop has its color in both states. So a Stop or a neutral button shows *lamp* only if you also pass *on*.
+    Pass ``role="stop"`` for each Stop, so that pycmore can warn if something covers it.
 
-    By default, *tag* is on while the operator presses the button. Pass ``action="toggle"`` to
-    change it with each press. `ActionName` has every action. C-more has no password for a
+    By default, *tag* is on while the operator presses the button. The editor's own default
+    is Toggle. Pass ``action="toggle"`` for it. `ActionName` has every action. C-more has no password for a
     momentary action. For a password, pass ``"set_on"`` or ``"toggle"``, and set the password
     in C-more after the import. With these actions, the tag stays on after the operator lets go.
+
+    *tag* and *lamp* are each a `Tag` or the name of a tag. With ``press_delay=2``, the button reacts only
+    after the operator has pressed it for 2 seconds.
     """
-    call = Call("lamp_button", text, common, label=label, look=look, press_delay=press_delay)
+    call = Call("button", text, common, label=label, look=look, press_delay=press_delay)
+    if lamp is not None:
+        call.cls, call.prefix = IndicatorButton, "LB"
     _set_texts(call, text, on)
     _set_action(call, action)
     name = call.tag(tag)
-    if call.tag(feedback, "feedback", "feedback") == name and name is not None:
-        call.wrong("feedback", feedback, "It is the same as tag. Use button().")
+    if lamp is not None:
+        _set_lamp(call, lamp, name)
+    else:
+        call.decide("lamp", "lamp")
+        others = ", ".join(PushButton.ROLES)
+        if not _blocks.is_micro():
+            advice = f"Pass lamp= with the bit that lights the button, or pass one of {others}."
+        else:
+            advice = "pycmore cannot write such a button for C-more Micro. "
+            if "lamp" in call.given:
+                call.refuse("lamp", f"{advice}Leave it out, and add a lamp for that bit.")
+            advice += f"Pass one of {others}, and add a lamp with role={role!r} beside the button."
+        if role in _LAMP_ROLES:
+            call.wrong("role", role, f"Only a button with a lamp has this role. {advice}")
+            role = None
+    if role is None:
+        role = "neutral" if lamp is None else "run"
     call.place(role)
 
 
