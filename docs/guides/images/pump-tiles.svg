@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>StaticText ST_TitleBar</title>
+<rect x="0" y="0" width="800" height="60" fill="#424142"/>
+</g>
+<g><title>StaticText ST_Title</title>
+<rect x="16" y="0" width="784" height="60" fill="#424142"/>
+<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="83.35" lengthAdjust="spacingAndGlyphs">Pumps</text>
+</g>
+<g><title>Rectangle GR_Well_pump</title>
+<rect x="16.5" y="76.5" width="375" height="387" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
+</g>
+<g><title>StaticText ST_Well_pump</title>
+<rect x="28" y="88" width="352" height="27" fill="#e7e3e7"/>
+<text x="31" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="101.12" lengthAdjust="spacingAndGlyphs">Well pump</text>
+</g>
+<g><title>IndicatorButton LB_Start</title>
+<rect x="28" y="131" width="168" height="153" fill="#c6c3c6"/>
+<rect x="28" y="131" width="168" height="1" fill="#636163"/>
+<rect x="28" y="131" width="1" height="153" fill="#636163"/>
+<rect x="195" y="131" width="1" height="153" fill="#636163"/>
+<rect x="28" y="274" width="168" height="2" fill="#bcb9bc"/>
+<rect x="28" y="276" width="168" height="2" fill="#adaaad"/>
+<rect x="28" y="278" width="168" height="2" fill="#9e9c9e"/>
+<rect x="28" y="280" width="168" height="2" fill="#949294"/>
+<rect x="28" y="282" width="168" height="2" fill="#848284"/>
+<text x="112" y="214.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="45.56" lengthAdjust="spacingAndGlyphs">Start</text>
+</g>
+<g><title>PushButton PB_Stop</title>
+<rect x="212" y="131" width="168" height="153" fill="#940000"/>
+<rect x="212" y="131" width="168" height="1" fill="#4a0000"/>
+<rect x="212" y="131" width="1" height="153" fill="#4a0000"/>
+<rect x="379" y="131" width="1" height="153" fill="#4a0000"/>
+<rect x="212" y="274" width="168" height="2" fill="#8c0000"/>
+<rect x="212" y="276" width="168" height="2" fill="#810000"/>
+<rect x="212" y="278" width="168" height="2" fill="#760000"/>
+<rect x="212" y="280" width="168" height="2" fill="#6f0000"/>
+<rect x="212" y="282" width="168" height="2" fill="#620000"/>
+<text x="296" y="214.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="44.44" lengthAdjust="spacingAndGlyphs">Stop</text>
+</g>
+<g><title>IndicatorLight IL_Fault</title>
+<rect x="28" y="300" width="168" height="152" fill="#e7e3e7"/>
+<rect x="30" y="318" width="164" height="1" fill="#000000"/>
+<rect x="29" y="319" width="166" height="1" fill="#ffffff"/>
+<rect x="29" y="320" width="166" height="131" fill="#c6c3c6"/>
+<rect x="29" y="320" width="166" height="1" fill="#636163"/>
+<rect x="29" y="320" width="1" height="131" fill="#636163"/>
+<rect x="194" y="320" width="1" height="131" fill="#636163"/>
+<rect x="29" y="441" width="166" height="2" fill="#bcb9bc"/>
+<rect x="29" y="443" width="166" height="2" fill="#adaaad"/>
+<rect x="29" y="445" width="166" height="2" fill="#9e9c9e"/>
+<rect x="29" y="447" width="166" height="2" fill="#949294"/>
+<rect x="29" y="449" width="166" height="2" fill="#848284"/>
+<rect x="28.5" y="300.5" width="167" height="151" fill="none" stroke="#737173"/>
+<rect x="28" y="451" width="168" height="1" fill="#9a979a"/>
+<text x="112" y="392.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OK</text>
+<text x="112" y="314.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="33.34" lengthAdjust="spacingAndGlyphs">Fault</text>
+</g>
+<g><title>NumericDisplay ND_Speed_rpm</title>
+<rect x="212" y="300" width="168" height="152" fill="#e7e3e7"/>
+<rect x="214" y="318" width="164" height="1" fill="#000000"/>
+<rect x="213" y="319" width="166" height="1" fill="#ffffff"/>
+<rect x="213" y="320" width="166" height="131" fill="#e7e3e7"/>
+<rect x="213" y="320" width="166" height="1" fill="#737173"/>
+<rect x="213" y="320" width="1" height="131" fill="#737173"/>
+<rect x="378" y="320" width="1" height="131" fill="#737173"/>
+<rect x="213" y="441" width="166" height="2" fill="#dbd7db"/>
+<rect x="213" y="443" width="166" height="2" fill="#cac6ca"/>
+<rect x="213" y="445" width="166" height="2" fill="#b8b5b8"/>
+<rect x="213" y="447" width="166" height="2" fill="#adaaad"/>
+<rect x="213" y="449" width="166" height="2" fill="#9a979a"/>
+<rect x="212.5" y="300.5" width="167" height="151" fill="none" stroke="#737173"/>
+<rect x="212" y="451" width="168" height="1" fill="#9a979a"/>
+<text x="296" y="395.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="77.84" lengthAdjust="spacingAndGlyphs">12345</text>
+<text x="296" y="314.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.53" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
+</g>
+<g><title>Rectangle GR_Booster_pump</title>
+<rect x="408.5" y="76.5" width="375" height="387" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
+</g>
+<g><title>StaticText ST_Booster_pump</title>
+<rect x="420" y="88" width="352" height="27" fill="#e7e3e7"/>
+<text x="423" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="135.56" lengthAdjust="spacingAndGlyphs">Booster pump</text>
+</g>
+<g><title>IndicatorButton LB_Start_2</title>
+<rect x="420" y="131" width="168" height="153" fill="#c6c3c6"/>
+<rect x="420" y="131" width="168" height="1" fill="#636163"/>
+<rect x="420" y="131" width="1" height="153" fill="#636163"/>
+<rect x="587" y="131" width="1" height="153" fill="#636163"/>
+<rect x="420" y="274" width="168" height="2" fill="#bcb9bc"/>
+<rect x="420" y="276" width="168" height="2" fill="#adaaad"/>
+<rect x="420" y="278" width="168" height="2" fill="#9e9c9e"/>
+<rect x="420" y="280" width="168" height="2" fill="#949294"/>
+<rect x="420" y="282" width="168" height="2" fill="#848284"/>
+<text x="504" y="214.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="45.56" lengthAdjust="spacingAndGlyphs">Start</text>
+</g>
+<g><title>PushButton PB_Stop_2</title>
+<rect x="604" y="131" width="168" height="153" fill="#940000"/>
+<rect x="604" y="131" width="168" height="1" fill="#4a0000"/>
+<rect x="604" y="131" width="1" height="153" fill="#4a0000"/>
+<rect x="771" y="131" width="1" height="153" fill="#4a0000"/>
+<rect x="604" y="274" width="168" height="2" fill="#8c0000"/>
+<rect x="604" y="276" width="168" height="2" fill="#810000"/>
+<rect x="604" y="278" width="168" height="2" fill="#760000"/>
+<rect x="604" y="280" width="168" height="2" fill="#6f0000"/>
+<rect x="604" y="282" width="168" height="2" fill="#620000"/>
+<text x="688" y="214.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="44.44" lengthAdjust="spacingAndGlyphs">Stop</text>
+</g>
+<g><title>IndicatorLight IL_Fault_2</title>
+<rect x="420" y="300" width="168" height="152" fill="#e7e3e7"/>
+<rect x="422" y="318" width="164" height="1" fill="#000000"/>
+<rect x="421" y="319" width="166" height="1" fill="#ffffff"/>
+<rect x="421" y="320" width="166" height="131" fill="#c6c3c6"/>
+<rect x="421" y="320" width="166" height="1" fill="#636163"/>
+<rect x="421" y="320" width="1" height="131" fill="#636163"/>
+<rect x="586" y="320" width="1" height="131" fill="#636163"/>
+<rect x="421" y="441" width="166" height="2" fill="#bcb9bc"/>
+<rect x="421" y="443" width="166" height="2" fill="#adaaad"/>
+<rect x="421" y="445" width="166" height="2" fill="#9e9c9e"/>
+<rect x="421" y="447" width="166" height="2" fill="#949294"/>
+<rect x="421" y="449" width="166" height="2" fill="#848284"/>
+<rect x="420.5" y="300.5" width="167" height="151" fill="none" stroke="#737173"/>
+<rect x="420" y="451" width="168" height="1" fill="#9a979a"/>
+<text x="504" y="392.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OK</text>
+<text x="504" y="314.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="33.34" lengthAdjust="spacingAndGlyphs">Fault</text>
+</g>
+<g><title>NumericDisplay ND_Speed_rpm_2</title>
+<rect x="604" y="300" width="168" height="152" fill="#e7e3e7"/>
+<rect x="606" y="318" width="164" height="1" fill="#000000"/>
+<rect x="605" y="319" width="166" height="1" fill="#ffffff"/>
+<rect x="605" y="320" width="166" height="131" fill="#e7e3e7"/>
+<rect x="605" y="320" width="166" height="1" fill="#737173"/>
+<rect x="605" y="320" width="1" height="131" fill="#737173"/>
+<rect x="770" y="320" width="1" height="131" fill="#737173"/>
+<rect x="605" y="441" width="166" height="2" fill="#dbd7db"/>
+<rect x="605" y="443" width="166" height="2" fill="#cac6ca"/>
+<rect x="605" y="445" width="166" height="2" fill="#b8b5b8"/>
+<rect x="605" y="447" width="166" height="2" fill="#adaaad"/>
+<rect x="605" y="449" width="166" height="2" fill="#9a979a"/>
+<rect x="604.5" y="300.5" width="167" height="151" fill="none" stroke="#737173"/>
+<rect x="604" y="451" width="168" height="1" fill="#9a979a"/>
+<text x="688" y="395.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="77.84" lengthAdjust="spacingAndGlyphs">12345</text>
+<text x="688" y="314.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.53" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
+</g>
+</svg>

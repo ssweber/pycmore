@@ -27,6 +27,7 @@ EXPECTED_AUTHORED_SOURCES = {
     PurePosixPath("guides/screenshots.md"),
     PurePosixPath("guides/files.md"),
     PurePosixPath("guides/screens.md"),
+    PurePosixPath("guides/examples.md"),
     PurePosixPath("limits.md"),
     PurePosixPath("formats/index.md"),
     PurePosixPath("formats/tags.md"),

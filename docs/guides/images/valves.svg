@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>StaticText ST_TitleBar</title>
+<rect x="0" y="0" width="800" height="60" fill="#424142"/>
+</g>
+<g><title>StaticText ST_Title</title>
+<rect x="16" y="0" width="784" height="60" fill="#424142"/>
+<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="79.22" lengthAdjust="spacingAndGlyphs">Valves</text>
+</g>
+<g><title>Rectangle GR_Inlet</title>
+<rect x="16.5" y="76.5" width="245" height="387" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
+</g>
+<g><title>StaticText ST_Inlet</title>
+<rect x="28" y="88" width="222" height="27" fill="#e7e3e7"/>
+<text x="31" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="41.12" lengthAdjust="spacingAndGlyphs">Inlet</text>
+</g>
+<g><title>ValveIndicator VA_State</title>
+<rect x="28" y="131" width="222" height="104" fill="#e7e3e7"/>
+<rect x="30" y="149" width="218" height="1" fill="#000000"/>
+<rect x="29" y="150" width="220" height="1" fill="#ffffff"/>
+<rect x="29" y="151" width="220" height="83" fill="#c6c3c6"/>
+<rect x="29" y="151" width="220" height="1" fill="#636163"/>
+<rect x="29" y="151" width="1" height="83" fill="#636163"/>
+<rect x="248" y="151" width="1" height="83" fill="#636163"/>
+<rect x="29" y="224" width="220" height="2" fill="#bcb9bc"/>
+<rect x="29" y="226" width="220" height="2" fill="#adaaad"/>
+<rect x="29" y="228" width="220" height="2" fill="#9e9c9e"/>
+<rect x="29" y="230" width="220" height="2" fill="#949294"/>
+<rect x="29" y="232" width="220" height="2" fill="#848284"/>
+<rect x="28.5" y="131.5" width="221" height="103" fill="none" stroke="#737173"/>
+<rect x="28" y="234" width="222" height="1" fill="#9a979a"/>
+<text x="139" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="35.02" lengthAdjust="spacingAndGlyphs">State</text>
+<rect x="30" y="154" width="218" height="70" fill="#e7e3e7"/>
+<polygon points="133.9,191.2 144.1,191.2 144.1,211.9 133.9,211.9" fill="#848284" stroke="#000000" stroke-width="1"/>
+<polygon points="116.0,195.8 162.0,228.5 162.0,195.8 116.0,228.5" fill="#848284" stroke="#000000" stroke-width="1"/>
+<polygon points="122.6,182.5 155.4,182.5 155.4,191.2 122.6,191.2" fill="#848284" stroke="#000000" stroke-width="1"/>
+<text x="139" y="172.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="83.34" lengthAdjust="spacingAndGlyphs">CLOSED</text>
+</g>
+<g><title>PushButton PB_Open</title>
+<rect x="28" y="251" width="222" height="93" fill="#c6c3c6"/>
+<rect x="28" y="251" width="222" height="1" fill="#636163"/>
+<rect x="28" y="251" width="1" height="93" fill="#636163"/>
+<rect x="249" y="251" width="1" height="93" fill="#636163"/>
+<rect x="28" y="334" width="222" height="2" fill="#bcb9bc"/>
+<rect x="28" y="336" width="222" height="2" fill="#adaaad"/>
+<rect x="28" y="338" width="222" height="2" fill="#9e9c9e"/>
+<rect x="28" y="340" width="222" height="2" fill="#949294"/>
+<rect x="28" y="342" width="222" height="2" fill="#848284"/>
+<text x="139" y="304.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="51.12" lengthAdjust="spacingAndGlyphs">Open</text>
+</g>
+<g><title>PushButton PB_Close</title>
+<rect x="28" y="360" width="222" height="92" fill="#c6c3c6"/>
+<rect x="28" y="360" width="222" height="1" fill="#636163"/>
+<rect x="28" y="360" width="1" height="92" fill="#636163"/>
+<rect x="249" y="360" width="1" height="92" fill="#636163"/>
+<rect x="28" y="442" width="222" height="2" fill="#bcb9bc"/>
+<rect x="28" y="444" width="222" height="2" fill="#adaaad"/>
+<rect x="28" y="446" width="222" height="2" fill="#9e9c9e"/>
+<rect x="28" y="448" width="222" height="2" fill="#949294"/>
+<rect x="28" y="450" width="222" height="2" fill="#848284"/>
+<text x="139" y="413.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="54.46" lengthAdjust="spacingAndGlyphs">Close</text>
+</g>
+<g><title>Rectangle GR_Outlet</title>
+<rect x="278.5" y="76.5" width="244" height="387" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
+</g>
+<g><title>StaticText ST_Outlet</title>
+<rect x="290" y="88" width="221" height="27" fill="#e7e3e7"/>
+<text x="293" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="57.78" lengthAdjust="spacingAndGlyphs">Outlet</text>
+</g>
+<g><title>ValveIndicator VA_State_2</title>
+<rect x="290" y="131" width="221" height="104" fill="#e7e3e7"/>
+<rect x="292" y="149" width="217" height="1" fill="#000000"/>
+<rect x="291" y="150" width="219" height="1" fill="#ffffff"/>
+<rect x="291" y="151" width="219" height="83" fill="#c6c3c6"/>
+<rect x="291" y="151" width="219" height="1" fill="#636163"/>
+<rect x="291" y="151" width="1" height="83" fill="#636163"/>
+<rect x="509" y="151" width="1" height="83" fill="#636163"/>
+<rect x="291" y="224" width="219" height="2" fill="#bcb9bc"/>
+<rect x="291" y="226" width="219" height="2" fill="#adaaad"/>
+<rect x="291" y="228" width="219" height="2" fill="#9e9c9e"/>
+<rect x="291" y="230" width="219" height="2" fill="#949294"/>
+<rect x="291" y="232" width="219" height="2" fill="#848284"/>
+<rect x="290.5" y="131.5" width="220" height="103" fill="none" stroke="#737173"/>
+<rect x="290" y="234" width="221" height="1" fill="#9a979a"/>
+<text x="400.5" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="35.02" lengthAdjust="spacingAndGlyphs">State</text>
+<rect x="292" y="154" width="217" height="70" fill="#e7e3e7"/>
+<polygon points="395.4,191.2 405.6,191.2 405.6,211.9 395.4,211.9" fill="#848284" stroke="#000000" stroke-width="1"/>
+<polygon points="377.5,195.8 423.5,228.5 423.5,195.8 377.5,228.5" fill="#848284" stroke="#000000" stroke-width="1"/>
+<polygon points="384.1,182.5 416.9,182.5 416.9,191.2 384.1,191.2" fill="#848284" stroke="#000000" stroke-width="1"/>
+<text x="400.5" y="172.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="83.34" lengthAdjust="spacingAndGlyphs">CLOSED</text>
+</g>
+<g><title>PushButton PB_Open_2</title>
+<rect x="290" y="251" width="221" height="93" fill="#c6c3c6"/>
+<rect x="290" y="251" width="221" height="1" fill="#636163"/>
+<rect x="290" y="251" width="1" height="93" fill="#636163"/>
+<rect x="510" y="251" width="1" height="93" fill="#636163"/>
+<rect x="290" y="334" width="221" height="2" fill="#bcb9bc"/>
+<rect x="290" y="336" width="221" height="2" fill="#adaaad"/>
+<rect x="290" y="338" width="221" height="2" fill="#9e9c9e"/>
+<rect x="290" y="340" width="221" height="2" fill="#949294"/>
+<rect x="290" y="342" width="221" height="2" fill="#848284"/>
+<text x="400.5" y="304.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="51.12" lengthAdjust="spacingAndGlyphs">Open</text>
+</g>
+<g><title>PushButton PB_Close_2</title>
+<rect x="290" y="360" width="221" height="92" fill="#c6c3c6"/>
+<rect x="290" y="360" width="221" height="1" fill="#636163"/>
+<rect x="290" y="360" width="1" height="92" fill="#636163"/>
+<rect x="510" y="360" width="1" height="92" fill="#636163"/>
+<rect x="290" y="442" width="221" height="2" fill="#bcb9bc"/>
+<rect x="290" y="444" width="221" height="2" fill="#adaaad"/>
+<rect x="290" y="446" width="221" height="2" fill="#9e9c9e"/>
+<rect x="290" y="448" width="221" height="2" fill="#949294"/>
+<rect x="290" y="450" width="221" height="2" fill="#848284"/>
+<text x="400.5" y="413.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="54.46" lengthAdjust="spacingAndGlyphs">Close</text>
+</g>
+<g><title>Rectangle GR_Drain</title>
+<rect x="539.5" y="76.5" width="244" height="387" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
+</g>
+<g><title>StaticText ST_Drain</title>
+<rect x="551" y="88" width="221" height="27" fill="#e7e3e7"/>
+<text x="554" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="51.12" lengthAdjust="spacingAndGlyphs">Drain</text>
+</g>
+<g><title>ValveIndicator VA_State_3</title>
+<rect x="551" y="131" width="221" height="104" fill="#e7e3e7"/>
+<rect x="553" y="149" width="217" height="1" fill="#000000"/>
+<rect x="552" y="150" width="219" height="1" fill="#ffffff"/>
+<rect x="552" y="151" width="219" height="83" fill="#c6c3c6"/>
+<rect x="552" y="151" width="219" height="1" fill="#636163"/>
+<rect x="552" y="151" width="1" height="83" fill="#636163"/>
+<rect x="770" y="151" width="1" height="83" fill="#636163"/>
+<rect x="552" y="224" width="219" height="2" fill="#bcb9bc"/>
+<rect x="552" y="226" width="219" height="2" fill="#adaaad"/>
+<rect x="552" y="228" width="219" height="2" fill="#9e9c9e"/>
+<rect x="552" y="230" width="219" height="2" fill="#949294"/>
+<rect x="552" y="232" width="219" height="2" fill="#848284"/>
+<rect x="551.5" y="131.5" width="220" height="103" fill="none" stroke="#737173"/>
+<rect x="551" y="234" width="221" height="1" fill="#9a979a"/>
+<text x="661.5" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="35.02" lengthAdjust="spacingAndGlyphs">State</text>
+<rect x="553" y="154" width="217" height="70" fill="#e7e3e7"/>
+<polygon points="656.4,191.2 666.6,191.2 666.6,211.9 656.4,211.9" fill="#848284" stroke="#000000" stroke-width="1"/>
+<polygon points="638.5,195.8 684.5,228.5 684.5,195.8 638.5,228.5" fill="#848284" stroke="#000000" stroke-width="1"/>
+<polygon points="645.1,182.5 677.9,182.5 677.9,191.2 645.1,191.2" fill="#848284" stroke="#000000" stroke-width="1"/>
+<text x="661.5" y="172.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="83.34" lengthAdjust="spacingAndGlyphs">CLOSED</text>
+</g>
+<g><title>PushButton PB_Open_3</title>
+<rect x="551" y="251" width="221" height="93" fill="#c6c3c6"/>
+<rect x="551" y="251" width="221" height="1" fill="#636163"/>
+<rect x="551" y="251" width="1" height="93" fill="#636163"/>
+<rect x="771" y="251" width="1" height="93" fill="#636163"/>
+<rect x="551" y="334" width="221" height="2" fill="#bcb9bc"/>
+<rect x="551" y="336" width="221" height="2" fill="#adaaad"/>
+<rect x="551" y="338" width="221" height="2" fill="#9e9c9e"/>
+<rect x="551" y="340" width="221" height="2" fill="#949294"/>
+<rect x="551" y="342" width="221" height="2" fill="#848284"/>
+<text x="661.5" y="304.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="51.12" lengthAdjust="spacingAndGlyphs">Open</text>
+</g>
+<g><title>PushButton PB_Close_3</title>
+<rect x="551" y="360" width="221" height="92" fill="#c6c3c6"/>
+<rect x="551" y="360" width="221" height="1" fill="#636163"/>
+<rect x="551" y="360" width="1" height="92" fill="#636163"/>
+<rect x="771" y="360" width="1" height="92" fill="#636163"/>
+<rect x="551" y="442" width="221" height="2" fill="#bcb9bc"/>
+<rect x="551" y="444" width="221" height="2" fill="#adaaad"/>
+<rect x="551" y="446" width="221" height="2" fill="#9e9c9e"/>
+<rect x="551" y="448" width="221" height="2" fill="#949294"/>
+<rect x="551" y="450" width="221" height="2" fill="#848284"/>
+<text x="661.5" y="413.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="54.46" lengthAdjust="spacingAndGlyphs">Close</text>
+</g>
+</svg>

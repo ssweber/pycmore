@@ -1,0 +1,179 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>StaticText ST_TitleBar</title>
+<rect x="0" y="0" width="800" height="60" fill="#424142"/>
+</g>
+<g><title>StaticText ST_Title</title>
+<rect x="16" y="0" width="784" height="60" fill="#424142"/>
+<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="72.25" lengthAdjust="spacingAndGlyphs">Tanks</text>
+</g>
+<g><title>Rectangle GR_Raw_water</title>
+<rect x="16.5" y="76.5" width="375" height="387" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
+</g>
+<g><title>StaticText ST_Raw_water</title>
+<rect x="28" y="88" width="352" height="27" fill="#e7e3e7"/>
+<text x="31" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="98.92" lengthAdjust="spacingAndGlyphs">Raw water</text>
+</g>
+<g><title>BarMeter BM_Level</title>
+<rect x="28" y="131" width="176" height="321" fill="#e7e3e7"/>
+<rect x="30" y="149" width="172" height="1" fill="#000000"/>
+<rect x="29" y="150" width="174" height="1" fill="#ffffff"/>
+<rect x="29" y="151" width="174" height="300" fill="#e7e3e7"/>
+<rect x="29" y="151" width="174" height="1" fill="#737173"/>
+<rect x="29" y="151" width="1" height="300" fill="#737173"/>
+<rect x="202" y="151" width="1" height="300" fill="#737173"/>
+<rect x="29" y="441" width="174" height="2" fill="#dbd7db"/>
+<rect x="29" y="443" width="174" height="2" fill="#cac6ca"/>
+<rect x="29" y="445" width="174" height="2" fill="#b8b5b8"/>
+<rect x="29" y="447" width="174" height="2" fill="#adaaad"/>
+<rect x="29" y="449" width="174" height="2" fill="#9a979a"/>
+<rect x="28.5" y="131.5" width="175" height="320" fill="none" stroke="#737173"/>
+<rect x="28" y="451" width="176" height="1" fill="#9a979a"/>
+<text x="116" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="57.52" lengthAdjust="spacingAndGlyphs">Level, %</text>
+<rect x="94" y="416" width="44" height="30" fill="#e7e3e7"/>
+<text x="116" y="438.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="38.92" lengthAdjust="spacingAndGlyphs">   50</text>
+<rect x="94.5" y="416.5" width="43" height="29" fill="none" stroke="#000000"/>
+<rect x="67" y="164" width="131" height="244" fill="#e7e3e7"/>
+<rect x="67.5" y="164.5" width="130" height="243" fill="none" stroke="#808080"/>
+<text x="44.5" y="411.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="6.67" lengthAdjust="spacingAndGlyphs">0</text>
+<text x="45" y="362.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">20</text>
+<text x="45" y="314.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">40</text>
+<text x="45" y="265.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">60</text>
+<text x="45" y="217.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">80</text>
+<text x="45.5" y="168.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">100</text>
+<rect x="56" y="407" width="8" height="1" fill="#212021"/>
+<rect x="60" y="383" width="4" height="1" fill="#212021"/>
+<rect x="56" y="358" width="8" height="1" fill="#212021"/>
+<rect x="60" y="334" width="4" height="1" fill="#212021"/>
+<rect x="56" y="310" width="8" height="1" fill="#212021"/>
+<rect x="60" y="286" width="4" height="1" fill="#212021"/>
+<rect x="56" y="261" width="8" height="1" fill="#212021"/>
+<rect x="60" y="237" width="4" height="1" fill="#212021"/>
+<rect x="56" y="213" width="8" height="1" fill="#212021"/>
+<rect x="60" y="188" width="4" height="1" fill="#212021"/>
+<rect x="56" y="164" width="8" height="1" fill="#212021"/>
+<rect x="67" y="286" width="131" height="122" fill="#000000"/>
+</g>
+<g><title>IndicatorLight IL_High_level</title>
+<rect x="220" y="131" width="160" height="80" fill="#e7e3e7"/>
+<rect x="222" y="149" width="156" height="1" fill="#000000"/>
+<rect x="221" y="150" width="158" height="1" fill="#ffffff"/>
+<rect x="221" y="151" width="158" height="59" fill="#c6c3c6"/>
+<rect x="221" y="151" width="158" height="1" fill="#636163"/>
+<rect x="221" y="151" width="1" height="59" fill="#636163"/>
+<rect x="378" y="151" width="1" height="59" fill="#636163"/>
+<rect x="221" y="200" width="158" height="2" fill="#bcb9bc"/>
+<rect x="221" y="202" width="158" height="2" fill="#adaaad"/>
+<rect x="221" y="204" width="158" height="2" fill="#9e9c9e"/>
+<rect x="221" y="206" width="158" height="2" fill="#949294"/>
+<rect x="221" y="208" width="158" height="2" fill="#848284"/>
+<rect x="220.5" y="131.5" width="159" height="79" fill="none" stroke="#737173"/>
+<rect x="220" y="210" width="160" height="1" fill="#9a979a"/>
+<text x="300" y="187.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OK</text>
+<text x="300" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="65.85" lengthAdjust="spacingAndGlyphs">High level</text>
+</g>
+<g><title>IndicatorLight IL_Low_level</title>
+<rect x="220" y="372" width="160" height="80" fill="#e7e3e7"/>
+<rect x="222" y="390" width="156" height="1" fill="#000000"/>
+<rect x="221" y="391" width="158" height="1" fill="#ffffff"/>
+<rect x="221" y="392" width="158" height="59" fill="#c6c3c6"/>
+<rect x="221" y="392" width="158" height="1" fill="#636163"/>
+<rect x="221" y="392" width="1" height="59" fill="#636163"/>
+<rect x="378" y="392" width="1" height="59" fill="#636163"/>
+<rect x="221" y="441" width="158" height="2" fill="#bcb9bc"/>
+<rect x="221" y="443" width="158" height="2" fill="#adaaad"/>
+<rect x="221" y="445" width="158" height="2" fill="#9e9c9e"/>
+<rect x="221" y="447" width="158" height="2" fill="#949294"/>
+<rect x="221" y="449" width="158" height="2" fill="#848284"/>
+<rect x="220.5" y="372.5" width="159" height="79" fill="none" stroke="#737173"/>
+<rect x="220" y="451" width="160" height="1" fill="#9a979a"/>
+<text x="300" y="428.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OK</text>
+<text x="300" y="386.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="62.52" lengthAdjust="spacingAndGlyphs">Low level</text>
+</g>
+<g><title>Rectangle GR_Clean_water</title>
+<rect x="408.5" y="76.5" width="375" height="387" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
+</g>
+<g><title>StaticText ST_Clean_water</title>
+<rect x="420" y="88" width="352" height="27" fill="#e7e3e7"/>
+<text x="423" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="112.26" lengthAdjust="spacingAndGlyphs">Clean water</text>
+</g>
+<g><title>BarMeter BM_Level_2</title>
+<rect x="420" y="131" width="176" height="321" fill="#e7e3e7"/>
+<rect x="422" y="149" width="172" height="1" fill="#000000"/>
+<rect x="421" y="150" width="174" height="1" fill="#ffffff"/>
+<rect x="421" y="151" width="174" height="300" fill="#e7e3e7"/>
+<rect x="421" y="151" width="174" height="1" fill="#737173"/>
+<rect x="421" y="151" width="1" height="300" fill="#737173"/>
+<rect x="594" y="151" width="1" height="300" fill="#737173"/>
+<rect x="421" y="441" width="174" height="2" fill="#dbd7db"/>
+<rect x="421" y="443" width="174" height="2" fill="#cac6ca"/>
+<rect x="421" y="445" width="174" height="2" fill="#b8b5b8"/>
+<rect x="421" y="447" width="174" height="2" fill="#adaaad"/>
+<rect x="421" y="449" width="174" height="2" fill="#9a979a"/>
+<rect x="420.5" y="131.5" width="175" height="320" fill="none" stroke="#737173"/>
+<rect x="420" y="451" width="176" height="1" fill="#9a979a"/>
+<text x="508" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="57.52" lengthAdjust="spacingAndGlyphs">Level, %</text>
+<rect x="486" y="416" width="44" height="30" fill="#e7e3e7"/>
+<text x="508" y="438.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="38.92" lengthAdjust="spacingAndGlyphs">   50</text>
+<rect x="486.5" y="416.5" width="43" height="29" fill="none" stroke="#000000"/>
+<rect x="459" y="164" width="131" height="244" fill="#e7e3e7"/>
+<rect x="459.5" y="164.5" width="130" height="243" fill="none" stroke="#808080"/>
+<text x="436.5" y="411.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="6.67" lengthAdjust="spacingAndGlyphs">0</text>
+<text x="437" y="362.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">20</text>
+<text x="437" y="314.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">40</text>
+<text x="437" y="265.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">60</text>
+<text x="437" y="217.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">80</text>
+<text x="437.5" y="168.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">100</text>
+<rect x="448" y="407" width="8" height="1" fill="#212021"/>
+<rect x="452" y="383" width="4" height="1" fill="#212021"/>
+<rect x="448" y="358" width="8" height="1" fill="#212021"/>
+<rect x="452" y="334" width="4" height="1" fill="#212021"/>
+<rect x="448" y="310" width="8" height="1" fill="#212021"/>
+<rect x="452" y="286" width="4" height="1" fill="#212021"/>
+<rect x="448" y="261" width="8" height="1" fill="#212021"/>
+<rect x="452" y="237" width="4" height="1" fill="#212021"/>
+<rect x="448" y="213" width="8" height="1" fill="#212021"/>
+<rect x="452" y="188" width="4" height="1" fill="#212021"/>
+<rect x="448" y="164" width="8" height="1" fill="#212021"/>
+<rect x="459" y="286" width="131" height="122" fill="#000000"/>
+</g>
+<g><title>IndicatorLight IL_High_level_2</title>
+<rect x="612" y="131" width="160" height="80" fill="#e7e3e7"/>
+<rect x="614" y="149" width="156" height="1" fill="#000000"/>
+<rect x="613" y="150" width="158" height="1" fill="#ffffff"/>
+<rect x="613" y="151" width="158" height="59" fill="#c6c3c6"/>
+<rect x="613" y="151" width="158" height="1" fill="#636163"/>
+<rect x="613" y="151" width="1" height="59" fill="#636163"/>
+<rect x="770" y="151" width="1" height="59" fill="#636163"/>
+<rect x="613" y="200" width="158" height="2" fill="#bcb9bc"/>
+<rect x="613" y="202" width="158" height="2" fill="#adaaad"/>
+<rect x="613" y="204" width="158" height="2" fill="#9e9c9e"/>
+<rect x="613" y="206" width="158" height="2" fill="#949294"/>
+<rect x="613" y="208" width="158" height="2" fill="#848284"/>
+<rect x="612.5" y="131.5" width="159" height="79" fill="none" stroke="#737173"/>
+<rect x="612" y="210" width="160" height="1" fill="#9a979a"/>
+<text x="692" y="187.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OK</text>
+<text x="692" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="65.85" lengthAdjust="spacingAndGlyphs">High level</text>
+</g>
+<g><title>IndicatorLight IL_Low_level_2</title>
+<rect x="612" y="372" width="160" height="80" fill="#e7e3e7"/>
+<rect x="614" y="390" width="156" height="1" fill="#000000"/>
+<rect x="613" y="391" width="158" height="1" fill="#ffffff"/>
+<rect x="613" y="392" width="158" height="59" fill="#c6c3c6"/>
+<rect x="613" y="392" width="158" height="1" fill="#636163"/>
+<rect x="613" y="392" width="1" height="59" fill="#636163"/>
+<rect x="770" y="392" width="1" height="59" fill="#636163"/>
+<rect x="613" y="441" width="158" height="2" fill="#bcb9bc"/>
+<rect x="613" y="443" width="158" height="2" fill="#adaaad"/>
+<rect x="613" y="445" width="158" height="2" fill="#9e9c9e"/>
+<rect x="613" y="447" width="158" height="2" fill="#949294"/>
+<rect x="613" y="449" width="158" height="2" fill="#848284"/>
+<rect x="612.5" y="372.5" width="159" height="79" fill="none" stroke="#737173"/>
+<rect x="612" y="451" width="160" height="1" fill="#9a979a"/>
+<text x="692" y="428.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OK</text>
+<text x="692" y="386.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="62.52" lengthAdjust="spacingAndGlyphs">Low level</text>
+</g>
+</svg>
