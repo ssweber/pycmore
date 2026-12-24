@@ -63,7 +63,9 @@ every row works too.
 **Export Language Edit just before the import, and do not close the project in between.** Without
 an export since the project was opened, C-more stops the import of a row of the fifth or a later
 screen with "Failed to open document." The rows of the first four screens worked in every run.
-After an export, the rows of all screens worked. It made no difference whether two screens had
+After an export, the rows of all screens worked. In the test of the simulator, a row of a later
+screen also worked without an export. There, the screens were imported after the project was
+opened. It made no difference whether two screens had
 the same title.
 
 C-more's File, Import, Language Edit replaces all nine texts of each row in the file. A blank

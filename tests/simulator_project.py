@@ -1,7 +1,8 @@
 """The project that `tests/test_simulator_live.py` runs in the simulator, for a CM5-T4W.
 
 Each screen has its own tags, so the tests do not depend on their order. The only exception is the test
-of the screen that the panel shows at the start, which must be the first.
+of the screen that the panel shows at the start, which must be the first. All screens share the language of
+the panel, so a test that changes it goes back to language 1.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ from cmore_simulator import marks
 from pycmore import (
     AlarmAction,
     Event,
+    LanguageKey,
+    LanguageRow,
     Message,
     ScreenTrigger,
     Tag,
@@ -22,6 +25,7 @@ from pycmore import (
     TagDataType,
     TagTrigger,
     write_events_all_xls,
+    write_language_xls,
     write_messages_xls,
 )
 from pycmore.ea9._sizes import TITLE_HEIGHT
@@ -40,6 +44,7 @@ from pycmore.screens import (
     gauge,
     grid,
     lamp,
+    language_button,
     numeric_display,
     numeric_entry,
     panel,
@@ -98,7 +103,7 @@ F32, TEXT = TagDataType.FLOATING_PT_32, TagDataType.ASCII_STRING
 CONTROL_BITS = (
     "Off_Held Set_Bit Slow_Bit Long_Bit Late_Bit Command Turned Lever Sel_A Sel_B Sel_C Slow_A Slow_B "
     "Show_Held Show_Stop Cond_Bit Picture_Bit Under "
-    "Tri_Hand Tri_Auto Tri_Slow_A Tri_Slow_B"
+    "Tri_Hand Tri_Auto Tri_Slow_A Tri_Slow_B Slow_Lit Slow_Command"
 )
 CONTROL_NUMBERS = "Tenths Slide_Right Slide_Up Below_0 Scaled Scaled_Tenths Cond Cond_Tenths Half Message_No Steps Word_No"
 TAGS += [
@@ -113,8 +118,9 @@ TAGS += [
     *(Tag(name, TEXT, data_count=10) for name in ("Typed", "Same_Typed")),
     Tag("Long_Text", TEXT, data_count=40),
 ]
-# The project has no message with the number 0 or 3.
-MESSAGES = [Message(1, ["MM"]), Message(2, ["MMMMMMMM"])]
+# The project has no message with the number 0 or 3. Message 1 has two letters in the first language, and
+# one more in each further language.
+MESSAGES = [Message(1, ["M" * (n + 1) for n in range(1, 10)]), Message(2, ["MMMMMMMM"])]
 RECIPES = {f"Recipe {n}": {f"Value_{c}": 10 * n + c for c in (1, 2, 3)} for n in range(1, 13)}
 
 # The blank project has a screen 1. The Screen List of the simulator shows 13 rows. The screens from 101
@@ -123,6 +129,7 @@ START, LIMITS, HELD, NUMBER, WINDOWS, TREND, OTHER, BUTTONS, ALARMS = range(1, 1
 WINDOW_A, WINDOW_B, WINDOW_D, WINDOW_ASK, WINDOW_E, WINDOW_F, WINDOW_T = range(101, 108)
 VALVES = 120
 # The Screen List ends with these screens, so `Simulator.open` finds each of them after it has scrolled.
+# They fill its 13 rows. With one more screen, `Simulator.open` would not find the first of them.
 (
     GAUGES,
     BARS,
@@ -136,7 +143,8 @@ VALVES = 120
     STATES,
     SYSTEM,
     CHOICES,
-) = range(201, 213)
+    LANGUAGES,
+) = range(201, 214)
 WINDOW_HELD, WINDOW_STOP = 108, 109
 # The color of a box in the window A and in the window B, where the two windows overlap.
 GREEN, YELLOW = 32, 24
@@ -226,7 +234,7 @@ def build_with(pictures: dict[str, Path]):
                 tall: dict[str, Any] = {"width": 72, "height": 90, **pictures}
                 picture_button(tag="Pic_Go", name="Go", **tall)
                 picture_button(tag="Pic_Fed", name="Fed", lamp="Held", action="toggle", **tall)
-                picture_button(tag="Pic_Slow", name="Slow", action="toggle", press_delay=1, **tall)
+                picture_button(tag="Pic_Slow", name="Slow", action="toggle", press_delay=2, **tall)
 
         with plain(NUMBER, "Numbers"):
             with row(gap=2):
@@ -419,6 +427,7 @@ def add_controls(pictures: dict[str, Path]) -> None:
     add_states(pictures)
     add_system()
     add_choices()
+    add_languages()
 
 
 def add_scales() -> None:
@@ -529,7 +538,7 @@ def add_presses() -> None:
             button("Off", tag="Off_Held", action="momentary_off", **size)
             button("Set", tag="Set_Bit", action="set_on", **size)
             button("Clear", tag="Set_Bit", action="set_off", **size)
-            button("Slow", tag="Slow_Bit", press_delay=1, **size)
+            button("Slow", tag="Slow_Bit", press_delay=3, **size)
             button("Long", tag="Long_Bit", press_delay=3, action="toggle", **size)
             button("Late", tag="Late_Bit", settings={"release_delay": 1.5}, **size)
             button(
@@ -550,7 +559,7 @@ def add_presses() -> None:
                 button("I", tag="Set_Bit", on="MMM", action="toggle", name="Button", **size)
                 lamp("Lamp", tag="Set_Bit", role="fault", on="MMM", off="I", name="Lamp", width=76)
         names = {"Slow_A": "A", "Slow_B": "B"}
-        selector("Slow select", tags=names, press_delay=1, at=(4, 186, 160, 82))
+        selector("Slow select", tags=names, press_delay=2, at=(4, 186, 160, 82))
 
 
 def add_held_windows() -> None:
@@ -648,7 +657,7 @@ def add_choices() -> None:
             tags = {"Tri_Hand": "HAND", "Tri_Auto": "AUTO"}
             selector("Choose", tags=tags, off="OFF", width=170, height=94)
             tags = {"Tri_Slow_A": "A", "Tri_Slow_B": "B"}
-            selector("Slowly", tags=tags, off="O", press_delay=1, width=130, height=94)
+            selector("Slowly", tags=tags, off="O", press_delay=2, width=130, height=94)
             recipe_button("Both", values={"Tri_Hand": True, "Tri_Auto": True}, **SMALL)
             text_display("Bit", tag="Tri_Hand", on="M", off="MMM", name="Bit", width=94)
         with row(gap=4):
@@ -666,6 +675,41 @@ def add_choices() -> None:
                 values = {"Word_No": n, "Word_Long": number}
                 recipe_button(f"{n}", values=values, **SMALL)
 
+
+def add_languages() -> None:
+    """Add the buttons for the language, a delayed `switch` and `button`, and three more round buttons."""
+    round_one: dict[str, Any] = {"look": "round", "width": 76, "height": 76}
+    with plain(LANGUAGES, "Languages"):
+        with row(gap=2):
+            for tag in ("Slow_Lit", "Slow_Command"):
+                marks(tag, 0, 1)
+        with row():
+            switch("Slow", tag="Slow_Lit", press_delay=2, width=110, height=80)
+            button(
+                "I",
+                tag="Slow_Command",
+                lamp="Slow_Lit",
+                on="MMM",
+                action="toggle",
+                press_delay=3,
+                name="Command",
+                width=110,
+                height=80,
+            )
+            text("M", name="Translated", width=220, height=40)
+        with row():
+            for n in (1, 3, 9):
+                language_button(f"{n}", language=n, **round_one)
+            system_button("Off", action="screen_off", **round_one)
+            recipe_table_button("Table", sheet="Recipes", recipes=RECIPES, **round_one)
+
+
+# The text "Translated" has one letter in the first language, and one more in each further language. The
+# import leaves the first language as it is, because C-more 9.03 can crash after an import that changes the
+# first language of some texts. `docs/limits.md` lists them.
+TRANSLATIONS = [
+    LanguageRow(LanguageKey("Languages", "Translated", "Text"), ["M" * n for n in range(1, 10)])
+]
 
 EVENTS = [
     *(
@@ -693,13 +737,15 @@ EVENTS = [
 
 
 def write(folder: Path) -> tuple[Path, dict[str, Path]]:
-    """Write the project, its messages and its events to *folder*.
+    """Write the project, its messages, its events and its translations to *folder*.
 
     Return the path of the project, and the path of each file to import by the kind of the import.
     """
     project = folder / "simulator.eap9"
     imports = {"messages": folder / "messages.xls", "events-all": folder / "events.xls"}
+    imports["language"] = folder / "language.xls"
     write_ea9(project, build())
     write_messages_xls(imports["messages"], MESSAGES)
     write_events_all_xls(imports["events-all"], EVENTS)
+    write_language_xls(imports["language"], TRANSLATIONS)
     return project, imports
