@@ -6,13 +6,14 @@ widths can be one pixel too large, if a comment does not say more.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
 import pytest
 
-from pycmore.ea9._blocks import LayoutError
+from pycmore.ea9._blocks import LayoutError, LayoutWarning
 from pycmore.ea9._draw import micro_text_edges, text_edges
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import Label, ProjectContents
@@ -113,16 +114,13 @@ def size_errors(
     theme = replace(PLANT_LIGHT, frame=Frame(frame), **fonts)
     if add is thumbwheel:
         settings |= {"number.font": font}
+    settings |= {"frame": settings.get("frame", frame)}
     try:
-        with panel(replace(size, touch=1), theme), screen(1, "Test", title_bar=False):
-            add(
-                label,
-                tag=WORD,
-                digits=3,
-                width=width,
-                height=height,
-                settings={"frame": frame} | settings,
-            )
+        with warnings.catch_warnings():
+            # Three digits are enough here, and the tag can have more.
+            warnings.filterwarnings("ignore", ".* shows 3 of the 5 digits", LayoutWarning)
+            with panel(replace(size, touch=1), theme), screen(1, "Test", title_bar=False):
+                add(label, tag=WORD, digits=3, width=width, height=height, settings=settings)
     except LayoutError as error:
         assert "Make it at least" in str(error) or "Give its label one line" in str(error)
         return error.problems

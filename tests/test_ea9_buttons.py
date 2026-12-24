@@ -360,6 +360,7 @@ def test_the_lamp_of_the_button_shows_without_another_text() -> None:
 
 @pytest.mark.parametrize("theme", THEMES)
 @pytest.mark.parametrize("role", IndicatorButton.ROLES)
+@pytest.mark.filterwarnings("ignore:.* has lamp=")
 def test_a_button_with_a_lamp_has_the_color_of_its_role_while_the_lamp_is_on(
     role: Any, theme: Theme
 ) -> None:
@@ -372,6 +373,7 @@ def test_a_button_with_a_lamp_has_the_color_of_its_role_while_the_lamp_is_on(
 
 
 @pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.filterwarnings("ignore:.* has lamp=")
 def test_a_button_without_a_role_is_neutral_and_with_a_lamp_it_runs(theme: Theme) -> None:
     def button_with(**options: Any) -> Any:
         return added(lambda: button("Go", tag="A", name="N", **options), theme)

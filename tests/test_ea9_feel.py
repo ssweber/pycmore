@@ -258,12 +258,14 @@ def _forms(function: str) -> tuple[tuple[str, ...], ...]:
     return KINDS[function].forms or OTHER_TYPE.get(function, ((),))
 
 
-# The shortest calls of each function: its name and the number of the form.
-SHORTEST = [
-    pytest.param(function, n, id=f"{function}-{'+'.join(form)}" if form else function)
+# Each form of each function, by its name in the tests: the function and the number of the form.
+EACH_FORM = {
+    f"{function}-{'+'.join(form)}" if form else function: (function, n)
     for function in FUNCTIONS
     for n, form in enumerate(_forms(function))
-]
+}
+# The shortest calls of each function.
+SHORTEST = [pytest.param(*each, id=name) for name, each in EACH_FORM.items()]
 
 
 def _good(function: str, form: int = 0) -> dict[str, Any]:
@@ -275,10 +277,16 @@ def _good(function: str, form: int = 0) -> dict[str, Any]:
     }
 
 
-def _good_with(function: str, argument: str) -> dict[str, Any]:
-    """Return the arguments that *function* needs in the form that has *argument*, or the first."""
+def _accepted(function: str, form: int) -> list[inspect.Parameter]:
+    """Return the arguments of *function* without those that only its other forms have."""
     forms = _forms(function)
-    return _good(function, next((n for n, form in enumerate(forms) if argument in form), 0))
+    others = {name for each in forms for name in each} - set(forms[form])
+    return [p for p in _parameters(function) if p.name not in others]
+
+
+def _type(function: str, form: int) -> type[StyledObject]:
+    """Return the type of the object that *function* adds in its form number *form*."""
+    return type(_add(function, _good(function, form)))
 
 
 def _add(
@@ -408,12 +416,12 @@ def check_roles(function: str, theme: str, form: int = 0) -> None:
         assert len({str(plain.look(THEMES[theme], role)) for role in ("neutral", "stop")}) == 2
 
 
-def check_effect(function: str, argument: str, folder: Path) -> None:
+def check_effect(function: str, argument: str, folder: Path, form: int = 0) -> None:
     """Check that two good values of *argument* work and give two different objects."""
     (parameter,) = [p for p in _parameters(function) if p.name == argument]
     found = []
     for value in _values(function, parameter):
-        obj = _add(function, _good_with(function, argument) | {argument: value})
+        obj = _add(function, _good(function, form) | {argument: value})
         tags = _tags(obj)
         assert _written(folder / "a.eap9", _screens(obj), tags) == [_fitted(obj, tags)]
         # The name and `added_by` come from the text, so they do not count. `vars` also has a field
@@ -483,23 +491,25 @@ def test_the_signature_has_only_shared_words(function: str) -> None:
 
 @pytest.mark.parametrize("theme", THEMES)
 @pytest.mark.parametrize(("function", "form"), SHORTEST)
+@pytest.mark.filterwarnings("ignore:.* has lamp=")
 def test_each_role_has_a_look(function: str, form: int, theme: str) -> None:
     check_roles(function, theme, form)
 
 
 @pytest.mark.parametrize(
-    ("function", "argument"),
+    ("function", "form", "argument"),
     [
-        pytest.param(function, p.name, id=f"{function}-{p.name}")
-        for function in FUNCTIONS
-        for p in _parameters(function)
+        pytest.param(function, form, p.name, id=f"{name}-{p.name}")
+        for name, (function, form) in EACH_FORM.items()
+        for p in _accepted(function, form)
         if p.name != "role"
     ],
 )
+@pytest.mark.filterwarnings("ignore:.* has lamp=")
 def test_each_argument_has_an_effect(
-    function: str, argument: str, tmp_path: Path, without_jet: None
+    function: str, form: int, argument: str, tmp_path: Path, without_jet: None
 ) -> None:
-    check_effect(function, argument, tmp_path)
+    check_effect(function, argument, tmp_path, form)
 
 
 @pytest.mark.parametrize(("function", "form"), SHORTEST)
@@ -561,11 +571,11 @@ def test_an_object_says_what_a_press_writes(function: str, form: int) -> None:
     check_press(function, form)
 
 
-@pytest.mark.parametrize("function", FUNCTIONS)
-def test_a_number_in_place_of_a_word_is_an_error(function: str) -> None:
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
+def test_a_number_in_place_of_a_word_is_an_error(function: str, form: int) -> None:
     kind = KINDS[function]
     values: list[tuple[dict[str, Any], str]] = []
-    for name, setting in kind.settings().items():
+    for name, setting in kind.settings(_type(function, form)).items():
         rule = setting.rule
         if isinstance(each := rule.rule if isinstance(rule, Each) else rule, Choice) and each.enum:
             member = next(iter(each.enum))
@@ -577,7 +587,7 @@ def test_a_number_in_place_of_a_word_is_an_error(function: str) -> None:
         values.append(({"action": 3}, "'set_on'"))
     for argument, word in values:
         with pytest.raises(LayoutError) as caught:
-            _add(function, _good(function) | argument)
+            _add(function, _good(function, form) | argument)
         text = str(caught.value)
         # An argument can decide the setting, and then the error names the argument.
         refused = "decides. Use " in text or "A switch always toggles" in text
@@ -597,17 +607,17 @@ SUGGESTED = {
 }
 
 
-@pytest.mark.parametrize("function", FUNCTIONS)
-def test_a_setting_cannot_contradict_an_argument(function: str) -> None:
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
+@pytest.mark.filterwarnings("ignore:.* has lamp=")
+def test_a_setting_cannot_contradict_an_argument(function: str, form: int) -> None:
     """Pass one value of each argument, and what another value of it sets as a setting."""
     kind = KINDS[function]
     # A setting may replace a color of a role.
-    for p in (p for p in _parameters(function) if p.name != "role"):
-        good = _good_with(function, p.name)
+    good = _good(function, form)
+    for p in (p for p in _accepted(function, form) if p.name != "role"):
         added = [(value, _add(function, good | {p.name: value})) for value in _values(function, p)]
         for (value, obj), (_, other) in itertools.permutations(added, 2):
-            if type(obj) is not type(other):
-                continue
+            assert type(obj) is type(other)
             for name, setting in kind.settings(type(obj)).items():
                 path = setting.props[-1].path
                 held = get_field(other, path)
@@ -621,14 +631,20 @@ def test_a_setting_cannot_contradict_an_argument(function: str) -> None:
                 assert get_field(found, path) == held
 
 
-@pytest.mark.parametrize("function", FUNCTIONS)
-def test_the_standard_size_and_the_prefix(function: str) -> None:
+# The start of a name, if it is not the one of the function.
+OTHER_PREFIX = {"IndicatorButton": "LB"}
+
+
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
+def test_the_standard_size_and_the_prefix(function: str, form: int) -> None:
     kind = KINDS[function]
 
     assert all(side is None or side >= 1 for side in kind.size)
-    assert re.fullmatch(r"[A-Z]{2,3}", kind.prefix)
-    assert [k.prefix for k in KINDS.values()].count(kind.prefix) == 1
-    assert _add(function, _good(function)).name.startswith(kind.prefix)
+    obj = _add(function, _good(function, form))
+    prefix = OTHER_PREFIX.get(type(obj).__name__, kind.prefix)
+    assert re.fullmatch(r"[A-Z]{2,3}", prefix)
+    assert [*(k.prefix for k in KINDS.values()), *OTHER_PREFIX.values()].count(prefix) == 1
+    assert obj.name.partition("_")[0] == prefix
 
 
 @pytest.mark.parametrize("theme", THEMES)
@@ -662,10 +678,10 @@ NINE = ("Go", *(CUT_TEXT[:40],) * 8)
 BIG = Font("Arial", 24, bold=True)
 
 
-def _looks(function: str) -> list[dict[str, Any]]:
+def _looks(function: str, form: int) -> list[dict[str, Any]]:
     """Return settings for each style of the object, for each of its fonts and for a second language."""
-    hints = get_type_hints(KINDS[function].cls)
-    names = KINDS[function].settings()
+    cls = _type(function, form)
+    hints, names = get_type_hints(cls), KINDS[function].settings(cls)
     styles = {"look": "object_style", "object_style": "object_style", "object_type": "object_type"}
     looks: list[dict[str, Any]] = [
         {name: value}
@@ -699,11 +715,12 @@ def test_the_red_marks_of_the_preview_and_the_warnings_agree(function: str, form
         good["label"] = "The raw water pump of the north station"
     names = [p.name for p in _parameters(function) if p.kind is not p.KEYWORD_ONLY]
     first = [good.pop(name) for name in names if name in good]
+    all_looks = _looks(function, form)
     compared = cut = translated = 0
     for size, theme in ((PANEL_7IN, raised), (PANEL_4IN, thick), (PANEL_EA3_4IN, thick)):
-        if size.micro and KINDS[function].cls.__name__ not in TYPES:
+        if size.micro and _type(function, form).__name__ not in TYPES:
             continue
-        for look, rect in itertools.product(_looks(function), sizes):
+        for look, rect in itertools.product(all_looks, sizes):
             screens: list[Screen] = []
 
             def fill(
@@ -720,7 +737,7 @@ def test_the_red_marks_of_the_preview_and_the_warnings_agree(function: str, form
                 translated += len(found)
     assert compared
     assert cut or function in ("box", "circle", "line", "picture", "picture_button")
-    looks = [look for look in _looks(function) if "label" in look]
+    looks = [look for look in all_looks if "label" in look]
     assert translated or not looks or "label" in good or "label" in names
 
 
@@ -772,9 +789,10 @@ def test_an_object_shows_while_a_condition_is_true(
         write_ea9(tmp_path / "b.eap9", screens, [*tags, Tag("Step", TagDataType.FLOATING_PT_32)])
 
 
-@pytest.mark.parametrize("function", FUNCTIONS)
-def test_settings_set_a_field_that_no_argument_sets(function: str) -> None:
-    obj = _add(function, _good(function) | {"settings": {"locked": True, "description": "a\nb"}})
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
+def test_settings_set_a_field_that_no_argument_sets(function: str, form: int) -> None:
+    settings = {"locked": True, "description": "a\nb"}
+    obj = _add(function, _good(function, form) | {"settings": settings})
 
     assert (obj.locked, obj.description) == (True, "a\r\nb")
 
@@ -786,14 +804,14 @@ def _optional(function: str) -> list[inspect.Parameter]:
 
 def _bad_arguments() -> list[Any]:
     cases = []
-    for function in FUNCTIONS:
-        words = {p.name: WORDS[p.name].bad for p in _parameters(function) if p.name in WORDS}
+    for name, (function, form) in EACH_FORM.items():
+        words = {p.name: WORDS[p.name].bad for p in _accepted(function, form) if p.name in WORDS}
         if "label" in {p.name for p in _optional(function)}:
             words["label"] = (5, LONG)  # None is no label.
         for argument, values in (words | COMMON_BAD).items():
             for kind, value in zip(("type", "value"), values, strict=True):
-                case = pytest.param(function, argument, value, id=f"{function}-{argument}-{kind}")
-                cases.append(case)
+                case = f"{name}-{argument}-{kind}"
+                cases.append(pytest.param(function, form, argument, value, id=case))
     return cases
 
 
@@ -801,13 +819,13 @@ def test_every_common_argument_has_bad_values() -> None:
     assert set(COMMON_BAD) == set(Common.__annotations__)
 
 
-@pytest.mark.parametrize(("function", "argument", "value"), _bad_arguments())
+@pytest.mark.parametrize(("function", "form", "argument", "value"), _bad_arguments())
 @pytest.mark.filterwarnings("ignore:.*(horizontal|vertical)=")
 def test_a_bad_argument_is_named_with_the_line_of_the_call(
-    function: str, argument: str, value: Any
+    function: str, form: int, argument: str, value: Any
 ) -> None:
     with pytest.raises(LayoutError) as caught:
-        _add(function, _good_with(function, argument) | {argument: value})
+        _add(function, _good(function, form) | {argument: value})
 
     named = re.compile(rf"\b{argument}(\.\w+)?( is |=)")
     where = f"{__file__}:{_call_line()}"
