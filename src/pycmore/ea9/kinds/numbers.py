@@ -1031,9 +1031,9 @@ def numeric_display(
 
     *digits* is the number of all digits. Leave it out, and the number has as many as the data type of
     the tag can need: 5 for 16 bits, 10 for 32 bits, 4 and 8 for BCD, and 7 for Floating_PT_32. Pass
-    fewer only if the PLC keeps the number that short. The help of the EA9 editor says that C-more leaves
-    out the first digits of a longer number, so 12345 shows as 2345 with 4 digits. pycmore does not
-    report that.
+    fewer only if the PLC keeps the number that short. pycmore does not report a longer number. In C-more's
+    simulator, 12345 with 4 digits showed as ``####``, and as ``1e+04`` for a Floating_PT_32 tag. The help of
+    the EA9 editor says that C-more leaves out the first digits, which would show 2345.
 
     A Floating_PT_32 tag can hold a number with more than 7 digits before the point. The editor allows at
     most 7 digits for this type, and a 32-bit float is exact to about 7 digits.

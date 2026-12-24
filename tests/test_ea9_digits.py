@@ -1,7 +1,7 @@
 """Check that a number of `pycmore.ea9.build` has enough digits and enough width, or that an error says why not.
 
-C-more leaves out the first digits of a number that has more than its object. If the object is too narrow,
-it shows only a part of the number on the first line. Both look like another number.
+C-more's simulator shows #### for a whole number that has more digits than its object. If the object is too
+narrow, C-more shows only a part of the number on the first line, which looks like another number.
 """
 
 from __future__ import annotations

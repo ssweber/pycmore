@@ -522,8 +522,18 @@ converting it and the warnings. `problems` then checks the converted object. The
 
 In C-more's simulator, an entry with `limits=(0, 100), decimals=1` on a Signed_int_16 tag accepted 50.0 and
 100.0, and the tag got 500 and 1000. It refused 100.1. A slider with the same limits had a scale from 0.0 to
-100.0, and wrote 1000 at its right end. `tests/test_simulator_live.py` repeats both. No one has tried these
-limits on a panel, or the zones of a gauge with decimals on a panel or in the simulator.
+100.0, and wrote 1000 at its right end. A gauge changed its color at the numbers of `zones`, and a bar with a
+lowest limit of -50.0 was half full at 0.0. `tests/test_simulator_live.py` repeats these. Nobody has tried them
+on a panel.
+
+More about numbers in the simulator:
+
+- A display of a whole-number tag showed #### for a number with more digits than TOTALDIGITS. For a
+  Floating_PT_32 tag it showed an exponent, such as 1e+04.
+- With scaling from 0 to 1000 in the tag to 0 to 100 on the panel, an entry wrote 500 for 50, and refused 101. A
+  bar with the limits 0 and 100 was half full at 500, and the digits of a bar and a slider showed 50.
+- With the same scaling and one decimal, a Signed_int_16 tag with 1000 showed 10.0. A Floating_PT_32 tag showed
+  100.0.
 
 ## Popup windows
 
