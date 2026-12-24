@@ -10,13 +10,13 @@
 <rect x="8" y="0" width="472" height="60" fill="#424142"/>
 <text x="11" y="36.12" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="17" font-weight="bold" fill="#ffffff" textLength="60.47" lengthAdjust="spacingAndGlyphs">Frames</text>
 </g>
-<g><title>IndicatorLight IL_none</title>
+<g><title>IndicatorLight IL_Run</title>
 <rect x="8" y="84" width="110" height="60" fill="#d6d3d6"/>
 <rect x="8" y="101" width="110" height="43" fill="#c6c3c6"/>
 <text x="63" y="127.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OFF</text>
 <text x="63" y="97.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="33.36" lengthAdjust="spacingAndGlyphs">none</text>
 </g>
-<g><title>IndicatorLight IL_simple</title>
+<g><title>IndicatorLight IL_Run_2</title>
 <rect x="126" y="84" width="110" height="60" fill="#d6d3d6"/>
 <rect x="128" y="102" width="106" height="1" fill="#000000"/>
 <rect x="127" y="103" width="108" height="1" fill="#ffffff"/>
@@ -34,7 +34,7 @@
 <text x="181" y="128.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OFF</text>
 <text x="181" y="98.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="43.34" lengthAdjust="spacingAndGlyphs">simple</text>
 </g>
-<g><title>IndicatorLight IL_raised</title>
+<g><title>IndicatorLight IL_Run_3</title>
 <rect x="244" y="68" width="110" height="92" fill="#d6d3d6"/>
 <polygon points="244,68 354,68 353,69 245,69" fill="#6b696b"/>
 <polygon points="245,69 353,69 349,73 249,73" fill="#f1f0f1"/>
@@ -83,7 +83,7 @@
 <text x="299" y="128.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OFF</text>
 <text x="299" y="91.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="40.84" lengthAdjust="spacingAndGlyphs">raised</text>
 </g>
-<g><title>IndicatorLight IL_double</title>
+<g><title>IndicatorLight IL_Run_4</title>
 <rect x="362" y="76" width="110" height="76" fill="#d6d3d6"/>
 <polygon points="362,76 472,76 468,80 366,80" fill="#6b696b"/>
 <polygon points="366,80 468,80 467,81 367,81" fill="#f1f0f1"/>

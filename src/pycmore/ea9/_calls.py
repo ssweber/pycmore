@@ -83,7 +83,8 @@ class Common(TypedDict, Generic[_Settings], total=False):
     `pycmore.ea9._layout` describes those that place the object: ``width``, ``height``, ``grow``,
     ``at``, ``horizontal``, ``vertical`` and ``on_top``.
 
-    ``name`` is the name in C-more. Without it, the object gets a name from its kind and its text.
+    ``name`` is the name in C-more. Without it, the object gets a name from its kind and its tag, or from
+    its kind and its text. `pycmore.ea9.build` has the rule.
 
     ``visible`` says when the object shows. Pass a Discrete tag, and the object shows while the
     bit is on. Or pass a condition, such as ``when("Step", ">=", 3)``.
@@ -422,6 +423,8 @@ class Call:
         # Each argument as the caller wrote it, and the paths of the fields that it sets.
         self._arguments: list[tuple[str, object, dict[str, Any]]] = []
         self._tag: str | None = None
+        # The tag in the name of an object without `name=`: the first one of `tag=`, `tags=` or `opened=`.
+        self._first_tag: str | None = None
         self._panel_tags = panel_context().tags
         # The line that called *function*.
         self._place = f"{function}() at {_blocks.line_of(sys._getframe(2))}"
@@ -550,6 +553,8 @@ class Call:
         if name is None:
             self.wrong(argument, value, "Pass a Tag, or the name of a tag.")
             return None
+        if argument in ("tag", "opened"):
+            self._first_tag = name
         if argument == "tag":
             self._tag = name
         self.set(argument, value, {path: (name,) if array else name})
@@ -585,6 +590,7 @@ class Call:
         if len(found) < len(items):
             return None
         if argument == "tags":
+            self._first_tag = found[0]
             self._tag = ", ".join(found)
         self.set(argument, value, {path: found})
         if texts and isinstance(value, Mapping):
@@ -713,7 +719,7 @@ class Call:
             height = styled.text_height(height, width, project)
         # `write_micro` compares the conditions of these objects too, so it finds what the panel finds.
         obj = with_bit_values(obj, self._tags)
-        words = self._shown if isinstance(self._shown, str) else ""
+        words = self._first_tag or (self._shown if isinstance(self._shown, str) else "")
         words = re.sub(r"[^A-Za-z0-9]+", "_", words).strip("_")
         _blocks.place(
             Make(

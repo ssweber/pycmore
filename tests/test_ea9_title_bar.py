@@ -387,7 +387,7 @@ def test_a_button_with_a_label_keeps_the_size_that_it_needs(size: PanelSize) -> 
     errors, (warned,) = report(fill)
     assert errors == ()
     assert "needs 94 pixels of height and the title bar at " in warned
-    (own,) = (o for o in list[Any](kept[0].objects) if o.name == "LB_Start")
+    (own,) = (o for o in list[Any](kept[0].objects) if o.name == "LB_T")
     assert (own.rect.width, own.rect.height) == (110, 94)
 
 
@@ -545,7 +545,7 @@ def test_pages_makes_the_same_screens_as_a_loop(size: PanelSize, count: int) -> 
         for number, part in enumerate(parts, start=10):
             with screen(
                 number,
-                f"Pumps {number - 9} of {len(parts)}",
+                f"Pumps {number - 9} of {len(parts)}" if len(parts) > 1 else "Pumps",
                 back=number - 1 if number > 10 else 1,
                 next=number + 1 if number < last else 2,
             ):
@@ -625,12 +625,15 @@ def test_an_exception_that_the_caller_catches() -> None:
     assert "Do not leave it with break, return or an exception." in problem
 
 
-@pytest.mark.parametrize("title", ["", "Pumps"])
+@pytest.mark.parametrize("title", ["", "  ", "Pumps"])
 def test_the_titles(title: str) -> None:
     with panel(PANEL_7IN) as hmi:
         for _ in pages(title, PUMPS[:5], per_screen=4, start=10):
             text("A")
-    assert [page.title for page in hmi.screens] == [f"{title} {n} of 2".strip() for n in (1, 2)]
+        for _ in pages(title, PUMPS[:4], per_screen=4, start=20):
+            text("A")
+    titles = [f"{title} {n} of 2".strip() for n in (1, 2)]
+    assert [page.title for page in hmi.screens] == [*titles, title.strip() or "1 of 1"]
 
 
 def _said(body: Callable[[], None]) -> tuple[Report, str, str]:
@@ -662,7 +665,7 @@ def test_a_problem_of_a_whole_screen_names_the_loop() -> None:
     said, loop, _ = _said(body)
     (warned,) = said.warnings
     assert said.errors == ()
-    assert warned.startswith(f'{loop}: Screen 10 "Pumps 1 of 1": the screen needs ')
+    assert warned.startswith(f'{loop}: Screen 10 "Pumps": the screen needs ')
 
 
 def test_a_call_in_the_wrong_place_is_the_only_problem() -> None:

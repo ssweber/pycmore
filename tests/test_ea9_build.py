@@ -191,7 +191,7 @@ def test_the_example_has_these_objects():
     )
     button_font = PLANT_LIGHT.with_fonts().button_font
     running = IndicatorLight(
-        "IL_Running",
+        "IL_Pump1_Run",
         Rect(368, 76, 160, 80),
         tag="Pump1_Run",
         label=_label("Running"),
@@ -200,7 +200,7 @@ def test_the_example_has_these_objects():
         frame=16,
     )
     speed = NumericEntry(
-        "NE_Speed_rpm",
+        "NE_Pump1_Speed",
         Rect(16, 172, 200, 96),
         tag="Pump1_Speed",
         label=_label("Speed, rpm"),
@@ -218,8 +218,8 @@ def test_the_example_has_these_objects():
         page,
         bar,
         title,
-        _button("PB_Start", 16, "Pump1_Start", "Start", (0, 33)),
-        _button("PB_Stop", 192, "Pump1_Stop", "Stop", (15, 18)),
+        _button("PB_Pump1_Start", 16, "Pump1_Start", "Start", (0, 33)),
+        _button("PB_Pump1_Stop", 192, "Pump1_Stop", "Stop", (15, 18)),
         running,
         speed,
     )
@@ -312,7 +312,6 @@ def test_the_texts_of_a_button_follow_the_tag_with_every_action(action):
     (result,) = added(lambda: button("Start", on="Running", tag="Run", action=action))
 
     assert (result.off.text, result.on.text) == ("Start", "Running")
-    assert result.name == "PB_Start"
 
 
 def test_a_button_with_one_text_shows_it_in_both_states():
@@ -338,8 +337,7 @@ def test_a_line_break_is_written_as_the_editor_writes_it():
     assert (pushed.off.text, pushed.on.text) == ("a\r\nb", "c\r\nd")
     assert (shown.label.text, shown.on.text, shown.off.text) == ("e\r\nf", "g\r\nh", "i\r\nj")
     assert (entry.label.text, entry.suffix) == ("k\r\nl", "m\r\nn")
-    assert static.content.text == "o\r\np"
-    assert pushed.name == "PB_a_b"
+    assert (static.content.text, static.name) == ("o\r\np", "ST_o_p")
     _round_trip(result)
 
 
@@ -480,7 +478,7 @@ def test_a_numeric_display_is_a_reading():
 
     assert result == PLANT_LIGHT.style(
         NumericDisplay(
-            "ND_Speed_rpm",
+            "ND_S",
             Rect(16, 76, 200, 96),
             tag="S",
             label=_label("Speed, rpm"),
@@ -656,7 +654,7 @@ def test_a_number_with_no_room_is_refused(add: Any):
 def test_without_a_title_bar_the_screen_starts_at_the_top():
     result = one_screen(lambda: lamp("L", tag="T"), title_bar=False)
 
-    assert [o.name for o in result.objects] == ["ST_Page", "IL_L"]
+    assert [o.name for o in result.objects] == ["ST_Page", "IL_T"]
     assert result.objects[1].rect == Rect(16, 16, 160, 80)
 
 
@@ -685,21 +683,21 @@ def test_at_counts_from_the_area_below_the_title_bar():
 
 def test_objects_on_top_follow_the_others_and_keep_their_names():
     def fill():
-        lamp("Run", tag="T", on_top=True)
-        lamp("Run", tag="T")
+        lamp("One", tag="T", on_top=True)
+        lamp("Two", tag="T")
 
-    assert [o.name for o in added(fill)] == ["IL_Run_2", "IL_Run"]
+    assert [(o.name, o.label.text) for o in added(fill)] == [("IL_T_2", "Two"), ("IL_T", "One")]
 
 
 def test_names():
     def fill():
         with grid(3, rows=4):
-            button("Start!", tag="T")
-            button("start", tag="T")
-            button("Start", tag="T", name="PB_Start_3")
-            button("Start", tag="T")
-            numeric_entry("Speed, rpm", tag="T")
-            button("", tag="T")
+            button("A", tag="Start!")
+            button("B", tag="start")
+            button("C", tag="Start", name="PB_Start_3")
+            button("D", tag="Start")
+            text("Speed, rpm", width=100)
+            text("!", width=100)
             text("A" * 60, width=100)
             text("A" * 60, width=100)
 
@@ -710,8 +708,8 @@ def test_names():
         "PB_start_2",
         "PB_Start_3",
         "PB_Start_4",
-        "NE_Speed_rpm",
-        "PB",
+        "ST_Speed_rpm",
+        "ST",
         "ST_" + "A" * 37,
         "ST_" + "A" * 35 + "_2",
     ]
@@ -733,7 +731,7 @@ def test_a_screen_that_a_helper_opens():
             lamp("L", tag="T")
 
     names = [o.name for o in hmi.screens[0].objects]
-    assert names == ["ST_Page", "ST_TitleBar", "ST_Title", "IL_L"]
+    assert names == ["ST_Page", "ST_TitleBar", "ST_Title", "IL_T"]
 
 
 def test_the_layout_functions_are_those_of_the_layout_module():

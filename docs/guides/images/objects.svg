@@ -22,7 +22,7 @@
 <rect x="712" y="58" width="88" height="2" fill="#848284"/>
 <text x="756" y="37.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="43.34" lengthAdjust="spacingAndGlyphs">Next</text>
 </g>
-<g><title>Switch SW_Automatic</title>
+<g><title>Switch SW_Auto</title>
 <rect x="16" y="76" width="160" height="144" fill="#d6d3d6"/>
 <rect x="18" y="94" width="156" height="1" fill="#000000"/>
 <rect x="17" y="95" width="158" height="1" fill="#ffffff"/>
@@ -44,7 +44,7 @@
 <text x="21" y="118.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
 <text x="171" y="118.7" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">ON</text>
 </g>
-<g><title>PushButton PB_Forward</title>
+<g><title>PushButton PB_Reverse</title>
 <rect x="192" y="108" width="160" height="80" fill="#c6c3c6"/>
 <rect x="192" y="108" width="160" height="1" fill="#636163"/>
 <rect x="192" y="108" width="1" height="80" fill="#636163"/>
@@ -78,7 +78,7 @@
 <rect x="544" y="132" width="160" height="32" fill="#d6d3d6"/>
 <text x="624" y="153.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="54.2" lengthAdjust="spacingAndGlyphs">Too fast</text>
 </g>
-<g><title>AnalogMeter AM_Speed_rpm</title>
+<g><title>AnalogMeter AM_Speed</title>
 <rect x="16" y="236" width="376" height="228" fill="#d6d3d6"/>
 <rect x="18" y="254" width="372" height="1" fill="#000000"/>
 <rect x="17" y="255" width="374" height="1" fill="#ffffff"/>

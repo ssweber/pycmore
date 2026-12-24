@@ -68,7 +68,7 @@
 <text x="387" y="412.32" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="30.02" lengthAdjust="spacingAndGlyphs">14:05</text>
 <text x="387" y="426.32" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="60.01" lengthAdjust="spacingAndGlyphs">22-DEC-26</text>
 </g>
-<g><title>LineTrendGraph TR_Temperatures</title>
+<g><title>LineTrendGraph TR_Boiler_PV</title>
 <rect x="408" y="76" width="376" height="388" fill="#d6d3d6"/>
 <rect x="410" y="94" width="372" height="1" fill="#000000"/>
 <rect x="409" y="95" width="374" height="1" fill="#ffffff"/>

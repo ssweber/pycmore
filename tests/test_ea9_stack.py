@@ -94,14 +94,22 @@ def rects(found: list[Any]) -> set[tuple[int, int, int, int]]:
 # Places and names
 
 
-def test_the_objects_have_one_place_and_the_names_of_the_calls_and_the_first_lies_on_top() -> None:
+def test_the_objects_have_one_place_and_the_first_lies_on_top() -> None:
     found = objects(stacked(three))
 
     assert said(stacked(three)) == ((), ())
     assert rects(found) == {(16, 16, 160, 80)}
-    assert [obj.tag for obj in found] == ["Run", "Manual", "Fault"]
-    # The first call lies on top, so it comes last. It still has the first name.
-    assert [obj.name for obj in found] == ["IL_Pump_1_3", "IL_Pump_1_2", "IL_Pump_1"]
+    # The first call lies on top, so it comes last.
+    assert [obj.name for obj in found] == ["IL_Run", "IL_Manual", "IL_Fault"]
+
+
+def test_the_first_call_of_a_stack_has_the_first_name() -> None:
+    def fill() -> None:
+        lamp("Upper", tag="Run", visible="Fault")
+        lamp("Lower", tag="Run")
+
+    names = [(obj.name, obj.label.text) for obj in objects(stacked(fill))]
+    assert names == [("IL_Run_2", "Lower"), ("IL_Run", "Upper")]
 
 
 def test_a_stack_is_as_large_as_its_largest_object() -> None:
@@ -169,7 +177,7 @@ def test_a_stack_works_in_every_block(around: Callable[[], Any]) -> None:
         fill()
     found: list[Any] = list(hmi.screens[0].objects[-3:])
     start, stop, beside = found
-    assert (start.name, stop.name) == ("PB_Start", "PB_Stop")
+    assert (start.name, stop.name) == ("PB_Run", "PB_Manual")
     assert start.rect == stop.rect
     assert not (
         start.rect.x < beside.rect.right
@@ -201,8 +209,15 @@ def test_only_a_stack_turns_the_order_around() -> None:
                     lamp(name, tag="Run")
         lamp("After", tag="Run")
 
-    names = [obj.name for obj in objects(fill)]
-    assert names == ["IL_Before", "IL_B_2", "IL_B", "IL_After", "IL_A_2", "IL_A"]
+    found = [(obj.label.text, obj.tag) for obj in objects(fill)]
+    assert found == [
+        ("Before", "Run"),
+        ("B", "Run"),
+        ("B", "Fault"),
+        ("After", "Run"),
+        ("A", "Run"),
+        ("A", "Fault"),
+    ]
 
 
 def test_two_stacks_do_not_mix() -> None:

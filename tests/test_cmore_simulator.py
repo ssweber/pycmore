@@ -217,7 +217,7 @@ def test_open_scrolls_a_long_screen_list_to_its_ends(tmp_path: Path) -> None:
 def test_a_press_goes_to_the_object_with_the_text(
     desktop: FakeSimulator, sim: cs.Simulator
 ) -> None:
-    (rect,) = [obj.rect for obj in desktop.screens[3].objects if obj.name == "PB_Start_now"]
+    (rect,) = [obj.rect for obj in desktop.screens[3].objects if obj.name == "PB_Run"]
     sim.press("Start now", hold=0)
     left, top = desktop.program.panel_at
     middle = (left + rect.x + rect.width // 2, top + rect.y + rect.height // 2)

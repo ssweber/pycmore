@@ -319,7 +319,7 @@ def test_a_tag_shows_a_picture_for_each_state(draw: Draw) -> None:
     obj = added(lambda: picture(tag="Run", on=on, off=off, visible="Ready"))
 
     assert obj == DynamicBitmap(
-        "PI",
+        "PI_Run",
         obj.rect,
         frame=0,
         tag="Run",
@@ -338,7 +338,7 @@ def test_states_go_from_low_to_high_with_an_entry_for_each(draw: Draw) -> None:
 
     held = Picture(60, 20, bytes((255, 0, 255)) + bytes(BLUE) * 1199)
     assert obj == MultiStateBitmap(
-        "PI",
+        "PI_Step",
         obj.rect,
         frame=0,
         tag="Step",
@@ -987,7 +987,7 @@ def test_a_button_gets_every_argument(draw: Draw) -> None:
     )
 
     assert obj == BitmapButton(
-        "BB_Pump",
+        "BB_Start",
         # The larger picture of both, a free pixel on each side, and the label with its frame.
         Rect(16, 16, 70 + 2 + 2, 80 + 2 + 23),
         frame=Frame.SIMPLE,
@@ -1016,7 +1016,7 @@ def test_a_button_gets_every_argument(draw: Draw) -> None:
 def test_a_button_with_one_file_shows_it_in_both_states(draw: Draw) -> None:
     obj = buttons(lambda: picture_button(draw("gear.png", 80, 70, RED), tag="Setup"))
 
-    assert (obj.name, obj.tag, obj.lamp) == ("BB_gear", "Setup", "Setup")
+    assert (obj.name, obj.tag, obj.lamp) == ("BB_Setup", "Setup", "Setup")
     assert obj.action == ButtonAction.MOMENTARY_ON
     assert obj.on.picture == obj.off.picture == solid(80, 70, RED)
     assert (obj.rect.width, obj.rect.height) == (82, 72)

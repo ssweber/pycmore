@@ -106,13 +106,13 @@ def test_the_event_of_the_start_screen_runs_only_when_the_screen_opens_again(
 
 def test_a_momentary_button_that_its_own_bit_hides_turns_the_bit_off(sim: cs.Simulator) -> None:
     sim.open(project.HELD)
-    shown = sim.pixels("PB_Hold")
+    shown = sim.pixels("PB_Held")
     with sim.held("Hold"):
         assert sim.value("Held") == 1
-        rows = sim.pixels("PB_Hold")
+        rows = sim.pixels("PB_Held")
         assert set(rows) == {rows[0][:3] * (len(rows[0]) // 3)}  # One color, so it is gone.
     assert sim.value("Held") == 0
-    assert sim.pixels("PB_Hold") == shown
+    assert sim.pixels("PB_Held") == shown
 
 
 @pytest.mark.parametrize("hold", [0.15, 2])
@@ -313,10 +313,10 @@ def test_a_valve_shows_each_state_of_its_two_switches(sim: cs.Simulator) -> None
             sim.press(press, window=window)
         assert (sim.value("V_Open", window), sim.value("V_Closed", window)) == state
         colors = {opened, closed, between, fault}
-        assert valve_part(sim, "VA_Colors", 0.5, 0.85) & colors == {color}, state
+        assert valve_part(sim, "VA_V_Open", 0.5, 0.85) & colors == {color}, state
         assert valve_part(sim, "Lower", 0.5, 0.85) & colors == {sure}, state
         # The text is dark on a light area, below the lines under the label.
-        dark = min(sum(pixel) for pixel in valve_part(sim, "VA_Text", 0.28, 0.42))
+        dark = min(sum(pixel) for pixel in valve_part(sim, "VA_V_Open_2", 0.28, 0.42))
         assert (dark < 200) == (state == (1, 0)), state
     sim.press("Valves")
 
@@ -977,7 +977,7 @@ def test_a_selector_with_tags_turns_one_on_and_the_others_off(sim: cs.Simulator)
     sim.open(project.PRESSES)
     tags = "Sel_A", "Sel_B", "Sel_C"
     assert [sim.value(tag) for tag in tags] == [0, 0, 0]
-    left, top, right, _ = edges(sim, "SE_Select")
+    left, top, right, _ = edges(sim, "SE_Sel_A")
     for chosen in (0, 1, 2, 2, 2, 2, 0):
         sim.press("Select", part=((chosen + 0.5) / 3, 0.7))
         assert [sim.value(tag) for tag in tags] == [n == chosen for n in range(3)]
@@ -990,7 +990,7 @@ def test_a_selector_with_tags_turns_one_on_and_the_others_off(sim: cs.Simulator)
 
 def test_a_selector_with_off_turns_both_tags_off(sim: cs.Simulator) -> None:
     sim.open(project.CHOICES)
-    left, top, right, _ = edges(sim, "SE_Choose")
+    left, top, right, _ = edges(sim, "SE_Tri_Hand")
 
     def press(button: int) -> None:
         sim.press("Choose", part=((button + 0.5) / 3, 0.7))
