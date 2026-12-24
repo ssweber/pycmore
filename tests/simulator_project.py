@@ -46,7 +46,7 @@ from pycmore.screens import (
     picture_button,
     popup,
     recipe_button,
-    recipe_list,
+    recipe_table_button,
     row,
     screen,
     screen_button,
@@ -197,7 +197,7 @@ def build_with(pictures: dict[str, Path]):
                     width=164,
                     height=104,
                 )
-                recipe_list("Table", sheet="Recipes", recipes=RECIPES, **size)
+                recipe_table_button("Table", sheet="Recipes", recipes=RECIPES, **size)
                 slider("Slide", tag="Slide", limits=(0, 100), decimals=1, width=182, height=108)
             screen_list(to=[2, 3, 4, 5], height=100, settings={"content.back_blink": True})
 

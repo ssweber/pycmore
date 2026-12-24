@@ -196,10 +196,10 @@ The [API reference](../reference/api/screens.md) lists every object, such as `ba
 
 ### Recipes
 
-A `recipe_button` writes a value to each of several tags. A `recipe_list` opens a table of recipes on the panel. The operator selects a row and presses Write:
+A `recipe_button` writes a value to each of several tags. A `recipe_table_button` is a button that opens a table of recipes on the panel. The operator selects a row and presses Write:
 
 ```python
-from pycmore.screens import PANEL_7IN, panel, recipe_button, recipe_list, row, screen, write_ea9
+from pycmore.screens import PANEL_7IN, panel, recipe_button, recipe_table_button, row, screen, write_ea9
 from pycmore.tags import Tag, TagDataType
 
 tags = [
@@ -215,7 +215,7 @@ DRINKS = {
 with panel(PANEL_7IN, tags=tags) as hmi:
     with screen(1, "Recipes"), row():
         recipe_button("Cola", values=DRINKS["Cola"])
-        recipe_list("All drinks", sheet="Drinks", recipes=DRINKS)
+        recipe_table_button("All drinks", sheet="Drinks", recipes=DRINKS)
 
 write_ea9("drinks.eap9", hmi)
 ```
@@ -224,13 +224,13 @@ C-more calls the table a recipe sheet. `sheet=` is its name in your project. Wit
 
 To load a recipe, the operator presses the number of its row, opens the menu with the three-line button, and presses Write and then OK. A press on a value selects only that value, and Write stays gray.
 
-The table opens with up to 10 recipes and 5 tags in view. The operator drags the table to see the others, and pycmore warns that this is necessary. To show up to 20 of each, set `sheet_rows` and `sheet_columns`, as in `settings={"sheet_rows": 14}`. If you have more than 20 recipes, split them over several sheets, each with its own `recipe_list`. If a recipe has more than 20 tags, use a `recipe_button` for each recipe. It can write 99 tags.
+The table opens with up to 10 recipes and 5 tags in view. The operator drags the table to see the others, and pycmore warns that this is necessary. To show up to 20 of each, set `sheet_rows` and `sheet_columns`, as in `settings={"sheet_rows": 14}`. If you have more than 20 recipes, split them over several sheets, each with its own `recipe_table_button`. If a recipe has more than 20 tags, use a `recipe_button` for each recipe. It can write 99 tags.
 
 **An import does not replace a recipe sheet.** If your project has a sheet with the same name, C-more keeps that one and shows no message. The table on the panel then has the old values. `pycmore add-screens` compares the sheets and refuses if they differ. If you import by hand, compare them yourself in C-more, in the Recipe Database.
 
 **A recipe sheet can write to a wrong tag.** The sheet names its tags by text. If your project has a tag `Speed` with another address or data type than the `Speed` in your code, an import by hand adds yours as `Speed(1)`. The sheet still says `Speed`, so it uses the tag of the project. C-more shows no message. To avoid this, run `pycmore add-screens` before each import. It refuses if one of the tags differs. Without it, compare each tag of your recipes with the Tag Name Database before you import: the exact name, the PLC, the address, the data type, the length of a text and the retentive setting.
 
-**Test each recipe on the panel.** One recipe from a `recipe_list` was loaded on a CM5-T4W. In the simulator of C-more, a `recipe_button` wrote numbers, bits and texts. Nobody has tested either with a PLC.
+**Test each recipe on the panel.** One recipe from a `recipe_table_button` was loaded on a CM5-T4W. In the simulator of C-more, a `recipe_button` wrote numbers, bits and texts. Nobody has tested either with a PLC.
 
 ### Trends
 
@@ -697,7 +697,7 @@ After the import, check these before you save:
 - **Screen numbers.** If a number is taken, C-more gives the screen another one. It also changes the imported buttons that go to that screen. If your PLC changes screens by number, compare the numbers there too.
 - **Every screen.** Open each one and compare it with the preview.
 
-**A second import adds the screens again.** It does not replace those of the first one. Delete the old screens in C-more first. If you changed the recipes of a `recipe_list`, delete its sheet in the Recipe Database too. Then check each button on your other screens that opened a deleted screen.
+**A second import adds the screens again.** It does not replace those of the first one. Delete the old screens in C-more first. If you changed the recipes of a `recipe_table_button`, delete its sheet in the Recipe Database too. Then check each button on your other screens that opened a deleted screen.
 
 ## C-more Micro
 
@@ -726,7 +726,7 @@ For some of the others, you can use this instead:
 |---|---|
 | `bar`, `gauge`, `trend` | `numeric_display` |
 | `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
-| `recipe_list` | a `button` for each recipe, as for `recipe_button` |
+| `recipe_table_button` | a `button` for each recipe, as for `recipe_button` |
 | `text_lookup` | a `lamp` for each message, each with its own bit from your CLICK |
 | `alarm_list` | a `lamp` for each alarm, but it keeps no list of past alarms |
 | `popup` | a `screen` with `back=` |

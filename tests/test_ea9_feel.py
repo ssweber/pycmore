@@ -585,7 +585,7 @@ def test_a_number_in_place_of_a_word_is_an_error(function: str) -> None:
 # the value of the other argument.
 SUGGESTED = {
     ("alarm_list", "history"): {"columns.confirmed", "columns.deactivated", "sort.order"},
-    ("recipe_list", "recipes"): {"sheet_rows"},
+    ("recipe_table_button", "recipes"): {"sheet_rows"},
     ("screen_button", "to"): {"content.text_color", "content.back_color"},
     ("trend", "tag"): {"line_names"},
     ("trend", "tags"): {"line_names"},

@@ -41,7 +41,7 @@ from pycmore.ea9.build import (
     numeric_entry,
     panel,
     recipe_button,
-    recipe_list,
+    recipe_table_button,
     row,
     screen,
     screen_button,
@@ -156,8 +156,10 @@ CALLS: dict[str, Callable[[], object]] = {
     "recipe_button label": lambda: recipe_button(
         "Cola", values={"Bit": True}, settings={"label": "P1"}
     ),
-    "recipe_list": lambda: recipe_list("Recipes", sheet="Drinks", recipes={"Cola": {"Bit": True}}),
-    "recipe_list label": lambda: recipe_list(
+    "recipe_table_button": lambda: recipe_table_button(
+        "Recipes", sheet="Drinks", recipes={"Cola": {"Bit": True}}
+    ),
+    "recipe_table_button label": lambda: recipe_table_button(
         "Recipes",
         sheet="Drinks",
         recipes={"Cola": {"Bit": True}},
@@ -446,7 +448,9 @@ LABELED: dict[str, Callable[..., object]] = {
     "lamp_button": partial(lamp_button, tag="Bit", feedback="Bit2"),
     "language_button": partial(language_button, language=1),
     "recipe_button": partial(recipe_button, values={"Bit": True}),
-    "recipe_list": partial(recipe_list, sheet="Drinks", recipes={"Cola": {"Bit": True}}),
+    "recipe_table_button": partial(
+        recipe_table_button, sheet="Drinks", recipes={"Cola": {"Bit": True}}
+    ),
     "screen_button": partial(screen_button, to=2),
     "lamp": partial(lamp, tag="Bit"),
     "switch": partial(switch, tag="Bit"),

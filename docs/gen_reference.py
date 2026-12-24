@@ -43,7 +43,7 @@ OBJECTS = {
     "picture": ("Static Bitmap", "Image"),
     "picture_button": ("Bitmap Button", "Button/Indicator"),
     "recipe_button": ("Recipe", "Recipe"),
-    "recipe_list": ("Call Recipe", "Recipe"),
+    "recipe_table_button": ("Call Recipe", "Recipe"),
     "screen_button": ("Screen Change Pushbutton", "Screen Change"),
     "screen_list": ("Screen Selector", "Screen Change"),
     "selector": ("Radio Button", "Multi-Button/Indicator"),

@@ -454,7 +454,9 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "clock": partial(build.clock, "S"),
     "language_button": partial(build.language_button, "S", language=2),
     "recipe_button": partial(build.recipe_button, "S", values={"W": 1}),
-    "recipe_list": partial(build.recipe_list, "S", sheet="S", recipes={"R": {"W": 1}}),
+    "recipe_table_button": partial(
+        build.recipe_table_button, "S", sheet="S", recipes={"R": {"W": 1}}
+    ),
     "picture of a file": partial(build.picture, FILES[0]),
     "picture with a condition": partial(build.picture, FILES[0], visible="BIT"),
     "picture for a bit": partial(build.picture, tag="BIT", on=FILES[0], off=FILES[1]),
@@ -496,7 +498,10 @@ def test_a_type_without_a_row_is_named(name: str) -> None:
     errors.append(_problems(lambda: add(settings={"none": 1})))
     errors.append(_refused(obj))
     errors.append(_refused(obj, CHANGE, tags=tags))
-    others = {"recipe_list": "Use a button for each recipe", "valve": "Use two lamps instead"}
+    others = {
+        "recipe_table_button": "Use a button for each recipe",
+        "valve": "Use two lamps instead",
+    }
     advice = others.get(name, "Remove it.")
     for number, (each,) in enumerate(errors):
         assert "pycmore cannot write a" in each, number

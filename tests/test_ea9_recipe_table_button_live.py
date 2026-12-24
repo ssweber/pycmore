@@ -1,6 +1,6 @@
-"""Live test of `recipe_list` in C-more 9.03.
+"""Live test of `recipe_table_button` in C-more 9.03.
 
-`convert_ea9` converts a project with recipe lists on a hidden desktop, and C-more imports it into a copy
+`convert_ea9` converts a project with these buttons on a hidden desktop, and C-more imports it into a copy
 of base_T7W.cmpv, as a user does. Then the test saves the project under another name, opens it again and
 reads each recipe sheet from the files that C-more keeps in its working folder.
 
@@ -30,9 +30,9 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9.build import PANEL_7IN, panel, recipe_list, row, screen
+from pycmore.ea9.build import PANEL_7IN, panel, recipe_table_button, row, screen
 from pycmore.ea9.cmpv import convert_ea9
-from pycmore.ea9.kinds.recipe_lists import CallRecipe, RecipeSheet
+from pycmore.ea9.kinds.recipe_table_buttons import CallRecipe, RecipeSheet
 from pycmore.ea9.project import write_ea9
 from pycmore.live._cmore import select_target
 from pycmore.live._screens import Screen as ListedScreen
@@ -41,7 +41,7 @@ from pycmore.tags import Tag, TagDataType
 from tests.test_cli_live import cli, dump_tables, on_desktop, press_ok_in_tag_name_database
 from tests.test_cmore_runner import FIXTURES, cd, cr
 from tests.test_ea9_messages_live import import_screens
-from tests.test_ea9_recipe_lists import CELLS, RECIPES, TAGS
+from tests.test_ea9_recipe_table_buttons import CELLS, RECIPES, TAGS
 from tests.test_ea9_sheet import es
 
 SWP_NOZORDER_NOACTIVATE = 0x14
@@ -61,11 +61,13 @@ PAGE = ListedScreen(7, "Recipes")  # The project of the import has a screen 1.
 def write(
     path: Path, page: ListedScreen, sheets: dict[str, Any], tags: list[Tag] = TAGS
 ) -> list[CallRecipe]:
-    """Write a project with a list for each of *sheets*, and return the lists."""
+    """Write a project with a button for each of *sheets*, and return the buttons."""
     with panel(PANEL_7IN) as hmi, screen(page.number, page.name, title_bar=False), row():
         for name, recipes in sheets.items():
             columns = {"sheet_columns": len(next(iter(recipes.values())))}
-            recipe_list(name, sheet=name, recipes=recipes, edit=name == "Values", settings=columns)
+            recipe_table_button(
+                name, sheet=name, recipes=recipes, edit=name == "Values", settings=columns
+            )
     write_ea9(path, hmi, tags)
     return [obj for obj in hmi.screens[0].objects if isinstance(obj, CallRecipe)]
 
@@ -166,7 +168,7 @@ def test_an_import_brings_each_value_of_a_sheet(
     out.mkdir()
     target, merged = out / "target.cmpv", out / "merged.cmpv"
     shutil.copyfile(FIXTURES / "base" / "base_T7W.cmpv", target)
-    owner = "live test of the recipe lists"
+    owner = "live test of the recipe tables"
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
         for path in (first, second, bad, clash):
             with cd.StartTurn(lock.path):

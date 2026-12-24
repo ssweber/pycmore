@@ -441,7 +441,7 @@ _RecipeButtonSettings = TypedDict("_RecipeButtonSettings", {
     "locked": bool,
     "description": str,
 }, total=False)
-_RecipeListSettings = TypedDict("_RecipeListSettings", {
+_RecipeTableButtonSettings = TypedDict("_RecipeTableButtonSettings", {
     "frame": FrameName,
     "access": RecipeAccess,
     "title_bar": bool,
@@ -753,8 +753,8 @@ class RecipeButtonSettings(_Visibility, _Label, _Content, _Notification, _Recipe
     """The settings of `recipe_button`."""
 
 
-class RecipeListSettings(_Visibility, _Label, _Content, _RecipeListSettings):
-    """The settings of `recipe_list`."""
+class RecipeTableButtonSettings(_Visibility, _Label, _Content, _RecipeTableButtonSettings):
+    """The settings of `recipe_table_button`."""
 
 
 class ScreenButtonSettings(_Visibility, _Content, _ScreenButtonSettings):

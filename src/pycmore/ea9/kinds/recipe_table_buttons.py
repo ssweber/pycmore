@@ -46,10 +46,10 @@ from .recipe_buttons import (
 )
 
 if TYPE_CHECKING:
-    from .._settings import RecipeListSettings
+    from .._settings import RecipeTableButtonSettings
     from ..themes import Theme
 
-__all__ = ["CallRecipe", "RecipeAccess", "RecipeSheet", "recipe_list"]
+__all__ = ["CallRecipe", "RecipeAccess", "RecipeSheet", "recipe_table_button"]
 
 # The help of C-more 9.03 gives these limits. The first of its 256 columns has the names.
 _MOST_RECIPES, _MOST_TAGS = 1000, 255
@@ -326,7 +326,7 @@ def _check_shown(call: Call, held: RecipeSheet) -> None:
 
 
 @adds(CallRecipe, size=BUTTON, small=SMALL_BUTTON, labeled=LABELED_BUTTON, prefix="RL")
-def recipe_list(
+def recipe_table_button(
     text: str,
     *,
     sheet: str,
@@ -334,14 +334,14 @@ def recipe_list(
     edit: bool = False,
     label: str | None = None,
     look: Literal["style_1", "style_2"] | None = None,
-    **common: Unpack[Common[RecipeListSettings]],
+    **common: Unpack[Common[RecipeTableButtonSettings]],
 ) -> None:
     """Add a push button that opens a table of recipes, from which the operator loads one.
 
     *recipes* maps the name of each recipe to its values, such as
     ``{"Cola": {"Speed": 100, "Heat": True}, "Water": {"Speed": 140, "Heat": False}}``. Each recipe
     needs the same tags. The rules for a value are those of `recipe_button`, and a number can be at
-    most 10000000000. *sheet* is the name of the table in C-more. Two lists can show the same sheet
+    most 10000000000. *sheet* is the name of the table in C-more. Two buttons can open the same sheet
     if their recipes are the same, in the same order.
 
     To load a recipe, the operator presses the number of its row, opens the menu with the three-line button,
@@ -358,7 +358,7 @@ def recipe_list(
     An import does not replace a sheet that the project has already. ``pycmore add-screens`` compares
     the two.
     """
-    call = Call("recipe_list", text, common, label=label, look=look)
+    call = Call("recipe_table_button", text, common, label=label, look=look)
     call.text("text", text, "content.text")
     call.set("sheet", sheet, {"sheet": sheet})
     if held := _sheet(call, recipes):

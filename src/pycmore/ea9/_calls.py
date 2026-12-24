@@ -909,7 +909,7 @@ class Call:
         """Warn about a font of ``settings=`` or ``style=`` that is smaller than the theme allows."""
         theme = current_theme()
         # `look` says which font of the theme each text gets. A text that is not there, such as those in the
-        # table of a `recipe_list`, counts as a label.
+        # table of a `recipe_table_button`, counts as a label.
         marks = {name: Font("Arial", n) for n, name in enumerate(LIMITS, 1)}
         names = {font: name for name, font in marks.items()}
         look = obj.look(replace(theme, **marks), role)

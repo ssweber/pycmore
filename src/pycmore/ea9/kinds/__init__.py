@@ -94,7 +94,7 @@ from .numbers import *
 from .pictures import *
 from .popup_windows import *
 from .recipe_buttons import *
-from .recipe_lists import *
+from .recipe_table_buttons import *
 from .screen_buttons import *
 from .selectors import *
 from .shapes import *

@@ -37,7 +37,7 @@ LOOKS = {
     "lamp_button": "The same two styles as a button.",
     "language_button": "The same two styles as a button.",
     "recipe_button": "The same two styles as a button.",
-    "recipe_list": "The same two styles as a button.",
+    "recipe_table_button": "The same two styles as a button.",
     "screen_list": "The words arrange the buttons. Each button shows the same screen in each.",
     "selector": "The words arrange the buttons and make them square or round.",
     "slider": "The words are the direction of the scale. A press writes the number at that place.",
@@ -96,7 +96,11 @@ def test_a_small_font_is_a_warning_in_every_setting_of_every_function() -> None:
                 small = [text for text in found if "has a font of 8 points, below the smal" in text]
                 assert len(small) == (points == 8), (function, name)
             seen.add((function, name))
-    assert {("recipe_list", "sheet_font"), ("bar", "divisions.font"), ("text", "font")} <= seen
+    assert {
+        ("recipe_table_button", "sheet_font"),
+        ("bar", "divisions.font"),
+        ("text", "font"),
+    } <= seen
     # `panel` checks the fonts of a theme by this table.
     assert set(LIMITS) == {field.name for field in fields(Theme) if field.name.endswith("_font")}
 

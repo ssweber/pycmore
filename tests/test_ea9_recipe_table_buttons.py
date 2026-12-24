@@ -1,7 +1,7 @@
-"""Tests of `CallRecipe`, `recipe_list` and the recipe sheets of an `.eap9` file.
+"""Tests of `CallRecipe`, `recipe_table_button` and the recipe sheets of an `.eap9` file.
 
 `FIELDS` has the editor's name of each setting. The marks of the data types, such as ``:S16``, are
-those of the help of C-more 9.03, "Edit Recipe Sheets with Excel". `tests/test_ea9_recipe_list_live.py`
+those of the help of C-more 9.03, "Edit Recipe Sheets with Excel". `tests/test_ea9_recipe_table_button_live.py`
 opens a sheet in C-more.
 """
 
@@ -26,10 +26,10 @@ from pycmore.ea9.build import (
     LayoutError,
     panel,
     recipe_button,
-    recipe_list,
+    recipe_table_button,
     screen,
 )
-from pycmore.ea9.kinds.recipe_lists import CallRecipe, RecipeAccess, RecipeSheet
+from pycmore.ea9.kinds.recipe_table_buttons import CallRecipe, RecipeAccess, RecipeSheet
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import _check, write_ea9
 from pycmore.tags import Tag, TagDataType
@@ -113,7 +113,7 @@ DRINKS = {
 
 def add(recipes: Any = DRINKS, tags: Any = None, sheet: Any = "Drinks", **arguments: Any) -> Screen:
     with panel(PANEL_7IN, tags=tags) as hmi, screen(1, "Test", title_bar=False):
-        recipe_list("Recipes", sheet=sheet, recipes=recipes, **arguments)
+        recipe_table_button("Recipes", sheet=sheet, recipes=recipes, **arguments)
     return hmi.screens[0]
 
 
@@ -130,7 +130,7 @@ def problems(recipes: Any = DRINKS, **arguments: Any) -> list[str]:
     found = []
     for text in caught.value.problems:
         call, _, said = text.partition(f"{Path(__file__).name}:")
-        assert 'recipe_list "Recipes"' in call
+        assert 'recipe_table_button "Recipes"' in call
         found.append(said.partition(": ")[2])
     return found
 
@@ -254,7 +254,7 @@ def test_a_recipe_or_a_tag_that_is_out_of_view_is_a_warning(
 ) -> None:
     errors, (said,) = report(lambda: button(table(recipes, tags), settings=settings))
     assert errors == ()
-    assert 'recipe_list "Recipes"' in said
+    assert 'recipe_table_button "Recipes"' in said
     assert f"shows {seen}. The operator must drag the table to see the others. " in said
     assert said.endswith(advice)
     assert ("It can show at most 20." in said) == (max(recipes, tags) > 20)
@@ -491,10 +491,10 @@ def test_the_button_has_the_look_of_the_theme() -> None:
     assert (obj.content.text, obj.content.text_color) == ("Recipes", PLANT_LIGHT.neutral.text)
 
 
-def test_cmore_micro_has_no_recipe_list() -> None:
+def test_cmore_micro_has_no_recipe_table_button() -> None:
     with pytest.raises(LayoutError) as caught:
         with panel(PANEL_EA3_4IN), screen(1, "Test"):
-            recipe_list("Recipes", sheet="Drinks", recipes=DRINKS)
+            recipe_table_button("Recipes", sheet="Drinks", recipes=DRINKS)
     (said,) = caught.value.problems
     assert (
         "pycmore cannot write a CallRecipe for C-more Micro. Use a button for each recipe" in said

@@ -27,7 +27,7 @@ from pycmore.ea9.build import (
     picture_button,
     popup,
     recipe_button,
-    recipe_list,
+    recipe_table_button,
     screen,
     screen_button,
     stack,
@@ -459,7 +459,9 @@ def test_a_release_delay_of_a_switch_is_an_error() -> None:
 def test_a_list_without_edit_cannot_allow_editing() -> None:
     def add(access: Any, **more: Any) -> None:
         recipes = {"Cola": {"Speed": 5}}
-        recipe_list("Load", sheet="Mix", recipes=recipes, settings={"access": access}, **more)
+        recipe_table_button(
+            "Load", sheet="Mix", recipes=recipes, settings={"access": access}, **more
+        )
 
     for more in ({}, {"edit": False}):
         error = problem(partial(add, "edit", **more))
