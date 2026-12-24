@@ -12,10 +12,8 @@ setting decides what a press does or when an object shows, find out first what i
 
 - A setting that EA1-PGM needs and that no EA9 object has. `micro_record` must calculate it.
 - A setting whose values in an array have other numbers in C-more Micro. `values` is only for a setting
-  with one value.
+  with one value. `MicroType.earlier` is for values at other positions of an array.
 - A picture. `pycmore.ea9._images` cannot read the section with the pictures of an `.mgp` file.
-
-Nobody has written a type with an array setting for C-more Micro yet.
 """
 
 from __future__ import annotations
@@ -156,6 +154,10 @@ class MicroType:
     It is what EA1-PGM means in that case. A group with a field `enabled` gets it only if that field is
     True. Any other field without a setting stays None, which stands for the default of the program.
     """
+    limits: Mapping[int, int] = field(default_factory=dict)
+    """The most characters of a text, if C-more 9.03 accepts longer ones."""
+    earlier: Mapping[int, int] = field(default_factory=dict)
+    """How many positions earlier each value of an array is in C-more Micro."""
 
     def has(self, key: int) -> bool:
         """Return True if objects of this type can have the setting *key*."""
@@ -224,7 +226,21 @@ TYPES: Mapping[str, MicroType] = {
         frozenset(_BOXED | _ON_OFF | _DELAYS | {0x2673, 0x276D}),
         values=_BUTTON_FRAME,
     ),
-    "IndicatorLight": MicroType("IndicatorLight", frozenset(_BOXED | _ON_OFF)),
+    # Nobody has tried a longer text in EA1-PGM.
+    "IndicatorLight": MicroType(
+        "IndicatorLight", frozenset(_BOXED | _ON_OFF), limits={0x6290: 40, 0x6295: 40}
+    ),
+    "TriStateSwitch": MicroType(
+        "TriStateSwitch",
+        frozenset(
+            _BOXED
+            | {0xB08D, 0xE29E, 0x2674, 0x312D, 0x228F, 0x325B, 0x276D, 0x2771, 0x2793}
+            | {0x30DB, 0x30DC, 0x1291, 0x3292, 0x1293, 0x30DD, 0x30DE, 0x1296, 0x3297, 0x1298}
+        ),
+        # In C-more 9.03, the tags are at the positions 1 and 2, because the first button has none. With
+        # them there, the simulator of an EA3-T4CL ended at a press. At 0 and 1, each press was right.
+        earlier={0xB08D: 1},
+    ),
     "NumericEntry": MicroType(
         "NumericEntry",
         frozenset(
@@ -354,6 +370,11 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
         value = get_field(obj, prop.path)
         if not prop.rule.is_set(value) or (fitted and prop.id in kind.calculated):
             continue
+        if (most := kind.limits.get(prop.id)) is not None:
+            longest = max(map(len, value if isinstance(value, tuple) else (value,)))
+            if longest > most:
+                reason = f"It has {longest} characters. The most is {most} on a C-more Micro."
+                yield Refusal(prop.path, value, reason)
         values = _values(kind, prop.id)
         if values is not None and value in values:
             continue
@@ -510,6 +531,9 @@ def micro_record(
         value: Any = item.value
         if (values := _values(kind, item.id)) is not None:
             value = values[value]
+        if value is not None and (shift := kind.earlier.get(item.id)):
+            pairs: Any = value
+            value = tuple((position - shift, each) for position, each in pairs)
         if value is not None:
             properties.append(Property(item.id, value))
     data_type = data_type_property(obj, tags)
@@ -559,6 +583,9 @@ def ea9_record(
     kept: list[Property] = []
     lost: list[tuple[Property, str]] = []
     for item in record.properties:
+        if (shift := kind.earlier.get(item.id)) and isinstance(item.value, tuple):
+            moved = tuple((position + shift, each) for position, each in item.value)
+            item = Property(item.id, moved)
         once = counts[item.id] == 1
         if item.id in dropped or (once and (item == _BY_NUMBER or _is_off(item, flags))):
             continue

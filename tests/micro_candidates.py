@@ -32,6 +32,7 @@ from pycmore.ea9._schema import (
     LabelPosition,
     ObjectStyle,
 )
+from pycmore.ea9.kinds.selectors import SelectorStyle, TriStateSwitch
 from pycmore.ea9.kinds.shapes import (
     Circle,
     Line,
@@ -395,6 +396,29 @@ def _shapes() -> Screen:
     return micro_screen(6, "Shapes", tuple(objects))
 
 
+def _selectors() -> Screen:
+    """Return a screen with `selector` objects that have an Off."""
+    selectors = [
+        TriStateSwitch(
+            f"TS {n}",
+            Rect(4 + 240 * (n % 2), 4 + 90 * (n // 2), 228, 86),
+            frame=(1, 16, 0, 25, 18)[n],
+            tags=(None, "C BIT", "INTERNAL BIT"),
+            object_style=SelectorStyle(n == 4),
+            texts=(f"Off {n}", f"Hand {n}", ("Auto", *(f"Language {k}" for k in range(2, 10)))),
+            font=SMALL,
+            alignment=Alignment(n),
+            on=replace(_value(n), font=None, back_blink=True),
+            off=replace(_value(n + 10), font=None, back_blink=True),
+            label=_label(n, back_effect=16 + n % 4),
+            visibility=WHEN if n == 1 else Visibility(),
+            description=f"Selector {n}",
+        )
+        for n in range(5)
+    ]
+    return micro_screen(10, "Selectors", tuple(selectors))
+
+
 def _fills() -> Screen:
     """Return a screen with a text for each fill effect. Each text shows the number of its effect."""
     texts = [
@@ -441,7 +465,7 @@ def built() -> tuple[Screen, ...]:
 
 def screens() -> tuple[Screen, ...]:
     own = (_buttons(), _lamps(), _entries(), _displays(), _texts(), _shapes())
-    return (*own, *built(), _fills())
+    return (*own, *built(), _fills(), _selectors())
 
 
 def pages(screen: Screen) -> list[Screen]:
@@ -566,7 +590,7 @@ _DEFAULTS: dict[int, Any] = {
     **dict.fromkeys((0x225D, 0x23EB, 0x2452, 0x2673, 0x2674, 0x26B6, 0x328D), 0),
     **dict.fromkeys((0x30D6, 0x30D9, 0x30DB, 0x30DD, 0x30EE), 0),
     **dict.fromkeys((0x2683, 0x26B8, 0x36A5, 0x36BA), 1),
-    **dict.fromkeys((0x225C, 0x2294), 4),
+    **dict.fromkeys((0x225C, 0x228F, 0x2294), 4),
     **dict.fromkeys((0x30DA, 0x30DE), 12),
     0x2684: 3,
     0x5354: 0.0,
@@ -605,6 +629,8 @@ def _settings(
         value: Any = item.value
         if item.id in _TAGS:
             value = tags[value]["TagName"]
+        elif item.id == 0xB08D:
+            value = tuple((at, tags[number]["TagName"]) for at, number in value)
         elif item.id in _FONTS:
             value = fonts[value]
         found[f"{item.id:#06x}"] = value

@@ -1,13 +1,13 @@
-"""The texts that a tag holds."""
+"""The texts that a tag holds, or that depend on a tag."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from dataclasses import KW_ONLY, dataclass, field
+from dataclasses import KW_ONLY, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Unpack
 
 from ...tags import TagDataType
-from .._calls import Call, Common, adds
+from .._calls import Call, Common, adds, current_theme
 from .._draw import DEFAULT_FONT, WHITE, Face, Lines, between_sides, text_edges
 from .._object import Label, ProjectContents, StyledObject, ValueStyle, colored
 from .._records import Property
@@ -30,6 +30,8 @@ from .._schema import (
     rows,
 )
 from .._sizes import TOUCH
+from .._values import plain_keys, shown
+from .lamps import LAMP_ROLES, IndicatorLight
 from .numbers import (
     ENTRY_STYLE,
     FOCUS,
@@ -39,6 +41,7 @@ from .numbers import (
     EntryStyle,
     Focus,
 )
+from .states import MOST_STATES, NUMBER_TYPE, MultiStateIndicator, StateNumber
 
 if TYPE_CHECKING:
     from .._settings import TextDisplaySettings, TextEntrySettings
@@ -49,11 +52,16 @@ __all__ = ["DynamicText", "TextEntry", "text_display", "text_entry"]
 STRING = TagTypes(
     frozenset({TagDataType.ASCII_STRING}), f"Pass a tag of the type {TagDataType.ASCII_STRING}."
 )
+# `text_display` has another form for each of the other types.
+_READ = replace(
+    STRING,
+    choose=f"{STRING.choose} For a bit, pass on= and off= too. For a number, pass states= too.",
+)
 
 
-def _string_tag(*, writes: bool) -> tuple[Prop, ...]:
+def _string_tag(types: TagTypes, *, writes: bool) -> tuple[Prop, ...]:
     return rows(
-        ("tag", 0x3075, TagRef(STRING, needed=True, writes=writes)), ("byte_swap", 0x16AC, FLAG)
+        ("tag", 0x3075, TagRef(types, needed=True, writes=writes)), ("byte_swap", 0x16AC, FLAG)
     )
 
 
@@ -206,7 +214,7 @@ class DynamicText(_String):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *_string_tag(writes=False),
+        *_string_tag(_READ, writes=False),
         *VALUE,
         *_ALIGNMENT,
         *LABEL,
@@ -214,6 +222,7 @@ class DynamicText(_String):
         *END,
     )
     ROLES: ClassVar[tuple[str, ...]] = ("reading",)
+    MICRO_ADVICE: ClassVar[str] = "With on= and off=, a text_display works for a Discrete tag."
     # The order of the characters. The preview shows a text of its own.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({"byte_swap"})
     FIXED: ClassVar[tuple[Property, ...]] = _ALWAYS
@@ -245,7 +254,7 @@ class TextEntry(_String):
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
-        *_string_tag(writes=True),
+        *_string_tag(STRING, writes=True),
         *ENTRY_STYLE,
         *rows(("keypad", 0x36C9, Int(0, 0xFFFF))),
         *VALUE,
@@ -299,29 +308,136 @@ def _set_longest(call: Call, longest_text: int | None) -> None:
         call.set("longest_text", longest_text, {"longest_text": longest_text})
 
 
-@adds(DynamicText, size=(360, 96), small=(228, TOUCH), prefix="TD")
+def _set_states(call: Call, states: object, roles: object) -> None:
+    """Set the texts of ``states=`` and the colors of ``roles=``, or report a problem."""
+    states, roles = plain_keys(states), plain_keys(roles)
+    if not isinstance(states, Mapping) or not states:
+        reason = 'Pass a mapping from each number to a text, as {1: "Filling", 2: "Heating"}.'
+        call.wrong("states", states, reason)
+        return
+    rule = StateNumber()
+    if reasons := [
+        f"It has the number {shown(n)}. {why}" for n in states if (why := rule.check(n))
+    ]:
+        call.wrong("states", states, reasons[0])
+        return
+    count = len(states)
+    if count > MOST_STATES:
+        call.wrong("states", states, f"It has {count} numbers. The most is {MOST_STATES}.")
+        return
+    call.texts("states", states, "texts")
+    fields = {"numbers": tuple(states), "used": (True,) * count, "number_type": NUMBER_TYPE}
+    call.set("states", states, fields)
+    if roles is None:
+        return
+    if not isinstance(roles, Mapping):
+        reason = 'Pass a mapping from a number of states to a role, as {3: "fault"}.'
+        call.wrong("roles", roles, reason)
+        return
+    for number, role in roles.items():
+        if type(number) is not int or number not in states:
+            reason = f"It has {shown(number)}, which is not a number of states."
+            call.wrong("roles", roles, reason)
+            return
+        if role not in LAMP_ROLES:
+            reason = f"It has the role {shown(role)}. Pass one of {', '.join(LAMP_ROLES)}."
+            call.wrong("roles", roles, reason)
+            return
+    colors = [current_theme().colors(roles.get(number, "reading")) for number in states]
+    call.default("text_colors", tuple(color.text for color in colors))
+    call.default("back_colors", tuple(color.back for color in colors))
+
+
+@adds(
+    DynamicText,
+    IndicatorLight,
+    MultiStateIndicator,
+    size=(360, 96),
+    small=(228, TOUCH),
+    prefix="TD",
+    forms=(("tag",), ("tag", "on", "off"), ("tag", "states")),
+)
 def text_display(
     label: str,
     *,
-    tag: object,
+    tag: object = None,
+    on: str | None = None,
+    off: str | None = None,
+    states: Mapping[int, str] | None = None,
+    roles: Mapping[int, str] | None = None,
     longest_text: int | None = None,
     **common: Unpack[Common[TextDisplaySettings]],
 ) -> None:
     """Add a text that the operator can only read, with *label* above it.
 
-    *tag* is a tag of the type Ascii_String. Its `data_count` is the most characters that it can
-    hold. C-more continues a long text on the next line, and cuts off what does not fit. About 16
-    capital letters fit in the standard size in every theme, and about 12 on a 4 inch panel. Pass
-    ``width=`` and ``height=`` for a longer text.
+    Pass one of these:
 
-    `write_ea9` refuses a tag that can hold more characters than fit. If its texts are always
-    shorter, pass the number of characters of the longest one as *longest_text*. C-more then cuts
-    off a longer text without a sign, and pycmore gives a warning about that.
+    - *tag*, for a tag of the type Ascii_String that holds the text:
+      ``text_display("Recipe", tag="Recipe_Name")``.
+    - *tag*, *on* and *off*, for a Discrete tag:
+      ``text_display("Guard", tag="Guard_Open", on="Guard open", off="Guard closed")``.
+    - *tag* and *states*, for a tag that holds a whole number:
+      ``text_display("Step", tag="Step", states={1: "Filling", 2: "Heating"})``.
+
+    About 16 capital letters fit in the standard size in every theme, and about 12 on a 4 inch panel. Pass
+    ``width=`` and ``height=`` for a longer text. C-more continues a long text on the next line, and cuts
+    off what does not fit.
+
+    **A tag with the text.** The `data_count` of the tag is the most characters that it can hold.
+    `write_ea9` refuses a tag that can hold more characters than fit. If its texts are always shorter, pass
+    the number of characters of the longest one as *longest_text*. C-more then cuts off a longer text without
+    a sign, and pycmore gives a warning about that.
+
+    **A bit.** Both texts have the same colors, and at most 500 characters. For a color that depends on the
+    bit, use `lamp`.
+
+    **A number.** *states* has the text of 1 to 255 numbers, and each text has at most 500 characters. A
+    number can be negative if the tag can hold it. *roles* gives some of the numbers a color of `lamp`:
+    ``roles={2: "warning", 3: "fault"}``. A role is ``run``, ``warning`` or ``fault``. A member of an
+    `IntEnum` counts as its number.
+
+    **While the tag has a number that is not in** *states*, **the object is empty and gray.** To the
+    operator, that can look like a fault of the panel. So give each number that the PLC can write a text, also
+    the 0 that a tag can have after a start. ``settings={"other_number": "error_message"}`` shows a message
+    such as MESSAGE 7 NOT PROGRAMMED instead. ``settings={"other_number": "last_text"}`` keeps the last
+    text, which is then wrong. All of this was seen in C-more's simulator, and not on a panel.
+
+    For the texts of the message database, use `text_lookup`.
     """
     call = Call("text_display", label, common)
+    for name in call.given & {"look", "object_style"}:
+        # Only the type for a bit has it, and a round text looks like a lamp.
+        call.refuse(name, "A text_display is always a rectangle. For a round lamp, use lamp().")
     call.label(label)
-    call.tag(tag)
-    _set_longest(call, longest_text)
+    form = call.form(tag=tag, on=on, off=off, states=states)
+    call.other_type = "Only a text_display with on= and off=, or with states=, has it."
+    if form == ("tag", "on", "off"):
+        call.cls = IndicatorLight
+        call.other_type = (
+            "A text_display with on= and off= does not have it. Its settings for the texts start with "
+            "'on.' and 'off.', such as 'on.text_color'."
+        )
+        call.text("on", on, "on.text")
+        call.text("off", off, "off.text")
+        if isinstance(on, str) and isinstance(off, str) and on.strip() == off.strip():
+            reason = "It looks the same as on, so nothing would show the state of tag."
+            call.wrong("off", off, reason)
+    elif form == ("tag", "states"):
+        call.cls = MultiStateIndicator
+        call.other_type = (
+            "A text_display with states= does not have it. Some of its settings have a value for each "
+            "text, such as 'text_colors' and 'fonts'."
+        )
+        _set_states(call, states, roles)
+    if form is not None:
+        call.tag(tag)
+        if longest_text is not None and form != ("tag",):
+            reason = "It is only for a tag that holds the text. Leave it out."
+            call.wrong("longest_text", longest_text, reason)
+        elif longest_text is not None:
+            _set_longest(call, longest_text)
+        if roles is not None and form != ("tag", "states"):
+            call.wrong("roles", roles, "It is only for states=. Leave it out.")
     call.place("reading")
 
 

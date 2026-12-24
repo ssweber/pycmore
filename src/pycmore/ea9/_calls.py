@@ -56,7 +56,7 @@ from ._schema import (
 )
 from ._sizes import BUTTON, SMALL_TITLE_BUTTON, TITLE_BUTTON, TOUCH, Size
 from ._theme_file import ThemeFile
-from ._values import shown
+from ._values import plain, shown
 from .themes import LIMITS, PLANT_LIGHT, Style, Theme, least_size
 
 NO_RECT = Rect(0, 0, 1, 1)
@@ -130,7 +130,7 @@ def when(tag: object, comparison: str = "==", value: float = 1) -> When:
     a tag. The function that gets the condition reports a wrong value. *value* is the number in the tag, so
     pass 500 for a tag that holds whole numbers and shows 50.0.
     """
-    return When(tag, comparison, value)
+    return When(tag, comparison, plain(value))
 
 
 @dataclass(frozen=True)
@@ -234,9 +234,13 @@ def apply(
 
 
 def _refused(argument: str, value: object, reason: str) -> str:
+    return wrong(argument, value, _with_line_break_note(value, reason))
+
+
+def _with_line_break_note(value: object, reason: str) -> str:
     if "characters" in reason and isinstance(value, str) and "\n" in value:
         reason += " A line break counts as two characters."
-    return wrong(argument, value, reason)
+    return reason
 
 
 def _written(value: str) -> str:
@@ -265,7 +269,9 @@ def screen_field(
     The title can be that of a later screen, so the field has the number 1 in place of it. With *several*,
     *to* is a list of screens. If *to* is not valid, report the problem and return no field.
     """
+    to = plain(to)
     parts = tuple(to) if several and isinstance(to, Sequence) and not isinstance(to, str) else (to,)
+    parts = tuple(map(plain, parts))
     reason = None
     if several and (parts == (to,) or not parts):
         reason = 'Pass the numbers or titles of the screens, as in (1, "Pumps").'
@@ -509,10 +515,20 @@ class Call:
         if (held := held_text(argument, value, self.problems)) is not None:
             self.set(argument, value, dict.fromkeys(paths, held))
 
-    def texts(self, argument: str, values: Sequence[object], *paths: str) -> None:
-        """Set the arrays at *paths* to the texts *values*, one for each button or state."""
-        held = [held_text(argument, value, self.problems) for value in values]
-        if None not in held:
+    def texts(self, argument: str, values: Mapping[Any, object], *paths: str) -> None:
+        """Set the arrays at *paths* to the texts of *values*, one for each button or state.
+
+        *values* is the mapping that the caller passed for *argument*. An error about a text names its key.
+        """
+        rule = next(_single(prop.rule) for prop in self.cls.SETTINGS if prop.path in paths)
+        held, count = [], len(self.problems)
+        for key, value in values.items():
+            text = _written(value) if isinstance(value, str) else value
+            if reason := rule.check(text) if isinstance(text, str) else "Pass a string.":
+                reason = _with_line_break_note(value, reason)
+                self.problems.append(f"{argument} has {_cut(value)} for {shown(key)}. {reason}")
+            held.append(text)
+        if len(self.problems) == count:
             self.set(argument, values, dict.fromkeys(paths, tuple(held)))
 
     def label(self, value: object) -> None:
@@ -572,7 +588,7 @@ class Call:
             self._tag = ", ".join(found)
         self.set(argument, value, {path: found})
         if texts and isinstance(value, Mapping):
-            self.texts(argument, tuple(value.values()), *texts)
+            self.texts(argument, value, *texts)
         return found
 
     def form(self, **values: object) -> tuple[str, ...] | None:
@@ -807,7 +823,7 @@ class Call:
             self.wrong("visible", visible, reason)
         if reasons:
             return
-        fields = {
+        fields: dict[str, Any] = {
             "visibility.enabled": True,
             "visibility.tag": name,
             "visibility.condition": COMPARISONS[comparison],
@@ -859,9 +875,10 @@ class Call:
                 unset = value is None and rule.unset is None
                 if not unset and (problem := rule.check(value) or word_problem(rule, value)):
                     self.problems.append(_refused(where, passed, problem))
-                elif isinstance(value, Font):
-                    if problem := panel_fonts(_blocks.is_micro()).missing(value):
+                for font in _fonts(value) if len(self.problems) == count else ():
+                    if problem := panel_fonts(_blocks.is_micro()).missing(font):
                         self.problems.append(f"{where} is not valid. {problem}")
+                        break
                 if len(self.problems) == count:
                     value = self._frame(value) if name == "frame" and not unset else value
                     fields |= known[name].fields(value)
@@ -916,10 +933,11 @@ class Call:
         if self.problems:
             return obj
         theme = current_theme()
-        reasons = theme.style(obj, role).ignored()
-        paths = [path for path in obj.look(theme, role) if reason_for(path, reasons) is None]
+        reasons, look = theme.style(obj, role).ignored(), obj.look(theme, role)
+        paths = [path for path in look if reason_for(path, reasons) is None]
         # The numbers of a scale keep the font of the theme, because they are smaller than the value.
-        fonts = [path for path in paths if path.endswith(".font") and path != "divisions.font"]
+        names = ("font", "fonts")
+        fonts = [p for p in paths if p.rpartition(".")[2] in names and p != "divisions.font"]
         found = {
             "frame": (style.frame, [path for path in paths if path == "frame"]),
             "setting for a font": (style.font, fonts),
@@ -929,11 +947,17 @@ class Call:
         if wanted and not any(wanted.values()):
             missing_parts = " and no ".join(", no ".join(wanted).rsplit(", no ", 1))
             self.warnings.append(f"has style=, which changes nothing. It has no {missing_parts}.")
-        fields = {
+        fields: dict[str, Any] = {
             path: self._frame(value) if path == "frame" else value
             for value, places in found.values()
             for path in places
             if value is not None and get_field(obj, path) is None
+        }
+        # An object with an array of fonts gets the font for each entry.
+        fields |= {
+            path: (fields[path],) * len(look[path])
+            for path in fonts
+            if path in fields and isinstance(look[path], tuple)
         }
         return with_fields(obj, fields)
 
@@ -947,11 +971,13 @@ class Call:
         look = obj.look(replace(theme, **marks), role)
         small: dict[str, list[int]] = {}
         for prop in obj.SETTINGS:
-            font = get_field(obj, prop.path)
-            if isinstance(font, Font) and (prop.path != "label.font" or obj.shown_label()):
-                name = names.get(look.get(prop.path), "label_font")
-                if font.size < least_size(theme, name):
-                    small.setdefault(LIMITS[name], []).append(font.size)
+            fonts = _fonts(get_field(obj, prop.path))
+            if fonts and (prop.path != "label.font" or obj.shown_label()):
+                # All entries of an array of fonts have the same mark.
+                mark = next(iter(_fonts(look.get(prop.path))), None)
+                name = names.get(mark, "label_font")
+                if (size := min(font.size for font in fonts)) < least_size(theme, name):
+                    small.setdefault(LIMITS[name], []).append(size)
         found, lower = [], []
         for limit, sizes in sorted(small.items()):
             place = panel_context().file.place(limit)
@@ -1052,6 +1078,12 @@ def _listed(arguments: Sequence[str]) -> str:
 def _single(rule: Rule) -> Rule:
     """Return the rule of each value of an array, or *rule* itself."""
     return rule.rule if isinstance(rule, Each) else rule
+
+
+def _fonts(value: object) -> tuple[Font, ...]:
+    """Return the fonts in *value*, which is a font, an array of them, or something else."""
+    values = value if isinstance(value, tuple) else (value,)
+    return tuple(item for item in values if isinstance(item, Font))
 
 
 def _is_text(rule: Rule) -> bool:

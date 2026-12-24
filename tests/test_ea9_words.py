@@ -90,7 +90,11 @@ def _problem(settings: dict[str, Any]) -> str:
 
 @pytest.mark.parametrize(("cls", "prop", "enum"), CHOICES)
 def test_each_word_becomes_the_member(cls: Any, prop: Prop, enum: type[IntEnum]) -> None:
+    each = prop.rule.rule if isinstance(prop.rule, Each) else prop.rule
+    assert isinstance(each, Choice)
     for word, member in words(enum).items():
+        if member not in each.values:
+            continue
         value: Any = word
         if type(prop.rule) is Each:
             value = (word,) * (1 if prop.rule.gaps else prop.rule.most)

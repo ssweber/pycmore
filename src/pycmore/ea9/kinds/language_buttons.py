@@ -25,6 +25,7 @@ from .._schema import (
     rows,
 )
 from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
+from .._values import plain
 
 if TYPE_CHECKING:
     from .._settings import LanguageButtonSettings
@@ -107,6 +108,7 @@ def language_button(
     """
     call = Call("language_button", text, common, label=label, look=look)
     call.text("text", text, "content.text")
+    language = plain(language)
     if type(language) is int and 1 <= language <= _LANGUAGES:
         call.set("language", language, {"language_index": language - 1})
     else:

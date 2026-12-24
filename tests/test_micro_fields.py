@@ -36,7 +36,7 @@ from pycmore.ea9.micro import MICRO, read_micro, write_micro
 from . import micro_candidates as candidates
 from . import micro_fields as fields
 
-FIXTURE = Path(__file__).parent / "fixtures" / "cmore-micro" / "v4.51" / "fields.mgp"
+FIXTURES = Path(__file__).parent / "fixtures" / "cmore-micro" / "v4.51"
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
 # EA1-PGM adds these to an object that does not have them.
 ADDED = (Font("Arial", 9), 0.25)
@@ -94,15 +94,23 @@ def test_each_flag_is_set_alone(name: str) -> None:
 # EA1-PGM
 
 
-def _written(folder: Path) -> Path:
+def _written(folder: Path, name: str) -> Path:
     path = folder / "written.mgp"
-    write_micro(path, fields.SCREENS, fields.TAGS, click="serial")
+    screens, tags = fields.PROJECTS[name]
+    write_micro(path, screens, tags, click="serial")
     return path
 
 
 @windows
-def test_no_value_is_a_default_of_ea1_pgm(tmp_path: Path) -> None:
-    project = candidates._by_name(parse_project(_written(tmp_path).read_bytes(), MICRO))
+@pytest.mark.parametrize(
+    ("name", "defaults"),
+    [("fields", [("NE Comma", "0x2684"), ("ND Comma", "0x2684")]), ("selectors", [])],
+    ids=["fields", "selectors"],
+)
+def test_no_value_is_a_default_of_ea1_pgm(
+    tmp_path: Path, name: str, defaults: list[tuple[str, str]]
+) -> None:
+    project = candidates._by_name(parse_project(_written(tmp_path, name).read_bytes(), MICRO))
     # EA1-PGM leaves out the 3 digits of these two. They show that `read_micro` reads 3 then.
     assert [
         (name, key)
@@ -111,12 +119,12 @@ def test_no_value_is_a_default_of_ea1_pgm(tmp_path: Path) -> None:
         if name
         for key in settings
         if candidates._is_default(key, settings)
-    ] == [("NE Comma", "0x2684"), ("ND Comma", "0x2684")]
+    ] == defaults
 
 
 @windows
 def test_ea1_pgm_left_out_the_digits_that_are_its_default() -> None:
-    project = candidates._by_name(parse_project(FIXTURE.read_bytes(), MICRO))
+    project = candidates._by_name(parse_project((FIXTURES / "fields.mgp").read_bytes(), MICRO))
     digits = {
         name: settings.get("0x2684")
         for objects in project.values()
@@ -126,25 +134,27 @@ def test_ea1_pgm_left_out_the_digits_that_are_its_default() -> None:
     assert digits == {"NE Full": 5, "NE Comma": None, "ND Full": 5, "ND Comma": None}
 
 
-def _fixture(folder: Path) -> Path:
-    return FIXTURE
+def _fixture(folder: Path, name: str) -> Path:
+    return FIXTURES / f"{name}.mgp"
 
 
 @windows
 @pytest.mark.parametrize("source", [_written, _fixture], ids=["pycmore", "EA1-PGM"])
-def test_each_setting_is_in_its_field(tmp_path: Path, source: Any) -> None:
-    project = read_micro(source(tmp_path))
-    # EA1-PGM saved the fixture with Button-1. pycmore reads that as `raised` and writes Button-2.
+@pytest.mark.parametrize("name", fields.PROJECTS)
+def test_each_setting_is_in_its_field(tmp_path: Path, name: str, source: Any) -> None:
+    screens, tags = fields.PROJECTS[name]
+    project = read_micro(source(tmp_path, name))
+    # EA1-PGM saved `fields.mgp` with Button-1. pycmore reads that as `raised` and writes Button-2.
     button_1 = [
         (screen.number, obj.name, "frame")
-        for screen in fields.SCREENS
+        for screen in screens
         for obj in screen.objects
         if source is _fixture and isinstance(obj, StyledObject) and obj.frame == 25
     ]
     assert [(loss.screen, loss.name, loss.setting) for loss in project.losses] == button_1
-    assert project.tags == {tag.tag_name: tag for tag in fields.TAGS}
-    assert [screen.title for screen in project.screens] == [s.title for s in fields.SCREENS]
-    for wanted, screen in zip(fields.SCREENS, project.screens, strict=True):
+    assert project.tags == {tag.tag_name: tag for tag in tags}
+    assert [screen.title for screen in project.screens] == [s.title for s in screens]
+    for wanted, screen in zip(screens, project.screens, strict=True):
         for own, obj in zip(wanted.objects, screen.objects, strict=True):
             assert isinstance(own, StyledObject) and isinstance(obj, StyledObject)
             assert (type(obj), obj.name, obj.rect) == (type(own), own.name, own.rect)

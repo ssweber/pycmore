@@ -188,6 +188,7 @@ REFUSED = {
     "line": {"angle"},
     "screen_list": {"rollover"},
     "switch": {"action", "release_delay"},
+    "text_display": {"object_style"},
 }
 
 
@@ -206,6 +207,16 @@ _FORMS = {
     "system_button": (
         ' With `action="hour_up"` or `"hour_down"`, it is an Increment/Decrement Hour there, which is '
         "always a rectangle."
+    ),
+    "selector": (
+        " With `off=`, it is a Tri-State Switch in the EA9 editor. The table has the settings of both "
+        "objects, and each accepts only some of them. With `off=`, `font` and `alignment` are those of "
+        "all buttons."
+    ),
+    "text_display": (
+        " With `on=` and `off=`, it is an Indicator Light in the EA9 editor and a Button/Indicator in "
+        "C-more 9.03. With `states=`, it is a Multi-State Text Indicator and a Message Display. The table "
+        "has the settings of all forms, and each form accepts only some of them."
     ),
 }
 
@@ -240,11 +251,16 @@ def accepted(function: str) -> dict[str, Any]:
         calls = [{**options, **one}, {**options, "tags": {"A": "x", "B": "y"}}]
     if function == "button":
         calls.append({**options, "lamp": "B"})
+    if function == "selector":
+        calls.append({"tags": {"A": "x", "B": "y"}, "off": "z"})
     if function == "picture":
         # The file does not exist. pycmore reports that and still checks the settings.
         still, tagged = {"file": "a.png"}, {"tag": "A"}
         calls = [still, {**still, "visible": "A"}, {**tagged, "on": "a.png", "off": "a.png"}]
         calls.append({**tagged, "states": {1: "a.png"}})
+    if function == "text_display":
+        tagged = {"tag": "A"}
+        calls = [tagged, {**tagged, "on": "x", "off": "y"}, {**tagged, "states": {1: "x"}}]
     if function == "picture_button":
         calls = [{**options, "file": "a.png"}, {**options, "on": "a.png", "off": "a.png"}]
     if function == "system_button":

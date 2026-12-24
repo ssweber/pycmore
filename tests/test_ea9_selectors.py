@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -12,10 +13,10 @@ import pytest
 from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._panels import PANEL_7IN
-from pycmore.ea9._schema import Condition, LabelPosition, SoundType
+from pycmore.ea9._schema import Alignment, Condition, LabelPosition, Press, SoundType
 from pycmore.ea9.build import panel, screen, selector
-from pycmore.ea9.kinds import RadioButton, SelectorStyle, TagOption
-from pycmore.ea9.objects import Caption, Label, Screen, Visibility
+from pycmore.ea9.kinds import RadioButton, SelectorStyle, TagOption, TriStateSwitch
+from pycmore.ea9.objects import Caption, Label, Screen, ValueStyle, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import CLASSIC, Theme
@@ -24,6 +25,7 @@ from pycmore.tags import Tag, TagDataType
 from .ea9_reports import report
 from .ea9_types import (
     COMMON,
+    FONT,
     LABEL,
     RECT,
     THEMES,
@@ -53,6 +55,30 @@ FIELDS = [
     ("password", True, "Password"),
 ]
 STATES = {1: "Hand", 2: "Off", 4: "Auto"}
+OFF_FIELDS = [
+    *COMMON,
+    *LABEL,
+    ("tags", (None, "tag2", "tag3"), "General/Button #2 Tag"),
+    ("object_style", SelectorStyle.COLUMN, "General/Object Style"),
+    ("texts", ("Off", "Hand", "Auto"), "Object Text/Button #1 Text"),
+    ("font", FONT, "Object Text/Font"),
+    ("alignment", Alignment.RIGHT, "Object Text/Alignment"),
+    ("on.text_color", 101, "Object Color/On Color/Text Color"),
+    ("on.back_color", 102, "Object Color/On Color/Back Color"),
+    ("on.back_effect", 16, "Object Color/On Color/Back Color effect"),
+    ("on.text_blink", True, "Object Color/On Color/Text Blink"),
+    ("on.back_blink", True, "Object Color/On Color/Back Blink"),
+    ("off.text_color", 103, "Object Color/Off Color/Text Color"),
+    ("off.back_color", 104, "Object Color/Off Color/Back Color"),
+    ("off.back_effect", 17, "Object Color/Off Color/Back Color effect"),
+    ("off.text_blink", True, "Object Color/Off Color/Text Blink"),
+    ("off.back_blink", True, "Object Color/Off Color/Back Blink"),
+    ("press_delay", True, "Option/Press Delay"),
+    ("press_delay_seconds", 2.5, "Option/Press Delay/Value"),
+    ("sound", 1, "Option/Sound/Sound Type"),
+    ("password", True, "Password"),
+]
+PUMP = {"P1_Hand": "Hand", "P1_Auto": "Auto"}
 
 
 @dataclass(frozen=True)
@@ -187,17 +213,27 @@ def test_states_are_refused(states: Any, reason: str) -> None:
 @pytest.mark.parametrize(
     ("arguments", "reason"),
     [
-        ({"tag": "N"}, "Pass tag= and states=, or tags=. This call has tag=."),
-        ({}, "Pass tag= and states=, or tags=. This call has none of them."),
+        ({"tag": "N"}, "Pass tag= and states=, or tags=, or tags= and off=. This call has tag=."),
+        ({}, "or tags=, or tags= and off=. This call has none of them."),
         (
             {"tag": "N", "states": STATES, "tags": {"A": "a", "B": "b"}},
             "This call has tag=, states= and tags=.",
         ),
         ({"tags": {"A": "a"}}, "It has 1 tags. Pass 2 to 8."),
+        ({"tags": {"A": "a", "B": None}}, "tags has None for 'B'. Pass a string."),
+        ({"tag": "N", "states": {1: "a", 2: 5}}, "states has 5 for 2. Pass a string."),
+        (
+            {"tag": "N", "states": {1: "a", 2: "x" * 41}},
+            "for 2. It has 41 characters. The most is 40.",
+        ),
         ({"tags": {f"T{n}": "x" for n in range(9)}}, "It has 9 tags. Pass 2 to 8."),
         (
             {"tags": {"A": "a", Named("A"): "b"}},
             "It has a tag two times. Pass another tag for each button.",
+        ),
+        (
+            {"tag": "N", "states": STATES, "settings": {"alignment": "left"}},
+            "Only a selector with off= has it.",
         ),
     ],
 )
@@ -389,3 +425,152 @@ def test_a_label_with_two_lines_makes_the_selector_higher(theme: Theme) -> None:
 
     assert obj.rect.height > 116
     assert obj.pressed_box(obj.rect).height >= PANEL_7IN.touch
+
+
+# With off=
+
+
+def test_every_field_of_a_selector_with_off_has_a_row() -> None:
+    check_fields_are_complete(TriStateSwitch, OFF_FIELDS)
+
+
+@pytest.mark.parametrize(("path", "value", "label"), OFF_FIELDS)
+def test_a_field_of_a_selector_with_off_writes_its_property(
+    path: str, value: Any, label: str
+) -> None:
+    check_field(TriStateSwitch, path, value, label)
+
+
+def test_the_settings_of_a_selector_with_off_agree_with_the_table() -> None:
+    check_settings(
+        TriStateSwitch,
+        without_a_field={
+            "DISPLAYFRAME", "HIDE", "INTERLOCK", "INTERLOCKCONDITION", "INTERLOCKTAGID",
+            "INTERLOCKVALUE", "OFFDELAY", "OFFDELAYTIME", "PASSWORDMASTER", "PASSWORDGROUP",
+            "SOUNDNAME",
+        },
+    )  # fmt: skip
+
+
+def test_a_selector_with_off_reads_back_as_it_was_written() -> None:
+    check_round_trip(TriStateSwitch, OFF_FIELDS)
+
+
+def test_a_selector_with_off_puts_the_arguments_in_their_fields() -> None:
+    obj = added(
+        lambda: selector(
+            "Mode", tags=PUMP, off="Off", look="column", press_delay=2, **COMMON_ARGUMENTS
+        )
+    )
+    same = expected(rect=obj.rect)
+
+    assert replace(obj, added_by=None) == TriStateSwitch(
+        name="SE_1",
+        rect=obj.rect,
+        frame=25,
+        tags=(None, "P1_Hand", "P1_Auto"),
+        object_style=SelectorStyle.COLUMN,
+        texts=("Off", "Hand", "Auto"),
+        font=FONT_16,
+        on=ValueStyle(text_color=15, back_color=52),
+        off=ValueStyle(text_color=15, back_color=5),
+        label=same.label,
+        visibility=same.visibility,
+        locked=True,
+        press_delay=True,
+        press_delay_seconds=2,
+    )
+
+
+@pytest.mark.parametrize("look", ["row", "column"])
+def test_off_does_not_change_the_look_of_a_selector(look: Any) -> None:
+    three = {"Off": "Off", **PUMP}
+    with_off = added(lambda: selector("Mode", tags=PUMP, off="Off", look=look))
+    without = added(lambda: selector("Mode", tags=three, look=look))
+    svg = [to_svg(Screen(1, "T", (obj,)), PANEL_7IN, state="on") for obj in (with_off, without)]
+    shapes = [re.findall(r"<(?:rect|polygon|text)[^>]*>", each) for each in svg]
+
+    assert with_off.rect == without.rect
+    # The second button of one and the first of the other is on.
+    assert len(shapes[0]) == len(shapes[1])
+    assert with_off.states().keys() == {"off", "on", "on 2"}
+
+
+def test_the_first_button_is_on_while_both_tags_are_off() -> None:
+    obj = added(lambda: selector("Mode", tags=PUMP, off="Off"))
+
+    lit = [
+        [face.lines.lines[0] for face in obj.faces(state) if face.style is obj.on]
+        for state in obj.states()
+    ]
+    assert lit == [["Off"], ["Hand"], ["Auto"]]
+
+
+def test_a_press_can_change_both_tags() -> None:
+    obj = added(lambda: selector("Mode", tags=PUMP, off="Off"))
+
+    assert obj.press_effect() == {"P1_Hand": Press.ANY, "P1_Auto": Press.ANY}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "reason"),
+    [
+        ({"tags": {"A": "Hand"}}, "It has 1 tag, and off= needs two. Give Off a tag of its own"),
+        (
+            {"tags": {"A": "Hand", "B": "Auto", "C": "Test"}},
+            "It has 3 tags, and off= needs two. Give Off a tag of its own in tags, and leave out off=.",
+        ),
+        ({"tags": {}}, "Pass a mapping from each tag to its text"),
+        ({"tags": ["A", "B"]}, "Pass a mapping from each tag to its text"),
+        ({"tags": {5: "Hand", "B": "Auto"}}, "tags has 5, which is not a Tag or the name of a"),
+        (
+            {"tags": {Tag("A", TagDataType.DISCRETE): "Hand", "A": "Auto"}},
+            "It has a tag two times.",
+        ),
+        (
+            {"tags": {"A": "Hand", "B": "x" * 41}},
+            "... for 'B'. It has 41 characters. The most is 40.",
+        ),
+        ({"tags": {"A": 5, "B": "Auto"}}, "tags has 5 for 'A'. Pass a string."),
+        ({"off": "x" * 41}, "off is 'xxx"),
+        ({"off": 5}, "off is 5. Pass a string."),
+        ({"off": ""}, "off is ''. Pass the text of the button that turns both tags off"),
+        ({"off": " \n"}, 'Pass the text of the button that turns both tags off, such as "Off".'),
+        ({"look": "round_row"}, "With off=, C-more has no round buttons. Pass one of 'row', 'col"),
+        ({"look": "round"}, "Pass one of 'row', 'column'."),
+        ({"tags": None}, "This call has off=."),
+        ({"tags": None, "tag": "Mode", "states": STATES}, "This call has tag=, states= and off=."),
+        ({"settings": {"tags": ("A",)}}, "sets a field that tags= decides"),
+        ({"settings": {"on.font": FONT_16}}, "A selector with off= does not have it."),
+        ({"settings": {"sound": "sound_library"}}, "Pass 'beep', or leave sound out."),
+        (
+            {"press_delay": 2, "settings": {"password": True}},
+            "set the password in C-more after the import.",
+        ),
+    ],
+)
+def test_what_a_selector_with_off_refuses(arguments: dict[str, Any], reason: str) -> None:
+    given: dict[str, Any] = {"tags": PUMP, "off": "Off", **arguments}
+    assert reason in problem(lambda: selector("Mode", **given))
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"tags": None}, "tags must be None and two tags"),
+        ({"tags": ("X", "P1_Hand", "P1_Auto")}, "tags must be None and two tags"),
+        ({"tags": (None, "P1_Hand")}, "tags must be None and two tags"),
+        ({"tags": (None, "P1_Hand", "P1_Hand")}, "tags has a tag two times."),
+        ({"texts": ("Off", "Hand")}, "texts has 2 texts, and there are 3 buttons."),
+        ({"tags": (None, "P1_Hand", "Level")}, "Pass a Discrete tag."),
+    ],
+)
+def test_write_ea9_refuses_a_selector_with_off_that_is_not_complete(
+    changes: dict[str, Any], reason: str, tmp_path: Path
+) -> None:
+    obj = added(lambda: selector("Mode", tags=PUMP, off="Off"))
+    tags = [Tag(name, TagDataType.DISCRETE) for name in ("P1_Hand", "P1_Auto", "X")]
+    tags.append(Tag("Level", TagDataType.SIGNED_INT_16))
+
+    with pytest.raises(ValueError, match=re.escape(reason)):
+        write_ea9(tmp_path / "a.eap9", [Screen(1, "Test", (replace(obj, **changes),))], tags)

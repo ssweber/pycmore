@@ -517,7 +517,11 @@ class Choice(Rule):
 
     @property
     def _choices(self) -> str:
-        found = listed(self.enum) if self.enum else ", ".join(map(str, sorted(self.values)))
+        found = (
+            listed(self.enum, self.values)
+            if self.enum
+            else ", ".join(map(str, sorted(self.values)))
+        )
         return f"one of {found}" if "," in found else found
 
     def check(self, value: object) -> str | None:
@@ -527,7 +531,7 @@ class Choice(Rule):
             return f"It must be {self._choices}."
         first = ""
         if isinstance(value, str):
-            if value in words(self.enum):
+            if words(self.enum).get(value) in self.values:
                 return None
             first = nearest(value, offered(self.enum))
         elif isinstance(value, IntEnum):

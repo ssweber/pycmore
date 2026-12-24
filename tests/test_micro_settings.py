@@ -28,6 +28,11 @@ NAMES = {
     "description": "Description",
     "frame": "DisplayFrameEx",
     "tag": "Tag",
+    "tags": "TagArray",
+    "texts": "TextArray",
+    "font": "TextFont",
+    "alignment": "TextAlignment",
+    "label.back_effect": "LabelBackEffect",
     "action": "ActuatorType",
     "object_style": "ObjectStyle",
     "screen": "ScreenNumber",
@@ -79,6 +84,7 @@ for group, start in {"on": "On", "off": "Off", "content": "", "value": ""}.items
         f"{group}.font": f"{start}TextFont",
         f"{group}.alignment": f"{start}TextAlignment",
         f"{group}.text_blink": f"{start}TextForeBlink",
+        f"{group}.back_blink": f"{start}TextBackBlink",
     }
 # These names do not prove what the setting does, and no picture shows it. Somebody must check these fields in
 # the dialogs of EA1-PGM.

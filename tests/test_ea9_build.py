@@ -48,6 +48,7 @@ from pycmore.ea9.build import (
     text,
 )
 from pycmore.ea9.kinds import FUNCTIONS
+from pycmore.ea9.kinds.lamps import LAMP_ROLES
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -264,7 +265,7 @@ def _random_object(rng: random.Random, n: int) -> None:
             **options,
         )
     elif kind is lamp:
-        kind(words, tag="Run", on="Yes", role=rng.choice(IndicatorLight.ROLES), **options)
+        kind(words, tag="Run", on="Yes", role=rng.choice(LAMP_ROLES), **options)
     elif kind is numeric_display:
         kind(words, tag="Speed", decimals=rng.randrange(6), suffix="rpm", **options)
     elif kind is screen_button:
@@ -794,8 +795,8 @@ any_text: Any = text
             "lamp \"L\" (T): role is 'stop'. Pass one of run, warning, fault.",
         ),
         (
-            lambda: any_lamp("L", tag="T", on="x" * 41),
-            "It has 41 characters. The most is 40.",
+            lambda: any_lamp("L", tag="T", on="x" * 501),
+            "It has 501 characters. The most is 500.",
         ),
         (
             lambda: any_numeric_entry("S", tag="T", suffix="revolutions"),

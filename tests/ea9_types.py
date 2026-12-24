@@ -192,11 +192,14 @@ def check_field(
     assert read(write(screen_of(changed))).objects == (changed,)
 
 
-def check_settings(cls: type, without_a_field: set[str]) -> None:
+def check_settings(
+    cls: type, without_a_field: set[str], limits: Mapping[str, int] | None = None
+) -> None:
     """Check the IDs, limits and choices of `SETTINGS`.
 
     *without_a_field* has the editor's names of the settings that *cls* has no field for. They
-    survive in `extra`. A setting without a name has its ID, such as ``0x4719``.
+    survive in `extra`. A setting without a name has its ID, such as ``0x4719``. *limits* has the most
+    characters of each text for which C-more accepts more than the editor.
     """
     rows = {row["id"]: row for row in TABLE["kinds"][cls.__name__]["settings"]}
     settings = vars(cls)["SETTINGS"]
@@ -210,7 +213,8 @@ def check_settings(cls: type, without_a_field: set[str]) -> None:
         rule = prop.rule.rule if isinstance(prop.rule, Each) else prop.rule
         for node in row["nodes"]:
             if isinstance(rule, Text | LanguageText):
-                assert node.get("max_length", rule.limit) == rule.limit, prop.path
+                limit = (limits or {}).get(prop.path, node.get("max_length", rule.limit))
+                assert rule.limit == limit, prop.path
             if isinstance(rule, Int) and "max" in node:
                 assert (rule.low, rule.high) == (node["min"], node["max"]), prop.path
             if isinstance(rule, Choice):

@@ -8,7 +8,7 @@ from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
 from ...tags import TagDataType
-from .._calls import Call, Common, adds
+from .._calls import Call, Common, adds, held_text
 from .._draw import (
     Box,
     Canvas,
@@ -21,7 +21,16 @@ from .._draw import (
     text_edges,
     text_lines,
 )
-from .._object import Caption, Label, ProjectContents, StyledObject, ValueStyle, colored
+from .._fonts import Font
+from .._object import (
+    Caption,
+    Label,
+    ProjectContents,
+    StyledObject,
+    ValueStyle,
+    colored,
+    get_field,
+)
 from .._rect import Rect
 from .._schema import (
     COLOR,
@@ -40,6 +49,7 @@ from .._schema import (
     VISIBILITY,
     WHOLE_NUMBERS,
     Alignment,
+    Choice,
     Each,
     Int,
     LanguageText,
@@ -53,12 +63,13 @@ from .._schema import (
     rows,
 )
 from .._sizes import TOUCH, Size
+from .._values import plain_keys
 
 if TYPE_CHECKING:
     from .._settings import SelectorSettings
     from ..themes import Theme
 
-__all__ = ["RadioButton", "SelectorStyle", "TagOption", "selector"]
+__all__ = ["RadioButton", "SelectorStyle", "TagOption", "TriStateSwitch", "selector"]
 
 
 class TagOption(IntEnum):
@@ -103,6 +114,20 @@ WORD = TagTypes(
 _EITHER = TagTypes(DISCRETE.types | WORD.types, "Pass a Discrete tag, or a tag with an integer.")
 
 
+_TEXT = LanguageText(40)
+
+
+@dataclass(frozen=True)
+class _SquareStyle(Choice):
+    """The direction of the buttons of a `TriStateSwitch`."""
+
+    def check(self, value: object) -> str | None:
+        problem = super().check(value)
+        if problem and value in ("round_row", "round_column", *_ROUND):
+            return f"With off=, C-more has no round buttons. Pass {self._choices}."
+        return problem
+
+
 def _state(prefix: str, *ids: int) -> tuple[Prop, ...]:
     """Return the rows of the look of the buttons in one state. The texts are in arrays."""
     names = ("text_color", "back_color", "back_effect", "font", "alignment")
@@ -111,8 +136,80 @@ def _state(prefix: str, *ids: int) -> tuple[Prop, ...]:
     return group(prefix, *zip(paths, ids, rules, strict=True))
 
 
+class _Buttons(StyledObject):
+    """What the two types have in common: buttons in a row or a column."""
+
+    PRESSABLE: ClassVar[bool] = True
+    REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
+
+    def pressed_box(self, rect: Rect) -> Box:
+        return between_sides(super().pressed_box(rect), self.shown_frame())
+
+    def faces(self, state: str) -> list[Face]:
+        """Return what each button shows in *state*, one of `states`."""
+        raise NotImplementedError
+
+    def draw(self, canvas: Canvas, state: str) -> None:
+        frame = self.shown_frame()
+        back = Face(text_lines("", None), ValueStyle(back_color=getattr(self, "back_color", None)))
+        box = draw_control(canvas, self.rect, frame, self.shown_label(), back)
+        faces, direction = self.faces(state), get_field(self, "object_style")
+        count = len(faces)
+        size = self.rect.width, self.rect.height
+        columns, lines = (1, count) if direction in _COLUMNS else (count, 1)
+        # Each button has the frame again.
+        across, down = text_edges(frame, self.shown_label(), groove=False)
+        side = text_edges(frame, None, groove=False)[0]
+        room = (size[0] - across) // columns - side, (size[1] - down) // lines - side
+        for n, face in enumerate(faces):
+            left, top, right, bottom = box.x, box.y, box.right, box.bottom
+            if direction in _COLUMNS:
+                top, bottom = (box.y + box.height * k // count for k in (n, n + 1))
+            else:
+                left, right = (box.x + box.width * k // count for k in (n, n + 1))
+            # A button without any room still has its text, which then gets a mark.
+            right, bottom = max(right, left + 1), max(bottom, top + 1)
+            cell = Box(left, top, right - left, bottom - top)
+            if direction in _ROUND:
+                _draw_round(canvas, face, cell, size)
+                continue
+            share = 1 / columns, 1 / lines
+            fitted = fit_text(canvas, face.lines, room, size, share=share)
+            rect = Rect(left, top, right - left, bottom - top)
+            draw_control(canvas, rect, frame, None, face, fitted)
+
+
+def _draw_round(canvas: Canvas, face: Face, cell: Box, size: tuple[int, int]) -> None:
+    """Draw a round button in *cell*, for an object of *size*."""
+    style, right, bottom = face.style, cell.x + cell.width, cell.y + cell.height
+    radius = max(min(cell.width, cell.height) // 2 - 2, 0)
+    fill = "none" if style.back_color is None else hex_color(style.back_color)
+    canvas.out.append(
+        f'<circle cx="{(cell.x + right) // 2}" cy="{(cell.y + bottom) // 2}" '
+        f'r="{radius}" fill="{fill}" stroke="#525152" stroke-width="4"/>'
+    )
+    # C-more 9.03 keeps the text in a square inside the circle.
+    square = int(1.4 * radius)
+    shown, flaw = fit_text(canvas, face.lines, (square, square), size, share=(0, 0))
+    inset = (cell.width - square) // 2, (cell.height - square) // 2
+    alignment = Alignment.CENTER if face.alignment is None else face.alignment
+    where = cell.inset(*inset, *inset)
+    add_text(canvas, shown, where, style.text_color or 0, alignment, flaw, checked=True)
+
+
+def _press_problems(obj: RadioButton | TriStateSwitch) -> Iterator[str]:
+    """Yield the problems of the sound and the delay of *obj*."""
+    if obj.sound == SoundType.SOUND_LIBRARY:
+        yield f"sound is 'sound_library'. {LIBRARY_SOUND} Pass 'beep', or leave sound out."
+    if obj.press_delay_seconds is not None and not obj.press_delay:
+        yield (
+            f"press_delay_seconds is {obj.press_delay_seconds}. It has no effect, because "
+            "press_delay is not on. Set press_delay to True."
+        )
+
+
 @dataclass(frozen=True)
-class RadioButton(StyledObject):
+class RadioButton(_Buttons):
     """Several buttons of which one is on. A press turns that button on and the others off.
 
     With the `tag_option` `"discrete_tags"`, the button n has the tag n of `tags`, and there are 2 to 8
@@ -147,8 +244,8 @@ class RadioButton(StyledObject):
             ("object_style", 0x2674, choice(SelectorStyle)),
             ("back_color", 0x30C9, COLOR),
             ("back_effect", 0x3686, EFFECT),
-            ("on_texts", 0xE2A3, Each(LanguageText(40), _MOST_BITS)),
-            ("off_texts", 0xE2A8, Each(LanguageText(40), _MOST_BITS)),
+            ("on_texts", 0xE2A3, Each(_TEXT, _MOST_BITS)),
+            ("off_texts", 0xE2A8, Each(_TEXT, _MOST_BITS)),
         ),
         *_state("on", 0x30DB, 0x30DC, 0x3292, 0x312E, 0x2294, 0x1291, 0x1293),
         *_state("off", 0x30DD, 0x30DE, 0x3297, 0x312F, 0x2299, 0x1296, 0x1298),
@@ -163,8 +260,7 @@ class RadioButton(StyledObject):
         *END,
     )
     ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
-    PRESSABLE: ClassVar[bool] = True
-    REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
+    MICRO_ADVICE: ClassVar[str] = "With off=, a selector with two Discrete tags works."
     DRAWN: ClassVar[frozenset[str]] = frozenset(
         {"button_count", "object_style", "back_color", "on_texts", "off_texts"}
     )
@@ -216,17 +312,8 @@ class RadioButton(StyledObject):
     def ignored(self) -> dict[str, str]:
         return {"password": DELAYED_PASSWORD} if self.press_delay else {}
 
-    def pressed_box(self, rect: Rect) -> Box:
-        return between_sides(super().pressed_box(rect), self.shown_frame())
-
     def problems(self, project: ProjectContents) -> Iterator[str]:
-        if self.sound == SoundType.SOUND_LIBRARY:
-            yield f"sound is 'sound_library'. {LIBRARY_SOUND} Pass 'beep', or leave sound out."
-        if self.press_delay_seconds is not None and not self.press_delay:
-            yield (
-                f"press_delay_seconds is {self.press_delay_seconds}. It has no effect, because "
-                "press_delay is not on. Set press_delay to True."
-            )
+        yield from _press_problems(self)
         count, tags = self.button_count, self.tags or ()
         if count is None:
             yield "button_count is None. Pass the number of buttons."
@@ -278,54 +365,136 @@ class RadioButton(StyledObject):
             **{f"on {n}": f"while button {n} is on" for n in others},
         }
 
-    def draw(self, canvas: Canvas, state: str) -> None:
-        frame = self.shown_frame()
-        back = Face(text_lines("", None), ValueStyle(back_color=self.back_color))
-        box = draw_control(canvas, self.rect, frame, self.shown_label(), back)
-        count = self.button_count or 3
-        size = self.rect.width, self.rect.height
-        columns, lines = (1, count) if self.object_style in _COLUMNS else (count, 1)
-        # Each button has the frame again.
-        across, down = text_edges(frame, self.shown_label(), groove=False)
-        side = text_edges(frame, None, groove=False)[0]
-        room = (size[0] - across) // columns - side, (size[1] - down) // lines - side
-        for n in range(count):
-            left, top, right, bottom = box.x, box.y, box.right, box.bottom
-            if self.object_style in _COLUMNS:
-                top, bottom = (box.y + box.height * k // count for k in (n, n + 1))
-            else:
-                left, right = (box.x + box.width * k // count for k in (n, n + 1))
-            # A button without any room still has its text, which then gets a mark.
-            right, bottom = max(right, left + 1), max(bottom, top + 1)
+    def faces(self, state: str) -> list[Face]:
+        found = []
+        for n in range(self.button_count or 3):
             on = state == ("on" if n == 0 else f"on {n + 1}")
             style, texts = (self.on, self.on_texts) if on else (self.off, self.off_texts)
             text = texts[n] if texts is not None and n < len(texts) else None
-            face = Face(text_lines(text, style.font), style, style.alignment)
-            cell = Box(left, top, right - left, bottom - top)
-            if self.object_style in _ROUND:
-                radius = max(min(cell.width, cell.height) // 2 - 2, 0)
-                fill = "none" if style.back_color is None else hex_color(style.back_color)
-                canvas.out.append(
-                    f'<circle cx="{(left + right) // 2}" cy="{(top + bottom) // 2}" '
-                    f'r="{radius}" fill="{fill}" stroke="#525152" stroke-width="4"/>'
-                )
-                color = style.text_color or 0
-                # C-more 9.03 keeps the text in a square inside the circle.
-                square = int(1.4 * radius)
-                shown, flaw = fit_text(canvas, face.lines, (square, square), size, share=(0, 0))
-                inset = (cell.width - square) // 2, (cell.height - square) // 2
-                cell = cell.inset(*inset, *inset)
-                alignment = Alignment.CENTER if style.alignment is None else style.alignment
-                add_text(canvas, shown, cell, color, alignment, flaw, checked=True)
-                continue
-            share = 1 / columns, 1 / lines
-            fitted = fit_text(canvas, face.lines, room, size, share=share)
-            rect = Rect(left, top, right - left, bottom - top)
-            draw_control(canvas, rect, frame, None, face, fitted)
+            found.append(Face(text_lines(text, style.font), style, style.alignment))
+        return found
+
+
+def _lit(prefix: str, *ids: int) -> tuple[Prop, ...]:
+    """Return the rows of the colors that the buttons have in one state."""
+    names = ("text_color", "back_color", "back_effect", "text_blink", "back_blink")
+    return group(prefix, *zip(names, ids, (COLOR, COLOR, EFFECT, FLAG, FLAG), strict=True))
+
+
+@dataclass(frozen=True)
+class TriStateSwitch(_Buttons):
+    """Three buttons for two Discrete tags. The first button turns both tags off.
+
+    Each other button turns its own tag on and the other tag off. `tags` is (None, tag, tag), and `texts` has
+    the text of each button. While both tags are off, the first button has the look of `on`. The three buttons
+    share the font.
+
+    `write_ea9` refuses these:
+
+    - `tags` without two different tags, or with a tag for the first button, because C-more drops it
+    - a button with no text in `texts`, because C-more then shows "Button #2"
+    - a tag that is not there or not Discrete
+    - a round `object_style`, because C-more has none
+    - every `password`, because pycmore cannot set the password group yet
+    - the sound `"sound_library"`, because pycmore cannot check its name
+    - an interlock in `extra`, because C-more drops it
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *rows(
+            ("tags", 0xB08D, Each(TagRef(DISCRETE, needed=False, writes=True), 3)),
+            (
+                "object_style",
+                0x2674,
+                _SquareStyle(frozenset({SelectorStyle.ROW, SelectorStyle.COLUMN}), SelectorStyle),
+            ),
+            ("texts", 0xE29E, Each(_TEXT, 3)),
+            ("font", 0x312D, FONT),
+            ("alignment", 0x228F, choice(Alignment)),
+        ),
+        *_lit("on", 0x30DB, 0x30DC, 0x3292, 0x1291, 0x1293),
+        *_lit("off", 0x30DD, 0x30DE, 0x3297, 0x1296, 0x1298),
+        *LABEL,
+        *rows(
+            ("press_delay", 0x13B9, FLAG),
+            ("press_delay_seconds", 0x23BA, Seconds()),
+            ("sound", 0x23BD, choice(SoundType)),
+        ),
+        *VISIBILITY,
+        *PASSWORD,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
+    DRAWN: ClassVar[frozenset[str]] = frozenset({"object_style", "texts", "font", "alignment"})
+    # What a press does, and SOUNDNAME, PASSWORDMASTER and PASSWORDGROUP.
+    NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(
+        {"tags", "press_delay", "press_delay_seconds", "sound", 0x63BE, 0x141C, 0x241D}
+    )
+    PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset(
+        {"TRI STATE", "Button #1", "Button #2", "Button #3"}
+    )
+
+    _: KW_ONLY
+    tags: tuple[str | None, ...] | None = None
+    object_style: SelectorStyle | None = None
+    texts: tuple[str | tuple[str, ...] | None, ...] | None = None
+    font: Font | None = None
+    alignment: Alignment | None = None
+    on: ValueStyle = field(default_factory=ValueStyle)
+    off: ValueStyle = field(default_factory=ValueStyle)
+    label: Label = field(default_factory=Label)
+    press_delay: bool = False
+    press_delay_seconds: float | None = None
+    sound: SoundType | None = None
+    password: bool = False
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        on, off = theme.colors("current"), theme.colors(role)
+        return {
+            "frame": theme.frame,
+            "font": theme.button_font,
+            "on.text_color": on.text,
+            "on.back_color": on.back,
+            "off.text_color": off.text,
+            "off.back_color": off.back,
+        }
+
+    def ignored(self) -> dict[str, str]:
+        return {"password": DELAYED_PASSWORD} if self.press_delay else {}
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        yield from _press_problems(self)
+        tags, texts = self.tags or (), self.texts or ()
+        if len(tags) != 3 or tags[0] is not None or None in tags[1:]:
+            yield "tags must be None and two tags, because the first button turns both tags off."
+        elif tags[1] == tags[2]:
+            yield "tags has a tag two times. Pass another tag for each button."
+        if len(texts) != 3 or None in texts:
+            found = len([text for text in texts if text is not None])
+            yield f"texts has {found} texts, and there are 3 buttons. Pass a text for each button."
+
+    def states(self) -> dict[str, str]:
+        return {
+            "off": "while button 1 is on",
+            "on": "while button 2 is on",
+            "on 2": "while button 3 is on",
+        }
+
+    def faces(self, state: str) -> list[Face]:
+        lit = ("off", "on", "on 2").index(state)
+        found = []
+        for n in range(3):
+            text = self.texts[n] if self.texts is not None and n < len(self.texts) else None
+            style = self.on if n == lit else self.off
+            found.append(Face(text_lines(text, self.font), style, self.alignment))
+        return found
 
 
 def _set_states(call: Call, states: object) -> int | None:
     """Set the texts of ``states=`` and return the number of buttons, or report a problem."""
+    states = plain_keys(states)
     if not isinstance(states, Mapping) or not states:
         reason = 'Pass a mapping from 1, 2, 4 and so on to a text, as {1: "Hand", 2: "Auto"}.'
         call.wrong("states", states, reason)
@@ -343,16 +512,48 @@ def _set_states(call: Call, states: object) -> int | None:
             f"{', '.join(map(str, expected))}, in this order.",
         )
         return None
-    call.texts("states", tuple(states.values()), "on_texts", "off_texts")
+    call.texts("states", states, "on_texts", "off_texts")
     return count
+
+
+def _set_off(call: Call, tags: Any, off: object) -> int | None:
+    """Set the tags and texts of ``tags=`` and ``off=`` and return 3, or report a problem."""
+    names = call.tags(tags, "tags", "texts")
+    first = held_text("off", off, call.problems)
+    if first is not None and (problem := _TEXT.check(first)):
+        call.wrong("off", off, problem)
+        first = None
+    elif first is not None and not first.strip():
+        reason = 'Pass the text of the button that turns both tags off, such as "Off".'
+        call.wrong("off", off, reason)
+        first = None
+    if names is None:
+        return None
+    if len(names) != 2:
+        reason = (
+            f"It has {len(names)} tag{'s' * (len(names) != 1)}, and off= needs two. Give Off a tag of its own "
+            "in tags, and leave out off=."
+        )
+        call.wrong("tags", tags, reason)
+        return None
+    if names[0] == names[1]:
+        call.wrong("tags", tags, "It has a tag two times. Pass another tag for each button.")
+        return None
+    call.set("tags", tags, {"tags": (None, *names)})
+    # `call.tags` reports a text that is not right.
+    texts = [held_text("tags", text, []) for text in tags.values()]
+    if first is not None and not any(_TEXT.check(text) for text in texts):
+        call.set("tags", tags, {"texts": (first, *texts)})
+    return 3
 
 
 @adds(
     RadioButton,
+    TriStateSwitch,
     size=(240, _HEIGHT),
     small=(152, 94),
     prefix="SE",
-    forms=(("tag", "states"), ("tags",)),
+    forms=(("tag", "states"), ("tags",), ("tags", "off")),
 )
 def selector(
     label: str,
@@ -360,6 +561,7 @@ def selector(
     tag: object | None = None,
     states: Mapping[int, str] | None = None,
     tags: Mapping[Any, str] | None = None,
+    off: str | None = None,
     look: Literal["row", "column", "round_row", "round_column"] | None = None,
     press_delay: float | None = None,
     **common: Unpack[Common[SelectorSettings]],
@@ -375,13 +577,26 @@ def selector(
     - *tags*, for a Discrete tag for each button: ``tags={"Hand": "Hand", "Auto": "Auto"}``. A press
       turns the tag of the button on and the other tags off. There are 2 to 8 buttons. In C-more's simulator,
       a second press on the same button left its tag on.
+    - *tags* with two tags, and *off*, for a first button that turns both tags off:
+      ``tags={"P1_Hand": "Hand", "P1_Auto": "Auto"}, off="Off"``. While both tags are off, that button is
+      the lit one. If the PLC needs a tag for Off, or if there are more than two tags, give Off a tag of its
+      own in *tags* and leave out *off*. There are no round buttons with *off*.
+
+    **With** *tags*, **two tags can be on at the same time.** The PLC can turn both on, and for a press the panel
+    writes one tag after the other. Both buttons are then lit, and the button of *off* is not. So use the tags in
+    the PLC in a way that only one of them counts.
 
     The button whose bit is on has the look of the role ``current``. If no bit is on, no button has
-    it. Pass ``look="column"`` for a column of buttons.
+    it, except the button of *off*. Pass ``look="column"`` for a column of buttons.
+
+    **The button of** *off* **is not a Stop.** It has the color of the other buttons, and `press_delay` delays
+    it too. With ``press_delay=1``, the operator must press Off for a second. For a Stop, add a `button` with
+    ``role="stop"`` next to the selector.
     """
     call = Call("selector", label, common, look=look, press_delay=press_delay)
     call.label(label)
-    form = call.form(tag=tag, states=states, tags=tags)
+    form = call.form(tag=tag, states=states, tags=tags, off=off)
+    call.other_type = "Only a selector with off= has it."
     count = None
     if form == ("tag", "states"):
         call.tag(tag, path="tags", array=True)
@@ -400,11 +615,16 @@ def selector(
                 call.wrong(
                     "tags", tags, "It has a tag two times. Pass another tag for each button."
                 )
+    elif form == ("tags", "off"):
+        call.cls = TriStateSwitch
+        call.other_type = "A selector with off= does not have it. There, 'font' and 'alignment' are for all buttons."
+        count = _set_off(call, tags, off)
     size: Size | None = None
     small: Size | None = None
     parts = (1, 1)
     if count is not None:
-        call.set("states" if tags is None else "tags", tags or states, {"button_count": count})
+        if call.cls is RadioButton:
+            call.set("states" if tags is None else "tags", tags or states, {"button_count": count})
         if call.setting("look") in _COLUMNS:
             size, small = (160, count * 64 + _STRIP), (110, count * TOUCH + 24)
             parts = (1, count)

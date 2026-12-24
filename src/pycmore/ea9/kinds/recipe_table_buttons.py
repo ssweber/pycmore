@@ -36,7 +36,7 @@ from .._schema import (
     rows,
 )
 from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
-from .._values import shown
+from .._values import plain, shown
 from .numbers import _FLOAT_LIMIT
 from .recipe_buttons import (
     TWICE,
@@ -277,6 +277,7 @@ def _sheet(call: Call, recipes: object) -> RecipeSheet | None:
         else:
             row = rows[recipe] = {}
             for tag, value in values.items():
+                value = plain(value)
                 name = call._name_of(tag)
                 reason = plain_problem(value, tag)
                 if not name:

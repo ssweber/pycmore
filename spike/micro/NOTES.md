@@ -193,8 +193,8 @@ EA1-PGM 4.51 adds that font when it saves a screen button without one.
 
 The internal tags of the EA3-T4CL sample have NULL in the column `MemoryType`.
 
-`spike/micro/field_fixture.py` makes `tests/fixtures/cmore-micro/v4.51/fields.mgp`, a project with a distinct
-value in each field. Its docstring says how to check the pictures.
+`spike/micro/field_fixture.py` makes `fields.mgp` and `selectors.mgp` in `tests/fixtures/cmore-micro/v4.51`. They
+have a distinct value in each field. Its docstring says how to check the pictures.
 
 The EA3-T4CL has an Ethernet port of its own. `Protocol_en.inf` calls the two drivers "AutomationDirect
 CLICK Serial" (107) and "AutomationDirect CLICK Ethernet" (113).

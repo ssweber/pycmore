@@ -372,7 +372,7 @@ def test_a_function_takes_each_of_its_forms(several: Any) -> None:
         (["A"], "tags is ['A']. Pass a mapping"),
         ({}, "tags is {}. Pass a mapping"),
         ({"A": "a", 5: "b"}, "tags has 5, which is not a Tag or the name of a tag."),
-        ({"A": 5}, "tags is 5. Pass a string."),
+        ({"A": 5}, "tags has 5 for 'A'. Pass a string."),
     ],
 )
 def test_the_tags_of_a_call_are_checked(several: Any, tags: Any, problem: str) -> None:

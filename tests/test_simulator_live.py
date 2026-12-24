@@ -988,6 +988,42 @@ def test_a_selector_with_tags_turns_one_on_and_the_others_off(sim: cs.Simulator)
         ]
 
 
+def test_a_selector_with_off_turns_both_tags_off(sim: cs.Simulator) -> None:
+    sim.open(project.CHOICES)
+    left, top, right, _ = edges(sim, "SE_Choose")
+
+    def press(button: int) -> None:
+        sim.press("Choose", part=((button + 0.5) / 3, 0.7))
+
+    def shown() -> tuple[list[bool], tuple[float | None, float | None]]:
+        """Return which buttons are lit, and the two tags."""
+        picture = sim.settle()
+        lit = [is_dark(picture.at(left + 8 + n * (right - left) // 3, top + 40)) for n in range(3)]
+        return lit, (sim.value("Tri_Hand"), sim.value("Tri_Auto"))
+
+    assert shown() == ([True, False, False], (0, 0))
+    # A second press on the same button changes nothing.
+    for button, tags in ((1, (1, 0)), (1, (1, 0)), (2, (0, 1)), (0, (0, 0)), (0, (0, 0))):
+        press(button)
+        assert shown() == ([n == button for n in range(3)], tags)
+    # The PLC can turn both on. Then a press on Off or on a mode is right again.
+    for button, tags in ((0, (0, 0)), (1, (1, 0))):
+        sim.press("Both")
+        assert shown() == ([False, True, True], (1, 1))
+        press(button)
+        assert shown() == ([n == button for n in range(3)], tags)
+    press(0)
+
+
+def test_press_delay_also_delays_the_off_of_a_selector(sim: cs.Simulator) -> None:
+    sim.open(project.CHOICES)
+    for button, before, after in ((1, (0, 0), (1, 0)), (0, (1, 0), (0, 0))):
+        part = ((button + 0.5) / 3, 0.7)
+        for hold, expected in ((0.4, before), (1.6, after)):
+            sim.press("Slowly", hold=hold, part=part)
+            assert (sim.value("Tri_Slow_A"), sim.value("Tri_Slow_B")) == expected
+
+
 def test_an_up_down_stops_at_its_limits_and_at_the_ends_of_an_unsigned_tag(
     sim: cs.Simulator,
 ) -> None:
@@ -1064,6 +1100,31 @@ def test_what_a_text_a_message_and_a_number_show_if_they_do_not_fit(sim: cs.Simu
     # 12345 and 13456 show as 1e+04, and 23456 as 2e+04.
     assert wholes["3"] != floats["3"] == floats["0"] != floats["ab12"]
     assert floats["ab12"] != wholes["ab12"]
+
+
+def test_a_text_display_shows_the_text_of_a_bit_and_of_a_number(sim: cs.Simulator) -> None:
+    sim.open(project.CHOICES)
+    sim.press("Choose", part=(0.5 / 3, 0.7))
+    off = inks(sim, "Bit")
+    sim.press("Choose", part=(1.5 / 3, 0.7))
+    assert 0 < 2 * inks(sim, "Bit") < off
+    sim.press("Choose", part=(0.5 / 3, 0.7))
+
+    words, last, large, colors = {}, {}, {}, {}
+    left, _, _, bottom = edges(sim, "Word")
+    for n in ("-5", "0", "7", "3"):
+        sim.press(n)
+        words[n], last[n], large[n] = (inks(sim, name) for name in ("Word", "Last", "Long"))
+        colors[n] = sim.settle().at(left + 6, bottom - 20)
+    # The texts have 1, 2 and 4 letters, and 3 has none.
+    assert 0 < words["-5"] < words["0"] < words["7"]
+    assert words["3"] == 0
+    # With last_text, the text of the number before stays.
+    assert last["3"] == last["7"] > last["0"] > last["-5"] > 0
+    # 4000000000 has one letter, and 1 has three.
+    assert 0 < 2 * large["7"] < large["0"] == large["3"]
+    warning = PLANT_LIGHT.colors("warning").back
+    assert [n for n, color in colors.items() if color == cs.color(warning)] == ["7"]
 
 
 def test_a_picture_with_states_shows_that_of_the_number(sim: cs.Simulator) -> None:

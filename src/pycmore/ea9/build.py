@@ -195,7 +195,7 @@ from ._sizes import (
 )
 from ._tag_numbers import number_warnings
 from ._theme_file import ThemeFile, read_theme
-from ._values import character_problem, is_whole, shown
+from ._values import character_problem, is_whole, plain, shown
 from ._windows import Window, add_windows, screen_below
 from .kinds import *
 from .kinds import FUNCTIONS
@@ -619,6 +619,7 @@ def pages(
     """
     source = _blocks.call_source(1, "pages")
     problems: list[str] = []
+    start = plain(start)
     title = held_text("title", title, problems) or ""
     if isinstance(items, str) or not isinstance(items, Iterable):
         problems.append(wrong("items", items, "Pass a list with what the screens show."))
@@ -661,6 +662,7 @@ def _screen(
 ) -> _blocks.ScreenBlock:
     """Return the block for `screen`, `pages` or `popup`. The errors name the line that called them."""
     problems = [*problems]
+    number, back, next = plain(number), plain(back), plain(next)
     if type(title_bar) is not bool:
         problems.append(wrong("title_bar", title_bar, "Pass True or False."))
         title_bar = True
@@ -868,6 +870,7 @@ def popup(
     block.name = "popup"
     block.window = width, height
     screens = tuple(over) if several and isinstance(over, Sequence) else (over,)
+    screens = tuple(map(plain, screens))
     context.windows.append(
         Window(
             block,

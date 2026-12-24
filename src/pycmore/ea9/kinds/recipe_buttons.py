@@ -38,7 +38,7 @@ from .._schema import (
     rows,
 )
 from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
-from .._values import shown
+from .._values import plain, shown
 from .numbers import NOTIFICATION, Notification
 
 if TYPE_CHECKING:
@@ -315,6 +315,8 @@ def recipe_button(
     """
     call = Call("recipe_button", text, common, label=label, look=look)
     call.text("text", text, "content.text")
+    if isinstance(values, Mapping):
+        values = {tag: plain(value) for tag, value in values.items()}
     if not isinstance(values, Mapping) or not 1 <= len(values) <= _MOST:
         reason = f"Pass a mapping from each tag to its value, with 1 to {_MOST} tags."
         call.wrong("values", values, reason)
