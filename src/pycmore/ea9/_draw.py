@@ -705,6 +705,24 @@ def between_sides(box: Box, frame: int | None) -> Box:
     return box.inset(depth, depth, depth, depth)
 
 
+def picture_room(rect: Rect, frame: int | None, label: Label | None, *, sunken: bool) -> Box:
+    """Return the part of *rect* that C-more 9.03 gives a picture in *frame*, with *label*.
+
+    *sunken* is that of `Face`.
+    """
+    depth, groove = _depths(frame)
+    if sunken and groove:
+        depth += groove + 1
+    box = box_inside(rect, frame, label).inset(depth, depth, depth, depth)
+    if label is None:
+        return box
+    # With some sizes of the font, C-more's strip is higher than `strip_height`.
+    lines = text_lines(label.text, label.font)
+    more = 1 + max(0, lines.label_height * len(lines.lines) - strip_height(label))
+    below = label.position == LabelPosition.BOTTOM
+    return box.inset(0, 0 if below else more, 0, more if below else 0)
+
+
 def side_of(frame: int | None) -> int:
     """Return how wide each side of *frame* is in the layout and in the preview.
 
@@ -943,8 +961,9 @@ def draw_control(
         if frame != FRAME_NONE:
             out.append(stroke_element(box, "#808080"))
     room = between_sides(inside, frame)
-    if face.picture is not None and min(room.width, room.height) > 0:
-        out.append(picture_element(room, face.picture))
+    for_picture = picture_room(rect, frame, label, sunken=face.sunken)
+    if face.picture is not None and min(for_picture.width, for_picture.height) > 0:
+        out.append(picture_element(for_picture, face.picture))
     if frame == FRAME_SIMPLE and label is not None:
         edge = LIGHT_GRAY if label.back_color is None else label.back_color
         out.append(stroke_element(box, shade(edge, -0.5)))

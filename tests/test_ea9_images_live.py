@@ -1,6 +1,7 @@
 """Live test of `pycmore.ea9.build.picture` against EA-PGM 9.03 on a hidden desktop.
 
-The test draws a BMP and two PNG files and puts them on screens with each form of `picture`: one
+The test draws a BMP and two PNG files and puts them on screens with each form of `picture` and with
+`picture_button`: one
 file, a file for each state of a bit, and a file for each value of a number. `convert_ea9` converts
 the project to a `.cmpv`, the runner opens that file, and `pycmore screenshot` saves its screens.
 
@@ -24,20 +25,26 @@ import struct
 import xml.etree.ElementTree as ElementTree
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from pycmore.ea9._draw import picture_room
 from pycmore.ea9._images import Color, Picture, decode_picture, read_picture
 from pycmore.ea9._object import ProjectContents, StyledObject
 from pycmore.ea9._rect import Rect
+from pycmore.ea9._schema import Frame
 from pycmore.ea9.build import (
+    CLASSIC,
     PANEL_7IN,
     PLANT_DARK,
     PLANT_LIGHT,
     box,
+    grid,
     group,
     panel,
     picture,
+    picture_button,
     row,
     screen,
 )
@@ -56,9 +63,10 @@ BITMAPS = StaticBitmap | AnimationBitmap | DynamicBitmap | MultiStateBitmap
 TAGS = [
     Tag("Run", TagDataType.DISCRETE),
     Tag("Ready", TagDataType.DISCRETE),
+    Tag("Go", TagDataType.DISCRETE),
     Tag("Step", TagDataType.SIGNED_INT_16),
 ]
-CONTENTS = ProjectContents({tag.tag_name: tag for tag in TAGS}, (1, 2, 3))
+CONTENTS = ProjectContents({tag.tag_name: tag for tag in TAGS}, range(1, 7))
 
 # ---------------------------------------------------------------- the pictures
 
@@ -147,7 +155,41 @@ def build_pictures(folder: Path) -> tuple[Screen, ...]:
         picture(valve, at=(120, 170, 200, 90))
         picture(large, at=(340, 170, 90, 60))
         picture(tag="Run", on=tile, off=valve, at=(40, 280, 32, 24))
-    return (*light.screens, *dark.screens)
+    return (*light.screens, *dark.screens, *build_buttons(tile, valve, large))
+
+
+def build_buttons(tile: Path, valve: Path, large: Path) -> tuple[Screen, ...]:
+    """Return a screen with buttons, one with each frame, and one with a picture in some frames."""
+    with panel(PANEL_7IN, PLANT_LIGHT) as light, screen(4, "Buttons"):
+        with row():
+            picture_button(tile, tag="Go")
+            picture_button(tag="Go", on=tile, off=valve, feedback="Run", label="Valve")
+            picture_button(valve, tag="Go", width=150)
+            picture_button(valve, tag="Go", settings={"frame": "none"})
+            picture_button(
+                tile, tag="Go", width=100, label="Below", settings={"label.position": "bottom"}
+            )
+            picture_button(tile, tag="Go", width=90, height=90)
+        with row():
+            for width in (30, 90, 91):
+                options: dict[str, Any] = {"width": width, "settings": {"frame": "simple"}}
+                picture(tag="Run", on=tile, off=tile, **options)
+            picture_button(large, tag="Go", width=100, label="Large", role="stop")
+    with panel(PANEL_7IN, CLASSIC) as classic:
+        with screen(5, "Frames"), grid(7):
+            for frame in Frame:
+                picture_button(
+                    tile, tag="Go", settings={"frame": frame}, width=90, height=90, name=frame.name
+                )
+        with screen(6, "Raised"):
+            with row():
+                picture_button(valve, tag="Go")
+                picture_button(large, tag="Go", width=100, label="Large")
+                picture_button(tile, tag="Go", width=60, label="Two lines\nof text")
+            with row():
+                for frame in ("raised", "double", "3d4"):
+                    picture(tag="Run", on=tile, off=tile, width=90, settings={"frame": frame})
+    return (*light.screens, *classic.screens)
 
 
 def pictures_of(page: Screen) -> list[BITMAPS]:
@@ -256,12 +298,56 @@ def expected_of(page: Screen) -> Expected:
     return Expected(to_svg(replace(page, objects=seen), PANEL_7IN))
 
 
+def compared(page: Screen, obj: BITMAPS) -> Rect:
+    """Return the part of the screen that the test compares.
+
+    If *obj* has a frame, that is the picture without what lies on the line of the frame.
+    """
+    if not obj.shown_frame():
+        return obj.rect
+    svg = ElementTree.fromstring(to_svg(replace(page, objects=(obj,)), PANEL_7IN))
+    (room,) = (item for item in svg.iter() if item.tag.endswith("}svg") and item is not svg)
+    (image,) = room
+    (x, y), shown = (_place(room).x, _place(room).y), _place(image)
+    assert min(shown.x, shown.y) >= 0
+    left, top = max(x + shown.x, obj.rect.x + 1), max(y + shown.y, obj.rect.y + 1)
+    right = min(x + shown.x + shown.width, obj.rect.right - 1)
+    bottom = min(y + shown.y + shown.height, obj.rect.bottom - 1)
+    return Rect(left, top, right - left, bottom - top)
+
+
+def covered_lines(page: Screen, found: Picture) -> list[str]:
+    """Return a problem for each side of a frame Simple of *page* that has several colors in *found*.
+
+    This leaves the corners out.
+    """
+    problems = []
+    for obj in pictures_of(page):
+        if obj.shown_frame() != Frame.SIMPLE:
+            continue
+        room = picture_room(obj.rect, Frame.SIMPLE, obj.shown_label(), sunken=obj.SUNKEN)
+        across, down = range(room.x + 1, room.right - 1), range(room.y + 1, room.bottom - 1)
+        sides = {
+            "top": [(x, room.y) for x in across],
+            "bottom": [(x, room.bottom - 1) for x in across],
+            "left": [(room.x, y) for y in down],
+            "right": [(room.right - 1, y) for y in down],
+        }
+        for side, line in sides.items():
+            starts = (3 * (y * found.width + x) for x, y in line)
+            colors = {found.pixels[start : start + 3].hex() for start in starts}
+            if len(colors) != 1:
+                some = sorted(colors)[:5]
+                problems.append(f"Screen {page.number}: the {side} line of {obj.name} has {some}.")
+    return problems
+
+
 def wrong_pictures(page: Screen, found: Picture) -> list[str]:
     """Return a problem for each picture of *page* that *found*, its screenshot, shows wrong."""
     expected, problems = expected_of(page), []
     assert (found.width, found.height) == (expected.width, expected.height)
     for obj in pictures_of(page):
-        if pixels := expected.differences(found, obj.rect):
+        if pixels := expected.differences(found, compared(page, obj)):
             problems.append(
                 f"Screen {page.number}, {type(obj).__name__} {obj.name}: {len(pixels)} of "
                 f"{obj.rect.width * obj.rect.height} pixels are wrong, such as {pixels[:3]}."
@@ -349,7 +435,8 @@ def test_cmore_shows_our_pictures_as_the_preview_does(tmp_path: Path) -> None:
     assert [shot["screen"]["number"] for shot in shots["screens"]] == [p.number for p in pages]
     problems = []
     for page, shot in zip(pages, shots["screens"], strict=True):
-        problems += wrong_pictures(page, read_picture(shot["path"]))
+        found = read_picture(shot["path"])
+        problems += wrong_pictures(page, found) + covered_lines(page, found)
         for obj in pictures_of(page):
             rect = obj.rect
             stored = struct.pack("<4h", rect.x, rect.y, rect.right, rect.bottom)

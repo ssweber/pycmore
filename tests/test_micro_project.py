@@ -458,6 +458,7 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "picture with a condition": partial(build.picture, FILES[0], visible="BIT"),
     "picture for a bit": partial(build.picture, tag="BIT", on=FILES[0], off=FILES[1]),
     "picture for a number": partial(build.picture, tag="W", states={0: FILES[0]}),
+    "picture_button": partial(build.picture_button, FILES[0], tag="BIT"),
 }
 
 

@@ -337,6 +337,21 @@ The types with several pictures:
 
 - `DynamicBitmap` and `BitmapButton` have a set of settings for ON and one for OFF, such as
   ONBMPNAME (0x6192) and OFFBMPNAME (0x6193).
+- C-more turns a `BitmapButton` into a Button/Indicator in the mode "Indicator Button". All five actions, both
+  delays, the label and the condition arrive. An import drops an interlock without a message. If the file has
+  only one of BUTTONTAGID (0x3067) and INDICATORTAGID (0x3066), C-more leaves the other one empty and shows no
+  message. Without a label text, the label says "BITMAP BUTTON".
+- C-more gives the picture of a `BitmapButton` the room that the sides of its frame leave: 8 pixels less on
+  each side in the frame 3D1, and none less in the frame Simple. A label takes one more pixel. A run compared
+  all 19 frames with the preview.
+- A picture that fills this room covers the line of the frame Simple. So pycmore changes the size of the picture
+  itself for this frame, and leaves the line free. In the frames Default, 3D3, 3D5 and 3D6, the picture covers
+  one or two pixels at the inner edge of the frame, and the rest of the frame stays visible. It covers nothing
+  of the other frames.
+- It draws a `DynamicBitmap` and a `MultiStateBitmap` as a lamp, with a groove in a thick frame. So they have
+  less room than a button: 10 pixels less on each side in the frame 3D1. A `MultiStateBitmap` has one pixel
+  more at the top and at the left. The preview leaves that pixel out.
+- Under the button with a label at the bottom, C-more draws the line one pixel higher than the preview does.
 - `MultiStateBitmap` and `AnimationBitmap` have arrays with one entry for each state.
   BMPNUMBERARRAY (0xC2D1) has the value of each state. DYNARR_LENGTH (0x32DC) has the number of
   states. Without it, C-more keeps only the first picture and reports no problem.

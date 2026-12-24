@@ -224,6 +224,8 @@ class StyledObject:
 
     The errors about a tag name the argument.
     """
+    COUNTS_FRAME: ClassVar[bool] = False
+    """True if `standard_width` and `standard_height` have room for a frame of any thickness."""
     MICRO_ADVICE: ClassVar[str] = "Remove it."
     """What to do if C-more Micro does not have the type."""
     FIXED: ClassVar[tuple[Property, ...]] = ()

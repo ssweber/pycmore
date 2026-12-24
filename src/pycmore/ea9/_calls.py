@@ -641,7 +641,7 @@ class Call:
             width, height = small or size or kind.small
             if in_title_bar and (size or kind.size) == BUTTON:
                 width, height = SMALL_TITLE_BUTTON if _layout.is_small() else TITLE_BUTTON
-            if styled.shown_label() and not _layout.is_micro():
+            if styled.shown_label() and not styled.COUNTS_FRAME and not _layout.is_micro():
                 # The sizes for 4 inch have the height for a thin frame only, so that more objects fit.
                 more = frame_growth(styled.shown_frame())
                 height = height and height + more

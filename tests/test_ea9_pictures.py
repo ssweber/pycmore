@@ -13,11 +13,21 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import project
+from pycmore.ea9._draw import picture_room
 from pycmore.ea9._images import Picture, PictureFile, decode_file, decode_picture, parse_images
-from pycmore.ea9._layout import PANEL_7IN, LayoutError
+from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, LayoutError
+from pycmore.ea9._object import Label
 from pycmore.ea9._palette import PALETTE
 from pycmore.ea9._records import Property, parse_project
-from pycmore.ea9._schema import Alignment, Condition
+from pycmore.ea9._schema import (
+    Alignment,
+    ButtonAction,
+    Condition,
+    Frame,
+    LabelAlignment,
+    LabelPosition,
+    SoundType,
+)
 from pycmore.ea9.build import (
     box,
     button,
@@ -26,6 +36,7 @@ from pycmore.ea9.build import (
     group,
     panel,
     picture,
+    picture_button,
     row,
     screen,
     text,
@@ -33,6 +44,7 @@ from pycmore.ea9.build import (
 )
 from pycmore.ea9.kinds import (
     AnimationBitmap,
+    BitmapButton,
     DynamicBitmap,
     Image,
     MultiStateBitmap,
@@ -42,12 +54,13 @@ from pycmore.ea9.kinds import (
 from pycmore.ea9.objects import Rect, Screen, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
-from pycmore.ea9.themes import PLANT_LIGHT, Theme
+from pycmore.ea9.themes import CLASSIC, PLANT_LIGHT, Colors, Theme
 from pycmore.tags import Tag, TagDataType
 
 from .ea9_reports import report
 from .ea9_types import (
     COMMON,
+    FONT,
     PICTURES,
     RECT,
     THEMES,
@@ -115,6 +128,28 @@ ROWS: dict[type, list[Any]] = {
         *image_rows("on", ONE, 5),
         *image_rows("off", TWO, 6),
     ],
+    BitmapButton: [
+        *COMMON,
+        ("tag", "tag1", "General/Button Tag"),
+        ("feedback", "tag2", "General/Indicator Tag"),
+        ("action", ButtonAction.SET_OFF, "General/Object Type"),
+        *image_rows("on", ONE, 5),
+        *image_rows("off", TWO, 6),
+        ("label.shown", True, "Label"),
+        ("label.text", "Above", "Label/Text"),
+        ("label.position", LabelPosition.BOTTOM, "Label/Position"),
+        ("label.alignment", LabelAlignment.RIGHT, "Label/Alignment"),
+        ("label.text_color", 103, "Label/Text Color"),
+        ("label.back_color", 104, "Label/Back Color"),
+        ("label.back_effect", 17, "Label/Back Color effect"),
+        ("label.font", FONT, "Label/Font"),
+        ("press_delay", True, "Option/Press Delay"),
+        ("press_delay_seconds", 1.5, "Option/Press Delay/Value"),
+        ("release_delay", True, "Option/Release Delay"),
+        ("release_delay_seconds", 10, "Option/Release Delay/Value"),
+        ("sound", SoundType.SOUND_LIBRARY, "Option/Sound/Sound Type"),
+        ("password", True, "Password"),
+    ],
     MultiStateBitmap: [
         *COMMON,
         ("tag", "tag2", "General/Tag Name"),
@@ -152,8 +187,13 @@ WITHOUT_A_FIELD: dict[type, str] = {
     AnimationBitmap: _MOVES
     + "EXTENSION BITMAPTAGID ASPECTLOCKCXARRAY ASPECTLOCKCYARRAY BMPNUMBERARRAY BMPNOTEARRAY",
     DynamicBitmap: _LABEL
-    + "ONBMPALIGNMENT OFFBMPALIGNMENT ONBMPBACKEFFECT OFFBMPBACKEFFECT ASPECTLOCKCX ASPECTLOCKCY "
-    "ASPECTLOCKCXON ASPECTLOCKCYON ONBMPSIZE OFFBMPSIZE",
+    + "ONBMPALIGNMENT OFFBMPALIGNMENT ONBMPBACKEFFECT OFFBMPBACKEFFECT ASPECTLOCKCX ASPECTLOCKCY ASPECTLOCKCXON ASPECTLOCKCYON "
+    "ONBMPSIZE OFFBMPSIZE",
+    BitmapButton: """
+        DISPLAYFRAME HIDE ONBMPALIGNMENT OFFBMPALIGNMENT ONBMPBACKEFFECT OFFBMPBACKEFFECT ASPECTLOCKCX ASPECTLOCKCY
+        ASPECTLOCKCXON ASPECTLOCKCYON ONBMPSIZE OFFBMPSIZE INTERLOCK INTERLOCKCONDITION INTERLOCKTAGID
+        INTERLOCKVALUE PASSWORDMASTER PASSWORDGROUP SOUNDNAME
+    """,
     MultiStateBitmap: _LABEL
     + "NUMBERTYPE BITDATATYPE BMPALLOWSTRETCHARRAY BMPALIGNMENTARRAY BMPBACKEFFECTARRAY "
     "ASPECTLOCKCXARRAY ASPECTLOCKCYARRAY BMPSIZEARRAY BMPNOTEARRAY",
@@ -355,10 +395,10 @@ def test_a_picture_fits_inside_a_frame(draw: Draw) -> None:
 
     obj = added(lambda: picture(tag="Run", on=file, off=file, settings={"frame": 25}))
 
-    # The 3D frame has sides of 9 pixels. That C-more fits a picture between them is an assumption.
+    # C-more keeps a picture 10 pixels away from the edge in this frame.
     assert (obj.rect.width, obj.on.stretch, obj.on.keep_ratio) == (40, True, True)
     svg = to_svg(screen_of(obj), PANEL_7IN)
-    assert '<image x="0" y="0" width="22" height="22"' in svg
+    assert '<image x="0" y="0" width="20" height="20"' in svg
 
 
 def test_an_alignment_works_only_for_a_picture_with_its_own_size(draw: Draw) -> None:
@@ -384,7 +424,7 @@ def test_an_alignment_works_only_for_a_picture_with_its_own_size(draw: Draw) -> 
 
 @pytest.mark.parametrize("arguments", [("on", "off"), ("states",)])
 def test_a_frame_needs_room_for_the_picture(draw: Draw, arguments: tuple[str, ...]) -> None:
-    small, large = draw("small.png", 18, 40, RED), draw("large.png", 19, 40, RED)
+    small, large = draw("small.png", 20, 40, RED), draw("large.png", 21, 40, RED)
 
     def fill(file: str) -> None:
         given: dict[str, Any] = {"states": {0: file}} if "states" in arguments else {}
@@ -394,8 +434,8 @@ def test_a_frame_needs_room_for_the_picture(draw: Draw, arguments: tuple[str, ..
     (problem,) = problems(lambda: fill(small))
 
     assert f"{__file__}:" in problem
-    assert "is 18 x 40 pixels. Each side of the frame is 9 pixels wide" in problem
-    assert "Make the object larger than 18 x 18 pixels, or remove the frame." in problem
+    assert "is 20 x 40 pixels. Each side of the frame is 10 pixels wide" in problem
+    assert "Make the object larger than 20 x 20 pixels, or remove the frame." in problem
     assert added(lambda: fill(large)).frame == 25
 
 
@@ -760,7 +800,7 @@ def problem_of(tmp_path: Path, obj: Any, *tags: Tag) -> str:
         ),
         (
             DynamicBitmap("P", Rect(0, 0, 60, 18), frame=25, tag="Run", on=Image(ONE)),
-            "frame is 'raised'. Each side of the frame is 9 pixels wide, so there is no room",
+            "frame is 'raised'. Each side of the frame is 10 pixels wide, so there is no room",
         ),
         (
             DynamicBitmap("P", RECT, tag="Run", on=Image(ONE, transparent_color=(1, 2, 3))),
@@ -896,3 +936,238 @@ def test_a_state_without_a_picture_has_a_mark_in_the_preview() -> None:
 def test_a_picture_of_a_file_is_a_picture_file(draw: Draw) -> None:
     file = Path(draw("pump.png", 2, 1, HALF, CLEAR))
     assert decode_file(file.read_bytes()).alpha == bytes((128, 0))
+
+
+# ---------------------------------------------------------------- the button
+
+
+def buttons(fill: Callable[[], None], theme: Theme = PLANT_LIGHT, size: Any = PANEL_7IN) -> Any:
+    """Return the last object that *fill* adds to a screen, and check that there is no warning."""
+    with panel(size, theme) as hmi, screen(1, "Test", title_bar=False):
+        fill()
+    assert hmi.warnings == ()
+    return hmi.screens[0].objects[-1]
+
+
+def test_a_button_gets_every_argument(draw: Draw) -> None:
+    on, off = draw("on.png", 70, 60, RED), draw("off.png", 60, 80, BLUE)
+    settings = {
+        "locked": True,
+        "release_delay": 3,
+        "sound": "beep",
+        "label.position": "bottom",
+        "on.back_color": 7,
+    }
+
+    obj = buttons(
+        lambda: picture_button(
+            tag="Start",
+            feedback="Run",
+            on=on,
+            off=off,
+            action="momentary_off",
+            label="Pump",
+            press_delay=2,
+            settings=settings,
+        )
+    )
+
+    assert obj == BitmapButton(
+        "BB_Pump",
+        # The larger picture of both, a free pixel on each side, and the label with its frame.
+        Rect(16, 16, 70 + 2 + 2, 80 + 2 + 23),
+        frame=Frame.SIMPLE,
+        tag="Start",
+        feedback="Run",
+        action=ButtonAction.MOMENTARY_OFF,
+        on=Image(solid(70, 60, RED), 7),
+        off=Image(solid(60, 80, BLUE), PLANT_LIGHT.neutral.back),
+        label=Label(
+            True,
+            "Pump",
+            position=LabelPosition.BOTTOM,
+            text_color=PLANT_LIGHT.label.text,
+            back_color=PLANT_LIGHT.label.back,
+            font=PLANT_LIGHT.with_fonts().label_font,
+        ),
+        press_delay=True,
+        press_delay_seconds=2,
+        release_delay=True,
+        release_delay_seconds=3,
+        sound=SoundType.BEEP,
+        locked=True,
+    )
+
+
+def test_a_button_with_one_file_shows_it_in_both_states(draw: Draw) -> None:
+    obj = buttons(lambda: picture_button(draw("gear.png", 80, 70, RED), tag="Setup"))
+
+    assert (obj.name, obj.tag, obj.feedback) == ("BB_gear", "Setup", "Setup")
+    assert obj.action == ButtonAction.MOMENTARY_ON
+    assert obj.on.picture == obj.off.picture == solid(80, 70, RED)
+    assert (obj.rect.width, obj.rect.height) == (82, 72)
+
+
+def test_a_button_changes_its_color_as_a_plain_button_does(draw: Draw) -> None:
+    file = draw("valve.png", 80, 70, HALF, CLEAR)
+    pressed = Colors(15, 4)
+    theme = replace(PLANT_LIGHT, pressed=pressed)
+
+    own = buttons(lambda: picture_button(file, tag="Go"), theme)
+    other = buttons(lambda: picture_button(file, tag="Go", feedback="Run"), theme)
+
+    # The color says that the bit is on. With another bit, only its pictures say that.
+    assert (own.on.back_color, own.off.back_color) == (pressed.back, theme.neutral.back)
+    assert other.on.back_color == other.off.back_color == theme.neutral.back
+    # A partly clear pixel is mixed with the color of its state.
+    assert own.on.picture != own.off.picture
+    assert other.on.picture == other.off.picture
+
+
+@pytest.mark.parametrize("role", ["neutral", "start", "stop", "reset", "run"])
+def test_a_button_has_the_color_of_its_role(draw: Draw, role: str) -> None:
+    file = draw("gear.png", 70, 60, RED)
+    obj = buttons(lambda: picture_button(file, tag="Go", feedback="Run", role=role))
+    plain = buttons(lambda: button("Go", tag="Go", role=role))
+
+    assert obj.on.back_color == obj.off.back_color == plain.off.back_color
+
+
+def test_a_button_without_a_frame_is_the_bare_picture(draw: Draw) -> None:
+    file = draw("gear.png", 70, 60, RED)
+    obj = buttons(lambda: picture_button(file, tag="Go", settings={"frame": "none"}))
+
+    assert (obj.rect.width, obj.rect.height) == (70, 60)
+    assert obj.on.back_color == obj.off.back_color == NO_COLOR
+    svg = to_svg(screen_of(obj), PANEL_7IN)
+    assert svg.count("<rect") == to_svg(screen_of(), PANEL_7IN).count("<rect")
+
+    # A theme without frames still gives the button the color of a button.
+    plain = buttons(lambda: picture_button(file, tag="Go"), replace(PLANT_LIGHT, frame="none"))
+    assert plain.on.back_color == PLANT_LIGHT.neutral.back
+
+
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_4IN], ids=["7", "4"])
+@pytest.mark.parametrize("theme", [PLANT_LIGHT, CLASSIC], ids=["simple", "raised"])
+@pytest.mark.parametrize("label", [None, "Go", "Open the inlet valve"])
+def test_a_button_has_room_for_its_picture_a_finger_and_its_label(
+    draw: Draw, size: Any, theme: Theme, label: str | None
+) -> None:
+    for side in (20, 64, 150):
+        file = draw(f"{side}.png", side, side, RED)
+        obj = buttons(lambda: picture_button(file, tag="Go", label=label), theme, size)  # noqa: B023
+        box = obj.pressed_box(obj.rect)
+        assert min(box.width, box.height) >= 60
+        assert not obj.off.stretch, "The picture does not have its own size."
+        if side == 20 and label != "Open the inlet valve":
+            assert (box.width, box.height) == (60, 60)
+
+
+@pytest.mark.parametrize("label", [None, "Go"])
+@pytest.mark.parametrize(("wide", "high"), [(20, 10), (70, 60), (300, 200), (600, 599)])
+@pytest.mark.parametrize("side", [90, 91, 160])
+def test_a_picture_leaves_the_line_of_a_thin_frame_free(
+    draw: Draw, wide: int, high: int, side: int, label: str | None
+) -> None:
+    """C-more draws a picture over the line, also one that it stretches."""
+    file = draw("gear.png", wide, high, RED)
+    size: dict[str, Any] = {"width": side, "height": side}
+
+    lamp = buttons(
+        lambda: picture(tag="Run", on=file, off=file, settings={"frame": "simple"}, **size)
+    )
+    for obj in (lamp, buttons(lambda: picture_button(file, tag="Go", label=label, **size))):
+        room = picture_room(obj.rect, obj.shown_frame(), obj.shown_label(), sunken=obj.SUNKEN)
+        shown = obj.off.picture
+        assert not obj.off.stretch
+        assert max(room.width - shown.width, room.height - shown.height) >= 2
+        assert min(room.width - shown.width, room.height - shown.height) == 2
+        assert abs(shown.width / shown.height - wide / high) < 0.05
+
+
+def test_a_wide_button_reduces_the_picture_to_what_its_frame_and_label_leave(draw: Draw) -> None:
+    file = draw("large.png", 600, 600, RED)
+
+    obj = buttons(lambda: picture_button(file, tag="Go", width=140, label="Go"), CLASSIC)
+
+    # The raised frame is around the label, and around the button in it.
+    left = obj.pressed_box(obj.rect)
+    side = min(left.width - 2 * 8, left.height - 2 * 8 - 1)
+    assert (obj.off.picture.width, obj.off.picture.height) == (side, side)
+
+
+@pytest.mark.parametrize("height", [44, 59])
+def test_a_small_button_gets_a_warning(draw: Draw, height: int) -> None:
+    file = draw("gear.png", 32, 32, RED)
+    errors, (warning,) = report(
+        lambda: added(lambda: picture_button(file, tag="Go", height=height))
+    )
+
+    assert not errors
+    assert f" x {height} pixels." in warning and "at least 60 x 60" in warning
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({}, "Pass file=, or on= and off=. This call has none of them."),
+        ({"on": "A"}, "This call has on=."),
+        ({"file": "A", "on": "A"}, "This call has"),
+        ({"file": "no.png"}, "There is no file"),
+        ({"file": "A", "tag": 5}, "tag is 5. Pass a Tag, or the name of a tag."),
+        ({"file": "A", "feedback": ""}, "feedback is ''."),
+        ({"file": "A", "action": "press"}, "action is 'press'."),
+        ({"file": "A", "settings": {"password": True}}, "settings['password'] has no effect"),
+        (
+            {"file": "A", "action": "toggle", "settings": {"password": True}},
+            "pycmore cannot set the password group yet",
+        ),
+        (
+            {"file": "A", "action": "toggle", "settings": {"release_delay": 2}},
+            "settings['release_delay'] has no effect",
+        ),
+        ({"file": "A", "settings": {"sound": "sound_library"}}, "sound_library"),
+        ({"file": "A", "settings": {"feedback": "Run"}}, "feedback"),
+        ({"file": "A", "settings": {"on.stretch": True}}, "on.stretch"),
+    ],
+)
+def test_wrong_arguments_of_a_button(draw: Draw, arguments: dict[str, Any], message: str) -> None:
+    file = draw("a.png", 64, 64, RED)
+    given: dict[str, Any] = {"tag": "Go"} | {
+        k: file if v == "A" else v for k, v in arguments.items()
+    }
+
+    found = problems(lambda: picture_button(**given))
+
+    assert any(message in problem for problem in found), found
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"feedback": None}, "feedback is None. Pass a Discrete tag."),
+        ({"tag": None}, "tag is None. Pass a Discrete tag."),
+        ({"release_delay": True}, "release_delay is True. It has no effect"),
+        ({"on": Image(ONE, keep_ratio=True)}, "on.keep_ratio is True. It has no effect"),
+        ({"extra": (Property(0x307B, 1),)}, "C-more drops the interlock of this object"),
+    ],
+)
+def test_the_project_refuses_a_button_that_does_not_work(
+    tmp_path: Path, without_jet: None, fields: dict[str, Any], message: str
+) -> None:
+    good: dict[str, Any] = {"tag": "Run", "feedback": "Run", "on": Image(ONE), "off": Image(TWO)}
+    obj = BitmapButton("B", RECT, **(good | fields))
+
+    assert message in problem_of(tmp_path, obj, Tag("Run", TagDataType.DISCRETE))
+
+
+def test_an_object_over_a_button_gets_a_warning(draw: Draw) -> None:
+    file = draw("gear.png", 64, 64, RED)
+
+    def fill() -> None:
+        picture_button(file, tag="Go", at=(0, 0, 100, 100))
+        text("Go", at=(10, 10, 50, 24))
+
+    errors, (warning,) = report(lambda: added(fill))
+    assert not errors
+    assert "overlaps picture_button" in warning

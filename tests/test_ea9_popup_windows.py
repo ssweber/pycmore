@@ -7,6 +7,7 @@ properties instead.
 from __future__ import annotations
 
 import re
+import sys
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable
 from pathlib import Path
@@ -32,6 +33,7 @@ from pycmore.ea9.build import (
     numeric_display,
     numeric_entry,
     panel,
+    picture_button,
     popup,
     recipe_button,
     row,
@@ -63,6 +65,7 @@ from .ea9_types import (
     check_settings,
 )
 from .test_ea9_decimals import HIGH, LOW, in_file
+from .test_ea9_feel import PICTURES
 
 FIELDS = [
     ("name", "Other", "NAME"),
@@ -74,6 +77,7 @@ FIELDS = [
     ("locked", True, "LOCK"),
     ("description", "About", "DESCRIPTION"),
 ]
+FILE = PICTURES[0]
 STOP: dict[str, Any] = {"tag": "Stop", "role": "stop"}
 SIZES = pytest.mark.parametrize("size", [PANEL_7IN, PANEL_4IN], ids=["7", "4"])
 
@@ -361,7 +365,7 @@ def said(fill: Callable[[], Any], size: Any = PANEL_7IN) -> tuple[list[str], lis
     return clean[0], clean[1]
 
 
-BITS = "Show Show_2 Stop Stop_2 Reset Other Run".split()
+BITS = "Show Show_2 Stop Stop_2 Reset Other Run Run_2".split()
 
 
 def one_popup(*args: Any, **options: Any) -> Callable[[], None]:
@@ -651,8 +655,8 @@ def test_a_modal_window_over_a_stop_gets_a_warning() -> None:
     assert not errors
     assert "while the window is open over screen 1, the operator cannot press button " in warning
     assert (
-        "Put a button that does the same, with the same tag, action, values and visible=, into the "
-        "window, or pass modal=False." in warning
+        'Put a button that does the same into the window, with role="stop" and the same tag, action, values, '
+        "press_delay= and visible=. Or pass modal=False." in warning
     )
 
 
@@ -660,19 +664,24 @@ def test_a_modal_window_over_a_stop_gets_a_warning() -> None:
     "fill",
     [
         plant(lambda: button("Stop", **STOP)),
-        plant(lambda: button("Halt", tag="Stop")),
+        plant(lambda: picture_button(FILE, **STOP)),
         plant(modal=False),
         plant(stop=lambda: button("Reset", tag="Reset", role="reset")),
         plant(
-            lambda: button("Stop", tag="Run", action="set_off"),
+            lambda: button("Stop", tag="Run", action="set_off", role="stop"),
             stop=lambda: recipe_button("Stop", values={"Run": False}, role="stop"),
         ),
         plant(
-            lambda: recipe_button("Stop", values={"Run": False}),
+            # It also closes the window.
+            lambda: recipe_button("Stop", values={"Run": False, "Show": False}, role="stop"),
             stop=lambda: button("Stop", tag="Run", action="set_off", role="stop"),
         ),
         plant(
-            lambda: recipe_button("All off", values={"Speed": 0, "Run": False}),
+            lambda: recipe_button("Stop", values={"Run": False, "Show": False}, role="stop"),
+            stop=lambda: recipe_button("Stop", values={"Run": False, "Show": False}, role="stop"),
+        ),
+        plant(
+            lambda: recipe_button("All off", values={"Speed": 0, "Run": False}, role="stop"),
             stop=lambda: recipe_button("Stop", values={"Run": False, "Speed": 0}, role="stop"),
         ),
         plant(
@@ -687,6 +696,7 @@ def test_a_modal_window_over_a_stop_gets_a_warning() -> None:
         "no Stop",
         "a recipe",
         "for a recipe",
+        "both close the window",
         "two recipes",
         "both hidden",
     ],
@@ -717,6 +727,8 @@ def set_on_and_set_off() -> None:
         (lambda: button("Other", tag="Other", visible="Stop"), None),
         # The operator sees this Stop only while the bit is on, and the other one always.
         (lambda: button("Stop", visible="Other", **STOP), None),
+        # This one stops the pump later.
+        (lambda: button("Stop", press_delay=2, **STOP), None),
         # These two start the pump.
         (lambda: button("Jog", tag="Run"), lambda: button("Stop", **RUN_OFF)),
         (
@@ -732,11 +744,38 @@ def set_on_and_set_off() -> None:
             lambda: numeric_entry("Speed", tag="Speed", limits=(0, 1800)),
             lambda: recipe_button("Stop", values={"Speed": 0}, role="stop"),
         ),
+        (box, lambda: picture_button(FILE, **STOP)),
     ],
 )
 def test_another_button_in_the_window_is_not_the_stop(inside: Any, stop: Any) -> None:
     _, (warning,) = said(plant(inside, stop))
     assert "the operator cannot press" in warning
+
+
+def test_a_copy_of_the_stop_without_the_role_does_not_count() -> None:
+    # A second window could cover the copy, and pycmore would not know that it is a Stop.
+    _, (warning,) = said(plant(lambda: button("Halt", tag="Stop")))
+    assert 'with role="stop"' in warning
+
+
+@pytest.mark.parametrize("together", [True, False])
+def test_two_windows_that_one_press_opens_block_each_other(together: bool) -> None:
+    def fill() -> None:
+        with screen(1, "Pumps"), row():
+            if together:
+                recipe_button("Both", values={"Show": True, "Show_2": True})
+            else:
+                screen_button("Pump 1", to=101)
+                screen_button("Pump 2", to=102)
+        with popup(101, "Pump 1", tag="Show"):
+            button("Stop 1", tag="Run", action="set_off", role="stop")
+        with popup(102, "Pump 2", tag="Show_2"):
+            button("Stop 2", tag="Run_2", action="set_off", role="stop")
+
+    errors, warnings = said(fill)
+    assert not errors
+    blocked = [text for text in warnings if "the operator cannot press" in text]
+    assert len(blocked) == (2 if together else 0)
 
 
 def test_a_modeless_window_that_covers_a_stop_gets_a_warning() -> None:
@@ -846,6 +885,7 @@ def test_the_preview_shows_the_window_in_its_place(tmp_path: Path) -> None:
     assert "Pump 1" in "".join(root.itertext())
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
 @SIZES
 def test_the_file_has_the_window(size: Any, tmp_path: Path) -> None:
     tags = [bit("Show")]

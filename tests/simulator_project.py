@@ -7,6 +7,7 @@ function in pycmore, so `EXTRA` has its records.
 
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -30,6 +31,7 @@ from pycmore.ea9.kinds.messages import AlarmFilter
 from pycmore.screens import (
     PANEL_4IN,
     PLANT_LIGHT,
+    Font,
     alarm_list,
     box,
     button,
@@ -37,6 +39,7 @@ from pycmore.screens import (
     numeric_display,
     numeric_entry,
     panel,
+    picture_button,
     popup,
     recipe_button,
     recipe_list,
@@ -53,11 +56,12 @@ from pycmore.screens import (
     when,
     write_ea9,
 )
+from tests.test_ea9_images import png
 
 BIT, S16, U16 = TagDataType.DISCRETE, TagDataType.SIGNED_INT_16, TagDataType.UNSIGNED_INT_16
 BITS = (
     "Entered Held Start_Bit Stop_Bit Pair_Run Unlock Hidden Show_A Show_B Show_D Show_E Show_F Ask Plain "
-    "Covered Pump_Run In_A Recipe_Bit Alarm_1 Alarm_2 Alarm_3 Alarm_4"
+    "Covered Pump_Run In_A Pic_Go Pic_Fed Pic_Slow Recipe_Bit Alarm_1 Alarm_2 Alarm_3 Alarm_4"
 )
 NUMBERS = "Percent Number Level Step_Up Step_Down Mode Recipe_Int Value_1 Value_2 Value_3 Slide"
 TAGS = [
@@ -70,6 +74,8 @@ TAGS = [
     Tag("Same_Words", TagDataType.ASCII_STRING, data_count=20),
 ]
 NUMBER_OF = {tag.tag_name: number for number, tag in enumerate(TAGS, 1)}
+# The tests read and press the rows of an alarm list at places that were measured with this font.
+ALARM_FONTS: Any = dict.fromkeys(("header.font", "rows.font"), Font("Arial", 10))
 RECIPES = {f"Recipe {n}": {f"Value_{c}": 10 * n + c for c in (1, 2, 3)} for n in range(1, 13)}
 
 # The blank project has a screen 1. The Screen List of the simulator shows 13 rows. The screens after
@@ -79,6 +85,11 @@ WINDOW_A, WINDOW_B, WINDOW_D, WINDOW_ASK, WINDOW_E, WINDOW_F = range(101, 107)
 # The color of a box in the window A and in the window B, where the two windows overlap.
 GREEN, YELLOW = 32, 24
 LINE_COLOR = 51  # Of the trend.
+# The colors of the pictures of a button, for the states ON and OFF.
+PICTURE_ON, PICTURE_OFF = (250, 120, 10), (10, 120, 250)
+
+
+HELD_BITS = "Held", "Start_Bit", "Stop_Bit", "Pair_Run", "Unlock", "Hidden", "Entered"
 
 
 def trend(name: str, rect: tuple[int, int, int, int], points: int, *, scroll: bool):
@@ -126,12 +137,27 @@ EXTRA: Mapping[int, tuple[ObjectRecord, ...]] = {
 }
 
 
+def write_pictures(folder: Path) -> dict[str, Path]:
+    """Write a picture with one color for each state of a button."""
+    files = {}
+    for state, color in (("on", PICTURE_ON), ("off", PICTURE_OFF)):
+        files[state] = folder / f"{state}.png"
+        files[state].write_bytes(png(40, 40, 8, 2, (b"\0" + bytes(color) * 40) * 40))
+    return files
+
+
 def plain(number: int, title: str):
     return screen(number, title, title_bar=False, padding=4, gap=6)
 
 
 def build():
     """Return the `hmi` with all screens."""
+    with tempfile.TemporaryDirectory() as folder:
+        return build_with(write_pictures(Path(folder)))
+
+
+def build_with(pictures: dict[str, Path]):
+    """Return the `hmi`, with *pictures* on the buttons that have one."""
     size: dict[str, Any] = {"width": 108, "height": 90}
     with panel(PANEL_4IN, PLANT_LIGHT, tags=TAGS) as hmi:
         with plain(LIMITS, "Limits"):
@@ -151,12 +177,12 @@ def build():
                     height=104,
                 )
                 recipe_list("Table", sheet="Recipes", recipes=RECIPES, **size)
-                slider("Slide", tag="Slide", limits=(0, 100), decimals=1, width=182, height=104)
+                slider("Slide", tag="Slide", limits=(0, 100), decimals=1, width=182, height=108)
             screen_list(to=[2, 3, 4, 5], height=100, settings={"content.back_blink": True})
 
         with plain(HELD, "Held"):
             with row(gap=2):
-                for tag in "Held Start_Bit Stop_Bit Pair_Run Unlock Hidden Entered".split():
+                for tag in (*HELD_BITS, "Pic_Go", "Pic_Fed", "Pic_Slow"):
                     marks(tag, 0, 1)
             with row():
                 button("Hold", tag="Held", visible=when("Held", "==", 0), **size)
@@ -166,6 +192,10 @@ def build():
             with row():
                 button("Unlock", tag="Unlock", action="toggle", **size)
                 button("Secret", tag="Hidden", action="toggle", visible="Unlock", **size)
+                tall: dict[str, Any] = {"width": 72, "height": 90, **pictures}
+                picture_button(tag="Pic_Go", name="Go", **tall)
+                picture_button(tag="Pic_Fed", name="Fed", feedback="Held", action="toggle", **tall)
+                picture_button(tag="Pic_Slow", name="Slow", action="toggle", press_delay=1, **tall)
 
         with plain(NUMBER, "Numbers"):
             with row(gap=2):
@@ -210,7 +240,7 @@ def build():
                     recipe_button(f"Level {level}", values={"Level": level}, width=108, height=60)
             # The Screen List has no free row for another screen. So this screen has the list of past
             # alarms, in the place that the lists have on the screens with the alarms.
-            alarm_list(history=True, grow=1)
+            alarm_list(history=True, grow=1, settings=ALARM_FONTS)
 
         with plain(BUTTONS, "Recipe buttons"):
             with row(gap=2):
@@ -239,7 +269,7 @@ def build():
                 with row():
                     for n in range(1, 5):
                         button(f"{n}", tag=f"Alarm_{n}", action="toggle", width=60, height=60)
-                alarm_list(grow=1, settings={"summary": shown})
+                alarm_list(grow=1, settings={"summary": shown, **ALARM_FONTS})
 
         # The windows.
         with popup(WINDOW_A, "Window A", tag="Show_A", modal=False, at=AT_A):

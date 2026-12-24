@@ -230,6 +230,40 @@ def test_a_recipe_button_answers_a_question_and_closes_its_window(windows: cs.Si
         assert (sim.value("Ask"), sim.value("Pump_Run")) == (0, runs)
 
 
+# ---------------------------------------------------------------- buttons with a picture
+
+
+def shown_picture(sim: cs.Simulator, name: str) -> str:
+    """Return which of its two pictures the button *name* shows."""
+    states = {project.PICTURE_ON: "on", project.PICTURE_OFF: "off"}
+    return states[sim.settle().at(*sim.place(name))]
+
+
+def test_a_picture_button_shows_its_other_picture_during_a_press(sim: cs.Simulator) -> None:
+    sim.open(project.HELD)
+    assert (sim.value("Pic_Go"), shown_picture(sim, "Go")) == (0, "off")
+    with sim.held("Go"):
+        assert (sim.value("Pic_Go"), shown_picture(sim, "Go")) == (1, "on")
+    assert (sim.value("Pic_Go"), shown_picture(sim, "Go")) == (0, "off")
+
+
+def test_a_picture_button_with_a_feedback_shows_only_that_bit(sim: cs.Simulator) -> None:
+    sim.open(project.HELD)
+    sim.press("Fed")
+    assert (sim.value("Pic_Fed"), shown_picture(sim, "Fed")) == (1, "off")
+    with sim.held("Hold"):
+        assert shown_picture(sim, "Fed") == "on"
+    assert shown_picture(sim, "Fed") == "off"
+
+
+def test_a_picture_button_with_a_press_delay_ignores_a_short_press(sim: cs.Simulator) -> None:
+    sim.open(project.HELD)
+    sim.press("Slow")
+    assert (sim.value("Pic_Slow"), shown_picture(sim, "Slow")) == (0, "off")
+    sim.press("Slow", hold=1.6)
+    assert (sim.value("Pic_Slow"), shown_picture(sim, "Slow")) == (1, "on")
+
+
 # ---------------------------------------------------------------- the trend
 
 

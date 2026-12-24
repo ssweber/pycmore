@@ -731,10 +731,10 @@ def popup(
     window, or pass ``modal=False``. The operator can then use what the window does not cover.
 
     pycmore gives a warning if a window keeps the operator from a Stop. pycmore knows a Stop only by
-    ``role="stop"``. The warning ends if the window has a button that does the same: one with the same *tag*,
-    *action* and ``visible=``, or a `recipe_button` with the same *values*. There is no warning in this case: the
-    operator leaves a window with a Stop open, opens a second window on another screen and comes back, and the
-    second window then lies over the first.
+    ``role="stop"``. The warning ends if the window has a button with ``role="stop"`` that does the same: one
+    with the same *tag*, *action* and ``visible=``, or a `recipe_button` with the same *values*. pycmore
+    does not find every case. After a change of screens, open windows can lie in another order, so one can cover
+    the Stop in another.
 
     A `screen_button` with the title or the number of the popup turns the bit *tag* on. A
     ``button(tag="Show_Pump1", action="set_on")`` does the same, and so can the PLC. *tag* is a `Tag` or the

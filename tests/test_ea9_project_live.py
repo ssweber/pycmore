@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import struct
 import time
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +58,8 @@ TYPES = {
     "Circle": 50303,
     "Line": 50301,
     "ShowPopupWindow": 50351,
+    "BitmapButton": 50311,
+    "DynamicBitmap": 50311,
 }
 # The fill colors of a shape are an array. Its index is 0 while the bit is on.
 FILL_COLORS = 0xD7
@@ -80,6 +83,8 @@ TAG_KEYS = {
     "Circle": 0x76,
     "Line": 0x76,
     "ShowPopupWindow": 0x7D,
+    "BitmapButton": 0x67,
+    "DynamicBitmap": 0x66,
 }
 # The settings of a type that have another key in C-more than in EA9.
 OTHER_KEYS = {
@@ -99,6 +104,7 @@ DEFAULTS = {
     "screen": 1,
     "line_width": 2,
     "window_type": 0,
+    "sound": 0,
 }
 # C-more has one setting for a delay and its time, in half seconds. It has no flag.
 DELAYS = {"press_delay_seconds": 0x3BA, "release_delay_seconds": 0x3BC}
@@ -168,8 +174,13 @@ def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
     return screen, objects
 
 
-def object_problems(obj: Any, found: dict[str, Any], tags: dict[int, str]) -> list[str]:
-    """Return each setting of the converted object *found* that differs from *obj*."""
+def object_problems(
+    obj: Any, found: dict[str, Any], tags: dict[int, str], *, leave_out: Collection[str] = ()
+) -> list[str]:
+    """Return each setting of the converted object *found* that differs from *obj*.
+
+    *leave_out* has the settings that the caller compares itself.
+    """
     problems = []
     type_name = type(obj).__name__
     values = found["values"]
@@ -187,7 +198,7 @@ def object_problems(obj: Any, found: dict[str, Any], tags: dict[int, str]) -> li
     for prop in SCHEMA[type_name]:
         path, value = prop.path, _get(obj, prop.path)
         key = OTHER_KEYS.get((type_name, path), prop.id & 0xFFF)
-        if isinstance(prop.rule, Text | LanguageText | FontRef):
+        if isinstance(prop.rule, Text | LanguageText | FontRef) or path in leave_out:
             continue
         if forms := FORMS.get((type_name, path)):
             compare(path, values.get(key), None if value is None else forms[value])

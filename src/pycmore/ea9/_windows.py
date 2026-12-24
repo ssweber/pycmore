@@ -44,18 +44,23 @@ class Window:
         return self.frame.window_type == WindowType.MODAL
 
 
-def _effect(obj: object) -> object:
+def _effect(obj: object, closes: str | None = None) -> object:
     """Return what a press of *obj* does, or None if it is no button.
 
-    Two buttons that do the same have equal results.
+    Two buttons that do the same have equal results. A recipe may also turn the bit *closes* off.
     """
     if isinstance(obj, Recipe):
-        return frozenset(obj._values())
+        return frozenset(obj._values()) - {(closes, False)}
     if not isinstance(obj, _Button):
         return None
     if obj.action in (ButtonAction.SET_ON, ButtonAction.SET_OFF):
         return frozenset({(obj.tag, obj.action == ButtonAction.SET_ON)})
     return obj.tag, ButtonAction.TOGGLE if obj.action is None else obj.action
+
+
+def _delay(obj: object) -> float:
+    """Return for how many seconds an operator must press *obj* before it does something."""
+    return (obj.press_delay_seconds or 0) if isinstance(obj, _Button) and obj.press_delay else 0
 
 
 def _opens(obj: StyledObject, tag: str | None) -> bool:
@@ -244,7 +249,7 @@ class _Windows:
                     f"while the window is open over screen {' or '.join(map(str, stays))}, there is no button "
                     f"that the operator can always press to turn {tag} off. Until the PLC turns it off, "
                     f"{until}. Leave out close=None, or add a button with tag={tag} and "
-                    'action="set_off", and without visible=, to the window.',
+                    'action="set_off", and without visible=, to the window. If the PLC always turns it off, you can ignore this.',
                 )
             for number in over:
                 self._check_place(window, number)
@@ -276,27 +281,30 @@ class _Windows:
         if not lost:
             return
         names = " and ".join(dict.fromkeys(lost))
-        same = "a button that does the same, with the same tag, action, values and visible=,"
+        same = (
+            'a button that does the same into the window, with role="stop" and the same tag, action, values, '
+            "press_delay= and visible="
+        )
         if window.modal:
             text = (
                 f"while the window is open over screen {number}, the operator cannot press {names}. Put "
-                f"{same} into the window, or pass modal=False."
+                f"{same}. Or pass modal=False."
             )
         else:
             text = (
                 f"the window covers {names} on screen {number}, so the operator cannot press it. Move the "
-                f"window with at=, or put {same} into the window."
+                f"window with at=, or put {same}."
             )
         self.warn(window, text)
 
     def _has(self, window: Window, stop: StyledObject) -> bool:
-        """Return whether a button in *window* does what *stop* does, and shows whenever *stop* shows."""
+        """Return whether a Stop in *window* does what *stop* does, as fast, and shows whenever *stop* shows."""
         shows = (Visibility(), stop.visibility)
         return any(
-            isinstance(obj, StyledObject)
-            and obj.visibility in shows
-            and _effect(obj) == _effect(stop)
-            for obj in self.screens[window.number].objects
+            obj.visibility in shows
+            and _effect(stop) in (_effect(obj), _effect(obj, window.frame.tag))
+            and _delay(obj) <= _delay(stop)
+            for obj in self._stops_on(window.number)
         )
 
     def stops(self, window: Window, number: int) -> Iterator[tuple[StyledObject, Rect]]:
@@ -312,14 +320,21 @@ class _Windows:
         for other in self.windows.values():
             if other is window or number not in self.over[other.number]:
                 continue
-            # While a modal window is open, the operator can open another one only from that window.
-            if other.modal and not by_plc and other.number not in below:
+            # While a modal window is open, the operator can open another one only from that window, or with the
+            # press that opened both.
+            alone = not by_plc and other.number not in below and not self._one_press(other, below)
+            if other.modal and alone:
                 continue
             corner = self.rect(other, number)
             for obj in self._stops_on(other.number):
                 edge = _layout.WINDOW_EDGE
                 x, y = obj.rect.x + corner.x + edge, obj.rect.y + corner.y + edge
                 yield obj, replace(obj.rect, x=x, y=y)
+
+    def _one_press(self, window: Window, others: Iterable[int]) -> bool:
+        """Return whether one object can open *window* and a window of *others*, as a recipe can."""
+        tags = [self.windows[number].frame.tag for number in others if number in self.windows]
+        return any(_opens(obj, tag) for _, obj in self.openers(window) for tag in tags)
 
     def _stops_on(self, number: int) -> Iterator[StyledObject]:
         for obj in self.screens[number].objects:

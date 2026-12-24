@@ -183,6 +183,7 @@ hmi.save_preview("preview")
 ![A switch, a button, a lamp, a text, a gauge and a selector with three buttons](images/objects.svg)
 
 - A `button` keeps its tag on only while the operator presses it. With `action="toggle"`, each press changes the tag to its other state. [`ActionName`](../reference/api/screens.md#pycmore.screens.ActionName) lists the other actions.
+- `picture_button("gear.png", tag="Setup")` is a button with a picture from a PNG or BMP file. With `on=` and `off=`, it has a picture for each state of its bit. With `feedback=`, it shows the state of another bit, such as that of the pump that it starts. `role="stop"` gives it the color of a Stop.
 - `visible=` takes a Discrete tag, or a comparison with `when`. The object shows only while it is on or true.
 - The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
 - `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` take `digits=` and `decimals=` for their numbers. `limits=` and `zones=` are the numbers that the operator sees. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point between the digits, so the PLC gets 505 for 50.5. pycmore then writes the limits as 0 and 1000.

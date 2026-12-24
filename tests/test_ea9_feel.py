@@ -372,12 +372,16 @@ def check_roles(function: str, theme: str) -> None:
     """Check that each role of the type has a look in *theme*, and that ``role=`` gives it."""
     good = _good(function)
     plain = _add(function, good, theme)
+    # The colors of the caller win over those of a role, so the object must not have any yet.
+    plain = with_fields(plain, dict.fromkeys(plain.look(THEMES[theme], plain.ROLES[0])))
     for role in plain.ROLES:
         look = plain.look(THEMES[theme], role)
         with_fields(plain, look)  # Each value must fit its field.
         if any(p.name == "role" for p in _parameters(function)):
             obj = _add(function, good | {"role": role}, theme)
             assert {path: get_field(obj, path) for path in look} == look, role
+    if {"neutral", "stop"} <= set(plain.ROLES):
+        assert len({str(plain.look(THEMES[theme], role)) for role in ("neutral", "stop")}) == 2
 
 
 def check_effect(function: str, argument: str, folder: Path) -> None:
@@ -580,7 +584,7 @@ def test_the_red_marks_of_the_preview_and_the_warnings_agree(function: str) -> N
                 assert all("In language 2, " in text for text in found.values())
                 translated += len(found)
     assert compared
-    assert cut or function in ("box", "circle", "line", "picture")
+    assert cut or function in ("box", "circle", "line", "picture", "picture_button")
     looks = [look for look in _looks(function) if "label" in look]
     assert translated or not looks or "label" in good or "label" in names
 

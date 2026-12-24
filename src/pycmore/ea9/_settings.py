@@ -422,6 +422,15 @@ _On2 = TypedDict("_On2", {
 _Off2 = TypedDict("_Off2", {
     "off.back_color": int,
 }, total=False)
+_PictureButtonSettings = TypedDict("_PictureButtonSettings", {
+    "frame": FrameName,
+    "label": str | tuple[str, ...],
+    "press_delay": float,
+    "release_delay": float,
+    "sound": SoundType,
+    "locked": bool,
+    "description": str,
+}, total=False)
 _RecipeButtonSettings = TypedDict("_RecipeButtonSettings", {
     "frame": FrameName,
     "use_load_tag": bool,
@@ -661,6 +670,10 @@ class NumericEntrySettings(_Visibility, _Label, _Scaling, _Value, _NumericEntryS
 
 class PictureSettings(_Visibility, _PictureSettings, _On2, _Off2):
     """The settings of `picture`."""
+
+
+class PictureButtonSettings(_Visibility, _Label, _On2, _Off2, _PictureButtonSettings):
+    """The settings of `picture_button`."""
 
 
 class RecipeButtonSettings(_Visibility, _Label, _Content, _Notification, _RecipeButtonSettings):
