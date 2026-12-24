@@ -10,7 +10,7 @@ same name.
 from __future__ import annotations
 
 from pycmore import LANGUAGE_COUNT, Color
-from pycmore.messages import MAX_MESSAGES_PER_OBJECT, Message
+from pycmore.messages import Message
 
 _FIRST_FREE = 20
 
@@ -108,7 +108,7 @@ def build_max_messages() -> list[Message]:
     The numbers run from 20 to 274, so the candidate holds more messages than the largest
     number that the first candidate uses. C-more imported all 255 in one file.
     """
-    count = MAX_MESSAGES_PER_OBJECT
+    count = 255
     return [
         Message(
             number=_FIRST_FREE + i,

@@ -88,17 +88,6 @@ _NO_GRID = "pycmore cannot read or write a Grid, because it has no sample of one
 _SHOWN = 40  # The most characters of a value that an error message repeats.
 
 
-def property_id(key: int, kind: Kind, *, array: bool = False) -> int:
-    """Return the 16-bit ID of a property.
-
-    Raises:
-        TypeError: *key* is not an integer.
-        ValueError: *key* does not fit in 12 bits, or *kind* is not a `Kind`.
-    """
-    _check_range("The key of a property", key, _KEY)
-    return (_ARRAY if array else 0) | Kind(kind) << 12 | key
-
-
 @dataclass(frozen=True)
 class Property:
     """One property of an object, as the file holds it.

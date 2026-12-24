@@ -31,7 +31,7 @@ from pycmore.ea9._calls import KINDS, Call, Common, adds
 from pycmore.ea9._convert import screen_from_record
 from pycmore.ea9._draw import Face, text_lines
 from pycmore.ea9._fonts import Font, _font_map, _read_list
-from pycmore.ea9._images import Picture, data_address, parse_images, read_picture
+from pycmore.ea9._images import Picture, data_address, decode_picture, parse_images
 from pycmore.ea9._micro import TYPES
 from pycmore.ea9._object import (
     Caption,
@@ -473,7 +473,7 @@ def _displayed(obj: StyledObject, state: str) -> set[str]:
 
 def _held(value: str) -> str | Picture:
     """Return what an object has for *value* of an argument: the text, or the picture of a file."""
-    return read_picture(value) if value in PICTURES else value
+    return decode_picture(Path(value).read_bytes()) if value in PICTURES else value
 
 
 def _seen(value: str) -> str:

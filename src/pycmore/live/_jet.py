@@ -251,10 +251,3 @@ def run_worker(request: dict[str, Any], *, timeout: float = TIMEOUT) -> dict[str
     if not isinstance(result, dict):
         raise JetError("The Jet worker sent a response with no result.")
     return result
-
-
-def check_worker() -> None:
-    """Raise `JetError` unless the 32-bit PowerShell starts and has the Jet provider."""
-    result = run_worker({"op": "hello"})
-    if result != {"bits": 32, "version": 1}:
-        raise JetError(f"The Jet worker answered {result!r}. Expected 32 bits, version 1.")

@@ -11,7 +11,6 @@ from pycmore.ea9._records import (
     Property,
     format_properties,
     parse_properties,
-    property_id,
 )
 
 # The bytes of each property, as the samples of the EA9 editor store them.
@@ -66,6 +65,11 @@ _VALUES = {
     Kind.DOUBLE: -1.5,
     Kind.TEXT: "Ünï\U0001f600\ud800",
 }
+
+
+def property_id(key: int, kind: Kind, *, array: bool = False) -> int:
+    """Return the 16-bit ID of a property: bit 15 for an array, 3 bits for the kind and 12 for the key."""
+    return (0x8000 if array else 0) | kind << 12 | key
 
 
 @pytest.mark.parametrize("kind", list(Kind))
@@ -180,12 +184,6 @@ def test_a_property_refuses_a_value_that_does_not_fit(
 ) -> None:
     with pytest.raises(error):
         Property(word, value)  # ty: ignore[invalid-argument-type]
-
-
-@pytest.mark.parametrize(("key", "kind"), [(0x1000, Kind.BYTE), (-1, Kind.BYTE), (1, 7)])
-def test_property_id_refuses(key: int, kind: Kind) -> None:
-    with pytest.raises(ValueError):
-        property_id(key, kind)
 
 
 def test_the_writer_wants_properties() -> None:

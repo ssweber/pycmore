@@ -40,8 +40,6 @@ __all__ = [
 ]
 
 SHEET = "Message"
-MAX_MESSAGES_PER_OBJECT = 255
-"""The number of messages that one Message Display object can show. No function checks it."""
 
 _HEADER: list[str] = [
     "MsgID",

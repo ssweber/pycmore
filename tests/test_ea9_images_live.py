@@ -30,7 +30,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9._draw import picture_room
-from pycmore.ea9._images import Color, Picture, decode_picture, read_picture
+from pycmore.ea9._images import Color, Picture, decode_picture
 from pycmore.ea9._object import ProjectContents, StyledObject
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Frame
@@ -435,7 +435,7 @@ def test_cmore_shows_our_pictures_as_the_preview_does(tmp_path: Path) -> None:
     assert [shot["screen"]["number"] for shot in shots["screens"]] == [p.number for p in pages]
     problems = []
     for page, shot in zip(pages, shots["screens"], strict=True):
-        found = read_picture(shot["path"])
+        found = decode_picture(Path(shot["path"]).read_bytes())
         problems += wrong_pictures(page, found) + covered_lines(page, found)
         for obj in pictures_of(page):
             rect = obj.rect
