@@ -1,9 +1,13 @@
-"""Test `pycmore check-languages`. It needs no C-more and no database, so it runs on every computer."""
+"""Test `pycmore check-languages`. It needs no C-more.
+
+The tests write an `.eap9` file with a tag, and that works only on Windows.
+"""
 
 from __future__ import annotations
 
 import io
 import json
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -15,6 +19,8 @@ from pycmore.cli import EXIT_OK, EXIT_REFUSED, Env, main
 from pycmore.screens import PANEL_7IN, button, check_languages, panel, row, screen, text, write_ea9
 from pycmore.tags import Tag, TagDataType
 from tests.test_ea9_translations import EXPORT, rows_of, translated
+
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="write_ea9 needs Jet for tags")
 
 MESSAGES = EXPORT.parents[1] / "fixture_messages.XLS"
 
