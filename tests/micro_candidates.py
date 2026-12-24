@@ -63,6 +63,8 @@ from pycmore.ea9.objects import (
 from pycmore.live._jet import JetDatabase
 from pycmore.tags import Tag, TagDataType
 
+from .ea9_candidates import click
+
 T = TagDataType
 LONG_NAME = "LONG " + "N" * 35  # 40 characters, the most that C-more Micro accepts.
 SMALL, BOLD, ITALIC, LARGE = (
@@ -73,11 +75,7 @@ SMALL, BOLD, ITALIC, LARGE = (
 )
 
 
-def click(name: str, data_type: TagDataType, address: str, count: int = 1) -> Tag:
-    # The protocol is that of a tag for C-more 9.03. `write_micro` sets the one of the project.
-    return Tag(name, data_type, address, "DEV001", 113, data_count=count)
-
-
+# `click` sets the protocol of a tag for C-more 9.03. `write_micro` sets the one of the project.
 NUMBERS = [
     click("DS SIGNED", T.SIGNED_INT_16, "DS4500"),
     click("DD SIGNED", T.SIGNED_INT_32, "DD1000"),

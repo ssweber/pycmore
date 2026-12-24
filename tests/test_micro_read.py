@@ -7,7 +7,7 @@ a project that EA1-PGM saved.
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -45,7 +45,7 @@ from pycmore.live._jet import JetError
 from pycmore.tags import Tag, TagDataType
 
 from . import micro_candidates as candidates
-from .jet_memory import changed_cell, remembered
+from .jet_memory import changed_cell
 from .micro_candidates import micro_screen
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
@@ -69,11 +69,7 @@ DIGITS = {
 
 LIMITS, HIGHEST, DATATYPE, TARGET = 0x1353, 0x5355, 0x267D, 0x26A4
 
-
-@pytest.fixture(scope="module", autouse=True)
-def _jet_memory() -> Iterator[None]:
-    with remembered():
-        yield
+pytestmark = pytest.mark.usefixtures("jet_memory")
 
 
 def _write(path: Path, *objects: Any) -> Path:

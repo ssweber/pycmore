@@ -29,7 +29,7 @@ from pycmore.live._project import CLICK_PROTOCOL
 from pycmore.tags import INTERNAL_DEVICE, Tag, TagDataType
 
 from . import micro_fields as fields
-from .jet_memory import changed_cell, remembered
+from .jet_memory import changed_cell
 from .micro_candidates import micro_screen
 
 NAME = 0x61F6
@@ -211,11 +211,7 @@ WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet 
 WORD = Tag("WORD", TagDataType.SIGNED_INT_16, "DS1", "DEV001", 107)
 FLAG = Tag("FLAG", TagDataType.DISCRETE, "", INTERNAL_DEVICE, 0)
 
-
-@pytest.fixture(scope="module", autouse=True)
-def _jet_memory() -> Iterator[None]:
-    with remembered():
-        yield
+pytestmark = pytest.mark.usefixtures("jet_memory")
 
 
 @pytest.fixture(scope="module")

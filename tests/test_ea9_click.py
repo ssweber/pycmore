@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import re
 import sys
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -25,17 +24,11 @@ from pycmore.live._jet import JetDatabase, JetError
 from pycmore.live._project import project_from_tables, read_tables
 from pycmore.live._workspace import WorkspaceError, pull
 from pycmore.tags import INTERNAL_DEVICE, Tag, TagDataType
-from tests.jet_memory import remembered
 from tests.live_fakes import FakeDatabase, project_tables
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
 
-
-@pytest.fixture(scope="module", autouse=True)
-def _jet_memory() -> Iterator[None]:
-    with remembered():
-        yield
-
+pytestmark = pytest.mark.usefixtures("jet_memory")
 
 PAGE = Tag("Page", TagDataType.DISCRETE)
 

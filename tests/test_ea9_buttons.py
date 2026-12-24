@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import kinds, project
-from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._checks import needed_tag_problems
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._images import Picture
@@ -53,9 +52,10 @@ from pycmore.ea9.kinds import (
 from pycmore.ea9.objects import Caption, Label, Screen, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
-from pycmore.ea9.themes import CLASSIC, Theme
+from pycmore.ea9.themes import Theme
 from pycmore.tags import Tag, TagDataType
 
+from .ea9_one_call import added, problem
 from .ea9_reports import report
 from .ea9_types import (
     COMMON,
@@ -114,21 +114,6 @@ WITH_A_LAMP = [
 
 
 BIT = Tag("T", TagDataType.DISCRETE)
-
-
-def added(fill: Callable[[], None], theme: Theme = CLASSIC) -> Any:
-    """Return the object that *fill* adds to a screen."""
-    with panel(PANEL_7IN, theme) as hmi, screen(1, "Test", title_bar=False):
-        fill()
-    (_, obj) = hmi.screens[0].objects
-    return obj
-
-
-def problem(fill: Callable[[], None]) -> str:
-    with pytest.raises(LayoutError) as caught:
-        added(fill)
-    (found,) = caught.value.problems
-    return found
 
 
 def refused(tmp_path: Any, obj: Any, *tags: Tag) -> str:

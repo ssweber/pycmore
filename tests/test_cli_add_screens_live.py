@@ -24,6 +24,7 @@ from pycmore.live._cmore import select_target
 from pycmore.live._jet import JetDatabase
 from pycmore.live._project import read_project
 from pycmore.tags import Tag, TagDataType
+from tests.ea9_candidates import click
 from tests.test_cli_live import (
     cli,
     dump_tables,
@@ -39,10 +40,6 @@ import import_screens  # noqa: E402
 
 pytestmark = pytest.mark.cmore
 T = TagDataType
-
-
-def click(name: str, data_type: TagDataType, address: str, count: int = 1) -> Tag:
-    return Tag(name, data_type, address, "DEV001", 113, data_count=count)
 
 
 GOOD = [
