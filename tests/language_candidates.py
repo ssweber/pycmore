@@ -1,8 +1,9 @@
 """Round-trip candidates for Language Edit, built from dataclasses.
 
 The candidates change the texts of rows that `tests/fixtures/cmore/v9.03/fixture.cmpv` holds,
-so C-more can match them by Key1 to Key3. The keys come from the project, the texts are
+so C-more can match them by their keys. The keys come from the project, the texts are
 made here. The live round trip (#16) imports each candidate into a copy of that project.
+`candidate_arrays` is for `arrays.cmpv`, which `language-arrays/README.md` describes.
 """
 
 from __future__ import annotations
@@ -113,6 +114,33 @@ def candidate_line_breaks() -> list[LanguageRow]:
     return [_row("Screen 1", "PB_Pump", "OnText", "line one\nline two", "a\r\nb")]
 
 
+def candidate_arrays() -> list[LanguageRow]:
+    """Return one text of each array that C-more exports, never the first, and two plain texts.
+
+    C-more 9.03 can end after an import that changes Language1 of an `OffTextArray` or a
+    `TextArray`, so those rows have the Language1 of the project.
+    """
+
+    def row(screen: str, name: str, prop: str, index: int, *texts: str) -> LanguageRow:
+        return LanguageRow(LanguageKey(screen, name, prop, index), texts)
+
+    cjk = "\u6e29\u5ea6"
+    return [
+        # In another order than the export, so that the row numbers in Key4 differ too.
+        row("5:Tank", "SE_Tank", "OnTextArray", 2, 'Fill, "fast"', "F\u00fcllen", cjk),
+        row("Choices", "SE_Mode", "OnTextArray", 1, "Halfway", "Mittel", "Moyen", "Medio"),
+        row("Choices", "SE_Mode", "OffTextArray", 1, "Medium", "Mittel", "Moyen", "Medio"),
+        row("Choices", "SE_Mode", "OnTextArray", 31, "The last one", "Letzter"),
+        row("Choices", "SE_Hand", "OnTextArray", 1, "Automatic", "Automatik"),
+        row("Choices", "TD_Step", "EmbeddedDataArray", 2, "Now filling", "F\u00fcllt"),
+        row("Choices", "VA_Inlet", "TextArray", 2, "Is moving", "F\u00e4hrt"),
+        row("Curves", "TR_Level", "LegendsArray", 1, "Pump, rpm", "Pumpe"),
+        row("Curves", "TR_Level", "YAxis_Label_TextArray", 1, "Second axis", "Achse 2"),
+        _row("Curves", "TR_Level", "X-AxisLabelText", "Clock", "Uhrzeit"),
+        _row("Window", "ST_Window", "Text", "A new text", "Ein neuer Text"),
+    ]
+
+
 def candidates() -> dict[str, list[LanguageRow]]:
     """Return every candidate by name. Import each one on its own."""
     return {
@@ -122,6 +150,7 @@ def candidates() -> dict[str, list[LanguageRow]]:
         "limits": candidate_limits(),
         "line_breaks": candidate_line_breaks(),
         "jet": candidate_jet(),
+        "arrays": candidate_arrays(),
     }
 
 

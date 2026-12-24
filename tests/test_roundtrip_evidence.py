@@ -29,6 +29,8 @@ BASES = {
         ROUNDTRIP.parent / "fixture.cmpv",
     ]
 }
+# The repository does not have this project. The README in `language-arrays/` says how to make it.
+BASES["arrays.cmpv"] = "9d34a866631917189fe2dc53ff537e853ca233c861b64ca43900cad878552492"
 
 
 #: The verdict of each case, as the README of the evidence folder explains it. A case that
@@ -57,8 +59,14 @@ VERDICTS = {
     "language_line_breaks": "accepted",
     "language_markup": "mismatch",
     "language_limits": "refused",
+    "language_arrays": "accepted",
 }
-PROJECTS = {"T4W": "base_T4W.cmpv", "T7W": "base_T7W.cmpv", "fixture": "fixture.cmpv"}
+PROJECTS = {
+    "T4W": "base_T4W.cmpv",
+    "T7W": "base_T7W.cmpv",
+    "fixture": "fixture.cmpv",
+    "arrays": "arrays.cmpv",
+}
 
 #: The rows that C-more left out of a refused case without a row in its import log. The README
 #: of the evidence folder explains each one.
@@ -111,7 +119,11 @@ def test_every_case_ran_on_its_projects() -> None:
     bases = {
         f"{base}_{case}" for base in ("T4W", "T7W") for case in VERDICTS if "language" not in case
     }
-    language = {f"fixture_{case}" for case in VERDICTS if "language" in case}
+    language = {
+        f"arrays_{case}" if case == "language_arrays" else f"fixture_{case}"
+        for case in VERDICTS
+        if "language" in case
+    }
     assert runs == bases | language
 
 

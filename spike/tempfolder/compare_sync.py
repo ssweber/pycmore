@@ -29,8 +29,8 @@ for stage in ("start", "after", "reopened"):
         if len(a) != 1 or len(b) != 1:
             print(f"{name}: missing ({len(a)}, {len(b)})")
             continue
-        ra = Counter(cr.normalize_rows(a[0], cr.KINDS[kind].ignore))
-        rb = Counter(cr.normalize_rows(b[0], cr.KINDS[kind].ignore))
+        ra = Counter(cr.normalize_rows(a[0], cr.KINDS[kind].row_number))
+        rb = Counter(cr.normalize_rows(b[0], cr.KINDS[kind].row_number))
         print(f"{name}: {'same' if ra == rb else 'DIFFERENT'} ({sum(ra.values())} rows)")
         for row in ra - rb:
             print(f"  only A: {dict(row)}")

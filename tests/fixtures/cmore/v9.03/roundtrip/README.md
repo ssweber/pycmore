@@ -1,6 +1,6 @@
 # Live round trips (issues #16 and #11)
 
-Each folder holds the `result.json` of one run of `devtools/cmore_runner.py roundtrip` with C-more 9.03 (EA-PGM file version 9.3.0.111). The folder name is the project and the case. `T4W` runs used a copy of `base/base_T4W.cmpv`, and `T7W` runs a copy of `base/base_T7W.cmpv`. Language Edit runs used a copy of `fixture.cmpv`, because the base projects have no screen objects, messages or alarms.
+Each folder holds the `result.json` of one run of `devtools/cmore_runner.py roundtrip` with C-more 9.03 (EA-PGM file version 9.3.0.111). The folder name is the project and the case. `T4W` runs used a copy of `base/base_T4W.cmpv`, and `T7W` runs a copy of `base/base_T7W.cmpv`. Language Edit runs used a copy of `fixture.cmpv`, because the base projects have no screen objects, messages or alarms. `arrays_language_arrays` used a copy of `arrays.cmpv`, which `language-arrays/README.md` describes.
 
 The candidates are not fixtures. `tests/roundtrip_candidates.py` writes each one from dataclasses:
 
@@ -42,6 +42,8 @@ The runs that import events or messages into a base project first import `projec
 | `language_line_breaks` | `language_line_breaks.xls` | accepted |
 | `language_markup` | `language_markup.xls` | mismatch |
 | `language_limits` | `language_limits.xls` | refused |
+
+`arrays_language_arrays` imported `language_arrays.xls`, and its verdict is accepted. The file changes at least one text of each property with several texts, never the first one, and two plain texts. The run was made on December 24, 2026, from a clean worktree, on the commit `d394223`, which a later rebase replaced. Its candidate still has the sha256 of the file that `roundtrip_candidates.py` writes. The runner compares the index at the end of Key4 in this run. When the other Language Edit runs were made, it left Key4 out.
 
 Every T4W run had the same verdict, import log and diff as its T7W run.
 

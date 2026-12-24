@@ -1,0 +1,309 @@
+{
+ "command": "roundtrip",
+ "status": "ok",
+ "verdict": "accepted",
+ "refusal": [],
+ "error": null,
+ "crashes": [],
+ "started": "2026-12-24T13:50:18",
+ "ea_pgm": {
+  "path": "C:\\Program Files (x86)\\AutomationDirect\\C-more HMI Ver9.03\\EA-PGM.exe",
+  "version": "9.3.0.111"
+ },
+ "other_ea_pgm": true,
+ "git": {
+  "sha": "d394223a95fb6291ad9e2824ca6a7b05392feda3",
+  "dirty": false
+ },
+ "options": {
+  "kind": "language",
+  "overwrite": false,
+  "record": false,
+  "timeout": 120.0
+ },
+ "project": {
+  "file": "arrays.cmpv",
+  "sha256": "9d34a866631917189fe2dc53ff537e853ca233c861b64ca43900cad878552492"
+ },
+ "copy": {
+  "file": "arrays.cmpv",
+  "sha256": "9d34a866631917189fe2dc53ff537e853ca233c861b64ca43900cad878552492",
+  "sha256_after": "9d34a866631917189fe2dc53ff537e853ca233c861b64ca43900cad878552492"
+ },
+ "candidate": {
+  "file": "language_arrays.xls",
+  "sha256": "4751f78fad293b8772a77b9ffb9d6b2015d48ab14a4367f7581a208a78f2b54d"
+ },
+ "expect": null,
+ "pre": [],
+ "import": {
+  "file": "candidate.xls",
+  "sha256": "4751f78fad293b8772a77b9ffb9d6b2015d48ab14a4367f7581a208a78f2b54d",
+  "options": {
+   "My file contains a Header Row": true
+  },
+  "boxes": [
+   {
+    "title": "C-more HMI",
+    "text": "Import Completed."
+   }
+  ],
+  "log": null,
+  "log_file": null
+ },
+ "before": {
+  "file": "before.XLS",
+  "sha256": "9b757b02b061f80ef52c31315108463c33fdf00005e72f224111b25cf166726e",
+  "rows": 325
+ },
+ "after": {
+  "file": "after.XLS",
+  "sha256": "310c81cd511da6e0255bb63a40398f835419079d15158de79b8c87ff5aafc11a",
+  "rows": 325
+ },
+ "diff": {
+  "equal": true,
+  "missing": [],
+  "unexpected": [],
+  "removed": [
+   [
+    "Choices",
+    "SE_Mode",
+    "OnTextArray",
+    "Medium",
+    "Medium /2",
+    "Medium /3",
+    "Medium /4",
+    "Medium /5",
+    "Medium /6",
+    "Medium /7",
+    "Medium /8",
+    "Medium /9",
+    "|1"
+   ],
+   [
+    "Choices",
+    "SE_Mode",
+    "OnTextArray",
+    "On #32",
+    "On #32",
+    "On #32",
+    "On #32",
+    "On #32",
+    "On #32",
+    "On #32",
+    "On #32",
+    "On #32",
+    "|31"
+   ],
+   [
+    "Choices",
+    "SE_Mode",
+    "OffTextArray",
+    "Medium",
+    "Medium /2",
+    "Medium /3",
+    "Medium /4",
+    "Medium /5",
+    "Medium /6",
+    "Medium /7",
+    "Medium /8",
+    "Medium /9",
+    "|1"
+   ],
+   [
+    "Choices",
+    "SE_Hand",
+    "OnTextArray",
+    "By itself",
+    "By itself /2",
+    "By itself /3",
+    "By itself /4",
+    "By itself /5",
+    "By itself /6",
+    "By itself /7",
+    "By itself /8",
+    "By itself /9",
+    "|1"
+   ],
+   [
+    "Choices",
+    "TD_Step",
+    "EmbeddedDataArray",
+    "Filling",
+    "Filling /2",
+    "Filling /3",
+    "Filling /4",
+    "Filling /5",
+    "Filling /6",
+    "Filling /7",
+    "Filling /8",
+    "Filling /9",
+    "|2"
+   ],
+   [
+    "Choices",
+    "VA_Inlet",
+    "TextArray",
+    "Is moving",
+    "Is moving /2",
+    "Is moving /3",
+    "Is moving /4",
+    "Is moving /5",
+    "Is moving /6",
+    "Is moving /7",
+    "Is moving /8",
+    "Is moving /9",
+    "|2"
+   ],
+   [
+    "Curves",
+    "TR_Level",
+    "LegendsArray",
+    "Pump speed",
+    "Pump speed /2",
+    "Pump speed /3",
+    "Pump speed /4",
+    "Pump speed /5",
+    "Pump speed /6",
+    "Pump speed /7",
+    "Pump speed /8",
+    "Pump speed /9",
+    "|1"
+   ],
+   [
+    "Curves",
+    "TR_Level",
+    "X-AxisLabelText",
+    "Time of day",
+    "Time of day /2",
+    "Time of day /3",
+    "Time of day /4",
+    "Time of day /5",
+    "Time of day /6",
+    "Time of day /7",
+    "Time of day /8",
+    "Time of day /9"
+   ],
+   [
+    "Curves",
+    "TR_Level",
+    "YAxis_Label_TextArray",
+    "Y-AXIS2",
+    "Y-AXIS2",
+    "Y-AXIS2",
+    "Y-AXIS2",
+    "Y-AXIS2",
+    "Y-AXIS2",
+    "Y-AXIS2",
+    "Y-AXIS2",
+    "Y-AXIS2",
+    "|1"
+   ],
+   [
+    "5:Tank",
+    "SE_Tank",
+    "OnTextArray",
+    "Fill 5",
+    "Fill 5 /2",
+    "Fill 5 /3",
+    "Fill 5 /4",
+    "Fill 5 /5",
+    "Fill 5 /6",
+    "Fill 5 /7",
+    "Fill 5 /8",
+    "Fill 5 /9",
+    "|2"
+   ],
+   [
+    "Window",
+    "ST_Window",
+    "Text",
+    "In the window",
+    "In the window /2",
+    "In the window /3",
+    "In the window /4",
+    "In the window /5",
+    "In the window /6",
+    "In the window /7",
+    "In the window /8",
+    "In the window /9"
+   ]
+  ],
+  "deleted": []
+ },
+ "answered": [
+  {
+   "step": "startup",
+   "window": "Start a Project : Version 9.03 ",
+   "prompt": "Start a Project",
+   "button": "Close",
+   "msaa_name": "Close"
+  },
+  {
+   "step": "open",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "before",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "before",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "import",
+   "window": "Open",
+   "prompt": "Open dialog",
+   "button": "&Open",
+   "msaa_name": "Open"
+  },
+  {
+   "step": "import",
+   "window": "Import Language Edit",
+   "prompt": null,
+   "button": "Import",
+   "msaa_name": "Import"
+  },
+  {
+   "step": "import",
+   "window": "C-more HMI",
+   "prompt": "Import box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "after",
+   "window": "Export Language Edit",
+   "prompt": null,
+   "button": "Export",
+   "msaa_name": "Export"
+  },
+  {
+   "step": "after",
+   "window": "C-more HMI",
+   "prompt": "Export box",
+   "button": "OK",
+   "msaa_name": "OK"
+  },
+  {
+   "step": "close",
+   "window": "C-more HMI (Ver9.03)",
+   "prompt": "Save changes",
+   "button": "&No",
+   "msaa_name": "No"
+  }
+ ],
+ "dumps": [],
+ "seconds": 28.0
+}

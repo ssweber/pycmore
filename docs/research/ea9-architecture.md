@@ -842,7 +842,7 @@ screen can have. The help of C-more says that the numbers are gone after a resta
 A script then changed one text in such a file and imported it:
 
 - C-more read the position in the last column. Without it, the import changed the text at position 0, and C-more said only "Import Completed."
-- In a project with two screens named Pump, the import of a row of a later screen stopped with "Failed to open document." The same rows worked after one of the two got another title. Rows of the first Pump and of the screens before it worked in both projects.
+- The import of a row of the fifth or a later screen stopped with "Failed to open document." if Language Edit was not exported since the project was opened. After an export it worked. `docs/formats/language.md` has the details.
 
 ## One runner, two editors
 
