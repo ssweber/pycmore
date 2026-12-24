@@ -198,6 +198,18 @@ class Unread(NamedTuple):
     """The value that `read_micro` gave the field. It is None for a setting without a field."""
 
 
+LANGUAGE_EDIT = {
+    "OnText": "on.text",
+    "OffText": "off.text",
+    "Text": "content.text",
+    "LabelText": "label.text",
+    "OnTextArray": "on_texts",
+    "OffTextArray": "off_texts",
+    "TextArray": "texts",
+    "EmbeddedDataArray": "texts",
+}
+"""The field that has the text of each Key3 of C-more's Language Edit, for `StyledObject.language_path`."""
+
 # The settings that `StyledObject` has a field for. Some types of the editor lack one of them.
 _COMMON = (*FRAME_TYPE, *VISIBILITY, *END)
 
@@ -889,6 +901,42 @@ class StyledObject:
                 earlier.append(texts)
                 yield n + 1, with_fields(self, texts)
 
+    def language_path(self, key3: str, index: int | None = None) -> str | None:
+        """Return the path of the text that Language Edit calls *key3*, or None if pycmore has no name for it.
+
+        *index* is the index in Key4, for one of several texts. The path is that of `items`, such as ``on.text``
+        or ``on_texts[1]``. The object can have no text there. A type overrides this if C-more has another order.
+        """
+        path = LANGUAGE_EDIT.get(key3)
+        return path if path is None or index is None else f"{path}[{index}]"
+
+    def seen_texts(self) -> dict[str, str]:
+        """Return each text that an operator can see and C-more can translate, in the first language, by its path.
+
+        The path is that of `items`. A text that no operator sees is not here, such as that of a label that does
+        not show. A text can be blank.
+        """
+        reasons, found = self.ignored(), {}
+        for path, rule, value in self.items():
+            if not isinstance(rule, LanguageText):
+                continue
+            text = value[0] if isinstance(value, tuple) else value
+            hidden = path == "label.text" and self.shown_label() is None
+            if not hidden and not reason_for(path.partition("[")[0], reasons):
+                found[path] = text
+        return found
+
+    def flaws_in(
+        self, state: str, *, micro: bool, way: str | None = None, circle_way: str | None = None
+    ) -> list[str]:
+        """Return a sentence for each text that C-more does not show whole in *state* and in the first language.
+
+        A sentence about characters that the font does not have is a `FontFlaw`.
+        """
+        canvas = Canvas(micro=micro, way=way, circle_way=circle_way)
+        self.draw(canvas, state)
+        return canvas.flaws
+
     def text_flaws(
         self,
         state: str = "off",
@@ -908,12 +956,11 @@ class StyledObject:
         found: dict[str, str] = {}
         for number, obj in self.languages():
             for each in sorted(states, key=lambda name: name != state):
-                canvas = Canvas(micro=micro, way=way, circle_way=circle_way)
-                obj.draw(canvas, each)
+                flaws = obj.flaws_in(each, micro=micro, way=way, circle_way=circle_way)
                 when = [f"in language {number}"] if number > 1 else []
                 when += [states[each]] if each != state else []
                 start = "".join(f"{part}, " for part in when)
-                for flaw in canvas.flaws:
+                for flaw in flaws:
                     # A label or a text that several looks have is there only once.
                     found.setdefault(flaw, start[:1].upper() + start[1:])
         return [(start, flaw) for flaw, start in found.items()]

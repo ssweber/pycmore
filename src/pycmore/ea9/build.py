@@ -170,7 +170,7 @@ from ._checks import (
     press_warnings,
     tag_problems,
 )
-from ._draw import text_lines
+from ._draw import FontFlaw, text_lines
 from ._fonts import Font, FontName, panel_fonts
 from ._micro import nearest_frame, page_settings, refusals, title_problem
 from ._object import Caption, ProjectContents, StyledObject, with_fields
@@ -731,7 +731,9 @@ def _screen(
             flaws = obj.text_flaws(micro=size.micro, way=way, circle_way=circle_way)
             if flaws:
                 what = f"is {obj.rect.width} x {obj.rect.height} pixels."
-                if node.kind == "group":
+                if all(isinstance(flaw, FontFlaw) for _, flaw in flaws):
+                    what = "has characters that its font does not have."
+                elif node.kind == "group":
                     what = "has too little room for its label."
                 warned.append(_layout.warning(node, " ".join([what, *map("".join, flaws)])))
         return Screen(number, title, (*behind, *objects), settings=settings, panel=whole)
@@ -961,6 +963,10 @@ def _uncovered(bar: Rect, placed: tuple[_layout.Placed, ...]) -> list[Rect]:
     return found
 
 
+GROUP_WAY = "Make the group {more} pixels wider, or use a shorter text or a smaller font"
+"""`Canvas.way` for the label of a group."""
+
+
 def group(
     label: str,
     *,
@@ -1030,7 +1036,7 @@ def group(
                 theme,
                 role,
                 (inset[0], inset[1]) if inset else (0, 0),
-                way="Make the group {more} pixels wider, or use a shorter text or a smaller font",
+                way=GROUP_WAY,
             ),
             "group",
             (None, high),

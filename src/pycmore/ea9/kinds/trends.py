@@ -23,10 +23,12 @@ from .._draw import (
     add_text,
     decimal,
     draw_control,
+    font_flaw,
     hex_color,
     rect_element,
     stroke_element,
     text_edges,
+    text_lines,
 )
 from .._fonts import Font
 from .._object import Label, ProjectContents, StyledObject, ValueStyle, with_fields
@@ -484,6 +486,22 @@ class LineTrendGraph(StyledObject):
                 found |= {f"{name}.{path}": why for path in paths}
         return found
 
+    def language_path(self, key3: str, index: int | None = None) -> str | None:
+        if key3 == "LegendsArray":
+            return f"line_names[{index}]"
+        if key3 == "YAxis_Label_TextArray" and index == 0:  # The second axis has the index 1.
+            return "y_axis.title"
+        return "x_axis.title" if key3 == "X-AxisLabelText" else super().language_path(key3, index)
+
+    def seen_texts(self) -> dict[str, str]:
+        shown = {
+            "line_names": self.legend is not False,
+            "x_axis.title": self.x_axis.title_shown is not False,
+            "y_axis.title": self.y_axis.title_shown is not False,
+        }
+        texts = super().seen_texts().items()
+        return {path: text for path, text in texts if shown.get(path.partition("[")[0], True)}
+
     def _shows_scale(self) -> bool:
         return self.y_axis.shown is not False and self.y_axis.tick_numbers is not False
 
@@ -711,8 +729,35 @@ class LineTrendGraph(StyledObject):
                     when.strftime(_DATES[obj.date_format or TrendDate.DD_MMM_YY]).upper(),
                 )
                 add_text(canvas, replace(lines, lines=texts), strip, color, side, checked=True)
-        if flaw := obj._flaw():
+        for flaw in filter(None, (obj._flaw(), *obj._title_flaws(plot, inside.height))):
             canvas.flag(flaw, box.x, box.y, box.width, box.height)
+
+    def _title_flaws(self, plot: Box, height: int) -> Iterator[str | None]:
+        """Yield what is wrong with the title of each axis, if the chart is in *plot*.
+
+        *height* is that of the graph without its legend and its buttons.
+        """
+        # In C-more, the chart was up to 10 pixels narrower than *plot*, and up to 39 pixels higher. So each axis
+        # has the most pixels that it can have, and the least.
+        for name, side, (most, sure), size in (
+            ("x_axis", "wide", (plot.width, plot.width - 10), self.rect.width),
+            ("y_axis", "high", (height, plot.height), self.rect.height),
+        ):
+            axis: TrendAxis = getattr(self, name)
+            if axis.title_shown is False or not axis.title:
+                continue
+            title = text_lines(axis.title, self.number_font)
+            yield font_flaw(title, micro=False)
+            if self._flaw():
+                continue  # Without room for its scale, *plot* is not the place of the chart.
+            # C-more breaks a title that is longer than its axis into two lines, and cuts both.
+            wide, least = max(title.text_width(line, micro=False) for line in title.lines)
+            if least > most:
+                yield (
+                    f"C-more cuts off the title {title.lines[0]!r} of an axis, which needs {math.ceil(wide)} "
+                    f"pixels and has at most {max(most, 0)}. Make it at least {size + math.ceil(wide) - sure} "
+                    f"pixels {side}, or use a shorter title."
+                )
 
     def _has_buttons(self) -> bool:
         buttons = self.buttons

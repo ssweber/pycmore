@@ -6,7 +6,7 @@ object instead of text. The exit codes are:
 - 0: The command did what it says.
 - 1: pycmore refused the input or the request, and wrote nothing to the project. For
   `convert-screens`, also: C-more did not convert every object, or pycmore could not write the
-  `.cmpv` file.
+  `.cmpv` file. For `check-languages`, also: the file has a problem.
 - 2: The command line is not valid.
 - 3: pycmore found no single C-more 9.03 with a project open, C-more is busy, or `screenshot`
   could not show a screen or could not put C-more back as it was. `screenshot` also exits with
@@ -1588,6 +1588,73 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
     return data, [*lines, *(f"  {n}. {step}" for n, step in enumerate(steps, 1))]
 
 
+def cmd_check_languages(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    from .ea9._source import SourceError, read_screens
+    from .ea9.translations import MICRO, NOTES, language_report
+
+    source, path = Path(args.eap9), Path(args.xls)
+    if source.suffix.lower() in (".mgp",):
+        raise Failure(EXIT_REFUSED, "micro", MICRO)
+    try:
+        report = language_report(read_screens(source), path)
+    except SourceError as err:
+        raise Failure(EXIT_REFUSED, "source", str(err)) from err
+    except OSError as err:
+        reason = err.strerror or err
+        do = "Check the path."
+        if isinstance(err, PermissionError) and path.is_file():
+            do = "If it is open in Excel, close it there."
+        raise Failure(
+            EXIT_REFUSED, "texts", f"pycmore could not read {path}: {reason}. {do}"
+        ) from err
+    except ValueError as err:
+        raise Failure(EXIT_REFUSED, "texts", str(err)) from err
+    data = {
+        "languages": list(report.languages),
+        "texts": report.texts,
+        "not_checked": {"messages": report.messages, "screens": dict(report.other_screens)},
+        "problems": [asdict(problem) for problem in report.problems],
+    }
+    wrong = [str(problem) for problem in report.problems if problem.kind not in NOTES]
+    lines = [str(problem) for problem in report.problems if problem.kind in NOTES]
+    if report.messages:
+        lines.append(f"Not checked: {_number(report.messages, 'row')} of messages and alarms.")
+    if wrong:
+        raise Failure(
+            EXIT_REFUSED,
+            "problems",
+            f"{path.name} has {_number(len(wrong), 'problem')}. Correct {'it' if len(wrong) == 1 else 'them'} "
+            "before you import the file into C-more.",
+            wrong + lines,
+            data,
+        )
+    if not report.texts:
+        raise Failure(
+            EXIT_REFUSED,
+            "texts",
+            f"{path.name} has no text of the screens in {source.name}. Check that both files are from the same "
+            "project.",
+            lines,
+            data,
+        )
+    texts = f"{_number(report.texts, 'text')} of {source.name}"
+    if report.languages:
+        numbers = ", ".join(map(str, report.languages))
+        first = f"Checked {texts}. All translations fit (language {numbers})."
+        lines.append(
+            "Export Language Edit in C-more just before you import the file. C-more can stop the import "
+            "without that."
+        )
+    else:
+        first = f"Checked {texts}. {path.name} has no translation yet."
+    return data, [first, *lines]
+
+
+def _number(count: int, name: str) -> str:
+    """Return *count* with the singular or the plural of *name*, such as "1 row"."""
+    return f"{count} {name}{'' if count == 1 else 's'}"
+
+
 def cmd_convert_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     # What `convert_ea9` is about to write, and the file at the target just before that.
     ready: list[tuple[Conversion, tuple[int, ...] | None]] = []
@@ -1851,6 +1918,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--dry-run", action="store_true", help="check the file and write nothing")
     p = commands.add_parser(
+        "check-languages",
+        parents=[common],
+        help="check the translations in a Language Edit file before you import it",
+    )
+    p.add_argument("eap9", metavar="EAP9", help="the .eap9 file that pycmore wrote")
+    p.add_argument("xls", metavar="XLS", help="the .xls file that C-more exported")
+    p = commands.add_parser(
         "convert-screens",
         parents=[common],
         help="convert an .eap9 file to a .cmpv file, which C-more can import",
@@ -1887,6 +1961,7 @@ COMMANDS = {
     "undo": cmd_undo,
     "add-nicknames": cmd_add_nicknames,
     "add-screens": cmd_add_screens,
+    "check-languages": cmd_check_languages,
     "convert-screens": cmd_convert_screens,
 }
 

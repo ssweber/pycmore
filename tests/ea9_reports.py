@@ -15,7 +15,8 @@ from pycmore.ea9.objects import Screen, StaticText
 from pycmore.ea9.svg import to_svg
 
 CUT = re.compile(
-    "C-more (breaks the|cuts off the|has no room for|leaves out a part of|shows only the icons)"
+    "C-more (breaks the|cuts off the|has no room for|leaves out a part of|shows only the icons|"
+    "shows an empty box)"
 )
 """The start of each warning that C-more does not show a text whole."""
 
@@ -47,8 +48,13 @@ def cut_texts(screens: Iterable[Screen], size: PanelSize, warned: Iterable[str])
             of = f" is {obj.rect.width} x {obj.rect.height} pixels. "
             if grouped := call.startswith("group "):
                 of = " has too little room for its label. "
-            words = f"Screen {screen.number} ", call.rpartition(" at ")[0], of
-            said = [text for text in cut if all(word in text for word in words)]
+            words = f"Screen {screen.number} ", call.rpartition(" at ")[0]
+            said = [
+                text
+                for text in cut
+                if all(word in text for word in words)
+                and (of in text or " has characters that its font does not have. " in text)
+            ]
             if grouped and not isinstance(obj, StaticText):
                 said = []
             assert red == {bool(said)}, (call, said)

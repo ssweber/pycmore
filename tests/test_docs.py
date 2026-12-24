@@ -385,6 +385,7 @@ def test_python_examples_run(page: Path, tmp_path: Path, monkeypatch: pytest.Mon
 def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Pull the workspace `plant` into *folder*, for the examples about screens."""
     run(["pull", "plant"], FakeSystem(folder / "temp"), plant())
+    shutil.copy(FIXTURES / "fixture_language.XLS", folder / "texts.xls")
     if sys.platform != "win32":
         # The writers need Windows for the tags. Everything else runs everywhere.
         for writer in ("write_ea9", "write_micro"):

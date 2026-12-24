@@ -143,6 +143,8 @@ Start from an export. The import replaces all nine texts of each row in the file
 
 **An import that changes language 1 of an object's `OffText`, of an `OffTextArray` (selector), of a `TextArray` (valve) or of the `Text` of a box can make C-more 9.03 crash.** After such an import, save the project with Save Project As, close C-more, start it again and open the saved project. Until then, do not run `pycmore push`, and do not open the Tag Name Database or the Message Database. [Language Edit can crash C-more](../limits.md#language-edit-can-crash-c-more) has the details.
 
+If pycmore wrote the screens of the project, `pycmore check-languages` finds a translation that is too long for its object. [Translations](screens.md#translations) has the steps.
+
 ## Limits
 
 The writers refuse a value that C-more refused or dropped when it was tested, such as a message text of more than 200 characters. They raise `ValueError` and write no file. The message names the record and the limit. To write the value anyway, pass `check_limits=False`. [File formats](../formats/index.md) lists the limits of each file.

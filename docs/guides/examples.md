@@ -339,4 +339,4 @@ hmi.save_preview("preview")
 
 **To change it:** replace the lamps with your own functions, such as `pump` and `tank` above, and add their tags. A button of the menu finds its screen by the title.
 
-The language buttons change only texts that have a translation, and pycmore writes the same text for every language. So [translate the project](files.md#translate-a-project) after the import, or remove the row.
+The language buttons change only texts that have a translation, and pycmore writes the same text for every language. So [translate the texts](screens.md#translations) after the import, or remove the row.

@@ -19,7 +19,7 @@ Every option, rule and exit code of the `pycmore` command. [The pycmore command]
 | `--hwnd HWND`, `--pid PID` | every command that uses the open C-more | Pick one C-more when several are open. |
 | `--version` | none | Print the version of pycmore. |
 
-You can put `--json`, `--hwnd` and `--pid` before or after the command name. `restore`, `add-nicknames` and `convert-screens` ignore `--hwnd` and `--pid`, because they do not use the C-more that you have open. Run `pycmore --help`, or `pycmore push --help`, for the same list.
+You can put `--json`, `--hwnd` and `--pid` before or after the command name. `restore`, `add-nicknames`, `convert-screens` and `check-languages` ignore `--hwnd` and `--pid`, because they do not use the C-more that you have open. Run `pycmore --help`, or `pycmore push --help`, for the same list.
 
 If more than one C-more shows its main window on your desktop and you give neither `--hwnd` nor `--pid`, pycmore stops and lists them. A C-more with no main window on your desktop does not count. In the Task Manager, the process of C-more is `EA-PGM.exe`.
 
@@ -290,12 +290,45 @@ With `--json`, the command prints these fields:
 
 If the command fails, `picture` is the path of the picture, or `null`.
 
+## What `check-languages` checks
+
+`pycmore check-languages EAP9 XLS` compares `XLS`, a Language Edit file, with the screens in `EAP9`. It reads the two files and writes nothing. It finds each text by the title of the screen, the name of the object and the property, as C-more does. These are the problems, by `kind` in the JSON output. If there is one of them, the command exits with 1:
+
+| `kind` | Problem |
+|---|---|
+| `fit` | A translation does not fit, or C-more breaks it inside a word. The message has a size that is enough. The same kind is for a label of more than 40 characters or a text for off of more than 500. C-more refuses such a row. |
+| `font` | A translation has characters that the font of its object does not have. C-more shows an empty box for each. The message names the fonts that have them. [Fonts](../reference/api/screen-settings.md#fonts) lists what each font has. |
+| `object` | The file has texts for an object that the screen does not have, for example because it has another name now. C-more refuses these rows. The same kind is for a translation of a state, a button or a line that you removed from your code. |
+| `changed` | Language 1 of the file is not the text of your code. An import would change it in C-more, and for some texts C-more can [crash afterwards](../limits.md#language-edit-can-crash-c-more). |
+| `empty` | A translation is empty. An import would empty the text in C-more. |
+
+Three kinds are only notes. The command prints them too, and they do not change the exit code:
+
+| `kind` | Note |
+|---|---|
+| `row` | The number of texts of the screens that the file does not have. An import leaves them as they are, so a file with only the rows that you changed is fine. |
+| `screen` | The number of rows of screens that `EAP9` does not have. If you changed the title of a screen in your code, change it in the column Key1 of the file too. |
+| `same` | The number of texts that are the same as in language 1. There is one line for each language. |
+
+- If a text does not fit in your code either, it is not a problem of the file.
+- The command checks a language only if at least one text of the file has a translation in it.
+- It only counts the rows of messages and alarms.
+- It can miss a title of an axis of a `trend` that is a little too long.
+- C-more Micro has no Language Edit, so the command refuses an `.mgp` file.
+
+With `--json`, the command prints these fields:
+
+- `languages`: the languages from 2 to 9 that have a translation.
+- `texts`: the number of texts that are in both files.
+- `not_checked`: the number of rows of `messages`, which includes alarms, and that of each of the other `screens`.
+- `problems`: each problem with its `message`, `kind`, `screen`, `object` and `language`. A value is `null` if the problem is not about one of them.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | The command did what it says. |
-| 1 | pycmore refused the input or the request, and wrote nothing to the project. `convert-screens` also exits with 1 if C-more did not convert everything in the file or showed an error, or if pycmore could not write the `.cmpv` file. |
+| 1 | pycmore refused the input or the request, and wrote nothing to the project. `convert-screens` also exits with 1 if C-more did not convert everything in the file or showed an error, or if pycmore could not write the `.cmpv` file. `check-languages` also exits with 1 if it found a problem that is not only a [note](#what-check-languages-checks). |
 | 2 | The command line is not valid. |
 | 3 | pycmore found no single C-more 9.03 with a project open, or C-more is busy. `undo` also exits with 3 if C-more could not count the uses of the tags, before it wrote anything. `push` and `undo` also exit with 3 if you stop them with Ctrl+C before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a project with the file name of the result open, or if you stopped it with Ctrl+C. It also exits with 3 if its own C-more ended, took too long or showed a window that pycmore does not know, or if the conversion failed for another reason. |
 | 4 | `push` or `undo` wrote to the project, or cannot tell whether it did, and a step failed or you stopped it with Ctrl+C. |

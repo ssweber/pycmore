@@ -661,7 +661,8 @@ def test_a_japanese_text_can_break_after_each_character() -> None:
     text = "\u30a4\u30f3\u30ec\u30c3\u30c8\u30d0\u30eb\u30d6\u3092\u958b\u304f\u30dc\u30bf\u30f3"
     obj, found = on_panel(partial(BUTTON, text, look="round"))
     # C-more 9.03 was observed to show it on three lines in a circle of 130 pixels. The estimate is a bit wider.
-    assert (obj.rect.width, obj.rect.height) == (136, 136) and found == ()
+    assert (obj.rect.width, obj.rect.height) == (136, 136)
+    assert len(found) == 1 and "C-more shows an empty box in place of" in found[0]
 
 
 def test_a_c_more_micro_gets_the_smallest_change_of_a_rectangle() -> None:
