@@ -456,7 +456,7 @@ def test_limits_that_another_object_reads_in_tenths_warn(
     assert len(found.warnings) == (needed is not None)
     if needed is not None:
         assert found.warnings[0].endswith(
-            f", pass {needed}. If its other tags count in another way, use an object of its own for each."
+            f", pass {needed}. If the other tags of the trend have no point, make a trend for each."
         )
 
 

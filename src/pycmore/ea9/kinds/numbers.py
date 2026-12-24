@@ -497,14 +497,18 @@ class _Number(Pointed):
             sees = (
                 f"sees {'#' * total}" if whole else "sees a number with an exponent, such as 1e+04"
             )
-        in_settings = "total_digits" in (self.given or ())
+        more = (
+            f'"total_digits": {most} in settings'
+            if "total_digits" in (self.given or ())
+            else f"digits={most}"
+        )
         yield few_digits(
             name,
             total,
             most,
             f"{'9' * (total - places) or 0}{'.' * bool(places)}{'9' * places}",
             f"the operator {sees}",
-            f'"total_digits": {most} in settings' if in_settings else f"digits={most}",
+            more if limits is None else f"{more} or limits=",
             signed=tag.data_type in SIGNED or self.scaling.enabled,
         )
 
@@ -1051,9 +1055,6 @@ def _set_digits(call: Call, limits: object, digits: object, decimals: object) ->
             call.wrong("decimals", decimals, f"The number then needs {places + 1} digits. {most}")
             return
         call.default("total_digits", None)
-        if limits is not None:
-            # Only for `digits=` does the call check that the limits have no more digits.
-            call.decide("digits", "total_digits")
     if places:
         call.set("decimals", decimals, {"fractional_digits": places})
     elif decimals is not None:
@@ -1125,7 +1126,7 @@ def numeric_display(
 
     *decimals* is the number of digits after the point, 0 by default. For a tag that holds whole
     numbers, C-more only puts a point between the digits, so 45 shows as 4.5 with ``decimals=1``. Pass the same
-    *decimals* to each object of such a tag. pycmore gives a warning if two of them differ.
+    *decimals* to each object of such a tag. pycmore gives a warning if two of them have different *decimals*.
     *suffix* follows the number, such as a unit.
 
     *digits* is the number of all digits. Leave it out, and the number has as many as the data type of

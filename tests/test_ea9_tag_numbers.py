@@ -6,15 +6,18 @@ show what C-more does with such a number.
 
 from __future__ import annotations
 
+import re
 import warnings
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
+from itertools import permutations
 from typing import Any
 
 import pytest
 
 from pycmore.ea9 import project
+from pycmore.ea9._object import StyledObject
 from pycmore.ea9._schema import Each, Number
 from pycmore.ea9.build import (
     PANEL_10IN,
@@ -134,17 +137,78 @@ def test_the_same_decimals_give_no_warning(places: int) -> None:
     assert said(*calls, partial(numeric_display, "N", tag="Level", decimals=places)) == ()
 
 
-def test_each_object_gets_one_warning_that_names_the_first() -> None:
-    others = [partial(numeric_display, f"Display {n}", tag="Level") for n in range(4)]
+def test_each_line_gets_one_warning_that_names_the_first() -> None:
+    def displays() -> None:
+        numeric_display("Display 0", tag="Level")
+        numeric_display("Display 1", tag="Level")
+        numeric_display("Display 2", tag="Level")
+
     again = partial(numeric_entry, "Again", tag="Level", limits=(0, 100), decimals=1)
-    found = said(ENTRY, *others, again, partial(numeric_display, "Speed", tag="Speed"))
+    found = said(ENTRY, displays, again, partial(numeric_display, "Speed", tag="Speed"))
 
     assert [warning.partition(" (")[0] for warning in found] == [
-        f'numeric_display "Display {n}"' for n in range(4)
+        f'numeric_display "Display {n}"' for n in range(3)
     ]
-    for number, warning in enumerate(found, 2):
-        assert f"on screen {number} uses the tag 'Level'" in warning
+    for warning in found:
+        assert "on screen 2 uses the tag 'Level'" in warning
         assert 'than numeric_entry "Entry"' in warning and "on screen 1." in warning
+        assert "The same line" not in warning
+
+
+def test_a_line_that_adds_several_objects_gets_one_warning() -> None:
+    def pump(name: str) -> None:
+        numeric_display(name, tag="Level")
+
+    pages = [partial(pump, f"Pump {n}") for n in range(5)]
+    (warning,) = said(ENTRY, *pages)
+    assert warning.startswith('numeric_display "Pump 0"')
+    assert warning.endswith("The same line of code does this on 5 screens.")
+
+    def entry_and_display(tag: str) -> None:
+        numeric_entry("Entry", tag=tag, limits=(0, 100), decimals=1)
+        numeric_display("Display", tag=tag)
+
+    (warning,) = said(*(partial(entry_and_display, tag) for tag in ("Level", "Speed", "High")))
+    assert "the tag 'Level'" in warning
+    assert warning.endswith("The same line of code does this on 3 screens, for 3 tags.")
+    # Two values of one call are two faults, and each has its own numbers.
+    values = {"Level": 5000, "Speed": 50}
+    entries = [partial(NARROW, tag=tag) for tag in values]
+    level, speed = said(*entries, partial(recipe_button, "R", values=values))
+    assert "uses 5000" in level and "uses 50 " in speed
+    assert "The same line" not in level + speed
+
+
+FIXED = {
+    places: partial(numeric_display, f"Fixed {places}", tag="Level", decimals=places)
+    for places in (1, 2)
+}
+BY_TAG = partial(numeric_display, "By tag", tag="Level", settings=by_tag("Point"))
+PLAIN = partial(gauge, "Plain", tag="Level", limits=(0, 1000))
+
+
+@pytest.mark.parametrize(
+    ("calls", "expected"),
+    [
+        ((BY_TAG, ENTRY, FIXED[2]), 1),
+        ((BY_TAG, ENTRY, FIXED[1]), 0),
+        ((BY_TAG, ENTRY, PLAIN), 1),
+        ((BY_TAG, FIXED[2], PLAIN), 1),
+        ((ENTRY, FIXED[1], FIXED[2]), 1),
+        ((ENTRY, FIXED[2], PLAIN), 2),
+        ((FIXED[1], partial(trend, tag="Level", limits=(0, 1000)), partial(up_down, "U", tag="Level", step=1, limits=(0, 100))), 1),
+        ((FIXED[1], partial(trend, tag="Level", limits=(0, 1000)), partial(trend, "Close", tag="Level", limits=(450, 550))), 0),
+        ((ENTRY, partial(FIXED[2], visible=when("Level", ">", 8000)), BY_TAG), 1),
+    ],
+)  # fmt: skip
+def test_the_order_of_the_objects_does_not_matter(calls: tuple[Fill, ...], expected: int) -> None:
+    def fill(order: tuple[Fill, ...]) -> tuple[str, ...]:
+        # Each call is on a line of its own.
+        first, second, third = order
+        return said(lambda: first(), lambda: second(), lambda: third())  # noqa: PLW0108
+
+    for order in permutations(calls):
+        assert len(fill(order)) == expected, order
 
 
 def test_a_thumbwheel_beside_a_number_with_a_point_warns() -> None:
@@ -152,7 +216,7 @@ def test_a_thumbwheel_beside_a_number_with_a_point_warns() -> None:
     (warning,) = said(first, partial(thumbwheel, "Wheels", tag="Word"))
 
     assert "505 in the tag shows as 505 here and as 50.5 there." in warning
-    assert "The first object has no decimals=. Use a numeric_entry in its place." in warning
+    assert "A thumbwheel has no decimals=. Use a numeric_entry in its place." in warning
     # What it asks for is possible, and ends the warning.
     assert said(first, partial(numeric_entry, "Wheels", tag="Word", decimals=1)) == ()
 
@@ -162,6 +226,11 @@ def test_a_tag_that_sets_the_point() -> None:
     (warning,) = said(first, partial(numeric_display, "Second", tag="Level"))
 
     assert "505 in the tag shows as 505 here. The tag 'Point' sets the point there" in warning
+    advice = "Let 'Point' set the point in both, or pass the same decimals= to both."
+    assert warning.endswith(advice)
+    # Each half of the advice ends the warning.
+    second = partial(numeric_display, "Second", tag="Level", settings=by_tag("Point"))
+    assert said(first, second) == said(DISPLAY, DISPLAY) == ()
     (warning,) = said(
         ENTRY,
         partial(numeric_display, "Zero", tag="Speed"),
@@ -241,7 +310,8 @@ def test_a_number_of_the_operator_in_place_of_that_of_the_tag_warns(
         "in the tag 'Level'. To the operator, that is " + seen + ", because numeric_entry"
         in warning
     )
-    assert warning.endswith(f"shows the tag with decimals=1. If you mean {meant}, pass {needed}.")
+    assert "shows the tag with decimals=1. The limits there are " in warning
+    assert warning.endswith(f" If you mean {meant}, pass {needed}.")
 
 
 @pytest.mark.parametrize(
@@ -258,8 +328,17 @@ def test_a_number_of_the_operator_in_place_of_that_of_the_tag_warns(
         *(
             (ENTRY, partial(text, "T", visible=when("Level", comparison, value)))
             for comparison, value in (
-                *((">", 800), (">=", 900), (">", 0), (">", 5), (">", 50), (">", 100), (">", 1000)),
-                *(("<", 100), ("<", 20), ("<", 80), ("<=", 80), ("==", 0), ("!=", 0), ("==", 50)),
+                *((">", 800), (">=", 900), (">", 0), (">", 5), (">", 50), (">", 100)),
+                *(
+                    ("<", 100),
+                    ("<", 20),
+                    ("<", 80),
+                    ("<=", 80),
+                    ("==", 0),
+                    ("!=", 0),
+                    ("==", 50),
+                    ("<", 0),
+                ),
             )
         ),
         *((ENTRY, partial(recipe_button, "R", values={"Level": n})) for n in (0, 50, 100, 500)),
@@ -272,6 +351,13 @@ def test_a_number_of_the_operator_in_place_of_that_of_the_tag_warns(
                 gauge, "G", tag="Level", limits=(0, 100), decimals=1, zones={"warning": (0, 5)}
             ),
         ),
+        # A view of 0.0 to 100.0 beside an entry for 45.0 to 55.0.
+        (partial(ENTRY, limits=(45, 55)), partial(trend, tag="Level", limits=(0, 1000))),
+        # The widest range counts, and a close view is a part of it.
+        (
+            DISPLAY,
+            partial(trend, tags=["Level"], limits=(0, 1000), visible=when("Level", ">", 100)),
+        ),
         # Without limits, nothing tells the author's number from that of the tag.
         (DISPLAY, partial(trend, tag="Level", limits=(0, 100))),
         (DISPLAY, partial(text, "T", visible=when("Level", ">", 80))),
@@ -279,6 +365,76 @@ def test_a_number_of_the_operator_in_place_of_that_of_the_tag_warns(
 )
 def test_a_number_that_can_be_right_gives_no_warning(first: Fill, second: Fill) -> None:
     assert said(first, second) == ()
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "seen", "advice"),
+    [
+        (ENTRY, partial(trend, tag="Level", limits=(0, 10000)), "0.0 to 1000.0", "0.0 to 100.0, pass 0 to 1000"),
+        (ENTRY, partial(trend, tag="Level", limits=(0, 5000)), "0.0 to 500.0", "0.0 to 50.0, pass 0 to 500"),
+        (ENTRY, partial(up_down, "U", tag="Level", step=1, limits=(0, 10000)), "0.0 to 1000.0", "0.0 to 100.0, pass 0 to 1000"),
+        (BELOW, partial(trend, tag="Level", limits=(-10000, 0)), "-1000.0 to 0.0", "-100.0 to 0.0, pass -1000 to 0"),
+        (ENTRY, partial(text, "T", visible=when("Level", ">", 8000)), "800.0", "80.0, pass 800"),
+        (ENTRY, partial(text, "T", visible=when("Level", ">", 1000)), "100.0", "10.0, pass 100"),
+        (ENTRY, partial(text, "T", visible=when("Level", "==", 5000)), "500.0", "50.0, pass 500"),
+        (BELOW, partial(text, "T", visible=when("Level", "<=", -8000)), "-800.0", "-80.0, pass -800"),
+        (ENTRY, partial(recipe_button, "R", values={"Level": 5000}), "500.0", "50.0, pass 500"),
+        # No other place for the point fits, so the warning has only the limits.
+        (ENTRY, partial(recipe_button, "R", values={"Level": 1234}), "123.4", None),
+        (NARROW, partial(recipe_button, "R", values={"Level": 5}), "0.5", None),
+    ],
+)  # fmt: skip
+def test_a_number_that_is_too_large_or_outside_the_limits_warns(
+    first: Fill, second: Fill, seen: str, advice: str | None
+) -> None:
+    (warning,) = said(first, second)
+
+    assert f"To the operator, that is {seen}, because numeric_entry" in warning
+    if advice is None:
+        assert re.search(r"The limits there are \d+\.0 to \d+\.0\.$", warning)
+    else:
+        assert warning.endswith(f"If you mean {advice}.")
+
+
+@pytest.mark.parametrize(
+    ("second", "seen", "advice"),
+    [
+        # 10.00 or 1.00 for 100.00: the point is one or two digits off.
+        (partial(trend, tag="Level", limits=(0, 1000)), "0.00 to 10.00", "0.00 to 100.00, pass 0 to 10000"),
+        (partial(trend, tag="Level", limits=(0, 100)), "0.00 to 1.00", "0.00 to 100.00, pass 0 to 10000"),
+        (partial(text, "T", visible=when("Level", ">", 800)), "8.00", "80.00, pass 8000"),
+        (partial(text, "T", visible=when("Level", ">", 80)), "0.80", "80.00, pass 8000"),
+    ],
+)  # fmt: skip
+def test_two_decimals_find_a_number_that_is_ten_times_too_small(
+    second: Fill, seen: str, advice: str
+) -> None:
+    (warning,) = said(partial(ENTRY, decimals=2), second)
+
+    assert f"that is {seen}, because" in warning and warning.endswith(f"If you mean {advice}.")
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        partial(trend, "Limits", tag="Level", limits=(0, 1000)),
+        partial(up_down, "Limits", tag="Level", step=1, limits=(0, 1000)),
+        partial(gauge, "Limits", tag="Level", limits=(0, 1000), settings={"display.shown": False}),
+    ],
+)
+def test_the_range_of_another_object_counts_if_none_with_a_point_has_limits(other: Fill) -> None:
+    alarm = partial(text, "HIGH", visible=when("Level", ">", 80))
+
+    (warning,) = said(DISPLAY, other, alarm)
+    assert warning.startswith('text "HIGH"')
+    assert 'because numeric_display "Shows"' in warning
+    assert re.search(
+        r"The limits of \w+ \"Limits\" .* are 0\.0 to 100\.0\. If you mean 80\.0, pass 800\.$",
+        warning,
+    )
+    assert said(DISPLAY, other, partial(alarm, visible=when("Level", ">", 800))) == ()
+    # The limits of an object with a point come first. For 0.0 to 50.0, 8.0 can be right.
+    assert said(partial(ENTRY, limits=(0, 50)), other, alarm) == ()
 
 
 def test_a_number_that_is_right_for_one_of_two_objects_gives_no_warning() -> None:
@@ -292,7 +448,7 @@ def test_a_number_that_is_right_for_one_of_two_objects_gives_no_warning() -> Non
 def test_the_condition_of_the_entry_itself_counts() -> None:
     (warning,) = said(partial(ENTRY, visible=when("Level", ">", 80)))
 
-    assert "that is 8.0, because it shows the tag with decimals=1." in warning
+    assert "that is 8.0, because it shows the tag with decimals=1. Its limits are 0.0" in warning
 
 
 def test_a_popup_and_a_micro_get_the_warning_too() -> None:
@@ -328,6 +484,37 @@ def test_the_writer_warns_if_the_panel_did_not_know_the_type() -> None:
     assert written(TAGS) == (1, [])
     count, (warning,) = written(None)
     assert count == 0 and "505 here and as 50.5 there" in warning
+
+
+def test_the_writer_does_not_repeat_the_warning_of_a_panel() -> None:
+    """The writer compares the objects of two panels, so another object can be the first."""
+    with warnings.catch_warnings(record=True) as found:
+        warnings.simplefilter("always")
+        with panel(PANEL_10IN, tags=TAGS) as one, screen(1, "One"):
+            ENTRY()
+        with panel(PANEL_10IN, tags=TAGS) as two:
+            with screen(3, "Three"):
+                numeric_entry("Two places", tag="Level", limits=(0, 100), decimals=2)
+            with screen(4, "Four"):
+                numeric_display("Raw", tag="Level")
+        assert len(found) == 1 and str(found[0].message).startswith('numeric_display "Raw"')
+        tags = {tag.tag_name: tag for tag in TAGS}
+        project._warn_about_tags((*one.screens, *two.screens), tags)  # noqa: SLF001
+
+    (_, warning) = [str(each.message) for each in found]
+    assert warning.startswith('numeric_entry "Two places"') and "on screen 1." in warning
+
+
+def test_every_type_with_a_number_of_digits_says_where_its_point_is() -> None:
+    names = ("total_digits", "wheels")
+    shows = {
+        cls
+        for cls in CLASSES.values()
+        if any(prop.path.rpartition(".")[2] in names for prop in cls.SETTINGS)
+    }
+    assert len(shows) >= 6
+    for cls in shows:
+        assert cls.tag_points is not StyledObject.tag_points, cls
 
 
 def test_every_number_of_a_type_has_a_tag_or_a_reason() -> None:
@@ -427,6 +614,8 @@ def test_too_few_digits_for_the_type_warn(
         in warning
     )
     more = f"digits={most}" if options == "digits" else f'"total_digits": {most} in settings'
+    if add is numeric_entry:
+        more += " or limits="
     assert warning.endswith(f"Pass {more}, or make sure that the PLC never has a number a{above}.")
     assert said(partial(add, "N", tag=tag, decimals=decimals, **call(most))) == ()
 
@@ -450,6 +639,24 @@ def test_automatic_digits_and_limits_that_fit_give_no_warning() -> None:
         assert said(partial(numeric_entry, "N", tag=tag, limits=(0, 999), digits=3)) == ()
     for add in (gauge, bar, slider):
         assert said(partial(add, "N", tag="Level", limits=(0, 1800), digits=4)) == ()
+
+
+@pytest.mark.parametrize("tag", ["Level", "Flow"])
+@pytest.mark.parametrize("add", [gauge, bar, slider, numeric_entry])
+def test_digits_in_settings_get_the_answer_of_digits(add: Any, tag: str) -> None:
+    path = "total_digits" if add is numeric_entry else "display.total_digits"
+
+    def answer(**options: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        def fill() -> None:
+            with panel(PANEL_10IN, tags=TAGS), screen(1, "Test"):
+                add("N", tag=tag, limits=(0, 100), decimals=0, **options)
+
+        return report(fill)
+
+    assert answer(digits=3) == answer(settings={path: 3}) == ((), ())
+    for options in ({"digits": 2}, {"settings": {path: 2}}):
+        (problem,), found = answer(**options)
+        assert "is 2. The " in problem and "need 3 digits." in problem and found == ()
 
 
 def test_the_digits_of_a_scaled_number_count_for_its_numbers_on_the_panel() -> None:

@@ -643,8 +643,7 @@ class Scale(Pointed):
             found.extend(obj._tick_problems(tag, ways))
         # For a Floating_PT_32 tag, both can complain about the same number of decimals.
         if digits and (whole or not found):
-            path = "display.total_digits"
-            chosen = get_field(self, path) is not None and self._said(path) != path
+            chosen = self.display.total_digits is not None
             found.extend(obj._digit_problems(tag, ways, chosen=chosen))
         yield from found or (obj._length_problems(tag, ways) if ticks else ())
 
@@ -731,8 +730,8 @@ class Scale(Pointed):
     def _digit_problems(self, tag: Tag, ways: Sequence[str], *, chosen: bool) -> Iterator[str]:
         """Yield why the digits could show another number than the tag has.
 
-        *chosen* is True if the call has *digits*. As in `numeric_display`, they can then be fewer
-        than the tag can need, but they must be enough for the range.
+        *chosen* is True if the object has a number of digits. They can be fewer than the tag can need, because
+        the range says which numbers it has. So they must be enough for the range.
         """
         low, high = self.limits() or (0, 100)
         total, part = self.display.total_digits or 0, self.display.fractional_digits or 0
@@ -756,15 +755,7 @@ class Scale(Pointed):
                 f"digits. {_choices(*ways, 'pass a range with fewer digits')}{in_build('limits')}"
             )
         elif whole:
-            if not chosen and total < most:
-                # With display.total_digits in `settings=`, display.shown cannot be False.
-                in_settings = "display.total_digits" in (self.given or ())
-                hide = "" if in_settings else f", or {self._hidden('display.shown')[0]}"
-                yield (
-                    f"{digits} is {total}. {what}, and its number can have {most} digits. "
-                    f"In C-more's simulator, a bar showed only # signs for a longer number. "
-                    f"Leave out {digits}{hide}."
-                )
+            return
         elif not chosen and not part and total <= _whole_digits(low, high):
             yield (
                 f"{digits} is {total}. A number above the range, {shown(low)} to "

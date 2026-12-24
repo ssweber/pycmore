@@ -100,8 +100,9 @@ class Screen:
     screens for different panels in one file. The file of a screen does not have it, so it does not count
     when you compare two screens.
 
-    `warned` has the warnings about the tags of several objects that the `panel` block gave. A writer does not
-    give them again.
+    `warned` says which warnings about the tags of several objects the `panel` block gave. It has the texts of
+    the `address_warnings`, and the `NumberWarning.about` of the `number_warnings`. A writer does not give them
+    again.
     """
 
     number: int
@@ -112,7 +113,7 @@ class Screen:
     settings: bytes | None = None
     note: str = ""
     panel: PanelSize | None = field(default=None, compare=False)
-    warned: tuple[str, ...] = field(default=(), compare=False, repr=False)
+    warned: tuple[object, ...] = field(default=(), compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.panel, PanelSize | None):

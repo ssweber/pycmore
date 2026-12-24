@@ -400,10 +400,11 @@ def _click_problems(tags: Mapping[str, Tag], click: Click) -> Iterator[str]:
 
 def _warn_about_tags(screens: tuple[Screen, ...], tags: Mapping[str, Tag]) -> None:
     """Give each of the `number_warnings` and `address_warnings` that no panel of *screens* has given."""
-    given = {text for screen in screens for text in screen.warned}
-    for text in (*number_warnings(screens, tags), *address_warnings(screens, tags)):
-        if text not in given:
-            warnings.warn(text, LayoutWarning, stacklevel=3)
+    given = {each for screen in screens for each in screen.warned}
+    numbers = [each.text for each in number_warnings(screens, tags, given)]
+    addresses = [text for text in address_warnings(screens, tags) if text not in given]
+    for text in (*numbers, *addresses):
+        warnings.warn(text, LayoutWarning, stacklevel=3)
 
 
 def _fitted(screen: Screen, contents: ProjectContents) -> Screen:

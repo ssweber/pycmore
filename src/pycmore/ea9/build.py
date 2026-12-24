@@ -355,7 +355,8 @@ class _Panel:
             self._block.context, self._block._screens, _number
         )
         tags = self.tags
-        warned = (*number_warnings(screens, tags), *address_warnings(screens, tags))
+        numbers, addresses = [*number_warnings(screens, tags)], [*address_warnings(screens, tags)]
+        warned = (*(about for each in numbers for about in each.about), *addresses)
         self._block._screens[:] = [
             replace(
                 screen,
@@ -370,7 +371,7 @@ class _Panel:
         self._block._open.problems += problems
         self._block._warnings += warnings
         presses = press_warnings(screens, self._block.context)
-        for text in (*warned, *covered, *presses):
+        for text in (*(each.text for each in numbers), *addresses, *covered, *presses):
             self._block.warn(text)
 
     def all_screens(self, caller: str) -> tuple[Screen, ...]:

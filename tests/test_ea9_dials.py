@@ -760,15 +760,7 @@ def test_write_ea9_refuses_a_range_that_does_not_fit_the_tag(
 @pytest.mark.parametrize(
     ("data_type", "high", "display", "message"),
     [
-        (
-            T.SIGNED_INT_16,
-            100,
-            {"total_digits": 3},
-            "is 3.*can have 5 digits. In C-more's simulator, a bar showed only # signs for",
-        ),
         (T.SIGNED_INT_16, 100, {"total_digits": 6}, "at most 5 digits"),
-        (T.FLOATING_PT_32, 1000, {"total_digits": 4}, "above the range, 0 to 1000"),
-        (T.FLOATING_PT_32, 100, {"total_digits": 5, "fractional_digits": 2}, "above the r"),
         (T.FLOATING_PT_32, 1000000, {}, "above the range"),
         (T.FLOATING_PT_32, 5, {"fractional_digits": 0}, "less than 10 steps"),
         (
@@ -790,6 +782,28 @@ def test_write_ea9_refuses_digits_that_could_show_another_number(
     assert message in problem or re.search(message, problem), problem
     hidden = replace(obj, display=replace(shown, shown=False))
     assert [*hidden.problems(project)] == []
+
+
+@pytest.mark.parametrize("cls", SCALES)
+@pytest.mark.parametrize(
+    ("data_type", "high", "places", "needed"),
+    [
+        (T.SIGNED_INT_16, 100, None, 3),
+        (T.FLOATING_PT_32, 1000, None, 4),
+        (T.FLOATING_PT_32, 100, 2, 5),
+    ],
+)
+def test_write_ea9_accepts_the_digits_that_the_range_needs(
+    cls: Any, data_type: Any, high: int, places: int | None, needed: int
+) -> None:
+    def problems(total: int) -> list[str]:
+        display = DigitalDisplay(shown=True, total_digits=total, fractional_digits=places)
+        return [*_scale(cls, 0, high, display=display).problems(_project(data_type, "S"))]
+
+    assert problems(needed) == []
+    (problem,) = problems(needed - 1)
+    assert f"display.total_digits is {needed - 1}. The numbers from 0 to {high} need" in problem
+    assert f"need {needed} digits." in problem
 
 
 # The end of the range, the major divisions, and the digits after the point and in all. The errors about these
@@ -980,7 +994,7 @@ def test_a_part_without_a_flag_is_as_c_more_shows_it(cls: Any) -> None:
         ticks = Divisions(shown=shown, tick_numbers=shown, major=9)
         (problem,) = _scale(cls, 0, 100, divisions=ticks).problems(project)
         assert "divisions.major is 9" in problem
-        digits = DigitalDisplay(shown=shown, total_digits=3)
+        digits = DigitalDisplay(shown=shown, total_digits=6)
         problems = [*_scale(cls, 0, 100, display=digits).problems(project)]
         # C-more shows the divisions without a flag, and not the digits.
         assert len(problems) == (1 if shown else 0)

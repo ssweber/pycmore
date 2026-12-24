@@ -460,11 +460,6 @@ def test_a_path_of_the_visibility_is_free_only_without_visible() -> None:
             "sets a field that decimals= decides. Use decimals= instead.",
         ),
         ({"decimals": 0}, {"fractional_digits": 1}, "that decimals= decides."),
-        (
-            {"limits": (0, 100)},
-            {"total_digits": 5},
-            "settings['total_digits'] sets a field that digits= decides. Use digits= instead.",
-        ),
         ({"digits": 5}, {"total_digits": 8}, "that digits= decides. Use digits= instead."),
     ],
 )
