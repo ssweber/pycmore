@@ -223,6 +223,8 @@ NOT_RUNNING = when("Run", "==", 0)
             'button "Reset"',
             "or give the upper object a visible= that is false while the Stop shows.",
         ),
+        # The second Stop has a Start above it, so a fault hides both.
+        (both(stacked(RESET, ALWAYS), stacked(partial(START, visible="Fault"), ALWAYS)), 'button "Reset"', "Place"),
         # The Start never hides, or it hides together with the Stop.
         (both(partial(ALWAYS, at=(0, 0, 160, 80)), partial(START, at=(0, 0, 160, 80), on_top=True)), 'button "Start"', "Place"),
         (stacked(partial(START, visible="Run"), RUNNING), 'button "Start"', "Place"),

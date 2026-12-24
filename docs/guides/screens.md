@@ -410,7 +410,7 @@ Two stacks were tried on a CM5-T4W. In the first one, a button was hidden by its
 
 Here the operator has no Stop while `Pump1_Run` is off. If you need one that always shows, place it beside the stack, without `visible=`.
 
-If another object can lie above a button with `role="stop"`, pycmore gives a warning with the names of both. That is so in a stack, and also outside one. There is no warning if the two never show at the same time, if the upper one does the same as the Stop, or if the upper one is a button with `role="start"` and a `visible=` of its own. Hide that Start while the pump runs, because the Stop shows only then. There is also no warning if the screen has the same Stop a second time, always visible and with nothing above it. A fault lamp above a Stop gets the warning, also if your PLC never has a fault while the pump runs. pycmore does not know that.
+If another object can lie above a button with `role="stop"`, pycmore gives a warning with the names of both. That is so in a stack, and also outside one. There is no warning if the two never show at the same time, if the upper one does the same as the Stop, or if the upper one is a button with `role="start"` and a `visible=` of its own. The Stop shows only while that Start is hidden, so hide the Start while the pump runs. There is also no warning if the screen has the same Stop a second time, always visible and with nothing above it. A fault lamp above a Stop gets the warning, also if your PLC never has a fault while the pump runs. pycmore does not know that.
 
 The help of C-more warns that `visible=` slows down the update of a screen. So use it where the operator needs it, and not for every object.
 

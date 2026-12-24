@@ -1079,8 +1079,10 @@ def stack(
     anywhere else. There is no warning in these cases:
 
     - The two never show at the same time.
-    - The upper one has ``role="start"``. The Stop shows as soon as that Start is hidden.
+    - The upper one has ``role="start"`` and a ``visible=`` that is not the one of the Stop. The Stop shows as
+      soon as that Start is hidden.
     - The upper one does the same as the Stop, and does not need a longer press.
+    - The screen has the same Stop a second time, always visible and with nothing above it.
 
     On a C-more Micro, only one object may show at a time, because EA1-PGM warns about objects that overlap.
     For two objects, pass ``visible="Fault"`` to one and ``visible=when("Fault", "==", 0)`` to the other. For
