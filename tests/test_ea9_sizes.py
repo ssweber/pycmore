@@ -242,8 +242,9 @@ def test_a_plain_call_has_no_problem_in_any_frame(name: str, size: str) -> None:
 @pytest.mark.parametrize("size", PANELS)
 @pytest.mark.parametrize("name", SCALES)
 def test_a_number_of_each_type_has_no_problem_in_any_frame(name: str, size: str) -> None:
+    # Every type with one frame, and the longest numbers with each of the others.
     for frame in Frame if name.startswith("numeric") else SIDES:
-        for tag in NUMBERS:
+        for tag in NUMBERS if frame == Frame.SIMPLE else ["SIGNED_INT_32", "FLOATING_PT_32"]:
             for tags in (
                 TAGS,
                 None,
@@ -494,8 +495,9 @@ def test_the_standard_size_has_room_for_each_line_of_a_text(
     ]
     if size.micro and frame == "none":
         looks = [] if "button" in name else looks[1:]  # A button there cannot have this frame.
-    for words in ("Speed", "Speed\nrpm", "Speed\nrpm\nnow"):
-        for theme, look in looks:
+    # The most lines need the most room, so only they get the frame in each way.
+    for words, ways in (("Speed", 1), ("Speed\nrpm", 1), ("Speed\nrpm\nnow", 3)):
+        for theme, look in looks[:ways]:
             fill = partial(LABELED[name], words, **look)
             if size.micro and name == "numeric_display" and frame == "double" and "\n" in words:
                 # EA1-PGM gives a label of several lines a part of each pixel of height that you add.

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -56,8 +56,17 @@ from .ea9_types import (
     check_round_trip,
     check_settings,
 )
+from .jet_memory import remembered
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _jet_memory() -> Iterator[None]:
+    with remembered():
+        yield
+
+
 T = TagDataType
 _AXES = [
     row
@@ -268,14 +277,13 @@ def test_the_points_cover_the_minutes(
     assert obj.x_axis.major == 5
 
 
-@pytest.mark.parametrize(
-    "seconds", [*range(10, 700), 3599, 3601, 86399, 86401, 604801, 5_000_017, 41 * 604_800]
-)
-def test_no_time_is_shown_shorter_or_much_longer(seconds: int) -> None:
-    count, step, unit = _plan(seconds)
-    size, longest = _UNITS[unit]
-    assert step <= longest
-    assert seconds <= count * step * size <= seconds * 1.02
+def test_no_time_is_shown_shorter_or_much_longer() -> None:
+    long = (3599, 3601, 86399, 86401, 604801, 5_000_017, 41 * 604_800)
+    for seconds in (*range(10, 700), *long):
+        count, step, unit = _plan(seconds)
+        size, longest = _UNITS[unit]
+        assert step <= longest, seconds
+        assert seconds <= count * step * size <= seconds * 1.02, seconds
 
 
 def test_an_interval_replaces_the_minutes() -> None:

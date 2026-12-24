@@ -217,7 +217,13 @@ def least_width(
     """Return the smallest width that pycmore accepts for a number."""
     small = replace(size, touch=1)
     # C-more Micro does not have the font of the labels.
-    theme = replace(PLANT_LIGHT, frame=Frame(frame), value_font=font, label_font=Font("Arial", 11))
+    theme = replace(
+        PLANT_LIGHT,
+        frame=Frame(frame),
+        value_font=font,
+        label_font=Font("Arial", 11),
+        smallest_label=11,
+    )
 
     def fits(width: int) -> bool:
         try:
@@ -240,6 +246,7 @@ def test_a_number_needs_the_width_that_c_more_showed(
 
 
 @pytest.mark.parametrize(("frame", "font", "shown", "entered"), WHOLE_MICRO)
+@pytest.mark.filterwarnings("ignore:The frame of the theme is 'none'")
 def test_a_number_needs_the_width_that_ea1_pgm_showed(
     frame: int, font: Font, shown: int, entered: int
 ) -> None:
@@ -286,6 +293,7 @@ def test_a_point_from_a_tag_counts_once() -> None:
     assert found > least_width(display, 16, BOLD_22)
 
 
+@pytest.mark.filterwarnings("ignore:.* shows 4 of the 5 digits")
 def test_a_thumbwheel_needs_the_width_that_c_more_showed() -> None:
     settings = {"number.font": BOLD_22}
     found = least_width(thumbwheel, 16, BOLD_22, tag=COUNT, settings=settings)
@@ -294,6 +302,7 @@ def test_a_thumbwheel_needs_the_width_that_c_more_showed() -> None:
     assert 94 <= found <= 97
 
 
+@pytest.mark.filterwarnings("ignore:.* shows 4 of the 5 digits")
 def test_a_thumbwheel_in_hex_has_room_for_the_letters() -> None:
     settings = {"number.font": BOLD_22, "data_type": NumberFormat.HEX}
     found = least_width(thumbwheel, 16, BOLD_22, tag=COUNT, settings=settings)

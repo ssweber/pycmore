@@ -192,6 +192,7 @@ def _add(size: PanelSize, function: str, form: int, settings: dict[str, object])
 
 @pytest.mark.parametrize(("size", "good", "bad", "problem"), PANELS)
 @pytest.mark.parametrize(("function", "form"), SHORTEST)
+@pytest.mark.filterwarnings("ignore:.* below the smallest")
 def test_each_object_names_a_font_in_the_same_way(
     function: str, form: int, size: PanelSize, good: Font, bad: Font, problem: str
 ) -> None:
@@ -225,6 +226,7 @@ def test_each_object_names_a_font_in_the_same_way(
 
 
 @pytest.mark.parametrize(("size", "good", "bad", "problem"), PANELS)
+@pytest.mark.filterwarnings("ignore:.* below the smallest")
 def test_a_theme_can_have_only_the_fonts_of_the_panel(
     size: PanelSize, good: Font, bad: Font, problem: str
 ) -> None:
@@ -297,6 +299,7 @@ def test_a_new_project_can_have_a_c_more_font_that_only_a_file_can_name(tmp_path
 
 
 @pytest.mark.parametrize("name", MICRO_FONTS.text)
+@pytest.mark.filterwarnings("ignore:.* below the smallest")
 def test_a_micro_project_has_the_font_that_the_caller_named(tmp_path: Path, name: str) -> None:
     font = Font(name, _size(name))
     with panel(PANEL_EA3_4IN) as hmi, screen(1, "Test", title_bar=False):

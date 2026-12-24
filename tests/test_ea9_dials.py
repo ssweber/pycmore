@@ -6,8 +6,9 @@ import math
 import re
 import warnings
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import fields, replace
 from functools import partial
+from itertools import cycle
 from typing import Any
 
 import pytest
@@ -791,11 +792,68 @@ def test_write_ea9_refuses_digits_that_could_show_another_number(
     assert [*hidden.problems(project)] == []
 
 
-@pytest.mark.parametrize("cls", SCALES)
-@pytest.mark.parametrize("high", [1, 7, 344.738, 12345.678, 1000000, 1000.0625, 1e-7])
-@pytest.mark.parametrize("major", [None, 3, 4])
-@pytest.mark.parametrize("places", [None, 0, 2, 5])
-@pytest.mark.parametrize("total", [None, 4])
+# The end of the range, the major divisions, and the digits after the point and in all. The errors about these
+# offer every set of changes that an error can offer. The three types share the code, so they take turns.
+WITH_CHANGES = [
+    (1e-7, 4, 5, 4),
+    (1, None, 0, None),
+    (1, None, 5, 4),
+    (1, 3, None, None),
+    (1, 3, 0, None),
+    (1, 3, 5, 4),
+    (1, 4, 0, None),
+    (7, None, 0, 4),
+    (7, 3, 0, 4),
+    (7, 3, 5, 4),
+    (7, 4, 0, 4),
+    (7, 4, 5, 4),
+    (344.738, None, None, 4),
+    (344.738, None, 0, None),
+    (344.738, None, 0, 4),
+    (344.738, None, 2, 4),
+    (344.738, None, 5, None),
+    (344.738, None, 5, 4),
+    (344.738, 3, None, None),
+    (344.738, 3, None, 4),
+    (344.738, 3, 2, 4),
+    (344.738, 3, 5, None),
+    (344.738, 3, 5, 4),
+    (344.738, 4, None, None),
+    (344.738, 4, None, 4),
+    (344.738, 4, 2, 4),
+    (344.738, 4, 5, None),
+    (344.738, 4, 5, 4),
+    (1000.0625, None, 5, None),
+    (1000.0625, None, 5, 4),
+    (1000.0625, 3, None, 4),
+    (1000.0625, 3, 2, None),
+    (1000.0625, 3, 5, None),
+    (1000.0625, 4, None, None),
+    (1000.0625, 4, None, 4),
+    (1000.0625, 4, 2, None),
+    (1000.0625, 4, 2, 4),
+    (1000.0625, 4, 5, None),
+    (1000.0625, 4, 5, 4),
+    (12345.678, None, None, 4),
+    (12345.678, None, 0, 4),
+    (12345.678, None, 2, None),
+    (12345.678, None, 2, 4),
+    (12345.678, None, 5, 4),
+    (1000000, None, None, None),
+    (1000000, None, None, 4),
+    (1000000, None, 2, None),
+    (1000000, 3, None, None),
+    (1000000, 3, None, 4),
+]
+
+
+@pytest.mark.parametrize(
+    ("cls", "high", "major", "places", "total"),
+    [
+        (cls, *row)
+        for cls, row in zip(cycle([Slider, BarMeter, AnalogMeter]), WITH_CHANGES, strict=False)
+    ],
+)
 def test_each_change_that_an_error_names_is_enough(
     cls: Any, high: Any, major: int | None, places: int | None, total: int | None
 ) -> None:
@@ -803,10 +861,7 @@ def test_each_change_that_an_error_names_is_enough(
     display = DigitalDisplay(shown=True, total_digits=total, fractional_digits=places)
     obj = _scale(cls, 0, high, divisions=divisions, display=display)
     project = _project(T.FLOATING_PT_32, "S")
-    if not (problems := [*obj.problems(project)]):
-        return
-
-    (problem,) = problems
+    (problem,) = obj.problems(project)
     changes = [
         part
         for part in re.split(r", or |, |[.] ", problem)
@@ -814,11 +869,11 @@ def test_each_change_that_an_error_names_is_enough(
     ]
     assert changes
     for change in changes:
-        fields: dict[str, Any] = dict.fromkeys(
+        values: dict[str, Any] = dict.fromkeys(
             re.findall(r"set (\S+) to False", change, re.IGNORECASE), False
         )
-        fields |= dict.fromkeys(re.findall(r"leave out (\S+)", change, re.IGNORECASE))
-        assert [*with_fields(obj, fields).problems(project)] == [], change
+        values |= dict.fromkeys(re.findall(r"leave out (\S+)", change, re.IGNORECASE))
+        assert [*with_fields(obj, values).problems(project)] == [], change
 
 
 def test_an_error_about_a_float_says_how_a_longer_number_looks() -> None:
@@ -1137,7 +1192,20 @@ PRESSED: list[Any] = [
 ]
 
 
-@pytest.mark.parametrize("theme", THEMES)
+# The themes that give an object another size.
+SIZE_THEMES = [PLANT_LIGHT, CLASSIC]
+
+
+def test_the_other_themes_have_the_frame_and_the_fonts_of_plant_light() -> None:
+    for theme in THEMES:
+        if theme not in SIZE_THEMES:
+            sized = [f.name for f in fields(theme) if f.type not in ("Colors", "Colors | None")]
+            assert "frame" in sized and "value_font" in sized
+            sized.remove("border")  # The color of a line.
+            assert all(getattr(theme, name) == getattr(PLANT_LIGHT, name) for name in sized)
+
+
+@pytest.mark.parametrize("theme", SIZE_THEMES)
 @pytest.mark.parametrize(("add", "parts"), PRESSED)
 def test_the_standard_size_leaves_room_for_a_finger(
     add: Any, parts: tuple[int, int], theme: Any
@@ -1158,7 +1226,7 @@ def test_the_standard_size_leaves_room_for_a_finger(
         assert re.search("and what it shows leave .* pixels to press", " ".join(found))
 
 
-@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("theme", SIZE_THEMES)
 @pytest.mark.parametrize("input_type", SliderInput)
 @pytest.mark.parametrize("style", SliderStyle)
 @pytest.mark.parametrize("label", ["S", "S\nT"])
@@ -1186,7 +1254,7 @@ SHAPES: list[Any] = [
 ]
 
 
-@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("theme", SIZE_THEMES)
 @pytest.mark.parametrize(("function", "settings"), SHAPES)
 @pytest.mark.parametrize("label", ["S", "S\nT"])
 @pytest.mark.parametrize("limits", [(0, 100), (-32768, 32767)])
@@ -1223,7 +1291,7 @@ def _least(function: Any, settings: dict[str, Any], theme: Any, **size: int) -> 
     return int(found[1]), int(found[2])
 
 
-@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("theme", SIZE_THEMES)
 @pytest.mark.parametrize(("function", "settings"), SHAPES)
 def test_an_error_about_the_size_names_the_least_one(
     function: Any, settings: dict[str, Any], theme: Any
@@ -1304,9 +1372,18 @@ LONG = [
 ]
 
 
-# The other themes have the frame and the fonts of the first of these.
-@pytest.mark.parametrize("theme", [PLANT_LIGHT, CLASSIC])
-@pytest.mark.parametrize(("data_type", "limits"), LONG)
+# The shortest number, the longest one, and one between them with the other frame. The wide numbers without a sign
+# are the first to touch in a horizontal scale.
+@pytest.mark.parametrize(
+    ("data_type", "limits", "theme"),
+    [
+        (*LONG[2], PLANT_LIGHT),
+        (*LONG[3], PLANT_LIGHT),
+        (*LONG[1], PLANT_LIGHT),
+        (*LONG[0], CLASSIC),
+    ],
+    ids=["short", "long", "wide", "classic"],
+)
 @pytest.mark.parametrize(("function", "settings"), SHAPES)
 def test_no_part_covers_another_at_the_least_size(
     function: Any, settings: dict[str, Any], data_type: Any, limits: Any, theme: Any
@@ -1348,7 +1425,7 @@ def test_no_part_covers_another_at_the_least_size(
             assert " pixels for the " in str(error)
 
 
-@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("theme", SIZE_THEMES)
 @pytest.mark.parametrize("data_type", [T.SIGNED_INT_16, T.UNSIGNED_INT_16, T.BCD_INT_16])
 def test_a_gauge_of_240_x_200_shows_its_digits_for_a_tag_with_16_bits(
     data_type: Any, theme: Any
@@ -1358,7 +1435,7 @@ def test_a_gauge_of_240_x_200_shows_its_digits_for_a_tag_with_16_bits(
     assert obj.display.shown and _size_error(obj, data_type) is None
 
 
-@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("theme", SIZE_THEMES)
 @pytest.mark.parametrize(("function", "settings"), SHAPES)
 def test_the_standard_size_fits_the_digits_of_each_type(
     function: Any, settings: dict[str, Any], theme: Any

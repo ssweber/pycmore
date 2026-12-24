@@ -541,6 +541,7 @@ PAGES = (False,) * 3 + (True, False, False, True) + (False,) * 3
         (PLANT_LIGHT, {"buttons.each": PAGES}, 182, 3),
     ],
 )
+@pytest.mark.filterwarnings("ignore:.* shows only the icons of its buttons")
 def test_each_button_is_wide_enough_for_a_finger(
     theme: Theme, settings: dict[str, Any], least: int, count: int
 ) -> None:
@@ -591,6 +592,7 @@ FIVE = ("aqua", "black", "classic", "gray3", "gray4", "gray5", "green")
         *((256, size, "simple", False) for size in (8, 9)),
     ],
 )
+@pytest.mark.filterwarnings("ignore:.* below the smallest")
 def test_a_list_shows_the_texts_of_its_buttons_as_c_more_did(
     width: int, size: int, frame: str, shown: bool
 ) -> None:
@@ -647,6 +649,7 @@ SIZES = [
         *(("aqua", 595, 11), ("aqua", 602, 12), ("gray2", 451, 12), ("3d2", 696, 11)),
     ],
 )
+@pytest.mark.filterwarnings("ignore:.* below the smallest")
 def test_a_wider_list_gets_larger_letters_on_its_buttons(
     frame: Any, width: int, points: int | None
 ) -> None:
@@ -798,6 +801,7 @@ def test_each_button_of_the_list_has_its_own_icon() -> None:
     assert len(set(_ICON_LINES.values())) == len(_ICON_LINES) == 9
 
 
+@pytest.mark.filterwarnings("ignore:.* below the smallest")
 def test_the_preview_breaks_the_text_of_a_button_as_c_more_did() -> None:
     # Of these six, C-more 9.03 broke only Page Down in a list of 464 pixels.
     obj = replace(_add(settings={"buttons.font": Font("Arial", 9)}), rect=Rect(0, 0, 464, 240))

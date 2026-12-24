@@ -107,7 +107,9 @@ def size_errors(
     **settings: Any,
 ) -> tuple[str, ...]:
     """Return the errors about the size of a number of 3 digits."""
-    theme = replace(PLANT_LIGHT, frame=Frame(frame), value_font=font, label_font=ARIAL_11)
+    # With *smallest_label*, the small font of the label gets no warning.
+    fonts = {"value_font": font, "label_font": ARIAL_11, "smallest_label": 11}
+    theme = replace(PLANT_LIGHT, frame=Frame(frame), **fonts)
     if add is thumbwheel:
         settings |= {"number.font": font}
     try:
@@ -158,6 +160,7 @@ def test_a_wider_font_needs_the_width_that_c_more_showed(
 
 
 @pytest.mark.parametrize(("frame", "widths"), MICRO_WIDTHS.items())
+@pytest.mark.filterwarnings("ignore:The frame of the theme is 'none'")
 def test_a_number_needs_the_size_that_ea1_pgm_showed(frame: Frame, widths: tuple[int, int]) -> None:
     for add, groove, width in zip(
         (numeric_display, numeric_entry), (True, False), widths, strict=True
@@ -218,6 +221,7 @@ def test_the_label_takes_the_height_that_c_more_showed(
         (Font("Georgia", 36), 74),
     ],
 )
+@pytest.mark.filterwarnings("ignore:.* below the smallest")
 def test_the_digits_of_a_font_need_the_height_that_c_more_showed(font: Font, height: int) -> None:
     assert least_size(numeric_display, Frame.SIMPLE, font)[1] == height
 
@@ -252,6 +256,9 @@ def test_a_label_takes_the_height_of_its_lines(font: Font, heights: tuple[int, .
 
 # Thumbwheels
 
+# What pycmore says about 3 digits, about buttons without room for a finger, and about Enter and Cancel.
+WHEELS = ".*(shows 3 of the 5 digits|pixels to press|no room for the text 'Enter')"
+
 
 @pytest.mark.parametrize(
     ("frame", "size"),
@@ -267,6 +274,7 @@ def test_a_label_takes_the_height_of_its_lines(font: Font, heights: tuple[int, .
         (Frame.GRAY_2, (50, 63)),
     ],
 )
+@pytest.mark.filterwarnings(f"ignore:{WHEELS}")
 def test_a_thumbwheel_needs_the_size_that_c_more_showed(
     frame: Frame, size: tuple[int, int]
 ) -> None:
@@ -282,6 +290,7 @@ def test_a_thumbwheel_needs_the_size_that_c_more_showed(
         (Font("Arial", 48), ThumbwheelStyle.POPUP, 112),
     ],
 )
+@pytest.mark.filterwarnings(f"ignore:{WHEELS}")
 def test_a_thumbwheel_gets_at_most_three_pixels_more_height(
     font: Font, style: ThumbwheelStyle, height: int
 ) -> None:

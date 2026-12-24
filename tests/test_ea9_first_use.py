@@ -9,7 +9,8 @@ from __future__ import annotations
 import contextlib
 import re
 import sys
-from collections.abc import Callable
+import tempfile
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -17,9 +18,11 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import micro, project
+from pycmore.ea9._calls import KINDS
 from pycmore.ea9._checks import needed_tag_problems
 from pycmore.ea9._fonts import MICRO_FONTS, Font
 from pycmore.ea9._layout import PANEL_7IN, LayoutError
+from pycmore.ea9._micro import TYPES
 from pycmore.ea9._object import StyledObject, Visibility, get_field, with_fields
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
@@ -77,6 +80,8 @@ from pycmore.tags import Tag, TagDataType
 
 from .ea9_reports import CUT, report
 from .ea9_types import TABLE, choices
+from .test_ea9_feel import SHORTEST, _good
+from .test_ea9_images import png
 
 # Many screens here are wrong on purpose, so their warnings are expected. `report` still collects them.
 pytestmark = pytest.mark.filterwarnings("ignore::pycmore.ea9.build.LayoutWarning")
@@ -86,7 +91,10 @@ BIT = Tag("Bit", TagDataType.DISCRETE)
 WORD = Tag("Word", TagDataType.SIGNED_INT_16)
 COUNT = Tag("Count", TagDataType.UNSIGNED_INT_16)
 FLOAT = Tag("Float", TagDataType.FLOATING_PT_32)
-LOGO = Path(__file__).parent / "fixtures" / "cmore" / "v9.03" / "go-no-go" / "q1_tagdb_after.png"
+# A small picture, because pycmore reads and resizes it in each call.
+_FOLDER = tempfile.TemporaryDirectory(prefix="pycmore-")  # Python deletes it at the end.
+LOGO = Path(_FOLDER.name) / "logo.png"
+LOGO.write_bytes(png(70, 50, 8, 2, (b"\0" + bytes((0, 128, 0)) * 70) * 50))
 NAME = Tag("Name", TagDataType.ASCII_STRING, data_count=10)
 
 needs_jet = pytest.mark.skipif(sys.platform != "win32", reason="the tag database needs Jet")
@@ -895,7 +903,9 @@ def test_a_tag_of_a_wrong_type_is_a_problem_and_not_a_crash(name: str, size: Any
                     TAGGED[name](given)
             except LayoutError:
                 continue  # Of a `Tag`, or because C-more Micro does not have the type.
-            for second in TagDataType:
+            obj: Any = hmi.screens[0].objects[-1]
+            has_second = any(used == "Second" for _, used, _ in obj.used_tags())
+            for second in TagDataType if has_second else [TagDataType.DISCRETE]:
                 tags = {"Main": tag, "Second": typed("Second", second)}
                 found = list(project._screen_problems(hmi.screens, tags))  # noqa: SLF001
                 assert len(found) == len(set(found))
@@ -945,18 +955,64 @@ CALLS: dict[str, Callable[[dict[str, Any]], None]] = {
 }
 
 
+def refuses(prop: Prop, value: object) -> bool:
+    """Return whether `settings=` refuses *value* for *prop*. None leaves a setting out."""
+    return value is not None and prop.rule.check(value) is not None
+
+
+def each_value(cls: type[StyledObject], values: Sequence[Any]) -> Iterator[tuple[str, Any]]:
+    """Yield the path of each setting of *cls* with each of *values*.
+
+    If several settings have the same rule and it refuses a value, only the first of them gets that value.
+    """
+    refused = set()
+    for prop in cls.SETTINGS:
+        for number, value in enumerate(values):
+            if refuses(prop, value):
+                if (prop.rule, number) in refused:
+                    continue
+                refused.add((prop.rule, number))
+            yield prop.path, value
+
+
+def refused_together(cls: type[StyledObject], values: Sequence[Any]) -> Iterator[dict[str, Any]]:
+    """Yield each of *values* for all the settings of *cls* that refuse it.
+
+    Some functions read a setting before `Call.place` checks it. This finds a crash there, also in a setting that
+    `each_value` skips.
+    """
+    for value in values:
+        yield {prop.path: value for prop in cls.SETTINGS if refuses(prop, value)}
+
+
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["ea9", "micro"])
 @pytest.mark.parametrize("name", CALLS)
 def test_an_odd_value_of_a_setting_is_a_problem_and_not_a_crash(name: str, size: Any) -> None:
     tags = {tag.tag_name: tag for tag in (BIT, WORD)}
-    for prop in CLASSES[name].SETTINGS:
-        for value in ODD:
-            try:
-                with panel(size) as hmi, screen(1, "Test"):
-                    CALLS[name]({prop.path: value})
-            except LayoutError:
-                continue
-            list(project._screen_problems(hmi.screens, tags))  # noqa: SLF001
+    cls = CLASSES[name]
+    tried: list[dict[str, Any]] = [*refused_together(cls, ODD)]
+    # A C-more Micro refuses the whole object if it does not have the type.
+    if not size.micro or name in TYPES:
+        tried += [{path: value} for path, value in each_value(cls, ODD)]
+    for settings in tried:
+        try:
+            with panel(size) as hmi, screen(1, "Test"):
+                CALLS[name](settings)
+        except LayoutError:
+            continue
+        list(project._screen_problems(hmi.screens, tags))  # noqa: SLF001
+
+
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
+def test_a_micro_refuses_a_type_that_it_does_not_have(function: str, form: int) -> None:
+    if KINDS[function].cls.__name__ in TYPES:
+        pytest.skip("C-more Micro has this type.")
+    arguments = _good(function, form)
+    first = [arguments.pop(name) for name in ("text", "label", "file") if name in arguments]
+    with pytest.raises(LayoutError, match="for C-more Micro") as caught:
+        with panel(PANEL_EA3_4IN), screen(1, "Test"):
+            KINDS[function].function(*first, **arguments)
+    assert len(caught.value.problems) == 1
 
 
 @needs_jet
@@ -983,8 +1039,16 @@ def reported(fill: Callable[[], object], size: Any = PANEL_7IN) -> set[str]:
     return {problem for problem in found if not re.search(r"Remove \d+ pixels\.$", problem)}
 
 
-@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["ea9", "micro"])
-@pytest.mark.parametrize("name", [*CALLS, "switch", "text_entry"])
+# A C-more Micro refuses the whole object if it does not have the type, whatever the settings are.
+@pytest.mark.parametrize(
+    ("size", "name"),
+    [
+        pytest.param(size, name, id=f"{'micro' if size.micro else 'ea9'}-{name}")
+        for size in (PANEL_7IN, PANEL_EA3_4IN)
+        for name in (*CALLS, "switch", "text_entry")
+        if not size.micro or name in TYPES or name == "IndicatorButton"
+    ],
+)
 def test_no_advice_depends_on_a_refused_setting(name: str, size: Any) -> None:
     """A setting never gets other advice because another setting of the call was refused."""
     others: dict[str, Any] = {
@@ -996,13 +1060,12 @@ def test_no_advice_depends_on_a_refused_setting(name: str, size: Any) -> None:
     wrong: list[dict[str, Any]] = [{"colour": 1}]
     wrong += [{prop.path: "\0"} for prop in cls.SETTINGS if prop.path in ("sound", "frame")]
     alone = [reported(lambda: add(other), size) for other in wrong]  # noqa: B023
-    for prop in cls.SETTINGS:
-        for value in (True, 2, BIT):
-            advice = reported(lambda: add({prop.path: value}), size)  # noqa: B023
-            for other, own in zip(wrong, alone, strict=True):
-                if prop.path not in other:
-                    found = reported(lambda: add({prop.path: value} | other), size)  # noqa: B023
-                    assert found <= advice | own, (prop.path, value, other)
+    for path, value in each_value(cls, (True, 2, BIT)):
+        advice = reported(lambda: add({path: value}), size)  # noqa: B023
+        for other, own in zip(wrong, alone, strict=True):
+            if path not in other:
+                found = reported(lambda: add({path: value} | other), size)  # noqa: B023
+                assert found <= advice | own, (path, value, other)
 
 
 def test_no_advice_depends_on_a_refused_argument() -> None:

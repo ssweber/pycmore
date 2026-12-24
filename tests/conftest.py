@@ -36,10 +36,18 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 def keep_theme_files_of_the_computer_out(
     monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
-    """End the search for a ``pycmore.toml`` at the repository and at the folder of the temporary files."""
+    """End the search for a ``pycmore.toml`` at the repository and at the folder of the temporary files.
+
+    Skip the ``pyproject.toml`` of the repository, because it has no theme. Without this, each `panel` that
+    gets no theme parses the whole file.
+    """
     ends = (REPOSITORY, tmp_path_factory.getbasetemp().resolve())
-    is_last = _theme_file._is_last
+    is_last, read = _theme_file._is_last, _theme_file._read
+    own = REPOSITORY / "pyproject.toml"
     monkeypatch.setattr(_theme_file, "_is_last", lambda folder: folder in ends or is_last(folder))
+    monkeypatch.setattr(
+        _theme_file, "_read", lambda path, small: None if path == own else read(path, small)
+    )
 
 
 @pytest.fixture(autouse=True)
