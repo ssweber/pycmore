@@ -90,6 +90,7 @@ from .shapes import *
 from .sliders import *
 from .strings import *
 from .texts import *
+from .trends import *
 from .up_downs import *
 
 CLASSES: dict[str, type[StyledObject]] = {

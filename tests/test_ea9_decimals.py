@@ -267,7 +267,9 @@ def test_every_type_with_a_point_moves_each_of_its_numbers() -> None:
 def test_every_function_with_decimals_converts_its_numbers() -> None:
     found = {name: kind.cls for name, kind in KINDS.items() if "decimals" in kind.arguments}
     assert {"numeric_entry", "gauge"} < found.keys()
-    assert not [name for name, cls in found.items() if not issubclass(cls, Pointed)]
+    # C-more puts no point into the numbers of a trend. So `decimals=` is an error there for a tag that holds
+    # whole numbers, and `tests/test_ea9_trends.py` tests that.
+    assert [name for name, cls in found.items() if not issubclass(cls, Pointed)] == ["trend"]
 
 
 def test_a_zone_with_too_many_decimals_is_an_error() -> None:

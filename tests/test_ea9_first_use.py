@@ -64,11 +64,13 @@ from pycmore.ea9.build import (
     text_display,
     text_entry,
     thumbwheel,
+    trend,
     up_down,
     when,
 )
 from pycmore.ea9.kinds import CLASSES, NumberFormat
 from pycmore.ea9.kinds.meters import BandSource
+from pycmore.ea9.kinds.trends import SampleBy
 from pycmore.ea9.objects import EntryStyle, PushButton, Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
@@ -136,7 +138,8 @@ def switched_on(cls: type[StyledObject], switch: str) -> StyledObject:
     obj: Any = cls("X", RECT)
     if hasattr(obj, "object_style") and switch == "focus.enabled":
         obj = replace(obj, object_style=EntryStyle.STYLE_2)  # It has no effect with a keypad.
-    on = BandSource.TAG if switch.endswith(".source") else True
+    on: Any = {"sample_by": SampleBy.TAG, "source": BandSource.TAG}
+    on = on.get(switch.rpartition(".")[2], True)
     if switch.endswith(".source"):
         obj = with_fields(obj, {f"{switch.partition('.')[0]}.enabled": True})
     return with_fields(obj, {switch: on})
@@ -932,6 +935,7 @@ CALLS: dict[str, Callable[[dict[str, Any]], None]] = {
     "RadioButton": lambda settings: selector("S", tags={"A": "a", BIT: "b"}, settings=settings),
     "ChangeScreen": lambda settings: screen_button("S", to=1, settings=settings),
     "AlarmMessage2": lambda settings: alarm_list(settings=settings),
+    "LineTrendGraph": lambda settings: trend("T", tag=WORD, limits=(0, 9), settings=settings),
     "StaticBitmap": lambda settings: picture(LOGO, settings=settings),
     "AnimationBitmap": lambda settings: picture(LOGO, visible=BIT, settings=settings),
     "DynamicBitmap": lambda settings: picture(tag=BIT, on=LOGO, off=LOGO, settings=settings),

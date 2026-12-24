@@ -89,6 +89,7 @@ from .ea9.build import (
     text_entry,
     thumbwheel,
     title_bar,
+    trend,
     up_down,
     when,
 )
@@ -158,6 +159,7 @@ __all__: list[str] = [
     "text_entry",
     "thumbwheel",
     "title_bar",
+    "trend",
     "when",
     "write_ea9",
     "write_micro",

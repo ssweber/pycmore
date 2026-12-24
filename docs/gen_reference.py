@@ -54,6 +54,7 @@ OBJECTS = {
     "text_display": ("Dynamic Text", "Text Entry/Display"),
     "text_entry": ("Text Entry", "Text Entry/Display"),
     "thumbwheel": ("Thumbwheel", "Thumbwheel"),
+    "trend": ("Line Trend Graph", "Line Chart"),
     "up_down": ("Increment/Decrement Value", "Increment/Decrement Value"),
 }
 
@@ -218,7 +219,8 @@ def accepted(function: str) -> dict[str, Any]:
     if any(p.name == "tag" and p not in needed for p in parameters):
         calls.append({**options, "tag": "A"})
     if any(p.name == "tags" for p in parameters):
-        calls = [{"tag": "A", "states": {1: "x", 2: "y"}}, {"tags": {"A": "x", "B": "y"}}]
+        one = {"tag": "A", "states": {1: "x", 2: "y"}} if function == "selector" else {"tag": "A"}
+        calls = [{**options, **one}, {**options, "tags": {"A": "x", "B": "y"}}]
     if function == "picture":
         # The file does not exist. pycmore reports that and still checks the settings.
         still, tagged = {"file": "a.png"}, {"tag": "A"}

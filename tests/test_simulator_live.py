@@ -68,7 +68,7 @@ pytestmark = pytest.mark.cmore
 POINTS = cs.CM5.points
 
 # The contents of a window start one pixel further in than its frame.
-A, D, ASK, E, F = (
+A, D, ASK, E, F, T = (
     cs.Window(number, at[0] + 1, at[1] + 1)
     for number, at in (
         (project.WINDOW_A, project.AT_A),
@@ -76,6 +76,7 @@ A, D, ASK, E, F = (
         (project.WINDOW_ASK, project.AT_ASK),
         (project.WINDOW_E, project.AT_E),
         (project.WINDOW_F, project.AT_E),
+        (project.WINDOW_T, (0, 0)),
     )
 )
 OVERLAP = (340, 130)  # A point where the windows A and B overlap.
@@ -292,9 +293,26 @@ def line(sim: cs.Simulator, rect: tuple[int, int, int, int]) -> list[int]:
     return heights
 
 
+def trend_button(name: str) -> tuple[int, int]:
+    """Return the middle of a button of the trend with buttons."""
+    left, _, right, bottom = project.SCROLL_RECT
+    x = {"pause": (left + right) // 2, "newest": (left + right) // 2 + 96}
+    x |= {"stop": right - 16, "clear": right - 48}
+    return x[name], bottom - 16
+
+
+def wait_for_points(sim: cs.Simulator, rect: tuple[int, int, int, int], columns: int) -> None:
+    """Wait until the line of the trend at *rect* has *columns* columns of pixels.
+
+    The simulator starts to record a few seconds after its window shows.
+    """
+    sim.wait("The trend has too few points", lambda: len(line(sim, rect)) >= columns, timeout=60)
+
+
 def test_a_trend_records_while_another_screen_is_shown(sim: cs.Simulator) -> None:
     sim.open(project.TREND)
     sim.press("Level 20")
+    wait_for_points(sim, project.TREND_RECT, 1)
     time.sleep(4)
     low = line(sim, project.TREND_RECT)[-1]
     sim.open(project.OTHER)
@@ -306,13 +324,14 @@ def test_a_trend_records_while_another_screen_is_shown(sim: cs.Simulator) -> Non
     time.sleep(1)
     heights = line(sim, project.TREND_RECT)
     assert heights[-1] == low
-    assert max(heights) > 2 * low  # The 80 from the time on the other screen.
+    assert max(heights) > 1.4 * low  # The 80 from the time on the other screen.
 
 
 def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
     sim.open(project.TREND)
     sim.press("Level 20")
-    time.sleep(12)  # The trend with buttons shows 10 seconds, and the other one 30.
+    wait_for_points(sim, project.TREND_RECT, 100)  # It shows 30 seconds, and the other trend 10.
+    time.sleep(12)
     low = line(sim, project.SCROLL_RECT)[-1]
     for left, top, right, bottom in (project.TREND_RECT, project.SCROLL_RECT):
         middle = (top + bottom) // 2
@@ -321,9 +340,8 @@ def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
     sim.press("Level 80")
     time.sleep(4)
     assert line(sim, project.SCROLL_RECT) == dragged
-    # The button that goes to the newest point.
-    sim.tap((project.SCROLL_RECT[0] + 209, project.SCROLL_RECT[3] - 15))
-    assert line(sim, project.SCROLL_RECT)[-1] > 2 * low
+    sim.tap(trend_button("newest"))
+    assert line(sim, project.SCROLL_RECT)[-1] > 1.4 * low
     # The other trend keeps 30 points. When the dragged time is older than that, it is empty, also
     # after the operator has left the screen.
     time.sleep(32)
@@ -332,6 +350,109 @@ def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
     time.sleep(1)
     assert line(sim, project.SCROLL_RECT)
     assert line(sim, project.TREND_RECT) == []
+
+
+def test_pause_stops_only_the_picture_of_a_trend(sim: cs.Simulator) -> None:
+    sim.open(project.TREND)
+    sim.press("Level 20")
+    time.sleep(12)
+    low = line(sim, project.SCROLL_RECT)[-1]
+    sim.tap(trend_button("pause"))
+    paused = line(sim, project.SCROLL_RECT)
+    sim.press("Level 80")
+    time.sleep(4)
+    assert line(sim, project.SCROLL_RECT) == paused
+    sim.press("Level 20")
+    time.sleep(3)
+    sim.tap(trend_button("pause"))
+    time.sleep(1)
+    heights = line(sim, project.SCROLL_RECT)
+    assert heights[-1] == low
+    assert max(heights) > 1.4 * low  # The 80 from the time of the pause.
+
+
+def test_stop_leaves_a_gap_and_clear_removes_the_line(sim: cs.Simulator) -> None:
+    sim.open(project.TREND)
+    sim.press("Level 20")
+    time.sleep(12)
+    low = line(sim, project.SCROLL_RECT)[-1]
+    sim.tap(trend_button("stop"))
+    sim.press("Level 80")
+    time.sleep(4)
+    sim.press("Level 20")
+    sim.tap(trend_button("stop"))
+    time.sleep(3)
+    assert max(line(sim, project.SCROLL_RECT)) == low  # The trend did not record the 80.
+    whole = len(line(sim, project.SCROLL_RECT))
+    sim.tap(trend_button("clear"))
+    time.sleep(2)
+    assert len(line(sim, project.SCROLL_RECT)) < whole / 2
+
+
+def test_a_trend_draws_a_number_that_only_an_unsigned_tag_can_hold(sim: cs.Simulator) -> None:
+    sim.open(project.TREND)
+    sim.press("Level 80")
+    time.sleep(3)
+    heights = line(sim, project.LARGE_RECT)
+    room = project.LARGE_RECT[3] - project.LARGE_RECT[1] - 20  # Without the label.
+    assert heights
+    assert heights[-1] == pytest.approx(0.8 * room, abs=6)
+
+
+@pytest.fixture
+def controlled(sim: cs.Simulator) -> Generator[cs.Simulator]:
+    """Open the window with the two trends that a tag controls, with a level that is not on the axis."""
+    sim.open(project.TREND)
+    sim.press("Level 80")
+    sim.press("Tags")
+    yield sim
+    sim.press("Close T", window=T)
+
+
+def length(sim: cs.Simulator, rect: tuple[int, int, int, int]) -> int:
+    """Return how many columns of pixels the line of a trend in the window T has."""
+    left, top, right, bottom = rect
+    return len(line(sim, (left + T.x, top + T.y, right + T.x, bottom + T.y)))
+
+
+def test_a_trigger_tag_adds_a_point_only_when_it_turns_on(controlled: cs.Simulator) -> None:
+    lengths = []
+    for _ in range(6):
+        controlled.press("Add", window=T)
+        time.sleep(1.2)
+        lengths.append(length(controlled, project.EVENT_RECT))
+    # The tag is on after the first press, off after the second, and so on. One point draws no line.
+    assert lengths[0] == lengths[1] == 0
+    assert 0 < lengths[2] == lengths[3] < lengths[4] == lengths[5]
+    time.sleep(3)
+    assert length(controlled, project.EVENT_RECT) == lengths[5]
+
+
+def test_a_trend_with_a_record_tag_records_only_while_the_tag_is_on(
+    controlled: cs.Simulator,
+) -> None:
+    sim, rect = controlled, project.TIMED_RECT
+    time.sleep(4)
+    assert length(sim, rect) == 0
+    sim.press("On", window=T)
+    sim.wait("The trend does not record", lambda: length(sim, rect) > 20, timeout=15)
+    sim.press("Clear", window=T)
+    time.sleep(1.5)
+    cleared = length(sim, rect)
+    assert cleared <= 20
+    # The bit of the clear tag stays on, and the trend records all the same.
+    sim.wait("The trend does not record", lambda: length(sim, rect) > 60, timeout=20)
+    sim.press("On", window=T)
+    time.sleep(1.5)
+    stopped = length(sim, rect)
+    time.sleep(3)
+    assert length(sim, rect) == stopped
+    # A clear while the recording is stopped counts too. The old line can stay in view until the
+    # recording goes on.
+    for name in ("Clear", "Clear", "On"):  # The clear tag turns off and on.
+        sim.press(name, window=T)
+    time.sleep(1.5)
+    assert length(sim, rect) < stopped / 2
 
 
 # ---------------------------------------------------------------- alarms

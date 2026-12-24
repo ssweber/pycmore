@@ -240,6 +240,13 @@ class StyledObject:
 
     Each is proven not to change the look, or `face` or `draw` uses it.
     """
+    PLAIN: ClassVar[Mapping[str, object]] = {}
+    """The value of a field that the preview shows right, by the path of the field.
+
+    For an array, that is the value of each of its items.
+
+    With another value, the object gets a mark in the preview.
+    """
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset()
     """The texts that the editor puts in the languages that the user did not write.
 

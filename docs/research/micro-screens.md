@@ -50,8 +50,8 @@ enough in three cases:
 
 No type with an array, such as a radio button, has a row yet. These functions are errors on a C-more
 Micro: `selector`, `screen_list`, `switch`, `lamp_button`, `slider`, `up_down`, `thumbwheel`, `bar`,
-`gauge`, `lookup_text`, `alarm_list`, `text_display`, `text_entry`, `clock`, `language_button`,
-`recipe_button` and `picture`.
+`gauge`, `trend`, `lookup_text`, `alarm_list`, `text_display`, `text_entry`, `clock`,
+`language_button`, `recipe_button` and `picture`.
 
 The function calculates these settings of EA1-PGM:
 

@@ -110,6 +110,10 @@ DEFAULTS = {
 DELAYS = {"press_delay_seconds": 0x3BA, "release_delay_seconds": 0x3BC}
 
 
+# The bytes of a number, by the low byte of its form.
+SIZES = {0x20: 1, 0x30: 2, 0x40: 4}
+
+
 def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
     """Return the number and the objects of a screen file of C-more 9.03.
 
@@ -129,6 +133,16 @@ def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
         size = number() if size == 255 else size
         pos += size
 
+    def read(form: int) -> float | None:
+        """Read a value, and return None for a text."""
+        nonlocal pos
+        if form in (0x60, 0x460):
+            return skip_text()
+        if form & 0xFF == 0x50:
+            pos += 8
+            return struct.unpack_from("<d", data, pos - 8)[0]
+        return number(SIZES[form & 0xFF])
+
     screen = number()
     skip_text()
     skip_text()
@@ -142,33 +156,32 @@ def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
         pos += 8
         end = number(4)
         values: dict[int, Any] = {}
-        flags = []
+        # The values of the flags are after all properties. Each has its key and its index in an array.
+        flags: list[tuple[int, int | None]] = []
         while word := number(4):
             key, form = word & 0xFFFF, word >> 16 & 0x7FFF
-            if word >= 0x80000000:
-                # An array has an index of one byte before each value. The index 255 ends it.
-                # The value of a text is None.
-                texts = form in (0x60, 0x460)
-                assert texts or form & 0xFF == 0x40, (
-                    f"The test does not know this array: {word:#x}."
-                )
-                values[key] = {}
-                while (index := number(1)) != 0xFF:
-                    values[key][index] = skip_text() if texts else number(4)
-            elif form in (0x60, 0x460):
-                skip_text()
-            elif form & 0xFF == 0x10:
-                flags.append(key)
-            elif form & 0xFF == 0x50:
-                values[key] = struct.unpack_from("<d", data, pos)[0]
-                pos += 8
-            else:
-                values[key] = number({0x20: 1, 0x30: 2, 0x40: 4}[form & 0xFF])
+            if word < 0x80000000:
+                if form & 0xFF == 0x10:
+                    flags.append((key, None))
+                elif (value := read(form)) is not None:
+                    values[key] = value
+                continue
+            # An array has an index of one byte before each value. The index 255 ends it.
+            values[key] = {}
+            while (index := number(1)) != 0xFF:
+                if form & 0xFF == 0x10:
+                    flags.append((key, index))
+                else:
+                    values[key][index] = read(form)
         assert pos == end
         size = number()
         assert size == (len(flags) + 7) // 8
         bits = number(size)
-        values |= {key: bool(bits >> n & 1) for n, key in enumerate(flags)}
+        for n, (key, index) in enumerate(flags):
+            if index is None:
+                values[key] = bool(bits >> n & 1)
+            else:
+                values[key][index] = bool(bits >> n & 1)
         objects.append({"type": kind, "rect": rect, "values": values})
     assert pos == len(data)
     return screen, objects

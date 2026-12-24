@@ -448,6 +448,7 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "gauge": partial(build.gauge, "S", tag="W", limits=(0, 9)),
     "lookup_text": partial(build.lookup_text, "S", tag="W"),
     "alarm_list": build.alarm_list,
+    "trend": partial(build.trend, "S", tag="W", limits=(0, 9)),
     "text_display": partial(build.text_display, "S", tag="A"),
     "text_entry": partial(build.text_entry, "S", tag="A"),
     "clock": partial(build.clock, "S"),
