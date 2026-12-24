@@ -480,7 +480,7 @@ converting it and the warnings. `problems` then checks the converted object. The
 | `scaling.*`, and `limits` with scaling | No one has tested which number a panel compares | Leaves them as they are and warns |
 | `limits` with `use_decimal_point_tag` | C-more ignores FRACTIONAL, says the help | Leaves them as they are and warns |
 | `limits` with a `display_tag`, if only one of the two tags holds whole numbers | No one has tested which number a panel compares | Moves the point for `tag` and warns |
-| `limits` of `numeric_entry` on a C-more Micro | No one has tested which number a panel compares | Moves the point and warns |
+| `limits` of `numeric_entry` on a C-more Micro | C-more's simulator compares the number in the tag. No one has tested a panel | Moves the point |
 | `step` and `limits` of `up_down`, the values of a recipe, `when` | They are numbers in the tag, and there is no `decimals=` | Nothing. The guide says so |
 
 `tests/test_ea9_decimals_live.py` reads the limits, a zone and `bipolar.value` back from the file that C-more

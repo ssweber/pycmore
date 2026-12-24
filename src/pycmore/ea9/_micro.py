@@ -116,8 +116,8 @@ _BUTTON_FRAME: Mapping[int, Mapping[int, int | None]] = {
 # They were chosen by eye.
 _LIKE_DOUBLE = {Frame.AQUA, Frame.BLACK, Frame.GRAY_3, Frame.GRAY_4, Frame.GREEN}
 
-# The number of each data type in DATATYPE, from Print.ini in the program folder. It is an assumption that
-# EA1-PGM uses 1, an unsigned integer, if the number is missing.
+# The number of each data type in DATATYPE, from Print.ini in the program folder. If the number is missing,
+# the simulator of an EA3-T4CL uses an unsigned integer, which is 1.
 _DATA_TYPES = {
     TagDataType.SIGNED_INT_16: 0,
     TagDataType.SIGNED_INT_32: 0,

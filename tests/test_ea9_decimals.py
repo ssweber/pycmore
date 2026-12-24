@@ -375,7 +375,6 @@ BY_DISPLAY = {"use_display_tag": True, "display_tag": SHOWN}
         (numeric_entry, {"settings": SCALING}, PANEL_7IN, "has scaling", 100),
         (numeric_entry, {"settings": BY_TAG}, PANEL_7IN, "another tag sets the point", 100),
         (numeric_entry, {"settings": BY_DISPLAY}, PANEL_7IN, "for tag, not for display_tag", 1000),
-        (numeric_entry, {}, PANEL_EA3_4IN, "tested that on a C-more Micro", 1000),
         (numeric_display, {"settings": SCALING, "limits": None}, PANEL_7IN, "has scaling", None),
     ],
 )
@@ -385,18 +384,17 @@ def test_a_number_that_no_one_has_tested_gets_one_message(
     options = {"limits": (0, 100), "decimals": 1, "width": 300} | options
     if options["limits"] is None:
         del options["limits"]
-    micro = "Micro" in says
     with warnings.catch_warnings(record=True) as in_call:
         warnings.simplefilter("always")
         obj = built(lambda: add("N", tag=known, **options), size)
-    found = refused(obj, tag, POINT, SHOWN, micro=micro)
+    found = refused(obj, tag, POINT, SHOWN)
     if known != "N" and known != tag:
         (problem,) = found
         assert f"tag is 'N', a tag of the type {tag.data_type}." in problem
         assert f"got a tag of the type {known.data_type}." in problem
         return
     assert found == []
-    contents = ProjectContents({"N": tag, "Point": POINT, "Shown": SHOWN}, {1}, micro)
+    contents = ProjectContents({"N": tag, "Point": POINT, "Shown": SHOWN}, {1})
     with warnings.catch_warnings(record=True) as in_write:
         warnings.simplefilter("always")
         page = project._fitted(Screen(1, "One", (obj,)), contents)  # noqa: SLF001
@@ -523,20 +521,36 @@ def test_a_fraction_in_a_dataclass_on_a_tag_with_whole_numbers_is_an_error() -> 
     assert "range.maximum is 99.5." in problem and "which holds whole numbers" in problem
 
 
-def test_a_micro_gets_the_same_limits_with_a_warning() -> None:
+def test_a_display_tag_on_a_micro_gets_one_warning() -> None:
     for tag in (WORD, "N"):
-        (warning,) = warned(numeric_entry, tag, PANEL_EA3_4IN, limits=(0, 100))
-        assert "pycmore writes 1000 for 100.0, as a CM5 panel needs it." in warning
-        assert "No one has tested that on a C-more Micro." in warning
-        settings = {"range.enabled": True, "range.minimum": 0, "range.maximum": 100}
-        assert warned(numeric_entry, tag, PANEL_EA3_4IN, settings=settings) == (warning,)
-        # A display tag does not hide it.
         for other in (Tag("Shown", T.SIGNED_INT_32), SHOWN):
             settings = {"use_display_tag": True, "display_tag": other}
-            found = warned(numeric_entry, tag, PANEL_EA3_4IN, limits=(0, 100), settings=settings)
-            assert found[-1] == warning and len(found) == 1 + (tag == "N" or other == SHOWN)
-    assert warned(numeric_entry, FLOAT, PANEL_EA3_4IN, limits=(0, 100)) == ()
-    assert warned(numeric_entry, WORD, PANEL_EA3_4IN) == ()
+            (warning,) = warned(
+                numeric_entry, tag, PANEL_EA3_4IN, limits=(0, 100), settings=settings
+            )
+            if tag == "N" or other == SHOWN:
+                assert "If only one of its two tags holds whole numbers" in warning
+            else:
+                assert "which numbers a C-more Micro compares" in warning
+                assert "pycmore writes 1000 for 100.0" in warning
+    settings = {"use_display_tag": True, "display_tag": Tag("Shown", T.SIGNED_INT_32)}
+    assert warned(numeric_entry, WORD, limits=(0, 100), settings=settings) == ()
+
+
+def test_a_micro_gets_the_same_limits_without_a_warning() -> None:
+    # The simulator of an EA3-T4CL compares the number in the tag too (tests/test_simulator_micro_live.py).
+    for tag, high in ((WORD, 1000), (FLOAT, 100)):
+        assert warned(numeric_entry, tag, PANEL_EA3_4IN, limits=(0, 100)) == ()
+        obj = built(
+            lambda tag=tag: numeric_entry("N", tag=tag, limits=(0, 100), decimals=1, width=300),
+            PANEL_EA3_4IN,
+        )
+        page = project._fitted(  # noqa: SLF001
+            Screen(1, "One", (obj,)), ProjectContents({"N": tag}, {1}, True)
+        )
+        (fitted,) = page.objects
+        assert isinstance(fitted, StyledObject)
+        assert get_field(fitted, "range.maximum") == high
 
 
 def test_the_type_can_come_from_another_argument() -> None:

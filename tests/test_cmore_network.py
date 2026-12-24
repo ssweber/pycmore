@@ -316,7 +316,7 @@ def test_a_connection_that_is_not_allowed_ends_the_session(tmp_path: Path) -> No
     assert OTHER in found and PANEL not in found
 
 
-@pytest.mark.parametrize("program", ["EA-Run.exe", ""])
+@pytest.mark.parametrize("program", ["EA-Run.exe", "EA3_T4CL.exe", "EA3_T6CL.exe", "Panel.exe", ""])
 def test_the_simulator_may_not_contact_an_allowed_panel(tmp_path: Path, program: str) -> None:
     desktop = Networked(remotes={PANEL})
     desktop.program = program

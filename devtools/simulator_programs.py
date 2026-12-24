@@ -1,13 +1,14 @@
 """What is special to the simulator of one C-more. `cmore_simulator` has everything else.
 
-The user approved only the simulator of C-more 9.03, so `CM5` is the only `Program`. Its points are
-those of a panel of 480 x 272 pixels.
+`CM5` is the simulator of C-more 9.03. `T4CL` and `T6CL` are those of C-more Micro 4.51 for an EA3-T4CL
+and an EA3-T6CL, which run only from a temporary copy of the program folder. The points of `CM5` and
+`T4CL` are those of a panel of 480 x 272 pixels. `T6CL` has no points for a keypad.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cmore_desktop as cd
 
@@ -21,22 +22,36 @@ class Program:
 
     editor: cd.Editor
     command: int
-    dialog: str  # The title of the dialog that the command opens.
+    dialog: str | None  # The title of the dialog that the command opens, or None for no dialog.
     button: str  # The button in it that starts the simulator.
     environment: Mapping[str, str]
-    exe: str
+    exe: str  # The program of the window with the panel.
+    control_exe: str  # The program of the control window.
     panel_title: str
     control_title: str
-    origin: Point  # Where the client area starts in the picture of a window.
-    first_row: Point  # In the first row of the Screen List of the control window, left of its text.
+    # The class of the Screen List, if it is a window of its own in the control window.
+    list_class: str | None
+    # Where the client area starts in the picture of the window with the panel, and in that of the
+    # window with the Screen List.
+    origin: Point
+    list_origin: Point
+    panel_at: Point  # Where the panel starts in the client area of its window.
+    first_row: Point  # In the first row of the Screen List, left of its text.
     row_height: int
     rows: int  # The number of rows that the Screen List shows.
     chosen: Color  # The color of the row of the screen that the panel shows.
-    keypad: Point  # In the title of the keypad for numbers.
+    # The most seconds that the panel needs to show the screen that the list has chosen, or to close the
+    # keypad.
+    lag: float
+    # A point of the keypad for numbers in each place where it can open, and how far it is to the right
+    # there. Without the keypad, no screen of a test may have `keypad_color` at these points.
+    keypads: Mapping[Point, int]
     keypad_color: Color
-    keys: Mapping[str, Point]  # Of the keypad.
+    keys: Mapping[str, Point]  # Of the keypad in the place 0.
+    clear: str | None  # The key to press before the digits, if they do not replace the old number.
     points: Mapping[str, Point]  # In other windows and lists that C-more draws by itself.
     alarm_height: int  # The height of a row of an alarm list.
+    color_bits: int = 0xFF  # The bits of each part of a color that the panel shows.
 
 
 _DIGITS = {str(n): (99 + 41 * ((n - 1) % 3), 127 - 40 * ((n - 1) // 3)) for n in range(1, 10)}
@@ -48,17 +63,23 @@ CM5 = Program(
     # With this drawing method of Qt, PrintWindow can read the control window.
     environment={"QT_QUICK_BACKEND": "software"},
     exe="EA-Run.exe",
+    control_exe="EA-Run.exe",
     panel_title="C-more Simulation",
     control_title="Simulation",
+    list_class=None,
     origin=(8, 31),
+    list_origin=(8, 31),
+    panel_at=(0, 0),
     first_row=(11, 70),
     row_height=22,
     rows=13,
     chosen=(178, 223, 255),
-    keypad=(90, 8),
+    lag=0,
+    keypads={(90, 8): 0},  # In its title.
     keypad_color=(49, 0, 247),
     keys=_DIGITS
     | {"0": (99, 167), "-": (99, 207), ".": (139, 207), "Enter": (355, 248), "Cancel": (264, 248)},
+    clear=None,
     points={
         "table menu": (160, 252),
         "table Write": (185, 213),
@@ -72,4 +93,44 @@ CM5 = Program(
         "alarms Confirm": (437, 248),
     },
     alarm_height=18,
+)
+T4CL = Program(
+    editor=cd.MICRO,
+    command=cd.MICRO_SIMULATION,
+    dialog=None,
+    button="",
+    environment={},
+    exe="EA3_T4CL.exe",
+    control_exe="Panel.exe",
+    panel_title="EA3-T4CL",
+    control_title="Simulation",
+    list_class="TListBox",
+    origin=(3, 26),
+    list_origin=(2, 2),
+    panel_at=(40, 64),  # The frame of the panel is around it.
+    first_row=(2, 1),  # Lower in the row, a digit can be there.
+    row_height=14,
+    rows=4,
+    chosen=(0, 120, 215),
+    lag=2,  # It took up to 0.8 s.
+    keypads={(2, 260): 0, (478, 260): 208},  # It opens beside the entry.
+    keypad_color=(128, 128, 128),
+    keys={
+        key: (x, y)
+        for y, keys in ((75, "789"), (127, "456"), (180, "123"), (231, "-0."))
+        for key, x in zip(keys, (32, 83, 136), strict=True)
+    }
+    | {"Cancel": (214, 75), "Clear": (214, 180), "Enter": (214, 231)},
+    clear="Clear",
+    points={},
+    alarm_height=0,
+    color_bits=0xF8,
+)
+T6CL = replace(
+    T4CL,
+    exe="EA3_T6CL.exe",
+    panel_title="EA3-T6CL",
+    panel_at=(64, 62),
+    keypads={},  # No test types here.
+    keys={},
 )
