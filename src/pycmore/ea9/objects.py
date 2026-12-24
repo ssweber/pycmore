@@ -100,7 +100,7 @@ class Screen:
     screens for different panels in one file. The file of a screen does not have it, so it does not count
     when you compare two screens.
 
-    `warned` has the warnings about the addresses of tags that the `panel` block gave. A writer does not
+    `warned` has the warnings about the tags of several objects that the `panel` block gave. A writer does not
     give them again.
     """
 

@@ -129,6 +129,7 @@ class Recipe(StyledObject):
         EXTRA_NAMES, _OWN_VALUES
     )
     ARGUMENTS: ClassVar[Mapping[str, str]] = {"tags": "values"}
+    IN_TAG: ClassVar[Mapping[str, str]] = {"numbers": "tags"}
     # What a press writes and when, PASSWORDMASTER and PASSWORDGROUP.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(
         {"tags", "numbers", "texts", "data_types", "use_load_tag", "load_tag", 0x141C, 0x241D}

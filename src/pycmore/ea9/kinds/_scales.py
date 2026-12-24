@@ -50,6 +50,7 @@ from .._schema import (
 )
 from .._values import shown
 from .numbers import (
+    LIMITS_ARGUMENT,
     LIMITS_IN_TAG,
     MAX_DIGITS,
     RANGE,
@@ -427,6 +428,7 @@ class Scale(Pointed):
 
     POINT: ClassVar[str] = "display.fractional_digits"
     IN_TAG: ClassVar[Mapping[str, str]] = LIMITS_IN_TAG
+    ARGUMENTS: ClassVar[Mapping[str, str]] = LIMITS_ARGUMENT
     DRAWN: ClassVar[frozenset[str]] = frozenset(
         {
             "back_color",
@@ -653,6 +655,10 @@ class Scale(Pointed):
 
     def _shows_digits(self) -> bool:
         return bool(self.display.shown)
+
+    def shows_number(self) -> bool:
+        # The numbers next to the divisions have a point only if the digits are there.
+        return self._shows_digits()
 
     def _scaling_problems(self) -> Iterator[str]:
         scaling = self.scaling

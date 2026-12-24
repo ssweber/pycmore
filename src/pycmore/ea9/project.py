@@ -115,6 +115,7 @@ from ._schema import (
     SoundType,
 )
 from ._sheets import SHEETS, format_sheets
+from ._tag_numbers import number_warnings
 from ._values import character_problem, shown
 from .kinds.popup_windows import shown_in_windows
 from .kinds.recipe_lists import CallRecipe, RecipeSheet
@@ -302,7 +303,7 @@ def write_ea9(
     system = _system_tags() if records and sys.platform == "win32" else {}
     whole = tuple(pages.values())
     _check(whole, records, system, click)
-    _warn_about_addresses(whole, records)
+    _warn_about_tags(whole, records)
     contents = ProjectContents(records, set(pages))
     fitted = tuple(_fitted(screen, contents) for screen in whole)
     if fitted != whole:
@@ -397,10 +398,10 @@ def _click_problems(tags: Mapping[str, Tag], click: Click) -> Iterator[str]:
         )
 
 
-def _warn_about_addresses(screens: tuple[Screen, ...], tags: Mapping[str, Tag]) -> None:
-    """Give each of the `address_warnings` that no panel of *screens* has given."""
+def _warn_about_tags(screens: tuple[Screen, ...], tags: Mapping[str, Tag]) -> None:
+    """Give each of the `number_warnings` and `address_warnings` that no panel of *screens* has given."""
     given = {text for screen in screens for text in screen.warned}
-    for text in address_warnings(screens, tags):
+    for text in (*number_warnings(screens, tags), *address_warnings(screens, tags)):
         if text not in given:
             warnings.warn(text, LayoutWarning, stacklevel=3)
 

@@ -40,6 +40,8 @@ Write the example first, as a user would type it. Then compare it with its neigh
 - Use the words that the other functions use. `WORDS` in `tests/test_ea9_feel.py` lists them. Ask before you add a word.
 - A name says what happens. Keep C-more's word where it is clear. Do not use a word that means something else in a PLC program, such as hold, latch, set or timer. A rare setting keeps C-more's name.
 - A limit or a scale is the number that the operator sees, also with `decimals=`. Extend `Pointed` in `src/pycmore/ea9/kinds/numbers.py`, which converts the numbers for the file. In a message about such a number, use `self.said`.
+- A tag is one number to the operator on the whole panel. Say in `tag_points` where the type puts the point, and in `IN_TAG` which numbers C-more compares with the tag or writes to it. `Pointed` does both for `tag`. The panel then warns if another object of the tag does not fit. If C-more scales a number, or shows it in another format, yield nothing in `tag_points`.
+- With `digits=`, the object can show fewer digits than the type of the tag has. Yield the warning of `few_digits` in `number_warnings`, but not if `limits=` say what the tag holds.
 - If the type has no visibility, frame or label, ask before you write the function. Every function accepts `visible=`.
 - If a press does one certain thing to a tag, the function accepts `role="stop"`. Say in `press_effect` what the press does. pycmore then warns if a window or another object covers such a Stop.
 - Choose a default that is safe on a machine. A `button` without `action=` is on only while the operator presses it.
@@ -75,6 +77,7 @@ Test what pycmore decides: the number, the word, the flag and the place that it 
 - **Which sizes:** 4 inch, 4 inch portrait and 7 inch, and EA3-T4CL and EA3-T6CL if a C-more Micro has the type. Write no test of your type for the other panels. `tests/test_ea9_panels.py` checks places there with a few types.
 - **Which looks:** the frames `none`, `simple`, `raised` and `double`, the standard font and one larger font, a light theme and `CLASSIC`, with and without a label. `test_a_plain_call_has_no_problem_in_any_frame` in `tests/test_ea9_sizes.py` covers the other frames.
 - **Messages:** follow the advice of each message in a test. The next call must be accepted.
+- **One number for one tag:** `test_every_number_of_a_type_has_a_tag_or_a_reason` in `tests/test_ea9_tag_numbers.py` finds each number of your type that is not in `IN_TAG`. Add it there, or add a reason to the test. If the type shows the number of a tag, put a call beside an entry with `decimals=1`, once with the right number and once with a wrong one.
 - **`look=`:** a type with `object_style` goes into `LOOKS` or `STYLES` in `tests/test_ea9_options.py`, with the reason.
 - **List of all functions:** `tests/test_ea9_sizes.py` has a call for each function. Add yours.
 - **The preview:** a picture of the preview beside one of C-more, for the pull request. Look at the size for a 4 inch panel too.

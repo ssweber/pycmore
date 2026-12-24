@@ -198,6 +198,7 @@ from ._sizes import (
     TITLE_GAP,
     TITLE_HEIGHT,
 )
+from ._tag_numbers import number_warnings
 from ._theme_file import ThemeFile, read_theme
 from ._values import character_problem, shown
 from ._windows import Window, add_windows, screen_below
@@ -209,7 +210,6 @@ from .kinds.popup_windows import ShowPopupWindow, WindowType
 from .kinds.screen_buttons import ChangeScreen
 from .kinds.shapes import Rectangle
 from .kinds.texts import StaticText
-from .kinds.trends import scale_warnings
 from .objects import Screen
 from .svg import popup_svg, to_svg
 from .themes import (
@@ -355,7 +355,7 @@ class _Panel:
             self._block.context, self._block._screens, _number
         )
         tags = self.tags
-        warned = tuple(address_warnings(screens, tags))
+        warned = (*number_warnings(screens, tags), *address_warnings(screens, tags))
         self._block._screens[:] = [
             replace(
                 screen,
@@ -370,7 +370,7 @@ class _Panel:
         self._block._open.problems += problems
         self._block._warnings += warnings
         presses = press_warnings(screens, self._block.context)
-        for text in (*scale_warnings(screens), *warned, *covered, *presses):
+        for text in (*warned, *covered, *presses):
             self._block.warn(text)
 
     def all_screens(self, caller: str) -> tuple[Screen, ...]:
@@ -447,7 +447,8 @@ def panel(
 
     The panel also gets each `Tag` that you pass to an object. It is an error if the panel has another tag
     with that name, for example with another address. If two names on the screens have the same address, you
-    get a `LayoutWarning`.
+    get a `LayoutWarning`. You also get one if two objects show one tag as different numbers, such as 505
+    and 50.5.
 
     Without *theme*, the theme is that of the file ``pycmore.toml``, or of ``[tool.pycmore]`` in
     ``pyproject.toml``. pycmore looks in the folder of the Python file that contains the `panel` call, and then
@@ -710,6 +711,8 @@ def _screen(
                 context.targets.append((number, obj.name, said, target))
                 # `write_ea9` refuses None. So nobody can write the screen before `panel` sets the number.
                 obj = with_fields(obj, {target[1]: None})
+            obj, texts = obj.with_placed_warnings()
+            warned += [_layout.warning(node, text) for text in texts]
             objects.append(obj)
         if problems:
             return None

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import IntEnum
@@ -30,7 +30,7 @@ from .._draw import (
 )
 from .._fonts import Font
 from .._layout import PANEL_7IN
-from .._object import Label, ProjectContents, StyledObject, ValueStyle, get_field, with_fields
+from .._object import Label, ProjectContents, StyledObject, ValueStyle, with_fields
 from .._palette import contrast
 from .._records import Property
 from .._schema import (
@@ -61,7 +61,6 @@ from .._values import shown
 from ._scales import LIMITS, _choices, _joined, _major, _tick_places
 from .numbers import (
     LIMITS_IN_TAG,
-    Pointed,
     Range,
     digit_count,
     in_build,
@@ -72,7 +71,6 @@ from .numbers import (
 
 if TYPE_CHECKING:
     from .._settings import TrendSettings
-    from ..objects import Screen
     from ..themes import Theme
 
 __all__ = [
@@ -371,6 +369,7 @@ class LineTrendGraph(StyledObject):
         **{f"{axis}.title_shown": False for axis in ("x_axis", "y_axis")},
     }
     ARGUMENTS: ClassVar[Mapping[str, str]] = {"line_names": "tags"}
+    IN_TAG: ClassVar[Mapping[str, str]] = dict.fromkeys(LIMITS_IN_TAG, "tags")
     # The data type of the numbers is always floating point. With another type, C-more 9.03 changes
     # limits that the type cannot hold, such as 4000000000 to 2147483647. It then draws the lines for the
     # changed limits. C-more does nothing else with the type, also for tags that hold whole numbers.
@@ -797,41 +796,6 @@ def _in_tag(value: float, places: int) -> float:
     """Return the number in a tag that counts in tenths, or in smaller parts, for *value*."""
     number = Fraction(str(value)) * 10**places
     return int(number) if number.denominator == 1 else float(number)
-
-
-def scale_warnings(screens: Iterable[Screen]) -> Iterator[str]:
-    """Yield a warning for each trend that is far too low for a tag that another object shows with `decimals=`.
-
-    The trend draws the number in the tag, such as 505 for 50.5. A trend for a part of the numbers is
-    allowed. So it gets the warning only if it shows a fifth of them or less, and if its highest number
-    is at most twice the one that the operator sees at the other object.
-    """
-    seen = set()
-    objects = [obj for screen in screens for obj in screen.objects]
-    for other in objects:
-        if not isinstance(other, Pointed) or not other.IN_TAG.keys() >= LIMITS_IN_TAG.keys():
-            continue
-        tag = other.known_tag(ProjectContents(other.known_tags, None), "tag")
-        if tag is None or not (inside := other.in_tag(tag)[0]).moved:
-            continue
-        low, high = (get_field(inside, path) for path in LIMITS_IN_TAG)
-        seen_high = get_field(other, tuple(LIMITS_IN_TAG)[1])
-        if low is None or high is None or seen_high is None:
-            continue
-        for obj in objects:
-            if not isinstance(obj, LineTrendGraph) or tag.tag_name not in (obj.tags or ()):
-                continue
-            key = (id(obj), tag.tag_name)
-            bottom, top = obj.range.minimum or 0, obj.range.maximum or 0
-            few = 5 * (top - bottom) <= high - low and top <= 2 * abs(seen_high)
-            if few and key not in seen:
-                seen.add(key)
-                alone = len(obj.tags or ()) == 1
-                fix = "" if alone else "If its other tags count in another way, make two trends. "
-                yield (
-                    f"{obj.added_by} draws the number in the tag {tag.tag_name}, and {other.added_by} shows "
-                    f"that tag with decimals=. {fix}Pass limits=({low}, {high}) to the trend."
-                )
 
 
 def _word(unit: IntervalUnit) -> str:

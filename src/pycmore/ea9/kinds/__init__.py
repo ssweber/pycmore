@@ -66,6 +66,10 @@ Without your own method, the answer is that the operator chooses the value, as w
 one certain thing, override it, add ``stop`` to `ROLES` and give the function *role*. If the operator can
 see the state of such a tag on the object, override `seen_tags` too.
 
+An object can show the number of a tag, or compare a number with it. If the tag holds whole numbers, another
+object can put a point into the same number. `tag_points` says where this type puts the point. `IN_TAG` lists
+the numbers that are those of a tag, such as 505 for 50.5. `pycmore.ea9._tag_numbers` compares the objects of a panel.
+
 A choice from a list of C-more has the rule `choice` with an enum. A caller writes the name of a member in
 small letters, and the rule accepts it, so the function needs no code for it. If an argument sets such a
 field, give it a `Literal` with the words, such as `ActionName`. Read a value of `settings=` with

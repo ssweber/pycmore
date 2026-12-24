@@ -189,9 +189,8 @@ hmi.save_preview("preview")
 - `picture_button("gear.png", tag="Setup")` is a button with a picture from a PNG or BMP file. With `on=` and `off=`, it has a picture for each state of its bit. With `feedback=`, it shows the state of another bit, such as that of the pump that it starts. `role="stop"` gives it the color of a Stop.
 - `visible=` takes a Discrete tag, or a comparison with `when`. The object shows only while it is on or true.
 - The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
-- `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` take `digits=` and `decimals=` for their numbers. `limits=` and `zones=` are the numbers that the operator sees. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point between the digits, so the PLC gets 505 for 50.5. pycmore then writes the limits as 0 and 1000.
-- An `up_down`, a recipe and `when` have no `decimals=`. Pass them the number in the tag, such as 505 for 50.5.
-- A `trend` takes `decimals=` only for a Floating_PT_32 tag. For a tag that holds 505 for 50.5, pass `limits=(0, 1000)` for 0 to 100. The operator then reads 1000 for 100.0.
+- `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` accept `digits=` and `decimals=`. Their `limits=` and `zones=` are the numbers that the operator sees. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point into the number, so the PLC gets 505 for 50.5. Then pass the same `decimals=` to each object of the tag. pycmore gives a warning if two of them differ.
+- A `trend`, an `up_down`, a recipe and `when` use the number in the tag, such as 505 for 50.5. So for 0 to 100, a `trend` needs `limits=(0, 1000)`, and the operator reads 1000 for 100.0. pycmore gives a warning about a number only if it is very likely wrong. It says nothing about `values={"Level": 50}`, because you can mean 5.0.
 
 The [API reference](../reference/api/screens.md) lists every object, such as `bar`, `slider`, `clock` and `picture`, with its arguments.
 

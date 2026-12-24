@@ -516,7 +516,21 @@ converting it and the warnings. `problems` then checks the converted object. The
 | `limits` with `use_decimal_point_tag` | C-more ignores FRACTIONAL, says the help | Leaves them as they are and warns |
 | `limits` with a `display_tag`, if only one of the two tags holds whole numbers | The simulator compares the number for `tag`, but its keypad shows the limits wrong, such as 1000 or 100..0 for 100.0 | Moves the point for `tag` and warns |
 | `limits` of `numeric_entry` on a C-more Micro | C-more's simulator compares the number in the tag. No one has tested a panel | Moves the point |
-| `step` and `limits` of `up_down`, the values of a recipe, `when` | They are numbers in the tag, and there is no `decimals=` | Nothing. The guide says so |
+| `limits` of `up_down` and `trend`, the values of a recipe, `when`, `focus.value` | They are numbers in the tag | Leaves them as they are. Warns if another object shows the tag with a point and the numbers look like those of the operator |
+| `step` of `up_down` | It is a number in the tag | Nothing. The docstring says so |
+
+`src/pycmore/ea9/_tag_numbers.py` compares all objects of a panel that use one tag. It warns about these:
+
+- Two objects show the tag with different decimals. A tag that sets the point counts only against an object
+  without decimals, because it can hold the number of decimals that the other object has.
+- A range has at most a fifth of the limits of the other object, and no number above twice those that the
+  operator reads. The sign does not count.
+- One number is outside those limits as a number in the tag, and inside them as the operator reads it.
+- A comparison with `>`, `>=`, `<` or `<=` is true for at least 4/5 of the limits, and for less than half of them as
+  the operator reads it. So `when("Level", ">", 80)` gets a warning for 0.0 to 100.0.
+
+It says nothing if it cannot tell: about a value of 50 in a recipe for 0.0 to 100.0, about a step, about an object with
+scaling, and about each number in a tag if no object with a point has limits.
 
 `tests/test_ea9_decimals_live.py` reads the limits, a zone and `bipolar.value` back from the file that C-more
 9.03 wrote.

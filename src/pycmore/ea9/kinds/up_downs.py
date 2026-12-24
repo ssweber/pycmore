@@ -66,7 +66,18 @@ from .._schema import (
 )
 from .._values import shown
 from ._scales import BUTTON
-from .numbers import RANGE, Range, in_build, is_number, number_problem, range_problems, set_limits
+from .numbers import (
+    LIMITS_IN_TAG,
+    RANGE,
+    Range,
+    few_digits,
+    in_build,
+    is_number,
+    number_problem,
+    range_of_settings,
+    range_problems,
+    set_limits,
+)
 
 if TYPE_CHECKING:
     from .._settings import ThumbwheelSettings, UpDownSettings
@@ -245,6 +256,9 @@ class IncDecValue(StyledObject):
         {"read_tag", "write_tag", "data_type", "add_amount", "subtract_amount", "rollover"}
         | {prop.path for prop in RANGE}
     )
+
+    # A step is a distance, and a small one can be right.
+    IN_TAG: ClassVar[Mapping[str, str]] = dict.fromkeys(LIMITS_IN_TAG, "write_tag")
 
     _: KW_ONLY
     read_tag: str | None = None
@@ -497,11 +511,12 @@ class Thumbwheel(StyledObject):
         top += " in octal" if octal else " in hexadecimal" if hexadecimal else ""
         in_settings = "wheels" in (self.given or ())
         more = f'"wheels": {most} in settings' if in_settings else f"digits={most}"
-        yield (
-            f"shows {wheels} of the {most} digits that {tag.tag_name} can have. Above {top}, the "
-            "operator sees a wrong number, and a change writes the number without its first digits. "
-            f"Pass {more}, or make sure that the PLC never has a number above {top}."
-        )
+        then = "the operator sees a wrong number, and a change writes the number without its first digits"
+        yield few_digits(tag.tag_name, wheels, most, top, then, more)
+
+    def tag_points(self) -> Iterator[tuple[str, int | str]]:
+        if self.data_type not in (NumberFormat.OCTAL, NumberFormat.HEX):
+            yield "tag", 0
 
     def _least_width(self, tag: Tag | None, wheels: int) -> int:
         """Return the width that the digits need, with *wheels* wheels if nobody knows how many it has.
@@ -706,10 +721,11 @@ def up_down(
     call = Call("up_down", label, common)
     call.label(label)
     valid = limits is not None and set_limits(call, limits, {"range.enabled": True})
+    seen = limits if valid else None if limits is not None else range_of_settings(call)
     if not is_number(step) or step <= 0:
         call.wrong("step", step, "Pass a number above 0.")
-    elif valid and limits is not None and step > limits[1] - limits[0]:
-        call.wrong("step", step, f"It is larger than the distance between limits, {shown(limits)}.")
+    elif seen is not None and step > seen[1] - seen[0]:
+        call.wrong("step", step, f"It is larger than the distance between limits, {shown(seen)}.")
     else:
         call.set("step", step, {"add_amount": step, "subtract_amount": step})
     call.tag(tag, path="write_tag")
