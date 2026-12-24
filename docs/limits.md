@@ -169,11 +169,13 @@ If you gave the project another name, pull it into a new workspace.
 
 In a test, a project that was saved with Save Project As after such an import, and opened in a new C-more, exported everything without a crash. Nobody has tested Save Project. In that test, Language Edit was exported before the save. Nobody has tested a save with no export first. Nobody has tested `push` after these steps.
 
-A change to language 1 of these texts has led to the crash in a test too. Do the same steps after it. Nobody has tested the steps for these texts.
+A change to language 1 of these texts has led to the crash in a test too. Do the same steps after it:
 
 - a text of a selector while the button is off (`OffTextArray`)
 - a text of a valve (`TextArray`)
 - the text of a box (`Text`), which is empty unless you wrote one
+
+Nobody has tested the steps for these texts.
 
 A change to languages 2 to 9 of the OffText did not lead to the crash. Neither did a change to language 1 of an OnText or a LabelText. Most of these tests used one object of each kind.
 

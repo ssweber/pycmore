@@ -42,7 +42,7 @@ from ._common import (
     unique_records,
 )
 from ._common import texts as to_texts
-from ._xls import build_xls, read_text_xls
+from ._xls import build_xls, read_xls, text_rows_of
 from .events import AlarmAction, Event
 from .messages import Message
 
@@ -88,7 +88,8 @@ class LanguageKey:
 
     `screen` is Key1. It is the screen's name, `<Message>`, `<AlarmActionAlarm>` or
     `<AlarmActionMsgBox>`. When two screens share a name, C-more writes `1:Main Panel` and
-    `2:Main Panel`, and `screen` holds that text as it is. `name` is Key2: the object's
+    `2:Main Panel`, and `screen` holds that text as it is. It is empty for a screen without a title,
+    such as a popup. `name` is Key2: the object's
     name, the message number, or the number of an Alarm or Message Box action. C-more counts
     those actions from 1 over the project, so an alarm's number is not its event number.
     `property` is Key3.
@@ -100,7 +101,7 @@ class LanguageKey:
 
     Raises:
         TypeError: `screen`, `name` or `property` is not a string, or `index` is not a whole number.
-        ValueError: `screen`, `name` or `property` is empty, `screen` is the text of C-more's marker
+        ValueError: `name` or `property` is empty, `screen` is the text of C-more's marker
             row, `index` is negative, `property` ends with `Array` and `index` is None, or another
             property has an `index`.
     """
@@ -118,7 +119,8 @@ class LanguageKey:
         ):
             if not isinstance(value, str):
                 raise TypeError(f"LanguageKey.{part} is {value!r}. Pass a string.")
-            if not value:
+            # A screen can have no title. C-more exports and imports its rows with an empty Key1.
+            if not value and part != "screen":
                 raise ValueError(f"LanguageKey.{part} is empty. C-more matches rows by this key.")
         if self.screen == MARKER:
             raise ValueError(f"LanguageKey.screen is {MARKER!r}, which names C-more's marker row.")
@@ -198,23 +200,30 @@ def _unique_rows(
     return unique_records(rows, LanguageRow, lambda row: row.key, "key")
 
 
-#: The longest Language1 that C-more imports, by screen object property. No run refused an
-#: OnText, so it is not checked.
+#: The longest text that C-more imports, by screen object property. No run refused an OnText, so it
+#: is not checked.
 _OBJECT_LIMITS = {"OffText": 500, "LabelText": 40}
 
-#: The longest Language1 that C-more imports for a message row and for an alarm row. No run
+#: The longest text that C-more imports for a message row and for an alarm row. No run
 #: measured a limit for a Message Box row, so it is not checked.
 _KIND_LIMITS = {"message": 200, "alarm": 64}
 
 
-def _check_limits(row: LanguageRow) -> None:
-    # The round trips measured these limits in Language1 only.
+def text_limit(row: LanguageRow) -> int | None:
+    """Return the most characters that C-more imports for each text of *row*, or None if none is known.
+
+    `without_embedded` says what counts.
+    """
     if row.kind == "object":
-        limit = _OBJECT_LIMITS.get(row.key.property)
-    else:
-        limit = _KIND_LIMITS.get(row.kind)
+        return _OBJECT_LIMITS.get(row.key.property)
+    return _KIND_LIMITS.get(row.kind)
+
+
+def _check_limits(row: LanguageRow) -> None:
+    limit = text_limit(row)
     if limit is not None:
-        check_length(str(row.key), "Language1", row.texts[0], limit, markup=True)
+        for number, text in enumerate(row.texts, 1):
+            check_length(str(row.key), f"Language{number}", text, limit, markup=True)
 
 
 def _checked_rows(
@@ -267,25 +276,24 @@ def format_language_xls(
     *rows* is the dict that `read_language_xls` returns, or any iterable of `LanguageRow`
     objects. The rows keep the order of *rows*, and Key4 numbers them from 1. Every cell is
     a text cell, as in C-more's export. C-more's File, Import, Language Edit reads the file
-    with "My file contains a Header Row" on. What C-more does with a row whose key names
-    nothing in the project is not known yet.
+    with "My file contains a Header Row" on. C-more refuses a row whose object is not in the
+    project, and imports the other rows.
 
     A screen object's row with an empty Language1 is refused unless its `was_empty` or
     *allow_empty_object_text* is true. After an import that emptied such a text, C-more 9.03
     ended in some runs. Message, alarm and Message Box rows may be empty. C-more
     exported an empty Title for a Message Box action that has no title.
 
-    A row whose Language1 is longer than C-more imported in a round trip is refused. The
-    limits are 500 characters for an `OffText`, 40 for a `LabelText`, 200 for a message row
-    and 64 for an alarm row. Embedded values are not counted. `OnText`, other properties,
-    the Title and Text of a Message Box row, and Language2 to Language9 are not checked,
-    because no run showed C-more refuse them. Pass
-    *check_limits* False to write such a row anyway.
+    A row is refused if one of its nine texts is longer than C-more imports. The limits are 500
+    characters for an `OffText`, 40 for a `LabelText`, 200 for a message row and 64 for an alarm
+    row. Embedded values are not counted. `OnText`, other properties, and the Title and Text of a
+    Message Box row are not checked, because no run showed C-more refuse them. Pass *check_limits*
+    False to write such a row anyway.
 
     Raises:
         TypeError: An item is not a `LanguageRow`.
         ValueError: Two rows share a key, the Language1 of a screen object's row is empty and
-            neither `was_empty` nor *allow_empty_object_text* is true, a Language1 is past a limit
+            neither `was_empty` nor *allow_empty_object_text* is true, a text is past a limit
             that *check_limits* checks, or the rows do not fit in an `.xls` file (cell length, row
             count, file size).
     """
@@ -317,14 +325,19 @@ def read_language_xls(path: str | Path) -> dict[LanguageKey, LanguageRow]:
     part of the result.
 
     Raises:
-        ValueError: The header is not C-more's, the marker row is missing, a row has no
-            Key1, Key2 or Key3, a row whose Key3 ends with `Array` has no index in Key4, or two
-            rows share a key. The message names the file and, for a row, its number.
+        ValueError: The file is not one of Language Edit, the header is not C-more's, the marker
+            row is missing, a row has no Key2 or Key3, a row whose Key3 ends with `Array` has no
+            index in Key4, another row has an index there, or two rows share a key. The message
+            names the file and, for a row, its number.
     """
     name = Path(path).name
-    sheet, sheet_rows = read_text_xls(path)
+    sheet, cells_of_rows = read_xls(path)
     if sheet != SHEET:
-        raise ValueError(f"{name} has the sheet {sheet!r}. A Language Edit file has {SHEET!r}.")
+        raise ValueError(
+            f"{name} is not a Language Edit file. It has the sheet {sheet!r}, and C-more names that of a "
+            f"Language Edit file {SHEET!r}."
+        )
+    sheet_rows = text_rows_of(path, sheet, cells_of_rows)
     if not sheet_rows or sheet_rows[0] != _HEADER:
         raise ValueError(f"{name} does not start with the header row {','.join(_HEADER)}.")
     if len(sheet_rows) < 2 or sheet_rows[1][0] != MARKER:
@@ -336,9 +349,16 @@ def read_language_xls(path: str | Path) -> dict[LanguageKey, LanguageRow]:
         if len(cells) != _COLUMNS:
             raise ValueError(f"{where} has {len(cells)} cells. Expected {_COLUMNS}.")
         try:
-            # The Key4 of another property can end with a text of C-more's editor. If that text is
-            # a number, it is not an index.
-            index = _INDEX.search(cells[-1]) if cells[2].endswith(_ARRAY) else None
+            index = _INDEX.search(cells[-1])
+            if index and not cells[2].endswith(_ARRAY):
+                # The Key4 of another property can end with a text of C-more's editor. In every
+                # export of C-more, the row has that text too.
+                if index[1] not in cells[3 : 3 + LANGUAGE_COUNT]:
+                    raise ValueError(
+                        f"Key4 has the index {index[1]}, and pycmore knows no index for the property "
+                        f"{cells[2]!r}. Remove the row, and change this text in C-more."
+                    )
+                index = None
             key = LanguageKey(*cells[:3], int(index[1]) if index else None)
         except ValueError as err:
             raise ValueError(f"{where}: {err}") from err

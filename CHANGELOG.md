@@ -9,6 +9,8 @@
 - pycmore now has the license MPL-2.0. 0.1.0 had the MIT license. If you give somebody a program that contains pycmore, read [what the license asks of you](https://github.com/ssweber/pycmore#license).
 - `LanguageKey` now raises `ValueError` for a property with several texts, such as `OnTextArray`, if you pass no `index`. 0.1.0 accepted it, and C-more then changed the first text. Pass `index=0` for the first text.
   - `read_language_xls` refuses a file that 0.1.0 wrote for such a text. Write the file again with the index.
+- `write_language_xls` and `format_language_xls` now raise `ValueError` if a text in any of the nine languages is longer than C-more imports. 0.1.0 checked only language 1. Shorten the text, or pass `check_limits=False`. [Limits](https://pyrung.com/pycmore/formats/language/#what-import-does)
+- `read_language_xls` now raises `ValueError` if Key4 of a text that is not one of several ends with a number, such as `0000000005|1`, and the number is none of its texts. 0.1.0 ignored Key4. Export the file from C-more again.
 
 ### Added
 
@@ -20,6 +22,7 @@
 ### Fixed
 
 - `read_language_xls` and `write_language_xls` now read and write the texts of a selector, a valve, a trend and a text display with states. 0.1.0 could not read an export with one of them. `write_language_xls` now also accepts an empty language 1 of a screen object if it was empty in the file that you read. C-more exports one for a box with no text.
+- `read_language_xls` and `LanguageKey` now accept an empty name of a screen. C-more exports one for a screen without a title, such as a popup. 0.1.0 raised `ValueError`.
 - If `pycmore add-nicknames` cannot write `tags.csv`, such as on a full disk, the file stays as it was. If you save the file while the command runs, the command writes nothing and asks you to run it again.
 - `pycmore push` and `diff` now name every tag whose name or string length C-more would refuse. 0.1.0 named only the first of them. They now also refuse a tag with an empty name, and a `data_count` or an array number outside 0 to 32767. 0.1.0 did not check these.
 - `pycmore push`, `diff` and `add-nicknames` now refuse a color with a line break after it, such as `"#112233\n"`. 0.1.0 accepted it and read another color.

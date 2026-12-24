@@ -168,7 +168,7 @@ go/no-go Q6 in `tests/fixtures/cmore/v9.03/go-no-go/README.md` records these run
 
 | Column | Holds |
 | --- | --- |
-| Key1 | The screen's name, `<Message>`, `<AlarmActionAlarm>` or `<AlarmActionMsgBox>`. When two screens share a name, `1:Main Panel` and `2:Main Panel`. An import finds the right one. |
+| Key1 | The screen's name, `<Message>`, `<AlarmActionAlarm>` or `<AlarmActionMsgBox>`. When two screens share a name, `1:Main Panel` and `2:Main Panel`. An import finds the right one. For a screen without a title, such as a popup, Key1 is empty, and an import finds that screen too. |
 | Key2 | The object's name, the message number, or the number of an Alarm or Message Box action, as the next section says. |
 | Key3 | The property: `OnText`, `OffText`, `LabelText`, `Text` or another name for an object, `Text` for a message or an alarm, `Title` or `Text` for a Message Box action. |
 | Language1 to Language9 | The text in each language. An empty cell means no text. |
@@ -239,8 +239,9 @@ index of the key. A plain text can have a blank Key4 (go/no-go Q4).
 In some rows, Key4 ends with a default text of C-more's editor, such as `0000000322|PUSHBUTTON`.
 C-more ignores this end. An import changed the right text with it in one row, and without it in
 another. After an import of such a row, the next export has only the row number, also if the
-import was C-more's own unchanged file. `read_language_xls` leaves this end out, also if it is a
-number.
+import was C-more's own unchanged file. `read_language_xls` leaves this end out. If the
+end is a number and none of the row's texts is that number, `read_language_xls` raises `ValueError`,
+because the number can be an index.
 
 The writer numbers the rows from 1 in the order it receives them, which is what C-more's own
 export holds.
@@ -278,8 +279,8 @@ C-more imported these rows unchanged:
   in the last rows of Language2. Jet did not change them.
 - An OnText of 255 and 256 characters, ASCII and not.
 
-C-more refused a row whose Language1 was longer than these limits, with a row in its import
-log such as "The maximum number Language1 characters was exceeded.":
+C-more refused a row with a text longer than these limits, with a row in its import log such as
+"The maximum number Language1 characters was exceeded.":
 
 | Row | Longest text |
 | --- | --- |
@@ -288,21 +289,27 @@ log such as "The maximum number Language1 characters was exceeded.":
 | A message (`<Message>`) | 200 characters, as in the Message Database |
 | An alarm (`<AlarmActionAlarm>`) | 64 characters, as in the Event Manager |
 
+C-more refuses a row whose object the project does not have with "Data couldn't be found in this
+project." It still imports the other rows of the file.
+
 An `OnText` of 500 characters was accepted. No run tested a longer one.
 
-The runs tested these limits in Language1 only, with one row at each limit and one row past
-it:
+The limits hold for every language. A later run imported each of the four rows with a text at its limit
+in Language2 and in Language9, and C-more accepted them. It refused each text with one character more.
+On a CM5-T4W project, C-more refused a `LabelText` of 41 characters and an `OffText` of 501 in
+Language2 too. No run tested Language3 to Language8.
 
-- `PB_Pump`'s OnText of 500 characters was accepted, and its OffText of 501 was refused. No
-  run tested an OffText of 500 or an OnText of 501.
+The first runs tested the limits in Language1, with one row at each limit and one row past it:
+
+- `PB_Pump`'s OnText of 500 characters was accepted, and its OffText of 501 was refused.
 - `PB_Pump`'s LabelText of 40 characters was accepted, and `PB_Fan`'s of 41 was refused.
 - C-more accepted 200 characters for message 5 and refused 201 for message 8.
 - C-more accepted 64 characters for alarm 1 and refused 65 for alarm 2.
 
-`format_language_xls` and `write_language_xls` raise `ValueError` for a Language1 past these
-limits, and nothing is written. Pass `check_limits=False` to write the row anyway. The writers
-check Language1 only. They check an OffText, a LabelText, a message row and an alarm row. They
-do not check an OnText, because no run showed C-more refuse one, or any other property.
+`format_language_xls` and `write_language_xls` raise `ValueError` if one of the nine texts is past
+these limits, and nothing is written. Pass `check_limits=False` to write the row anyway. The writers
+check an OffText, a LabelText, a message row and an alarm row. They do not
+check an OnText, because no run showed C-more refuse one, or any other property.
 They do not check the Title or Text of a Message Box row either. No run measured a limit for
 them.
 
@@ -313,7 +320,6 @@ embedded value in `fixture_language.XLS`.
 
 ## Not confirmed
 
-- What C-more does with an imported row whose key matches nothing in the project, such as an index
-  that the object does not have.
+- What C-more does with an imported row whose index the object does not have.
 - What else fails after an empty Language1 for a screen object, such as a save or a transfer.
-- Whether the limits differ for other kinds of objects, or on a CM5-T4W project.
+- Whether the limits differ for other kinds of objects.

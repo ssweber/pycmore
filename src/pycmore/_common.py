@@ -66,17 +66,23 @@ OPT_OUT = "Pass check_limits=False to write it anyway."
 _EMBEDDED = re.compile(r"<!<.*?!>", re.DOTALL)
 
 
+def without_embedded(text: str) -> str:
+    """Return *text* without its complete embedded values (`<!<` to `!>`).
+
+    C-more counts the text after it expands an embedded value, so nobody can know the full length. An unclosed
+    `<!<` is plain text and stays.
+    """
+    return _EMBEDDED.sub("", text)
+
+
 def check_length(owner: str, name: str, text: str, limit: int, *, markup: bool = False) -> None:
     """Raise `ValueError` if *text* has more than *limit* characters.
 
     The message names *owner*, the field *name*, the length of *text* and *limit*.
 
-    If *markup* is true, each complete embedded value (`<!<` to `!>`) is removed before the
-    count. C-more counts the text after it expands an embedded value, so the writer cannot
-    know the full length and checks only the text outside the markup. An unclosed `<!<` is
-    plain text and is counted.
+    If *markup* is true, the count is that of `without_embedded`.
     """
-    counted = _EMBEDDED.sub("", text) if markup else text
+    counted = without_embedded(text) if markup else text
     if len(counted) > limit:
         where = " outside its embedded values" if counted != text else ""
         raise ValueError(

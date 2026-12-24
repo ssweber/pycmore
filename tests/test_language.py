@@ -383,10 +383,18 @@ def test_row_rejects_a_key_that_is_not_a_language_key() -> None:
         LanguageRow(("S", "o", "OnText"), ["a"])  # ty: ignore[invalid-argument-type]
 
 
-@pytest.mark.parametrize("bad", [("", "o", "p"), ("s", "", "p"), ("s", "o", "")])
-def test_key_parts_may_not_be_empty(bad: tuple[str, str, str]) -> None:
+@pytest.mark.parametrize("bad", [("s", "", "p"), ("s", "o", "")])
+def test_an_object_and_a_property_need_a_name(bad: tuple[str, str, str]) -> None:
     with pytest.raises(ValueError, match="empty"):
         LanguageKey(*bad)
+
+
+def test_a_screen_without_a_title_has_an_empty_name(tmp_path: Path) -> None:
+    """C-more exports such rows. tests/test_ea9_translations_live.py imports one."""
+    row = LanguageRow(_key("", "ST_One", "Text"), ("One",) * 9)
+    write_language_xls(tmp_path / "popup.xls", [row])
+    assert read_language_xls(tmp_path / "popup.xls") == {row.key: row}
+    assert row.kind == "object"
 
 
 def test_index_is_none_for_a_plain_text() -> None:
@@ -524,6 +532,17 @@ def test_read_does_not_take_a_number_of_the_editor_for_an_index(tmp_path: Path) 
     _xls.write_xls(out, "Lang", rows)
 
     assert read_language_xls(out) == {row.key: row}
+
+
+def test_read_refuses_an_index_of_a_property_that_has_none(tmp_path: Path) -> None:
+    """Without its index, an import of the row would change another text."""
+    out = tmp_path / "index.xls"
+    rows = _rows([LanguageRow(_key("S", "o", "FooTexts"), ("a",) * 9)])
+    rows[2][-1] = "0000000001|1"
+    _xls.write_xls(out, "Lang", rows)
+
+    with pytest.raises(ValueError, match=r"^index\.xls row 3: Key4 has the index 1.*'FooTexts'"):
+        read_language_xls(out)
 
 
 def test_read_ignores_the_row_number_and_order(tmp_path: Path) -> None:
@@ -734,3 +753,35 @@ def test_a_message_box_row_has_no_length_limit() -> None:
     ]
 
     assert format_language_xls(rows)
+
+
+@pytest.mark.parametrize(
+    ("screen", "prop", "limit"),
+    [
+        ("Screen 1", "OffText", 500),
+        ("Screen 1", "LabelText", 40),
+        (MESSAGE_SCREEN, "Text", 200),
+        (ALARM_SCREEN, "Text", 64),
+    ],
+)
+@pytest.mark.parametrize("language", [1, 2, 9])
+def test_a_text_past_its_limit_is_refused_in_every_language(
+    screen: str, prop: str, limit: int, language: int
+) -> None:
+    def row(count: int) -> LanguageRow:
+        texts = ["first"] * 9
+        texts[language - 1] = "x" * count
+        return LanguageRow(_key(screen, "5", prop), texts)
+
+    assert format_language_xls([row(limit)])
+    with pytest.raises(
+        ValueError, match=f"Language{language} has {limit + 1} characters. .*{limit}"
+    ):
+        format_language_xls([row(limit + 1)])
+    assert format_language_xls([row(limit + 1)], check_limits=False)
+
+
+def test_a_file_of_the_message_database() -> None:
+    path = FIXTURES / "fixture_messages.XLS"
+    with pytest.raises(ValueError, match="fixture_messages.XLS is not a Language Edit file"):
+        read_language_xls(path)
