@@ -510,7 +510,7 @@ def test_an_entry_with_a_keypad_has_no_focus(add: Any) -> None:
     found = problems(lambda: add("N", tag="T", settings=settings))
 
     assert len(found) == 2
-    assert all("Set object_style to 'no_keypad'" in problem for problem in found)
+    assert all("set object_style to 'no_keypad'" in problem for problem in found)
     assert added(lambda: add("N", tag="T", settings={"focus.enabled": False}))
     (obj,) = added(lambda: add("N", tag="T", settings=settings | {"object_style": "no_keypad"}))
     assert not list(obj.ignored_problems())

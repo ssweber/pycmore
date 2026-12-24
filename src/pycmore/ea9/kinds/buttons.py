@@ -7,6 +7,7 @@ from dataclasses import KW_ONLY, dataclass, field
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
+from .. import _blocks
 from .._calls import Call, Common, adds
 from .._draw import (
     Box,
@@ -357,10 +358,16 @@ def button(
         _set_lamp(call, lamp, name)
     else:
         call.decide("lamp", "lamp")
+        others = ", ".join(PushButton.ROLES)
+        if not _blocks.is_micro():
+            advice = f"Pass lamp= with the bit that lights the button, or pass one of {others}."
+        else:
+            advice = "pycmore cannot write such a button for C-more Micro. "
+            if "lamp" in call.given:
+                call.refuse("lamp", f"{advice}Leave it out, and add a lamp for that bit.")
+            advice += f"Pass one of {others}, and add a lamp with role={role!r} beside the button."
         if role in _LAMP_ROLES:
-            others = ", ".join(PushButton.ROLES)
-            reason = "Only a button with a lamp has this role. Pass lamp= with the bit that lights the button, "
-            call.wrong("role", role, f"{reason}or pass one of {others}.")
+            call.wrong("role", role, f"Only a button with a lamp has this role. {advice}")
             role = None
     if role is None:
         role = "neutral" if lamp is None else "run"

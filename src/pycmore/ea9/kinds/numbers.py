@@ -147,11 +147,11 @@ class EntryStyle(IntEnum):
 ENTRY_STYLE = rows(("object_style", 0x2674, choice(EntryStyle)))
 FOCUS_NEEDS_NO_KEYPAD = (
     "C-more has an object focus only for an entry with the style for an external input device, such "
-    "as a bar code reader. Set object_style to 'no_keypad', or leave focus out. A press then opens "
-    "no keypad."
+    "as a bar code reader. Leave focus out, or set object_style to 'no_keypad'. With 'no_keypad', a "
+    "press opens no keypad."
 )
 """Why the settings of `Focus` have no effect on an entry with a keypad."""
-UNUSED_KEYPAD = "object_style is 'no_keypad'. A press then opens no keypad. Leave it out."
+UNUSED_KEYPAD = "object_style is 'no_keypad'. A press then opens no keypad. Leave keypad out."
 """Why `keypad` has no effect on an entry for an input device."""
 
 _HANDSHAKE = TagTypes(

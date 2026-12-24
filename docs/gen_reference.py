@@ -321,7 +321,9 @@ def _settings_tables() -> str:
         if cm5 != ea9:
             called = f"The EA9 editor calls this object {ea9}, and C-more 9.03 calls it {cm5}."
         if function == "button":
-            called += " With `lamp=`, the EA9 editor calls it Indicator Button. The table is for both."
+            called += (
+                " With `lamp=`, the EA9 editor calls it Indicator Button. The table is for both."
+            )
         if function == "picture":
             called += (
                 " A picture with a tag is another object there. The table has the settings of all forms "
@@ -330,7 +332,9 @@ def _settings_tables() -> str:
         lines += ["", f"## Settings of {function}", "", called, ""]
         lines += ["| Setting | C-more | Values |", "|---|---|---|"]
         settings = accepted(function).values()
-        names = {n: name for cls in kinds[function].classes for n, name in _editor_names(cls).items()}
+        names = {
+            n: name for cls in kinds[function].classes for n, name in _editor_names(cls).items()
+        }
         lines += [
             f"| `{setting.name}` | {names.get(setting.props[0].id, '')} | {_values(setting.rule)} |"
             for setting in settings

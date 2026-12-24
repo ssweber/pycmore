@@ -417,6 +417,27 @@ def test_the_builder_does_not_say_how_to_set_a_password(function: Any, tag: str)
     assert "does not have this setting in C-more Micro. Leave it out." in found
 
 
+@pytest.mark.parametrize("role", ["warning", "fault"])
+def test_the_advice_for_a_role_of_a_lamp_works(role: Any) -> None:
+    (error,) = _problems(lambda: button("Go", tag="BIT", role=role))
+    assert f"role is '{role}'. Only a button with a lamp has this role. pycmore cannot" in error
+    advice = "Pass one of neutral, start, stop, reset, run, and add a lamp with role="
+    assert error.endswith(f"{advice}'{role}' beside the button.")
+
+    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
+        button("Go", tag="BIT", role="run")
+        lamp("Go", tag="B", role=role)
+    assert not list(micro._micro_problems(hmi.screens, False))  # noqa: SLF001
+
+
+def test_a_setting_for_the_lamp_of_a_button_says_to_add_a_lamp() -> None:
+    settings: Any = {"lamp": "B"}
+    (error,) = _problems(lambda: button("Go", tag="BIT", settings=settings))
+    assert "settings['lamp'] is 'B'. pycmore cannot write such a button for C-more Micro." in error
+    assert error.endswith("Leave it out, and add a lamp for that bit.")
+    assert "lamp=" not in error
+
+
 def _add_switch(**common: Any) -> None:
     switch("S", tag="BIT", **common)
 
