@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+import itertools
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
@@ -15,9 +16,11 @@ from .._draw import (
     Face,
     add_text,
     between_sides,
+    circle_elements,
+    circle_room,
     draw_control,
     fit_text,
-    hex_color,
+    frame_depth,
     text_edges,
     text_lines,
 )
@@ -149,6 +152,27 @@ class _Buttons(StyledObject):
         """Return what each button shows in *state*, one of `states`."""
         raise NotImplementedError
 
+    def is_round(self) -> bool:
+        return get_field(self, "object_style") in _ROUND
+
+    def round_faces(self, state: str) -> list[Face]:
+        return self.faces(state)
+
+    def round_parts(self) -> tuple[int, int]:
+        count = len(self.faces("off"))
+        return (1, count) if get_field(self, "object_style") in _COLUMNS else (count, 1)
+
+    def flat_look(self) -> str:
+        column = get_field(self, "object_style") in _COLUMNS
+        return f'look="{"column" if column else "row"}"'
+
+    def round_edges(self) -> tuple[int, int]:
+        return text_edges(self.shown_frame(), self.shown_label(), groove=False)
+
+    def round_room(self, side: int) -> int:
+        # The frame moves the text one pixel less than in the other round objects.
+        return circle_room(side, max(frame_depth(self.shown_frame()) - 1, 0))
+
     def draw(self, canvas: Canvas, state: str) -> None:
         frame = self.shown_frame()
         back = Face(text_lines("", None), ValueStyle(back_color=getattr(self, "back_color", None)))
@@ -158,9 +182,17 @@ class _Buttons(StyledObject):
         size = self.rect.width, self.rect.height
         columns, lines = (1, count) if direction in _COLUMNS else (count, 1)
         # Each button has the frame again.
-        across, down = text_edges(frame, self.shown_label(), groove=False)
+        across, down = self.round_edges()
         side = text_edges(frame, None, groove=False)[0]
-        room = (size[0] - across) // columns - side, (size[1] - down) // lines - side
+        places = (size[0] - across) // columns, (size[1] - down) // lines
+        square = max(self.round_room(min(places)), 0)
+
+        def grow(_: int, needed: int) -> tuple[int, int]:
+            """Return the size at which the text of each round button has *needed* pixels."""
+            least = next(n for n in itertools.count() if self.round_room(n) >= needed)
+            return max(size[0], across + columns * least), max(size[1], down + lines * least)
+
+        room = places[0] - side, places[1] - side
         for n, face in enumerate(faces):
             left, top, right, bottom = box.x, box.y, box.right, box.bottom
             if direction in _COLUMNS:
@@ -171,7 +203,7 @@ class _Buttons(StyledObject):
             right, bottom = max(right, left + 1), max(bottom, top + 1)
             cell = Box(left, top, right - left, bottom - top)
             if direction in _ROUND:
-                _draw_round(canvas, face, cell, size)
+                _draw_round(canvas, face, cell, frame, square, size, grow)
                 continue
             share = 1 / columns, 1 / lines
             fitted = fit_text(canvas, face.lines, room, size, share=share)
@@ -179,22 +211,26 @@ class _Buttons(StyledObject):
             draw_control(canvas, rect, frame, None, face, fitted)
 
 
-def _draw_round(canvas: Canvas, face: Face, cell: Box, size: tuple[int, int]) -> None:
-    """Draw a round button in *cell*, for an object of *size*."""
-    style, right, bottom = face.style, cell.x + cell.width, cell.y + cell.height
-    radius = max(min(cell.width, cell.height) // 2 - 2, 0)
-    fill = "none" if style.back_color is None else hex_color(style.back_color)
-    canvas.out.append(
-        f'<circle cx="{(cell.x + right) // 2}" cy="{(cell.y + bottom) // 2}" '
-        f'r="{radius}" fill="{fill}" stroke="#525152" stroke-width="4"/>'
-    )
-    # C-more 9.03 keeps the text in a square inside the circle.
-    square = int(1.4 * radius)
-    shown, flaw = fit_text(canvas, face.lines, (square, square), size, share=(0, 0))
+def _draw_round(
+    canvas: Canvas,
+    face: Face,
+    cell: Box,
+    frame: int | None,
+    square: int,
+    size: tuple[int, int],
+    grow: Callable[[int, int], tuple[int, int]],
+) -> None:
+    """Draw a round button in *cell*, for an object of *size*.
+
+    *square* is the width and the height of the room for the text. *grow* is that of `fit_text`.
+    """
+    if face.back is not None:
+        canvas.out.extend(circle_elements(cell, face.back, frame))
+    shown, flaw = fit_text(canvas, face.lines, (square, square), size, grow=grow)
     inset = (cell.width - square) // 2, (cell.height - square) // 2
     alignment = Alignment.CENTER if face.alignment is None else face.alignment
     where = cell.inset(*inset, *inset)
-    add_text(canvas, shown, where, style.text_color or 0, alignment, flaw, checked=True)
+    add_text(canvas, shown, where, face.style.text_color or 0, alignment, flaw, checked=True)
 
 
 def _press_problems(obj: RadioButton | TriStateSwitch) -> Iterator[str]:

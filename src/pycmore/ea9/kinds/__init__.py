@@ -17,6 +17,9 @@ To add a type:
      `text_height` already adds what the line breaks in the text and the label need.
    - `standard_width` does the same for the width, if what the object shows can be long. If it does,
      `ways_narrower` can say what makes the object narrower.
+   - `is_round` says if C-more draws the object as a circle, if `object_style` does not say it.
+     `round_size` then chooses the standard size, and `round_faces` returns what the circle shows.
+     `flat_look` says what a caller passes for a rectangle, if that is not ``look="rectangle"``.
    - `draw` replaces the preview of a control, for a shape or a picture.
    - `pressed_box` returns what an operator can press, if that is less than the part inside the label
      and the frame.

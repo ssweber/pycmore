@@ -7,9 +7,11 @@ groups of fields that several types share, such as `Caption` and `Label`, are he
 
 from __future__ import annotations
 
+import itertools
+import math
 import operator
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator, Mapping, Set
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence, Set
 from dataclasses import KW_ONLY, dataclass, field, fields, replace
 from functools import cache, partial
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self, TypeVar, get_type_hints
@@ -21,10 +23,14 @@ from ._draw import (
     Face,
     Lines,
     box_inside,
+    circle_edges,
+    circle_room,
     draw_control,
     edges_of,
+    frame_depth,
     label_growth,
     text_lines,
+    text_room,
 )
 from ._fonts import Font
 from ._panels import PANEL_7IN, PanelSize
@@ -48,12 +54,14 @@ from ._schema import (
     LabelAlignment,
     LabelPosition,
     LanguageText,
+    ObjectStyle,
     Press,
     Prop,
     Rule,
     TagRef,
     TagTypes,
 )
+from ._sizes import TOUCH, Size
 from ._values import shown
 
 if TYPE_CHECKING:
@@ -198,6 +206,18 @@ _WIDE = 1000
 """The pixels that an object without a standard width can have."""
 _TRIED = 100
 """How many heights `StyledObject.text_height` tries on a C-more Micro."""
+
+
+def _wrapped_height(texts: Collection[Lines], width: int, *, micro: bool) -> int:
+    """Return the height that each of *texts* needs in *width* pixels, as C-more breaks the lines.
+
+    *width* is `Lines.word_width` or more for each of them.
+    """
+    found = [text.wrapped(width, micro=micro, strict=True)[0] for text in texts]
+    return max(
+        (max(t.line_height * len(t.lines), t.text_height(micro=micro, tight=True)) for t in found),
+        default=0,
+    )
 
 
 @dataclass(frozen=True)
@@ -700,6 +720,110 @@ class StyledObject:
                     break
         return found
 
+    def round_faces(self, state: str) -> Sequence[Face]:
+        """Return what each circle of a round object shows in *state*, one of `states`."""
+        face = self.face(state)
+        return [] if face is None else [face]
+
+    def round_parts(self) -> tuple[int, int]:
+        """Return how many circles a round object has beside each other, and below each other."""
+        return 1, 1
+
+    def round_edges(self) -> tuple[int, int]:
+        """Return how many pixels of the width and of the height the label and the frames use.
+
+        The circles have the rest.
+        """
+        return circle_edges(self.shown_frame(), self.shown_label())
+
+    def round_room(self, side: int) -> int:
+        """Return the width and the height of the text in a circle that lies in a square of *side* pixels."""
+        depth = frame_depth(self.shown_frame())
+        return circle_room(side, depth, lamp=any(f.sunken for f in self.round_faces("off")))
+
+    def flat_look(self) -> str:
+        """Return what a caller passes for the same object with rectangles in place of circles."""
+        return 'look="rectangle"'
+
+    def round_size(
+        self, standard: Size, asked: Size, project: ProjectContents, *, fixed: bool = False
+    ) -> tuple[int | None, int]:
+        """Return the standard size of a round object.
+
+        Its circles are the smallest that show every text whole, in every state and language. C-more breaks
+        the lines at their spaces. A circle is never smaller than in an object of the *standard* height, which
+        is the height of a rectangle. The width also has room for the label, and for a finger on each circle.
+
+        *asked* is what the caller chose, with None for the other sides. It changes only the size on a C-more
+        Micro. The layout uses it in place of the standard size. With *fixed*, as in a title bar, the object
+        keeps the *standard* height, and its circle is the one with that height.
+        """
+        found = (
+            face.lines
+            for _, obj in self.languages()
+            for state in self.states()
+            for face in obj.round_faces(state)
+            if any(map(str.strip, face.lines.lines))
+        )
+        texts = list(dict.fromkeys(found))
+        width, height = standard[0], standard[1] or 1
+        sides, _ = edges_of(self.shown_frame(), None, False, height, micro=project.micro)
+        least = 0
+        for _, obj in self.languages():
+            if label := obj.shown_label():
+                lines = text_lines(label.text, label.font)
+                wide = max(lines.text_width(line, micro=project.micro)[0] for line in lines.lines)
+                least = max(least, math.ceil(wide) + sides)
+        if project.micro:
+            return self._ellipse_size((max(width or 1, least), height), asked, texts)
+
+        (across, down), (columns, rows) = self.round_edges(), self.round_parts()
+        if self.PRESSABLE:
+            box = self.pressed_box(Rect(0, 0, _WIDE, height))
+            least = max(least, columns * TOUCH + _WIDE - box.width)
+        word = max((text.word_width(micro=False) for text in texts), default=0)
+        side = max((height - down) // rows, 1)
+        # A larger circle can break a line at another space, so each size gets the check.
+        room = self.round_room(side)
+        while not fixed and room < max(word, _wrapped_height(texts, max(word, room), micro=False)):
+            side += 1
+            room = self.round_room(side)
+        wide = max(columns * side + across, least)
+        return width and wide, height if fixed else max(height, rows * side + down)
+
+    def _ellipse_size(
+        self, standard: tuple[int, int], asked: Size, texts: Sequence[Lines]
+    ) -> tuple[int, int]:
+        """Return the size of a round object on a C-more Micro. The ellipse fills it, also at the sides.
+
+        Of all sizes that show each of *texts* whole, this is the one that adds the fewest pixels to the
+        *standard* size of a rectangle, for the width and the height together. A side that the caller chose stays.
+        If the other one cannot give the texts enough room, it has its standard size.
+        """
+        frame, label = self.shown_frame(), self.shown_label()
+        width, height = asked[0] or standard[0], asked[1] or standard[1]
+        word = max((text.word_width(micro=True) for text in texts), default=0)
+        whole = [math.ceil(t.text_width(n, micro=True)[0]) for t in texts for n in t.lines]
+        high_at = cache(partial(_wrapped_height, texts, micro=True))
+        best, fewest = (width, height), None
+        for higher in itertools.count():
+            size = width, height + higher
+            across, down = text_room(
+                size, frame, label, groove=not self.PRESSABLE, circle=True, micro=True
+            )
+            # A width that shows each line without a break is the largest that can help.
+            most = across if asked[0] is not None else max(across, *whole, 0)
+            widths = range(max(word, across), most + 1)
+            found = next((w for w in widths if high_at(w) <= down), None)
+            if found is not None and (fewest is None or higher + found - across < fewest):
+                fewest = higher + found - across
+                best = width + found - across, size[1]
+            # A higher ellipse has less width for the text.
+            hopeless = asked[0] is not None and across < word
+            if asked[1] is not None or hopeless or (fewest is not None and higher >= fewest):
+                break
+        return best
+
     def ways_narrower(self, width: int, project: ProjectContents) -> list[str]:
         """Return each change after which the object needs only *width*, and not a larger `standard_width`.
 
@@ -766,19 +890,25 @@ class StyledObject:
                 yield n + 1, with_fields(self, texts)
 
     def text_flaws(
-        self, state: str = "off", *, micro: bool, way: str | None = None
+        self,
+        state: str = "off",
+        *,
+        micro: bool,
+        way: str | None = None,
+        circle_way: str | None = None,
     ) -> list[tuple[str, str]]:
         """Return what is wrong with each text in any state and any language.
 
         The warnings and the red marks of the preview both come from here. Each item has two parts. The second
         is a sentence. The first is the start of that sentence, such as "In language 2, while it is on, ". It is
-        empty if the object looks like that in *state* and the first language. *way* is `Canvas.way`.
+        empty if the object looks like that in *state* and the first language. *way* and *circle_way* are those
+        of `Canvas`.
         """
         states = self.states()
         found: dict[str, str] = {}
         for number, obj in self.languages():
             for each in sorted(states, key=lambda name: name != state):
-                canvas = Canvas(micro=micro, way=way)
+                canvas = Canvas(micro=micro, way=way, circle_way=circle_way)
                 obj.draw(canvas, each)
                 when = [f"in language {number}"] if number > 1 else []
                 when += [states[each]] if each != state else []
@@ -813,7 +943,12 @@ class StyledObject:
         face = self.face(state)
         if face is None:
             raise NotImplementedError(f"{type(self).__name__} needs `face` or its own `draw`.")
+        face = replace(face, circle=self.is_round())
         draw_control(canvas, self.rect, self.shown_frame(), self.shown_label(), face)
+
+    def is_round(self) -> bool:
+        """Return whether C-more draws the face of the object as a circle."""
+        return getattr(self, "object_style", None) is ObjectStyle.ROUND
 
     def guess(self) -> str | None:
         """Return a sentence about what the preview could show wrong, or None.

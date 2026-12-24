@@ -56,7 +56,7 @@ from ._schema import (
 )
 from ._sizes import BUTTON, SMALL_TITLE_BUTTON, TITLE_BUTTON, TOUCH, Size
 from ._theme_file import ThemeFile
-from ._values import plain, shown
+from ._values import is_whole, plain, shown
 from .themes import LIMITS, PLANT_LIGHT, Style, Theme, least_size
 
 NO_RECT = Rect(0, 0, 1, 1)
@@ -357,6 +357,8 @@ class Make:
     tags: Mapping[str, Tag] = field(default_factory=dict)
     #: What the user can do if a text has too little room, as in `Canvas.way`.
     way: str | None = None
+    #: The same for a text in a circle, as in `Canvas.circle_way`.
+    circle_way: str | None = None
     #: What `screen_field` returned for the arguments with a title.
     targets: tuple[Target, ...] = ()
 
@@ -717,6 +719,18 @@ class Call:
             any_type = least > 1 and not styled.size_problem(narrower, touch=1, project=project)
         if height is not None and not in_title_bar:
             height = styled.text_height(height, width, project)
+        way = None
+        if styled.is_round() and height is not None and not self.problems:
+            # The layout reports a size that is not allowed.
+            sides = (common.get("width"), common.get("height"))
+            wide, high = (side if is_whole(side, 1) else None for side in sides)
+            if in_title_bar:
+                high = height
+                if not _blocks.is_micro():
+                    # The title bar decides the height, so the circle cannot become larger.
+                    way = f"Use a shorter text or a smaller font, or pass {styled.flat_look()}"
+            standard, asked = (width, height), (wide, high)
+            width, height = styled.round_size(standard, asked, project, fixed=in_title_bar)
         # `write_micro` compares the conditions of these objects too, so it finds what the panel finds.
         obj = with_bit_values(obj, self._tags)
         words = self._first_tag or (self._shown if isinstance(self._shown, str) else "")
@@ -728,6 +742,7 @@ class Call:
                 current_theme(),
                 str(role),
                 tags=self._tags,
+                circle_way=way,
                 targets=self._targets,
             ),
             kind=self.function,

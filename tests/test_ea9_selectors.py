@@ -249,7 +249,8 @@ def test_the_arguments_are_refused(arguments: Any, reason: str) -> None:
         (7, SelectorStyle.ROW, (768, 116)),
         (12, SelectorStyle.ROW, (768, 116)),
         (3, SelectorStyle.COLUMN, (160, 248)),
-        (6, SelectorStyle.ROUND_COLUMN, (160, 440)),
+        # A round button is only as wide as it is high.
+        (6, SelectorStyle.ROUND_COLUMN, (98, 440)),
     ],
 )
 def test_the_size_follows_the_number_of_buttons(

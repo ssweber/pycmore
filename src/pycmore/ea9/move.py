@@ -10,7 +10,7 @@ from typing import Any, Literal
 from ..live._project import CLICK_PROTOCOL, CLICK_PROTOCOLS
 from ..tags import Tag, _unique_tags
 from ._click import PLC_DEVICE
-from ._draw import PAD, Canvas, fit_text, micro_text_edges, text_edges, text_lines
+from ._draw import PAD, Canvas, fit_text, text_lines, text_room
 from ._fonts import EA9_FONTS, LAST_SIZE, Font, FontName
 from ._micro import _DATATYPE, TYPES, _other_target, background, data_type_property, page_settings
 from ._object import Caption, ProjectContents, StyledObject, get_field, with_fields
@@ -402,20 +402,34 @@ def _text_fits(
     canvas, size, named = Canvas(strict=strict), (new.rect.width, new.rect.height), group == "label"
     # The room of the label is the whole object between the sides of the frame.
     above = None if named else labels[0]
-    wide, high = text_edges(new.shown_frame(), above, groove=groove and not named)
+    space = text_room(
+        size,
+        new.shown_frame(),
+        above,
+        groove=groove and not named,
+        circle=new.is_round() and not named,
+        micro=False,
+    )
     column, row = caption.alignment % 3, caption.alignment // 3
     room = (
-        size[0] - wide - PAD * (strict and column != 1),
-        size[1] - high - PAD * (strict and row != 1),
+        space[0] - PAD * (strict and column != 1),
+        space[1] - PAD * (strict and row != 1),
     )
-    lines, flaw = fit_text(canvas, lines, room, size, breaks=not named, label=named)
+    # `fit_text` judges a text in a circle more exactly. This call uses no message, so any size will do.
+    grow = (lambda *_: size) if new.is_round() and not named else None
+    lines, flaw = fit_text(canvas, lines, room, size, breaks=not named, label=named, grow=grow)
     if flaw or named or not strict:
         return flaw is None
-    wide, _ = micro_text_edges(old.shown_frame(), labels[1], groove=groove, height=old.rect.height)
-    # The text may not have more lines than in *old*, the object of the Micro.
-    was, broken = text_lines(text, getattr(old, group).font).wrapped(
-        old.rect.width - wide, micro=True
+    before = text_room(
+        (old.rect.width, old.rect.height),
+        old.shown_frame(),
+        labels[1],
+        groove=groove,
+        circle=old.is_round(),
+        micro=True,
     )
+    # The text may not have more lines than in *old*, the object of the Micro.
+    was, broken = text_lines(text, getattr(old, group).font).wrapped(before[0], micro=True)
     return broken is not None or len(lines.lines) <= len(was.lines)
 
 

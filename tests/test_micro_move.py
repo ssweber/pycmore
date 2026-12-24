@@ -16,7 +16,7 @@ import pytest
 
 from pycmore.ea9._click import PLC_DEVICE
 from pycmore.ea9._container import MICRO, format_container, parse_container
-from pycmore.ea9._draw import text_edges, text_lines
+from pycmore.ea9._draw import text_edges, text_lines, text_room
 from pycmore.ea9._fonts import Font, stored_font
 from pycmore.ea9._micro import (
     _DATATYPE,
@@ -32,7 +32,7 @@ from pycmore.ea9._object import ProjectContents, StyledObject, Unread, get_field
 from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import Alignment, ButtonAction, FillEffect, Frame, Justify
+from pycmore.ea9._schema import Alignment, ButtonAction, FillEffect, Frame, Justify, ObjectStyle
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.selectors import TriStateSwitch
 from pycmore.ea9.kinds.shapes import Circle, Line, Rectangle, RectangleStyle
@@ -429,6 +429,20 @@ def test_a_selector_without_room_for_its_texts_gets_a_note() -> None:
     [moved], losses = _moved(_selector(Rect(9, 9, 24, 60), 9))
     assert moved.font.size == 15  # No size fits, so it keeps its own.
     assert [(loss.setting, loss.value) for loss in losses] == [("texts", ("OFF", "HAND", "AUTO"))]
+
+
+@pytest.mark.parametrize("frame", MICRO_FRAMES)
+@pytest.mark.parametrize("name", ["PushButton", "IndicatorLight"])
+def test_a_text_in_a_round_object_gets_a_font_that_fits_the_circle(name: str, frame: Any) -> None:
+    square = _with_text(name, PLACE, "START", Font("Arial", 12), Label(), frame)
+    [kept], _ = _moved(square)
+    [moved], losses = _moved(replace(square, object_style=ObjectStyle.ROUND))
+    size, groove = (moved.rect.width, moved.rect.height), name == "IndicatorLight"
+    room, _ = text_room(size, frame, None, groove=groove, circle=True, micro=False)
+    assert text_lines("START", moved.on.font).width("START")[0] <= room
+    # The ellipse of the Micro is wider than the circle of C-more 9.03.
+    assert moved.on.font.size < kept.on.font.size
+    assert {loss.setting for loss in losses} == {"on.font", "off.font"}
 
 
 def test_a_text_that_no_font_can_show_gets_a_note() -> None:

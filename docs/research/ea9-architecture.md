@@ -237,8 +237,8 @@ the top and cuts off the last one, and EA1-PGM leaves out each line that does no
 breaks a label. They leave out the words, or the letters of the only word, that do not fit.
 
 The buttons of a selector, a pop-up screen list and an `up_down` with one button break a text in the same
-way. A round button of a selector has only the square inside its circle for the text. A sideways switch
-gives each text a fifth of its width and breaks it. The other switches never break a line.
+way. A round object has only a square inside its circle for the text, as "Round buttons and lamps" says. A
+sideways switch gives each text a fifth of its width and breaks it. The other switches never break a line.
 
 Only `fit_text` decides whether C-more shows a text in full. It also judges the labels, the values, the
 titles and the label of a group. The preview puts its sentence next to the red mark that it draws. To warn,
@@ -508,6 +508,64 @@ type, System Control. OBJECTSTYLE (0x2674) means something else in each:
   number.
 - **Never press an `IncDecHour` in the simulator.** It could change the clock of the PC. So nobody has seen what it
   does.
+
+## Round buttons and lamps
+
+With `look="round"`, C-more 9.03 draws a button, a lamp, a `language_button`, a `recipe_button`, a
+`recipe_table_button` and a `system_button` that turns the screen off as a circle. The popup button of a `screen_list` with `popup_style` "round" looks the
+same, and so does each button of a `selector` with "round_row" or "round_column". We measured these facts in
+pictures of C-more 9.03, in steps of one pixel:
+
+- The circle is in the middle. Its diameter is the smaller side of the object minus 2 pixels, on a 4 inch and
+  on a 7 inch panel. An object of 160 x 80 pixels has a circle of 78 pixels.
+- Without a label, C-more draws no frame around the circle, also in the frames `raised` and `double`. What
+  lies behind the object shows in the corners.
+- With a label, C-more draws a black and a white line between the label and the circle, also in the frame
+  `none`. A sheet with one object of each type that can have a label shows these lines for every type. In the
+  frame `none`, the black line starts 2 pixels after the lines of the label, whose height is
+  `Lines.label_height`. Below it are the white line and the object. If the label is below, the object comes
+  first, then the black line, the white line and the label.
+- With a label, the frame goes around the label and the circle. The area around the circle has the color of
+  the label. The circle is then as large as the part beside the label allows.
+- The ring at the edge of the circle is the same in each frame except `none`, which has no ring. The ring of a
+  button is darker than its color, and that of a lamp is lighter.
+- The shape is the same in both states.
+
+The text has a square in the middle of the circle. To get its side, take the smaller side of the part that the
+circle lies in, and subtract the thickness of the frame twice. Then subtract a sixth of the result twice for a
+button, or a seventh for a lamp, rounded down each time. So a thick frame leaves less room for the text,
+although the circle stays the same. "Unconfirmed" in Arial 11 bold needs a round button of 118 x 118 pixels
+in the frame `simple`, and one of 134 x 134 in `raised`. C-more breaks a text and cuts it off at the edges of
+this square, as it does in a rectangle. `text_room` in `_draw.py` calculates the square, and a warning names
+the size that is enough.
+
+`StyledObject.round_size` chooses the standard size of a round object with the same square. It is the smallest
+circle that shows every text whole, in every state and every language, with the line breaks of C-more. The
+circle is never smaller than the one in an object with the standard height of a rectangle. So a row of round
+and rectangular objects stays even. A `width=` or `height=` of the caller does not change the circle that
+pycmore calculates for the other side. `round_size` counts the full height of the last line and the full
+estimated width of a word. The warning allows a few pixels less, so an object that is up to 5 pixels smaller
+can be without a warning. C-more can then cut off the tail of a "g" or a "p" in the last line. On a C-more Micro, `round_size` adds as few pixels as it can to the standard rectangle,
+for the width and the height together. A title bar has a fixed height, so the circle there has that height. If
+the text has too little room in it, the warning does not ask for a larger object.
+
+C-more breaks a line only at a space. In a sheet, C-more 9.03 broke the word after a no-break space (U+00A0) in
+the middle, and not the line at that space. It broke a Japanese text after any character. `Lines.wrapped` and `Lines.word_width` have the same rule. The
+Japanese characters were empty boxes in Arial in that sheet.
+
+For a selector and a `language_button`, the frame takes one pixel less on each side. `text_room` ignores this
+for a `language_button`. So pycmore can warn about a text there that is up to 2 pixels too wide for its square,
+although C-more shows it whole.
+
+In C-more's simulator of a CM5-T4W, the whole rectangle of a round button takes the touch, also its corners.
+Its label does not. We tried a button with and without a lamp, a `recipe_button` and the popup button of a
+`screen_list`. Each round button of a `selector` takes the touch in the square around its circle, but not in
+the gap between two circles. Nobody has tried a `language_button`, a `recipe_table_button`, a round `system_button` or a real panel. To
+try one, put it on a screen with `at=(20, 20, 120, 120)` and run the project in the simulator. Press at
+(25, 25), a corner outside the circle, and see if it reacts.
+
+C-more Micro draws an ellipse that fills the object or the part beside the label. The section "What EA1-PGM did"
+in [micro-screens.md](micro-screens.md#what-ea1-pgm-did) has the measurements.
 
 ## Conditions and objects in one spot
 

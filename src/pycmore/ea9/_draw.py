@@ -10,7 +10,9 @@ import math
 import re
 import sys
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import lru_cache, partial
 from typing import TYPE_CHECKING
 
 from ._fonts import Font, cell
@@ -301,6 +303,10 @@ _LAMP_BOTTOM: _Bands = ((2, -0.86), (3, -0.72), (1, -0.57), (2, -0.5), (2, 2 / 3
 _DOUBLE: _Bands = ((4, -0.5),)
 _DOUBLE_LAMP: _Bands = ((4, -0.5), (3, 2 / 3), (3, -0.5))
 _LIGHT, _DARK = (1, 2 / 3), (1, -2 / 3)
+# The ring of a round button and that of a round lamp. C-more 9.03 draws the same ring in every frame but
+# None.
+_BUTTON_RING: _Bands = ((1, -0.57), (2, -0.5), (1, -0.57), (1, -0.2), (1, -0.05))
+_LAMP_RING: _Bands = ((1, 0), (1, 2 / 3), (3, 1 / 3), (1, 0.1))
 
 
 def bevel(box: Box, color: int, top: _Bands, side: _Bands, bottom: _Bands) -> list[str]:
@@ -323,6 +329,38 @@ def bevel(box: Box, color: int, top: _Bands, side: _Bands, bottom: _Bands) -> li
             points = " ".join(f"{px},{py}" for px, py in corners[where](at, at + width))
             result.append(f'<polygon points="{points}" fill="{shade(color, factor)}"/>')
             at += width
+    return result
+
+
+def circle_elements(box: Box, color: int, frame: int | None, *, lamp: bool = False) -> list[str]:
+    """Return the largest circle that C-more 9.03 draws in *box*, filled with *color*.
+
+    One pixel around it stays free. *frame* is the frame of the object, and *lamp* is True for a lamp.
+    """
+    x, y = decimal(box.x + box.width / 2), decimal(box.y + box.height / 2)
+    radius = max(min(box.width, box.height) / 2 - 1, 0)
+    rings, extra = (_LAMP_RING if lamp else _BUTTON_RING) if frame else (), ""
+    if frame is None:
+        extra = ' stroke="#808080"'
+    result = []
+    for width, factor in (*rings, (0, 0)):
+        result.append(
+            f'<circle cx="{x}" cy="{y}" r="{decimal(max(radius, 0))}" fill="{shade(color, factor)}"{extra}/>'
+        )
+        radius -= width
+    return result
+
+
+def _ellipse_elements(box: Box, color: int, frame: int | None, *, lamp: bool) -> list[str]:
+    """Return the ellipse that EA1-PGM 4.51 draws in *box*, filled with *color*."""
+    lines = [(0.5, "#000000"), (1.5, "#ffffff"), (2.5, "#000000")] if lamp else [(0.5, "#000000")]
+    result = []
+    for depth, stroke in lines if frame else [(2.5, "#000000")]:
+        across, down = (decimal(max(side / 2 - depth, 0)) for side in (box.width, box.height))
+        result.append(
+            f'<ellipse cx="{decimal(box.x + box.width / 2)}" cy="{decimal(box.y + box.height / 2)}" '
+            f'rx="{across}" ry="{down}" fill="{hex_color(color)}" stroke="{stroke}"/>'
+        )
     return result
 
 
@@ -414,6 +452,8 @@ class Lines:
         name = self.font.name
         return name if name in _FAMILIES or name.startswith("DSEG") else "Arial"
 
+    # `StyledObject.round_size` asks for the same parts of a line again and again.
+    @lru_cache(maxsize=4096)  # noqa: B019
     def width(self, line: str) -> tuple[float, float]:
         """Return the estimated width of *line*, and that of its characters whose width is not known."""
         name, bold = self.font.name, self.font.bold
@@ -447,8 +487,12 @@ class Lines:
         """Return the width of an object that shows each line on one line, with 3 pixels on each side."""
         return max(int(self.width(line)[0]) for line in self.lines) + 7
 
-    def text_width(self, line: str, *, micro: bool) -> tuple[float, float]:
-        """Return the estimated width of *line*, and the least that C-more can need for it."""
+    def text_width(self, line: str, *, micro: bool, tight: bool = False) -> tuple[float, float]:
+        """Return the estimated width of *line*, and the least that C-more can need for it.
+
+        *tight* is for a text in a circle, which often has just enough room. The least is then the estimate.
+        For C-more 9.03, it is one pixel less. A few words need even less, so they can get a warning too early.
+        """
         width, unknown = self.width(line)
         if micro and cell(self.font.name) is None:
             factor = round(self.font.size * 4 / 3) / self.size
@@ -457,44 +501,60 @@ class Lines:
         # C-more 9.03 was observed to move some letters closer together, such as those of "To", by up to 2
         # percent of a line. EA1-PGM rounds the width of each character.
         least = known / 1.1 if micro else max(min(known - 3, known * 0.96), 0)
+        if tight:
+            least = known if micro else max(known - 1, 0)
         return width, least + unknown / 1.25
 
-    def text_height(self, *, micro: bool) -> int:
-        """Return the least height that shows each line whole. The descent of the last can be cut."""
+    def text_height(self, *, micro: bool, tight: bool = False) -> int:
+        """Return the least height that shows each line whole. The descent of the last can be cut.
+
+        *tight* is that of `text_width`. The result is then at most one pixel too small for C-more 9.03, not
+        two.
+        """
         # An empty line at the end can be cut too.
         count = max((n for n, line in enumerate(self.lines, 1) if line.strip()), default=1)
+        if tight and not micro and count > 1:
+            return self.line_height * (count - 1) + self._height_of(0) + 1
         if not micro:
             return self.label_height * (count - 1) + self._height_of(0)
         # EA1-PGM shows the first line also if a part of it has no room, but no other line.
         return self.micro_height * count - (self._height_of(1) + 1 if count == 1 else 0)
 
-    def wrapped(self, room: int, *, micro: bool, strict: bool = False) -> tuple[Lines, str | None]:
+    def wrapped(
+        self, room: int, *, micro: bool, strict: bool = False, tight: bool = False
+    ) -> tuple[Lines, str | None]:
         """Return the lines as C-more breaks them in *room* pixels, and the first word that it breaks.
 
         C-more 9.03 and EA1-PGM break a line at a space, and leave out the spaces there. They break a
-        word only if it is too wide for a line of its own, and then after any letter. A hyphen does not
-        count as a space. Spaces at the start can fill a line, and spaces at the end never do. *strict* is
-        `Canvas.strict`.
+        word only if it is too wide for a line of its own, and then after any letter. A hyphen and a
+        no-break space do not count as a space. Spaces at the start can fill a line, and spaces at the end never do. *strict* is
+        `Canvas.strict`, and *tight* is that of `text_width`.
         """
 
         def fits(text: str) -> bool:
-            return self.text_width(text, micro=micro)[not strict] <= room
+            return self.text_width(text, micro=micro, tight=tight)[not strict] <= room
 
         lines, broken = [], None
         for rest in self.lines:
             while len(rest.strip()) > 1 and not fits(rest.rstrip()):
                 end = next((n for n in range(len(rest) - 1, 1, -1) if fits(rest[:n])), 1)
-                space, word = rest.rfind(" ", 0, end + 1), rest.split()[0]
-                # No one has seen where C-more breaks a text in an East Asian script.
-                wide = any(unicodedata.east_asian_width(char) in "WF" for char in word)
+                space, word = rest.rfind(" ", 0, end + 1), rest.lstrip(" ").split(" ")[0]
                 if space > 0:
                     end = space
-                elif not fits(word) and not wide:
+                elif not fits(word) and not _breaks_anywhere(word):
                     broken = broken or word
                 lines.append(rest[:end])
                 rest = rest[end:].lstrip(" ")
             lines.append(rest)
         return Lines(tuple(lines), self.font), broken
+
+    def word_width(self, *, micro: bool) -> int:
+        """Return the least room in which `wrapped` breaks no word, with the estimated widths."""
+        parts: list[str] = []
+        for line in self.lines:
+            for word in line.split(" "):
+                parts += word if _breaks_anywhere(word) else [word]
+        return max(math.ceil(self.text_width(part, micro=micro)[0]) for part in parts)
 
     def number_width(self, number: str, *, micro: bool) -> int:
         """Return the pixels that *number*, with its prefix and suffix, needs at most.
@@ -526,6 +586,14 @@ class Lines:
                 pixels += 0 if koyo or key in "0-." else 2 + size // 24
             total += pixels
         return math.ceil(total - 1e-6)
+
+
+def _breaks_anywhere(word: str) -> bool:
+    """Return whether *word* has a character of an East Asian script.
+
+    Such a script has no spaces. C-more 9.03 was observed to break a Japanese text after any character.
+    """
+    return any(unicodedata.east_asian_width(char) in "WF" for char in word)
 
 
 def text_lines(text: str | tuple[str, ...] | None, font: Font | None) -> Lines:
@@ -595,7 +663,7 @@ class Canvas:
     `micro` is True for a picture of a C-more Micro. `flaws` says what is wrong with each text that has a red
     mark. The warnings are the same sentences. `way` is what they tell the user to do. If it is None,
     that is a larger object or a shorter text. In `way`, ``{more}`` stands for the pixels of width that are
-    missing. If `strict`, a text also counts as wrong if it is only a few pixels too long, or if the descent of
+    missing. `circle_way` is the same for a text in a circle, but not for the label of its object. If `strict`, a text also counts as wrong if it is only a few pixels too long, or if the descent of
     its last line is cut. `move_screens` chooses a font with that.
     """
 
@@ -604,6 +672,7 @@ class Canvas:
     micro: bool = False
     flaws: list[str] = field(default_factory=list)
     way: str | None = None
+    circle_way: str | None = None
     strict: bool = False
 
     def flag(self, flaw: str, x: float, y: float, width: float, height: float) -> None:
@@ -669,6 +738,8 @@ class Face:
     unused: frozenset[str] = frozenset()
     """The groups of fields that this state does not use, such as `on`."""
     picture: ShownPicture | None = None
+    circle: bool = False
+    """True if C-more draws the face as a circle. C-more Micro draws an ellipse."""
     advice: str = "use a smaller font"
     """What the user can do for a value that has no room, besides a larger object."""
     example: Font | None = None
@@ -683,7 +754,7 @@ class Face:
         return self.empty if self.style.back_color is None else self.style.back_color
 
 
-def box_inside(rect: Rect, frame: int | None, label: Label | None) -> Box:
+def box_inside(rect: Rect, frame: int | None, label: Label | None, *, micro: bool = False) -> Box:
     """Return what the label and the frame around it leave of *rect* for the control.
 
     A control without a label has all of *rect*. Its frame is then its own edge.
@@ -691,10 +762,9 @@ def box_inside(rect: Rect, frame: int | None, label: Label | None) -> Box:
     box = Box(rect.x, rect.y, rect.width, rect.height)
     if label is None:
         return box
-    strip = strip_height(label)
     edge = side_of(frame)
-    # Below the strip are a black line and a white line.
-    used = edge + strip + (2 if edge else 0)
+    # Below the strip are a black line and a white line. C-more Micro has none in the frame None.
+    used = edge + _strip_in(frame, label, micro=micro) + (2 if edge or not micro else 0)
     top, bottom = (edge, used) if label.position == LabelPosition.BOTTOM else (used, edge)
     return box.inset(edge, top, edge, bottom)
 
@@ -716,9 +786,11 @@ def picture_room(rect: Rect, frame: int | None, label: Label | None, *, sunken: 
     box = box_inside(rect, frame, label).inset(depth, depth, depth, depth)
     if label is None:
         return box
-    # With some sizes of the font, C-more's strip is higher than `strip_height`.
-    lines = text_lines(label.text, label.font)
-    more = 1 + max(0, lines.label_height * len(lines.lines) - strip_height(label))
+    more = 0
+    if frame:
+        # With some sizes of the font, C-more's strip is higher than `strip_height`.
+        lines = text_lines(label.text, label.font)
+        more = 1 + max(0, lines.label_height * len(lines.lines) - strip_height(label))
     below = label.position == LabelPosition.BOTTOM
     return box.inset(0, 0 if below else more, 0, more if below else 0)
 
@@ -785,6 +857,102 @@ def edges_of(
     return text_edges(frame, label, groove=groove)
 
 
+def circle_edges(frame: int | None, label: Label | None) -> tuple[int, int]:
+    """Return what *frame* and *label* take from the width and the height for a circle in C-more 9.03.
+
+    Without a label, the circle has the whole object in every frame.
+    """
+    if label is None:
+        return 0, 0
+    across, down = text_edges(frame, label, groove=False)
+    # `text_edges` counts the frame twice. C-more draws it only around the object here.
+    twice = 2 * _depths(frame)[0]
+    return across - twice, down - twice
+
+
+def _circle_box(size: tuple[int, int], frame: int | None, label: Label | None) -> Box:
+    """Return the part of an object of *size* in which C-more 9.03 centers the circle."""
+    (width, height), (across, down) = size, circle_edges(frame, label)
+    if label is None:
+        return Box(0, 0, width, height)
+    edge = _depths(frame)[0] + 1
+    top = edge if label.position == LabelPosition.BOTTOM else down - edge
+    return Box(edge, top, width - across, height - down)
+
+
+def frame_depth(frame: int | None) -> int:
+    """Return how many pixels each side of *frame* has in C-more 9.03."""
+    return _depths(frame)[0]
+
+
+def circle_room(side: int, depth: int, *, lamp: bool = False) -> int:
+    """Return the width and the height that a text has in a circle in C-more 9.03.
+
+    *side* is the smaller side of the part that `circle_elements` gets. The room is a square. *depth* is how
+    far the frame moves the text away from each side. So a thick frame makes the room smaller, although
+    the circle stays the same. *lamp* is True for a lamp.
+    """
+    side -= 2 * depth
+    return side - 2 * (side // (7 if lamp else 6))
+
+
+def text_room(
+    size: tuple[int, int],
+    frame: int | None,
+    label: Label | None,
+    *,
+    groove: bool,
+    circle: bool,
+    micro: bool,
+) -> tuple[int, int]:
+    """Return the width and the height that the text has in an object of *size*.
+
+    *circle* is `Face.circle`. The other arguments are those of `edges_of`.
+    """
+    if circle and not micro:
+        box = _circle_box(size, frame, label)
+        side = circle_room(min(box.width, box.height), _depths(frame)[0], lamp=groove)
+        return side, side
+    used, taken = edges_of(frame, label, groove, size[1], micro=micro)
+    room = size[0] - used, size[1] - taken
+    if not circle:
+        return room
+    # EA1-PGM moves the text inward by a sixth of the height of the ellipse, on all four sides.
+    line = _MICRO_DEPTHS[Frame.SIMPLE] + (_MICRO_GROOVE if groove else 0) if frame else 0
+    inset = (room[1] + line) // 6
+    return room[0] - 2 * inset, room[1] - 2 * inset
+
+
+def _larger_size(
+    size: tuple[int, int],
+    frame: int | None,
+    label: Label | None,
+    groove: bool,
+    micro: bool,
+    side: int,
+    needed: int,
+) -> tuple[int, int]:
+    """Return the least size from *size* on at which a round object has *needed* pixels for its text.
+
+    *side* is 0 for the width of the text and 1 for its height. The others are arguments of `text_room`.
+    """
+
+    def room() -> tuple[int, int]:
+        kinds = {"groove": groove, "circle": True, "micro": micro}
+        return text_room((width, height), frame, label, **kinds)
+
+    width, height = size
+    had = room()[0]
+    if micro and side == 0:
+        return width + needed - had, height
+    while room()[side] < needed:
+        box = _circle_box((width, height), frame, label)
+        width += not micro and box.width <= box.height
+        height += micro or box.height <= box.width
+    # On a C-more Micro, a higher ellipse has less width for the text.
+    return width + (max(had - room()[0], 0) if micro else 0), height
+
+
 def fit_text(
     canvas: Canvas,
     lines: Lines,
@@ -795,6 +963,7 @@ def fit_text(
     breaks: bool = True,
     label: bool = False,
     other: str = "",
+    grow: Callable[[int, int], tuple[int, int]] | None = None,
 ) -> tuple[Lines, str | None]:
     """Return *lines* as C-more breaks them, and what is wrong with them.
 
@@ -802,6 +971,9 @@ def fit_text(
     the text has in an object of *size*. If the object grows by one pixel, its text gets *share*, or an
     unknown part if that is 0. Without *breaks*, C-more keeps each line. *label* is True for the label of an
     object. *other* is what the user can do besides a larger object, if that is not a shorter text.
+
+    Pass *grow* for the text of a round object. It returns the size that the object needs for a text. Its
+    arguments are 0 for the width of the text or 1 for its height, and the pixels of that side.
 
     A text that C-more shows whole should never count as wrong, so one that is a few pixels too long can go
     unnoticed.
@@ -814,20 +986,30 @@ def fit_text(
     def flaw(side: int, what: str, needed: int, shorter: str) -> str:
         more = size[side] + math.ceil((needed - room[side]) / (share[side] or 1))
         larger = f"at least {more} pixels {('wide', 'high')[side]}" if share[side] else "larger"
-        way = canvas.way or f"Make it {larger}, or {other or shorter}"
+        if grow:
+            width, height = grow(side, needed)
+            larger = f"at least {width} x {height} pixels"
+            if width <= size[0] or height <= size[1]:
+                larger = f"at least {height} pixels high"
+                if width > size[0]:
+                    larger = f"at least {width} pixels wide"
+        way = canvas.way or (canvas.circle_way if grow else None)
+        way = way or f"Make it {larger}, or {other or shorter}"
         if "{more}" in way:
             wider = math.ceil(whole - room[0])
             way = way.replace("{more}", str(wider)) if wider > 0 else "Give the label fewer lines"
         count = len(lines.lines)
         of = f"height for {count} line{'s' * (count > 1)}" if side else "width"
         what = "leaves out a part of its label" if label else what
-        return f"C-more {what}, which needs {needed} pixels of {of} and has {max(room[side], 0)}. {way}."
+        has = f"{max(room[side], 0)}{' inside the round shape' if grow else ''}"
+        return f"C-more {what}, which needs {needed} pixels of {of} and has {has}. {way}."
 
     text = " ".join(filter(None, map(str.strip, lines.lines)))
     if not text:
         return lines, None
+    tight = grow is not None
     if breaks:
-        lines, word = lines.wrapped(room[0], micro=micro, strict=canvas.strict)
+        lines, word = lines.wrapped(room[0], micro=micro, strict=canvas.strict, tight=tight)
         what, shorter = f"breaks the word {word!r}", "use a shorter word or a smaller font"
     else:
         part = not canvas.strict
@@ -839,7 +1021,7 @@ def fit_text(
         if label:
             shorter = "break the label into lines" if " " in word.strip() else shorter
         return lines, flaw(0, what, width, shorter)
-    needed = lines.text_height(micro=micro)
+    needed = lines.text_height(micro=micro, tight=tight)
     if canvas.strict:
         needed = lines.line_height * len(lines.lines)
     if needed <= room[1]:
@@ -875,9 +1057,47 @@ def label_growth(label: Label) -> int:
     return max(0, strip_height(label) - _STANDARD_STRIP)
 
 
+def _strip_in(frame: int | None, label: Label, *, micro: bool) -> int:
+    """Return the height of the strip of *label* in *frame*, without the lines below it."""
+    if frame or micro:
+        return strip_height(label)
+    # In the frame None, C-more 9.03 was observed to have 2 pixels more than the lines of the label need.
+    lines = text_lines(label.text, label.font)
+    return lines.label_height * len(lines.lines) + 2
+
+
 def strip_height(label: Label) -> int:
     caption = text_lines(label.text, label.font)
     return max(_STRIP, caption.line_height * len(caption.lines))
+
+
+def _draw_round(
+    canvas: Canvas,
+    rect: Rect,
+    frame: int | None,
+    label: Label | None,
+    face: Face,
+    room: tuple[int, int],
+) -> Box:
+    """Draw the round *face* on *canvas*, and return the box of its text.
+
+    *room* is what `text_room` returns.
+    """
+    if canvas.micro:
+        inside = box_inside(rect, frame, label, micro=True)
+        box = inside
+        if label is not None:
+            canvas.out.append(rect_element(inside, "#ffffff"))
+            box = inside.inset(1, 1, 1, 1)
+        if face.back is not None:
+            canvas.out.extend(_ellipse_elements(box, face.back, frame, lamp=face.sunken))
+    else:
+        part = _circle_box((rect.width, rect.height), frame, label)
+        box = Box(rect.x + part.x, rect.y + part.y, part.width, part.height)
+        if face.back is not None:
+            canvas.out.extend(circle_elements(box, face.back, frame, lamp=face.sunken))
+    width, height = (max(side, 0) for side in room)
+    return Box(box.x + (box.width - width) // 2, box.y + (box.height - height) // 2, width, height)
 
 
 def draw_control(
@@ -895,9 +1115,8 @@ def draw_control(
     """
     micro = canvas.micro
     # A `Caption` is for a text of the screen. A `ValueStyle` is for a value from the PLC.
-    used, taken = edges_of(frame, label, face.sunken, rect.height, micro=micro)
     size = rect.width, rect.height
-    room = rect.width - used, rect.height - taken
+    room = text_room(size, frame, label, groove=face.sunken, circle=face.circle, micro=micro)
     if face.example:
         needed = Lines(("",), face.example).text_height(micro=micro)
         flaw = (
@@ -908,17 +1127,20 @@ def draw_control(
     elif fitted is None:
         written = hasattr(face.style, "text")
         other = "" if written else face.advice
-        fitted = fit_text(canvas, face.lines, room, size, breaks=written, other=other)
+        grow = (
+            partial(_larger_size, size, frame, label, face.sunken, micro) if face.circle else None
+        )
+        fitted = fit_text(canvas, face.lines, room, size, breaks=written, other=other, grow=grow)
     lines, flaw = fitted
     sides, ends = edges_of(frame, None, False, rect.height, micro=micro)
     label_room = rect.width - sides, rect.height - ends
     out, frame = canvas.out, drawn_frame(frame, micro=micro)
     box = Box(rect.x, rect.y, rect.width, rect.height)
     back = face.back
-    inside = box_inside(rect, frame, label)
-    label_box = None
+    inside = box_inside(rect, frame, label, micro=micro)
+    label_box, text_box = None, inside
     if label is not None:
-        strip = strip_height(label)
+        strip = _strip_in(frame, label, micro=micro)
         below = label.position == LabelPosition.BOTTOM
         label_back = LIGHT_GRAY if label.back_color is None else label.back_color
         margins = {FRAME_SIMPLE: 1, FRAME_3D: 8, FRAME_DOUBLE: 5}
@@ -935,17 +1157,26 @@ def draw_control(
             out += bevel(box, label_back, _RAISED_TOP, _RAISED_SIDE, _RAISED_SIDE)
         elif frame == FRAME_DOUBLE:
             out += bevel(box, label_back, (*_DOUBLE, _LIGHT), _DOUBLE, (*_DOUBLE, _DARK))
+        elif frame == FRAME_SIMPLE and face.circle and not micro:
+            out += _simple_face(box, label_back)
         else:
             out.append(rect_element(box, hex_color(label_back)))
-        if frame in (FRAME_SIMPLE, FRAME_3D, FRAME_DOUBLE) and inside.height:
+        lined = frame in (FRAME_SIMPLE, FRAME_3D, FRAME_DOUBLE) or (
+            not micro and (face.circle or frame == FRAME_NONE)
+        )
+        if lined and inside.height:
             black = inside.bottom + 1 if below else inside.y - 2
             white = inside.bottom if below else inside.y - 1
+            if below and frame == FRAME_NONE:
+                black, white = white, black
             # In the Simple frame, the black line is one pixel short on each side.
-            line = inside.inset(1, 0, 1, 0) if frame == FRAME_SIMPLE else inside
+            line = inside if frame in (FRAME_3D, FRAME_DOUBLE) else inside.inset(1, 0, 1, 0)
             out.append(rect_element(Box(line.x, black, line.width, 1), "#000000"))
             out.append(rect_element(Box(inside.x, white, inside.width, 1), "#ffffff"))
 
-    if frame == FRAME_SIMPLE and back is not None:
+    if face.circle:
+        text_box = _draw_round(canvas, rect, frame, label, face, room)
+    elif frame == FRAME_SIMPLE and back is not None:
         out += _simple_face(inside, back)
     elif frame == FRAME_3D and back is not None:
         if face.sunken:
@@ -964,14 +1195,14 @@ def draw_control(
     for_picture = picture_room(rect, frame, label, sunken=face.sunken)
     if face.picture is not None and min(for_picture.width, for_picture.height) > 0:
         out.append(picture_element(for_picture, face.picture))
-    if frame == FRAME_SIMPLE and label is not None:
+    if frame == FRAME_SIMPLE and label is not None and (micro or not face.circle):
         edge = LIGHT_GRAY if label.back_color is None else label.back_color
         out.append(stroke_element(box, shade(edge, -0.5)))
         out.append(rect_element(Box(box.x, box.bottom - 1, box.width, 1), shade(edge, -1 / 3)))
 
     color = _TEXT if face.style.text_color is None else face.style.text_color
     alignment = Alignment.CENTER if face.alignment is None else face.alignment
-    add_text(canvas, lines, inside, color, alignment, flaw, checked=True)
+    add_text(canvas, lines, text_box, color, alignment, flaw, checked=True)
     if label is not None and label_box is not None:
         color = _TEXT if label.text_color is None else label.text_color
         side = LabelAlignment.CENTER if label.alignment is None else label.alignment
