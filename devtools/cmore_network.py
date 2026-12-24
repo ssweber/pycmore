@@ -10,7 +10,7 @@ EA-PGM 9.03 can connect to a panel when it starts, before it opens a project. A 
   one goes to another computer that is not allowed, it ends those processes. It also ends them if
   it cannot do its work.
 
-The user allowed only the connection that C-more itself opens when it starts. So the simulator,
+The user allowed only the connection that C-more itself opens when it starts. So a simulator, such as
 ``EA-Run.exe``, may not connect to any other computer, also not to an allowed panel.
 
 The user allows an address with a line in ``allowed-panels.txt``, in the folder of the C-more lock
@@ -42,7 +42,7 @@ _STOP_TIMEOUT = 30.0
 
 Connection = tuple[str, str]
 """The program of a process, or "" if its name is not known, and the address of the other computer."""
-_NO_PANEL = {"ea-run.exe", ""}
+_NO_PANEL = {"ea-run.exe", "ea3_t4cl.exe", "ea3_t6cl.exe", "panel.exe", ""}
 """The programs that may not contact even an allowed panel."""
 
 _AF_INET, _AF_INET6 = 2, 23

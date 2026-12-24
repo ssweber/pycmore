@@ -63,7 +63,9 @@ BITS = (
     "Entered Held Start_Bit Stop_Bit Pair_Run Unlock Hidden Show_A Show_B Show_D Show_E Show_F Ask Plain "
     "Covered Pump_Run In_A Pic_Go Pic_Fed Pic_Slow Recipe_Bit Alarm_1 Alarm_2 Alarm_3 Alarm_4"
 )
-NUMBERS = "Percent Number Level Step_Up Step_Down Mode Recipe_Int Value_1 Value_2 Value_3 Slide"
+NUMBERS = (
+    "Percent Number Level Step_Up Step_Down One_Step Mode Recipe_Int Value_1 Value_2 Value_3 Slide"
+)
 TAGS = [
     *(Tag(name, BIT) for name in BITS.split()),
     *(Tag(name, S16) for name in NUMBERS.split()),
@@ -184,11 +186,14 @@ def build_with(pictures: dict[str, Path]):
             with row(gap=2):
                 for tag in (*HELD_BITS, "Pic_Go", "Pic_Fed", "Pic_Slow"):
                     marks(tag, 0, 1)
+                marks("One_Step", 0, 10, -10)
             with row():
                 button("Hold", tag="Held", visible=when("Held", "==", 0), **size)
                 with stack(**size):
                     button("Stop", tag="Stop_Bit", visible="Pair_Run")
                     button("Start", tag="Start_Bit", visible=when("Pair_Run", "==", 0))
+                one = {"object_style": "one_button"}
+                up_down("One", tag="One_Step", step=10, settings=one, width=150, height=90)
             with row():
                 button("Unlock", tag="Unlock", action="toggle", **size)
                 button("Secret", tag="Hidden", action="toggle", visible="Unlock", **size)

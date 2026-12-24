@@ -18,7 +18,8 @@ anything:
 - ``Desktop.launch`` refuses an EA-PGM whose file version is not that of its ``Editor``.
 - ``Desktop.command`` sends a ``WM_COMMAND`` only if its id is in ``ALLOWED_COMMANDS``, or in
   ``MICRO_COMMANDS`` for EA1-PGM. An id can mean another command there. For EA-PGM 6.80, the
-  list is ``EA9_COMMANDS``.
+  list is ``EA9_COMMANDS``. An EA1-PGM that runs from a temporary copy of its program folder also
+  gets the command Simulation (``MICRO_COPY_COMMANDS``).
 - ``Desktop.press`` presses only a push button, split button, check box or radio button that
   MSAA reports as available and visible.
 - ``Desktop.select`` selects an item only in a combo box that MSAA reports as available and
@@ -48,8 +49,9 @@ EA1-PGM has no manifest that names an execution level. So Windows redirects what
 its program folder to the user's ``VirtualStore`` folder, where the user's own EA1-PGM keeps
 backups of projects. ``Win32Desktop`` turns that redirection off for the EA1-PGM that it starts,
 before the process runs. Such a write then fails. Windows turns the redirection on again for a
-process that EA1-PGM starts. So ``Desktop.check_processes`` raises if there is one that
-``MICRO_CHILDREN`` does not list. It cannot undo what that process wrote before the check.
+process that EA1-PGM starts. So ``Desktop.check_processes`` raises if there is one. It cannot undo
+what that process wrote before the check. It accepts only the simulator (``MICRO_CHILDREN``) that an
+EA1-PGM in a temporary copy of the program folder started from that copy.
 
 This module sends no control-specific message to a control unless the caller asks for it. A
 live run in December 2026 crashed EA-PGM twice while a script sent combo box and list box
@@ -66,6 +68,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from abc import abstractmethod
@@ -216,6 +219,11 @@ MICRO_COMMANDS = {
     SAVE_PROJECT_AS: "Save Project As",
 }
 
+# The commands for an EA1-PGM that runs from a temporary copy of its program folder. The user
+# approved the simulator of C-more Micro only from such a copy. ``micro_copy`` makes it.
+MICRO_SIMULATION = 40324
+MICRO_COPY_COMMANDS = MICRO_COMMANDS | {MICRO_SIMULATION: "Simulation"}
+
 # The notification codes that ``Desktop.select`` may send to a combo box's parent in a
 # WM_COMMAND. ``ALLOWED_COMMANDS`` lists the menu commands, and this table lists the
 # notifications. CBN_SELCHANGE is the code that a combo box sends when a user picks an item.
@@ -240,7 +248,7 @@ _MICRO_NEVER = {
     40244: "Update Firmware",
     40292: "Save Project As Protected",
     40302: "Project Transfer",
-    40324: "Simulation",
+    MICRO_SIMULATION: "Simulation",
     40423: "Panel Information",
     40444: "Read From Panel",
     40449: "Change Panel IP/Name",
@@ -255,13 +263,14 @@ ROLE_COMBOBOX = 46
 ROLE_LIST = 33
 
 
-# The processes that EA1-PGM may start, by the name of the program in lower case. Add one only
-# after a run has shown that EA1-PGM needs it. Windows redirects the writes of such a process.
-MICRO_CHILDREN: frozenset[str] = frozenset()
+# The programs of the simulator, by their names in lower case. Only an EA1-PGM that runs from a copy
+# of its program folder may start them, and only from that copy. Windows would redirect what the
+# installed ones write to the user's VirtualStore folder.
+MICRO_CHILDREN = frozenset({"ea3_t4cl.exe", "ea3_t6cl.exe", "panel.exe"})
 
 
 class ExtraProcessError(DesktopError):
-    """Raised when EA1-PGM started a process that ``MICRO_CHILDREN`` does not list."""
+    """Raised when EA1-PGM started a process that it may not start (``MICRO_CHILDREN``)."""
 
 
 class SelectRefusedError(RuntimeError):
@@ -272,8 +281,17 @@ class LockHeldError(RuntimeError):
     """Raised when other runs hold every slot of the C-more lock that this run could use."""
 
 
-def _commands(editor: Editor) -> tuple[str, dict[int, str]]:
+def is_micro_copy(exe: Path, editor: Editor) -> bool:
+    """Return whether *exe* is an EA1-PGM in a copy of its program folder in the temp folder."""
+    if editor != MICRO:
+        return False
+    return Path(exe).resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
+
+
+def _commands(editor: Editor, copied: bool = False) -> tuple[str, dict[int, str]]:
     """Return the commands that the runner may send to *editor*, and the name of that list."""
+    if editor == MICRO and copied:
+        return "MICRO_COPY_COMMANDS", MICRO_COPY_COMMANDS
     if editor == MICRO:
         return "MICRO_COMMANDS", MICRO_COMMANDS
     if editor == EA9:
@@ -281,12 +299,13 @@ def _commands(editor: Editor) -> tuple[str, dict[int, str]]:
     return "ALLOWED_COMMANDS", ALLOWED_COMMANDS
 
 
-def check_command(command_id: int, editor: Editor = CM5) -> str:
+def check_command(command_id: int, editor: Editor = CM5, copied: bool = False) -> str:
     """Return the name of *command_id* if the runner may send it to *editor*.
 
-    Raise ForbiddenCommandError if not.
+    *copied* says whether an EA1-PGM runs from a copy of its program folder. Raise
+    ForbiddenCommandError if the runner may not send the command.
     """
-    listed, commands = _commands(editor)
+    listed, commands = _commands(editor, copied)
     name = commands.get(command_id)
     if name is None:
         never = _MICRO_NEVER if editor == MICRO else _NEVER
@@ -405,9 +424,12 @@ class Desktop(_hidden.Desktop):
     allowed_commands = ALLOWED_COMMANDS
     #: The program that ``launch`` started, or CM5 before ``launch``.
     editor: Editor = CM5
+    #: The folder of the copy that EA1-PGM runs from, or None.
+    copy: Path | None = None
     #: The watch over the network connections. ``cmore_session`` sets it.
     watch: cmore_network.Watch | None = None
     _children: frozenset[int] = frozenset()
+    _from_copy: frozenset[int] = frozenset()
 
     def launch(self, exe: Path, temp: Path, editor: Editor = CM5) -> int:
         """Start *exe* as the base class does, and accept only the commands of *editor*.
@@ -417,7 +439,8 @@ class Desktop(_hidden.Desktop):
         AllowFileError if it cannot read which panels are allowed. ``cmore_network`` says why.
         """
         self.editor = editor
-        self.allowed_commands = _commands(editor)[1]
+        self.copy = exe.resolve().parent if is_micro_copy(exe, editor) else None
+        self.allowed_commands = _commands(editor, self.copy is not None)[1]
         if self.watch is not None:
             folder = self.watch.folder
             allowed = cmore_network.allowed_addresses(folder)
@@ -445,8 +468,9 @@ class Desktop(_hidden.Desktop):
         return self.all_ended()
 
     def check_processes(self) -> None:
-        """Raise ExtraProcessError if EA1-PGM started a process that ``MICRO_CHILDREN`` does not
-        list, also if that process has ended. For the other programs, do nothing."""
+        """Raise ExtraProcessError if EA1-PGM started a process that it may not start, also if that
+        process has ended. ``MICRO_CHILDREN`` lists those that it may start from a copy of its
+        program folder. For the other programs, do nothing."""
         if self.editor != MICRO:
             return
         running, started = self._child_processes()
@@ -454,7 +478,7 @@ class Desktop(_hidden.Desktop):
         found = [
             f"{name} (pid {pid})"
             for pid, name in sorted(running.items())
-            if name.casefold() not in MICRO_CHILDREN
+            if not self._of_the_copy(pid, name)
         ]
         if not found and started > len(self._children):
             found = ["a process that ended before the runner could read its name"]
@@ -464,13 +488,29 @@ class Desktop(_hidden.Desktop):
                 "writes to the user's VirtualStore folder, so the run stops."
             )
 
+    def _of_the_copy(self, pid: int, name: str) -> bool:
+        """Return whether the process *pid* is a simulator that runs from the copy."""
+        if self.copy is None or name.casefold() not in MICRO_CHILDREN:
+            return False
+        if pid not in self._from_copy:  # Its path is not known any more once it has ended.
+            path = self.program_path(pid)
+            if path is None or path.resolve().parent != self.copy / "Simulator":
+                return False
+            self._from_copy = self._from_copy | {pid}
+        return True
+
+    def program_path(self, pid: int) -> Path | None:
+        """Return the path of the program of the process *pid*, or None. Only ``Win32Desktop`` reads
+        it."""
+        return None
+
     def command(self, hwnd: int, command_id: int) -> str:
         """Post WM_COMMAND *command_id* to *hwnd* and return the command's name.
 
         ``check_command`` comes first, because its message names the command that it refuses. If
         the watch over the connections has found a problem, raise PanelNotAllowedError.
         """
-        check_command(command_id, self.editor)
+        check_command(command_id, self.editor, self.copy is not None)
         if self.watch is not None:
             self.watch.check()
         return super().command(hwnd, command_id)
@@ -1279,6 +1319,25 @@ class Win32Desktop(_hidden.Win32Desktop, Desktop):
     def cmore_processes(self) -> list[int]:
         names = self._process_names()
         return [pid for pid, name in names.items() if name.casefold() in _PROGRAMS]
+
+    def program_path(self, pid: int) -> Path | None:
+        kernel32 = self._api.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return None
+        try:
+            size = wintypes.DWORD(32768)
+            buffer = ctypes.create_unicode_buffer(size.value)
+            query = kernel32.QueryFullProcessImageNameW
+            query.argtypes = [
+                wintypes.HANDLE,
+                wintypes.DWORD,
+                wintypes.LPWSTR,
+                ctypes.POINTER(wintypes.DWORD),
+            ]
+            return Path(buffer.value) if query(handle, 0, buffer, ctypes.byref(size)) else None
+        finally:
+            kernel32.CloseHandle(handle)
 
     def saved_panels(self, exe: Path) -> dict[str, str]:
         version = self.file_version(exe)

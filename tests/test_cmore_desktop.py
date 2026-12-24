@@ -92,6 +92,8 @@ class FakeDesktop(cd.Desktop):
         # The processes that the program started and that still run, and how many it started.
         self.children: dict[int, str] = {}
         self.children_started = 0
+        # The path of the program of each of them, if Windows says it.
+        self.programs: dict[int, Path] = {}
 
     def _launch(self, exe: Path, temp: Path) -> int:
         self.started.append(exe)
@@ -164,6 +166,9 @@ class FakeDesktop(cd.Desktop):
 
     def _child_processes(self) -> tuple[dict[int, str], int]:
         return dict(self.children), max(self.children_started, len(self.children))
+
+    def program_path(self, pid: int) -> Path | None:
+        return self.programs.get(pid)
 
     def _select_in_list(self, hwnd: int, index: int) -> bool:
         self.selects.append((hwnd, index))

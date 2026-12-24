@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import dataclasses
 import gzip
+import os
+import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 import cmore_desktop as cd  # noqa: E402
 import cmore_runner as cr  # noqa: E402
 import micro_base  # noqa: E402
+import micro_copy  # noqa: E402
 import micro_folder  # noqa: E402
 import micro_state  # noqa: E402
 
@@ -315,14 +318,163 @@ def test_a_process_after_the_last_poll_fails_the_session(tmp_path: Path) -> None
     assert fake.shutdowns
 
 
-def test_a_listed_process_may_run_and_end(
-    desktop: FakeDesktop, monkeypatch: pytest.MonkeyPatch
+@pytest.fixture
+def copy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """The folder of a copy of C-more Micro in the temp folder."""
+    monkeypatch.setattr(cd.tempfile, "gettempdir", lambda: str(tmp_path))
+    return tmp_path / "C-more micro"
+
+
+def _launched(exe: Path, temp: Path) -> FakeDesktop:
+    fake = FakeDesktop(version=VERSION)
+    fake.launch(exe, temp, cd.MICRO)
+    return fake
+
+
+def test_the_simulator_of_a_copy_may_run_and_end(copy: Path, tmp_path: Path) -> None:
+    fake = _launched(copy / "EA1-PGM.exe", tmp_path)
+    assert fake.command(1, cd.MICRO_SIMULATION) == "Simulation"
+    fake.children, fake.children_started = {77: "EA3_T4CL.exe", 78: "Panel.exe"}, 2
+    fake.programs = {pid: copy / "Simulator" / name for pid, name in fake.children.items()}
+    fake.check_processes()
+    fake.children = fake.programs = {}
+    fake.check_processes()
+
+
+@pytest.mark.parametrize("path", [cd.MICRO.exe.parent / "Simulator" / "Panel.exe", None])
+def test_a_copy_may_not_start_the_installed_simulator(
+    copy: Path, tmp_path: Path, path: Path | None
 ) -> None:
-    monkeypatch.setattr(cd, "MICRO_CHILDREN", frozenset({"versioninfo.exe"}))
-    desktop.children, desktop.children_started = {77: "VersionInfo.exe"}, 1
-    desktop.check_processes()
-    desktop.children = {}
-    desktop.check_processes()
+    fake = _launched(copy / "EA1-PGM.exe", tmp_path)
+    fake.children = {77: "Panel.exe"}
+    fake.programs = {} if path is None else {77: path}
+    with pytest.raises(cd.ExtraProcessError, match="Panel.exe"):
+        fake.check_processes()
+
+
+def test_the_installed_program_may_not_start_a_simulator(copy: Path, tmp_path: Path) -> None:
+    fake = _launched(cd.MICRO.exe, tmp_path)
+    with pytest.raises(cd.ForbiddenCommandError, match="Simulation"):
+        fake.command(1, cd.MICRO_SIMULATION)
+    fake.children = {77: "Panel.exe"}
+    fake.programs = {77: copy / "Simulator" / "Panel.exe"}
+    with pytest.raises(cd.ExtraProcessError, match="Panel.exe"):
+        fake.check_processes()
+
+
+@pytest.fixture
+def program(copy: Path, tmp_path: Path) -> Path:
+    """A small program folder. `copied_program` puts its copies into *tmp_path*."""
+    program = tmp_path / "installed" / "C-more micro"
+    for name in ("EA1-PGM.exe", "Simulator/Panel.exe", "Project/Example.mgp", "Other/Project/a"):
+        (program / name).parent.mkdir(parents=True, exist_ok=True)
+        (program / name).write_bytes(b"x")
+    return program
+
+
+@pytest.fixture
+def lock(tmp_path: Path) -> Generator[cd.CmoreLock]:
+    with cd.CmoreLock(tmp_path / "lock" / "cmore.lock", "test", micro=True) as lock:
+        yield lock
+
+
+def test_a_copy_needs_the_lock_of_c_more_micro(program: Path, tmp_path: Path) -> None:
+    lock = cd.CmoreLock(tmp_path / "lock" / "cmore.lock", "test")
+    with pytest.raises(ValueError, match="micro=True"), micro_copy.copied_program(lock, program):
+        pass
+    with lock, pytest.raises(ValueError, match="micro=True"):
+        with micro_copy.copied_program(lock, program):
+            pass
+    assert not list(tmp_path.glob("pycmore-micro-*"))
+
+
+def _old_copy(tmp_path: Path, name: str = "pycmore-micro-0123456789abcdef") -> Path:
+    folder = tmp_path / name
+    (folder / "C-more micro" / "Simulator").mkdir(parents=True)
+    (folder / "C-more micro" / "EA1-PGM.exe").write_bytes(b"x")
+    (folder / micro_copy._MARKER).write_bytes(micro_copy._MARKER_TEXT.encode())  # noqa: SLF001
+    return folder
+
+
+def test_a_new_copy_deletes_only_the_old_copies(
+    lock: cd.CmoreLock, program: Path, tmp_path: Path
+) -> None:
+    old = _old_copy(tmp_path)
+    others = [_old_copy(tmp_path, f"pycmore-micro-{end}") for end in ("mine", "0" * 15, "0" * 17)]
+    for end, text in (("a", None), ("b", "another text")):  # Folders of somebody else.
+        others.append(other := _old_copy(tmp_path, f"pycmore-micro-{end * 16}"))
+        marker = other / micro_copy._MARKER  # noqa: SLF001
+        marker.unlink() if text is None else marker.write_text(text)
+    with micro_copy.copied_program(lock, program):
+        assert not old.exists()
+    assert all((other / "C-more micro" / "EA1-PGM.exe").exists() for other in others)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows has junctions.")
+def test_an_old_copy_is_never_deleted_through_a_link(
+    lock: cd.CmoreLock, program: Path, tmp_path: Path
+) -> None:
+    import _winapi
+
+    real = _old_copy(tmp_path / "user")
+    link = tmp_path / "pycmore-micro-1111111111111111"
+    _winapi.CreateJunction(str(real), str(link))
+    old = _old_copy(tmp_path)
+    _winapi.CreateJunction(str(real), str(old / "C-more micro" / "inside"))
+    with micro_copy.copied_program(lock, program):
+        pass
+    assert link.exists() and not old.exists()
+    assert (real / "C-more micro" / "EA1-PGM.exe").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows keeps a running program from changes.")
+def test_a_copy_stays_while_its_program_runs(
+    lock: cd.CmoreLock, program: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(micro_copy, "_REMOVE_TIMEOUT", 0.5)
+    ping = Path(os.environ["SYSTEMROOT"]) / "System32" / "PING.EXE"
+    shutil.copyfile(ping, program / "Simulator" / "Panel.exe")
+    running = []
+
+    def start(exe: Path) -> None:
+        command = [str(exe.parent / "Simulator" / "Panel.exe"), "-n", "60", "127.0.0.1"]
+        running.append(subprocess.Popen(command, stdout=subprocess.DEVNULL, cwd=tmp_path))
+
+    try:
+        with pytest.raises(cd.DesktopError, match="pid 77") as caught:
+            with micro_copy.copied_program(lock, program) as exe:
+                start(exe)
+                raise cd.DesktopError("pid 77 may still run")
+        (note,) = caught.value.__notes__
+        first = exe.parent.parent
+        assert str(first) in note and exe.exists()
+        with pytest.raises(cd.DesktopError, match="still runs, so the runner kept the copy"):
+            with micro_copy.copied_program(lock, program) as exe:
+                assert first.exists()
+                start(exe)
+        assert exe.exists()
+    finally:
+        for process in running:
+            process.kill()
+            process.wait()
+    with micro_copy.copied_program(lock, program):
+        assert len(list(tmp_path.glob("pycmore-micro-*"))) == 1
+
+
+def test_the_copy_leaves_out_the_projects_and_goes_away(
+    copy: Path, lock: cd.CmoreLock, program: Path
+) -> None:
+    with pytest.raises(KeyError), micro_copy.copied_program(lock, program) as exe:
+        folder = exe.parent
+        assert cd.is_micro_copy(exe, cd.MICRO)
+        found = {
+            path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()
+        }
+        assert found == {"EA1-PGM.exe", "Simulator/Panel.exe", "Other/Project/a"}
+        assert (folder / "Project").is_dir()
+        raise KeyError
+    assert not folder.parent.exists()
+    assert (program / "Project" / "Example.mgp").exists()
 
 
 def test_the_other_programs_may_start_processes(tmp_path: Path) -> None:

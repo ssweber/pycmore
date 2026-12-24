@@ -6,14 +6,15 @@
         assert sim.value("Percent") == 0
 
 EA-PGM 9.03 opens the project on a hidden desktop and starts its simulator, `EA-Run.exe`. That can
-take a minute, so run many tests in one `simulate` block.
+take a minute, so run many tests in one `simulate` block. With ``program=T4CL``, it is the simulator of
+C-more Micro for an EA3-T4CL, and a test reads the same.
 
 The simulator shows a number only as pixels, and this module does not recognize text. So the project
 has marks. `marks("Percent", 0, 500)` adds a small box for each of these numbers, and C-more shows a
 box only while the tag has its number. `Simulator.value` looks which box shows.
 
-`AGENTS.md` has the rules for the simulator. `simulator_programs.CM5` has everything that is special
-to the simulator of 9.03.
+`AGENTS.md` has the rules for the simulators. `simulator_programs` has everything that is special to one
+of them.
 """
 
 from __future__ import annotations
@@ -30,10 +31,13 @@ from unittest.mock import patch
 
 import cmore_desktop as cd
 import cmore_runner as cr
+import micro_copy
+import micro_state
 from simulator_programs import CM5, Color, Point, Program
 
 from pycmore.ea9._draw import PALETTE
 from pycmore.ea9._schema import LanguageText
+from pycmore.ea9.micro import read_micro
 from pycmore.ea9.objects import Screen, StyledObject
 from pycmore.screens import box, when
 from pycmore.tags import Tag, read_tags_csv
@@ -140,16 +144,17 @@ class Simulator:
     ) -> None:
         self.desktop, self.program, self.out = desktop, program, out
         self.screens = {s.number: s for s in sorted(screens, key=lambda s: s.number)}
-        self._panel, self._control = windows
+        self._panel, self._list = windows
 
     def picture(self, name: str = "last") -> Picture:
         """Save a picture of the panel as ``name.png`` in the out folder, and return its pixels."""
-        return self._shot(self._panel, name)
+        (x, y), (left, top) = self.program.origin, self.program.panel_at
+        return self._shot(self._panel, name, (x + left, y + top))
 
-    def _shot(self, hwnd: int, name: str) -> Picture:
+    def _shot(self, hwnd: int, name: str, origin: Point) -> Picture:
         if not self.desktop.screenshot(hwnd, path := self.out / f"{name}.png"):
             raise SimulatorError("The simulator did not draw its window.")
-        return Picture(path.read_bytes(), self.program.origin)
+        return Picture(path.read_bytes(), origin)
 
     def settle(self, timeout: float = 2.0) -> Picture:
         """Wait until the panel stops changing, or until *timeout*, and return the picture."""
@@ -169,10 +174,15 @@ class Simulator:
                 raise SimulatorError(f"{what} within {timeout:g} s. See stopped.png in {self.out}.")
             time.sleep(0.1)
 
+    def color(self, number: int) -> Color:
+        """Return the red, green and blue that the panel shows for color *number* of the palette."""
+        return tuple(part & self.program.color_bits for part in color(number))
+
     @property
     def shown(self) -> int | None:
         """The number of the screen that the panel shows, from the Screen List."""
-        picture, (x, y) = self._shot(self._control, "control"), self.program.first_row
+        picture = self._shot(self._list, "control", self.program.list_origin)
+        x, y = self.program.first_row
         for row, number in enumerate(itertools.islice(self.screens, self.program.rows)):
             if picture.at(x, y + row * self.program.row_height) == self.program.chosen:
                 return number
@@ -183,7 +193,7 @@ class Simulator:
         found = [obj for obj in self._objects(window) if obj.name.startswith(f"{MARK} {tag} ")]
         if not found:
             raise SimulatorError(f"The screen has no marks for {tag}.")
-        picture, pink = self.settle(), color(MARK_COLOR)
+        picture, pink = self.settle(), self.color(MARK_COLOR)
         lit = [o.name for o in found if picture.at(*self._middle(o, window)) == pink]
         if len(lit) > 1:
             raise SimulatorError(f"The marks {lit} show at the same time.")
@@ -207,9 +217,13 @@ class Simulator:
         if row >= self.program.rows:
             raise SimulatorError(f"{screen!r} is below the rows that the Screen List shows.")
         x, y = self.program.first_row
-        with self._pressed(self._control, (x, y + row * self.program.row_height)):
+        before = self.picture().rows if self.shown != numbers[0] else None
+        with self._pressed(self._list, (x, y + row * self.program.row_height)):
             time.sleep(0.15)
         self.wait(f"The panel did not show {screen!r}", lambda: self.shown == numbers[0])
+        end = time.monotonic() + self.program.lag
+        while time.monotonic() < end and self.picture().rows == before:
+            time.sleep(0.05)
         self.settle()
 
     def press(
@@ -259,9 +273,26 @@ class Simulator:
         self.settle()
 
     @property
-    def keypad(self) -> bool:
-        """Whether the panel shows its keypad for numbers."""
-        return self.settle().at(*self.program.keypad) == self.program.keypad_color
+    def keypad(self) -> int | None:
+        """How far to the right the keypad for numbers is, or None if the panel does not show it."""
+        picture = self.settle()
+        for point, right in self.program.keypads.items():
+            if picture.at(*point) == self.program.keypad_color:
+                return right
+        return None
+
+    def _keypad_closes(self) -> bool:
+        """Return whether the keypad closes within `Program.lag`, the time that the panel can need."""
+        end = time.monotonic() + self.program.lag
+        while (closed := self.keypad is None) is False and time.monotonic() < end:
+            time.sleep(0.05)
+        return closed
+
+    def _tap_key(self, key: str) -> None:
+        if (right := self.keypad) is None:
+            raise SimulatorError(f"The keypad closed before the key {key!r}.")
+        x, y = self.program.keys[key]
+        self.tap((x + right, y))
 
     def type(self, text: str, number: str, window: Window | None = None) -> bool:
         """Press the entry *text*, type *number* and press Enter. Return whether C-more took it.
@@ -270,15 +301,20 @@ class Simulator:
         the last digits are the decimals. If C-more refuses the number, press Cancel.
         """
         self.press(text, window=window)
-        if not self.keypad:
+        if self.keypad is None:
             raise SimulatorError(f"No keypad opened for {text!r}.")
-        for key in (*number, "Enter"):
-            self.tap(self.program.keys[key])
-        if not self.keypad:
+        clear = [self.program.clear] if self.program.clear else []
+        for key in (*clear, *number, "Enter"):
+            self._tap_key(key)
+        if self._keypad_closes():
             return True
-        self.tap(self.program.keys["Cancel"])
-        if self.keypad:
-            raise SimulatorError("The keypad stayed open after Cancel.")
+
+        def cancelled() -> bool:
+            # C-more Micro takes no press for some seconds, while it shows a message about the limit.
+            self._tap_key("Cancel")
+            return self._keypad_closes()
+
+        self.wait("Cancel did not close the keypad", cancelled, 15)
         return False
 
     def _objects(self, window: Window | None) -> Sequence[StyledObject]:
@@ -294,7 +330,11 @@ class Simulator:
         return x + rect.x + int(rect.width * part[0]), y + rect.y + int(rect.height * part[1])
 
     def _mouse(self, hwnd: int, message: int, at: Point, *, held: bool = False) -> None:
-        self.desktop.mouse(self.program.exe, hwnd, message, at, held=held)
+        exe = self.program.control_exe
+        if hwnd == self._panel:
+            exe, (left, top) = self.program.exe, self.program.panel_at
+            at = at[0] + left, at[1] + top
+        self.desktop.mouse(exe, hwnd, message, at, held=held)
 
     @contextmanager
     def _pressed(self, hwnd: int, at: Point, end: Point | None = None) -> Generator[None]:
@@ -317,20 +357,64 @@ def _check_tags(tags: Iterable[Tag]) -> None:
 
 
 def start(session: cr.Session, desktop: SimulatorDesktop, program: Program) -> tuple[int, int]:
-    """Start the simulator for the open project, and return its panel and its control window."""
+    """Start the simulator for the open project.
+
+    Return the window with the panel and the one with the Screen List.
+    """
     session.command(program.command)
-    dialog = session.settle(
-        "simulate", (), target=lambda w: w.title == program.dialog and w.enabled
-    )
-    session.click("simulate", dialog, program.button)
+    if program.dialog is not None:
+        dialog = session.settle(
+            "simulate", (), target=lambda w: w.title == program.dialog and w.enabled
+        )
+        session.click("simulate", dialog, program.button)
+
+    def find(exe: str, title: str) -> int | None:
+        windows = (window for pid in desktop.simulators(exe) for window in desktop.windows(pid))
+        return next((window.hwnd for window in windows if window.title == title), None)
+
     end = time.monotonic() + session.settings.timeout
     while time.monotonic() < end:
-        for pid in desktop.simulators(program.exe):
-            found = {window.title: window.hwnd for window in desktop.windows(pid)}
-            if {program.panel_title, program.control_title} <= found.keys():
-                return found[program.panel_title], found[program.control_title]
+        desktop.check_processes()
+        panel = find(program.exe, program.panel_title)
+        control = find(program.control_exe, program.control_title)
+        if control and program.list_class:
+            lists = [c for c in desktop.controls(control) if c.cls == program.list_class]
+            control = lists[0].hwnd if lists else None
+        if panel and control:
+            return panel, control
         time.sleep(0.1)
     raise SimulatorError(f"{program.exe} did not show its two windows in time.")
+
+
+@contextmanager
+def _editor(program: Program) -> Generator[tuple[cd.Desktop, int]]:
+    """Start the editor of *program* on a hidden desktop, EA1-PGM from a copy of its folder."""
+    owner, factory = "simulator", SimulatorDesktop
+    if program.editor != cd.MICRO:
+        with cd.cmore_session(owner, editor=program.editor, desktop_factory=factory) as started:
+            yield started
+        return
+    with (
+        cd.CmoreLock(cd.default_lock_path(), owner, micro=True) as lock,
+        micro_state.guard({}),
+        micro_copy.copied_program(lock) as exe,
+        cd.cmore_session(
+            owner, exe=exe, editor=cd.MICRO, desktop_factory=factory, held=lock
+        ) as started,
+    ):
+        yield started
+
+
+def _tags_of(session: cr.Session, program: Program) -> Iterable[Tag]:
+    """Return the tags of the open project, as the editor writes them to a file.
+
+    C-more can add tags to a project when it opens it or imports a file.
+    """
+    if program.editor == cd.MICRO:
+        session.save_as(saved := session.out / "simulated.mgp")
+        return read_micro(saved).tags.values()
+    exported = cr.export_kind(session, "tags", cr.KINDS["tags"], "simulated-tags")
+    return read_tags_csv(exported).values()
 
 
 @contextmanager
@@ -349,22 +433,18 @@ def simulate(
     `Simulator.shown` can name a wrong screen, because it counts the rows of the Screen List. *tags* are
     the tags of the project. *out* is a folder for the pictures.
     """
-    cd.check_command(program.command, program.editor)  # The user approved only some simulators.
+    # The user approved only some simulators, and that of C-more Micro only from a copy.
+    cd.check_command(program.command, program.editor, copied=program.editor == cd.MICRO)
     _check_tags(tags)
     with (
         patch.dict(os.environ, program.environment),
-        cd.cmore_session("simulator", editor=program.editor, desktop_factory=SimulatorDesktop) as (
-            desktop,
-            pid,
-        ),
+        _editor(program) as (desktop, pid),
     ):
         assert isinstance(desktop, SimulatorDesktop)
-        session = cr.Session(desktop, pid, out, cr.Settings())
+        session = cr.Session(desktop, pid, out, cr.Settings(), False, program.editor)
         session.start()
         open_project(session)
-        # C-more can add tags to a project when it opens it or imports a file.
-        exported = cr.export_kind(session, "tags", cr.KINDS["tags"], "simulated-tags")
-        _check_tags(read_tags_csv(exported).values())
+        _check_tags(_tags_of(session, program))
         sim = Simulator(desktop, program, screens, out, start(session, desktop, program))
         sim.wait("The simulator showed no screen", lambda: sim.shown is not None, 30)
         sim.settle()

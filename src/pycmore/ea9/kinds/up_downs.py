@@ -690,7 +690,7 @@ def up_down(
     a button does at its end. The number changes again and again while the operator holds the button.
 
     ``settings={"object_style": "one_button"}`` leaves one button. The setting ``"operation"``
-    says whether it adds or subtracts.
+    says whether it adds or subtracts. Without it, the button added in C-more's simulator.
 
     An `up_down` does not show the number. Put a `numeric_display` of the same tag next to it:
 

@@ -7,6 +7,7 @@ a button writes 1 to its tag.
 from __future__ import annotations
 
 import sys
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -26,6 +27,7 @@ sys.path.insert(0, str(DEVTOOLS))
 
 import cmore_desktop as cd  # noqa: E402
 import cmore_simulator as cs  # noqa: E402
+from simulator_programs import T4CL  # noqa: E402
 
 PANEL, CONTROL, OTHER = 1, 2, 3
 TAGS = [Tag("Count", TagDataType.SIGNED_INT_16), Tag("Run", TagDataType.DISCRETE)]
@@ -47,28 +49,49 @@ def screens() -> Any:
 
 
 class FakeSimulator:
-    """A desktop with a simulator that shows the screen 3 at the start."""
+    """A desktop with the simulator of *program* that shows the screen 3 at the start.
 
-    def __init__(self) -> None:
+    A press at one of `keypad_at` opens the keypad there. Its display takes the digits, and Enter keeps the
+    keypad open if *limit* is lower. A closed keypad still shows for half of `Program.lag`.
+    """
+
+    def __init__(self, program: cs.Program, limit: int = 7) -> None:
+        self.program, self.limit = program, limit
+        self.keypad: int | None = None
+        self.keypad_at: dict[cs.Point, int] = {}
+        self.typed = "9"
+        self.old_keypad: tuple[int | None, float] = (
+            None,
+            0.0,
+        )  # A closed one still shows until then.
         self.shown = 3
         self.values = {"Count": 0.0, "Run": 0.0}
         self.sent: list[tuple[int, int, cs.Point, bool]] = []
         self.screens = {page.number: page for page in screens()}
 
     def screenshot(self, hwnd: int, path: Path) -> bool:
-        width, height = 500, 400
+        width, height = 600, 400
         pixels = bytearray(b"\xff" * width * height * 4)
-        left, top = cs.CM5.origin
+        program = self.program
+        left, top = program.origin if hwnd == PANEL else program.list_origin
+        if hwnd == PANEL:
+            left, top = left + program.panel_at[0], top + program.panel_at[1]
 
         def paint(x: int, y: int, color: cs.Color) -> None:
             at = 4 * ((y + top) * width + x + left)
             pixels[at : at + 3] = bytes(reversed(color))
 
         if hwnd == CONTROL:
-            x, y = cs.CM5.first_row
-            paint(x, y + cs.CM5.row_height * [3, 7].index(self.shown), cs.CM5.chosen)
+            x, y = program.first_row
+            paint(x, y + program.row_height * [3, 7].index(self.shown), program.chosen)
         else:
-            red, green, blue = bytes.fromhex(PALETTE[cs.MARK_COLOR])
+            pink = bytes.fromhex(PALETTE[cs.MARK_COLOR])
+            red, green, blue = (part & program.color_bits for part in pink)
+            old, end = self.old_keypad
+            keypad = old if time.monotonic() < end else self.keypad
+            for point, right in program.keypads.items():
+                if right == keypad:
+                    paint(*point, program.keypad_color)
             for obj in self.screens[self.shown].objects:
                 shows = obj.visibility
                 if shows.tag and self.values[shows.tag] == (shows.value or 0):
@@ -78,20 +101,41 @@ class FakeSimulator:
         return True
 
     def mouse(self, exe: str, hwnd: int, message: int, at: cs.Point, *, held: bool = False) -> None:
+        program = self.program
+        assert exe == (program.exe if hwnd == PANEL else program.control_exe)
         self.sent.append((hwnd, message, at, held))
-        if hwnd == CONTROL and message == cs.WM_LBUTTONUP:
-            self.shown = [3, 7][(at[1] - cs.CM5.first_row[1]) // cs.CM5.row_height]
+        if message != cs.WM_LBUTTONUP:
+            return
+        if hwnd == CONTROL:
+            self.shown = [3, 7][(at[1] - program.first_row[1]) // program.row_height]
+            return
+        at = at[0] - program.panel_at[0], at[1] - program.panel_at[1]
+        if self.keypad is None:
+            self.keypad = self.keypad_at.get(at)
+            return
+        (key,) = [key for key, (x, y) in program.keys.items() if (x + self.keypad, y) == at]
+        if key == "Clear":
+            self.typed = ""
+        elif key == "Cancel" or (key == "Enter" and int(self.typed) <= self.limit):
+            self.old_keypad = self.keypad, time.monotonic() + program.lag / 2
+            self.keypad = None
+        elif key == "Enter":
+            pass
+        elif program.clear is None and self.typed == "9":
+            self.typed = key  # The first digit replaces the old number.
+        else:
+            self.typed += key
 
 
-@pytest.fixture
-def desktop() -> FakeSimulator:
-    return FakeSimulator()
+@pytest.fixture(params=[cs.CM5, replace(T4CL, lag=0.5)], ids=["CM5", "Micro"])
+def desktop(request: pytest.FixtureRequest) -> FakeSimulator:
+    return FakeSimulator(request.param)
 
 
 @pytest.fixture
 def sim(desktop: FakeSimulator, tmp_path: Path) -> cs.Simulator:
     fake: Any = desktop
-    return cs.Simulator(fake, cs.CM5, screens(), tmp_path, (PANEL, CONTROL))
+    return cs.Simulator(fake, desktop.program, screens(), tmp_path, (PANEL, CONTROL))
 
 
 def test_a_value_is_the_number_whose_mark_shows(desktop: FakeSimulator, sim: cs.Simulator) -> None:
@@ -128,7 +172,8 @@ def test_a_press_goes_to_the_object_with_the_text(
 ) -> None:
     (rect,) = [obj.rect for obj in desktop.screens[3].objects if obj.name == "PB_Start_now"]
     sim.press("Start now", hold=0)
-    middle = (rect.x + rect.width // 2, rect.y + rect.height // 2)
+    left, top = desktop.program.panel_at
+    middle = (left + rect.x + rect.width // 2, top + rect.y + rect.height // 2)
     assert desktop.sent == [
         (PANEL, cs.WM_LBUTTONDOWN, middle, True),
         (PANEL, cs.WM_LBUTTONUP, middle, False),
@@ -137,6 +182,19 @@ def test_a_press_goes_to_the_object_with_the_text(
     for text, count in (("Twice", 2), ("Count", 0)):
         with pytest.raises(cs.SimulatorError, match=f"{count} objects '{text}'"):
             sim.press(text)
+
+
+def test_type_uses_the_keypad_where_it_opens(desktop: FakeSimulator, sim: cs.Simulator) -> None:
+    entry = sim.place("Start now")
+    for right in desktop.program.keypads.values():
+        desktop.keypad_at, desktop.typed = {entry: right}, "9"
+        assert sim.type("Start now", "5")
+        assert desktop.typed == "5"  # Not 95, with the old number.
+        assert not sim.type("Start now", "8")
+        assert desktop.keypad is None
+    desktop.keypad_at = {}
+    with pytest.raises(cs.SimulatorError, match="No keypad"):
+        sim.type("Start now", "1")
 
 
 class OwnerDesktop(cs.SimulatorDesktop):
@@ -172,16 +230,46 @@ def test_a_project_with_a_tag_of_a_plc_does_not_start(tmp_path: Path) -> None:
 
 
 def test_only_an_approved_simulator_starts(tmp_path: Path) -> None:
-    for program in (
-        replace(cs.CM5, editor=cd.MICRO),
-        replace(cs.CM5, editor=cd.MICRO, command=40324),
-        replace(cs.CM5, editor=cd.EA9),
-    ):
+    for program in (replace(cs.CM5, editor=cd.MICRO), replace(cs.CM5, editor=cd.EA9)):
         with pytest.raises(cd.ForbiddenCommandError):
             with cs.simulate(
                 lambda _: pytest.fail("C-more started"), (), TAGS, tmp_path, program=program
             ):
                 pass
+
+
+def test_the_simulator_of_c_more_micro_runs_from_a_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    steps: list[str] = []
+
+    @contextmanager
+    def step(name: str, value: Any = None) -> Generator[Any]:
+        steps.append(name)
+        try:
+            yield value
+        finally:
+            steps.append(f"end {name}")
+
+    @contextmanager
+    def session(owner: str, **options: Any) -> Generator[tuple[Any, int]]:
+        assert options["exe"] == tmp_path / "EA1-PGM.exe"
+        assert options["editor"] == cd.MICRO and options["held"].allows_micro
+        with step("session"):
+            yield object.__new__(OwnerDesktop), 1
+
+    monkeypatch.setattr(cd, "default_lock_path", lambda: tmp_path / "cmore.lock")
+    monkeypatch.setattr(cs.micro_state, "guard", lambda _: step("guard"))
+    copied = tmp_path / "EA1-PGM.exe"
+    monkeypatch.setattr(cs.micro_copy, "copied_program", lambda _: step("copy", copied))
+    monkeypatch.setattr(cd, "cmore_session", session)
+    monkeypatch.setattr(cs.cr, "Session", lambda *_: SimpleNamespace(start=lambda: None))
+    monkeypatch.setattr(cs, "_tags_of", lambda *_: [Tag("P", TagDataType.DISCRETE, "C1", "D", 113)])
+    with pytest.raises(ValueError, match="Not internal"):
+        with cs.simulate(lambda _: None, (), TAGS, tmp_path, program=T4CL):
+            pass
+    # The guard looks at the user's folders last, after the copy is gone.
+    assert steps == ["guard", "copy", "session", "end session", "end copy", "end guard"]
 
 
 def test_the_tags_of_the_open_project_decide(

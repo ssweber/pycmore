@@ -355,11 +355,12 @@ class Pointed(StyledObject):
                 "tested which numbers a panel compares. pycmore writes the limits for tag, not for display_tag. "
                 "Enter a number above limits on your panel to test it."
             )
-        if project.micro and limits and places and not (scaled or by_tag) and True in own:
+        elif two and project.micro and limits and places and not (scaled or by_tag) and True in own:
             yield (
-                "has limits and decimals. If its tag holds whole numbers, pycmore writes "
-                f"{round(max(limits) * 10**places)} for {max(limits):.{places}f}, as a CM5 panel needs it. "
-                "No one has tested that on a C-more Micro. Enter a number above limits on your panel to test it."
+                "has limits, decimals and display_tag. No one has tested which numbers a C-more Micro compares "
+                "then. If tag holds whole numbers, pycmore writes "
+                f"{round(max(limits) * 10**places)} for {max(limits):.{places}f}, as without display_tag. "
+                "Enter a number above limits on your panel to test it."
             )
 
     def said(self, value: float) -> str:

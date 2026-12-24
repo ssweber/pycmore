@@ -33,17 +33,22 @@ from tests.test_cmore_runner import FIXTURES  # noqa: E402
 from tests.test_ea9_messages_live import import_screens  # noqa: E402
 
 
-def open_project(session: cr.Session) -> None:
-    """Import the screens and the events of the test project into a blank project for a CM5-T4W."""
-    out = session.out
-    source, events = project.write(out)
-    converted, target = out / "converted.cmpv", out / "target.cmpv"
+def import_project(session: cr.Session, source: Path) -> None:
+    """Import the screens and the tags of *source* into a blank project for a CM5-T4W."""
+    converted, target = session.out / "converted.cmpv", session.out / "target.cmpv"
     session.open(source)
     session.save_as(converted)
     session.close()
     shutil.copyfile(FIXTURES / "base" / "base_T4W.cmpv", target)
     session.open(target)
     import_screens(session, converted)
+
+
+def open_project(session: cr.Session) -> None:
+    """Import the screens and the events of the test project into a blank project."""
+    out = session.out
+    source, events = project.write(out)
+    import_project(session, source)
     kind = "events-all"
     outcome = cr.import_file(session, kind, cr.KINDS[kind], events, False, out / "events-log.csv")
     assert not outcome["log"], outcome
@@ -459,6 +464,13 @@ def test_an_up_down_stops_at_the_end_of_the_data_type(sim: cs.Simulator) -> None
         sim.press("Up", part=(0.25, 0.7))
         sim.press("Down", part=(0.75, 0.7))
         assert (sim.value("Step_Up"), sim.value("Step_Down")) == (32767, -32768)
+
+
+def test_an_up_down_with_one_button_adds_without_operation(sim: cs.Simulator) -> None:
+    sim.open(project.HELD)
+    assert sim.value("One_Step") == 0
+    sim.press("One", part=(0.5, 0.7))
+    assert sim.value("One_Step") == 10
 
 
 def test_a_selector_writes_one_bit_for_each_button(sim: cs.Simulator) -> None:

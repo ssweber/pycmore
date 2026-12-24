@@ -263,12 +263,13 @@ off. If the limits are on and the minimum is missing, the minimum is 0. If the m
 stays None and `write_micro` refuses the entry. `move_screens` uses 65535, the value that EA1-PGM leaves out.
 
 The files cannot show what a panel does. The help (topic CMM198) says that a panel shows an error for a
-number outside the limits if the box is set. Nobody has tested an entry on a panel, with or without the box.
+number outside the limits if the box is set. In the simulator of an EA3-T4CL, an entry with the box refused such
+a number. An entry without it accepted 9999 and -123 in one run. Nobody has tested an entry on a panel.
 
-So nobody knows which number a C-more Micro compares with the limits if the entry has decimals. A CM5 panel
-compares the number in the tag, as [ea9-architecture.md](ea9-architecture.md#decimals-and-limits) says. For a
-tag that holds whole numbers, `numeric_entry` writes the limits in the same way for a C-more Micro, and warns
-that this is not tested.
+If the entry has decimals, the simulator compares the number in the tag. With `limits=(0, 100), decimals=1` on a
+Signed_int_16 tag, the file has the limits 0 and 1000. The entry accepted 100.0 and refused 100.1. C-more 9.03
+does the same, as [ea9-architecture.md](ea9-architecture.md#decimals-and-limits) says. So `numeric_entry`
+writes the same limits for both.
 
 ### The target of a screen button
 
@@ -284,6 +285,42 @@ pycmore writes only buttons for a screen by its number. For any GOTOSCREEN but 3
 SCREENNAME, `read_micro` leaves `screen` at None and adds a loss that says what the button does. That is so
 even if the file also has a number in 0x36A5. `write_micro` refuses the whole button and says to remove it. So
 such a button cannot become one for screen 1.
+
+## What the simulator showed
+
+`tests/test_simulator_micro_live.py` uses each type of object in the simulator of an EA3-T4CL. It does the same
+on the same project after `move_screens` moved it to a CM5-T4W, in the simulator of C-more 9.03. Both gave the
+same results. Nobody has compared them with a panel.
+
+- **Limits and decimals:** `numeric_entry` had limits and one or two decimals on a tag of each of the seven data
+  types for numbers. The highest number was accepted. The next one, such as 100.1 above 100.0, was refused. The
+  lowest number gave the same result for the two signed types, and for Unsigned_int_16 with `limits=(10, 6000)`.
+  For Unsigned_int_32, the BCD types and Floating_PT_32, the lower limit was 0, and no test goes below it.
+- **Shown numbers:** a `numeric_display` with the same decimals then showed the number that the operator had
+  typed.
+- **Unsigned numbers:** pycmore writes no DATATYPE for them. An entry accepted 6000.0 as 60000 in an
+  Unsigned_int_16 tag and 30000000.00 as 3000000000 in an Unsigned_int_32 tag. A display showed both without a
+  minus sign.
+- **Buttons:** each of the five actions changed the tag as its name says, also on the frame of a `group`. A
+  `screen_button` found its screen by title and by number.
+- **Conditions:** each of the six comparisons showed its object at the right numbers. That was so for a `box`, a
+  `circle`, a `line`, a `text`, a `lamp` and a `numeric_display`.
+- **States:** a button and a lamp had their texts for off and for on, and the lamp had both colors.
+- **Places:** the entries, displays, buttons, lamps, circles, groups and titles of an EA3-T4CL and of an
+  EA3-T6CL are at the pixels where the preview draws them. The test cannot see the edges of a `text` or of the
+  title of a `group`, because they have the color behind them. It leaves out what the start value hides: the `box`,
+  the `line`, one button and one `numeric_display`.
+- **Widths:** each text on a button, on a lamp and in the title is within 4 pixels of the width that the preview
+  calculates.
+
+Runs on 2026-12-23 also showed these things about C-more itself, and no test repeats them:
+
+- The keypad opens beside the entry. The digits follow the old number, so an operator must press CLR first to
+  replace it. After a number outside the limits, a message covers the keypad for some seconds.
+- A momentary button that its own bit hides turned the bit off when the finger left.
+- If two buttons share a spot and the first one hides, the press did not go on to the button that appeared.
+- A hidden button took no touch.
+- The simulator rounds each part of a color down to a multiple of 8.
 
 ## Moving a project to a CM5 panel
 
@@ -391,12 +428,9 @@ list on December 22, 2026.
 - An import with "Screen Data" and "Tag Name Database" into another project keeps the screens and the tags.
   With the flag 0x10 in the font list, the import turned Arial into KOYO6x8LO. So pycmore writes 0 there.
 
-The runs cannot settle the points in this table, because the picture of the editor does not show them.
+The runs of the editor cannot settle some points, because its picture does not show them. The simulator settled
+the others, as "What the simulator showed" says. This one is left:
 
 | Assumption | What would settle it |
 | --- | --- |
-| An unsigned number needs no DATATYPE. `Print.ini` has the numbers of the data types, but not the default. In the pictures, only a signed number has a minus sign. | A project in which somebody made a numeric entry for an unsigned tag |
 | DATATYPE is that of the display tag, if a numeric entry has one. | A project in which somebody made a numeric entry with a display tag |
-| A shape shows its condition without `advanced`. | A project in which somebody set a condition in EA1-PGM, and then a panel |
-| A button and a lamp look right while the bit is off. | A panel, or the dialog of the object in EA1-PGM |
-| A control on the frame of a `group` works. | A panel |
