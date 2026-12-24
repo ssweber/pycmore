@@ -314,6 +314,7 @@ def test_write_ea9_refuses_a_selector_that_does_not_fit(
 
 
 @pytest.mark.parametrize("style", SelectorStyle)
+@pytest.mark.filterwarnings("ignore:.* below the smallest")
 def test_the_preview_shows_the_buttons_in_their_direction(style: SelectorStyle) -> None:
     # A round button in the frame "raised" has no room for "Hand" in the standard font.
     small = Font("Arial", 11)
@@ -332,6 +333,7 @@ def test_the_preview_shows_the_buttons_in_their_direction(style: SelectorStyle) 
         assert len(set(down)) == 1 and sorted(set(across)) == list(across)
 
 
+@pytest.mark.filterwarnings("ignore:.* below the smallest")
 def test_the_preview_puts_the_text_of_a_round_button_at_the_top_left() -> None:
     def text_at(alignment: str) -> tuple[float, float]:
         # In the standard font, C-more breaks "Hand" on a round button in the frame "raised".

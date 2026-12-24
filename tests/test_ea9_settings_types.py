@@ -65,6 +65,7 @@ def test_the_settings_that_have_no_type_are_refused(
         ({"tag": "Step", "states": {1: PNG}}, {"back_colors": (5,), "frame": "simple"}),
     ],
 )
+@pytest.mark.filterwarnings("ignore:.* needs .* pixels of")
 def test_the_type_of_picture_has_the_settings_of_each_form(arguments: Any, settings: Any) -> None:
     from pycmore.ea9 import _settings
 

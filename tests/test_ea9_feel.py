@@ -335,9 +335,16 @@ def _written(path: Path, screens: list[Screen], tags: list[Tag]) -> list[Any]:
     return [obj for record in file.screens for obj in screen_from_record(record, **maps).objects]
 
 
+_base = functools.cache(project._base)
+
+
 @pytest.fixture
 def without_jet(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Let `write_ea9` leave the tags out of the database, so that it needs no Windows."""
+    """Let `write_ea9` leave the tags out of the database, so that it needs no Windows.
+
+    It then reads its base project only once for all tests.
+    """
+    monkeypatch.setattr(project, "_base", _base)
     monkeypatch.setattr(project, "_system_tags", dict)
     monkeypatch.setattr(project, "_add_tags", lambda section, tags, uses, click: section)
 
@@ -790,6 +797,7 @@ def test_every_common_argument_has_bad_values() -> None:
 
 
 @pytest.mark.parametrize(("function", "argument", "value"), _bad_arguments())
+@pytest.mark.filterwarnings("ignore:.*(horizontal|vertical)=")
 def test_a_bad_argument_is_named_with_the_line_of_the_call(
     function: str, argument: str, value: Any
 ) -> None:

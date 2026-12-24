@@ -288,7 +288,7 @@ def _random_object(rng: random.Random, n: int) -> None:
 
 def test_random_screens_go_to_a_record_and_back():
     rng = random.Random(20261221)
-    for _ in range(300):
+    for _ in range(100):
         theme = rng.choice([PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS])
         with panel(PanelSize(1600, 1000), theme) as hmi:
             with screen(

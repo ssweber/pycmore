@@ -54,7 +54,7 @@ from pycmore.ea9.kinds.up_downs import ThumbwheelStyle, UpDownStyle
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
-from tests.ea9_reports import cut_texts, report
+from tests.ea9_reports import CUT, cut_texts, report
 
 BOLD = Font("Arial", 11, bold=True)
 SIMPLE, RAISED, DOUBLE = 16, 25, 18
@@ -245,12 +245,20 @@ def test_a_text_gets_a_warning_if_a_part_of_it_gets_one(
     """Leave out characters. The mark and the warning have the same source, so they cannot show this fault."""
     height = 100
 
+    def fill(part: str, width: int) -> None:
+        with panel(size), screen(1, "Test", title_bar=False):
+            add(part, width=width, height=height)
+
     def warned(part: str, width: int) -> bool:
-        return bool(flaws_of(lambda: add(part, width=width, height=height), size))
+        errors, found = report(lambda: fill(part, width))
+        assert errors == ()
+        return any(CUT.search(text) for text in found)
 
     found = set()
     for width in range(24, 240, 24):
         whole = warned(words, width)
+        # The preview must agree. The marks do not depend on which part of the text is left out.
+        assert bool(flaws_of(lambda: add(words, width=width, height=height), size)) == whole  # noqa: B023
         found.add(whole)
         # Each part leaves out one character. A part of two words without the space can be one long word.
         parts = [

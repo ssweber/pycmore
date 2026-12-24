@@ -210,6 +210,7 @@ def test_an_object_without_a_tag_is_refused(cls: Any, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("add", [text_display, text_entry])
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, CLASSIC])
+@pytest.mark.filterwarnings("ignore:.* no room for one line")
 def test_a_tag_with_more_characters_than_fit_is_refused(add: Any, theme: Theme) -> None:
     def problem(count: int, **arguments: int) -> str:
         with panel(PANEL_7IN, theme) as hmi, screen(1, "Test"):
@@ -256,6 +257,7 @@ ARIAL_11: dict[str, Any] = {"label_font": Font("Arial", 11), "smallest_label": 1
         (text_entry, CLASSIC, (60, 85), 86),
     ],
 )
+@pytest.mark.filterwarnings("ignore:.* no room for one line")
 def test_a_text_object_with_no_room_for_a_line_is_refused(
     add: Any, theme: Theme, heights: tuple[int, ...], least: int
 ) -> None:

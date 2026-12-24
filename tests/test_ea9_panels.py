@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import sys
 import warnings
+from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -23,10 +24,18 @@ from pycmore.ea9.project import write_ea9
 from pycmore.live._screenshot import PANEL_SIZES, is_panel
 from pycmore.tags import Tag, TagDataType
 
+from .jet_memory import remembered
 from .panel_candidates import MICRO, PANELS, TAGS, corners
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="The tags need the Jet database.")
 EACH_PANEL = pytest.mark.parametrize("size", PANELS.values(), ids=PANELS)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _jet_memory() -> Iterator[None]:
+    """The projects for all panels have the same tags."""
+    with remembered():
+        yield
 
 
 def _filled(size: PanelSize) -> Any:
