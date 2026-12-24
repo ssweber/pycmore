@@ -420,14 +420,61 @@ What the documents of AutomationDirect say:
   [forum](https://community.automationdirect.com/s/question/0D53u000025WjovCAC/disable-cmore-micro-touch-when-operation-running),
   users of a C-more Micro hide a button to disable it.
 
-The editor does not show the following. Only a panel can:
+We tried momentary buttons in one spot on a CM5-T4W, with internal tags:
 
-- Whether a press on the spot of a hidden button reaches the visible button below it.
-- Whether a momentary button writes the 0 if it gets hidden while the operator holds it. If it does not, the
-  bit stays on. A PLC program that acts on the rising edge does not start the machine again then.
+- A press on a button that its own bit hides: the bit went off when the finger was lifted, and the button came
+  back.
+- A press on Start, after which Stop takes its place, and the reverse: only the bit of the pressed button went
+  on. A press of 2 seconds gave the same. One of the two buttons lies below the other, so a press goes through a
+  hidden button. C-more's simulator showed the same.
+
+Nobody has tried the following on a panel yet:
+
 - Whether C-more draws the lower object again when the upper one gets hidden.
 - Whether both objects, or none, show for a moment when the condition changes.
 - Which objects show if the panel loses the connection to the PLC, so that it cannot read the tag.
+
+## Decimals and limits
+
+FRACTIONAL (0x2685) is the number of digits after the point. For a tag that holds whole numbers, C-more only
+puts a point between the digits, so 500 shows as 50.0.
+
+On 2026-12-23, a CM5-T4W had a numeric entry with one decimal and the limits 0 and 100 on a Signed_int_16
+tag. The keypad showed the limits 0.0 and 10.0. For 50.0, the panel said "Entry too high". So a panel compares
+the number in the tag, 500, with the limit.
+
+In `pycmore.screens`, a number of an object with `decimals=` is the number that the operator sees.
+The finished object keeps that number. `Pointed.in_file` returns the number in the tag, the errors about
+converting it and the warnings. `problems` then checks the converted object. The call, `write_ea9`, `write_micro` and the checks of a screen all use it.
+
+- If the call knew the data type of the tag, `write_ea9` refuses a tag of the other kind. One kind holds whole
+  numbers, and the other is Floating_PT_32.
+- If somebody changes one of the numbers on the finished object, `write_ea9` refuses it, because nobody can tell
+  which number was meant.
+- `write_ea9` and `write_micro` give each warning about a number that the call could not give. For example, a
+  call of `thumbwheel` that has only the name of its tag cannot say that the tag has more digits than wheels.
+- An object that no call made has the numbers of the file.
+
+| Number | What C-more does if the tag holds whole numbers | What pycmore does |
+| --- | --- | --- |
+| `limits` of `numeric_entry` | The panel compares the number in the tag | Moves the point |
+| `limits` of `slider`, `bar` and `gauge` | The scale has the numbers in the tag, and the editor puts the point into the numbers next to it | Moves the point |
+| `zones` of `gauge`, `bipolar.value` of `bar` | They are on the same scale as the limits | Moves the point |
+| The edge of a band from a tag | It is the number in that tag | Nothing. The docstring of `gauge` says so |
+| `divisions.major`, `divisions.minor` | They count divisions. C-more rounds the numbers next to the divisions | Picks them for the limits in the tag |
+| `scaling.*`, and `limits` with scaling | No one has tested which number a panel compares | Leaves them as they are and warns |
+| `limits` with `use_decimal_point_tag` | C-more ignores FRACTIONAL, says the help | Leaves them as they are and warns |
+| `limits` with a `display_tag`, if only one of the two tags holds whole numbers | No one has tested which number a panel compares | Moves the point for `tag` and warns |
+| `limits` of `numeric_entry` on a C-more Micro | No one has tested which number a panel compares | Moves the point and warns |
+| `step` and `limits` of `up_down`, the values of a recipe, `when` | They are numbers in the tag, and there is no `decimals=` | Nothing. The guide says so |
+
+`tests/test_ea9_decimals_live.py` reads the limits, a zone and `bipolar.value` back from the file that C-more
+9.03 wrote.
+
+In C-more's simulator, an entry with `limits=(0, 100), decimals=1` on a Signed_int_16 tag accepted 50.0 and
+100.0, and the tag got 500 and 1000. It refused 100.1. A slider with the same limits had a scale from 0.0 to
+100.0, and wrote 1000 at its right end. `tests/test_simulator_live.py` repeats both. No one has tried these
+limits on a panel, or the zones of a gauge with decimals on a panel or in the simulator.
 
 ## Recipe buttons
 
@@ -521,7 +568,7 @@ because C-more's screen files do not hold them as plain text.
 - **Replacing a screen.** An import always adds screens. We do not know how to update a screen
   that an earlier import added, except to delete the old one in C-more.
 - **CLICK.** The conversion kept the address and data type of a tag from each bank that pycmore
-  writes. No one has tested a project on a panel.
+  writes. No one has tested the tags of a CLICK on a panel.
 - **Conversion losses.** C-more turns EA9 types into CM5 types, such as `PushButton` into
   Button/Indicator. We need a table of the settings that change.
 - **Defaults.** The editor leaves out settings. We have not confirmed the default of each.

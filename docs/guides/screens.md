@@ -18,7 +18,7 @@ Pulled plant.cmpv into plant:
   1 event
 ```
 
-If you only want to try pycmore, you need no project. Skip this step, and leave out `workspace="plant"` at the end of the script. The file then has a CLICK with the name `DEV001` on Ethernet.
+If you only want to try pycmore, you need no project. Skip this step, and leave out `workspace="plant"` at the end of the script. Also skip `add-screens` and `push` below. The file then has a CLICK with the name `DEV001` on Ethernet.
 
 Then run this script next to the folder `plant`:
 
@@ -185,7 +185,8 @@ hmi.save_preview("preview")
 - A `button` keeps its tag on only while the operator presses it. With `action="toggle"`, each press changes the tag to its other state. [`ActionName`](../reference/api/screens.md#pycmore.screens.ActionName) lists the other actions.
 - `visible=` takes a Discrete tag, or a comparison with `when`. The object shows only while it is on or true.
 - The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
-- `gauge`, `bar` and `slider` take `digits=` and `decimals=` for their numbers. If the tag holds whole numbers, C-more only puts a point between the digits. A scale with `limits=(0, 100), decimals=1` then shows 0.0 to 10.0.
+- `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` take `digits=` and `decimals=` for their numbers. `limits=` and `zones=` are the numbers that the operator sees. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point between the digits, so the PLC gets 505 for 50.5. pycmore then writes the limits as 0 and 1000.
+- An `up_down`, a recipe and `when` have no `decimals=`. Pass them the number in the tag, such as 505 for 50.5.
 
 The [API reference](../reference/api/screens.md) lists every object, such as `bar`, `slider`, `clock` and `picture`, with its arguments.
 
@@ -578,8 +579,8 @@ For some of the others, you can use this instead:
 | `bar`, `gauge` | `numeric_display` |
 | `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
 | `recipe_list` | a `button` for each recipe, as for `recipe_button` |
-| `lookup_text` | a `lamp` with a text for each state |
-| `alarm_list` | a `lamp` for each alarm |
+| `lookup_text` | a `lamp` for each message, each with its own bit from your CLICK |
+| `alarm_list` | a `lamp` for each alarm, but it keeps no list of past alarms |
 
 ## What pycmore does not do
 

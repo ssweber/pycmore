@@ -486,6 +486,23 @@ class Thumbwheel(StyledObject):
             if problem := self._width_problem(self.rect.width, tag):
                 yield f"it is {self.rect.width} pixels wide. {problem}"
 
+    def number_warnings(self, project: ProjectContents) -> Iterator[str]:
+        """Yield that the tag can have more digits than there are wheels, if it can."""
+        tag, wheels = self.known_tag(project, "tag"), self.wheels
+        most = self._most_wheels(tag)
+        if tag is None or most is None or wheels is None or wheels >= most:
+            return
+        octal, hexadecimal = (self.data_type == f for f in (NumberFormat.OCTAL, NumberFormat.HEX))
+        top = ("7" if octal else "F" if hexadecimal else "9") * wheels
+        top += " in octal" if octal else " in hexadecimal" if hexadecimal else ""
+        in_settings = "wheels" in (self.given or ())
+        more = f'"wheels": {most} in settings' if in_settings else f"digits={most}"
+        yield (
+            f"shows {wheels} of the {most} digits that {tag.tag_name} can have. Above {top}, the "
+            "operator sees a wrong number, and a change writes the number without its first digits. "
+            f"Pass {more}, or make sure that the PLC never has a number above {top}."
+        )
+
     def _least_width(self, tag: Tag | None, wheels: int) -> int:
         """Return the width that the digits need, with *wheels* wheels if nobody knows how many it has.
 
@@ -680,6 +697,9 @@ def up_down(
         with row():
             up_down("Speed", tag="Speed", step=10, limits=(0, 1800))
             numeric_display("Speed, rpm", tag="Speed")
+
+    *step* and *limits* are the numbers in the tag. If the display of a tag that holds whole numbers has
+    ``decimals=1``, a *step* of 5 adds 0.5 there.
     """
     call = Call("up_down", label, common)
     call.label(label)
@@ -723,26 +743,9 @@ def thumbwheel(
     call.label(label)
     if digits is not None:
         call.set("digits", digits, {"wheels": digits})
-    name = call.tag(tag)
+    call.tag(tag)
     size, small, parts = None, None, (1, 1)
     given = call.setting("wheels") if digits is None else digits
-    data_type = call.setting("data_type")
-
-    def say(known: Tag | None) -> str | None:
-        most = _most_wheels(known, data_type)
-        if known is None or not most or type(given) is not int or not 0 < given < most:
-            return None
-        octal, hexadecimal = data_type == NumberFormat.OCTAL, data_type == NumberFormat.HEX
-        top = ("7" if octal else "F" if hexadecimal else "9") * given
-        top += " in octal" if octal else " in hexadecimal" if hexadecimal else ""
-        more = f'"wheels": {most} in settings' if digits is None else f"digits={most}"
-        return (
-            f"shows {given} of the {most} digits that {known.tag_name} can have. Above {top}, the "
-            "operator sees a wrong number, and a change writes the number without its first digits. "
-            f"Pass {more}, or make sure that the PLC never has a number above {top}."
-        )
-
-    call.warn_by_type(name or "", say)
     style = call.setting("object_style", ThumbwheelStyle.POPUP)
     if style != ThumbwheelStyle.POPUP:
         # A wrong number of wheels has its own problem.

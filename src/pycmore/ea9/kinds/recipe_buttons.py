@@ -335,7 +335,8 @@ def recipe_button(
 
     A value that its tag cannot hold is an error, and so are two tags with the same address in the
     PLC. For a Floating_PT_32 tag, pass at most 6 digits, and at most 6 of them after the decimal
-    point.
+    point. A value is the number in the tag. If a tag holds whole numbers and its display has
+    ``decimals=1``, pass 825 for 82.5.
 
     In C-more's simulator, a press wrote a bit, a whole number, a decimal number and a text. A
     `text_display` then showed a short text without the rest of the longer text before it. No one has

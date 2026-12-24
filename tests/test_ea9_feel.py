@@ -153,7 +153,8 @@ WORDS = {
     # A number: its lowest and highest value, how it is written, and how much one press changes it.
     "limits": Word({tuple[float, float]: ((0, 100), (0, 50))}, (5, (5, 5))),
     "digits": Word({int: (4, 3)}, (1.5, 12)),
-    "decimals": Word({int: (1, 2)}, ("1", -1)),
+    # With the limits above, 2 needs a number that a BCD_int_16 tag cannot hold.
+    "decimals": Word({int: (1, 0)}, ("1", -1)),
     "suffix": Word({str: ("rpm", "bar")}, (5, "x" * 9)),
     "step": Word({float: (1, 5)}, ("a", 0)),
     # Parts of `limits` for each role, one or several.

@@ -616,7 +616,7 @@ def test_a_round_button_has_the_square_in_its_circle_for_the_text() -> None:
     assert shown("Hz\nHz\nHz\nHz", 87) and not shown("Hz\nHz\nHz\nHz", 84)
 
 
-def test_a_pop_up_list_and_a_stepper_with_one_button_break_a_word() -> None:
+def test_a_pop_up_list_and_an_up_down_with_one_button_break_a_word() -> None:
     words = {"content.text": "Unconfirmed", "content.font": BOLD}
     popup = {"object_type": ScreenListType.POPUP}
     single = {"object_style": UpDownStyle.ONE_BUTTON}

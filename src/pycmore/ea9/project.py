@@ -67,6 +67,7 @@ import os
 import struct
 import sys
 import tempfile
+import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
@@ -98,7 +99,7 @@ from ._container import EA9, Container, Format, format_container, parse_containe
 from ._convert import screen_fonts, screen_pictures, screen_to_record
 from ._fonts import EA9_FONTS, PanelFonts, _read_list, add_fonts
 from ._images import Picture, add_pictures
-from ._layout import PANEL_7IN
+from ._layout import PANEL_7IN, LayoutWarning
 from ._micro import WRITTEN_TYPES
 from ._object import ProjectContents, StyledObject
 from ._records import Kind, ScreenRecord, _cut, format_screen, parse_screen
@@ -384,16 +385,20 @@ def _click_problems(tags: Mapping[str, Tag], click: Click) -> Iterator[str]:
 
 
 def _fitted(screen: Screen, contents: ProjectContents) -> Screen:
-    """Return *screen* with each object as the project with *contents* needs it."""
-    return replace(
-        screen,
-        objects=tuple(
-            obj
-            if isinstance(obj, RawObject)
-            else with_bit_values(obj.fitted(contents), contents.tags)
-            for obj in screen.objects
-        ),
-    )
+    """Return *screen* with each object as the project with *contents* needs it.
+
+    Give each warning about a number that the call that added the object could not give.
+    """
+    objects: list[ScreenObject] = []
+    for obj in screen.objects:
+        if isinstance(obj, StyledObject):
+            for text in obj.in_file(contents)[2]:
+                text = f"Screen {screen.number} {screen.title!r}, {obj.described()} {text}"
+                # `write_ea9` and `write_micro` call this in a generator. The warning names their caller.
+                warnings.warn(text, LayoutWarning, stacklevel=4)
+            obj = with_bit_values(obj.fitted(contents), contents.tags)
+        objects.append(obj)
+    return replace(screen, objects=tuple(objects))
 
 
 def _field_problem(prop: Prop, value: object) -> str:
@@ -462,7 +467,7 @@ def _object_problems(obj: StyledObject, contents: ProjectContents) -> Iterator[s
     yield from needed_tag_problems(obj)
     yield from type_problems(obj, tags)
     yield from comparison_problems(obj, tags)
-    yield from obj.problems(contents)
+    yield from obj.all_problems(contents)
     yield from obj.ignored_problems()
     if problem := obj.password_problem():
         yield f"password is True. {problem}"

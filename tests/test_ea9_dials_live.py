@@ -112,7 +112,7 @@ def _others() -> tuple[Screen, ...]:
                 on_demand = {"input_type": SliderInput.ON_DEMAND}
                 slider("Speed, rpm", tag="Speed", limits=(0, 1800), settings=on_demand)
                 tenths = {"display.fractional_digits": 1}
-                gauge("Level, %", tag="Level", limits=(0, 1000), settings=tenths)
+                gauge("Level, %", tag="Level", limits=(0, 100), settings=tenths)
         # The picture shows whether C-more cuts a number that reaches outside the slider.
         with screen(9, "Long numbers"), row():
             slider("Slider to 10000", tag="Level", limits=(0, 10000))

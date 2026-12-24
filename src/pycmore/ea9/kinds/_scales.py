@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
 from fractions import Fraction
@@ -31,7 +31,6 @@ from .._layout import PANEL_7IN, PanelSize
 from .._object import (
     Label,
     ProjectContents,
-    StyledObject,
     ValueStyle,
     get_field,
     with_fields,
@@ -51,12 +50,13 @@ from .._schema import (
 )
 from .._values import shown
 from .numbers import (
+    LIMITS_IN_TAG,
     MAX_DIGITS,
     RANGE,
     SCALING,
     SIGNED,
     TYPE_DIGITS,
-    UNKNOWN_TYPE,
+    Pointed,
     Range,
     Scaling,
     digit_count,
@@ -393,7 +393,6 @@ def set_scale(
     call: Call, tag: object, limits: tuple[float, float], digits: object, decimals: object
 ) -> bool:
     """Set what `slider`, `bar` and `gauge` have in common. Return False if *limits* are not valid."""
-    call.default("given", call.given)
     valid, count = set_limits(call, limits), len(call.problems)
     total = digit_count(call, "digits", digits, 1)
     places = digit_count(call, "decimals", decimals, 0, _MOST_DECIMALS)
@@ -404,24 +403,7 @@ def set_scale(
             call.set("digits", digits, {"display.total_digits": total})
         if places is not None:
             call.set("decimals", decimals, {"display.fractional_digits": places})
-    name = call.tag(tag)
-    if not valid or name is None:
-        return valid
-    places = places or call.setting("display.fractional_digits")
-    high = limits[1]
-
-    def say(known: Tag | None) -> str | None:
-        if known or not isinstance(places, int) or not places:
-            return None
-        if any(limit != int(limit) for limit in limits):
-            return None
-        return (
-            f"has a scale up to {shown(high)} only if {name!r} is a Floating_PT_32 tag, as in the "
-            "preview. For a tag that holds whole numbers, C-more only puts a point between the "
-            f"digits, and the scale ends at {high / 10**places:.{places}f}. {UNKNOWN_TYPE}"
-        )
-
-    call.warn_by_type(name, say)
+    call.tag(tag)
     return valid
 
 
@@ -440,9 +422,11 @@ _LONGER = (
 
 
 @dataclass(frozen=True)
-class Scale(StyledObject):
+class Scale(Pointed):
     """The fields that a slider, a bar and a gauge have in common."""
 
+    POINT: ClassVar[str] = "display.fractional_digits"
+    IN_TAG: ClassVar[Mapping[str, str]] = LIMITS_IN_TAG
     DRAWN: ClassVar[frozenset[str]] = frozenset(
         {
             "back_color",
@@ -472,12 +456,6 @@ class Scale(StyledObject):
     range: Range = field(default_factory=Range)
     label: Label = field(default_factory=Label)
     scaling: Scaling = field(default_factory=Scaling)
-    given: frozenset[str] | None = field(default=None, compare=False, repr=False)
-    """The paths in ``settings=`` of the function that added the object, such as `bar`.
-
-    `write_ea9` then checks the size of the object with the data type of its tag. None is for an
-    object that you build yourself. The file does not hold this field.
-    """
 
     def common_look(self, theme: Theme) -> dict[str, Any]:
         """Return the look of the fields of this class that is the same for each role."""
@@ -494,6 +472,10 @@ class Scale(StyledObject):
         low, high = self.range.minimum, self.range.maximum
         return None if low is None or high is None or low >= high else (low, high)
 
+    def said_range(self) -> str:
+        """Return the range for a message, such as ``0 to 100``."""
+        return " to ".join(map(self.said, self.limits() or (0, 100)))
+
     def completed(self, data_type: str | None) -> Self:
         """Return the object with the fields that depend on its range and on *data_type*.
 
@@ -501,7 +483,8 @@ class Scale(StyledObject):
         """
         if data_type is not None:
             name = self.tag or ""
-            self = replace(self, known_tags={name: Tag(name, data_type)})
+            tag = Tag(name, data_type)
+            self = replace(self.in_tag(tag)[0], known_tags={name: tag})
         if (limits := self.limits()) is None:
             return self
         low, high = limits
@@ -563,7 +546,10 @@ class Scale(StyledObject):
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         tag = self.known_tag(project, "tag")
-        found = [*range_problems(self.range, self.compared(tag)), *self._scaling_problems()]
+        found = [
+            *range_problems(self.range, self.compared(tag), self.said),
+            *self._scaling_problems(),
+        ]
         yield from found
         if found or tag is None:
             return
@@ -593,7 +579,14 @@ class Scale(StyledObject):
                 changes.append(self._hidden(path))
 
         def works(fields: dict[str, Any]) -> bool:
-            return not [*with_fields(self, fields)._shown_problems(tag, ())]
+            obj = with_fields(self, fields)
+            if self.moved and self.POINT in fields:
+                # Without decimals, the numbers in the tag are those that the operator sees.
+                seen = {p: (get_field(self, p) or 0) / 10**self.moved for p in self.IN_TAG}
+                if any(number % 1 for number in seen.values()):
+                    return False
+                obj = with_fields(obj, seen)
+            return not [*obj._shown_problems(tag, ())]
 
         if found := [text for text, fields in changes if works(fields)]:
             return found
@@ -690,7 +683,7 @@ class Scale(StyledObject):
         low, high = self.limits() or (0, 100)
         major, decimals = divisions.major or 1, divisions.decimals or 0
         needed = _tick_places(low, high, major)
-        parts = f"With {major} large divisions from {shown(low)} to {shown(high)},"
+        parts = f"With {major} large divisions from {self.said_range()},"
         if tag.data_type in WHOLE_NUMBERS:
             if decimals:
                 yield (
@@ -698,9 +691,10 @@ class Scale(StyledObject):
                     f"{tag.data_type}, which holds whole numbers. Leave out divisions.decimals."
                 )
             elif needed != 0:
+                why = "need more decimals" if self.moved else "are not whole numbers"
                 yield (
-                    f"divisions.major is {major}. {parts} the numbers next to them are not whole "
-                    f"numbers, and C-more rounds them for a tag of the type {tag.data_type}. Leave "
+                    f"divisions.major is {major}. {parts} the numbers next to them {why}, and "
+                    f"C-more rounds them for a tag of the type {tag.data_type}. Leave "
                     "out divisions.major, or set divisions.tick_numbers to False."
                 )
         elif needed is None:
@@ -724,7 +718,7 @@ class Scale(StyledObject):
             instead = "#" * total if whole else "a number with an exponent, such as 1.00e+02,"
             yield (
                 f"display.total_digits is {total}. The numbers next to the divisions, from "
-                f"{shown(low)} to {shown(high)}, need {length} digits, and C-more shows {instead} "
+                f"{self.said_range()}, need {length} digits, and C-more shows {instead} "
                 f"for a longer number. {_choices(*ways, 'pass a range with fewer digits')}"
                 f"{in_build('limits')}"
             )
@@ -753,7 +747,7 @@ class Scale(StyledObject):
             yield f"{decimals} is {part}. It must be at most {digits}, which is {total}."
         elif chosen and total < needed:
             yield (
-                f"{digits} is {total}. The numbers from {shown(low)} to {shown(high)} need {needed} "
+                f"{digits} is {total}. The numbers from {self.said_range()} need {needed} "
                 f"digits. {_choices(*ways, 'pass a range with fewer digits')}{in_build('limits')}"
             )
         elif whole:
@@ -840,7 +834,8 @@ class Scale(StyledObject):
 
     def guess(self) -> str | None:
         notes = []
-        if self._shows_digits() and self.display.fractional_digits and not self._known_type():
+        point = self.display.fractional_digits and self.from_call is None
+        if self._shows_digits() and point and not self._known_type():
             notes.append(
                 "The numbers are those of a Floating_PT_32 tag. For a tag that holds whole numbers, "
                 "C-more puts the point into the number of the PLC."
@@ -889,9 +884,11 @@ class Scale(StyledObject):
             signed, total = data_type in SIGNED, total or TYPE_DIGITS[TagDataType(data_type)]
         else:
             signed = low < 0
-            fitting = [
-                n for t, n in TYPE_DIGITS.items() if not [*range_problems(self.range, Tag("", t))]
-            ]
+            fitting = []
+            for each, most in TYPE_DIGITS.items():
+                obj, wrong = self.in_tag(Tag("", each))
+                if not wrong and not [*range_problems(obj.range, Tag("", each))]:
+                    fitting.append(most)
             total = total or min(fitting or TYPE_DIGITS.values())
         places = min(total, display.fractional_digits or 0)
         text = "-" * signed + "8" * (total - places) + ("." + "8" * places if places else "")
@@ -916,7 +913,7 @@ class Scale(StyledObject):
         if tag is None or tag.data_type not in TYPE_DIGITS:
             return problem
         why = "" if problem else f"Its tag {tag.tag_name!r} is of the type {tag.data_type}. "
-        problem = self.room_problem(rect, tag.data_type, project.panel)
+        problem = self.in_tag(tag)[0].room_problem(rect, tag.data_type, project.panel)
         return why + problem if problem else None
 
     def room_problem(
@@ -934,7 +931,7 @@ class Scale(StyledObject):
 
         def enough(obj: Scale) -> bool:
             """Return True if *obj* fits, and `write_ea9` finds nothing else wrong with it."""
-            if missing(obj):
+            if missing(obj) or (obj.moved and not obj.display.fractional_digits):
                 return False
             return data_type is None or not [*obj._shown_problems(Tag("", data_type), ())]
 

@@ -265,6 +265,11 @@ stays None and `write_micro` refuses the entry. `move_screens` uses 65535, the v
 The files cannot show what a panel does. The help (topic CMM198) says that a panel shows an error for a
 number outside the limits if the box is set. Nobody has tested an entry on a panel, with or without the box.
 
+So nobody knows which number a C-more Micro compares with the limits if the entry has decimals. A CM5 panel
+compares the number in the tag, as [ea9-architecture.md](ea9-architecture.md#decimals-and-limits) says. For a
+tag that holds whole numbers, `numeric_entry` writes the limits in the same way for a C-more Micro, and warns
+that this is not tested.
+
 ### The target of a screen button
 
 The setting 0x26A4 (GOTOSCREEN) says where a screen button goes. `Print.ini` has its numbers: 0 is the
