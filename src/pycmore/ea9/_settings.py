@@ -42,6 +42,7 @@ Movement = Literal["clockwise", "counter_clockwise"]
 NeedleStyle = Literal["thin_line", "needle"]
 NumberFormat = Literal["signed", "unsigned", "octal", "hex", "bcd", "floating_point"]
 ObjectStyle = Literal["rectangle", "round"]
+OtherNumber = Literal["error_message", "nothing", "last_text"]
 OtherValue = Literal["error_message", "nothing", "last_picture"]
 QrCorrection = Literal["low", "medium", "quartile", "high"]
 RecipeAccess = Literal["edit", "look", "load"]
@@ -528,6 +529,8 @@ _SelectorSettings = TypedDict("_SelectorSettings", {
     "sound": SoundType,
     "locked": bool,
     "description": str,
+    "font": Font,
+    "alignment": Alignment,
 }, total=False)
 _SliderSettings = TypedDict("_SliderSettings", {
     "frame": FrameName,
@@ -582,6 +585,13 @@ _TextDisplaySettings = TypedDict("_TextDisplaySettings", {
     "alignment": Alignment,
     "locked": bool,
     "description": str,
+    "other_number": OtherNumber,
+    "text_colors": tuple[int | None, ...],
+    "back_colors": tuple[int | None, ...],
+    "back_effects": tuple[FillEffect | None, ...],
+    "fonts": tuple[Font | None, ...],
+    "text_blinks": tuple[bool | None, ...],
+    "back_blinks": tuple[bool | None, ...],
 }, total=False)
 _TextEntrySettings = TypedDict("_TextEntrySettings", {
     "frame": FrameName,
@@ -823,7 +833,7 @@ class TextSettings(_Visibility, _TextSettings, _Content3):
     """The settings of `text`."""
 
 
-class TextDisplaySettings(_Visibility, _Label, _Value2, _TextDisplaySettings):
+class TextDisplaySettings(_Visibility, _Label, _On, _Off, _Value2, _TextDisplaySettings):
     """The settings of `text_display`."""
 
 

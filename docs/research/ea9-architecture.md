@@ -410,6 +410,27 @@ and from three projects in the simulator of a CM5-T4W, on 2026-12-23.
   thick as the valve is wide.
 - C-more breaks a word that is too long, and leaves out each line that has no room. It shows no message.
 
+## The texts for a bit and for a number, and the selector with an Off
+
+These facts come from conversions and from the simulator of a CM5-T4W, on 2026-12-24.
+
+- `text_display` writes an `IndicatorLight` for a bit. In the simulator, a `TriggeredText` with 500 characters
+  looked the same, so pycmore has no class for it. C-more keeps 600 characters of an `IndicatorLight`.
+- C-more turns a `MultiStateIndicator` into a Message Display. DEFAULTACTION decides what it shows for a number
+  without a text. 0 is a message such as MESSAGE 3 NOT PROGRAMMED. 1 is an empty gray area. 2 is the last
+  text with its colors, or an empty area if there was none.
+- Negative numbers and numbers up to 4000000000 work. The order of the numbers in the array does not matter.
+- C-more shows no text in a frame that leaves less room than one line needs, and gives no message.
+- A `TriStateSwitch` has three buttons. The first is always Off, and C-more drops a tag at the position 0 of its
+  tags. A press on Off turns both tags off. A press on another button turns its tag on and the other tag off.
+  This happens when the press starts.
+- If the PLC turns both tags on, both buttons have the look for on, and Off does not.
+- PRESSDELAY of a `TriStateSwitch` delays every button, also Off. An import drops its interlock.
+- A `TriStateSwitch` has no round styles. A `RadioButton` never shows a button without a tag as on, so
+  `selector` does not use one for `off=`.
+- A `StepSwitch` goes one step on at each press, whichever step the operator presses. It remembers its position
+  and does not read the tags. So pycmore has no function for it.
+
 ## Shapes and frames
 
 C-more 9.03 showed these facts on 2026-12-22, when it converted probe projects.

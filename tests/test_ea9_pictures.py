@@ -7,6 +7,7 @@ import random
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
+from enum import IntEnum
 from pathlib import Path
 from typing import Any
 
@@ -686,6 +687,18 @@ def test_wrong_arguments(draw: Draw, arguments: dict[str, Any], message: str) ->
     (problem,) = problems(lambda: picture(**real(arguments)))
 
     assert message in problem
+
+
+def test_a_value_of_states_can_be_a_member_of_an_int_enum(draw: Draw) -> None:
+    class Step(IntEnum):
+        FILL = 0
+        HEAT = 1
+
+    files = [draw("fill.png", 9, 9, RED), draw("heat.png", 9, 9, RED)]
+    obj = added(lambda: picture(tag="Step", states=dict(zip(Step, files, strict=True))))
+
+    assert [type(value) for value in obj.values] == [int, int]
+    assert obj.values == (0, 1)
 
 
 # ---------------------------------------------------------------- the project

@@ -97,7 +97,7 @@ POSITIONAL = {"text", "label", "file"}
 
 # The functions whose object shows the texts of *on* and *off* side by side. Its picture points at
 # one of them. The test file of the type checks which text is at which position.
-SHOWS_BOTH_TEXTS = {"switch"}
+SHOWS_BOTH_TEXTS = {"switch", "selector"}
 
 
 # The words that a function can require. Any other argument needs a default.
@@ -159,6 +159,8 @@ WORDS = {
     ),
     # `check_roles` passes each role of the type.
     "role": Word({str: (None, None)}, (5, "no such role")),
+    # The role of some of the numbers of `states`.
+    "roles": Word({Mapping[int, str]: ({1: "warning"}, {2: "fault"})}, (5, {1: "no such role"})),
     "action": Word(
         {
             ActionName: ("toggle", "set_on"),
@@ -263,8 +265,14 @@ OTHER_TYPE: dict[str, dict[str, Any]] = {
     "clock": {"look": "analog"},
     "system_button": {"action": "hour_up"},
 }
-# The arguments that only one of the two types accepts, with the number of its form.
-ONLY_IN = {("button", "lamp"): 1, ("system_button", "look"): 0}
+# The arguments that only one form accepts, with the number of that form. `_accepted` finds those that a form
+# needs in `Kind.forms`.
+ONLY_IN = {
+    ("button", "lamp"): 1,
+    ("system_button", "look"): 0,
+    ("text_display", "longest_text"): 0,
+    ("text_display", "roles"): 2,
+}
 
 
 def _forms(function: str) -> tuple[tuple[str, ...], ...]:
@@ -295,10 +303,9 @@ def _good(function: str, form: int = 0) -> dict[str, Any]:
 
 def _accepted(function: str, form: int) -> list[inspect.Parameter]:
     """Return the arguments of *function* without those that only its other forms have."""
-    forms = _forms(function)
-    others = {name for each in forms for name in each} - set(forms[form])
-    if function in OTHER_TYPE:
-        others = {name for (f, name), n in ONLY_IN.items() if f == function and n != form}
+    others = {name for (f, name), n in ONLY_IN.items() if f == function and n != form}
+    if forms := KINDS[function].forms:
+        others |= {name for each in forms for name in each} - set(forms[form])
     return [p for p in _parameters(function) if p.name not in others]
 
 
@@ -421,6 +428,10 @@ def check_signature(function: str) -> None:
     assert not {p.name for p in parameters} & set(Common.__annotations__)
 
 
+# A role of the type that another function uses.
+OF_ANOTHER = {("lamp", "reading")}
+
+
 def check_roles(function: str, theme: str, form: int = 0) -> None:
     """Check that each role of the type has a look in *theme*, and that ``role=`` gives it."""
     good = _good(function, form)
@@ -430,7 +441,10 @@ def check_roles(function: str, theme: str, form: int = 0) -> None:
     for role in plain.ROLES:
         look = plain.look(THEMES[theme], role)
         with_fields(plain, look)  # Each value must fit its field.
-        if any(p.name == "role" for p in _parameters(function)):
+        if (function, role) in OF_ANOTHER:
+            with pytest.raises(LayoutError, match=f"role is '{role}'. Pass one of "):
+                _add(function, good | {"role": role}, theme)
+        elif any(p.name == "role" for p in _parameters(function)):
             obj = _add(function, good | {"role": role}, theme)
             assert {path: get_field(obj, path) for path in look} == look, role
     if {"neutral", "stop"} <= set(plain.ROLES):
@@ -612,6 +626,7 @@ def test_a_number_in_place_of_a_word_is_an_error(function: str, form: int) -> No
         text = str(caught.value)
         # An argument can decide the setting, and then the error names the argument.
         refused = "decides. Use " in text or "A switch always toggles" in text
+        refused |= "A text_display is always a rectangle" in text
         refused |= "Pass edit=True instead." in text  # The next run would refuse the word too.
         assert f"Pass the word {word}." in text or refused, text
 
@@ -635,7 +650,7 @@ def test_a_setting_cannot_contradict_an_argument(function: str, form: int) -> No
     kind = KINDS[function]
     # A setting may replace a color of a role.
     good = _good(function, form)
-    for p in (p for p in _accepted(function, form) if p.name != "role"):
+    for p in (p for p in _accepted(function, form) if p.name not in ("role", "roles")):
         added = [(value, _add(function, good | {p.name: value})) for value in _values(function, p)]
         for (value, obj), (_, other) in itertools.permutations(added, 2):
             if type(obj) is not type(other):

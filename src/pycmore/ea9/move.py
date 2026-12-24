@@ -334,7 +334,8 @@ class _Mover:
                 (t for t in tries if all(self._fits(t, obj, p, strict=True) for p in check)), new
             )
         for path in paths:
-            font, text = get_field(new, path), path.replace(".font", ".text")
+            font = get_field(new, path)
+            text = "texts" if path == "font" else path.replace(".font", ".text")
             if not path.startswith("value") and not self._fits(new, obj, path):
                 reason = "It does not fit on the new panel, also in a small font. C-more cuts it."
                 lose(reason, text, get_field(new, text), note=True)
@@ -358,8 +359,11 @@ class _Mover:
     ) -> bool:
         """Return True if the number or the text with the font at *path* fits in *new* in every language.
 
-        If *strict*, a text must also fit by some pixels, and it may not have more lines than in *old*.
+        If *strict*, a text must also fit by some pixels, and it may not have more lines than in *old*. The
+        texts of a `TriStateSwitch` may have more lines.
         """
+        if path == "font":
+            return all(_buttons_fit(each, strict=strict) for _, each in new.languages())
         if path == "value.font":
             texts = {path: value for path, _, value in new.items() if isinstance(value, tuple)}
             count = LANGUAGES if texts else 1
@@ -372,6 +376,18 @@ class _Mover:
         both = [t if isinstance(t, tuple) else (t,) * LANGUAGES for t in (texts, label)]
         pairs = set(zip(*both, strict=True))
         return all(_text_fits(new, old, group, *pair, strict=strict) for pair in pairs)
+
+
+def _buttons_fit(new: StyledObject, *, strict: bool) -> bool:
+    """Return True if each text of *new*, which draws several texts with one font, fits in one language."""
+    if (label := new.shown_label()) is not None:
+        # The label keeps its height, but its own text does not count here.
+        lines = text_lines(label.text, label.font).lines
+        new = with_fields(new, {"label.text": "\n".join(" " for _ in lines)})
+    canvas = Canvas(strict=strict)
+    for state in new.states():
+        new.draw(canvas, state)
+    return not canvas.flaws
 
 
 def _text_fits(

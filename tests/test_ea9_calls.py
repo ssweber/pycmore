@@ -9,6 +9,7 @@ from __future__ import annotations
 import inspect
 import re
 from dataclasses import dataclass, replace
+from enum import IntEnum
 from pathlib import Path
 from typing import Any
 
@@ -24,11 +25,20 @@ from pycmore.ea9.build import (
     LayoutError,
     button,
     lamp,
+    language_button,
     numeric_display,
     numeric_entry,
+    pages,
     panel,
+    popup,
+    recipe_button,
+    recipe_table_button,
     screen,
+    screen_button,
+    screen_list,
+    selector,
     text,
+    text_display,
     text_entry,
     when,
 )
@@ -580,3 +590,88 @@ def test_the_4_inch_panel_is_480_x_272() -> None:
 
     assert (PANEL_4IN.width, PANEL_4IN.height) == (480, 272)
     assert (obj.rect.right, obj.rect.bottom) == (480 - 8, 272 - 8)
+
+
+# A member of an `IntEnum` in place of a number.
+
+
+class Step(IntEnum):
+    FILL = 1
+    HEAT = 2
+
+
+def _linked(first: Any, second: Any) -> None:
+    with screen(first, "A", next=second):
+        pass
+    with screen(second, "B", back=first):
+        pass
+
+
+def _window(first: Any, second: Any, *, several: bool) -> None:
+    with screen(first, "A"):
+        pass
+    with popup(second, "B", tag="Show", over=[first] if several else first):
+        pass
+
+
+def _pages(first: Any, _: Any) -> None:
+    for _item in pages("P", ["A", "B"], per_screen=1, start=first):
+        text("T")
+
+
+def _on_a_screen(add: Any) -> Any:
+    def fill(first: Any, second: Any) -> None:
+        with screen(1, "A"):
+            add(first, second)
+        with screen(2, "B"):
+            pass
+
+    return fill
+
+
+WITH_NUMBERS: dict[str, Any] = {
+    "states of text_display": _on_a_screen(
+        lambda a, b: text_display("T", tag="N", states={a: "A", b: "B"})
+    ),
+    "roles": _on_a_screen(
+        lambda a, b: text_display("T", tag="N", states={1: "A", 2: "B"}, roles={b: "fault"})
+    ),
+    "states of selector": _on_a_screen(
+        lambda a, b: selector("T", tag="N", states={a: "A", b: "B"})
+    ),
+    "when": _on_a_screen(lambda a, b: text("T", visible=when("N", "==", b))),
+    "recipe_button": _on_a_screen(lambda a, b: recipe_button("T", values={"N": b, "M": a})),
+    "recipe_table_button": _on_a_screen(
+        lambda a, b: recipe_table_button("T", sheet="S", recipes={"R": {"N": b, "M": a}})
+    ),
+    "screen_button": _on_a_screen(lambda a, b: screen_button("T", to=b)),
+    "language_button": _on_a_screen(lambda a, b: language_button("T", language=b)),
+    "screen_list": _on_a_screen(lambda a, b: screen_list(to=[a, b])),
+    "screen, back and next": _linked,
+    "popup and over": lambda a, b: _window(a, b, several=False),
+    "over with a list": lambda a, b: _window(a, b, several=True),
+    "pages": _pages,
+}
+
+
+@pytest.mark.parametrize("name", WITH_NUMBERS)
+def test_a_member_of_an_int_enum_counts_as_its_number(name: str) -> None:
+    def screens(first: Any, second: Any) -> str:
+        with panel(PANEL_7IN) as hmi:
+            WITH_NUMBERS[name](first, second)
+        return repr(hmi.screens)
+
+    # `repr` writes a member as `<Step.FILL: 1>`, so this also finds a member that is left.
+    assert screens(Step.FILL, Step.HEAT) == screens(1, 2)
+
+
+def test_an_error_about_a_member_shows_its_number() -> None:
+    any_display: Any = text_display
+    texts, roles = {Step.FILL: "A", Step.HEAT: None}, {Step.HEAT: "fault"}
+
+    (found,) = problems(lambda: any_display("A", tag="N", states=texts))
+    assert found == "states has None for 2. Pass a string."
+    (found,) = problems(lambda: any_display("A", tag="N", states={1: "A"}, roles=roles))
+    assert found.endswith("It has 2, which is not a number of states.")
+    (found,) = problems(lambda: text("A", visible=any_when("N", "=>", Step.HEAT)))
+    assert found.startswith("visible is when('N', '=>', 2).")

@@ -1,7 +1,10 @@
-"""Let the hidden EA1-PGM 4.51 save the project of `tests/micro_fields.py`, and picture its screens.
+"""Let the hidden EA1-PGM 4.51 save a project of `tests/micro_fields.py`, and picture its screens.
 
-    uv run python spike/micro/field_fixture.py run --out DIR
-    uv run python spike/micro/field_fixture.py store --out DIR
+    uv run python spike/micro/field_fixture.py run --project selectors --out DIR
+    uv run python spike/micro/field_fixture.py store --project selectors --out DIR
+
+The projects are `fields` and `selectors`. EA1-PGM saved `fields.mgp` with the frame Button-1. pycmore writes
+Button-2 for it, so do not store `fields` again, or the tests lose the only file with Button-1.
 
 `run` needs Windows and C-more Micro 4.51, and it takes the C-more lock. It writes these files to DIR:
 
@@ -14,7 +17,7 @@ for a setting. For the settings that no picture shows, `tests/test_micro_setting
 EA1-PGM.exe. Its table `UNCLEAR` has the fields that neither proves. To check those, open a copy of
 `out/saved.mgp` in EA1-PGM and look in the dialogs of the objects.
 
-`store` starts no program. It copies `out/saved.mgp` to `tests/fixtures/cmore-micro/v4.51/fields.mgp`. It
+`store` starts no program. It copies `out/saved.mgp` to `<project>.mgp` in `tests/fixtures/cmore-micro/v4.51`. It
 refuses a file that differs from the project that `run` wrote, or that names the user, the computer or a
 user's folder. `tests/test_micro_fields.py` then reads the fixture.
 """
@@ -38,7 +41,7 @@ from tests import micro_candidates as candidates
 from tests import micro_fields as fields
 from tests.micro_candidates import micro_screen
 
-FIXTURE = ROOT / "tests" / "fixtures" / "cmore-micro" / "v4.51" / "fields.mgp"
+FIXTURES = ROOT / "tests" / "fixtures" / "cmore-micro" / "v4.51"
 
 
 def unseen(screen: Screen) -> list[str]:
@@ -69,26 +72,29 @@ def open_in_ea1(project: Path, out: Path) -> None:
         raise SystemExit(f"The run changed something outside: {result['changed_outside']}")
 
 
-def run(out: Path) -> None:
+def run(name: str, out: Path) -> None:
+    screens, tags = fields.PROJECTS[name]
     out.mkdir(parents=True, exist_ok=True)
     written = out / "written.mgp"
-    write_micro(written, fields.SCREENS, fields.TAGS, click="serial")
+    write_micro(written, screens, tags, click="serial")
     open_in_ea1(written, out / "out")
-    for screen in fields.SCREENS:
+    for screen in screens:
         # EA1-PGM shows the screen with the lowest number. The other screens stay blank, because the screen
         # buttons need them.
         (page,) = candidates.pages(screen)
-        others = [micro_screen(s.number, s.title) for s in fields.SCREENS if s.number != 1]
+        others = [micro_screen(s.number, s.title) for s in screens if s.number != 1]
         project = out / f"screen{screen.number}.mgp"
-        write_micro(project, [page, *others], fields.TAGS, click="serial")
+        write_micro(project, [page, *others], tags, click="serial")
         lines = [*candidates.expected(page), "", "Not in the picture:", *unseen(page)]
         text = "\n".join(lines) + "\n"
         (out / f"screen{screen.number}.txt").write_text(text, encoding="utf-8")
         open_in_ea1(project, out / f"screen{screen.number}")
-        print(f"Screen {screen.number} {screen.title}: compare the picture with {project.stem}.txt.")
+        print(
+            f"Screen {screen.number} {screen.title}: compare the picture with {project.stem}.txt."
+        )
 
 
-def store(out: Path) -> None:
+def store(name: str, out: Path) -> None:
     saved = (out / "out" / "saved.mgp").read_bytes()
     found = candidates.differences((out / "written.mgp").read_bytes(), saved)
     if found:
@@ -96,17 +102,18 @@ def store(out: Path) -> None:
     names = {os.environ.get(name, "") for name in ("USERNAME", "COMPUTERNAME", "USERDOMAIN")}
     if private := private_texts(saved, sorted(names | {Path.home().name})):
         raise SystemExit(f"The fixture would hold these private texts: {private}")
-    FIXTURE.parent.mkdir(parents=True, exist_ok=True)
-    FIXTURE.write_bytes(saved)
-    print(f"Wrote {FIXTURE.relative_to(ROOT)}: {len(saved)} bytes.")
+    fixture = FIXTURES / f"{name}.mgp"
+    fixture.write_bytes(saved)
+    print(f"Wrote {fixture.relative_to(ROOT)}: {len(saved)} bytes.")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     parser.add_argument("step", choices=("run", "store"))
+    parser.add_argument("--project", choices=fields.PROJECTS, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    {"run": run, "store": store}[args.step](args.out.resolve())
+    {"run": run, "store": store}[args.step](args.project, args.out.resolve())
 
 
 if __name__ == "__main__":

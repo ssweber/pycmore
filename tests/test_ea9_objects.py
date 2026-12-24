@@ -229,9 +229,13 @@ WITHOUT_A_FIELD = {
 }  # fmt: skip
 
 
+# The editor allows 40 characters. C-more 9.03 keeps more than 500.
+LONGER = {"IndicatorLight": {"on.text": 500, "off.text": 500}}
+
+
 @pytest.mark.parametrize("name", SCHEMA)
 def test_the_schema_agrees_with_the_table(name: str) -> None:
-    check_settings(CLASSES[name], WITHOUT_A_FIELD[name])
+    check_settings(CLASSES[name], WITHOUT_A_FIELD[name], LONGER.get(name))
 
 
 def test_the_rules_of_a_screen_button_are_those_of_the_same_ids_elsewhere() -> None:
@@ -427,7 +431,7 @@ def test_a_style_sets_only_colors_fonts_and_the_frame(cls: type, role: str) -> N
     ("cls", "role", "roles"),
     [
         (PushButton, "fault", "neutral, start, stop, reset, run"),
-        (IndicatorLight, "start", "run, warning, fault"),
+        (IndicatorLight, "start", "run, warning, fault, reading"),
         (NumericEntry, "run", "setpoint, reading"),
         (NumericDisplay, "setpoint", "reading"),
         (ChangeScreen, "start", "neutral, current"),

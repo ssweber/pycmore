@@ -36,8 +36,10 @@ from pycmore.screens import (
     row,
     screen,
     screen_button,
+    selector,
     stack,
     text,
+    text_display,
     when,
     write_ea9,
 )
@@ -79,7 +81,7 @@ VALUES = [
     Number("F32", _T.FLOATING_PT_32, 1, (0, 100), {"100.0": None, "99.5": None}, ("100.1",)),
 ]
 TAGS = [
-    *(Tag(name, _T.DISCRETE) for name in "Press Release Pair_Run Test".split()),
+    *(Tag(name, _T.DISCRETE) for name in "Press Release Pair_Run Test Hand Auto".split()),
     Tag("Count", _T.SIGNED_INT_16),
     *(Tag(number.name, number.data_type) for number in VALUES),
 ]
@@ -116,13 +118,13 @@ def _numbers() -> None:
 
 
 def build(size: Any = PANEL_EA3_4IN) -> Any:
-    """Return the `hmi` for a panel of *size*. Only an EA3-T4CL has room for the screens of `VALUES`."""
+    """Return the `hmi` for a panel of *size*. Only an EA3-T4CL has room for every object."""
     with panel(size, PLANT_LIGHT, tags=TAGS) as hmi:
         if size == PANEL_EA3_4IN:
             _numbers()
-        with screen(4, BUTTONS):
+        with screen(4, BUTTONS, title_bar=False):
             with row(gap=2):
-                for tag in ("Press", "Release", "Pair_Run", "Test"):
+                for tag in ("Press", "Release", "Pair_Run", "Test", "Hand", "Auto"):
                     marks(tag, 0, 1)
             with row(grow=1):
                 button("Hold", tag="Press", grow=1)
@@ -131,10 +133,15 @@ def build(size: Any = PANEL_EA3_4IN) -> Any:
                     button("Stop", tag="Pair_Run", action="set_off", visible="Pair_Run")
                     stopped = when("Pair_Run", "!=", 1)
                     button("Start", tag="Pair_Run", action="set_on", visible=stopped)
+                if size == PANEL_EA3_4IN:
+                    selector("Mode", tags={"Hand": "H", "Auto": "A"}, off="O", width=186)
             with row(grow=1):
                 with group("Group", grow=1):
                     button("Test", tag="Test", on="Test is on", role="run", action="toggle", grow=1)
                 lamp("Pump", tag="Pair_Run", on="Runs", off="Stopped", grow=1)
+                if size == PANEL_EA3_4IN:
+                    words: Any = {"on": "Up", "off": "Closed"}
+                    text_display("Door", tag="Test", name="Door", grow=1, **words)
                 screen_button("Go", to=SHAPES, grow=1)
         with screen(5, SHAPES):
             with row(grow=1):

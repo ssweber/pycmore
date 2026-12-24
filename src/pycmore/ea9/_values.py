@@ -5,11 +5,12 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from enum import Enum, IntEnum
+from typing import Any
 
 from .. import _common
 from ..tags import Tag
 
-__all__ = ["character_problem", "is_whole", "shown"]
+__all__ = ["character_problem", "is_whole", "plain", "plain_keys", "shown"]
 
 
 def shown(value: object) -> str:
@@ -43,6 +44,22 @@ def character_problem(text: str) -> str | None:
     if code >= 0xD800:
         return f"It has half of a surrogate pair (U+{code:04X}), which is not a character."
     return f"It has a control character (U+{code:04X}). Remove it."
+
+
+def plain(value: Any) -> Any:
+    """Return the `int` of a member of an `IntEnum`, and any other *value* as it is.
+
+    An author can write the steps of a PLC program or the screens of a panel as an `IntEnum`. Call this for an
+    argument with such a number before you check it. True stays True, so the check still refuses it.
+    """
+    return int(value) if isinstance(value, int) and not isinstance(value, bool) else value
+
+
+def plain_keys(value: Any) -> Any:
+    """Return the mapping *value* with `plain` keys, and any other *value* as it is."""
+    if isinstance(value, Mapping):
+        return {plain(key): item for key, item in value.items()}
+    return value
 
 
 def is_whole(value: object, least: int) -> bool:

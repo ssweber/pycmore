@@ -112,7 +112,7 @@ def test_a_project_has_every_setting_and_tag(tmp_path: Path) -> None:
     path = tmp_path / "p.mgp"
     write_micro(path, candidates.screens(), candidates.TAGS, click="serial")
     project = parse_project(path.read_bytes(), MICRO)
-    assert [s.number for s in project.screens] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    assert [s.number for s in project.screens] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     for written, record in zip(candidates.screens(), project.screens, strict=True):
         assert [o.name for o in record.objects] == [
             getattr(o, "name", None) for o in written.objects
@@ -469,6 +469,7 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "alarm_list": build.alarm_list,
     "trend": partial(build.trend, "S", tag="W", limits=(0, 9)),
     "text_display": partial(build.text_display, "S", tag="A"),
+    "text_display for a number": partial(build.text_display, "S", tag="W", states={1: "Go"}),
     "text_entry": partial(build.text_entry, "S", tag="A"),
     "text_lookup": partial(build.text_lookup, "S", tag="W"),
     "clock": partial(build.clock, "S"),
@@ -533,6 +534,9 @@ def test_a_type_without_a_row_is_named(name: str) -> None:
         "recipe_table_button": "Use a button for each recipe",
         "valve": "Use two lamps instead",
         "brightness": "Add the object Adjust Contrast in C-more Micro.",
+        "selector": "With off=, a selector with two Discrete tags works.",
+        "text_display": "With on= and off=, a text_display works for a Discrete tag.",
+        "text_display for a number": "In a stack, add a text for each number instead",
     }
     advice = others.get(name, "Remove it.")
     for number, (each,) in enumerate(errors):

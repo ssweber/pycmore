@@ -680,20 +680,24 @@ class StyledObject:
             lines = Lines(("",), face.example) if face.example else face.lines
             if not face.example and not any(map(str.strip, lines.lines)):
                 continue
-            needed = lines.text_height(micro=project.micro)
+            whole = needed = lines.text_height(micro=project.micro)
             if len(lines.lines) > 1 or (
                 label and len(text_lines(label.text, label.font).lines) > 1
             ):
                 # `Lines.text_height` leaves out the descent of the last line. C-more 9.03 cut off more than that
                 # from a text under a label of several lines, so this counts whole lines.
                 line = lines.micro_height if project.micro else lines.label_height
-                needed = line * len(lines.lines)
+                whole = line * len(lines.lines)
             edges = partial(edges_of, frame, label, face.sunken, micro=project.micro)
-            least = max(found, needed + edges(0)[1])
             # On a C-more Micro, a label of several lines can leave too little room at one height and enough at
-            # the next. If no height is enough, the layout says so.
-            tried = range(least, least + _TRIED)
-            found = next((high for high in tried if high >= needed + edges(high)[1]), found)
+            # the next. If no height shows whole lines, the text without its descent has to be enough. If no
+            # height is enough for that either, the layout says so.
+            for room in (whole, needed):
+                least = max(found, room + edges(0)[1])
+                tried = range(least, least + _TRIED)
+                if high := next((high for high in tried if high >= room + edges(high)[1]), None):
+                    found = high
+                    break
         return found
 
     def ways_narrower(self, width: int, project: ProjectContents) -> list[str]:

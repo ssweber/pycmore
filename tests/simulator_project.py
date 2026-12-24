@@ -97,9 +97,10 @@ ALARM_FONTS: Any = dict.fromkeys(("header.font", "rows.font"), Font("Arial", 10)
 F32, TEXT = TagDataType.FLOATING_PT_32, TagDataType.ASCII_STRING
 CONTROL_BITS = (
     "Off_Held Set_Bit Slow_Bit Long_Bit Late_Bit Command Turned Lever Sel_A Sel_B Sel_C Slow_A Slow_B "
-    "Show_Held Show_Stop Cond_Bit Picture_Bit Under"
+    "Show_Held Show_Stop Cond_Bit Picture_Bit Under "
+    "Tri_Hand Tri_Auto Tri_Slow_A Tri_Slow_B"
 )
-CONTROL_NUMBERS = "Tenths Slide_Right Slide_Up Below_0 Scaled Scaled_Tenths Cond Cond_Tenths Half Message_No Steps"
+CONTROL_NUMBERS = "Tenths Slide_Right Slide_Up Below_0 Scaled Scaled_Tenths Cond Cond_Tenths Half Message_No Steps Word_No"
 TAGS += [
     *(Tag(name, BIT) for name in CONTROL_BITS.split()),
     *(Tag(name, S16) for name in CONTROL_NUMBERS.split()),
@@ -107,7 +108,7 @@ TAGS += [
         Tag(name, U16)
         for name in ("Unsigned", "Cond_Unsigned", "Steps_Unsigned", "State", "Digits")
     ),
-    *(Tag(name, TagDataType.UNSIGNED_INT_32) for name in ("Long", "Cond_Long")),
+    *(Tag(name, TagDataType.UNSIGNED_INT_32) for name in ("Long", "Cond_Long", "Word_Long")),
     *(Tag(name, F32) for name in ("Float", "Decimal", "Same_Decimal", "Digits_Float")),
     *(Tag(name, TEXT, data_count=10) for name in ("Typed", "Same_Typed")),
     Tag("Long_Text", TEXT, data_count=40),
@@ -134,7 +135,8 @@ VALVES = 120
     TEXTS,
     STATES,
     SYSTEM,
-) = range(201, 212)
+    CHOICES,
+) = range(201, 213)
 WINDOW_HELD, WINDOW_STOP = 108, 109
 # The color of a box in the window A and in the window B, where the two windows overlap.
 GREEN, YELLOW = 32, 24
@@ -416,6 +418,7 @@ def add_controls(pictures: dict[str, Path]) -> None:
     add_texts()
     add_states(pictures)
     add_system()
+    add_choices()
 
 
 def add_scales() -> None:
@@ -633,6 +636,35 @@ def add_system() -> None:
             button("Under", tag="Under", action="toggle")
             clock("Time", look="analog", settings={"second_hand": True})
             qr(QR_TEXT, settings={"version": 2, "mask": 1})
+
+
+def add_choices() -> None:
+    """Add the screen of `selector` with `off=`, and of `text_display` for a bit and for a number."""
+    with plain(CHOICES, "Choices"):
+        with row(gap=2):
+            for tag in ("Tri_Hand", "Tri_Auto", "Tri_Slow_A", "Tri_Slow_B"):
+                marks(tag, 0, 1)
+        with row(gap=4):
+            tags = {"Tri_Hand": "HAND", "Tri_Auto": "AUTO"}
+            selector("Choose", tags=tags, off="OFF", width=170, height=94)
+            tags = {"Tri_Slow_A": "A", "Tri_Slow_B": "B"}
+            selector("Slowly", tags=tags, off="O", press_delay=1, width=130, height=94)
+            recipe_button("Both", values={"Tri_Hand": True, "Tri_Auto": True}, **SMALL)
+            text_display("Bit", tag="Tri_Hand", on="M", off="MMM", name="Bit", width=94)
+        with row(gap=4):
+            words = {-5: "M", 0: "MM", 7: "MMMM"}
+            roles = {7: "warning"}
+            size: dict[str, Any] = {"width": 116, "height": 60}
+            text_display("Word", tag="Word_No", states=words, roles=roles, name="Word", **size)
+            last: Any = {"other_number": "last_text"}
+            text_display("Last", tag="Word_No", states=words, name="Last", settings=last, **size)
+            large = {4_000_000_000: "M", 1: "MMM"}
+            text_display("Long", tag="Word_Long", states=large, name="Long", **size)
+        with row(gap=4):
+            for n in (-5, 0, 7, 3):
+                number = 4_000_000_000 if n == 7 else 1
+                values = {"Word_No": n, "Word_Long": number}
+                recipe_button(f"{n}", values=values, **SMALL)
 
 
 EVENTS = [

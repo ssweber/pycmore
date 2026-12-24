@@ -49,7 +49,7 @@ from .._schema import (
     tag_row,
 )
 from .._sizes import TOUCH
-from .._values import shown
+from .._values import plain_keys, shown
 from .buttons import ACTION, PRESS, PushButton, _Button, _set_action, _set_lamp
 from .shapes import Angle
 
@@ -871,6 +871,7 @@ def _files(call: Call, paths: Mapping[str, object]) -> list[PictureFile] | None:
 
 def _state_files(call: Call, states: object) -> list[PictureFile] | None:
     """Set the values of ``states=`` and return their pictures, or report a problem."""
+    states = plain_keys(states)
     if not isinstance(states, Mapping) or not states:
         reason = 'Pass a mapping from each value to a file, as {0: "off.png", 1: "on.png"}.'
         call.wrong("states", states, reason)

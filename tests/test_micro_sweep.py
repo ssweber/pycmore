@@ -36,7 +36,11 @@ NAME = 0x61F6
 TARGETS = {0x26A4, 0x66A6}  # GOTOSCREEN and SCREENNAME.
 LABEL_IDS = {prop.id for prop in LABEL}
 # `write_micro` checks a project with this protocol.
-TAGS = {tag.tag_name: replace(tag, protocol_id=CLICK_PROTOCOL) for tag in fields.TAGS}
+TAGS = {
+    tag.tag_name: replace(tag, protocol_id=CLICK_PROTOCOL)
+    for _, tags in fields.PROJECTS.values()
+    for tag in tags
+}
 FONTS = (*fields.FONTS, Font("Arial", 9))
 MAPS = Maps(
     {name: number for number, name in enumerate(TAGS, 1)},

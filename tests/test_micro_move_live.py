@@ -224,14 +224,14 @@ def _for_panel(path: Path, panel_type: int) -> None:
 def test_ea1_pgm_leaves_out_the_defaults(tmp_path: Path, panel_type: int) -> None:
     written, objects = {}, []
     for n, name in enumerate(TYPES):
-        obj = CLASSES[name](name, Rect(4 + 78 * (n % 3), 4 + 78 * (n // 3), 72, 72))
+        obj = CLASSES[name](name, Rect(4 + 78 * (n % 4), 4 + 78 * (n // 4), 72, 72))
         accepted = {prop.path for prop in obj.SETTINGS if TYPES[name].accepts(prop.id)}
         needs: dict[str, Any] = {p: True for p in accepted if p.endswith((".enabled", ".shown"))}
         bit = name in ("PushButton", "IndicatorLight")
         tags = {"tag": "Move pump run" if bit else "Move level", "visibility.tag": "Move level"}
-        needs |= {
-            path: value for path, value in {**tags, "screen": 402}.items() if path in accepted
-        }
+        others: dict[str, Any] = {"screen": 402, "texts": ("Off", "Hand", "Auto")}
+        others["tags"] = (None, "Move pump start", "Move pump stop")
+        needs |= {path: value for path, value in {**tags, **others}.items() if path in accepted}
         obj = with_fields(obj, needs)
         defaults = {path: value for path, value in _defaults(obj).items() if value is not None}
         written[name] = defaults

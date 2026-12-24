@@ -44,16 +44,25 @@ enough in three cases:
 
 - EA1-PGM needs a setting that no EA9 object has. The function must then calculate it.
 - The values in an array have other numbers in C-more Micro. The table can translate only a setting with
-  one value.
+  one value. If the values are only at other positions, `MicroType.earlier` moves them.
 - The type shows a picture. `_images.py` cannot read the section with the pictures of an `.mgp` file,
   because that section does not end with the four zero bytes of an `.eap9` file.
 
-No type with an array, such as a radio button, has a row yet. These functions are errors on a C-more
-Micro: `selector`, `screen_list`, `switch`, `slider`, `up_down`, `thumbwheel`, `bar`, `gauge`, `trend`,
-`text_lookup`, `alarm_list`, `text_display`, `text_entry`, `clock`, `language_button`, `recipe_button`,
-`recipe_table_button`, `popup`, `picture`, `picture_button`, `valve`, `qr`, `system_button`, `brightness` and
-`volume`. So is `lamp=` of `button`. Of the last four functions, EA1-PGM has only the Adjust Contrast. It has no
-label and no frame there, so the sizes of `brightness` do not fit it.
+`TriStateSwitch`, which `selector` adds for `off=`, is the only type with an array that has a row. An
+`.eap9` file has the tags of its second and third button at the positions 1 and 2 of the array. C-more Micro
+needs them at 0 and 1, and a `.cmpv` file of C-more 9.03 has them there too. On 2026-12-24, the simulator
+of an EA3-T4CL ended at a press on such a button with the tags at 1 and 2. With the tags at 0 and 1, each
+press changed the tags as in C-more 9.03.
+
+`text_display` with `on=` and `off=` adds an `IndicatorLight`, so it works on a C-more Micro. The most is 40
+characters there, and `MicroType.limits` has that number.
+
+These functions are errors on a C-more Micro: `selector` without `off=`, `text_display` for a text or a
+number, `screen_list`, `switch`, `slider`, `up_down`, `thumbwheel`, `bar`, `gauge`, `trend`, `text_lookup`,
+`alarm_list`, `text_entry`, `clock`, `language_button`, `recipe_button`, `recipe_table_button`, `popup`,
+`picture`, `picture_button`, `valve`, `qr`, `system_button`, `brightness` and `volume`. So is `lamp=` of
+`button`. Of the last four functions, EA1-PGM has only the Adjust Contrast. It has no label and no frame
+there, so the sizes of `brightness` do not fit it.
 
 The function calculates these settings of EA1-PGM:
 
@@ -106,6 +115,7 @@ rectangle around it.
 | --- | --- |
 | `PushButton` | `on.back_blink`, `off.back_blink`, `label.back_effect`, `press_delay`, `press_delay_seconds`, `release_delay`, `release_delay_seconds`, `sound`, `password`, `locked` |
 | `IndicatorLight` | `on.back_blink`, `off.back_blink`, `label.back_effect`, `locked` |
+| `TriStateSwitch` | `press_delay`, `press_delay_seconds`, `sound`, `password`, `locked` |
 | `NumericEntry` | `value.back_blink`, `label.back_effect`, all of `focus`, all of `notification`, `password`, `locked` |
 | `NumericDisplay` | `value.back_blink`, `label.back_effect`, `locked` |
 | `ChangeScreen` | `content.back_blink`, `locked` |

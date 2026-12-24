@@ -136,8 +136,8 @@ NEEDS = [
     if isinstance(single(prop.rule), TagRef)
 ]
 # The shapes can have no bit, and an `up_down` without a read tag shows the tag that it writes.
-# `RadioButton.problems` compares the number of its tags with that of its buttons.
-OPTIONAL = {("RadioButton", "tags"), ("IncDecValue", "read_tag")}
+# `problems` of the two types of a `selector` checks the number of their tags.
+OPTIONAL = {("RadioButton", "tags"), ("TriStateSwitch", "tags"), ("IncDecValue", "read_tag")}
 OPTIONAL |= {(name, "tag") for name in ("Circle", "Line", "Rectangle")}
 
 
@@ -307,6 +307,8 @@ def test_a_number_of_a_list_becomes_its_name(cls: Any, prop: Prop, rule: Choice)
     if rule.enum is None:
         return
     for member in rule.enum:
+        if member not in rule.values:
+            continue
         value: Any = int(member)
         if type(prop.rule) is Each:
             value = (int(member),) * (1 if prop.rule.gaps else prop.rule.most)
@@ -315,7 +317,7 @@ def test_a_number_of_a_list_becomes_its_name(cls: Any, prop: Prop, rule: Choice)
         assert held is member
 
     wrong: Any = (9999,) if type(prop.rule) is Each else 9999
-    with pytest.raises(ValueError, match=f"Pass (one of )?{listed(rule.enum)}[.]$"):
+    with pytest.raises(ValueError, match=f"Pass (one of )?{listed(rule.enum, rule.values)}[.]$"):
         with_fields(cls("X", RECT), {prop.path: wrong})
 
 
@@ -744,7 +746,7 @@ def test_a_tag_in_an_error_is_shown_by_its_name() -> None:
     assert "tags has 'Word', a tag of the type Signed_int_16." in types
     assert "visible is when('Word', '=>', 3). The comparison must be one of" in shows
     assert "limits is 'Word'. Pass (lowest, highest)" in limits
-    assert "tags is 5. Pass a string." in texts
+    assert "tags has 5 for 'Bit'. Pass a string." in texts
 
 
 def test_a_problem_of_a_condition_names_what_the_caller_wrote() -> None:
@@ -941,6 +943,12 @@ CALLS: dict[str, Callable[[dict[str, Any]], None]] = {
     "AnalogMeter": lambda settings: gauge("G", tag=WORD, limits=(0, 9), settings=settings),
     "Line": lambda settings: line(settings=settings),
     "RadioButton": lambda settings: selector("S", tags={"A": "a", BIT: "b"}, settings=settings),
+    "TriStateSwitch": lambda settings: selector(
+        "S", tags={"A": "a", BIT: "b"}, off="o", settings=settings
+    ),
+    "MultiStateIndicator": lambda settings: text_display(
+        "S", tag=WORD, states={0: "a", -5: "b"}, settings=settings
+    ),
     "ChangeScreen": lambda settings: screen_button("S", to=1, settings=settings),
     "AlarmMessage2": lambda settings: alarm_list(settings=settings),
     "LineTrendGraph": lambda settings: trend("T", tag=WORD, limits=(0, 9), settings=settings),

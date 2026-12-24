@@ -34,6 +34,7 @@ from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_p
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment, ButtonAction, FillEffect, Frame, Justify
 from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.kinds.selectors import TriStateSwitch
 from pycmore.ea9.kinds.shapes import Circle, Line, Rectangle, RectangleStyle
 from pycmore.ea9.micro import Loss, ScreenProject, read_micro
 from pycmore.ea9.move import MoveError, _defaults, move_screens
@@ -103,8 +104,11 @@ def _rounded(obj: Any) -> bool:
 
 
 @windows
-def test_every_setting_of_the_fixture_moves_to_the_same_field(tmp_path: Path) -> None:
-    old = read_micro(FIXTURE)
+@pytest.mark.parametrize(("name", "least"), [("fields", 500), ("selectors", 100)])
+def test_every_setting_of_the_fixture_moves_to_the_same_field(
+    tmp_path: Path, name: str, least: int
+) -> None:
+    old = read_micro(FIXTURE.with_name(f"{name}.mgp"))
     new = move_screens(old, PANEL_7IN, allow_loss=True)
     assert [(s.number, s.title) for s in new.screens] == [(s.number, s.title) for s in old.screens]
     factor = 800 / 480
@@ -128,9 +132,12 @@ def test_every_setting_of_the_fixture_moves_to_the_same_field(tmp_path: Path) ->
                 else:
                     assert now == was, (obj.name, prop.path)
                 compared += 1
-    assert compared > 500
-    # The fixture has one frame that pycmore cannot read, on four types.
-    assert {(loss.setting, loss.note) for loss in new.losses} == {(None, True), ("frame", True)}
+    assert compared > least
+    # `fields.mgp` has one frame that pycmore cannot read, on four types.
+    # In `selectors.mgp`, the buttons are only as high as one line, so a font gets smaller.
+    lost = {(None, True)}
+    lost |= {("frame", True)} if name == "fields" else {("font", True), ("label.font", True)}
+    assert {(loss.setting, loss.note) for loss in new.losses} == lost
     write_ea9(tmp_path / "new.eap9", new.screens, new.tags)
 
 
@@ -203,8 +210,8 @@ def test_only_tags_and_texts_have_no_default(name: str) -> None:
     parts_on = {path: True for path in accepted if path.endswith((".enabled", ".shown"))}
     filled = _defaults(with_fields(obj, parts_on))
     empty = {path.rpartition(".")[2] for path, value in filled.items() if value is None}
-    texts = {"text", "prefix", "suffix", "description"}
-    assert empty <= texts | {"tag", "display_tag", "decimal_point_tag", "screen"}
+    texts = {"text", "texts", "prefix", "suffix", "description"}
+    assert empty <= texts | {"tag", "tags", "display_tag", "decimal_point_tag", "screen"}
 
 
 def test_a_font_that_the_file_lacks_is_arial_9() -> None:
@@ -388,6 +395,40 @@ def test_a_text_and_its_label_keep_their_proportions() -> None:
     assert moved.on.font.size > moved.label.font.size
     assert _shows_all(moved, "START", moved.on.font)
     assert {loss.setting for loss in losses} == {"on.font", "off.font", "label.font"}
+
+
+def _selector(rect: Rect, size: int, label: Label | None = None, **more: Any) -> TriStateSwitch:
+    return TriStateSwitch(
+        "TS",
+        rect,
+        frame=Frame.SIMPLE,
+        tags=(None, "BIT", "INSIDE"),
+        texts=("OFF", "HAND", "AUTO"),
+        font=Font("Arial", size),
+        label=label or Label(),
+        **more,
+    )
+
+
+@pytest.mark.parametrize(
+    "label", [None, Label(shown=True, text="Pump 1", font=Font("Arial", 8))], ids=["none", "label"]
+)
+def test_the_texts_of_a_selector_fit_after_the_move(label: Label | None) -> None:
+    [moved], losses = _moved(_selector(Rect(9, 9, 180, 60), 9, label))
+    assert (moved.font, losses) == (Font("Arial", 15), ())
+    # Its tags and its texts stay in their places.
+    assert (moved.tags, moved.texts) == ((None, "BIT", "INSIDE"), ("OFF", "HAND", "AUTO"))
+    [moved], losses = _moved(_selector(Rect(9, 9, 130, 60), 14, label))
+    assert moved.font.size < 23 and moved.text_flaws(micro=False) == []
+    assert [(loss.setting, loss.note) for loss in losses if loss.setting == "font"] == [
+        ("font", True)
+    ]
+
+
+def test_a_selector_without_room_for_its_texts_gets_a_note() -> None:
+    [moved], losses = _moved(_selector(Rect(9, 9, 24, 60), 9))
+    assert moved.font.size == 15  # No size fits, so it keeps its own.
+    assert [(loss.setting, loss.value) for loss in losses] == [("texts", ("OFF", "HAND", "AUTO"))]
 
 
 def test_a_text_that_no_font_can_show_gets_a_note() -> None:

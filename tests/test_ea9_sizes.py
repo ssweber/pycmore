@@ -16,6 +16,7 @@ from pycmore.ea9 import _sizes, project
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._draw import side_of, text_edges, text_lines
 from pycmore.ea9._fonts import Font
+from pycmore.ea9._object import get_field
 from pycmore.ea9._schema import Frame
 from pycmore.ea9.build import (
     PANEL_4IN,
@@ -181,10 +182,13 @@ CALLS: dict[str, Callable[[], object]] = {
     "brightness": lambda: brightness("Brightness"),
     "volume": lambda: volume("Volume"),
     "selector": lambda: selector("Mode", tag="UNSIGNED_INT_16", states=STATES),
+    "selector off": lambda: selector("Mode", tags={"Bit": "Hand", "Bit2": "Auto"}, off="Off"),
     "up_down": lambda: up_down("Speed", tag="UNSIGNED_INT_16", step=1),
     "valve": lambda: valve("V1", opened="Bit", closed="Bit2"),
     "text": lambda: text("Pump 1"),
     "text_display": lambda: text_display("Name", tag="Name"),
+    "text_display bit": lambda: text_display("Guard", tag="Bit", on="Open", off="Closed"),
+    "text_display states": lambda: text_display("Step", tag="UNSIGNED_INT_16", states=STATES),
     "text_entry": lambda: text_entry("Name", tag="Name"),
     "text_lookup": lambda: text_lookup("Step", tag="UNSIGNED_INT_16"),
     "thumbwheel": lambda: thumbwheel("Speed", tag="UNSIGNED_INT_16"),
@@ -271,13 +275,24 @@ def test_a_number_of_each_type_has_no_problem_in_any_frame(name: str, size: str)
                 assert "#ff0000" not in to_svg(shown, PANELS[size])
 
 
-@pytest.mark.parametrize("name", ["clock", "text_display"])
-def test_a_text_has_room_for_its_line_in_every_frame(name: str) -> None:
+@pytest.mark.parametrize(
+    ("name", "path"),
+    [
+        ("clock", "value.font"),
+        ("text_display", "value.font"),
+        ("text_display bit", "on.font"),
+        ("text_display states", "fonts"),
+    ],
+)
+@pytest.mark.parametrize("size", PANELS)
+def test_a_text_has_room_for_its_line_in_every_frame(name: str, path: str, size: str) -> None:
     for frame in Frame:
-        (obj,) = added(CALLS[name], theme=framed(frame))
+        (obj,) = added(CALLS[name], PANELS[size], framed(frame))
         edges = text_edges(frame, obj.label, groove=True)
         # The part of a line below the digits counts too, because a text can have a "g".
-        assert obj.rect.height - edges[1] >= text_lines("Pg", obj.value.font).label_height
+        font = get_field(obj, path)
+        font = font[0] if isinstance(font, tuple) else font
+        assert obj.rect.height - edges[1] >= text_lines("Pg", font).label_height
 
 
 def _known() -> dict[str, Tag]:
@@ -470,10 +485,13 @@ LABELED: dict[str, Callable[..., object]] = {
     "brightness": brightness,
     "volume": volume,
     "selector": partial(selector, tag="UNSIGNED_INT_16", states=STATES),
+    "selector off": partial(selector, tags={"Bit": "Hand", "Bit2": "Auto"}, off="Off"),
     "up_down": partial(up_down, tag="UNSIGNED_INT_16", step=1),
     "valve": partial(valve, opened="Bit", closed="Bit2"),
     "text": text,
     "text_display": partial(text_display, tag="Name"),
+    "text_display bit": partial(text_display, tag="Bit", on="Open", off="Closed"),
+    "text_display states": partial(text_display, tag="UNSIGNED_INT_16", states=STATES),
     "text_entry": partial(text_entry, tag="Name"),
     "text_lookup": partial(text_lookup, tag="UNSIGNED_INT_16"),
     "thumbwheel": partial(thumbwheel, tag="UNSIGNED_INT_16"),
@@ -485,7 +503,7 @@ LABELED: dict[str, Callable[..., object]] = {
     "trend": partial(trend, tag="SIGNED_INT_32", limits=LIMITS),
 }
 ON_MICRO = ["button", "button label", "screen_button", "lamp", "text"]
-ON_MICRO += ["numeric_display", "numeric_entry"]
+ON_MICRO += ["numeric_display", "numeric_entry", "text_display bit", "selector off"]
 
 
 def test_each_function_with_a_text_is_in_the_table() -> None:

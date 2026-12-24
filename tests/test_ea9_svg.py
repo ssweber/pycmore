@@ -30,6 +30,7 @@ from pycmore.ea9._schema import (
 )
 from pycmore.ea9._values import character_problem
 from pycmore.ea9.kinds.clocks import DigitalClock
+from pycmore.ea9.kinds.lamps import LAMP_ROLES
 from pycmore.ea9.kinds.messages import LookupText
 from pycmore.ea9.kinds.strings import DynamicText, TextEntry
 from pycmore.ea9.objects import (
@@ -781,7 +782,7 @@ def _built(theme: themes.Theme, state: str) -> list[str]:
                 for role in PushButton.ROLES:
                     build.button(role, tag="T", role=role, width=120)
             with build.row():
-                for role in IndicatorLight.ROLES:
+                for role in LAMP_ROLES:
                     build.lamp(role, tag="T", role=role)
                 build.spacer()
             with build.row():

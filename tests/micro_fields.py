@@ -1,7 +1,7 @@
-"""A project for C-more Micro in which a swap of two settings shows.
+"""Two projects for C-more Micro in which a swap of two settings shows.
 
-`tests/test_micro_fields.py` compares it with the fixture that EA1-PGM 4.51 saved.
-`spike/micro/field_fixture.py` makes that fixture, and pictures of each screen in EA1-PGM.
+`tests/test_micro_fields.py` compares each with the fixture that EA1-PGM 4.51 saved. `PROJECTS` has the names
+of the fixtures. `spike/micro/field_fixture.py` makes them, and pictures of each screen in EA1-PGM.
 
 Each screen has the objects of one type. The first object sets every field, and no two of its fields of the
 same kind have the same value. A flag has only one value that EA1-PGM saves, so each other object of the
@@ -27,6 +27,7 @@ from pycmore.ea9._schema import (
     LabelPosition,
     ObjectStyle,
 )
+from pycmore.ea9.kinds.selectors import SelectorStyle, TriStateSwitch
 from pycmore.ea9.kinds.shapes import (
     Circle,
     Line,
@@ -275,6 +276,46 @@ def _shapes() -> list[Any]:
     ]
 
 
+def _selectors() -> list[Any]:
+    tags, texts = (None, "RUN BIT", "AUTO BIT"), ("Off", "Hand", "Auto")
+    full = TriStateSwitch(
+        "TS Full",
+        Rect(4, 4, 110, 204),
+        frame=18,
+        tags=(None, "AUTO BIT", "RUN BIT"),
+        object_style=SelectorStyle.COLUMN,
+        texts=("First", "Second", "Third"),
+        font=FONTS[0],
+        alignment=Alignment.TOP_LEFT,
+        on=ValueStyle(33, 80, 17, text_blink=True, back_blink=True),
+        off=ValueStyle(36, 85, 19, text_blink=True, back_blink=True),
+        label=Label(
+            shown=True,
+            text="Label text",
+            text_color=50,
+            back_color=90,
+            back_effect=18,
+            font=FONTS[2],
+            alignment=LabelAlignment.RIGHT,
+            position=LabelPosition.BOTTOM,
+        ),
+        visibility=_seen(9.0),
+        description="TS note",
+    )
+    alone: list[tuple[str, dict[str, Any]]] = [
+        ("On Text", {"on": ValueStyle(text_blink=True)}),
+        ("On Back", {"on": ValueStyle(back_blink=True)}),
+        ("Off Text", {"off": ValueStyle(text_blink=True)}),
+        ("Off Back", {"off": ValueStyle(back_blink=True)}),
+        ("Label", {"label": Label(shown=True, text="Label")}),
+        ("Seen", {"visibility": _seen(10.0)}),
+    ]
+    return [full] + [
+        TriStateSwitch(f"TS {name}", Rect(122, 4 + 44 * n, 114, 40), tags=tags, texts=texts, **own)
+        for n, (name, own) in enumerate(alone)
+    ]
+
+
 SCREENS: Sequence[Screen] = (
     micro_screen(1, "Buttons", tuple(_on_off(PushButton, "PB", action=ButtonAction.SET_OFF))),
     micro_screen(2, "Lamps", tuple(_on_off(IndicatorLight, "IL"))),
@@ -286,6 +327,18 @@ SCREENS: Sequence[Screen] = (
 )
 
 
+# `fields.mgp` has the frame Button-1, which pycmore cannot write. So the selectors have a file of their own.
+SELECTOR_TAGS = [
+    *(tag for tag in TAGS if tag.tag_name in ("RUN BIT", "SEEN WORD")),
+    _click("AUTO BIT", T.DISCRETE, "C12"),
+]
+PROJECTS: dict[str, tuple[Sequence[Screen], Sequence[Tag]]] = {
+    "fields": (SCREENS, TAGS),
+    "selectors": ((micro_screen(1, "Selectors", tuple(_selectors())),), SELECTOR_TAGS),
+}
+
+
 def objects() -> list[StyledObject]:
-    """Return the objects of `SCREENS`."""
-    return [obj for screen in SCREENS for obj in screen.objects if isinstance(obj, StyledObject)]
+    """Return the objects of `PROJECTS`."""
+    screens = [screen for found, _ in PROJECTS.values() for screen in found]
+    return [obj for screen in screens for obj in screen.objects if isinstance(obj, StyledObject)]

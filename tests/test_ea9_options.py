@@ -39,7 +39,7 @@ LOOKS = {
     "recipe_button": "The same two shapes as a button.",
     "recipe_table_button": "The same two shapes as a button.",
     "screen_list": "The words arrange the buttons. Each button shows the same screen in each.",
-    "selector": "The words arrange the buttons and make them square or round.",
+    "selector": "The words arrange the buttons and make them square or round. With off=, none is round.",
     "slider": "The words are the direction of the scale. A press writes the number at that place.",
     "valve": "It has no press. The words are the side of the actuator.",
     "switch": "The words are pictures. A press changes the tag to its other state in each.",

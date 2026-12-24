@@ -190,8 +190,30 @@ hmi.save_preview("preview")
 - `picture_button("gear.png", tag="Setup")` is a button with a picture from a PNG or BMP file. With `on=` and `off=`, it has a picture for each state of its bit. With `lamp=`, it shows the state of another bit, as a `button` does. `role="stop"` gives it the color of a Stop.
 - `visible=` takes a Discrete tag, or a comparison with `when`. The object shows only while it is on or true.
 - The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
+- For Hand, Off and Auto with a bit for Hand and one for Auto, use `selector("Pump 1", tags={"P1_Hand": "Hand", "P1_Auto": "Auto"}, off="Off")`. Its first button is Off and turns both bits off. Off is not a Stop. For a Stop, add a `button` with `role="stop"`.
+- With `tags=`, two bits of a `selector` can be on at the same time. The PLC can turn both on, and for a press the panel writes one bit after the other. Both buttons are then lit, and Off is not. So use the bits in the PLC in a way that only one of them counts.
+- A `lamp` is a status with a color, such as RUN in green. A `text_display` is words to read. It shows the text in a tag, one of two texts for a bit, or a text for each number.
 - `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` accept `digits=` and `decimals=`. Their `limits=` and `zones=` are the numbers that the operator sees. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point into the number, so the PLC gets 505 for 50.5. Then pass the same `decimals=` to each object of the tag. pycmore gives a warning if one object shows 505 as 50.5 and another one as 505 or 5.05. If a tag sets the point of an object, pycmore can only compare it with an object without a point.
 - A `trend`, an `up_down`, a recipe and `when` use the number in the tag, such as 505 for 50.5. So for 0 to 100, a `trend` needs `limits=(0, 1000)`, and the operator reads 1000 for 100.0. pycmore gives a warning about a number only if it is very likely wrong. It says nothing about `values={"Level": 50}`, because you can mean 5.0.
+
+Here the PLC writes a number for each step, and the panel shows its text. The step 9 has the color of a fault:
+
+```python
+from pycmore.screens import PANEL_7IN, panel, row, screen, text_display
+from pycmore.tags import Tag, TagDataType
+
+tags = [Tag("Step", TagDataType.SIGNED_INT_16), Tag("Guard_Open", TagDataType.DISCRETE)]
+STEPS = {0: "Ready", 1: "Filling", 2: "Heating", 9: "Too hot"}
+
+with panel(PANEL_7IN, tags=tags) as hmi:
+    with screen(1, "Mixer"), row():
+        text_display("Step", tag="Step", states=STEPS, roles={9: "fault"})
+        text_display("Guard", tag="Guard_Open", on="Guard open", off="Guard closed")
+```
+
+While the tag has a number without a text, such as 3, the object is empty and gray. So give each number that the PLC can write a text.
+
+The steps can also be the members of an `IntEnum`, as in `states={Step.FILL: "Filling", Step.HEAT: "Heating"}`.
 
 These objects need no tag:
 
@@ -724,7 +746,7 @@ To add the screens to a project that you have, open that project in C-more Micro
 
 The EA3-T6CL has fewer pixels than the EA3-T4CL, but they are almost twice as large. So it uses the same sizes, and fewer objects fit: in landscape, two rows of two buttons below the title bar. In portrait, two buttons beside each other fit only with `width=100`. For lamps with a label such as "Pump 1", use `grid(3)` there. In `grid(4)`, C-more Micro leaves out a part of the label. An object that an operator presses should have at least 40 x 40 pixels there.
 
-Rows, columns, grids and groups work as on the other panels. These objects work: `button` without `lamp=`, `lamp`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
+Rows, columns, grids and groups work as on the other panels. These objects work: `button` without `lamp=`, `lamp`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. A `selector` works there with `off=`, and a `text_display` with `on=` and `off=`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
 
 Two objects may overlap only if they never show at the same time, or if the lower one is a shape without a fill. So each object of a `stack` needs its own `visible=` there. For two objects, use a pair such as `visible="Fault"` and `visible=when("Fault", "==", 0)`. For more objects, let your PLC write a number, and give each object its own value, such as `visible=when("State", "==", 2)`.
 
@@ -737,6 +759,8 @@ For some of the others, you can use this instead:
 | `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
 | `recipe_table_button` | a `button` for each recipe, as for `recipe_button` |
 | `text_lookup` | a `lamp` for each message, each with its own bit from your CLICK |
+| `text_display` with `states=` | a `stack` with a `text` for each number, such as `text("Filling", visible=when("Step", "==", 1))` |
+| `selector` without `off=` | a `button` for each choice. The program in your CLICK turns the other choices off. |
 | `alarm_list` | a `lamp` for each alarm, but it keeps no list of past alarms |
 | `popup` | a `screen` with `back=` |
 | `valve` | two `lamp`s, one for each limit switch |
@@ -748,15 +772,25 @@ pycmore has no function for these objects of the EA9 editor. Another function do
 
 | Object in the EA9 editor | What you can do |
 |---|---|
-| Step Switch, Tri-State Switch | A `selector` shows all choices at once. |
-| Multi-State Text Indicator | `text_lookup` shows a message of your project for each number. Or put a `text` for each number into a `stack`, such as `text("IDLE", visible=when("State", "==", 0))`. |
-| Triggered Text | A `lamp` with `on=` and `off=`. |
+| Step Switch | A `button` and a `text_display`, as below. |
+| Triggered Text | `text_display` with `on=` and `off=`. |
 | Bitmap Text | A `picture` from a PNG file. |
 | Triangle | `box(look="triangle")`. It can point up, down, left or right. On a C-more Micro, it can only point up. |
 | Frame | A `box`, or a `group` with a label. |
 | Key Button | `numeric_entry` and `text_entry` open a keypad of C-more. |
 | Volume Control or Increment/Decrement Hour in another style | `volume` always shows the bars, and `system_button` always one button for the hour. Add another style in C-more. |
 | PID Faceplate Bar Meter, PID Faceplate Trend Graph | C-more 9.03 removes them when it converts the file. Use a `bar` for each number, and a `trend` for the graph. |
+
+A Step Switch goes one step on at every press, whichever step the operator presses. It remembers its own position and does not read the tags. Use a button instead, and let the PLC do the steps:
+
+```python
+from pycmore.screens import PANEL_7IN, button, panel, row, screen, text_display
+
+with panel(PANEL_7IN) as hmi:
+    with screen(1, "Fan"), row():
+        button("Next speed", tag="Fan_Next")
+        text_display("Fan", tag="Fan_Speed", states={1: "Low", 2: "Medium", 3: "High"})
+```
 
 C-more 9.03 also has objects and settings that the EA9 editor does not have, such as the Pipe and the Polyline. No `.eap9` file can have them, so pycmore cannot write them.
 

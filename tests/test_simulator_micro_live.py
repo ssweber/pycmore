@@ -27,7 +27,7 @@ import cmore_simulator as cs  # noqa: E402
 from simulator_programs import T4CL, T6CL  # noqa: E402
 
 from pycmore.ea9._draw import strip_height, text_lines  # noqa: E402
-from pycmore.ea9.objects import Screen, StaticText, StyledObject  # noqa: E402
+from pycmore.ea9.objects import Caption, Screen, StaticText, StyledObject  # noqa: E402
 from pycmore.screens import PANEL_EA3_4IN, PANEL_EA3_6IN  # noqa: E402
 from tests import simulator_micro_project as project  # noqa: E402
 from tests.simulator_micro_project import BUTTONS, ENTRIES, SHAPES, SHOWN, TAGS, VALUES, Number  # noqa: E402
@@ -122,7 +122,8 @@ def _check_edges(picture: cs.Picture, obj: StyledObject, size: Any) -> None:
 def _check_text(picture: cs.Picture, obj: StyledObject) -> None:
     """Check that the text of *obj* is whole, and as wide as the preview takes it to be."""
     caption = getattr(obj, "off", None) or getattr(obj, "content", None)
-    if caption is None or not (caption.text or "").strip():
+    # The look of a selector is a `ValueStyle`, and it has no text.
+    if not isinstance(caption, Caption) or not (caption.text or "").strip():
         return
     rect, frame = obj.rect, 0 if isinstance(obj, StaticText) else 4
     top = _below_label(obj, 4)
@@ -203,11 +204,32 @@ def test_each_action_of_a_button_changes_its_tag(sim: cs.Simulator) -> None:
         assert sim.value("Pair_Run") == value
         picture = sim.picture()
         assert picture.at(*beside) == sim.color(state.back_color)
-        for name in ("PB_Test", "IL_Pump"):
+        for name in ("PB_Test", "IL_Pump", "Door"):
             widths[name, value] = max(x for x, _ in _ink(picture, _object(sim, BUTTONS, name)))
-    # The texts are "Test is on" and "Test", and "Runs" and "Stopped".
+    # The texts are "Test is on" and "Test", "Runs" and "Stopped", and "Up" and "Closed".
     assert widths["PB_Test", 1] > 1.5 * widths["PB_Test", 0]
     assert widths["IL_Pump", 0] > 1.5 * widths["IL_Pump", 1]
+    assert widths["Door", 0] > 1.5 * widths["Door", 1]
+
+
+def test_a_selector_with_off_changes_both_tags(sim: cs.Simulator) -> None:
+    sim.open(BUTTONS)
+    selector = _object(sim, BUTTONS, "SE_Mode")
+    rect = selector.rect
+
+    def press(button: int) -> None:
+        sim.press("Mode", part=((button + 0.5) / 3, 0.65))
+
+    # A second press on the same button changes nothing.
+    for button, tags in ((1, (1, 0)), (1, (1, 0)), (2, (0, 1)), (0, (0, 0)), (0, (0, 0))):
+        press(button)
+        assert (sim.value("Hand"), sim.value("Auto")) == tags
+        picture = sim.settle()
+        lit = sim.color(selector.on.back_color)
+        found = [
+            picture.at(rect.x + 10 + n * rect.width // 3, rect.bottom - 12) == lit for n in range(3)
+        ]
+        assert found == [n == button for n in range(3)]
 
 
 def test_each_comparison_shows_its_object(sim: cs.Simulator) -> None:
