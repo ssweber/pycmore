@@ -685,9 +685,11 @@ def up_down(
     """Add two buttons that change a number by *step*, with *label* above them.
 
     One button adds *step* to the number, and the other one subtracts it. *limits* is the lowest and
-    the highest number that the buttons can set. Without *limits*, a Signed_int_16 stopped at 32767
-    and at -32768 in C-more's simulator. For another type, pass *limits*, because no one has tested what
-    a button does at its end. The number changes again and again while the operator holds the button.
+    the highest number that the buttons can set. If a whole *step* does not fit, a button sets the limit
+    itself. Without *limits*, a Signed_int_16 stopped at 32767 and at -32768 in C-more's simulator, and an
+    Unsigned_int_16 at 65535 and at 0. An Unsigned_int_32 stopped at 4294967295 and at 0. For another type,
+    pass *limits*, because no one has tested what a button does at its end. The number changes again and
+    again while the operator holds the button.
 
     ``settings={"object_style": "one_button"}`` leaves one button. The setting ``"operation"``
     says whether it adds or subtracts. Without it, the button added in C-more's simulator.

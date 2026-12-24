@@ -373,7 +373,8 @@ def selector(
       button one bit of the number. So the numbers are 1, 2, 4, 8 and so on, in this order. There are
       2 to 16 buttons. In C-more's simulator, the first four buttons wrote 1, 2, 4 and 8.
     - *tags*, for a Discrete tag for each button: ``tags={"Hand": "Hand", "Auto": "Auto"}``. A press
-      turns the tag of the button on and the other tags off. There are 2 to 8 buttons.
+      turns the tag of the button on and the other tags off. There are 2 to 8 buttons. In C-more's simulator,
+      a second press on the same button left its tag on.
 
     The button whose bit is on has the look of the role ``current``. If no bit is on, no button has
     it. Pass ``look="column"`` for a column of buttons.
