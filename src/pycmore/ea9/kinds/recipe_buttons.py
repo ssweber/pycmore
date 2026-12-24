@@ -148,6 +148,9 @@ class Recipe(StyledObject):
     notification: Notification = field(default_factory=Notification)
     password: bool = False
 
+    def press_effect(self) -> dict[str, object]:
+        return super().press_effect() | dict(self._values())
+
     def _values(self) -> Iterator[tuple[str, bool | float | str]]:
         """Yield each tag with its value."""
         for n, name in enumerate(self.tags or ()):

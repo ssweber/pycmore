@@ -19,6 +19,7 @@ from pycmore.ea9._draw import Lines
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, LayoutError, LayoutWarning, PanelSize
 from pycmore.ea9._object import ProjectContents
+from pycmore.ea9._schema import Frame
 from pycmore.ea9.build import (
     CLASSIC,
     PANEL_EA3_4IN,
@@ -216,7 +217,7 @@ def least_width(
     """Return the smallest width that pycmore accepts for a number."""
     small = replace(size, touch=1)
     # C-more Micro does not have the font of the labels.
-    theme = replace(PLANT_LIGHT, frame=frame, value_font=font, label_font=Font("Arial", 11))
+    theme = replace(PLANT_LIGHT, frame=Frame(frame), value_font=font, label_font=Font("Arial", 11))
 
     def fits(width: int) -> bool:
         try:

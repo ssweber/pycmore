@@ -80,7 +80,7 @@ _MARKS: dict[str, str] = {
 
 
 class RecipeAccess(IntEnum):
-    """See the recipes (`"look"`), also write one to its tags (`"load"`), or also edit them."""
+    """See the recipes (`"look"`), or also write one to its tags (`"load"`). For `"edit"`, pass `edit=True`."""
 
     EDIT = 0
     LOOK = 1
@@ -361,5 +361,7 @@ def recipe_list(
         call.wrong("edit", edit, "Pass True or False.")
     elif edit:
         call.set("edit", edit, {"access": RecipeAccess.EDIT})
+    elif call.setting("access") == RecipeAccess.EDIT:
+        call.refuse("access", "edit= is False. Pass edit=True instead.")
     call.default("access", RecipeAccess.LOAD)
     call.place("neutral")

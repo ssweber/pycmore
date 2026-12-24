@@ -368,11 +368,11 @@ def test_a_label_with_a_thick_frame_needs_more_than_the_bar(size: PanelSize) -> 
             with title_bar():
                 lamp("Fault", tag="Fault", **options)
 
-    for theme, needs in ((CLASSIC, 92), (replace(PLANT_LIGHT, frame=1), 76)):
+    for theme, needs in ((CLASSIC, 92), (replace(PLANT_LIGHT, frame="default"), 76)):
         errors, (warned,) = report(lambda theme=theme: fill(theme))
         assert errors == ()
         assert f"needs {needs} pixels of height and the title bar at " in warned
-        assert report(lambda theme=theme: fill(theme, settings={"frame": 16})) == ((), ())
+        assert report(lambda theme=theme: fill(theme, settings={"frame": "simple"})) == ((), ())
 
 
 @pytest.mark.parametrize("size", [PANEL_4IN, PANEL_7IN], ids=["4 inch", "7 inch"])

@@ -61,6 +61,11 @@ needs no other check for that. `TagRef.writes` says whether C-more writes to the
 an operator presses the object. If it does, pycmore refuses a read-only address. A time has the rule
 `Seconds`.
 
+`press_effect` says what a press writes into each of these tags. The checks of a Stop and of a window ask it.
+Without your own method, the answer is that the operator chooses the value, as with a number. If a press does
+one certain thing, override it, add ``stop`` to `ROLES` and give the function *role*. If the operator can
+see the state of such a tag on the object, override `seen_tags` too.
+
 A choice from a list of C-more has the rule `choice` with an enum. A caller writes the name of a member in
 small letters, and the rule accepts it, so the function needs no code for it. If an argument sets such a
 field, give it a `Literal` with the words, such as `ActionName`. Read a value of `settings=` with

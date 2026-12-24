@@ -190,7 +190,7 @@ def test_a_popup_has_the_size_of_one_button() -> None:
         (range(1, 18), {}, "It has 17 screens. A row or a column has at most 16 buttons."),
         (
             range(1, 6),
-            {"look": 2, "button_columns": 2, "button_rows": 2},
+            {"look": "grid", "button_columns": 2, "button_rows": 2},
             "It has 5 screens, and the grid has 2 x 2 buttons. Set button_rows to 3 or more.",
         ),
         ((1, 2, 1), {}, "It has a screen two times. Pass each screen one time."),
@@ -314,7 +314,7 @@ def test_the_edge_of_the_preview_has_the_back_color_of_the_content() -> None:
 
 
 def test_the_back_color_of_the_content_is_behind_the_buttons(tmp_path: Any) -> None:
-    settings = {"content.back_color": 16, "content.back_effect": 81}
+    settings = {"content.back_color": 16, "content.back_effect": "corner_2"}
     obj = added(lambda: screen_list(to=(1,), settings=settings))
     svg = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
 
@@ -425,9 +425,9 @@ def test_a_setting_that_is_off_is_not_a_mistake(tmp_path: Any) -> None:
         ({"content.text_blink": True}, "settings['content.text_blink'] has no effect, because it"),
         ({"button_order": ButtonOrder.DOWN}, "settings['button_order'] has no effect, because it"),
         ({"button_columns": 3}, "For a grid, pass look='grid'."),
-        ({"look": 1, "button_rows": 3}, "For a grid, pass look='grid'."),
+        ({"look": "column", "button_rows": 3}, "For a grid, pass look='grid'."),
         (
-            {"object_type": 1, "content.text": "S", "button_columns": 3},
+            {"object_type": "popup", "content.text": "S", "button_columns": 3},
             "settings['button_columns'] has no effect, because object_type is 'popup'",
         ),
     ],

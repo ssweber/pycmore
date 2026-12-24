@@ -53,12 +53,15 @@ from pycmore.ea9._schema import (
     ON,
     VISIBILITY,
     ActionName,
+    Choice,
     Condition,
     Each,
+    Press,
     Prop,
     TagRef,
     tag_row,
 )
+from pycmore.ea9._values import shown
 from pycmore.ea9.build import CLASSIC, PLANT_DARK, PLANT_LIGHT, PLANT_LIGHT_PLAIN_BUTTONS, when
 from pycmore.ea9.kinds import CLASSES, FUNCTIONS
 from pycmore.ea9.kinds.trends import LineTrendGraph
@@ -497,6 +500,20 @@ def test_the_object_has_the_tags_of_the_caller(function: str, form: int) -> None
     check_tags(function, form)
 
 
+def _written_tags(function: str, form: int) -> set[str]:
+    """Return the tags of `_good` that an operator changes with the object."""
+    # An operator also moves a slider, and cannot change the tags of a trend.
+    if not {"slider": True, "trend": False}.get(function, KINDS[function].cls.PRESSABLE):
+        return set()
+    arguments = _good(function, form)
+    written = {arguments["tag"]} if "tag" in arguments else set()
+    for word in ("tags", "values"):
+        written |= set(arguments.get(word, ()))
+    for values in arguments.get("recipes", {}).values():
+        written |= set(values)
+    return written
+
+
 @pytest.mark.parametrize(("function", "form"), SHORTEST)
 def test_a_tag_that_an_object_writes_has_no_read_only_address(function: str, form: int) -> None:
     arguments = _good(function, form)
@@ -506,15 +523,90 @@ def test_a_tag_that_an_object_writes_has_no_read_only_address(function: str, for
     ]
     errors = report(lambda: _add(function, arguments, tags=tags)).errors
 
-    # An operator also moves a slider, and cannot change the tags of a trend.
-    presses = {"slider": True, "trend": False}.get(function, KINDS[function].cls.PRESSABLE)
-    written = {arguments["tag"]} if "tag" in arguments else set()
-    for word in ("tags", "values"):
-        written |= set(arguments.get(word, ()))
-    for values in arguments.get("recipes", {}).values():
-        written |= set(values)
     text = r"(?:is|has) '([^']+)'\. The address X[0-9]+ is read-only in C-more\. Pass another tag\."
-    assert set(re.findall(text, "\n".join(errors))) == (written if presses else set())
+    assert set(re.findall(text, "\n".join(errors))) == _written_tags(function, form)
+
+
+# The operator chooses which bit turns on. So the button for one of them cannot be a Stop.
+CHOOSES_A_BIT = {"selector"}
+
+
+def check_press(function: str, form: int) -> None:
+    """Check that the object says what a press writes, and that ``role=`` offers ``stop`` for it."""
+    obj = _add(function, _good(function, form))
+    effect = obj.press_effect()
+    assert set(effect) == _written_tags(function, form), "Set `writes` of the `TagRef`."
+    for path, name, types in obj.used_tags():
+        if obj.writes(path) and types.types == DISCRETE.types and function not in CHOOSES_A_BIT:
+            assert effect[name] is not Press.ANY, "Say in `press_effect` what a press writes."
+    if effect and Press.ANY not in effect.values():
+        assert "stop" in obj.ROLES
+        assert any(p.name == "role" for p in _parameters(function))
+
+
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
+def test_an_object_says_what_a_press_writes(function: str, form: int) -> None:
+    check_press(function, form)
+
+
+@pytest.mark.parametrize("function", FUNCTIONS)
+def test_a_number_in_place_of_a_word_is_an_error(function: str) -> None:
+    kind = KINDS[function]
+    values: list[tuple[dict[str, Any], str]] = []
+    for name, setting in kind.settings().items():
+        rule = setting.rule
+        if isinstance(each := rule.rule if isinstance(rule, Each) else rule, Choice) and each.enum:
+            member = next(iter(each.enum))
+            number = (int(member),) if type(rule) is Each else int(member)
+            values.append(({"settings": {name: number}}, shown(member)))
+            if name in kind.arguments:
+                values.append(({name: number}, shown(member)))
+    if "action" in kind.arguments:
+        values.append(({"action": 3}, "'set_on'"))
+    for argument, word in values:
+        with pytest.raises(LayoutError) as caught:
+            _add(function, _good(function) | argument)
+        text = str(caught.value)
+        # An argument can decide the setting, and then the error names the argument.
+        refused = "decides. Use " in text or "A switch always toggles" in text
+        refused |= "Pass edit=True instead." in text  # The next run would refuse the word too.
+        assert f"Pass the word {word}." in text or refused, text
+
+
+# What a call only suggests. These settings have no argument, and the call chooses what is most useful with
+# the value of the other argument.
+SUGGESTED = {
+    ("alarm_list", "history"): {"columns.confirmed", "columns.deactivated", "sort.order"},
+    ("recipe_list", "recipes"): {"sheet_rows"},
+    ("screen_button", "to"): {"content.text_color", "content.back_color"},
+    ("trend", "tag"): {"line_names"},
+    ("trend", "tags"): {"line_names"},
+    ("trend", "minutes"): {"stored_points", "time_format"},
+}
+
+
+@pytest.mark.parametrize("function", FUNCTIONS)
+def test_a_setting_cannot_contradict_an_argument(function: str) -> None:
+    """Pass one value of each argument, and what another value of it sets as a setting."""
+    kind = KINDS[function]
+    # A setting may replace a color of a role.
+    for p in (p for p in _parameters(function) if p.name != "role"):
+        good = _good_with(function, p.name)
+        added = [(value, _add(function, good | {p.name: value})) for value in _values(function, p)]
+        for (value, obj), (_, other) in itertools.permutations(added, 2):
+            for name, setting in kind.settings().items():
+                path = setting.props[-1].path
+                if type(obj) is not kind.cls or type(other) is not kind.cls:
+                    continue
+                held = get_field(other, path)
+                if held is None or held == get_field(obj, path):
+                    continue
+                try:
+                    found = _add(function, good | {p.name: value, "settings": {name: held}})
+                except LayoutError:
+                    continue
+                assert name in SUGGESTED.get((function, p.name), ()), (p.name, value, name, held)
+                assert get_field(found, path) == held
 
 
 @pytest.mark.parametrize("function", FUNCTIONS)
@@ -864,6 +956,24 @@ def test_the_checks_find_a_tag_that_is_not_the_callers(
 
     with pytest.raises(AssertionError, match="Another"):
         check_tags("glow", 0)
+
+
+def test_the_checks_find_a_press_that_the_type_does_not_describe(
+    bad_functions: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check_press("glow", 0)
+
+    monkeypatch.setattr(Glow, "PRESSABLE", True)
+    with pytest.raises(AssertionError, match="Set `writes` of the `TagRef`"):
+        check_press("glow", 0)
+
+    monkeypatch.setattr(Glow, "writes", lambda self, path: path == "tag")
+    with pytest.raises(AssertionError, match="Say in `press_effect` what a press writes"):
+        check_press("glow", 0)
+
+    monkeypatch.setattr(Glow, "press_effect", lambda self: {self.tag: True})
+    with pytest.raises(AssertionError, match="'stop' in"):
+        check_press("glow", 0)
 
 
 def test_the_checks_find_a_role_that_no_theme_has(

@@ -63,6 +63,7 @@ _DISPLAYFRAME = 0x11F9
 
 _MARK = "#ff00ff"  # The color of the marks for what the preview does not draw.
 _CUT = "#ff0000", ' stroke-dasharray="3 2"'  # The mark of an object with a cut text.
+_STACK = "#0060ff", ' stroke-dasharray="1 5"'  # The mark of a place with several objects.
 _NAME_FONT = Font("Arial", 9)  # The font of a type and name on a mark.
 _AROUND = 16  # The pixels to show beyond an object that extends past the panel.
 
@@ -302,7 +303,8 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
 
     An object with a visibility condition is drawn as if the condition is true. The `<title>` names
     the condition, such as "Shown while Step >= 3." Of the objects of a `stack`, only the last one in the code
-    is drawn, because it shows if no other condition is true.
+    is drawn, because it shows if no other condition is true. It has a dotted blue outline, and the `<title>`
+    says how many objects the stack has.
 
     A `ShowPopupWindow` is not drawn. `hmi.save_preview` draws each popup in its place, with the screen
     below it.
@@ -427,6 +429,12 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
         if _nothing_to_show(obj, face):
             notes.append("Nothing to show.")
         outlined = len(notes) > shown_while
+        if obj.above:
+            notes.append(
+                f"This is a stack of {obj.above + 1} objects. The picture shows only the last one in "
+                "your code."
+            )
+            marks.append(stroke_element(box, *_STACK))
         if remark := obj.remark():
             notes.append(remark)
         if _languages_differ(obj, face):

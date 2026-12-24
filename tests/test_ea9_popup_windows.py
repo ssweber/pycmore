@@ -10,12 +10,14 @@ import re
 import sys
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from pycmore.ea9 import build
+from pycmore.ea9._calls import KINDS
 from pycmore.ea9._object import Caption
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import ButtonAction
@@ -40,9 +42,11 @@ from pycmore.ea9.build import (
     screen,
     screen_button,
     screen_list,
+    stack,
     switch,
     text,
     title_bar,
+    when,
 )
 from pycmore.ea9.kinds import (
     ChangeScreen,
@@ -707,6 +711,140 @@ def test_the_advice_about_a_stop_works(fill: Any) -> None:
     assert hmi.warnings == ()
 
 
+STOPS: dict[str, Callable[..., Any]] = {
+    "button": lambda **more: button("Stop", **STOP, **more),
+    "picture_button": lambda **more: picture_button(FILE, **STOP, **more),
+    "lamp_button": lambda **more: lamp_button("Stop", feedback="Run", **STOP, **more),
+    "switch": lambda **more: switch("Stop", **STOP, **more),
+    "recipe_button": lambda **more: recipe_button("Stop", values={"Stop": 1}, role="stop", **more),
+}
+
+
+@pytest.mark.parametrize("function", STOPS)
+def test_a_window_over_a_stop_of_each_function_gets_a_warning(function: str) -> None:
+    stop = STOPS[function]
+    errors, (warning,) = said(plant(stop=stop))
+    assert not errors
+    assert f"the operator cannot press {function} " in warning
+    # The same Stop in the window ends the warning.
+    assert said(plant(stop, stop)) == ([], [])
+
+
+def test_the_test_of_the_stops_has_each_function_that_can_be_one() -> None:
+    assert set(STOPS) == {name for name, kind in KINDS.items() if "stop" in kind.cls.ROLES}
+
+
+def in_a_stack(*fills: Callable[[], Any]) -> Callable[[], None]:
+    def fill() -> None:
+        with stack():
+            for each in fills:
+                each()
+
+    return fill
+
+
+def over_the_stop(cover: Callable[..., Any], **options: Any) -> Callable[[], None]:
+    """Return what adds a Stop, and *cover* above it with ``at=``."""
+
+    def fill() -> None:
+        button("Stop", at=(100, 0, 160, 80), **STOP)
+        cover(on_top=True, **{"at": (100, 0, 160, 80), **options})
+
+    return fill
+
+
+HIDDEN_STOP: Any = partial(button, "Stop", visible="Run", **STOP)
+
+
+@pytest.mark.parametrize("modal", [True, False])
+@pytest.mark.parametrize(
+    ("inside", "stop", "reachable"),
+    [
+        (in_a_stack(partial(button, "Start", tag="Run", visible="Run"), STOPS["button"]), None, False),
+        # A touch goes through a lamp, but the operator does not see the Stop.
+        (in_a_stack(partial(lamp, "Run", tag="Run", visible="Run"), STOPS["button"]), None, False),
+        (in_a_stack(HIDDEN_STOP, partial(button, "Start", tag="Run")), HIDDEN_STOP, True),
+        # The two never show together.
+        (
+            in_a_stack(partial(lamp, "Off", tag="Run", visible=when("Run", "==", 0)), HIDDEN_STOP),
+            HIDDEN_STOP,
+            True,
+        ),
+        # The Stop below the window does not show while the lamp covers this one.
+        (
+            in_a_stack(partial(lamp, "Off", tag="Run", visible=when("Run", "==", 0)), STOPS["button"]),
+            HIDDEN_STOP,
+            True,
+        ),
+        (over_the_stop(partial(box, visible="Run")), None, False),
+        (over_the_stop(partial(box, visible="Run"), at=(250, 0, 160, 80)), None, False),
+        (over_the_stop(partial(box, visible="Run"), at=(260, 0, 160, 80)), None, True),
+        (over_the_stop(partial(box, settings={"fill": False})), None, True),
+    ],
+    ids=[
+        "below a button",
+        "below a lamp",
+        "on top",
+        "in turns",
+        "covered while the other hides",
+        "below a box",
+        "partly below a box",
+        "beside a box",
+        "in a frame",
+    ],
+)  # fmt: skip
+def test_a_stop_that_another_object_can_cover_does_not_count(
+    inside: Any, stop: Any, reachable: bool, modal: bool
+) -> None:
+    # The window covers the Stop also without `modal`.
+    place = {} if modal else {"modal": False, "at": (0, 0, 700, 300)}
+    errors, warnings = said(plant(inside, stop or partial(button, "Stop", **STOP), **place))
+    assert not errors
+    found = [each for each in warnings if "cannot press" in each]
+    assert len(found) == (not reachable), warnings
+    for each in found:
+        assert re.search(r'The window has button "Stop".*, but \w+ .* can lie above it\. ', each)
+        assert "Place the Stop where nothing can lie above it" in each
+        # The author did that.
+        assert "Put a button" not in each
+        # One mistake gets one warning.
+        assert not any("may then not see or press" in other for other in warnings)
+
+
+def test_a_button_that_another_object_can_cover_does_not_close_the_window() -> None:
+    closer = partial(button, "Off", tag="Show", action="set_off")
+    hides = partial(lamp, "Run", tag="Run", visible="Run")
+    for inside, count in ((in_a_stack(hides, closer), 1), (closer, 0)):
+        with panel(PANEL_7IN) as hmi:
+            with screen(1, "Pumps"):
+                screen_button("W", to="W")
+            with popup(101, "W", tag="Show", close=None):
+                inside()
+        found = [
+            each for each in hmi.warnings if "there is no button that the operator can" in each
+        ]
+        assert len(found) == count
+        for each in found:
+            assert re.search(
+                r'The window has button "Off".*, but lamp "Run".* can lie above it', each
+            )
+            assert (
+                "Place the button where nothing can lie above it." in each
+                and "close=None" not in each
+            )
+
+
+def test_a_cover_that_closes_the_window_too_is_no_problem() -> None:
+    def fill() -> None:
+        with screen(1, "Pumps"):
+            screen_button("W", to="W")
+        with popup(101, "W", tag="Show", close=None), stack():
+            recipe_button("Done", values={"Show": False, "Reset": True}, visible="Run")
+            button("Off", tag="Show", action="set_off")
+
+    assert said(fill) == ([], [])
+
+
 RUN_OFF: dict[str, Any] = {"tag": "Run", "action": "set_off", "role": "stop"}
 
 
@@ -721,7 +859,7 @@ def set_on_and_set_off() -> None:
         (lambda: button("Stop 2", tag="Stop_2", role="stop"), None),
         # It only turns the bit on, and the Stop turns it on and off again.
         (lambda: button("Stop", tag="Stop", action="set_on"), None),
-        (lambda: button("Stop", tag="Stop", action="toggle"), None),
+        (lambda: button("Stop", tag="Stop", action="toggle", on="Stopped"), None),
         (set_on_and_set_off, None),
         (lambda: lamp("Stop", tag="Stop"), None),
         (lambda: button("Other", tag="Other", visible="Stop"), None),

@@ -175,13 +175,13 @@ def test_a_text_entry_has_every_argument() -> None:
 def test_an_entry_for_an_input_device_can_have_a_focus() -> None:
     focus = {"focus.enabled": True, "focus.tag": "Scan"}
     with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
-        text_entry("Recipe", tag="Name", settings={"object_style": 1, **focus})
+        text_entry("Recipe", tag="Name", settings={"object_style": "style_2", **focus})
     obj: Any = hmi.screens[0].objects[1]
     assert (obj.object_style, obj.focus) == (1, Focus(True, "Scan"))
     assert not list(obj.ignored_problems())
     with pytest.raises(LayoutError, match="'keypad'.* has no effect, because object_style is"):
         with panel(PANEL_7IN), screen(1, "Test"):
-            text_entry("Recipe", tag="Name", settings={"object_style": 1, "keypad": 11005})
+            text_entry("Recipe", tag="Name", settings={"object_style": "style_2", "keypad": 11005})
 
 
 @pytest.mark.parametrize("cls", FIELDS)

@@ -296,7 +296,10 @@ def test_a_style_names_what_is_wrong() -> None:
     assert str(caught.value) == "The frame of a style is 'rised'. Did you mean 'raised'?"
     with pytest.raises(TypeError, match="Pass label_font of a style as a Font."):
         Style(label_font=9)  # ty: ignore[invalid-argument-type]
-    assert Style(frame=25) == Style(frame="raised")
+    number: Any = 25
+    for make in (lambda: Style(frame=number), lambda: replace(PLANT_LIGHT, frame=number)):
+        with pytest.raises(ValueError, match="is 25. Pass the word 'raised'. 25 is its number"):
+            make()
     assert replace(FULL, frame="none").frame is Frame.NONE
 
     def fill() -> None:

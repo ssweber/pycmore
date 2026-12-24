@@ -184,6 +184,7 @@ REFUSED = {
     "circle": {"angle"},
     "line": {"angle"},
     "screen_list": {"rollover"},
+    "switch": {"action", "release_delay"},
 }
 
 
@@ -347,8 +348,7 @@ def _settings_tables() -> str:
             if enum is not None and enum not in (schema.Frame, schema.FillEffect):
                 paths.setdefault(enum, []).append(f"`{setting.name}`")
         notes = [f"- {', '.join(paths[enum])}: {' '.join(enum.__doc__.split())}" for enum in paths]
-        action = f"[`ActionName`](screens.md#{SCREENS}.ActionName)"
-        lines += ["", *(note.replace("`ActionName`", action) for note in notes)]
+        lines += ["", *notes]
     return "\n".join(lines)
 
 

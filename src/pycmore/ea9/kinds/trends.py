@@ -432,6 +432,10 @@ class LineTrendGraph(StyledObject):
     number_font: Font | None = None
     label: Label = field(default_factory=Label)
 
+    def writes(self, path: str) -> bool:
+        # The button Stop turns the bit off and on.
+        return bool(path == "record_tag" and self.buttons.stop) or super().writes(path)
+
     def is_on(self, path: str) -> bool:
         if path == "sample_by":
             return self.sample_by == SampleBy.TAG

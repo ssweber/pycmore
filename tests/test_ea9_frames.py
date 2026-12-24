@@ -107,7 +107,7 @@ def size_errors(
     **settings: Any,
 ) -> tuple[str, ...]:
     """Return the errors about the size of a number of 3 digits."""
-    theme = replace(PLANT_LIGHT, frame=frame, value_font=font, label_font=ARIAL_11)
+    theme = replace(PLANT_LIGHT, frame=Frame(frame), value_font=font, label_font=ARIAL_11)
     if add is thumbwheel:
         settings |= {"number.font": font}
     try:
@@ -189,16 +189,16 @@ def test_a_number_that_the_frame_3d2_cuts_off_is_an_error() -> None:
 @pytest.mark.parametrize(
     ("frame", "label", "position", "height"),
     [
-        (Frame.NONE, "8\n8", 0, 52),
-        (Frame.THREE_D_2, "8\n8", 0, 87),
-        (Frame.THREE_D_3, "8\n8", 0, 77),
-        (Frame.NONE, "8", 1, 38),
-        (Frame.SIMPLE, "8", 1, 38),
-        (Frame.THREE_D_2, "8", 1, 72),
+        (Frame.NONE, "8\n8", "top", 52),
+        (Frame.THREE_D_2, "8\n8", "top", 87),
+        (Frame.THREE_D_3, "8\n8", "top", 77),
+        (Frame.NONE, "8", "bottom", 38),
+        (Frame.SIMPLE, "8", "bottom", 38),
+        (Frame.THREE_D_2, "8", "bottom", 72),
     ],
 )
 def test_the_label_takes_the_height_that_c_more_showed(
-    frame: Frame, label: str, position: int, height: int
+    frame: Frame, label: str, position: str, height: int
 ) -> None:
     found = least_size(numeric_display, frame, label=label, **{"label.position": position})
 

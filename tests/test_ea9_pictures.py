@@ -393,7 +393,7 @@ def test_a_growing_picture_gets_smaller_in_a_small_space(draw: Draw) -> None:
 def test_a_picture_fits_inside_a_frame(draw: Draw) -> None:
     file = draw("pump.png", 40, 40, RED)
 
-    obj = added(lambda: picture(tag="Run", on=file, off=file, settings={"frame": 25}))
+    obj = added(lambda: picture(tag="Run", on=file, off=file, settings={"frame": "raised"}))
 
     # C-more keeps a picture 10 pixels away from the edge in this frame.
     assert (obj.rect.width, obj.on.stretch, obj.on.keep_ratio) == (40, True, True)
@@ -429,7 +429,7 @@ def test_a_frame_needs_room_for_the_picture(draw: Draw, arguments: tuple[str, ..
     def fill(file: str) -> None:
         given: dict[str, Any] = {"states": {0: file}} if "states" in arguments else {}
         given = given or {"on": file, "off": file}
-        picture(tag="Run", settings={"frame": 25}, **given)
+        picture(tag="Run", settings={"frame": "raised"}, **given)
 
     (problem,) = problems(lambda: fill(small))
 
@@ -490,7 +490,7 @@ def random_picture(rng: random.Random, folder: Path, number: int) -> Item:
         states = {"on": files[0], "off": files[1]} if form == "bit" else {}
         options |= {"tag": f"p{number}", **(states or {"states": dict(enumerate(files))})}
         if rng.random() < 0.5:
-            options["settings"] = {"frame": 25}
+            options["settings"] = {"frame": "raised"}
     else:
         options |= {"file": files[0]} | ({"visible": "Run"} if form == "visible" else {})
         if rng.random() < 0.3:

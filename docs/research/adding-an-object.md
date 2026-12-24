@@ -41,6 +41,7 @@ Write the example first, as a user would type it. Then compare it with its neigh
 - A name says what happens. Keep C-more's word where it is clear. Do not use a word that means something else in a PLC program, such as hold, latch, set or timer. A rare setting keeps C-more's name.
 - A limit or a scale is the number that the operator sees, also with `decimals=`. Extend `Pointed` in `src/pycmore/ea9/kinds/numbers.py`, which converts the numbers for the file. In a message about such a number, use `self.said`.
 - If the type has no visibility, frame or label, ask before you write the function. Every function accepts `visible=`.
+- If a press does one certain thing to a tag, the function accepts `role="stop"`. Say in `press_effect` what the press does. pycmore then warns if a window or another object covers such a Stop.
 - Choose a default that is safe on a machine. A `button` without `action=` is on only while the operator presses it.
 
 ## 4. Write the code

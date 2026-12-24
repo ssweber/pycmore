@@ -50,6 +50,7 @@ from ._schema import (
     TagRef,
     Text,
     settings_of,
+    word_problem,
 )
 from ._sizes import BUTTON, SMALL_TITLE_BUTTON, TITLE_BUTTON, TOUCH, Size
 from ._theme_file import ThemeFile
@@ -285,8 +286,8 @@ class PanelContext:
     targets: list[tuple[int, str, str, Target]] = field(default_factory=list)
     #: The area below the title bar of each screen that has closed, by the number of the screen.
     rooms: dict[int, Rect] = field(default_factory=dict)
-    #: The number of the screen and the name of each object with the role ``stop``.
-    stops: set[tuple[int, str]] = field(default_factory=set)
+    #: The role of each object, by the number of its screen and its name.
+    roles: dict[tuple[int, str], str] = field(default_factory=dict)
     #: A `pycmore.ea9._windows.Window` for each call of `popup`.
     windows: list[Any] = field(default_factory=list)
 
@@ -394,6 +395,8 @@ class Call:
         self._place = f"{function}() at {_layout._line(sys._getframe(2))}"
         # Each `Tag` that the panel refused, because it knows another one with that name.
         self._refused_tags: dict[str, Tag] = {}
+        # Each setting that `refuse` reported.
+        self._refused_settings: set[str] = set()
 
     @property
     def _tags(self) -> Mapping[str, Tag]:
@@ -440,6 +443,14 @@ class Call:
     def wrong(self, argument: str, value: object, reason: str) -> None:
         """Report that *argument* has the value *value*, because of *reason*."""
         self.problems.append(wrong(argument, value, reason))
+
+    def refuse(self, name: str, reason: str) -> None:
+        """Report that the caller cannot set *name* in `settings=`, because of *reason*.
+
+        Its value gets no other error. That one could advise a value that is refused here too.
+        """
+        self.wrong(f"settings[{name!r}]", self.setting(name), reason)
+        self._refused_settings.add(name)
 
     def set(
         self, argument: str, value: object, fields: dict[str, Any], *, instead: str | None = None
@@ -577,7 +588,11 @@ class Call:
         if role not in self.cls.ROLES:
             self.wrong("role", role, f"Pass one of {', '.join(self.cls.ROLES)}.")
         obj = with_fields(self.cls("?", NO_RECT, given=self.given), self._defaults)
+        rules = {prop.path: prop.rule for prop in self.cls.SETTINGS}
         for argument, value, fields in self._arguments:
+            reasons = (word_problem(rules[p], v) for p, v in fields.items() if p in rules)
+            if reason := next(filter(None, reasons), None):
+                self.wrong(argument, value, reason)
             obj = apply(
                 obj, argument, value, lambda old, new=fields: with_fields(old, new), self.problems
             )
@@ -783,6 +798,8 @@ class Call:
         known = KINDS[self.function].settings(self.cls)
         fields: dict[str, Any] = {}
         for where, name, value in given:
+            if name in self._refused_settings:
+                continue
             count, passed = len(self.problems), value
             paths = [prop.path for prop in known[name].props] if name in known else [name]
             decided = next((self._decided[path] for path in paths if path in self._decided), None)
@@ -808,7 +825,7 @@ class Call:
                 elif isinstance(_single(rule), TagRef):
                     value = self._with_names(value)
                 unset = value is None and rule.unset is None
-                if not unset and (problem := rule.check(value)):
+                if not unset and (problem := rule.check(value) or word_problem(rule, value)):
                     self.problems.append(_refused(where, passed, problem))
                 elif isinstance(value, Font):
                     if problem := panel_fonts(_layout.is_micro()).missing(value):

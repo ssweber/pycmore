@@ -490,7 +490,7 @@ def test_thumbwheel_sets_every_field_from_its_arguments() -> None:
 
 def test_settings_change_what_no_argument_sets() -> None:
     def add() -> None:
-        settings = {"look": 0, "divisions.major": 4, "divisions.minor": 5}
+        settings = {"look": "up", "divisions.major": 4, "divisions.minor": 5}
         bar("Level", tag="Level", limits=(0, 100), height=300, settings=settings)
 
     obj = built(add)
@@ -1562,10 +1562,10 @@ def test_the_preview_marks_numbers_that_reach_outside_the_object(function: Any) 
 
     # A wider object does not help, because C-more leaves the same space next to a wider track.
     long = (0, 4000000000)
-    assert note in picture(long) and note in picture(long, look=3)
+    assert note in picture(long) and note in picture(long, look="left")
     assert "stroke-dasharray" in picture(long)
-    assert note not in picture((0, 1800)) and note not in picture((0, 1800), look=3)
-    assert note not in picture(long, look=0)
+    assert note not in picture((0, 1800)) and note not in picture((0, 1800), look="left")
+    assert note not in picture(long, look="up")
     assert note not in picture(long, **{"divisions.tick_numbers": False})
 
 
@@ -1826,7 +1826,7 @@ def test_c_more_ignores_the_colors_of_an_up_down_with_two_buttons() -> None:
     obj = built(lambda: up_down("S", tag="S", step=1, settings=settings))
     assert get_field(obj, "content.back_color") == 24
     # C-more uses this one with two buttons too.
-    built(lambda: up_down("S", tag="S", step=1, settings={"content.back_effect": 116}))
+    built(lambda: up_down("S", tag="S", step=1, settings={"content.back_effect": "mixed_2"}))
 
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC])
