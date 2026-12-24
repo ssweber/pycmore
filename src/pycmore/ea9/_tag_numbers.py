@@ -9,6 +9,7 @@ enters, and `StyledObject.tag_numbers` the numbers that C-more compares with a t
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, NamedTuple
@@ -139,8 +140,9 @@ def _uses(
 ) -> Iterator[tuple[str, _Use]]:
     """Yield the name of each tag of *obj* that holds whole numbers, and what *obj* does with it."""
     call = call_of(obj)
-    # `added_by` ends with the file and the line.
-    line = (call.partition(" ")[0], call.rpartition(" at ")[2]) if obj.added_by else number
+    # `added_by` ends with the file and the line, and can have a note about the caller or about a loop.
+    place = re.sub(r" \((called from .*|call \d+)\)$", "", call).rpartition(" at ")[2]
+    line = (call.partition(" ")[0], place) if obj.added_by else number
     obj = obj.in_file(ProjectContents(tags, None))[0]  # With the numbers in the tag.
     points = {get_field(obj, path): point for path, point in obj.tag_points()}
     numbers: dict[str, list[tuple[float, ...]]] = {}
@@ -193,7 +195,7 @@ def _faults(name: str, uses: list[_Use]) -> Iterator[_Fault]:
 
 
 def _limits(uses: list[_Use], first: _Use, places: int) -> list[_Limits]:
-    """Return the limits of the objects that show the tag with a point.
+    """Return the limits of the objects that show the tag with a point, those with *places* first.
 
     If none of them has limits, return the widest range of an object that uses the number in the tag, such as
     a `trend`. The operator reads it with the *places* of *first*.
@@ -206,7 +208,7 @@ def _limits(uses: list[_Use], first: _Use, places: int) -> list[_Limits]:
         for use, each in ranges
         if isinstance(use.point, int) and use.point
     ]:
-        return found
+        return sorted(found, key=lambda each: each.places != places)
     in_tag = [_Limits(*each, places, first, use) for use, each in ranges if not use.point]
     return sorted(in_tag, key=lambda each: (each.low - each.high, each.low))[:1]
 
@@ -229,8 +231,8 @@ def _wrong_number(use: _Use, limits: list[_Limits]) -> tuple[float, ...] | None:
     ranges = [each for each in numbers if len(each) == 2]
     # The other numbers of an object with a range, such as the edges of zones, count as the range does.
     for each in ranges or numbers:
-        check = _is_far if ranges else _is_outside
-        if all(check(each, there) for there in limits):
+        wrong = _is_wrong_range if ranges else _is_wrong
+        if all(wrong(each, there) for there in limits):
             return each
     for condition, value in use.comparisons:
         if all(_is_misleading(condition, value, there) for there in limits):
@@ -238,88 +240,52 @@ def _wrong_number(use: _Use, limits: list[_Limits]) -> tuple[float, ...] | None:
     return None
 
 
-def _is_far(numbers: tuple[float, ...], there: _Limits) -> bool:
-    """Return whether a range is far too small or far too large for *there*.
+def _as_read(numbers: tuple[float, ...], there: _Limits) -> tuple[float, ...]:
+    """Return the numbers for the tag if the author passed those that the operator reads, such as 800 for 80."""
+    return tuple(each * 10**there.places for each in numbers)
 
-    It is too small if it has a fifth of the limits or less, and too large if it has five times the limits or
-    more. A range for a part of the numbers is allowed, and also limits for a part of the range. So with the
-    point one digit further, the largest number must also be about that of *there*. The sign does not count.
+
+def _is_wrong(numbers: tuple[float, ...], there: _Limits) -> bool:
+    """Return whether a number is outside the limits, and inside as the operator reads it.
+
+    Another number outside can be right, such as that of an alarm or of a broken sensor. 0 is the same number
+    with a point and without.
     """
-    low, high = numbers
-    size, limits, largest = high - low, there.high - there.low, max(abs(low), abs(high))
-    too_small = 5 * size <= limits and 10 * largest <= 2 * there.largest
-    return too_small or (size >= 5 * limits and largest / 10 >= there.largest / 2)
+    (value,), (read,) = numbers, _as_read(numbers, there)
+    return value != 0 and not there.low <= value <= there.high and there.low <= read <= there.high
 
 
-def _is_outside(numbers: tuple[float, ...], there: _Limits) -> bool:
-    """Return whether a number is at least 5 times too small or too large for the limits.
+def _is_wrong_range(numbers: tuple[float, ...], there: _Limits) -> bool:
+    """Return whether a range has at most a fifth of the limits, and fits to them as the operator reads it.
 
-    A number that is too small also counts if it fits into the limits as the operator reads it, such as 50 for
-    20.0 to 80.0. A number just outside can be right, such as that of an alarm. The sign does not count. 0 is
-    the same number with a point and without.
+    Another range can be right. A close view has a part of the limits, and an entry can have narrow limits.
+    A close view of the lowest numbers, such as 0.0 to 10.0 of 100.0, looks the same as a mistake.
     """
-    (value,) = numbers
-    if value == 0 or there.low <= value <= there.high:
-        return False
-    smallest = 0 if there.low <= 0 <= there.high else min(abs(there.low), abs(there.high))
-    if abs(value) < smallest:
-        return 5 * abs(value) <= smallest or _fits_as_read(value, there)
-    return abs(value) >= 5 * there.largest
 
+    def part(numbers: tuple[float, ...]) -> float:
+        low, high = numbers
+        return (min(high, there.high) - max(low, there.low)) / (there.high - there.low)
 
-def _fits_as_read(value: float, there: _Limits) -> bool:
-    """Return whether *value* is inside the limits if the author forgot digits after the point."""
-    return any(
-        there.low <= value * 10**places <= there.high for places in range(1, there.places + 1)
-    )
+    read = _as_read(numbers, there)
+    return part(numbers) <= 0.2 and part(read) >= 0.5 and max(map(abs, read)) <= 2 * there.largest
 
 
 def _is_misleading(condition: Condition, value: float, there: _Limits) -> bool:
-    """Return whether a comparison is not the one that an author can mean for *there*.
+    """Return whether a comparison is not the one that the author means.
 
-    It is wrong in each of these cases:
-
-    - `_is_outside` is true for *value*, and the comparison is never true inside the limits.
-    - *value* is outside them, and inside as the operator reads it.
-    - It is true for at least 4/5 of the limits, and for less than half as the operator reads it. So
-      ``when("Level", ">", 80)`` is wrong for 0.0 to 100.0. The comparison is true above 8.0.
+    That is so if `_is_wrong` is true for *value*. It is also so if the comparison is true for at least 4/5 of
+    the limits, and for less than half as the operator reads it. So ``when("Level", ">", 80)`` is wrong for
+    0.0 to 100.0. The comparison is true above 8.0.
     """
-    never = {
-        Condition.GREATER: value >= there.high,
-        Condition.GREATER_OR_EQUAL: value > there.high,
-        Condition.LESS: value <= there.low,
-        Condition.LESS_OR_EQUAL: value < there.low,
-        Condition.EQUAL: True,
-    }
-    seen = [value * 10**places for places in range(1, there.places + 1)]
-    if _is_outside((value,), there) and (never.get(condition) or _fits_as_read(value, there)):
-        return True
 
     def part(value: float) -> float:
         above = (there.high - value) / (there.high - there.low)
         return min(1, max(0, above if condition in _UP else 1 - above))
 
-    if condition not in (*_UP, *_DOWN):
-        return False
-    return part(value) >= 0.8 and any(0 < part(each) < 0.5 for each in seen)
-
-
-def _meant(numbers: tuple[float, ...], there: _Limits) -> tuple[float, ...] | None:
-    """Return *numbers* with the point at another place, so that they fit to *there*, or None.
-
-    If more than one place is possible, take the one for the largest numbers.
-    """
-    for places in range(there.places, -there.places - 1, -1):
-        moved = [each * 10**places if places > 0 else each / 10**-places for each in numbers]
-        if places == 0 or any(each != int(each) for each in moved):
-            continue
-        fits = [
-            abs(each) <= 2 * there.largest if len(numbers) == 2 else there.low <= each <= there.high
-            for each in moved
-        ]
-        if all(fits):
-            return tuple(moved)
-    return None
+    if _is_wrong((value,), there):
+        return True
+    (read,) = _as_read((value,), there)
+    return condition in (*_UP, *_DOWN) and part(value) >= 0.8 and 0 < part(read) < 0.5
 
 
 def _point_warning(name: str, here: _Use, there: _Use) -> str:
@@ -353,16 +319,15 @@ def _number_warning(name: str, here: _Use, numbers: tuple[float, ...], there: _L
         limits = "Its limits"
     else:
         limits = f"The limits {'there' if there.has is there.shows else f'of {there.has.call}'}"
-    advice = more = ""
-    if meant := _meant(numbers, there):
-        advice = f" If you mean {seen(meant)}, pass {in_tag(meant)}."
+    more = ""
+    meant = _as_read(numbers, there)
     if here.shares:
         what = here.function
         more = f" If the other tags of the {what} have no point, make a {what} for each."
     return (
         f"{here.call} uses {in_tag(numbers)} as {kind} in the tag {name!r}. To the operator, that is "
         f"{seen(numbers)}, because {shows} shows the tag with decimals={there.places}. {limits} are "
-        f"{seen((there.low, there.high))}.{advice}{more}"
+        f"{seen((there.low, there.high))}. If you mean {seen(meant)}, pass {in_tag(meant)}.{more}"
     )
 
 

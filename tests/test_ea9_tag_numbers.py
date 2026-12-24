@@ -31,6 +31,7 @@ from pycmore.ea9.build import (
     popup,
     recipe_button,
     recipe_list,
+    row,
     screen,
     screen_button,
     slider,
@@ -172,11 +173,41 @@ def test_a_line_that_adds_several_objects_gets_one_warning() -> None:
     assert "the tag 'Level'" in warning
     assert warning.endswith("The same line of code does this on 3 screens, for 3 tags.")
     # Two values of one call are two faults, and each has its own numbers.
-    values = {"Level": 5000, "Speed": 50}
+    values = {"Level": 60, "Speed": 50}
     entries = [partial(NARROW, tag=tag) for tag in values]
     level, speed = said(*entries, partial(recipe_button, "R", values=values))
-    assert "uses 5000" in level and "uses 50 " in speed
+    assert "uses 60 " in level and "uses 50 " in speed
     assert "The same line" not in level + speed
+
+
+def test_a_loop_and_a_helper_give_one_warning() -> None:
+    def header() -> None:
+        numeric_display("Head", tag="Level")
+
+    def three_screens() -> None:
+        with panel(PANEL_10IN, tags=TAGS):
+            with screen(1, "One"):
+                ENTRY()
+                header()
+            with screen(2, "Two"):
+                header()
+            with screen(3, "Three"):
+                header()
+
+    found = report(three_screens)
+    assert found.errors == ()
+    (warning,) = found.warnings
+    assert warning.endswith("The same line of code does this on 3 screens.")
+
+    def one_screen() -> None:
+        with panel(PANEL_10IN, tags=TAGS), screen(1, "One"):
+            for tag in ("Level", "Speed", "High"):
+                with row():
+                    numeric_entry("E", tag=tag, limits=(0, 100), decimals=1)
+                    numeric_display("D", tag=tag)
+
+    (warning,) = report(one_screen).warnings
+    assert warning.endswith("The same line of code does this for 3 tags.")
 
 
 FIXED = {
@@ -349,7 +380,29 @@ def test_a_number_of_the_operator_in_place_of_that_of_the_tag_warns(
         ),
         (NARROW, partial(recipe_button, "R", values={"Level": 0})),
         (NARROW, partial(recipe_button, "R", values={"Level": 200})),
-        # An alarm just below the limits.
+        # An alarm or a recipe outside the limits, and the number of a broken sensor.
+        *(
+            (first, partial(text, "T", visible=when("Level", comparison, value)))
+            for first, comparison, value in (
+                *(
+                    (ENTRY, ">", 8000),
+                    (ENTRY, "<", 8000),
+                    (ENTRY, "!=", 5000),
+                    (ENTRY, "==", 32767),
+                ),
+                *((NARROW, "==", -1), (NARROW, "<", 5), (partial(ENTRY, limits=(15, 25)), "<", 30)),
+            )
+        ),
+        (ENTRY, partial(recipe_button, "R", values={"Level": 12345})),
+        (NARROW, partial(recipe_button, "R", values={"Level": 5})),
+        # A wide view beside an entry for a few numbers, and a close view.
+        (partial(ENTRY, limits=(0, 20)), partial(trend, tag="Level", limits=(0, 1000))),
+        (partial(ENTRY, limits=(5, 20)), partial(trend, tag="Level", limits=(0, 1000))),
+        (partial(ENTRY, limits=(0, 10)), partial(trend, tag="Level", limits=(0, 500))),
+        (ENTRY, partial(trend, tag="Level", limits=(0, 300))),
+        (ENTRY, partial(trend, tag="Level", limits=(200, 400))),
+        (ENTRY, partial(up_down, "U", tag="Level", step=1, limits=(0, 300))),
+        (partial(ENTRY, decimals=2), partial(trend, tag="Level", limits=(0, 1000))),
         *((NARROW, partial(text, "LOW", visible=when("Level", low, 150))) for low in ("<", "<=")),
         (NARROW, partial(recipe_button, "R", values={"Level": 150})),
         # The gauge puts the point into the edges of its zones, so 5.0 is 50 in the tag.
@@ -376,51 +429,36 @@ def test_a_number_that_can_be_right_gives_no_warning(first: Fill, second: Fill) 
 
 
 @pytest.mark.parametrize(
-    ("first", "second", "seen", "advice"),
-    [
-        (ENTRY, partial(trend, tag="Level", limits=(0, 10000)), "0.0 to 1000.0", "0.0 to 100.0, pass 0 to 1000"),
-        (ENTRY, partial(trend, tag="Level", limits=(0, 5000)), "0.0 to 500.0", "0.0 to 50.0, pass 0 to 500"),
-        (ENTRY, partial(up_down, "U", tag="Level", step=1, limits=(0, 10000)), "0.0 to 1000.0", "0.0 to 100.0, pass 0 to 1000"),
-        (BELOW, partial(trend, tag="Level", limits=(-10000, 0)), "-1000.0 to 0.0", "-100.0 to 0.0, pass -1000 to 0"),
-        (ENTRY, partial(text, "T", visible=when("Level", ">", 8000)), "800.0", "80.0, pass 800"),
-        (ENTRY, partial(text, "T", visible=when("Level", ">", 5000)), "500.0", "50.0, pass 500"),
-        (ENTRY, partial(text, "T", visible=when("Level", "==", 5000)), "500.0", "50.0, pass 500"),
-        (BELOW, partial(text, "T", visible=when("Level", "<=", -8000)), "-800.0", "-80.0, pass -800"),
-        (ENTRY, partial(recipe_button, "R", values={"Level": 5000}), "500.0", "50.0, pass 500"),
-        # No other place for the point fits, so the warning has only the limits.
-        (ENTRY, partial(recipe_button, "R", values={"Level": 12345}), "1234.5", None),
-        (NARROW, partial(recipe_button, "R", values={"Level": 5}), "0.5", None),
-        (NARROW, partial(text, "LOW", visible=when("Level", "<", 30)), "3.0", "30.0, pass 300"),
-    ],
-)  # fmt: skip
-def test_a_number_that_is_too_large_or_outside_the_limits_warns(
-    first: Fill, second: Fill, seen: str, advice: str | None
-) -> None:
-    (warning,) = said(first, second)
-
-    assert f"To the operator, that is {seen}, because numeric_entry" in warning
-    if advice is None:
-        assert re.search(r"The limits there are \d+\.0 to \d+\.0\.$", warning)
-    else:
-        assert warning.endswith(f"If you mean {advice}.")
-
-
-@pytest.mark.parametrize(
     ("second", "seen", "advice"),
     [
-        # 10.00 or 1.00 for 100.00: the point is one or two digits off.
-        (partial(trend, tag="Level", limits=(0, 1000)), "0.00 to 10.00", "0.00 to 100.00, pass 0 to 10000"),
         (partial(trend, tag="Level", limits=(0, 100)), "0.00 to 1.00", "0.00 to 100.00, pass 0 to 10000"),
-        (partial(text, "T", visible=when("Level", ">", 800)), "8.00", "80.00, pass 8000"),
         (partial(text, "T", visible=when("Level", ">", 80)), "0.80", "80.00, pass 8000"),
     ],
 )  # fmt: skip
-def test_two_decimals_find_a_number_that_is_ten_times_too_small(
+def test_a_number_of_the_operator_warns_with_two_decimals(
     second: Fill, seen: str, advice: str
 ) -> None:
     (warning,) = said(partial(ENTRY, decimals=2), second)
 
     assert f"that is {seen}, because" in warning and warning.endswith(f"If you mean {advice}.")
+
+
+@pytest.mark.parametrize("limits", [(20, 80), (45, 55), (0, 100), (0, 200)])
+def test_a_range_of_the_operator_that_is_wider_than_the_limits_warns(
+    limits: tuple[int, int],
+) -> None:
+    entry, line = partial(ENTRY, limits=limits), partial(trend, tag="Level", limits=(0, 100))
+
+    (warning,) = said(entry, line)
+    assert warning.endswith("If you mean 0.0 to 100.0, pass 0 to 1000.")
+
+
+def test_the_advice_has_the_usual_decimals_in_any_order() -> None:
+    alarm = partial(text, "HIGH", visible=when("Level", ">", 80))
+    entries = [partial(ENTRY, decimals=2), ENTRY, DISPLAY]
+
+    for order in permutations(entries):
+        assert any(each.endswith("If you mean 80.0, pass 800.") for each in said(*order, alarm))
 
 
 @pytest.mark.parametrize(
