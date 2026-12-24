@@ -228,7 +228,7 @@ def _options() -> Screen:
                 use_decimal_point_tag=True,
                 decimal_point_tag="DH word",
                 # C-more has a focus only for this style.
-                object_style=EntryStyle.STYLE_2,
+                object_style=EntryStyle.NO_KEYPAD,
                 focus=Focus(True, "CTD count", Condition.GREATER, 3.0),
                 notification=Notification(True, "C bit", "Y bit", 5),
             ),

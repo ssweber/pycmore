@@ -251,7 +251,7 @@ def button(
     role: str = "neutral",
     action: ActionName = "momentary_on",
     label: str | None = None,
-    look: Literal["style_1", "style_2"] | None = None,
+    look: Literal["rectangle", "round"] | None = None,
     press_delay: float | None = None,
     **common: Unpack[Common[ButtonSettings]],
 ) -> None:
@@ -333,7 +333,7 @@ def lamp_button(
     role: str = "run",
     action: ActionName = "momentary_on",
     label: str | None = None,
-    look: Literal["style_1", "style_2"] | None = None,
+    look: Literal["rectangle", "round"] | None = None,
     press_delay: float | None = None,
     **common: Unpack[Common[LampButtonSettings]],
 ) -> None:

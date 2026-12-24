@@ -62,7 +62,7 @@ FIELDS = [
     ("next_page", False, "Static/Control Buttons/Next Screen List"),
     ("previous_page", False, "Static/Control Buttons/Previous Screen List"),
     ("rollover", True, "Static/Control Buttons/Rollover"),
-    ("popup_style", ObjectStyle.STYLE_2, "Popup/Popup Button Style"),
+    ("popup_style", ObjectStyle.ROUND, "Popup/Popup Button Style"),
     ("on.text_color", 101, f"{ACTIVE}/Text Color"),
     ("on.back_color", 102, f"{ACTIVE}/Back Color"),
     ("on.back_effect", 16, f"{ACTIVE}/Back Color effect"),
@@ -388,7 +388,7 @@ def test_a_count_of_none_is_the_same_as_no_count(tmp_path: Any) -> None:
     ("fields", "path"),
     [
         ({"rollover": True}, "rollover"),
-        ({"popup_style": ObjectStyle.STYLE_1}, "popup_style"),
+        ({"popup_style": ObjectStyle.RECTANGLE}, "popup_style"),
         ({"content": Caption(text="Screens")}, "content.text"),
         ({"button_order": ButtonOrder.DOWN}, "button_order"),
         ({"object_style": 1, "button_rows": 5, "button_order": 1}, "button_order"),

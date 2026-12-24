@@ -32,7 +32,7 @@ from pycmore.ea9._object import ProjectContents, StyledObject, Unread, get_field
 from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import Alignment, ButtonAction, FillEffect, Frame, Justify, ObjectStyle
+from pycmore.ea9._schema import Alignment, ButtonAction, FillEffect, Frame, Justify
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.shapes import Circle, Line, Rectangle, RectangleStyle
 from pycmore.ea9.micro import Loss, ScreenProject, read_micro
@@ -40,6 +40,7 @@ from pycmore.ea9.move import MoveError, _defaults, move_screens
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
+    EntryStyle,
     Label,
     NumericDisplay,
     NumericEntry,
@@ -766,7 +767,7 @@ def _screens_with_the_entry(screen: Screen) -> Iterator[tuple[str, int, tuple[Sc
     yield "on another screen", 1, (*on(*others), Screen(90, "Other", (lower,)))
     yield "another name", 1, on(*others, replace(entry, name="Other"))
     yield "pickled", 1, pickle.loads(pickle.dumps((screen,)))
-    yield "the style chosen", 0, on(*others, replace(entry, object_style=ObjectStyle.STYLE_1))
+    yield "the style chosen", 0, on(*others, replace(entry, object_style=EntryStyle.KEYPAD))
     built = NumericEntry(entry.name, entry.rect, tag=entry.tag, range=entry.range)
     yield "built from scratch", 0, on(*others, built)
 

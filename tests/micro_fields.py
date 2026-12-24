@@ -90,7 +90,7 @@ def _on_off(cls: type[PushButton] | type[IndicatorLight], short: str, **own: Any
         Rect(4, 4, 232, 110),
         frame=25,
         tag="RUN BIT",
-        object_style=ObjectStyle.STYLE_2,
+        object_style=ObjectStyle.ROUND,
         on=Caption("On text", 33, 80, 17, FONTS[0], Alignment.TOP_LEFT, True),
         off=Caption("Off text", 36, 85, 19, FONTS[1], Alignment.BOTTOM_RIGHT, True),
         label=Label(

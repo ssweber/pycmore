@@ -487,8 +487,8 @@ def test_every_setting_of_the_editor_is_drawn_marked_or_proven(kind: str, key: i
     "obj",
     [
         NumericEntry("X", RECT, justify=Justify.LEADING_ZEROS),
-        PushButton("X", RECT, object_style=ObjectStyle.STYLE_1),
-        IndicatorLight("X", RECT, object_style=ObjectStyle.STYLE_2),
+        PushButton("X", RECT, object_style=ObjectStyle.RECTANGLE),
+        IndicatorLight("X", RECT, object_style=ObjectStyle.ROUND),
         NumericEntry("X", RECT, use_decimal_point_tag=True),
         StaticText("X", RECT, visibility=Visibility(enabled=True)),
         lamp(off=Caption(back_effect=16)),

@@ -293,7 +293,7 @@ def recipe_button(
     values: Mapping[Any, float | bool | str],
     role: str = "neutral",
     label: str | None = None,
-    look: Literal["style_1", "style_2"] | None = None,
+    look: Literal["rectangle", "round"] | None = None,
     **common: Unpack[Common[RecipeButtonSettings]],
 ) -> None:
     """Add a push button that writes a value to each of several tags.

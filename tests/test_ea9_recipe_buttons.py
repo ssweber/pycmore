@@ -168,7 +168,7 @@ def test_a_recipe_button_has_every_argument() -> None:
         name="Load",
         visible="Shown",
         settings={
-            "look": "style_2",
+            "look": "round",
             "use_load_tag": True,
             "load_tag": "Remote",
             "notification.enabled": True,
@@ -191,7 +191,7 @@ def test_a_recipe_button_has_every_argument() -> None:
         content=Caption(
             "Cola", colors.text, colors.back, font=PLANT_LIGHT.with_fonts().button_font
         ),
-        object_style=ObjectStyle.STYLE_2,
+        object_style=ObjectStyle.ROUND,
         notification=Notification(True, "Loaded", "Seen"),
     )
 

@@ -31,13 +31,13 @@ FONT = Font("Verdana", 24)
 LOOKS = {
     "bar": "It has no press. The words are the direction of the bar, or a ring.",
     "box": "It has no press. The words are shapes.",
-    "button": "Style 1 is a rectangle and style 2 is round.",
+    "button": "The words are shapes. A press does the same in both.",
     "gauge": "It has no press. The words are scales with other angles.",
     "lamp": "It has no press.",
-    "lamp_button": "The same two styles as a button.",
-    "language_button": "The same two styles as a button.",
-    "recipe_button": "The same two styles as a button.",
-    "recipe_table_button": "The same two styles as a button.",
+    "lamp_button": "The same two shapes as a button.",
+    "language_button": "The same two shapes as a button.",
+    "recipe_button": "The same two shapes as a button.",
+    "recipe_table_button": "The same two shapes as a button.",
     "screen_list": "The words arrange the buttons. Each button shows the same screen in each.",
     "selector": "The words arrange the buttons and make them square or round.",
     "slider": "The words are the direction of the scale. A press writes the number at that place.",
@@ -46,8 +46,8 @@ LOOKS = {
 }
 # Here `object_style` changes what a press does, so `settings=` calls it as C-more does.
 STYLES = {
-    "numeric_entry": "With style_2, a press opens no keypad.",
-    "text_entry": "With style_2, a press opens no keypad.",
+    "numeric_entry": "With no_keypad, a press opens no keypad.",
+    "text_entry": "With no_keypad, a press opens no keypad.",
     "thumbwheel": "With direct, each press writes the number.",
     "up_down": "With one_button, no press can change the number in the other direction.",
 }
@@ -130,8 +130,8 @@ def test_look_never_changes_what_a_press_does() -> None:
 @pytest.mark.parametrize("function", STYLES)
 def test_a_function_without_look_names_the_setting_of_c_more(function: str) -> None:
     with pytest.raises(TypeError, match="unexpected keyword argument 'look'"):
-        _call(function, look="style_2")
-    (problem,) = _problems(function, settings={"look": "style_2"})
+        _call(function, look="round")
+    (problem,) = _problems(function, settings={"look": "round"})
     assert "settings['look'] is not a setting. Use 'object_style' instead." in problem
 
 

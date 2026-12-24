@@ -77,7 +77,7 @@ def lamp(
     on: str = "ON",
     off: str = "OFF",
     role: str = "run",
-    look: Literal["style_1", "style_2"] | None = None,
+    look: Literal["rectangle", "round"] | None = None,
     **common: Unpack[Common[LampSettings]],
 ) -> None:
     """Add a lamp that shows a discrete tag, with *label* above it.

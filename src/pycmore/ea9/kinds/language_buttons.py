@@ -93,7 +93,7 @@ def language_button(
     *,
     language: int,
     label: str | None = None,
-    look: Literal["style_1", "style_2"] | None = None,
+    look: Literal["rectangle", "round"] | None = None,
     **common: Unpack[Common[LanguageButtonSettings]],
 ) -> None:
     """Add a push button that shows the texts of the panel in the language with the number *language*.

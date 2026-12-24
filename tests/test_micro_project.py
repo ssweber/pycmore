@@ -327,8 +327,8 @@ def test_extra_can_choose_the_data_type(tmp_path: Path) -> None:
             "keypad is 11402. In C-more Micro, it can be",
         ),
         (
-            NumericEntry("X", RECT, tag="W", object_style=EntryStyle.STYLE_2),
-            "it can be only 'style_1'.",
+            NumericEntry("X", RECT, tag="W", object_style=EntryStyle.NO_KEYPAD),
+            "it can be only 'keypad'.",
         ),
         (
             PushButton("X", RECT, tag="BIT", extra=(Property(0x141C, True),)),
@@ -561,7 +561,7 @@ def test_the_layout_warnings_are_those_after_the_removal() -> None:
 @pytest.mark.parametrize(
     "settings",
     [
-        {"object_style": EntryStyle.STYLE_2, "keypad": 11401},
+        {"object_style": EntryStyle.NO_KEYPAD, "keypad": 11401},
         {"focus.enabled": True},
     ],
 )
@@ -569,7 +569,7 @@ def test_the_builder_gives_no_advice_for_a_style_that_is_missing(settings: Any) 
     # On the other panels, a keypad needs one style and a focus the other.
     (found,) = _problems(lambda: numeric_entry("N", tag="N", settings=settings))
     assert "in C-more Micro" in found or "In C-more Micro" in found
-    assert "STYLE_2, " not in found and "no effect" not in found
+    assert "Set object_style" not in found and "no effect" not in found
 
 
 @pytest.mark.parametrize("function", [box, circle])

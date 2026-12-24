@@ -146,7 +146,7 @@ def switched_on(cls: type[StyledObject], switch: str) -> StyledObject:
     """Return an object of *cls* with no tag, and with the setting at *switch* on."""
     obj: Any = cls("X", RECT)
     if hasattr(obj, "object_style") and switch == "focus.enabled":
-        obj = replace(obj, object_style=EntryStyle.STYLE_2)  # It has no effect with a keypad.
+        obj = replace(obj, object_style=EntryStyle.NO_KEYPAD)  # It has no effect with a keypad.
     on: Any = {"sample_by": SampleBy.TAG, "source": BandSource.TAG}
     on = on.get(switch.rpartition(".")[2], True)
     if switch.endswith(".source"):
