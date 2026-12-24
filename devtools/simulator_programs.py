@@ -40,6 +40,8 @@ class Program:
     row_height: int
     rows: int  # The number of rows that the Screen List shows.
     chosen: Color  # The color of the row of the screen that the panel shows.
+    # Points near the two ends of the scroll bar of the Screen List, or None if no test scrolls it.
+    bar_ends: tuple[Point, Point] | None
     # The most seconds that the panel needs to show the screen that the list has chosen, or to close the
     # keypad.
     lag: float
@@ -48,6 +50,7 @@ class Program:
     keypads: Mapping[Point, int]
     keypad_color: Color
     keys: Mapping[str, Point]  # Of the keypad in the place 0.
+    quick_keys: bool  # Whether the keypad takes a press of 0.08 s that comes 0.08 s after another.
     clear: str | None  # The key to press before the digits, if they do not replace the old number.
     points: Mapping[str, Point]  # In other windows and lists that C-more draws by itself.
     alarm_height: int  # The height of a row of an alarm list.
@@ -74,11 +77,13 @@ CM5 = Program(
     row_height=22,
     rows=13,
     chosen=(178, 223, 255),
+    bar_ends=((133, 70), (133, 334)),
     lag=0,
     keypads={(90, 8): 0},  # In its title.
     keypad_color=(49, 0, 247),
     keys=_DIGITS
     | {"0": (99, 167), "-": (99, 207), ".": (139, 207), "Enter": (355, 248), "Cancel": (264, 248)},
+    quick_keys=True,
     clear=None,
     points={
         "table menu": (160, 252),
@@ -87,6 +92,11 @@ CM5 = Program(
         "table close": (20, 252),
         "wheels last +": (330, 48),  # In the window of a thumbwheel with 4 wheels.
         "wheels Enter": (203, 222),
+        "letters a": (100, 88),  # On the keypad for letters.
+        "letters b": (140, 88),
+        "letters 1": (180, 208),
+        "letters 2": (220, 208),
+        "letters Enter": (380, 48),
         "alarms first row": (150, 115),  # Of a list that starts at y = 70.
         "alarms Activated": (430, 97),  # The name of the column.
         "past Activated": (260, 97),
@@ -112,6 +122,7 @@ T4CL = Program(
     row_height=14,
     rows=4,
     chosen=(0, 120, 215),
+    bar_ends=None,
     lag=2,  # It took up to 0.8 s.
     keypads={(2, 260): 0, (478, 260): 208},  # It opens beside the entry.
     keypad_color=(128, 128, 128),
@@ -121,6 +132,7 @@ T4CL = Program(
         for key, x in zip(keys, (32, 83, 136), strict=True)
     }
     | {"Cancel": (214, 75), "Clear": (214, 180), "Enter": (214, 231)},
+    quick_keys=False,  # It lost digits.
     clear="Clear",
     points={},
     alarm_height=0,

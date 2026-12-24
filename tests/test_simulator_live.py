@@ -12,6 +12,7 @@ to test for a new object.
 
 from __future__ import annotations
 
+import math
 import shutil
 import sys
 import time
@@ -27,7 +28,9 @@ import cmore_runner as cr  # noqa: E402
 import cmore_simulator as cs  # noqa: E402
 
 from pycmore.ea9.kinds.messages import AlarmFilter  # noqa: E402
-from pycmore.ea9.objects import Screen  # noqa: E402
+from pycmore.ea9.kinds.meters import _NORMAL_COLOR  # noqa: E402
+from pycmore.ea9.objects import Screen, StyledObject  # noqa: E402
+from pycmore.screens import PLANT_LIGHT  # noqa: E402
 from tests import simulator_project as project  # noqa: E402
 from tests.test_cmore_runner import FIXTURES  # noqa: E402
 from tests.test_ea9_messages_live import import_screens  # noqa: E402
@@ -45,13 +48,14 @@ def import_project(session: cr.Session, source: Path) -> None:
 
 
 def open_project(session: cr.Session) -> None:
-    """Import the screens and the events of the test project into a blank project."""
+    """Import the screens, the messages and the events of the test project into a blank project."""
     out = session.out
-    source, events = project.write(out)
+    source, imports = project.write(out)
     import_project(session, source)
-    kind = "events-all"
-    outcome = cr.import_file(session, kind, cr.KINDS[kind], events, False, out / "events-log.csv")
-    assert not outcome["log"], outcome
+    for kind, file in imports.items():
+        log = out / f"{kind}-log.csv"
+        outcome = cr.import_file(session, kind, cr.KINDS[kind], file, False, log)
+        assert not outcome["log"], outcome
     session.save_as(out / "simulated.cmpv")
 
 
@@ -68,7 +72,7 @@ pytestmark = pytest.mark.cmore
 POINTS = cs.CM5.points
 
 # The contents of a window start one pixel further in than its frame.
-A, D, ASK, E, F, T = (
+A, D, ASK, E, F, T, STOP = (
     cs.Window(number, at[0] + 1, at[1] + 1)
     for number, at in (
         (project.WINDOW_A, project.AT_A),
@@ -77,6 +81,7 @@ A, D, ASK, E, F, T = (
         (project.WINDOW_E, project.AT_E),
         (project.WINDOW_F, project.AT_E),
         (project.WINDOW_T, (0, 0)),
+        (project.WINDOW_STOP, project.AT_STOP),
     )
 )
 OVERLAP = (340, 130)  # A point where the windows A and B overlap.
@@ -280,8 +285,8 @@ def test_a_picture_button_with_a_press_delay_ignores_a_short_press(sim: cs.Simul
 
 def valve_part(sim: cs.Simulator, name: str, top: float, bottom: float) -> set[cs.Color]:
     """Return the colors in the middle of the valve *name*, from *top* to *bottom* of its height."""
-    (screen,) = [screen for screen in project.build().screens if screen.number == project.VALVES]
-    (rect,) = [obj.rect for obj in screen.objects if getattr(obj, "name", None) == name]
+    objects = [o for o in sim.screens[project.VALVES].objects if isinstance(o, StyledObject)]
+    (rect,) = [obj.rect for obj in objects if obj.name == name]
     picture, (left, up) = sim.settle(), (project.AT_VALVES[0] + 1, project.AT_VALVES[1] + 1)
     start, end = (up + rect.y + int(rect.height * part) for part in (top, bottom))
     columns = range(left + rect.x + rect.width // 4, left + rect.x + rect.width * 3 // 4)
@@ -348,6 +353,18 @@ def wait_for_points(sim: cs.Simulator, rect: tuple[int, int, int, int], columns:
     sim.wait("The trend has too few points", lambda: len(line(sim, rect)) >= columns, timeout=60)
 
 
+def wait_for_level(sim: cs.Simulator, rect: tuple[int, int, int, int]) -> int:
+    """Wait until the line of the trend at *rect* has one height, after a press on a level. Return it."""
+    time.sleep(2)  # Until the trend has a point with the level.
+
+    def is_level() -> bool:
+        heights = line(sim, rect)
+        return len(heights) >= 0.8 * (rect[2] - rect[0]) and len(set(heights)) == 1
+
+    sim.wait("The line of the trend is not level", is_level, timeout=30)
+    return line(sim, rect)[-1]
+
+
 def test_a_trend_records_while_another_screen_is_shown(sim: cs.Simulator) -> None:
     sim.open(project.TREND)
     sim.press("Level 20")
@@ -369,9 +386,8 @@ def test_a_trend_records_while_another_screen_is_shown(sim: cs.Simulator) -> Non
 def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
     sim.open(project.TREND)
     sim.press("Level 20")
-    wait_for_points(sim, project.TREND_RECT, 100)  # It shows 30 seconds, and the other trend 10.
-    time.sleep(12)
-    low = line(sim, project.SCROLL_RECT)[-1]
+    wait_for_points(sim, project.TREND_RECT, 60)
+    low = wait_for_level(sim, project.SCROLL_RECT)
     for left, top, right, bottom in (project.TREND_RECT, project.SCROLL_RECT):
         middle = (top + bottom) // 2
         sim.drag((left + 30, middle), (right - 30, middle))
@@ -381,9 +397,9 @@ def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
     assert line(sim, project.SCROLL_RECT) == dragged
     sim.tap(trend_button("newest"))
     assert line(sim, project.SCROLL_RECT)[-1] > 1.4 * low
-    # The other trend keeps 30 points. When the dragged time is older than that, it is empty, also
-    # after the operator has left the screen.
-    time.sleep(32)
+    # The other trend keeps the points of 15 seconds. When the dragged time is older than that, it is
+    # empty, also after the operator has left the screen.
+    time.sleep(17)
     sim.open(project.OTHER)
     sim.open(project.TREND)
     time.sleep(1)
@@ -394,8 +410,7 @@ def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
 def test_pause_stops_only_the_picture_of_a_trend(sim: cs.Simulator) -> None:
     sim.open(project.TREND)
     sim.press("Level 20")
-    time.sleep(12)
-    low = line(sim, project.SCROLL_RECT)[-1]
+    low = wait_for_level(sim, project.SCROLL_RECT)
     sim.tap(trend_button("pause"))
     paused = line(sim, project.SCROLL_RECT)
     sim.press("Level 80")
@@ -413,8 +428,7 @@ def test_pause_stops_only_the_picture_of_a_trend(sim: cs.Simulator) -> None:
 def test_stop_leaves_a_gap_and_clear_removes_the_line(sim: cs.Simulator) -> None:
     sim.open(project.TREND)
     sim.press("Level 20")
-    time.sleep(12)
-    low = line(sim, project.SCROLL_RECT)[-1]
+    low = wait_for_level(sim, project.SCROLL_RECT)
     sim.tap(trend_button("stop"))
     sim.press("Level 80")
     time.sleep(4)
@@ -656,3 +670,372 @@ def test_the_area_behind_a_screen_list_blinks(sim: cs.Simulator) -> None:
     sim.open(project.LIMITS)
     x, y = sim.place("SS", (0, 0.5))
     assert len({sim.picture().at(x + 1, y) for _ in range(20) if time.sleep(0.1) is None}) == 2
+
+
+# ---------------------------------------------------------------- the numbers of a scale
+
+
+def edges(sim: cs.Simulator, name: str) -> tuple[int, int, int, int]:
+    """Return the left, top, right and bottom edge of the object *name*."""
+    assert sim.shown is not None
+    objects = [obj for obj in sim.screens[sim.shown].objects if isinstance(obj, StyledObject)]
+    (rect,) = [obj.rect for obj in objects if obj.name == name]
+    return rect.x, rect.y, rect.right, rect.bottom
+
+
+def is_dark(color: cs.Color) -> bool:
+    return max(color) < 70
+
+
+def shown_by_gauge(sim: cs.Simulator, name: str) -> tuple[list[float], cs.Color]:
+    """Return where the needle of the gauge *name* points, and the color behind its digits.
+
+    The needle points at 0 at the start of the scale, and at 1 at its end.
+    """
+    left, top, right, _ = edges(sim, name)
+    x, y, picture = (left + right) // 2, top + 156, sim.settle()
+    found = []
+    for part in (0, 0.2, 0.5, 0.8, 1):
+        angle = math.pi * (1 - part)
+        column, line = round(x + 45 * math.cos(angle)), round(y - 45 * math.sin(angle))
+        near = [picture.at(column + n % 3 - 1, line + n // 3 - 1) for n in range(9)]
+        if any(map(is_dark, near)):
+            found.append(part)
+    return found, picture.at(x, top + 124)
+
+
+def test_the_zones_of_a_gauge_with_decimals_are_what_the_operator_sees(sim: cs.Simulator) -> None:
+    run, warning, fault = (PLANT_LIGHT.colors(role).back for role in project.ZONES)
+    expected = dict(
+        zip(
+            project.GAUGE_NUMBERS,
+            (
+                (0, _NORMAL_COLOR),
+                (0, _NORMAL_COLOR),
+                (0.2, _NORMAL_COLOR),
+                (0.2, run),
+                (0.5, warning),
+                (0.8, warning),
+                (0.8, fault),
+                (1, fault),
+            ),
+            strict=True,
+        )
+    )
+    sim.open(project.GAUGES)
+    for number, (part, color) in expected.items():
+        sim.press(f"{number}")
+        for tag in ("Tenths", "Float"):
+            assert shown_by_gauge(sim, tag) == ([part], cs.color(color)), (number, tag)
+
+
+def test_a_bar_with_decimals_is_as_long_as_its_number(sim: cs.Simulator) -> None:
+    sim.open(project.BARS)
+    # The bar From 25 has black from 25.0 to its number.
+    for number, part, high, low in (
+        (-60, 0, 25, -50),
+        (-50, 0, 25, -50),
+        (-25, 0.25, 25, -25),
+        (0, 0.5, 25, 0),
+        (50, 1, 50, 25),
+        (60, 1, 50, 25),
+    ):
+        sim.press(f"{number}")
+        picture = sim.settle()
+        left, top, right, _ = edges(sim, "Right")
+        across = [x - left for x in range(left + 4, right - 4) if is_dark(picture.at(x, top + 100))]
+        assert len(across) == pytest.approx(180 * part, abs=2), number
+        assert not across or across[0] == 24  # It grows to the right.
+        for name, ends in (("Up", (-50 + 100 * part, -50)), ("From 25", (high, low))):
+            left, top, *_ = edges(sim, name)
+            column = [y for y in range(24, 142) if is_dark(picture.at(left + 70, top + y))]
+            # The scale has 105 pixels, and -50 is at its lower end.
+            assert len(column) == pytest.approx(1.05 * (ends[0] - ends[1]), abs=2), (name, number)
+            if column:
+                assert column[-1] == pytest.approx(139 - 1.05 * (ends[1] + 50), abs=2), name
+
+
+def test_a_slider_with_decimals_writes_both_limits(sim: cs.Simulator) -> None:
+    sim.open(project.SLIDERS)
+    left, top, _, _ = edges(sim, "Right")
+    x, y = left + 114, top + 95
+    upright, middle = edges(sim, "Up")[0] + 73, edges(sim, "Up")[1] + 83
+    # Each drag starts at the handle, so it also shows that 0.0 is in the middle of the scale.
+    for tag, start, high, low in (
+        ("Slide_Right", (x, y), (x + 116, y), (x - 116, y)),
+        ("Slide_Up", (upright, middle), (upright, middle - 70), (upright, middle + 70)),
+    ):
+        for end, number in ((high, 500), (low, -500)):
+            sim.press("Middle")
+            assert sim.value(tag) == 0
+            sim.drag(start, end)
+            assert sim.value(tag) == number
+
+
+def test_a_trend_has_the_limits_and_the_minutes_of_its_call(sim: cs.Simulator) -> None:
+    left, top, right, bottom = 40, 80, 476, 200  # Of the graph without its buttons.
+    rect = left, top, right, bottom
+    sim.open(project.HALF)
+    heights = {}
+    for number in (0, 1000, 505):
+        sim.press(f"{number}")
+        start = time.monotonic()
+        time.sleep(2)
+        heights[number] = line(sim, rect)[-1]
+    low, high = heights[0], heights[1000]
+    assert high - low > 80
+    assert heights[505] == pytest.approx(low + 0.505 * (high - low), abs=2)
+    time.sleep(10 - (time.monotonic() - start))
+    graph = line(sim, rect)
+    half = sum(height == heights[505] for height in graph)
+    # The panel reads the tag once a second, so the 10 seconds can be a little shorter or longer.
+    assert half / 430 == pytest.approx(10 / 60, abs=0.04)
+
+
+# ---------------------------------------------------------------- entries
+
+
+def test_an_entry_accepts_the_numbers_of_its_limits_and_no_other(sim: cs.Simulator) -> None:
+    sim.open(project.ENTRIES)
+    for text, tag, number, result in (
+        ("-20 to 20", "Below_0", "-20.0", -200),
+        ("-20 to 20", "Below_0", "-20.1", None),
+        ("-20 to 20", "Below_0", "20.1", None),
+        ("To 60000", "Unsigned", "60000", 60_000),
+        ("To 60000", "Unsigned", "60001", None),
+        ("To 4 billion", "Long", "4000000000", 4_000_000_000),
+        ("To 4 billion", "Long", "4000000001", None),
+        # The limits of an entry with scaling are those of the scaled number.
+        ("Scaled", "Scaled", "100", 1000),
+        ("Scaled", "Scaled", "101", None),
+        ("Tenths", "Scaled_Tenths", "50.0", 1000),
+        ("Tenths", "Scaled_Tenths", "100.1", None),
+    ):
+        before = sim.value(tag)
+        assert sim.type(text, number) == (result is not None), (text, number)
+        assert sim.value(tag) == (before if result is None else result), (text, number)
+
+
+def test_an_entry_with_a_floating_point_tag_accepts_its_limits(sim: cs.Simulator) -> None:
+    sim.open(project.ENTRIES)
+    for limit, outside in (("99.5", "99.6"), ("-5", "-5.1")):
+        sim.press(limit)
+        assert sim.type("-5 to 99.5", limit)
+        assert not sim.type("-5 to 99.5", outside)
+        assert sim.pixels("Decimal") == sim.pixels("Same_Decimal")
+
+
+# ---------------------------------------------------------------- visible=
+
+
+def test_an_object_shows_while_its_comparison_is_true(sim: cs.Simulator) -> None:
+    sim.open(project.CONDITIONS)
+    on, off = {"on", "bit == 1", "bit != 0", "bit > 0"}, {"bit == 0", "bit != 1", "bit < 1"}
+    names = {
+        f"{tag} {comparison}" for tag in project.COMPARED for comparison in project.COMPARISONS
+    }
+    places = {name: middle_of(sim, name) for name in names | on | off}
+    for text, true, bits, shown in (
+        ("Below", {"!=", "<", "<="}, off, "Words"),
+        ("Same", {"==", "<=", ">="}, off, "Number"),
+        ("Above", {"!=", ">", ">="}, on, "Lamp"),
+    ):
+        sim.press(text)
+        picture, green = sim.settle(), cs.color(project.GREEN)
+        found = {name for name, place in places.items() if picture.at(*place) == green}
+        assert found == bits | {f"{tag} {each}" for tag in project.COMPARED for each in true}, text
+        # An empty place has one color.
+        found = {name for name in ("Words", "Number", "Lamp") if inks(sim, name)}
+        assert found == {shown}
+
+
+def middle_of(sim: cs.Simulator, name: str) -> tuple[int, int]:
+    left, top, right, bottom = edges(sim, name)
+    return (left + right) // 2, (top + bottom) // 2
+
+
+def inks(sim: cs.Simulator, name: str) -> int:
+    """Return how many pixels of the lower half of *name* differ from the one at the left in their row."""
+    left, top, right, bottom = edges(sim, name)
+    picture = sim.settle()
+    found = 0
+    for y in range((top + bottom) // 2, bottom - 8):
+        back = sum(picture.at(left + 5, y))
+        found += sum(abs(sum(picture.at(x, y)) - back) > 90 for x in range(left + 5, right - 5))
+    return found
+
+
+# ---------------------------------------------------------------- buttons, switches and selectors
+
+
+def test_the_action_of_a_button_changes_its_tag(sim: cs.Simulator) -> None:
+    sim.open(project.PRESSES)
+    assert sim.value("Off_Held") == 0  # No one has pressed the button yet.
+    for _ in range(2):
+        with sim.held("Off"):
+            assert sim.value("Off_Held") == 0
+        assert sim.value("Off_Held") == 1
+    for text, state in (("Set", 1), ("Set", 1), ("Clear", 0), ("Clear", 0)):
+        sim.press(text)
+        assert sim.value("Set_Bit") == state
+
+
+def test_a_press_that_is_shorter_than_press_delay_does_nothing(sim: cs.Simulator) -> None:
+    sim.open(project.PRESSES)
+    sim.press("Slow", hold=0.6)
+    assert sim.value("Slow_Bit") == 0
+    with sim.held("Slow"):
+        sim.wait("The button did not react", lambda: sim.value("Slow_Bit") == 1, 3)
+    assert sim.value("Slow_Bit") == 0
+    for hold, state in ((2.5, 0), (3.5, 1)):
+        sim.press("Long", hold=hold)
+        assert sim.value("Long_Bit") == state
+    for text, tag in (("A", "Slow_A"), ("B", "Slow_B")):
+        part = (0.25 if text == "A" else 0.75, 0.7)
+        before = sim.value("Slow_A")
+        sim.press("Slow select", part=part, hold=0.6)
+        assert (sim.value(tag), sim.value("Slow_A")) == (0, before)
+        sim.press("Slow select", part=part, hold=1.5)
+        assert (sim.value(tag), sim.value("Slow_A")) == (1, tag == "Slow_A")
+
+
+def test_release_delay_keeps_the_bit_on_after_the_press(sim: cs.Simulator) -> None:
+    sim.open(project.PRESSES)
+    sim.press("Late")
+    start = time.monotonic()
+    assert sim.value("Late_Bit") == 1
+    sim.wait("The bit stayed on", lambda: sim.value("Late_Bit") == 0, 4)
+    assert time.monotonic() - start > 0.7
+
+
+def test_a_lamp_button_writes_one_bit_and_shows_another(sim: cs.Simulator) -> None:
+    sim.open(project.PRESSES)
+    texts = {}
+    for text, state in (("Clear", 0), ("Set", 1)):
+        sim.press(text)
+        with sim.held("Command"):
+            assert (sim.value("Command"), sim.value("Set_Bit")) == (1, state)
+        assert (sim.value("Command"), sim.value("Set_Bit")) == (0, state)
+        # MMM is the text for on, and I the text for off.
+        texts[state] = [inks(sim, name) for name in ("Command", "Lamp", "Button")]
+        for name in ("Command", "Lamp"):
+            left, _, _, bottom = edges(sim, name)
+            red, green, _ = sim.settle().at(left + 5, bottom - 20)
+            assert (red > 2 * green) == bool(state)
+    assert all(on > 2 * off for on, off in zip(texts[1], texts[0], strict=True)), texts
+
+
+def test_a_switch_points_at_its_state(sim: cs.Simulator) -> None:
+    sim.open(project.PRESSES)
+    for state in (0, 1, 0):
+        assert (sim.value("Turned"), sim.value("Lever")) == (state, state)
+        picture = sim.settle()
+        # The knob points at the text at its left for off, and the brightest pixels are at its tip.
+        left, top, right, _ = edges(sim, "Switch")
+        x = (left + right) // 2
+        points = [(across, y) for across in range(-26, 27) for y in range(top + 45, top + 60)]
+        brightest = max(points, key=lambda point: sum(picture.at(x + point[0], point[1])))
+        assert (brightest[0] > 0) == bool(state)
+        # The lever covers the lower half of its slot for off, and the upper half for on.
+        left, top, right, _ = edges(sim, "Lever")
+        x = (left + right) // 2
+        slot = [y for y in range(44, 72) if is_dark(picture.at(x, top + y))]
+        assert (min(slot) > 55) == bool(state)
+        sim.press("Switch")
+        sim.press("Lever")
+    sim.press("Switch")
+    sim.press("Lever")
+
+
+def test_a_selector_with_tags_turns_one_on_and_the_others_off(sim: cs.Simulator) -> None:
+    sim.open(project.PRESSES)
+    tags = "Sel_A", "Sel_B", "Sel_C"
+    assert [sim.value(tag) for tag in tags] == [0, 0, 0]
+    left, top, right, _ = edges(sim, "SE_Select")
+    for chosen in (0, 1, 2, 2, 0):
+        sim.press("Select", part=((chosen + 0.5) / 3, 0.7))
+        assert [sim.value(tag) for tag in tags] == [n == chosen for n in range(3)]
+        corners = [left + 8 + n * (right - left) // 3 for n in range(3)]
+        picture = sim.settle()
+        assert [is_dark(picture.at(x, top + 40)) for x in corners] == [
+            n == chosen for n in range(3)
+        ]
+
+
+def test_an_up_down_stops_at_its_limits_and_at_the_ends_of_an_unsigned_tag(
+    sim: cs.Simulator,
+) -> None:
+    sim.open(project.STATES)
+    for text, part, ends in (("High", 0.25, (25, 65_535)), ("Low", 0.75, (-3, 0))):
+        sim.press(text)
+        for _ in range(2):
+            sim.press("Steps", part=(part, 0.7))
+            sim.press("Unsigned", part=(part, 0.7))
+            assert (sim.value("Steps"), sim.value("Steps_Unsigned")) == ends
+
+
+# ---------------------------------------------------------------- windows that open during a press
+
+
+def test_a_window_with_a_momentary_button_closes_on_release(sim: cs.Simulator) -> None:
+    sim.open(project.HOLDS)
+    at = project.AT_HELD[0] + 30, project.AT_HELD[1] + 90
+    with sim.held("Look"):
+        assert sim.settle().at(*at) == cs.color(project.GREEN)
+        assert sim.value("Show_Held") == 1
+    assert sim.value("Show_Held") == 0
+    assert sim.picture().at(*at) != cs.color(project.GREEN)
+
+
+def test_a_stop_in_a_window_stops(sim: cs.Simulator) -> None:
+    sim.open(project.HOLDS)
+    sim.press("Run")
+    sim.press("Open")
+    assert (sim.value("Pair_Run"), sim.value("Show_Stop")) == (1, 1)
+    sim.press("Stop", window=STOP)
+    assert (sim.value("Pair_Run"), sim.value("Show_Stop")) == (0, 1)
+    sim.press("Close", window=STOP)
+    assert sim.value("Show_Stop") == 0
+
+
+# ---------------------------------------------------------------- texts and pictures
+
+
+def test_an_operator_types_a_text(sim: cs.Simulator) -> None:
+    sim.open(project.TEXTS)
+    sim.press("ab12")
+    sim.press("Typed")
+    for key in ("a", "b", "1", "2", "Enter"):
+        sim.tap(POINTS[f"letters {key}"])
+    assert sim.pixels("Shows Typed") == sim.pixels("Shows Same_Typed")
+
+
+def test_what_a_text_a_message_and_a_number_show_if_they_do_not_fit(sim: cs.Simulator) -> None:
+    sim.open(project.TEXTS)
+    texts, messages, numbers = {}, {}, {}
+    for n in (1, 2, 3):
+        sim.press(f"{n}")
+        texts[n], numbers[n] = sim.pixels("Long"), sim.pixels("4 digits")
+        messages[n] = inks(sim, "Message")
+    # The texts 1 and 2 differ only in their last word, and 3 in its first letter.
+    assert texts[1] == texts[2] != texts[3]
+    # Message 2 is longer than message 1. The project has no message 3, and the panel says so.
+    assert 0 < messages[1] < messages[2]
+    assert messages[3] > 0
+    # 12345 does not show as the number 2345.
+    assert numbers[3] != numbers[2] != numbers[1]
+    sim.press("0")
+    assert inks(sim, "Message") == 0
+
+
+def test_a_picture_with_states_shows_that_of_the_number(sim: cs.Simulator) -> None:
+    sim.open(project.STATES)
+    on, off = project.PICTURE_ON, project.PICTURE_OFF
+    for number, color in ((0, on), (1, None), (2, off), (3, None), (5, on)):
+        sim.press(f"{number}")
+        found = sim.settle().at(*middle_of(sim, "State"))
+        assert (found if found in (on, off) else None) == color
+    for color in (off, on, off):
+        assert sim.settle().at(*middle_of(sim, "Bit")) == color
+        sim.press("Turn")
+    sim.press("Turn")

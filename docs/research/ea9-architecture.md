@@ -372,8 +372,9 @@ The types with several pictures:
   file had no stretch setting. So pycmore writes the values in order, and an entry for each state in
   each array. We do not know whether the order or the missing entry caused the enlargement.
 
-C-more's editor shows only one state of these types. No one has checked the other states on a
-panel or in the simulator.
+C-more's editor shows only one state of these types. In C-more's simulator, a `picture` with the states 0, 2
+and 5 showed the picture of each, and nothing for 1 and 3. A `picture` of a bit showed both its pictures. No
+one has checked the other states on a panel.
 
 ## The valve
 

@@ -15,12 +15,14 @@ from cmore_simulator import marks
 from pycmore import (
     AlarmAction,
     Event,
+    Message,
     ScreenTrigger,
     Tag,
     TagAction,
     TagDataType,
     TagTrigger,
     write_events_all_xls,
+    write_messages_xls,
 )
 from pycmore.ea9._sizes import TITLE_HEIGHT
 from pycmore.ea9.kinds.messages import AlarmFilter
@@ -29,13 +31,19 @@ from pycmore.screens import (
     PLANT_LIGHT,
     Font,
     alarm_list,
+    bar,
     box,
     button,
     column,
+    gauge,
     grid,
+    lamp,
+    lamp_button,
+    lookup_text,
     numeric_display,
     numeric_entry,
     panel,
+    picture,
     picture_button,
     popup,
     recipe_button,
@@ -47,7 +55,10 @@ from pycmore.screens import (
     selector,
     slider,
     stack,
+    switch,
+    text,
     text_display,
+    text_entry,
     thumbwheel,
     trend,
     up_down,
@@ -78,13 +89,48 @@ TAGS = [
 ]
 # The tests read and press the rows of an alarm list at places that were measured with this font.
 ALARM_FONTS: Any = dict.fromkeys(("header.font", "rows.font"), Font("Arial", 10))
+# The tags of the screens that `add_controls` adds.
+F32, TEXT = TagDataType.FLOATING_PT_32, TagDataType.ASCII_STRING
+CONTROL_BITS = (
+    "Off_Held Set_Bit Slow_Bit Long_Bit Late_Bit Command Turned Lever Sel_A Sel_B Sel_C Slow_A Slow_B "
+    "Show_Held Show_Stop Cond_Bit Picture_Bit"
+)
+CONTROL_NUMBERS = "Tenths Slide_Right Slide_Up Below_0 Scaled Scaled_Tenths Cond Cond_Tenths Half Message_No Steps"
+TAGS += [
+    *(Tag(name, BIT) for name in CONTROL_BITS.split()),
+    *(Tag(name, S16) for name in CONTROL_NUMBERS.split()),
+    *(
+        Tag(name, U16)
+        for name in ("Unsigned", "Cond_Unsigned", "Steps_Unsigned", "State", "Digits")
+    ),
+    *(Tag(name, TagDataType.UNSIGNED_INT_32) for name in ("Long", "Cond_Long")),
+    *(Tag(name, F32) for name in ("Float", "Decimal", "Same_Decimal")),
+    *(Tag(name, TEXT, data_count=10) for name in ("Typed", "Same_Typed")),
+    Tag("Long_Text", TEXT, data_count=40),
+]
+# The project has no message with the number 0 or 3.
+MESSAGES = [Message(1, ["MM"]), Message(2, ["MMMMMMMM"])]
 RECIPES = {f"Recipe {n}": {f"Value_{c}": 10 * n + c for c in (1, 2, 3)} for n in range(1, 13)}
 
-# The blank project has a screen 1. The Screen List of the simulator shows 13 rows. The screens after
-# the alarms are the contents of the windows, and no test opens them.
+# The blank project has a screen 1. The Screen List of the simulator shows 13 rows. The screens from 101
+# on are the contents of the windows, and no test opens them in the list.
 START, LIMITS, HELD, NUMBER, WINDOWS, TREND, OTHER, BUTTONS, ALARMS = range(1, 10)
 WINDOW_A, WINDOW_B, WINDOW_D, WINDOW_ASK, WINDOW_E, WINDOW_F, WINDOW_T = range(101, 108)
 VALVES = 120
+# The Screen List ends with these screens, so `Simulator.open` finds each of them after it has scrolled.
+(
+    GAUGES,
+    BARS,
+    SLIDERS,
+    ENTRIES,
+    CONDITIONS,
+    PRESSES,
+    HOLDS,
+    HALF,
+    TEXTS,
+    STATES,
+) = range(201, 211)
+WINDOW_HELD, WINDOW_STOP = 108, 109
 # The color of a box in the window A and in the window B, where the two windows overlap.
 GREEN, YELLOW = 32, 24
 LINE_COLOR = 51  # Of the trends.
@@ -102,6 +148,7 @@ AT_A, AT_B = (180, 60, 180, 140), (320, 60, 150, 140)
 AT_D, AT_ASK = (180, 60, 200, 208), (180, 60, 200, 140)
 # Also the window F. It covers no button of the window D that a test needs.
 AT_E = (286, 124, 190, 140)
+AT_HELD, AT_STOP = (300, 60, 150, 140), (280, 60, 196, 140)
 # The bits that open the windows.
 SHOWN = ("Show_A", "Show_B", "Show_D", "Show_E", "Show_F", "Ask")
 # The trend with every button, at the smallest width that shows them. The two others show only their line.
@@ -214,11 +261,11 @@ def build_with(pictures: dict[str, Path]):
                     recipe_button(f"Level {level}", values=values, width=68, height=64)
                 button("Tags", tag="Show_T", action="set_on", width=68, height=64)
             every = dict.fromkeys(("buttons.pause", "buttons.stop", "buttons.clear"), True)
-            plain_line = {"buttons.scroll": False, "stored_points": 30}
+            plain_line = {"buttons.scroll": False, "stored_points": 15}
             for name, tag, high, seconds, settings, rect in (
                 ("Scroll", "Level", 100, 10, every, SCROLL_RECT),
-                ("Trend", "Level", 100, 30, plain_line, TREND_RECT),
-                ("Large", "Large", 4_000_000_000, 30, plain_line, LARGE_RECT),
+                ("Trend", "Level", 100, 15, plain_line, TREND_RECT),
+                ("Large", "Large", 4_000_000_000, 15, plain_line, LARGE_RECT),
             ):
                 left, top, right, bottom = rect
                 trend(
@@ -305,6 +352,7 @@ def build_with(pictures: dict[str, Path]):
         with popup(WINDOW_ASK, "Window Ask", tag="Ask", close="No", at=AT_ASK):
             recipe_button("Yes", values={"Pump_Run": False, "Ask": False}, at=(4, 4, 90, 60))
         valves()
+        add_controls(pictures)
     return hmi
 
 
@@ -338,6 +386,223 @@ def valves() -> None:
             valve("Fault", **tags, name="Lower", settings={"back_colors": VALVE_COLORS})
 
 
+SMALL: dict[str, Any] = {"width": 60, "height": 60}
+# What the author of a screen writes for a tag that holds tenths, and for a decimal number.
+ZONES = {"run": (20, 50), "warning": (50, 80), "fault": (80, 100)}
+GAUGE_NUMBERS = (-5, 0, 19.9, 20.1, 50, 79.9, 80, 105)
+BAR_NUMBERS = (-60, -50, -25, 0, 50, 60)
+COMPARISONS = ("==", "!=", "<", ">", "<=", ">=")
+COMPARED = {"Cond": -5, "Cond_Unsigned": 40_000, "Cond_Long": 4_000_000_000}
+
+
+def add_controls(pictures: dict[str, Path]) -> None:
+    """Add the screens on which the tests try the arguments of the controls."""
+    add_scales()
+    add_entries()
+    add_conditions()
+    add_presses()
+    add_held_windows()
+    with plain(HALF, "Half"):
+        with row():
+            for n in (0, 505, 1000):
+                recipe_button(f"{n}", values={"Half": n}, **SMALL)
+        trend("Half", tag="Half", limits=(0, 1000), minutes=1, height=194)
+    add_texts()
+    add_states(pictures)
+
+
+def add_scales() -> None:
+    size: dict[str, Any] = {"decimals": 1, "digits": 5, "height": 172}
+    with plain(GAUGES, "Gauges"):
+        with row(gap=4):
+            for n in GAUGE_NUMBERS:
+                values = {"Tenths": round(n * 10), "Float": n}
+                recipe_button(f"{n}", values=values, width=54, height=60)
+        with row():
+            for tag in ("Tenths", "Float"):
+                gauge("Gauge", tag=tag, name=tag, limits=(0, 100), zones=ZONES, width=228, **size)
+    with plain(BARS, "Bars"):
+        with row():
+            for n in BAR_NUMBERS:
+                values = {"Tenths": round(n * 10), "Float": n}
+                recipe_button(f"{n}", values=values, **SMALL)
+        with row():
+            size["limits"] = (-50, 50)
+            bar("Right", tag="Tenths", name="Right", width=228, **size)
+            bar("Up", tag="Float", name="Up", look="up", width=110, **size)
+            start = {"bipolar.enabled": True, "bipolar.value": 25}
+            bar(
+                "From 25",
+                tag="Tenths",
+                name="From 25",
+                look="up",
+                width=110,
+                settings=start,
+                **size,
+            )
+    with plain(SLIDERS, "Sliders"):
+        with row():
+            for tag in ("Slide_Right", "Slide_Up"):
+                marks(tag, -500, 0, 500)
+            recipe_button("Middle", values={"Slide_Right": 0, "Slide_Up": 0}, width=76, height=60)
+        with row():
+            slider("Right", tag="Slide_Right", name="Right", width=228, **size)
+            slider("Up", tag="Slide_Up", name="Up", look="up", width=110, **size)
+
+
+def add_entries() -> None:
+    # The tag has 0 to 1000 for 0 to 100 on the panel.
+    ends = {"plc1": 0, "plc2": 1000, "display1": 0, "display2": 100}
+    scaled = {"scaling.enabled": True, **{f"scaling.{name}": end for name, end in ends.items()}}
+    # The tag has 0 to 2000 for 0.0 to 100.0. C-more scales to a whole number, so the ends have no point.
+    ends = {"plc1": 0, "plc2": 2000, "display1": 0, "display2": 1000}
+    tenths = {"scaling.enabled": True, **{f"scaling.{name}": end for name, end in ends.items()}}
+    with plain(ENTRIES, "Entries"):
+        with row():
+            marks("Below_0", -200, 0)
+            marks("Unsigned", 0, 60_000)
+            marks("Long", 0, 4_000_000_000)
+            marks("Scaled", 0, 1000)
+            marks("Scaled_Tenths", 0, 1000)
+        with row():
+            numeric_entry("-20 to 20", tag="Below_0", limits=(-20, 20), decimals=1, digits=4)
+            numeric_entry("-5 to 99.5", tag="Decimal", limits=(-5, 99.5), decimals=1, digits=5)
+            numeric_entry("To 60000", tag="Unsigned", limits=(0, 60_000))
+            numeric_entry("Scaled", tag="Scaled", limits=(0, 100), settings=scaled)
+        with row():
+            numeric_entry("To 4 billion", tag="Long", limits=(0, 4_000_000_000), width=200)
+            for n in (99.5, -5):
+                recipe_button(f"{n}", values={"Same_Decimal": n}, **SMALL)
+        with row():
+            for tag in ("Decimal", "Same_Decimal"):
+                numeric_display("Decimal", tag=tag, name=tag, decimals=1, digits=5)
+            limits = 0, 1000
+            numeric_entry("Tenths", tag="Scaled_Tenths", limits=limits, decimals=1, settings=tenths)
+
+
+def add_conditions() -> None:
+    bit = "Cond_Bit"
+    size: dict[str, Any] = {"width": 20, "height": 20, "settings": {"on_color": GREEN}}
+    with plain(CONDITIONS, "Conditions"):
+        with row():
+            for words, step in (("Below", -1), ("Same", 0), ("Above", 1)):
+                values = {tag: n + step for tag, n in COMPARED.items()}
+                values |= {"Cond_Tenths": 500 + step, bit: step == 1}
+                recipe_button(words, values=values, width=76, height=60)
+        for tag, n in COMPARED.items():
+            with row():
+                for comparison in COMPARISONS:
+                    box(name=f"{tag} {comparison}", visible=when(tag, comparison, n), **size)
+        with row():
+            box(name="on", visible=bit, **size)
+            for comparison, n in (("==", 1), ("!=", 0), (">", 0), ("==", 0), ("!=", 1), ("<", 1)):
+                box(name=f"bit {comparison} {n}", visible=when(bit, comparison, n), **size)
+        with row():
+            lamp("Lamp", tag=bit, name="Lamp", visible=when("Cond_Tenths", ">", 500))
+            text("WORDS", name="Words", width=100, visible=when("Cond_Tenths", "<", 500))
+            numeric_display(
+                "Number",
+                tag="Cond_Tenths",
+                name="Number",
+                decimals=1,
+                visible=when("Cond_Tenths", "==", 500),
+            )
+
+
+def add_presses() -> None:
+    size: dict[str, Any] = {"width": 62, "height": 60}
+    with plain(PRESSES, "Presses"):
+        with row(gap=2):
+            for tag in CONTROL_BITS.split()[:13]:
+                marks(tag, 0, 1)
+        with row(gap=5):
+            button("Off", tag="Off_Held", action="momentary_off", **size)
+            button("Set", tag="Set_Bit", action="set_on", **size)
+            button("Clear", tag="Set_Bit", action="set_off", **size)
+            button("Slow", tag="Slow_Bit", press_delay=1, **size)
+            button("Long", tag="Long_Bit", press_delay=3, action="toggle", **size)
+            button("Late", tag="Late_Bit", settings={"release_delay": 1.5}, **size)
+            lamp_button(
+                "I",
+                tag="Command",
+                feedback="Set_Bit",
+                on="MMM",
+                role="fault",
+                name="Command",
+                **size,
+            )
+        with row():
+            switch("Switch", tag="Turned", name="Switch", vertical="top")
+            switch("Lever", tag="Lever", look="lever_up", name="Lever", height=94, vertical="top")
+            names = {"Sel_A": "A", "Sel_B": "B", "Sel_C": "C"}
+            selector("Select", tags=names, width=140, height=94, vertical="top")
+            with column():
+                button("I", tag="Set_Bit", on="MMM", action="toggle", name="Button", **size)
+                lamp("Lamp", tag="Set_Bit", role="fault", on="MMM", off="I", name="Lamp", width=76)
+        names = {"Slow_A": "A", "Slow_B": "B"}
+        selector("Slow select", tags=names, press_delay=1, at=(4, 186, 160, 82))
+
+
+def add_held_windows() -> None:
+    with plain(HOLDS, "Holds"):
+        with row():
+            for tag in ("Show_Held", "Show_Stop", "Pair_Run"):
+                marks(tag, 0, 1)
+        with row():
+            button("Look", tag="Show_Held", **SMALL)
+            button("Open", tag="Show_Stop", action="set_on", **SMALL)
+            recipe_button("Run", values={"Pair_Run": True}, **SMALL)
+    # Each window is modal, so the finger is on a button that no longer works.
+    with popup(WINDOW_HELD, "Held", tag="Show_Held", close=None, at=AT_HELD):
+        box(at=(0, 0, 60, 60), settings={"on_color": GREEN})
+    with popup(WINDOW_STOP, "Stop", tag="Show_Stop", close="Close", at=AT_STOP):
+        button("Stop", tag="Stop_Bit", role="stop", at=(4, 4, 90, 60))
+
+
+def add_texts() -> None:
+    with plain(TEXTS, "Texts"):
+        with row(gap=5):
+            text_entry("Typed", tag="Typed", width=200)
+            recipe_button("ab12", values={"Same_Typed": "ab12"}, **SMALL)
+            for n, words in (
+                (1, "ABCDEFGH IJKLMNOP QRST"),
+                (2, "ABCDEFGH IJKLMNOP UVWX"),
+                (3, "XBCDEFGH IJKLMNOP QRST"),
+            ):
+                values = {"Long_Text": words, "Message_No": n, "Digits": (0, 1234, 2345, 12345)[n]}
+                recipe_button(f"{n}", values=values, width=44, height=60)
+            recipe_button("0", values={"Message_No": 0}, width=44, height=60)
+        with row():
+            for tag in ("Typed", "Same_Typed"):
+                text_display("Text", tag=tag, name=f"Shows {tag}", width=200)
+        with row():
+            text_display("Long", tag="Long_Text", name="Long", longest_text=6, width=160)
+            lookup_text("Message", tag="Message_No", name="Message", width=200)
+        with row():
+            numeric_display("4 digits", tag="Digits", digits=4, name="4 digits", width=160)
+
+
+def add_states(pictures: dict[str, Path]) -> None:
+    with plain(STATES, "States"):
+        with row():
+            marks("Steps", -3, 5, 25)
+            marks("Steps_Unsigned", 0, 5, 65_530, 65_535)
+        with row():
+            for n in (0, 1, 2, 3, 5):
+                recipe_button(f"{n}", values={"State": n}, **SMALL)
+        with row():
+            on, off = pictures["on"], pictures["off"]
+            picture(tag="State", states={0: on, 2: off, 5: on}, name="State")
+            picture(tag="Picture_Bit", on=on, off=off, name="Bit")
+            button("Bit", tag="Picture_Bit", action="toggle", name="Turn", **SMALL)
+        with row():
+            up_down("Steps", tag="Steps", step=10, limits=(-3, 25))
+            up_down("Unsigned", tag="Steps_Unsigned", step=10)
+            for words, n, large in (("Low", 5, 5), ("High", 20, 65_530)):
+                values = {"Steps": n, "Steps_Unsigned": large}
+                recipe_button(words, values=values, **SMALL)
+
+
 EVENTS = [
     *(
         Event(
@@ -363,9 +628,14 @@ EVENTS = [
 ]
 
 
-def write(folder: Path) -> tuple[Path, Path]:
-    """Write the project and its events to *folder*, and return the two paths."""
-    project, events = folder / "simulator.eap9", folder / "events.xls"
+def write(folder: Path) -> tuple[Path, dict[str, Path]]:
+    """Write the project, its messages and its events to *folder*.
+
+    Return the path of the project, and the path of each file to import by the kind of the import.
+    """
+    project = folder / "simulator.eap9"
+    imports = {"messages": folder / "messages.xls", "events-all": folder / "events.xls"}
     write_ea9(project, build())
-    write_events_all_xls(events, EVENTS)
-    return project, events
+    write_messages_xls(imports["messages"], MESSAGES)
+    write_events_all_xls(imports["events-all"], EVENTS)
+    return project, imports
