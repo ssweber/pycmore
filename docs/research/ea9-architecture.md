@@ -511,6 +511,10 @@ accept it.
 | SHEETROWCOUNT (0x3763), SHEETCOLCOUNT (0x3764) | What the panel shows when the table opens. Missing: 10 and 2 |
 | NAME_EDIT (0x1809) | C-more 9.03 has no such setting. Nothing in the dialog changes |
 
+- On 2026-12-23, a user opened a sheet of 12 recipes with 7 tags on a CM5-T4W. He dragged the table to
+  recipe 12 and to the last tag. To write a recipe, he pressed the number of its row, opened the menu with
+  the three-line button, and pressed Write and then OK. A press on a value selects only that value, and Write
+  stays gray.
 - The end of a tag in the first row is its data type, such as `!Speed:S16`. With `F32`, C-more shows 82.5 as
   82, so pycmore writes the number of decimals, such as `F32.1`.
 - A `Floating_PT_32` cell can have at most 1e10, with or without a minus. A larger number is red. A text is
@@ -568,7 +572,8 @@ because C-more's screen files do not hold them as plain text.
 - **Replacing a screen.** An import always adds screens. We do not know how to update a screen
   that an earlier import added, except to delete the old one in C-more.
 - **CLICK.** The conversion kept the address and data type of a tag from each bank that pycmore
-  writes. No one has tested the tags of a CLICK on a panel.
+  writes. The project that we ran on a CM5-T4W had only internal tags. No one has tested a tag of a CLICK
+  on a panel.
 - **Conversion losses.** C-more turns EA9 types into CM5 types, such as `PushButton` into
   Button/Indicator. We need a table of the settings that change.
 - **Defaults.** The editor leaves out settings. We have not confirmed the default of each.

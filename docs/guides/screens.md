@@ -141,7 +141,7 @@ A screen places its objects from top to bottom, as `column` does. `row` places t
 
 | You write | What the object does |
 |---|---|
-| nothing | It has the standard size for the panel. A number gets wider if its longest value needs more room. |
+| nothing | It has the standard size for the panel. A number gets wider if its longest value needs more room. An object gets higher if a label with line breaks needs more room. |
 | `width=240`, `height=100` | It has that size in pixels. |
 | `grow=1` | It fills the space that is left, in both directions. `grow=2` gets twice as much of the row or column. |
 | `horizontal="stretch"` | It is as wide as its column or its grid cell, and keeps its height. In a row, `vertical="stretch"` does the same for the height. |
@@ -217,6 +217,8 @@ write_ea9("drinks.eap9", hmi)
 ```
 
 C-more calls the table a recipe sheet. `sheet=` is its name in your project. With `edit=True`, the operator can also change the values and save them on the panel. Anyone at the panel can do that, because pycmore cannot set a password yet. The next transfer of the project overwrites the values that the operator saved.
+
+To load a recipe, the operator presses the number of its row, opens the menu with the three-line button, and presses Write and then OK. A press on a value selects only that value, and Write stays gray.
 
 The table opens with up to 10 recipes and 5 tags in view. The operator drags the table to see the others, and pycmore warns that this is necessary. To show up to 20 of each, set `sheet_rows` and `sheet_columns`, as in `settings={"sheet_rows": 14}`. If you have more than 20 recipes, split them over several sheets, each with its own `recipe_list`. If a recipe has more than 20 tags, use a `recipe_button` for each recipe. It can write 99 tags.
 
@@ -349,7 +351,7 @@ hmi.save_preview("preview/4 inch")
 
 ![The same screen on a 4 inch panel, with smaller buttons and texts](images/pumps-4-inch.svg)
 
-The standard sizes, the gaps and the fonts are smaller on a 4 inch panel. An object that an operator presses should have at least 60 x 60 pixels. If it is smaller, you get a warning.
+The standard sizes, the gaps and the fonts are smaller on a 4 inch panel. An object that an operator presses should have at least 60 x 60 pixels. That is about 12 x 12 mm on a CM5-T4W. If the object is smaller, you get a warning, and pycmore builds it all the same. On a CM5-T4W, one person also hit buttons of 44 x 44 pixels (8.7 mm) reliably. An operator in a hurry needs more.
 
 Each panel has a constant:
 
@@ -477,6 +479,28 @@ hmi.save_preview("preview", state="on")
 - Back and Next have the frame of the theme. For flat ones on a `screen`, leave out `back=` and `next=`, and put `screen_button("Back", to="Menu", style=flat)` in a `title_bar` block. `pages` always adds its own Back and Next. To make those flat, set `frame="none"` in the theme.
 - A font in a theme is for every panel size. For a 4 inch panel, make a second theme with a smaller font.
 
+### Text sizes
+
+Labels have 12 points on every panel. Buttons have 12 points in bold on a 4 inch panel, and 16 on a larger one. If you choose a font with less than 12 points, you get a warning, and pycmore uses the font all the same.
+
+If your operators can read smaller texts, say so once in the theme:
+
+```python
+small = Font("Arial", 10)
+theme = replace(PLANT_LIGHT, label_font=small, smallest_label=10)
+```
+
+- `smallest_label` is for labels, a `text`, the numbers of a scale and an alarm list.
+- `smallest_text` is for buttons, lamps, values, screen titles and the label of a `group`.
+- Set either one to 0 to turn its warnings off.
+
+pycmore chooses a smaller font for two texts, because there is no room for more:
+
+- The numbers of a scale have 10 points. If you set `smallest_label` to more than 12, you get a warning about them.
+- The buttons of an `alarm_list` have 12 points in a wide list, and 9 to 11 in a narrow one. A wider list gets larger letters. If 9 points do not fit either, C-more shows only the icons of the buttons, and you get a warning. To use the same font in every list, set `alarm_button_font` in the theme.
+
+On a CM5-T4W, one person with good eyesight could read labels with 10 points at arm's length. Stand where your operators stand, and check that you can read every text.
+
 ### The frames
 
 ```python
@@ -522,11 +546,11 @@ smallest_text = 14
 
 [panel_4in]  # replaces these keys on a 4 inch panel
 value_font = { name = "Arial", size = 22, bold = true }
-smallest_text = 11
+smallest_text = 12
 ```
 
 - If you pass a theme, as in `panel(PANEL_7IN, PLANT_LIGHT)`, pycmore reads no file. `hmi.theme_file` is the path of the file that it read, or None.
-- `smallest_label` and `smallest_text` are the smallest sizes that your operators can read. You choose them. pycmore warns about each smaller font, and builds the screen all the same. `smallest_label` is for labels, a `text`, the numbers of a scale and an alarm list. `smallest_text` is for buttons, lamps, values, screen titles and the label of a `group`.
+- `smallest_label` and `smallest_text` are the smallest sizes that your operators can read. [Text sizes](#text-sizes) describes them.
 - The other keys are the fields of [`Theme`](../reference/api/screens.md#pycmore.screens.Theme), such as `alarm_button_font` for the buttons of an `alarm_list`. If a key or a value is wrong, `panel` raises a `LayoutError` that names the file and the line.
 
 ## Into your project
@@ -566,7 +590,7 @@ C-more Micro Programming Software 4.51 opens the `.mgp` file. Set the IP address
 
 To add the screens to a project that you have, open that project in C-more Micro. Choose File > Import > Project Data and open `pumps.mgp`. Tick Screen Data and Tag Name Database. Without the second tick, the tags lose their PLC addresses.
 
-The EA3-T6CL has fewer pixels than the EA3-T4CL, but they are almost twice as large. So it uses the same sizes, and fewer objects fit: in landscape, two rows of two buttons below the title bar. In portrait, two buttons beside each other fit only with `width=100`. An object that an operator presses should have at least 40 x 40 pixels there.
+The EA3-T6CL has fewer pixels than the EA3-T4CL, but they are almost twice as large. So it uses the same sizes, and fewer objects fit: in landscape, two rows of two buttons below the title bar. In portrait, two buttons beside each other fit only with `width=100`. For lamps with a label such as "Pump 1", use `grid(3)` there. In `grid(4)`, C-more Micro leaves out a part of the label. An object that an operator presses should have at least 40 x 40 pixels there.
 
 Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
 

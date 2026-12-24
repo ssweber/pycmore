@@ -961,16 +961,40 @@ class Scale(Pointed):
         both = (_HIGHEST, size) if side else (size, _HIGHEST)
         return all(room.fits(side) for room in self._rooms(*both, data_type))
 
-    def standard_height(self, height: int, project: ProjectContents) -> int:
-        # An arc with a number of 32 bits in it needs more height than one with a shorter number. With only
-        # the name of the tag, the number can be the longest one.
-        height = super().standard_height(height, project)
+    def standard_width(self, width: int, project: ProjectContents) -> int:
+        # With a width of 1, the layout asks for the least one. That takes long to find for a scale, and
+        # `room_problem` names it if the object gets too little.
+        if width == 1:
+            return width
+        needed = self._standard(0, width, project)
+        # For an object wider than the panel, the advice of `room_problem` helps more.
+        return needed if needed <= project.panel.width else width
+
+    def ways_narrower(self, width: int, project: ProjectContents) -> list[str]:
         tag = self.known_tag(project, "tag")
         data_type = TagDataType.SIGNED_INT_32 if tag is None else tag.data_type
-        if self._fits(1, height, data_type):
-            return height
-        needed = self._least(1, data_type)
-        return needed if needed < _HIGHEST else height
+
+        def works(obj: Scale) -> bool:
+            problems = obj._shown_problems(Tag("", data_type), ())
+            return obj._fits(0, width, data_type) and not [*problems]
+
+        if tag is None and self._fits(0, width, TagDataType.SIGNED_INT_16):
+            return ["pass panel(tags=...) or the Tag, if its type has short numbers"]
+        return self._ways_smaller(works)
+
+    def standard_height(self, height: int, project: ProjectContents) -> int:
+        return self._standard(1, super().standard_height(height, project), project)
+
+    def _standard(self, side: int, size: int, project: ProjectContents) -> int:
+        """Return the width (*side* 0) or the height (*side* 1) *size*, or a larger one if that is too small."""
+        # A number of 32 bits needs more room than a shorter one. With only the name of the tag, the number can
+        # be the longest one.
+        tag = self.known_tag(project, "tag")
+        data_type = TagDataType.SIGNED_INT_32 if tag is None else tag.data_type
+        if self._fits(side, size, data_type):
+            return size
+        needed = self._least(side, data_type)
+        return needed if needed < _HIGHEST else size
 
     def _ways_larger(self) -> list[str]:
         """Return a change of settings that helps only together with a larger size."""

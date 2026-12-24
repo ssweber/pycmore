@@ -193,7 +193,7 @@ def test_a_label_does_not_break(words: str, frame: int, micro: bool, cut: int, w
 @pytest.mark.parametrize(
     ("frame", "count", "cut", "whole"),
     [
-        # Heights at which C-more 9.03 cut off the last line of the label, and at which it did not.
+        # Heights at which C-more 9.03 cut off the last line of a label in Arial 11, and at which it did not.
         ("simple", 2, 26, 32),
         ("raised", 2, 42, 46),
         ("double", 2, 34, 38),
@@ -206,7 +206,8 @@ def test_a_label_needs_the_height_that_c_more_showed(
     frame: str, count: int, cut: int, whole: int
 ) -> None:
     def flaws(height: int) -> str:
-        words, look = "\n".join(["Hy"] * count), {"frame": frame}
+        words = "\n".join(["Hy"] * count)
+        look = {"frame": frame, "label.font": Font("Arial", 11)}
         return flaws_of(
             lambda: lamp(words, tag="Bit", on=" ", off=" ", width=60, height=height, settings=look)
         )
@@ -320,7 +321,7 @@ def test_only_a_character_of_unknown_width_gets_a_wide_tolerance() -> None:
         (partial(clock, "C", width=40), "use a smaller font"),
         (partial(alarm_list, width=60, height=300), "use a smaller font"),
         (
-            partial(thumbwheel, "S", tag="X", width=300, height=90, settings=WITH_ENTER),
+            partial(thumbwheel, "S", tag="X", width=300, height=94, settings=WITH_ENTER),
             "set object_style to 'popup', which has no Enter and Cancel here",
         ),
         (
@@ -362,7 +363,8 @@ def test_the_warning_names_a_size_that_helps(add: Any, size: PanelSize) -> None:
     words = "one two three four five six seven eight"
     warned = flaws_of(lambda: add(words, width=90, height=40), size)
     assert f"C-more cuts off the text {words!r}, which needs " in warned
-    high = int(re.findall(r"at least (\d+) pixels high", warned)[0])
+    # The text of the other state can be too high as well.
+    high = max(map(int, re.findall(r"at least (\d+) pixels high", warned)))
     assert flaws_of(lambda: add(words, width=90, height=high), size) == ""
 
 
@@ -483,7 +485,7 @@ def test_a_placeholder_of_the_editor_is_not_a_text_of_the_user() -> None:
 def test_a_button_without_any_room_still_gets_a_warning() -> None:
     label = "S\nT\nU\nV"
     add = partial(selector, label, tag="Int", states={1: "Hand", 2: "Off"})
-    warned = flaws_of(lambda: add(width=200, height=62))
+    warned = flaws_of(lambda: add(width=200, height=70))
     assert "'Hand'" in warned and "'Off'" in warned
     assert "its label" not in warned
     assert "no room for one line" in flaws_of(

@@ -53,7 +53,7 @@ from pycmore.ea9.svg import to_svg
 
 NS = "{http://www.w3.org/2000/svg}"
 RECT = Rect(16, 68, 186, 104)
-LABEL_FONT = Font("Arial", 11)  # The label font of the themes.
+LABEL_FONT = Font("Arial", 11)
 THEMES = [themes.PLANT_LIGHT, themes.PLANT_DARK, themes.CLASSIC]
 CLASSES = {
     cls.__name__: cls
@@ -279,7 +279,7 @@ def test_the_fonts_of_a_theme_have_the_sizes_that_cmore_draws(theme: themes.Them
         theme.style(NumericEntry("N", RECT), "setpoint"),
     )
     sizes = {item.text: item.get("font-size") for item in root.iter(f"{NS}text")}
-    assert sizes == {"title": "25", "label": "13", "button": "20", "1234": "28"}
+    assert sizes == {"title": "25", "label": "15", "button": "20", "1234": "28"}
 
 
 # The size of a font in points. Then, in a picture of C-more 9.03, the size of the letters and the

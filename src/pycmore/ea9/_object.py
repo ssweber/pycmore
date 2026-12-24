@@ -11,11 +11,21 @@ import operator
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Set
 from dataclasses import KW_ONLY, dataclass, field, fields, replace
-from functools import cache
+from functools import cache, partial
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self, TypeVar, get_type_hints
 
 from ..tags import Tag
-from ._draw import Box, Canvas, Face, box_inside, draw_control, label_growth
+from ._draw import (
+    Box,
+    Canvas,
+    Face,
+    Lines,
+    box_inside,
+    draw_control,
+    edges_of,
+    label_growth,
+    text_lines,
+)
 from ._fonts import Font
 from ._layout import PANEL_7IN, PanelSize
 from ._records import ObjectRecord, Property
@@ -184,6 +194,10 @@ _COMMON = (*FRAME_TYPE, *VISIBILITY, *END)
 
 _CAPITALS: set[str] = set()
 """The placeholders in capital letters of all types. They count for every type."""
+_WIDE = 1000
+"""The pixels that an object without a standard width can have."""
+_TRIED = 100
+"""How many heights `StyledObject.text_height` tries on a C-more Micro."""
 
 
 @dataclass(frozen=True)
@@ -571,6 +585,45 @@ class StyledObject:
         if label is None or not (self.PRESSABLE and self.PRESSED_INSIDE):
             return height
         return height + label_growth(label)
+
+    def text_height(self, height: int, width: int | None, project: ProjectContents) -> int:
+        """Return *height*, or a larger one that shows each line of the text and of the label.
+
+        *width* is the standard width, or None if the object fills its container. This counts only the line
+        breaks that are in the text. The room for the lines that C-more breaks itself needs ``height=``.
+        """
+        placed = replace(self, rect=Rect(0, 0, width or _WIDE, height))
+        frame, label, found = self.shown_frame(), self.shown_label(), height
+        for state in self.states():
+            face = placed.face(state)
+            if face is None:
+                continue
+            lines = Lines(("",), face.example) if face.example else face.lines
+            if not face.example and not any(map(str.strip, lines.lines)):
+                continue
+            needed = lines.text_height(micro=project.micro)
+            if len(lines.lines) > 1 or (
+                label and len(text_lines(label.text, label.font).lines) > 1
+            ):
+                # `Lines.text_height` leaves out the descent of the last line. C-more 9.03 cut off more than that
+                # from a text under a label of several lines, so this counts whole lines.
+                line = lines.micro_height if project.micro else lines.label_height
+                needed = line * len(lines.lines)
+            edges = partial(edges_of, frame, label, face.sunken, micro=project.micro)
+            least = max(found, needed + edges(0)[1])
+            # On a C-more Micro, a label of several lines can leave too little room at one height and enough at
+            # the next. If no height is enough, the layout says so.
+            tried = range(least, least + _TRIED)
+            found = next((high for high in tried if high >= needed + edges(high)[1]), found)
+        return found
+
+    def ways_narrower(self, width: int, project: ProjectContents) -> list[str]:
+        """Return each change after which the object needs only *width*, and not a larger `standard_width`.
+
+        Each is the end of a sentence, such as ``set divisions.major to 5``. The layout shows them if the object
+        is in a row that is too wide.
+        """
+        return []
 
     def standard_width(self, width: int, project: ProjectContents) -> int:
         """Return the standard width of the object, which is *width* or more.

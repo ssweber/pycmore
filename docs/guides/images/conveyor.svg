@@ -24,12 +24,12 @@
 </g>
 <g><title>IndicatorLight IL_Jogging</title>
 <rect x="192" y="84" width="160" height="80" fill="#d6d3d6"/>
-<rect x="194" y="101" width="156" height="1" fill="#000000"/>
-<rect x="193" y="102" width="158" height="1" fill="#ffffff"/>
-<rect x="193" y="103" width="158" height="60" fill="#c6c3c6"/>
-<rect x="193" y="103" width="158" height="1" fill="#636163"/>
-<rect x="193" y="103" width="1" height="60" fill="#636163"/>
-<rect x="350" y="103" width="1" height="60" fill="#636163"/>
+<rect x="194" y="102" width="156" height="1" fill="#000000"/>
+<rect x="193" y="103" width="158" height="1" fill="#ffffff"/>
+<rect x="193" y="104" width="158" height="59" fill="#c6c3c6"/>
+<rect x="193" y="104" width="158" height="1" fill="#636163"/>
+<rect x="193" y="104" width="1" height="59" fill="#636163"/>
+<rect x="350" y="104" width="1" height="59" fill="#636163"/>
 <rect x="193" y="153" width="158" height="2" fill="#bcb9bc"/>
 <rect x="193" y="155" width="158" height="2" fill="#adaaad"/>
 <rect x="193" y="157" width="158" height="2" fill="#9e9c9e"/>
@@ -37,17 +37,17 @@
 <rect x="193" y="161" width="158" height="2" fill="#848284"/>
 <rect x="192.5" y="84.5" width="159" height="79" fill="none" stroke="#6b696b"/>
 <rect x="192" y="163" width="160" height="1" fill="#8e8c8e"/>
-<text x="272" y="140.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
-<text x="272" y="97.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" fill="#212021" textLength="45.53" lengthAdjust="spacingAndGlyphs">Jogging</text>
+<text x="272" y="140.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="272" y="98.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="52.53" lengthAdjust="spacingAndGlyphs">Jogging</text>
 </g>
 <g><title>NumericDisplay ND_Speed_rpm</title>
 <rect x="368" y="76" width="200" height="96" fill="#d6d3d6"/>
-<rect x="370" y="93" width="196" height="1" fill="#000000"/>
-<rect x="369" y="94" width="198" height="1" fill="#ffffff"/>
-<rect x="369" y="95" width="198" height="76" fill="#e7e3e7"/>
-<rect x="369" y="95" width="198" height="1" fill="#737173"/>
-<rect x="369" y="95" width="1" height="76" fill="#737173"/>
-<rect x="566" y="95" width="1" height="76" fill="#737173"/>
+<rect x="370" y="94" width="196" height="1" fill="#000000"/>
+<rect x="369" y="95" width="198" height="1" fill="#ffffff"/>
+<rect x="369" y="96" width="198" height="75" fill="#e7e3e7"/>
+<rect x="369" y="96" width="198" height="1" fill="#737173"/>
+<rect x="369" y="96" width="1" height="75" fill="#737173"/>
+<rect x="566" y="96" width="1" height="75" fill="#737173"/>
 <rect x="369" y="161" width="198" height="2" fill="#dbd7db"/>
 <rect x="369" y="163" width="198" height="2" fill="#cac6ca"/>
 <rect x="369" y="165" width="198" height="2" fill="#b8b5b8"/>
@@ -55,7 +55,7 @@
 <rect x="369" y="169" width="198" height="2" fill="#9a979a"/>
 <rect x="368.5" y="76.5" width="199" height="95" fill="none" stroke="#6b696b"/>
 <rect x="368" y="171" width="200" height="1" fill="#8e8c8e"/>
-<text x="468" y="143.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="77.84" lengthAdjust="spacingAndGlyphs">12345</text>
-<text x="468" y="89.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" fill="#212021" textLength="67.2" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
+<text x="468" y="143.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="77.84" lengthAdjust="spacingAndGlyphs">12345</text>
+<text x="468" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.53" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
 </g>
 </svg>

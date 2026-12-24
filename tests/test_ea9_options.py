@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import fields
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -10,13 +12,16 @@ import pytest
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import get_field
+from pycmore.ea9._schema import FONT as FONT_RULE
 from pycmore.ea9._schema import OPTION_OF, OPTIONS, Choice, words
 from pycmore.ea9.build import PANEL_7IN, LayoutError, button, panel, screen, screen_list, switch
 from pycmore.ea9.objects import BarStyle, Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
+from pycmore.ea9.themes import LIMITS, Theme
 
 from . import test_ea9_feel as feel
+from .ea9_reports import report
 
 without_jet = feel.without_jet
 FONT = Font("Verdana", 24)
@@ -69,6 +74,30 @@ def _values(function: str, name: str) -> list[Any]:
         assert isinstance(rule, Choice) and rule.enum is not None
         return list(words(rule.enum))
     return {"press_delay": [0.5, 2, 10], "label": ["Pump 1", "Two\nlines"], "font": [FONT]}[name]
+
+
+def test_a_small_font_is_a_warning_in_every_setting_of_every_function() -> None:
+    # Without these settings, the object has no use for the font.
+    needed: dict[tuple[str, str], dict[str, Any]] = {
+        ("screen_list", "content.font"): {"object_type": "popup", "content.text": "Open"},
+        ("up_down", "content.font"): {"object_style": "one_button"},
+    }
+    seen = set()
+    for function, kind in KINDS.items():
+        names = [name for name, setting in kind.settings().items() if setting.rule is FONT_RULE]
+        more: dict[str, Any] = {"label": "Pump"} if "label.font" in names else {}
+        for name in names:
+            for points in (8, 12):
+                settings = {name: Font("Arial", points)} | needed.get((function, name), {})
+                fill = partial(_call, function, **more, settings=settings)
+                errors, found = report(fill)
+                assert errors == (), (function, name)
+                small = [text for text in found if "has a font of 8 points, below the smal" in text]
+                assert len(small) == (points == 8), (function, name)
+            seen.add((function, name))
+    assert {("recipe_list", "sheet_font"), ("bar", "divisions.font"), ("text", "font")} <= seen
+    # `panel` checks the fonts of a theme by this table.
+    assert set(LIMITS) == {field.name for field in fields(Theme) if field.name.endswith("_font")}
 
 
 def test_the_functions_that_have_each_argument() -> None:

@@ -24,12 +24,12 @@
 </g>
 <g><title>Switch SW_Automatic</title>
 <rect x="16" y="76" width="160" height="144" fill="#d6d3d6"/>
-<rect x="18" y="93" width="156" height="1" fill="#000000"/>
-<rect x="17" y="94" width="158" height="1" fill="#ffffff"/>
-<rect x="17" y="95" width="158" height="124" fill="#c6c3c6"/>
-<rect x="17" y="95" width="158" height="1" fill="#636163"/>
-<rect x="17" y="95" width="1" height="124" fill="#636163"/>
-<rect x="174" y="95" width="1" height="124" fill="#636163"/>
+<rect x="18" y="94" width="156" height="1" fill="#000000"/>
+<rect x="17" y="95" width="158" height="1" fill="#ffffff"/>
+<rect x="17" y="96" width="158" height="123" fill="#c6c3c6"/>
+<rect x="17" y="96" width="158" height="1" fill="#636163"/>
+<rect x="17" y="96" width="1" height="123" fill="#636163"/>
+<rect x="174" y="96" width="1" height="123" fill="#636163"/>
 <rect x="17" y="209" width="158" height="2" fill="#bcb9bc"/>
 <rect x="17" y="211" width="158" height="2" fill="#adaaad"/>
 <rect x="17" y="213" width="158" height="2" fill="#9e9c9e"/>
@@ -37,12 +37,12 @@
 <rect x="17" y="217" width="158" height="2" fill="#848284"/>
 <rect x="16.5" y="76.5" width="159" height="143" fill="none" stroke="#6b696b"/>
 <rect x="16" y="219" width="160" height="1" fill="#8e8c8e"/>
-<text x="96" y="89.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" fill="#212021" textLength="57.8" lengthAdjust="spacingAndGlyphs">Automatic</text>
-<ellipse cx="96" cy="157" rx="43.68" ry="40.26" fill="#b0b0b0"/>
-<ellipse cx="96" cy="157" rx="34.94" ry="32.21" fill="#202020"/>
-<line x1="117.84" y1="177.13" x2="74.16" y2="136.87" stroke="#f0f0f0" stroke-width="5"/>
-<text x="21" y="117.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
-<text x="171" y="117.7" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">ON</text>
+<text x="96" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="66.69" lengthAdjust="spacingAndGlyphs">Automatic</text>
+<ellipse cx="96" cy="157.5" rx="43.68" ry="39.93" fill="#b0b0b0"/>
+<ellipse cx="96" cy="157.5" rx="34.94" ry="31.94" fill="#202020"/>
+<line x1="117.84" y1="177.47" x2="74.16" y2="137.53" stroke="#f0f0f0" stroke-width="5"/>
+<text x="21" y="118.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="171" y="118.7" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">ON</text>
 </g>
 <g><title>PushButton PB_Forward</title>
 <rect x="192" y="108" width="160" height="80" fill="#c6c3c6"/>
@@ -58,12 +58,12 @@
 </g>
 <g><title>IndicatorLight IL_Fault</title>
 <rect x="368" y="108" width="160" height="80" fill="#d6d3d6"/>
-<rect x="370" y="125" width="156" height="1" fill="#000000"/>
-<rect x="369" y="126" width="158" height="1" fill="#ffffff"/>
-<rect x="369" y="127" width="158" height="60" fill="#c6c3c6"/>
-<rect x="369" y="127" width="158" height="1" fill="#636163"/>
-<rect x="369" y="127" width="1" height="60" fill="#636163"/>
-<rect x="526" y="127" width="1" height="60" fill="#636163"/>
+<rect x="370" y="126" width="156" height="1" fill="#000000"/>
+<rect x="369" y="127" width="158" height="1" fill="#ffffff"/>
+<rect x="369" y="128" width="158" height="59" fill="#c6c3c6"/>
+<rect x="369" y="128" width="158" height="1" fill="#636163"/>
+<rect x="369" y="128" width="1" height="59" fill="#636163"/>
+<rect x="526" y="128" width="1" height="59" fill="#636163"/>
 <rect x="369" y="177" width="158" height="2" fill="#bcb9bc"/>
 <rect x="369" y="179" width="158" height="2" fill="#adaaad"/>
 <rect x="369" y="181" width="158" height="2" fill="#9e9c9e"/>
@@ -71,21 +71,21 @@
 <rect x="369" y="185" width="158" height="2" fill="#848284"/>
 <rect x="368.5" y="108.5" width="159" height="79" fill="none" stroke="#6b696b"/>
 <rect x="368" y="187" width="160" height="1" fill="#8e8c8e"/>
-<text x="448" y="164.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OK</text>
-<text x="448" y="121.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" fill="#212021" textLength="28.9" lengthAdjust="spacingAndGlyphs">Fault</text>
+<text x="448" y="164.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OK</text>
+<text x="448" y="122.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="33.34" lengthAdjust="spacingAndGlyphs">Fault</text>
 </g>
 <g><title>StaticText ST_Too_fast. Shown while Speed &gt; 1500.</title>
 <rect x="544" y="132" width="160" height="32" fill="#d6d3d6"/>
-<text x="624" y="152.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" fill="#212021" textLength="46.97" lengthAdjust="spacingAndGlyphs">Too fast</text>
+<text x="624" y="153.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="54.2" lengthAdjust="spacingAndGlyphs">Too fast</text>
 </g>
 <g><title>AnalogMeter AM_Speed_rpm</title>
 <rect x="16" y="236" width="376" height="228" fill="#d6d3d6"/>
-<rect x="18" y="253" width="372" height="1" fill="#000000"/>
-<rect x="17" y="254" width="374" height="1" fill="#ffffff"/>
-<rect x="17" y="255" width="374" height="208" fill="#d6d3d6"/>
-<rect x="17" y="255" width="374" height="1" fill="#6b696b"/>
-<rect x="17" y="255" width="1" height="208" fill="#6b696b"/>
-<rect x="390" y="255" width="1" height="208" fill="#6b696b"/>
+<rect x="18" y="254" width="372" height="1" fill="#000000"/>
+<rect x="17" y="255" width="374" height="1" fill="#ffffff"/>
+<rect x="17" y="256" width="374" height="207" fill="#d6d3d6"/>
+<rect x="17" y="256" width="374" height="1" fill="#6b696b"/>
+<rect x="17" y="256" width="1" height="207" fill="#6b696b"/>
+<rect x="390" y="256" width="1" height="207" fill="#6b696b"/>
 <rect x="17" y="453" width="374" height="2" fill="#cbc8cb"/>
 <rect x="17" y="455" width="374" height="2" fill="#bbb8bb"/>
 <rect x="17" y="457" width="374" height="2" fill="#aba8ab"/>
@@ -93,7 +93,7 @@
 <rect x="17" y="461" width="374" height="2" fill="#8e8c8e"/>
 <rect x="16.5" y="236.5" width="375" height="227" fill="none" stroke="#6b696b"/>
 <rect x="16" y="463" width="376" height="1" fill="#8e8c8e"/>
-<text x="204" y="249.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" fill="#212021" textLength="67.2" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
+<text x="204" y="250.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.53" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
 <polygon points="50.5,448.0 51.1,434.6 52.8,421.3 55.7,408.3 59.8,395.5 64.9,383.1 71.1,371.2 78.3,360.0 86.4,349.3 95.5,339.5 105.3,330.4 116.0,322.3 127.2,315.1 139.1,308.9 151.5,303.8 164.3,299.7 177.3,296.8 190.6,295.1 204.0,294.5 217.4,295.1 230.7,296.8 243.7,299.7 256.5,303.8 268.9,308.9 280.8,315.1 292.0,322.3 302.7,330.4 312.5,339.5 321.6,349.3 329.7,360.0 336.9,371.3 343.1,383.1 348.2,395.5 352.3,408.3 355.2,421.3 356.9,434.6 357.5,448.0 338.3,448.0 337.8,436.3 336.3,424.7 333.7,413.2 330.2,402.1 325.7,391.2 320.3,380.8 314.0,371.0 306.9,361.7 299.0,353.0 290.3,345.1 281.0,338.0 271.2,331.7 260.8,326.3 249.9,321.8 238.8,318.3 227.3,315.7 215.7,314.2 204.0,313.7 192.3,314.2 180.7,315.7 169.2,318.3 158.1,321.8 147.2,326.3 136.8,331.7 127.0,338.0 117.7,345.1 109.0,353.0 101.1,361.7 94.0,371.0 87.7,380.8 82.3,391.2 77.8,402.1 74.3,413.2 71.7,424.7 70.2,436.3 69.7,448.0" fill="#848284"/>
 <line x1="69.7" y1="448.0" x2="42.5" y2="448.0" stroke="#212021"/>
 <line x1="74.3" y1="413.2" x2="55.7" y2="408.3" stroke="#212021"/>
@@ -123,12 +123,12 @@
 </g>
 <g><title>RadioButton SE_Mode</title>
 <rect x="408" y="236" width="376" height="228" fill="#d6d3d6"/>
-<rect x="410" y="253" width="372" height="1" fill="#000000"/>
-<rect x="409" y="254" width="374" height="1" fill="#ffffff"/>
-<rect x="409" y="255" width="374" height="208" fill="#d6d3d6"/>
-<rect x="409" y="255" width="374" height="1" fill="#6b696b"/>
-<rect x="409" y="255" width="1" height="208" fill="#6b696b"/>
-<rect x="782" y="255" width="1" height="208" fill="#6b696b"/>
+<rect x="410" y="254" width="372" height="1" fill="#000000"/>
+<rect x="409" y="255" width="374" height="1" fill="#ffffff"/>
+<rect x="409" y="256" width="374" height="207" fill="#d6d3d6"/>
+<rect x="409" y="256" width="374" height="1" fill="#6b696b"/>
+<rect x="409" y="256" width="1" height="207" fill="#6b696b"/>
+<rect x="782" y="256" width="1" height="207" fill="#6b696b"/>
 <rect x="409" y="453" width="374" height="2" fill="#cbc8cb"/>
 <rect x="409" y="455" width="374" height="2" fill="#bbb8bb"/>
 <rect x="409" y="457" width="374" height="2" fill="#aba8ab"/>
@@ -136,36 +136,36 @@
 <rect x="409" y="461" width="374" height="2" fill="#8e8c8e"/>
 <rect x="408.5" y="236.5" width="375" height="227" fill="none" stroke="#6b696b"/>
 <rect x="408" y="463" width="376" height="1" fill="#8e8c8e"/>
-<text x="596" y="249.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" fill="#212021" textLength="32.51" lengthAdjust="spacingAndGlyphs">Mode</text>
-<rect x="410" y="256" width="124" height="206" fill="#c6c3c6"/>
-<rect x="410" y="256" width="124" height="1" fill="#636163"/>
-<rect x="410" y="256" width="1" height="206" fill="#636163"/>
-<rect x="533" y="256" width="1" height="206" fill="#636163"/>
+<text x="596" y="250.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="37.52" lengthAdjust="spacingAndGlyphs">Mode</text>
+<rect x="410" y="257" width="124" height="205" fill="#c6c3c6"/>
+<rect x="410" y="257" width="124" height="1" fill="#636163"/>
+<rect x="410" y="257" width="1" height="205" fill="#636163"/>
+<rect x="533" y="257" width="1" height="205" fill="#636163"/>
 <rect x="410" y="452" width="124" height="2" fill="#bcb9bc"/>
 <rect x="410" y="454" width="124" height="2" fill="#adaaad"/>
 <rect x="410" y="456" width="124" height="2" fill="#9e9c9e"/>
 <rect x="410" y="458" width="124" height="2" fill="#949294"/>
 <rect x="410" y="460" width="124" height="2" fill="#848284"/>
-<text x="472" y="366.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="28.88" lengthAdjust="spacingAndGlyphs">Off</text>
-<rect x="534" y="256" width="124" height="206" fill="#c6c3c6"/>
-<rect x="534" y="256" width="124" height="1" fill="#636163"/>
-<rect x="534" y="256" width="1" height="206" fill="#636163"/>
-<rect x="657" y="256" width="1" height="206" fill="#636163"/>
+<text x="472" y="366.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="28.88" lengthAdjust="spacingAndGlyphs">Off</text>
+<rect x="534" y="257" width="124" height="205" fill="#c6c3c6"/>
+<rect x="534" y="257" width="124" height="1" fill="#636163"/>
+<rect x="534" y="257" width="1" height="205" fill="#636163"/>
+<rect x="657" y="257" width="1" height="205" fill="#636163"/>
 <rect x="534" y="452" width="124" height="2" fill="#bcb9bc"/>
 <rect x="534" y="454" width="124" height="2" fill="#adaaad"/>
 <rect x="534" y="456" width="124" height="2" fill="#9e9c9e"/>
 <rect x="534" y="458" width="124" height="2" fill="#949294"/>
 <rect x="534" y="460" width="124" height="2" fill="#848284"/>
-<text x="596" y="366.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="46.68" lengthAdjust="spacingAndGlyphs">Slow</text>
-<rect x="658" y="256" width="124" height="206" fill="#c6c3c6"/>
-<rect x="658" y="256" width="124" height="1" fill="#636163"/>
-<rect x="658" y="256" width="1" height="206" fill="#636163"/>
-<rect x="781" y="256" width="1" height="206" fill="#636163"/>
+<text x="596" y="366.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="46.68" lengthAdjust="spacingAndGlyphs">Slow</text>
+<rect x="658" y="257" width="124" height="205" fill="#c6c3c6"/>
+<rect x="658" y="257" width="124" height="1" fill="#636163"/>
+<rect x="658" y="257" width="1" height="205" fill="#636163"/>
+<rect x="781" y="257" width="1" height="205" fill="#636163"/>
 <rect x="658" y="452" width="124" height="2" fill="#bcb9bc"/>
 <rect x="658" y="454" width="124" height="2" fill="#adaaad"/>
 <rect x="658" y="456" width="124" height="2" fill="#9e9c9e"/>
 <rect x="658" y="458" width="124" height="2" fill="#949294"/>
 <rect x="658" y="460" width="124" height="2" fill="#848284"/>
-<text x="720" y="366.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="41.12" lengthAdjust="spacingAndGlyphs">Fast</text>
+<text x="720" y="366.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="41.12" lengthAdjust="spacingAndGlyphs">Fast</text>
 </g>
 </svg>

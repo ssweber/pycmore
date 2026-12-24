@@ -170,7 +170,7 @@ def test_the_example_has_these_objects():
         "ST_Page",
         Rect(0, 0, 800, 480),
         content=Caption(
-            text=" ", text_color=2, back_color=13, font=PLANT_LIGHT.with_fonts().note_font
+            text=" ", text_color=2, back_color=13, font=PLANT_LIGHT.with_fonts().label_font
         ),
         frame=0,
     )
@@ -598,10 +598,19 @@ def test_the_standard_sizes():
 
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS])
-@pytest.mark.parametrize("label", ["Pump", "Pump\nmotor", "Pump\nmotor\ntwo"])
-def test_a_label_with_more_lines_does_not_change_the_standard_size_of_a_lamp(theme: Any, label):
-    (obj,) = added(lambda: lamp(label, tag="T"), theme=theme)
-    assert (obj.rect.width, obj.rect.height) == (160, 80)
+def test_a_label_with_more_lines_makes_a_lamp_only_as_high_as_it_needs(theme: Any) -> None:
+    def height(label: str) -> int:
+        (obj,) = added(lambda: lamp(label, tag="T"), theme=theme)
+        assert obj.rect.width == 160
+        return obj.rect.height
+
+    # C-more 9.03 cut off the text OFF of a raised lamp with a height of 94 pixels and two lines, or 112 and
+    # three. It showed the whole text at 97 and at 115, and in the frame simple at 80 with three lines. The
+    # heights here are up to 3 pixels larger, because pycmore counts whole lines.
+    raised = theme is CLASSIC
+    assert height("Pump") == 80
+    assert height("Pump\nmotor") == (100 if raised else 80)
+    assert height("Pump\nmotor\ntwo") == (118 if raised else 83)
 
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS])
@@ -991,7 +1000,7 @@ def test_a_panel_that_is_too_low_for_the_title_bar():
 
 
 def test_outside_the_area_below_the_title_bar():
-    fill = lambda: lamp("L", tag="T", at=(0, 400, 100, 40))  # noqa: E731
+    fill = lambda: lamp("L", tag="T", at=(0, 380, 100, 60))  # noqa: E731
     errors, (problem,) = report(lambda: one_screen(fill))
 
     assert errors == ()

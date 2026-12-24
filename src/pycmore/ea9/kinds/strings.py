@@ -88,6 +88,10 @@ class _String(StyledObject):
             lines, self.value, self.alignment, empty=WHITE, sunken=sunken, example=lines.font
         )
 
+    def standard_height(self, height: int, project: ProjectContents) -> int:
+        # `problems` refuses an object with no room for one line.
+        return max(height, self._edges()[1] + self._lines().line_height)
+
     def problems(self, project: ProjectContents) -> Iterator[str]:
         tag = self.known_tag(project, "tag")
         if tag is None or tag.data_type != TagDataType.ASCII_STRING:

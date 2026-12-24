@@ -767,7 +767,7 @@ def test_write_ea9_says_visible_for_a_condition_of_visible() -> None:
 
 # The least height at which 123 was whole in C-more 9.03, on 2026-12-23, for a display and for an entry. With
 # one pixel less, the 3 lost its lowest row, which is faint. The value font was Arial bold, and the label had
-# one line.
+# one line in Arial 11.
 WHOLE_DIGITS = [
     (PLANT_LIGHT, 22, 47, 47),
     (PLANT_LIGHT, 14, 37, 37),
@@ -801,7 +801,8 @@ def least_height(add: Callable[..., None], size: Any, theme: Any) -> int:
 def test_a_number_needs_the_height_that_c_more_showed(
     theme: Any, points: int, display: int, entry: int
 ) -> None:
-    theme = replace(theme, value_font=Font("Arial", points, bold=True))
+    fonts = {"value_font": Font("Arial", points, bold=True), "label_font": Font("Arial", 11)}
+    theme = replace(theme, **fonts)
 
     assert least_height(numeric_display, PANEL_7IN, theme) == display
     assert least_height(numeric_entry, PANEL_7IN, theme) == entry
@@ -1042,7 +1043,7 @@ def test_an_object_without_a_place_has_no_problem_with_a_size(points: int) -> No
     ("width", "height"), [(50, 20), (50, 300), (59, 59), (700, 20), (100, 300)]
 )
 def test_an_alarm_list_has_one_problem_for_the_finger(shown: bool, width: int, height: int) -> None:
-    settings = {"buttons.shown": shown}
+    settings = {"buttons.shown": shown, "header.title": False}
     said = reported(lambda: alarm_list(width=width, height=height, settings=settings))
     # The texts of the list have a warning of their own.
     found = [problem for problem in said if not CUT.search(problem)]

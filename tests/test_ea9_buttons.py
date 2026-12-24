@@ -192,7 +192,7 @@ def test_switch_puts_each_argument_in_its_field() -> None:
             text="Valve",
             text_color=0,
             back_color=12,
-            font=Font("Arial", 11),
+            font=Font("Arial", 12),
             position=LabelPosition.TOP,
         ),
         press_delay=True,
@@ -555,7 +555,7 @@ def test_a_switch_has_room_for_a_finger_inside_its_label_and_frame() -> None:
     assert errors == ()
     assert "C-more has no room for the text 'OFF'" in texts
     assert (
-        "is 160 x 60 pixels. Its label, its frame and what it shows leave 142 x 24 pixels to press. "
+        "is 160 x 60 pixels. Its label, its frame and what it shows leave 142 x 23 pixels to press. "
         "An object that an operator presses should be at least 60 x 60" in found
     )
 

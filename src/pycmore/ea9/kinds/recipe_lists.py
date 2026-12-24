@@ -336,8 +336,10 @@ def recipe_list(
     most 10000000000. *sheet* is the name of the table in C-more. Two lists can show the same sheet
     if their recipes are the same, in the same order.
 
-    The operator presses the number of a row, opens the menu with the three lines, and presses Write
-    and then OK. With *edit*, the operator can also change the values and save them on the panel.
+    To load a recipe, the operator presses the number of its row, opens the menu with the three-line button,
+    and presses Write and then OK. A press on a value selects only that value, and Write stays gray.
+
+    With *edit*, the operator can also change the values and save them on the panel.
     Anyone at the panel can do so, because pycmore cannot set a password yet. The saved values are
     then not in your code, and the next transfer of the project overwrites them.
 

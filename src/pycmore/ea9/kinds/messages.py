@@ -40,6 +40,7 @@ from .._schema import (
     WHOLE_NUMBERS,
     Alignment,
     Each,
+    Frame,
     Int,
     Prop,
     TagTypes,
@@ -49,7 +50,7 @@ from .._schema import (
     rows,
     tag_row,
 )
-from .._sizes import TOUCH
+from .._sizes import FONTS, TOUCH
 from .._values import shown
 
 if TYPE_CHECKING:
@@ -362,6 +363,26 @@ _DEFAULT_ORDER = (1, 0, 2, 4, 5, 6, 3, 8, 7)
 # What the preview shows. C-more 9.03 draws the buttons 39 pixels high, whatever the size of the
 # list and of the font. The widths of the columns are those of a list with the font Arial 11.
 _BUTTON_HEIGHT = 39
+_LEAST_FONT = 9  # The smallest size in points that pycmore chooses for the texts of the buttons.
+_BESIDE = 22  # What the icon of a button takes from the width of its text.
+# How wide each side of the frame is on a button, as measured in C-more 9.03. In the other frames, it is 4 pixels.
+_BUTTON_SIDES = {
+    **dict.fromkeys((Frame.NONE, Frame.SIMPLE), 1),
+    Frame.GRAY_2: 3,
+    **dict.fromkeys(
+        (
+            Frame.AQUA,
+            Frame.BLACK,
+            Frame.CLASSIC,
+            Frame.GRAY_3,
+            Frame.GRAY_4,
+            Frame.GRAY_5,
+            Frame.GREEN,
+        ),
+        5,
+    ),
+    **dict.fromkeys((Frame.THREE_D_1, Frame.THREE_D_2), 8),
+}
 # The width of the column with the messages if `AlarmRows.characters` is None, for each pixel of the
 # font size. In a wide list, the column fills the space that the others leave.
 _MESSAGE_WIDTH = 160 / 11
@@ -556,7 +577,7 @@ class AlarmMessage2(StyledObject):
         return found | {
             "header.font": theme.label_font,
             "rows.font": theme.label_font,
-            "buttons.font": theme.alarm_button_font or theme.label_font,
+            "buttons.font": self._button_font(theme),
             "rows.back_color": theme.reading.back,
             # An active alarm has no time in the column Deactivated, and an icon shows whether it is
             # confirmed. A row of the past alarms has a time only in the column of its own event.
@@ -768,9 +789,13 @@ class AlarmMessage2(StyledObject):
         # The setting has the name Details. C-more writes Detail on the button.
         return ["Detail" if text == "Details" else text for text in texts]
 
+    def _button_side(self) -> int:
+        """Return how wide each side of the frame is on a button. It can differ from that of the list."""
+        return _BUTTON_SIDES.get(self.shown_frame() or Frame.NONE, 4)
+
     def _two_lines(self, font: Font) -> bool:
         """Return True if two lines in *font* fit on a button."""
-        return 2 * Lines(("",), font).line_height <= 42 - 2 * max(1, self._edge() - 1)
+        return 2 * Lines(("",), font).label_height <= 42 - 2 * self._button_side()
 
     def _width_for_texts(self, font: Font) -> int:
         """Return the width of a list that shows the texts of its buttons in *font*.
@@ -778,31 +803,73 @@ class AlarmMessage2(StyledObject):
         C-more 9.03 shows the texts of all buttons or of none. It breaks a text such as Page Down if
         two lines fit. A list without the button Confirm has the same limit.
         """
-        side = max(1, self._edge() - 1)
-        lines = Lines(("Confirm", "Line Down"), font)
-        needed = lines.width(lines.lines[0 if self._two_lines(font) else 1])[0] + 15 + 2 * side
-        return math.ceil(len(self._button_texts()) * needed) + 2 * side
+        text, gap = ("Confirm", 15.5) if self._two_lines(font) else ("Line Down", 17.2)
+        if font.size % 3 == 1:
+            gap -= 0.8  # Measured for Arial 10 and 13, which C-more draws a little narrower.
+        needed = Lines((text,), font).width(text)[0] + gap + 2 * self._button_side()
+        return math.ceil(len(self._button_texts()) * needed + 2 * (self._edge() - 1) + 1)
+
+    def _width_for_whole_texts(self, font: Font) -> int:
+        """Return the width of a list that shows the texts of its buttons in *font*, and all of each text."""
+        needed, edges = self._width_for_texts(font), 2 * self._button_side()
+        # C-more also breaks a text if two lines are too high, and then cuts them off. It did so with Arial 12
+        # and 13 in the frame raised, but not with Arial 11 there, or with Arial 12 in the thinner frames.
+        if 2 * Lines(("",), font).label_height > 50 - edges:
+            texts = self._button_texts()
+            widest = max((Lines((text,), font).width(text)[0] for text in texts), default=0)
+            each = int(widest) + _BESIDE + edges
+            needed = max(needed, len(texts) * each + 2 * self._edge())
+        return needed
+
+    def _fitting(self, font: Font) -> Font | None:
+        """Return the largest font up to *font* in which C-more shows the texts of the buttons, or None."""
+        sizes = range(font.size, _LEAST_FONT - 1, -1)
+        fonts = (replace(font, size=size) for size in sizes)
+        return next((f for f in fonts if self._width_for_whole_texts(f) <= self.rect.width), None)
+
+    def _button_font(self, theme: Theme) -> Font | None:
+        """Return the font that *theme* gives the buttons.
+
+        A font that the author of the theme chose stays as it is. The standard font gets smaller in a narrow
+        list. If C-more would show only icons in every size, it stays too, and the list gets a warning.
+        """
+        font = theme.alarm_button_font or theme.label_font
+        if font is None or theme.alarm_button_font or font != FONTS["label_font"]:
+            return font
+        framed = self if self.shown_frame() is not None else replace(self, frame=theme.frame)
+        return framed._fitting(font) or font
 
     def _draw_buttons(self, canvas: Canvas, strip: Box, texts: list[str]) -> None:
         font = self.buttons.font or DEFAULT_FONT
         width = strip.width // len(texts)
-        room = width - 22 - 2 * max(1, self._edge() - 1)
-        needed = self._width_for_texts(font)
-        with_texts = needed <= self.rect.width
-        if not with_texts:
-            # C-more offers no font with less than 8 points.
-            smaller = self._width_for_texts(replace(font, size=8)) <= self.rect.width
+        room = width - _BESIDE - 2 * self._button_side()
+        needed = self._width_for_whole_texts(font)
+        with_texts = self._width_for_texts(font) <= self.rect.width
+        if needed > self.rect.width:
+            advice = f"For the texts, make the list at least {needed} pixels wide"
+            if smaller := self._fitting(font):
+                advice += (
+                    f", or set buttons.font in settings to {smaller.size} points, if your operators can read "
+                    "that"
+                )
+            elif font.size > _LEAST_FONT:
+                least = self._width_for_texts(replace(font, size=_LEAST_FONT))
+                advice = (
+                    f"For texts of {_LEAST_FONT} points, make the list at least {least} pixels wide, and "
+                    f"for {font.size} points at least {needed}"
+                )
+            what = "shows only the icons of its buttons, because their texts do not fit"
+            if with_texts:
+                what = "cuts off the texts on its buttons that have two lines"
             canvas.flag(
-                "C-more shows only the icons of its buttons, because their texts do not fit. For the "
-                f"texts, make the list at least {needed} pixels wide"
-                f"{', or pass a smaller buttons.font in settings' if smaller else ''}.",
+                f"C-more {what}. {advice}.",
                 *(strip.x, strip.y, strip.width, strip.height),
             )
         for n, text in enumerate(texts):
             button = Box(strip.x + n * width, strip.y, width, strip.height)
             canvas.out.append(rect_element(button, hex_color(12)))
             canvas.out.append(stroke_element(button, "#808080"))
-            broken = self._two_lines(font) and Lines((text,), font).width(text)[0] > room
+            broken = int(Lines((text,), font).width(text)[0]) > room
             lines = Lines(tuple(text.split()) if broken else (text,), font)
             wide = math.ceil(max(lines.width(line)[0] for line in lines.lines))
             left = button.x + (width - _ICON - (5 + wide if with_texts else 0)) // 2
@@ -813,7 +880,7 @@ class AlarmMessage2(StyledObject):
             )
             if with_texts:
                 beside = Box(left + _ICON + 5, button.y, wide, button.height)
-                add_text(canvas, lines, beside, 0)
+                add_text(canvas, lines, beside, 0, checked=True)
 
     def _columns(self, width: int) -> dict[str, int]:
         """Return the width of each column that the list shows, from left to right.
@@ -951,19 +1018,22 @@ def alarm_list(*, history: bool = False, **common: Unpack[Common[AlarmListSettin
     off, because it clears every alarm of the panel.
 
     The list fills the width of its container. It is 240 pixels high, or 196 on a 4 inch panel. Pass
-    ``grow=1`` to fill the height too, or if there is less room. A list with past alarms needs about
-    620 pixels of width. In a narrower list, the operator must scroll sideways to see every time. A
-    list with no room for three alarms gets a warning, and one with no room for any alarm is an error.
+    ``grow=1`` to fill the height too, or if there is less room. With the standard fonts, a list
+    with past alarms needs about 690 pixels of width. In a narrower list, the operator must scroll
+    sideways to see every time. A list with no room for three alarms gets a warning, and one with no
+    room for any alarm is an error.
 
     C-more draws the buttons 39 pixels high, whatever the size of the list. Every other object that
     an operator presses has at least 60 pixels. So the buttons are hard to press with gloves. The
     layout checks only their width.
 
-    If the texts of the buttons do not fit, C-more shows only their icons, and the list gets a
-    warning. With the standard fonts of a 4 inch panel the texts have 9 points, and a list as wide as the
-    panel shows them in every frame. On an upright 4 inch panel, the list is too narrow for them.
+    A wider list gets larger letters on its buttons. They have 12 points if the list has room for
+    that, and 9 to 11 in a narrower one. C-more shows the texts of all buttons or of none. If 9
+    points do not fit either, it shows only the icons, and the list gets a warning. That is so on a
+    4 inch panel in portrait, unless you turn some buttons off.
     `Theme.alarm_button_font` sets the font of every list, and
-    ``settings={"buttons.font": Font("Arial", 8)}`` that of one list.
+    ``settings={"buttons.font": Font("Arial", 9)}`` that of one list. Such a font stays as it is. If
+    your theme has another `label_font` than Arial 12, the buttons have that font in every list.
     """
     call = Call("alarm_list", None, common)
     if type(history) is not bool:

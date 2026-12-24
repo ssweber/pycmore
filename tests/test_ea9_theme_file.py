@@ -147,8 +147,8 @@ def test_a_file_of_windows(ends: str, encoding: str, folder: Path) -> None:
     (folder / "pycmore.toml").write_bytes(text.replace("\n", ends).encode(encoding))
     hmi = run(folder / "hmi.py")
     assert hmi.warnings == (
-        "The button_font of the theme has 16 points, below your smallest_text of 17 (pycmore.toml:3). "
-        "Set button_font to a larger font.",
+        "The button_font of the theme has 16 points, below the smallest_text of 17 (pycmore.toml:3). "
+        "Set button_font to a larger font, or smallest_text to 16.",
     )
 
 
@@ -273,7 +273,7 @@ theme = "classic"
         "3: 'smalest_text' is not a key of this file. Did you mean smallest_text?",
         "4: run is not valid. A color number is 200. It must be 0 to 127.",
         "8: smallest_text is not valid. The smallest_text of a theme is '11'. Use a whole number of 1 "
-        "to 500.",
+        "to 500, or 0 for no warning.",
         "9: theme is for every panel. Write it above [panel_4in].",
     ]
 
@@ -440,11 +440,12 @@ def test_a_warning_names_the_line_of_a_value(folder: Path) -> None:
     frame, font, call = hmi.warnings
     assert frame.startswith("The frame of the theme is 'aqua' (pycmore.toml:2). A C-more Micro ")
     assert font == (
-        "The button_font of the theme has 11 points (pycmore.toml:4), below your smallest_text of 13 "
-        "(pycmore.toml:5)."
+        "The button_font of the theme has 11 points (pycmore.toml:4), below the smallest_text of 13 "
+        "(pycmore.toml:5). Set button_font to a larger font, or smallest_text to 11."
     )
     assert call.endswith(
-        " has a font of 9 points, below your smallest_text of 13 (pycmore.toml:5)."
+        " has a font of 9 points, below the smallest_text of 13 (pycmore.toml:5). Use a larger font, or "
+        "set smallest_text to 9 in the theme."
     )
 
 

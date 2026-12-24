@@ -182,7 +182,7 @@ Below the list, it says what you can do. [What `add-screens` checks](command-det
 
 ## Convert screens
 
-**This is early work**, as `add-screens` is. Nobody has run a converted project on a panel.
+**This is early work**, as `add-screens` is. Converted screens have run on one panel, a CM5-T4W.
 
 `convert-screens` makes a `.cmpv` file from an `.eap9` file that pycmore wrote. You can import the `.cmpv` file into your project:
 
