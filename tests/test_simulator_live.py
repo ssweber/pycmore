@@ -17,6 +17,7 @@ import shutil
 import sys
 import time
 from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -50,7 +51,7 @@ def import_project(session: cr.Session, source: Path) -> None:
 
 
 def open_project(session: cr.Session) -> None:
-    """Import the screens, the messages and the events of the test project into a blank project."""
+    """Import the screens, messages, events and translations of the test project into a blank project."""
     out = session.out
     source, imports = project.write(out)
     import_project(session, source)
@@ -278,7 +279,8 @@ def test_a_picture_button_with_a_press_delay_ignores_a_short_press(sim: cs.Simul
     sim.open(project.HELD)
     sim.press("Slow")
     assert (sim.value("Pic_Slow"), shown_picture(sim, "Slow")) == (0, "off")
-    sim.press("Slow", hold=1.6)
+    with delayed_press(sim, "Slow", "Pic_Slow", 1, 2):
+        pass
     assert (sim.value("Pic_Slow"), shown_picture(sim, "Slow")) == (1, "on")
 
 
@@ -895,27 +897,63 @@ def test_the_action_of_a_button_changes_its_tag(sim: cs.Simulator) -> None:
             assert sim.value("Set_Bit") == state
 
 
-def test_a_press_that_is_shorter_than_press_delay_does_nothing(sim: cs.Simulator) -> None:
-    """Measure how long each object must be held.
+@contextmanager
+def delayed_press(
+    sim: cs.Simulator,
+    text: str,
+    tag: str,
+    state: int,
+    delay: float,
+    part: tuple[float, float] = (0.5, 0.5),
+) -> Generator[None]:
+    """Hold *text* until *tag* is *state*, and check that this takes *delay* seconds.
 
-    The panel does not show that it received a short press, so the short presses alone would prove nothing.
+    The finger stays on the panel during the ``with`` block. A press of 3/4 of the delay comes first, and it
+    must do nothing. The panel does not show that it received this press, so the press alone would prove
+    nothing. To read a tag once can take more than half a second, so *delay* must be at least 2. A momentary
+    button turns its tag off again after the short press. It needs 3, because only the time shows a fault.
     """
+    assert sim.value(tag) == 1 - state, tag
+    sim.press(text, part=part, hold=0.75 * delay)
+    assert sim.value(tag) == 1 - state, tag
+    with sim.held(text, part):
+        start = time.monotonic()
+        wait_for_value(sim, tag, state, 3 * delay)
+        seconds = time.monotonic() - start
+        assert delay < seconds < 1.75 * delay, tag
+        yield
+
+
+def test_a_press_that_is_shorter_than_press_delay_does_nothing(sim: cs.Simulator) -> None:
     sim.open(project.PRESSES)
     middle = 0.5, 0.5
     for text, part, tag, delay, after in (
-        ("Slow", middle, "Slow_Bit", 1, 0),
+        ("Slow", middle, "Slow_Bit", 3, 0),
         ("Long", middle, "Long_Bit", 3, 1),
-        ("Slow select", (0.25, 0.7), "Slow_A", 1, 1),
-        ("Slow select", (0.75, 0.7), "Slow_B", 1, 1),
+        ("Slow select", (0.25, 0.7), "Slow_A", 2, 1),
+        ("Slow select", (0.75, 0.7), "Slow_B", 2, 1),
     ):
-        sim.press(text, part=part, hold=delay / 2)
-        assert sim.value(tag) == 0, tag
-        start = time.monotonic()
-        with sim.held(text, part):
-            wait_for_value(sim, tag, 1, delay + 3)
-            assert time.monotonic() - start > delay, tag
+        with delayed_press(sim, text, tag, 1, delay, part):
+            pass
         assert sim.value(tag) == after, tag
     assert sim.value("Slow_A") == 0  # The press on B turned it off.
+
+
+def test_a_delayed_switch_and_a_delayed_button_with_a_lamp_work_once(sim: cs.Simulator) -> None:
+    """The switch changes the tag of the lamp, and the button changes another tag.
+
+    In the second round, the tag of the button is on while its lamp is off.
+    """
+    sim.open(project.LANGUAGES)
+    for state in (1, 0):
+        for text, tag, delay in (("Slow", "Slow_Lit", 2), ("Command", "Slow_Command", 3)):
+            with delayed_press(sim, text, tag, state, delay):
+                # The finger stays for the delay once more. A second change would show here.
+                time.sleep(delay + 0.5)
+                assert sim.value(tag) == state, tag
+                assert (inks(sim, "Command") > 50) == bool(state), tag  # MMM for on, and I for off.
+            assert sim.value(tag) == state, tag
+            assert (inks(sim, "Command") > 50) == bool(state), tag
 
 
 def test_release_delay_keeps_the_bit_on_after_the_press(sim: cs.Simulator) -> None:
@@ -1017,11 +1055,11 @@ def test_a_selector_with_off_turns_both_tags_off(sim: cs.Simulator) -> None:
 
 def test_press_delay_also_delays_the_off_of_a_selector(sim: cs.Simulator) -> None:
     sim.open(project.CHOICES)
-    for button, before, after in ((1, (0, 0), (1, 0)), (0, (1, 0), (0, 0))):
-        part = ((button + 0.5) / 3, 0.7)
-        for hold, expected in ((0.4, before), (1.6, after)):
-            sim.press("Slowly", hold=hold, part=part)
-            assert (sim.value("Tri_Slow_A"), sim.value("Tri_Slow_B")) == expected
+    # The second button turns its tag on, and the first one, Off, turns it off.
+    for button, state in ((1, 1), (0, 0)):
+        with delayed_press(sim, "Slowly", "Tri_Slow_A", state, 2, ((button + 0.5) / 3, 0.7)):
+            pass
+        assert (sim.value("Tri_Slow_A"), sim.value("Tri_Slow_B")) == (state, 0)
 
 
 def test_an_up_down_stops_at_its_limits_and_at_the_ends_of_an_unsigned_tag(
@@ -1165,7 +1203,8 @@ def bars(sim: cs.Simulator) -> int:
     # A line through the upper part of the bars, above the thin ones.
     y = obj.rect.y + 30
     assert y < room.y
-    row = [is_dark(sim.settle().at(x, y)) for x in range(left, right)]
+    picture = sim.settle()
+    row = [is_dark(picture.at(x, y)) for x in range(left, right)]
     return sum(now and not before for before, now in zip([False, *row], row, strict=False))
 
 
@@ -1227,6 +1266,57 @@ def test_a_qr_code_holds_the_text_of_its_call(sim: cs.Simulator) -> None:
         for y in middles
     ]
     assert found == QR_ROWS
+
+
+def test_a_language_button_shows_the_translations_on_every_screen(sim: cs.Simulator) -> None:
+    sim.open(project.LANGUAGES)
+    sim.press("1")
+    letter, own = inks(sim, "Translated"), sim.pixels("LG_3")
+
+    def messages() -> tuple[int, int]:
+        """Return the pixels of message 1, and those of message 2, which has only language 1."""
+        sim.open(project.TEXTS)
+        found = []
+        for number in ("1", "2"):
+            sim.press(number)
+            found.append(inks(sim, "Message"))
+        sim.open(project.LANGUAGES)
+        return found[0], found[1]
+
+    first, second = messages()
+    assert letter and first and second
+    try:
+        for language in (3, 9, 1):
+            sim.press(f"{language}")
+            # Message 1 has one letter more than the number of the language, so two in language 1.
+            expected = pytest.approx((language + 1) / 2 * first, abs=first / 4), second
+            assert messages() == expected, language
+            # The text has as many letters as the number of its language, also after the other screen.
+            shown = inks(sim, "Translated")
+            assert shown == pytest.approx(language * letter, abs=letter / 2), language
+            # Without a translation, a text stays the same.
+            assert sim.pixels("LG_3") == own
+    finally:
+        sim.open(project.LANGUAGES)
+        sim.press("1")
+
+
+def test_a_round_button_takes_a_touch_in_its_corner(sim: cs.Simulator) -> None:
+    """Press outside of the circle, but inside the rectangle of the object."""
+    corner = 0.05, 0.05
+    sim.open(project.LANGUAGES)
+    sim.press("1")
+    before = sim.pixels("Translated")
+    sim.press("3", part=corner)
+    assert sim.pixels("Translated") != before
+    sim.press("1", part=corner)
+    assert sim.pixels("Translated") == before
+    for text, close in (("Off", sim.place("Command")), ("Table", POINTS["table close"])):
+        sim.press(text, part=corner)
+        # The screen is off, or the table covers it.
+        assert sim.pixels("Translated") != before, text
+        sim.tap(close)
+        assert sim.pixels("Translated") == before, text
 
 
 def test_the_first_touch_of_a_screen_that_is_off_only_turns_it_on(sim: cs.Simulator) -> None:

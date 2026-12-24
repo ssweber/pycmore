@@ -104,7 +104,7 @@ def language_button(
 
     A press changes only the texts that have a translation in that project. pycmore writes each text
     of your screens for all nine languages, so a text from `button`, `lamp` or another function here
-    stays the same.
+    stays the same. In C-more's simulator, the panel kept the language after a change of the screen.
     """
     call = Call("language_button", text, common, label=label, look=look)
     call.text("text", text, "content.text")

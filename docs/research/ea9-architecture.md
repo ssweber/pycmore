@@ -559,10 +559,11 @@ although C-more shows it whole.
 
 In C-more's simulator of a CM5-T4W, the whole rectangle of a round button takes the touch, also its corners.
 Its label does not. We tried a button with and without a lamp, a `recipe_button` and the popup button of a
-`screen_list`. Each round button of a `selector` takes the touch in the square around its circle, but not in
-the gap between two circles. Nobody has tried a `language_button`, a `recipe_table_button`, a round `system_button` or a real panel. To
-try one, put it on a screen with `at=(20, 20, 120, 120)` and run the project in the simulator. Press at
-(25, 25), a corner outside the circle, and see if it reacts.
+`screen_list`. A `language_button`, a `recipe_table_button` and a `system_button` that turns the screen off
+take a touch in a corner too. These three had no label. Each round button of a `selector` takes the touch in
+the square around its circle, but not in the gap between two circles. Nobody has tried a real panel. To try
+one, put a round button on a screen with `at=(20, 20, 120, 120)`. Press at (25, 25), a corner outside the
+circle, and see if it reacts.
 
 C-more Micro draws an ellipse that fills the object or the part beside the label. The section "What EA1-PGM did"
 in [micro-screens.md](micro-screens.md#what-ea1-pgm-did) has the measurements.
@@ -843,6 +844,12 @@ A script then changed one text in such a file and imported it:
 
 - C-more read the position in the last column. Without it, the import changed the text at position 0, and C-more said only "Import Completed."
 - The import of a row of the fifth or a later screen stopped with "Failed to open document." if Language Edit was not exported since the project was opened. After an export it worked. `docs/formats/language.md` has the details.
+
+`tests/test_simulator_live.py` presses a `language_button` for each of the languages 1, 3 and 9 in C-more's simulator. The project has a `text` with translations from a Language Edit import, and a message with translations from the Message Database:
+
+- After a press, both showed the text of the language of the button. The panel kept the language after a change of the screen.
+- A text of pycmore without a translation stayed the same.
+- A message with a text only in language 1 showed that text in the languages 3 and 9 too.
 
 ## One runner, two editors
 
