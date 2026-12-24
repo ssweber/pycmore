@@ -32,8 +32,11 @@ To add a type:
    that you add this way gets the line of the caller. The arguments of `Common` need no code. If
    the function takes one of several groups of arguments, name them in `forms` of `adds`. If it adds one
    of several types, pass all of them to `adds`, and set `Call.cls` before you pass the arguments on.
+   `Call.other_type` can say which argument gives an object a setting that only another type has.
    If the object has a field of `OPTIONS` in `pycmore.ea9._schema`, give the function that argument, such
-   as `look`, and pass it on to `Call`. The function needs no other code for it.
+   as `look`, and pass it on to `Call`. The function needs no other code for it. If a word of `look` sets
+   more than `object_style`, or adds another type of object, also pass a `Looks` to `adds`, as `box` and
+   `clock` do.
    `settings=` must not contradict an argument. `set` keeps it from the fields that you set. If the
    function uses a value in a calculation and does not set its field, call `decide` for the field.
 4. List the class and the function in `__all__` of the module, and add the module to the imports
@@ -94,6 +97,7 @@ from .meters import *
 from .numbers import *
 from .pictures import *
 from .popup_windows import *
+from .qr_codes import *
 from .recipe_buttons import *
 from .recipe_table_buttons import *
 from .screen_buttons import *
@@ -101,6 +105,7 @@ from .selectors import *
 from .shapes import *
 from .sliders import *
 from .strings import *
+from .system_controls import *
 from .texts import *
 from .trends import *
 from .up_downs import *

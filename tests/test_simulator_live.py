@@ -29,6 +29,8 @@ import cmore_simulator as cs  # noqa: E402
 
 from pycmore.ea9.kinds.messages import AlarmFilter  # noqa: E402
 from pycmore.ea9.kinds.meters import _NORMAL_COLOR  # noqa: E402
+from pycmore.ea9.kinds.qr_codes import QR  # noqa: E402
+from pycmore.ea9.kinds.system_controls import AdjustContrast, VolumeControl  # noqa: E402
 from pycmore.ea9.objects import Screen, StyledObject  # noqa: E402
 from pycmore.screens import PLANT_LIGHT  # noqa: E402
 from tests import simulator_project as project  # noqa: E402
@@ -1075,3 +1077,107 @@ def test_a_picture_with_states_shows_that_of_the_number(sim: cs.Simulator) -> No
         assert sim.settle().at(*middle_of(sim, "Bit")) == color
         sim.press("Turn")
     sim.press("Turn")
+
+
+# ---------------------------------------------------------------- the controls of the panel
+
+
+def pressed_part(sim: cs.Simulator, text: str, button: int) -> tuple[float, float]:
+    """Return the middle of the *button* of a `volume` or a `brightness` as a part of the object."""
+    (obj,) = [o for o in sim.screens[project.SYSTEM].objects if _label(o) == text]
+    assert isinstance(obj, AdjustContrast | VolumeControl)
+    box, buttons = obj.pressed_box(obj.rect), obj.BUTTONS
+    across = box.x - obj.rect.x + box.width * (button + 0.5) / buttons
+    return across / obj.rect.width, (box.y - obj.rect.y + box.height / 2) / obj.rect.height
+
+
+def _label(obj: object) -> str | None:
+    return getattr(getattr(obj, "label", None), "text", None)
+
+
+def bars(sim: cs.Simulator) -> int:
+    """Return how many of the ten bars of the `volume` are tall."""
+    (obj,) = [o for o in sim.screens[project.SYSTEM].objects if _label(o) == "Volume"]
+    assert isinstance(obj, StyledObject)
+    room = obj.pressed_box(obj.rect)
+    left, right = obj.rect.x + 6, obj.rect.right - 6
+    # A line through the upper part of the bars, above the thin ones.
+    y = obj.rect.y + 30
+    assert y < room.y
+    row = [is_dark(sim.settle().at(x, y)) for x in range(left, right)]
+    return sum(now and not before for before, now in zip([False, *row], row, strict=False))
+
+
+def test_the_buttons_of_a_volume_change_its_bars(sim: cs.Simulator) -> None:
+    sim.open(project.SYSTEM)
+    quieter, mute, louder = (pressed_part(sim, "Volume", n) for n in range(3))
+    start = bars(sim)
+    assert 1 < start < 10
+    sim.press("Volume", part=louder)
+    assert bars(sim) == start + 1
+    for expected in (start, start - 1):
+        sim.press("Volume", part=quieter)
+        assert bars(sim) == expected
+    sim.press("Volume", part=louder)
+    # The bars show that the sound is off.
+    before = sim.pixels("VO_Volume")
+    sim.press("Volume", part=mute)
+    assert sim.pixels("VO_Volume") != before
+    sim.press("Volume", part=mute)
+    assert sim.pixels("VO_Volume") == before
+
+
+def test_a_press_on_the_brightness_does_not_change_its_number(sim: cs.Simulator) -> None:
+    """The docstring of `brightness` says so. A panel may do something else."""
+    sim.open(project.SYSTEM)
+    before = sim.pixels("BR_Brightness")
+    for n in (0, 1):
+        sim.press("Brightness", part=pressed_part(sim, "Brightness", n))
+        assert sim.pixels("BR_Brightness") == before
+
+
+# The squares of a QR code with `project.QR_TEXT`, a number for each row. The highest bit is the square at
+# the left. The Python package qrcode 8.3.1 made them, with version 2, error correction L and mask 0. That
+# mask is 1 in C-more.
+QR_ROWS = [
+    33332863, 17069889, 24499037, 24438365, 24399453, 17075777, 33379711, 122112, 31418308, 15228993,
+    18122807, 23208834, 23400907, 2734537, 22000999, 9035538, 24029176, 108315, 33393499, 17129753,
+    24449529, 24427068, 24474897, 17112410, 33417187,
+]  # fmt: skip
+
+
+def test_a_qr_code_holds_the_text_of_its_call(sim: cs.Simulator) -> None:
+    sim.open(project.SYSTEM)
+    (rect,) = [o.rect for o in sim.screens[project.SYSTEM].objects if isinstance(o, QR)]
+    picture = sim.settle()
+    dark = {
+        (x, y)
+        for x in range(rect.x + 4, rect.right - 4)
+        for y in range(rect.y + 4, rect.bottom - 4)
+        if is_dark(picture.at(x, y))
+    }
+    left, top = min(x for x, _ in dark), min(y for _, y in dark)
+    side = max(x for x, _ in dark) + 1 - left
+    count = len(QR_ROWS)
+    assert side % count == 0
+    middles = [side // count * n + side // count // 2 for n in range(count)]
+    found = [
+        int("".join("1" if (left + x, top + y) in dark else "0" for x in middles), 2)
+        for y in middles
+    ]
+    assert found == QR_ROWS
+
+
+def test_the_first_touch_of_a_screen_that_is_off_only_turns_it_on(sim: cs.Simulator) -> None:
+    sim.open(project.SYSTEM)
+    assert sim.value("Under") == 0
+    under = sim.place("Under")
+    before = sim.pixels("SY_Off")
+    sim.press("Off")
+    assert sim.pixels("SY_Off") != before
+    sim.tap(under)
+    assert sim.pixels("SY_Off") == before
+    assert sim.value("Under") == 0
+    sim.tap(under)
+    assert sim.value("Under") == 1
+    sim.tap(under)

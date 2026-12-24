@@ -472,6 +472,12 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "text_entry": partial(build.text_entry, "S", tag="A"),
     "text_lookup": partial(build.text_lookup, "S", tag="W"),
     "clock": partial(build.clock, "S"),
+    "clock with hands": partial(build.clock, "S", look="analog"),
+    "qr": partial(build.qr, "S"),
+    "system_button": partial(build.system_button, "S", action="screen_off"),
+    "system_button for the hour": partial(build.system_button, "S", action="hour_up"),
+    "brightness": partial(build.brightness, "S"),
+    "volume": partial(build.volume, "S"),
     "language_button": partial(build.language_button, "S", language=2),
     "recipe_button": partial(build.recipe_button, "S", values={"W": 1}),
     "recipe_table_button": partial(
@@ -526,6 +532,7 @@ def test_a_type_without_a_row_is_named(name: str) -> None:
         "button with a lamp": "Leave lamp= out, and add a lamp for that bit.",
         "recipe_table_button": "Use a button for each recipe",
         "valve": "Use two lamps instead",
+        "brightness": "Add the object Adjust Contrast in C-more Micro.",
     }
     advice = others.get(name, "Remove it.")
     for number, (each,) in enumerate(errors):

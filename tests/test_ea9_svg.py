@@ -570,13 +570,13 @@ def test_language_with_a_text_of_its_own_is_noted_without_a_mark():
     assert not outlines(root)
 
 
-@pytest.mark.parametrize("rest", ["STATIC TEXT", "On", "PUSH BUTTON", ""])
+@pytest.mark.parametrize("rest", ["INDICATOR LIGHT", "On", ""])
 def test_placeholder_of_the_editor_in_another_language_is_not_noted(rest: str):
     root = draw(lamp(off=Caption(text=("a",) + (rest,) * 8)))
     assert title(groups(root)[0]) == "IndicatorLight Lamp"
 
 
-@pytest.mark.parametrize("word", ["On", "Screen"])
+@pytest.mark.parametrize("word", ["On", "Screen", "SWITCH", "RECIPE", "VOLUME"])
 def test_a_word_that_the_editor_puts_in_another_type_is_noted(word: str):
     content = Caption(text=("Pantalla", word) + ("Pantalla",) * 7)
     root = draw(StaticText("T", RECT, content=content))

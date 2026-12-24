@@ -30,6 +30,7 @@ OBJECTS = {
     "alarm_list": ("Alarm List", "Alarm List"),
     "bar": ("Bar/Circle Meter", "Bar/Circle Meter"),
     "box": ("Rectangle", "Polygon"),
+    "brightness": ("Adjust Display", "System Control"),
     "button": ("Pushbutton", "Button/Indicator"),
     "circle": ("Circle", "Circle"),
     "clock": ("Digital Clock", "Clock"),
@@ -41,6 +42,7 @@ OBJECTS = {
     "numeric_entry": ("Numeric Entry", "Numeric Entry/Display"),
     "picture": ("Static Bitmap", "Image"),
     "picture_button": ("Bitmap Button", "Button/Indicator"),
+    "qr": ("QR", "QR"),
     "recipe_button": ("Recipe", "Recipe"),
     "recipe_table_button": ("Call Recipe", "Recipe"),
     "screen_button": ("Screen Change Pushbutton", "Screen Change"),
@@ -48,6 +50,7 @@ OBJECTS = {
     "selector": ("Radio Button", "Multi-Button/Indicator"),
     "slider": ("Slider", "Slider"),
     "switch": ("Switch", "Button/Indicator"),
+    "system_button": ("Activate Screen Saver", "System Control"),
     "text": ("Static Text", "Static Text"),
     "text_display": ("Dynamic Text", "Text Entry/Display"),
     "text_entry": ("Text Entry", "Text Entry/Display"),
@@ -56,6 +59,7 @@ OBJECTS = {
     "trend": ("Line Trend Graph", "Line Chart"),
     "up_down": ("Increment/Decrement Value", "Increment/Decrement Value"),
     "valve": ("Valve Indicator", "Tri-State Indicator"),
+    "volume": ("Volume Control", "System Control"),
 }
 
 
@@ -187,19 +191,40 @@ REFUSED = {
 }
 
 
+# What the EA9 editor calls the other type of each function with several `Kind.classes`, and why the table has
+# the settings of both.
+_FORMS = {
+    "button": " With `lamp=`, the EA9 editor calls it Indicator Button. The table is for both.",
+    "picture": (
+        " A picture with a tag is another object there. The table has the settings of all forms of "
+        "`picture`, and each form accepts only some of them."
+    ),
+    "clock": (
+        ' With `look="analog"`, it is an Analog Clock there. The table has the settings of both, and each '
+        "look accepts only its own."
+    ),
+    "system_button": (
+        ' With `action="hour_up"` or `"hour_down"`, it is an Increment/Decrement Hour there, which is '
+        "always a rectangle."
+    ),
+}
+
+
 def accepted(function: str) -> dict[str, Any]:
     """Return the settings that *function* accepts in one of its forms, by name."""
     module = import_module(SCREENS)
     call, kind = getattr(module, function), import_module("pycmore.ea9._calls").KINDS[function]
     settings: dict[str, Any] = {}
     for cls in kind.classes:
-        settings = {**kind.settings(cls), **settings}
+        # The settings of `Kind.cls` come first, and each other type adds those that only it has.
+        settings = {**settings, **kind.settings(cls), **settings}
     sample: dict[str, Any] = {"tag": "A", "limits": (0, 9), "values": {"A": 1}}
     sample |= {
         "step": 1,
         "to": (1,) if function == "screen_list" else 1,
         "language": 1,
         "sheet": "A",
+        "action": "screen_off",
         "recipes": {"A": {"A": 1}},
     }
     parameters = inspect.signature(call).parameters.values()
@@ -222,6 +247,11 @@ def accepted(function: str) -> dict[str, Any]:
         calls.append({**tagged, "states": {1: "a.png"}})
     if function == "picture_button":
         calls = [{**options, "file": "a.png"}, {**options, "on": "a.png", "off": "a.png"}]
+    if function == "system_button":
+        calls.append({"action": "hour_up"})
+    if kind.looks is not None:
+        # A word can decide other settings, or add another type of object.
+        calls += [{**options, "look": look.name.lower()} for look in kind.looks.enum or ()]
     found = []
     for arguments in calls:
         try:
@@ -259,6 +289,11 @@ def _editor_names(cls: type) -> dict[int, str]:
         # The editor shows the name and the size of a font in two places. The first is the name.
         found[setting["id"]] = names[0] if names else ""
     return found
+
+
+def _editor_name(setting: Any, names: dict[int, str]) -> str:
+    """Return what the EA9 editor calls *setting*. A `look` that chooses the type of the object has no name."""
+    return names.get(setting.props[0].id, "") if setting.props else ""
 
 
 def _settings_tables() -> str:
@@ -320,15 +355,7 @@ def _settings_tables() -> str:
         called = f"C-more calls this object {ea9}."
         if cm5 != ea9:
             called = f"The EA9 editor calls this object {ea9}, and C-more 9.03 calls it {cm5}."
-        if function == "button":
-            called += (
-                " With `lamp=`, the EA9 editor calls it Indicator Button. The table is for both."
-            )
-        if function == "picture":
-            called += (
-                " A picture with a tag is another object there. The table has the settings of all forms "
-                "of `picture`, and each form accepts only some of them."
-            )
+        called += _FORMS.get(function, "")
         lines += ["", f"## Settings of {function}", "", called, ""]
         lines += ["| Setting | C-more | Values |", "|---|---|---|"]
         settings = accepted(function).values()
@@ -336,7 +363,7 @@ def _settings_tables() -> str:
             n: name for cls in kinds[function].classes for n, name in _editor_names(cls).items()
         }
         lines += [
-            f"| `{setting.name}` | {names.get(setting.props[0].id, '')} | {_values(setting.rule)} |"
+            f"| `{setting.name}` | {_editor_name(setting, names)} | {_values(setting.rule)} |"
             for setting in settings
         ]
         # What the words of each setting are about. Several settings can have the same words.

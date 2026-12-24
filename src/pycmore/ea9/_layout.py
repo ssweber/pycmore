@@ -377,12 +377,21 @@ def one_line(text: object) -> str:
     return "\\n".join(printable.splitlines())
 
 
+_LONGEST = 40
+"""The most characters of the text of an object in a message."""
+
+
+def _start(text: str) -> str:
+    """Return *text*, or only its start if it would fill the message."""
+    return text if len(text) <= _LONGEST else text[:_LONGEST] + "..."
+
+
 def _words(node: Node) -> str:
     """Return the kind of *node*, and its text and its tag if it has them."""
     if isinstance(node, Leaf):
         words = [node.kind]
         if node.text is not None:
-            words.append(f'"{one_line(node.text)}"')
+            words.append(f'"{_start(one_line(node.text))}"')
         if node.tag:
             words.append(f"({one_line(node.tag)})")
         return " ".join(words)

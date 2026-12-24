@@ -28,7 +28,7 @@ from pycmore.ea9._fonts import (
     stored_font,
 )
 from pycmore.ea9._micro import TYPES
-from pycmore.ea9._object import Caption, ProjectContents, get_field
+from pycmore.ea9._object import Caption, ProjectContents, StyledObject, get_field
 from pycmore.ea9._panels import PanelSize
 from pycmore.ea9._records import parse_screen
 from pycmore.ea9._rect import Rect
@@ -175,9 +175,9 @@ PANELS = [
 ]
 
 
-def _paths(function: str) -> dict[str, str]:
-    """Return the path of each font of the object that *function* adds, by the name of its setting."""
-    known = KINDS[function].settings()
+def _paths(function: str, cls: type[StyledObject]) -> dict[str, str]:
+    """Return the path of each font of a *cls* that *function* adds, by the name of its setting."""
+    known = KINDS[function].settings(cls)
     return {name: s.props[-1].path for name, s in known.items() if isinstance(s.rule, FontRef)}
 
 
@@ -201,7 +201,7 @@ def test_each_object_names_a_font_in_the_same_way(
         pytest.skip(f"C-more Micro has no {cls.__name__}.")
     rules = {prop.path: prop.rule for prop in cls.SETTINGS}
     accepted = set()
-    for name, path in _paths(function).items():
+    for name, path in _paths(function, cls).items():
         with pytest.raises(LayoutError) as caught:
             _add(size, function, form, {name: bad})
         (line,) = caught.value.problems
@@ -222,7 +222,7 @@ def test_each_object_names_a_font_in_the_same_way(
             else:
                 assert get_field(obj, path) == font
                 accepted.add(path)
-    assert accepted or not _paths(function)
+    assert accepted or not _paths(function, cls)
 
 
 @pytest.mark.parametrize(("size", "good", "bad", "problem"), PANELS)

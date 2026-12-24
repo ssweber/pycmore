@@ -194,8 +194,6 @@ class Unread(NamedTuple):
 _COMMON = (*FRAME_TYPE, *VISIBILITY, *END)
 
 
-_CAPITALS: set[str] = set()
-"""The placeholders in capital letters of all types. They count for every type."""
 _WIDE = 1000
 """The pixels that an object without a standard width can have."""
 _TRIED = 100
@@ -258,17 +256,13 @@ class StyledObject:
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset()
     """The texts that the editor puts in the languages that the user did not write.
 
-    The preview looks for a text in capital letters in the objects of every type.
+    They count only for this type, because a user can write "On" or "VOLUME" on an object of another type.
     """
-
-    def __init_subclass__(cls) -> None:
-        # A user can write a text such as "On", so it counts only for the types that the editor puts it in.
-        _CAPITALS.update(text for text in cls.PLACEHOLDERS if text.isupper())
 
     @classmethod
     def placeholders(cls) -> Set[str]:
         """Return the texts that the editor puts in the languages that the user did not write."""
-        return cls.PLACEHOLDERS | _CAPITALS | {""}
+        return cls.PLACEHOLDERS | {""}
 
     name: str
     rect: Rect
@@ -746,7 +740,7 @@ class StyledObject:
         """Yield the number of each language, and the object with only the texts of that language.
 
         Leave out a language with the same texts as an earlier one. A text that the editor put there, such as
-        ``STATIC TEXT``, counts as the text of the first language.
+        ``STATIC TEXT`` in a `StaticText`, counts as the text of the first language.
         """
 
         def text(value: Any, n: int) -> Any:

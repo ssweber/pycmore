@@ -19,8 +19,10 @@ AlarmFilter = Literal["show_all_alarms", "show_active_alarms_only", "show_deacti
 Alignment = Literal["top_left", "top_center", "top_right", "left", "center", "right", "bottom_left", "bottom_center", "bottom_right"]
 BandSource = Literal["static", "tag"]
 BarStyle = Literal["up", "down", "right", "left", "circle_1", "circle_2", "circle_3", "circle_4"]
+BoxLook = Literal["rectangle", "rounded", "trapezoid", "parallelogram", "polygon", "triangle"]
 ButtonOrder = Literal["across", "down"]
 ClockDate = Literal["dd_mmm_yy", "dd_mm_yy", "mm_dd_yy", "yy_mm_dd"]
+ClockLook = Literal["digital", "analog"]
 ClockStyle = Literal["time", "date", "time_and_date"]
 ClockTime = Literal["hours_24_seconds", "hours_24", "hours_12_seconds", "hours_12"]
 Condition = Literal["equal", "not_equal", "less", "greater", "less_or_equal", "greater_or_equal"]
@@ -41,8 +43,8 @@ NeedleStyle = Literal["thin_line", "needle"]
 NumberFormat = Literal["signed", "unsigned", "octal", "hex", "bcd", "floating_point"]
 ObjectStyle = Literal["rectangle", "round"]
 OtherValue = Literal["error_message", "nothing", "last_picture"]
+QrCorrection = Literal["low", "medium", "quartile", "high"]
 RecipeAccess = Literal["edit", "look", "load"]
-RectangleStyle = Literal["rectangle", "rounded", "trapezoid", "parallelogram", "polygon"]
 SampleBy = Literal["time", "tag"]
 ScreenListStyle = Literal["row", "column", "grid"]
 ScreenListText = Literal["screen_number", "screen_name", "screen_number_and_name"]
@@ -197,7 +199,7 @@ _BoxSettings = TypedDict("_BoxSettings", {
     "line_width": int,
     "line_color": int,
     "line_style": LineStyle,
-    "look": RectangleStyle,
+    "look": BoxLook,
     "sides": Literal[4, 5, 6, 8],
     "angle": int,
     "fill": bool,
@@ -206,6 +208,19 @@ _BoxSettings = TypedDict("_BoxSettings", {
     "locked": bool,
     "description": str,
     "corner": float,
+}, total=False)
+_BrightnessSettings = TypedDict("_BrightnessSettings", {
+    "frame": FrameName,
+    "locked": bool,
+    "description": str,
+}, total=False)
+_Value = TypedDict("_Value", {
+    "value.text_color": int,
+    "value.font": Font,
+    "value.text_blink": bool,
+    "value.back_color": int,
+    "value.back_effect": FillEffect,
+    "value.back_blink": bool,
 }, total=False)
 _ButtonSettings = TypedDict("_ButtonSettings", {
     "frame": FrameName,
@@ -255,8 +270,15 @@ _ClockSettings = TypedDict("_ClockSettings", {
     "date_format": ClockDate,
     "locked": bool,
     "description": str,
+    "look": ClockLook,
+    "second_hand": bool,
+    "back_color": int,
+    "back_effect": FillEffect,
+    "digit_color": int,
+    "hand_color": int,
+    "second_hand_color": int,
 }, total=False)
-_Value = TypedDict("_Value", {
+_Value2 = TypedDict("_Value2", {
     "value.font": Font,
     "value.text_color": int,
     "value.back_color": int,
@@ -407,15 +429,15 @@ _Notification = TypedDict("_Notification", {
     "notification.timeout": int,
 }, total=False)
 _PictureSettings = TypedDict("_PictureSettings", {
-    "frame": FrameName,
-    "back_colors": tuple[int | None, ...],
-    "other_value": OtherValue,
-    "locked": bool,
-    "description": str,
     "angle": int,
     "back_color": int,
     "back_effect": FillEffect,
     "alignment": Alignment,
+    "locked": bool,
+    "description": str,
+    "frame": FrameName,
+    "back_colors": tuple[int | None, ...],
+    "other_value": OtherValue,
 }, total=False)
 _On2 = TypedDict("_On2", {
     "on.back_color": int,
@@ -429,6 +451,18 @@ _PictureButtonSettings = TypedDict("_PictureButtonSettings", {
     "press_delay": float,
     "release_delay": float,
     "sound": SoundType,
+    "locked": bool,
+    "description": str,
+}, total=False)
+_QrSettings = TypedDict("_QrSettings", {
+    "frame": FrameName,
+    "back_color": int,
+    "back_effect": FillEffect,
+    "alignment": Alignment,
+    "error_correction": QrCorrection,
+    "version": int,
+    "mask": int,
+    "label": str | tuple[str, ...],
     "locked": bool,
     "description": str,
 }, total=False)
@@ -454,11 +488,6 @@ _RecipeTableButtonSettings = TypedDict("_RecipeTableButtonSettings", {
     "sheet_font": Font,
     "look": ObjectStyle,
     "label": str | tuple[str, ...],
-    "locked": bool,
-    "description": str,
-}, total=False)
-_ScreenButtonSettings = TypedDict("_ScreenButtonSettings", {
-    "frame": FrameName,
     "locked": bool,
     "description": str,
 }, total=False)
@@ -687,6 +716,11 @@ _ValveSettings = TypedDict("_ValveSettings", {
     "locked": bool,
     "description": str,
 }, total=False)
+_Value3 = TypedDict("_Value3", {
+    "value.back_color": int,
+    "value.back_effect": FillEffect,
+    "value.back_blink": bool,
+}, total=False)
 
 
 class AlarmListSettings(_AlarmListSettings, _Header, _Rows, _Active, _ActiveConfirmed, _Inactive, _Columns, _Buttons, _Sort, _Visibility):
@@ -701,6 +735,10 @@ class BoxSettings(_Visibility, _BoxSettings):
     """The settings of `box`."""
 
 
+class BrightnessSettings(_Visibility, _Label, _BrightnessSettings, _Value):
+    """The settings of `brightness`."""
+
+
 class ButtonSettings(_Visibility, _Label, _ButtonSettings, _On, _Off):
     """The settings of `button`."""
 
@@ -709,7 +747,7 @@ class CircleSettings(_Visibility, _CircleSettings):
     """The settings of `circle`."""
 
 
-class ClockSettings(_Visibility, _Label, _ClockSettings, _Value):
+class ClockSettings(_Visibility, _Label, _ClockSettings, _Value2):
     """The settings of `clock`."""
 
 
@@ -729,11 +767,11 @@ class LineSettings(_Visibility, _LineSettings):
     """The settings of `line`."""
 
 
-class NumericDisplaySettings(_Visibility, _Label, _Scaling, _Value, _NumericDisplaySettings):
+class NumericDisplaySettings(_Visibility, _Label, _Scaling, _Value2, _NumericDisplaySettings):
     """The settings of `numeric_display`."""
 
 
-class NumericEntrySettings(_Visibility, _Label, _Scaling, _Value, _NumericEntrySettings, _Range, _Focus, _Notification):
+class NumericEntrySettings(_Visibility, _Label, _Scaling, _Value2, _NumericEntrySettings, _Range, _Focus, _Notification):
     """The settings of `numeric_entry`."""
 
 
@@ -745,6 +783,10 @@ class PictureButtonSettings(_Visibility, _Label, _On2, _Off2, _PictureButtonSett
     """The settings of `picture_button`."""
 
 
+class QrSettings(_Visibility, _Label, _QrSettings):
+    """The settings of `qr`."""
+
+
 class RecipeButtonSettings(_Visibility, _Label, _Content, _Notification, _RecipeButtonSettings):
     """The settings of `recipe_button`."""
 
@@ -753,7 +795,7 @@ class RecipeTableButtonSettings(_Visibility, _Label, _Content, _RecipeTableButto
     """The settings of `recipe_table_button`."""
 
 
-class ScreenButtonSettings(_Visibility, _Content, _ScreenButtonSettings):
+class ScreenButtonSettings(_Visibility, _BrightnessSettings, _Content):
     """The settings of `screen_button`."""
 
 
@@ -773,15 +815,19 @@ class SwitchSettings(_Visibility, _Label, _SwitchSettings, _On3, _Off4):
     """The settings of `switch`."""
 
 
+class SystemButtonSettings(_Visibility, _Label, _LanguageButtonSettings, _Content):
+    """The settings of `system_button`."""
+
+
 class TextSettings(_Visibility, _TextSettings, _Content3):
     """The settings of `text`."""
 
 
-class TextDisplaySettings(_Visibility, _Label, _Value, _TextDisplaySettings):
+class TextDisplaySettings(_Visibility, _Label, _Value2, _TextDisplaySettings):
     """The settings of `text_display`."""
 
 
-class TextEntrySettings(_Visibility, _Label, _Value, _Focus, _TextEntrySettings):
+class TextEntrySettings(_Visibility, _Label, _Value2, _Focus, _TextEntrySettings):
     """The settings of `text_entry`."""
 
 
@@ -803,3 +849,7 @@ class UpDownSettings(_Visibility, _Label, _Range, _Content2, _UpDownSettings):
 
 class ValveSettings(_Visibility, _Label, _ValveSettings):
     """The settings of `valve`."""
+
+
+class VolumeSettings(_Visibility, _Label, _BrightnessSettings, _Value3):
+    """The settings of `volume`."""

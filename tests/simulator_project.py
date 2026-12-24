@@ -33,7 +33,9 @@ from pycmore.screens import (
     alarm_list,
     bar,
     box,
+    brightness,
     button,
+    clock,
     column,
     gauge,
     grid,
@@ -44,6 +46,7 @@ from pycmore.screens import (
     picture,
     picture_button,
     popup,
+    qr,
     recipe_button,
     recipe_table_button,
     row,
@@ -54,6 +57,7 @@ from pycmore.screens import (
     slider,
     stack,
     switch,
+    system_button,
     text,
     text_display,
     text_entry,
@@ -62,6 +66,7 @@ from pycmore.screens import (
     trend,
     up_down,
     valve,
+    volume,
     when,
     write_ea9,
 )
@@ -92,7 +97,7 @@ ALARM_FONTS: Any = dict.fromkeys(("header.font", "rows.font"), Font("Arial", 10)
 F32, TEXT = TagDataType.FLOATING_PT_32, TagDataType.ASCII_STRING
 CONTROL_BITS = (
     "Off_Held Set_Bit Slow_Bit Long_Bit Late_Bit Command Turned Lever Sel_A Sel_B Sel_C Slow_A Slow_B "
-    "Show_Held Show_Stop Cond_Bit Picture_Bit"
+    "Show_Held Show_Stop Cond_Bit Picture_Bit Under"
 )
 CONTROL_NUMBERS = "Tenths Slide_Right Slide_Up Below_0 Scaled Scaled_Tenths Cond Cond_Tenths Half Message_No Steps"
 TAGS += [
@@ -128,7 +133,8 @@ VALVES = 120
     HALF,
     TEXTS,
     STATES,
-) = range(201, 211)
+    SYSTEM,
+) = range(201, 212)
 WINDOW_HELD, WINDOW_STOP = 108, 109
 # The color of a box in the window A and in the window B, where the two windows overlap.
 GREEN, YELLOW = 32, 24
@@ -409,6 +415,7 @@ def add_controls(pictures: dict[str, Path]) -> None:
         trend("Half", tag="Half", limits=(0, 1000), minutes=1, height=194)
     add_texts()
     add_states(pictures)
+    add_system()
 
 
 def add_scales() -> None:
@@ -606,6 +613,26 @@ def add_states(pictures: dict[str, Path]) -> None:
             for words, n, large in (("Low", 21, 23), ("High", 1, 65_512)):
                 values = {"Steps": n, "Steps_Unsigned": large}
                 recipe_button(words, values=values, **SMALL)
+
+
+QR_TEXT = "https://example.com"
+
+
+def add_system() -> None:
+    """Add the controls of the panel itself.
+
+    There is no button for the hour. It could change the clock of the PC, so no test may press it.
+    """
+    with plain(SYSTEM, "System"):
+        with row():
+            brightness("Brightness")
+            volume("Volume")
+            marks("Under", 0, 1)
+        with row():
+            system_button("Off", action="screen_off")
+            button("Under", tag="Under", action="toggle")
+            clock("Time", look="analog", settings={"second_hand": True})
+            qr(QR_TEXT, settings={"version": 2, "mask": 1})
 
 
 EVENTS = [
