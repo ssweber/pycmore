@@ -158,11 +158,14 @@ class Simulator:
 
     def settle(self, timeout: float = 2.0) -> Picture:
         """Wait until the panel stops changing, or until *timeout*, and return the picture."""
+        return self._still(self.picture, timeout)
+
+    def _still(self, look: Callable[[], Picture], timeout: float) -> Picture:
         end = time.monotonic() + timeout
-        last, picture = None, self.picture()
+        last, picture = None, look()
         while time.monotonic() < end and (last is None or picture.rows != last.rows):
             time.sleep(0.15)
-            last, picture = picture, self.picture()
+            last, picture = picture, look()
         return picture
 
     def wait(self, what: str, true: Callable[[], bool], timeout: float = 5.0) -> None:
@@ -219,8 +222,8 @@ class Simulator:
             if self._is_at(picture, end):
                 return picture
             self._drag(self._list, *((far, near) if end else (near, far)), 6)
-            time.sleep(0.5)
-            picture = self._list_picture()
+            # The list goes on moving after the drag, and a press on a moving list only stops it.
+            picture = self._still(self._list_picture, 5)
         raise SimulatorError("The Screen List did not scroll to its end.")
 
     def value(self, tag: str, window: Window | None = None) -> float | None:
