@@ -1,6 +1,6 @@
 """Make the base project for C-more Micro projects that Python writes.
 
-    uv run python spike/micro/new_project.py blank --out tmp/micro
+    uv run python devtools/micro_new_project.py blank --out tmp/micro
     uv run python devtools/micro_base.py tmp/micro/blank.mgp
 
 The first command makes a blank project for an EA3-T4CL (landscape) and a CLICK on the serial port

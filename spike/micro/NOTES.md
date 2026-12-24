@@ -5,14 +5,15 @@ what the file holds and what EA1-PGM did with files that Python wrote. All runs 
 desktop, on copies of the samples that EA1-PGM installs. Only the color panels of the EA3 series
 matter for pycmore. The samples for other panels are evidence for the file format.
 
-The scripts in this folder made the files and the runs:
+These scripts made the files and the runs. The first two are in this folder, and the others are in
+`devtools/`:
 
 - `change.py` moves a button and reverses a text, also with a wrong checksum. It also compares two
   projects.
 - `add_objects.py` adds a push button on a new CLICK tag, and a text.
-- `new_project.py` makes a blank project in EA1-PGM.
-- `import_screens.py` imports the screens of one project into a copy of another.
-- `run_screens.py` runs the live tests of `pycmore.ea9.micro.write_micro`, and skips those that have
+- `micro_new_project.py` makes a blank project in EA1-PGM.
+- `micro_import_screens.py` imports the screens of one project into a copy of another.
+- `micro_run_screens.py` runs the live tests of `pycmore.ea9.micro.write_micro`, and skips those that have
   passed. It also makes the blank project for a CLICK on Ethernet.
 
 `uv run python devtools/cmore_runner.py open PROJECT.mgp --editor micro --out DIR --save-as NAME.mgp`
@@ -43,7 +44,7 @@ opens a copy of a project and saves it under a new name.
 
 ## Import of a screen
 
-`import_screens.py` imported a screen that Python made into a copy of the EA3-T4CL sample. It ran three
+`micro_import_screens.py` imported a screen that Python made into a copy of the EA3-T4CL sample. It ran three
 times, with File > Import > Project Data. In each saved file the four old screens and all old tags were
 as before, except for 0x30D8 and 0x36BC of two rectangles.
 
@@ -53,7 +54,7 @@ as before, except for 0x30D8 and 0x36BC of two rectangles.
 | Screen 1, which the target has too | EA1-PGM gave the screen the next free number, 5. It asked nothing. |
 | Screen 7, with "Tag Name Database" checked | Screen 7 is there, and its tag has the CLICK address C0123. |
 
-`run_screens.py` also imported nine screens from `write_micro`, with "Tag Name Database" checked. The
+`micro_run_screens.py` also imported nine screens from `write_micro`, with "Tag Name Database" checked. The
 screens and the tags arrived.
 
 So check "Tag Name Database" too. Without it, the screen loses its PLC addresses, and EA1-PGM gives no
@@ -64,7 +65,7 @@ EA1-PGM gave the tag the next free `TagID`, and the font the next free number. I
 
 ## What EA1-PGM did with the settings
 
-`run_screens.py` opened the screens of `tests/micro_candidates.py` on December 22, 2026.
+`micro_run_screens.py` opened the screens of `tests/micro_candidates.py` on December 22, 2026.
 [docs/research/micro-screens.md](../../docs/research/micro-screens.md) has what follows for pycmore. These
 points help to read a picture or a saved file:
 
@@ -80,7 +81,7 @@ points help to read a picture or a saved file:
 
 `devtools/micro_base.py` packs a blank project for an EA3-T4CL in landscape, with a CLICK on the serial
 port, as `src/pycmore/ea9/base_ea3_t4cl.mgp.gz`. `base_ea3_t4cl_ethernet.mgp.gz` is the one for a CLICK on
-Ethernet. EA1-PGM made both projects with `new_project.py`. `micro_base.py` changes no byte. It refuses a
+Ethernet. EA1-PGM made both projects with `micro_new_project.py`. `micro_base.py` changes no byte. It refuses a
 project with an object or a font, and one that names the user, the computer or a user's folder.
 
 `devtools/ea9_base.py` changes four things in the blank project of the EA9 editor. This base needs none
@@ -193,7 +194,7 @@ EA1-PGM 4.51 adds that font when it saves a screen button without one.
 
 The internal tags of the EA3-T4CL sample have NULL in the column `MemoryType`.
 
-`spike/micro/field_fixture.py` makes `fields.mgp` and `selectors.mgp` in `tests/fixtures/cmore-micro/v4.51`. They
+`devtools/micro_field_fixture.py` makes `fields.mgp` and `selectors.mgp` in `tests/fixtures/cmore-micro/v4.51`. They
 have a distinct value in each field. Its docstring says how to check the pictures.
 
 The EA3-T4CL has an Ethernet port of its own. `Protocol_en.inf` calls the two drivers "AutomationDirect

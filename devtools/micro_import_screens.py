@@ -1,6 +1,6 @@
 """Import every screen of one C-more Micro project into a copy of another, in the hidden EA1-PGM.
 
-uv run python spike/micro/import_screens.py TARGET.mgp SOURCE.mgp --out DIR [--tags]
+uv run python devtools/micro_import_screens.py TARGET.mgp SOURCE.mgp --out DIR [--tags]
 
 The run works on copies of both projects in DIR and saves the result as DIR/imported.mgp. It uses
 File > Import > Project Data. With --tags it also checks "Tag Name Database" there.
@@ -11,10 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "devtools"))
 
 import cmore_desktop as cd
 import cmore_runner as cr
@@ -75,7 +72,10 @@ def main() -> None:
         with (
             cd.CmoreLock(cd.default_lock_path(), "import of a Micro screen", micro=True) as lock,
             micro_state.guard(result),
-            cd.cmore_session("import of a Micro screen", editor=cd.MICRO, held=lock) as (desktop, pid),
+            cd.cmore_session("import of a Micro screen", editor=cd.MICRO, held=lock) as (
+                desktop,
+                pid,
+            ),
         ):
             result["ea1_pgm"] = desktop.file_version(cd.MICRO.exe)
             session = cr.Session(desktop, pid, out, cr.Settings(timeout=30), False, cd.MICRO)

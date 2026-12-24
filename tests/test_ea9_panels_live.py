@@ -38,7 +38,7 @@ from .panel_candidates import MICRO, PANELS, TITLE, corners, name, places
 from .test_cmore_runner import cd, cr
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "spike" / "eap9"))
+sys.path.insert(0, str(ROOT / "devtools"))
 
 import ea9_sheet  # noqa: E402
 import import_screens  # noqa: E402
@@ -121,7 +121,7 @@ def test_an_import_in_ea1_pgm_keeps_each_place(tmp_path: Path, panel: str) -> No
 
     def run(script: str, *args: str) -> dict[str, Any]:
         out = tmp_path / script
-        command = [sys.executable, str(ROOT / "spike" / "micro" / f"{script}.py"), *args]
+        command = [sys.executable, str(ROOT / "devtools" / f"{script}.py"), *args]
         done = subprocess.run(
             [*command, "--out", str(out)], cwd=ROOT, capture_output=True, text=True, timeout=300
         )
@@ -132,10 +132,10 @@ def test_an_import_in_ea1_pgm_keeps_each_place(tmp_path: Path, panel: str) -> No
 
     turned = ["--portrait"] if way == "portrait" else []
     plc = "AutomationDirect CLICK Ethernet"
-    run("new_project", "blank", "--panel", model, *turned, "--plc", plc)
-    target = tmp_path / "new_project" / "blank.mgp"
-    run("import_screens", str(target), str(source), "--tags")
-    saved = read_micro(tmp_path / "import_screens" / "imported.mgp")
+    run("micro_new_project", "blank", "--panel", model, *turned, "--plc", plc)
+    target = tmp_path / "micro_new_project" / "blank.mgp"
+    run("micro_import_screens", str(target), str(source), "--tags")
+    saved = read_micro(tmp_path / "micro_import_screens" / "imported.mgp")
     assert (saved.panel, saved.model) == (hmi.size, model)
     screen = next(screen for screen in saved.screens if screen.title == TITLE)
     objects = [obj for obj in screen.objects if isinstance(obj, StyledObject)]

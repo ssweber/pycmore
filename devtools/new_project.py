@@ -1,6 +1,6 @@
 """Make a blank project in the hidden C-more 9.03 or the hidden EA9 editor 6.80.
 
-uv run python spike/eap9/new_project.py NAME --out DIR [--panel EA9-T7CL] [--turned 90]
+uv run python devtools/new_project.py NAME --out DIR [--panel EA9-T7CL] [--turned 90]
     [--plc "CLICK Ethernet"]
 
 A panel such as CM5-T10W makes DIR/NAME.cmpv in C-more 9.03. A panel such as EA9-T7CL makes
@@ -15,11 +15,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sys
 import time
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "devtools"))
 
 import cmore_desktop as cd
 import cmore_runner as cr

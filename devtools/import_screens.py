@@ -1,6 +1,6 @@
 """Import every screen of a CM5 project into a copy of another one, on the hidden desktop.
 
-uv run python spike/eap9/import_screens.py BASE.cmpv SOURCE.cmpv --out DIR [--no-tags]
+uv run python devtools/import_screens.py BASE.cmpv SOURCE.cmpv --out DIR [--no-tags]
 
 The script uses File > Import > Project Data of C-more 9.03. It ticks Tag Name Database unless you
 give --no-tags. It saves DIR/merged.cmpv and then checks that the project gained one screen file for
@@ -14,11 +14,8 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-import sys
 import time
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "devtools"))
 
 import cmore_desktop as cd
 import cmore_runner as cr
@@ -27,16 +24,20 @@ from pycmore.live._jet import JetDatabase
 
 TITLE = "Import Project Data"
 OK, SCREENS, SELECT_ALL = 1, 1308, 1225  # Control ids in the dialog.
-COMPLETED = cr.Prompt(
-    "Import completed", cr.MAIN_TITLE, "OK", exact=True, text="Import Completed."
-)
+COMPLETED = cr.Prompt("Import completed", cr.MAIN_TITLE, "OK", exact=True, text="Import Completed.")
 # The progress window of the import. On a busy computer it stays up for longer than the grace time.
 IMPORTING = cr.Prompt("Import progress", "Project Import...", None, exact=True)
 
 
+def working_files(s: cr.Session, name: str) -> list[Path]:
+    """Return the files with the pattern *name* in EA-PGM's working folder."""
+    assert s.desktop.temp_folder is not None  # `cmore_session` made it.
+    return list(s.desktop.temp_folder.glob(f"CMv9 (*)/**/{name}"))
+
+
 def user_tags(s: cr.Session, label: str) -> set[tuple]:
     """Return the user tags in EA-PGM's working database. Read a copy of it."""
-    source = next(s.desktop.temp_folder.glob("CMv9 (*)/**/EA_.mdb"))
+    source = working_files(s, "EA_.mdb")[0]
     copy = s.out / f"{label}.mdb"
     shutil.copyfile(source, copy)
     query = (
@@ -51,7 +52,7 @@ def screen_files(s: cr.Session) -> set[str]:
 
     EA-PGM writes the file of an imported screen when it saves the project.
     """
-    return {path.name for path in s.desktop.temp_folder.glob("CMv9 (*)/**/Scr*.kescr")}
+    return {path.name for path in working_files(s, "Scr*.kescr")}
 
 
 def import_screens(s: cr.Session, source: Path, tags: bool) -> list[str]:

@@ -1,9 +1,11 @@
 # Write C-more screens through EA9 projects: architecture
 
-Draft, December 21, 2026. Sam chose this route. The [five layers](#five-layers) are in the
-private package `pycmore.ea9`, and so is the [builder](#a-builder-on-top) in `build.py`.
+Sam chose this route on December 21, 2026, and pycmore uses it. The [five layers](#five-layers)
+are in the private package `pycmore.ea9`, and so is the [builder](#a-builder-on-top) in
+`build.py`. The public names are in `pycmore.screens`, and [the guide](../guides/screens.md) shows
+how to use them. This page has the design and what we measured in C-more.
 
-## What pycmore will do
+## What pycmore does
 
 You describe a panel's screens in Python. pycmore writes an EA9 project file (`.eap9`).
 C-more 9.03 opens it and converts it to a CM5 project. EA9 is an older product line, so we
@@ -11,11 +13,12 @@ expect its file format to stay as it is.
 
 ## What we know
 
-These results come from `spike/eap9/` and from C-more 9.03 on December 21, 2026.
+These results are of December 21, 2026. They come from the first scripts, which `pycmore.ea9` has
+replaced, and from C-more 9.03.
 
 - The EA9 editor 6.80 installs nine sample projects, which have the layout of version 6.52.
-  `survey.py` splits all nine and rebuilds them byte for byte. `eap9.py` sets the checksum,
-  which is a 16-bit XOR.
+  `tests/test_ea9_samples.py` splits all nine and rebuilds them byte for byte. The checksum is a
+  16-bit XOR.
 - Every property of the 342 objects in those samples decodes. The samples use 27 object
   types and 149 properties.
 - `PPGLIB_Managed.dll` of the EA9 editor names all 149. It names about 1,000 properties.
@@ -25,7 +28,7 @@ These results come from `spike/eap9/` and from C-more 9.03 on December 21, 2026.
   This holds for all 342 objects. If a bit is 0, both editors read the flag as off.
 - C-more 9.03 accepted files from Python in which we moved, resized, renamed, retagged,
   reworded and added an object. We compared the objects again after a save and a reopen.
-- `pumps.py` writes a CLICK project for a 7 inch panel with three pump screens. Each screen has
+- A script wrote a CLICK project for a 7 inch panel with three pump screens. Each screen has
   a button, a lamp and a numeric entry. C-more 9.03 converted all nine objects with no
   conversion warning. Their positions and tags match what Python wrote.
 - The EA9 editor 6.80 saves a different layout from the samples, which are version 6.52. The
@@ -37,7 +40,7 @@ These results come from `spike/eap9/` and from C-more 9.03 on December 21, 2026.
 File > Import > Project Data of C-more 9.03 adds our screens to a CM5 project. The source must be
 a `.cmpv`, because C-more refuses an `.eap9` there. So C-more converts our project first.
 
-`spike/eap9/import_screens.py` ran the import on copies of `fixture.cmpv` on December 21, 2026.
+`devtools/import_screens.py` ran the import on copies of `fixture.cmpv` on December 21, 2026.
 Our three screens became screens 2, 3 and 4. The objects of screen 1 and the 19 tags of the
 project did not change.
 
@@ -861,25 +864,6 @@ editors: hidden desktop, copies only, one lock and an allowlist.
 command IDs for the Tag Name Database, Message Database, Event Manager, Language and Duplicate
 Screen are the same in both editors' string tables. No run has sent those to the EA9 editor.
 
-## Steps
-
-| Step | Result | Done when |
-| --- | --- | --- |
-| 1 (done) | EA9 runner | It opens a copy of a sample hidden, saves it under a new name and closes |
-| 2 | Base project | A blank CLICK project and one with a button, a lamp and a numeric entry are fixtures |
-| 3 | Layers 1 and 2 in the package | The fixtures rebuild byte for byte, and each field-mapping test passes |
-| 4 | Three pump screens from dataclasses | C-more 9.03 converts them, and tags, text and layout match |
-| 5 | Test sheets and coverage page | Sheets cover the settings of those three object types |
-| 6 | More object types | We add them in the order that Sam needs them |
-| 7 (proven in a spike) | Screens into an existing project | pycmore checks the tags first, then C-more imports the screens |
-
-Step 4 tests the whole design with three object types before we widen it.
-
-The blank project of step 2 is the base in the package. The project with three objects is not
-made. For step 4, `tests/test_ea9_project_live.py` converts four screens in C-more 9.03. It
-compares the tags, the rectangles, the numbers and the flags. It does not compare the texts,
-because C-more's screen files do not hold them as plain text.
-
 ## Open questions
 
 - **Replacing a screen.** An import always adds screens. We do not know how to update a screen
@@ -890,6 +874,4 @@ because C-more's screen files do not hold them as plain text.
 - **Conversion losses.** C-more turns EA9 types into CM5 types, such as `PushButton` into
   Button/Indicator. We need a table of the settings that change.
 - **Defaults.** The editor leaves out settings. We have not confirmed the default of each.
-- **Fonts and images.** `_fonts.py` reads and extends the font list in the first section, and
-  `_images.py` the pictures in the fourth. `write_ea9` adds the fonts and the pictures of the screens.
 - **Objects that only CM5 has.** EA9 cannot describe them.

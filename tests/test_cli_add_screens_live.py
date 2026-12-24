@@ -34,7 +34,7 @@ from tests.test_cli_live import (
 )
 from tests.test_cmore_runner import FIXTURES, cd, cr
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "spike" / "eap9"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
 import import_screens  # noqa: E402
 

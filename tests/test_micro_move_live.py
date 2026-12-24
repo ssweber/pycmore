@@ -56,7 +56,7 @@ from tests.test_cli_live import cli
 from tests.test_cmore_runner import FIXTURES, cd, cr
 from tests.test_ea9_project_live import object_problems, project_rows, read_screen, tag_row, uses_of
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "spike" / "eap9"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
 import import_screens  # noqa: E402
 

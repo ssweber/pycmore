@@ -1,6 +1,6 @@
 """Make a blank C-more Micro project in the hidden EA1-PGM and save it as DIR/NAME.mgp.
 
-uv run python spike/micro/new_project.py NAME --out DIR [--panel EA3-T4CL] [--portrait]
+uv run python devtools/micro_new_project.py NAME --out DIR [--panel EA3-T4CL] [--portrait]
     [--plc "AutomationDirect CLICK Serial"]
 
 NAME holds only letters, digits, "-" and "_". DIR/result.json records the run.
@@ -11,11 +11,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sys
 import time
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "devtools"))
 
 import cmore_desktop as cd
 import cmore_runner as cr

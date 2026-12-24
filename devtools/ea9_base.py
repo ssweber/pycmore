@@ -1,6 +1,6 @@
 """Make the base project that `pycmore.ea9.project.write_ea9` starts from.
 
-    uv run python spike/eap9/new_project.py blank --out tmp/blank
+    uv run python devtools/new_project.py blank --out tmp/blank
     uv run python devtools/ea9_base.py tmp/blank/blank.eap9
 
 The first command makes a blank project for a 7 inch panel and a CLICK in the hidden EA9 editor

@@ -5,11 +5,8 @@ Throwaway code that proved C-more can be driven on a hidden desktop. The real ru
 ## Files
 
 - `cm.py`: one-shot commands against EA-PGM on the hidden desktop `pycmore` (`launch`, `dump`, `press`, `settext`, `command`, `kill`, ...). State in `spike/out/state.json`.
-- `uia_test.py`: the whole flow in one process (launch, open, convert, Event Manager > Import) and a read of the Overwrite checkbox and radios through Win32, UIA and MSAA.
-- `strings.py`: dumps a PE's string table (`uv run --with pefile python -I spike/strings.py EXE`).
-- `gen_events.py`: rewrote an Event Manager export with xlwt. C-more refused the result.
 - `captures/EvtMgr_simple_cmore903.XLS`: Event Manager export (Simple), written by C-more 9.03 from `sample_alarms_events.eap9` converted to CM5-T10W.
-- `captures/EvtMgr_gen_xlwt_refused.xls`: the xlwt file that C-more refused.
+- `captures/EvtMgr_gen_xlwt_refused.xls`: an Event Manager export that a script rewrote with xlwt, with a changed text and a fifth event. C-more refused it.
 - `placement/`: the probe that set an object's position, size, name and tag through the Property List on the hidden desktop. `NOTES.md` is the recipe. `pl.py` has the commands. Issue #30 builds it into the runner.
 
 ## Hidden desktop
@@ -21,7 +18,7 @@ Throwaway code that proved C-more can be driven on a hidden desktop. The real ru
 
 ## EA-PGM
 
-- MFC main frame with a ribbon (no Win32 menu). Commands by `WM_COMMAND` id, from EA-PGM's string table: Open Project 40362, Close Project 40363, Save Project 40364, Save As 40365, Tag Name Database 40396, Message Database 40397, Event Manager 40398, Language 40407.
+- MFC main frame with a ribbon (no Win32 menu). Commands by `WM_COMMAND` id, from EA-PGM's string table (`RT_STRING`, which the Python package `pefile` reads): Open Project 40362, Close Project 40363, Save Project 40364, Save As 40365, Tag Name Database 40396, Message Database 40397, Event Manager 40398, Language 40407.
 - Language Edit Import 40369 and Export 40376 are on the File menu only. UIA and MSAA cannot see the File menu, but the `WM_COMMAND` ids work. Import opens the standard Open dialog, then a WinForms dialog with a "My file contains a Header Row" check box.
 - Screens: New Screen 40173 opens a `#32770` dialog (number `Edit` 1311, name 1312, description 1314, OK 1). Duplicate Screen 40340 opens no dialog. In the Rename Screen `#32770` dialog, 1317 and 1319 hold the old number and name, 1320 and 1322 the new ones, and Rename is id 1. `WM_MDIACTIVATE` to the MDI client switches screens.
 - Select an object with `CB_SETCURSEL` in the Property List's combo box, then post Copy 57634 and Paste 57637 to the main frame. A pasted object is always named `BtnInd1`.

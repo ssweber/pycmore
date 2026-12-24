@@ -73,13 +73,11 @@ from pathlib import Path
 from typing import Any
 
 import cmore_desktop as cd
+from ea9_coverage import flat
+
+from pycmore.ea9._records import parse_project
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "spike" / "eap9"))
-
-import eap9
-from survey import flat
-
 TABLE = HERE / "ea9_settings.json"
 PROCESSES = 6  # The largest number of PowerShell processes at the same time.
 TIME_LIMIT = 50.0  # Seconds for one PowerShell process.
@@ -236,9 +234,9 @@ def read_samples(folder: Path) -> dict[str, set[int]]:
     """Return the property IDs that the objects of each type have in the sample projects."""
     used = defaultdict(set)
     for path in sorted(folder.glob("*.eap9")):
-        for record in eap9.split(path.read_bytes())[1]:
-            for obj in flat(eap9.read_screen(record).objects):
-                used[obj.kind].update(number for number, _ in eap9.read_properties(obj.props))
+        for screen in parse_project(path.read_bytes()).screens:
+            for obj in flat(screen.objects):
+                used[obj.type_name].update(item.id for item in obj.properties)
     if not used:
         raise RuntimeError(f"{folder} has no sample projects.")
     return dict(used)

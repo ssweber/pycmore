@@ -1,7 +1,7 @@
 """Two projects for C-more Micro in which a swap of two settings shows.
 
 `tests/test_micro_fields.py` compares each with the fixture that EA1-PGM 4.51 saved. `PROJECTS` has the names
-of the fixtures. `spike/micro/field_fixture.py` makes them, and pictures of each screen in EA1-PGM.
+of the fixtures. `devtools/micro_field_fixture.py` makes them, and pictures of each screen in EA1-PGM.
 
 Each screen has the objects of one type. The first object sets every field, and no two of its fields of the
 same kind have the same value. A flag has only one value that EA1-PGM saves, so each other object of the
