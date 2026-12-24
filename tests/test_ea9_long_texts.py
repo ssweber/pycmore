@@ -29,7 +29,6 @@ from pycmore.ea9.build import (
     lamp,
     lamp_button,
     language_button,
-    lookup_text,
     numeric_display,
     pages,
     panel,
@@ -42,6 +41,7 @@ from pycmore.ea9.build import (
     switch,
     text,
     text_display,
+    text_lookup,
     thumbwheel,
     up_down,
     when,
@@ -665,14 +665,14 @@ def test_the_title_bar_warns_about_its_buttons_and_the_lines_of_the_title() -> N
 def test_no_message_says_that_an_example_does_not_fit() -> None:
     # C-more shows the names of the screens, a message or a text from the PLC there.
     assert fits(partial(screen_list, to=(1, 2, 3)), 70, 60)
-    assert fits(partial(lookup_text, "M", tag="Int"), 40, 60)
+    assert fits(partial(text_lookup, "M", tag="Int"), 40, 60)
     assert fits(partial(text_display, "T", tag="Words"), 30, 60)
 
 
 @pytest.mark.parametrize(
     "add",
     [
-        partial(lookup_text, "Step", tag="Int"),
+        partial(text_lookup, "Step", tag="Int"),
         partial(text_display, "Step", tag="Words"),
         partial(screen_list, to=(1, 2, 3)),
     ],

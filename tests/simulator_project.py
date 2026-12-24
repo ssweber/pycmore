@@ -39,7 +39,6 @@ from pycmore.screens import (
     grid,
     lamp,
     lamp_button,
-    lookup_text,
     numeric_display,
     numeric_entry,
     panel,
@@ -59,6 +58,7 @@ from pycmore.screens import (
     text,
     text_display,
     text_entry,
+    text_lookup,
     thumbwheel,
     trend,
     up_down,
@@ -582,7 +582,7 @@ def add_texts() -> None:
                 text_display("Text", tag=tag, name=f"Shows {tag}", width=200)
         with row():
             text_display("Long", tag="Long_Text", name="Long", longest_text=6, width=160)
-            lookup_text("Message", tag="Message_No", name="Message", width=200)
+            text_lookup("Message", tag="Message_No", name="Message", width=200)
         with row():
             for tag in ("Digits", "Digits_Float"):
                 numeric_display("4 digits", tag=tag, digits=4, name=tag, width=160)

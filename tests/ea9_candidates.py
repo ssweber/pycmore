@@ -393,7 +393,7 @@ def build_ea9_messages() -> tuple[list[Screen], list[Tag]]:
     """
     with ui.panel(ui.PANEL_7IN) as hmi:
         with ui.screen(20, "Alarms"):
-            ui.lookup_text("Message", tag="Speed SP")
+            ui.text_lookup("Message", tag="Speed SP")
             ui.alarm_list()
         with ui.screen(21, "Past alarms"):
             ui.alarm_list(history=True, grow=1)

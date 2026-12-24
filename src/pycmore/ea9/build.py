@@ -88,7 +88,7 @@ links them.
 In every text you can write ``\\n`` for a new line. The project file holds it as ``\\r\\n``,
 so it counts as two characters toward the limit of the text. C-more breaks a long text at its
 spaces, but not a label. A text that does not fit gets a warning. pycmore does not know the names of
-the screens on the buttons of a `screen_list`, the messages of `lookup_text` and `alarm_list`, or the texts in
+the screens on the buttons of a `screen_list`, the messages of `text_lookup` and `alarm_list`, or the texts in
 a tag. It warns only if one line of them has no room.
 
 Each object gets a name from its kind and its text, such as ``PB_Start``. Pass ``name=`` to

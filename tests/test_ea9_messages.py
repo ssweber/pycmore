@@ -28,11 +28,11 @@ from pycmore.ea9.build import (
     alarm_list,
     button,
     column,
-    lookup_text,
     numeric_entry,
     panel,
     row,
     screen,
+    text_lookup,
 )
 from pycmore.ea9.kinds.messages import (
     _ICON_LINES,
@@ -245,7 +245,7 @@ SHOWN = Visibility(True, "Shown", Condition.EQUAL, 1)
 
 def test_a_message_has_every_argument() -> None:
     with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
-        lookup_text(
+        text_lookup(
             "Step",
             tag="Step number",
             at=(10, 20, 300, 100),

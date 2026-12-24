@@ -727,7 +727,7 @@ For some of the others, you can use this instead:
 | `bar`, `gauge`, `trend` | `numeric_display` |
 | `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
 | `recipe_list` | a `button` for each recipe, as for `recipe_button` |
-| `lookup_text` | a `lamp` for each message, each with its own bit from your CLICK |
+| `text_lookup` | a `lamp` for each message, each with its own bit from your CLICK |
 | `alarm_list` | a `lamp` for each alarm, but it keeps no list of past alarms |
 | `popup` | a `screen` with `back=` |
 | `valve` | two `lamp`s, one for each limit switch |
@@ -739,7 +739,7 @@ pycmore has no function for these objects of the EA9 editor. Another function do
 | Object in the EA9 editor | What you can do |
 |---|---|
 | Step Switch, Tri-State Switch | A `selector` shows all choices at once. |
-| Multi-State Text Indicator | `lookup_text` shows a message of your project for each number. Or put a `text` for each number into a `stack`, such as `text("IDLE", visible=when("State", "==", 0))`. |
+| Multi-State Text Indicator | `text_lookup` shows a message of your project for each number. Or put a `text` for each number into a `stack`, such as `text("IDLE", visible=when("State", "==", 0))`. |
 | Triggered Text | A `lamp` with `on=` and `off=`. |
 | Bitmap Text, Triangle | A `picture` from a PNG file. |
 | QR | A `picture` with a PNG of the code. The code then never changes. Make the PNG in the size that you need, and scan it on the panel. |
@@ -758,7 +758,7 @@ C-more 9.03 also has objects and settings that the EA9 editor does not have, suc
 - It does not change a screen that you drew in C-more. An import only adds screens.
 - It does not import the screens into the project that you have open. You do that in C-more.
 - It does not transfer a project to a panel.
-- It writes no messages, alarms or passwords into the `.eap9` file. `lookup_text` and `alarm_list` show the messages and the alarms of your project. Set a password in C-more after the import.
+- It writes no messages, alarms or passwords into the `.eap9` file. `text_lookup` and `alarm_list` show the messages and the alarms of your project. Set a password in C-more after the import.
 
 **Test each screen on the panel before you use it.** One person has tried the sizes and the touch of the test screens on a CM5-T4W. Nobody has checked another panel. pycmore does not claim that a theme meets a standard.
 

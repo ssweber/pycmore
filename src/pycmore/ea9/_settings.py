@@ -359,12 +359,6 @@ _LineSettings = TypedDict("_LineSettings", {
     "description": str,
     "turn": LineStart,
 }, total=False)
-_LookupTextSettings = TypedDict("_LookupTextSettings", {
-    "frame": FrameName,
-    "alignment": Alignment,
-    "locked": bool,
-    "description": str,
-}, total=False)
 _NumericDisplaySettings = TypedDict("_NumericDisplaySettings", {
     "frame": FrameName,
     "justify": Justify,
@@ -569,6 +563,12 @@ _TextEntrySettings = TypedDict("_TextEntrySettings", {
     "locked": bool,
     "description": str,
 }, total=False)
+_TextLookupSettings = TypedDict("_TextLookupSettings", {
+    "frame": FrameName,
+    "alignment": Alignment,
+    "locked": bool,
+    "description": str,
+}, total=False)
 _ThumbwheelSettings = TypedDict("_ThumbwheelSettings", {
     "frame": FrameName,
     "object_style": ThumbwheelStyle,
@@ -733,10 +733,6 @@ class LineSettings(_Visibility, _LineSettings):
     """The settings of `line`."""
 
 
-class LookupTextSettings(_Visibility, _Label, _LookupTextSettings):
-    """The settings of `lookup_text`."""
-
-
 class NumericDisplaySettings(_Visibility, _Label, _Scaling, _Value, _NumericDisplaySettings):
     """The settings of `numeric_display`."""
 
@@ -791,6 +787,10 @@ class TextDisplaySettings(_Visibility, _Label, _Value, _TextDisplaySettings):
 
 class TextEntrySettings(_Visibility, _Label, _Value, _Focus, _TextEntrySettings):
     """The settings of `text_entry`."""
+
+
+class TextLookupSettings(_Visibility, _Label, _TextLookupSettings):
+    """The settings of `text_lookup`."""
 
 
 class ThumbwheelSettings(_Visibility, _Label, _ThumbwheelSettings, _Up, _Number, _Down):
