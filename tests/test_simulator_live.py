@@ -918,11 +918,13 @@ def test_a_press_that_is_shorter_than_press_delay_does_nothing(sim: cs.Simulator
 
 def test_release_delay_keeps_the_bit_on_after_the_press(sim: cs.Simulator) -> None:
     sim.open(project.PRESSES)
-    start = time.monotonic()
-    sim.press("Late")
-    # If the bit was never on, or went off with the release, the wait ends too early.
+    with sim.held("Late"):
+        assert sim.value("Late_Bit") == 1
+        start = time.monotonic()
+    # On a slow PC, this fails if the bit is off already. It never passes without a delay.
+    assert sim.value("Late_Bit") == 1
     sim.wait("The bit stayed on", lambda: sim.value("Late_Bit") == 0, 6)
-    assert time.monotonic() - start > 1.5
+    assert time.monotonic() - start > 1.2
 
 
 def test_a_lamp_button_writes_one_bit_and_shows_another(sim: cs.Simulator) -> None:

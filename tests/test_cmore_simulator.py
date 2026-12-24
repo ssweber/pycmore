@@ -70,6 +70,8 @@ class FakeSimulator:
         self.screens = {page.number: page for page in screens()}
         self.first = 0
         """The index of the first screen that the Screen List shows."""
+        self.moving = 0
+        """In how many more pictures the Screen List still moves after a drag."""
         self.pressed = 0, 0
 
     def screenshot(self, hwnd: int, path: Path) -> bool:
@@ -86,6 +88,9 @@ class FakeSimulator:
 
         if hwnd == CONTROL:
             x, y = program.first_row
+            if self.moving:
+                self.moving -= 1
+                paint(0, self.moving, (1, 1, 1))
             row = sorted(self.screens).index(self.shown) - self.first
             if 0 <= row < program.rows:
                 paint(x, y + program.row_height * row, program.chosen)
@@ -120,6 +125,9 @@ class FakeSimulator:
             if rows := (self.pressed[1] - at[1]) // program.row_height:
                 last = max(0, len(self.screens) - program.rows)
                 self.first = min(last, max(0, self.first + rows))
+                self.moving = 4
+            elif self.moving:
+                self.moving = 0  # As in C-more, a press on a moving list only stops it.
             else:
                 row = (at[1] - program.first_row[1]) // program.row_height
                 self.shown = sorted(self.screens)[self.first + row]
