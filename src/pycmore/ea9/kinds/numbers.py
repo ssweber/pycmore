@@ -329,7 +329,7 @@ class Pointed(StyledObject):
         return replace(with_fields(self, values), from_call=None, moved=places), []
 
     def number_warnings(self, project: ProjectContents) -> Iterator[str]:
-        """Yield each thing about the numbers that no one has tested."""
+        """Yield what the caller must check, because a panel may show or compare other numbers."""
         places = get_field(self, self.POINT) or 0
         limits = [limit for p in self.IN_TAG if (limit := get_field(self, p)) is not None]
         scaled = get_field(self, "scaling.enabled")
@@ -340,9 +340,10 @@ class Pointed(StyledObject):
         own, other = ({_is_whole(tag)} if tag else {True, False} for tag in tags)
         if scaled and (places or by_tag) and True in own | other:
             yield (
-                "has scaling, and decimals or a tag that sets the point. No one has tested which numbers a "
-                "panel then shows and compares, so pycmore writes all of them as you passed them. Compare "
-                "them with what the panel shows."
+                "has scaling, and decimals or a tag that sets the point. If its tag holds whole numbers, "
+                "C-more's simulator rounds the scaled number to a whole number and only puts a point into it. "
+                "A scaled 100 then shows as 10.0 with one decimal. So pass scaling.display1, scaling.display2 "
+                "and limits without the point, such as 1000 for 100.0. pycmore writes them as you passed them."
             )
         elif by_tag and limits and True in own:
             yield (
@@ -351,9 +352,10 @@ class Pointed(StyledObject):
             )
         if two and len(own | other) == 2 and limits and (places or by_tag):
             yield (
-                "has limits, display_tag and a point. If only one of its two tags holds whole numbers, no one has "
-                "tested which numbers a panel compares. pycmore writes the limits for tag, not for display_tag. "
-                "Enter a number above limits on your panel to test it."
+                "has limits, display_tag and a point. If only one of its two tags holds whole numbers, the keypad "
+                "in C-more's simulator showed the limits wrong, such as 1000 or 100..0 for 100.0. pycmore writes "
+                "the limits for tag, not for display_tag. Use two tags that hold whole numbers, or two of the "
+                "type Floating_PT_32."
             )
         elif two and project.micro and limits and places and not (scaled or by_tag) and True in own:
             yield (
@@ -1004,6 +1006,11 @@ def numeric_entry(
     *limits* are the numbers that the operator sees. With ``limits=(0, 100), decimals=1``, the operator can
     enter 0.0 to 100.0. For a tag that holds whole numbers, pycmore writes them as 0 to 1000, because C-more
     then compares the number in the tag. Numbers of the range in ``settings=`` change in the same way.
+
+    With ``"scaling.enabled"`` in *settings*, *limits* are scaled numbers. For a tag that holds whole numbers,
+    C-more also scales to whole numbers, and *decimals* only puts a point into the result. pycmore then writes
+    *limits* and the numbers of the scaling as you pass them. So for 0.0 to 100.0, pass ``limits=(0, 1000)``
+    and ``"scaling.display2": 1000``.
     """
     call = Call("numeric_entry", label, common)
     _set_digits(call, limits, digits, decimals)

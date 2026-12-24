@@ -671,9 +671,8 @@ class Scale(Pointed):
         if self._shows_digits() or self._shows_tick_numbers():
             hide, _ = self._hidden("display.shown", "divisions.tick_numbers")
             yield (
-                "scaling.enabled is True. No one has tested whether C-more compares the range with "
-                "the number of the tag or with the scaled number, so the digits and the numbers "
-                "next to the divisions could be wrong. "
+                "scaling.enabled is True. pycmore does not check whether the scaled number fits into "
+                "the digits and into the numbers next to the divisions. "
                 f"{_choices(hide, 'scale the number in the PLC')}"
             )
 
