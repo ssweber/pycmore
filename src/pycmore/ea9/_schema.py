@@ -88,7 +88,8 @@ ActionName = Literal["toggle", "momentary_on", "momentary_off", "set_on", "set_o
 
 - `"toggle"`: each press changes the tag to its other state.
 - `"momentary_on"`: the tag is on while the operator presses the button.
-- `"momentary_off"`: the tag is off while the operator presses the button.
+- `"momentary_off"`: the tag is off while the operator presses the button. In C-more's simulator, it was on after
+  the press, also if it was off before.
 - `"set_on"`: a press turns the tag on.
 - `"set_off"`: a press turns the tag off.
 """

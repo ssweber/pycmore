@@ -329,7 +329,7 @@ class Pointed(StyledObject):
         return replace(with_fields(self, values), from_call=None, moved=places), []
 
     def number_warnings(self, project: ProjectContents) -> Iterator[str]:
-        """Yield each thing about the numbers that no one has tested."""
+        """Yield what the caller must check, because a panel may show or compare other numbers."""
         places = get_field(self, self.POINT) or 0
         limits = [limit for p in self.IN_TAG if (limit := get_field(self, p)) is not None]
         scaled = get_field(self, "scaling.enabled")
@@ -339,10 +339,17 @@ class Pointed(StyledObject):
         tags = [self.known_tag(project, path) for path in ("tag", "display_tag" if two else "tag")]
         own, other = ({_is_whole(tag)} if tag else {True, False} for tag in tags)
         if scaled and (places or by_tag) and True in own | other:
+            names = (
+                "scaling.display1, scaling.display2 and limits"
+                if limits
+                else "scaling.display1 and scaling.display2"
+            )
             yield (
-                "has scaling, and decimals or a tag that sets the point. No one has tested which numbers a "
-                "panel then shows and compares, so pycmore writes all of them as you passed them. Compare "
-                "them with what the panel shows."
+                "has scaling, and decimals or a tag that sets the point. If its tag holds whole numbers, "
+                "C-more's simulator makes the scaled number a whole number and only puts a point into it. "
+                f"A scaled 100 then shows as 10.0 with one decimal. So pass {names} without the point, such as "
+                "1000 for 100.0. If you already do, ignore this warning. pycmore writes the numbers as you "
+                "passed them."
             )
         elif by_tag and limits and True in own:
             yield (
@@ -351,9 +358,10 @@ class Pointed(StyledObject):
             )
         if two and len(own | other) == 2 and limits and (places or by_tag):
             yield (
-                "has limits, display_tag and a point. If only one of its two tags holds whole numbers, no one has "
-                "tested which numbers a panel compares. pycmore writes the limits for tag, not for display_tag. "
-                "Enter a number above limits on your panel to test it."
+                "has limits, display_tag and a point. If only one of its two tags holds whole numbers, the keypad "
+                "in C-more's simulator showed the limits wrong, such as 1000 or 100..0 for 100.0. pycmore writes "
+                "the limits for tag, not for display_tag. Use two tags that hold whole numbers, or two of the "
+                "type Floating_PT_32."
             )
         elif two and project.micro and limits and places and not (scaled or by_tag) and True in own:
             yield (
@@ -1004,6 +1012,11 @@ def numeric_entry(
     *limits* are the numbers that the operator sees. With ``limits=(0, 100), decimals=1``, the operator can
     enter 0.0 to 100.0. For a tag that holds whole numbers, pycmore writes them as 0 to 1000, because C-more
     then compares the number in the tag. Numbers of the range in ``settings=`` change in the same way.
+
+    With ``"scaling.enabled"`` in *settings*, C-more's simulator compared *limits* with the scaled number. For a
+    tag that holds whole numbers, it made the scaled number a whole number, and *decimals* only put a point
+    into it. pycmore then writes *limits* and the numbers of the scaling as you pass them. So for 0.0 to 100.0,
+    pass ``limits=(0, 1000)`` and ``"scaling.display2": 1000``.
     """
     call = Call("numeric_entry", label, common)
     _set_digits(call, limits, digits, decimals)
@@ -1031,9 +1044,9 @@ def numeric_display(
 
     *digits* is the number of all digits. Leave it out, and the number has as many as the data type of
     the tag can need: 5 for 16 bits, 10 for 32 bits, 4 and 8 for BCD, and 7 for Floating_PT_32. Pass
-    fewer only if the PLC keeps the number that short. The help of the EA9 editor says that C-more leaves
-    out the first digits of a longer number, so 12345 shows as 2345 with 4 digits. pycmore does not
-    report that.
+    fewer only if the PLC keeps the number that short. pycmore does not report a longer number. In C-more's
+    simulator, 12345 with 4 digits showed as ``####``, and as ``1e+04`` for a Floating_PT_32 tag. The help of
+    the EA9 editor says that C-more leaves out the first digits, which would show 2345.
 
     A Floating_PT_32 tag can hold a number with more than 7 digits before the point. The editor allows at
     most 7 digits for this type, and a 32-bit float is exact to about 7 digits.

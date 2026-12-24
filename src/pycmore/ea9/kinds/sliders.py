@@ -91,8 +91,8 @@ class Slider(Scale):
     - A number next to a division would be rounded.
     - The display has another number of digits than the data type has. For a Floating_PT_32 tag, it
       has no digit before the point for a number above the range.
-    - `scaling` is on while the digits or the numbers next to the divisions show. No one has tested
-      whether C-more compares the range with the number of the tag or with the scaled one.
+    - `scaling` is on while the digits or the numbers next to the divisions show. pycmore does not check
+      whether the scaled number fits into them. In C-more's simulator, the range is that of the scaled number.
     - An interlock is in `extra`, because C-more drops it.
     """
 

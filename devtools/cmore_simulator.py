@@ -19,11 +19,10 @@ of them.
 
 from __future__ import annotations
 
-import itertools
 import os
 import time
 import zlib
-from collections.abc import Callable, Generator, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,6 +49,7 @@ MK_LBUTTON = 1
 MARK = "Mark"
 MARK_COLOR = 56  # A bright pink, which no theme uses.
 MARK_SIZE = 12
+WHITE = (255, 255, 255)
 
 
 class SimulatorError(RuntimeError):
@@ -158,11 +158,14 @@ class Simulator:
 
     def settle(self, timeout: float = 2.0) -> Picture:
         """Wait until the panel stops changing, or until *timeout*, and return the picture."""
+        return self._still(self.picture, timeout)
+
+    def _still(self, look: Callable[[], Picture], timeout: float) -> Picture:
         end = time.monotonic() + timeout
-        last, picture = None, self.picture()
+        last, picture = None, look()
         while time.monotonic() < end and (last is None or picture.rows != last.rows):
             time.sleep(0.15)
-            last, picture = picture, self.picture()
+            last, picture = picture, look()
         return picture
 
     def wait(self, what: str, true: Callable[[], bool], timeout: float = 5.0) -> None:
@@ -181,12 +184,47 @@ class Simulator:
     @property
     def shown(self) -> int | None:
         """The number of the screen that the panel shows, from the Screen List."""
-        picture = self._shot(self._list, "control", self.program.list_origin)
         x, y = self.program.first_row
-        for row, number in enumerate(itertools.islice(self.screens, self.program.rows)):
-            if picture.at(x, y + row * self.program.row_height) == self.program.chosen:
-                return number
+        for numbers, picture in self._listed():
+            for row, number in enumerate(numbers):
+                if picture.at(x, y + row * self.program.row_height) == self.program.chosen:
+                    return number
         return None
+
+    def _listed(self) -> Iterator[tuple[list[int], Picture]]:
+        """Yield the numbers of the screens that the Screen List shows, and a picture of the list.
+
+        If the list has more rows than it shows, scroll it to its other end and yield again.
+        """
+        numbers, rows = list(self.screens), self.program.rows
+        picture = self._list_picture()
+        if len(numbers) <= rows or self.program.bar_ends is None:
+            yield numbers[:rows], picture
+            return
+        first = self._is_at(picture, True)
+        for end in (first, not first):
+            yield numbers[-rows:] if end else numbers[:rows], self._scroll(picture, end)
+
+    def _list_picture(self) -> Picture:
+        return self._shot(self._list, "control", self.program.list_origin)
+
+    def _is_at(self, picture: Picture, end: bool) -> bool:
+        """Return whether the Screen List shows its first rows, or its last ones for *end*."""
+        assert self.program.bar_ends is not None
+        # The bar is a clear gray, so its color depends on the color of the row below it.
+        return picture.at(*self.program.bar_ends[end]) not in (WHITE, self.program.chosen)
+
+    def _scroll(self, picture: Picture, end: bool) -> Picture:
+        """Scroll the Screen List to its first rows, or to its last ones for *end*."""
+        (x, y), height = self.program.first_row, self.program.row_height
+        near, far = (x, y + height), (x, y + (self.program.rows - 1) * height)
+        for _ in range(8):
+            if self._is_at(picture, end):
+                return picture
+            self._drag(self._list, *((far, near) if end else (near, far)), 6)
+            # The list goes on moving after the drag, and a press on a moving list only stops it.
+            picture = self._still(self._list_picture, 5)
+        raise SimulatorError("The Screen List did not scroll to its end.")
 
     def value(self, tag: str, window: Window | None = None) -> float | None:
         """Return the number of *tag*, or None if no mark on the screen shows it."""
@@ -209,15 +247,28 @@ class Simulator:
         return [picture.row(rect.x, y, rect.width) for y in range(rect.y, rect.bottom)]
 
     def open(self, screen: int | str) -> None:
-        """Choose *screen*, a number or a title, in the Screen List, and wait until it shows."""
+        """Choose *screen*, a number or a title, in the Screen List, and wait until it shows.
+
+        `Program.rows` says how many rows the list shows. *screen* must be one of the first or of the last
+        ones, because this class scrolls the list only to its two ends.
+        """
         numbers = [s.number for s in self.screens.values() if screen in (s.number, s.title)]
         if len(numbers) != 1:
             raise SimulatorError(f"The project has {len(numbers)} screens {screen!r}.")
-        row = list(self.screens).index(numbers[0])
-        if row >= self.program.rows:
-            raise SimulatorError(f"{screen!r} is below the rows that the Screen List shows.")
-        x, y = self.program.first_row
+        # `shown` can scroll the list, so ask it before the list scrolls to the row.
         before = self.picture().rows if self.shown != numbers[0] else None
+        for listed, _ in self._listed():
+            if numbers[0] in listed:
+                break
+        else:
+            most = self.program.rows
+            ends = (
+                f"the first {most}"
+                if self.program.bar_ends is None
+                else f"the first or the last {most}"
+            )
+            raise SimulatorError(f"{screen!r} is not in {ends} rows of the list.")
+        row, (x, y) = listed.index(numbers[0]), self.program.first_row
         with self._pressed(self._list, (x, y + row * self.program.row_height)):
             time.sleep(0.15)
         self.wait(f"The panel did not show {screen!r}", lambda: self.shown == numbers[0])
@@ -250,27 +301,33 @@ class Simulator:
         return self._middle(found[0], window, part)
 
     @contextmanager
-    def held(self, text: str) -> Generator[None]:
-        """Hold the object with *text* during the ``with`` block."""
-        with self._pressed(self._panel, self.place(text)):
+    def held(self, text: str, part: Part = (0.5, 0.5)) -> Generator[None]:
+        """Hold the object with *text* during the ``with`` block. *part* is that of `press`."""
+        with self._pressed(self._panel, self.place(text, part)):
             yield
         self.settle()
 
     def tap(self, at: Point, hold: float = 0.15) -> None:
         """Press the point *at* of the panel for *hold* seconds, and wait until nothing changes."""
+        self._touch(at, hold)
+        self.settle()
+
+    def _touch(self, at: Point, hold: float, after: float = 0.2) -> None:
         with self._pressed(self._panel, at):
             time.sleep(hold)
-        time.sleep(0.2)
-        self.settle()
+        time.sleep(after)
 
     def drag(self, start: Point, end: Point, steps: int = 12) -> None:
         """Move a finger over the panel from *start* to *end*."""
-        with self._pressed(self._panel, start, end):
+        self._drag(self._panel, start, end, steps)
+        self.settle()
+
+    def _drag(self, hwnd: int, start: Point, end: Point, steps: int) -> None:
+        with self._pressed(hwnd, start, end):
             for n in range(1, steps + 1):
                 time.sleep(0.03)
                 x, y = (a + (b - a) * n // steps for a, b in zip(start, end, strict=True))
-                self._mouse(self._panel, WM_MOUSEMOVE, (x, y), held=True)
-        self.settle()
+                self._mouse(hwnd, WM_MOUSEMOVE, (x, y), held=True)
 
     @property
     def keypad(self) -> int | None:
@@ -301,11 +358,16 @@ class Simulator:
         the last digits are the decimals. If C-more refuses the number, press Cancel.
         """
         self.press(text, window=window)
-        if self.keypad is None:
+        if (right := self.keypad) is None:
             raise SimulatorError(f"No keypad opened for {text!r}.")
         clear = [self.program.clear] if self.program.clear else []
-        for key in (*clear, *number, "Enter"):
-            self._tap_key(key)
+        for key in (*clear, *number):
+            if self.program.quick_keys:
+                x, y = self.program.keys[key]
+                self._touch((x + right, y), 0.08, 0.08)
+            else:
+                self._tap_key(key)
+        self._tap_key("Enter")
         if self._keypad_closes():
             return True
 

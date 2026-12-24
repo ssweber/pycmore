@@ -130,9 +130,9 @@ def lookup_text(label: str, *, tag: object, **common: Unpack[Common[LookupTextSe
     Each message has its own colors and font there. `write_ea9` writes no messages. `pycmore push`
     can add them to that project. *tag* must hold a whole number.
 
-    If the project has no message with the number in *tag*, the operator sees an error text. That can
-    also happen while the tag is 0, such as before the PLC writes it. So add a message for each number
-    that the tag can have.
+    If the project has no message with the number in *tag*, the operator sees an error text, such as
+    "MESSAGE 3 NOT PROGRAMMED" in C-more's simulator. For 0, the simulator shows nothing. So add a message for
+    each number that the tag can have.
     """
     call = Call("lookup_text", label, common)
     call.label(label)

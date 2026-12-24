@@ -759,7 +759,12 @@ def test_write_ea9_refuses_a_range_that_does_not_fit_the_tag(
 @pytest.mark.parametrize(
     ("data_type", "high", "display", "message"),
     [
-        (T.SIGNED_INT_16, 100, {"total_digits": 3}, "is 3.*can have 5 digits"),
+        (
+            T.SIGNED_INT_16,
+            100,
+            {"total_digits": 3},
+            "is 3.*can have 5 digits. In C-more's simulator, a bar showed only # signs for",
+        ),
         (T.SIGNED_INT_16, 100, {"total_digits": 6}, "at most 5 digits"),
         (T.FLOATING_PT_32, 1000, {"total_digits": 4}, "above the range, 0 to 1000"),
         (T.FLOATING_PT_32, 100, {"total_digits": 5, "fractional_digits": 2}, "above the r"),
@@ -816,11 +821,11 @@ def test_each_change_that_an_error_names_is_enough(
         assert [*with_fields(obj, fields).problems(project)] == [], change
 
 
-def test_an_error_about_a_float_says_what_no_one_has_seen() -> None:
+def test_an_error_about_a_float_says_how_a_longer_number_looks() -> None:
     obj = _scale(Slider, 0, 1000000)
 
     (problem,) = obj.problems(_project(T.FLOATING_PT_32, "S"))
-    assert "No one has seen how it shows a longer number in the digits." in problem
+    assert "the digits of a bar showed 1e+04 for 12345." in problem
     assert "leaves out" not in problem
 
 

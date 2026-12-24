@@ -68,6 +68,11 @@ class FakeSimulator:
         self.values = {"Count": 0.0, "Run": 0.0}
         self.sent: list[tuple[int, int, cs.Point, bool]] = []
         self.screens = {page.number: page for page in screens()}
+        self.first = 0
+        """The index of the first screen that the Screen List shows."""
+        self.moving = 0
+        """In how many more pictures the Screen List still moves after a drag."""
+        self.pressed = 0, 0
 
     def screenshot(self, hwnd: int, path: Path) -> bool:
         width, height = 600, 400
@@ -83,7 +88,15 @@ class FakeSimulator:
 
         if hwnd == CONTROL:
             x, y = program.first_row
-            paint(x, y + program.row_height * [3, 7].index(self.shown), program.chosen)
+            if self.moving:
+                self.moving -= 1
+                paint(0, self.moving, (1, 1, 1))
+            row = sorted(self.screens).index(self.shown) - self.first
+            if 0 <= row < program.rows:
+                paint(x, y + program.row_height * row, program.chosen)
+            for end, first in enumerate((0, len(self.screens) - program.rows)):
+                if program.bar_ends and self.first == first:
+                    paint(*program.bar_ends[end], (100, 100, 100))
         else:
             pink = bytes.fromhex(PALETTE[cs.MARK_COLOR])
             red, green, blue = (part & program.color_bits for part in pink)
@@ -104,10 +117,20 @@ class FakeSimulator:
         program = self.program
         assert exe == (program.exe if hwnd == PANEL else program.control_exe)
         self.sent.append((hwnd, message, at, held))
+        if message == cs.WM_LBUTTONDOWN:
+            self.pressed = at
         if message != cs.WM_LBUTTONUP:
             return
         if hwnd == CONTROL:
-            self.shown = [3, 7][(at[1] - program.first_row[1]) // program.row_height]
+            if rows := (self.pressed[1] - at[1]) // program.row_height:
+                last = max(0, len(self.screens) - program.rows)
+                self.first = min(last, max(0, self.first + rows))
+                self.moving = 4
+            elif self.moving:
+                self.moving = 0  # As in C-more, a press on a moving list only stops it.
+            else:
+                row = (at[1] - program.first_row[1]) // program.row_height
+                self.shown = sorted(self.screens)[self.first + row]
             return
         at = at[0] - program.panel_at[0], at[1] - program.panel_at[1]
         if self.keypad is None:
@@ -165,6 +188,30 @@ def test_open_takes_a_title_or_a_number(desktop: FakeSimulator, sim: cs.Simulato
     assert desktop.shown == 3
     with pytest.raises(cs.SimulatorError, match="0 screens 'Third'"):
         sim.open("Third")
+
+
+def test_open_scrolls_a_long_screen_list_to_its_ends(tmp_path: Path) -> None:
+    desktop = FakeSimulator(cs.CM5)
+    rows = cs.CM5.rows
+    with panel(PANEL_4IN, PLANT_LIGHT) as hmi:
+        for number in range(1, 2 * rows + 4):
+            with screen(number, f"Screen {number}"):
+                pass
+    desktop.screens = {page.number: page for page in hmi.screens}
+    fake: Any = desktop
+    sim = cs.Simulator(fake, cs.CM5, hmi.screens, tmp_path, (PANEL, CONTROL))
+    last = len(hmi.screens)
+    for number in (last, 1, last - rows + 1, rows):
+        sim.open(number)
+        assert desktop.shown == sim.shown == number
+    for number in (rows + 1, last - rows):
+        with pytest.raises(cs.SimulatorError, match=f"{number} is not in the first or the last 13"):
+            sim.open(number)
+    # No test scrolls the list of C-more Micro.
+    micro = cs.Simulator(fake, T4CL, hmi.screens, tmp_path, (PANEL, CONTROL))
+    desktop.program, desktop.first, desktop.shown = T4CL, 0, 1
+    with pytest.raises(cs.SimulatorError, match=f"{last} is not in the first 4 rows"):
+        micro.open(last)
 
 
 def test_a_press_goes_to_the_object_with_the_text(
