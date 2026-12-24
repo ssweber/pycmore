@@ -12,7 +12,7 @@ import pytest
 
 from pycmore import Tag, TagDataType, click_tag
 from pycmore.ea9 import project
-from pycmore.ea9._layout import LayoutWarning
+from pycmore.ea9._blocks import LayoutWarning
 from pycmore.ea9._schema import DISCRETE, TagRef
 from pycmore.screens import (
     PANEL_7IN,

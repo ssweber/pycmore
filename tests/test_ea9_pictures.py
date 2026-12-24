@@ -13,11 +13,12 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import project
+from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._draw import picture_room
 from pycmore.ea9._images import Picture, PictureFile, decode_file, decode_picture, parse_images
-from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, LayoutError
 from pycmore.ea9._object import Label
 from pycmore.ea9._palette import PALETTE
+from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN
 from pycmore.ea9._records import Property, parse_project
 from pycmore.ea9._schema import (
     Alignment,

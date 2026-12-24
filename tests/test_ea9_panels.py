@@ -15,8 +15,8 @@ import pytest
 from pycmore.ea9 import build
 from pycmore.ea9._container import MICRO as FORMAT
 from pycmore.ea9._container import parse_container
-from pycmore.ea9._layout import CM5_PANELS, PanelSize
 from pycmore.ea9._micro import PANEL_TYPE_AT
+from pycmore.ea9._panels import CM5_PANELS, PanelSize
 from pycmore.ea9._records import parse_screen
 from pycmore.ea9.micro import _overlap_problems, read_micro, write_micro
 from pycmore.ea9.objects import Screen

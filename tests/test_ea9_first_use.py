@@ -18,12 +18,13 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import micro, project
+from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._checks import needed_tag_problems
 from pycmore.ea9._fonts import MICRO_FONTS, Font
-from pycmore.ea9._layout import PANEL_7IN, LayoutError
 from pycmore.ea9._micro import TYPES
 from pycmore.ea9._object import StyledObject, Visibility, get_field, with_fields
+from pycmore.ea9._panels import PANEL_7IN
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
     Choice,

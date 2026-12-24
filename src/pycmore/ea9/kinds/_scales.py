@@ -27,7 +27,6 @@ from .._draw import (
     stroke_element,
 )
 from .._fonts import Font
-from .._layout import PANEL_7IN, PanelSize
 from .._object import (
     Label,
     ProjectContents,
@@ -35,6 +34,7 @@ from .._object import (
     get_field,
     with_fields,
 )
+from .._panels import PANEL_7IN, PanelSize
 from .._rect import Rect
 from .._schema import (
     COLOR,

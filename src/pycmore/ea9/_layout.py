@@ -1,15 +1,7 @@
 """Calculate the rectangles of a screen from rows, columns and grids.
 
-``with`` blocks collect a tree of frozen records. `arrange` turns the tree and a rectangle
-into the rectangle of each object::
-
-    with panel(PANEL_7IN) as hmi:
-        with screen(1, "Pumps"):
-            with row():
-                button("Run", grow=1)  # a function that calls `place`
-                spacer()
-
-    hmi.screens  # a tuple of `ScreenLayout`
+This module has the frozen records of a tree, and `arrange`, which turns the tree and a rectangle into
+the rectangle of each object. `_blocks` collects the tree from ``with`` blocks.
 
 A screen stacks its objects from top to bottom, as `column` does. `row` places them from
 left to right, and `grid` places them in cells.
@@ -121,41 +113,25 @@ hard to use, such as an object that is too small for a finger or an argument tha
 **gap and padding.** ``gap`` is the space between two neighbors. ``padding`` is the space
 inside the edge of a container. It is one number, or two: left and right, then top and
 bottom. The gaps and the padding of a screen are 16 pixels, or 8 on a 4 inch panel, unless you choose them.
-
-**with.** Use each call to `panel`, `screen`, `row`, `column`, `group` or `grid` in one ``with``
-statement. When a screen or a panel closes, it reports each call in it that had no ``with``
-statement. It also reports each block in it that was still open, that ended because its
-generator was closed, or that ended before a block that was opened after it. If your own
-exception ends a block, the block and everything in it are left out, and nothing is reported.
-A call in the wrong place ends the panel. Its error also lists the problems of the calls before it,
-except those that pycmore can find only when the blocks are closed, such as an overlap.
-`row`, `column`, `group` and `grid` raise at once if no screen is open. If you call `screen` or
-`panel` outside every block and forget ``with``, nothing reports it.
 """
 
 from __future__ import annotations
 
-import contextlib
-import inspect
 import re
-import sys
-import warnings
-from collections import Counter
 from collections.abc import Callable, Sequence
-from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from functools import partial
 from itertools import accumulate
 from operator import is_
-from types import FrameType
 from typing import Any, NamedTuple
 
+from ._panels import PanelSize
 from ._rect import NO_PLACE, Rect
-from ._sizes import GAP, SMALL_GAP, TITLE_GAP, TOUCH, Size
-from ._values import shown
+from ._sizes import GAP, TOUCH, Size
+from ._values import is_whole, shown
 
 # The largest coordinate that a screen holds.
-_MAX_SIDE = 0x7FFF
+MAX_SIDE = 0x7FFF
 
 _HORIZONTAL = ("left", "center", "right", "stretch")
 _VERTICAL = ("top", "center", "bottom", "stretch")
@@ -167,26 +143,6 @@ _ALIGN_DEFAULT = ("left", "center")
 _ROOMY_AREA = ((0, 0), (1_000_000, 1_000_000))
 # The ASCII control characters other than a tab and a line break.
 _CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-
-
-class LayoutError(ValueError):
-    """Raised when pycmore cannot build a screen, or a layout function is called in the wrong place."""
-
-    def __init__(self, problems: Sequence[str]) -> None:
-        self.problems = tuple(problems)
-        super().__init__("\n".join(self.problems))
-        #: The row, column, group or grid that the error ended, for the checks of what is in it.
-        self.unfinished: tuple[Box, ...] = ()
-        #: The blocks that were open when the error was raised.
-        self.inside = _STACK.get()
-
-
-class LayoutWarning(UserWarning):
-    """Issued for each thing that does not fit, is hard to use, has no effect or gets another frame.
-
-    pycmore builds the panel all the same. To get an error instead, call
-    ``warnings.simplefilter("error", LayoutWarning)``.
-    """
 
 
 @dataclass(frozen=True)
@@ -204,63 +160,9 @@ class Source:
         return f"{self.file}:{self.line}{self.notes}"
 
 
-_NOWHERE = Source("?", 0)
+NOWHERE = Source("?", 0)
 #: The call that a warning is about, and the text.
 Warned = tuple[Source, str]
-
-
-@dataclass(frozen=True)
-class PanelSize:
-    """The size of a panel in pixels, and the smallest size that an operator can press.
-
-    `micro` says that the panel is a C-more Micro. Two objects that can show at the same time may not
-    overlap there, also not with ``on_top=True``. Only a group, or a shape without a fill or a
-    condition, may lie behind other objects.
-
-    `small` says that the objects, the gaps and the fonts are those for a 4 inch panel, which are smaller.
-    pycmore does not guess that from the number of pixels.
-    """
-
-    width: int
-    height: int
-    touch: int = TOUCH
-    micro: bool = False
-    small: bool = False
-
-    @property
-    def portrait(self) -> PanelSize:
-        """This panel in portrait, such as ``PANEL_10IN.portrait``."""
-        if not (_is_whole(self.width, 1) and _is_whole(self.height, 1)):
-            return self  # `panel` names the mistake.
-        short, long = sorted((self.width, self.height))
-        return replace(self, width=short, height=long)
-
-
-PANEL_4IN = PanelSize(480, 272, small=True)
-"""The CM5-T4W, a 4 inch panel of 480 x 272 pixels, in landscape."""
-PANEL_7IN = PanelSize(800, 480)
-"""The CM5-T7W, a 7 inch panel of 800 x 480 pixels, in landscape."""
-PANEL_10IN = PanelSize(1024, 600)
-"""The CM5-T10W, a 10 inch panel of 1024 x 600 pixels, in landscape."""
-PANEL_12IN = PanelSize(1280, 800)
-"""The CM5-T12W, a 12 inch panel of 1280 x 800 pixels, in landscape."""
-PANEL_15IN = PanelSize(1366, 768)
-"""The CM5-T15W, a 15 inch panel of 1366 x 768 pixels, in landscape."""
-PANEL_22IN = PanelSize(1920, 1080)
-"""The CM5-T22W, a 22 inch panel of 1920 x 1080 pixels, in landscape."""
-PANEL_RHMI = PanelSize(1920, 1080)
-"""The CM5-RHMI, which has no screen of its own. A project for it has 1920 x 1080 pixels."""
-CM5_PANELS = (PANEL_4IN, PANEL_7IN, PANEL_10IN, PANEL_12IN, PANEL_15IN, PANEL_22IN, PANEL_RHMI)
-RHMI_SIZES = ((1280, 800), (1280, 720), (1024, 768), (720, 480), (640, 480))
-"""What else a CM5-RHMI project can have if C-more 9.03 converted it from an EA9-RHMI project."""
-PANEL_EA3_4IN = PanelSize(480, 272, micro=True, small=True)
-"""The EA3-T4CL, a C-more Micro of 480 x 272 pixels, in landscape. `write_micro` writes its screens."""
-PANEL_EA3_6IN = PanelSize(320, 240, touch=40, micro=True, small=True)
-"""The EA3-T6CL, a C-more Micro of 320 x 240 pixels, in landscape. `write_micro` writes its screens.
-
-Its pixels are almost twice as large as those of the EA3-T4CL, so it has the sizes for a 4 inch panel. The
-smallest side of a control is 40 pixels here, about 14 mm. 60 pixels of the EA3-T4CL are about 12 mm. These
-numbers are calculated from the size of the display. Nobody has tried them on a panel."""
 
 
 # The records of the tree. `arrange` checks their values.
@@ -317,7 +219,7 @@ class Leaf:
     text: str | None = None
     tag: str | None = None
     options: Options = field(default_factory=Options)
-    source: Source = _NOWHERE
+    source: Source = NOWHERE
     name: str | None = None
     problems: tuple[str, ...] = ()
     parts: tuple[int, int] = (1, 1)
@@ -340,7 +242,7 @@ class Spacer:
     """Empty space."""
 
     options: Options = field(default_factory=Options)
-    source: Source = _NOWHERE
+    source: Source = NOWHERE
 
 
 @dataclass(frozen=True)
@@ -357,7 +259,7 @@ class Box:
     columns: int | Sequence[int | str] = 1
     rows: int | Sequence[int | str] | None = None
     options: Options = field(default_factory=Options)
-    source: Source = _NOWHERE
+    source: Source = NOWHERE
     backdrop: Leaf | None = None
 
 
@@ -374,18 +276,6 @@ class Placed:
     #: The position in the tree of each container that has `on_top` and holds the item, the
     #: outermost first. The position of the item follows if it has `on_top` itself.
     on_top: tuple[int, ...] = ()
-
-
-@dataclass(frozen=True)
-class ScreenLayout:
-    """The objects that the `make` functions of one `screen` block returned.
-
-    The objects are in the order of `drawing_order`.
-    """
-
-    number: int
-    title: str
-    objects: tuple[object, ...]
 
 
 # The calculation. It uses (x, y) and (width, height) pairs, because a layout that does not
@@ -479,7 +369,7 @@ def _rect(area: _Area) -> Rect:
     return Rect(*area[0], *area[1])
 
 
-def _one_line(text: object) -> str:
+def one_line(text: object) -> str:
     # Half of a surrogate pair and a control character cannot be printed, so each is shown as
     # an escape.
     printable = str(text).encode("utf-8", "backslashreplace").decode("utf-8")
@@ -492,20 +382,20 @@ def _words(node: Node) -> str:
     if isinstance(node, Leaf):
         words = [node.kind]
         if node.text is not None:
-            words.append(f'"{_one_line(node.text)}"')
+            words.append(f'"{one_line(node.text)}"')
         if node.tag:
-            words.append(f"({_one_line(node.tag)})")
+            words.append(f"({one_line(node.tag)})")
         return " ".join(words)
     if isinstance(node, Box) and node.backdrop is not None:
         return _words(node.backdrop)
     return f"the {node.kind if isinstance(node, Box) else 'spacer'}"
 
 
-def _name(node: Node) -> str:
+def name_of(node: Node) -> str:
     return f"{_words(node)} at {node.source}"
 
 
-def _never_both(node: Node, other: Node) -> bool:
+def never_both(node: Node, other: Node) -> bool:
     """Return True if the conditions of the two objects never show both."""
     one, two = (each.condition if isinstance(each, Leaf) else None for each in (node, other))
     return one is not None and two is not None and one.never_with(two)
@@ -561,33 +451,29 @@ def _main_axis(box: Box) -> int | None:
     return {"row": 0, "title bar": 0, "grid": None, "stack": None}.get(box.kind, 1)
 
 
-def _is_whole(value: object, least: int) -> bool:
-    return type(value) is int and value >= least
-
-
 def _explicit(node: Node, axis: int) -> int | None:
     value = getattr(node.options, _SIDES[axis])
     # `_Solver.check_options` reports a value that is not allowed.
-    return value if _is_whole(value, 1) else None
+    return value if is_whole(value, 1) else None
 
 
-def _sides(value: object) -> _Pair | None:
+def pair_of(value: object) -> _Pair | None:
     """Return a number or two numbers as (horizontal, vertical), or None if not allowed."""
     values: tuple[Any, ...] = value if isinstance(value, tuple) else (value, value)
-    if len(values) == 2 and all(_is_whole(v, 0) for v in values):
+    if len(values) == 2 and all(is_whole(v, 0) for v in values):
         return values[0], values[1]
     return None
 
 
 def _grow(node: Node) -> int | None:
     # `_Solver.check_options` reports a value that is not allowed.
-    return node.options.grow if _is_whole(node.options.grow, 0) else None
+    return node.options.grow if is_whole(node.options.grow, 0) else None
 
 
 def _standard(node: Leaf, axis: int) -> int | None:
     # `_Solver.check_options` reports a standard size that is not allowed.
     value = node.size[axis]
-    return value if _is_whole(value, 1) else None
+    return value if is_whole(value, 1) else None
 
 
 def _extent(node: Node, axis: int, main: int | None) -> _Spec | None:
@@ -633,10 +519,10 @@ def _extent(node: Node, axis: int, main: int | None) -> _Spec | None:
 def _total(box: Box, axis: int, sizes: Sequence[int]) -> int:
     """Return the pixels along *axis* that *box* needs for items of *sizes*, its gaps and its padding."""
     # `_Solver` reports a padding or a gap that is not allowed.
-    edges = 2 * (_sides(box.padding) or (0, 0))[axis]
+    edges = 2 * (pair_of(box.padding) or (0, 0))[axis]
     if box.kind == "stack" or _main_axis(box) == 1 - axis:
         return max(sizes, default=0) + edges
-    return sum(sizes) + (_sides(box.gap) or (0, 0))[axis] * max(len(sizes) - 1, 0) + edges
+    return sum(sizes) + (pair_of(box.gap) or (0, 0))[axis] * max(len(sizes) - 1, 0) + edges
 
 
 def _fixed(node: Node, axis: int) -> int | None:
@@ -672,13 +558,13 @@ def _tracks(value: object, default: int) -> list[_Spec] | None:
     if value is None:
         return [(None, 1)] * default
     # More tracks than the largest panel has pixels cannot fit.
-    if isinstance(value, int) and _is_whole(value, 1) and value <= _MAX_SIDE:
+    if isinstance(value, int) and is_whole(value, 1) and value <= MAX_SIDE:
         return [(None, 1)] * value
     if not isinstance(value, list | tuple) or not value:
         return None
     specs: list[_Spec] = []
     for track in value:
-        if _is_whole(track, 1):
+        if is_whole(track, 1):
             specs.append((None, track))
         elif pixels := _pixels(track):
             specs.append((pixels, 0))
@@ -778,7 +664,7 @@ class _Solver:
         for child in box.children:
             if isinstance(child, Leaf) and child.refused:
                 for problem in child.problems:
-                    self.report(f"{_name(child)}: {problem}")
+                    self.report(f"{name_of(child)}: {problem}")
             else:
                 children.append(self.without_refused(child) if isinstance(child, Box) else child)
         same = len(children) == len(box.children) and all(map(is_, children, box.children))
@@ -854,9 +740,9 @@ class _Solver:
     def gap(self, box: Box) -> int:
         """Return the gap of a row, column or screen."""
         gap = box.gap
-        if isinstance(gap, int) and _is_whole(gap, 0):
+        if isinstance(gap, int) and is_whole(gap, 0):
             return gap
-        self.report(f"{_name(box)} has gap={shown(gap)}. Use a whole number of 0 or more.")
+        self.report(f"{name_of(box)} has gap={shown(gap)}. Use a whole number of 0 or more.")
         return 0
 
     def item(
@@ -886,7 +772,7 @@ class _Solver:
             return max(end[0], last[0]), max(end[1], last[1])
         # An object with a refused value can get another size later. `check_edges` reports a size that no
         # project file can hold.
-        if isinstance(node, Leaf) and id(node) not in self.refused and max(area[1]) <= _MAX_SIDE:
+        if isinstance(node, Leaf) and id(node) not in self.refused and max(area[1]) <= MAX_SIDE:
             self.check_size(node, *area[1])
         return end
 
@@ -896,7 +782,7 @@ class _Solver:
         problem, flaw = node.fault(width, height, self.touch) if node.fault else (None, None)
         if problem:
             self.refused.add(id(node))
-            self.report(f"{_name(node)} {what} {problem}")
+            self.report(f"{name_of(node)} {what} {problem}")
         if flaw:
             self.warn(node, f"{what} {flaw}")
         if not node.pressable:
@@ -921,7 +807,7 @@ class _Solver:
 
     def check_options(self, node: Node, parent: Box) -> None:
         options = node.options
-        name = _name(node)
+        name = name_of(node)
         if isinstance(node, Leaf):
             for problem in node.problems:
                 self.report(f"{name}: {problem}")
@@ -939,15 +825,15 @@ class _Solver:
                     )
         for side in _SIDES:
             value = getattr(options, side)
-            if value is not None and not _is_whole(value, 1):
+            if value is not None and not is_whole(value, 1):
                 self.report(f"{name} has {side}={shown(value)}. Use a whole number of 1 or more.")
         grow = options.grow
-        if grow is not None and not _is_whole(grow, 0):
+        if grow is not None and not is_whole(grow, 0):
             self.report(f"{name} has grow={shown(grow)}. Use a whole number of 0 or more.")
             grow = None
         if isinstance(node, Leaf):
             for side, standard in zip(_SIDES, node.size, strict=True):
-                if standard is not None and not _is_whole(standard, 1):
+                if standard is not None and not is_whole(standard, 1):
                     self.report(
                         f"{name} has the standard {side} {shown(standard)}. Use None or a whole "
                         "number of 1 or more."
@@ -1038,10 +924,10 @@ class _Solver:
 
     def pair(self, box: Box, name: str, value: object) -> _Pair:
         """Return *value*, a number or two numbers, as (horizontal, vertical)."""
-        if (sides := _sides(value)) is not None:
+        if (sides := pair_of(value)) is not None:
             return sides
         self.report(
-            f"{_name(box)} has {name}={shown(value)}. Use a whole number of 0 or more, or two of "
+            f"{name_of(box)} has {name}={shown(value)}. Use a whole number of 0 or more, or two of "
             "them."
         )
         return 0, 0
@@ -1210,7 +1096,7 @@ class _Solver:
             if (fixed := _least(node, axis)) <= room:
                 return start, room
         if fixed > room:
-            where = f"its cell in {_name(box)}" if box.kind == "grid" else _name(box)
+            where = f"its cell in {name_of(box)}" if box.kind == "grid" else name_of(box)
             self.warn(
                 node,
                 f"needs {shown(fixed)} pixels of {_SIDES[axis]} and {where} has {shown(room)}. "
@@ -1230,7 +1116,7 @@ class _Solver:
         if specs is not None:
             return specs
         self.report(
-            f"{_name(box)} has {name}={shown(value)}. Use a count of 1 to {_MAX_SIDE}, or a "
+            f"{name_of(box)} has {name}={shown(value)}. Use a count of 1 to {MAX_SIDE}, or a "
             'list such as ["120px", 1, 2].'
         )
         return [(None, 1)] * max(default, 1)
@@ -1319,7 +1205,7 @@ class _Solver:
         at = node.options.at
         if box.kind == "title bar":
             self.report(
-                f"{_name(node)} has at=. The title bar places its objects from left to right. Remove at=."
+                f"{name_of(node)} has at=. The title bar places its objects from left to right. Remove at=."
             )
             return _ROOMY_AREA
         if not (
@@ -1329,7 +1215,7 @@ class _Solver:
             and min(at[2:]) >= 1
         ):
             self.report(
-                f"{_name(node)} has at={shown(at)}. Use (x, y, width, height) in whole pixels, with "
+                f"{name_of(node)} has at={shown(at)}. Use (x, y, width, height) in whole pixels, with "
                 "a width and height of 1 or more."
             )
             # Check the values inside it, in a space that everything fits in.
@@ -1339,7 +1225,7 @@ class _Solver:
             start, end = at[axis], at[axis] + at[axis + 2]
             if start < 0:
                 self.report(
-                    f"{_name(node)} starts at {_AXES[axis]} = {shown(start)}. It must be 0 or more."
+                    f"{name_of(node)} starts at {_AXES[axis]} = {shown(start)}. It must be 0 or more."
                 )
             if end > size[axis]:
                 extent = "wide" if axis == 0 else "high"
@@ -1348,7 +1234,7 @@ class _Solver:
                 elif box.kind == "screen":
                     tail = f". The panel is {size[axis]} pixels {extent}."
                 else:
-                    tail = f" in {_name(box)}. The {box.kind} is {size[axis]} pixels {extent}."
+                    tail = f" in {name_of(box)}. The {box.kind} is {size[axis]} pixels {extent}."
                 self.warn(node, f"ends at {_AXES[axis]} = {shown(end)}{tail}")
         return (origin[0] + at[0], origin[1] + at[1]), (at[2], at[3])
 
@@ -1356,12 +1242,12 @@ class _Solver:
         """Report each object that ends at a position that a project file cannot hold."""
         for found in self.found:
             end = max(map(sum, zip(*found.area, strict=True)))
-            if end <= _MAX_SIDE or id(found.node) in self.lost or not isinstance(found.node, Leaf):
+            if end <= MAX_SIDE or id(found.node) in self.lost or not isinstance(found.node, Leaf):
                 continue
             self.lost.add(id(found.node))
             self.report(
-                f"{_name(found.node)} ends at the position {shown(end)}. A project file holds "
-                f"positions up to {_MAX_SIDE}."
+                f"{name_of(found.node)} ends at the position {shown(end)}. A project file holds "
+                f"positions up to {MAX_SIDE}."
             )
 
     def check_names(self, reserved: Sequence[str]) -> None:
@@ -1375,10 +1261,10 @@ class _Solver:
             if key in taken:
                 self.refused.add(id(node))
                 self.report(
-                    f"{_name(node)} has name={shown(node.name)}. That is the name of {taken[key]}."
+                    f"{name_of(node)} has name={shown(node.name)}. That is the name of {taken[key]}."
                 )
             else:
-                taken[key] = _name(node)
+                taken[key] = name_of(node)
 
     def check_overlaps(self) -> None:
         leaves = [
@@ -1410,7 +1296,7 @@ class _Solver:
             ]
             if min(over) <= 0 or other_chain[-1] in later.groups or chain == other_chain:
                 continue
-            if self.micro and _never_both(earlier.node, later.node):
+            if self.micro and never_both(earlier.node, later.node):
                 continue
             # As in `drawing_order`.
             lower, upper = sorted((earlier, later), key=lambda found: found.tops)
@@ -1431,7 +1317,7 @@ class _Solver:
                     end = label.area[0][1] + label.area[1][1] - other.inside[0][1]
                     advice = f"Use a y of {end} or more in at=."
                 self.overlap(
-                    other.node, f"covers {size} of the label of {_name(label.node)}. {advice}"
+                    other.node, f"covers {size} of the label of {name_of(label.node)}. {advice}"
                 )
                 continue
             # Name the object with `at` first, because the caller can move it.
@@ -1440,7 +1326,7 @@ class _Solver:
                 first, second = second, first
             self.overlap(
                 first,
-                f"overlaps {_name(second)} by {size}. "
+                f"overlaps {name_of(second)} by {size}. "
                 f"{_overlap_advice(lower, upper, first, covers=covers)}",
             )
 
@@ -1450,320 +1336,16 @@ class _Solver:
         EA1-PGM says that such objects may not work on the panel.
         """
         if self.micro:
-            self.report(f"{_name(node)} {text}")
+            self.report(f"{name_of(node)} {text}")
         else:
             self.warn(node, text)
-
-
-# The `with` blocks.
-
-
-@dataclass
-class _Open:
-    """A block that is open. `screens` is for a panel only."""
-
-    kind: str
-    size: PanelSize
-    gap: int
-    padding: int | tuple[int, int]
-    children: list[Node] = field(default_factory=list)
-    screens: list[Any] = field(default_factory=list)
-    #: The problems and the numbers of the screens that have closed. For a panel only.
-    problems: list[str] = field(default_factory=list)
-    numbers: list[object] = field(default_factory=list)
-    #: The warnings about the screens that have closed. For a panel only.
-    warnings: list[Warned] = field(default_factory=list)
-    #: What the function that called `panel` gave it.
-    context: object = None
-    #: `_Screen.known_as` of the screen. For a screen only.
-    known_as: tuple[object, ...] = ()
-    #: The calls in this block that no `with` statement has used.
-    unopened: list[_Block] = field(default_factory=list)
-    #: The blocks that a `with` statement opened in this one: the screens of a panel, or the
-    #: rows, columns and grids of a screen. The rows, columns and grids of a screen share
-    #: both lists with the screen.
-    opened: list[_Block] = field(default_factory=list)
-    #: The frame that has the body of the screen, while the screen is open.
-    frame: FrameType | None = None
-    #: The place of the call in the code of the caller.
-    source: Source = _NOWHERE
-    #: How many calls of each kind in the screen had each place in the source.
-    calls: Counter[str] = field(default_factory=Counter)
-
-
-_STACK: ContextVar[tuple[_Open, ...]] = ContextVar("pycmore_layout", default=())
-
-
-def _line(frame: FrameType) -> str:
-    return f"{frame.f_code.co_filename}:{frame.f_lineno}"
-
-
-def _body(frame: FrameType) -> FrameType:
-    """Return the frame with the body of a `with` statement that *frame* runs.
-
-    A function that `contextlib.contextmanager` decorates runs the `with` statement and then
-    yields. The body is in the code that called it.
-    """
-    while (
-        frame.f_code.co_flags & inspect.CO_GENERATOR
-        and frame.f_back is not None
-        and frame.f_back.f_code.co_filename == contextlib.__file__
-        and frame.f_back.f_back is not None
-    ):
-        frame = frame.f_back.f_back
-    return frame
-
-
-def _source(up: int, call_name: str) -> Source:
-    """Return the line of the frame *up* levels above the caller of this function.
-
-    In an open screen, the result can have notes in parentheses. ``called from`` names the
-    line in the body of the screen that led to the call. ``call 2`` says that the screen
-    reaches the same lines for a second call to *call_name*, as in a loop.
-    """
-    call = sys._getframe(up + 1)
-    source = Source(call.f_code.co_filename, call.f_lineno)
-    screen = next((block for block in _STACK.get() if block.frame is not None), None)
-    if screen is None:
-        return source
-    notes = []
-    frame = call
-    while frame is not None and frame is not screen.frame:
-        frame = frame.f_back
-    if frame is not None and frame is not call:
-        notes.append(f"called from {_line(frame)}")
-    place_in_source = " ".join([str(source), *notes])
-    counted = f"{call_name} {place_in_source}"
-    screen.calls[counted] += 1
-    if (number := screen.calls[counted]) > 1:
-        notes.append(f"call {number}")
-    return replace(source, notes=f" ({', '.join(notes)})") if notes else source
-
-
-def context() -> object:
-    """Return the *context* of the open panel, or None."""
-    stack = _STACK.get()
-    return stack[-1].context if stack else None
-
-
-def is_small() -> bool:
-    """Return True if the open panel is a 4 inch panel."""
-    stack = _STACK.get()
-    return bool(stack) and stack[-1].size.small
-
-
-def is_micro() -> bool:
-    """Return True if the open panel is a C-more Micro."""
-    stack = _STACK.get()
-    return bool(stack) and stack[-1].size.micro
-
-
-def open_screen() -> tuple[object, ...]:
-    """Return the number and the titles of the open screen, or () if no screen is open."""
-    return next((block.known_as for block in _STACK.get() if block.kind == "screen"), ())
-
-
-def open_size() -> PanelSize:
-    """Return the size of the open panel, or `PANEL_7IN` if no panel is open."""
-    stack = _STACK.get()
-    return stack[-1].size if stack else PANEL_7IN
-
-
-def container() -> str | None:
-    """Return the kind of the innermost open block, such as "row", or None."""
-    stack = _STACK.get()
-    return stack[-1].kind if stack else None
-
-
-def in_title_bar() -> bool:
-    """Return True if a `title_bar` block is open."""
-    return any(block.kind == "title_bar" for block in _STACK.get())
-
-
-def _inside() -> str:
-    """Return a sentence with the innermost open block, or "" if there is none."""
-    stack = _STACK.get()
-    return f" It is inside {stack[-1].kind}() at {stack[-1].source}." if stack else ""
-
-
-def _innermost(call: str, source: Source, *objects: Leaf) -> _Open:
-    """Return the block that a call to *call* adds *objects* to."""
-    stack = _STACK.get()
-    if not stack or stack[-1].kind == "panel":
-        own = [f"{_name(leaf)}: {problem}" for leaf in objects for problem in leaf.problems]
-        raise LayoutError([f"{call}() at {source} must be called inside a screen() block.", *own])
-    return stack[-1]
-
-
-class _Block:
-    """One call that a `with` statement must use, once.
-
-    The `with` statement pushes an `_Open` on entry and removes it on exit.
-    """
-
-    def __init__(self, name: str, source: Source) -> None:
-        self.name = name
-        self.source = source
-        self._open: _Open | None = None
-        #: None until the block ends, "" if it ended as a `with` block does, and otherwise
-        #: what went wrong.
-        self._fault: str | None = None
-        stack = _STACK.get()
-        # Outside every block, nothing closes that could report a missing `with`.
-        self._waiting = stack[-1].unopened if stack else None
-        if self._waiting is not None:
-            self._waiting.append(self)
-
-    def _claim(self) -> None:
-        """Note that a `with` statement uses the call, and refuse a second one."""
-        if self._waiting is not None and self in self._waiting:
-            self._waiting.remove(self)
-        if self._open is not None:
-            raise LayoutError(
-                [
-                    f"{self.name}() at {self.source} was already used in a with statement. Call "
-                    f"{self.name}() again for each with statement."
-                ]
-            )
-
-    def _push(self, block: _Open) -> None:
-        self._open = block
-        block.source = self.source
-        _STACK.set((*_STACK.get(), block))
-
-    def _end(self, kind: object, *, holds_blocks: bool) -> None:
-        """Remove the block from the stack, and note how it ended.
-
-        A screen or a panel *holds_blocks*. It also removes the blocks that are still open
-        inside it, and it reports them. A row, column or grid removes only itself, so that
-        the blocks of other code stay open.
-        """
-        stack = _STACK.get()
-        innermost = bool(stack) and stack[-1] is self._open
-        for index, block in enumerate(stack):
-            if block is self._open:
-                after = () if holds_blocks else stack[index + 1 :]
-                _STACK.set((*stack[:index], *after))
-        if isinstance(kind, type) and issubclass(kind, GeneratorExit):
-            self._fault = "was in a generator that was closed before the block ended"
-        elif not holds_blocks and not innermost:
-            self._fault = "ended while a block that was opened after it was still open"
-        else:
-            self._fault = ""
-
-    def _lost(self, error: LayoutError | None) -> list[str]:
-        """Return a problem for each call and block in this one that can lose objects.
-
-        If an *error* ended this block, it can also leave a generator with an open block, or end the loop
-        over `pages` that it was raised in. That is no problem then.
-        """
-        assert self._open is not None
-        problems = [
-            f'{call.name}() at {call.source} was never opened. Write "with {call.name}():".'
-            for call in self._open.unopened
-        ]
-        for block in self._open.opened:
-            if block._fault == "" or (block._fault is None and error):
-                continue
-            if block.name == "pages":
-                if not (error and any(each is block._open for each in error.inside)):
-                    problems.append(
-                        f"pages() at {block.source}: the loop did not run to its end, so screens are "
-                        "missing. Do not leave it with break, return or an exception."
-                    )
-                continue
-            fault = block._fault or f"was still open when the {self.name} closed"
-            problems.append(
-                f"{block.name}() at {block.source} {fault}. Open each block with a with "
-                "statement, and run a generator that has a with block to its end."
-            )
-        return problems
-
-
-class _Panel(_Block):
-    def __init__(
-        self,
-        size: PanelSize,
-        gap: int,
-        padding: int | tuple[int, int],
-        source: Source,
-        context: object,
-    ) -> None:
-        super().__init__("panel", source)
-        self.context = context
-        self.size = size
-        self.gap = gap
-        self.padding = padding
-        self._screens: list[Any] = []
-        self._warnings: list[Warned] = []
-
-    @property
-    def warnings(self) -> tuple[str, ...]:
-        """The text of each `LayoutWarning` about the screens that have closed."""
-        return tuple(text for _, text in self._warnings)
-
-    def warn(self, text: str) -> None:
-        """Add a warning about the call of `panel`."""
-        self._warnings.append((self.source, text))
-
-    @property
-    def screens(self) -> tuple[Any, ...]:
-        """The screens whose `screen` block closed without an error.
-
-        Each is what the *finish* function of its screen returned.
-        """
-        return tuple(self._screens)
-
-    def __enter__(self) -> _Panel:
-        self._claim()
-        if _STACK.get():
-            raise LayoutError(
-                [f"panel() at {self.source} cannot be inside another block.{_inside()}"]
-            )
-        self._push(
-            _Open(
-                "panel",
-                self.size,
-                self.gap,
-                self.padding,
-                screens=self._screens,
-                warnings=self._warnings,
-                context=self.context,
-            )
-        )
-        return self
-
-    def __exit__(self, kind: object, error: object, traceback: object) -> None:
-        self._end(kind, holds_blocks=True)
-        assert self._open is not None
-        found = self._open.problems
-        if kind is None or isinstance(error, LayoutError):
-            # A call without `with` comes first, because it can be the reason for the others.
-            ended = error if isinstance(error, LayoutError) else None
-            problems = [*self._lost(ended), *found]
-            if ended:
-                problems += ended.problems
-            try:
-                for source, text in self._warnings:
-                    warnings.warn_explicit(text, LayoutWarning, source.file, source.line)
-            finally:
-                # The error also comes if a filter turns the warnings into errors.
-                if problems:
-                    raise LayoutError(problems) from ended
-        elif found and isinstance(error, Exception):
-            error.add_note("\n".join(["The screens before this error have problems too:", *found]))
-
-
-Finish = Callable[[int, str, tuple[Placed, ...], PanelSize, list[str], list[Warned]], object]
-"""Return the screen. Add the problems and the warnings about its objects to the two lists. If there is a
-problem, return None."""
 
 
 WINDOW_EDGE = 1
 """The pixels that the line around a window takes on each side."""
 
 
-def _window_size(
+def window_size(
     window: tuple[int | None, int | None], bar: Box, box: Box, top: int, panel: PanelSize
 ) -> PanelSize:
     """Return the size of what a window shows: a title bar with the height *top*, and *box* below it.
@@ -1771,7 +1353,7 @@ def _window_size(
     *window* has the outer width and height, or None. Without a number, the window has room for its
     objects, but it is never larger than *panel*.
     """
-    places = [child.options.at for child in box.children if _is_at(child.options.at)]
+    places = [child.options.at for child in box.children if is_at(child.options.at)]
     wide, high = (
         max([_natural(box, axis, None), *(sum(at[axis::2]) for at in places if at)])
         for axis in (0, 1)
@@ -1784,512 +1366,5 @@ def _window_size(
     return replace(panel, width=width, height=height)
 
 
-def _is_at(at: object) -> bool:
+def is_at(at: object) -> bool:
     return isinstance(at, tuple) and len(at) == 4 and all(type(value) is int for value in at)
-
-
-def _layout_screen(
-    number: int,
-    title: str,
-    placed: tuple[Placed, ...],
-    size: PanelSize,
-    problems: list[str],
-    warned: list[Warned],
-) -> ScreenLayout | None:
-    if problems:
-        return None
-    objects = tuple(p.node.make(p.rect) for p in drawing_order(placed) if isinstance(p.node, Leaf))
-    return ScreenLayout(number, title, objects)
-
-
-class _Screen(_Block):
-    def __init__(
-        self,
-        number: int,
-        title: str,
-        gap: int | None,
-        padding: int | tuple[int, int] | None,
-        source: Source,
-        top: int,
-        reserved: Sequence[str],
-        problems: Sequence[str],
-        finish: Finish,
-        bar: tuple[Sequence[Node], Sequence[Node]],
-    ) -> None:
-        super().__init__("screen", source)
-        #: The texts of further warnings about the screen.
-        self.flaws: list[str] = []
-        self.top = top
-        self.bar = bar
-        self.reserved = reserved
-        self.problems = problems
-        self.finish = finish
-        self.number = number
-        self.title = title
-        #: The number of the screen and the titles that find it.
-        self.known_as: tuple[object, ...] = (number, title)
-        self.gap = gap
-        self.padding = padding
-        #: The width and the height of a window, if this is the screen that a window shows. For one that is
-        #: None, the objects decide.
-        self.window: tuple[int | None, int | None] | None = None
-
-    def __enter__(self) -> None:
-        self._claim()
-        stack = _STACK.get()
-        if len(stack) != 1:
-            forgotten = (
-                "" if stack else ' No panel is open. Write "with panel(...):" around the screens.'
-            )
-            raise LayoutError(
-                [
-                    f"{self.name}() at {self.source} must be called directly inside a panel() block."
-                    f"{_inside()}{forgotten}",
-                    *(f"{self.name}() at {self.source}: {problem}" for problem in self.problems),
-                ]
-            )
-        panel = stack[0]
-        self._panel = panel
-        panel.opened.append(self)
-        body = sys._getframe(1)
-        # The generator of `pages` runs the `with` statement, and the body is in the loop.
-        body = body.f_back if self.name == "pages" else _body(body)
-        self._push(
-            _Open(
-                "screen",
-                panel.size,
-                panel.gap,
-                panel.padding,
-                context=panel.context,
-                known_as=self.known_as,
-                frame=body,
-            )
-        )
-
-    def __exit__(self, kind: object, error: object, traceback: object) -> None:
-        self._end(kind, holds_blocks=True)
-        block = self._open
-        assert block is not None
-        # The frame refers to this block through its local variables.
-        block.frame = None
-        # After a call in the wrong place, the checks still run for what came before it.
-        ended = error if isinstance(error, LayoutError) else None
-        if kind is not None and ended is None:
-            return
-        finished = ended is None
-        problems = self._lost(ended)
-        if not _is_whole(self.number, 1):
-            problems.append(
-                f"the screen at {self.source} has number={shown(self.number)}. Use a whole number of "
-                "1 or more."
-            )
-        elif self.number in self._panel.numbers:
-            problems.append(f"the screen at {self.source} has the number of an earlier screen.")
-        self._panel.numbers.append(self.number)
-        below: list[Node] = []
-        in_bar = list(self.bar[0])
-        for child in (*block.children, *(ended.unfinished if ended else ())):
-            if not (isinstance(child, Box) and child.kind == "title_bar"):
-                below.append(child)
-                continue
-            if self.top:
-                in_bar += child.children
-            else:
-                # The layout checks the objects all the same, so that one error has all problems.
-                below += child.children
-                problems.append(
-                    f"title_bar() at {child.source} is in a screen without a title bar. Remove "
-                    "title_bar=False from the screen."
-                )
-        bar = Box("title bar", (*in_bar, *self.bar[1]), gap=TITLE_GAP, source=self.source)
-        box = Box(
-            "screen",
-            tuple(below),
-            gap=block.gap if self.gap is None else self.gap,
-            padding=block.padding if self.padding is None else self.padding,
-            source=self.source,
-        )
-        size, top = block.size, self.top
-        if self.window:
-            size = _window_size(self.window, bar, box, top, size)
-        problems += [f"{self.name}() at {self.source}: {problem}" for problem in self.problems]
-        if size.height <= top:
-            problems.append(
-                f"the screen at {self.source} has a title bar of {top} pixels, and the panel is "
-                f"{size.height} pixels high. Set title_bar=False."
-            )
-            top = 0
-        placed, found, warned = arrange(
-            box,
-            Rect(0, top, size.width, size.height - top),
-            touch=size.touch,
-            reserved=self.reserved,
-            micro=size.micro,
-            finished=finished,
-            bar=(bar, Rect(0, 0, size.width, top)) if top else None,
-        )
-        problems += found
-        title = f' "{_one_line(self.title)}"' if self.title else ""
-        # `_one_line` cannot take the `str` of a number with too many digits.
-        self.said = name = f"Screen {shown(self.number)}{title}"
-        screen = self.finish(self.number, self.title, placed, size, problems, warned)
-        if finished and not problems:
-            self._panel.screens.append(screen)
-        # The panel reports the problems of all its screens when it closes.
-        self._panel.problems += [f"{name}: {problem}" for problem in problems]
-        warned += [(self.source, text) for text in self.flaws]
-        self._panel.warnings += [(source, f"{name}: {text}") for source, text in warned]
-
-
-class _Container(_Block):
-    def __init__(
-        self,
-        kind: str,
-        options: Options,
-        source: Source,
-        gap: int | tuple[int, int] | None,
-        padding: int | tuple[int, int],
-        columns: int | Sequence[int | str] = 1,
-        rows: int | Sequence[int | str] | None = None,
-        *,
-        backdrop: Leaf | None = None,
-        first: tuple[Leaf, ...] = (),
-        finish: Callable[[tuple[Node, ...]], tuple[Node, ...]] | None = None,
-    ) -> None:
-        # A call in the wrong place raises here, as the call for an object does.
-        _innermost(kind, source, *first)
-        super().__init__(kind, source)
-        self.options = options
-        self.gap = gap
-        self.padding = padding
-        self.columns = columns
-        self.rows = rows
-        self.backdrop = backdrop
-        self.first = first
-        #: Gets the items when the block closes, and returns those to place.
-        self.finish = finish
-
-    def __enter__(self) -> None:
-        self._claim()
-        parent = _innermost(self.name, self.source)
-        if self.name == "title_bar" and parent.kind != "screen":
-            raise LayoutError(
-                [
-                    f"title_bar() at {self.source} must be called directly inside a screen() block."
-                    f"{_inside()}"
-                ]
-            )
-        self._parent = parent
-        parent.opened.append(self)
-        self._earlier_calls = list(parent.unopened)
-        self._push(
-            _Open(
-                self.name,
-                parent.size,
-                parent.gap,
-                parent.padding,
-                context=parent.context,
-                unopened=parent.unopened,
-                opened=parent.opened,
-            )
-        )
-
-    def _forget_contents(self) -> None:
-        """Remove the calls and the blocks that were made inside this block.
-
-        Only for a block that the caller's exception ends while no block after it is open.
-        """
-        opened = self._parent.opened
-        del opened[opened.index(self) + 1 :]
-        self._parent.unopened[:] = [
-            call for call in self._parent.unopened if call in self._earlier_calls
-        ]
-
-    def __exit__(self, kind: object, error: object, traceback: object) -> None:
-        self._end(kind, holds_blocks=False)
-        ended = error if isinstance(error, LayoutError) else None
-        if kind is not None and ended is None:
-            if not self._fault:
-                self._forget_contents()
-            return
-        block = self._open
-        assert block is not None
-        children = (*self.first, *block.children, *(ended.unfinished if ended else ()))
-        if self.finish and not ended:
-            children = self.finish(children)
-        box = Box(
-            self.name,
-            children,
-            gap=block.gap if self.gap is None else self.gap,
-            padding=self.padding,
-            columns=self.columns,
-            rows=self.rows,
-            # Whether these two have an effect depends on all the items.
-            options=replace(self.options, horizontal=None, vertical=None)
-            if ended
-            else self.options,
-            source=self.source,
-            backdrop=self.backdrop,
-        )
-        if ended:
-            ended.unfinished = (box,)
-        else:
-            self._parent.children.append(box)
-
-
-def panel(
-    size: PanelSize,
-    *,
-    gap: int | None = None,
-    padding: int | tuple[int, int] | None = None,
-    context: object = None,
-    depth: int = 1,
-) -> _Panel:
-    """Collect the screens of a panel.
-
-    *gap* is the gap of each screen, row, column and grid that is given none. *padding* is
-    the padding of each screen that is given none. It is one number, or two: left and right,
-    then top and bottom. Without them, both are 16 pixels, or 8 on a 4 inch panel. `context`
-    returns *context* inside the panel. *depth* is the number of calls from the line of the user to
-    `panel`, as for `place`.
-
-    Raises:
-        LayoutError: a value is not allowed.
-    """
-    source = _source(depth, "panel")
-    standard = SMALL_GAP if isinstance(size, PanelSize) and size.small else GAP
-    gap = standard if gap is None else gap
-    padding = standard if padding is None else padding
-    if isinstance(size, PanelSize):
-        problems = [
-            f"panel() at {source} has size.{name}={shown(value)}. Use a whole number of {least} to "
-            f"{_MAX_SIDE}."
-            for name, value, least in (
-                ("width", size.width, 1),
-                ("height", size.height, 1),
-                ("touch", size.touch, 0),
-            )
-            if not (_is_whole(value, least) and value <= _MAX_SIDE)
-        ]
-    else:
-        problems = [
-            f"panel() at {source} has size={shown(size)}. Pass a PanelSize, such as PANEL_7IN."
-        ]
-    if not _is_whole(gap, 0):
-        problems.append(
-            f"panel() at {source} has gap={shown(gap)}. Use a whole number of 0 or more."
-        )
-    sides = padding if isinstance(padding, tuple) else (padding, padding)
-    if len(sides) != 2 or not all(_is_whole(side, 0) for side in sides):
-        problems.append(
-            f"panel() at {source} has padding={shown(padding)}. Use a whole number of 0 or more, "
-            "or two of them."
-        )
-    if problems:
-        raise LayoutError(problems)
-    return _Panel(size, gap, padding, source, context)
-
-
-def screen(
-    number: int,
-    title: str = "",
-    *,
-    gap: int | None = None,
-    padding: int | tuple[int, int] | None = None,
-    top: int = 0,
-    reserved: Sequence[str] = (),
-    problems: Sequence[str] = (),
-    finish: Finish = _layout_screen,
-    bar: tuple[Sequence[Node], Sequence[Node]] = ((), ()),
-    depth: int = 1,
-) -> _Screen:
-    """Collect the objects of one screen, and calculate their rectangles when the block closes.
-
-    *gap* is between the objects that are directly on the screen. A row, column or grid on
-    the screen has the gap of the panel unless you give it one. *padding* is the space inside
-    the edge of the screen. It is one number, or two: left and right, then top and bottom.
-
-    The objects of the block are placed below the first *top* rows of the panel. *reserved*
-    and *problems* are names that no object may have and faults to report with the screen.
-    When the block closes without a problem, the panel gets what *finish* returns. `Finish` describes
-    *finish*. If the screen has a problem, the panel raises `LayoutError` when its own block closes,
-    with the problems of all screens. It also issues the warnings of all screens then. *bar* has the items
-    of the title bar that come before those of the `title_bar` blocks, and those that come after them.
-    *depth* is as for `place`.
-    """
-    source = _source(depth, "screen")
-    return _Screen(number, title, gap, padding, source, top, reserved, problems, finish, bar)
-
-
-def title_bar() -> _Container:
-    """Place the objects of the block in the title bar of the screen, from left to right:
-
-        with screen(3, "Pump details", back="Pumps"):
-            with title_bar():
-                screen_button("Menu", to="Menu")
-
-    The objects come after the title and before Back and Next, and follow the rules of `row`, but none can
-    have ``at=``. Open the block directly in that of the screen.
-
-    A button, a lamp or a box is 88 x 60 pixels, or 64 x 60 on a 4 inch panel. Any other object has its
-    standard size for a 4 inch panel. Some of them, such as a switch, are higher than the bar and get a
-    warning. So does a lamp with a label and a thick frame, as in the theme `CLASSIC`. It fits with
-    ``settings={"frame": "simple"}``.
-
-    On a C-more Micro nothing lies behind the objects. Where an object has no fill, as in the corners of a
-    `circle` or inside a `group`, the bar shows the color of the page.
-    """
-    return _Container("title_bar", Options(), _source(1, "title_bar"), None, 0)
-
-
-def row(
-    *,
-    gap: int | None = None,
-    padding: int | tuple[int, int] = 0,
-    width: int | None = None,
-    height: int | None = None,
-    grow: int | None = None,
-    at: tuple[int, int, int, int] | None = None,
-    horizontal: str | None = None,
-    vertical: str | None = None,
-    on_top: bool = False,
-) -> _Container:
-    """Place the objects of the block from left to right.
-
-    On a screen or in a column, the row is as high as its highest object, unless something in it
-    grows in height. In a row, it fills the height and is as wide as its items need, unless
-    something in it grows in width. An object that does not fill the height is halfway between top
-    and bottom.
-    """
-    options = Options(width, height, grow, at, horizontal, vertical, on_top)
-    return _Container("row", options, _source(1, "row"), gap, padding)
-
-
-def column(
-    *,
-    gap: int | None = None,
-    padding: int | tuple[int, int] = 0,
-    width: int | None = None,
-    height: int | None = None,
-    grow: int | None = None,
-    at: tuple[int, int, int, int] | None = None,
-    horizontal: str | None = None,
-    vertical: str | None = None,
-    on_top: bool = False,
-) -> _Container:
-    """Place the objects of the block from top to bottom.
-
-    In a row, the column is as wide as its widest object, unless something in it grows in width.
-    On a screen or in a column, it fills the width and is as high as its items need, unless
-    something in it grows in height.
-    """
-    options = Options(width, height, grow, at, horizontal, vertical, on_top)
-    return _Container("column", options, _source(1, "column"), gap, padding)
-
-
-def grid(
-    columns: int | Sequence[int | str],
-    rows: int | Sequence[int | str] | None = None,
-    *,
-    gap: int | tuple[int, int] | None = None,
-    padding: int | tuple[int, int] = 0,
-    width: int | None = None,
-    height: int | None = None,
-    grow: int | None = None,
-    at: tuple[int, int, int, int] | None = None,
-    horizontal: str | None = None,
-    vertical: str | None = None,
-    on_top: bool = False,
-) -> _Container:
-    """Place the objects of the block in cells, from left to right and then down.
-
-    *columns* is a number of equal columns, or a list such as ``["120px", 1, 2]``. A string
-    is a width in pixels, and numbers divide the pixels that are left. *rows* has the same
-    forms. If *rows* is None, the grid has as many equal rows as its objects need. *gap* can be
-    two numbers, between columns and then between rows. An object that does not fill its cell is
-    at the left, halfway between top and bottom.
-    """
-    options = Options(width, height, grow, at, horizontal, vertical, on_top)
-    return _Container("grid", options, _source(1, "grid"), gap, padding, columns, rows)
-
-
-def spacer(*, width: int | None = None, height: int | None = None, grow: int | None = None) -> None:
-    """Add empty space to the open block.
-
-    A spacer with no size along its row or column fills like an object with ``grow=1``. With
-    ``grow=0`` and no size there, it takes no space.
-    """
-    source = _source(1, "spacer")
-    options = Options(width=width, height=height, grow=grow)
-    _innermost("spacer", source).children.append(Spacer(options, source))
-
-
-def place(
-    make: Callable[[Rect], object],
-    *,
-    kind: str,
-    size: Size,
-    pressable: bool,
-    text: str | None = None,
-    tag: str | None = None,
-    width: int | None = None,
-    height: int | None = None,
-    grow: int | None = None,
-    at: tuple[int, int, int, int] | None = None,
-    horizontal: str | None = None,
-    vertical: str | None = None,
-    on_top: bool = False,
-    name: str | None = None,
-    problems: tuple[str, ...] = (),
-    parts: tuple[int, int] = (1, 1),
-    spans: int | None = None,
-    shape: bool = False,
-    inside: Callable[[int, int], tuple[int, int]] | None = None,
-    fault: Callable[[int, int, int], tuple[str | None, str | None]] | None = None,
-    in_front: str = "",
-    refused: bool = False,
-    least: int = 1,
-    any_type: bool = False,
-    narrower: Callable[[], list[str]] | None = None,
-    warnings: tuple[str, ...] = (),
-    condition: Any = None,
-    depth: int = 1,
-) -> None:
-    """Add an object to the open block.
-
-    A function such as ``button()`` calls this. *kind* is its name. `Leaf` describes *make*,
-    *size*, *name*, *problems*, *parts*, *spans*, *shape*, *inside*, *fault*, *in_front*, *refused*,
-    *least*, *any_type*, *narrower*, *warnings* and *condition*. *pressable* says that an operator presses the object.
-    Errors and warnings show *text*, *tag* and the line that called the function. *depth* is the number of
-    functions between that line and `place`.
-
-    Raises:
-        LayoutError: no `screen` block is open.
-    """
-    source = _source(depth + 1, kind)
-    options = Options(width, height, grow, at, horizontal, vertical, on_top)
-    leaf = Leaf(
-        make,
-        kind,
-        size,
-        pressable,
-        text,
-        tag,
-        options,
-        source,
-        name,
-        problems,
-        parts,
-        spans,
-        shape,
-        inside,
-        fault,
-        in_front,
-        refused,
-        least,
-        any_type,
-        warnings,
-        condition,
-        narrower=narrower,
-    )
-    _innermost(kind, source, leaf).children.append(leaf)

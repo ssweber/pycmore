@@ -27,7 +27,7 @@ from ._draw import (
     text_lines,
 )
 from ._fonts import Font
-from ._layout import PANEL_7IN, PanelSize
+from ._panels import PANEL_7IN, PanelSize
 from ._records import ObjectRecord, Property
 from ._rect import NO_PLACE, Rect
 from ._schema import (

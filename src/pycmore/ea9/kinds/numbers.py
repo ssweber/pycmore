@@ -10,7 +10,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeGuard, Unpack
 
 from ...tags import Tag, TagDataType
-from .. import _layout
+from .. import _blocks
 from .._calls import Call, Common, adds, wrong
 from .._draw import (
     DEFAULT_FONT,
@@ -444,7 +444,7 @@ class _Number(Pointed):
 
     def _heights(self, height: int) -> tuple[int, int]:
         """Return what the label and the frames take from *height*, and what the number needs."""
-        line, micro = self._line(), _layout.is_micro()
+        line, micro = self._line(), _blocks.is_micro()
         # C-more 9.03 puts a line that is too high at the top of its room, so its digits can still be whole.
         needed = line.micro_height if micro else line.digit_height
         return self._edges(micro=micro, height=height)[1], needed
@@ -583,7 +583,7 @@ class _Number(Pointed):
         if several:
             fix = (
                 "Give its label one line"
-                if _layout.is_micro()
+                if _blocks.is_micro()
                 else f"{fix}, or give its label fewer lines"
             )
         return (

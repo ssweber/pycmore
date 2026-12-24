@@ -19,8 +19,8 @@ from pycmore.ea9 import _micro, build
 from pycmore.ea9._container import MICRO
 from pycmore.ea9._draw import Lines, hex_color
 from pycmore.ea9._fonts import MICRO_FONTS, Font, _read_list, cell
-from pycmore.ea9._layout import PANEL_EA3_4IN
 from pycmore.ea9._object import get_field
+from pycmore.ea9._panels import PANEL_EA3_4IN
 from pycmore.ea9._records import ObjectRecord, ProjectRecord, parse_project
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (

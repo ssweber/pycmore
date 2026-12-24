@@ -8,8 +8,9 @@ from collections.abc import Callable, Iterable
 from dataclasses import replace
 from typing import Any, NamedTuple
 
-from pycmore.ea9._layout import LayoutError, LayoutWarning, PanelSize
+from pycmore.ea9._blocks import LayoutError, LayoutWarning
 from pycmore.ea9._object import StyledObject
+from pycmore.ea9._panels import PanelSize
 from pycmore.ea9.objects import Screen, StaticText
 from pycmore.ea9.svg import to_svg
 

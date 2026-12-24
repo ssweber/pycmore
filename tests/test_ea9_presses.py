@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9._layout import PanelSize
+from pycmore.ea9._panels import PanelSize
 from pycmore.ea9._schema import Press
 from pycmore.ea9.build import (
     PANEL_7IN,

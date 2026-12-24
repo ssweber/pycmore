@@ -27,9 +27,9 @@ from pycmore.ea9._fonts import (
     cell,
     stored_font,
 )
-from pycmore.ea9._layout import PanelSize
 from pycmore.ea9._micro import TYPES
 from pycmore.ea9._object import Caption, ProjectContents, get_field
+from pycmore.ea9._panels import PanelSize
 from pycmore.ea9._records import parse_screen
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import FontRef

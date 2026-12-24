@@ -18,7 +18,7 @@ from functools import partial
 from typing import Any, Generic, TypedDict, TypeVar
 
 from ..tags import Tag
-from . import _layout
+from . import _blocks
 from ._checks import PanelTags, comparison_problems, tag_problems, with_bit_values
 from ._draw import drawn_frame, frame_growth
 from ._fonts import Font, panel_fonts
@@ -294,7 +294,7 @@ class PanelContext:
 
 def panel_context() -> PanelContext:
     """Return the context of the open panel."""
-    found = _layout.context()
+    found = _blocks.context()
     # Outside a panel, the layout function that follows raises.
     return found if isinstance(found, PanelContext) else PanelContext(PLANT_LIGHT)
 
@@ -348,7 +348,7 @@ def _styled(obj: StyledObject, theme: Theme, role: str) -> StyledObject:
     On a C-more Micro, a button cannot have the frame ``none``, so it gets ``simple``. `panel` warns.
     """
     styled = theme.style(obj, role)
-    if not _layout.is_micro() or styled.frame is None:
+    if not _blocks.is_micro() or styled.frame is None:
         return styled
     return replace(styled, frame=nearest_frame(FRAME.held(styled.frame), type(styled)))
 
@@ -392,7 +392,7 @@ class Call:
         self._tag: str | None = None
         self._panel_tags = panel_context().tags
         # The line that called *function*.
-        self._place = f"{function}() at {_layout._line(sys._getframe(2))}"
+        self._place = f"{function}() at {_blocks.line_of(sys._getframe(2))}"
         # Each `Tag` that the panel refused, because it knows another one with that name.
         self._refused_tags: dict[str, Tag] = {}
         # Each setting that `refuse` reported.
@@ -600,7 +600,7 @@ class Call:
             obj = self._with_settings(obj, settings)
         if style is not None:
             obj = self._with_style(obj, style, str(role))
-        project = ProjectContents(self._tags, None, _layout.is_micro(), _layout.open_size())
+        project = ProjectContents(self._tags, None, _blocks.is_micro(), _blocks.open_size())
         warnings: Sequence[str] = ()
         if not self.problems:
             obj = replace(obj, from_call=(obj, project))
@@ -608,7 +608,7 @@ class Call:
             self.problems += wrong_numbers
             self._check_sizes(obj, str(role))
         shape, in_front, refused = self.cls.SHAPE, "", False
-        if _layout.is_micro():
+        if _blocks.is_micro():
             # *obj* has only what the call sets. `panel` checks the fonts of the theme, and `_styled`
             # replaces a frame that C-more Micro does not have.
             refused = self._check_micro(obj)
@@ -631,18 +631,18 @@ class Call:
         if not self.problems:
             self.warnings += warnings
         more = 0
-        in_title_bar = _layout.in_title_bar()
-        if _layout.is_small() or in_title_bar:
+        in_title_bar = _blocks.in_title_bar()
+        if _blocks.is_small() or in_title_bar:
             width, height = small or size or kind.small
             if in_title_bar and (size or kind.size) == BUTTON:
-                width, height = SMALL_TITLE_BUTTON if _layout.is_small() else TITLE_BUTTON
-            if styled.shown_label() and not styled.COUNTS_FRAME and not _layout.is_micro():
+                width, height = SMALL_TITLE_BUTTON if _blocks.is_small() else TITLE_BUTTON
+            if styled.shown_label() and not styled.COUNTS_FRAME and not _blocks.is_micro():
                 # The sizes for 4 inch have the height for a thin frame only, so that more objects fit.
                 more = frame_growth(styled.shown_frame())
                 height = height and height + more
         checked_inside = obj.PRESSABLE and obj.PRESSED_INSIDE
         # The sides of a frame are thinner on a C-more Micro. A type such as a picture has no frame to replace.
-        frame = drawn_frame(styled.shown_frame(), micro=_layout.is_micro())
+        frame = drawn_frame(styled.shown_frame(), micro=_blocks.is_micro())
         framed = styled if frame == styled.shown_frame() else replace(styled, frame=frame)
         pressed = partial(_pressed, framed)
         if height is not None:
@@ -667,7 +667,7 @@ class Call:
         obj = with_bit_values(obj, self._tags)
         words = self._shown if isinstance(self._shown, str) else ""
         words = re.sub(r"[^A-Za-z0-9]+", "_", words).strip("_")
-        _layout.place(
+        _blocks.place(
             Make(
                 None if self.problems else obj,
                 f"{kind.prefix}_{words}"[:NAME_LENGTH].rstrip("_"),
@@ -710,7 +710,7 @@ class Call:
         complete object when the screen closes.
         """
         complete = not self.problems
-        if not complete and _layout.is_micro():
+        if not complete and _blocks.is_micro():
             # The caller has to remove these settings, so their tags do not matter.
             blank = self.cls("?", NO_RECT)
             refused = [r.path for r in refusals(obj) if r.path is not None]
@@ -809,7 +809,7 @@ class Call:
                 self.problems.append(f"{where} has no effect. Pass name= instead.")
             elif decided is not None:
                 argument, instead = decided
-                if _layout.is_micro() and (why := missing(self.cls, paths[0])):
+                if _blocks.is_micro() and (why := missing(self.cls, paths[0])):
                     # C-more Micro can lack *instead* too, such as the tag of a box.
                     self.wrong(where, value, why)
                     continue
@@ -828,7 +828,7 @@ class Call:
                 if not unset and (problem := rule.check(value) or word_problem(rule, value)):
                     self.problems.append(_refused(where, passed, problem))
                 elif isinstance(value, Font):
-                    if problem := panel_fonts(_layout.is_micro()).missing(value):
+                    if problem := panel_fonts(_blocks.is_micro()).missing(value):
                         self.problems.append(f"{where} is not valid. {problem}")
                 if len(self.problems) == count:
                     value = self._frame(value) if name == "frame" and not unset else value
@@ -851,7 +851,7 @@ class Call:
             else:
                 self.problems.append(f"With these settings, {path} does not fit. {problem}")
             return obj
-        if _layout.is_micro() and any(refusals(changed)):
+        if _blocks.is_micro() and any(refusals(changed)):
             return changed  # `place` reports what C-more Micro does not have.
         # The theme sets what the caller left open, such as the columns of an alarm list.
         reasons = current_theme().style(changed, self.cls.ROLES[0]).ignored()
@@ -879,7 +879,7 @@ class Call:
             self.wrong("style", style, 'Pass a Style, such as Style(frame="simple").')
             return obj
         for name, font in (("font", style.font), ("label_font", style.label_font)):
-            if font and (problem := panel_fonts(_layout.is_micro()).missing(font)):
+            if font and (problem := panel_fonts(_blocks.is_micro()).missing(font)):
                 self.problems.append(f"style.{name} is not valid. {problem}")
         if self.problems:
             return obj
@@ -936,7 +936,7 @@ class Call:
     def _frame(self, value: object) -> Frame:
         """Return the frame *value*, or the nearest one that the panel has, with a warning."""
         frame = FRAME.held(value)
-        near = nearest_frame(frame, self.cls) if _layout.is_micro() else frame
+        near = nearest_frame(frame, self.cls) if _blocks.is_micro() else frame
         if near != frame:
             self.warnings.append(
                 f"has the frame {shown(frame)}. On a C-more Micro, a {self.function} cannot have that "

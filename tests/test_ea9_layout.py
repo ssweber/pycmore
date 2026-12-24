@@ -1,4 +1,4 @@
-"""Test the rectangles that `pycmore.ea9._layout` calculates, its errors and its warnings."""
+"""Test the rectangles that `pycmore.ea9._layout` calculates, and the `with` blocks of `pycmore.ea9._blocks`."""
 
 from __future__ import annotations
 
@@ -11,33 +11,42 @@ import threading
 import warnings
 from collections import Counter
 from dataclasses import dataclass
+from functools import partial
 
 import pytest
 
-from pycmore.ea9 import _layout
-from pycmore.ea9._layout import (
-    PANEL_7IN,
-    Box,
-    LayoutError,
-    LayoutWarning,
-    Leaf,
-    Options,
-    PanelSize,
-    Spacer,
-    arrange,
-    column,
-    grid,
-    panel,
-    place,
-    row,
-    screen,
-    spacer,
-)
+from pycmore.ea9 import _blocks, _layout
+from pycmore.ea9._blocks import LayoutError, LayoutWarning, column, grid, panel, place, row, spacer
+from pycmore.ea9._layout import Box, Leaf, Options, Spacer, arrange
+from pycmore.ea9._panels import PANEL_7IN, PanelSize
 from pycmore.ea9._rect import Rect
 
 from .ea9_reports import report
 
 HERE = __file__
+
+
+@dataclass(frozen=True)
+class ScreenLayout:
+    """The objects that the `make` functions of one `screen` block returned.
+
+    The objects are in the order of `drawing_order`.
+    """
+
+    number: int
+    title: str
+    objects: tuple[object, ...]
+
+
+def _layout_screen(number, title, placed, size, problems, warned) -> ScreenLayout | None:
+    if problems:
+        return None
+    ordered = _layout.drawing_order(placed)
+    objects = tuple(p.node.make(p.rect) for p in ordered if isinstance(p.node, Leaf))
+    return ScreenLayout(number, title, objects)
+
+
+screen = partial(_blocks.screen, finish=_layout_screen)
 
 
 @dataclass(frozen=True)
@@ -437,16 +446,16 @@ def test_a_container_cannot_be_used_twice(make):
             block = make()
             with block:
                 lamp()
-                stack = _layout._STACK.get()
+                stack = _blocks._STACK.get()
                 with pytest.raises(LayoutError, match="already used in a with statement"):
                     with block:
                         lamp()
-                assert _layout._STACK.get() == stack
+                assert _blocks._STACK.get() == stack
                 lamp()
             with pytest.raises(LayoutError, match="already used in a with statement"):
                 with block:
                     lamp()
-            assert len(_layout._STACK.get()) == 2
+            assert len(_blocks._STACK.get()) == 2
             lamp()
 
     # Each object is there once, and the refused blocks added none.
@@ -474,7 +483,7 @@ def test_a_screen_and_a_panel_cannot_be_used_twice():
 
     assert len(hmi.screens) == 1
     assert len(hmi.screens[0].objects) == 1
-    assert _layout._STACK.get() == ()
+    assert _blocks._STACK.get() == ()
 
 
 def test_an_exception_comes_before_the_problem_of_a_call_without_with():
@@ -584,7 +593,7 @@ def test_a_screen_reports_a_block_that_did_not_end(build, fault):
         f"{fault}. Open each block with a with statement, and run a generator that has a with block to its end."
     )
     assert hmi.screens == ()
-    assert _layout._STACK.get() == ()
+    assert _blocks._STACK.get() == ()
 
 
 def pages():
@@ -708,7 +717,7 @@ def test_an_exception_of_make_reaches_the_caller():
                 place(fail, kind="lamp", size=(10, 10), pressable=False)
 
     assert hmi.screens == ()
-    assert _layout._STACK.get() == ()
+    assert _blocks._STACK.get() == ()
 
 
 def test_threads_have_blocks_of_their_own():
@@ -1453,7 +1462,7 @@ def test_a_filter_for_warnings_leaves_the_panel_complete(action):
                 with screen(2):
                     _too_wide()
 
-    assert _layout._STACK.get() == ()
+    assert _blocks._STACK.get() == ()
     assert [s.number for s in hmi.screens] == [1, 2]
     assert len(hmi.warnings) == 2
 
@@ -1689,7 +1698,7 @@ def test_an_exception_closes_every_block_and_reaches_the_caller():
 
     assert caught.value is error
     assert hmi.screens == ()
-    assert _layout._STACK.get() == ()
+    assert _blocks._STACK.get() == ()
 
 
 def test_a_block_that_the_caller_leaves_with_an_exception_adds_nothing():
@@ -1710,7 +1719,7 @@ def test_a_layout_error_closes_every_block():
         with panel(PANEL_7IN):
             with screen(1):
                 lamp(width=0)
-    assert _layout._STACK.get() == ()
+    assert _blocks._STACK.get() == ()
 
 
 def test_the_caller_line_of_a_block_and_of_an_object():

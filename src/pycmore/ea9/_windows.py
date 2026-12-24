@@ -30,7 +30,7 @@ from .objects import Screen
 class Window:
     """One call of `popup`. `frame` has everything except its name, its place and its screen."""
 
-    block: Any  # The `_layout._Screen` with the contents.
+    block: Any  # The `_blocks.ScreenBlock` with the contents.
     frame: ShowPopupWindow
     over: tuple[object, ...] | None
     at: tuple[int, int] | None

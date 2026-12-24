@@ -29,9 +29,9 @@ from .._draw import (
     text_edges,
 )
 from .._fonts import Font
-from .._layout import PANEL_7IN
 from .._object import Label, ProjectContents, StyledObject, ValueStyle, with_fields
 from .._palette import contrast
+from .._panels import PANEL_7IN
 from .._records import Property
 from .._schema import (
     COLOR,

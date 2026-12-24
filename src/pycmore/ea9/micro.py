@@ -26,7 +26,6 @@ from ._click import DEFAULT_CLICK, PLC_DEVICE
 from ._container import MICRO, Container, format_container, parse_container
 from ._convert import _object
 from ._fonts import MICRO_FONTS, _entry_font, _read_list
-from ._layout import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from ._micro import (
     BEHIND,
     COLOR_PANELS,
@@ -49,6 +48,7 @@ from ._micro import (
     title_problem,
 )
 from ._object import ProjectContents, StyledObject, Unread, get_field, with_fields
+from ._panels import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from ._records import ObjectRecord, ScreenRecord, parse_project
 from ._rect import Rect
 from ._schema import FontRef, Names, TagRef

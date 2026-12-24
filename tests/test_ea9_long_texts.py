@@ -15,8 +15,8 @@ import pytest
 
 from pycmore.ea9._draw import Canvas, Face, Lines, draw_control
 from pycmore.ea9._fonts import Font
-from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, PanelSize
 from pycmore.ea9._object import Caption, Label
+from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, PanelSize
 from pycmore.ea9._rect import Rect
 from pycmore.ea9.build import (
     PLANT_LIGHT,

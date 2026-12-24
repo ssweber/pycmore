@@ -7,7 +7,7 @@ from dataclasses import KW_ONLY, dataclass, field
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
-from .. import _layout
+from .. import _blocks
 from .._calls import Call, Common, adds, finds
 from .._draw import Box, Canvas, Face, draw_control, text_lines
 from .._object import Caption, Label, ProjectContents, StyledObject, ValueStyle, colored
@@ -150,7 +150,7 @@ def screen_button(
     call.text("text", text, "content.text")
     call.screen("to", to, "screen")
     if role is None:
-        role = "current" if finds(to, _layout.open_screen()) else "neutral"
+        role = "current" if finds(to, _blocks.open_screen()) else "neutral"
     call.place(role)
 
 
@@ -491,7 +491,7 @@ def screen_list(
     if isinstance(given, Mapping):
         settings = _without_counts(call, given)
         common["settings"] = settings  # `call` reads them from here.
-    is_small = _layout.is_small()
+    is_small = _blocks.is_small()
     button = SMALL_BUTTON if is_small else _BUTTON
     width: int | None = None
     height, parts = _SMALL_HEIGHT if is_small else 80, (1, 1)

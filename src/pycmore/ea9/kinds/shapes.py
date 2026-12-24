@@ -11,7 +11,7 @@ from dataclasses import KW_ONLY, dataclass, replace
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
-from .. import _layout
+from .. import _blocks
 from .._calls import Call, Common, adds
 from .._draw import Canvas, decimal, hex_color
 from .._object import ProjectContents, StyledObject
@@ -499,7 +499,7 @@ def line(
     *tag* and *role* are those of `box`. While the bit is off, the line looks like one with no tag.
     """
     call = Call("line", None, common)
-    kind = _layout.container()
+    kind = _blocks.container()
     vertical = kind == "row"
     way, along, across = ("vertical", "height", "width")
     if not vertical:

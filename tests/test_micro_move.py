@@ -18,7 +18,6 @@ from pycmore.ea9._click import PLC_DEVICE
 from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._draw import text_edges, text_lines
 from pycmore.ea9._fonts import Font, stored_font
-from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from pycmore.ea9._micro import (
     _DATATYPE,
     _GOTOSCREEN,
@@ -30,6 +29,7 @@ from pycmore.ea9._micro import (
     page_settings,
 )
 from pycmore.ea9._object import ProjectContents, StyledObject, Unread, get_field, with_fields
+from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment, ButtonAction, FillEffect, Frame, Justify, ObjectStyle
