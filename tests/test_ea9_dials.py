@@ -14,12 +14,13 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import project
+from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._checks import needed_tag_problems
 from pycmore.ea9._draw import Canvas, hex_color
 from pycmore.ea9._fonts import Font
-from pycmore.ea9._layout import PANEL_7IN, LayoutError, PanelSize
 from pycmore.ea9._object import ProjectContents, StyledObject, get_field, with_fields
 from pycmore.ea9._palette import contrast
+from pycmore.ea9._panels import PANEL_7IN, PanelSize
 from pycmore.ea9._records import Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Condition, Justify, LabelPosition

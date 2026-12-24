@@ -14,8 +14,8 @@ from __future__ import annotations
 from dataclasses import KW_ONLY, dataclass, field
 from typing import Any
 
-from ._layout import PanelSize
 from ._object import Caption, Label, StyledObject, ValueStyle, Visibility
+from ._panels import PanelSize
 from ._records import ObjectRecord, ScreenRecord
 from ._rect import Rect
 from ._schema import LabelPosition, Prop

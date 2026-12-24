@@ -12,11 +12,12 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import kinds, project
+from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._checks import needed_tag_problems
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._images import Picture
-from pycmore.ea9._layout import PANEL_7IN, LayoutError
 from pycmore.ea9._object import ProjectContents
+from pycmore.ea9._panels import PANEL_7IN
 from pycmore.ea9._records import Property
 from pycmore.ea9._schema import ButtonAction, Condition, LabelPosition, SoundType
 from pycmore.ea9.build import (

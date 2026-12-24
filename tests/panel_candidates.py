@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from pycmore.ea9 import build
-from pycmore.ea9._layout import PanelSize
+from pycmore.ea9._panels import PanelSize
 from pycmore.tags import Tag, TagDataType
 
 #: The model in C-more's list of panels, and its size.

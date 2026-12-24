@@ -10,10 +10,11 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9._blocks import column, grid, row
 from pycmore.ea9._calls import COMPARISONS
-from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, column, grid, row
 from pycmore.ea9._micro import overlaps
 from pycmore.ea9._object import COMPARE, Visibility
+from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN
 from pycmore.ea9._schema import Condition
 from pycmore.ea9.build import (
     alarm_list,

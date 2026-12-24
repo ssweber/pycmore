@@ -15,10 +15,11 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import project
+from pycmore.ea9._blocks import LayoutError, LayoutWarning
 from pycmore.ea9._draw import Lines
 from pycmore.ea9._fonts import Font
-from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, LayoutError, LayoutWarning, PanelSize
 from pycmore.ea9._object import ProjectContents
+from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PanelSize
 from pycmore.ea9._schema import Frame
 from pycmore.ea9.build import (
     CLASSIC,
@@ -319,6 +320,7 @@ def test_a_thumbwheel_in_hex_has_room_for_the_letters() -> None:
     "theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC], ids=["light", "dark", "classic"]
 )
 @pytest.mark.parametrize("add", NUMBERS)
+@pytest.mark.filterwarnings("ignore:.* shows 3 of the .* digits")
 def test_a_call_without_a_width_never_gets_an_error_about_it(
     add: Any, theme: Any, size: PanelSize
 ) -> None:

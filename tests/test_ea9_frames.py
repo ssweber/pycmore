@@ -12,10 +12,11 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._draw import micro_text_edges, text_edges
 from pycmore.ea9._fonts import Font
-from pycmore.ea9._layout import PANEL_7IN, LayoutError, PanelSize
 from pycmore.ea9._object import Label, ProjectContents
+from pycmore.ea9._panels import PANEL_7IN, PanelSize
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Frame
 from pycmore.ea9.build import (

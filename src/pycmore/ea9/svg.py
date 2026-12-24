@@ -26,9 +26,10 @@ from ._draw import (
     stroke_element,
 )
 from ._fonts import Font
-from ._layout import WINDOW_EDGE, PanelSize
+from ._layout import WINDOW_EDGE
 from ._micro import background
 from ._object import TEXT_GROUPS, StyledObject, get_field
+from ._panels import PanelSize
 from ._records import ObjectRecord
 from ._schema import VISIBILITY, Condition, LanguageText
 from ._values import shown

@@ -12,9 +12,10 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._fonts import Font
-from pycmore.ea9._layout import PANEL_7IN, LayoutError
 from pycmore.ea9._palette import PALETTE
+from pycmore.ea9._panels import PANEL_7IN
 from pycmore.ea9._schema import Alignment, Condition, ObjectStyle
 from pycmore.ea9.build import column, panel, screen, screen_list
 from pycmore.ea9.kinds import (

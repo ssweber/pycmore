@@ -9,8 +9,9 @@ from typing import Any, get_type_hints
 import pytest
 
 from pycmore.ea9 import _settings, build
+from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._calls import Call
-from pycmore.ea9._layout import PANEL_7IN, PANEL_EA3_4IN, LayoutError
+from pycmore.ea9._panels import PANEL_7IN, PANEL_EA3_4IN
 from pycmore.ea9.build import (
     group,
     pages,

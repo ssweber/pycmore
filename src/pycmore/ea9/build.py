@@ -17,9 +17,10 @@
 You choose no color, font or position. The theme of the panel sets the colors and fonts of
 each role. `row`, `column`, `grid` and `spacer` place the objects. `group` is a column with a
 panel behind its objects and a label. `stack` puts objects in one spot. `popup` makes a window over a
-screen. `pycmore.ea9._layout` describes the rules. The functions that add an object, and `row`,
-`column`, `grid`, `group` and `stack`, also accept these options: ``width=``, ``height=``,
-``grow=``, ``at=``, ``horizontal=``, ``vertical=`` and ``on_top=``.
+screen. `pycmore.ea9._layout` describes the rules for places and sizes, and `pycmore.ea9._blocks` those
+for the `with` blocks. The functions that add an object, and `row`, `column`, `grid`, `group` and
+`stack`, also accept these options: ``width=``, ``height=``, ``grow=``, ``at=``, ``horizontal=``,
+``vertical=`` and ``on_top=``.
 
 Each panel has a constant, such as `PANEL_10IN`. ``PANEL_10IN.portrait`` is the same panel in portrait. On a
 4 inch panel, `PANEL_4IN` or `PANEL_EA3_4IN`, the standard sizes, the gaps and the fonts are smaller than on
@@ -140,7 +141,8 @@ from typing import Any, TypeVar
 
 from .._common import screen_file_name
 from ..tags import Tag, TagDataType, _unique_tags
-from . import _layout
+from . import _blocks, _layout
+from ._blocks import LayoutError, LayoutWarning, column, grid, row, spacer, title_bar
 from ._calls import (
     NAME_LENGTH,
     NO_RECT,
@@ -165,7 +167,9 @@ from ._checks import (
 )
 from ._draw import text_lines
 from ._fonts import Font, FontName, panel_fonts
-from ._layout import (
+from ._micro import nearest_frame, page_settings, refusals, title_problem
+from ._object import Caption, ProjectContents, StyledObject, with_fields
+from ._panels import (
     PANEL_4IN,
     PANEL_7IN,
     PANEL_10IN,
@@ -175,17 +179,8 @@ from ._layout import (
     PANEL_EA3_4IN,
     PANEL_EA3_6IN,
     PANEL_RHMI,
-    LayoutError,
-    LayoutWarning,
     PanelSize,
-    column,
-    grid,
-    row,
-    spacer,
-    title_bar,
 )
-from ._micro import nearest_frame, page_settings, refusals, title_problem
-from ._object import Caption, ProjectContents, StyledObject, with_fields
 from ._rect import NO_PLACE, Rect
 from ._schema import FRAME, LAST_SCREEN, ActionName, Alignment, ButtonAction, Frame, FrameName
 from ._sizes import (
@@ -200,7 +195,7 @@ from ._sizes import (
 )
 from ._tag_numbers import number_warnings
 from ._theme_file import ThemeFile, read_theme
-from ._values import character_problem, shown
+from ._values import character_problem, is_whole, shown
 from ._windows import Window, add_windows, screen_below
 from .kinds import *
 from .kinds import FUNCTIONS
@@ -487,7 +482,7 @@ def panel(
         LayoutError: a value is not allowed, the file of the theme has a mistake, or the panel does not have
             a font of the theme. Or, when the block closes, a screen has a problem.
     """
-    source = _layout._source(1, "panel")
+    source = _blocks.call_source(1, "panel")
     problems: list[str] = []
     warnings: list[str] = []
     known = None
@@ -516,7 +511,7 @@ def panel(
         warnings += _small_fonts(theme, file)
     context = PanelContext(theme, PanelTags(known), file)
     try:
-        block = _layout.panel(size, gap=gap, padding=padding, context=context, depth=2)
+        block = _blocks.panel(size, gap=gap, padding=padding, context=context, depth=2)
     except LayoutError as error:
         raise LayoutError([*error.problems, *problems]) from None
     if problems:
@@ -565,7 +560,7 @@ def screen(
     title_bar: bool = True,
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
-) -> _layout._Screen:
+) -> _blocks.ScreenBlock:
     """Collect the objects of one screen.
 
     The title bar shows *title* at the left. ``title_bar=False`` leaves the bar out. *gap* and *padding*
@@ -622,13 +617,13 @@ def pages(
     Raises:
         LayoutError: *title*, *items*, *per_screen* or *start* is not allowed.
     """
-    source = _layout._source(1, "pages")
+    source = _blocks.call_source(1, "pages")
     problems: list[str] = []
     title = held_text("title", title, problems) or ""
     if isinstance(items, str) or not isinstance(items, Iterable):
         problems.append(wrong("items", items, "Pass a list with what the screens show."))
     for name, value in (("per_screen", per_screen), ("start", start)):
-        if not _layout._is_whole(value, 1):
+        if not is_whole(value, 1):
             problems.append(wrong(name, value, "Use a whole number of 1 or more."))
     if problems:
         raise LayoutError([f"pages() at {source}: {problem}" for problem in problems])
@@ -647,7 +642,7 @@ def pages(
             padding=padding,
             also="" if number > start else title,
         )
-        block.name = "pages"  # `_layout` then finds the body of the screen in the loop.
+        block.name = "pages"  # `_blocks` then finds the body of the screen in the loop.
         with block:
             yield part
 
@@ -663,7 +658,7 @@ def _screen(
     also: str = "",  # A second title that finds the screen.
     end: Sequence[_layout.Node] = (),  # More at the end of the title bar.
     problems: Sequence[str] = (),
-) -> _layout._Screen:
+) -> _blocks.ScreenBlock:
     """Return the block for `screen`, `pages` or `popup`. The errors name the line that called them."""
     problems = [*problems]
     if type(title_bar) is not bool:
@@ -671,12 +666,12 @@ def _screen(
         title_bar = True
     title = _check_screen(number, title, title_bar, problems)
     # A title with a problem may not fit into a text.
-    source = _layout._source(2, "title bar")
+    source = _blocks.call_source(2, "title bar")
     first, last = _title_bar("" if problems else title, back, next, source, problems)
     if not title_bar and (back, next) != (None, None):
         problems.append("back= and next= need the title bar. Remove title_bar=False.")
     reserved = (_PAGE_NAME, _BAR_NAME) if title_bar else (_PAGE_NAME,)
-    whole = _layout.open_size()  # `finish` gets the size of the window for a popup.
+    whole = _blocks.open_size()  # `finish` gets the size of the window for a popup.
 
     def finish(
         number: int,
@@ -731,7 +726,7 @@ def _screen(
                 warned.append(_layout.warning(node, " ".join([what, *map("".join, flaws)])))
         return Screen(number, title, (*behind, *objects), settings=settings, panel=whole)
 
-    block = _layout.screen(
+    block = _blocks.screen(
         number,
         title,
         gap=gap,
@@ -763,7 +758,7 @@ def popup(
     height: int | None = None,
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
-) -> _layout._Screen:
+) -> _blocks.ScreenBlock:
     """Collect the objects of a window that opens over a screen while the bit *tag* is on:
 
         with screen(1, "Pumps"):
@@ -808,7 +803,7 @@ def popup(
     A C-more Micro has no such window. Use a screen with ``back=`` there.
     """
     problems: list[str] = []
-    context, source = panel_context(), _layout._source(1, "popup")
+    context, source = panel_context(), _blocks.call_source(1, "popup")
     theme = context.theme
     if type(modal) is not bool:
         problems.append(wrong("modal", modal, "Pass True or False."))
@@ -828,19 +823,19 @@ def popup(
         window = apply(window, "tag", tag, lambda old: replace(old, tag=name), problems)
         whole = context.tags.listed is not None
         problems += tag_problems(window, window.known_tags, whole=whole)
-    if _layout.is_micro():
+    if _blocks.is_micro():
         problems = [str(next(refusals(window)))]
     several = isinstance(over, Sequence) and not isinstance(over, str)
     if over is not None:
         screen_field("over", over, "over", problems, several=several)
-    least, most = TITLE_HEIGHT + 2 * _layout.WINDOW_EDGE + 1, _layout._MAX_SIDE - TITLE_HEIGHT
+    least, most = TITLE_HEIGHT + 2 * _layout.WINDOW_EDGE + 1, _layout.MAX_SIDE - TITLE_HEIGHT
     for argument, value in (("width", width), ("height", height)):
-        if value is not None and not (_layout._is_whole(value, least) and value <= most):
+        if value is not None and not (is_whole(value, least) and value <= most):
             problems.append(wrong(argument, value, f"Use a whole number of {least} to {most}."))
             width = height = None
     if at is not None:
         reason = ""
-        if not _layout._is_at(at) or min(at[:2]) < 0:
+        if not _layout.is_at(at) or min(at[:2]) < 0:
             reason = "Pass (x, y, width, height) in whole pixels."
         elif (width, height) != (None, None):
             reason = "It has the size of the window too. Remove width= and height=."
@@ -891,7 +886,7 @@ def _bar_make(button: StyledObject | None, name: str, **more: Any) -> Make:
 
 def _bar_button(make: Make, argument: str, source: _layout.Source, width: int = 0) -> _layout.Leaf:
     """Return the button of *argument* in the title bar. It is at least *width* pixels wide."""
-    size = SMALL_TITLE_BUTTON if _layout.is_small() else TITLE_BUTTON
+    size = SMALL_TITLE_BUTTON if _blocks.is_small() else TITLE_BUTTON
     size = max(size[0] or 0, width), size[1]
     return _layout.Leaf(make, f"the {argument}= button", size, pressable=True, source=source)
 
@@ -900,7 +895,7 @@ def _title_bar(
     title: str, back: object, next: object, source: _layout.Source, problems: list[str]
 ) -> tuple[Sequence[_layout.Node], Sequence[_layout.Node]]:
     """Return what the title bar has before and after the objects of the `title_bar` blocks."""
-    theme, small = current_theme(), _layout.is_small()
+    theme, small = current_theme(), _blocks.is_small()
 
     def space(width: int | None) -> _layout.Spacer:
         return _layout.Spacer(_layout.Options(width=width))
@@ -967,7 +962,7 @@ def group(
     horizontal: str | None = None,
     vertical: str | None = None,
     on_top: bool = False,
-) -> _layout._Container:
+) -> _blocks.ContainerBlock:
     """Place the objects of the block from top to bottom on a panel, with *label* above them:
 
         with row():
@@ -984,7 +979,7 @@ def group(
     objects, so C-more draws it behind them. A group has no ``visible=``, because that would hide
     the panel and leave the objects. On a C-more Micro, the panel is a frame without a fill.
     """
-    source = _layout._source(1, "group")
+    source = _blocks.call_source(1, "group")
     theme = current_theme()
     font = theme.button_font
     problems: list[str] = []
@@ -1005,9 +1000,9 @@ def group(
     lines = text_lines(held, font)
 
     if padding is None:
-        padding = SMALL_GROUP_PADDING if _layout.is_small() else GROUP_PADDING
+        padding = SMALL_GROUP_PADDING if _blocks.is_small() else GROUP_PADDING
     # With a padding of 0, the label would cover the edge of the panel.
-    across, down = _layout._sides(padding) or (GROUP_PADDING, GROUP_PADDING)
+    across, down = _layout.pair_of(padding) or (GROUP_PADDING, GROUP_PADDING)
     inset = (int(across == 0), int(down == 0))
     wide = lines.free_width() + 2 * inset[0]
     label_height = lines.line_height * len(lines.lines) + 4 + inset[1]
@@ -1036,10 +1031,10 @@ def group(
         )
 
     panel = Rectangle("?", NO_RECT)
-    if _layout.is_micro():
+    if _blocks.is_micro():
         # A shape with a fill may not lie behind other objects there.
         panel = replace(panel, fill=False)
-    return _layout._Container(
+    return _blocks.ContainerBlock(
         "group",
         _layout.Options(width, height, grow, at, horizontal, vertical, on_top),
         source,
@@ -1059,7 +1054,7 @@ def stack(
     horizontal: str | None = None,
     vertical: str | None = None,
     on_top: bool = False,
-) -> _layout._Container:
+) -> _blocks.ContainerBlock:
     """Place the objects of the block in one spot, one above the other:
 
         with stack():
@@ -1090,8 +1085,8 @@ def stack(
     more, compare one number with another value in each ``visible=``.
     """
     options = _layout.Options(width, height, grow, at, horizontal, vertical, on_top)
-    source = _layout._source(1, "stack")
-    return _layout._Container("stack", options, source, None, 0, finish=_stacked)
+    source = _blocks.call_source(1, "stack")
+    return _blocks.ContainerBlock("stack", options, source, None, 0, finish=_stacked)
 
 
 def _stacked(nodes: tuple[_layout.Node, ...]) -> tuple[_layout.Node, ...]:
@@ -1111,12 +1106,12 @@ def _stacked(nodes: tuple[_layout.Node, ...]) -> tuple[_layout.Node, ...]:
 
 def _above(node: _layout.Leaf, lower: list[_layout.Leaf]) -> _layout.Leaf:
     """Return *node* with what is wrong because it lies above *lower* in a stack."""
-    lower = [each for each in lower if not _layout._never_both(node, each)]
+    lower = [each for each in lower if not _layout.never_both(node, each)]
     if not lower:
         return node
-    if _layout.is_micro():
+    if _blocks.is_micro():
         problem = (
-            f"It can show at the same time as {_layout._name(lower[-1])}. On a C-more Micro, only one "
+            f"It can show at the same time as {_layout.name_of(lower[-1])}. On a C-more Micro, only one "
             'object of a stack may show at a time. For two objects, pass visible="Fault" to one and '
             'visible=when("Fault", "==", 0) to the other. For more, let the PLC write one number, and '
             'compare it with another value in each visible=, as in when("State", "==", 1).'
@@ -1125,7 +1120,7 @@ def _above(node: _layout.Leaf, lower: list[_layout.Leaf]) -> _layout.Leaf:
     warnings = list(node.warnings)
     if node.condition is None:
         warnings.append(
-            f"has no visible=, so it always lies above {_layout._name(lower[-1])}. Give it a visible=, "
+            f"has no visible=, so it always lies above {_layout.name_of(lower[-1])}. Give it a visible=, "
             "or write it last."
         )
     # A touch goes through a lamp, and through the label of a control.
@@ -1146,7 +1141,7 @@ def _above(node: _layout.Leaf, lower: list[_layout.Leaf]) -> _layout.Leaf:
         ):
             continue
         warnings.append(
-            f"can lie above {_layout._name(each)}{', and its label takes no touch' if own else ''}. A touch "
+            f"can lie above {_layout.name_of(each)}{', and its label takes no touch' if own else ''}. A touch "
             "may then press the object that the operator does not see. Give the lower one a visible= that is "
             "false while this one shows."
         )
@@ -1170,7 +1165,7 @@ def _check_screen(number: object, title: object, title_bar: bool, problems: list
     """Add to *problems* what a screen of the project cannot hold. Return the title to write."""
     held = held_text("title", title, problems)
     screen = Screen(1, "")
-    # `_layout` reports a number that is below 1 or is not a whole number.
+    # `_blocks` reports a number that is below 1 or is not a whole number.
     if type(number) is int and number > LAST_SCREEN:
         problems.append(wrong("number", number, f"It must be 1 to {LAST_SCREEN}."))
     if held is None:
@@ -1179,7 +1174,7 @@ def _check_screen(number: object, title: object, title_bar: bool, problems: list
         problems.append(wrong("title", title, reason))
         return held
     before = len(problems)
-    if _layout.is_micro() and (reason := title_problem(held)):
+    if _blocks.is_micro() and (reason := title_problem(held)):
         problems.append(wrong("title", title, reason))
         return held
     apply(screen, "title", title, lambda old: replace(old, title=held), problems)
@@ -1195,9 +1190,9 @@ def _object_problems(objects: list[tuple[_layout.Leaf, StyledObject]]) -> list[s
     problems = []
     for node, obj in objects:
         assert isinstance(node.make, Make)
-        project = ProjectContents(node.make.tags, None, _layout.is_micro(), _layout.open_size())
+        project = ProjectContents(node.make.tags, None, _blocks.is_micro(), _blocks.open_size())
         for problem in obj.all_problems(project) or _problems_of_each_type(obj, project):
-            problems.append(f"{_layout._name(node)}: {problem}")
+            problems.append(f"{_layout.name_of(node)}: {problem}")
     return problems
 
 
@@ -1258,7 +1253,7 @@ def _objects(
             below = make.theme.on(make.theme.title.back, "title")
         obj = make(item.rect, below)
         name = names.get(id(item), obj.name)
-        call = _layout._name(item.node)
+        call = _layout.name_of(item.node)
         obj = replace(obj, name=name, added_by=call, known_tags=make.tags)
         drawn.append((obj, make.role))
         found.append((item.node, obj))

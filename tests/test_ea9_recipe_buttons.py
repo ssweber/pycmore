@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9._layout import LayoutWarning
+from pycmore.ea9._blocks import LayoutWarning
 from pycmore.ea9._object import Caption, Label, ProjectContents, Visibility
 from pycmore.ea9._records import Property
 from pycmore.ea9._rect import Rect

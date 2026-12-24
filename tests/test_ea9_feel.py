@@ -26,12 +26,12 @@ from typing import Any, ClassVar, Literal, Unpack, get_args, get_origin, get_typ
 import pytest
 
 from pycmore.ea9 import _settings, build, project
+from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._calls import KINDS, Call, Common, adds
 from pycmore.ea9._convert import screen_from_record
 from pycmore.ea9._draw import Face, text_lines
 from pycmore.ea9._fonts import Font, _font_map, _read_list
 from pycmore.ea9._images import Picture, data_address, parse_images, read_picture
-from pycmore.ea9._layout import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, LayoutError
 from pycmore.ea9._micro import TYPES
 from pycmore.ea9._object import (
     Caption,
@@ -42,6 +42,7 @@ from pycmore.ea9._object import (
     get_field,
     with_fields,
 )
+from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN
 from pycmore.ea9._records import parse_project
 from pycmore.ea9._schema import (
     DISCRETE,

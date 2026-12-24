@@ -17,7 +17,7 @@ import pytest
 from pycmore.ea9 import _micro, micro
 from pycmore.ea9._container import MICRO, Container, format_container, parse_container
 from pycmore.ea9._fonts import Font, _read_list
-from pycmore.ea9._layout import PANEL_EA3_4IN
+from pycmore.ea9._panels import PANEL_EA3_4IN
 from pycmore.ea9._records import (
     ObjectRecord,
     Property,

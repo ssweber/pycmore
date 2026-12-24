@@ -9,8 +9,9 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._fonts import Font
-from pycmore.ea9._layout import PANEL_7IN, LayoutError
+from pycmore.ea9._panels import PANEL_7IN
 from pycmore.ea9._schema import Condition, LabelPosition, SoundType
 from pycmore.ea9.build import panel, screen, selector
 from pycmore.ea9.kinds import RadioButton, SelectorStyle, TagOption

@@ -14,10 +14,11 @@ from typing import Any, ClassVar, Unpack
 import pytest
 
 from pycmore.ea9 import _calls, build, project
+from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._calls import Call, Common, adds
 from pycmore.ea9._fonts import Font
-from pycmore.ea9._layout import PANEL_7IN, LayoutError
 from pycmore.ea9._object import Caption, ProjectContents, StyledObject
+from pycmore.ea9._panels import PANEL_7IN
 from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._schema import (
     COMPARED,

@@ -12,9 +12,9 @@ from ..tags import Tag, _unique_tags
 from ._click import PLC_DEVICE
 from ._draw import PAD, Canvas, fit_text, micro_text_edges, text_edges, text_lines
 from ._fonts import EA9_FONTS, LAST_SIZE, Font, FontName
-from ._layout import CM5_PANELS, RHMI_SIZES, PanelSize
 from ._micro import _DATATYPE, TYPES, _other_target, background, data_type_property, page_settings
 from ._object import Caption, ProjectContents, StyledObject, get_field, with_fields
+from ._panels import CM5_PANELS, RHMI_SIZES, PanelSize
 from ._records import Property
 from ._rect import Rect
 from ._schema import LANGUAGES, Alignment, FillEffect, FontRef, Frame, Justify

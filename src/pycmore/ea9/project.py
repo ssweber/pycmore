@@ -87,6 +87,7 @@ from ..live._project import (
     tag_problems,
 )
 from ..tags import Tag, _unique_tags
+from ._blocks import LayoutWarning
 from ._checks import (
     address_warnings,
     changed_type_problems,
@@ -101,9 +102,9 @@ from ._container import EA9, Container, Format, format_container, parse_containe
 from ._convert import screen_fonts, screen_pictures, screen_to_record
 from ._fonts import EA9_FONTS, PanelFonts, _read_list, add_fonts
 from ._images import Picture, add_pictures
-from ._layout import PANEL_7IN, LayoutWarning
 from ._micro import WRITTEN_TYPES
 from ._object import ProjectContents, StyledObject
+from ._panels import PANEL_7IN
 from ._records import Kind, ScreenRecord, _cut, format_screen, parse_screen
 from ._schema import (
     LAST_SCREEN,

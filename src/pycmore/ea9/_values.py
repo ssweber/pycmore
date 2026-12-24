@@ -9,7 +9,7 @@ from enum import Enum, IntEnum
 from .. import _common
 from ..tags import Tag
 
-__all__ = ["character_problem", "shown"]
+__all__ = ["character_problem", "is_whole", "shown"]
 
 
 def shown(value: object) -> str:
@@ -43,3 +43,7 @@ def character_problem(text: str) -> str | None:
     if code >= 0xD800:
         return f"It has half of a surrogate pair (U+{code:04X}), which is not a character."
     return f"It has a control character (U+{code:04X}). Remove it."
+
+
+def is_whole(value: object, least: int) -> bool:
+    return type(value) is int and value >= least

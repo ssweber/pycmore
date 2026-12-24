@@ -15,9 +15,10 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import project
+from pycmore.ea9._blocks import LayoutWarning
 from pycmore.ea9._calls import KINDS
-from pycmore.ea9._layout import PANEL_7IN, LayoutWarning
 from pycmore.ea9._object import ProjectContents, StyledObject, get_field, with_fields
+from pycmore.ea9._panels import PANEL_7IN
 from pycmore.ea9._schema import Number
 from pycmore.ea9.build import (
     PANEL_EA3_4IN,

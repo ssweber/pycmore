@@ -50,7 +50,7 @@ def test_checksum_matches_a_loop_over_the_words() -> None:
     real = [gzip.decompress(path.read_bytes()) for path in packed]
     real.append((folder / "fixtures" / "cmore-micro" / "v4.51" / "fields.mgp").read_bytes())
     assert len(real) == 4
-    # Every length up to 40, with bytes that have their high bits set, and words of all ones.
+    # Every length up to 40 with different bytes, and four lengths where every byte is 0xFF.
     made = [bytes((0xFF - 7 * i) % 256 for i in range(size)) for size in range(41)]
     made += [b"\xff" * size for size in (63, 64, 65, 4097)]
     for data in [*made, *real, *(each[:-1] for each in real)]:
