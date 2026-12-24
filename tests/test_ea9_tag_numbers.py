@@ -171,7 +171,9 @@ def test_a_line_that_adds_several_objects_gets_one_warning() -> None:
 
     (warning,) = said(*(partial(entry_and_display, tag) for tag in ("Level", "Speed", "High")))
     assert "the tag 'Level'" in warning
-    assert warning.endswith("The same line of code does this on 3 screens, for 3 tags.")
+    assert warning.endswith(
+        "The same line of code does this on 3 screens, for the tags 'Level', 'Speed', 'High'."
+    )
     # Two values of one call are two faults, and each has its own numbers.
     values = {"Level": 60, "Speed": 50}
     entries = [partial(NARROW, tag=tag) for tag in values]
@@ -207,7 +209,9 @@ def test_a_loop_and_a_helper_give_one_warning() -> None:
                     numeric_display("D", tag=tag)
 
     (warning,) = report(one_screen).warnings
-    assert warning.endswith("The same line of code does this for 3 tags.")
+    assert warning.endswith(
+        "The same line of code does this for the tags 'Level', 'Speed', 'High'."
+    )
 
 
 FIXED = {
@@ -311,6 +315,7 @@ def test_a_number_that_c_more_scales_or_a_real_number_gives_no_warning() -> None
         (ENTRY, partial(text, "HIGH", visible=when("Level", ">", 80)), "8.0", "80.0", "800"),
         (ENTRY, partial(text, "HIGH", visible=when("Level", ">=", 80)), "8.0", "80.0", "800"),
         (BELOW, partial(text, "LOW", visible=when("Level", "<", -80)), "-8.0", "-80.0", "-800"),
+        (NARROW, partial(text, "LOW", visible=when("Level", "<", 15)), "1.5", "15.0", "150"),
         (NARROW, partial(text, "AT", visible=when("Level", "==", 50)), "5.0", "50.0", "500"),
         (NARROW, partial(recipe_button, "R", values={"Speed": 50, "Level": 50}), "5.0", "50.0", "500"),
         (
@@ -390,7 +395,12 @@ def test_a_number_of_the_operator_in_place_of_that_of_the_tag_warns(
                     (ENTRY, "!=", 5000),
                     (ENTRY, "==", 32767),
                 ),
-                *((NARROW, "==", -1), (NARROW, "<", 5), (partial(ENTRY, limits=(15, 25)), "<", 30)),
+                *(
+                    (NARROW, "==", -1),
+                    (NARROW, "<", 5),
+                    (NARROW, ">", 15),
+                    (partial(ENTRY, limits=(15, 25)), "<", 30),
+                ),
             )
         ),
         (ENTRY, partial(recipe_button, "R", values={"Level": 12345})),

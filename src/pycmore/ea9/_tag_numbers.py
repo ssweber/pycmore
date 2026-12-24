@@ -124,14 +124,16 @@ def number_warnings(
 
 def _said_again(first: list[_Fault], faults: list[_Fault]) -> str:
     """Return the sentence that the line of *first* has other objects with a fault, or an empty text."""
-    objects, screens, tags = (
+    objects, screens = (
         len({each.use.number for each in faults}),
         len({each.use.screen for each in faults}),
-        len({each.tag for each in faults}),
     )
     if objects == 1:
         return ""
-    parts = [f" on {screens} screens"] * (screens > 1) + [f" for {tags} tags"] * (tags > len(first))
+    tags = list(dict.fromkeys(each.tag for each in faults))
+    parts = [f" on {screens} screens"] * (screens > 1)
+    if len(tags) > len(first):
+        parts.append(f" for the tags {', '.join(map(repr, tags))}")
     return f" The same line of code does this{','.join(parts) or f' {objects} times'}."
 
 
@@ -259,7 +261,7 @@ def _is_wrong_range(numbers: tuple[float, ...], there: _Limits) -> bool:
     """Return whether a range has at most a fifth of the limits, and fits to them as the operator reads it.
 
     Another range can be right. A close view has a part of the limits, and an entry can have narrow limits.
-    A close view of the lowest numbers, such as 0.0 to 10.0 of 100.0, looks the same as a mistake.
+    A close view near zero, such as 0.0 to 10.0 of 100.0, looks the same as a mistake.
     """
 
     def part(numbers: tuple[float, ...]) -> float:
@@ -273,9 +275,13 @@ def _is_wrong_range(numbers: tuple[float, ...], there: _Limits) -> bool:
 def _is_misleading(condition: Condition, value: float, there: _Limits) -> bool:
     """Return whether a comparison is not the one that the author means.
 
-    That is so if `_is_wrong` is true for *value*. It is also so if the comparison is true for at least 4/5 of
-    the limits, and for less than half as the operator reads it. So ``when("Level", ">", 80)`` is wrong for
-    0.0 to 100.0. The comparison is true above 8.0.
+    It is not in each of these cases:
+
+    - `_is_wrong` is true for *value*.
+    - The comparison is true for at least 4/5 of the limits, and for less than half as the operator reads it.
+      So ``when("Level", ">", 80)`` is wrong for 0.0 to 100.0. The comparison is true above 8.0.
+    - It is a low alarm that is just below the limits as the operator reads it. So
+      ``when("Level", "<", 15)`` is wrong for 20.0 to 80.0. The alarm would come below 1.5.
     """
 
     def part(value: float) -> float:
@@ -285,6 +291,8 @@ def _is_misleading(condition: Condition, value: float, there: _Limits) -> bool:
     if _is_wrong((value,), there):
         return True
     (read,) = _as_read((value,), there)
+    if condition in _DOWN and 0 < there.low / 2 <= read < there.low:
+        return True
     return condition in (*_UP, *_DOWN) and part(value) >= 0.8 and 0 < part(read) < 0.5
 
 

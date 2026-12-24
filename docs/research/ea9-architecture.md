@@ -523,11 +523,12 @@ converting it and the warnings. `problems` then checks the converted object. The
 
 - An object shows the tag with other decimals than most objects with a point. A tag that sets the point counts
   only against an object without decimals, because it can hold the number of decimals that the other object has.
-- A range has at most a fifth of the limits. As the operator reads it, it has at least half of them and is at most
-  twice as large. So most close views get no warning, and neither does a trend beside an entry with narrow limits.
+- A range has at most a fifth of the limits. As the operator reads it, it covers at least half of them, and
+  its largest number is at most twice theirs. So most close views get no warning, and neither does a trend beside an entry with narrow limits.
 - The value of a recipe or of a comparison is outside the limits, and inside as the operator reads it, such as 50 for
   20.0 to 80.0. Another number outside can be right, such as that of an alarm or of a broken sensor.
 - A comparison is true for at least 4/5 of the limits, and for less than half as the operator reads it. So `when("Level", ">", 80)` gets a warning for 0.0 to 100.0.
+- A low alarm is just below the limits as the operator reads it, such as `when("Level", "<", 15)` for 20.0 to 80.0.
 
 The limits are those of each object with a point. If none of them has limits, they are the widest range of an
 object that uses the number in the tag, such as a `trend`. A number gets a warning only if it fits none of the
