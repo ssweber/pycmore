@@ -312,7 +312,8 @@ def build_with(pictures: dict[str, Path]):
             with plain(ALARMS + shown, shown.name.replace("_", " ").capitalize()):
                 with row():
                     for n in range(1, 5):
-                        button(f"{n}", tag=f"Alarm_{n}", action="toggle", width=60, height=60)
+                        tag, on = f"Alarm_{n}", f"{n} ON"
+                        button(f"{n}", tag=tag, on=on, action="toggle", width=60, height=60)
                 alarm_list(grow=1, settings={"summary": shown, **ALARM_FONTS})
 
         # The windows.

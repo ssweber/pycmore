@@ -1028,7 +1028,7 @@ def picture_button(
     action. *label* is a text above the button. Say there what the button does if the picture does not.
 
     The button has the frame of a `button`. *role* is one of the roles of `button`, and gives it the color
-    behind the picture. Pass ``role="stop"`` for a Stop, so that `popup` can warn about a window over it.
+    behind the picture. Pass ``role="stop"`` for a Stop, so that pycmore can warn if something covers it.
 
     The button is as large as the picture and its frame, and at least 60 x 60 pixels, so that a finger can
     press it. `picture` describes the files and the sizes. For a picture without a frame and a back color, pass

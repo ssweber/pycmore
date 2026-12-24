@@ -1,0 +1,471 @@
+"""Tests of the warnings about what a press does and what the operator sees of it.
+
+`tests/test_ea9_popup_windows.py` has those about a Stop below a window, and `tests/test_ea9_feel.py` checks
+that each type says what a press writes.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from functools import partial
+from typing import Any
+
+import pytest
+
+from pycmore.ea9._layout import PanelSize
+from pycmore.ea9._schema import Press
+from pycmore.ea9.build import (
+    PANEL_7IN,
+    PANEL_EA3_4IN,
+    PLANT_LIGHT,
+    box,
+    button,
+    lamp,
+    lamp_button,
+    panel,
+    picture_button,
+    popup,
+    recipe_button,
+    recipe_list,
+    screen,
+    screen_button,
+    stack,
+    switch,
+    text,
+    trend,
+    when,
+)
+from pycmore.ea9.kinds import LineTrendGraph, PushButton, Recipe
+from pycmore.ea9.objects import NumericEntry
+from pycmore.ea9.themes import Colors, replace
+from pycmore.tags import Tag
+
+from .ea9_reports import report
+from .ea9_types import RECT
+from .test_ea9_feel import PICTURES
+
+FILE, OTHER = PICTURES
+RUN: dict[str, Any] = {"tag": "Run", "action": "toggle"}
+STOP_BIT: dict[str, Any] = {"tag": "Stop", "role": "stop"}
+HIDES = "The operator may then not see or press the Stop."
+UNSEEN = "looks the same while 'Run' is on and off"
+SAME = "do the same to 'Run'"
+
+
+def said(*screens: Callable[[], Any], size: PanelSize = PANEL_7IN, **options: Any) -> list[str]:
+    """Return the warnings of a panel with *screens*. It must have no error."""
+
+    def fill() -> None:
+        with panel(size, **options):
+            for number, each in enumerate(screens, 1):
+                with screen(number, f"S{number}"):
+                    each()
+
+    errors, warnings = report(fill)
+    assert not errors
+    return list(warnings)
+
+
+def both(*fills: Callable[[], Any]) -> Callable[[], None]:
+    def fill() -> None:
+        for each in fills:
+            each()
+
+    return fill
+
+
+# ---------------------------------------------------------------- a button that hides its state
+
+
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["7", "EA3-T4CL"])
+def test_a_toggle_that_always_looks_the_same_gets_a_warning(size: PanelSize) -> None:
+    (warning,) = said(partial(button, "Pump", **RUN), size=size)
+    assert 'button "Pump" (Run) at ' in warning and UNSEEN in warning
+    assert "Pass on= with what the button shows while 'Run' is on" in warning
+    assert "or add a lamp with tag='Run' to the screen." in warning
+
+
+@pytest.mark.parametrize(
+    "fill",
+    [
+        partial(button, "Pump", role="run", **RUN),
+        partial(button, "Pump", on="Pump", **RUN),
+        partial(picture_button, FILE, **RUN),
+        partial(picture_button, FILE, feedback="Other", **RUN),
+        # The lamp is on another screen, or shows another bit.
+        both(partial(button, "Pump", **RUN), partial(lamp, "Pump", tag="Other")),
+        # These write the bit, and do not show it.
+        both(partial(button, "Pump", **RUN), partial(button, "Off", tag="Run", action="set_off")),
+        both(partial(button, "Pump", **RUN), partial(recipe_button, "Off", values={"Run": False})),
+    ],
+)
+def test_each_way_to_hide_the_state_gets_a_warning(fill: Callable[[], Any]) -> None:
+    found = [each for each in said(fill, partial(lamp, "Pump", tag="Run")) if UNSEEN in each]
+    assert len(found) == 1
+
+
+@pytest.mark.parametrize(
+    "fill",
+    [
+        partial(button, "Pump off", on="Pump on", **RUN),
+        partial(button, "Pump", settings={"on.back_color": 90}, **RUN),
+        partial(picture_button, on=FILE, off=OTHER, **RUN),
+        partial(lamp_button, "Pump", feedback="Other", **RUN),
+        partial(switch, "Pump", tag="Run"),
+        # The button itself comes and goes.
+        partial(button, "Pump", visible="Run", **RUN),
+        both(partial(button, "Pump", **RUN), partial(lamp, "Pump", tag="Run")),
+        both(partial(button, "Pump", **RUN), partial(text, "RUNS", visible="Run")),
+        both(partial(button, "Pump", **RUN), partial(switch, "Pump", tag="Run")),
+        both(
+            partial(button, "Pump", **RUN),
+            partial(lamp_button, "Pump", tag="Other", feedback="Run"),
+        ),
+        # The other actions say what they do.
+        *(
+            partial(button, "Pump", tag="Run", action=action)
+            for action in ("momentary_on", "momentary_off", "set_on", "set_off")
+        ),
+    ],
+)
+def test_a_state_that_the_operator_sees_gets_no_warning(fill: Callable[[], Any]) -> None:
+    assert not [each for each in said(fill) if "looks the same" in each]
+
+
+@pytest.mark.parametrize(
+    "add",
+    [
+        partial(picture_button, FILE, feedback="Run_Fb"),
+        partial(lamp_button, "Pump", feedback="Run_Fb", role="stop"),
+    ],
+    ids=["picture_button", "lamp_button"],
+)
+def test_a_button_that_shows_another_bit_gets_the_advice_of_a_lamp(add: Any) -> None:
+    (warning,) = said(partial(add, **RUN))
+    assert UNSEEN in warning and warning.endswith("Add a lamp with tag='Run' to the screen.")
+    assert "on=" not in warning
+    assert said(both(partial(add, **RUN), partial(lamp, "Pump", tag="Run"))) == []
+
+
+def test_a_toggle_in_a_popup_can_have_its_lamp_on_any_screen() -> None:
+    def warned(shown: str) -> list[str]:
+        def fill() -> None:
+            with panel(PANEL_7IN):
+                with screen(1, "Pumps"):
+                    screen_button("Pump", to="Pump")
+                with screen(2, "Lamps"):
+                    lamp("Pump", tag=shown)
+                with popup(101, "Pump", tag="Show"):
+                    button("Pump", **RUN)
+
+        errors, warnings = report(fill)
+        assert not errors
+        return list(warnings)
+
+    assert warned("Run") == []
+    (warning,) = warned("Other")
+    assert warning.endswith("or add a lamp with tag='Run' to the window.")
+
+
+def test_a_theme_can_show_the_state() -> None:
+    theme = replace(PLANT_LIGHT, pressed=Colors(0, 15))
+    assert said(partial(button, "Pump", **RUN), theme=theme) == []
+
+
+def test_a_window_shows_the_state_of_its_own_bit() -> None:
+    def fill() -> None:
+        toggle = partial(button, "Pump", tag="Show", action="toggle")
+        with panel(PANEL_7IN) as hmi:
+            with screen(1, "Pumps"):
+                toggle()
+            with popup(101, "Pump", tag="Show"):
+                toggle()
+        assert hmi.warnings == ()
+
+    fill()
+
+
+# ---------------------------------------------------------------- a Stop below another object
+
+
+def stacked(*fills: Callable[..., Any]) -> Callable[[], None]:
+    def fill() -> None:
+        with stack():
+            both(*fills)()
+
+    return fill
+
+
+ALWAYS, RUNNING = (
+    partial(button, "Stop", **STOP_BIT),
+    partial(button, "S", visible="Run", **STOP_BIT),
+)
+START = partial(button, "Start", tag="Go", role="start")
+RESET = partial(button, "Reset", tag="Reset", role="reset", visible="Fault")
+NOT_RUNNING = when("Run", "==", 0)
+
+
+@pytest.mark.parametrize(
+    ("fill", "cover", "advice"),
+    [
+        (stacked(RESET, ALWAYS), 'button "Reset"', "nothing can lie above it. If the operator"),
+        (stacked(RESET, RUNNING), 'button "Reset"', "or give the upper object a visible= that is false while the Stop shows."),
+        (stacked(partial(lamp, "L", tag="Fault", visible="Fault"), ALWAYS), 'lamp "L"', "Place the Stop"),
+        # It stops something else, or only after a longer press.
+        (stacked(partial(button, "S 2", tag="S2", role="stop", visible="Fault"), ALWAYS), "S 2", "Place"),
+        (stacked(partial(ALWAYS, press_delay=1, visible="Fault"), ALWAYS), 'button "Stop"', "Place"),
+        (
+            both(
+                partial(RUNNING, at=(0, 0, 160, 80)),
+                partial(RESET, at=(100, 0, 160, 80), on_top=True),
+            ),
+            'button "Reset"',
+            "or give the upper object a visible= that is false while the Stop shows.",
+        ),
+        # The Start never hides, or it hides together with the Stop.
+        (both(partial(ALWAYS, at=(0, 0, 160, 80)), partial(START, at=(0, 0, 160, 80), on_top=True)), 'button "Start"', "Place"),
+        (stacked(partial(START, visible="Run"), RUNNING), 'button "Start"', "Place"),
+    ],
+)  # fmt: skip
+def test_a_stop_that_another_object_can_cover_gets_a_warning(
+    fill: Any, cover: str, advice: str
+) -> None:
+    (warning,) = said(fill)
+    assert re.search(
+        rf'{cover}.* can lie above button "S(top)?" \(Stop\) at .* on screen 1\. ', warning
+    )
+    assert HIDES in warning and advice in warning
+
+
+def test_the_warning_about_a_covered_stop_names_every_cover() -> None:
+    lamps = [partial(lamp, name, tag=name, visible=name) for name in ("Fault", "Manual")]
+    (warning,) = said(stacked(*lamps, ALWAYS))
+    assert re.search('lamp "Manual".* and lamp "Fault".* can lie above button "Stop"', warning)
+
+
+@pytest.mark.parametrize(
+    "fill",
+    [
+        # The two never show together.
+        stacked(partial(lamp, "Off", tag="Run", visible=NOT_RUNNING), RUNNING),
+        # The Stop shows as soon as the Start is hidden.
+        stacked(partial(button, "Start", tag="Go", role="start", visible=NOT_RUNNING), ALWAYS),
+        stacked(partial(recipe_button, "Go", values={"Go": 1}, role="start", visible="Ready"), ALWAYS),
+        stacked(RUNNING, partial(button, "Start", tag="Go", role="start")),
+        # The screen has the same Stop beside the stack.
+        both(stacked(RESET, ALWAYS), ALWAYS),
+        # One of the two stops always.
+        stacked(partial(button, "STOP!", visible="Fault", **STOP_BIT), ALWAYS),
+        # The operator sees the Stop in the frame, and can press it.
+        both(
+            partial(ALWAYS, at=(10, 10, 160, 80)),
+            partial(box, at=(0, 0, 200, 100), on_top=True, settings={"fill": False}, visible="Fault"),
+        ),
+        # Without the role, pycmore does not know that it is a Stop.
+        stacked(RESET, partial(button, "Stop", tag="Stop")),
+    ],
+)  # fmt: skip
+def test_a_stop_that_the_operator_can_reach_gets_no_warning(fill: Any) -> None:
+    assert not [each for each in said(fill) if HIDES in each]
+
+
+def test_a_start_that_never_hides_covers_the_stop_in_a_window() -> None:
+    def fill() -> None:
+        with panel(PANEL_7IN):
+            with screen(1, "Pumps"):
+                screen_button("Pump", to="Pump")
+                ALWAYS()
+            with popup(101, "Pump", tag="Show"):
+                ALWAYS(at=(20, 60, 160, 80))
+                START(at=(20, 60, 160, 80), on_top=True)
+
+    errors, warnings = report(fill)
+    assert not errors
+    assert any('the operator cannot press button "Stop"' in each for each in warnings)
+
+
+def test_a_covered_stop_in_a_popup_gets_a_warning_without_a_stop_below() -> None:
+    def fill() -> None:
+        with panel(PANEL_7IN):
+            with screen(1, "Pumps"):
+                screen_button("Pump", to="Pump")
+            with popup(101, "Pump", tag="Show"):
+                stacked(RESET, ALWAYS)()
+
+    errors, (warning,) = report(fill)
+    assert not errors
+    assert HIDES in warning and "on popup 101." in warning
+
+
+# ---------------------------------------------------------------- a Start and a Stop
+
+
+def pair(start: Any, stop: Any) -> Callable[[], None]:
+    return both(partial(start, role="start"), partial(stop, role="stop"))
+
+
+STOP = partial(button, "Stop", tag="Run", action="set_off")
+
+
+@pytest.mark.parametrize(
+    ("start", "stop"),
+    [
+        (partial(button, "Start", tag="Run"), partial(button, "Stop", tag="Run")),
+        (partial(button, "Start", tag="Run", action="set_off"), STOP),
+        (partial(button, "Start", tag="Run"), partial(lamp_button, "S", tag="Run", feedback="Fb")),
+        (partial(recipe_button, "Start", values={"Run": False}), STOP),
+        # The recipe also sets a speed.
+        (partial(recipe_button, "Start", values={"Run": False, "Speed": 5}), STOP),
+        (partial(button, "Start", on="ON", **RUN), partial(button, "Stop", on="ON", **RUN)),
+    ],
+)
+def test_a_start_and_a_stop_that_do_the_same_get_a_warning(start: Any, stop: Any) -> None:
+    for screens in (
+        (pair(start, stop),),
+        (partial(start, role="start"), partial(stop, role="stop")),
+    ):
+        (warning,) = said(*screens)
+        assert SAME in warning and "the Stop does not undo what the Start does" in warning
+        assert "Give one of them another tag, action or value." in warning
+
+
+def in_turns(action: Any) -> Callable[[], None]:
+    def fill() -> None:
+        with stack():
+            button("Stop", tag="Run", role="stop", action=action, visible="Run")
+            start: Any = partial(button, "Start", tag="Run", role="start", action=action)
+            start(visible=when("Run", "==", 0))
+
+    return fill
+
+
+@pytest.mark.parametrize(
+    "fill",
+    [
+        pair(partial(button, "Start", tag="Run", action="set_on"), STOP),
+        pair(partial(button, "Start", tag="Run_1"), partial(button, "Stop", tag="Run_2")),
+        # Both clear the same fault.
+        pair(
+            partial(recipe_button, "Start", values={"Run": True, "Fault": False}),
+            partial(recipe_button, "Stop", values={"Run": False, "Fault": False}),
+        ),
+        # Without the roles, pycmore does not know which is which.
+        both(partial(button, "Start", tag="Run"), partial(button, "Stop", tag="Run")),
+        in_turns("toggle"),
+        # The PLC changes the state at each press.
+        in_turns("momentary_on"),
+        in_turns("momentary_off"),
+    ],
+)
+def test_a_start_and_a_stop_that_differ_get_no_warning(fill: Callable[[], Any]) -> None:
+    assert said(fill) == []
+
+
+def test_a_start_and_a_stop_that_take_turns_cannot_both_turn_the_bit_on() -> None:
+    (warning,) = said(in_turns("set_on"))
+    assert SAME in warning
+
+
+def test_two_screens_with_the_same_mistake_get_one_warning() -> None:
+    fill = pair(partial(button, "Start", tag="Run"), partial(button, "Stop", tag="Run"))
+    assert len(said(fill, fill)) == 1
+
+
+# ---------------------------------------------------------------- the types
+
+
+@pytest.mark.parametrize(
+    ("obj", "effect"),
+    [
+        (PushButton("B", RECT, tag="Run"), {"Run": Press.TOGGLE}),
+        (PushButton("B", RECT), {}),
+        (Recipe("R", RECT, tags=("A", "B"), numbers=(3,)), {"A": 3, "B": False}),
+        (NumericEntry("N", RECT, tag="Speed"), {"Speed": Press.ANY}),
+    ],
+)
+def test_an_object_says_what_a_press_writes(obj: Any, effect: dict[str, object]) -> None:
+    assert obj.press_effect() == effect
+
+
+def test_the_button_stop_of_a_trend_writes_its_bit() -> None:
+    settings: Any = {"record_tag": "Record"}
+    tags = [Tag("Record", "Discrete", address="X001", device_name="A", protocol_id=113)]
+
+    def fill(**more: Any) -> None:
+        with panel(PANEL_7IN) as hmi, screen(1, "S"):
+            trend(tag="Level", limits=(0, 9), settings=settings | {"record_tag": tags[0]} | more)
+        (*_, graph) = hmi.screens[0].objects
+        assert isinstance(graph, LineTrendGraph) and graph.press_effect() == {}
+
+    fill()
+    (error,) = report(partial(fill, **{"buttons.stop": True})).errors
+    assert "is 'Record'. The address X001 is read-only in C-more." in error
+
+
+# ---------------------------------------------------------------- what a call says
+
+
+def problem(fill: Callable[[], Any]) -> str:
+    def build() -> None:
+        with panel(PANEL_7IN), screen(1, "S"):
+            fill()
+
+    (error,) = report(build).errors
+    return error
+
+
+def test_a_lamp_button_that_stops_has_the_color_of_a_stop_all_the_time() -> None:
+    def colors(**options: Any) -> list[tuple[int | None, int | None]]:
+        with panel(PANEL_7IN) as hmi, screen(1, "S"):
+            lamp_button("Stop", tag="Stop", feedback="Run", **options)
+        obj: Any = hmi.screens[0].objects[-1]
+        return [(state.back_color, state.text_color) for state in (obj.off, obj.on)]
+
+    stop, neutral = PLANT_LIGHT.stop, PLANT_LIGHT.neutral
+    assert colors(role="stop") == [(stop.back, stop.text)] * 2
+    assert colors()[0] == (neutral.back, neutral.text)
+
+
+def test_true_is_not_the_number_of_a_word() -> None:
+    wrong: Any = True
+    error = problem(partial(button, "A", tag="T", action=wrong))
+    assert "action is True. Pass one of 'toggle'," in error
+
+
+def test_the_number_of_a_sound_from_the_library_gets_no_word() -> None:
+    def add(sound: Any) -> None:
+        button("A", tag="T", settings={"sound": sound})
+
+    error = problem(partial(add, 1))
+    assert "Pass 'beep', or leave it out." in error and "sound_library" not in error
+    assert said(partial(add, "beep")) == []
+
+
+# `problem` checks that there is one error, so the number 3 gets no word that a switch refuses too.
+@pytest.mark.parametrize("action", ["set_off", "toggle", 3])
+def test_a_switch_has_no_other_action(action: Any) -> None:
+    error = problem(partial(switch, "S", tag="Run", settings={"action": action}))
+    assert "A switch always toggles its tag. For another action, use button()." in error
+
+
+def test_a_release_delay_of_a_switch_is_an_error() -> None:
+    error = problem(partial(switch, "S", tag="Run", settings={"release_delay": 2}))
+    assert "has no effect, because only a momentary action has a release delay" in error
+
+
+def test_a_list_without_edit_cannot_allow_editing() -> None:
+    def add(access: Any, **more: Any) -> None:
+        recipes = {"Cola": {"Speed": 5}}
+        recipe_list("Load", sheet="Mix", recipes=recipes, settings={"access": access}, **more)
+
+    for more in ({}, {"edit": False}):
+        error = problem(partial(add, "edit", **more))
+        assert "settings['access'] is 'edit'. edit= is False. Pass edit=True instead." in error
+    assert "Use edit= instead." in problem(partial(add, "look", edit=True))
+    # `edit=` has no word for this one.
+    assert said(partial(add, "look")) == said(partial(add, "load", edit=False)) == []
+
+
+def test_a_screen_button_writes_no_tag() -> None:
+    assert said(partial(screen_button, "B", to=2), partial(text, "Two")) == []

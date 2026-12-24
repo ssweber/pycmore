@@ -43,6 +43,7 @@ from .._schema import (
     ButtonAction,
     LanguageText,
     ObjectStyle,
+    Press,
     Prop,
     Seconds,
     SoundType,
@@ -78,6 +79,13 @@ PRESS = rows(
     ("sound", 0x23BD, choice(SoundType)),
 )
 _MOMENTARY = (ButtonAction.MOMENTARY_ON, ButtonAction.MOMENTARY_OFF)
+_EFFECTS: Mapping[ButtonAction, object] = {
+    ButtonAction.TOGGLE: Press.TOGGLE,
+    ButtonAction.MOMENTARY_ON: Press.MOMENTARY_ON,
+    ButtonAction.MOMENTARY_OFF: Press.MOMENTARY_OFF,
+    ButtonAction.SET_ON: True,
+    ButtonAction.SET_OFF: False,
+}
 # SOUNDNAME, PASSWORDMASTER and PASSWORDGROUP. They have no field.
 _NO_FIELD = (0x63BE, 0x141C, 0x241D)
 
@@ -112,6 +120,21 @@ class _Button(StyledObject):
     release_delay_seconds: float | None = None
     sound: SoundType | None = None
     password: bool = False
+
+    def press_effect(self) -> dict[str, object]:
+        # Without an action, C-more toggles the tag.
+        effect = _EFFECTS[self.action or ButtonAction.TOGGLE]
+        return dict.fromkeys(super().press_effect(), effect)
+
+    def looks_same(self) -> bool:
+        return getattr(self, "on", None) == getattr(self, "off", None)
+
+    def seen_tags(self) -> set[str]:
+        used = {path: name for path, name, _ in self.used_tags()}
+        # A button with `feedback` shows that tag, and not the one that it changes.
+        state = used.pop("feedback", used.get("tag"))
+        used.pop("tag", None)
+        return {*used.values(), *([] if state is None or self.looks_same() else [state])}
 
     def ignored(self) -> dict[str, str]:
         found = {}
@@ -213,10 +236,10 @@ def _set_texts(call: Call, text: object, on: object) -> None:
 
 
 def _set_action(call: Call, action: object) -> None:
-    if isinstance(action, str | ButtonAction):
-        call.set("action", action, {"action": action})
-    else:
+    if action is None:
         call.wrong("action", action, f"Pass one of {listed(ButtonAction)}.")
+    else:
+        call.set("action", action, {"action": action})
 
 
 @adds(PushButton, size=BUTTON, small=SMALL_BUTTON, labeled=LABELED_BUTTON, prefix="PB")
@@ -275,7 +298,7 @@ class IndicatorButton(_TextButton):
         *PASSWORD,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("run", "warning", "fault")
+    ROLES: ClassVar[tuple[str, ...]] = ("run", "warning", "fault", "stop")
     NO_LOOK: ClassVar[frozenset[str | int]] = _Button.NO_LOOK | {"feedback"}
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"INDICATOR BUTTON", "On", "Off"})
 
@@ -287,7 +310,10 @@ class IndicatorButton(_TextButton):
         return {
             "frame": theme.frame,
             **colored("on", theme.colors(role), theme.button_font),
-            **colored("off", theme.neutral, theme.button_font),
+            # The Stop of `button` has its color in both states too.
+            **colored(
+                "off", theme.colors(role) if role == "stop" else theme.neutral, theme.button_font
+            ),
         }
 
     def face(self, state: str) -> Face:
@@ -318,8 +344,11 @@ def lamp_button(
     changes, use `button`.
 
     The panel shows *text* while *feedback* is off, and *on* while it is on. Without *on*, it shows
-    *text* in both states. *role* is ``run``, ``warning`` or ``fault``, as for `lamp`. It sets the
-    color of the button while *feedback* is on.
+    *text* in both states. *role* is ``run``, ``warning`` or ``fault``, as for `lamp`, or ``stop``. It
+    sets the color of the button while *feedback* is on.
+
+    Pass ``role="stop"`` for a Stop, so that pycmore can warn if something covers it. A Stop has its color
+    also while *feedback* is off. So pass *on* if the operator should see *feedback* on it.
 
     By default, *tag* is on while the operator presses the button. Pass ``action="toggle"`` to
     change it with each press. `ActionName` has every action. C-more has no password for a
@@ -422,7 +451,7 @@ class Switch(_TextButton):
         *PASSWORD,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
+    ROLES: ClassVar[tuple[str, ...]] = ("neutral", "stop")
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {0x11FA: "EXTENSION"}
     DRAWN: ClassVar[frozenset[str]] = frozenset({"object_style", "back_color"})
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"SWITCH", "On", "Off"})
@@ -441,8 +470,16 @@ class Switch(_TextButton):
             **{f"{state}.font": theme.button_font for state in ("on", "off")},
         }
 
+    def looks_same(self) -> bool:
+        return False  # The picture points at the state.
+
     def ignored(self) -> dict[str, str]:
         found = super().ignored()
+        if self.action == ButtonAction.TOGGLE:
+            found["release_delay"] = found["release_delay_seconds"] = (
+                "only a momentary action has a release delay, and a switch toggles its tag. Leave it out, "
+                "or use button()."
+            )
         if self.object_style in _ROCKERS:
             for state, standard in (("on", "ON"), ("off", "OFF")):
                 paths = ["text_color", "font", "text_blink"]
@@ -536,6 +573,7 @@ def switch(
     tag: object,
     on: str = "ON",
     off: str = "OFF",
+    role: str = "neutral",
     look: Literal[
         "rotary",
         "slide_across",
@@ -554,6 +592,9 @@ def switch(
     Each press changes the tag to its other state. The switch points at *off* or at *on*, so the
     operator sees the state of the tag. Both texts are always visible.
 
+    *role* is ``neutral`` or ``stop``. ``stop`` gives the picture the back color of a Stop in both states.
+    Pass it if the switch stops something, so that pycmore can warn if something covers it.
+
     *look* is another picture, such as ``lever_up``. The standard one is ``rotary``. `write_ea9`
     refuses *on* and *off* for a rocker, because it shows no text. In ``slide_across`` and
     ``lever_across``, C-more breaks a text that is longer than "OFF" into two lines at the standard size.
@@ -562,10 +603,12 @@ def switch(
     picture. Use shorter texts there.
     """
     call = Call("switch", label, common, look=look, press_delay=press_delay)
+    if "action" in call.given:
+        call.refuse("action", "A switch always toggles its tag. For another action, use button().")
     call.label(label)
     call.text("on", on, "on.text")
     call.text("off", off, "off.text")
     call.tag(tag)
     style = call.setting("look")
     size, small = next((sizes for known, sizes in _SIZES.items() if known == style), (None, None))
-    call.place("neutral", size=size, small=small)
+    call.place(role, size=size, small=small)

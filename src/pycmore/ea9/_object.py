@@ -48,6 +48,7 @@ from ._schema import (
     LabelAlignment,
     LabelPosition,
     LanguageText,
+    Press,
     Prop,
     Rule,
     TagRef,
@@ -290,6 +291,8 @@ class StyledObject:
     """The tags of the panel, by name. The file does not hold them."""
     in_stack: bool = field(default=False, compare=False, repr=False)
     """True if the object lies above another one in a `stack`. The preview then leaves it out."""
+    above: int = field(default=0, compare=False, repr=False)
+    """How many objects lie above this one, if it is the lowest object of a `stack`."""
     unread: tuple[Unread, ...] = field(default=(), compare=False, repr=False)
     """The settings that no field of the object could hold, from `read_micro` for `move_screens`.
 
@@ -461,6 +464,27 @@ class StyledObject:
         `TagRef.writes` says so. A type overrides this for a tag that has no field of its own.
         """
         return path.partition("[")[0] in _written_paths(type(self))
+
+    def press_effect(self) -> dict[str, object]:
+        """Return each tag that a press changes, with `Press` or the value that the press writes.
+
+        A Discrete tag has True or False. The tags are those of `writes`, so a type overrides this only if a
+        press does one certain thing, such as a button.
+        """
+        return {name: Press.ANY for path, name, _ in self.used_tags() if self.writes(path)}
+
+    def looks_same(self) -> bool:
+        """Return whether the object shows a bit, and looks the same while that bit is on and off."""
+        return False
+
+    def seen_tags(self) -> set[str]:
+        """Return the tags whose value changes what the operator sees of the object."""
+        effect = self.press_effect()
+        return {
+            name
+            for path, name, _ in self.used_tags()
+            if not self.writes(path) or effect.get(name) is Press.ANY
+        }
 
     def known_tag(self, project: ProjectContents, path: str) -> Tag | None:
         """Return the tag of the field at *path*, or None if *project* does not have it.

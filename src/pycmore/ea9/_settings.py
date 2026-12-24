@@ -19,7 +19,6 @@ AlarmFilter = Literal["show_all_alarms", "show_active_alarms_only", "show_deacti
 Alignment = Literal["top_left", "top_center", "top_right", "left", "center", "right", "bottom_left", "bottom_center", "bottom_right"]
 BandSource = Literal["static", "tag"]
 BarStyle = Literal["up", "down", "right", "left", "circle_1", "circle_2", "circle_3", "circle_4"]
-ButtonAction = Literal["toggle", "momentary_on", "momentary_off", "set_on", "set_off"]
 ButtonOrder = Literal["across", "down"]
 ClockDate = Literal["dd_mmm_yy", "dd_mm_yy", "mm_dd_yy", "yy_mm_dd"]
 ClockStyle = Literal["time", "date", "time_and_date"]
@@ -521,11 +520,9 @@ _SliderSettings = TypedDict("_SliderSettings", {
 }, total=False)
 _SwitchSettings = TypedDict("_SwitchSettings", {
     "frame": FrameName,
-    "action": ButtonAction,
     "look": SwitchStyle,
     "back_color": int,
     "press_delay": float,
-    "release_delay": float,
     "sound": SoundType,
     "locked": bool,
     "description": str,

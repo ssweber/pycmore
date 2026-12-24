@@ -328,11 +328,11 @@ def test_a_plain_number_for_the_data_type_does_not_crash(add: Any) -> None:
     """The check of the format reads the name of `data_type`, which a plain number does not have."""
     # A thumbwheel does not accept a signed tag, and the format of a refused tag is not checked.
     more, tag, number = ({"step": 1}, WORD, 3) if add is up_down else ({}, COUNT, 0)
-    settings = {"data_type": number}
-    obj = with_fields(added(lambda: add("S", tag=tag.tag_name, **more)), settings)
+    plain = {"data_type": number}
+    obj = with_fields(added(lambda: add("S", tag=tag.tag_name, **more)), plain)
 
     def fill() -> None:
-        add("S", tag=tag.tag_name, settings=settings, **more)
+        add("S", tag=tag.tag_name, settings={"data_type": NumberFormat(number)}, **more)
 
     if add is up_down:
         assert added(fill).data_type is NumberFormat(number)
@@ -814,7 +814,7 @@ def test_a_number_needs_the_height_that_c_more_showed(
 @pytest.mark.parametrize(("frame", "points", "least"), SHOWN_DIGITS)
 def test_a_number_needs_the_height_that_ea1_pgm_showed(frame: int, points: int, least: int) -> None:
     font = Font("Arial", points, bold=True)
-    theme = replace(PLANT_LIGHT, frame=frame, value_font=font, label_font=Font("Arial", 11))
+    theme = replace(PLANT_LIGHT, frame=Frame(frame), value_font=font, label_font=Font("Arial", 11))
 
     assert least_height(numeric_display, PANEL_EA3_4IN, theme) == least
 

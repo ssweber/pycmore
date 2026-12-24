@@ -185,7 +185,7 @@ hmi.save_preview("preview")
 
 ![A switch, a button, a lamp, a text, a gauge and a selector with three buttons](images/objects.svg)
 
-- A `button` keeps its tag on only while the operator presses it. With `action="toggle"`, each press changes the tag to its other state. [`ActionName`](../reference/api/screens.md#pycmore.screens.ActionName) lists the other actions.
+- A `button` keeps its tag on only while the operator presses it. With `action="toggle"`, each press changes the tag to its other state. Such a button looks the same in both states unless you pass `on=`. Then pycmore gives a warning, unless something else on the screen shows the tag. [`ActionName`](../reference/api/screens.md#pycmore.screens.ActionName) lists the other actions.
 - `picture_button("gear.png", tag="Setup")` is a button with a picture from a PNG or BMP file. With `on=` and `off=`, it has a picture for each state of its bit. With `feedback=`, it shows the state of another bit, such as that of the pump that it starts. `role="stop"` gives it the color of a Stop.
 - `visible=` takes a Discrete tag, or a comparison with `when`. The object shows only while it is on or true.
 - The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
@@ -405,11 +405,13 @@ The first object lies on top. So the lamps read like `if`, `elif` and `else`: FA
 
 Stop shows while the pump runs, and Start shows while it stands still. The text shows that `visible=` also works without a stack.
 
-All objects of a stack get the size of the largest one. In C-more, they lie in one place and have names such as `IL_Pump_1` and `IL_Pump_1_2`. The list at the top of the Property List selects one by its name. The preview draws only the last object of a stack. The editor of C-more shows the first one, because it draws them all.
+All objects of a stack get the size of the largest one. In C-more, they lie in one place and have names such as `IL_Pump_1` and `IL_Pump_1_2`. The list at the top of the Property List selects one by its name. The preview draws only the last object of a stack, with a blue dotted outline. Point at the object in a browser to read how many objects the stack has. The editor of C-more shows the first one, because it draws them all.
 
 Two stacks were tried on a CM5-T4W. In the first one, a button was hidden by its own bit during the press, and the bit went off at the release. In the second one, a Start and a Stop button took turns, as here. When the pump's bit changed during a press, the press did not go on to the button that appeared there. No PLC was connected. So try yours before you use it, and let your PLC act on the rising edge of a button's bit. Then a bit that stays on does not start the pump again.
 
 Here the operator has no Stop while `Pump1_Run` is off. If you need one that always shows, place it beside the stack, without `visible=`.
+
+If another object can lie above a button with `role="stop"`, pycmore gives a warning with the names of both. That is so in a stack, and also outside one. There is no warning if the two never show at the same time, if the upper one does the same as the Stop, or if the upper one is a button with `role="start"` and a `visible=` of its own. Hide that Start while the pump runs, because the Stop shows only then. There is also no warning if the screen has the same Stop a second time, always visible and with nothing above it. A fault lamp above a Stop gets the warning, also if your PLC never has a fault while the pump runs. pycmore does not know that.
 
 The help of C-more warns that `visible=` slows down the update of a screen. So use it where the operator needs it, and not for every object.
 
@@ -450,7 +452,7 @@ hmi.save_preview("preview")
 
 ![A window with the title Pump 1, a Close button, two numbers, Start and Stop, over a paler screen](images/popup.svg)
 
-**While the window is open, no button of the screen below works, not even Stop.** So this window has a Stop of its own. Without it, pycmore gives a warning. pycmore knows a Stop only by `role="stop"`, so pass that to each Stop. If the operator needs the screen beside the window, pass `modal=False`. Then place the window with `at=` where it covers no Stop.
+**While the window is open, no button of the screen below works, not even Stop.** So this window has a Stop of its own. Without it, pycmore gives a warning. pycmore knows a Stop only by `role="stop"`, so pass that to each Stop. `button`, `lamp_button`, `picture_button`, `recipe_button` and `switch` accept it. A Stop in the window does not count if another object can cover it. [Several objects in one spot](#several-objects-in-one-spot) says when an object counts. If the operator needs the screen beside the window, pass `modal=False`. Then place the window with `at=` where it covers no Stop.
 
 - A `screen_button` to the title of the popup turns the bit on. So does a `button` with `action="set_on"`, and so can your PLC.
 - The Close button in the title bar turns the bit off. `close="No"` gives it another text, for example in a window that asks "Start pump 1?". Never put a question before a Stop. The operator must be able to stop the pump with one press.
@@ -560,7 +562,7 @@ with panel(PANEL_7IN, tags=tags) as hmi:
 
 `look=` changes how C-more draws an object, and never what a press does. The operator must press Reset for 2 seconds before the button reacts. C-more has the times 0.5 to 10 seconds, in steps of 0.5.
 
-[Screen settings API](../reference/api/screen-settings.md) lists the settings of each object, their values and what C-more calls them. A value from a list is a word in small letters, such as `"lever_up"`. If you mistype a setting or a word, the error suggests the right one. An editor that uses Pyright also suggests the settings and the words while you type, if you write the dict in the call. It does not mark a wrong one.
+[Screen settings API](../reference/api/screen-settings.md) lists the settings of each object, their values and what C-more calls them. A value from a list is a word in small letters, such as `"lever_up"`. C-more's number for it is an error. If you mistype a setting or a word, the error suggests the right one. An editor that uses Pyright also suggests the settings and the words while you type, if you write the dict in the call. It does not mark a wrong one.
 
 ## Your own look
 

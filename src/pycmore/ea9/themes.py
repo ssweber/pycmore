@@ -13,7 +13,7 @@ from typing import TypeVar
 from ._fonts import LAST_SIZE, Font
 from ._object import StyledObject, colored, get_field, with_fields
 from ._palette import contrast
-from ._schema import FRAME, Frame, FrameName
+from ._schema import FRAME, Frame, FrameName, word_problem
 from ._sizes import FONTS, SMALL_FONTS, SMALLEST
 from ._values import shown
 
@@ -43,8 +43,8 @@ class Colors:
                 raise ValueError(f"A color number is {shown(value)}. It must be 0 to 127.")
 
 
-def _held_frame(owner: str, frame: FrameName | int) -> Frame:
-    if problem := FRAME.check(frame):
+def _held_frame(owner: str, frame: FrameName | Frame) -> Frame:
+    if problem := FRAME.check(frame) or word_problem(FRAME, frame):
         raise ValueError(f"The frame of a {owner} is {shown(frame)}. {problem}")
     return FRAME.held(frame)
 
@@ -61,7 +61,7 @@ class Style:
     makes a variant.
     """
 
-    frame: FrameName | int | None = None
+    frame: FrameName | Frame | None = None
     font: Font | None = None  # The text or the value on the object.
     label_font: Font | None = None  # The label of the object.
 
@@ -132,7 +132,7 @@ class Theme:
     reset: Colors
     panel: Colors  # A quiet area behind other objects, and the texts and labels on it.
     border: int  # The color of a line, and of the edge of a shape or a group.
-    frame: FrameName | int
+    frame: FrameName | Frame
     pressed: Colors | None = None  # The ON state of a button, instead of its role's colors.
     # The button of the screen that is shown. None gives it the colors of the title bar.
     current: Colors | None = None

@@ -2134,7 +2134,7 @@ def title_bar() -> _Container:
     A button, a lamp or a box is 88 x 60 pixels, or 64 x 60 on a 4 inch panel. Any other object has its
     standard size for a 4 inch panel. Some of them, such as a switch, are higher than the bar and get a
     warning. So does a lamp with a label and a thick frame, as in the theme `CLASSIC`. It fits with
-    ``settings={"frame": 16}``, the simple frame.
+    ``settings={"frame": "simple"}``.
 
     On a C-more Micro nothing lies behind the objects. Where an object has no fill, as in the corners of a
     `circle` or inside a `group`, the bar shows the color of the page.

@@ -6,8 +6,9 @@ type in `pycmore.ea9.kinds` lists its rows in `SETTINGS`.
 The file often has the place of a value in a list of C-more. A field with a time has the rule
 `Seconds`, so a caller passes seconds. Any other such field has an enum with the names of the list.
 A caller writes the name of a member in small letters, such as `"toggle"` for `ButtonAction.TOGGLE`.
-The member and its number work too, and the dataclass always holds the member. The colors and the
-keypads have only numbers.
+The member works too, and the dataclass always holds the member. A dataclass also accepts the number of
+the member, which `read_micro` passes. A function of `pycmore.screens` refuses that number, and
+`word_problem` has its message. The colors and the keypads have only numbers.
 
 The IDs, choices and limits are those of the table `devtools/ea9_settings.json`. A rule says
 which values a field accepts and how the property holds them. A field with the value `Rule.unset`
@@ -23,7 +24,7 @@ import operator
 import re
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
-from enum import IntEnum
+from enum import Enum, IntEnum
 from typing import Any, ClassVar, Literal, get_args
 
 from ..tags import TagDataType
@@ -103,6 +104,16 @@ class ButtonAction(IntEnum):
     MOMENTARY_OFF = 2
     SET_ON = 3
     SET_OFF = 4
+
+
+class Press(Enum):
+    """What a press does to a tag, if it does more than write one value."""
+
+    TOGGLE = "toggle"
+    MOMENTARY_ON = "momentary_on"
+    MOMENTARY_OFF = "momentary_off"
+    ANY = "any"
+    """The operator chooses the value, as in a `numeric_entry`."""
 
 
 class Condition(IntEnum):
@@ -541,6 +552,24 @@ class Choice(Rule):
 
 def choice(enum: type[IntEnum]) -> Choice:
     return Choice(frozenset(enum), enum)
+
+
+def word_problem(rule: Rule, value: object) -> str | None:
+    """Return why *value* needs a word in place of a number, or None.
+
+    *rule* itself refuses a number that no word has.
+    """
+    each = rule.rule if isinstance(rule, Each) else rule
+    if not isinstance(each, Choice) or each.enum is None:
+        return None
+    for item in value if isinstance(value, tuple) else (value,):
+        # `check` refuses True, although it is equal to 1.
+        if type(item) is int and item in each.values:
+            member = each.enum(item)
+            if member is SoundType.SOUND_LIBRARY:
+                return f"{LIBRARY_SOUND} Pass 'beep', or leave it out."
+            return f"Pass the word {shown(member)}. {item} is its number in C-more's file."
+    return None
 
 
 @dataclass(frozen=True)

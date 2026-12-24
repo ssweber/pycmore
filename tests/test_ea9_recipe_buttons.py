@@ -168,7 +168,7 @@ def test_a_recipe_button_has_every_argument() -> None:
         name="Load",
         visible="Shown",
         settings={
-            "look": 1,
+            "look": "style_2",
             "use_load_tag": True,
             "load_tag": "Remote",
             "notification.enabled": True,

@@ -15,10 +15,11 @@ from typing import TYPE_CHECKING, Any
 from ..live._project import CLICK_PROTOCOLS
 from ..tags import Tag, TagDataType
 from ._object import COMPARE, StyledObject, get_field
-from ._schema import WHOLE_NUMBERS, Condition
+from ._schema import WHOLE_NUMBERS, Condition, Press
 from ._values import shown
 
 if TYPE_CHECKING:
+    from ._calls import PanelContext
     from .objects import Screen
 
 _ADDRESS = re.compile("([A-Z]+)([0-9]{1,9})", re.IGNORECASE)
@@ -228,11 +229,106 @@ def _uses(screens: Iterable[Screen]) -> Iterator[tuple[StyledObject, str, str]]:
     for screen in screens:
         for obj in screen.objects:
             if isinstance(obj, StyledObject):
-                call = f"{_call(obj)} on screen {screen.number}"
+                call = f"{call_of(obj)} on screen {screen.number}"
                 yield from ((obj, call, name) for _, name, _ in obj.used_tags())
 
 
-def _call(obj: StyledObject) -> str:
+def press_warnings(screens: Iterable[Screen], context: PanelContext) -> Iterator[str]:
+    """Yield a warning for each button on *screens* that misleads the operator about its bit."""
+    found = [
+        (screen.number, obj)
+        for screen in screens
+        for obj in screen.objects
+        if isinstance(obj, StyledObject)
+    ]
+    starts, stops = (
+        [obj for number, obj in found if context.roles.get((number, obj.name)) == role]
+        for role in ("start", "stop")
+    )
+    yield from _same_press_warnings(starts, stops)
+    # A popup shows its own bit, because it is there only while the bit is on.
+    windows = {window.number: {window.frame.tag} for window in context.windows}
+    seen = dict(windows)
+    for number, obj in found:
+        seen[number] = seen.get(number, set()) | obj.seen_tags()
+    # A popup can open over an object that shows the tag, so there each object of the panel counts.
+    anywhere = set().union(*seen.values())
+    seen |= dict.fromkeys(windows, anywhere)
+    for number, obj in found:
+        for tag, effect in obj.press_effect().items():
+            if effect is Press.TOGGLE and obj.looks_same() and tag not in seen[number]:
+                advice = f"Pass on= with what the button shows while {tag!r} is on, or add"
+                if getattr(obj, "feedback", None) not in (None, tag):
+                    advice = "Add"  # There, on= shows the state of the other tag.
+                advice += f" a lamp with tag={tag!r} to the {'window' if number in windows else 'screen'}."
+                yield (
+                    f"{call_of(obj)} toggles {tag!r}, and it looks the same while {tag!r} is on and off. So the "
+                    f"operator cannot see what the next press does. {advice}"
+                )
+
+
+def _same_press_warnings(
+    starts: Iterable[StyledObject], stops: Iterable[StyledObject]
+) -> Iterator[str]:
+    """Yield a warning for the first Start and the first Stop that write the same to the same tags."""
+    # A large panel has hundreds of each. So compare a Start only with the Stops that write one of its tags.
+    by_tag: dict[str, list[tuple[StyledObject, dict[str, object]]]] = {}
+    for stop in stops:
+        other = stop.press_effect()
+        for tag in other:
+            by_tag.setdefault(tag, []).append((stop, other))
+    seen: set[str] = set()
+    for start in starts:
+        effect = start.press_effect()
+        for stop, other in (each for tag in effect for each in by_tag.get(tag, ())):
+            same = [tag for tag in effect if tag in other and effect[tag] == other[tag]]
+            if not same or len(same) < min(len(effect), len(other)):
+                continue  # A recipe can clear the same bit at the start and at the stop.
+            # Two buttons that take turns can toggle the same bit. With a momentary one, the PLC can do that.
+            turns = all(effect[tag] in _IN_TURNS for tag in same)
+            if seen.issuperset(same) or (turns and start.visibility.never_with(stop.visibility)):
+                continue
+            seen.update(same)
+            yield (
+                f"{call_of(start)} and {call_of(stop)} do the same to {' and '.join(map(repr, same))}. So "
+                "the Stop does not undo what the Start does. Give one of them another tag, action or value."
+            )
+
+
+_IN_TURNS = (Press.TOGGLE, Press.MOMENTARY_ON, Press.MOMENTARY_OFF)
+
+
+def _delay(obj: StyledObject) -> float:
+    """Return for how many seconds an operator must press *obj* before it does something."""
+    return getattr(obj, "press_delay", False) and getattr(obj, "press_delay_seconds", None) or 0
+
+
+def does_the_same(obj: StyledObject, stop: StyledObject, closes: str | None = None) -> bool:
+    """Return whether a press of *obj* does what a press of *stop* does, as fast.
+
+    *closes* is the bit of the window that has *obj*. The press may also turn that bit off.
+    """
+    effect, wanted = obj.press_effect(), stop.press_effect()
+    but_close = {tag: value for tag, value in effect.items() if (tag, value) != (closes, False)}
+    return wanted in (effect, but_close) and _delay(obj) <= _delay(stop)
+
+
+def hides_stop(
+    cover: StyledObject, role: str | None, stop: StyledObject, closes: str | None = None
+) -> bool:
+    """Return whether *cover*, which has the role *role*, takes *stop* away while it lies above it.
+
+    A Start above a Stop is a usual way to use one place for both. The Stop shows as soon as the Start is
+    hidden. So a Start does not count if it has a condition that is not the one of the Stop. *closes* is that
+    of `does_the_same`.
+    """
+    shows = cover.visibility
+    gives_way = role == "start" and shows.enabled and shows != stop.visibility
+    return not gives_way and not does_the_same(cover, stop, closes)
+
+
+def call_of(obj: StyledObject) -> str:
+    """Return the call that added *obj* and its line, or its type and its name."""
     return obj.added_by or obj.described()
 
 

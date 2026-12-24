@@ -451,6 +451,29 @@ def test_the_preview_shows_the_last_object() -> None:
     assert svg.count(">Pump 1<") == 4
 
 
+def test_the_preview_says_that_a_stack_has_more_objects() -> None:
+    def marks(fill: Any) -> list[str]:
+        svg = to_svg(page(fill), PANEL_7IN)
+        dots = svg.count('stroke-dasharray="1 5"')
+        found = re.findall(
+            r"This is a stack of (\d+) objects\. The picture shows only the last one in your code",
+            svg,
+        )
+        assert len(found) == dots
+        return found
+
+    assert marks(stacked(three)) == ["3"]
+    assert marks(both(stacked(two), stacked(three))) == ["2", "3"]
+    assert marks(both(two, three)) == []
+
+    def under_a_lamp() -> None:
+        stacked(two, at=(0, 0, 160, 80))()
+        lamp("Other", tag="Run", at=(0, 0, 160, 80), on_top=True)
+
+    # The preview draws the other lamp, so it does not belong to the stack.
+    assert marks(under_a_lamp) == ["2"]
+
+
 # C-more Micro
 
 

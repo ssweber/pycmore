@@ -516,9 +516,6 @@ def test_the_call_refuses_a_password_without_a_group(fill: Callable[[Any], None]
         lambda: button("Go", tag="A", settings={"password": True}),
         lambda: lamp_button("Go", tag="A", feedback="B", settings={"password": True}),
         lambda: switch("Go", tag="A", settings={"password": True}, press_delay=2),
-        lambda: switch(
-            "Go", tag="A", settings={"password": True, "action": ButtonAction.MOMENTARY_ON}
-        ),
     ],
 )
 def test_the_call_names_a_password_that_cmore_ignores(fill: Callable[[], None]) -> None:

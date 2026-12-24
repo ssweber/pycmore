@@ -156,7 +156,13 @@ from ._calls import (
     when,
     wrong,
 )
-from ._checks import PanelTags, address_warnings, tag_problems
+from ._checks import (
+    PanelTags,
+    address_warnings,
+    hides_stop,
+    press_warnings,
+    tag_problems,
+)
 from ._draw import text_lines
 from ._fonts import Font, FontName, panel_fonts
 from ._layout import (
@@ -202,7 +208,6 @@ from .kinds.numbers import TYPE_DIGITS
 from .kinds.popup_windows import ShowPopupWindow, WindowType
 from .kinds.screen_buttons import ChangeScreen
 from .kinds.shapes import Rectangle
-from .kinds.sliders import Slider
 from .kinds.texts import StaticText
 from .kinds.trends import scale_warnings
 from .objects import Screen
@@ -346,7 +351,7 @@ class _Panel:
         """
         if self._block._open.problems:
             return
-        screens, problems, warnings = add_windows(
+        screens, problems, warnings, covered = add_windows(
             self._block.context, self._block._screens, _number
         )
         tags = self.tags
@@ -364,7 +369,8 @@ class _Panel:
         ]
         self._block._open.problems += problems
         self._block._warnings += warnings
-        for text in (*scale_warnings(screens), *warned):
+        presses = press_warnings(screens, self._block.context)
+        for text in (*scale_warnings(screens), *warned, *covered, *presses):
             self._block.warn(text)
 
     def all_screens(self, caller: str) -> tuple[Screen, ...]:
@@ -461,7 +467,8 @@ def panel(
       lamps and the buttons look as they do while their tags are on. A picture is a drawing by pycmore, and
       C-more draws some pixels differently. If a setting can change the look and pycmore does not draw it,
       the object has a dashed magenta outline. Point at the object in a browser to read which setting that
-      is. A text that is too long for its object has a dashed red outline.
+      is. A text that is too long for its object has a dashed red outline. A `stack` has a dotted
+      blue outline. The picture shows only its last object.
     - `hmi.warnings` is a tuple with the text of each `LayoutWarning`.
     - `hmi.screens`, `hmi.tags` and `hmi.size` are what `write_ea9` and `write_micro` read.
     - `hmi.theme_file` is the path of the file that pycmore read the theme from, or None.
@@ -710,8 +717,7 @@ def _screen(
         context.rooms[number] = Rect(0, top, size.width, size.height - top)
         for node, obj in added:
             assert isinstance(node.make, Make)
-            if node.make.role == "stop":
-                context.stops.add((number, obj.name))
+            context.roles[number, obj.name] = node.make.role
             # The preview calls this for the same objects, so it marks each text that gets a warning.
             flaws = obj.text_flaws(micro=size.micro, way=node.make.way)
             if flaws:
@@ -766,9 +772,10 @@ def popup(
 
     pycmore gives a warning if a window keeps the operator from a Stop. pycmore knows a Stop only by
     ``role="stop"``. The warning ends if the window has a button with ``role="stop"`` that does the same: one
-    with the same *tag*, *action* and ``visible=``, or a `recipe_button` with the same *values*. pycmore
-    does not find every case. After a change of screens, open windows can lie in another order, so one can cover
-    the Stop in another.
+    with the same *tag*, *action* and ``visible=``, or a `recipe_button` with the same *values*. That button
+    does not count if another object of the window can cover it, as `stack` describes. pycmore does not find
+    every case. After a change of screens, open windows can lie in another order, so one can cover the Stop
+    in another.
 
     A `screen_button` with the title or the number of the popup turns the bit *tag* on. A
     ``button(tag="Show_Pump1", action="set_on")`` does the same, and so can the PLC. *tag* is a `Tag` or the
@@ -1065,6 +1072,13 @@ def stack(
     are those of `column`. A stack holds only objects, and no block such as `row`. In C-more, all of them lie in
     one place, so select one by its name.
 
+    pycmore gives a warning if another object can lie above a button with ``role="stop"``, in a stack or
+    anywhere else. There is no warning in these cases:
+
+    - The two never show at the same time.
+    - The upper one has ``role="start"``. The Stop shows as soon as that Start is hidden.
+    - The upper one does the same as the Stop, and does not need a longer press.
+
     On a C-more Micro, only one object may show at a time, because EA1-PGM warns about objects that overlap.
     For two objects, pass ``visible="Fault"`` to one and ``visible=when("Fault", "==", 0)`` to the other. For
     more, compare one number with another value in each ``visible=``.
@@ -1080,7 +1094,8 @@ def _stacked(nodes: tuple[_layout.Node, ...]) -> tuple[_layout.Node, ...]:
     for node in reversed(nodes):
         if not (isinstance(node, _layout.Leaf) and isinstance(node.make, Make) and node.make.obj):
             return nodes  # The layout reports the problem of this one.
-        obj = replace(node.make.obj, in_stack=bool(found))
+        above = 0 if found else len(nodes) - 1
+        obj = replace(node.make.obj, in_stack=bool(found), above=above)
         node = replace(
             node, make=replace(node.make, obj=obj), moved=2 * len(found) + 1 - len(nodes)
         )
@@ -1109,9 +1124,13 @@ def _above(node: _layout.Leaf, lower: list[_layout.Leaf]) -> _layout.Leaf:
         )
     # A touch goes through a lamp, and through the label of a control.
     own = _area_to_press(node)
+    make: Any = node.make
     for each in reversed(lower):
         if (area := _area_to_press(each)) is None:
             continue
+        below: Any = each.make
+        if below.role == "stop" and hides_stop(make.obj, make.role, below.obj):
+            continue  # `add_windows` warns about each Stop that something can cover.
         if (
             own
             and own[0] <= area[0]
@@ -1133,8 +1152,9 @@ def _area_to_press(node: _layout.Leaf) -> tuple[float, float, float, float] | No
     """Return the edges of what an operator can press, in a rectangle with room for every label."""
     rect = Rect(0, 0, 1000, 1000)
     made: Any = node.make(rect)
-    # `node.pressable` is about the size of a finger, so it is False for a slider and an alarm list.
-    if not (made.PRESSABLE or isinstance(made, Slider)):
+    # `node.pressable` is about the size of a finger, so it is False for an alarm list. `PRESSABLE` is False
+    # for a slider, but the operator changes its tag.
+    if not (made.PRESSABLE or made.press_effect()):
         return None
     box = made.pressed_box(rect)
     return box.x, box.y, box.right, box.bottom

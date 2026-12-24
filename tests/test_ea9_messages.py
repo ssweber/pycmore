@@ -338,7 +338,7 @@ def test_an_alarm_list_with_every_argument() -> None:
         history=True,
         name="Past",
         visible="Shown",
-        settings={"rows.characters": 60, "columns.confirmed": False, "sort.order": 0},
+        settings={"rows.characters": 60, "columns.confirmed": False, "sort.order": "ascending"},
     )
     assert found == _alarms(
         name="Past",
@@ -379,24 +379,36 @@ def test_settings_choose_which_alarms_the_list_shows(summary: AlarmFilter) -> No
 ON = SelectedRow.FILL
 SEVEN = (False,) * 3 + (True,) * 5 + (False,) * 2
 IGNORED = [
-    (True, {"summary": 0}, "summary"),
+    (True, {"summary": "show_all_alarms"}, "summary"),
     (True, {"sort.item": SortItem.MESSAGE}, "sort.item"),
     (False, {"count.text_color": 5}, "count.text_color"),
     (True, {"count.back_color": 5}, "count.back_color"),
     (False, {"inactive.text_color": 5}, "inactive.text_color"),
     (False, {"inactive.text_blink": True}, "inactive.text_blink"),
-    (False, {"summary": 2, "active.text_blink": True}, "active.text_blink"),
+    (
+        False,
+        {"summary": "show_deactivated_alarms_only", "active.text_blink": True},
+        "active.text_blink",
+    ),
     (False, {"rows.grid": False, "rows.grid_color": 5}, "rows.grid_color"),
     (False, {"rows.selected_text_color": 5}, "rows.selected_text_color"),
-    (False, {"rows.selected": 3, "rows.selected_back_color": 5}, "rows.selected_back_color"),
-    (False, {"summary": 3, "active.text_blink": True}, "active.text_blink"),
-    (False, {"summary": 4, "active_confirmed.text_color": 5}, "active_confirmed.text_color"),
-    (False, {"columns.activated": False, "date_format": 2}, "date_format"),
-    (False, {"columns.activated": False, "time_format": 2}, "time_format"),
+    (False, {"rows.selected": "none", "rows.selected_back_color": 5}, "rows.selected_back_color"),
+    (
+        False,
+        {"summary": "show_confirmed_alarms_only", "active.text_blink": True},
+        "active.text_blink",
+    ),
+    (
+        False,
+        {"summary": "show_unconfirmed_alarms_only", "active_confirmed.text_color": 5},
+        "active_confirmed.text_color",
+    ),
+    (False, {"columns.activated": False, "date_format": "yy_mm_dd_dashes"}, "date_format"),
+    (False, {"columns.activated": False, "time_format": "hours_12_seconds"}, "time_format"),
     (False, {"header.shown": False, "header.text_color": 5}, "header.text_color"),
     (False, {"header.shown": False, "header.title": False}, "header.title"),
     (False, {"buttons.shown": False, "buttons.each": SEVEN}, "buttons.each"),
-    (False, {"sort.enabled": False, "sort.order": 0}, "sort.order"),
+    (False, {"sort.enabled": False, "sort.order": "ascending"}, "sort.order"),
     (False, {"header.shown": False, "sort.touch_header": True}, "sort.touch_header"),
 ]
 
@@ -417,7 +429,7 @@ def test_a_setting_without_effect_is_refused(
         (False, {}),
         (True, {}),
         (True, {"inactive.text_color": 5}),
-        (False, {"summary": 0, "inactive.text_blink": True}),
+        (False, {"summary": "show_all_alarms", "inactive.text_blink": True}),
         (False, {"sort.item": SortItem.MESSAGE, "inactive.text_blink": False}),
         (False, {"rows.grid": False}),
         (False, {"rows.selected": ON, "rows.selected_text_color": 5}),
@@ -813,7 +825,7 @@ def test_a_list_has_room_for_three_alarms(
     problem = _warned(theme, height=least - 1, settings=settings)
     assert "no room for 3 alarms" in problem and f"at least {least} pixels high" in problem
     # The example has two active alarms. The preview shows the third row of all alarms too.
-    obj = _place(theme, height=least, settings=settings | {"summary": 0})
+    obj = _place(theme, height=least, settings=settings | {"summary": "show_all_alarms"})
     assert [text for text in _texts(obj) if text.startswith("Message-")] == [
         f"Message-{number}" for number in "321"
     ]

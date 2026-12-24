@@ -222,12 +222,11 @@ def test_the_settings_page_leaves_out_what_an_argument_always_decides() -> None:
     assert all(f'`"{name}"`' in page for name in get_args(screens.FrameName))
     assert "| `frame` | Misc/Frame Type | [the name of a frame](#frames) |" in page
     # A table has the words of each choice. The fill effects and the fonts have their own section.
-    assert '| `action` | General/Object Type | `"toggle"`, `"momentary_on"`, ' in page
+    assert '| `access` | General/Type | `"edit"`, `"look"`, `"load"` |' in page
     assert '| `column_order` |  | a tuple. Each value: `"row_number"`, ' in page
     assert "| `on.back_effect` | On Text/Back Color | [a fill effect](#fill-effects) |" in page
     assert '`"diagonal_down_4a"`' in page and '`"Verdana"`' in page and '`"KOYO8x64LO"`' in page
     assert "- `look`: The picture of a `switch`. C-more calls them Switch 1 to" in page
-    assert "[`ActionName`](screens.md#pycmore.screens.ActionName) says what each word" in page
     assert '| `sound` | Option/Sound/Sound Type | `"beep"` |' in page
     assert "sound_library" not in page
     # The page has our name of a setting and of an object beside the name in C-more.

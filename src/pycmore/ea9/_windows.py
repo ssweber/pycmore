@@ -15,13 +15,13 @@ from typing import Any
 
 from . import _layout
 from ._calls import PanelContext, wrong
+from ._checks import call_of, does_the_same, hides_stop
 from ._object import StyledObject, Visibility
 from ._rect import Rect
-from ._schema import ButtonAction
+from ._schema import ButtonAction, Press
 from ._values import shown
-from .kinds.buttons import PushButton, _Button
+from .kinds.buttons import PushButton
 from .kinds.popup_windows import ShowPopupWindow, WindowType
-from .kinds.recipe_buttons import Recipe
 from .kinds.screen_buttons import ChangeScreen, ScreenSelector
 from .objects import Screen
 
@@ -44,43 +44,14 @@ class Window:
         return self.frame.window_type == WindowType.MODAL
 
 
-def _effect(obj: object, closes: str | None = None) -> object:
-    """Return what a press of *obj* does, or None if it is no button.
-
-    Two buttons that do the same have equal results. A recipe may also turn the bit *closes* off.
-    """
-    if isinstance(obj, Recipe):
-        return frozenset(obj._values()) - {(closes, False)}
-    if not isinstance(obj, _Button):
-        return None
-    if obj.action in (ButtonAction.SET_ON, ButtonAction.SET_OFF):
-        return frozenset({(obj.tag, obj.action == ButtonAction.SET_ON)})
-    return obj.tag, ButtonAction.TOGGLE if obj.action is None else obj.action
-
-
-def _delay(obj: object) -> float:
-    """Return for how many seconds an operator must press *obj* before it does something."""
-    return (obj.press_delay_seconds or 0) if isinstance(obj, _Button) and obj.press_delay else 0
-
-
 def _opens(obj: StyledObject, tag: str | None) -> bool:
     """Return whether a press of *obj* can turn the bit *tag* on."""
-    if isinstance(obj, Recipe):
-        return (tag, True) in obj._values()
-    if isinstance(obj, _Button):
-        return obj.tag == tag and obj.action != ButtonAction.SET_OFF
-    used = (name for path, name, _ in obj.used_tags() if not path.startswith("visibility"))
-    return obj.PRESSABLE and tag in used
+    return bool(obj.press_effect().get(tag or ""))
 
 
-def _closes(obj: object, tag: str | None) -> bool:
-    """Return whether the operator can always see *obj*, and turn the bit *tag* off with it."""
-    if isinstance(obj, StyledObject) and obj.visibility.enabled:
-        return False
-    if isinstance(obj, Recipe):
-        return (tag, False) in obj._values()
-    stay_on = (ButtonAction.SET_ON, ButtonAction.MOMENTARY_OFF)
-    return isinstance(obj, _Button) and obj.tag == tag and obj.action not in stay_on
+def _turns_off(obj: StyledObject, tag: str | None) -> bool:
+    """Return whether a press of *obj* turns the bit *tag* off, or can do so while the bit is on."""
+    return obj.press_effect().get(tag or "") in (False, Press.TOGGLE, Press.MOMENTARY_ON)
 
 
 class _Windows:
@@ -91,6 +62,8 @@ class _Windows:
         self.find = find
         self.problems: list[str] = []
         self.warnings: list[_layout.Warned] = []
+        #: The covered Stops that a warning about a window names, by screen and name.
+        self.named: set[tuple[int, str]] = set()
         #: What each window opens from: screens and other popups, by number.
         self.origins: dict[int, list[int]] = {}
         #: The screens that have each window.
@@ -130,7 +103,7 @@ class _Windows:
         )
         return PushButton(
             obj.name,
-            **{name: getattr(obj, name) for name in (*kept, "in_stack")},
+            **{name: getattr(obj, name) for name in (*kept, "in_stack", "above")},
             tag=self.windows[obj.screen].frame.tag,
             action=ButtonAction.SET_ON,
             on=obj.content,
@@ -232,7 +205,8 @@ class _Windows:
         for window in self.windows.values():
             over, held = self.over[window.number], []
             for number, obj in self.openers(window):
-                held.append(isinstance(obj, _Button) and obj.action == ButtonAction.MOMENTARY_ON)
+                effect = obj.press_effect().get(window.frame.tag or "")
+                held.append(effect is Press.MOMENTARY_ON)
                 if held[-1]:
                     self.warn(
                         window,
@@ -250,6 +224,12 @@ class _Windows:
                 [] if held and all(held) else [n for n in over if not self._has_closer(window, n)]
             )
             if stays:
+                advice = (
+                    f'Leave out close=None, or add a button with tag={shown(window.frame.tag)} and action="set_off", '
+                    "and without visible=, to the window."
+                )
+                if covered := [each for each in self._closers(window, window.number) if each[1]]:
+                    advice = f"The window has {_found(covered)}. {_uncover(covered, 'button')}"
                 tag, until = shown(window.frame.tag), "the window covers a part of the screen"
                 if window.modal:
                     until = "no button of the screen below works"
@@ -257,21 +237,95 @@ class _Windows:
                     window,
                     f"while the window is open over screen {' or '.join(map(str, stays))}, there is no button "
                     f"that the operator can always press to turn {tag} off. Until the PLC turns it off, "
-                    f"{until}. Leave out close=None, or add a button with tag={tag} and "
-                    'action="set_off", and without visible=, to the window. If the PLC always turns it off, you can ignore this.',
+                    f"{until}. {advice} If the PLC always turns it off, you can ignore this.",
                 )
             for number in over:
                 self._check_place(window, number)
 
+    def covered_stops(self) -> Iterator[str]:
+        """Yield a warning for each Stop that another object can cover, if no other warning names it."""
+        for number in self.screens:
+            for stop in self._stops_on(number):
+                covers = self._stop_covers(number, stop, stop.visibility)
+                # The layout warns about each shape over a control, and about a group, outside a stack.
+                shapes = {each.added_by for each in covers if each.SHAPE and not each.in_stack}
+                covers = [each for each in covers if each.added_by not in shapes]
+                if not covers or (number, stop.name) in self.named or self._free_copy(number, stop):
+                    continue
+                what = "popup" if number in self.windows else "screen"
+                advice = _uncover([(stop, covers)], "Stop")
+                if not stop.visibility.enabled:
+                    advice += (
+                        " If the operator needs no Stop while the upper one shows, give the Stop a visible= "
+                        "that is false then."
+                    )
+                yield (
+                    f"{' and '.join(map(call_of, covers))} can lie above {call_of(stop)} on {what} {number}. The "
+                    f"operator may then not see or press the Stop. {advice}"
+                )
+
+    def _free_copy(self, number: int, stop: StyledObject) -> bool:
+        """Return whether screen *number* has a second Stop like *stop* that nothing hides."""
+        window = self.windows.get(number)
+        return any(
+            not each.visibility.enabled
+            and does_the_same(each, stop, window.frame.tag if window else None)
+            and not self._stop_covers(number, each, each.visibility)
+            for each in self._stops_on(number)
+            if each is not stop
+        )
+
     def _has_closer(self, window: Window, number: int) -> bool:
         """Return whether the operator can always close *window* while it is open over screen *number*."""
-        tag, rect = window.frame.tag, self.rect(window, number)
-        if any(_closes(obj, tag) for obj in self.screens[window.number].objects):
+        rect = self.rect(window, number)
+        if any(not covers for _, covers in self._closers(window, window.number)):
             return True
         return not window.modal and any(
-            isinstance(obj, StyledObject) and _closes(obj, tag) and not _overlap(rect, obj.rect)
-            for obj in self.screens[number].objects
+            not covers and not _overlap(rect, obj.rect)
+            for obj, covers in self._closers(window, number)
         )
+
+    def _closers(self, window: Window, number: int) -> Iterator[_Covered]:
+        """Yield each object on screen *number* that always shows and turns the bit of *window* off.
+
+        With each come the objects that can lie above it and do not turn the bit off.
+        """
+        tag = window.frame.tag
+        for obj in self.screens[number].objects:
+            if not isinstance(obj, StyledObject) or obj.visibility.enabled:
+                continue
+            if _turns_off(obj, tag):
+                covers = self._covers(number, obj, obj.visibility)
+                yield obj, [each for each in covers if not _turns_off(each, tag)]
+
+    def _stop_covers(
+        self, number: int, stop: StyledObject, while_: Visibility
+    ) -> list[StyledObject]:
+        """Return each object on screen *number* that can take *stop* away while *while_* is true."""
+        window = self.windows.get(number)
+        closes = window.frame.tag if window else None
+        return [
+            each
+            for each in self._covers(number, stop, while_)
+            if hides_stop(each, self._role(number, each), stop, closes)
+        ]
+
+    def _covers(self, number: int, obj: StyledObject, while_: Visibility) -> Iterator[StyledObject]:
+        """Yield each object on screen *number* that can lie above *obj* while the condition *while_* is true.
+
+        That can be an object that covers only a part, or one that lets a touch through. The operator may
+        then not find *obj*. A window does not count, because `check` compares each window itself.
+        """
+        objects = self.screens[number].objects
+        for other in objects[next(n for n, each in enumerate(objects) if each is obj) + 1 :]:
+            if (
+                isinstance(other, StyledObject)
+                and not isinstance(other, ShowPopupWindow)
+                and getattr(other, "fill", None) is not False
+                and _overlap(other.rect, obj.rect)
+                and not other.visibility.never_with(while_)
+            ):
+                yield other
 
     def _check_place(self, window: Window, number: int) -> None:
         """Warn about what the operator cannot see or press while *window* is open over screen *number*."""
@@ -282,39 +336,50 @@ class _Windows:
                 f"the window ends at x = {rect.right} and y = {rect.bottom} on screen {number}, and the panel "
                 f"has {room.right} x {room.bottom} pixels. Make the window smaller, or move it with at=.",
             )
-        lost = [
-            obj.added_by or obj.name
-            for obj, place in self.stops(window, number)
-            if (window.modal or _overlap(rect, place)) and not self._has(window, obj)
-        ]
+        lost, covered, absent = [], list[_Covered](), False
+        for obj, place in self.stops(window, number):
+            if not (window.modal or _overlap(rect, place)):
+                continue
+            copies = [
+                (copy, self._stop_covers(window.number, copy, obj.visibility))
+                for copy in self._copies(window, obj)
+            ]
+            if any(not covers for _, covers in copies):
+                continue
+            lost.append(call_of(obj))
+            covered += copies
+            absent |= not copies
         if not lost:
             return
         names = " and ".join(dict.fromkeys(lost))
-        same = (
-            'a button that does the same into the window, with role="stop" and the same tag, action, values, '
-            "press_delay= and visible="
-        )
+        steps = []
+        if absent:
+            steps.append(
+                'Put a button that does the same into the window, with role="stop" and the same tag, action, '
+                "values, press_delay= and visible=."
+            )
+        if covered:
+            self.named |= {(window.number, copy.name) for copy, _ in covered}
+            steps.append(f"The window has {_found(covered)}. {_uncover(covered, 'Stop')}")
         if window.modal:
             text = (
-                f"while the window is open over screen {number}, the operator cannot press {names}. Put "
-                f"{same}. Or pass modal=False."
+                f"while the window is open over screen {number}, the operator cannot press {names}. "
+                f"{' '.join(steps)} Or pass modal=False."
             )
         else:
             text = (
                 f"the window covers {names} on screen {number}, so the operator cannot press it. Move the "
-                f"window with at=, or put {same}."
+                f"window with at=, or change what is in it. {' '.join(steps)}"
             )
         self.warn(window, text)
 
-    def _has(self, window: Window, stop: StyledObject) -> bool:
-        """Return whether a Stop in *window* does what *stop* does, as fast, and shows whenever *stop* shows."""
-        shows = (Visibility(), stop.visibility)
-        return any(
-            obj.visibility in shows
-            and _effect(stop) in (_effect(obj), _effect(obj, window.frame.tag))
-            and _delay(obj) <= _delay(stop)
-            for obj in self._stops_on(window.number)
-        )
+    def _copies(self, window: Window, stop: StyledObject) -> Iterator[StyledObject]:
+        """Yield each Stop in *window* that does what *stop* does, as fast, and shows whenever *stop* shows."""
+        for obj in self._stops_on(window.number):
+            if obj.visibility in (Visibility(), stop.visibility) and does_the_same(
+                obj, stop, window.frame.tag
+            ):
+                yield obj
 
     def stops(self, window: Window, number: int) -> Iterator[tuple[StyledObject, Rect]]:
         """Yield each Stop on screen *number*, or in a window that can be open when *window* opens.
@@ -347,8 +412,32 @@ class _Windows:
 
     def _stops_on(self, number: int) -> Iterator[StyledObject]:
         for obj in self.screens[number].objects:
-            if isinstance(obj, StyledObject) and (number, obj.name) in self.context.stops:
+            if isinstance(obj, StyledObject) and self._role(number, obj) == "stop":
                 yield obj
+
+    def _role(self, number: int, obj: StyledObject) -> str | None:
+        return self.context.roles.get((number, obj.name))
+
+
+_Covered = tuple[StyledObject, list[StyledObject]]
+"""An object and those that can lie above it."""
+
+
+def _found(covered: Iterable[_Covered]) -> str:
+    """Return each object of *covered* and what can lie above it, for a sentence."""
+    found = (
+        f"{call_of(obj)}, but {' and '.join(map(call_of, covers))} can lie above it"
+        for obj, covers in covered
+    )
+    return ", and ".join(dict.fromkeys(found))
+
+
+def _uncover(covered: Iterable[_Covered], what: str) -> str:
+    """Return what to do about the objects of *covered*, each a *what*, such as a Stop."""
+    advice = f"Place the {what} where nothing can lie above it"
+    if all(obj.visibility.enabled for obj, _ in covered):
+        advice += f", or give the upper object a visible= that is false while the {what} shows"
+    return f"{advice}."
 
 
 def _overlap(one: Rect, two: Rect) -> bool:
@@ -357,10 +446,11 @@ def _overlap(one: Rect, two: Rect) -> bool:
 
 def add_windows(
     context: PanelContext, screens: Iterable[Screen], find: Callable[..., Any]
-) -> tuple[list[Screen], list[str], list[_layout.Warned]]:
-    """Return *screens* with the windows of *context*, the problems and the warnings.
+) -> tuple[list[Screen], list[str], list[_layout.Warned], list[str]]:
+    """Return *screens* with the windows of *context*, the problems and the warnings about the windows.
 
-    *find* returns the number of a screen for its number or title, or a text that says why there is none.
+    The last list has the warnings about each Stop that another object can cover. *find* returns the number
+    of a screen for its number or title, or a text that says why there is none.
     """
     work = _Windows(context, screens, find)
     work.link()
@@ -368,7 +458,8 @@ def add_windows(
     if not work.problems:
         work.place()
         work.check()
-    return list(work.screens.values()), work.problems, work.warnings
+    covered = [] if work.problems else [*work.covered_stops()]
+    return list(work.screens.values()), work.problems, work.warnings, covered
 
 
 def screen_below(screens: Iterable[Screen], number: int) -> tuple[Screen, ShowPopupWindow] | None:

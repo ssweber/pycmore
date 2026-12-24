@@ -291,9 +291,10 @@ def test_a_wrong_word_of_a_screen_list_is_the_only_problem(settings: dict[str, A
 def test_a_wrong_action_is_refused() -> None:
     (near,) = _outcome("button", {}, action="toggel")
     assert "action is 'toggel'. Did you mean 'toggle'? Pass one of 'toggle', " in near
-    # A number is a value of `settings=` only.
     (number,) = _outcome("button", {}, action=0)
-    assert number.endswith(f"action is 0. Pass one of {listed(ButtonAction)}.")
+    assert number.endswith("action is 0. Pass the word 'toggle'. 0 is its number in C-more's file.")
+    (missing,) = _outcome("button", {}, action=None)
+    assert missing.endswith(f"action is None. Pass one of {listed(ButtonAction)}.")
 
 
 def test_a_word_in_a_file_is_not_a_value() -> None:
