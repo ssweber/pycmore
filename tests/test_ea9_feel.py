@@ -678,15 +678,20 @@ OTHER_SIZE = {"AnalogClock": (160, 184)}
 
 
 @pytest.mark.parametrize(("function", "form"), SHORTEST)
-def test_the_standard_size_and_the_prefix(function: str, form: int) -> None:
-    kind = KINDS[function]
+def test_the_standard_size_and_the_name(function: str, form: int) -> None:
+    kind, arguments = KINDS[function], _good(function, form)
 
     assert all(side is None or side >= 1 for side in kind.size)
-    obj = _add(function, _good(function, form))
+    obj = _add(function, arguments)
     prefix = OTHER_PREFIX.get(type(obj).__name__, kind.prefix)
     assert re.fullmatch(r"[A-Z]{2,3}", prefix)
     assert [*(k.prefix for k in KINDS.values()), *OTHER_PREFIX.values()].count(prefix) == 1
     assert obj.name.partition("_")[0] == prefix
+    tags = [arguments[word] for word in ("tag", "opened") if word in arguments]
+    tags += arguments.get("tags", ())
+    words = [arguments[word] for word in ("text", "label") if word in arguments]
+    if named := tags or words:
+        assert obj.name == f"{prefix}_{re.sub('[^A-Za-z0-9]+', '_', named[0])}"
 
 
 @pytest.mark.parametrize("theme", THEMES)

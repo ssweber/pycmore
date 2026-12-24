@@ -17,7 +17,7 @@
 <rect x="28" y="88" width="222" height="27" fill="#e7e3e7"/>
 <text x="31" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="41.12" lengthAdjust="spacingAndGlyphs">Inlet</text>
 </g>
-<g><title>ValveIndicator VA_State</title>
+<g><title>ValveIndicator VA_Inlet_Opened</title>
 <rect x="28" y="131" width="222" height="104" fill="#e7e3e7"/>
 <rect x="30" y="149" width="218" height="1" fill="#000000"/>
 <rect x="29" y="150" width="220" height="1" fill="#ffffff"/>
@@ -39,7 +39,7 @@
 <polygon points="122.6,182.5 155.4,182.5 155.4,191.2 122.6,191.2" fill="#848284" stroke="#000000" stroke-width="1"/>
 <text x="139" y="172.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="83.34" lengthAdjust="spacingAndGlyphs">CLOSED</text>
 </g>
-<g><title>PushButton PB_Open</title>
+<g><title>PushButton PB_Inlet_Open_Cmd</title>
 <rect x="28" y="251" width="222" height="93" fill="#c6c3c6"/>
 <rect x="28" y="251" width="222" height="1" fill="#636163"/>
 <rect x="28" y="251" width="1" height="93" fill="#636163"/>
@@ -51,7 +51,7 @@
 <rect x="28" y="342" width="222" height="2" fill="#848284"/>
 <text x="139" y="304.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="51.12" lengthAdjust="spacingAndGlyphs">Open</text>
 </g>
-<g><title>PushButton PB_Close</title>
+<g><title>PushButton PB_Inlet_Close_Cmd</title>
 <rect x="28" y="360" width="222" height="92" fill="#c6c3c6"/>
 <rect x="28" y="360" width="222" height="1" fill="#636163"/>
 <rect x="28" y="360" width="1" height="92" fill="#636163"/>
@@ -70,7 +70,7 @@
 <rect x="290" y="88" width="221" height="27" fill="#e7e3e7"/>
 <text x="293" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="57.78" lengthAdjust="spacingAndGlyphs">Outlet</text>
 </g>
-<g><title>ValveIndicator VA_State_2</title>
+<g><title>ValveIndicator VA_Outlet_Opened</title>
 <rect x="290" y="131" width="221" height="104" fill="#e7e3e7"/>
 <rect x="292" y="149" width="217" height="1" fill="#000000"/>
 <rect x="291" y="150" width="219" height="1" fill="#ffffff"/>
@@ -92,7 +92,7 @@
 <polygon points="384.1,182.5 416.9,182.5 416.9,191.2 384.1,191.2" fill="#848284" stroke="#000000" stroke-width="1"/>
 <text x="400.5" y="172.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="83.34" lengthAdjust="spacingAndGlyphs">CLOSED</text>
 </g>
-<g><title>PushButton PB_Open_2</title>
+<g><title>PushButton PB_Outlet_Open_Cmd</title>
 <rect x="290" y="251" width="221" height="93" fill="#c6c3c6"/>
 <rect x="290" y="251" width="221" height="1" fill="#636163"/>
 <rect x="290" y="251" width="1" height="93" fill="#636163"/>
@@ -104,7 +104,7 @@
 <rect x="290" y="342" width="221" height="2" fill="#848284"/>
 <text x="400.5" y="304.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="51.12" lengthAdjust="spacingAndGlyphs">Open</text>
 </g>
-<g><title>PushButton PB_Close_2</title>
+<g><title>PushButton PB_Outlet_Close_Cmd</title>
 <rect x="290" y="360" width="221" height="92" fill="#c6c3c6"/>
 <rect x="290" y="360" width="221" height="1" fill="#636163"/>
 <rect x="290" y="360" width="1" height="92" fill="#636163"/>
@@ -123,7 +123,7 @@
 <rect x="551" y="88" width="221" height="27" fill="#e7e3e7"/>
 <text x="554" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="51.12" lengthAdjust="spacingAndGlyphs">Drain</text>
 </g>
-<g><title>ValveIndicator VA_State_3</title>
+<g><title>ValveIndicator VA_Drain_Opened</title>
 <rect x="551" y="131" width="221" height="104" fill="#e7e3e7"/>
 <rect x="553" y="149" width="217" height="1" fill="#000000"/>
 <rect x="552" y="150" width="219" height="1" fill="#ffffff"/>
@@ -145,7 +145,7 @@
 <polygon points="645.1,182.5 677.9,182.5 677.9,191.2 645.1,191.2" fill="#848284" stroke="#000000" stroke-width="1"/>
 <text x="661.5" y="172.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="83.34" lengthAdjust="spacingAndGlyphs">CLOSED</text>
 </g>
-<g><title>PushButton PB_Open_3</title>
+<g><title>PushButton PB_Drain_Open_Cmd</title>
 <rect x="551" y="251" width="221" height="93" fill="#c6c3c6"/>
 <rect x="551" y="251" width="221" height="1" fill="#636163"/>
 <rect x="551" y="251" width="1" height="93" fill="#636163"/>
@@ -157,7 +157,7 @@
 <rect x="551" y="342" width="221" height="2" fill="#848284"/>
 <text x="661.5" y="304.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="51.12" lengthAdjust="spacingAndGlyphs">Open</text>
 </g>
-<g><title>PushButton PB_Close_3</title>
+<g><title>PushButton PB_Drain_Close_Cmd</title>
 <rect x="551" y="360" width="221" height="92" fill="#c6c3c6"/>
 <rect x="551" y="360" width="221" height="1" fill="#636163"/>
 <rect x="551" y="360" width="1" height="92" fill="#636163"/>

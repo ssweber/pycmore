@@ -270,7 +270,7 @@ def test_a_title_bar_block_adds_to_the_bar_of_the_window() -> None:
                 lamp("Runs", tag="Run")
             box()
     objects: Any = hmi.screens[1].objects
-    lamp_at, close_at = (obj.rect for obj in objects if obj.name in ("IL_Runs", "PB_Close"))
+    lamp_at, close_at = (obj.rect for obj in objects if obj.name in ("IL_Run", "PB_Close"))
     assert lamp_at.right < close_at.x and lamp_at.bottom <= 60
 
 

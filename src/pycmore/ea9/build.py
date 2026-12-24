@@ -91,8 +91,13 @@ spaces, but not a label. A text that does not fit gets a warning. pycmore does n
 the screens on the buttons of a `screen_list`, the messages of `text_lookup` and `alarm_list`, or the texts in
 a tag. It warns only if one line of them has no room.
 
-Each object gets a name from its kind and its text, such as ``PB_Start``. Pass ``name=`` to
-choose it.
+Each object has a name in C-more, and Language Edit finds a text by it:
+
+1. ``name=`` is the name.
+2. Without it, a call with ``tag=``, ``tags=`` or ``opened=`` gets the kind and the first tag there:
+   ``button("Start", tag="P1_Start")`` is ``PB_P1_Start``.
+3. Any other call gets the kind and the text: ``text("Hello")`` is ``ST_Hello``.
+4. If a name is taken on the screen, the next object gets ``_2``, or the next free number.
 
 If a screen has a problem, the `panel` block raises `LayoutError` when it closes. The error lists the
 problems of all screens, with the lines of your code. A problem is a value that is not allowed, or
@@ -609,7 +614,7 @@ def pages(
     here are 10, 11 and 12, with the titles "Pumps 1 of 3" to "Pumps 3 of 3". Back and Next link the
     screens. Pass *back* to give the first screen a Back button, and *next* to give the last screen a Next
     button. Each is the number or the title of a screen. ``to="Pumps"`` leads to the first screen, here 10.
-    Without items there is no screen.
+    A single screen has the title "Pumps". Without items there is no screen.
 
     The body of the loop is like that of a `screen` block, and *gap* and *padding* are those of `screen`.
     Do not leave the loop with ``break``, ``return`` or an exception.
@@ -632,10 +637,12 @@ def pages(
     parts = [rest[n : n + per_screen] for n in range(0, len(rest), per_screen)]
     last = start + len(parts) - 1
     for number, part in enumerate(parts, start):
-        place = f"{number - start + 1} of {len(parts)}"
+        shown_title = f"{number - start + 1} of {len(parts)}"
+        if title.strip():
+            shown_title = title if len(parts) == 1 else f"{title} {shown_title}"
         block = _screen(
             number,
-            f"{title} {place}" if title else place,
+            shown_title,
             back=number - 1 if number > start else back,
             next=number + 1 if number < last else next,
             title_bar=True,
@@ -1241,11 +1248,21 @@ def _objects(
         if item.node.name is not None:
             taken.add(item.node.name.casefold())
     names: dict[int, str] = {}
-    # The names follow the order of the calls, so that the same code gives the same names.
+    # The names follow the order of the calls, so that the same code gives the same names. The names
+    # without a number come first. Otherwise a second button of the tag Mode could get the name of the
+    # tag Mode_2.
+    repeated: list[tuple[int, str]] = []
     for item in leaves:
         assert isinstance(item.node, _layout.Leaf) and isinstance(item.node.make, Make)
-        if item.node.name is None:
-            names[id(item)] = _free_name(item.node.make.stem, taken)
+        if item.node.name is not None:
+            continue
+        stem = item.node.make.stem
+        if stem.casefold() in taken:
+            repeated.append((id(item), stem))
+        else:
+            taken.add(stem.casefold())
+            names[id(item)] = stem
+    names |= {key: _free_name(stem, taken) for key, stem in repeated}
     drawn: list[tuple[StyledObject, str]] = []  # Each object with its role.
     found: list[tuple[_layout.Leaf, StyledObject]] = []
     for item in _layout.drawing_order(leaves):

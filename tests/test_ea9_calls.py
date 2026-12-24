@@ -349,7 +349,7 @@ def test_settings_reach_every_kind_of_field() -> None:
     assert (obj.label.text, obj.label.text_color) == ("Above", 2)
     assert obj.description == "two\r\nlines"
     assert obj.visibility == Visibility(True, "Fault")
-    assert obj.name == "PB_Go"
+    assert obj.name == "PB_T"
 
 
 def test_a_text_of_the_settings_can_have_nine_languages() -> None:

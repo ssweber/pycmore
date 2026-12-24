@@ -564,7 +564,7 @@ def test_a_control_on_top_can_lie_over_a_shape_and_a_group() -> None:
         button("One", tag="Bit", at=(20, 60, 160, 80), on_top=True)
         button("Two", tag="Bit", at=(420, 60, 160, 80), on_top=True)
 
-    assert [o.name for o in shapes(fill)][-2:] == ["PB_One", "PB_Two"]
+    assert [o.name for o in shapes(fill)][-2:] == ["PB_Bit", "PB_Bit_2"]
 
 
 @pytest.mark.parametrize(
@@ -801,7 +801,7 @@ def test_a_group_in_a_group_is_drawn_after_the_outer_one() -> None:
                 lamp("L", tag="Bit")
 
     names = [obj.name for obj in shapes(fill)]
-    assert names == ["GR_Outer", "ST_Outer", "GR_Inner", "ST_Inner", "IL_L"]
+    assert names == ["GR_Outer", "ST_Outer", "GR_Inner", "ST_Inner", "IL_Bit"]
 
 
 def test_a_group_on_top_stays_together() -> None:
@@ -811,7 +811,8 @@ def test_a_group_on_top_stays_together() -> None:
         lamp("Below", tag="Bit", at=(320, 20, 160, 80))
 
     names = [obj.name for obj in shapes(fill)]
-    assert names == ["IL_Below", "GR_Top", "ST_Top", "IL_L"]
+    # The lamp in the group is the first call, so it has the name without a number.
+    assert names == ["IL_Bit_2", "GR_Top", "ST_Top", "IL_Bit"]
 
 
 def test_an_object_that_overlaps_a_group_has_one_problem() -> None:

@@ -17,7 +17,7 @@
 <rect x="28" y="88" width="352" height="27" fill="#e7e3e7"/>
 <text x="31" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="90.24" lengthAdjust="spacingAndGlyphs">Boiler, °C</text>
 </g>
-<g><title>NumericDisplay ND_Actual</title>
+<g><title>NumericDisplay ND_Boiler_PV</title>
 <rect x="28" y="131" width="168" height="119" fill="#e7e3e7"/>
 <rect x="30" y="149" width="164" height="1" fill="#000000"/>
 <rect x="29" y="150" width="166" height="1" fill="#ffffff"/>
@@ -35,7 +35,7 @@
 <text x="112" y="210.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.62" lengthAdjust="spacingAndGlyphs">1234.5</text>
 <text x="112" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="41.69" lengthAdjust="spacingAndGlyphs">Actual</text>
 </g>
-<g><title>NumericEntry NE_Setpoint</title>
+<g><title>NumericEntry NE_Boiler_SP</title>
 <rect x="212" y="131" width="168" height="119" fill="#e7e3e7"/>
 <rect x="214" y="149" width="164" height="1" fill="#000000"/>
 <rect x="213" y="150" width="166" height="1" fill="#ffffff"/>
@@ -60,7 +60,7 @@
 <rect x="420" y="88" width="352" height="27" fill="#e7e3e7"/>
 <text x="423" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="100.24" lengthAdjust="spacingAndGlyphs">Supply, °C</text>
 </g>
-<g><title>NumericDisplay ND_Actual_2</title>
+<g><title>NumericDisplay ND_Supply_PV</title>
 <rect x="420" y="131" width="168" height="119" fill="#e7e3e7"/>
 <rect x="422" y="149" width="164" height="1" fill="#000000"/>
 <rect x="421" y="150" width="166" height="1" fill="#ffffff"/>
@@ -78,7 +78,7 @@
 <text x="504" y="210.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.62" lengthAdjust="spacingAndGlyphs">1234.5</text>
 <text x="504" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="41.69" lengthAdjust="spacingAndGlyphs">Actual</text>
 </g>
-<g><title>NumericEntry NE_Setpoint_2</title>
+<g><title>NumericEntry NE_Supply_SP</title>
 <rect x="604" y="131" width="168" height="119" fill="#e7e3e7"/>
 <rect x="606" y="149" width="164" height="1" fill="#000000"/>
 <rect x="605" y="150" width="166" height="1" fill="#ffffff"/>
@@ -103,7 +103,7 @@
 <rect x="28" y="290" width="352" height="27" fill="#e7e3e7"/>
 <text x="31" y="310.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="103.36" lengthAdjust="spacingAndGlyphs">Flow, l/min</text>
 </g>
-<g><title>NumericDisplay ND_Actual_3</title>
+<g><title>NumericDisplay ND_Flow_PV</title>
 <rect x="28" y="333" width="168" height="119" fill="#e7e3e7"/>
 <rect x="30" y="351" width="164" height="1" fill="#000000"/>
 <rect x="29" y="352" width="166" height="1" fill="#ffffff"/>
@@ -121,7 +121,7 @@
 <text x="112" y="412.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.62" lengthAdjust="spacingAndGlyphs">1234.5</text>
 <text x="112" y="347.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="41.69" lengthAdjust="spacingAndGlyphs">Actual</text>
 </g>
-<g><title>NumericEntry NE_Setpoint_3</title>
+<g><title>NumericEntry NE_Flow_SP</title>
 <rect x="212" y="333" width="168" height="119" fill="#e7e3e7"/>
 <rect x="214" y="351" width="164" height="1" fill="#000000"/>
 <rect x="213" y="352" width="166" height="1" fill="#ffffff"/>
@@ -146,7 +146,7 @@
 <rect x="420" y="290" width="352" height="27" fill="#e7e3e7"/>
 <text x="423" y="310.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="127.84" lengthAdjust="spacingAndGlyphs">Pressure, bar</text>
 </g>
-<g><title>NumericDisplay ND_Actual_4</title>
+<g><title>NumericDisplay ND_Pressure_PV</title>
 <rect x="420" y="333" width="168" height="119" fill="#e7e3e7"/>
 <rect x="422" y="351" width="164" height="1" fill="#000000"/>
 <rect x="421" y="352" width="166" height="1" fill="#ffffff"/>
@@ -164,7 +164,7 @@
 <text x="504" y="412.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.62" lengthAdjust="spacingAndGlyphs">1234.5</text>
 <text x="504" y="347.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="41.69" lengthAdjust="spacingAndGlyphs">Actual</text>
 </g>
-<g><title>NumericEntry NE_Setpoint_4</title>
+<g><title>NumericEntry NE_Pressure_SP</title>
 <rect x="604" y="333" width="168" height="119" fill="#e7e3e7"/>
 <rect x="606" y="351" width="164" height="1" fill="#000000"/>
 <rect x="605" y="352" width="166" height="1" fill="#ffffff"/>

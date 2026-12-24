@@ -148,17 +148,20 @@ def test_a_button_to_its_own_screen_is_current() -> None:
 
 
 @pytest.mark.parametrize("argument", ["back", "next"])
-@pytest.mark.parametrize("title", ["Pumps", "Pumps 1 of 1"])
-def test_back_to_the_screen_itself_is_a_warning(argument: str, title: str) -> None:
+@pytest.mark.parametrize("pumps", [["A"], ["A", "B"]])
+def test_back_to_the_screen_itself_is_a_warning(argument: str, pumps: list[str]) -> None:
+    titles = ["Pumps"] if len(pumps) == 1 else ["Pumps 1 of 2", "Pumps 2 of 2"]
+    title = titles[0 if argument == "back" else -1]
+
     def fill() -> None:
         options: Any = {argument: title}
         with panel(PANEL_7IN):
-            for _ in pages("Pumps", ["A"], per_screen=1, start=10, **options):
+            for _ in pages("Pumps", pumps, per_screen=1, start=10, **options):
                 pass
 
     errors, (warned,) = report(fill)
     assert errors == ()
-    assert f'"Pumps 1 of 1": {argument}= is the screen itself. Pass another screen.' in warned
+    assert f'"{title}": {argument}= is the screen itself. Pass another screen.' in warned
 
 
 def test_a_wrong_title_is_an_error_with_the_line_and_the_nearest_title() -> None:

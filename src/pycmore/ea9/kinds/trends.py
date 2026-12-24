@@ -926,7 +926,7 @@ def trend(
     If it is too small, C-more leaves out the legend, or the scale and the times, or some buttons. pycmore then
     warns and says what helps, and the preview leaves out the same parts.
     """
-    # The name of the object also has a label from `settings`.
+    # An error names the trend by its label, which can also come from `settings`.
     settings = common.get("settings")
     in_settings = settings.get("label") if isinstance(settings, Mapping) else None
     call = Call("trend", in_settings if label is None else label, common, label=label)

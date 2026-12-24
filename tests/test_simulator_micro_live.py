@@ -73,7 +73,7 @@ def _object(sim: cs.Simulator, screen: str, name: str) -> Any:
 
 
 # The conditions of these do not hold while each tag is 0.
-HIDDEN = {"PB_Stop", "box", "line", "display"}
+HIDDEN = {"PB_Pair_Run", "box", "line", "display"}
 
 
 @pytest.mark.parametrize(
@@ -194,7 +194,7 @@ def test_each_action_of_a_button_changes_its_tag(sim: cs.Simulator) -> None:
         assert sim.value("Release") == 1
 
     # "Test" is on the frame of a group. "Start" and "Stop" are in one spot.
-    pump = _object(sim, BUTTONS, "IL_Pump")
+    pump = _object(sim, BUTTONS, "IL_Pair_Run")
     beside = pump.rect.x + 14, pump.rect.y + pump.rect.height // 2  # Of its text.
     widths = {}
     for value, state in ((1, pump.on), (0, pump.off)):
@@ -204,17 +204,17 @@ def test_each_action_of_a_button_changes_its_tag(sim: cs.Simulator) -> None:
         assert sim.value("Pair_Run") == value
         picture = sim.picture()
         assert picture.at(*beside) == sim.color(state.back_color)
-        for name in ("PB_Test", "IL_Pump", "Door"):
+        for name in ("PB_Test", "IL_Pair_Run", "Door"):
             widths[name, value] = max(x for x, _ in _ink(picture, _object(sim, BUTTONS, name)))
     # The texts are "Test is on" and "Test", "Runs" and "Stopped", and "Up" and "Closed".
     assert widths["PB_Test", 1] > 1.5 * widths["PB_Test", 0]
-    assert widths["IL_Pump", 0] > 1.5 * widths["IL_Pump", 1]
+    assert widths["IL_Pair_Run", 0] > 1.5 * widths["IL_Pair_Run", 1]
     assert widths["Door", 0] > 1.5 * widths["Door", 1]
 
 
 def test_a_selector_with_off_changes_both_tags(sim: cs.Simulator) -> None:
     sim.open(BUTTONS)
-    selector = _object(sim, BUTTONS, "SE_Mode")
+    selector = _object(sim, BUTTONS, "SE_Hand")
     rect = selector.rect
 
     def press(button: int) -> None:

@@ -22,7 +22,7 @@
 <rect x="16" y="162" width="160" height="2" fill="#848284"/>
 <text x="96" y="131.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="35.56" lengthAdjust="spacingAndGlyphs">Jog</text>
 </g>
-<g><title>IndicatorLight IL_Jogging</title>
+<g><title>IndicatorLight IL_Jog</title>
 <rect x="192" y="84" width="160" height="80" fill="#d6d3d6"/>
 <rect x="194" y="102" width="156" height="1" fill="#000000"/>
 <rect x="193" y="103" width="158" height="1" fill="#ffffff"/>
@@ -40,7 +40,7 @@
 <text x="272" y="140.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
 <text x="272" y="98.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="52.53" lengthAdjust="spacingAndGlyphs">Jogging</text>
 </g>
-<g><title>NumericDisplay ND_Speed_rpm</title>
+<g><title>NumericDisplay ND_Speed</title>
 <rect x="368" y="76" width="200" height="96" fill="#d6d3d6"/>
 <rect x="370" y="94" width="196" height="1" fill="#000000"/>
 <rect x="369" y="95" width="198" height="1" fill="#ffffff"/>

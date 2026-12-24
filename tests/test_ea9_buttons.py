@@ -438,8 +438,8 @@ def test_the_settings_of_a_button_work_with_a_lamp_too() -> None:
 
 
 def test_the_names_of_the_two_buttons_start_with_the_letters_of_their_types() -> None:
-    assert added(lambda: button("Go", tag="A")).name == "PB_Go"
-    assert added(lambda: button("Go", tag="A", lamp="B")).name == "LB_Go"
+    assert added(lambda: button("Go", tag="A")).name == "PB_A"
+    assert added(lambda: button("Go", tag="A", lamp="B")).name == "LB_A"
 
 
 def test_a_button_with_a_lamp_needs_both_tags(tmp_path: Any) -> None:

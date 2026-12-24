@@ -17,7 +17,7 @@
 <rect x="28" y="88" width="352" height="27" fill="#e7e3e7"/>
 <text x="31" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="98.92" lengthAdjust="spacingAndGlyphs">Raw water</text>
 </g>
-<g><title>BarMeter BM_Level</title>
+<g><title>BarMeter BM_Tank1_Level</title>
 <rect x="28" y="131" width="176" height="321" fill="#e7e3e7"/>
 <rect x="30" y="149" width="172" height="1" fill="#000000"/>
 <rect x="29" y="150" width="174" height="1" fill="#ffffff"/>
@@ -57,7 +57,7 @@
 <rect x="56" y="164" width="8" height="1" fill="#212021"/>
 <rect x="67" y="286" width="131" height="122" fill="#000000"/>
 </g>
-<g><title>IndicatorLight IL_High_level</title>
+<g><title>IndicatorLight IL_Tank1_High</title>
 <rect x="220" y="131" width="160" height="80" fill="#e7e3e7"/>
 <rect x="222" y="149" width="156" height="1" fill="#000000"/>
 <rect x="221" y="150" width="158" height="1" fill="#ffffff"/>
@@ -75,7 +75,7 @@
 <text x="300" y="187.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OK</text>
 <text x="300" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="65.85" lengthAdjust="spacingAndGlyphs">High level</text>
 </g>
-<g><title>IndicatorLight IL_Low_level</title>
+<g><title>IndicatorLight IL_Tank1_Low</title>
 <rect x="220" y="372" width="160" height="80" fill="#e7e3e7"/>
 <rect x="222" y="390" width="156" height="1" fill="#000000"/>
 <rect x="221" y="391" width="158" height="1" fill="#ffffff"/>
@@ -100,7 +100,7 @@
 <rect x="420" y="88" width="352" height="27" fill="#e7e3e7"/>
 <text x="423" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="112.26" lengthAdjust="spacingAndGlyphs">Clean water</text>
 </g>
-<g><title>BarMeter BM_Level_2</title>
+<g><title>BarMeter BM_Tank2_Level</title>
 <rect x="420" y="131" width="176" height="321" fill="#e7e3e7"/>
 <rect x="422" y="149" width="172" height="1" fill="#000000"/>
 <rect x="421" y="150" width="174" height="1" fill="#ffffff"/>
@@ -140,7 +140,7 @@
 <rect x="448" y="164" width="8" height="1" fill="#212021"/>
 <rect x="459" y="286" width="131" height="122" fill="#000000"/>
 </g>
-<g><title>IndicatorLight IL_High_level_2</title>
+<g><title>IndicatorLight IL_Tank2_High</title>
 <rect x="612" y="131" width="160" height="80" fill="#e7e3e7"/>
 <rect x="614" y="149" width="156" height="1" fill="#000000"/>
 <rect x="613" y="150" width="158" height="1" fill="#ffffff"/>
@@ -158,7 +158,7 @@
 <text x="692" y="187.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OK</text>
 <text x="692" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="65.85" lengthAdjust="spacingAndGlyphs">High level</text>
 </g>
-<g><title>IndicatorLight IL_Low_level_2</title>
+<g><title>IndicatorLight IL_Tank2_Low</title>
 <rect x="612" y="372" width="160" height="80" fill="#e7e3e7"/>
 <rect x="614" y="390" width="156" height="1" fill="#000000"/>
 <rect x="613" y="391" width="158" height="1" fill="#ffffff"/>

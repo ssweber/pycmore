@@ -375,7 +375,7 @@ hmi.save_preview("preview/7 inch")
 
 ![The second of three screens, with the pumps 5 to 8, and with Menu, Back and Next in the title bar](images/pumps.svg)
 
-`pages` makes a screen for each part of the list. Here they are the screens 10, 11 and 12, "Pumps 1 of 3" to "Pumps 3 of 3". It adds Back and Next. `title_bar` adds your own objects to the bar at the top.
+`pages` makes a screen for each part of the list. Here they are the screens 10, 11 and 12, "Pumps 1 of 3" to "Pumps 3 of 3". With 4 pumps or fewer, there is one screen, and its title is "Pumps". `pages` also adds Back and Next. `title_bar` adds your own objects to the bar at the top.
 
 `to=`, `back=` and `next=` accept the title of a screen or its number. `to="Pumps"` finds the first of the screens that `pages` makes. A screen still has a number, because C-more and your PLC know it by that number, and it should not change when you add a screen. A title finds only the screens of the same `panel` block, and becomes a number when the block closes. So if you leave out the screen that it names, do not give its number to another screen. If you write the screens of two `panel` blocks for the same panel into one file, use the number between them. `write_ea9` refuses a button to a screen that is not in the file.
 
@@ -434,7 +434,7 @@ The first object lies on top. So the lamps read like `if`, `elif` and `else`: FA
 
 Stop shows while the pump runs, and Start shows while it stands still. The text shows that `visible=` also works without a stack.
 
-All objects of a stack get the size of the largest one. In C-more, they lie in one place and have names such as `IL_Pump_1` and `IL_Pump_1_2`. The list at the top of the Property List selects one by its name. The preview draws only the last object of a stack, with a blue dotted outline. Point at the object in a browser to read how many objects the stack has. The editor of C-more shows the first one, because it draws them all.
+All objects of a stack get the size of the largest one. In C-more, they lie in one place. The list at the top of the Property List selects one by its [name](#names-in-c-more), such as `IL_Pump1_Fault`. The preview draws only the last object of a stack, with a blue dotted outline. Point at the object in a browser to read how many objects the stack has. The editor of C-more shows the first one, because it draws them all.
 
 Two stacks were tried on a CM5-T4W. In the first one, a button was hidden by its own bit during the press, and the bit went off at the release. In the second one, a Start and a Stop button took turns, as here. When the pump's bit changed during a press, the press did not go on to the button that appeared there. No PLC was connected. So try yours before you use it, and let your PLC act on the rising edge of a button's bit. Then a bit that stays on does not start the pump again.
 
@@ -728,6 +728,17 @@ After the import, check these before you save:
 - **Every screen.** Open each one and compare it with the preview.
 
 **A second import adds the screens again.** It does not replace those of the first one. Delete the old screens in C-more first. If you changed the recipes of a `recipe_table_button`, delete its sheet in the Recipe Database too. Then check each button on your other screens that opened a deleted screen.
+
+## Names in C-more
+
+Each object has a name in C-more. The Property List shows it, and C-more's Language Edit finds a text by the title of the screen and the name of the object. These rules make the name:
+
+1. `name=` is the name.
+2. Without it, a call with `tag=`, `tags=` or `opened=` gets the kind and the first tag there: `button("Start", tag="P1_Start")` is `PB_P1_Start`.
+3. Any other call gets the kind and the text: `text("Hello")` is `ST_Hello`, and `recipe_button("Cola", values=cola)` is `RC_Cola`.
+4. If a name is taken on the screen, the next object gets `_2`, or the next free number.
+
+The kind is two letters, such as `PB` for `button`. An object without a text gets only the kind, and a picture gets the kind and the name of its file. In rules 2 and 3, `_` replaces everything that is not a letter from A to Z or a digit, and a name has at most 40 characters. If you change the text of an object with a tag, its name stays the same. The name of an object without a tag, such as a `text` or a `screen_button`, changes, and Language Edit no longer finds its translations. If you change the title of a screen, Language Edit no longer finds the translations of any text on it. If two objects of the same kind have the same tag, their order in your code decides which one gets `_2`. Pass `name=` to both to avoid that.
 
 ## C-more Micro
 

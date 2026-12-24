@@ -772,6 +772,20 @@ another screen, the finger, the buttons and the tags.
 No one has tried a trend on a panel. We do not know what is left after a restart, or how many trends a
 screen can have. The help of C-more says that the numbers are gone after a restart.
 
+## Names in Language Edit
+
+`tests/test_ea9_names_live.py` converts a project with every function and exports Language Edit from C-more 9.03. It does so after the conversion, and again after an import of the screens into a blank project. Both files had the same rows:
+
+- Column 1 is the title of the screen. If two screens have one title, it is the number and the title, such as `4:Pump`. A window has its own title there, like a screen.
+- Column 2 is the name that pycmore gave the object. C-more changed no name. The project has a name of 40 characters and the name `Größe, 2: Start`. Each object except a `line` has a row, also one without a text.
+- Column 3 is the property. An object with a text for each state has `OnText` and `OffText`. A `text`, or a button with one text, has `Text`. The label is `LabelText`. A hidden label has a row too, with a text of the editor such as `PUSHBUTTON`.
+- **The texts of an array share columns 1 to 3.** The last column ends with the position of the text, such as `0000000049|1`. These are `OnTextArray` and `OffTextArray` of a `selector`, `EmbeddedDataArray` of a `text_display` with `states=`, `TextArray` of a `valve`, and `LegendsArray` and `YAxis_Label_TextArray` of a `trend`. A `selector` has 32 rows in each array, whatever number of buttons it has. The text of the button of `off=` is in `OnText` and `OffText`, and the array starts with the text of the first tag.
+
+A script then changed one text in such a file and imported it:
+
+- C-more read the position in the last column. Without it, the import changed the text at position 0, and C-more said only "Import Completed."
+- In a project with two screens named Pump, the import of a row of a later screen stopped with "Failed to open document." The same rows worked after one of the two got another title. Rows of the first Pump and of the screens before it worked in both projects.
+
 ## One runner, two editors
 
 `devtools/cmore_desktop.py` has an `Editor` profile for each version: the path, file version,

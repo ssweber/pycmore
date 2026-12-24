@@ -77,7 +77,7 @@ PICTURES = {
     },
     EXAMPLES_PAGE: {
         "inputs.svg": "preview/10 - Inputs 1 of 2.svg",
-        "by-hand.svg": "preview/30 - By hand 1 of 1.svg",
+        "by-hand.svg": "preview/30 - By hand.svg",
         "pump-tiles.svg": "preview/7 inch/1 - Pumps.svg",
         "pump-tiles-4-inch.svg": "preview/4 inch/1 - Pumps.svg",
         "tanks.svg": "preview/1 - Tanks.svg",
