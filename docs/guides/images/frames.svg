@@ -12,9 +12,11 @@
 </g>
 <g><title>IndicatorLight IL_Run</title>
 <rect x="8" y="84" width="110" height="60" fill="#d6d3d6"/>
-<rect x="8" y="101" width="110" height="43" fill="#c6c3c6"/>
-<text x="63" y="127.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OFF</text>
-<text x="63" y="97.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="33.36" lengthAdjust="spacingAndGlyphs">none</text>
+<rect x="9" y="104" width="108" height="1" fill="#000000"/>
+<rect x="8" y="105" width="110" height="1" fill="#ffffff"/>
+<rect x="8" y="106" width="110" height="38" fill="#c6c3c6"/>
+<text x="63" y="130.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="63" y="99.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="33.36" lengthAdjust="spacingAndGlyphs">none</text>
 </g>
 <g><title>IndicatorLight IL_Run_2</title>
 <rect x="126" y="84" width="110" height="60" fill="#d6d3d6"/>

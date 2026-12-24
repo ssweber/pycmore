@@ -453,7 +453,7 @@ class _Number(Pointed):
         # A large rectangle, because a box that has no room has the size 0.
         large = Rect(0, 0, 1000, 1000)
         frame = drawn_frame(self.shown_frame(), micro=project.micro)
-        box = box_inside(large, frame, self.shown_label())
+        box = box_inside(large, frame, self.shown_label(), micro=project.micro)
         drawn = large.height - between_sides(box, frame).height
         least = max(height, drawn + self._line().line_height, sum(self._heights(0)))
         # In EA1-PGM, a label of several lines can leave too little room at one height and enough at the next.

@@ -432,6 +432,13 @@ list on December 22, 2026.
   calculates with the size of C-more 9.03. So on a C-more Micro, a text in Arial is wider than the layout
   expects: about 13 percent at 11 points, the size of the labels, and 3 percent at 22.
 - The picture shows a button and a lamp as they are while the bit is on.
+- EA1-PGM draws a round button or lamp as an ellipse, not as a circle. The ellipse fills the object, or the
+  part beside the label with a white area around it. A button has a black line, and a lamp has a black, a
+  white and a black one. The text has the room that it has in a rectangle, but EA1-PGM subtracts the same
+  number of pixels on each of the four sides: a sixth of the height of the ellipse, rounded down. "Stop" in
+  Arial 12 bold needs a button of 50 pixels width at a height of 40, and one of 70 at a height of 100.
+- `move_screens` keeps the look, so C-more 9.03 draws a circle in place of the ellipse. The text can need a
+  smaller font there.
 - EA1-PGM turns a line around its middle.
 - EA1-PGM calculates the edges of the area inside the frame, 0x3772 to 0x3775. pycmore does not write them.
 - `read_micro` reads both saved files without a loss. The fields differ from the written objects only by

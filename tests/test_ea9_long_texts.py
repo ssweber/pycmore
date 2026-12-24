@@ -126,6 +126,8 @@ def test_a_text_that_c_more_showed_on_one_line_stays_on_one_line(
         ("   Level:", 42, ["  ", "Level:"], None),
         (" " * 12 + "Level:", 46, [" " * 11, "Level:"], None),
         ("Go  on", 70, ["Go  on"], None),
+        # C-more 9.03 broke "Motor schutz" with a no-break space in the middle of the second word.
+        ("Set\xa0point", 40, ["Set\xa0po", "int"], "Set\xa0point"),
     ],
 )
 def test_a_text_breaks_where_c_more_broke_it(
@@ -142,7 +144,7 @@ def test_every_text_can_be_broken(words: str, room: int) -> None:
     lines, word = Lines((words,), BOLD).wrapped(room, micro=False)
 
     assert "".join(lines.lines).replace(" ", "") == words.replace(" ", "")
-    # No one has seen where C-more breaks a Chinese text, so there is no warning about it.
+    # C-more 9.03 breaks an East Asian text after any character, so there is no warning about it.
     assert word is None or word == "Go"
 
 

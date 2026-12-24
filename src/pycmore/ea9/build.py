@@ -727,7 +727,8 @@ def _screen(
             assert isinstance(node.make, Make)
             context.roles[number, obj.name] = node.make.role
             # The preview calls this for the same objects, so it marks each text that gets a warning.
-            flaws = obj.text_flaws(micro=size.micro, way=node.make.way)
+            way, circle_way = node.make.way, node.make.circle_way
+            flaws = obj.text_flaws(micro=size.micro, way=way, circle_way=circle_way)
             if flaws:
                 what = f"is {obj.rect.width} x {obj.rect.height} pixels."
                 if node.kind == "group":

@@ -591,6 +591,12 @@ with panel(PANEL_7IN, tags=tags) as hmi:
 
 `look=` changes how C-more draws an object, and never what a press does. The operator must press Reset for 2 seconds before the button reacts. C-more has the times 0.5 to 10 seconds, in steps of 0.5.
 
+With `look="round"`, a button or a lamp is a circle as large as the shorter side of the object. A C-more Micro draws an ellipse instead. The text has less room than in a rectangle.
+
+Without `width=` and `height=`, pycmore chooses the smallest circle that shows the whole text. C-more breaks the text at its spaces, so "Valve open" has two lines. The object is at least as high as a rectangle, and it is wide enough for its label. The buttons of a round `selector` all have the same circle. If you pass only `width=` or only `height=`, the other side has the size that this circle needs. If your size is too small for the text, a warning names one that is enough. In a title bar, the warning asks for a shorter text or a rectangle, because the bar has a fixed height.
+
+On a C-more Micro, a round object starts with the size of a rectangle. It becomes larger only if the text has too little room in the ellipse.
+
 [Screen settings API](../reference/api/screen-settings.md) lists the settings of each object, their values and what C-more calls them. A value from a list is a word in small letters, such as `"lever_up"`. C-more's number for it is an error. If you mistype a setting or a word, the error suggests the right one. An editor that uses Pyright also suggests the settings and the words while you type, if you write the dict in the call. It does not mark a wrong one.
 
 ## Your own look

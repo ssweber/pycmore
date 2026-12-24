@@ -31,7 +31,7 @@ from ._micro import background
 from ._object import TEXT_GROUPS, StyledObject, get_field
 from ._panels import PanelSize
 from ._records import ObjectRecord
-from ._schema import VISIBILITY, Condition, LanguageText
+from ._schema import STYLE, VISIBILITY, Condition, LanguageText
 from ._values import shown
 from .kinds.popup_windows import ShowPopupWindow
 from .objects import RawObject, Screen
@@ -79,7 +79,9 @@ def _drawn(cls: type[StyledObject]) -> frozenset[str]:
         for item in fields(group_class)
         if item.name in _DRAWN_IN_GROUP
     }
-    return frozenset(_DRAWN | cls.DRAWN | texts)
+    # `StyledObject.draw` draws both shapes of a button and of a lamp.
+    shapes = {prop.path for prop in STYLE if prop in cls.SETTINGS}
+    return frozenset(_DRAWN | cls.DRAWN | texts | shapes)
 
 
 @cache
@@ -297,7 +299,6 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     - a fill effect other than Solid, blinking or interlock
     - `visibility.enabled` without a tag, or with a part of the condition that no field can hold
     - `justify`, DATATYPE or a decimal point that comes from a tag
-    - `object_style` of a button or a lamp
     - every other frame, and the frame of a static text without a back color
     - DISPLAYFRAME on an object with no frame type
     - a value in `extra` that the field cannot hold, such as a font number that was not in

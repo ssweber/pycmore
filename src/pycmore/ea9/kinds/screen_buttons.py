@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import KW_ONLY, dataclass, field
+from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
@@ -271,7 +271,7 @@ class ScreenSelector(StyledObject):
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
     DRAWN: ClassVar[frozenset[str]] = frozenset(
         {"object_type", "button_text", "object_style", "button_columns", "button_rows"}
-        | {"button_order", "all_screens", "screens", "next_page", "previous_page"}
+        | {"button_order", "all_screens", "screens", "next_page", "previous_page", "popup_style"}
     )
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({"rollover"})
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"SCREEN SELECTOR"})
@@ -370,6 +370,20 @@ class ScreenSelector(StyledObject):
         box = super().pressed_box(rect)
         return box if self.object_type == ScreenListType.POPUP else box.inset(*(_EDGE,) * 4)
 
+    def is_round(self) -> bool:
+        return self.object_type == ScreenListType.POPUP and self.popup_style is ObjectStyle.ROUND
+
+    def flat_look(self) -> str:
+        return 'settings={"popup_style": "rectangle"}'
+
+    def round_faces(self, state: str) -> list[Face]:
+        return [self._popup_face()]
+
+    def _popup_face(self) -> Face:
+        """Return what the button of a popup list shows."""
+        text = self.content
+        return Face(text_lines(text.text, text.font), text, text.alignment)
+
     def _shape(self) -> tuple[int, int]:
         """Return the number of columns and of rows that C-more has room for."""
         columns, lines = self.button_columns or 5, self.button_rows or 5
@@ -408,8 +422,7 @@ class ScreenSelector(StyledObject):
     def draw(self, canvas: Canvas, state: str) -> None:
         frame, label = self.shown_frame(), self.shown_label()
         if self.object_type == ScreenListType.POPUP:
-            text = self.content
-            face = Face(text_lines(text.text, text.font), text, text.alignment)
+            face = replace(self._popup_face(), circle=self.is_round())
             draw_control(canvas, self.rect, frame, label, face)
             return
         area = self.content
