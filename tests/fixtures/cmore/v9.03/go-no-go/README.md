@@ -125,6 +125,8 @@ The agent imported the three files in this order, on the same copy, with File, I
 
 Answer: C-more matches an imported row by Key1, Key2 and Key3. It ignores Key4 and the order of the rows. A blank Key4 imports.
 
+This project has no object with several texts, such as a selector. For those, C-more reads the index at the end of Key4. See "Key4" in `docs/formats/language.md`.
+
 Not tested: an import whose Key1 is `N:Name` for two screens that share a name, and objects in popup screens or groups. The fixture has no popup or group.
 
 ## Q5: does C-more import a Message Database file from `write_xls`, and must a number be a number cell?

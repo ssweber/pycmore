@@ -169,9 +169,19 @@ If you gave the project another name, pull it into a new workspace.
 
 In a test, a project that was saved with Save Project As after such an import, and opened in a new C-more, exported everything without a crash. Nobody has tested Save Project. In that test, Language Edit was exported before the save. Nobody has tested a save with no export first. Nobody has tested `push` after these steps.
 
-A change to languages 2 to 9 of the OffText did not lead to the crash. Neither did a change to language 1 of an OnText or a LabelText. The tests used one object.
+A change to language 1 of these texts has led to the crash in a test too. Do the same steps after it. Nobody has tested the steps for these texts.
 
-pycmore's writers refuse an empty language 1 for any text of a screen object. They accept a changed language 1, because they cannot tell whether it changes the project. [The Language Edit notes](formats/language.md#after-you-change-an-offtexts-language1) have the details, and [issue #39](https://github.com/ssweber/pycmore/issues/39) tracks the fault.
+- a text of a selector while the button is off (`OffTextArray`)
+- a text of a valve (`TextArray`)
+- the text of a box (`Text`), which is empty unless you wrote one
+
+A change to languages 2 to 9 of the OffText did not lead to the crash. Neither did a change to language 1 of an OnText or a LabelText. Most of these tests used one object of each kind.
+
+pycmore's writers refuse an empty language 1 of a screen object, unless it was empty in the file that you read. They cannot tell whether the text is empty in the project too. So import a file only into the project that it was exported from. They accept a changed language 1, because they cannot tell whether it changes the project. [The Language Edit notes](formats/language.md#after-you-change-language1-of-an-offtext-a-valve-text-or-a-box-text) have the details, and [issue #39](https://github.com/ssweber/pycmore/issues/39) tracks the fault.
+
+## Export Language Edit just before an import
+
+C-more 9.03 can stop an import of Language Edit with "Failed to open document." In the tests, this happened for the texts of the fifth and every later screen if Language Edit was not exported since the project was opened. Use File, Export, Language Edit first, and import the file before you close the project. The import then worked for all screens.
 
 ## C-more keeps 12 screens open
 

@@ -205,7 +205,7 @@ def exported(tmp_path: Path) -> tuple[Any, dict[str, list[list[str]]]]:
             import_screens(s, converted)
             files["imported"] = cr.export_kind(s, "imported", kind, "imported")
             s.close()
-    # `read_language_xls` refuses this file, because the texts of an array have the same key.
+    # The raw rows also show the order and the empty texts.
     return hmi, {name: read_text_xls(path)[1][2:] for name, path in files.items()}
 
 

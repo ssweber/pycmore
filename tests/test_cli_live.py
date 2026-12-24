@@ -162,7 +162,7 @@ def png_pixels(path: Path) -> set[bytes]:
 
 
 def rows(path: Path, kind: str) -> Counter:
-    return Counter(cr.normalize_rows(path, cr.KINDS[kind].ignore))
+    return Counter(cr.normalize_rows(path, cr.KINDS[kind].row_number))
 
 
 TABLES = (

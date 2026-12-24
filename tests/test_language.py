@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -22,15 +23,17 @@ from pycmore.language import (
 
 from .language_candidates import candidates
 
-FIXTURE = Path(__file__).parent / "fixtures" / "cmore" / "v9.03" / "fixture_language.XLS"
+FIXTURES = Path(__file__).parent / "fixtures" / "cmore" / "v9.03"
+FIXTURE = FIXTURES / "fixture_language.XLS"
+ARRAYS = FIXTURES / "language-arrays" / "arrays_language.XLS"
 
 DEFAULT_ON = ("On",) * 8
 DEFAULT_OFF = ("Off",) * 8
 LABEL = ("BUTTON/IND",) * 9
 
 
-def _key(screen: str, name: str, prop: str) -> LanguageKey:
-    return LanguageKey(screen, name, prop)
+def _key(screen: str, name: str, prop: str, index: int | None = None) -> LanguageKey:
+    return LanguageKey(screen, name, prop, index)
 
 
 # Every row of the fixture, as the fixture README lists it. One entry per row, in file order.
@@ -91,6 +94,140 @@ def test_field_mapping() -> None:
     for key, texts in EXPECTED.items():
         assert rows[key] == LanguageRow(key, texts)
         assert rows[key].key == key
+
+
+def _nine(text: str) -> tuple[str, ...]:
+    """Return the texts of a row of `arrays.cmpv` that pycmore wrote in nine languages."""
+    return (text, *(f"{text} /{number}" for number in range(2, 10)))
+
+
+def _selector(
+    screen: str, name: str, texts: list[str], other: tuple[str, ...], label: str
+) -> list[tuple[LanguageKey, tuple[str, ...]]]:
+    """Return the rows of a selector. C-more has 32 texts for each state, also with 2 buttons."""
+    rows = []
+    for prop, word in (("OnTextArray", "On"), ("OffTextArray", "Off")):
+        for index in range(32):
+            unused = (f"{word} #{index + 1}",) * 9
+            text = _nine(texts[index]) if index < len(texts) else unused
+            rows.append((_key(screen, name, prop, index), text))
+    rows += [(_key(screen, name, prop), other) for prop in ("OnText", "OffText")]
+    return [*rows, (_key(screen, name, "LabelText"), _nine(label))]
+
+
+def _array(
+    screen: str, name: str, prop: str, *texts: tuple[str, ...]
+) -> list[tuple[LanguageKey, tuple[str, ...]]]:
+    return [(_key(screen, name, prop, index), text) for index, text in enumerate(texts)]
+
+
+def _title(screen: str, title: str) -> list[tuple[LanguageKey, tuple[str, ...]]]:
+    """Return the rows of the page and the title bar, which have a space, and of the title."""
+    return [
+        (_key(screen, "ST_Page", "Text"), (" ",) * 9),
+        (_key(screen, "ST_TitleBar", "Text"), (" ",) * 9),
+        (_key(screen, "ST_Title", "Text"), _nine(title)),
+    ]
+
+
+EMPTY = ("",) * 9
+
+# Every row of `arrays_language.XLS`, in file order, for the project of `language_project.py`.
+EXPECTED_ARRAYS = [
+    *_title("Choices", "Choices"),
+    *_selector("Choices", "SE_Mode", ["Slow", "Medium", "Fast"], ("Reset",) * 9, "Speed choice"),
+    *_selector("Choices", "SE_Hand", ["By hand", "By itself"], _nine("Stopped"), "Hand or auto"),
+    # The numbers of the states are -5, 0, 3 and 40.
+    *_array(
+        "Choices",
+        "TD_Step",
+        "EmbeddedDataArray",
+        *map(_nine, ("Fault", "Waiting", "Filling", "Heating")),
+    ),
+    (_key("Choices", "TD_Step", "LabelText"), _nine("Step now")),
+    *_array("Choices", "VA_Inlet", "TextArray", *map(_nine, ("Is open", "Is closed", "Is moving"))),
+    (_key("Choices", "VA_Inlet", "LabelText"), _nine("Inlet")),
+    (_key("Choices", "PB_Fan", "OnText"), _nine("Fan on")),
+    (_key("Choices", "PB_Fan", "OffText"), _nine("Fan off")),
+    (_key("Choices", "PB_Fan", "LabelText"), _nine("Fan button")),
+    (_key("Choices", "IL_Lit", "OnText"), _nine("Light on")),
+    (_key("Choices", "IL_Lit", "OffText"), _nine("Light off")),
+    (_key("Choices", "IL_Lit", "LabelText"), _nine("Light")),
+    (_key("Choices", "NE_Speed", "LabelText"), _nine("Setpoint")),
+    *_title("Curves", "Curves"),
+    *_array(
+        "Curves",
+        "TR_Level",
+        "LegendsArray",
+        *map(_nine, ("Tank level", "Pump speed", "Step number")),
+    ),
+    (_key("Curves", "TR_Level", "X-AxisLabelText"), _nine("Time of day")),
+    *_array("Curves", "TR_Level", "YAxis_Label_TextArray", _nine("Percent"), ("Y-AXIS2",) * 9),
+    (_key("Curves", "TR_Level", "LabelText"), _nine("Levels")),
+    *_title("Shapes", "Shapes"),
+    (_key("Shapes", "BX_Plain", "Text"), EMPTY),
+    (_key("Shapes", "CI_Lit", "Text"), EMPTY),
+    (_key("Shapes", "ST_Text", "Text"), _nine("Only a text")),
+    (_key("Shapes", "GR_Pumps", "Text"), EMPTY),
+    (_key("Shapes", "ST_Pumps", "Text"), _nine("Pumps")),
+    (_key("Shapes", "UD_Speed", "Text"), ("Up Button", *["UpButton"] * 8)),
+    (_key("Shapes", "UD_Speed", "LabelText"), _nine("Faster")),
+    (_key("Shapes", "PW_101", "TitleText"), ("Popup Window",) * 9),
+    *(
+        row
+        for number in (4, 5)
+        for row in [
+            *_title(f"{number}:Tank", "Tank"),
+            *_selector(
+                f"{number}:Tank",
+                "SE_Tank",
+                [f"Drain {number}", f"Hold {number}", f"Fill {number}"],
+                ("Reset",) * 9,
+                f"Tank {number}",
+            ),
+            (_key(f"{number}:Tank", "BX_Tank", "Text"), EMPTY),
+        ]
+    ),
+    *_title("Window", "Window"),
+    (_key("Window", "PB_Close", "OnText"), _nine("Close")),
+    (_key("Window", "PB_Close", "OffText"), _nine("Close")),
+    (_key("Window", "PB_Close", "LabelText"), ("PUSHBUTTON",) * 9),
+    (_key("Window", "ST_Window", "Text"), _nine("In the window")),
+]
+
+
+def test_field_mapping_of_objects_with_several_texts() -> None:
+    rows = read_language_xls(ARRAYS)
+
+    assert [(key, row.texts) for key, row in rows.items()] == EXPECTED_ARRAYS
+    assert all(row.key == key for key, row in rows.items())
+
+
+def test_write_reproduces_the_rows_of_objects_with_several_texts(tmp_path: Path) -> None:
+    _, exported = _xls.read_xls(ARRAYS)
+    out = tmp_path / "out.xls"
+
+    write_language_xls(out, read_language_xls(ARRAYS))
+
+    _, written = _xls.read_xls(out)
+    # C-more repeats a text of its editor at the end of Key4 in some rows, and ignores it.
+    texts = {"0000000172|UpButton": "0000000172", "0000000322|PUSHBUTTON": "0000000322"}
+    assert texts.keys() <= {row[-1] for row in exported}
+    assert written == [[*row[:-1], texts.get(str(row[-1]), row[-1])] for row in exported]
+
+
+def test_a_change_of_one_text_keeps_the_index_of_each_row() -> None:
+    rows = read_language_xls(ARRAYS)
+    key = _key("Choices", "SE_Mode", "OnTextArray", 1)
+
+    changed = set_language_text(rows, 2, {key: "Mittel"})
+
+    assert changed[key].texts[:3] == ("Medium", "Mittel", "Medium /3")
+    assert _rows([changed[key]])[2][-1] == "0000000001|1"
+    before, after = _rows(rows.values()), _rows(changed.values())
+    assert [(a[2:5], a[-1]) for a, b in zip(after, before, strict=True) if a != b] == [
+        (["OnTextArray", "Medium", "Mittel"], "0000000005|1")
+    ]
 
 
 def test_kinds() -> None:
@@ -170,6 +307,42 @@ def test_writer_refuses_an_empty_object_language1(tmp_path: Path) -> None:
     assert read_language_xls(out)[key].texts[:2] == ("", "Pumpe aus")
 
 
+def test_writer_allows_a_text_that_was_empty_in_the_export(tmp_path: Path) -> None:
+    rows = read_language_xls(ARRAYS)
+    box = _key("Shapes", "BX_Plain", "Text")
+    fan = _key("Choices", "PB_Fan", "OnText")
+    assert {key for key, row in rows.items() if row.was_empty} == {
+        key for key, texts in EXPECTED_ARRAYS if texts == EMPTY
+    }
+
+    assert format_language_xls(rows)
+    assert format_language_xls(set_language_text(rows, 2, {box: "Kasten"}))
+    with pytest.raises(ValueError, match="Choices / PB_Fan / OnText has an empty Language1"):
+        format_language_xls(set_language_text(rows, 1, {fan: ""}))
+    # A row that you build does not say that the text was empty.
+    with pytest.raises(ValueError, match="empty Language1"):
+        format_language_xls([LanguageRow(box, EMPTY)])
+    assert LanguageRow(box, EMPTY) == rows[box]
+
+
+def test_writer_refuses_to_empty_a_text_that_set_language_text_filled() -> None:
+    rows = read_language_xls(ARRAYS)
+    box = _key("Shapes", "BX_Plain", "Text")
+
+    filled = set_language_text(rows, 1, {box: "Box"})
+
+    assert rows[box].was_empty
+    assert not filled[box].was_empty
+    assert set_language_text(rows, 1, {box: ""})[box].was_empty
+    with pytest.raises(ValueError, match="Shapes / BX_Plain / Text has an empty Language1"):
+        format_language_xls(set_language_text(filled, 1, {box: ""}))
+
+
+def test_was_empty_must_be_true_or_false() -> None:
+    with pytest.raises(TypeError, match="was_empty is 'yes'"):
+        LanguageRow(_key("S", "o", "Text"), [], was_empty="yes")  # ty: ignore[invalid-argument-type]
+
+
 def test_writer_allows_an_empty_message_or_alarm_language1(tmp_path: Path) -> None:
     rows = [
         LanguageRow(LanguageKey(MESSAGE_SCREEN, "8", "Text"), ("", "x")),
@@ -214,6 +387,51 @@ def test_row_rejects_a_key_that_is_not_a_language_key() -> None:
 def test_key_parts_may_not_be_empty(bad: tuple[str, str, str]) -> None:
     with pytest.raises(ValueError, match="empty"):
         LanguageKey(*bad)
+
+
+def test_index_is_none_for_a_plain_text() -> None:
+    assert LanguageKey("Pumps", "PB_Start", "OnText").index is None
+
+
+def test_keys_with_different_indexes_differ() -> None:
+    first, second = (LanguageKey("Pumps", "SE", "OnTextArray", index) for index in (0, 1))
+
+    assert first != second
+    assert len({first, second}) == 2
+
+
+@pytest.mark.parametrize("index", [0, 5])
+@pytest.mark.parametrize(
+    ("screen", "prop"),
+    [("S", "OnText"), ("S", "Arrays"), (MESSAGE_SCREEN, "Text"), (MESSAGE_BOX_SCREEN, "Title")],
+)
+def test_a_property_with_one_text_has_no_index(screen: str, prop: str, index: int) -> None:
+    with pytest.raises(
+        ValueError, match=f"{screen} / 1 / {prop} is one text, and index is {index}"
+    ):
+        LanguageKey(screen, "1", prop, index)
+
+
+@pytest.mark.parametrize("index", ["1", 1.0, True])
+def test_index_must_be_a_whole_number(index: object) -> None:
+    with pytest.raises(TypeError, match="index is"):
+        LanguageKey("S", "o", "OnTextArray", index)  # ty: ignore[invalid-argument-type]
+
+
+def test_index_may_not_be_negative() -> None:
+    with pytest.raises(ValueError, match="index is -5. The first text has index 0"):
+        LanguageKey("S", "o", "EmbeddedDataArray", -5)
+
+
+@pytest.mark.parametrize(
+    "prop",
+    # No fixture has a FooArray. The end of the name counts, and not a list of the known names.
+    ["FooArray", *sorted({key.property for key, _ in EXPECTED_ARRAYS if key.index is not None})],
+)
+def test_a_property_with_several_texts_needs_an_index(prop: str) -> None:
+    # C-more would put the text of a row without an index at index 0, and report no error.
+    with pytest.raises(ValueError, match=f"S / o / {prop} has several texts. Pass the index"):
+        LanguageKey("S", "o", prop)
 
 
 def test_key_may_not_be_the_marker() -> None:
@@ -273,7 +491,42 @@ def test_read_rejects_repeated_key(tmp_path: Path) -> None:
         read_language_xls(out)
 
 
-def test_read_ignores_key4_and_order(tmp_path: Path) -> None:
+def test_read_rejects_a_row_that_lost_its_index(tmp_path: Path) -> None:
+    out = tmp_path / "bad.xls"
+    rows = _rows([LanguageRow(_key("S", "o", "OnTextArray", 1), ("a",) * 9)])
+    rows[2][-1] = "0000000001"
+    _xls.write_xls(out, "Lang", rows)
+
+    with pytest.raises(ValueError, match="bad.xls row 3: S / o / OnTextArray has several texts"):
+        read_language_xls(out)
+
+
+def test_only_a_property_that_ends_with_array_has_an_index_in_a_fixture() -> None:
+    files = [
+        rows[2:]
+        for path in sorted(FIXTURES.rglob("*"))
+        if path.suffix.lower() == ".xls"
+        for sheet, rows in [_xls.read_xls(path)]
+        if sheet == "Lang"
+    ]
+
+    assert len(files) > 10
+    for cells in (cells for rows in files for cells in rows):
+        has_index = re.fullmatch("[0-9]*[|][0-9]+", str(cells[-1])) is not None
+        assert has_index == str(cells[2]).endswith("Array"), cells
+
+
+def test_read_does_not_take_a_number_of_the_editor_for_an_index(tmp_path: Path) -> None:
+    out = tmp_path / "number.xls"
+    row = LanguageRow(_key("S", "o", "OnText"), ("5",) * 9)
+    rows = _rows([row])
+    rows[2][-1] = "0000000001|5"
+    _xls.write_xls(out, "Lang", rows)
+
+    assert read_language_xls(out) == {row.key: row}
+
+
+def test_read_ignores_the_row_number_and_order(tmp_path: Path) -> None:
     rows = _rows(read_language_xls(FIXTURE).values())
     body = rows[2:][::-1]
     for row in body:

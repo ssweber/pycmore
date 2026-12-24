@@ -617,8 +617,8 @@ class Kind:
 
     *identity* names the columns of the export that C-more matches an imported row by.
     ``compare`` uses them to tell a row that the import replaced from a row that it deleted.
-    ``normalize_rows`` drops the columns that *ignore* names from every file that the run
-    compares.
+    *row_number* names a column whose cells start with the number of the row in the file.
+    ``normalize_rows`` drops that number from every file that the run compares.
     """
 
     name: str
@@ -638,7 +638,7 @@ class Kind:
     export_texts: tuple[str, ...] = ()
     export_name: str = ""
     identity: tuple[str, ...] = ()
-    ignore: tuple[str, ...] = ()
+    row_number: str | None = None
 
 
 HEADER_ROW = "My file contains a Header Row"
@@ -731,11 +731,11 @@ KINDS = {
             options=((HEADER_ROW, True),),
             export_texts=("XLS",),
             export_name="_LangDB",
-            # C-more matches a row by Key1 to Key3 and ignores Key4. An import keeps the
-            # project's Key4, and a file's Key4 need not match it. See Q4 and Q6 in
-            # tests/fixtures/cmore/v9.03/go-no-go/README.md.
-            identity=("Key1", "Key2", "Key3"),
-            ignore=("Key4",),
+            # C-more matches a row by Key1 to Key3, and by the index at the end of Key4 for a
+            # text of an array. It ignores the row number at the start of Key4. See "Key4" in
+            # docs/formats/language.md.
+            identity=("Key1", "Key2", "Key3", "Key4"),
+            row_number="Key4",
         ),
         _tag_kind("tags", "C-more (Default)", "-Default-"),
         # The CLICK preset reads a nickname CSV. Its round trip compares the export with a
@@ -746,7 +746,17 @@ KINDS = {
 ROUNDTRIP_KINDS = sorted(name for name, kind in KINDS.items() if kind.export_dialog is not None)
 
 
-def normalize_rows(path: Path, ignore: tuple[str, ...] = ()) -> list[Row]:
+def _without_row_number(cell: Cell) -> Cell:
+    """Return the end of a Key4 that has an index, such as ``|1`` of ``0000000049|1``, or "".
+
+    The end of a Key4 can also be a text of the editor, as in ``0000000014|PUSHBUTTON``. C-more leaves
+    it out of the next export once the row was imported, so it does not count.
+    """
+    found = re.search(r"\|[0-9]+\Z", cell) if isinstance(cell, str) else None
+    return found.group() if found else ""
+
+
+def normalize_rows(path: Path, row_number: str | None = None) -> list[Row]:
     """Return the rows of the ``.xls`` or ``.csv`` file at *path* in the form that ``compare``
     compares.
 
@@ -755,10 +765,10 @@ def normalize_rows(path: Path, ignore: tuple[str, ...] = ()) -> list[Row]:
     ``pycmore._xls.read_xls`` reads an ``.xls`` file, and its cells keep their types. The
     ``csv`` module reads a ``.csv`` file as cp1252, and all its cells are text. Each cell
     becomes the pair of its type name and its value, so a number cell differs from the same
-    number as text, and a boolean cell differs from 1 or 0. The columns that the first row
-    names in *ignore* (``Kind.ignore``) are dropped from every row. Then empty cells at the
-    end of a row are dropped, and so are rows with no cell left. All other text counts as it
-    is, whitespace too.
+    number as text, and a boolean cell differs from 1 or 0. In the column that the first row
+    names *row_number* (``Kind.row_number``), only the index at the end of a cell counts, as
+    ``_without_row_number`` says. Then empty cells at the end of a row are dropped, and so are
+    rows with no cell left. All other text counts as it is, whitespace too.
     """
     suffix = path.suffix.lower()
     if suffix == ".xls":
@@ -769,10 +779,12 @@ def normalize_rows(path: Path, ignore: tuple[str, ...] = ()) -> list[Row]:
     else:
         raise RunnerError(f"The runner reads only .xls and .csv files, not {path.name}.")
     header = list(rows[0]) if rows else []
-    dropped = {i for i, name in enumerate(header) if isinstance(name, str) and name in ignore}
     result: list[Row] = []
-    for row in rows:
-        cells: list[Cell] = [cell for i, cell in enumerate(row) if i not in dropped]
+    for number, row in enumerate(rows):
+        cells: list[Cell] = [
+            _without_row_number(cell) if number and header[i : i + 1] == [row_number] else cell
+            for i, cell in enumerate(row)
+        ]
         while cells and isinstance(cells[-1], str) and cells[-1] == "":
             cells.pop()
         if cells:
@@ -1253,7 +1265,7 @@ def roundtrip(
             session.close()
         result["copy"]["sha256_after"] = sha256(copy)
         wanted = expect_copy if expect_copy is not None else candidate_copy
-        rows = {path: normalize_rows(path, kind.ignore) for path in (wanted, before, after)}
+        rows = {path: normalize_rows(path, kind.row_number) for path in (wanted, before, after)}
         for key, path in (("before", before), ("after", after)):
             result[key] = {"file": path.name, "sha256": sha256(path), "rows": len(rows[path])}
         identity = identity_columns(rows[before][0], kind.identity) if rows[before] else ()
@@ -1488,8 +1500,8 @@ def pipeline(
         all_equal = True
         for name, files in exports.items():
             kind = KINDS[name]
-            wanted = normalize_rows(expect_copies[name], kind.ignore)
-            rows = {stage: normalize_rows(files[stage], kind.ignore) for stage in STAGES}
+            wanted = normalize_rows(expect_copies[name], kind.row_number)
+            rows = {stage: normalize_rows(files[stage], kind.row_number) for stage in STAGES}
             start = rows["start"]
             identity = identity_columns(start[0], kind.identity) if start else ()
             entry: dict[str, Any] = {

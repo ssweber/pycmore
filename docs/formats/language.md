@@ -25,6 +25,18 @@ data = format_language_xls(rows)  # the bytes of the file
 `write_language_xls` returns the number of rows written. `LanguageRow.texts` accepts up to
 nine texts and fills the rest with "".
 
+A selector has a text for each of its buttons, and all these texts have the same screen, object
+and property. The fourth part of the key is the index of the text, counted from 0:
+
+```python
+medium = LanguageKey("Pumps", "SE_Speed", "OnTextArray", 1)  # the second button
+```
+
+The names of these properties end with `Array`.
+[Objects with several texts](#objects-with-several-texts) lists them. `LanguageKey` raises
+`ValueError` if you name one of them without an index, or if you pass an index for another
+property.
+
 ## Changing one language
 
 `set_language_text(records, language, texts)` returns new records in which language
@@ -48,13 +60,19 @@ write_language_xls("import.xls", [changed[key] for key in texts])
 The file holds only the rows that you change, and each row holds all nine texts. Importing
 every row works too.
 
+**Export Language Edit just before the import, and do not close the project in between.** Without
+an export since the project was opened, C-more stops the import of a row of the fifth or a later
+screen with "Failed to open document." The rows of the first four screens worked in every run.
+After an export, the rows of all screens worked. It made no difference whether two screens had
+the same title.
+
 C-more's File, Import, Language Edit replaces all nine texts of each row in the file. A blank
 cell empties that language's text; it does not keep the old one. A row that the file
 does not hold keeps its texts. So never import a row that you built with only the texts you
 changed. `LanguageRow` fills the texts that you leave out with "", and the import empties
 them.
 
-### After you change an OffText's Language1
+### After you change Language1 of an OffText, a valve text or a box text
 
 If your import changes Language1 of a screen object's OffText, save the project with Save
 Project As. Then close C-more, start it again and open the project that you saved. Until
@@ -67,7 +85,15 @@ In the runs of issue #39, EA-PGM crashed after such an import, when the runner n
 the Tag Name Database. The crash happened with a new text and with an empty one, with
 pycmore's file and with a file that C-more exported, and on a visible desktop as well as on
 the runner's hidden one. A row that changed only Language2 to Language9 of the OffText did
-not lead to the crash. Nor did a changed Language1 of an OnText or a LabelText.
+not lead to the crash. Nor did a changed Language1 of an OnText or a LabelText. In the runs with
+`arrays.cmpv`, a changed Language1 of an `OnTextArray`, an `EmbeddedDataArray` or a
+`LegendsArray` did not lead to it either, nor of the OffText of a selector with `off=`.
+
+The same crash followed a changed Language1 of an `OffTextArray` (selector), a `TextArray`
+(valve) and the `Text` of a box. Runs with `arrays.cmpv`, the project of
+`tests/language_project.py`, tested one object of each kind. EA-PGM ended when the runner next
+opened the Tag Name Database, or after the export of Language Edit that followed the import.
+Nobody has tested the steps above for these texts.
 
 C-more 9.03 has this fault without pycmore. The crash also happened by hand, in a new project
 with one indicator, after the import of a Language Edit file that was exported from C-more and
@@ -84,9 +110,23 @@ the crash by hand. go/no-go Q7 in
 The writers do not refuse an OffText row. They cannot tell whether a row changes the
 project's text, and the crash followed a file that C-more wrote as well.
 
-Do not import an empty Language1 for a screen object's text. `write_language_xls` and
+Do not empty Language1 of a screen object's text. `write_language_xls` and
 `format_language_xls` refuse a screen object's row with an empty Language1, unless you pass
 `allow_empty_object_text=True`.
+
+They accept a row whose Language1 was empty in the file that you read. C-more exports such a row
+for each box, circle and group with no text, and for each other text that is empty in the project.
+`read_language_xls` sets `was_empty` of these rows to True. `set_language_text` sets it to False
+if it writes a text into Language1.
+
+The writers cannot tell whether the text is empty in the project too. If you emptied Language1
+in Excel, `was_empty` is True as well. If you import "Box" for an empty text and then the row of
+the first export, the second import empties the text. The writers refuse neither. So import a
+file only into the project that it was exported from, before that project changes.
+
+Two runs used a project whose texts were empty before the import. One run imported its export
+unchanged. The other changed Language2 of the empty texts on one screen. C-more then exported the
+Tag Name Database and the Message Database without a crash.
 
 In go/no-go Q6, every import that emptied Language1 of `PB_Pump`'s OffText was followed by a
 failure. EA-PGM ended, or its Open dialog went away, when the next step imported into the
@@ -94,8 +134,12 @@ Message Database. This happened in six runs out of six. The OffText runs of issu
 in the same way after an empty Language1 as after a new text. So the Q6 failures were probably
 the crash above. This is a guess. The Q6 runs recorded no crash.
 
-The refusal covers every object row, not only an OffText. No run has tested an empty Language1
-on an OnText or a LabelText, so no run shows that it is safe.
+The refusal covers every object row, not only an OffText. In the runs with `arrays.cmpv`, EA-PGM
+ended after an import that emptied Language1 of an `OffTextArray` or a `TextArray`. It also ended
+after the import of a file that emptied one text each of an `OnTextArray`, an
+`EmbeddedDataArray` and a `LegendsArray`, before the next export was complete. It did not end
+when three files emptied them one at a time, or after an import that emptied an OnText, a
+LabelText or the `Text` of a text object. So nobody knows which of them are safe.
 
 An empty Language1 for the one message and the one alarm that the runs tested did not lead to
 a failure. The writers do not refuse an empty Language1 in a Message Box row
@@ -122,11 +166,36 @@ go/no-go Q6 in `tests/fixtures/cmore/v9.03/go-no-go/README.md` records these run
 
 | Column | Holds |
 | --- | --- |
-| Key1 | The screen's name, `<Message>`, `<AlarmActionAlarm>` or `<AlarmActionMsgBox>`. When two screens share a name, `1:Main Panel` and `2:Main Panel`. |
+| Key1 | The screen's name, `<Message>`, `<AlarmActionAlarm>` or `<AlarmActionMsgBox>`. When two screens share a name, `1:Main Panel` and `2:Main Panel`. An import finds the right one. |
 | Key2 | The object's name, the message number, or the number of an Alarm or Message Box action, as the next section says. |
-| Key3 | The property: `OnText`, `OffText` or `LabelText` for an object, `Text` for a message or an alarm, `Title` or `Text` for a Message Box action. |
+| Key3 | The property: `OnText`, `OffText`, `LabelText`, `Text` or another name for an object, `Text` for a message or an alarm, `Title` or `Text` for a Message Box action. |
 | Language1 to Language9 | The text in each language. An empty cell means no text. |
-| Key4 | A running row number of ten digits, from `0000000001`, over the whole file. |
+| Key4 | A running row number of ten digits, from `0000000001`, over the whole file. For an object with several texts, a vertical bar and the index of the text follow. |
+
+## Objects with several texts
+
+The rows of these texts have the same Key1, Key2 and Key3. Key4 ends with the index of the text,
+such as `0000000005|1`:
+
+| Object | Key3 | The texts |
+| --- | --- | --- |
+| `selector` | `OnTextArray`, `OffTextArray` | One for each button. C-more always exports 32 rows for each, and the unused ones hold `On #4`, `Off #4` and so on. |
+| `text_display` with `states=` | `EmbeddedDataArray` | One for each state |
+| `valve` | `TextArray` | Open, closed and moving |
+| `trend` | `LegendsArray` | One for each line |
+| `trend` | `YAxis_Label_TextArray` | The title of the left axis and of the second one |
+
+In every export that C-more wrote for pycmore's tests, the rows of a Key3 that ends with `Array`
+have an index, and no other rows have one. `LanguageKey` and `read_language_xls` rely on this rule.
+They do not check the names in the table.
+
+The index counts the texts from 0. It is not the number of the state. A text display with the
+states -5, 0, 3 and 40 has the indexes 0 to 3.
+
+A selector with `off=` has the text of that button in `OnText` and `OffText`. Its arrays start with
+the text of the first tag. In the other selectors, `OnText` and `OffText` hold `Reset`.
+
+`tests/fixtures/cmore/v9.03/language-arrays/` has an export with all of these objects.
 
 ## Alarm and Message Box rows
 
@@ -150,20 +219,34 @@ actions after an event is deleted or an action is moved, or for events added in 
 Manager dialog. A row whose Key2 names no Alarm action is refused with "Data couldn't be
 found in this project."
 
-`LanguageKey` is Key1, Key2 and Key3. `LanguageRow` is a key and the nine texts. The reader
-returns a dict keyed by `LanguageKey`, so two rows with the same key cannot both be in the
-result. The writer rejects two rows with the same key.
+`LanguageKey` is Key1, Key2, Key3 and the index in Key4, or None. `LanguageRow` is a key and the
+nine texts. The reader and the writers raise `ValueError` for two rows with the same key.
 
 ## Key4
 
-C-more matches an imported row by Key1, Key2 and Key3. It ignores Key4 and the order of the
-rows, and it imports a blank Key4 (go/no-go Q4). So `LanguageRow` has no Key4 field. The
-writer numbers the rows from 1 in the order it receives them, which is what C-more's own
-export holds. The reader does not read Key4.
+C-more matches an imported row by Key1, Key2, Key3 and the index at the end of Key4. It ignores
+the row number at the start of Key4 and the order of the rows. Three runs changed one text each
+of a selector, a text display and a trend. Their files had the three rows in another order with
+each other's row numbers, no row number (`|1`), or the same row number in each row. The same three
+texts changed each time.
+
+**If a row whose Key3 ends with `Array` has no index, C-more changes the text at index 0 and
+reports no error.** So `read_language_xls` refuses such a row, and `write_language_xls` writes the
+index of the key. A plain text can have a blank Key4 (go/no-go Q4).
+
+In some rows, Key4 ends with a default text of C-more's editor, such as `0000000322|PUSHBUTTON`.
+C-more ignores this end. An import changed the right text with it in one row, and without it in
+another. After an import of such a row, the next export has only the row number, also if the
+import was C-more's own unchanged file. `read_language_xls` leaves this end out, also if it is a
+number.
+
+The writer numbers the rows from 1 in the order it receives them, which is what C-more's own
+export holds.
 
 ## What C-more never exports
 
-- A position, or a numeric id, for a screen or an object. A row carries names only.
+- A numeric id for an object, or its place on the screen.
+- A row for a `line`, which has no text.
 - A row for an object's prefix or suffix. `NE_Speed` has a row for its `LabelText` only.
 
 ## Embedded values
@@ -228,8 +311,7 @@ embedded value in `fixture_language.XLS`.
 
 ## Not confirmed
 
-- How C-more exports a popup screen or a group. The fixture holds neither.
-- What C-more does with an imported row whose key matches nothing in the project, and with a
-  `1:Name` Key1 (go/no-go Q4 did not test the last).
+- What C-more does with an imported row whose key matches nothing in the project, such as an index
+  that the object does not have.
 - What else fails after an empty Language1 for a screen object, such as a save or a transfer.
 - Whether the limits differ for other kinds of objects, or on a CM5-T4W project.

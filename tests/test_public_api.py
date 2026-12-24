@@ -50,8 +50,10 @@ EXPECTED: dict[str, object] = {
         "enabled: 'bool' = True) -> None"
     ),
     "LANGUAGE_COUNT": 9,
-    "LanguageKey": "(screen: 'str', name: 'str', property: 'str') -> None",
-    "LanguageRow": "(key: 'LanguageKey', texts: 'Sequence[str]') -> None",
+    "LanguageKey": "(screen: 'str', name: 'str', property: 'str', index: 'int | None' = None) "
+    "-> None",
+    "LanguageRow": "(key: 'LanguageKey', texts: 'Sequence[str]', *, was_empty: 'bool' = False) "
+    "-> None",
     "MESSAGE_BOX_SCREEN": "<AlarmActionMsgBox>",
     "MESSAGE_SCREEN": "<Message>",
     "MailAction": (

@@ -36,7 +36,7 @@ FILE_TYPES = ["CSV", "XLS"]
 ROLE_CHECK = cd.ROLE_CHECKBUTTON
 ROLE_RADIO = cd.ROLE_RADIOBUTTON
 # The identity columns of every kind. A row of two cells fills EventNo and MsgID.
-HEADER = ["EventNo", "MsgID", "Key1", "Key2", "Key3"]
+HEADER = ["EventNo", "MsgID", "Key1", "Key2", "Key3", "Key4"]
 MARKER = ["marker", "*****"]
 GUI_185 = (
     "Error GUI-185 : Import File is already opened, corrupted or invalid data. "
@@ -422,22 +422,30 @@ def test_a_number_cell_differs_from_the_same_number_as_text(tmp_path: Path) -> N
     assert cr.compare(xls, [], text, (0,))["missing"] == [[5, True]]
 
 
-def test_normalize_rows_drops_the_columns_that_the_header_names_in_ignore(tmp_path: Path) -> None:
+def test_normalize_rows_keeps_only_the_index_of_the_row_number_column(tmp_path: Path) -> None:
     path = make_xls(
         tmp_path / "lang.xls",
-        [["Key1", "Language1", "Key4"], ["<Message>", "Hi", "0000000007"], ["S", "", "1"]],
+        [
+            ["Key1", "Language1", "Key4"],
+            ["<Message>", "Hi", "0000000007"],
+            ["S", "", "0000000008|1"],
+            ["S", "", "0000000009|PUSHBUTTON"],
+            ["S", "a|1", ""],
+        ],
     )
-    assert cr.normalize_rows(path, ("Key4",)) == [
-        (("str", "Key1"), ("str", "Language1")),
+    assert cr.normalize_rows(path, "Key4") == [
+        (("str", "Key1"), ("str", "Language1"), ("str", "Key4")),
         (("str", "<Message>"), ("str", "Hi")),
+        (("str", "S"), ("str", ""), ("str", "|1")),
         (("str", "S"),),
+        (("str", "S"), ("str", "a|1")),
     ]
-    assert len(cr.normalize_rows(path)[0]) == 3
+    assert cr.normalize_rows(path)[1][2] == ("str", "0000000007")
 
 
-def test_only_language_ignores_a_column() -> None:
-    assert {name: kind.ignore for name, kind in cr.KINDS.items() if kind.ignore} == {
-        "language": ("Key4",)
+def test_only_language_has_a_row_number_column() -> None:
+    assert {name: kind.row_number for name, kind in cr.KINDS.items() if kind.row_number} == {
+        "language": "Key4"
     }
 
 
@@ -500,17 +508,13 @@ def test_compare_accepts_a_row_that_a_candidate_row_replaced() -> None:
 
 
 def test_compare_matches_on_every_identity_column() -> None:
-    # Language Edit rows: Key1, Key2, Key3, a text and Key4. Key4 is not part of the identity.
-    before = _rows(("S", "PB", "OnText", "old", "01"))
-    after = _rows(("S", "PB", "OffText", "new", "01"))
-    diff = cr.compare(after, before, after, (0, 1, 2))
-    assert diff["deleted"] == [["S", "PB", "OnText", "old", "01"]]
-    assert cr.compare(
-        _rows(("S", "PB", "OnText", "new", "07")),
-        before,
-        _rows(("S", "PB", "OnText", "new", "07")),
-        (0, 1, 2),
-    )["equal"]
+    # Language Edit rows: Key1, Key2, Key3, a text and the index at the end of Key4.
+    before = _rows(("S", "SE", "OnTextArray", "old", "|0"))
+    after = _rows(("S", "SE", "OnTextArray", "new", "|1"))
+    diff = cr.compare(after, before, after, (0, 1, 2, 4))
+    assert diff["deleted"] == [["S", "SE", "OnTextArray", "old", "|0"]]
+    changed = _rows(("S", "SE", "OnTextArray", "new", "|0"))
+    assert cr.compare(changed, before, changed, (0, 1, 2, 4))["equal"]
 
 
 def test_identity_columns_finds_the_names_in_the_header() -> None:
@@ -524,7 +528,7 @@ def test_every_kind_that_round_trips_names_its_identity() -> None:
     assert {name: cr.KINDS[name].identity for name in cr.ROUNDTRIP_KINDS} == {
         "events-all": ("EventNo",),
         "events-simple": ("EventNo",),
-        "language": ("Key1", "Key2", "Key3"),
+        "language": ("Key1", "Key2", "Key3", "Key4"),
         "messages": ("MsgID",),
         "tags": ("TagName",),
         "tags-click": ("TagName",),
@@ -828,7 +832,27 @@ def test_the_other_kinds_round_trip(tmp_path: Path, candidate: Path, kind: str) 
     assert [k for k, _, _ in fake.imported] == [kind]
 
 
-def test_language_ignores_the_key4_of_the_candidate(tmp_path: Path) -> None:
+def test_language_compares_the_index_of_a_text(tmp_path: Path) -> None:
+    header = ["Key1", "Key2", "Key3", "Language1", "Key4"]
+    source = tmp_path / "source"
+    source.mkdir()
+    row = ["S", "SE", "OnTextArray", "Ein", "0000000001|1"]
+    candidate = make_xls(source / "lang.xls", [header, row])
+    fake = FakeDatabases()
+    fake.tables["language"] = [header]
+
+    def put_at_index_0(f: FakeCmore) -> None:
+        for row in fake.tables["language"][1:]:
+            row[4] = "0000000001|0"
+
+    fake.hooks["poll"] = put_at_index_0
+    result, _ = trip(tmp_path, fake, candidate, "language")
+    assert result["status"] == "ok", result["error"]
+    assert result["verdict"] == cr.MISMATCH
+    assert result["diff"]["missing"] == [["S", "SE", "OnTextArray", "Ein", "|1"]]
+
+
+def test_language_ignores_the_row_number_of_the_candidate(tmp_path: Path) -> None:
     # The export keeps the project's Key4 for an imported row. The fake numbers its rows as
     # the candidate does, so the test changes the export's Key4 after the import.
     header = ["Key1", "Key2", "Key3", "Language1", "Key4"]
