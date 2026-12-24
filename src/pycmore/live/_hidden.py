@@ -181,14 +181,27 @@ class Control:
     rect: tuple[int, int, int, int]
 
 
+# The classes of the controls in the dialogs of EA1-PGM that Borland's library draws.
+_BORLAND_CLASSES = {
+    "button": {"tbutton", "tcheckbox", "tradiobutton"},
+    "combobox": {"tcombobox"},
+    "edit": {"tedit"},
+}
+
+
 def is_class(cls: str, base: str) -> bool:
-    """Return whether the window class *cls* is the common control *base* or its WinForms form.
+    """Return whether the window class *cls* is a control of the kind *base*.
 
     *base* is in lower case, for example ``"combobox"``. WinForms names its classes like
-    ``WindowsForms10.COMBOBOX.app.0.2bf8098_r6_ad1``.
+    ``WindowsForms10.COMBOBOX.app.0.2bf8098_r6_ad1``, and Borland's library like ``TComboBox``.
+    A check box is a ``"button"``, as in Windows.
     """
     name = cls.casefold()
-    return name == base or name.startswith(f"windowsforms10.{base}.")
+    return (
+        name == base
+        or name.startswith(f"windowsforms10.{base}.")
+        or name in _BORLAND_CLASSES.get(base, ())
+    )
 
 
 @dataclass(frozen=True)

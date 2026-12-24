@@ -581,6 +581,7 @@ def open_project(
 
 # The boxes that end an import or an export, and the boxes of some errors, have this title.
 BOX_TITLE = "C-more HMI"
+MICRO_BOX_TITLE = cd.MICRO.open_title
 IMPORT_COMPLETED = "Import Completed."
 EXPORT_COMPLETED = "Export Completed."
 # The box after the import log's Export.
@@ -606,7 +607,9 @@ class Kind:
     *database* is the title of the window that *open_command* opens, and whose Import and
     Export buttons open the dialogs. If it is None, *import_command* and *export_command*
     open the dialogs from the main frame. *export_dialog* is None for a kind that the runner
-    only imports, through ``--pre``.
+    only imports, through ``--pre``. *import_dialog* is None for a kind that it only exports.
+    *box_title* is the title of the box that ends an import or an export. *export_notice* is a box
+    that EA-PGM shows before it writes the file, with something for the user to read.
 
     Before it presses Import, the runner selects each item of *choices* in the combo box
     that lists it. Then it sets each check box or radio button of *options* to its state,
@@ -623,7 +626,7 @@ class Kind:
 
     name: str
     suffixes: tuple[str, ...]
-    import_dialog: str
+    import_dialog: str | None
     export_dialog: str | None
     database: str | None = None
     open_command: int | None = None
@@ -639,6 +642,8 @@ class Kind:
     export_name: str = ""
     identity: tuple[str, ...] = ()
     row_number: str | None = None
+    box_title: str = BOX_TITLE
+    export_notice: Prompt | None = None
 
 
 HEADER_ROW = "My file contains a Header Row"
@@ -741,6 +746,49 @@ KINDS = {
         # The CLICK preset reads a nickname CSV. Its round trip compares the export with a
         # file in C-more's layout that ``--expect`` names.
         _tag_kind("tags-click", "CLICK", "DEV001"),
+    )
+}
+
+
+MICRO_EMBEDDED_TAGS = Prompt(
+    "Embedded tags",
+    MICRO_BOX_TITLE,
+    "OK",
+    exact=True,
+    text="If any messages include embedded tags",
+)
+
+
+def _micro_kind(name: str, title: str, command: int, export_name: str, file_type: str) -> Kind:
+    """Return a kind that the runner exports from EA1-PGM, through File > Export."""
+    is_tags = command == cd.MICRO_EXPORT_TAGS
+    options = ("All", "With Internal Tags", "With Unused Tags") if is_tags else ()
+    return Kind(
+        name,
+        (f".{file_type.lower()}",),
+        None,
+        title,
+        export_command=command,
+        export_choices=(file_type,) if is_tags else (),  # The other two dialogs offer only XLS.
+        export_options=tuple((option, True) for option in options),
+        export_texts=(file_type,),
+        export_name=export_name,
+        box_title=MICRO_BOX_TITLE,
+        export_notice=None if is_tags else MICRO_EMBEDDED_TAGS,
+    )
+
+
+# What ``export_kind`` can export from EA1-PGM. The runner imports none of them, because the button
+# Import of EA1-PGM changes a setting of the user in the registry.
+MICRO_KINDS = {
+    kind.name: kind
+    for kind in (
+        _micro_kind("tags", "Export Tag Name Database", cd.MICRO_EXPORT_TAGS, "TagDB", "CSV"),
+        _micro_kind("tags-xls", "Export Tag Name Database", cd.MICRO_EXPORT_TAGS, "TagDB", "XLS"),
+        _micro_kind(
+            "messages", "Export Message Database", cd.MICRO_EXPORT_MESSAGES, "MsgDB", "XLS"
+        ),
+        _micro_kind("alarms", "Export Alarm Message", cd.MICRO_EXPORT_ALARMS, "AlarmMsg", "XLS"),
     )
 }
 ROUNDTRIP_KINDS = sorted(name for name, kind in KINDS.items() if kind.export_dialog is not None)
@@ -938,8 +986,8 @@ def _box_text(s: Session, window: cd.Window) -> str:
     )
 
 
-def _is_box(window: cd.Window) -> bool:
-    return window.cls == "#32770" and window.title == BOX_TITLE
+def _is_box(window: cd.Window, title: str = BOX_TITLE) -> bool:
+    return window.cls == "#32770" and window.title == title
 
 
 def _titled(title: str) -> Callable[[cd.Window], bool]:
@@ -992,6 +1040,7 @@ def import_file(
     When C-more refuses the whole file (``file_refused``), the import dialog stays up, and
     the runner presses its Cancel.
     """
+    assert kind.import_dialog is not None
     database = _open_database(s, step, kind)
     if database is not None:
         s.click(step, database, "Import")
@@ -1098,11 +1147,18 @@ def export_kind(s: Session, step: str, kind: Kind, stem: str) -> Path:
             )
     s._maybe_dump(f"{step}_options")
     s.click(step, dialog, "Export")
-    box = s.settle(step, STARTUP_PROMPTS, target=_is_box, background=_one_of(database, dialog))
+    notice = kind.export_notice
+
+    def is_end(w: cd.Window) -> bool:
+        is_notice = notice is not None and notice.matches(w, s._texts(w.hwnd))
+        return _is_box(w, kind.box_title) and not is_notice
+
+    prompts = STARTUP_PROMPTS if notice is None else (*STARTUP_PROMPTS, notice)
+    box = s.settle(step, prompts, target=is_end, background=_one_of(database, dialog))
     text = _box_text(s, box)
     if text != EXPORT_COMPLETED:
         raise s._fail(RunnerError, f"The export of {kind.name} ended with {text!r}.", step)
-    s.answer(step, box, Prompt("Export box", BOX_TITLE, "OK", exact=True))
+    s.answer(step, box, Prompt("Export box", kind.box_title, "OK", exact=True))
     s.wait_closed(step, dialog, "OK in the box")
     _close_database(s, step, database)
     written = [p for p in s.out.iterdir() if p.stem == stem and p.is_file()]

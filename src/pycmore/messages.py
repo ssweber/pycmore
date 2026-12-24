@@ -274,7 +274,10 @@ def read_messages_xls(path: str | Path) -> dict[int, Message]:
         raise ValueError(f"{name} does not start with the header row {','.join(_HEADER)}.")
     marker = rows[1][len(_HEADER) - LANGUAGE_COUNT] if len(rows) > 1 else None
     if not isinstance(marker, str) or marker.rstrip("*") != MARKER:
-        raise ValueError(f"{name} has no {MARKER!r} row under the header.")
+        raise ValueError(
+            f"{name} has no {MARKER!r} row under the header. If C-more Micro exported this file, "
+            "pycmore cannot read it."
+        )
     messages: dict[int, Message] = {}
     for number, cells in enumerate(rows[2:], 3):
         where = f"{name} row {number}"

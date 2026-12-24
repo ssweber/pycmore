@@ -1,0 +1,16 @@
+ProtocolID,DeviceName,TagName,DataType,DataCount,Retentive,Address,ArrayStart,ArrayEnd
+0,<INTERNAL>,"007",Discrete,1,False,,0,0
+0,<INTERNAL>,"INT BIT",Discrete,1,True,,0,0
+107,DEV001,"START PB",Discrete,1,False,X001,0,0
+107,DEV001,"LONG NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",Discrete,1,False,C2000,0,0
+0,<INTERNAL>,"INT SIGNED",Signed_int_16,1,True,,0,0
+107,DEV001,"MIXER RPM",Signed_int_16,1,False,DS7,0,0
+107,DEV001,"TOTAL",Signed_int_32,1,False,DD9,0,0
+107,DEV001,"HEX WORD",Unsigned_int_16,1,False,DH11,0,0
+107,DEV001,"BATCH",Unsigned_int_32,1,False,DD12,0,0
+107,DEV001,"BCD WORD",BCD_int_16,1,False,DS13,0,0
+107,DEV001,"BCD LONG",BCD_int_32,1,False,DD14,0,0
+0,<INTERNAL>,"Run, Lamp",Floating_PT_32,1,False,,0,0
+107,DEV001,"Température",Floating_PT_32,1,False,DF15,0,0
+0,<INTERNAL>,"INT TEXT",Ascii_String,12,False,,0,0
+107,DEV001,"BATCH NOTE",Ascii_String,40,False,TXT16,0,0

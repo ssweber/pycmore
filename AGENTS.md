@@ -6,7 +6,7 @@
 
 - **Install**: `uv sync --all-extras --dev`
 - **All (install + lint + test)**: `make`
-- **Test**: `make test` (`uv run pytest`). Tests marked `cmore` drive C-more. They run only with `PYCMORE_LIVE=1` set, on a machine with C-more 9.03 installed. `tests/test_micro_live.py`, `tests/test_micro_project_live.py`, `tests/test_micro_move_live.py` and `tests/test_simulator_micro_live.py` also need C-more Micro 4.51. The test marked `ea9` reads the DLLs of the installed EA9 editor 6.80 and takes about 40 seconds. It runs only with `PYCMORE_EA9=1` set. Run it after a change to `devtools/ea9_*`. Three of its helper processes crash each time, and Windows logs that.
+- **Test**: `make test` (`uv run pytest`). Tests marked `cmore` drive C-more. They run only with `PYCMORE_LIVE=1` set, on a machine with C-more 9.03 installed. `tests/test_micro_live.py`, `tests/test_micro_project_live.py`, `tests/test_micro_move_live.py`, `tests/test_micro_tables_live.py` and `tests/test_simulator_micro_live.py` also need C-more Micro 4.51. The test marked `ea9` reads the DLLs of the installed EA9 editor 6.80 and takes about 40 seconds. It runs only with `PYCMORE_EA9=1` set. Run it after a change to `devtools/ea9_*`. Three of its helper processes crash each time, and Windows logs that.
 - **Lint**: `make lint` (`ruff check --fix`, `ruff format`, `ty check`). It edits files.
 - **Docs**: `make docs-check` builds the site in strict mode and checks it. `make docs-serve` shows it on your computer. `tests/test_docs.py` runs the commands and the Python examples of the docs.
 - **Multi-branch work**: the bob plugin's `/bob` skill. This repo's settings for it are in `.claude/bob/`.
@@ -27,7 +27,7 @@
 - `devtools/ea9_coverage.py`: prints how much of real EA9 projects pycmore can write, and which types to add next. It starts no EA-PGM.
 - `devtools/ea9_sheet.py`: writes an `.eap9` test sheet for one or more EA9 object types, converts it in the runner's EA-PGM and says what C-more made of each setting. A type needs no dataclass. Its module docstring has the format of a sheet and of the results. It reads the converted project only through C-more's window and the `Tag` table, never from a `.kescr` file. It is the only code that scrolls the Property List, with `WM_MOUSEWHEEL`.
 - `tests/fixtures/cmore/v9.03/`: files C-more wrote. Ground truth.
-- `devtools/new_project.py` and `devtools/import_screens.py`: make a blank project in C-more 9.03 or the EA9 editor, and import the screens of one CM5 project into a copy of another. `devtools/micro_new_project.py` and `devtools/micro_import_screens.py` do the same in EA1-PGM. Live tests use all four.
+- `devtools/new_project.py` and `devtools/import_screens.py`: make a blank project in C-more 9.03 or the EA9 editor, and import the screens of one CM5 project into a copy of another. `devtools/micro_new_project.py` and `devtools/micro_import_screens.py` do the same in EA1-PGM. `devtools/micro_export_tables.py` exports the tags, the messages and the alarm texts of a C-more Micro project. Live tests use all five.
 - `spike/`: the first experiments and `spike/FINDINGS.md`. Reference only; ruff and ty skip it. No code outside it imports its scripts. `tests/test_cmore_roundtrip.py` reads the files in `spike/captures/`, and `tests/test_cli.py` reads `spike/tempfolder/sync.sql`.
 
 ## Conventions

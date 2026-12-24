@@ -67,3 +67,31 @@ The round trips of issue #16 showed these limits on both CM5-T4W and CM5-T7W pro
 In one other test, C-more's import dropped the address of an internal tag. It imported an internal tag with the address `C10`, wrote no line in the import log, and exported the tag with an empty address.
 
 `format_tags_csv` and `write_tags_csv` raise `ValueError` for a tag past the name limit or the `Ascii_String` limit, and nothing is written. They also refuse a tag that has an address if its `device_name` is `<INTERNAL>` or its `protocol_id` is 0. No file that C-more wrote holds such a tag. Pass `check_limits=False` to write the tag anyway. The writers do not check `Retentive`. `format_tags_csv` also raises `ValueError` for a character that cp1252 does not have and for a line break in a text cell, because no C-more file holds one. Which characters outside cp1252 C-more replaces is not known.
+
+## The CSV of C-more Micro
+
+`read_tags_csv` also reads the CSV that C-more Micro Programming Software 4.51 exports. The fixtures are `tags.CSV` and `tags_quotes.CSV` in `tests/fixtures/cmore-micro/v4.51/tables/`. The columns, their order, the nine data types, the encoding and the line ends are those of C-more 9.03. These things differ:
+
+| | C-more 9.03 | C-more Micro 4.51 |
+| --- | --- | --- |
+| Header | Quoted | Not quoted |
+| Text cells | All quoted | Only `TagName` is quoted |
+| A double quote in a tag name | Doubled | Not doubled: `"Bit "Q""` |
+| `Retentive` | 0 or 1 | `False` or `True` |
+| Order of the rows | Internal tags first | By data type |
+
+`ProtocolID` is 107 for a CLICK on the serial port and 113 for a CLICK on Ethernet.
+
+If another program saves the file, it can double the quotes inside a name. `read_tags_csv` cannot see that, and it then returns the name with both quotes.
+
+C-more Micro also imports the file that `write_tags_csv` writes, so you need no other function for it. In a run with 19 tags, it imported every tag with its data type, its address, its length and Retentive. Among them were each data type, a name with a comma and a name with a double quote. The CLICK of the project was on the serial port, and the tags had `protocol_id` 107.
+
+C-more Micro changes or refuses these tags:
+
+- It writes a name in capitals. `Lower Température` becomes `LOWER TEMPÉRATURE`.
+- It refuses a name of more than 40 characters, with "Error GUI-180" in its import log.
+- It changes the length of a string tag without a message. A tag of 41, 42 or 128 characters got 40, and so did one of 39.
+
+`write_tags_csv` checks the limits of C-more 9.03, so it does not refuse a name of 41 characters or a string tag of 42.
+
+C-more Micro could not import a name with a double quote from a file in its own layout. For such a tag, use the file of `write_tags_csv`.

@@ -36,6 +36,25 @@ COMMANDS = {40362: "Open Project", 40363: "Close Project", 40365: "Save Project 
 PID = 4242
 
 
+@pytest.mark.parametrize(
+    ("cls", "base", "expected"),
+    [
+        ("Button", "button", True),
+        ("WindowsForms10.BUTTON.app.0.297b065_r50_ad1", "button", True),
+        # The classes in the export dialogs of EA1-PGM 4.51.
+        ("TButton", "button", True),
+        ("TCheckBox", "button", True),
+        ("TRadioButton", "button", True),
+        ("TComboBox", "combobox", True),
+        ("TEdit", "edit", True),
+        ("TEdit", "button", False),
+        ("TfrmExportTag", "edit", False),
+    ],
+)
+def test_is_class_knows_the_controls_of_each_program(cls: str, base: str, expected: bool) -> None:
+    assert _hidden.is_class(cls, base) is expected
+
+
 class FakeHidden(_hidden.Desktop):
     """A desktop with the package's rules that records what they let through.
 

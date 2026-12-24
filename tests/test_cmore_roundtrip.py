@@ -314,7 +314,14 @@ class FakeDatabases(FakeCmore):
             def ok() -> None:
                 self.close(dialog)
 
-            self.show(cr.BOX_TITLE, texts=("Export Completed.",), buttons={"OK": (2, ok)})
+            def completed() -> None:
+                self.show(kind.box_title, texts=("Export Completed.",), buttons={"OK": (2, ok)})
+
+            if kind.export_notice is None:
+                completed()
+            else:
+                notice = (f"{kind.export_notice.text}, those tags must be created",)
+                self.show(kind.box_title, texts=notice, buttons={"OK": (2, completed)})
 
         self.add_button(dialog, "Export", export)
         self.add_button(dialog, "Cancel", lambda: self.close(dialog))

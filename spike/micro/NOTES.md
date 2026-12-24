@@ -199,3 +199,48 @@ have a distinct value in each field. Its docstring says how to check the picture
 
 The EA3-T4CL has an Ethernet port of its own. `Protocol_en.inf` calls the two drivers "AutomationDirect
 CLICK Serial" (107) and "AutomationDirect CLICK Ethernet" (113).
+
+## Export and import of the tables
+
+The ids below are in the menus of EA1-PGM.exe 4.51.
+
+| Table | File > Export | File > Import |
+| --- | --- | --- |
+| Tag Name Database | 40371, CSV or XLS | 40366, CSV or XLS |
+| Message Database | 40372, XLS | 40298, XLS |
+| Alarm Message | 40439, XLS | none |
+
+The menus have no Event Manager and no Language Edit file. The help says that messages can also be CSV
+files. The export dialog of 4.51 offers only XLS.
+
+`devtools/micro_export_tables.py` exports the four files. The runs of 2026-12-24 changed no file and no registry value of the
+user. `tests/micro_tables.py` makes the project, and `tests/fixtures/cmore-micro/v4.51/tables` has its exports.
+
+- [docs/formats/tags.md](../../docs/formats/tags.md) and [messages.md](../../docs/formats/messages.md) say how
+  the files differ from those of 9.03. The tag XLS has the sheet `TAG` and typed cells, as in 9.03.
+- The sheet of the alarm texts is `AlarmLang`. Its columns are AlarmID, Language1 to Language9, Log,
+  Confirmation, AlarmSave, AlarmSaveTo, AlarmDisplay, AlarmTextColor, AlarmBackColor, AlarmTextBlink and
+  AlarmBackBlink. It has no trigger and no tag, so it is not the file of the Event Manager.
+- Before it exports messages or alarm texts, EA1-PGM shows a notice about embedded tags.
+
+No script here imports a table. The button Import saves the folder of the file in the registry, under
+`HKCU\Software\WinSystem\EA1-PGM 4.51.0.0\Settings\Import/Export`, as `TagNameDB Path` or `MessageDB Path`. That is
+a setting of the user, which a run may not change. On 2026-12-24 the user approved one test. A script that is
+not in this repo imported four tag files into projects that pycmore made, tried to import a message file, and put
+both values back.
+
+What those runs showed:
+
+- EA1-PGM imports the tag CSV of 9.03 and its own, both with Retentive. It writes the names in capitals.
+- It cannot import a name with a double quote from a file in its own layout. The log says "DataType is
+  Data Range Error". From the CSV of 9.03, where the quote is doubled, it can.
+- It refuses a name of 41 characters with "Error GUI-180" in the log, and imports the other tags of the file.
+- It gives a string tag of 39, 41, 42 or 128 characters the length 40. It shows no message about that.
+- The log is a window with one text box and no button Export. After OK, the import dialog stays up.
+- For messages, a notice about embedded tags comes after the button Import. The run stopped there, so no run has
+  imported a message.
+
+Import Project Data does not take `Pump1` for the tag `PUMP1` of the project. In a run on 2026-12-24 it added a second
+tag, `Pump1(1)`, with the same address. With the same capitals in both projects, it added none.
+
+The import dialog for tags also has the formats of CLICK, DirectSOFT, Do-more and A-B SLC. No run has used them.

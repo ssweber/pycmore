@@ -10,6 +10,8 @@ These notes describe each file that C-more Programming Software 9.03 exports and
 | [Language Edit](language.md) | `.xls` | File, Import and Export, Language Edit |
 | [CLICK nicknames](click.md) | CSV | Tag Name Database, Import, with CSV Format CLICK |
 
+The File menu of C-more Micro 4.51 can export and import tags and messages too. [Tags](tags.md#the-csv-of-c-more-micro) and [Messages](messages.md#the-file-of-c-more-micro) say how its files differ. Its menus have no Event Manager and no Language Edit file. It exports the texts of its alarms, but it cannot import them.
+
 ## Where the facts come from
 
 AutomationDirect does not document these files. The notes rest on files that C-more 9.03 wrote and on what it did when it imported files that pycmore wrote. They are in the repository, under [tests/fixtures/cmore/v9.03](https://github.com/ssweber/pycmore/tree/main/tests/fixtures/cmore/v9.03). A path in a note that starts with `tests/` is a path in the repository. The notes use these names:
