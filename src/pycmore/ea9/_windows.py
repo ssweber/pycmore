@@ -265,12 +265,19 @@ class _Windows:
                 )
 
     def _free_copy(self, number: int, stop: StyledObject) -> bool:
-        """Return whether screen *number* has a second Stop like *stop* that nothing hides."""
+        """Return whether screen *number* has a second Stop like *stop* that nothing hides.
+
+        A Start above it counts too, also one with a condition, because it can hide both.
+        """
         window = self.windows.get(number)
+        closes = window.frame.tag if window else None
         return any(
             not each.visibility.enabled
-            and does_the_same(each, stop, window.frame.tag if window else None)
-            and not self._stop_covers(number, each, each.visibility)
+            and does_the_same(each, stop, closes)
+            and all(
+                does_the_same(cover, each, closes)
+                for cover in self._covers(number, each, each.visibility)
+            )
             for each in self._stops_on(number)
             if each is not stop
         )

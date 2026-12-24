@@ -423,10 +423,10 @@ def test_a_trend_without_scroll_buttons_warns() -> None:
 @pytest.mark.parametrize(
     ("other", "limits", "needed"),
     [
-        (partial(numeric_entry, tag="Level", limits=(0, 100), decimals=1), (0, 100), "(0, 1000)"),
-        (partial(gauge, tag="Level", limits=(-20, 60), decimals=2), (-20, 60), "(-2000, 6000)"),
-        (partial(numeric_entry, tag="Level", limits=(0, 80), decimals=1), (0, 100), "(0, 800)"),
-        (partial(numeric_entry, tag="Level", limits=(0, 50), decimals=1), (0, 100), "(0, 500)"),
+        (partial(numeric_entry, tag="Level", limits=(0, 100), decimals=1), (0, 100), "0 to 1000"),
+        (partial(gauge, tag="Level", limits=(-20, 60), decimals=2), (-20, 60), "-2000 to 6000"),
+        (partial(numeric_entry, tag="Level", limits=(0, 80), decimals=1), (0, 100), "0 to 1000"),
+        (partial(numeric_entry, tag="Level", limits=(0, 50), decimals=1), (0, 100), "0 to 1000"),
         (partial(numeric_entry, tag="Level", decimals=1), (0, 100), None),
         # The trend shows 45.0 to 55.0, and then 0.0 to 40.0, a part of the numbers.
         (partial(numeric_entry, tag="Level", limits=(0, 100), decimals=1), (450, 550), None),
@@ -456,7 +456,7 @@ def test_limits_that_another_object_reads_in_tenths_warn(
     assert len(found.warnings) == (needed is not None)
     if needed is not None:
         assert found.warnings[0].endswith(
-            f"If its other tags count in another way, make two trends. Pass limits={needed} to the trend."
+            f", pass {needed}. If the other tags of the trend have no point, make a trend for each."
         )
 
 

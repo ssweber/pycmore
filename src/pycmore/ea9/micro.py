@@ -70,7 +70,7 @@ from .project import (
     _screen_problems,
     _tag_names,
     _tag_problems,
-    _warn_about_addresses,
+    _warn_about_tags,
     check_panels,
     panel_contents,
 )
@@ -600,7 +600,7 @@ def write_micro(
     system = _system_tags(click) if records else {}
     whole = tuple(pages.values())
     _check(whole, records, system)
-    _warn_about_addresses(whole, records)
+    _warn_about_tags(whole, records)
     contents = ProjectContents(records, set(pages), micro=True)
     fitted = tuple(_fitted(screen, contents) for screen in whole)
     if fitted != whole:

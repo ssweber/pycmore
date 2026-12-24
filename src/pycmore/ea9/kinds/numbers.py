@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeGuard, Unpack
 
 from ...tags import Tag, TagDataType
 from .. import _layout
-from .._calls import Call, Common, adds
+from .._calls import Call, Common, adds, wrong
 from .._draw import (
     DEFAULT_FONT,
     WHITE,
@@ -245,7 +245,8 @@ _KEYPADS = (*range(11001, 11005), *range(11401, 11405))
 # The help of the editor (CM098) says that the keypad for floating point tags ends in 4.
 _FLOAT_KEYPAD = 11404
 _FLOAT_KEYPADS = (11004, _FLOAT_KEYPAD)
-LIMITS_IN_TAG = {"range.minimum": "limits", "range.maximum": "limits"}
+LIMITS_IN_TAG = {"range.minimum": "tag", "range.maximum": "tag"}
+LIMITS_ARGUMENT = dict.fromkeys(LIMITS_IN_TAG, "limits")
 
 
 @dataclass(frozen=True)
@@ -255,13 +256,11 @@ class Pointed(StyledObject):
     A CM5 panel compares the limits of an entry with the number in the tag, which has no point. So for
     50.0, it compares 500. An object that a function added has the numbers that the operator sees.
     `in_file` returns the numbers for the file, the errors about converting them, and the warnings.
-    `problems` then checks the converted object.
+    `problems` then checks the converted object. The numbers are those of `IN_TAG`, and all are of `tag`.
     """
 
     POINT: ClassVar[str] = "fractional_digits"
     """The path of the number of digits after the point."""
-    IN_TAG: ClassVar[Mapping[str, str]] = {}
-    """The path of each number that C-more compares with the tag, and the argument that sets it."""
     OTHER_POINT: ClassVar[tuple[str, ...]] = ("scaling.enabled",)
     """The paths of the flags that make C-more compute the number in another way."""
 
@@ -297,13 +296,13 @@ class Pointed(StyledObject):
             return replace(self, from_call=None), []
         low, high = WHOLE_NUMBERS[tag.data_type]
         values, problems = {}, []
-        for path, argument in self.IN_TAG.items():
+        for path in self.IN_TAG:
             if (value := get_field(self, path)) is None:
                 continue
             # `str` returns the number that the caller wrote, so 0.1 is one tenth.
             number = Fraction(str(value)) * 10**places
             values[path] = int(number)
-            end = in_build(argument) if argument else ""
+            end = in_build(self.ARGUMENTS[path]) if path in self.ARGUMENTS else ""
             what = f"{path} is {shown(value)}, and decimals is {places}."
             if number.denominator != 1:
                 problems.append(f"{what} Raise decimals, or round the number.{end}")
@@ -361,6 +360,22 @@ class Pointed(StyledObject):
                 f"{round(max(limits) * 10**places)} for {max(limits):.{places}f}, as without display_tag. "
                 "Enter a number above limits on your panel to test it."
             )
+
+    def shows_number(self) -> bool:
+        """Return whether the operator reads the number of the tag in digits."""
+        return True
+
+    def tag_points(self) -> Iterator[tuple[str, int | str]]:
+        if not self.shows_number() or get_field(self, "scaling.enabled"):
+            return
+        by_tag = getattr(self, "use_decimal_point_tag", False)
+        point = getattr(self, "decimal_point_tag", None) if by_tag else None
+        yield "tag", point or get_field(self, self.POINT) or 0
+
+    def tag_numbers(self) -> Iterator[tuple[str, tuple[float, ...]]]:
+        # With scaling, C-more compares the scaled number.
+        if not get_field(self, "scaling.enabled"):
+            yield from super().tag_numbers()
 
     def said(self, value: float) -> str:
         """Return *value* for a message, as the operator sees it if `in_tag` moved its point."""
@@ -453,9 +468,52 @@ class _Number(Pointed):
         """Return the most digits that a number of *tag* has, or None for no tag or one without numbers."""
         return None if tag is None else self._digits_of_type(tag.data_type)
 
+    def _shown_as(self) -> object:
+        """Return the format of an unsigned number, or None for a decimal number."""
+        return next((item.value for item in self.extra if item.id == _DATATYPE), None)
+
+    def shows_number(self) -> bool:
+        return self._shown_as() is None
+
+    def number_warnings(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().number_warnings(project)
+        tag, total = self._number_tag(project), self.total_digits
+        limits = getattr(self, "range", None)
+        # `limits=` says what the tag holds, and `_limits_problem` compares it with the digits.
+        if tag is None or total is None or (limits and limits.enabled) or not self.shows_number():
+            return
+        whole = _is_whole(tag)
+        places = self.fractional_digits or 0
+        most, name = TYPE_DIGITS.get(tag.data_type, 0), tag.tag_name
+        if self.scaling.enabled:
+            ends = (self.scaling.display1 or 0, self.scaling.display2 or 0)
+            most, name = _digits_of(ends, 0 if whole else places), f"the scaled number of {name}"
+        if total >= most:
+            return
+        if self.use_decimal_point_tag:
+            places = 0
+        sees = "does not see the whole number"
+        if not project.micro:
+            sees = (
+                f"sees {'#' * total}" if whole else "sees a number with an exponent, such as 1e+04"
+            )
+        more = (
+            f'"total_digits": {most} in settings'
+            if "total_digits" in (self.given or ())
+            else f"digits={most}"
+        )
+        yield few_digits(
+            name,
+            total,
+            most,
+            f"{'9' * (total - places) or 0}{'.' * bool(places)}{'9' * places}",
+            f"the operator {sees}",
+            more if limits is None else f"{more} or limits=",
+            signed=tag.data_type in SIGNED or self.scaling.enabled,
+        )
+
     def _digits_of_type(self, data_type: str) -> int | None:
-        shown_as = next((item.value for item in self.extra if item.id == _DATATYPE), None)
-        most = _FORMAT_DIGITS.get((data_type, shown_as), TYPE_DIGITS.get(data_type))
+        most = _FORMAT_DIGITS.get((data_type, self._shown_as()), TYPE_DIGITS.get(data_type))
         # Scaling can make the number longer than those of its type. C-more 9.03 accepts more digits then.
         return None if most is None else min(MAX_DIGITS, max(most, self._scaled_digits()))
 
@@ -699,6 +757,7 @@ class NumericEntry(_Number):
     )
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"NUMERIC ENTRY"})
     IN_TAG: ClassVar[Mapping[str, str]] = LIMITS_IN_TAG
+    ARGUMENTS: ClassVar[Mapping[str, str]] = LIMITS_ARGUMENT
 
     _: KW_ONLY
     object_style: EntryStyle | None = None
@@ -718,6 +777,12 @@ class NumericEntry(_Number):
 
     def shown_tag(self) -> str | None:
         return self.display_tag if self.use_display_tag and self.display_tag else self.tag
+
+    def tag_points(self) -> Iterator[tuple[str, int | str]]:
+        for path, point in super().tag_points():
+            yield path, point
+            if self.shown_tag() != self.tag:
+                yield "display_tag", point
 
     def _is_on_float(self, project: ProjectContents) -> bool:
         tag = self.known_tag(project, "tag")
@@ -883,6 +948,46 @@ def range_problems(
 _MOST_DIGITS = f"The most is {MAX_DIGITS}."
 
 
+def few_digits(
+    name: str, count: int, most: int, highest: str, then: str, more: str, *, signed: bool = False
+) -> str:
+    """Return the warning that an object shows *count* digits of a tag whose number can have *most*.
+
+    *highest* is the highest number that it shows. *then* says what happens above it, and *more* what to pass.
+    With *signed*, the lowest number is the same one with a minus sign, which C-more does not count.
+    """
+    limit = f"bove {highest}{f' or below -{highest}' if signed else ''}"
+    return (
+        f"shows {count} of the {most} digits that {name} can have. A{limit}, {then}. "
+        f"Pass {more}, or make sure that the PLC never has a number a{limit}."
+    )
+
+
+def range_of_settings(call: Call) -> Sequence[float] | None:
+    """Return the range that ``settings=`` turns on, or None if it is not complete or not valid."""
+    limits = call.setting("range.minimum"), call.setting("range.maximum")
+    return limits if call.setting("range.enabled") is True and are_limits(limits) else None
+
+
+def _limits_problem(limits: Sequence[float], digits: int | None, places: int) -> str | None:
+    """Return why a number with *digits* and *places* after the point does not show *limits*, or None."""
+    if any(abs(limit) >= 10**MAX_DIGITS for limit in limits):
+        return wrong(
+            "limits",
+            limits,
+            f"These limits need more digits than an entry can have. {_MOST_DIGITS}",
+        )
+    for limit in limits:
+        if round(limit, places) != limit:
+            return f"limits has {limit!r}, and decimals is {places}. Raise decimals, or round the limit."
+    needed = _digits_of(limits, places)
+    if reason := _too_many_digits(needed, places):
+        return wrong("limits", limits, reason)
+    if digits is not None and digits < needed:
+        return f"digits is {digits}. The limits need {needed} digits."
+    return None
+
+
 def digit_count(
     call: Call, argument: str, value: object, least: int, most: int = MAX_DIGITS
 ) -> int | None:
@@ -912,7 +1017,8 @@ def _set_digits(call: Call, limits: object, digits: object, decimals: object) ->
     """Set the digits of a number, and the limits of an entry.
 
     Without *digits*, the data type of the tag decides, and only `StyledObject.fitted` knows it for
-    certain. *limits* do not count, because the PLC can write a number outside them.
+    certain. *limits* do not count, because the PLC can write a number outside them. A range in ``settings=``
+    gets the same checks as *limits*.
     """
     most, count = _MOST_DIGITS, len(call.problems)
     places = digit_count(call, "decimals", decimals, 0) or 0
@@ -928,28 +1034,19 @@ def _set_digits(call: Call, limits: object, digits: object, decimals: object) ->
         return
     bounds = None
     if limits is not None:
-        if any(abs(limit) >= 10**MAX_DIGITS for limit in limits):
-            reason = f"These limits need more digits than an entry can have. {most}"
-            call.wrong("limits", limits, reason)
-            return
-        for limit in limits:
-            if round(limit, places) != limit:
-                call.problems.append(
-                    f"limits has {limit!r}, and decimals is {places}. Raise decimals, or "
-                    "round the limit."
-                )
-                return
         bounds = {
             "range.enabled": True,
             "range.minimum": limits[0],
             "range.maximum": limits[1],
         }
-        needed = _digits_of(limits, places)
-        if reason := _too_many_digits(needed, places):
-            call.wrong("limits", limits, reason)
+    if (seen := limits or range_of_settings(call)) is not None:
+        total = digits or call.setting("total_digits")
+        part = places or call.setting("fractional_digits")
+        # `place` reports a wrong number in `settings=`.
+        total, part = (each if type(each) is int else None for each in (total, part))
+        if problem := _limits_problem(seen, total, part or 0):
+            call.problems.append(problem)
             return
-        if digits is not None and digits < needed:
-            call.problems.append(f"digits is {digits}. The limits need {needed} digits.")
     # The total comes first, because a dataclass holds no more decimals than digits.
     if digits is not None:
         call.set("digits", digits, {"total_digits": digits})
@@ -958,9 +1055,6 @@ def _set_digits(call: Call, limits: object, digits: object, decimals: object) ->
             call.wrong("decimals", decimals, f"The number then needs {places + 1} digits. {most}")
             return
         call.default("total_digits", None)
-        if limits is not None:
-            # Only for `digits=` does the call check that the limits have no more digits.
-            call.decide("digits", "total_digits")
     if places:
         call.set("decimals", decimals, {"fractional_digits": places})
     elif decimals is not None:
@@ -994,7 +1088,8 @@ def numeric_entry(
     """Add a number that the operator can change, with *label* above it.
 
     *limits* is the lowest and the highest number that the operator can enter. The PLC can write a
-    number outside them, so they do not change how many digits the entry shows. `numeric_display`
+    number outside them, so they do not change how many digits the entry shows. If you pass *digits* too, they
+    must be enough for *limits*, and pycmore gives no warning about a longer number. `numeric_display`
     explains *digits*, *decimals*, *suffix* and the width.
 
     A press opens a keypad. ``settings={"object_style": "style_2"}`` takes the keypad away, for an input
@@ -1030,14 +1125,15 @@ def numeric_display(
     """Add a number that the operator can only read, with *label* above it.
 
     *decimals* is the number of digits after the point, 0 by default. For a tag that holds whole
-    numbers, C-more only puts a point between the digits, so 45 shows as 4.5 with ``decimals=1``.
+    numbers, C-more only puts a point between the digits, so 45 shows as 4.5 with ``decimals=1``. Pass the same
+    *decimals* to each object of such a tag. pycmore gives a warning if two of them have different *decimals*.
     *suffix* follows the number, such as a unit.
 
     *digits* is the number of all digits. Leave it out, and the number has as many as the data type of
     the tag can need: 5 for 16 bits, 10 for 32 bits, 4 and 8 for BCD, and 7 for Floating_PT_32. Pass
-    fewer only if the PLC keeps the number that short. pycmore does not report a longer number. In C-more's
-    simulator, 12345 with 4 digits showed as ``####``, and as ``1e+04`` for a Floating_PT_32 tag. The help of
-    the EA9 editor says that C-more leaves out the first digits, which would show 2345.
+    fewer only if the PLC keeps the number that short. pycmore gives a warning about fewer digits, because in
+    C-more's simulator, 12345 with 4 digits showed as ``####``, and as ``1e+04`` for a Floating_PT_32 tag. The
+    help of the EA9 editor says that C-more leaves out the first digits, which would show 2345.
 
     A Floating_PT_32 tag can hold a number with more than 7 digits before the point. The editor allows at
     most 7 digits for this type, and a 32-bit float is exact to about 7 digits.

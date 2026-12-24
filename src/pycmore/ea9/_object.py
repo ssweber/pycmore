@@ -223,7 +223,14 @@ class StyledObject:
     ARGUMENTS: ClassVar[Mapping[str, str]] = {}
     """The argument that sets a field with another name, by the path of the field.
 
-    The errors about a tag name the argument.
+    The errors about a tag or a number of the tag name the argument.
+    """
+    IN_TAG: ClassVar[Mapping[str, str]] = {}
+    """The paths of the numbers that C-more compares with a tag or writes to it, each with the path of the tag.
+
+    A number that the operator reads as 50.5 is 505 there, if the tag holds whole numbers. `tag_numbers` uses
+    this. Leave out a step, because no check can tell a wrong one. The value of a comparison, such as
+    `visibility.value`, needs no entry.
     """
     COUNTS_FRAME: ClassVar[bool] = False
     """True if `standard_width` and `standard_height` have room for a frame of any thickness."""
@@ -443,6 +450,19 @@ class StyledObject:
         said = () if project is known else [*call.number_warnings(known)]
         return [each for each in self.number_warnings(project) if each not in said]
 
+    def with_placed_warnings(self) -> tuple[Self, list[str]]:
+        """Return the object, and the `number_warnings` that depend on its rectangle.
+
+        The call that added the object did not know the rectangle. No writer repeats the warnings for the
+        object that this returns.
+        """
+        if self.from_call is None:
+            return self, []
+        call, known = self.from_call
+        said = [*call.number_warnings(known)]
+        found = [each for each in self.number_warnings(known) if each not in said]
+        return replace(self, from_call=(replace(self, from_call=None), known)), found
+
     def all_problems(self, project: ProjectContents) -> list[str]:
         """Return the problems of the numbers, or those of the object in the file if there are none."""
         obj, problems, _ = self.in_file(project)
@@ -496,6 +516,30 @@ class StyledObject:
             if field_path == path and (tag := project.tags.get(name)) is not None:
                 return tag if tag.data_type in types.types else None
         return None
+
+    def tag_points(self) -> Iterator[tuple[str, int | str]]:
+        """Yield the path of each tag whose number the operator reads or enters, and where the point is.
+
+        That is the number of digits after the point, or the name of the tag that sets it.
+        `pycmore.ea9._tag_numbers` warns if two objects differ. Yield nothing for a number that C-more scales, or shows as octal or hex.
+        """
+        yield from ()
+
+    def tag_numbers(self) -> Iterator[tuple[str, tuple[float, ...]]]:
+        """Yield the name of each tag of `IN_TAG`, with one number, or with the two numbers of a range."""
+        names: dict[str, list[str]] = {}
+        for path, name, _ in self.used_tags():
+            names.setdefault(path.partition("[")[0], []).append(name)
+        ranges: dict[tuple[str, str], list[float]] = {}
+        for path, tag in self.IN_TAG.items():
+            value = get_field(self, path)
+            if isinstance(value, tuple):  # A number for each tag.
+                pairs = zip(names.get(tag, ()), value, strict=False)
+                yield from ((name, (each,)) for name, each in pairs if each is not None)
+            elif value is not None:
+                ranges.setdefault((tag, path.rpartition(".")[0]), []).append(value)
+        for (tag, _), numbers in ranges.items():
+            yield from ((name, tuple(numbers)) for name in names.get(tag, ()))
 
     def is_on(self, path: str) -> bool:
         """Return True if the setting at *path* is on, so that the object needs the tag for it.

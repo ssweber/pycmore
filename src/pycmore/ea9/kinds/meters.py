@@ -243,7 +243,7 @@ class BarMeter(Scale):
         (0x1712, 0x1715, 0x619A, 0x619B),
         "It uses a picture of the project, and pycmore writes none for a bar.",
     )
-    IN_TAG: ClassVar[Mapping[str, str]] = {**Scale.IN_TAG, "bipolar.value": ""}
+    IN_TAG: ClassVar[Mapping[str, str]] = {**Scale.IN_TAG, "bipolar.value": "tag"}
 
     _: KW_ONLY
     object_style: BarStyle | None = BarStyle.RIGHT
@@ -582,6 +582,10 @@ class AnalogMeter(Scale):
     }
     IN_TAG: ClassVar[Mapping[str, str]] = {
         **Scale.IN_TAG,
+        **{f"{band}.value": "tag" for band in _BANDS},
+    }
+    ARGUMENTS: ClassVar[Mapping[str, str]] = {
+        **Scale.ARGUMENTS,
         **{f"{band}.value": "zones" for band in _BANDS},
     }
 
@@ -611,6 +615,12 @@ class AnalogMeter(Scale):
             band = getattr(self, name)
             return band.enabled is not False and band.source == BandSource.TAG
         return super().is_on(path)
+
+    def tag_points(self) -> Iterator[tuple[str, int | str]]:
+        for path, point in super().tag_points():
+            yield path, point
+            # C-more compares the number of the tag with that of the edge.
+            yield from ((f"{name}.tag", point) for name in _BANDS if self.is_on(f"{name}.source"))
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         normal = _NORMAL_COLOR if self.normal_color is None else self.normal_color

@@ -112,12 +112,10 @@ class _String(StyledObject):
             return
         if not self.placed:
             return
-        in_line, more, lines = self.room()
-        fitting = 0
-        if in_line and lines:
-            fitting = in_line + more * (lines - 1)
+        fitting = self._fitting()
         if longest <= fitting:
             return
+        in_line, more, lines = self.room()
         sides, edges = self._edges()
         # In an object that is too low for one line, more width does not help.
         options = ["make it wider"] if lines else []
@@ -145,6 +143,24 @@ class _String(StyledObject):
             f"{self.rect.width} x {self.rect.height} pixels, and C-more cuts off the rest without a "
             f"sign. {advice}"
         )
+
+    def number_warnings(self, project: ProjectContents) -> Iterator[str]:
+        """Yield that the tag can have a longer text than *longest_text*, if C-more would cut it off."""
+        tag, fitting = self.known_tag(project, "tag"), self._fitting()
+        if tag is None or self.longest_text is None or not self.placed:
+            return
+        # `problems` reports a `longest_text` that does not fit.
+        if self.longest_text <= fitting < tag.data_count:
+            yield (
+                f"shows about {fitting} of the {tag.data_count} characters that {tag.tag_name} can "
+                "have. C-more cuts off the rest of a longer text without a sign. Make the object "
+                f"larger, or make sure that the PLC never has more than {fitting} characters."
+            )
+
+    def _fitting(self) -> int:
+        """Return about how many characters the object shows."""
+        in_line, more, lines = self.room()
+        return in_line + more * (lines - 1) if in_line and lines else 0
 
     def room(self) -> tuple[int, int, int]:
         """Return the characters that fit in the first line and in each other one, and the lines.
@@ -292,7 +308,7 @@ def text_display(
 
     `write_ea9` refuses a tag that can hold more characters than fit. If its texts are always
     shorter, pass the number of characters of the longest one as *longest_text*. C-more then cuts
-    off a longer text without a sign.
+    off a longer text without a sign, and pycmore gives a warning about that.
     """
     call = Call("text_display", label, common)
     call.label(label)
