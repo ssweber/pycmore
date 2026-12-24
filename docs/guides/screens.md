@@ -188,6 +188,7 @@ hmi.save_preview("preview")
 - The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
 - `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` take `digits=` and `decimals=` for their numbers. `limits=` and `zones=` are the numbers that the operator sees. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point between the digits, so the PLC gets 505 for 50.5. pycmore then writes the limits as 0 and 1000.
 - An `up_down`, a recipe and `when` have no `decimals=`. Pass them the number in the tag, such as 505 for 50.5.
+- A `trend` takes `decimals=` only for a Floating_PT_32 tag. For a tag that holds 505 for 50.5, pass `limits=(0, 1000)` for 0 to 100. The operator then reads 1000 for 100.0.
 
 The [API reference](../reference/api/screens.md) lists every object, such as `bar`, `slider`, `clock` and `picture`, with its arguments.
 
@@ -228,6 +229,44 @@ The table opens with up to 10 recipes and 5 tags in view. The operator drags the
 **A recipe sheet can write to a wrong tag.** The sheet names its tags by text. If your project has a tag `Speed` with another address or data type than the `Speed` in your code, an import by hand adds yours as `Speed(1)`. The sheet still says `Speed`, so it uses the tag of the project. C-more shows no message. To avoid this, run `pycmore add-screens` before each import. It refuses if one of the tags differs. Without it, compare each tag of your recipes with the Tag Name Database before you import: the exact name, the PLC, the address, the data type, the length of a text and the retentive setting.
 
 **Test each recipe on the panel.** One recipe from a `recipe_list` was loaded on a CM5-T4W. In the simulator of C-more, a `recipe_button` wrote numbers, bits and texts. Nobody has tested either with a PLC.
+
+### Trends
+
+A `trend` draws the last minutes of a number as a line:
+
+```python
+from pycmore.screens import PANEL_4IN, PANEL_7IN, panel, row, screen, trend, write_ea9
+from pycmore.tags import Tag, TagDataType
+
+names = {"Boiler_PV": "Boiler", "Supply_PV": "Supply", "Return_PV": "Return"}
+tags = [Tag(name, TagDataType.SIGNED_INT_16) for name in ("Level", *names)]
+
+with panel(PANEL_7IN, tags=tags) as hmi:
+    with screen(1, "History"), row(grow=1):
+        trend("Level", tag="Level", limits=(0, 100), grow=1)
+        trend("Temperatures", tags=names, limits=(0, 120), minutes=60, grow=1)
+
+hmi.save_preview("preview")
+write_ea9("history.eap9", hmi)
+```
+
+![A graph with one line, and a graph with three lines and their names](images/trend.svg)
+
+- `minutes=` is the time from the left edge to the right edge. It is 10 if you leave it out.
+- `limits=` is the scale of all lines of the graph. A line leaves the graph while its number is outside.
+- The panel also records while it shows another screen. C-more's simulator does this. Nobody has tried it on a panel. C-more's help says that the panel loses the numbers when its power goes off.
+- An operator can drag the lines to look at the past. **The graph then stays in the past until the operator presses the button `>>|`.** So keep the scroll buttons. They are on unless you turn them off.
+- `settings={"buttons.pause": True, "buttons.stop": True, "buttons.clear": True}` adds three more buttons. Stop and Clear lose numbers, so think about who can press them.
+- `settings={"record_tag": "Record"}` lets the PLC decide when the panel records. **The panel records only while that bit is on.** This was seen in C-more's simulator.
+- `settings={"times": False}` removes the times and leaves more room for the lines. It also removes the cursor, which shows the value at the finger.
+
+If a graph is too small, C-more leaves out the legend, the scale and the times, or some buttons, and shows no message. pycmore warns about it and says what helps, and the preview leaves out the same parts. A graph with several lines has no room for everything below the title bar of a 4 inch panel. The title bar can say what the graph shows. So leave out the label, and make the space above and below the graph 2 pixels smaller:
+
+```python
+with panel(PANEL_4IN, tags=tags) as hmi:
+    with screen(1, "Temperatures", padding=(8, 6)):
+        trend(tags=names, limits=(0, 120), minutes=60, grow=1)
+```
 
 ## Repeated tiles and many screens
 
@@ -448,6 +487,8 @@ The preview shows the edge of the panel as a dashed line. `hmi.warnings` has the
 
 A text that C-more does not show in full gets a warning too, and the preview has a red dashed outline around it. C-more breaks a long text at a space, but not a label. The preview shows one state and the first language. If a text does not fit in another state or language, the warning names it, and the outline is around the whole object. It is also around the whole object if a text does not fit in an upper object of a `stack`. pycmore does not know your messages, the screen names in a `screen_list` or the text in a tag. It warns about these only if one line has no room.
 
+If C-more leaves out a part of a `trend`, the outline is around the graph.
+
 A gray dashed outline at the right edge of an `alarm_list` means that some columns are hidden. That gets no warning.
 
 A wrong tag, a wrong value, a title that no screen has, or a gauge that is too small for its numbers is an error. You get it when the `panel` block ends. It lists the problems of all screens, each with the line of your code. pycmore writes no file.
@@ -649,7 +690,7 @@ For some of the others, you can use this instead:
 
 | On a CM5 panel | On a C-more Micro |
 |---|---|
-| `bar`, `gauge` | `numeric_display` |
+| `bar`, `gauge`, `trend` | `numeric_display` |
 | `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
 | `recipe_list` | a `button` for each recipe, as for `recipe_button` |
 | `lookup_text` | a `lamp` for each message, each with its own bit from your CLICK |

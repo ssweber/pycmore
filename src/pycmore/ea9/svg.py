@@ -141,6 +141,9 @@ def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]
         # A field that is not set is not a setting of the object.
         if not prop.rule.is_set(value) or not _used(prop.path, unused):
             continue
+        each = set(value) if isinstance(value, tuple) else {value}
+        if each == {cls.PLAIN.get(prop.path, ...)}:
+            continue
         if prop.path in drawn or prop.path in no_look or (prop.path in solid and value == 0):
             continue
         found.append(names.get(prop.path, prop.path))

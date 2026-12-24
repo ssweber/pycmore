@@ -64,6 +64,7 @@ PICTURES = {
     "rows.svg": "preview/1 - Rows.svg",
     "groups.svg": "preview/2 - Groups.svg",
     "objects.svg": "preview/1 - Mixer.svg",
+    "trend.svg": "preview/1 - History.svg",
     "pumps.svg": "preview/7 inch/11 - Pumps 2 of 3.svg",
     "stacks.svg": "preview/1 - Pump 1.svg",
     "popup.svg": "preview/101 - Pump 1.svg",

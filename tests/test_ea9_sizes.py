@@ -55,6 +55,7 @@ from pycmore.ea9.build import (
     text_display,
     text_entry,
     thumbwheel,
+    trend,
     up_down,
 )
 from pycmore.ea9.kinds import FUNCTIONS
@@ -206,7 +207,7 @@ SAME_SIZE = {"line", "picture", "picture_button"}
 
 def test_each_function_has_a_call_here() -> None:
     known = {name.partition(" ")[0] for name in (*CALLS, *SCALES)}
-    assert known | SAME_SIZE | {"alarm_list"} == set(FUNCTIONS)
+    assert known | SAME_SIZE | {"alarm_list", "trend"} == set(FUNCTIONS)
 
 
 @pytest.mark.parametrize("function", sorted(set(FUNCTIONS) - SAME_SIZE))
@@ -459,6 +460,7 @@ LABELED: dict[str, Callable[..., object]] = {
     "slider": partial(slider, tag="SIGNED_INT_16", limits=LIMITS),
     "bar": partial(bar, tag="SIGNED_INT_32", limits=LIMITS),
     "gauge": partial(gauge, tag="SIGNED_INT_32", limits=LIMITS),
+    "trend": partial(trend, tag="SIGNED_INT_32", limits=LIMITS),
 }
 ON_MICRO = ["button", "button label", "screen_button", "lamp", "text"]
 ON_MICRO += ["numeric_display", "numeric_entry"]
@@ -496,6 +498,11 @@ def test_the_standard_size_has_room_for_each_line_of_a_text(
                 # EA1-PGM gives a label of several lines a part of each pixel of height that you add.
                 (error,), _ = said(fill, size, theme=theme, tags=TAGS)
                 assert error.endswith("Give its label one line.")
+            elif name == "trend" and size == PORTRAIT and frame == "raised":
+                # The panel is 2 pixels too narrow for the last button of a trend with this frame.
+                errors, (warning,) = said(fill, size, theme=theme, tags=TAGS)
+                assert not errors
+                assert "no room for its button >>|" in warning
             else:
                 added(fill, size, theme)
 

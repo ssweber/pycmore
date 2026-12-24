@@ -61,6 +61,7 @@ from pycmore.ea9._schema import (
 )
 from pycmore.ea9.build import CLASSIC, PLANT_DARK, PLANT_LIGHT, PLANT_LIGHT_PLAIN_BUTTONS, when
 from pycmore.ea9.kinds import CLASSES, FUNCTIONS
+from pycmore.ea9.kinds.trends import LineTrendGraph
 from pycmore.ea9.objects import NumericDisplay, Screen, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
@@ -97,7 +98,7 @@ SHOWS_BOTH_TEXTS = {"switch"}
 
 # The words that a function can require. Any other argument needs a default.
 REQUIRED = {"label", "text", "file", "tag", "tags", "states", "to", "limits", "feedback"}
-REQUIRED |= {"step", "values", "interval", "language", "sheet", "recipes"}
+REQUIRED |= {"step", "values", "language", "sheet", "recipes"}
 # The words that only a form can require. Without a form they need a default.
 IN_A_FORM = {"on", "off"}
 
@@ -182,8 +183,8 @@ WORDS = {
         (5, {}),
     ),
     "edit": Word({bool: (True, False)}, (1, None)),
-    # The seconds between two points of a trend.
-    "interval": Word({float: (1, 5)}, ("a", 0)),
+    # The time that a trend shows.
+    "minutes": Word({float: (1, 60)}, ("a", 0)),
     # Past alarms, or the active ones.
     "history": Word({bool: (True, False)}, (1, None)),
     # The number of characters of the longest text that a tag will hold.
@@ -292,7 +293,10 @@ def _tags(obj: StyledObject) -> list[Tag]:
     types: dict[str, frozenset[TagDataType]] = {}
     for _, name, accepted in obj.used_tags():
         types[name] = types.get(name, accepted.types) & accepted.types
-    text = TagDataType.ASCII_STRING
+    text, real = TagDataType.ASCII_STRING, TagDataType.FLOATING_PT_32
+    if isinstance(obj, LineTrendGraph) and obj.decimals is not None:
+        # Only a tag of this type can have decimals in a trend.
+        types = {name: fitting & {real} or fitting for name, fitting in types.items()}
     return [
         Tag(name, kind, data_count=12 if kind == text else 1)
         for name, kind in ((name, min(fitting)) for name, fitting in types.items())

@@ -582,6 +582,63 @@ accept it.
   cell did not reach the sheet. So nobody knows how C-more writes a sheet that a user saved. `add-screens`
   compares the numbers as numbers and the other cells as text.
 
+## Trends
+
+`trend` writes a `LineTrendGraph`. C-more 9.03 turns it into a Line Chart. On 2026-12-23, scripts converted
+about 1400 of them with different sizes, fonts and settings, and compared the pictures of the screens. The
+sizes below are for the inside of the frame, without the label.
+
+**What C-more leaves out.** It gives no message about it.
+
+- Below 156 pixels of width or 111 of height, C-more shows only the lines.
+- The legend needs 191 x 191 pixels. A row is 25 pixels high, or more with a larger font. There are at most 4
+  rows, and a name that is too long is cut.
+- C-more shows the scale and the times together, or none of them. They show if the height without the
+  legend, the scroll buttons and a margin is more than twice what the texts above and below the lines take.
+- From 191 pixels of height on, the texts above the lines take more. So a graph with one line, a
+  label in Arial 11 and numbers in Arial 12 has its scale from 174 to 210 pixels of height, and then only from
+  228 on. These are the heights of the whole graph.
+- With the times off (0x1765), there is no cursor either. The cursor shows the value at the finger.
+- The buttons are 30 x 30 pixels at every size. ``|<<`` and ``>>|`` need 224 pixels of width. The button Stop needs
+  288, and Stop with Clear needs 352. Below 224 pixels, nothing brings the operator back to the present.
+
+`LineTrendGraph._room` has these rules. In a few of the pictures, a part appeared up to 4 pixels earlier.
+
+**What C-more changes or loses.**
+
+| Setting | What C-more does |
+| --- | --- |
+| Data Type (0x267D) | It is not in the screen file of C-more. A type that cannot hold a limit changes the limit: with "signed", 4000000000 becomes 2147483647. So pycmore always writes "floating point", which changed no limit in the test |
+| Decimals (0x3694) | Lost with "signed" and "unsigned". For a tag with whole numbers, 1 decimal shows 100 as 100.0, and does not move the point |
+| Average (0x235D) | Lost |
+| Tags for the limits (0x309B, 0x309C) | Lost |
+| Interval (0x369E) | Above 3600 seconds, 1440 minutes or 168 hours, C-more shows another one |
+| Log (0x14E3) | It becomes an entry of the Log Manager |
+
+`tests/test_ea9_trends_live.py` compares every other setting after an import into another project.
+
+**What C-more's simulator showed.** `tests/test_simulator_live.py` repeats the runs about
+another screen, the finger, the buttons and the tags.
+
+- The panel records the numbers also while it shows another screen, and before anyone has opened the screen.
+- A finger drags the lines to the past. They stay there until a press on ``>>|``.
+- Pause stops the picture, and the panel goes on recording. Stop stops the recording.
+- Clear removes the numbers.
+- At first, the line fills the graph from the left.
+- `trigger_tag` adds a point when it turns on, or with `trigger_state` 0 when it turns off. One point draws no
+  line.
+- C-more calls the tag of `record_tag` the Start & Stop Tag. The panel records while it is on, and records
+  nothing while it is off. The button Stop changes the same bit.
+- `clear_tag` removes the numbers when it turns on. Recording goes on, also while it stays on. While `record_tag`
+  is off, the old line stayed in view on a screen, and was gone in a popup. In both, it was gone when the
+  recording went on. The button Clear removes the line at once.
+- `hide_lines` gives each line a check box in the legend. Without the check mark, the line and its points are
+  hidden.
+- A line leaves the graph where its number is outside of the limits.
+
+No one has tried a trend on a panel. We do not know what is left after a restart, or how many trends a
+screen can have. The help of C-more says that the numbers are gone after a restart.
+
 ## One runner, two editors
 
 `devtools/cmore_desktop.py` has an `Editor` profile for each version: the path, file version,

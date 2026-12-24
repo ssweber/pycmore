@@ -30,6 +30,7 @@ EntryStyle = Literal["style_1", "style_2"]
 FillEffect = Literal["solid", "horizontal_1", "horizontal_2", "horizontal_3", "horizontal_4", "horizontal_1a", "horizontal_2a", "horizontal_3a", "horizontal_4a", "vertical_1", "vertical_2", "vertical_3", "vertical_4", "vertical_1a", "vertical_2a", "vertical_3a", "vertical_4a", "diagonal_up_1", "diagonal_up_2", "diagonal_up_3", "diagonal_up_4", "diagonal_up_1a", "diagonal_up_2a", "diagonal_up_3a", "diagonal_up_4a", "diagonal_down_1", "diagonal_down_2", "diagonal_down_3", "diagonal_down_4", "diagonal_down_1a", "diagonal_down_2a", "diagonal_down_3a", "diagonal_down_4a", "corner_1", "corner_2", "corner_3", "corner_4", "corner_1a", "corner_2a", "corner_3a", "corner_4a", "center_1", "center_2", "center_1a", "center_2a", "mixed_1", "mixed_2", "mixed_3", "mixed_4", "mixed_5", "mixed_1a", "mixed_2a", "mixed_3a", "mixed_4a", "mixed_5a"]
 GaugeEffect = Literal["none", "effect_1", "effect_2"]
 GaugeStyle = Literal["style_1", "style_2", "style_3", "style_4", "style_5", "style_6", "style_7", "style_8"]
+IntervalUnit = Literal["seconds", "minutes", "hours"]
 Justify = Literal["leading_zeros", "leading_spaces", "trailing_spaces"]
 LabelAlignment = Literal["left", "center", "right"]
 LabelPosition = Literal["top", "bottom"]
@@ -43,6 +44,7 @@ ObjectStyle = Literal["style_1", "style_2"]
 OtherValue = Literal["error_message", "nothing", "last_picture"]
 RecipeAccess = Literal["edit", "look", "load"]
 RectangleStyle = Literal["rectangle", "rounded", "trapezoid", "parallelogram", "polygon"]
+SampleBy = Literal["time", "tag"]
 ScreenListStyle = Literal["row", "column", "grid"]
 ScreenListText = Literal["screen_number", "screen_name", "screen_number_and_name"]
 ScreenListType = Literal["static", "popup"]
@@ -56,6 +58,10 @@ SoundType = Literal["beep"]
 StepOperation = Literal["add", "subtract"]
 SwitchStyle = Literal["rotary", "slide_across", "slide_up", "lever_across", "lever_up", "rocker_across", "rocker_up"]
 ThumbwheelStyle = Literal["popup", "enter", "direct"]
+TrendDate = Literal["dd_mmm_yy", "dd_mm_yy", "mm_dd_yy", "yy_mm_dd"]
+TrendLine = Literal["thin_solid", "thin_dashed", "thin_dotted", "thick_solid", "thick_dashed", "thick_dotted"]
+TrendPoint = Literal["none", "circle", "triangle", "square"]
+TrendTime = Literal["hours_12", "hours_12_seconds", "hours_24", "hours_24_seconds"]
 UpDownStyle = Literal["one_button", "up_down"]
 WheelFrame = Literal["frame", "line", "none"]
 WheelMark = Literal["triangle", "plus_minus"]
@@ -600,6 +606,62 @@ _Down = TypedDict("_Down", {
     "down.frame": WheelFrame,
     "down.frame_color": int,
 }, total=False)
+_TrendSettings = TypedDict("_TrendSettings", {
+    "frame": FrameName,
+    "line_names": tuple[str | tuple[str, ...] | None, ...],
+    "line_colors": tuple[int | None, ...],
+    "line_styles": tuple[TrendLine | None, ...],
+    "point_styles": tuple[TrendPoint | None, ...],
+    "legend": bool,
+    "hide_lines": bool,
+    "decimals": int,
+    "points": int,
+    "stored_points": int,
+    "sample_by": SampleBy,
+    "interval": int,
+    "interval_unit": IntervalUnit,
+    "trigger_tag": str | Tag,
+    "trigger_state": int,
+    "times": bool,
+    "time_format": TrendTime,
+    "date_format": TrendDate,
+    "record_tag": str | Tag,
+    "clear_tag": str | Tag,
+    "back_color": int,
+    "chart_color": int,
+    "chart_effect": FillEffect,
+    "axis_color": int,
+    "grid_color": int,
+    "number_color": int,
+    "number_font": Font,
+    "label": str | tuple[str, ...],
+    "locked": bool,
+    "description": str,
+}, total=False)
+_XAxis = TypedDict("_XAxis", {
+    "x_axis.shown": bool,
+    "x_axis.major": int,
+    "x_axis.minor": int,
+    "x_axis.grid": bool,
+    "x_axis.tick_numbers": bool,
+    "x_axis.title": str | tuple[str, ...],
+    "x_axis.title_color": int,
+}, total=False)
+_YAxis = TypedDict("_YAxis", {
+    "y_axis.shown": bool,
+    "y_axis.major": int,
+    "y_axis.minor": int,
+    "y_axis.grid": bool,
+    "y_axis.tick_numbers": bool,
+    "y_axis.title": str | tuple[str, ...],
+    "y_axis.title_color": int,
+}, total=False)
+_Buttons2 = TypedDict("_Buttons2", {
+    "buttons.scroll": bool,
+    "buttons.pause": bool,
+    "buttons.stop": bool,
+    "buttons.clear": bool,
+}, total=False)
 _UpDownSettings = TypedDict("_UpDownSettings", {
     "frame": FrameName,
     "read_tag": str | Tag,
@@ -718,6 +780,10 @@ class TextEntrySettings(_Visibility, _Label, _Value, _Focus, _TextEntrySettings)
 
 class ThumbwheelSettings(_Visibility, _Label, _ThumbwheelSettings, _Up, _Number, _Down):
     """The settings of `thumbwheel`."""
+
+
+class TrendSettings(_Visibility, _Label, _TrendSettings, _XAxis, _YAxis, _Buttons2):
+    """The settings of `trend`."""
 
 
 class UpDownSettings(_Visibility, _Label, _Range, _Content2, _UpDownSettings):

@@ -1,15 +1,12 @@
 """The project that `tests/test_simulator_live.py` runs in the simulator, for a CM5-T4W.
 
 Each screen has its own tags, so the tests do not depend on their order. The only exception is the test
-of the screen that the panel shows at the start, which must be the first. `LineTrendGraph` has no
-function in pycmore, so `EXTRA` has its records.
+of the screen that the panel shows at the start, which must be the first.
 """
 
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Mapping
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -25,8 +22,7 @@ from pycmore import (
     TagTrigger,
     write_events_all_xls,
 )
-from pycmore.ea9._container import format_container, parse_container
-from pycmore.ea9._records import ObjectRecord, Property, format_screen, parse_screen
+from pycmore.ea9._sizes import TITLE_HEIGHT
 from pycmore.ea9.kinds.messages import AlarmFilter
 from pycmore.screens import (
     PANEL_4IN,
@@ -52,6 +48,7 @@ from pycmore.screens import (
     stack,
     text_display,
     thumbwheel,
+    trend,
     up_down,
     when,
     write_ea9,
@@ -61,7 +58,7 @@ from tests.test_ea9_images import png
 BIT, S16, U16 = TagDataType.DISCRETE, TagDataType.SIGNED_INT_16, TagDataType.UNSIGNED_INT_16
 BITS = (
     "Entered Held Start_Bit Stop_Bit Pair_Run Unlock Hidden Show_A Show_B Show_D Show_E Show_F Ask Plain "
-    "Covered Pump_Run In_A Pic_Go Pic_Fed Pic_Slow Recipe_Bit Alarm_1 Alarm_2 Alarm_3 Alarm_4"
+    "Show_T Trend_Add Trend_On Trend_Clear Covered Pump_Run In_A Pic_Go Pic_Fed Pic_Slow Recipe_Bit Alarm_1 Alarm_2 Alarm_3 Alarm_4"
 )
 NUMBERS = (
     "Percent Number Level Step_Up Step_Down One_Step Mode Recipe_Int Value_1 Value_2 Value_3 Slide"
@@ -70,12 +67,12 @@ TAGS = [
     *(Tag(name, BIT) for name in BITS.split()),
     *(Tag(name, S16) for name in NUMBERS.split()),
     Tag("Wheel", U16),
+    Tag("Large", TagDataType.UNSIGNED_INT_32),
     Tag("Recipe_Float", TagDataType.FLOATING_PT_32),
     Tag("Same_Float", TagDataType.FLOATING_PT_32),
     Tag("Words", TagDataType.ASCII_STRING, data_count=20),
     Tag("Same_Words", TagDataType.ASCII_STRING, data_count=20),
 ]
-NUMBER_OF = {tag.tag_name: number for number, tag in enumerate(TAGS, 1)}
 # The tests read and press the rows of an alarm list at places that were measured with this font.
 ALARM_FONTS: Any = dict.fromkeys(("header.font", "rows.font"), Font("Arial", 10))
 RECIPES = {f"Recipe {n}": {f"Value_{c}": 10 * n + c for c in (1, 2, 3)} for n in range(1, 13)}
@@ -83,42 +80,15 @@ RECIPES = {f"Recipe {n}": {f"Value_{c}": 10 * n + c for c in (1, 2, 3)} for n in
 # The blank project has a screen 1. The Screen List of the simulator shows 13 rows. The screens after
 # the alarms are the contents of the windows, and no test opens them.
 START, LIMITS, HELD, NUMBER, WINDOWS, TREND, OTHER, BUTTONS, ALARMS = range(1, 10)
-WINDOW_A, WINDOW_B, WINDOW_D, WINDOW_ASK, WINDOW_E, WINDOW_F = range(101, 107)
+WINDOW_A, WINDOW_B, WINDOW_D, WINDOW_ASK, WINDOW_E, WINDOW_F, WINDOW_T = range(101, 108)
 # The color of a box in the window A and in the window B, where the two windows overlap.
 GREEN, YELLOW = 32, 24
-LINE_COLOR = 51  # Of the trend.
+LINE_COLOR = 51  # Of the trends.
 # The colors of the pictures of a button, for the states ON and OFF.
 PICTURE_ON, PICTURE_OFF = (250, 120, 10), (10, 120, 250)
 
 
 HELD_BITS = "Held", "Start_Bit", "Stop_Bit", "Pair_Run", "Unlock", "Hidden", "Entered"
-
-
-def trend(name: str, rect: tuple[int, int, int, int], points: int, *, scroll: bool):
-    """Return a trend of the tag Level from 0 to 100, with a point each second."""
-    array = {0xB08D: NUMBER_OF["Level"], 0xA699: 4, 0xA69A: 1, 0xB0CF: LINE_COLOR, 0xE69B: name}
-    values: dict[int, object] = {
-        0x61F6: name,
-        0x5355: 100.0,
-        0x235C: points,
-        0x335B: 10 * points if scroll else points,
-        0x235D: 1,
-        0x369E: 1,
-        0x14BE: scroll,
-        0x21FB: 16,
-        0x30FC: 13,
-        0x30C9: 15,
-        0x30E6: 2,
-        0x3127: 2,
-        0x3126: 12,
-        0x1765: False,
-    } | dict.fromkeys(
-        (0x1303, 0x1304, 0x14BD, 0x169C, 0x11FA, 0x12F9, 0x12FA, 0x1301, 0x1259), False
-    )
-    values |= {0x12F5: False, 0x12FC: False}
-    items = [Property(id_, ((0, value),)) for id_, value in array.items()]
-    items += [Property(id_, value) for id_, value in values.items()]  # ty: ignore[invalid-argument-type]
-    return ObjectRecord("LineTrendGraph", rect, tuple(items))
 
 
 # The track of the slider, as the preview draws it.
@@ -130,13 +100,11 @@ AT_D, AT_ASK = (180, 60, 200, 208), (180, 60, 200, 140)
 AT_E = (286, 124, 190, 140)
 # The bits that open the windows.
 SHOWN = ("Show_A", "Show_B", "Show_D", "Show_E", "Show_F", "Ask")
-TREND_RECT, SCROLL_RECT = (4, 80, 234, 260), (244, 80, 474, 260)
-EXTRA: Mapping[int, tuple[ObjectRecord, ...]] = {
-    TREND: (
-        trend("Trend", TREND_RECT, 30, scroll=False),
-        trend("Scroll", SCROLL_RECT, 10, scroll=True),
-    ),
-}
+# The trend with every button, at the smallest width that shows them. The two others show only their line.
+SCROLL_RECT, TREND_RECT, LARGE_RECT = (4, 72, 360, 268), (364, 72, 476, 268), (232, 4, 476, 68)
+# The window T covers the whole screen of the trends. It has the trends that a tag controls, and these are
+# their rectangles in it.
+EVENT_RECT, TIMED_RECT = (4, 130, 234, 264), (240, 130, 472, 264)
 
 
 def write_pictures(folder: Path) -> dict[str, Path]:
@@ -235,9 +203,28 @@ def build_with(pictures: dict[str, Path]):
                 screen_button("Ask", to="Window Ask", grow=1)
             button("Covered", tag="Covered", action="toggle", at=(246, 126, 62, 62))
 
-        with plain(TREND, "Trend"), row():
-            for level in (20, 80):
-                recipe_button(f"Level {level}", values={"Level": level}, width=108, height=64)
+        with plain(TREND, "Trend"):
+            with row():
+                for level in (20, 80):
+                    values = {"Level": level, "Large": level * 40_000_000}
+                    recipe_button(f"Level {level}", values=values, width=68, height=64)
+                button("Tags", tag="Show_T", action="set_on", width=68, height=64)
+            every = dict.fromkeys(("buttons.pause", "buttons.stop", "buttons.clear"), True)
+            plain_line = {"buttons.scroll": False, "stored_points": 30}
+            for name, tag, high, seconds, settings, rect in (
+                ("Scroll", "Level", 100, 10, every, SCROLL_RECT),
+                ("Trend", "Level", 100, 30, plain_line, TREND_RECT),
+                ("Large", "Large", 4_000_000_000, 30, plain_line, LARGE_RECT),
+            ):
+                left, top, right, bottom = rect
+                trend(
+                    name,
+                    tag=tag,
+                    limits=(0, high),
+                    minutes=seconds / 60,
+                    settings=settings,
+                    at=(left, top, right - left, bottom - top),
+                )
 
         with plain(OTHER, "Other"):
             with row():
@@ -293,6 +280,23 @@ def build_with(pictures: dict[str, Path]):
             screen_button("Go", to=OTHER, at=(100, 4, 90, 60))
             screen_button("E", to=WINDOW_E, at=(4, 70, 90, 60))
             screen_button("F", to=WINDOW_F, at=(100, 70, 90, 60))
+        with popup(WINDOW_T, "T", tag="Show_T", close="Close T", at=(0, 0, 480, 272)):
+            keys = ("Add", "Trend_Add"), ("On", "Trend_On"), ("Clear", "Trend_Clear")
+            for n, (words, tag) in enumerate(keys):
+                button(words, tag=tag, action="toggle", at=(4 + 76 * n, 4, 72, 60))
+            by_tag = (
+                {"trigger_tag": "Trend_Add", "points": 10},
+                {
+                    "record_tag": "Trend_On",
+                    "clear_tag": "Trend_Clear",
+                    "interval": 1,
+                    "points": 30,
+                },
+            )
+            for settings, rect in zip(by_tag, (EVENT_RECT, TIMED_RECT), strict=True):
+                left, top, right, bottom = rect
+                place = left, top - TITLE_HEIGHT, right - left, bottom - top
+                trend(tag="Level", limits=(0, 100), settings=settings, at=place)
         with popup(WINDOW_ASK, "Window Ask", tag="Ask", close="No", at=AT_ASK):
             recipe_button("Yes", values={"Pump_Run": False, "Ask": False}, at=(4, 4, 90, 60))
     return hmi
@@ -327,12 +331,5 @@ def write(folder: Path) -> tuple[Path, Path]:
     """Write the project and its events to *folder*, and return the two paths."""
     project, events = folder / "simulator.eap9", folder / "events.xls"
     write_ea9(project, build())
-    container = parse_container(project.read_bytes())
-    records = []
-    for data in container.screens:
-        record = parse_screen(data)
-        objects = (*record.objects, *EXTRA.get(record.number, ()))
-        records.append(format_screen(replace(record, objects=objects)))
-    project.write_bytes(format_container(replace(container, screens=tuple(records))))
     write_events_all_xls(events, EVENTS)
     return project, events

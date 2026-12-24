@@ -927,6 +927,10 @@ OPTIONS: Mapping[str, tuple[str, ...]] = {
     "release_delay": ("release_delay", "release_delay_seconds"),
     "label": ("label.shown", "label.text"),
     "font": ("content.font",),
+    "record_tag": ("record_by_tag", "record_tag"),
+    "clear_tag": ("clear_by_tag", "clear_tag"),
+    "x_axis.title": ("x_axis.title_shown", "x_axis.title"),
+    "y_axis.title": ("y_axis.title_shown", "y_axis.title"),
 }
 """The settings with another name than their field, or with two fields, and the paths of the fields.
 

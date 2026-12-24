@@ -204,6 +204,7 @@ from .kinds.screen_buttons import ChangeScreen
 from .kinds.shapes import Rectangle
 from .kinds.sliders import Slider
 from .kinds.texts import StaticText
+from .kinds.trends import scale_warnings
 from .objects import Screen
 from .svg import popup_svg, to_svg
 from .themes import (
@@ -326,7 +327,10 @@ class _Panel:
             self._block._screens[n] = replace(screen, objects=tuple(new))
 
     def _add_windows(self) -> None:
-        """Put the window of each `popup` on the screens that it opens over, or report the problem."""
+        """Put the window of each `popup` on the screens that it opens over, or report the problem.
+
+        Also add the warnings about objects that do not fit together.
+        """
         if self._block._open.problems:
             return
         screens, problems, warnings = add_windows(
@@ -335,6 +339,8 @@ class _Panel:
         self._block._screens[:] = screens
         self._block._open.problems += problems
         self._block._warnings += warnings
+        for text in scale_warnings(screens):
+            self._block.warn(text)
 
     def all_screens(self, caller: str) -> tuple[Screen, ...]:
         """Return the screens for *caller*, or raise `LayoutError` if some of them can be missing."""

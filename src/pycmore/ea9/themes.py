@@ -94,7 +94,8 @@ class Theme:
     - `alarm_button_font` is for the buttons of an alarm list. If it is None, they have the `label_font`.
       The standard `label_font` gets smaller there if the list is narrow. `alarm_list` describes this.
     - `value_font` is for the value in a numeric or text display or entry, and in a thumbwheel.
-    - `note_font` is for the numbers at the scale of a bar, a gauge or a slider.
+    - `note_font` is for the numbers at the scale of a bar, a gauge or a slider, and for the numbers, the
+      times and the legend of a trend.
 
     *frame* is a name of `FrameName`, such as ``"raised"``. The names ``none``, ``simple``, ``raised``,
     ``double`` and ``default`` work on every panel. On a C-more Micro, `panel` replaces another frame with

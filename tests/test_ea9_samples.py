@@ -22,6 +22,8 @@ from pycmore.ea9._fonts import add_fonts
 from pycmore.ea9._images import Picture, add_pictures, drawn_size, format_images, parse_images
 from pycmore.ea9._object import StyledObject
 from pycmore.ea9._records import ObjectRecord, ProjectRecord, format_project, parse_project
+from pycmore.ea9._rect import Rect
+from pycmore.ea9.kinds.trends import LineTrendGraph, TrendLine, TrendPoint
 
 SAMPLES = Path(r"C:\Program Files (x86)\AutomationDirect\C-more_EA9_V6\Project")
 HASHES: dict[str, str] = {
@@ -126,6 +128,31 @@ def test_no_object_of_a_sample_has_a_setting_that_pycmore_calls_ignored(
         for obj in screen_from_record(record, fonts=fonts, pictures=_pictures(project)).objects:
             if isinstance(obj, StyledObject):
                 assert list(obj.ignored_problems()) == []
+
+
+def test_the_trend_that_the_ea9_editor_wrote(folder: Path) -> None:
+    trends = []
+    for name in HASHES:
+        project = parse_project(_sample(folder, name))
+        first = project.sections[0]
+        assert first is not None
+        _, fonts = add_fonts(first, [])
+        tags = {"Seconds tag": 30031, "Minutes tag": 30030, "Hours tag": 30029}
+        for record in project.screens:
+            screen = screen_from_record(record, tags=tags, fonts=fonts, pictures=_pictures(project))
+            trends += [obj for obj in screen.objects if isinstance(obj, LineTrendGraph)]
+    (trend,) = trends
+    assert trend.rect == Rect(244, 250, 537, 313)
+    # Each name has a text for each language of the project.
+    names = [name[0] for name in trend.line_names or () if isinstance(name, tuple)]
+    assert names[:3] == ["Seconds", "Minutes", "Hours"]
+    assert (trend.tags or ())[:3] == ("Seconds tag", "Minutes tag", "Hours tag")
+    assert set(trend.line_styles or ()) == {TrendLine.THIN_SOLID}
+    assert set(trend.point_styles or ()) == {TrendPoint.NONE}
+    assert (trend.interval, trend.range.maximum) == (3, 60)
+    # Its data type is unsigned, and `write_ea9` refuses that. It also writes a log.
+    refused = {item.id for item in trend.extra if item.id in trend.REFUSED_EXTRA}
+    assert refused == {0x267D, 0x14E3}
 
 
 def _without_order(obj: ObjectRecord) -> tuple[object, ...]:
