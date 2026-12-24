@@ -75,7 +75,7 @@
 <rect x="296" y="244" width="147" height="2" fill="#848284"/>
 <rect x="295.5" y="167.5" width="148" height="79" fill="none" stroke="#737173"/>
 <rect x="295" y="246" width="149" height="1" fill="#9a979a"/>
-<text x="369.5" y="223.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="83.34" lengthAdjust="spacingAndGlyphs">CLOSED</text>
+<text x="369.5" y="223.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="104.46" lengthAdjust="spacingAndGlyphs">NOT OPEN</text>
 <text x="369.5" y="181.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="50.02" lengthAdjust="spacingAndGlyphs">Valve 1</text>
 </g>
 <g><title>IndicatorLight IL_Valve_2</title>
@@ -93,7 +93,7 @@
 <rect x="461" y="244" width="146" height="2" fill="#848284"/>
 <rect x="460.5" y="167.5" width="147" height="79" fill="none" stroke="#737173"/>
 <rect x="460" y="246" width="148" height="1" fill="#9a979a"/>
-<text x="534" y="223.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="83.34" lengthAdjust="spacingAndGlyphs">CLOSED</text>
+<text x="534" y="223.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="104.46" lengthAdjust="spacingAndGlyphs">NOT OPEN</text>
 <text x="534" y="181.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="50.02" lengthAdjust="spacingAndGlyphs">Valve 2</text>
 </g>
 <g><title>IndicatorLight IL_Valve_3</title>
@@ -111,7 +111,7 @@
 <rect x="625" y="244" width="146" height="2" fill="#848284"/>
 <rect x="624.5" y="167.5" width="147" height="79" fill="none" stroke="#737173"/>
 <rect x="624" y="246" width="148" height="1" fill="#9a979a"/>
-<text x="698" y="223.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="83.34" lengthAdjust="spacingAndGlyphs">CLOSED</text>
+<text x="698" y="223.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="104.46" lengthAdjust="spacingAndGlyphs">NOT OPEN</text>
 <text x="698" y="181.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="50.02" lengthAdjust="spacingAndGlyphs">Valve 3</text>
 </g>
 <g><title>IndicatorLight IL_Valve_4</title>
@@ -129,7 +129,7 @@
 <rect x="296" y="413" width="147" height="2" fill="#848284"/>
 <rect x="295.5" y="336.5" width="148" height="79" fill="none" stroke="#737173"/>
 <rect x="295" y="415" width="149" height="1" fill="#9a979a"/>
-<text x="369.5" y="392.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="83.34" lengthAdjust="spacingAndGlyphs">CLOSED</text>
+<text x="369.5" y="392.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="104.46" lengthAdjust="spacingAndGlyphs">NOT OPEN</text>
 <text x="369.5" y="350.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="50.02" lengthAdjust="spacingAndGlyphs">Valve 4</text>
 </g>
 <g><title>IndicatorLight IL_Valve_5</title>
@@ -147,7 +147,7 @@
 <rect x="461" y="413" width="146" height="2" fill="#848284"/>
 <rect x="460.5" y="336.5" width="147" height="79" fill="none" stroke="#737173"/>
 <rect x="460" y="415" width="148" height="1" fill="#9a979a"/>
-<text x="534" y="392.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="83.34" lengthAdjust="spacingAndGlyphs">CLOSED</text>
+<text x="534" y="392.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="104.46" lengthAdjust="spacingAndGlyphs">NOT OPEN</text>
 <text x="534" y="350.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="50.02" lengthAdjust="spacingAndGlyphs">Valve 5</text>
 </g>
 <g><title>IndicatorLight IL_Valve_6</title>
@@ -165,7 +165,7 @@
 <rect x="625" y="413" width="146" height="2" fill="#848284"/>
 <rect x="624.5" y="336.5" width="147" height="79" fill="none" stroke="#737173"/>
 <rect x="624" y="415" width="148" height="1" fill="#9a979a"/>
-<text x="698" y="392.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="83.34" lengthAdjust="spacingAndGlyphs">CLOSED</text>
+<text x="698" y="392.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="104.46" lengthAdjust="spacingAndGlyphs">NOT OPEN</text>
 <text x="698" y="350.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="50.02" lengthAdjust="spacingAndGlyphs">Valve 6</text>
 </g>
 </svg>
