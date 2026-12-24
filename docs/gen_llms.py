@@ -20,6 +20,7 @@ SECTIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
             ("CLICK nicknames", "guides/nicknames.md"),
             ("Screen pictures", "guides/screenshots.md"),
             ("Screens from Python", "guides/screens.md"),
+            ("Screen examples", "guides/examples.md"),
             ("Files from Python", "guides/files.md"),
             ("Known limits", "limits.md"),
         ),

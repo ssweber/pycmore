@@ -332,7 +332,7 @@ An open valve is white, a closed one is gray, and any other one is yellow. None 
 
 ## Repeated tiles and many screens
 
-Write your own function for what repeats. It calls the same functions. The objects go into the `with` block in which you call it:
+Write your own function for what repeats. It calls the same functions. The objects go into the `with` block in which you call it. [Screen examples](examples.md) has such functions for pumps, tanks, valves and more.
 
 ```python
 from pycmore import click_tag

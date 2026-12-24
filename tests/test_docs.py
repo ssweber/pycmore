@@ -8,7 +8,7 @@ event for `events.json`. The ```python blocks of a page run in order, in one nam
 about screens gives a `LayoutError` or a `LayoutWarning`, the ```text block after it has the message.
 A ```toml block is the file `pycmore.toml` of the blocks after it.
 
-The preview of the screens that a page builds is in `docs/guides/images/`. If you change such a
+The previews of the screens that a page builds are in `docs/guides/images/`. If you change such a
 screen, run this file with PYCMORE_WRITE_PICTURES=1 to write the pictures again.
 """
 
@@ -58,21 +58,47 @@ TRANSCRIPT_PAGES = [
     "docs/guides/screenshots.md",
 ]
 SCREENS_PAGE = DOCS / "guides" / "screens.md"
-# Each picture of that page, and the file that the examples of the page save.
+EXAMPLES_PAGE = DOCS / "guides" / "examples.md"
+# Each picture of these pages, and the file that the examples of the page save.
 PICTURES = {
-    "conveyor.svg": "preview/1 - Conveyor.svg",
-    "rows.svg": "preview/1 - Rows.svg",
-    "groups.svg": "preview/2 - Groups.svg",
-    "objects.svg": "preview/1 - Mixer.svg",
-    "trend.svg": "preview/1 - History.svg",
-    "pumps.svg": "preview/7 inch/11 - Pumps 2 of 3.svg",
-    "stacks.svg": "preview/1 - Pump 1.svg",
-    "popup.svg": "preview/101 - Pump 1.svg",
-    "pumps-4-inch.svg": "preview/4 inch/11 - Pumps 2 of 3.svg",
-    "too-wide.svg": "preview/too wide/1 - Pumps.svg",
-    "look.svg": "preview/1 - Pump.svg",
-    "frames.svg": "preview/1 - Frames.svg",
+    SCREENS_PAGE: {
+        "conveyor.svg": "preview/1 - Conveyor.svg",
+        "rows.svg": "preview/1 - Rows.svg",
+        "groups.svg": "preview/2 - Groups.svg",
+        "objects.svg": "preview/1 - Mixer.svg",
+        "trend.svg": "preview/1 - History.svg",
+        "pumps.svg": "preview/7 inch/11 - Pumps 2 of 3.svg",
+        "stacks.svg": "preview/1 - Pump 1.svg",
+        "popup.svg": "preview/101 - Pump 1.svg",
+        "pumps-4-inch.svg": "preview/4 inch/11 - Pumps 2 of 3.svg",
+        "too-wide.svg": "preview/too wide/1 - Pumps.svg",
+        "look.svg": "preview/1 - Pump.svg",
+        "frames.svg": "preview/1 - Frames.svg",
+    },
+    EXAMPLES_PAGE: {
+        "inputs.svg": "preview/10 - Inputs 1 of 2.svg",
+        "by-hand.svg": "preview/30 - By hand 1 of 1.svg",
+        "pump-tiles.svg": "preview/7 inch/1 - Pumps.svg",
+        "pump-tiles-4-inch.svg": "preview/4 inch/1 - Pumps.svg",
+        "tanks.svg": "preview/1 - Tanks.svg",
+        "valves.svg": "preview/1 - Valves.svg",
+        "setpoints.svg": "preview/1 - Setpoints.svg",
+        "batch.svg": "preview/1 - Batch.svg",
+        "menu.svg": "preview/1 - Menu.svg",
+        "settings.svg": "preview/90 - Settings.svg",
+    },
 }
+# The nicknames for the pages of inputs and outputs in the examples. Spare_Relay has no bit for a
+# hand button. `tags_from_nicknames` refuses a nickname in the banks CT and XD.
+INPUTS = """Start_PB Stop_PB Guard_Closed Fan_Overload Pump_Overload Mixer_Overload Level_High Level_Low
+Inlet_Opened Inlet_Closed Drain_Opened Drain_Closed Air_Pressure_OK Door_Switch""".split()
+OUTPUTS = "Fan Pump Mixer Heater Inlet_Valve Drain_Valve Horn Beacon_Red".split()
+IO_NICKNAMES = (
+    {f"X{n}": name for n, name in enumerate(INPUTS, start=1)}
+    | {f"Y{n}": name for n, name in enumerate(OUTPUTS, start=1)}
+    | {f"C{n}": f"{name}_Hand" for n, name in enumerate(OUTPUTS, start=101)}
+    | {"Y9": "Spare_Relay", "CT1": "Part_Count", "DS1": "Batch_Size", "XD0": "Input_Word"}
+)
 
 
 def page_name(page: Path) -> str:
@@ -154,10 +180,13 @@ def converter(folder: Path) -> Callable[..., Any]:
     return functools.partial(bench.run, fake=fake)
 
 
-def write_nicknames(path: Path) -> None:
+def write_nicknames(path: Path, page: Path | None = None) -> None:
+    """Write the nickname CSV that the examples of *page* read."""
     import pyclickplc
 
     names = {"C10": "Pump Fault", "DS21": "Tank Level", "Y1": "Pump Run", "C3": "Valve 2 Open"}
+    if page == EXAMPLES_PAGE:
+        names = IO_NICKNAMES
     records = {}
     for address, nickname in names.items():
         record = pyclickplc.make_address_record(address, nickname=nickname)
@@ -345,7 +374,7 @@ def test_python_examples_run(page: Path, tmp_path: Path, monkeypatch: pytest.Mon
     shutil.copy(FIXTURES / "fixture_events_all.XLS", tmp_path / "all_events.XLS")
     if "pyclickplc" in page.read_text(encoding="utf-8"):
         pytest.importorskip("pyclickplc")
-        write_nicknames(tmp_path / "nicknames.csv")
+        write_nicknames(tmp_path / "nicknames.csv", page)
         write_nicknames(tmp_path / "line2.csv")
     monkeypatch.chdir(tmp_path)
     if page == SCREENS_PAGE:
@@ -362,23 +391,60 @@ def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             monkeypatch.setattr(screens, writer, lambda *args, **options: None)
 
 
+@pytest.mark.parametrize("page", PICTURES, ids=page_name)
 def test_the_pictures_are_those_of_the_examples(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    page: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("pyclickplc")
-    shown = re.findall(r"\(images/(.+?)\)", SCREENS_PAGE.read_text(encoding="utf-8"))
-    assert shown == list(PICTURES)
-    write_nicknames(tmp_path / "nicknames.csv")
+    shown = re.findall(r"\(images/(.+?)\)", page.read_text(encoding="utf-8"))
+    assert shown == list(PICTURES[page])
+    write_nicknames(tmp_path / "nicknames.csv", page)
     monkeypatch.chdir(tmp_path)
     prepare_screens(tmp_path, monkeypatch)
-    run_python(SCREENS_PAGE)
-    images = SCREENS_PAGE.parent / "images"
-    for name, saved in PICTURES.items():
+    run_python(page)
+    images = page.parent / "images"
+    for name, saved in PICTURES[page].items():
         picture = Path(saved).read_text(encoding="utf-8")
         if os.environ.get("PYCMORE_WRITE_PICTURES") == "1":
             images.mkdir(exist_ok=True)
             (images / name).write_text(picture, encoding="utf-8")
         assert (images / name).read_text(encoding="utf-8") == picture, name
+
+
+def test_the_functions_of_the_examples_work_in_one_panel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A reader can copy several examples into one script, so their addresses must differ."""
+    pytest.importorskip("pyclickplc")
+    write_nicknames(tmp_path / "nicknames.csv", EXAMPLES_PAGE)
+    monkeypatch.chdir(tmp_path)
+    copied: dict[str, Any] = {}
+    tags: list[Tag] = []
+    for language, text in blocks(EXAMPLES_PAGE):
+        if language == "python" and "pyclickplc" not in text:
+            namespace: dict[str, Any] = {}
+            exec(text, namespace)
+            tags += namespace["tags"]
+            copied |= namespace
+    with screens.panel(screens.PANEL_7IN, tags=tags) as hmi:
+        with screens.screen(1, "Pumps"), screens.row(grow=1):
+            copied["pump"]("Pump1", "Well pump")
+            copied["pump"]("Pump2", "Booster pump")
+        with screens.screen(2, "Tanks"), screens.row(grow=1):
+            copied["tank"]("Tank1", "Raw water")
+            copied["tank"]("Tank2", "Clean water")
+        with screens.screen(3, "Valves"), screens.row(grow=1):
+            for name in copied["valves"]:
+                copied["valve_tile"](name)
+        with screens.screen(4, "Setpoints"), screens.grid(2):
+            for name, (unit, limits) in copied["loops"].items():
+                copied["loop"](name, unit, limits)
+        with screens.screen(5, "Motors"):
+            for name in copied["motors"]:
+                copied["motor"](name)
+    assert hmi.warnings == ()
+    addresses = [tag.address for tag in tags]
+    assert len(addresses) == len(set(addresses))
 
 
 @pytest.mark.parametrize(

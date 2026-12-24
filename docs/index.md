@@ -20,6 +20,7 @@ The [quickstart](getting-started/quickstart.md) adds a tag and an alarm to an op
 | [CLICK nicknames](guides/nicknames.md) | Add and move C-more tags from a CLICK nickname CSV |
 | [Screen pictures](guides/screenshots.md) | Save one screen or every screen as PNG files |
 | [Screens from Python](guides/screens.md) | Write screens as Python code, look at a preview and import them. Early work |
+| [Screen examples](guides/examples.md) | Input and output pages, pumps, tanks, valves and more, to copy and change |
 | [Files from Python](guides/files.md) | Write files that C-more imports, and read the files that it exports |
 
 ## Reference
