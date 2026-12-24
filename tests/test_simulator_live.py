@@ -3,6 +3,11 @@
 One session runs the project of `tests/simulator_project.py` for a CM5-T4W. The tests run only with
 ``PYCMORE_LIVE=1``. The tests of the first section repeat what was seen on a CM5-T4W on 2026-12-23.
 Everything else was only seen in the simulator.
+
+A test is here if a press or a value could mean something else on the panel than in the file, or if a
+docstring of pycmore says what it checks. Do not test C-more's own keypad, scrolling or storage for their
+own sake. Section 6 of ``docs/research/adding-an-object.md`` says what
+to test for a new object.
 """
 
 from __future__ import annotations

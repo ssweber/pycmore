@@ -58,16 +58,21 @@ Follow the docstring of `src/pycmore/ea9/kinds/__init__.py`. Choose the message 
 | The object is too small to press, or extends past its row or the panel | A warning (`size_warning`, or the layout itself), and the object is written |
 | The preview cannot draw a setting | An outline in the preview, and the name of the setting in the `<title>` of the object |
 
-Never let one of these pass without a sign. A message names the object, what it has, what it needs and what to change. Do not warn about something that C-more shows correctly.
+Never let one of these pass without a sign. A message names the object, what it has, what it needs and what to change. Do not warn about something that C-more shows correctly. Only a warning about a tight text, legend or button may come a little early.
 
 ## 5. Prove it
+
+Test what pycmore decides: the number, the word, the flag and the place that it writes. Do not test C-more's drawing, scrolling or storage for their own sake. The unit tests check the file. They cannot find a setting that means something else on the panel, so section 6 is part of the proof.
 
 - **Fields:** give each setting its own value, and check that it arrives in the right field. `tests/ea9_types.py` has the checks.
 - **The function:** one call with every argument, compared with the whole object that you expect.
 - **The table of settings:** `check_settings` of `tests/ea9_types.py` names each setting without a field. Pass it those names, and give the reasons in a comment.
 - **C-more:** a live test imports the object into a hidden C-more 9.03. A value that reaches the PLC must also be read back from C-more, as `tests/test_ea9_recipe_live.py` does.
-- **Behavior:** a test in `tests/test_simulator_live.py` presses the object in the simulator and compares the tags and the picture. Add a screen for it to `tests/simulator_project.py`. Test the behavior on a CM5-T4W only. The other panels need tests of places and sizes.
-- **Sizes:** try the smallest size in all four themes, with and without a label.
+- **Behavior:** see section 6.
+- **Places and sizes, exact:** all digits show, nothing covers a button with `role="stop"`, and the file has the size that the layout chose.
+- **Places and sizes, rough:** the size at which a warning about a tight text, legend or button starts. For each part that C-more can leave out, test the last size without it and the first size with it. About 25 pictures of C-more are enough for a type.
+- **Which sizes:** 4 inch, 4 inch portrait and 7 inch, and EA3-T4CL and EA3-T6CL if a C-more Micro has the type. Write no test of your type for the other panels. `tests/test_ea9_panels.py` checks places there with a few types.
+- **Which looks:** the frames `none`, `simple`, `raised` and `double`, the standard font and one larger font, a light theme and `CLASSIC`, with and without a label. `test_a_plain_call_has_no_problem_in_any_frame` in `tests/test_ea9_sizes.py` covers the other frames.
 - **Messages:** follow the advice of each message in a test. The next call must be accepted.
 - **`look=`:** a type with `object_style` goes into `LOOKS` or `STYLES` in `tests/test_ea9_options.py`, with the reason.
 - **List of all functions:** `tests/test_ea9_sizes.py` has a call for each function. Add yours.
@@ -76,9 +81,40 @@ Never let one of these pass without a sign. A message names the object, what it 
 
 Take the expected values from C-more or from the table, and never from the output of the code. For each fact, say whether you know it from a run, from the help or only from a name. If you find a fault, look for it in the similar types too.
 
-The simulator is not a panel. Say in the docstring whether something was tried in the simulator or on a panel, if the reader could rely on it.
+## 6. Try it as an operator
 
-## 6. Finish
+`numeric_entry(limits=(0, 100), decimals=1)` once refused 50.0 on the panel. The file was as intended, and every unit test passed. But the tag held 500, and the panel compared that number with the limit 100. A test in the simulator finds such a fault.
+
+Try every argument at least once in the simulator: press or type, and then read the tag. Before that, write down four things for each argument: what the author types, what the file has, what the operator sees and what the tag has. If two of them differ, or if you guessed one, choose a number that would show the fault. Do the same for a setting of this kind:
+
+- a number that C-more compares with a tag, or a number with `decimals=`
+- a time, a count, a position, or one bit of a number
+- an order, a filter, or the words "first" and "last"
+- something that C-more turns on by itself if the file does not mention it
+- a look that could also change what a press does
+- something that objects or screens share, such as a bit or a confirmed alarm
+
+Each type needs an answer to these questions, once, in the simulator of a CM5-T4W:
+
+1. What is in the tag after the lowest number, the highest number and one step past each?
+2. Does the same hold for a whole-number tag with `decimals=1`? Does a display show the right number, also outside its limits?
+3. If the object is pressed in a new way, what happens on the press, on the release and after `press_delay=`?
+4. Can the operator always go back, such as close a window or return to the newest data?
+5. What does the object do beside a second one, in a popup and over a button with `role="stop"`?
+
+How to write the test:
+
+- Add a screen to `tests/simulator_project.py` and a test to `tests/test_simulator_live.py`. Add the tag to `TAGS`, and give it `marks()` on the screen, which show its value. The test presses or types, and then reads the value with `sim.value`.
+- Use numbers that show a fault: 50.0 in a tag that has 500, -5, 12345, one step past the limit. With 0, 1 and whole numbers, a wrong result can look right.
+- Take the expected value from what the operator should get, and never from the file.
+- Leave out C-more's own parts, such as its keypad, its scrolling and its storage. If you learn something about them, write it into [ea9-architecture.md](ea9-architecture.md) without a test.
+- Run the simulator tests also after a change of sizes or fonts. The objects of the test project then move.
+
+Do not merge an argument that no one has tested. Test it, refuse it, or ask the maintainer.
+
+The simulator is not a panel. Fingers, a restart, a power loss and a real PLC need a panel, so write a screen for them and say what to press. The maintainer adds it to a bench project, which is not in this repository, and tries it on a CM5-T4W. If the reader could rely on a fact, say in the docstring whether it was seen in the simulator or on a panel.
+
+## 7. Finish
 
 - Add the function to `src/pycmore/screens.py`, and the names that C-more gives the object to `OBJECTS` in `docs/gen_reference.py`.
 - Run `uv run python devtools/gen_settings.py`. It writes the type of `settings=`, from which an editor suggests names and words.
