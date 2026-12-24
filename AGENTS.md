@@ -85,7 +85,7 @@
 
 ### EA1-PGM
 
-A run of EA1-PGM never changes a file or a setting of the user. If one did, the run fails and names the file or the registry value. These rules hold for the runner and for each script `devtools/micro_*.py` that starts EA1-PGM:
+A run of EA1-PGM never changes a file or a setting of the user. If one did, the run fails and names the file or the registry value. These rules hold for the runner and for every script that starts EA1-PGM, in `devtools/` or in `spike/`:
 
 - Windows redirects what EA1-PGM writes in its program folder to `VirtualStore` in the user's profile, where Sam's own EA1-PGM keeps backups of his projects. The runner turns this off for the EA1-PGM that it starts, so such a write fails.
 - That does not hold for a process that EA1-PGM starts. Windows redirects its writes again. So the runner stops when the job holds a second process, unless it is a simulator of a temporary copy of the program folder. `MICRO_CHILDREN` in `devtools/cmore_desktop.py` lists the names of those programs. Add a name only after a run has shown that EA1-PGM needs that process. The runner looks at each poll and at the end of the session, so the process can write before the runner ends it.

@@ -26,7 +26,7 @@ def added(fill: Callable[[], None], theme: Theme = CLASSIC) -> Any:
 def warning(fill: Callable[[], None]) -> str:
     """Return the only warning about the object that *fill* adds. There must be no error."""
     errors, (found,) = report(lambda: added(fill))
-    assert errors == ()
+    assert errors == (), errors
     return found
 
 
