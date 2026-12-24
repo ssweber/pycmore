@@ -108,7 +108,7 @@ def test_the_functions_that_have_each_argument() -> None:
             has = fields <= {prop.path for prop in kind.cls.SETTINGS}
             assert (name in kind.arguments) == has, (function, name)
     assert [function for function, kind in KINDS.items() if "font" in kind.arguments] == ["text"]
-    assert len(OPTIONAL) == 24
+    assert len(OPTIONAL) == 26
 
 
 def test_look_never_changes_what_a_press_does() -> None:

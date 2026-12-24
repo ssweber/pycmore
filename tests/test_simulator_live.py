@@ -58,15 +58,18 @@ pytestmark = pytest.mark.cmore
 POINTS = cs.CM5.points
 
 # The contents of a window start one pixel further in than its frame.
-A, D, ASK = (
-    cs.Window(number, rect[0] + 1, rect[1] + 1)
-    for number, rect in (
-        (project.WINDOW_A, project.RECT_A),
-        (project.WINDOW_D, project.RECT_D),
-        (project.WINDOW_ASK, project.RECT_D),
+A, D, ASK, E, F = (
+    cs.Window(number, at[0] + 1, at[1] + 1)
+    for number, at in (
+        (project.WINDOW_A, project.AT_A),
+        (project.WINDOW_D, project.AT_D),
+        (project.WINDOW_ASK, project.AT_ASK),
+        (project.WINDOW_E, project.AT_E),
+        (project.WINDOW_F, project.AT_E),
     )
 )
 OVERLAP = (340, 130)  # A point where the windows A and B overlap.
+BOX_E = (300, 200)  # A point in the box of the windows E and F.
 
 
 # ---------------------------------------------------------------- what the panel showed too
@@ -136,7 +139,7 @@ def windows(sim: cs.Simulator) -> Generator[cs.Simulator]:
     """The screen with the popup windows. Each test closes what it opened."""
     sim.open(project.WINDOWS)
     yield sim
-    assert [sim.value(tag) for tag in ("Show_A", "Show_B", "Show_D", "Ask")] == [0, 0, 0, 0]
+    assert [tag for tag in project.SHOWN if sim.value(tag)] == []
 
 
 def test_a_touch_on_an_empty_part_of_a_modeless_window_presses_nothing(
@@ -197,6 +200,26 @@ def test_a_screen_button_in_a_window_changes_the_panel(windows: cs.Simulator) ->
     sim.press("Close D", window=D)  # The window is open again, so its button works.
 
 
+def test_a_window_opens_from_a_window_and_stays_on_top(windows: cs.Simulator) -> None:
+    sim = windows
+    sim.press("D")
+    sim.press("E", window=D)
+    assert sim.picture().at(*BOX_E) == cs.color(project.YELLOW)
+    # E is modal, so it also blocks the window that it came from.
+    sim.press("Close D", window=D)
+    assert (sim.value("Show_D"), sim.value("Show_E")) == (1, 1)
+    sim.open(project.OTHER)
+    sim.open(project.WINDOWS)
+    assert sim.picture().at(*BOX_E) == cs.color(project.YELLOW)
+    sim.press("Close E", window=E)
+    # F is modeless, so the window that it came from works beside it.
+    sim.press("F", window=D)
+    assert sim.picture().at(*BOX_E) == cs.color(project.GREEN)
+    sim.press("Close D", window=D)
+    assert (sim.value("Show_D"), sim.value("Show_F")) == (0, 1)
+    sim.press("Close F", window=F)
+
+
 def test_a_recipe_button_answers_a_question_and_closes_its_window(windows: cs.Simulator) -> None:
     sim = windows
     sim.press("Run")
@@ -205,6 +228,40 @@ def test_a_recipe_button_answers_a_question_and_closes_its_window(windows: cs.Si
         assert sim.value("Ask") == 1
         sim.press(answer, window=ASK)
         assert (sim.value("Ask"), sim.value("Pump_Run")) == (0, runs)
+
+
+# ---------------------------------------------------------------- buttons with a picture
+
+
+def shown_picture(sim: cs.Simulator, name: str) -> str:
+    """Return which of its two pictures the button *name* shows."""
+    states = {project.PICTURE_ON: "on", project.PICTURE_OFF: "off"}
+    return states[sim.settle().at(*sim.place(name))]
+
+
+def test_a_picture_button_shows_its_other_picture_during_a_press(sim: cs.Simulator) -> None:
+    sim.open(project.HELD)
+    assert (sim.value("Pic_Go"), shown_picture(sim, "Go")) == (0, "off")
+    with sim.held("Go"):
+        assert (sim.value("Pic_Go"), shown_picture(sim, "Go")) == (1, "on")
+    assert (sim.value("Pic_Go"), shown_picture(sim, "Go")) == (0, "off")
+
+
+def test_a_picture_button_with_a_feedback_shows_only_that_bit(sim: cs.Simulator) -> None:
+    sim.open(project.HELD)
+    sim.press("Fed")
+    assert (sim.value("Pic_Fed"), shown_picture(sim, "Fed")) == (1, "off")
+    with sim.held("Hold"):
+        assert shown_picture(sim, "Fed") == "on"
+    assert shown_picture(sim, "Fed") == "off"
+
+
+def test_a_picture_button_with_a_press_delay_ignores_a_short_press(sim: cs.Simulator) -> None:
+    sim.open(project.HELD)
+    sim.press("Slow")
+    assert (sim.value("Pic_Slow"), shown_picture(sim, "Slow")) == (0, "off")
+    sim.press("Slow", hold=1.6)
+    assert (sim.value("Pic_Slow"), shown_picture(sim, "Slow")) == (1, "on")
 
 
 # ---------------------------------------------------------------- the trend

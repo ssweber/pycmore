@@ -1,12 +1,13 @@
 """The project that `tests/test_simulator_live.py` runs in the simulator, for a CM5-T4W.
 
 Each screen has its own tags, so the tests do not depend on their order. The only exception is the test
-of the screen that the panel shows at the start, which must be the first. `ShowPopupWindow` and
-`LineTrendGraph` have no function in pycmore, so `EXTRA` has their records.
+of the screen that the panel shows at the start, which must be the first. `LineTrendGraph` has no
+function in pycmore, so `EXTRA` has its records.
 """
 
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -30,6 +31,7 @@ from pycmore.ea9.kinds.messages import AlarmFilter
 from pycmore.screens import (
     PANEL_4IN,
     PLANT_LIGHT,
+    Font,
     alarm_list,
     box,
     button,
@@ -37,6 +39,8 @@ from pycmore.screens import (
     numeric_display,
     numeric_entry,
     panel,
+    picture_button,
+    popup,
     recipe_button,
     recipe_list,
     row,
@@ -52,11 +56,12 @@ from pycmore.screens import (
     when,
     write_ea9,
 )
+from tests.test_ea9_images import png
 
 BIT, S16, U16 = TagDataType.DISCRETE, TagDataType.SIGNED_INT_16, TagDataType.UNSIGNED_INT_16
 BITS = (
-    "Entered Held Start_Bit Stop_Bit Pair_Run Unlock Hidden Show_A Show_B Show_D Ask Plain "
-    "Covered Pump_Run In_A Recipe_Bit Alarm_1 Alarm_2 Alarm_3 Alarm_4"
+    "Entered Held Start_Bit Stop_Bit Pair_Run Unlock Hidden Show_A Show_B Show_D Show_E Show_F Ask Plain "
+    "Covered Pump_Run In_A Pic_Go Pic_Fed Pic_Slow Recipe_Bit Alarm_1 Alarm_2 Alarm_3 Alarm_4"
 )
 NUMBERS = "Percent Number Level Step_Up Step_Down Mode Recipe_Int Value_1 Value_2 Value_3 Slide"
 TAGS = [
@@ -69,21 +74,22 @@ TAGS = [
     Tag("Same_Words", TagDataType.ASCII_STRING, data_count=20),
 ]
 NUMBER_OF = {tag.tag_name: number for number, tag in enumerate(TAGS, 1)}
+# The tests read and press the rows of an alarm list at places that were measured with this font.
+ALARM_FONTS: Any = dict.fromkeys(("header.font", "rows.font"), Font("Arial", 10))
 RECIPES = {f"Recipe {n}": {f"Value_{c}": 10 * n + c for c in (1, 2, 3)} for n in range(1, 13)}
 
 # The blank project has a screen 1. The Screen List of the simulator shows 13 rows. The screens after
 # the alarms are the contents of the windows, and no test opens them.
 START, LIMITS, HELD, NUMBER, WINDOWS, TREND, OTHER, BUTTONS, ALARMS = range(1, 10)
-WINDOW_A, WINDOW_B, WINDOW_D, WINDOW_ASK = 101, 102, 103, 104
+WINDOW_A, WINDOW_B, WINDOW_D, WINDOW_ASK, WINDOW_E, WINDOW_F = range(101, 107)
 # The color of a box in the window A and in the window B, where the two windows overlap.
 GREEN, YELLOW = 32, 24
 LINE_COLOR = 51  # Of the trend.
+# The colors of the pictures of a button, for the states ON and OFF.
+PICTURE_ON, PICTURE_OFF = (250, 120, 10), (10, 120, 250)
 
 
-def popup(name: str, number: int, tag: str, rect: tuple[int, int, int, int], *, modal: bool):
-    """Return the frame of a popup window that shows screen *number* while *tag* is on."""
-    values = {0x61F6: name, 0x36A5: number, 0x3074: NUMBER_OF[tag], 0x26CA: 0 if modal else 1}
-    return ObjectRecord("ShowPopupWindow", rect, tuple(Property(*item) for item in values.items()))
+HELD_BITS = "Held", "Start_Bit", "Stop_Bit", "Pair_Run", "Unlock", "Hidden", "Entered"
 
 
 def trend(name: str, rect: tuple[int, int, int, int], points: int, *, scroll: bool):
@@ -115,22 +121,29 @@ def trend(name: str, rect: tuple[int, int, int, int], points: int, *, scroll: bo
 
 # The track of the slider, as the preview draws it.
 TRACK_RECT = (306, 75, 460, 95)
-# The rectangle of each window on the panel. Its content starts one pixel further in.
-RECT_A, RECT_B = (200, 60, 360, 200), (320, 60, 470, 200)
-RECT_D = (180, 60, 380, 200)
+# The place, the width and the height of each window. Its content starts one pixel further in.
+AT_A, AT_B = (180, 60, 180, 140), (320, 60, 150, 140)
+AT_D, AT_ASK = (180, 60, 200, 208), (180, 60, 200, 140)
+# Also the window F. It covers no button of the window D that a test needs.
+AT_E = (286, 124, 190, 140)
+# The bits that open the windows.
+SHOWN = ("Show_A", "Show_B", "Show_D", "Show_E", "Show_F", "Ask")
 TREND_RECT, SCROLL_RECT = (4, 80, 234, 260), (244, 80, 474, 260)
 EXTRA: Mapping[int, tuple[ObjectRecord, ...]] = {
-    WINDOWS: (
-        popup("Frame A", WINDOW_A, "Show_A", RECT_A, modal=False),
-        popup("Frame B", WINDOW_B, "Show_B", RECT_B, modal=False),
-        popup("Frame D", WINDOW_D, "Show_D", RECT_D, modal=True),
-        popup("Frame Ask", WINDOW_ASK, "Ask", RECT_D, modal=True),
-    ),
     TREND: (
         trend("Trend", TREND_RECT, 30, scroll=False),
         trend("Scroll", SCROLL_RECT, 10, scroll=True),
     ),
 }
+
+
+def write_pictures(folder: Path) -> dict[str, Path]:
+    """Write a picture with one color for each state of a button."""
+    files = {}
+    for state, color in (("on", PICTURE_ON), ("off", PICTURE_OFF)):
+        files[state] = folder / f"{state}.png"
+        files[state].write_bytes(png(40, 40, 8, 2, (b"\0" + bytes(color) * 40) * 40))
+    return files
 
 
 def plain(number: int, title: str):
@@ -139,6 +152,12 @@ def plain(number: int, title: str):
 
 def build():
     """Return the `hmi` with all screens."""
+    with tempfile.TemporaryDirectory() as folder:
+        return build_with(write_pictures(Path(folder)))
+
+
+def build_with(pictures: dict[str, Path]):
+    """Return the `hmi`, with *pictures* on the buttons that have one."""
     size: dict[str, Any] = {"width": 108, "height": 90}
     with panel(PANEL_4IN, PLANT_LIGHT, tags=TAGS) as hmi:
         with plain(LIMITS, "Limits"):
@@ -158,12 +177,12 @@ def build():
                     height=104,
                 )
                 recipe_list("Table", sheet="Recipes", recipes=RECIPES, **size)
-                slider("Slide", tag="Slide", limits=(0, 100), decimals=1, width=182, height=104)
+                slider("Slide", tag="Slide", limits=(0, 100), decimals=1, width=182, height=108)
             screen_list(to=[2, 3, 4, 5], height=100, settings={"content.back_blink": True})
 
         with plain(HELD, "Held"):
             with row(gap=2):
-                for tag in "Held Start_Bit Stop_Bit Pair_Run Unlock Hidden Entered".split():
+                for tag in (*HELD_BITS, "Pic_Go", "Pic_Fed", "Pic_Slow"):
                     marks(tag, 0, 1)
             with row():
                 button("Hold", tag="Held", visible=when("Held", "==", 0), **size)
@@ -173,6 +192,10 @@ def build():
             with row():
                 button("Unlock", tag="Unlock", action="toggle", **size)
                 button("Secret", tag="Hidden", action="toggle", visible="Unlock", **size)
+                tall: dict[str, Any] = {"width": 72, "height": 90, **pictures}
+                picture_button(tag="Pic_Go", name="Go", **tall)
+                picture_button(tag="Pic_Fed", name="Fed", feedback="Held", action="toggle", **tall)
+                picture_button(tag="Pic_Slow", name="Slow", action="toggle", press_delay=1, **tall)
 
         with plain(NUMBER, "Numbers"):
             with row(gap=2):
@@ -192,7 +215,7 @@ def build():
 
         with plain(WINDOWS, "Windows"):
             with row(gap=2):
-                for tag in BITS.split()[7:15]:
+                for tag in (*SHOWN, "Plain", "Covered", "Pump_Run", "In_A"):
                     marks(tag, 0, 1)
                 marks("Number", 0, 12)
             with grid(2, gap=4, at=(4, 24, 170, 200)):
@@ -200,12 +223,12 @@ def build():
                     ("A", "Show_A"),
                     ("B", "Show_B"),
                     ("D", "Show_D"),
-                    ("Ask", "Ask"),
                     ("Plain", "Plain"),
                     ("Run", "Pump_Run"),
                 ):
                     button(words, tag=tag, action="toggle", grow=1)
-            button("Covered", tag="Covered", action="toggle", at=(204, 130, 90, 60))
+                screen_button("Ask", to="Window Ask", grow=1)
+            button("Covered", tag="Covered", action="toggle", at=(246, 126, 62, 62))
 
         with plain(TREND, "Trend"), row():
             for level in (20, 80):
@@ -217,7 +240,7 @@ def build():
                     recipe_button(f"Level {level}", values={"Level": level}, width=108, height=60)
             # The Screen List has no free row for another screen. So this screen has the list of past
             # alarms, in the place that the lists have on the screens with the alarms.
-            alarm_list(history=True, grow=1)
+            alarm_list(history=True, grow=1, settings=ALARM_FONTS)
 
         with plain(BUTTONS, "Recipe buttons"):
             with row(gap=2):
@@ -246,22 +269,27 @@ def build():
                 with row():
                     for n in range(1, 5):
                         button(f"{n}", tag=f"Alarm_{n}", action="toggle", width=60, height=60)
-                alarm_list(grow=1, settings={"summary": shown})
+                alarm_list(grow=1, settings={"summary": shown, **ALARM_FONTS})
 
-        # The windows. Each has empty space at the bottom right for the frame of the window.
-        with plain(WINDOW_A, "Window A"):
-            button("In A", tag="In_A", action="toggle", at=(4, 4, 70, 60))
-            box(at=(110, 0, 48, 138), settings={"on_color": GREEN})
-        with plain(WINDOW_B, "Window B"):
-            box(at=(0, 0, 48, 138), settings={"on_color": YELLOW})
-        with plain(WINDOW_D, "Window D"):
+        # The windows.
+        with popup(WINDOW_A, "Window A", tag="Show_A", modal=False, at=AT_A):
+            button("In A", tag="In_A", action="toggle", at=(2, 4, 60, 60))
+            box(at=(130, 0, 48, 78), settings={"on_color": GREEN})
+        with popup(WINDOW_B, "Window B", tag="Show_B", modal=False, at=AT_B):
+            box(at=(0, 0, 48, 78), settings={"on_color": YELLOW})
+        # The windows E and F open from the window D. They are here before it, so that the test of their
+        # order does not pass by chance.
+        with popup(WINDOW_E, "E", tag="Show_E", close="Close E", at=AT_E):
+            box(at=(0, 0, 48, 78), settings={"on_color": YELLOW})
+        with popup(WINDOW_F, "F", tag="Show_F", modal=False, close="Close F", at=AT_E):
+            box(at=(0, 0, 48, 78), settings={"on_color": GREEN})
+        with popup(WINDOW_D, "D", tag="Show_D", close="Close D", at=AT_D):
             numeric_entry("In D", tag="Number", digits=4, limits=(0, 9999), at=(4, 4, 90, 60))
-            button("Close D", tag="Show_D", action="set_off", at=(100, 4, 90, 60))
-            screen_button("Go", to=OTHER, at=(4, 70, 90, 60))
-        with plain(WINDOW_ASK, "Window Ask"):
-            values = {"Pump_Run": False, "Ask": False}
-            recipe_button("Yes", values=values, at=(4, 4, 90, 60))
-            button("No", tag="Ask", action="set_off", at=(100, 4, 90, 60))
+            screen_button("Go", to=OTHER, at=(100, 4, 90, 60))
+            screen_button("E", to=WINDOW_E, at=(4, 70, 90, 60))
+            screen_button("F", to=WINDOW_F, at=(100, 70, 90, 60))
+        with popup(WINDOW_ASK, "Window Ask", tag="Ask", close="No", at=AT_ASK):
+            recipe_button("Yes", values={"Pump_Run": False, "Ask": False}, at=(4, 4, 90, 60))
     return hmi
 
 

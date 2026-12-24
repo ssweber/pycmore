@@ -56,6 +56,10 @@ __all__ = [
 
 _GOTOSCREEN, _SCREENNAME = 0x26A4, 0x66A6
 _OTHER_TARGET = "With it, the button can show another screen than `screen`."
+_WINDOW = (
+    "That is the contents of a popup window, and a press would show them on the whole panel. Build the popup and "
+    "the screen with a screen_button to it in one panel block. The button then opens the window."
+)
 _OPEN = "If you passed a title, read hmi.screens after the panel block closed without an error."
 
 
@@ -114,6 +118,8 @@ class ChangeScreen(StyledObject):
                 f"screen is {self.screen}. There is no screen with that number in screens."
                 f"{in_build('to=, back= or next')}"
             )
+        elif self.screen in project.windows:
+            yield f"screen is {self.screen}. {_WINDOW}"
 
     def face(self, state: str) -> Face:
         content = self.content
@@ -132,6 +138,8 @@ def screen_button(
 
     A title that no screen has is an error when the `panel` block closes. `screen` has the rules for titles.
     `write_ea9` refuses the project if it has no screen with the number *to*.
+
+    If *to* is a `popup`, the button opens its window: it turns the bit of the popup on.
 
     *role* is ``neutral`` or ``current``. Without *role*, a button whose *to* is its own screen
     gets ``current``. Any other button gets ``neutral``. ``current`` has the colors of the title
@@ -304,6 +312,8 @@ class ScreenSelector(StyledObject):
             else:
                 what = "screens with these numbers"
             yield f"screens has {', '.join(missing)}. The project has no {what}.{in_build('to')}"
+        if inside := [str(n) for n in self.screens or () if n in project.windows]:
+            yield f"screens has {', '.join(inside)}. {_WINDOW}"
         if self.screens and self.all_screens is not False:
             yield (
                 f"all_screens is {self.all_screens}, so C-more ignores screens and shows every "

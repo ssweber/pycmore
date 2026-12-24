@@ -14,6 +14,7 @@ import pytest
 from pycmore.ea9 import kinds, project
 from pycmore.ea9._checks import needed_tag_problems
 from pycmore.ea9._fonts import Font
+from pycmore.ea9._images import Picture
 from pycmore.ea9._layout import PANEL_7IN, LayoutError
 from pycmore.ea9._object import ProjectContents
 from pycmore.ea9._records import Property
@@ -34,7 +35,9 @@ from pycmore.ea9.build import (
 )
 from pycmore.ea9.kinds import (
     AlarmMessage2,
+    BitmapButton,
     ChangeScreen,
+    Image,
     IndicatorButton,
     NumericEntry,
     PushButton,
@@ -243,6 +246,7 @@ def test_the_knob_of_the_preview_points_at_the_text_of_the_state() -> None:
     [
         PushButton,
         IndicatorButton,
+        BitmapButton,
         Switch,
         RadioButton,
         ChangeScreen,
@@ -375,13 +379,19 @@ def test_both_tags_of_a_lamp_button_are_discrete(tmp_path: Any) -> None:
 
 # The settings that C-more ignores.
 
-CLASSES: list[Any] = [PushButton, IndicatorButton, Switch]
+CLASSES: list[Any] = [PushButton, IndicatorButton, BitmapButton, Switch]
+_SHOWN = Image(Picture(1, 1, bytes(3)))
+# What a type needs besides its tag.
+NEEDED: dict[Any, dict[str, Any]] = {
+    IndicatorButton: {"feedback": "T"},
+    BitmapButton: {"feedback": "T", "on": _SHOWN, "off": _SHOWN},
+}
 MOMENTARY = (ButtonAction.MOMENTARY_ON, ButtonAction.MOMENTARY_OFF)
 
 
 def pressed(cls: Any, **fields: Any) -> Any:
     """Return a button with every tag that it needs."""
-    more = {"feedback": "T"} if cls is IndicatorButton else {}
+    more = NEEDED.get(cls, {})
     return cls("B", RECT, tag="T", **more, **fields)
 
 
@@ -450,7 +460,7 @@ def test_write_ea9_refuses_the_time_of_a_delay_that_is_not_on(cls: Any) -> None:
 
 @pytest.mark.parametrize("cls", CLASSES)
 def test_write_ea9_refuses_a_button_with_no_tag(cls: Any) -> None:
-    more = {"feedback": "T"} if cls is IndicatorButton else {}
+    more = NEEDED.get(cls, {})
     (found,) = problems_of(cls("B", RECT, **more))
 
     assert "tag is None. Pass a Discrete tag." in found

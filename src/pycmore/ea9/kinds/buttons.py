@@ -105,8 +105,6 @@ class _Button(StyledObject):
     _: KW_ONLY
     tag: str | None = None
     action: ButtonAction | None = None
-    on: Caption = field(default_factory=Caption)
-    off: Caption = field(default_factory=Caption)
     label: Label = field(default_factory=Label)
     press_delay: bool = False
     press_delay_seconds: float | None = None
@@ -150,7 +148,16 @@ class _Button(StyledObject):
 
 
 @dataclass(frozen=True)
-class PushButton(_Button):
+class _TextButton(_Button):
+    """A button with a text for each state of its bit."""
+
+    _: KW_ONLY
+    on: Caption = field(default_factory=Caption)
+    off: Caption = field(default_factory=Caption)
+
+
+@dataclass(frozen=True)
+class PushButton(_TextButton):
     """A button that changes a discrete tag and shows it.
 
     `write_ea9` refuses the sound `"sound_library"`, because pycmore cannot check its name.
@@ -243,7 +250,7 @@ def button(
 
 
 @dataclass(frozen=True)
-class IndicatorButton(_Button):
+class IndicatorButton(_TextButton):
     """A button that changes the discrete tag `tag`, and shows the discrete tag `feedback`.
 
     The button has the text and the colors of `on` while `feedback` is on. `write_ea9` refuses a
@@ -389,7 +396,7 @@ def _text_places(box: Box, style: SwitchStyle) -> tuple[tuple[Box, Alignment], .
 
 
 @dataclass(frozen=True)
-class Switch(_Button):
+class Switch(_TextButton):
     """A picture of a switch that changes a discrete tag and shows it.
 
     The picture has the texts of both positions, `on` and `off`, except the two rockers. A rocker

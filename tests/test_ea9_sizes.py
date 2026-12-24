@@ -201,7 +201,7 @@ UPRIGHT: dict[str, Callable[[str], object]] = {
     "bar up": lambda tag: bar("Speed", tag=tag, limits=LIMITS, settings={"look": BarStyle.UP}),
 }
 # These have no standard size, or it does not depend on the panel.
-SAME_SIZE = {"line", "picture"}
+SAME_SIZE = {"line", "picture", "picture_button"}
 
 
 def test_each_function_has_a_call_here() -> None:

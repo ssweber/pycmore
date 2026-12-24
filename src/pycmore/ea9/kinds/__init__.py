@@ -81,6 +81,7 @@ from .messages import *
 from .meters import *
 from .numbers import *
 from .pictures import *
+from .popup_windows import *
 from .recipe_buttons import *
 from .recipe_lists import *
 from .screen_buttons import *

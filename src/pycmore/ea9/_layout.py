@@ -1759,6 +1759,35 @@ Finish = Callable[[int, str, tuple[Placed, ...], PanelSize, list[str], list[Warn
 problem, return None."""
 
 
+WINDOW_EDGE = 1
+"""The pixels that the line around a window takes on each side."""
+
+
+def _window_size(
+    window: tuple[int | None, int | None], bar: Box, box: Box, top: int, panel: PanelSize
+) -> PanelSize:
+    """Return the size of what a window shows: a title bar with the height *top*, and *box* below it.
+
+    *window* has the outer width and height, or None. Without a number, the window has room for its
+    objects, but it is never larger than *panel*.
+    """
+    places = [child.options.at for child in box.children if _is_at(child.options.at)]
+    wide, high = (
+        max([_natural(box, axis, None), *(sum(at[axis::2]) for at in places if at)])
+        for axis in (0, 1)
+    )
+    needed = max(wide, _natural(bar, 0, None)), high + top
+    width, height = (
+        (min(need + 2 * WINDOW_EDGE, most) if given is None else given) - 2 * WINDOW_EDGE
+        for given, need, most in zip(window, needed, (panel.width, panel.height), strict=True)
+    )
+    return replace(panel, width=width, height=height)
+
+
+def _is_at(at: object) -> bool:
+    return isinstance(at, tuple) and len(at) == 4 and all(type(value) is int for value in at)
+
+
 def _layout_screen(
     number: int,
     title: str,
@@ -1801,6 +1830,9 @@ class _Screen(_Block):
         self.known_as: tuple[object, ...] = (number, title)
         self.gap = gap
         self.padding = padding
+        #: The width and the height of a window, if this is the screen that a window shows. For one that is
+        #: None, the objects decide.
+        self.window: tuple[int | None, int | None] | None = None
 
     def __enter__(self) -> None:
         self._claim()
@@ -1878,6 +1910,8 @@ class _Screen(_Block):
             source=self.source,
         )
         size, top = block.size, self.top
+        if self.window:
+            size = _window_size(self.window, bar, box, top, size)
         problems += [f"{self.name}() at {self.source}: {problem}" for problem in self.problems]
         if size.height <= top:
             problems.append(

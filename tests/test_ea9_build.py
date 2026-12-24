@@ -40,6 +40,7 @@ from pycmore.ea9.build import (
     numeric_entry,
     pages,
     panel,
+    popup,
     row,
     screen,
     screen_button,
@@ -1133,6 +1134,14 @@ def _call_pages(**kw):
             pass
 
 
+def _call_popup(**kw):
+    with panel(PANEL_7IN):
+        with screen(1):
+            pass
+        with popup(**_given(kw, {"number": 101, "title": "W", "tag": "T", "over": 1})):
+            pass
+
+
 def _call_button(**kw):
     one_screen(lambda: button(**_given(kw, {"text": "B", "tag": "T"})))
 
@@ -1239,6 +1248,18 @@ _ARGUMENTS = {
         "next": (True, 0),
         **_SPACE,
     },
+    "popup": {
+        "number": ("1", 70000),
+        "title": (None, "a\tb"),
+        "tag": (5, ""),
+        "over": (5.5, 1000),
+        "modal": (None, 1),
+        "close": (5, " "),
+        "at": (5, (0, 0, 0, 0)),
+        "width": ("a", 0),
+        "height": ("a", 0),
+        **_SPACE,
+    },
     "title_bar": {},
     "button": {
         "text": (None, _LONG),
@@ -1306,6 +1327,7 @@ _CALLS = {
     "panel": (_call_panel, 1),
     "screen": (_call_screen, 2),
     "pages": (_call_pages, 2),
+    "popup": (_call_popup, 4),
     "title_bar": (build.title_bar, 0),
     "button": (_call_button, 1),
     "lamp": (_call_lamp, 1),

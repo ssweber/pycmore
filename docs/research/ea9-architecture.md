@@ -337,6 +337,21 @@ The types with several pictures:
 
 - `DynamicBitmap` and `BitmapButton` have a set of settings for ON and one for OFF, such as
   ONBMPNAME (0x6192) and OFFBMPNAME (0x6193).
+- C-more turns a `BitmapButton` into a Button/Indicator in the mode "Indicator Button". All five actions, both
+  delays, the label and the condition arrive. An import drops an interlock without a message. If the file has
+  only one of BUTTONTAGID (0x3067) and INDICATORTAGID (0x3066), C-more leaves the other one empty and shows no
+  message. Without a label text, the label says "BITMAP BUTTON".
+- C-more gives the picture of a `BitmapButton` the room that the sides of its frame leave: 8 pixels less on
+  each side in the frame 3D1, and none less in the frame Simple. A label takes one more pixel. A run compared
+  all 19 frames with the preview.
+- A picture that fills this room covers the line of the frame Simple. So pycmore changes the size of the picture
+  itself for this frame, and leaves the line free. In the frames Default, 3D3, 3D5 and 3D6, the picture covers
+  one or two pixels at the inner edge of the frame, and the rest of the frame stays visible. It covers nothing
+  of the other frames.
+- It draws a `DynamicBitmap` and a `MultiStateBitmap` as a lamp, with a groove in a thick frame. So they have
+  less room than a button: 10 pixels less on each side in the frame 3D1. A `MultiStateBitmap` has one pixel
+  more at the top and at the left. The preview leaves that pixel out.
+- Under the button with a label at the bottom, C-more draws the line one pixel higher than the preview does.
 - `MultiStateBitmap` and `AnimationBitmap` have arrays with one entry for each state.
   BMPNUMBERARRAY (0xC2D1) has the value of each state. DYNARR_LENGTH (0x32DC) has the number of
   states. Without it, C-more keeps only the first picture and reports no problem.
@@ -475,6 +490,35 @@ In C-more's simulator, an entry with `limits=(0, 100), decimals=1` on a Signed_i
 100.0, and the tag got 500 and 1000. It refused 100.1. A slider with the same limits had a scale from 0.0 to
 100.0, and wrote 1000 at its right end. `tests/test_simulator_live.py` repeats both. No one has tried these
 limits on a panel, or the zones of a gauge with decimals on a panel or in the simulator.
+
+## Popup windows
+
+A `ShowPopupWindow` shows a screen of the project in a window over the screen that has the object. On
+2026-12-23, scripts imported such windows into a project for a CM5-T4W, and ran it in the simulator of C-more
+9.03. No sample of the EA9 editor has one.
+
+| Setting | Value |
+| --- | --- |
+| TRIGGERTAGID (0x3074) | The window is open while this Discrete tag is on |
+| SCREENNUMBER (0x36A5) | The screen in the window |
+| WINDOWTYPE (0x26CA) | 0 or missing: modal. 1: modeless |
+| FRAMECOLOR (0x311D) | The line around the window, 1 pixel wide on each side. The contents start inside it, at the top left |
+| HIDE (0x11FF) | The editor does not draw the window. An import keeps it, and the window opens in the simulator |
+| SHOWTITLEBAR (0x1700) | Missing: C-more draws no title bar of its own. pycmore writes one of texts and a button |
+| INTERLOCKTAGID (0x307B) | An import drops it without a message |
+
+In the simulator:
+
+- A touch on an empty part of a modeless window presses nothing below it.
+- While a modal window is open, a touch beside it does nothing. This is also so for a window below it.
+- The window that opened last is on top. When the operator comes back to a screen with two open windows, the
+  later object of the screen is on top.
+- A momentary button opens the window until the operator lets go, also if the window is modal.
+- A window on the contents of another window never opened. pycmore puts both on the screen below.
+- A `ChangeScreen` in a window changes the whole panel. The bit stays on, and the window is open again when the
+  operator comes back.
+
+No one has tried these windows on a panel.
 
 ## Recipe buttons
 

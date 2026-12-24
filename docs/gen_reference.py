@@ -42,6 +42,7 @@ OBJECTS = {
     "numeric_display": ("Numeric Display", "Numeric Entry/Display"),
     "numeric_entry": ("Numeric Entry", "Numeric Entry/Display"),
     "picture": ("Static Bitmap", "Image"),
+    "picture_button": ("Bitmap Button", "Button/Indicator"),
     "recipe_button": ("Recipe", "Recipe"),
     "recipe_list": ("Call Recipe", "Recipe"),
     "screen_button": ("Screen Change Pushbutton", "Screen Change"),
@@ -223,6 +224,8 @@ def accepted(function: str) -> dict[str, Any]:
         still, tagged = {"file": "a.png"}, {"tag": "A"}
         calls = [still, {**still, "visible": "A"}, {**tagged, "on": "a.png", "off": "a.png"}]
         calls.append({**tagged, "states": {1: "a.png"}})
+    if function == "picture_button":
+        calls = [{**options, "file": "a.png"}, {**options, "on": "a.png", "off": "a.png"}]
     found = []
     for arguments in calls:
         try:

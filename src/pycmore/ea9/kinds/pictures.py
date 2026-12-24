@@ -1,4 +1,4 @@
-"""The pictures from files: one that does not change, and one for each state of a tag.
+"""The pictures from files: one that does not change, one for each state of a tag, and a button.
 
 `picture` keeps the shape of a picture and never makes it larger, unless the call names a larger size.
 C-more 9.03 draws a picture at its own size pixel by pixel. It also reduces a picture well, and it
@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 
 from .._calls import NO_RECT, Call, Common, adds
-from .._draw import Box, Face, ShownPicture, between_sides, box_inside, text_lines
+from .._draw import Face, ShownPicture, picture_room, text_lines
 from .._images import Color, Picture, PictureFile, color_number, decode_file, drawn_size
 from .._object import ProjectContents, StyledObject, ValueStyle
 from .._palette import PALETTE
@@ -25,39 +25,48 @@ from .._schema import (
     EFFECT,
     END,
     FRAME_TYPE,
+    LABEL,
     NAME,
     ON_OFF,
+    PASSWORD,
     UNKNOWN,
     VISIBILITY,
     WHOLE_NUMBERS,
+    ActionName,
     Alignment,
     Each,
+    Frame,
     Int,
     One,
     PictureRef,
     Prop,
     Rule,
+    TagRef,
     TagTypes,
     choice,
     group,
     rows,
     tag_row,
 )
+from .._sizes import TOUCH
 from .._values import shown
+from .buttons import ACTION, PRESS, PushButton, _Button, _set_action
 from .shapes import Angle
 
 if TYPE_CHECKING:
-    from .._settings import PictureSettings
+    from .._settings import PictureButtonSettings, PictureSettings
     from ..themes import Theme
 
 __all__ = [
     "AnimationBitmap",
+    "BitmapButton",
     "DynamicBitmap",
     "Image",
     "MultiStateBitmap",
     "OtherValue",
     "StaticBitmap",
     "picture",
+    "picture_button",
 ]
 
 NO_COLOR = 255
@@ -133,7 +142,7 @@ class Source:
 
     `enlarge` is True if the call names a size, so that a picture can be larger than its file.
 
-    The picture of an object can be smaller than its file, and mixed with the color below it. To give
+    The picture of an object can have another size than its file, and be mixed with the color below it. To give
     the object another size, change its `rect` and set the fields that `picture` decides to None. Then
     `Theme.style` makes the picture from the file again::
 
@@ -141,7 +150,7 @@ class Source:
         obj = theme.style(replace(obj, rect=rect, **dict.fromkeys(fields)), "page")
 
     A `MultiStateBitmap` has `pictures` and `transparent_colors` in place of the first and the last
-    field. A `DynamicBitmap` has all of them in `on` and in `off`.
+    field. A `DynamicBitmap` and a `BitmapButton` have all of them in `on` and in `off`.
     """
 
     files: tuple[PictureFile, ...]
@@ -238,25 +247,38 @@ def _plural(count: int, noun: str) -> str:
     return noun if count == 1 else f"{noun}s"
 
 
+def _around(obj: _Bitmap) -> tuple[int, int]:
+    """Return how much of the width and the height of *obj* its frame and its label take."""
+    frame, label, side = obj.shown_frame(), obj.shown_label(), 1000
+    room = picture_room(Rect(0, 0, side, side), frame, label, sunken=obj.SUNKEN)
+    # C-more would draw the picture over the line of this frame.
+    line = 2 if frame == Frame.SIMPLE else 0
+    return side - room.width + line, side - room.height + line
+
+
 def _fit(
-    file: PictureFile, rect: Rect, frame: int | None, enlarge: bool
+    file: PictureFile, rect: Rect, obj: _Bitmap, enlarge: bool
 ) -> tuple[bool, tuple[int, int] | None]:
-    """Return whether C-more must stretch *file* in an object with *rect* and *frame*.
+    """Return whether C-more must stretch *file* in *obj* if it has the rectangle *rect*.
 
-    The second result is the size that pycmore reduces the file to first, or None.
+    The second result is the size that pycmore gives the file first, or None. If C-more stretches a picture
+    in the frame Simple, it draws it over the line of the frame. So pycmore does that itself.
     """
-    room = between_sides(box_inside(rect, frame, None), frame)
+    across, down = _around(obj)
     # `_Bitmap._frame_problem` reports a frame that leaves no room.
-    width, height = max(1, room.width), max(1, room.height)
+    width, height = max(1, rect.width - across), max(1, rect.height - down)
     scale = min(width / file.width, height / file.height)
-    if scale < 1 and max(file.width, file.height) > _LONGEST:
+    if scale == 1 or (scale > 1 and not enlarge):
+        return False, None
+    long = scale < 1 and max(file.width, file.height) > _LONGEST
+    if long or obj.shown_frame() == Frame.SIMPLE:
         return False, drawn_size(file, width, height, stretch=True, keep_ratio=True)
-    return scale < 1 or (scale > 1 and enlarge), None
+    return True, None
 
 
-def _image(file: PictureFile, obj: StyledObject, enlarge: bool, back: int) -> Image:
+def _image(file: PictureFile, obj: _Bitmap, enlarge: bool, back: int) -> Image:
     """Return *file* as *obj* shows it on an area with the color *back*, in its own shape."""
-    fit, size = _fit(file, obj.rect, obj.shown_frame(), enlarge)
+    fit, size = _fit(file, obj.rect, obj, enlarge)
     if not obj.placed:
         size = None  # The object is only checked. To change the size of a file can take seconds.
     found = file.on(_rgb(back), size)
@@ -308,6 +330,8 @@ class _Bitmap(StyledObject):
 
     ROLES: ClassVar[tuple[str, ...]] = ("page",)
     SHAPE: ClassVar[bool] = True
+    SUNKEN: ClassVar[bool] = True
+    """True if C-more draws the object as a lamp, with a groove inside a thick frame."""
 
     _: KW_ONLY
     #: What `picture` got. The project does not hold it. `Source` says how to use it again.
@@ -318,12 +342,14 @@ class _Bitmap(StyledObject):
 
     def _frame_problem(self, rect: Rect) -> str | None:
         """Return why the frame leaves no room for a picture in the size of *rect*, or None."""
-        side = between_sides(Box(0, 0, 100, 100), self.shown_frame()).x
-        if not side or min(rect.width, rect.height) > 2 * side:
+        across, down = _around(self)
+        side = across // 2
+        if rect.width > across and rect.height > down:
             return None
+        label = " and the label needs room too" if down > across else ""
         return (
-            f"Each side of the frame is {side} {_plural(side, 'pixel')} wide, so there is no room for "
-            f"a picture. Make the object larger than {2 * side} x {2 * side} pixels, or remove the "
+            f"Each side of the frame is {side} {_plural(side, 'pixel')} wide{label}, so there is no room for "
+            f"a picture. Make the object larger than {across} x {down} pixels, or remove the "
             "frame."
         )
 
@@ -389,7 +415,7 @@ class _OnePicture(_Bitmap):
         if self.alignment is None or self.source is None:
             return None
         (file,) = self.source.files
-        stretched, _ = _fit(file, rect, self.shown_frame(), self.source.enlarge)
+        stretched, _ = _fit(file, rect, self, self.source.enlarge)
         if not stretched:
             return None
         return (
@@ -511,6 +537,12 @@ class AnimationBitmap(_OnePicture):
         return replace(super().fitted(project), count=1)
 
 
+_STATES = (
+    *group("on", *_image_rows({**_ON, "transparent_color": 0x473C})),
+    *group("off", *_image_rows({**_OFF, "transparent_color": 0x473D})),
+)
+
+
 @dataclass(frozen=True)
 class DynamicBitmap(_Bitmap):
     """A picture for each state of a Discrete tag.
@@ -529,14 +561,11 @@ class DynamicBitmap(_Bitmap):
         *NAME,
         *FRAME_TYPE,
         *tag_row(DISCRETE),
-        *group("on", *_image_rows({**_ON, "transparent_color": 0x473C})),
-        *group("off", *_image_rows({**_OFF, "transparent_color": 0x473D})),
+        *_STATES,
         *VISIBILITY,
         *END,
     )
-    DRAWN: ClassVar[frozenset[str]] = frozenset(
-        f"{state}.{name}" for state in ("on", "off") for name in (*_SHOWN, "back_color")
-    )
+    DRAWN: ClassVar[frozenset[str]] = frozenset(prop.path for prop in _STATES)
 
     _: KW_ONLY
     tag: str | None = None
@@ -572,7 +601,90 @@ class DynamicBitmap(_Bitmap):
 
     def face(self, state: str) -> Face:
         image, other = (self.on, "off") if state == "on" else (self.off, "on")
-        return replace(image.face(), unused=frozenset({other}))
+        return replace(image.face(), unused=frozenset({other}), sunken=self.SUNKEN)
+
+
+@dataclass(frozen=True)
+class BitmapButton(DynamicBitmap, _Button):
+    """A button that shows a picture for each state of a Discrete tag, and changes a Discrete tag.
+
+    A press changes `tag`. The button shows the picture of `on` while `feedback` is on. Give it the same tag
+    in both fields if it shows the tag that it changes.
+
+    `write_ea9` refuses these:
+
+    - a button that has only one of the two tags, because C-more leaves the other one empty and says nothing
+    - what it refuses for a `DynamicBitmap` and for a `PushButton`
+    """
+
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *FRAME_TYPE,
+        *rows(
+            ("tag", 0x3067, TagRef(DISCRETE, needed=True)),  # BUTTONTAGID
+            ("feedback", 0x3066, TagRef(DISCRETE, needed=True)),  # INDICATORTAGID
+        ),
+        *ACTION,
+        *_STATES,
+        *LABEL,
+        *PRESS,
+        *VISIBILITY,
+        *PASSWORD,
+        *END,
+    )
+    ROLES: ClassVar[tuple[str, ...]] = PushButton.ROLES
+    SHAPE: ClassVar[bool] = False
+    SUNKEN: ClassVar[bool] = False
+    COUNTS_FRAME: ClassVar[bool] = True
+    NO_LOOK: ClassVar[frozenset[str | int]] = _Button.NO_LOOK | {"feedback"}
+    PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"BITMAP BUTTON"})
+
+    _: KW_ONLY
+    feedback: str | None = None
+
+    def look(self, theme: Theme, role: str) -> dict[str, Any]:
+        plain = theme.colors(role)
+        # A button that shows its own tag changes during a press, as the one of `button` does.
+        pressed = theme.pressed if self.feedback == self.tag else None
+        colors = {"on": (pressed or plain).back, "off": plain.back}
+        if self.frame is not None and self.shown_frame() == Frame.NONE:
+            colors = dict.fromkeys(colors, NO_COLOR)  # The caller wants the bare picture.
+        for state in colors:
+            if (own := getattr(self, state).back_color) is not None:
+                colors[state] = own
+        found: dict[str, Any] = {"frame": theme.frame}
+        found |= {f"{state}.back_color": back for state, back in colors.items()}
+        # The room for the picture depends on the frame and the label, and the theme can decide both.
+        label = replace(self.label, font=self.label.font or theme.label_font)
+        framed = replace(self, label=label)
+        if self.shown_frame() is None:
+            framed = replace(framed, frame=theme.frame)
+        images = framed._images(theme, list(colors.values()))
+        for state, image in zip(colors, images, strict=False):
+            found |= {f"{state}.{name}": getattr(image, name) for name in _SHOWN}
+        return found
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().problems(project)
+        yield from _Button.problems(self, project)
+
+    def ignored(self) -> dict[str, str]:
+        return {**super().ignored(), **_Button.ignored(self)}
+
+    def standard_width(self, width: int, project: ProjectContents) -> int:
+        """Return the width for a picture of *width* pixels, with room for a finger and for the label."""
+        label, around = self.shown_label(), _around(self)[0]
+        words = text_lines(label.text, label.font).free_width() if label else 0
+        return max(width + around, TOUCH + self._beside()[0], words + around)
+
+    def standard_height(self, height: int, project: ProjectContents) -> int:
+        return max(height + _around(self)[1], TOUCH + self._beside()[1])
+
+    def _beside(self) -> tuple[int, int]:
+        """Return how much of the width and the height an operator cannot press."""
+        side = 1000
+        box = self.pressed_box(Rect(0, 0, side, side))
+        return side - box.width, side - box.height
 
 
 @dataclass(frozen=True)
@@ -716,7 +828,7 @@ class MultiStateBitmap(_Bitmap):
         return replace(self, count=len(self.pictures or ()))
 
     def face(self, state: str) -> Face:
-        return self._image(0).face()
+        return replace(self._image(0).face(), sunken=self.SUNKEN)
 
 
 _ENTRIES = "Pass one entry for each picture."
@@ -787,7 +899,7 @@ def _state_files(call: Call, states: object) -> list[PictureFile] | None:
 
 def _decide(call: Call) -> None:
     """Keep `settings=` from setting the fields that the files and the size of a call decide."""
-    parts = {"on.": "on", "off.": "off"} if call.cls is DynamicBitmap else {"": "file"}
+    parts = {"on.": "on", "off.": "off"} if issubclass(call.cls, DynamicBitmap) else {"": "file"}
     if call.cls is MultiStateBitmap:
         parts = {"": "states"}
     for prefix, argument in parts.items():
@@ -884,3 +996,60 @@ def picture(
             "turn the picture in its file.",
         )
     call.place("page", size=size)
+
+
+@adds(BitmapButton, size=(TOUCH, TOUCH), prefix="BB", forms=(("file",), ("on", "off")))
+def picture_button(
+    file: str | Path | None = None,
+    *,
+    tag: object,
+    on: str | Path | None = None,
+    off: str | Path | None = None,
+    feedback: object = None,
+    role: str = "neutral",
+    action: ActionName = "momentary_on",
+    label: str | None = None,
+    press_delay: float | None = None,
+    **common: Unpack[Common[PictureButtonSettings]],
+) -> None:
+    """Add a push button that shows a picture from a PNG or BMP file, and changes a discrete tag.
+
+    Pass one of these:
+
+    - *file*, for a button that always shows the same picture: ``picture_button("gear.png", tag="Setup")``.
+    - *on* and *off*, for a picture for each state of the bit:
+      ``picture_button(tag="Light", on="lit.png", off="dark.png", action="toggle")``.
+
+    The button shows the bit of *tag*. If the PLC decides whether a press has an effect, pass *feedback* too.
+    *tag* is then the command, such as ``"Pump1_Start"``, and the button shows *feedback*, such as
+    ``"Pump1_Run"``.
+
+    By default, *tag* is on while the operator presses the button, as for `button`. `ActionName` has every
+    action. *label* is a text above the button. Say there what the button does if the picture does not.
+
+    The button has the frame of a `button`. *role* is one of the roles of `button`, and gives it the color
+    behind the picture. Pass ``role="stop"`` for a Stop, so that `popup` can warn about a window over it.
+
+    The button is as large as the picture and its frame, and at least 60 x 60 pixels, so that a finger can
+    press it. `picture` describes the files and the sizes. For a picture without a frame and a back color, pass
+    ``settings={"frame": "none"}``.
+    """
+    name = Path(file).stem if isinstance(file, str | Path) else label
+    call = Call("picture_button", name, common, label=label, press_delay=press_delay)
+    form = call.form(file=file, on=on, off=off)
+    paths: dict[str, object] = {"file": file} if form == ("file",) else {"on": on, "off": off}
+    files = _files(call, paths) if form else None
+    _set_action(call, action)
+    held = call.tag(tag)
+    if feedback is not None:
+        call.tag(feedback, "feedback", "feedback")
+    elif held is not None:
+        call.set("tag", tag, {"feedback": held}, instead="feedback")
+    _decide(call)
+    size = (TOUCH, TOUCH)
+    if files:
+        size = _size(files, common)
+        named = any(common.get(side) is not None for side in ("width", "height", "at"))
+        both = files if len(files) == 2 else files * 2
+        call.default("source", Source(tuple(both), enlarge=named))
+    call.place(role, size=size)

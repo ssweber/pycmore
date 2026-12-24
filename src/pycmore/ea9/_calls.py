@@ -11,7 +11,7 @@ import contextlib
 import difflib
 import inspect
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any, Generic, TypedDict, TypeVar
@@ -283,6 +283,12 @@ class PanelContext:
     #: The number of the screen that has the object, the name of the object, the start of an error message
     #: about it, and its target.
     targets: list[tuple[int, str, str, Target]] = field(default_factory=list)
+    #: The area below the title bar of each screen that has closed, by the number of the screen.
+    rooms: dict[int, Rect] = field(default_factory=dict)
+    #: The number of the screen and the name of each object with the role ``stop``.
+    stops: set[tuple[int, str]] = field(default_factory=set)
+    #: A `pycmore.ea9._windows.Window` for each call of `popup`.
+    windows: list[Any] = field(default_factory=list)
 
 
 def panel_context() -> PanelContext:
@@ -297,11 +303,35 @@ def current_theme() -> Theme:
     return panel_context().theme
 
 
-def _name_of(tag: object) -> str | None:
+def tag_name(tag: object) -> str | None:
+    """Return the name of *tag*, which is a `Tag` or its name, or None if it is neither."""
     if isinstance(tag, Tag):
         return tag.tag_name
     name = tag if isinstance(tag, str) else getattr(tag, "name", None)
     return name if isinstance(name, str) else None
+
+
+def tag_problems(
+    obj: StyledObject,
+    project: Mapping[str, Tag] | None,
+    passed: Mapping[str, Tag],
+    said: Callable[[str], str],
+) -> Iterator[str]:
+    """Yield a problem for each tag of *obj* that is not in the project, or that has a wrong type.
+
+    *project* is the tags of the panel, or None. *passed* is those that the caller passed as a `Tag`.
+    *said* is that of `type_problems`.
+    """
+    if project is not None:
+        yield from unknown_tag_problems(obj, project, said)
+        for name, tag in passed.items():
+            known = project.get(name, tag)
+            if (tag.data_type, tag.data_count) != (known.data_type, known.data_count):
+                yield (
+                    f"The Tag {name!r} has the type {tag.data_type} and data_count {tag.data_count}. "
+                    f"In tags, it has {known.data_type} and {known.data_count}. Pass its name instead."
+                )
+    yield from type_problems(obj, passed if project is None else project, said)
 
 
 @dataclass(frozen=True)
@@ -397,7 +427,7 @@ class Call:
                     f"Two different Tags have the name {tag.tag_name!r}: {other.data_type} with data_count "
                     f"{other.data_count}, and {tag.data_type} with {tag.data_count}. Pass the same Tag."
                 )
-        return _name_of(tag)
+        return tag_name(tag)
 
     def setting(self, name: str, default: object = None) -> object:
         """Return the value that the caller gave the setting *name*, or *default*.
@@ -611,7 +641,7 @@ class Call:
             width, height = small or size or kind.small
             if in_title_bar and (size or kind.size) == BUTTON:
                 width, height = SMALL_TITLE_BUTTON if _layout.is_small() else TITLE_BUTTON
-            if styled.shown_label() and not _layout.is_micro():
+            if styled.shown_label() and not styled.COUNTS_FRAME and not _layout.is_micro():
                 # The sizes for 4 inch have the height for a thin frame only, so that more objects fit.
                 more = frame_growth(styled.shown_frame())
                 height = height and height + more
@@ -690,16 +720,7 @@ class Call:
             blank = self.cls("?", NO_RECT)
             refused = [r.path for r in refusals(obj) if r.path is not None]
             obj = with_fields(obj, {path: get_field(blank, path) for path in refused})
-        if self._project_tags is not None:
-            self.problems.extend(unknown_tag_problems(obj, self._project_tags, self._said))
-            for name, tag in self._passed_tags.items():
-                known = self._project_tags.get(name, tag)
-                if (tag.data_type, tag.data_count) != (known.data_type, known.data_count):
-                    self.problems.append(
-                        f"The Tag {name!r} has the type {tag.data_type} and data_count {tag.data_count}. "
-                        f"In tags, it has {known.data_type} and {known.data_count}. Pass its name instead."
-                    )
-        self.problems.extend(type_problems(obj, self._tags, self._said))
+        self.problems.extend(tag_problems(obj, self._project_tags, self._passed_tags, self._said))
         if not complete:
             return
         for path, switch, types in obj.missing_tags():

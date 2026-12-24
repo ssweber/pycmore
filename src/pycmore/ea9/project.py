@@ -114,6 +114,7 @@ from ._schema import (
 )
 from ._sheets import SHEETS, format_sheets
 from ._values import character_problem, shown
+from .kinds.popup_windows import shown_in_windows
 from .kinds.recipe_lists import CallRecipe, RecipeSheet
 from .objects import RawObject, Screen, ScreenObject
 
@@ -423,9 +424,9 @@ def _screen_problems(
     screens = tuple(screens)
     if not screens:
         yield "There are no screens. Pass at least one."
-    numbers = {screen.number for screen in screens}
+    numbers, windows = {screen.number for screen in screens}, shown_in_windows(screens)
     for screen in screens:
-        contents = ProjectContents(tags, numbers, micro, screen.panel or PANEL_7IN)
+        contents = ProjectContents(tags, numbers, micro, screen.panel or PANEL_7IN, windows)
         where = f"Screen {screen.number} {screen.title!r}"
         if not 1 <= screen.number <= LAST_SCREEN:
             yield f"{where}: number must be 1 to {LAST_SCREEN}."
