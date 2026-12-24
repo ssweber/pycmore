@@ -14,6 +14,7 @@ import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from enum import IntEnum
 from functools import partial
 from typing import Any, Generic, TypedDict, TypeVar
 
@@ -45,6 +46,7 @@ from ._schema import (
     Int,
     LabelPosition,
     LanguageText,
+    Looks,
     Rule,
     Setting,
     TagRef,
@@ -145,10 +147,11 @@ class Kind:
     prefix: str
     forms: tuple[tuple[str, ...], ...]
     arguments: frozenset[str]
+    looks: Looks | None = None
 
     def settings(self, cls: type[StyledObject] | None = None) -> dict[str, Setting]:
         """Return what ``settings=`` accepts for a *cls*, by name. Without *cls*, use `Kind.cls`."""
-        return settings_of((cls or self.cls).SETTINGS, self.arguments)
+        return settings_of((cls or self.cls).SETTINGS, self.arguments, self.looks)
 
 
 KINDS: dict[str, Kind] = {}
@@ -165,6 +168,7 @@ def adds(
     labeled: tuple[Size, Size] | None = None,
     prefix: str,
     forms: tuple[tuple[str, ...], ...] = (),
+    looks: Looks | None = None,
 ) -> Callable[[_Function], _Function]:
     """Register the function below this decorator as one that adds a *cls* to a screen.
 
@@ -177,13 +181,24 @@ def adds(
     *forms* is for a function that takes one of several groups of arguments, such as
     ``(("tag", "states"), ("tags",))``. The default of each of these arguments is None. The function
     passes them to `Call.form`.
+
+    *looks* has the words of ``look=``, if they are not those of `object_style`.
     """
 
     def register(function: _Function) -> _Function:
         name = getattr(function, "__name__", "")
         arguments = frozenset(inspect.signature(function).parameters)
         KINDS[name] = Kind(
-            function, cls, (cls, *others), size, small or size, labeled, prefix, forms, arguments
+            function,
+            cls,
+            (cls, *others),
+            size,
+            small or size,
+            labeled,
+            prefix,
+            forms,
+            arguments,
+            looks,
         )
         return function
 
@@ -383,6 +398,9 @@ class Call:
         self.cls = KINDS[function].cls
         #: The start of the name of an object without ``name=``. Such a function can change it too.
         self.prefix = KINDS[function].prefix
+        #: What to say about a setting that only another one of `Kind.classes` has. A function that changes
+        #: `cls` can also set this.
+        self.other_type: str | None = None
         self.problems: list[str] = []
         self.warnings: list[str] = []
         self._targets: tuple[Target, ...] = ()
@@ -405,6 +423,10 @@ class Call:
         self._refused_tags: dict[str, Tag] = {}
         # Each setting that `refuse` reported.
         self._refused_settings: set[str] = set()
+        looks, look = KINDS[function].looks, self.setting("look")
+        if looks is not None and isinstance(look, IntEnum):
+            fields = looks.fields.get(look, {})
+            self.decide("look", *(path for path in fields if path not in OPTIONS["look"]))
 
     @property
     def _tags(self) -> Mapping[str, Tag]:
@@ -453,11 +475,13 @@ class Call:
         self.problems.append(wrong(argument, value, reason))
 
     def refuse(self, name: str, reason: str) -> None:
-        """Report that the caller cannot set *name* in `settings=`, because of *reason*.
+        """Report that the caller cannot set *name*, because of *reason*.
 
-        Its value gets no other error. That one could advise a value that is refused here too.
+        *name* is a setting, or one of `OPTIONS` that the caller passed as an argument. Its value gets no other
+        error. That one could advise a value that is refused here too.
         """
-        self.wrong(f"settings[{name!r}]", self.setting(name), reason)
+        where = name if name in self._options else f"settings[{name!r}]"
+        self.wrong(where, self.setting(name), reason)
         self._refused_settings.add(name)
 
     def set(
@@ -968,6 +992,8 @@ class Call:
             return f"Use {option}= instead, or {option!r} in settings."
         if known := [p for p in OPTIONS.get(str(path), ()) if p in paths]:
             return f"Use {known[-1]!r} instead."
+        if self.other_type and any(path in kind.settings(cls) for cls in kind.classes):
+            return self.other_type
         if path == "rect":
             return "The layout sets the rectangle. Use width=, height= or at=."
         if isinstance(path, str) and path in self.cls.groups():

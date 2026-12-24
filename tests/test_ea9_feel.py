@@ -80,7 +80,7 @@ THEMES = {
     "dark": PLANT_DARK.with_fonts(),
     "classic": CLASSIC.with_fonts(),
 }
-LONG = "x" * 501
+LONG = "x" * 501 + "°"  # A QR code can hold 501 letters, but no degree sign.
 SCREENS = frozenset(range(1, 100))
 _FOLDER = tempfile.TemporaryDirectory(prefix="pycmore-")  # Python deletes it at the end.
 
@@ -103,8 +103,10 @@ SHOWS_BOTH_TEXTS = {"switch"}
 # The words that a function can require. Any other argument needs a default.
 REQUIRED = {"label", "text", "file", "tag", "tags", "states", "to", "limits"}
 REQUIRED |= {"step", "values", "language", "sheet", "recipes"}
+# `button` has a default for `action`. For `system_button`, no action is more usual than the others.
+REQUIRED |= {"action"}
 # The words that only a form can require. Without a form they need a default.
-IN_A_FORM = {"on", "off", "opened", "closed", "lamp"}
+IN_A_FORM = {"on", "off", "opened", "closed", "lamp", "look"}
 
 
 @dataclass(frozen=True)
@@ -157,7 +159,13 @@ WORDS = {
     ),
     # `check_roles` passes each role of the type.
     "role": Word({str: (None, None)}, (5, "no such role")),
-    "action": Word({ActionName: ("toggle", "set_on")}, (7, "TOGGLE")),
+    "action": Word(
+        {
+            ActionName: ("toggle", "set_on"),
+            Literal["screen_off", "hour_up", "hour_down"]: ("screen_off", "hour_up"),
+        },
+        (7, "TOGGLE"),
+    ),
     # A number: its lowest and highest value, how it is written, and how much one press changes it.
     "limits": Word({tuple[float, float]: ((0, 100), (0, 50))}, (5, (5, 5))),
     "digits": Word({int: (4, 3)}, (1.5, 12)),
@@ -249,13 +257,20 @@ def _values(function: str, parameter: inspect.Parameter) -> tuple[Any, Any]:
     return WORDS[parameter.name].good[annotation]
 
 
-# With an optional argument, these functions add another type of object. So the tests call them with it too.
-OTHER_TYPE = {"button": ((), ("lamp",))}
+# With these values, the functions add another type of object. So the tests call them with those too.
+OTHER_TYPE: dict[str, dict[str, Any]] = {
+    "button": {"lamp": "The lamp"},
+    "clock": {"look": "analog"},
+    "system_button": {"action": "hour_up"},
+}
+# The arguments that only one of the two types accepts, with the number of its form.
+ONLY_IN = {("button", "lamp"): 1, ("system_button", "look"): 0}
 
 
 def _forms(function: str) -> tuple[tuple[str, ...], ...]:
     """Return the groups of arguments of which each call needs one. Most functions have none."""
-    return KINDS[function].forms or OTHER_TYPE.get(function, ((),))
+    other = OTHER_TYPE.get(function)
+    return KINDS[function].forms or (((), tuple(other)) if other else ((),))
 
 
 # Each form of each function, by its name in the tests: the function and the number of the form.
@@ -270,17 +285,20 @@ SHORTEST = [pytest.param(*each, id=name) for name, each in EACH_FORM.items()]
 
 def _good(function: str, form: int = 0) -> dict[str, Any]:
     """Return the arguments that *function* needs, with those of its form number *form*."""
-    return {
+    good = {
         p.name: _values(function, p)[0]
         for p in _parameters(function)
         if p.default is p.empty or p.name in _forms(function)[form]
     }
+    return good | OTHER_TYPE.get(function, {}) if form else good
 
 
 def _accepted(function: str, form: int) -> list[inspect.Parameter]:
     """Return the arguments of *function* without those that only its other forms have."""
     forms = _forms(function)
     others = {name for each in forms for name in each} - set(forms[form])
+    if function in OTHER_TYPE:
+        others = {name for (f, name), n in ONLY_IN.items() if f == function and n != form}
     return [p for p in _parameters(function) if p.name not in others]
 
 
@@ -382,6 +400,9 @@ def check_signature(function: str) -> None:
     others = {p.name for p in parameters if p not in positional and p.default is p.empty}
     assert not POSITIONAL & others
     in_forms = {name for form in _forms(function) for name in form}
+    if function in OTHER_TYPE:
+        # Each call needs the `action` of `system_button`, so it has no default.
+        in_forms -= {p.name for p in parameters if p.default is p.empty}
     for p in parameters:
         assert p.name in WORDS, f"{p.name} is not a word that all functions share."
         assert len(_values(function, p)) == 2, p.name
@@ -583,7 +604,7 @@ def test_a_number_in_place_of_a_word_is_an_error(function: str, form: int) -> No
             values.append(({"settings": {name: number}}, shown(member)))
             if name in kind.arguments:
                 values.append(({name: number}, shown(member)))
-    if "action" in kind.arguments:
+    if "action" in kind.arguments and function != "system_button":  # It has no enum.
         values.append(({"action": 3}, "'set_on'"))
     for argument, word in values:
         with pytest.raises(LayoutError) as caught:
@@ -617,8 +638,12 @@ def test_a_setting_cannot_contradict_an_argument(function: str, form: int) -> No
     for p in (p for p in _accepted(function, form) if p.name != "role"):
         added = [(value, _add(function, good | {p.name: value})) for value in _values(function, p)]
         for (value, obj), (_, other) in itertools.permutations(added, 2):
-            assert type(obj) is type(other)
+            if type(obj) is not type(other):
+                assert p.name in OTHER_TYPE[function]
+                continue
             for name, setting in kind.settings(type(obj)).items():
+                if not setting.props:
+                    continue
                 path = setting.props[-1].path
                 held = get_field(other, path)
                 if held is None or held == get_field(obj, path):
@@ -633,6 +658,8 @@ def test_a_setting_cannot_contradict_an_argument(function: str, form: int) -> No
 
 # The start of a name, if it is not the one of the function.
 OTHER_PREFIX = {"IndicatorButton": "LB"}
+# The standard size of an object, if it is not the one of the function.
+OTHER_SIZE = {"AnalogClock": (160, 184)}
 
 
 @pytest.mark.parametrize(("function", "form"), SHORTEST)
@@ -655,7 +682,7 @@ def test_the_shortest_call_works(
     obj = _add(function, _good(function, form), theme)
 
     assert CLASSES[type(obj).__name__] is type(obj)
-    width, height = KINDS[function].size
+    width, height = OTHER_SIZE.get(type(obj).__name__, KINDS[function].size)
     # The object fills a side that has no standard size. The screen has a padding of 16. A call with
     # several buttons can be larger than the standard size.
     assert obj.rect.width >= (width or 768) and obj.rect.height >= (height or 448)
@@ -680,14 +707,14 @@ BIG = Font("Arial", 24, bold=True)
 
 def _looks(function: str, form: int) -> list[dict[str, Any]]:
     """Return settings for each style of the object, for each of its fonts and for a second language."""
-    cls = _type(function, form)
-    hints, names = get_type_hints(cls), KINDS[function].settings(cls)
-    styles = {"look": "object_style", "object_style": "object_style", "object_type": "object_type"}
+    names = KINDS[function].settings(_type(function, form))
+    good = _good(function, form)
     looks: list[dict[str, Any]] = [
         {name: value}
-        for name, path in styles.items()
-        if name in names
-        for value in get_args(hints[path])[0]
+        for name in ("look", "object_style", "object_type")
+        if name in names and name not in good
+        if isinstance(rule := names[name].rule, Choice) and rule.enum
+        for value in rule.enum
     ]
     looks = [{}, *looks]
     if "content.text" in names:

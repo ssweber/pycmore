@@ -19,8 +19,8 @@ call them `**common`. All but the last four also work for `row`, `column`, `grid
 
 Some functions also have one of these. Each works in `settings=` too, under the same name:
 
-- `look=`: how C-more draws the object, such as `"lever_up"` for a `switch`. It never changes what a
-  press does.
+- `look=`: how C-more draws the object, such as `"lever_up"` for a `switch` or `"analog"` for a `clock`. It
+  never changes what a press does.
 - `label=`: a label above an object that shows a text of its own, such as a `button`.
 - `press_delay=`: how many seconds an operator must press before the object reacts, from 0.5 to 10
   in steps of 0.5. Without it, the object reacts at once.
@@ -54,6 +54,7 @@ from .ea9.build import (
     alarm_list,
     bar,
     box,
+    brightness,
     button,
     circle,
     clock,
@@ -71,6 +72,7 @@ from .ea9.build import (
     picture,
     picture_button,
     popup,
+    qr,
     recipe_button,
     recipe_table_button,
     row,
@@ -82,6 +84,7 @@ from .ea9.build import (
     spacer,
     stack,
     switch,
+    system_button,
     text,
     text_display,
     text_entry,
@@ -91,6 +94,7 @@ from .ea9.build import (
     trend,
     up_down,
     valve,
+    volume,
     when,
 )
 from .ea9.micro import write_micro
@@ -123,6 +127,7 @@ __all__: list[str] = [
     "alarm_list",
     "bar",
     "box",
+    "brightness",
     "button",
     "circle",
     "clock",
@@ -140,6 +145,7 @@ __all__: list[str] = [
     "popup",
     "picture",
     "picture_button",
+    "qr",
     "recipe_button",
     "recipe_table_button",
     "row",
@@ -152,6 +158,7 @@ __all__: list[str] = [
     "stack",
     "up_down",
     "switch",
+    "system_button",
     "text",
     "text_display",
     "text_entry",
@@ -160,6 +167,7 @@ __all__: list[str] = [
     "title_bar",
     "trend",
     "valve",
+    "volume",
     "when",
     "write_ea9",
     "write_micro",

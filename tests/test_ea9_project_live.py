@@ -61,6 +61,12 @@ TYPES = {
     "BitmapButton": 50311,
     "DynamicBitmap": 50311,
     "ValveIndicator": 50343,
+    "AnalogClock": 50361,
+    "QR": 50342,
+    "ActiveScreenSaver": 50360,
+    "IncDecHour": 50360,
+    "AdjustContrast": 50360,
+    "VolumeControl": 50360,
 }
 # The fill colors of a shape are an array. Its index is 0 while the bit is on.
 FILL_COLORS = 0xD7
@@ -103,6 +109,8 @@ DEFAULTS = {
     "label.alignment": 4,
     "total_digits": 5,
     "screen": 1,
+    "second_hand": False,
+    "operation": 0,
     "line_width": 2,
     "window_type": 0,
     "sound": 0,
@@ -120,6 +128,8 @@ def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
 
     An object has its type, its rectangle and the value of each number and flag, by the key of
     the property. The value of an array is a dictionary by the index. The keys are those of EA9.
+    It also has the number of bytes of each text, by the key. C-more encrypts the texts, so this function
+    cannot return them.
     """
     pos = 300
 
@@ -128,17 +138,19 @@ def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
         pos += size
         return int.from_bytes(data[pos - size : pos], "little")
 
-    def skip_text() -> None:
+    def skip_text() -> int:
         nonlocal pos
         size = number(1)
         size = number() if size == 255 else size
         pos += size
+        return size
 
-    def read(form: int) -> float | None:
+    def read(key: int, form: int) -> float | None:
         """Read a value, and return None for a text."""
         nonlocal pos
         if form in (0x60, 0x460):
-            return skip_text()
+            lengths[key] = skip_text()
+            return None
         if form & 0xFF == 0x50:
             pos += 8
             return struct.unpack_from("<d", data, pos - 8)[0]
@@ -151,6 +163,7 @@ def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
     objects = []
     for _ in range(number()):
         skip_text()
+        lengths: dict[int, int] = {}
         kind = number()
         number()
         rect = struct.unpack_from("<4h", data, pos)
@@ -164,7 +177,7 @@ def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
             if word < 0x80000000:
                 if form & 0xFF == 0x10:
                     flags.append((key, None))
-                elif (value := read(form)) is not None:
+                elif (value := read(key, form)) is not None:
                     values[key] = value
                 continue
             # An array has an index of one byte before each value. The index 255 ends it.
@@ -173,7 +186,7 @@ def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
                 if form & 0xFF == 0x10:
                     flags.append((key, index))
                 else:
-                    values[key][index] = read(form)
+                    values[key][index] = read(key, form)
         assert pos == end
         size = number()
         assert size == (len(flags) + 7) // 8
@@ -183,7 +196,7 @@ def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
                 values[key] = bool(bits >> n & 1)
             else:
                 values[key][index] = bool(bits >> n & 1)
-        objects.append({"type": kind, "rect": rect, "values": values})
+        objects.append({"type": kind, "rect": rect, "values": values, "lengths": lengths})
     assert pos == len(data)
     return screen, objects
 
@@ -245,7 +258,7 @@ def object_problems(
                 key = SHOWN_TAG
             compare(path, tags.get(values.get(key)), value)
         elif prop.rule is COLOR:
-            default = 0 if path.endswith("text_color") else 12
+            default = 0 if path.endswith(("text_color", "digit_color", "hand_color")) else 12
             stored = values.get(key)
             shown = PALETTE[default] if stored is None else f"{stored & 0xFFFFFF:06x}"
             compare(path, shown, PALETTE[value])

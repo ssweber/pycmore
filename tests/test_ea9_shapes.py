@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -51,6 +52,7 @@ from pycmore.ea9.themes import Colors
 from pycmore.tags import Tag, TagDataType
 from tests.ea9_types import (
     COMMON,
+    RECT,
     THEMES,
     Row,
     check_field,
@@ -968,10 +970,189 @@ def test_the_preview_draws_a_line_between_the_corners_of_its_turn() -> None:
         assert (found == down) is same
 
 
-def test_the_preview_marks_what_it_does_not_draw() -> None:
-    obj = Rectangle("R", Rect(10, 20, 30, 40), object_style=RectangleStyle.ROUNDED, angle=45)
+def _points(obj: Rectangle) -> list[tuple[float, ...]]:
+    """Return the corners of the polygon in the preview of *obj*."""
+    (points,) = re.findall(r'<polygon points="([^"]+)"', _svg(obj))
+    return [tuple(map(float, point.split(","))) for point in points.split()]
 
-    assert "Not shown: look, angle." in _svg(obj)
+
+@pytest.mark.parametrize(
+    ("form", "expected"),
+    [
+        # C-more 9.03 drew these corners, to a pixel, in a rectangle of 101 x 80 pixels with a line of 1 pixel.
+        ({"look": "trapezoid", "corner": 0.25}, [(25, 0), (75, 0), (100, 79), (0, 79)]),
+        ({"look": "trapezoid"}, [(20, 0), (80, 0), (100, 79), (0, 79)]),
+        ({"look": "parallelogram", "corner": 0.5}, [(50, 0), (100, 0), (50, 79), (0, 79)]),
+        ({"look": "parallelogram"}, [(30, 0), (100, 0), (70, 79), (0, 79)]),
+        ({"look": "triangle"}, [(50, 0), (50, 0), (100, 79), (0, 79)]),
+        ({"look": "polygon", "sides": 4}, [(0, 0), (100, 0), (100, 79), (0, 79)]),
+        ({"look": "polygon", "sides": 5}, [(50, 0), (100, 28), (75, 79), (25, 79), (0, 28)]),
+        (
+            {"look": "polygon", "sides": 6},
+            [(25, 0), (75, 0), (100, 40), (75, 79), (25, 79), (0, 40)],
+        ),
+        (
+            {"look": "polygon"},
+            [(25, 0), (75, 0), (100, 20), (100, 59), (75, 79), (25, 79), (0, 59), (0, 20)],
+        ),
+    ],
+)
+def test_the_preview_has_the_corners_that_c_more_draws(form: Any, expected: Any) -> None:
+    (obj,) = shapes(lambda: box(at=(20, 30, 101, 80), settings=form))
+
+    found = _points(obj)
+    assert len(found) == len(expected)
+    for (x, y), (across, down) in zip(found, expected, strict=True):
+        # The middle of a pixel is half a pixel beyond its edge.
+        assert abs(x - 20.5 - across) <= 1 and abs(y - 30.5 - down) <= 1
+    assert "Not shown" not in _svg(obj)
+
+
+@pytest.mark.parametrize(
+    ("corner", "radii"), [(12.0, ("12", "12")), (60.0, ("50", "39.5")), (None, ("6", "6"))]
+)
+def test_the_preview_rounds_the_corners(corner: float | None, radii: tuple[str, str]) -> None:
+    obj = Rectangle("R", Rect(20, 30, 101, 80), object_style=RectangleStyle.ROUNDED, corner=corner)
+
+    assert f'rx="{radii[0]}" ry="{radii[1]}"' in _svg(obj)
+
+
+def test_the_preview_turns_a_box() -> None:
+    plain = Rectangle("R", Rect(10, 20, 30, 40))
+
+    assert 'transform="rotate(45 25 40)"' in _svg(replace(plain, angle=45))
+    assert "transform" not in _svg(replace(plain, angle=360))
+
+
+# A triangle.
+
+
+def test_a_triangle_is_a_trapezoid_with_its_corners_in_the_middle() -> None:
+    objects = shapes(
+        lambda: [box(look="triangle"), box(settings={"look": "triangle"}, name="Other")]
+    )
+
+    for obj in objects:
+        assert (obj.object_style, obj.corner, obj.angle) == (RectangleStyle.TRAPEZOID, 0.5, None)
+
+
+@pytest.mark.parametrize("path", ["corner"])
+@pytest.mark.parametrize("arguments", [{"look": "triangle"}, {}])
+def test_the_look_of_a_triangle_decides_its_corner(path: str, arguments: Any) -> None:
+    settings = {path: 0.2} if arguments else {path: 0.2, "look": "triangle"}
+    (problem,) = problems_of(lambda: box(**arguments, settings=settings))
+
+    assert f"settings['{path}'] sets a field that look= decides. Use look= instead." in problem
+
+
+@pytest.mark.parametrize("angle", [90, 270, -90])
+def test_a_triangle_can_point_to_the_side(angle: int) -> None:
+    (obj,) = shapes(lambda: box(look="triangle", settings={"angle": angle}))
+
+    assert obj.angle == angle
+    assert obj.rect.width == obj.rect.height
+    (flaw,) = warnings_of(
+        lambda: box(look="triangle", width=110, height=80, settings={"angle": angle})
+    )
+    assert (
+        f"C-more turns it by {angle} degrees and then draws it 80 x 110 pixels, so it leaves its "
+        "rectangle and can cover other objects. Pass the same number for width= and height=."
+    ) in flaw
+    assert "is 110 x 80 pixels." in flaw
+
+
+def _refused(**arguments: Any) -> str:
+    (problem,) = problems_of(lambda: box(**arguments))
+    return problem
+
+
+@pytest.mark.parametrize("look", [None, "rectangle", "rounded", "trapezoid", "triangle"])
+def test_only_a_polygon_has_sides(look: Any) -> None:
+    assert (
+        "settings['sides'] has no effect, because only a polygon has sides. Pass look='polygon', or "
+        "leave sides out."
+    ) in _refused(look=look, settings={"sides": 5})
+
+
+@pytest.mark.parametrize("look", [None, "rectangle", "polygon"])
+def test_a_corner_needs_a_look_that_has_one(look: Any) -> None:
+    assert (
+        "settings['corner'] has no effect, because only these looks have it: 'rounded', 'trapezoid', "
+        "'parallelogram'. Pass one of them, or leave corner out."
+    ) in _refused(look=look, settings={"corner": 0.25})
+    # C-more writes a corner of 0 for a rectangle.
+    assert shapes(lambda: box(look=look, settings={"corner": 0, "sides": None}))
+
+
+@pytest.mark.parametrize(
+    ("look", "wrong", "right", "advice"),
+    [
+        ("rounded", (-1, 0.25), (0, 1, 60), "it is a radius in pixels. Pass 1 or more."),
+        ("trapezoid", (-1, 0.6, 6), (0, 0.5), "it is a part of the width. Pass 0 to 0.5."),
+        (
+            "parallelogram",
+            (-0.1, 1, 1.5),
+            (0, 0.8),
+            "it is a part of the width. Pass 0 or more, and less than 1.",
+        ),
+    ],
+)
+def test_the_range_of_a_corner_depends_on_the_look(
+    look: Any, wrong: Any, right: Any, advice: str
+) -> None:
+    for corner in wrong:
+        problem = _refused(look=look, settings={"corner": corner})
+        assert f"settings['corner'] is {corner}. For a " in problem and advice in problem
+    for corner in right:
+        (obj,) = shapes(lambda corner=corner: box(look=look, settings={"corner": corner}))
+        assert obj.corner == corner
+
+
+@pytest.mark.parametrize(
+    ("style", "corner"),
+    [
+        (RectangleStyle.ROUNDED, -1),
+        (RectangleStyle.TRAPEZOID, 0.6),
+        (RectangleStyle.PARALLELOGRAM, 1.5),
+    ],
+)
+def test_an_object_with_a_corner_out_of_range_is_not_written(
+    style: RectangleStyle, corner: float, tmp_path: Path
+) -> None:
+    obj = Rectangle("R", Rect(0, 0, 80, 60), object_style=style, corner=corner)
+    with pytest.raises(ValueError, match=re.escape(f"corner is {corner}. For a ")):
+        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
+
+
+def test_the_values_that_the_editors_write_themselves_are_no_problem() -> None:
+    # EA1-PGM 4.51 adds the first corner to a polygon, and the EA9 editor writes the second.
+    polygon = Rectangle("R", RECT, object_style=RectangleStyle.POLYGON, corner=0.25)
+    for obj in (polygon, Rectangle("R", RECT, corner=0.0)):
+        assert [*obj.problems(ProjectContents({}, None)), *obj.ignored_problems()] == []
+
+
+def test_a_triangle_cannot_be_slanted() -> None:
+    (problem,) = problems_of(lambda: box(look="triangle", settings={"angle": 45}))
+
+    assert "settings['angle'] is 45." in problem and "Pass 90, 180 or 270" in problem
+
+
+@pytest.mark.parametrize("look", [2, RectangleStyle.TRAPEZOID, "trapezoid"])
+def test_a_look_can_be_a_word_or_a_member(look: Any) -> None:
+    if look == 2 and type(look) is int:
+        (problem,) = problems_of(lambda: box(look=look))
+        assert problem.endswith("look is 2. Pass the word 'trapezoid'.")
+        return
+    (obj,) = shapes(lambda: box(look=look))
+    assert obj.object_style is RectangleStyle.TRAPEZOID
+
+
+def test_a_triangle_is_not_a_surface_for_a_text() -> None:
+    def fill() -> None:
+        box(look="triangle", at=(0, 0, 300, 100))
+        text("T", at=(120, 60, 60, 32))
+
+    assert shapes(fill)[1].content.back_color != LIGHT.panel.back
 
 
 def test_a_circle_that_is_no_ellipse_keeps_its_proportions() -> None:

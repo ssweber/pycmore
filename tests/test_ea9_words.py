@@ -21,6 +21,7 @@ from pycmore.ea9._schema import (
     FillEffect,
     LabelAlignment,
     Prop,
+    Setting,
     SoundType,
     choice,
     listed,
@@ -57,7 +58,7 @@ from .test_ea9_dials import RECT
 from .test_ea9_feel import _good, _hints
 
 
-def _enum(prop: Prop) -> type[IntEnum] | None:
+def _enum(prop: Prop | Setting) -> type[IntEnum] | None:
     rule = prop.rule.rule if isinstance(prop.rule, Each) else prop.rule
     return rule.enum if isinstance(rule, Choice) else None
 
@@ -108,11 +109,11 @@ def test_a_word_is_the_name_of_the_member_in_small_letters() -> None:
 def test_a_word_in_settings_does_the_same_as_its_member(function: str) -> None:
     """The standard size and other values of the call can depend on a setting too."""
     for name, setting in KINDS[function].settings().items():
-        enum = _enum(prop := setting.props[-1])
+        enum = _enum(setting)
         if enum is None or enum is FillEffect:
             continue
         for word, member in words(enum).items():
-            as_tuple = type(prop.rule) is Each
+            as_tuple = type(setting.rule) is Each
             word_, member_ = ((word,), (member,)) if as_tuple else (word, member)
             found = _outcome(function, {name: word_})
             assert found == _outcome(function, {name: member_}), (name, word)
@@ -132,7 +133,7 @@ def test_several_words_do_the_same_as_their_members(
     function: str, arguments: dict[str, Any], settings: dict[str, Any]
 ) -> None:
     known = KINDS[function].settings()
-    enums = {name: _enum(setting.props[-1]) for name, setting in known.items()}
+    enums = {name: _enum(setting) for name, setting in known.items()}
     members = {
         path: words(enum)[value] if (enum := enums[path]) else value
         for path, value in settings.items()
@@ -170,9 +171,12 @@ def test_an_enum_inside_an_annotation_is_found() -> None:
 @pytest.mark.parametrize("function", KINDS)
 def test_the_literal_of_an_argument_has_the_words_of_its_enum(function: str) -> None:
     known = KINDS[function].settings()
-    enums = {name: _enum(setting.props[-1]) for name, setting in known.items()}
+    enums = {name: _enum(setting) for name, setting in known.items()}
     for name, annotation in _hints(function).items():
         expected = [tuple(words(enum))] if (enum := enums.get(name)) else []
+        if (function, name) == ("system_button", "action"):
+            # These words are of two types of C-more, so no enum has them.
+            expected = [("screen_off", "hour_up", "hour_down")]
         assert _literals(annotation) == expected, name
         assert not _enums(annotation), name
 

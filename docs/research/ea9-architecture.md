@@ -423,7 +423,7 @@ C-more 9.03 showed these facts on 2026-12-22, when it converted probe projects.
 | LINECOLOR (0x30D6) | Without it, the edge of a shape is black and a `Line` is red |
 | LINEWIDTH (0x26B8) | 1 without the setting |
 | OBJECTSTYLE (0x2674) of a `Rectangle` | 0 rectangle, 1 rounded, 2 trapezoid, 3 parallelogram, 4 polygon with POLYGON (0x26BD) sides |
-| RATIOOFFSET (0x56C1) | The radius of a rounded corner in pixels, or the slope of styles 2 and 3 as a part of the width |
+| RATIOOFFSET (0x56C1) | The radius of a rounded corner in pixels, or the slope of styles 2 and 3 as a part of the width. Without it, the slope is 0.2 for style 2 and 0.3 for style 3, and the radius is about 6 pixels |
 | OBJECTSTYLE of a `Line` | The arrows: 0 none, 1 at the end, 2 at the start, 3 at both |
 | TURN (0x2452) of a `Line` | The corner where the line starts: 0 top left, 1 top right, 2 bottom left, 3 bottom right |
 | ELLIPSE (0x1453) of a `Circle` | On: it fills its rectangle. Off: a circle in the middle of it |
@@ -435,13 +435,58 @@ C-more 9.03 showed these facts on 2026-12-22, when it converted probe projects.
 - C-more draws a dashed or dotted edge of a `Rectangle` or a `Circle` 1 pixel wide if the shape has
   EXTENSION, and it changes LINEWIDTH to 1. A `Line` keeps its width. `write_ea9` refuses a wider edge.
 - C-more removes the ANGLE of a `Line` that has DRAWFIX (0x16B7). `write_ea9` refuses such a line.
-- C-more keeps an ANGLE of 180 and draws the shape upside down inside its rectangle. `box` accepts
-  180 and refuses an angle that turns the shape out of its rectangle.
+- `box(look="triangle")` writes a trapezoid with a RATIOOFFSET of 0.5. That is a triangle in C-more 9.03 and in
+  EA1-PGM 4.51. With more than 0.5, the sides cross. So pycmore needs no dataclass for the type `Triangle`. C-more
+  9.03 converts both types to the same object, a Polygon.
+- C-more keeps an ANGLE of 180 and draws the shape upside down inside its rectangle.
+- With any other ANGLE, C-more turns the shape around the middle of its rectangle, clockwise, and does not make
+  it fit. So 90 and 270 swap the width and the height. `box` accepts them only for a triangle, and warns if it is
+  not square.
 - The file holds a negative ANGLE (0x36B9) as its 16-bit two's complement: -30 is 65506.
 - C-more turns each `Frame` into a Grid object and lists it in the window "Conversion Results".
   `convert_ea9` refuses such a project. So pycmore has no `Frame`, and `group` uses a `Rectangle`.
 - No one has checked on a panel which color a shape has if it has EXTENSION and a fill but no tag.
   pycmore writes the same color for on and off.
+
+## Clocks, QR codes and controls of the panel
+
+C-more 9.03 and its simulator showed these facts on 2026-12-24.
+
+**`AnalogClock`.** Without a label, C-more draws only the round face, and no frame. The face is a circle in
+the middle of the room that the label and the frame leave. SECONDHAND (0x168A) is on if the file does not have
+it.
+
+**`QR`.** The file does not have the squares of the code. C-more makes them from TEXT (0x628B).
+
+- Without TEXT, C-more shows a code with the address of its maker.
+- C-more encodes the text as UTF-8 and cuts it at the number of its characters. So each letter that is not
+  ASCII costs characters at the end. A tab ends the text. C-more gives no message about either.
+- A square has `(room - 8) // N` pixels. The room is the smaller side without the label and the frame, and N is
+  the number of squares at a side of the code.
+- C-more shows a red error in place of the code if a square has no pixel, if the text has more than 2953
+  characters, or if QR_VERSION (0x3899) is too small for the text.
+- QR_MASKING_PATTERN (0x289C) 1 to 8 are the masks 0 to 7 of the standard.
+
+`tests/test_simulator_live.py` compares each square with a code of the Python package qrcode.
+
+**The controls of the panel.** `ActiveScreenSaver`, `IncDecHour`, `AdjustContrast` and `VolumeControl` become one
+type, System Control. OBJECTSTYLE (0x2674) means something else in each:
+
+| Type | 0 | 1 |
+| --- | --- | --- |
+| `ActiveScreenSaver` | a rectangle with a text | a round button |
+| `IncDecHour` | a button with a text | the hour with two arrows |
+| `VolumeControl` | a button with a text | ten bars with three buttons |
+
+- `AdjustContrast` always has a number and two arrows. Its buttons and those of the bars are always light gray with
+  black symbols, and each has the frame of the object.
+- The bars of a `VolumeControl` are always black. Only the back color, its effect and its blinking change
+  that style.
+- In the simulator, the first touch of a screen that `ActiveScreenSaver` turned off only turned it on.
+- In the simulator, the buttons of the volume changed the bars, and those of the brightness did not change the
+  number.
+- **Never press an `IncDecHour` in the simulator.** It could change the clock of the PC. So nobody has seen what it
+  does.
 
 ## Conditions and objects in one spot
 

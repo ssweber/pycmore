@@ -554,6 +554,26 @@ def choice(enum: type[IntEnum]) -> Choice:
     return Choice(frozenset(enum), enum)
 
 
+@dataclass(frozen=True)
+class Looks(Choice):
+    """The words of ``look=``, for a function where a word does more than set `object_style`.
+
+    Pass it to `adds` as *looks*. Then ``look=`` and ``settings={"look": ...}`` accept the words of *enum*. If a
+    word has no entry in `fields`, it sets `object_style` to its member. If the type has no `object_style`, the
+    word sets no field.
+    The function itself sets `Call.cls` for a word that adds another type of object.
+    """
+
+    fields: Mapping[IntEnum, Mapping[str, Any]] = field(default_factory=dict)
+    """The fields that a word sets, by their paths. ``settings=`` then refuses them."""
+
+    def check(self, value: object) -> str | None:
+        if type(value) is int and value in self.values and self.enum is not None:
+            # `word_problem` would call it the number in C-more's file, which is wrong for some words.
+            return f"Pass the word {shown(self.enum(value))}."
+        return super().check(value)
+
+
 def word_problem(rule: Rule, value: object) -> str | None:
     """Return why *value* needs a word in place of a number, or None.
 
@@ -973,7 +993,8 @@ function that has an argument with its name, and ``settings=`` then refuses the 
 the name of its own flag, such as ``release_delay``, needs no argument.
 
 ``look`` changes how an object is drawn, and never what a press does. If ``object_style`` of a type
-changes what a press does, its function has no ``look``.
+changes what a press does, its function has no ``look``. If a word of ``look`` sets more than
+``object_style``, or adds another type of object, give `adds` a `Looks`.
 
 To give another setting an argument, add an entry. Add the argument to the signature of each function
 whose object has the fields, and pass it on to `Call`. Then run ``devtools/gen_settings.py``. The
@@ -990,25 +1011,38 @@ class Setting:
 
     name: str
     props: tuple[Prop, ...]
+    looks: Looks | None = None
 
     @property
     def rule(self) -> Rule:
-        return self.props[-1].rule
+        return self.looks or self.props[-1].rule
 
     def fields(self, value: Any) -> dict[str, Any]:
         """Return the fields for *value*, by path. None turns off a setting that has a flag."""
+        if self.looks is not None:
+            plain = {prop.path: value for prop in self.props}
+            if value is None:
+                return plain
+            return dict(self.looks.fields.get(self.looks.held(value), plain))
         *flags, last = self.props
         return {**{flag.path: value is not None for flag in flags}, last.path: value}
 
 
-def settings_of(props: tuple[Prop, ...], arguments: Collection[str]) -> dict[str, Setting]:
-    """Return the settings of a function with *arguments* whose object has the rows *props*."""
+def settings_of(
+    props: tuple[Prop, ...], arguments: Collection[str], looks: Looks | None = None
+) -> dict[str, Setting]:
+    """Return the settings of a function with *arguments* whose object has the rows *props*.
+
+    *looks* has the words of ``look``, if the function has words of its own.
+    """
     found: dict[str, Setting] = {}
     for prop in props:
         option = OPTION_OF.get(prop.path, "")
         name = option if option in {*arguments, *OPTIONS.get(option, ())} else prop.path
         before = found[name].props if name in found else ()
         found[name] = Setting(name, (*before, prop))
+    if looks is not None:
+        found["look"] = Setting("look", found["look"].props if "look" in found else (), looks)
     return found
 
 

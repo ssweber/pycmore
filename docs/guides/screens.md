@@ -193,7 +193,14 @@ hmi.save_preview("preview")
 - `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` accept `digits=` and `decimals=`. Their `limits=` and `zones=` are the numbers that the operator sees. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point into the number, so the PLC gets 505 for 50.5. Then pass the same `decimals=` to each object of the tag. pycmore gives a warning if one object shows 505 as 50.5 and another one as 505 or 5.05. If a tag sets the point of an object, pycmore can only compare it with an object without a point.
 - A `trend`, an `up_down`, a recipe and `when` use the number in the tag, such as 505 for 50.5. So for 0 to 100, a `trend` needs `limits=(0, 1000)`, and the operator reads 1000 for 100.0. pycmore gives a warning about a number only if it is very likely wrong. It says nothing about `values={"Level": 50}`, because you can mean 5.0.
 
-The [API reference](../reference/api/screens.md) lists every object, such as `bar`, `slider`, `clock` and `picture`, with its arguments.
+These objects need no tag:
+
+- `clock("Time")` shows digits, and `clock("Time", look="analog")` a round clock with hands.
+- `qr("https://example.com/manual", label="Manual")` shows a QR code. The text can have only ASCII characters. The preview shows no real code, so scan the code on the panel before you rely on it.
+- `system_button("Screen off", action="screen_off")` turns the screen off, for example to clean it. The actions `hour_up` and `hour_down` change the clock of the panel by an hour.
+- `brightness("Brightness")` and `volume("Volume")` have arrows that change the brightness of the screen and the volume. A CM5 panel needs a USB audio adapter to play a sound file.
+
+The [API reference](../reference/api/screens.md) lists every object, such as `bar`, `slider` and `picture`, with its arguments.
 
 ### Recipes
 
@@ -733,6 +740,7 @@ For some of the others, you can use this instead:
 | `alarm_list` | a `lamp` for each alarm, but it keeps no list of past alarms |
 | `popup` | a `screen` with `back=` |
 | `valve` | two `lamp`s, one for each limit switch |
+| `brightness` | the object Adjust Contrast, which you add in C-more Micro |
 
 ## Objects without a function
 
@@ -743,12 +751,11 @@ pycmore has no function for these objects of the EA9 editor. Another function do
 | Step Switch, Tri-State Switch | A `selector` shows all choices at once. |
 | Multi-State Text Indicator | `text_lookup` shows a message of your project for each number. Or put a `text` for each number into a `stack`, such as `text("IDLE", visible=when("State", "==", 0))`. |
 | Triggered Text | A `lamp` with `on=` and `off=`. |
-| Bitmap Text, Triangle | A `picture` from a PNG file. |
-| QR | A `picture` with a PNG of the code. The code then never changes. Make the PNG in the size that you need, and scan it on the panel. |
+| Bitmap Text | A `picture` from a PNG file. |
+| Triangle | `box(look="triangle")`. It can point up, down, left or right. On a C-more Micro, it can only point up. |
 | Frame | A `box`, or a `group` with a label. |
-| Analog Clock | `clock` shows the time in digits. |
 | Key Button | `numeric_entry` and `text_entry` open a keypad of C-more. |
-| Volume Control, Adjust Display, Activate Screen Saver, Increment/Decrement Hour | Add it in C-more. |
+| Volume Control or Increment/Decrement Hour in another style | `volume` always shows the bars, and `system_button` always one button for the hour. Add another style in C-more. |
 | PID Faceplate Bar Meter, PID Faceplate Trend Graph | C-more 9.03 removes them when it converts the file. Use a `bar` for each number, and a `trend` for the graph. |
 
 C-more 9.03 also has objects and settings that the EA9 editor does not have, such as the Pipe and the Polyline. No `.eap9` file can have them, so pycmore cannot write them.

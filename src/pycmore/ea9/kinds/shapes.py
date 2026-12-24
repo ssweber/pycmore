@@ -27,6 +27,7 @@ from .._schema import (
     VISIBILITY,
     Choice,
     Int,
+    Looks,
     OnOff,
     Prop,
     TagRef,
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
     from ..themes import Theme
 
 __all__ = [
+    "BoxLook",
     "Circle",
     "Line",
     "LineEnds",
@@ -60,10 +62,22 @@ _BLACK, _RED = 0, 16
 
 
 class RectangleStyle(IntEnum):
-    """The form of a rectangle.
+    """The form of a `Rectangle`, by its number in the file. `BoxLook` describes the forms."""
 
-    The setting `corner` of a `box` is the radius of a rounded corner in pixels. For a trapezoid and a
-    parallelogram it is a part of the width, such as 0.25. The setting `sides` is for a polygon.
+    RECTANGLE = 0
+    ROUNDED = 1
+    TRAPEZOID = 2
+    PARALLELOGRAM = 3
+    POLYGON = 4
+
+
+class BoxLook(IntEnum):
+    """The form of a `box`.
+
+    The setting `corner` is the radius of a rounded corner in pixels. For a trapezoid and a
+    parallelogram it is a part of the width, such as 0.25. The most is 0.5 for a trapezoid, and it must be
+    less than 1 for a parallelogram. The setting `sides` is for a polygon. A triangle points up. To turn it,
+    set `angle` to 90, 180 or 270.
     """
 
     RECTANGLE = 0
@@ -71,6 +85,8 @@ class RectangleStyle(IntEnum):
     TRAPEZOID = 2
     PARALLELOGRAM = 3
     POLYGON = 4
+    # Not a number of C-more. It is a trapezoid whose two upper corners meet in the middle.
+    TRIANGLE = 5
 
 
 class LineStyle(IntEnum):
@@ -238,6 +254,38 @@ class _Area(_Shape):
         return f'fill="{inside}" {self._stroke(edge)}'
 
 
+# Pictures of C-more 9.03 show the numbers below. Those for `corner` are for a file without it.
+_RADIUS = 6
+_SLOPES = {RectangleStyle.TRAPEZOID: 0.2, RectangleStyle.PARALLELOGRAM: 0.3}
+_WITH_CORNER = (RectangleStyle.ROUNDED, RectangleStyle.TRAPEZOID, RectangleStyle.PARALLELOGRAM)
+#: The corners of a polygon as parts of its width and of its height, by its number of sides.
+_POLYGONS: dict[int, tuple[tuple[float, float], ...]] = {
+    4: ((0, 0), (1, 0), (1, 1), (0, 1)),
+    5: ((0.5, 0), (1, 0.35), (0.75, 1), (0.25, 1), (0, 0.35)),
+    6: ((0.25, 0), (0.75, 0), (1, 0.5), (0.75, 1), (0.25, 1), (0, 0.5)),
+    8: (
+        *((0.25, 0), (0.75, 0), (1, 0.25), (1, 0.75)),
+        *((0.75, 1), (0.25, 1), (0, 0.75), (0, 0.25)),
+    ),
+}
+
+
+_RADIUS_RANGE = "For a rounded box, it is a radius in pixels. Pass 1 or more."
+
+
+def _corner_problem(style: RectangleStyle | None, corner: float | None) -> str | None:
+    """Return why C-more would draw another form than *style* with *corner*, or None."""
+    if corner is None:
+        return None
+    if style is RectangleStyle.TRAPEZOID and not 0 <= corner <= 0.5:
+        return "For a trapezoid, it is a part of the width. Pass 0 to 0.5."
+    if style is RectangleStyle.PARALLELOGRAM and not 0 <= corner < 1:
+        return "For a parallelogram, it is a part of the width. Pass 0 or more, and less than 1."
+    if style is RectangleStyle.ROUNDED and corner < 0:
+        return _RADIUS_RANGE
+    return None
+
+
 @dataclass(frozen=True)
 class Rectangle(_Area):
     """A rectangle, or another form of `RectangleStyle`.
@@ -261,23 +309,79 @@ class Rectangle(_Area):
         *END,
         *rows(("corner", 0x56C1, NUMBER)),
     )
+    DRAWN: ClassVar[frozenset[str]] = _Shape.DRAWN | {"object_style", "sides", "corner", "angle"}
 
     _: KW_ONLY
     object_style: RectangleStyle | None = None
     sides: int | None = None
     corner: float | None = None
 
+    def ignored(self) -> dict[str, str]:
+        if self.given is None:
+            # C-more's editors write these settings themselves, such as a corner of 0.25 for a polygon.
+            return {}
+        found = {}
+        if self.object_style is not RectangleStyle.POLYGON:
+            found["sides"] = "only a polygon has sides. Pass look='polygon', or leave sides out."
+        if self.object_style not in _WITH_CORNER and self.corner:
+            words = ", ".join(shown(BoxLook(style)) for style in _WITH_CORNER)
+            found["corner"] = (
+                f"only these looks have it: {words}. Pass one of them, or leave corner out."
+            )
+        return found
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().problems(project)
+        if reason := _corner_problem(self.object_style, self.corner):
+            yield f"corner is {shown(self.corner)}. {reason}"
+
     def _holds(self, rect: Rect) -> bool:
         whole = (None, RectangleStyle.RECTANGLE, RectangleStyle.ROUNDED)
         return self.object_style in whole and super()._holds(rect)
 
+    def size_warning(self, rect: Rect, *, touch: int) -> str | None:
+        if not (self.angle or 0) % 180 or rect.width == rect.height:
+            return None
+        return (
+            f"C-more turns it by {self.angle} degrees and then draws it {rect.height} x {rect.width} "
+            "pixels, so it leaves its rectangle and can cover other objects. Pass the same number "
+            "for width= and height=."
+        )
+
+    def _corners(self) -> tuple[tuple[float, float], ...] | None:
+        """Return the corners as parts of the width and of the height, or None for a rectangle."""
+        style = RectangleStyle(self.object_style or RectangleStyle.RECTANGLE)
+        if style is RectangleStyle.POLYGON:
+            return _POLYGONS[self.sides or 8]
+        if style not in _SLOPES:
+            return None
+        part = _SLOPES[style] if self.corner is None else self.corner
+        right = 1 - part if style is RectangleStyle.TRAPEZOID else 1
+        bottom = 1 if style is RectangleStyle.TRAPEZOID else 1 - part
+        return (part, 0), (right, 0), (bottom, 1), (0, 1)
+
     def draw(self, canvas: Canvas, state: str) -> None:
-        inset = (self.line_width or 1) / 2
-        rect = self.rect
+        inset, rect = (self.line_width or 1) / 2, self.rect
+        x, y = rect.x + inset, rect.y + inset
+        width, height = max(0, rect.width - 2 * inset), max(0, rect.height - 2 * inset)
+        paint = self._paint(state)
+        if (self.angle or 0) % 360:
+            middle = f"{decimal(rect.x + rect.width / 2)} {decimal(rect.y + rect.height / 2)}"
+            paint += f' transform="rotate({self.angle} {middle})"'
+        if (corners := self._corners()) is not None:
+            points = " ".join(
+                f"{decimal(x + across * width)},{decimal(y + down * height)}"
+                for across, down in corners
+            )
+            canvas.out.append(f'<polygon points="{points}" stroke-linejoin="round" {paint}/>')
+            return
+        if self.object_style == RectangleStyle.ROUNDED:
+            radius = _RADIUS if self.corner is None else max(0, self.corner)
+            across, down = min(radius, width / 2), min(radius, height / 2)
+            paint = f'rx="{decimal(across)}" ry="{decimal(down)}" {paint}'
         canvas.out.append(
-            f'<rect x="{decimal(rect.x + inset)}" y="{decimal(rect.y + inset)}" '
-            f'width="{decimal(max(0, rect.width - 2 * inset))}" '
-            f'height="{decimal(max(0, rect.height - 2 * inset))}" {self._paint(state)}/>'
+            f'<rect x="{decimal(x)}" y="{decimal(y)}" width="{decimal(width)}" '
+            f'height="{decimal(height)}" {paint}/>'
         )
 
 
@@ -400,9 +504,14 @@ def _role(call: Call, tag: object, role: str | None, common: Common[Any]) -> str
     settings = common.get("settings")
     angle = settings.get("angle") if isinstance(settings, Mapping) else None
     # The layout checks only the rectangle. A box that is upside down stays inside it.
-    if type(angle) is int and angle % (180 if call.cls is Rectangle else 360):
+    allowed = 180 if call.cls is Rectangle else 360
+    if call.setting("look") is BoxLook.TRIANGLE:
+        allowed = 90  # `size_warning` reports one that is not square.
+    if type(angle) is int and angle % allowed:
         reason = "The turned shape could leave its rectangle and cover other objects."
-        if call.cls is Rectangle:
+        if allowed == 90:
+            reason += " Pass 90, 180 or 270, or remove the angle."
+        elif call.cls is Rectangle:
             reason += " Pass 180 to turn it upside down, or remove the angle."
         elif call.cls is Line:
             reason = (
@@ -424,12 +533,34 @@ def _role(call: Call, tag: object, role: str | None, common: Common[Any]) -> str
     return "run" if role is None else role
 
 
-@adds(Rectangle, size=BUTTON, small=SMALL_BUTTON, prefix="BX")
+def _check_corner(call: Call) -> None:
+    """Report a `corner` that is out of range for the look of a box."""
+    look, corner = call.setting("look"), call.setting("corner")
+    # `place` reports a wrong value of another kind itself, and a `corner` that the look does not have.
+    if not isinstance(look, BoxLook) or look is BoxLook.TRIANGLE or NUMBER.check(corner):
+        return
+    assert isinstance(corner, int | float)
+    reason = _corner_problem(RectangleStyle(look), corner)
+    if look is BoxLook.ROUNDED and 0 < corner < 1:
+        reason = _RADIUS_RANGE  # The caller took it for a part of the width.
+    if reason:
+        call.refuse("corner", reason)
+
+
+_BOX_LOOKS = Looks(
+    frozenset(BoxLook),
+    BoxLook,
+    {BoxLook.TRIANGLE: {"object_style": RectangleStyle.TRAPEZOID, "corner": 0.5}},
+)
+
+
+@adds(Rectangle, size=BUTTON, small=SMALL_BUTTON, prefix="BX", looks=_BOX_LOOKS)
 def box(
     *,
     tag: object = None,
     role: str | None = None,
-    look: Literal["rectangle", "rounded", "trapezoid", "parallelogram", "polygon"] | None = None,
+    look: Literal["rectangle", "rounded", "trapezoid", "parallelogram", "polygon", "triangle"]
+    | None = None,
     **common: Unpack[Common[BoxSettings]],
 ) -> None:
     """Add a filled rectangle.
@@ -447,9 +578,22 @@ def box(
     A box can have another form and be upside down. This one is a hopper:
 
         box(look="trapezoid", settings={"angle": 180})
+
+    A triangle points up. With an ``angle`` of 90 it points to the right, with 180 down and with 270 to
+    the left:
+
+        box(look="triangle", settings={"angle": 90})
+
+    With 90 and 270, its width and its height must be the same. If they are not, C-more draws the
+    triangle outside its rectangle, and pycmore warns.
     """
     call = Call("box", None, common, look=look)
-    call.place(_role(call, tag, role, common))
+    role = _role(call, tag, role, common)
+    _check_corner(call)
+    angle = call.setting("angle")
+    sideways = type(angle) is int and angle % 180 != 0
+    size, small = ((80, 80), (60, 60)) if sideways else (BUTTON, SMALL_BUTTON)
+    call.place(role, size=size, small=small)
 
 
 @adds(Circle, size=(80, 80), small=(60, 60), prefix="CI")

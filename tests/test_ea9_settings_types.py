@@ -31,7 +31,7 @@ def test_each_function_has_a_type_with_its_settings() -> None:
     for function, kind in KINDS.items():
         found = getattr(_settings, gen_settings.class_name(function)).__annotations__
         assert found.keys() == gen_settings.gen_reference.accepted(function).keys()
-        assert function == "picture" or found.keys() <= kind.settings().keys()
+        assert found.keys() <= {name for cls in kind.classes for name in kind.settings(cls)}
         assert ("look" in found) == ("look" in kind.arguments)
 
 

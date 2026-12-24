@@ -330,6 +330,16 @@ def _shapes() -> Screen:
             description="Every setting",
         ),
         Rectangle("BX Empty", _cell(7), fill=False, line_color=16, line_width=2),
+        # `box(look="triangle")` writes this one.
+        Rectangle(
+            "BX TRIANGLE",
+            _cell(5),
+            object_style=RectangleStyle.TRAPEZOID,
+            corner=0.5,
+            line_color=16,
+            on_color=24,
+            fill=True,
+        ),
         Circle("CI Round", _cell(8), on_color=33, line_color=16, line_width=2, fill=True),
         Circle(
             "CI Full",

@@ -20,6 +20,7 @@ from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, PanelSize
 from pycmore.ea9._rect import Rect
 from pycmore.ea9.build import (
     PLANT_LIGHT,
+    Style,
     Theme,
     alarm_list,
     button,
@@ -38,6 +39,7 @@ from pycmore.ea9.build import (
     selector,
     stack,
     switch,
+    system_button,
     text,
     text_display,
     text_lookup,
@@ -352,11 +354,12 @@ ADDS = {
     "button with a lamp": lambda words, **more: button(words, tag="Bit", lamp="Run", **more),
     "screen_button": lambda words, **more: screen_button(words, to=1, **more),
     "language_button": lambda words, **more: language_button(words, language=2, **more),
+    "system_button": lambda words, **more: system_button(words, action="screen_off", **more),
     "recipe_button": lambda words, **more: recipe_button(words, values={"Speed": 1}, **more),
     "text": lambda words, **more: text(words, **more),
 }
 
-NOT_ON_MICRO = ("button with a lamp", "language_button", "recipe_button")
+NOT_ON_MICRO = ("button with a lamp", "language_button", "recipe_button", "system_button")
 
 
 @pytest.mark.parametrize("add", ADDS.values(), ids=ADDS)
@@ -489,6 +492,20 @@ def test_a_placeholder_of_the_editor_is_not_a_text_of_the_user() -> None:
     shown = {"content.text": ("Go", *("STATIC TEXT",) * 8)}
     obj = StaticText("T", Rect(0, 0, 30, 20), frame=0, content=Caption(text=shown["content.text"]))
     assert "#ff0000" not in to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+
+
+@pytest.mark.parametrize("word", ["VOLUME", "SWITCH", "RECIPE"])
+def test_a_placeholder_of_another_type_is_a_text_of_the_user(word: str) -> None:
+    settings = {"label": ("TON", word, *["TON"] * 7)}
+    add = partial(
+        button, "GO", tag="A", settings=settings, style=Style(label_font=Font("Arial", 14))
+    )
+
+    def warned(width: int) -> str:
+        return flaws_of(lambda: add(width=width, height=100))
+
+    assert "In language 2, C-more leaves out a part of its label" in warned(60)
+    assert warned(200) == ""
 
 
 def test_a_button_without_any_room_still_gets_a_warning() -> None:

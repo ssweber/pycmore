@@ -51,7 +51,9 @@ enough in three cases:
 No type with an array, such as a radio button, has a row yet. These functions are errors on a C-more
 Micro: `selector`, `screen_list`, `switch`, `slider`, `up_down`, `thumbwheel`, `bar`, `gauge`, `trend`,
 `text_lookup`, `alarm_list`, `text_display`, `text_entry`, `clock`, `language_button`, `recipe_button`,
-`recipe_table_button`, `popup`, `picture`, `picture_button` and `valve`. So is `lamp=` of `button`.
+`recipe_table_button`, `popup`, `picture`, `picture_button`, `valve`, `qr`, `system_button`, `brightness` and
+`volume`. So is `lamp=` of `button`. Of the last four functions, EA1-PGM has only the Adjust Contrast. It has no
+label and no frame there, so the sizes of `brightness` do not fit it.
 
 The function calculates these settings of EA1-PGM:
 

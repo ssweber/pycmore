@@ -32,6 +32,7 @@ LOOKS = {
     "bar": "It has no press. The words are the direction of the bar, or a ring.",
     "box": "It has no press. The words are shapes.",
     "button": "The words are shapes. A press does the same in both.",
+    "clock": "It has no press. The words are digits or hands.",
     "gauge": "It has no press. The words are scales with other angles.",
     "lamp": "It has no press.",
     "language_button": "The same two shapes as a button.",
@@ -42,6 +43,7 @@ LOOKS = {
     "slider": "The words are the direction of the scale. A press writes the number at that place.",
     "valve": "It has no press. The words are the side of the actuator.",
     "switch": "The words are pictures. A press changes the tag to its other state in each.",
+    "system_button": "The same two shapes as a button.",
 }
 # Here `object_style` changes what a press does, so `settings=` calls it as C-more does.
 STYLES = {
@@ -115,11 +117,15 @@ def test_the_functions_that_have_each_argument() -> None:
             has = fields <= {prop.path for prop in kind.cls.SETTINGS}
             assert (name in kind.arguments) == has, (function, name)
     assert [function for function, kind in KINDS.items() if "font" in kind.arguments] == ["text"]
-    assert len(OPTIONAL) == 28
+    assert len(OPTIONAL) == 32
 
 
 def test_look_never_changes_what_a_press_does() -> None:
-    kinds = {f: k for f, k in KINDS.items() if "object_style" in {p.path for p in k.cls.SETTINGS}}
+    kinds = {
+        f: k
+        for f, k in KINDS.items()
+        if k.looks or "object_style" in {p.path for p in k.cls.SETTINGS}
+    }
     assert {f for f, kind in kinds.items() if "look" in kind.arguments} == set(LOOKS)
     assert kinds.keys() - LOOKS.keys() == set(STYLES)
     for function, kind in kinds.items():
@@ -159,7 +165,8 @@ def test_the_argument_and_the_setting_write_the_same_bytes(
         files = []
         for more in ({name: value}, {"settings": {name: value}}):
             obj = _call(function, **form, **more)
-            assert get_field(obj, OPTIONS[name][-1]) is not None
+            # The two looks of a clock are two types, which have no field for it.
+            assert function == "clock" or get_field(obj, OPTIONS[name][-1]) is not None
             path = tmp_path / f"{len(files)}.eap9"
             write_ea9(path, [Screen(1, "Test", (obj,)), Screen(2, "Other")], feel._tags(obj))
             files.append((path.read_bytes(), to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)))
