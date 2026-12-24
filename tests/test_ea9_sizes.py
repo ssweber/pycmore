@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import fields, replace
+from functools import partial
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +21,9 @@ from pycmore.ea9.build import (
     PANEL_4IN,
     PANEL_7IN,
     PANEL_EA3_4IN,
+    PANEL_EA3_6IN,
     PanelSize,
+    Style,
     alarm_list,
     bar,
     box,
@@ -273,6 +277,58 @@ def test_an_upright_scale_has_no_problem_in_any_frame(name: str, size: str, fram
         added(lambda: UPRIGHT[name](tag), PANELS[size], framed(frame))  # noqa: B023
 
 
+@pytest.mark.parametrize("function", [slider, bar, gauge])
+@pytest.mark.parametrize("size", ["4 inch", "7 inch"])
+def test_a_scale_gets_the_width_that_its_numbers_need(function: Any, size: str) -> None:
+    widths = {}
+    for limits in ((0, 100), (0, 1800), (0, 10000)):
+        for frame in SIDES:
+            fill = partial(function, "Speed", tag="SIGNED_INT_16", limits=limits)
+            (obj,) = added(fill, PANELS[size], framed(frame))
+            widths[limits, frame] = obj.rect.width
+    usual = 228 if size == "4 inch" else KINDS[function.__name__].size[0]
+    assert usual is not None
+    assert widths[(0, 100), Frame.SIMPLE] == usual
+    assert widths[(0, 1800), Frame.SIMPLE] == max(usual, 240 if function is bar else 0)
+
+
+def two(function: Any, **options: Any) -> Callable[[], None]:
+    def fill() -> None:
+        with row():
+            for label in "AB":
+                function(label, tag="SIGNED_INT_16", **options)
+
+    return fill
+
+
+def test_a_scale_wider_than_the_panel_gets_the_advice_about_its_divisions() -> None:
+    for size, limits, major in ((PANEL_4IN, (0, 20000), 20), (PORTRAIT, (-30000, 30000), None)):
+        settings = {} if major is None else {"divisions.major": major}
+        fill = partial(bar, "B", tag="SIGNED_INT_16", limits=limits)
+        (error,), _ = said(partial(fill, settings=settings), size, tags=TAGS)
+        assert "Set divisions.major to 4, or set" in error and "Make it" not in error
+        added(partial(fill, settings={"divisions.major": 4}), size)
+
+
+def test_a_row_of_scales_that_is_too_long_names_what_makes_them_narrower() -> None:
+    _, (warned,) = said(two(bar, limits=(0, 1800)), PANEL_4IN, tags=TAGS)
+    assert 'To make bar "A" (SIGNED_INT_16) and bar "B" (SIGNED_INT_16) narrower, set ' in warned
+    assert "narrower, set divisions.major to 5, or set divisions.tick_numbers to False." in warned
+    added(two(bar, limits=(0, 1800), settings={"divisions.major": 5}))
+    # Without its tags, pycmore leaves room for a number of 32 bits.
+    _, (warned,) = said(two(gauge, limits=LIMITS), PANEL_4IN, theme=CLASSIC)
+    assert "narrower, pass panel(tags=...) or the Tag, if its type has short numbers." in warned
+    added(two(gauge, limits=LIMITS), theme=CLASSIC)
+    # In a column, the object itself is too wide.
+    settings = {"divisions.major": 20}
+    fill = partial(bar, "B", tag="SIGNED_INT_16", limits=(0, 20000), settings=settings)
+    _, (warned,) = said(fill, tags=TAGS)
+    assert "Remove 21 pixels. To make bar" in warned
+    # That does not help an object with a width of its own.
+    _, (warned,) = said(two(bar, limits=(0, 1800), width=300), PANEL_4IN, tags=TAGS)
+    assert "narrower" not in warned
+
+
 @pytest.mark.parametrize("wheels", [1, 2, 3])
 @pytest.mark.parametrize("style", [ThumbwheelStyle.DIRECT, ThumbwheelStyle.ENTER])
 def test_the_buttons_of_a_thumbwheel_are_large_enough(style: ThumbwheelStyle, wheels: int) -> None:
@@ -327,6 +383,173 @@ def test_the_grid_of_the_sizes() -> None:
     assert 3 * height + 2 * gap == 272 - _sizes.TITLE_HEIGHT - 2 * gap
 
 
+@pytest.mark.parametrize("side", [44, 48, 52, 56, 60])
+def test_a_button_that_is_small_for_a_finger_is_a_warning_and_is_built(side: int) -> None:
+    built: list[Any] = []
+
+    def build() -> None:
+        with panel(PANEL_4IN) as hmi, screen(1, "Test", title_bar=False):
+            button("1", tag="Bit", width=side, height=side)
+        built.extend(hmi.screens[0].objects)
+
+    errors, warned = report(build)
+    assert errors == ()
+    assert len(warned) == (side < _sizes.TOUCH)
+    assert all(f"is {side} x {side} pixels" in warning for warning in warned)
+    assert (built[-1].rect.width, built[-1].rect.height) == (side, side)
+
+
+WORDS = ["Pump 1", "Motor room", "Automatic", "Acknowledge", "Speed, rpm", "Temperature, °C"]
+# Each has the text above it or on it.
+WORDED: list[Callable[[str], object]] = [
+    lambda words: button(words, tag="Bit"),
+    lambda words: screen_button(words, to=2),
+    lambda words: recipe_button(words, values={"Bit": True}),
+    lambda words: lamp(words, tag="Bit"),
+    lambda words: switch(words, tag="Bit"),
+    lambda words: selector(words, tag="UNSIGNED_INT_16", states=STATES),
+    lambda words: up_down(words, tag="UNSIGNED_INT_16", step=1),
+    lambda words: numeric_entry(words, tag="SIGNED_INT_16"),
+    lambda words: gauge(words, tag="SIGNED_INT_16", limits=LIMITS),
+    lambda words: text(words),
+]
+
+
+@pytest.mark.parametrize("size", PANELS)
+@pytest.mark.parametrize("frame", ["simple", "raised", "double"])
+@pytest.mark.parametrize("words", WORDS)
+def test_a_typical_text_fits_in_the_standard_size(words: str, frame: Any, size: str) -> None:
+    cut = []
+    for call in WORDED:
+        _, warned = said(
+            lambda: call(words),  # noqa: B023
+            PANELS[size],
+            theme=replace(PLANT_LIGHT, frame=frame),
+            tags=TAGS,
+        )
+        cut += warned
+    # A thick frame leaves too little of the 110 pixels for one of the labels. Four such objects fill the
+    # width of the panel, so the standard size cannot be larger.
+    long = words == "Temperature, °C" and frame != "simple" and size != "7 inch"
+    assert len(cut) == (3 if long else 0)
+    assert all("leaves out a part of its label" in warning for warning in cut)
+
+
+# Every function with a text in it or above it.
+LABELED: dict[str, Callable[..., object]] = {
+    "button": partial(button, tag="Bit"),
+    "button label": lambda words, **look: button("Go", tag="Bit", label=words, **look),
+    "lamp_button": partial(lamp_button, tag="Bit", feedback="Bit2"),
+    "language_button": partial(language_button, language=1),
+    "recipe_button": partial(recipe_button, values={"Bit": True}),
+    "recipe_list": partial(recipe_list, sheet="Drinks", recipes={"Cola": {"Bit": True}}),
+    "screen_button": partial(screen_button, to=2),
+    "lamp": partial(lamp, tag="Bit"),
+    "switch": partial(switch, tag="Bit"),
+    "clock": clock,
+    "lookup_text": partial(lookup_text, tag="UNSIGNED_INT_16"),
+    "selector": partial(selector, tag="UNSIGNED_INT_16", states=STATES),
+    "up_down": partial(up_down, tag="UNSIGNED_INT_16", step=1),
+    "text": text,
+    "text_display": partial(text_display, tag="Name"),
+    "text_entry": partial(text_entry, tag="Name"),
+    "thumbwheel": partial(thumbwheel, tag="UNSIGNED_INT_16"),
+    "numeric_display": partial(numeric_display, tag="FLOATING_PT_32"),
+    "numeric_entry": partial(numeric_entry, tag="FLOATING_PT_32"),
+    "slider": partial(slider, tag="SIGNED_INT_16", limits=LIMITS),
+    "bar": partial(bar, tag="SIGNED_INT_32", limits=LIMITS),
+    "gauge": partial(gauge, tag="SIGNED_INT_32", limits=LIMITS),
+}
+ON_MICRO = ["button", "button label", "screen_button", "lamp", "text"]
+ON_MICRO += ["numeric_display", "numeric_entry"]
+
+
+def test_each_function_with_a_text_is_in_the_table() -> None:
+    known = {name.partition(" ")[0] for name in LABELED}
+    without = SAME_SIZE | {"alarm_list", "screen_list", "box", "circle"}
+    assert known | without == set(FUNCTIONS)
+
+
+@pytest.mark.parametrize("frame", ["none", "simple", "raised", "double"])
+@pytest.mark.parametrize(
+    ("size", "name"),
+    [
+        *((size, name) for size in PANELS.values() for name in LABELED),
+        *((PANEL_EA3_4IN, name) for name in ON_MICRO),
+    ],
+    ids=str,
+)
+def test_the_standard_size_has_room_for_each_line_of_a_text(
+    size: PanelSize, name: str, frame: Any
+) -> None:
+    looks: list[tuple[Theme, dict[str, Any]]] = [
+        (framed(frame), {}),
+        (PLANT_LIGHT, {"settings": {"frame": frame}}),
+        (PLANT_LIGHT, {"style": Style(frame=frame)}),
+    ]
+    if size.micro and frame == "none":
+        looks = [] if "button" in name else looks[1:]  # A button there cannot have this frame.
+    for words in ("Speed", "Speed\nrpm", "Speed\nrpm\nnow"):
+        for theme, look in looks:
+            fill = partial(LABELED[name], words, **look)
+            if size.micro and name == "numeric_display" and frame == "double" and "\n" in words:
+                # EA1-PGM gives a label of several lines a part of each pixel of height that you add.
+                (error,), _ = said(fill, size, theme=theme, tags=TAGS)
+                assert error.endswith("Give its label one line.")
+            else:
+                added(fill, size, theme)
+
+
+@pytest.mark.parametrize("size", [*PANELS.values(), PANEL_EA3_4IN], ids=str)
+def test_a_text_is_high_enough_for_many_lines(size: PanelSize) -> None:
+    heights = []
+    for count in range(1, 12):
+        (obj,) = added(partial(text, "\n".join("abcdefghijk"[:count])), size)
+        heights.append(obj.rect.height)
+    # Each line adds the same height, also the seventh one.
+    assert len({high - low for low, high in pairwise(heights[1:])}) == 1
+
+
+@pytest.mark.parametrize(
+    ("words", "frame", "cut", "whole"),
+    [
+        # At the height *cut*, C-more 9.03 cut off a part of the text OFF, and at *whole* it did not.
+        ("Speed\nrpm", "double", 82, 84),
+        ("Speed\nrpm\nnow", "double", 100, 102),
+        ("Speed\nrpm\nnow", "raised", 109, 112),
+    ],
+)
+def test_the_standard_height_shows_the_whole_text_under_a_label_of_several_lines(
+    words: str, frame: Any, cut: int, whole: int
+) -> None:
+    (obj,) = added(partial(LABELED["lamp"], words), PANEL_4IN, framed(frame))
+    assert cut < obj.rect.height == whole
+
+
+def test_three_lamps_with_a_label_fit_beside_each_other_on_an_upright_ea3_t6cl() -> None:
+    def warned(columns: int) -> bool:
+        def fill() -> None:
+            with grid(columns, grow=1):
+                for n in range(1, 9):
+                    lamp(f"Pump {n}", tag="Bit", horizontal="stretch", vertical="stretch")
+
+        errors, found = said(fill, PANEL_EA3_6IN.portrait, tags=TAGS)
+        assert errors == ()
+        return any("leaves out a part of its label" in text for text in found)
+
+    assert (warned(3), warned(4)) == (False, True)
+
+
+@pytest.mark.parametrize("size", PANELS)
+def test_a_standard_label_adds_nothing_to_the_standard_height(size: str) -> None:
+    small = PANELS[size].small
+    for name in ("lamp_button label", "switch", "up_down", "thumbwheel"):
+        kind = KINDS[name.partition(" ")[0]]
+        full, less = kind.labeled if kind.labeled and "label" in name else (kind.size, kind.small)
+        (obj,) = added(CALLS[name], PANELS[size])
+        assert obj.rect.height == (less if small else full)[1]
+
+
 def test_the_frame_of_a_theme_makes_a_labeled_object_larger() -> None:
     (simple,) = added(CALLS["up_down"])
     (raised,) = added(CALLS["up_down"], theme=CLASSIC)
@@ -364,6 +587,19 @@ def test_a_selector_and_a_switch_have_a_size_for_each_look() -> None:
 
     assert [r[2:] for r in rects(added(fill))] == [(228, 94), (208, 94)]
     assert [r[2:] for r in rects(added(tall))] == [(110, 204)]
+
+
+def test_the_advice_about_two_wide_bars_makes_them_fit() -> None:
+    def fill(**settings: Any) -> None:
+        with row():
+            for name in ("Speed", "Level"):
+                bar(name, tag="SIGNED_INT_16", limits=(0, 180), decimals=1, settings=settings)
+
+    errors, (warning,) = said(fill, PANEL_4IN, tags=TAGS)
+    assert errors == ()
+    assert "set divisions.major to 5, or set divisions.tick_numbers to False." in warning
+    for path, value in {"divisions.major": 5, "divisions.tick_numbers": False}.items():
+        assert said(partial(fill, **{path: value}), PANEL_4IN, tags=TAGS) == ((), ())
 
 
 # The gaps and the fonts.

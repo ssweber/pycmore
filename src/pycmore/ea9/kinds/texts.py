@@ -51,8 +51,8 @@ class StaticText(StyledObject):
         return max(width, text_lines(self.content.text, self.content.font).free_width())
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
-        fonts = {"title": theme.title_font, "page": theme.note_font, "label": theme.label_font}
-        return {"frame": 0, **colored("content", theme.colors(role), fonts[role])}
+        font = theme.title_font if role == "title" else theme.label_font
+        return {"frame": 0, **colored("content", theme.colors(role), font)}
 
     def face(self, state: str) -> Face:
         content = self.content
@@ -74,8 +74,8 @@ def text(
 
     It has no standard width, so it is as wide as its container unless you give it
     ``width=``. In a row that is too long, it is as wide as its longest line. Its standard height has
-    room for one line. For a text that C-more breaks into several lines, pass ``height=``. *role* is
-    ``label``, ``title`` or ``page``. *font* replaces the font that the theme has for the role.
+    room for one line, or for as many as the line breaks in the text make. For a text that C-more breaks at a
+    space, pass ``height=``. *role* is ``label``, ``title`` or ``page``. *font* replaces the font that the theme has for the role.
 
     The background has the color of the area below the text. Pass
     ``settings={"transparent": True}`` to show what is behind the text, such as a picture.

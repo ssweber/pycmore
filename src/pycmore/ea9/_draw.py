@@ -68,6 +68,7 @@ DEFAULT_FONT = Font("Arial", 12)
 
 PAD = 3  # The pixels between a text and the side of its box that it is aligned with.
 _STRIP = 16  # The smallest height of a label strip.
+_STANDARD_STRIP = 17  # The height of the strip of a label with one line in Arial 12.
 
 # The characters 32 to 126 and 160 to 255, and some that labels often have. The two tables have their widths
 # in the font files of Arial, in thousandths of the font size.
@@ -757,9 +758,10 @@ def micro_text_edges(
     return sides, sides + line * count
 
 
-def _edges(
+def edges_of(
     frame: int | None, label: Label | None, groove: bool, height: int, *, micro: bool
 ) -> tuple[int, int]:
+    """Return what `micro_text_edges` or `text_edges` returns."""
     if micro:
         return micro_text_edges(frame, label, groove=groove, height=height)
     return text_edges(frame, label, groove=groove)
@@ -851,8 +853,8 @@ def drawn_frame(frame: int | None, *, micro: bool) -> int | None:
 
 
 def label_growth(label: Label) -> int:
-    """Return how many pixels *label* is higher than a label with one line in a small font."""
-    return strip_height(label) - _STRIP
+    """Return how many pixels *label* needs besides the room for a label that a standard size has."""
+    return max(0, strip_height(label) - _STANDARD_STRIP)
 
 
 def strip_height(label: Label) -> int:
@@ -875,7 +877,7 @@ def draw_control(
     """
     micro = canvas.micro
     # A `Caption` is for a text of the screen. A `ValueStyle` is for a value from the PLC.
-    used, taken = _edges(frame, label, face.sunken, rect.height, micro=micro)
+    used, taken = edges_of(frame, label, face.sunken, rect.height, micro=micro)
     size = rect.width, rect.height
     room = rect.width - used, rect.height - taken
     if face.example:
@@ -890,7 +892,7 @@ def draw_control(
         other = "" if written else face.advice
         fitted = fit_text(canvas, face.lines, room, size, breaks=written, other=other)
     lines, flaw = fitted
-    sides, ends = _edges(frame, None, False, rect.height, micro=micro)
+    sides, ends = edges_of(frame, None, False, rect.height, micro=micro)
     label_room = rect.width - sides, rect.height - ends
     out, frame = canvas.out, drawn_frame(frame, micro=micro)
     box = Box(rect.x, rect.y, rect.width, rect.height)

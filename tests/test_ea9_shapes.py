@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import ProjectContents
 from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
@@ -888,10 +889,13 @@ def test_the_label_of_a_group_needs_the_width_that_c_more_showed(
     size: PanelSize, cut: tuple[int, int], whole: tuple[int, int]
 ) -> None:
     """C-more 9.03 left out the last word of "Pump number one" at the widths of *cut*."""
+    # The label had this font on the 4 inch panel.
+    small = {"button_font": Font("Arial", 11, bold=True), "smallest_text": 11}
+    theme = replace(PLANT_LIGHT, **small) if size.small else PLANT_LIGHT
 
     def warned(width: int, label: str = "Pump number one") -> str:
         def fill() -> None:
-            with panel(size) as hmi, screen(1, "Test", title_bar=False):
+            with panel(size, theme) as hmi, screen(1, "Test", title_bar=False):
                 with group(label, width=width):
                     pass
             screens.extend(hmi.screens)

@@ -12,12 +12,12 @@
 </g>
 <g><title>IndicatorLight IL_Pump_1_3</title>
 <rect x="16" y="76" width="160" height="80" fill="#d6d3d6"/>
-<rect x="18" y="93" width="156" height="1" fill="#000000"/>
-<rect x="17" y="94" width="158" height="1" fill="#ffffff"/>
-<rect x="17" y="95" width="158" height="60" fill="#c6c3c6"/>
-<rect x="17" y="95" width="158" height="1" fill="#636163"/>
-<rect x="17" y="95" width="1" height="60" fill="#636163"/>
-<rect x="174" y="95" width="1" height="60" fill="#636163"/>
+<rect x="18" y="94" width="156" height="1" fill="#000000"/>
+<rect x="17" y="95" width="158" height="1" fill="#ffffff"/>
+<rect x="17" y="96" width="158" height="59" fill="#c6c3c6"/>
+<rect x="17" y="96" width="158" height="1" fill="#636163"/>
+<rect x="17" y="96" width="1" height="59" fill="#636163"/>
+<rect x="174" y="96" width="1" height="59" fill="#636163"/>
 <rect x="17" y="145" width="158" height="2" fill="#bcb9bc"/>
 <rect x="17" y="147" width="158" height="2" fill="#adaaad"/>
 <rect x="17" y="149" width="158" height="2" fill="#9e9c9e"/>
@@ -25,8 +25,8 @@
 <rect x="17" y="153" width="158" height="2" fill="#848284"/>
 <rect x="16.5" y="76.5" width="159" height="79" fill="none" stroke="#6b696b"/>
 <rect x="16" y="155" width="160" height="1" fill="#8e8c8e"/>
-<text x="96" y="132.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="54.46" lengthAdjust="spacingAndGlyphs">STOP</text>
-<text x="96" y="89.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" fill="#212021" textLength="44.8" lengthAdjust="spacingAndGlyphs">Pump 1</text>
+<text x="96" y="132.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="54.46" lengthAdjust="spacingAndGlyphs">STOP</text>
+<text x="96" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="51.69" lengthAdjust="spacingAndGlyphs">Pump 1</text>
 </g>
 <g><title>PushButton PB_Start. Shown while Pump1_Run == 0.</title>
 <rect x="192" y="76" width="160" height="80" fill="#00c300"/>
@@ -42,6 +42,6 @@
 </g>
 <g><title>StaticText ST_Call_service. Shown while Pump1_Fault == 1.</title>
 <rect x="368" y="100" width="416" height="32" fill="#d6d3d6"/>
-<text x="576" y="120.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" fill="#212021" textLength="67.17" lengthAdjust="spacingAndGlyphs">Call service</text>
+<text x="576" y="121.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.5" lengthAdjust="spacingAndGlyphs">Call service</text>
 </g>
 </svg>

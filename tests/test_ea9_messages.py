@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import sys
-import warnings
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -13,7 +12,6 @@ import pytest
 
 from pycmore.ea9 import project
 from pycmore.ea9._fonts import Font
-from pycmore.ea9._layout import LayoutWarning
 from pycmore.ea9._object import Label, Visibility, reason_for, with_fields
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import FRAMES, Alignment, Condition, LabelPosition
@@ -21,12 +19,15 @@ from pycmore.ea9.build import (
     CLASSIC,
     PANEL_4IN,
     PANEL_7IN,
+    PANEL_10IN,
     PLANT_LIGHT,
     LayoutError,
     PanelSize,
+    Style,
     Theme,
     alarm_list,
     button,
+    column,
     lookup_text,
     numeric_entry,
     panel,
@@ -537,6 +538,10 @@ def test_each_button_is_wide_enough_for_a_finger(
     assert _place(theme, width=least, settings=settings).rect.width == least
 
 
+# The frames with sides of 5 pixels on a button.
+FIVE = ("aqua", "black", "classic", "gray3", "gray4", "gray5", "green")
+
+
 @pytest.mark.parametrize(
     ("width", "size", "frame", "shown"),
     [
@@ -550,6 +555,27 @@ def test_each_button_is_wide_enough_for_a_finger(
         *((394, 10, "double", False), (406, 10, "double", True)),
         # Only one line of Arial 15 fits, so the widest text is Line Down.
         *((602, 15, "simple", False), (662, 15, "simple", True)),
+        *((418, 12, "simple", False), (424, 12, "simple", True)),
+        *((420, 12, "none", False), (422, 12, "none", True)),
+        *((448, 12, "gray2", False), (454, 12, "gray2", True)),
+        *((590, 13, "gray2", False), (602, 13, "gray2", True)),
+        # The sides of a button in these frames leave no room for two lines of Arial 12.
+        *((584, 12, frame, False) for frame in ("default", "double", "3d4", "3d5", "3d6")),
+        *((590, 12, frame, True) for frame in ("default", "double", "3d4", "3d5", "3d6")),
+        *((580, 12, frame, False) for frame in ("classic2", "gray1")),
+        *((584, 12, frame, True) for frame in ("classic2", "gray1")),
+        *((596, 12, frame, False) for frame in FIVE),
+        *((602, 12, frame, True) for frame in FIVE),
+        *((640, 12, frame, False) for frame in ("raised", "3d2")),
+        *((643, 12, "3d2", True), (644, 12, "raised", True)),
+        *((422, 11, frame, False) for frame in ("default", "double", "3d5", "3d6", *FIVE)),
+        *((428, 11, frame, True) for frame in ("default", "double", "3d5", "3d6")),
+        *((418, 11, "gray1", False), (422, 11, "gray1", True)),
+        *((428, 11, frame, False) for frame in FIVE),
+        *((436, 11, frame, True) for frame in FIVE),
+        *((548, 10, "raised", False), (552, 10, "raised", True)),
+        *((434, 9, frame, False) for frame in ("raised", "3d2")),
+        *((440, 9, frame, True) for frame in ("raised", "3d2")),
         *((256, size, "simple", False) for size in (8, 9)),
     ],
 )
@@ -565,66 +591,195 @@ def test_a_list_shows_the_texts_of_its_buttons_as_c_more_did(
     obj = replace(_place(settings=settings), rect=Rect(0, 0, width, 240))
     picture = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
     assert (">Confirm</text>" in picture) is shown
-    assert ("#ff0000" in picture) is not shown
+    # `test_a_text_of_two_lines_that_c_more_cuts_off_is_a_warning` is about the second case.
+    assert ("#ff0000" in picture) is (not shown or (width, size) in ((643, 12), (644, 12)))
     assert picture.count("<path") == 6  # The icons.
 
 
-def test_the_warning_about_the_texts_of_the_buttons_names_what_helps() -> None:
+def _list(
+    width: int, size: PanelSize = PANEL_7IN, theme: Theme = PLANT_LIGHT, **options: Any
+) -> tuple[Font | None, str]:
+    """Return the font of the buttons of a list with *width* pixels, and the warnings about its texts."""
+
+    def fill() -> None:
+        with panel(size, theme) as hmi, screen(1, "Test", title_bar=False):
+            alarm_list(at=(0, 0, width, 180), **options)
+        found.append(hmi.screens[0].objects[-1].buttons.font)  # ty: ignore[missing-attribute]
+
+    found: list[Font | None] = []
+    errors, said = report(fill)
+    assert errors == ()
+    return found[0], " ".join(text for text in said if "wide, and a finger" not in text)
+
+
+SIZES = [
+    PANEL_4IN,
+    PANEL_4IN.portrait,
+    PANEL_7IN,
+    PANEL_7IN.portrait,
+    PANEL_10IN,
+    PANEL_10IN.portrait,
+]
+
+
+@pytest.mark.parametrize(
+    ("frame", "width", "points"),
+    [
+        # C-more 9.03 showed the texts of each of these lists, and only icons where the points are None.
+        *(("simple", 330, None), ("simple", 337, 9), ("simple", 346, 9), ("simple", 378, 10)),
+        *(("simple", 392, 11), ("simple", 420, 11), ("simple", 421, 12)),
+        *(("double", 374, None), ("double", 381, 9), ("double", 392, 9), ("double", 464, 11)),
+        *(("double", 568, 11), ("double", 585, 11), ("double", 586, 12)),
+        *(("raised", 392, None), ("raised", 430, None), ("raised", 437, 9), ("raised", 464, 9)),
+        *(("raised", 568, 10), ("raised", 592, 11), ("raised", 641, 11), ("raised", 712, 12)),
+        *(("aqua", 595, 11), ("aqua", 602, 12), ("gray2", 451, 12), ("3d2", 696, 11)),
+    ],
+)
+def test_a_wider_list_gets_larger_letters_on_its_buttons(
+    frame: Any, width: int, points: int | None
+) -> None:
+    for size in SIZES:
+        if width > size.width:
+            continue
+        for theme, options in (
+            (replace(PLANT_LIGHT, frame=frame), {}),
+            (replace(CLASSIC.with_fonts(small=size.small), frame=frame), {}),
+            (CLASSIC, {"settings": {"frame": frame}}),
+            (CLASSIC, {"style": Style(frame=frame)}),
+        ):
+            font, said = _list(width, size, theme, **options)
+            assert font == Font("Arial", points or 12)
+            assert ("only the icons" in said) is (points is None)
+            assert "points, below" not in said
+
+
+def test_a_list_with_fewer_buttons_gets_larger_letters() -> None:
+    settings = {"buttons.each": PAGES}
+    assert _list(200, settings=settings) == (Font("Arial", 11), "")
+    assert "only the icons" in _list(220, settings=settings | {"frame": "raised"})[1]
+
+
+@pytest.mark.parametrize("frame", FRAMES)
+def test_the_warning_about_the_icons_names_the_width_for_the_smallest_and_the_usual_font(
+    frame: Any,
+) -> None:
+    theme = replace(PLANT_LIGHT, frame=frame)
+    font, said = _list(300, theme=theme)
+    found = re.search(
+        r"C-more shows only the icons of its buttons, because their texts do not fit\. For texts of 9 "
+        r"points, make the list at least (\d+) pixels wide, and for 12 points at least (\d+)\.",
+        said,
+    )
+    assert found is not None
+    nine, twelve = map(int, found.groups())
+    assert font == Font("Arial", 12)
+    assert _list(nine, theme=theme) == (Font("Arial", 9), "")
+    assert "only the icons" in _list(nine - 1, theme=theme)[1]
+    assert _list(twelve, theme=theme) == (Font("Arial", 12), "")
+    assert _list(twelve - 1, theme=theme) == (Font("Arial", 11), "")
+
+
+@pytest.mark.parametrize(
+    ("size", "frame"),
+    [
+        (PANEL_4IN, "simple"),
+        (PANEL_7IN, "double"),
+        (PANEL_7IN, "raised"),
+        (PANEL_10IN, "raised"),
+        (PANEL_10IN.portrait, "simple"),
+        (PANEL_10IN.portrait, "double"),
+    ],
+)
+def test_a_list_beside_two_buttons_shows_the_texts_of_its_buttons(
+    size: PanelSize, frame: Any
+) -> None:
+    def fill() -> None:
+        with panel(size, replace(PLANT_LIGHT, frame=frame)), screen(1, "Test"), row(grow=1):
+            alarm_list(grow=1)
+            with column():
+                button("Start", tag="Start")
+                button("Stop", tag="Stop")
+
+    errors, said = report(fill)
+    assert errors == ()
+    assert not [text for text in said if "only the icons" in text or "points" in text]
+
+
+@pytest.mark.parametrize("frame", FRAMES)
+def test_a_list_as_wide_as_the_panel_shows_the_texts_of_its_buttons(frame: Any) -> None:
+    for size in SIZES:
+        if size == PANEL_4IN.portrait:
+            continue  # That panel is too narrow for the texts of six buttons.
+        width = size.width - (16 if size.small else 32)
+        assert _list(width, size, replace(PLANT_LIGHT, frame=frame))[1] == ""
+
+
+def test_a_font_that_the_user_set_stays_on_the_buttons_of_the_list() -> None:
+    twelve, large = Font("Arial", 12), Font("Arial", 14)
+    for size in (PANEL_4IN, PANEL_7IN, PANEL_10IN):
+        for theme, options in (
+            (PLANT_LIGHT, {"settings": {"buttons.font": twelve}}),
+            (PLANT_LIGHT, {"style": Style(font=twelve)}),
+            (replace(PLANT_LIGHT, alarm_button_font=twelve), {}),
+        ):
+            font, said = _list(400, size, theme, **options)
+            assert font == twelve
+            assert "at least 421 pixels wide, or set buttons.font in settings to 11 points" in said
+            assert "points, below" not in said
+        # A larger label font of the theme stays too, because its author can want large texts.
+        font, said = _list(400, size, replace(PLANT_LIGHT, label_font=large))
+        assert font == large and "only the icons" in said
+    ten = Font("Arial", 10)
+    theme = replace(PLANT_LIGHT, label_font=ten, smallest_label=10)
+    assert _list(464, PANEL_4IN, theme) == (ten, "")
+
+
+def test_the_warning_about_a_font_of_the_user_names_what_helps() -> None:
     def warned(width: int, size: int) -> str:
-        settings = {"buttons.font": Font("Arial", size)}
-        errors, found = report(lambda: _place(width=width, settings=settings))
-        assert errors == ()
-        return " ".join(found)
+        return _list(width, settings={"buttons.font": Font("Arial", size)})[1]
 
     text = warned(400, 14)
-    assert "or pass a smaller buttons.font in settings" in text
+    points = re.search(r"or set buttons.font in settings to (\d+) points, if your operators", text)
+    assert points is not None
+    assert "only the icons" not in warned(400, int(points[1]))
+    assert "only the icons" in warned(400, int(points[1]) + 1)
     least = re.search(r"For the texts, make the list at least (\d+) pixels", text)
     assert least is not None
     assert warned(int(least[1]), 14) == ""
     assert "only the icons" in warned(int(least[1]) - 1, 14)
-    # No font of 8 points or more has room in this list.
-    assert "smaller buttons.font" not in warned(256, 9)
+    assert "For the texts, make the list at least 337 pixels wide." in warned(256, 9)
 
 
-@pytest.mark.parametrize("frame", FRAMES)
-def test_the_standard_font_of_a_4_inch_panel_shows_the_texts_in_every_frame(frame: str) -> None:
-    def add(theme: Theme) -> tuple[Font | None, tuple[str, ...]]:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", LayoutWarning)
-            with panel(PANEL_4IN, theme) as hmi, screen(1, "Test", title_bar=False):
-                alarm_list()
-        obj = hmi.screens[0].objects[-1]
-        assert isinstance(obj, AlarmMessage2)
-        return obj.buttons.font, hmi.warnings
-
-    theme = replace(PLANT_LIGHT, frame=frame)
-    assert add(theme) == (Font("Arial", 9), ())
-    # A theme with a font of its own keeps it.
-    font = Font("Arial", 16)
-    found, (warning,) = add(replace(theme, label_font=font))
-    assert found == font and "only the icons" in warning
+def test_a_font_of_the_user_below_the_limit_is_a_warning_in_every_frame() -> None:
+    for frame in FRAMES:
+        for points in (9, 11):
+            settings = {"frame": frame, "buttons.font": Font("Arial", points)}
+            for size in (PANEL_4IN, PANEL_7IN):
+                _, said = _list(464, size, settings=settings)
+                assert f"a font of {points} points, below the smallest_label of 12" in said
+    nine = replace(PLANT_LIGHT, alarm_button_font=Font("Arial", 9))
+    for size in (PANEL_4IN, PANEL_7IN):
+        # The frame of one list does not matter for the warning about the theme.
+        for theme in (nine, replace(nine, frame="raised")):
+            _, said = _list(464, size, theme, style=Style(frame="simple"))
+            assert "alarm_button_font of the theme has 9 points, below the smallest_label" in said
 
 
-def test_a_font_that_the_user_set_stays_on_the_buttons_of_the_list() -> None:
-    def fonts(size: PanelSize, **options: Any) -> tuple[Font | None, list[str]]:
-        def fill() -> None:
-            with panel(size, replace(PLANT_LIGHT, **options)) as hmi, screen(1, "Test"):
-                alarm_list(settings={"buttons.shown": True})
-            found.append(hmi.screens[0].objects[-1].buttons.font)  # ty: ignore[missing-attribute]
+@pytest.mark.parametrize("frame", ["raised", "3d2"])
+def test_a_text_of_two_lines_that_c_more_cuts_off_is_a_warning(frame: Any) -> None:
+    def warned(width: int, points: int) -> str:
+        settings = {"frame": frame, "buttons.font": Font("Arial", points)}
+        return _list(width, settings=settings)[1]
 
-        found: list[Font | None] = []
-        said = [line for line in report(fill).warnings if "below your" in line]
-        return found[0], said
-
-    # Also if it is the standard font of a 4 inch panel.
-    ten = Font("Arial", 10)
-    assert fonts(PANEL_7IN, label_font=ten) == fonts(PANEL_4IN, label_font=ten) == (ten, [])
-    nine = Font("Arial", 9)
-    assert fonts(PANEL_7IN, alarm_button_font=nine) == fonts(PANEL_4IN) == (nine, [])
-    # pycmore itself takes no font below the limit of the user.
-    assert fonts(PANEL_4IN, smallest_label=10) == (ten, [])
-    font, (small,) = fonts(PANEL_7IN, smallest_label=10, alarm_button_font=nine)
-    assert font == nine and "alarm_button_font of the theme has 9 points" in small
+    # C-more 9.03 cut off Page Down in lists of 642 to 704 pixels. With 712, the text had one line.
+    for width in (644, 656, 680, 704):
+        assert (
+            "C-more cuts off the texts on its buttons that have two lines. For the texts, make "
+            in (warned(width, 12))
+        )
+    assert warned(712, 12) == ""
+    assert "cuts off" in warned(690, 13)
+    assert "cuts off" not in warned(640, 11)
 
 
 def test_each_button_of_the_list_has_its_own_icon() -> None:
@@ -646,10 +801,10 @@ def test_a_list_without_buttons_can_be_narrow() -> None:
 @pytest.mark.parametrize(
     ("theme", "settings", "least"),
     [
-        (PLANT_LIGHT, {}, 136),
-        (CLASSIC, {}, 152),
-        (PLANT_LIGHT, {"header.title": False}, 117),
-        (PLANT_LIGHT, {"buttons.shown": False}, 97),
+        (PLANT_LIGHT, {}, 146),
+        (CLASSIC, {}, 162),
+        (PLANT_LIGHT, {"header.title": False}, 125),
+        (PLANT_LIGHT, {"buttons.shown": False}, 107),
     ],
 )
 def test_a_list_has_room_for_three_alarms(
@@ -665,13 +820,13 @@ def test_a_list_has_room_for_three_alarms(
 
 
 def test_a_list_with_no_room_for_an_alarm_is_an_error() -> None:
-    # A row of the list is 19 pixels high.
-    assert "no room for 3 alarms" in _warned(height=136 - 2 * 19)
-    for height in (10, 136 - 2 * 19 - 1):
+    # A row of the list is 21 pixels high.
+    assert "no room for 3 alarms" in _warned(height=146 - 2 * 21)
+    for height in (10, 146 - 2 * 21 - 1):
         with pytest.raises(LayoutError) as caught:
             _place(height=height)
         (problem,) = caught.value.problems
-        assert problem.endswith("no room for an alarm. Make the list at least 136 pixels high.")
+        assert problem.endswith("no room for an alarm. Make the list at least 146 pixels high.")
 
 
 def test_a_list_of_one_pixel_has_buttons_without_a_width() -> None:
@@ -741,8 +896,8 @@ def test_the_preview_marks_columns_that_are_out_of_view() -> None:
         return to_svg(Screen(1, "Test", (_place(width=width, history=True),)), PANEL_7IN)
 
     mark = 'stroke="#808080" stroke-dasharray'
-    assert mark not in svg(620)
-    narrow = svg(400)
+    assert mark not in svg(690)
+    narrow = svg(430)
     assert mark in narrow and "#ff0000" not in narrow
     assert "Message-1" in narrow and "Deactivated" not in narrow
 

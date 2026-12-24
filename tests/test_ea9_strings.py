@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9._draw import Lines, between_sides
+from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import Label, ProjectContents, ValueStyle, Visibility
 from pycmore.ea9._records import Property
 from pycmore.ea9._rect import Rect
@@ -241,19 +242,25 @@ def test_a_tag_with_more_characters_than_fit_is_refused(add: Any, theme: Theme) 
     assert "data_count" not in long + problem(128, longest_text=128) + problem(20, longest_text=21)
 
 
+# The heights here are for a label in this font.
+ARIAL_11: dict[str, Any] = {"label_font": Font("Arial", 11), "smallest_label": 11}
+
+
 @pytest.mark.parametrize(
     ("add", "theme", "heights", "least"),
     [
         (text_display, PLANT_LIGHT, (20, 30, 50, 53), 54),
         # A display also has a groove around its text.
         (text_display, CLASSIC, (50, 86), 87),
-        # The layout refuses an entry that is less than 60 pixels high.
+        # The layout warns about an entry that is less than 60 pixels high.
         (text_entry, CLASSIC, (60, 85), 86),
     ],
 )
 def test_a_text_object_with_no_room_for_a_line_is_refused(
     add: Any, theme: Theme, heights: tuple[int, ...], least: int
 ) -> None:
+    theme = replace(theme, **ARIAL_11)
+
     def problem(height: int) -> str:
         with panel(PANEL_7IN, theme) as hmi, screen(1, "Test"):
             add("Recipe", tag="Name", height=height)
@@ -285,7 +292,7 @@ def test_a_text_object_with_no_room_for_a_line_is_refused(
 def test_the_advice_for_an_object_with_no_room_names_only_what_helps(
     width: int, height: int, count: int, advice: str
 ) -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, "Test"):
+    with panel(PANEL_7IN, replace(PLANT_LIGHT, **ARIAL_11)) as hmi, screen(1, "Test"):
         text_display("Recipe", tag="Name")
     obj = replace(hmi.screens[0].objects[-1], rect=Rect(0, 0, width, height))
     assert isinstance(obj, DynamicText)
@@ -321,7 +328,7 @@ def test_a_text_that_fits_only_in_digits_is_refused() -> None:
 
 def test_a_text_that_cmore_cut_off_is_refused() -> None:
     """In this object, C-more 9.03 showed only MIXED WARM of MIXED WARM MARMALAD."""
-    with panel(PANEL_7IN) as hmi, screen(1, "Test"):
+    with panel(PANEL_7IN, replace(PLANT_LIGHT, **ARIAL_11)) as hmi, screen(1, "Test"):
         text_display("Recipe", tag="Name", height=54)
     obj = hmi.screens[0].objects[-1]
     assert isinstance(obj, DynamicText)

@@ -144,6 +144,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from functools import partial
 from itertools import accumulate
 from operator import is_
 from types import FrameType
@@ -304,6 +305,7 @@ class Leaf:
     `arrange` then reports `problems` and calculates the layout without the object.
     `warnings` are about the arguments, like `problems`, but the object is built all the same.
     `condition` is a `Visibility` if the object shows only while that is true.
+    `narrower` returns what the user can do so that the object needs less width, as the ends of sentences.
     `moved` is by how many places C-more draws the object later than the order of the calls says. A
     `stack` sets it, because its first object lies on top.
     """
@@ -330,6 +332,7 @@ class Leaf:
     warnings: tuple[str, ...] = ()
     condition: Any = None
     moved: int = 0
+    narrower: Callable[[], list[str]] | None = None
 
 
 @dataclass(frozen=True)
@@ -728,6 +731,19 @@ def _least(node: Node, axis: int) -> int:
     return node.least if isinstance(node, Leaf) and axis == 0 and node.size[0] else 0
 
 
+def _narrower(nodes: Sequence[Node]) -> str:
+    """Return what the user can do so that *nodes* need less width. It starts with a space, or is empty."""
+    found: dict[str, list[str]] = {}
+    for node in nodes:
+        if isinstance(node, Leaf) and node.narrower and _explicit(node, 0) is None:
+            if ways := node.narrower():
+                found.setdefault(", or ".join(ways), []).append(_words(node))
+    return "".join(
+        f" To make {' and '.join(filter(None, (', '.join(names[:-1]), names[-1])))} narrower, {way}."
+        for way, names in found.items()
+    )
+
+
 class _Solver:
     def __init__(self, touch: int, micro: bool = False) -> None:
         self.touch = touch
@@ -1042,13 +1058,14 @@ class _Solver:
         what: str,
         any_type: int = 0,
         items: Sequence[bool] = (),
+        narrower: Callable[[], str] = str,
     ) -> tuple[list[int], bool]:
         """Divide *has* pixels of *box*. Return the lengths, and True if there is too little space.
 
         *edges* is the padding on both sides together, and the gap. *natural* has the length of each part
         if nothing grows. With *tight*, the parts get these lengths. *any_type* is the width of the numbers
         that `Leaf.any_type` made this wide. *items* is for a screen. It has False for each part that is
-        a spacer.
+        a spacer. *narrower* returns the advice about the parts that can have less width.
         """
         padding, gap = edges
         gaps = gap * max(len(specs) - 1, 0)
@@ -1079,6 +1096,8 @@ class _Solver:
                         f" {which} of its {sum(items)} items fit{'s' * (count == 1)}. You can put the "
                         "others on another screen."
                     )
+                else:
+                    advice = narrower()
                 self.warn(
                     box,
                     f"needs {shown(need)} pixels of {_SIDES[axis]} and has {shown(has)}. "
@@ -1146,6 +1165,7 @@ class _Solver:
                 "objects",
                 any_type,
                 items,
+                partial(_narrower, kept) if main == 0 else str,
             )
             # A growing number whose share is too narrow gets its least. The others divide the rest.
             small = [n for n in range(len(kept)) if specs[n][0] is None and lengths[n] < least[n]]
@@ -1194,7 +1214,7 @@ class _Solver:
             self.warn(
                 node,
                 f"needs {shown(fixed)} pixels of {_SIDES[axis]} and {where} has {shown(room)}. "
-                f"Remove {shown(fixed - room)} pixels.",
+                f"Remove {shown(fixed - room)} pixels.{'' if axis else _narrower([node])}",
             )
             return start, fixed
         align = getattr(node.options, _ALIGN[axis]) or _ALIGN_DEFAULT[axis]
@@ -2196,6 +2216,7 @@ def place(
     refused: bool = False,
     least: int = 1,
     any_type: bool = False,
+    narrower: Callable[[], list[str]] | None = None,
     warnings: tuple[str, ...] = (),
     condition: Any = None,
     depth: int = 1,
@@ -2204,7 +2225,7 @@ def place(
 
     A function such as ``button()`` calls this. *kind* is its name. `Leaf` describes *make*,
     *size*, *name*, *problems*, *parts*, *spans*, *shape*, *inside*, *fault*, *in_front*, *refused*,
-    *least*, *any_type*, *warnings* and *condition*. *pressable* says that an operator presses the object.
+    *least*, *any_type*, *narrower*, *warnings* and *condition*. *pressable* says that an operator presses the object.
     Errors and warnings show *text*, *tag* and the line that called the function. *depth* is the number of
     functions between that line and `place`.
 
@@ -2235,5 +2256,6 @@ def place(
         any_type,
         warnings,
         condition,
+        narrower=narrower,
     )
     _innermost(kind, source, leaf).children.append(leaf)

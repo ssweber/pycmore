@@ -722,7 +722,7 @@ def test_the_screen_fonts_are_the_ones_that_the_writer_needs() -> None:
     needed = screen_fonts(screen)
     assert needed == (
         Font("Arial", 16, bold=True),
-        Font("Arial", 11),
+        Font("Arial", 12),
         Font("Arial", 22, bold=True),
         FONT,
     )

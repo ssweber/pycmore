@@ -1193,7 +1193,7 @@ def test_the_standard_size_leaves_room_for_the_scale(
     assert obj.room_problem(obj.rect, None) is None
 
 
-@pytest.mark.parametrize(("function", "least"), [(slider, 112), (bar, 105), (gauge, 126)])
+@pytest.mark.parametrize(("function", "least"), [(slider, 113), (bar, 106), (gauge, 127)])
 def test_objects_with_a_scale_grow_in_a_row_that_is_high_enough(function: Any, least: int) -> None:
     def add(height: int, **size: int) -> None:
         with panel(PANEL_7IN), screen(1, "Test"), row(height=height):
@@ -1443,12 +1443,12 @@ def test_write_ea9_checks_the_size_with_the_type_of_the_tag() -> None:
         (gauge, {}, {"width": 160, "height": 160}),
         (gauge, {"display.fractional_digits": 1}, {"width": 160, "height": 160}),
         (gauge, {"display.font": Font("Arial", 20), "divisions.major": 5}, {"width": 220}),
-        (bar, {"look": BarStyle.CIRCLE_1, "bar_width": 60}, {}),
+        (bar, {"look": BarStyle.CIRCLE_1, "bar_width": 60}, {"width": 288}),
         (bar, {"look": BarStyle.CIRCLE_1, "display.total_digits": 10}, {"width": 170}),
         (bar, {"look": BarStyle.UP}, {"width": 110}),
         (slider, {"look": SliderStyle.UP}, {"width": 110}),
-        (bar, {"divisions.major": 20}, {}),
-        (bar, {"look": BarStyle.CIRCLE_1, "bar_width": 2}, {}),
+        (bar, {"divisions.major": 20}, {"width": 320}),
+        (bar, {"look": BarStyle.CIRCLE_1, "bar_width": 2}, {"width": 288}),
     ],
 )
 def test_each_change_that_an_error_about_the_size_names_is_enough(
@@ -1507,12 +1507,14 @@ def test_an_error_about_the_digits_says_what_to_leave_out() -> None:
 
 def test_the_preview_draws_an_arc_at_the_place_of_c_more() -> None:
     # Measured in pictures of C-more 9.03, at 240 x 200 pixels: the radius of the arc, and the edges
-    # of the digits from the top of the object.
+    # of the digits from the top of the object. The labels had Arial 11.
+    fonts = {"label_font": Font("Arial", 11), "smallest_label": 11}
     for theme, kind, limits, radius, edges in (
         (PLANT_LIGHT, T.UNSIGNED_INT_32, (0, 200), 91.5, (143, 173)),
         (PLANT_LIGHT, T.FLOATING_PT_32, (0, 10), 88.3, (143, 173)),
         (CLASSIC, T.UNSIGNED_INT_16, (0, 200), 75, (126, 156)),
     ):
+        theme = replace(theme, **fonts)
         obj = built(partial(gauge, "G", tag="S", limits=limits, width=240, height=200), theme)
         obj = obj.fitted(_project(kind, "S"))
         dial = obj._arc(obj._inside(Canvas(), obj.rect))
@@ -1520,7 +1522,8 @@ def test_the_preview_draws_an_arc_at_the_place_of_c_more() -> None:
         digits = obj.digits_box(Rect(0, 0, 240, 200), round(dial.y) - 12)
         assert (digits.y - obj.rect.y, digits.bottom - obj.rect.y) == pytest.approx(edges, abs=1)
     ring = partial(bar, "R", tag="S", limits=(0, 100), width=240, height=200)
-    obj = built(partial(ring, settings={"look": BarStyle.CIRCLE_1}))
+    theme = replace(PLANT_LIGHT, **fonts)
+    obj = built(partial(ring, settings={"look": BarStyle.CIRCLE_1}), theme)
     dial = obj._ring(obj._inside(Canvas(), obj.rect))
     assert dial.radius == pytest.approx(60, abs=1)
 

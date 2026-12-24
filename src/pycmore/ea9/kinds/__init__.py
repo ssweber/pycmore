@@ -14,7 +14,9 @@ To add a type:
    - `problems` checks what the type needs from the project, such as the screens.
    - `ignored` says why a setting has no effect with the other settings.
    - `standard_height` adds room to the standard size, if a part has no room under a high label.
-   - `standard_width` does the same for the width, if what the object shows can be long.
+     `text_height` already adds what the line breaks in the text and the label need.
+   - `standard_width` does the same for the width, if what the object shows can be long. If it does,
+     `ways_narrower` can say what makes the object narrower.
    - `draw` replaces the preview of a control, for a shape or a picture.
    - `pressed_box` returns what an operator can press, if that is less than the part inside the label
      and the frame.

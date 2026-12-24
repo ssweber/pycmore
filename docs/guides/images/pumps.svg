@@ -48,12 +48,12 @@
 </g>
 <g><title>IndicatorLight IL_Pump5</title>
 <rect x="16" y="76" width="180" height="119" fill="#d6d3d6"/>
-<rect x="18" y="93" width="176" height="1" fill="#000000"/>
-<rect x="17" y="94" width="178" height="1" fill="#ffffff"/>
-<rect x="17" y="95" width="178" height="99" fill="#c6c3c6"/>
-<rect x="17" y="95" width="178" height="1" fill="#636163"/>
-<rect x="17" y="95" width="1" height="99" fill="#636163"/>
-<rect x="194" y="95" width="1" height="99" fill="#636163"/>
+<rect x="18" y="94" width="176" height="1" fill="#000000"/>
+<rect x="17" y="95" width="178" height="1" fill="#ffffff"/>
+<rect x="17" y="96" width="178" height="98" fill="#c6c3c6"/>
+<rect x="17" y="96" width="178" height="1" fill="#636163"/>
+<rect x="17" y="96" width="1" height="98" fill="#636163"/>
+<rect x="194" y="96" width="1" height="98" fill="#636163"/>
 <rect x="17" y="184" width="178" height="2" fill="#bcb9bc"/>
 <rect x="17" y="186" width="178" height="2" fill="#adaaad"/>
 <rect x="17" y="188" width="178" height="2" fill="#9e9c9e"/>
@@ -61,8 +61,8 @@
 <rect x="17" y="192" width="178" height="2" fill="#848284"/>
 <rect x="16.5" y="76.5" width="179" height="118" fill="none" stroke="#6b696b"/>
 <rect x="16" y="194" width="180" height="1" fill="#8e8c8e"/>
-<text x="106" y="151.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
-<text x="106" y="89.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" fill="#212021" textLength="41.18" lengthAdjust="spacingAndGlyphs">Pump5</text>
+<text x="106" y="152.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="106" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.52" lengthAdjust="spacingAndGlyphs">Pump5</text>
 </g>
 <g><title>PushButton PB_Start</title>
 <rect x="16" y="211" width="180" height="119" fill="#00c300"/>
@@ -90,12 +90,12 @@
 </g>
 <g><title>IndicatorLight IL_Pump6</title>
 <rect x="212" y="76" width="180" height="119" fill="#d6d3d6"/>
-<rect x="214" y="93" width="176" height="1" fill="#000000"/>
-<rect x="213" y="94" width="178" height="1" fill="#ffffff"/>
-<rect x="213" y="95" width="178" height="99" fill="#c6c3c6"/>
-<rect x="213" y="95" width="178" height="1" fill="#636163"/>
-<rect x="213" y="95" width="1" height="99" fill="#636163"/>
-<rect x="390" y="95" width="1" height="99" fill="#636163"/>
+<rect x="214" y="94" width="176" height="1" fill="#000000"/>
+<rect x="213" y="95" width="178" height="1" fill="#ffffff"/>
+<rect x="213" y="96" width="178" height="98" fill="#c6c3c6"/>
+<rect x="213" y="96" width="178" height="1" fill="#636163"/>
+<rect x="213" y="96" width="1" height="98" fill="#636163"/>
+<rect x="390" y="96" width="1" height="98" fill="#636163"/>
 <rect x="213" y="184" width="178" height="2" fill="#bcb9bc"/>
 <rect x="213" y="186" width="178" height="2" fill="#adaaad"/>
 <rect x="213" y="188" width="178" height="2" fill="#9e9c9e"/>
@@ -103,8 +103,8 @@
 <rect x="213" y="192" width="178" height="2" fill="#848284"/>
 <rect x="212.5" y="76.5" width="179" height="118" fill="none" stroke="#6b696b"/>
 <rect x="212" y="194" width="180" height="1" fill="#8e8c8e"/>
-<text x="302" y="151.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
-<text x="302" y="89.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" fill="#212021" textLength="41.18" lengthAdjust="spacingAndGlyphs">Pump6</text>
+<text x="302" y="152.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="302" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.52" lengthAdjust="spacingAndGlyphs">Pump6</text>
 </g>
 <g><title>PushButton PB_Start_2</title>
 <rect x="212" y="211" width="180" height="119" fill="#00c300"/>
@@ -132,12 +132,12 @@
 </g>
 <g><title>IndicatorLight IL_Pump7</title>
 <rect x="408" y="76" width="180" height="119" fill="#d6d3d6"/>
-<rect x="410" y="93" width="176" height="1" fill="#000000"/>
-<rect x="409" y="94" width="178" height="1" fill="#ffffff"/>
-<rect x="409" y="95" width="178" height="99" fill="#c6c3c6"/>
-<rect x="409" y="95" width="178" height="1" fill="#636163"/>
-<rect x="409" y="95" width="1" height="99" fill="#636163"/>
-<rect x="586" y="95" width="1" height="99" fill="#636163"/>
+<rect x="410" y="94" width="176" height="1" fill="#000000"/>
+<rect x="409" y="95" width="178" height="1" fill="#ffffff"/>
+<rect x="409" y="96" width="178" height="98" fill="#c6c3c6"/>
+<rect x="409" y="96" width="178" height="1" fill="#636163"/>
+<rect x="409" y="96" width="1" height="98" fill="#636163"/>
+<rect x="586" y="96" width="1" height="98" fill="#636163"/>
 <rect x="409" y="184" width="178" height="2" fill="#bcb9bc"/>
 <rect x="409" y="186" width="178" height="2" fill="#adaaad"/>
 <rect x="409" y="188" width="178" height="2" fill="#9e9c9e"/>
@@ -145,8 +145,8 @@
 <rect x="409" y="192" width="178" height="2" fill="#848284"/>
 <rect x="408.5" y="76.5" width="179" height="118" fill="none" stroke="#6b696b"/>
 <rect x="408" y="194" width="180" height="1" fill="#8e8c8e"/>
-<text x="498" y="151.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
-<text x="498" y="89.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" fill="#212021" textLength="41.18" lengthAdjust="spacingAndGlyphs">Pump7</text>
+<text x="498" y="152.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="498" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.52" lengthAdjust="spacingAndGlyphs">Pump7</text>
 </g>
 <g><title>PushButton PB_Start_3</title>
 <rect x="408" y="211" width="180" height="119" fill="#00c300"/>
@@ -174,12 +174,12 @@
 </g>
 <g><title>IndicatorLight IL_Pump8</title>
 <rect x="604" y="76" width="180" height="119" fill="#d6d3d6"/>
-<rect x="606" y="93" width="176" height="1" fill="#000000"/>
-<rect x="605" y="94" width="178" height="1" fill="#ffffff"/>
-<rect x="605" y="95" width="178" height="99" fill="#c6c3c6"/>
-<rect x="605" y="95" width="178" height="1" fill="#636163"/>
-<rect x="605" y="95" width="1" height="99" fill="#636163"/>
-<rect x="782" y="95" width="1" height="99" fill="#636163"/>
+<rect x="606" y="94" width="176" height="1" fill="#000000"/>
+<rect x="605" y="95" width="178" height="1" fill="#ffffff"/>
+<rect x="605" y="96" width="178" height="98" fill="#c6c3c6"/>
+<rect x="605" y="96" width="178" height="1" fill="#636163"/>
+<rect x="605" y="96" width="1" height="98" fill="#636163"/>
+<rect x="782" y="96" width="1" height="98" fill="#636163"/>
 <rect x="605" y="184" width="178" height="2" fill="#bcb9bc"/>
 <rect x="605" y="186" width="178" height="2" fill="#adaaad"/>
 <rect x="605" y="188" width="178" height="2" fill="#9e9c9e"/>
@@ -187,8 +187,8 @@
 <rect x="605" y="192" width="178" height="2" fill="#848284"/>
 <rect x="604.5" y="76.5" width="179" height="118" fill="none" stroke="#6b696b"/>
 <rect x="604" y="194" width="180" height="1" fill="#8e8c8e"/>
-<text x="694" y="151.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
-<text x="694" y="89.68" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="13" fill="#212021" textLength="41.18" lengthAdjust="spacingAndGlyphs">Pump8</text>
+<text x="694" y="152.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="694" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.52" lengthAdjust="spacingAndGlyphs">Pump8</text>
 </g>
 <g><title>PushButton PB_Start_4</title>
 <rect x="604" y="211" width="180" height="119" fill="#00c300"/>

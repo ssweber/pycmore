@@ -41,7 +41,7 @@ and its path ends in ``font``. A `text` has the argument ``font=`` for it::
 
 To change a font or the frame on every screen, change the theme. `FrameName` lists the frames::
 
-    panel(PANEL_7IN, replace(PLANT_LIGHT, frame="raised", label_font=Font("Verdana", 11)))
+    panel(PANEL_7IN, replace(PLANT_LIGHT, frame="raised", label_font=Font("Verdana", 12)))
 
 The size of the panel decides each font that the theme does not set. To give some objects another frame or
 font, pass them a `Style`. A value in ``settings=`` replaces the one of the style::
@@ -50,10 +50,10 @@ font, pass them a `Style`. A value in ``settings=`` replaces the one of the styl
     button("Start", tag="Start", style=flat)
     button("Stop", tag="Stop", style=replace(flat, font=Font("Verdana", 14)))
 
-To get a warning about a text that is too small for your operators, set the limits of the theme in points.
-`Theme` says which texts each of them is for::
+pycmore warns about a font with less than 12 points, and uses it all the same. To change that size, set the
+limits of the theme. 0 turns the warnings off. `Theme` says which texts each limit is for::
 
-    panel(PANEL_7IN, replace(PLANT_LIGHT, smallest_label=11, smallest_text=16))
+    panel(PANEL_7IN, replace(PLANT_LIGHT, smallest_label=10, smallest_text=16))
 
 The look of a whole project can stand in the file ``pycmore.toml``. Put it beside the Python file that
 contains the `panel` call, or in a folder above it. A `panel` without a theme reads it. You can also put the
@@ -66,8 +66,8 @@ keys below ``[tool.pycmore]`` in ``pyproject.toml``::
     run = { text = 0, back = 90 }
 
     [panel_4in]
-    smallest_text = 11
-    button_font = { name = "Verdana", size = 11, bold = true }
+    smallest_text = 12
+    button_font = { name = "Verdana", size = 12, bold = true }
 
 ``theme`` is ``plant_light``, ``plant_light_plain_buttons``, ``plant_dark`` or ``classic``. Every other key is
 a field of `Theme`. The keys below ``[panel_4in]`` are only for a 4 inch panel. In
@@ -209,6 +209,7 @@ from .themes import (
     PLANT_LIGHT_PLAIN_BUTTONS,
     Style,
     Theme,
+    least_size,
 )
 
 __all__ = [
@@ -458,13 +459,11 @@ def panel(
 
 def _small_fonts(theme: Theme, file: ThemeFile) -> list[str]:
     """Return a warning for each font of *theme* that is smaller than the theme allows."""
-    # A font that the file does not set can be a standard font, which the user has never seen.
     return [
-        f"The {name} of the theme has {font.size} points{file.place(name)}, below your {limit} of "
-        f"{least}{file.place(limit)}."
-        + ("" if file.place(name) else f" Set {name} to a larger font.")
+        f"The {name} of the theme has {font.size} points{file.place(name)}, below the {limit} of "
+        f"{getattr(theme, limit)}{file.place(limit)}. Set {name} to a larger font, or {limit} to {font.size}."
         for name, limit in LIMITS.items()
-        if (font := getattr(theme, name)) and (least := getattr(theme, limit)) and font.size < least
+        if (font := getattr(theme, name)) and font.size < least_size(theme, name)
     ]
 
 

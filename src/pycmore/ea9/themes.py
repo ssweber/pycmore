@@ -14,7 +14,7 @@ from ._fonts import LAST_SIZE, Font
 from ._object import StyledObject, colored, get_field, with_fields
 from ._palette import contrast
 from ._schema import FRAME, Frame, FrameName
-from ._sizes import FONTS, SMALL_ALARM_BUTTON_FONT, SMALL_FONTS
+from ._sizes import FONTS, SMALL_FONTS, SMALLEST
 from ._values import shown
 
 _Object = TypeVar("_Object", bound=StyledObject)
@@ -77,12 +77,12 @@ class Style:
 class Theme:
     """The colors of each role, the frame of the controls and the fonts.
 
-    A font that is None is the standard font for the size of the panel. For example, a button has Arial 11
+    A font that is None is the standard font for the size of the panel. For example, a button has Arial 12
     bold on a 4 inch panel and Arial 16 bold on a larger one. If you set a font, every panel with this theme
     uses it. To read or change a standard font, call `with_fonts` first:
 
         font = PLANT_LIGHT.with_fonts().button_font
-        replace(PLANT_LIGHT, button_font=replace(font, size=12))
+        replace(PLANT_LIGHT, button_font=replace(font, size=18))
 
     Each font is for these texts:
 
@@ -91,24 +91,29 @@ class Theme:
       of a group, and for the value that a bar, a gauge or a slider shows as digits.
     - `label_font` is for the label above an object, for a `text`, and for the header and
       the rows of an alarm list.
-    - `alarm_button_font` is for the buttons of an alarm list. If it is None, they have the `label_font`. With
-      the standard fonts of a 4 inch panel, they have Arial 9.
+    - `alarm_button_font` is for the buttons of an alarm list. If it is None, they have the `label_font`.
+      The standard `label_font` gets smaller there if the list is narrow. `alarm_list` describes this.
     - `value_font` is for the value in a numeric or text display or entry, and in a thumbwheel.
-    - `note_font` is for the numbers at the scale of a bar, a gauge or a slider, and for a `text` with
-      the role ``page``.
+    - `note_font` is for the numbers at the scale of a bar, a gauge or a slider.
 
     *frame* is a name of `FrameName`, such as ``"raised"``. The names ``none``, ``simple``, ``raised``,
     ``double`` and ``default`` work on every panel. On a C-more Micro, `panel` replaces another frame with
     ``raised`` or ``double`` and warns once. A button of a C-more Micro gets ``simple`` in place of ``none``.
 
-    *smallest_label* and *smallest_text* are sizes in points. `panel` warns about each font of the theme that
-    is smaller, and each call warns about a smaller font in its ``style=`` or ``settings=``. Without them,
-    there is no such warning.
+    *smallest_label* and *smallest_text* are sizes in points, 12 if you do not set them. `panel` warns about
+    each font of the theme that is smaller, and each call warns about a smaller font in its ``style=`` or
+    ``settings=``. pycmore uses the font all the same. If your operators can read smaller texts, set a lower
+    number. 0 turns the warnings off.
 
     - *smallest_label* is for the label above an object, a `text`, the numbers of a scale and the texts of an
       alarm list.
     - *smallest_text* is for the text on a button or a lamp, a value, the title of a screen and the label of
       a `group`.
+
+    pycmore chooses a font with less than 12 points for two texts, because there is no room for more. The
+    `note_font` is Arial 10. As long as *smallest_label* is 12 or less, only a `note_font` with less than 10
+    points gets a warning. The buttons of an alarm list get 9 to 11 points if the list is narrow. That gets no
+    warning.
     """
 
     page: Colors  # The background of a screen.
@@ -135,10 +140,9 @@ class Theme:
     value_font: Font | None = None
     button_font: Font | None = None
     note_font: Font | None = None  # The small text at the divisions of a scale.
-    # The buttons of an alarm list. None is label_font, or Arial 9 with the standard fonts of a 4 inch panel.
-    alarm_button_font: Font | None = None
-    smallest_label: int | None = None
-    smallest_text: int | None = None
+    alarm_button_font: Font | None = None  # `AlarmMessage2` chooses the font if this is None.
+    smallest_label: int = SMALLEST
+    smallest_text: int = SMALLEST
 
     def __post_init__(self) -> None:
         for item in fields(self):
@@ -148,10 +152,10 @@ class Theme:
             elif item.name == "border":
                 Colors(value, value)
             elif item.name.startswith("smallest_"):
-                if value is not None and (type(value) is not int or not 1 <= value <= LAST_SIZE):
+                if type(value) is not int or not 0 <= value <= LAST_SIZE:
                     raise ValueError(
                         f"The {item.name} of a theme is {shown(value)}. Use a whole number of 1 to "
-                        f"{LAST_SIZE}."
+                        f"{LAST_SIZE}, or 0 for no warning."
                     )
             elif item.name.endswith("_font"):
                 if value is not None and not isinstance(value, Font):
@@ -164,15 +168,10 @@ class Theme:
     def with_fonts(self, *, small: bool = False) -> Theme:
         """Return the theme with a standard font in each field that has none.
 
-        *small* is `PanelSize.small`.
+        `alarm_button_font` stays None, because its standard font depends on the width of the list. *small* is
+        `PanelSize.small`.
         """
         fonts = SMALL_FONTS if small else FONTS
-        if (
-            small
-            and self.label_font is None
-            and (self.smallest_label or 0) <= SMALL_ALARM_BUTTON_FONT.size
-        ):
-            fonts = fonts | {"alarm_button_font": SMALL_ALARM_BUTTON_FONT}
         return replace(self, **{n: font for n, font in fonts.items() if getattr(self, n) is None})
 
     def style(self, obj: _Object, role: str) -> _Object:
@@ -220,6 +219,15 @@ class Theme:
     def colors(self, role: str) -> Colors:
         """Return the colors of *role*."""
         return getattr(self, role) or self.title  # Only `current` can be None.
+
+
+def least_size(theme: Theme, name: str) -> int:
+    """Return the size in points below which the font *name* of *theme* gets a warning."""
+    least = getattr(theme, LIMITS[name])
+    if name == "note_font" and least <= SMALLEST:
+        # The numbers of a scale have no room for more than their standard size.
+        return min(least, FONTS[name].size)
+    return least
 
 
 WHITE_START = Colors(0, 15)

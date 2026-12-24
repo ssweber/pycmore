@@ -19,7 +19,7 @@ from typing import Any, Generic, TypedDict, TypeVar
 from ..tags import Tag
 from . import _layout
 from ._checks import comparison_problems, type_problems, unknown_tag_problems, with_bit_values
-from ._draw import frame_growth
+from ._draw import drawn_frame, frame_growth
 from ._fonts import Font, panel_fonts
 from ._micro import (
     BEHIND,
@@ -53,7 +53,7 @@ from ._schema import (
 from ._sizes import BUTTON, SMALL_TITLE_BUTTON, TITLE_BUTTON, TOUCH, Size
 from ._theme_file import ThemeFile
 from ._values import shown
-from .themes import LIMITS, PLANT_LIGHT, Style, Theme
+from .themes import LIMITS, PLANT_LIGHT, Style, Theme, least_size
 
 NO_RECT = Rect(0, 0, 1, 1)
 """The rectangle of an object that waits for its place."""
@@ -552,7 +552,7 @@ class Call:
         *size* is the standard size of this call, if it depends on the arguments, such as on the
         number of states. *small* is that for a 4 inch panel and for the title bar of every panel.
         Without it, *size* is for all of them.
-        `StyledObject.standard_height` adds room for a higher label. *parts* is the number of columns
+        `StyledObject.standard_height` and `text_height` add room for more lines. *parts* is the number of columns
         and rows of buttons in the object. The layout checks that each button is large enough for a
         finger. Pass None if the `size_warning` of the type checks that. *spans* is for an object, such
         as a line, that fills the space across its row or column. `_layout.Leaf` describes it.
@@ -596,6 +596,7 @@ class Call:
         if kind.labeled and self.shows_label:
             size, small = kind.labeled
         width, height = size or kind.size
+        ways = None
         # `Make` sets the look later, because the colors depend on the area below the object. The
         # frame and the fonts do not depend on it, so measure a copy with the look. `look` can fail
         # if an argument has a problem. Then measure the object without the look.
@@ -615,20 +616,28 @@ class Call:
                 more = frame_growth(styled.shown_frame())
                 height = height and height + more
         checked_inside = obj.PRESSABLE and obj.PRESSED_INSIDE
+        # The sides of a frame are thinner on a C-more Micro. A type such as a picture has no frame to replace.
+        frame = drawn_frame(styled.shown_frame(), micro=_layout.is_micro())
+        framed = styled if frame == styled.shown_frame() else replace(styled, frame=frame)
+        pressed = partial(_pressed, framed)
         if height is not None:
             height = styled.standard_height(height, project)
         least, any_type = styled.standard_width(1, project), False
         if width is not None:
-            width = styled.standard_width(width, project)
+            usual, width = width, styled.standard_width(width, project)
+            if width > usual and not self.problems:
+                ways = partial(styled.ways_narrower, usual, project)
             if more and height:
                 # A frame with thick sides can leave too little width too.
-                buttons = _pressed(styled, width, height)[0] if checked_inside else width
+                buttons = pressed(width, height)[0] if checked_inside else width
                 fault = _fault(styled, project, width, height, TOUCH)
                 if buttons < (parts or (1, 1))[0] * TOUCH or any(fault):
                     width += more // 2
             # With a known type or number of digits, the object cannot be narrower.
             narrower = Rect(0, 0, max(least - 1, 1), 1000)
             any_type = least > 1 and not styled.size_problem(narrower, touch=1, project=project)
+        if height is not None and not in_title_bar:
+            height = styled.text_height(height, width, project)
         # `write_micro` compares the conditions of these objects too, so it finds what the panel finds.
         obj = with_bit_values(obj, self._tags)
         words = self._shown if isinstance(self._shown, str) else ""
@@ -646,8 +655,9 @@ class Call:
             size=(width, height),
             least=least,
             any_type=any_type,
+            narrower=ways,
             parts=parts or (1, 1),
-            inside=partial(_pressed, styled) if checked_inside and not self.problems else None,
+            inside=pressed if checked_inside and not self.problems else None,
             fault=None if self.problems else partial(_fault, styled, project),
             pressable=self.cls.PRESSABLE and parts is not None,
             text=self._shown if isinstance(self._shown, str) else None,
@@ -879,22 +889,30 @@ class Call:
     def _check_sizes(self, obj: StyledObject, role: str) -> None:
         """Warn about a font of ``settings=`` or ``style=`` that is smaller than the theme allows."""
         theme = current_theme()
-        # A text has the limit of the font that the theme gives it. These two fonts mark that limit.
-        marks = {"smallest_label": Font("Arial", 1), "smallest_text": Font("Arial", 2)}
-        marked = replace(theme, **{name: marks[limit] for name, limit in LIMITS.items()})
-        look = obj.look(marked, role)
-        if obj.shown_label():
-            look["label.font"] = marks["smallest_label"]
-        found = []
-        for limit, mark in marks.items():
-            paths = [path for path, value in look.items() if value == mark]
-            sizes = [font.size for path in paths if (font := get_field(obj, path)) is not None]
-            least = getattr(theme, limit)
-            if least is not None and sizes and min(sizes) < least:
-                place = panel_context().file.place(limit)
-                found.append(f"a font of {min(sizes)} points, below your {limit} of {least}{place}")
+        # `look` says which font of the theme each text gets. A text that is not there, such as those in the
+        # table of a `recipe_list`, counts as a label.
+        marks = {name: Font("Arial", n) for n, name in enumerate(LIMITS, 1)}
+        names = {font: name for name, font in marks.items()}
+        look = obj.look(replace(theme, **marks), role)
+        small: dict[str, list[int]] = {}
+        for prop in obj.SETTINGS:
+            font = get_field(obj, prop.path)
+            if isinstance(font, Font) and (prop.path != "label.font" or obj.shown_label()):
+                name = names.get(look.get(prop.path), "label_font")
+                if font.size < least_size(theme, name):
+                    small.setdefault(LIMITS[name], []).append(font.size)
+        found, lower = [], []
+        for limit, sizes in sorted(small.items()):
+            place = panel_context().file.place(limit)
+            found.append(
+                f"a font of {min(sizes)} points, below the {limit} of {getattr(theme, limit)}{place}"
+            )
+            lower.append(f"{limit} to {min(sizes)}")
         if found:
-            self.warnings.append(f"has {', and '.join(found)}.")
+            self.warnings.append(
+                f"has {', and '.join(found)}. Use a larger font, or set {' and '.join(lower)} in the "
+                "theme."
+            )
 
     def _frame(self, value: object) -> Frame:
         """Return the frame *value*, or the nearest one that the panel has, with a warning."""

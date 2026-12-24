@@ -120,7 +120,7 @@ def expected(**fields: Any) -> RadioButton:
             text="Mode",
             text_color=0,
             back_color=12,
-            font=Font("Arial", 11),
+            font=Font("Arial", 12),
             position=LabelPosition.TOP,
         ),
         visibility=Visibility(True, "Ready", Condition.EQUAL, 1),
@@ -227,7 +227,7 @@ def test_the_size_follows_the_number_of_buttons(
 def test_buttons_that_are_too_small_for_a_finger_are_a_warning() -> None:
     states = {2**n: str(n) for n in range(16)}
 
-    assert "Each of its 16 buttons is 45 x 62 pixels." in warning(
+    assert "Each of its 16 buttons is 45 x 61 pixels." in warning(
         lambda: selector("Mode", tag="N", states=states)
     )
 
