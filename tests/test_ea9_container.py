@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import gzip
 import struct
+from pathlib import Path
 
 import pytest
 
@@ -33,6 +35,26 @@ def test_checksum_is_the_xor_of_little_endian_words() -> None:
     assert checksum(b"") == 0
     assert checksum(b"\x01\x02\x04\x08") == 0x0A05
     assert checksum(b"\x01\x02\x04") == 0x0205
+
+
+def _word_by_word(data: bytes) -> int:
+    result = 0
+    for (word,) in struct.iter_unpack("<H", data + b"\0" * (len(data) % 2)):
+        result ^= word
+    return result
+
+
+def test_checksum_matches_a_loop_over_the_words() -> None:
+    folder = Path(__file__).parent
+    packed = sorted((folder.parent / "src" / "pycmore" / "ea9").glob("base_*.gz"))
+    real = [gzip.decompress(path.read_bytes()) for path in packed]
+    real.append((folder / "fixtures" / "cmore-micro" / "v4.51" / "fields.mgp").read_bytes())
+    assert len(real) == 4
+    # Every length up to 40, with bytes that have their high bits set, and words of all ones.
+    made = [bytes((0xFF - 7 * i) % 256 for i in range(size)) for size in range(41)]
+    made += [b"\xff" * size for size in (63, 64, 65, 4097)]
+    for data in [*made, *real, *(each[:-1] for each in real)]:
+        assert checksum(data) == checksum(bytearray(data)) == _word_by_word(data)
 
 
 def test_reader_and_writer_match_the_built_file() -> None:

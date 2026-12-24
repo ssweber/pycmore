@@ -110,10 +110,11 @@ def checksum(data: bytes | bytearray) -> int:
 
     A last odd byte is the low byte of a word.
     """
-    result = 0
-    for (word,) in struct.iter_unpack("<H", data + b"\0" * (len(data) % 2)):
-        result ^= word
-    return result
+    value, words = int.from_bytes(data, "little"), (len(data) + 1) // 2
+    while words > 1:  # XOR the upper half into the lower half. A loop over the words is slow.
+        words = (words + 1) // 2
+        value = (value >> 16 * words) ^ (value & ((1 << 16 * words) - 1))
+    return value
 
 
 def first_difference(a: bytes, b: bytes) -> int:
