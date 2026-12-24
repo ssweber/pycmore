@@ -830,3 +830,31 @@ def test_style_sets_the_frame_and_the_font_of_the_label() -> None:
     # The numbers of a scale keep the font of the theme, as those of a gauge do.
     assert obj.number_font == PLANT_LIGHT.with_fonts().note_font
     assert obj.frame == Frame.NONE
+
+
+def test_the_title_of_an_axis_that_is_too_long() -> None:
+    """C-more breaks it into two lines and cuts both."""
+    title = "The temperature of the water in tank two"
+    settings = {"x_axis.title": title, "y_axis.title": title}
+    options: dict[str, Any] = {"tag": "Level", "limits": (0, 100), "size": PANEL_4IN}
+    # A picture of C-more 9.03 showed the title of the X axis whole, and that of the left axis cut.
+    (left,) = said("A", at=(0, 0, 320, 240), settings=settings, **options).warnings
+    assert re.findall("cuts off the title .*? pixels (wide|high)", left) == ["high"]
+    # Pictures of C-more 9.03 showed the title of the X axis whole with this width, and cut with 12 pixels less.
+    (narrow,) = said("A", at=(0, 0, 240, 200), settings={"x_axis.title": title}, **options).warnings
+    assert "Make it at least 266 pixels wide, or use a shorter title." in narrow
+    assert (
+        said("A", at=(0, 0, 266, 200), settings={"x_axis.title": title}, **options).warnings == ()
+    )
+    # A chart that has no room for its scale needs another size first.
+    (small,) = said("A", at=(0, 0, 200, 150), settings=settings, **options).warnings
+    assert "no room for its scale" in small and "cuts off the title" not in small
+    short = {"x_axis.title": "Time", "y_axis.title": "Bar"}
+    assert said("A", at=(0, 0, 320, 240), settings=short, **options).warnings == ()
+    # A title that does not show needs no room.
+    assert said("A", at=(0, 0, 320, 240), **options).warnings == ()
+
+
+def test_a_title_of_an_axis_with_characters_that_the_font_lacks() -> None:
+    (warning,) = said("A", tag="Level", limits=(0, 100), settings={"x_axis.title": "水"}).warnings
+    assert "C-more shows an empty box in place of '水'" in warning

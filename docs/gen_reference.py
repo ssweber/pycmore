@@ -362,6 +362,11 @@ def _settings_tables() -> str:
         f"- EA9 and CM5 panels: {_quoted(fonts.EA9_FONTS.text)}.",
         f"- C-more Micro: {_quoted(fonts.MICRO_FONTS.text)}.",
         "",
+        "C-more shows an empty box for a character that the font does not have, and pycmore warns about it "
+        "on EA9 and CM5 panels. These fonts have the characters:",
+        "",
+        *_font_characters(),
+        "",
         "The name of a KOYO font says how many pixels wide and high each character is. The digits of a "
         "DSEG7 font look like those of a display with 7 segments, and those of a DSEG14 font like those "
         "of a display with 14 segments.",
@@ -391,6 +396,43 @@ def _settings_tables() -> str:
         notes = [f"- {', '.join(paths[enum])}: {' '.join(enum.__doc__.split())}" for enum in paths]
         lines += ["", *notes]
     return "\n".join(lines)
+
+
+# A character for each group of characters that only some fonts have.
+_GROUPS = {
+    "Western and Central European languages": "éł",
+    "Greek and Cyrillic": "ωж",
+    "Vietnamese": "ơộ",
+    "Arrows and triangles, such as → and ▲": "→▲",
+    "Hebrew": "א",
+    "Arabic": "ع",
+    "Thai": "ไ",
+    "Chinese, Japanese and Korean": "始한",
+}
+
+
+def _font_characters() -> list[str]:
+    """Return a table of the fonts that have each group of characters."""
+    from pycmore.ea9 import _fonts as fonts
+
+    lines = ["| Characters | Fonts |", "|---|---|"]
+    for group, sample in _GROUPS.items():
+        have = {
+            bold: [
+                name
+                for name in fonts.EA9_FONTS.text
+                if not fonts.missing_characters(fonts.Font(name, 12, bold=bold), sample)
+            ]
+            for bold in (False, True)
+        }
+        only_bold = [name for name in have[True] if name not in have[False]]
+        # Each font has at least as many characters in bold.
+        assert set(have[False]) <= set(have[True]), group
+        words = [_quoted(have[False])] if have[False] else []
+        if only_bold:
+            words.append(f"with `bold=True`{' also' if words else ''} {_quoted(only_bold)}")
+        lines.append(f"| {group} | {', '.join(words) or 'None'} |")
+    return lines
 
 
 def _quoted(names: Iterable[str]) -> str:

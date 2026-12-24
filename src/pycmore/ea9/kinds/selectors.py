@@ -187,9 +187,9 @@ class _Buttons(StyledObject):
         places = (size[0] - across) // columns, (size[1] - down) // lines
         square = max(self.round_room(min(places)), 0)
 
-        def grow(_: int, needed: int) -> tuple[int, int]:
-            """Return the size at which the text of each round button has *needed* pixels."""
-            least = next(n for n in itertools.count() if self.round_room(n) >= needed)
+        def grow(wide: int, high: int) -> tuple[int, int]:
+            """Return the size at which the text of each round button has *wide* x *high* pixels."""
+            least = next(n for n in itertools.count() if self.round_room(n) >= max(wide, high))
             return max(size[0], across + columns * least), max(size[1], down + lines * least)
 
         room = places[0] - side, places[1] - side
@@ -496,6 +496,14 @@ class TriStateSwitch(_Buttons):
             "off.text_color": off.text,
             "off.back_color": off.back,
         }
+
+    def language_path(self, key3: str, index: int | None = None) -> str | None:
+        # C-more has the text of the first button apart from those of the other two.
+        if key3 in ("OnText", "OffText"):
+            return "texts[0]"
+        if key3 in ("OnTextArray", "OffTextArray") and index is not None:
+            return f"texts[{index + 1}]"
+        return super().language_path(key3, index)
 
     def ignored(self) -> dict[str, str]:
         return {"password": DELAYED_PASSWORD} if self.press_delay else {}

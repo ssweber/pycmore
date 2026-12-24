@@ -499,6 +499,11 @@ def read_text_xls(path: str | Path) -> tuple[str, list[list[str]]]:
         ValueError: A cell holds something other than text, such as a number.
     """
     sheet, rows = read_xls(path)
+    return sheet, text_rows_of(path, sheet, rows)
+
+
+def text_rows_of(path: str | Path, sheet: str, rows: list[list[Cell]]) -> list[list[str]]:
+    """Return *rows* of the sheet *sheet* in *path*, or raise the `ValueError` of `read_text_xls`."""
     text_rows: list[list[str]] = []
     for r, row in enumerate(rows):
         text_row: list[str] = []
@@ -510,4 +515,4 @@ def read_text_xls(path: str | Path) -> tuple[str, list[list[str]]]:
                 )
             text_row.append(value)
         text_rows.append(text_row)
-    return sheet, text_rows
+    return text_rows

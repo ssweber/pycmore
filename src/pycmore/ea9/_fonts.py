@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import re
 import struct
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from difflib import get_close_matches
 from enum import StrEnum
+from functools import cache
 
 from ._records import _Cursor, _encode_text
 from ._values import character_problem, shown
@@ -226,6 +228,115 @@ def stored_font(name: str, size: int, bold: bool = False, italic: bool = False) 
     font = object.__new__(Font)
     font.__dict__.update(name=name, size=size, bold=bold, italic=italic)
     return font
+
+
+# The characters that the fonts of C-more 9.03 have, from the font files that it ships. Each number is that of a
+# character in hexadecimal. `devtools/font_characters.py` compares these tables with the files, and prints what
+# differs. Most fonts have `_COMMON`, which is Western and Central European, Greek and Cyrillic. The other groups
+# are what some fonts have besides.
+_COMMON = (
+    "20-7e a0-ac ae-17f 192 1fa-1ff 2c6-2c7 2c9 2d8-2dd 37e 384-38a 38c 38e-3a1 3a3-3ce 401-40c 40e-44f "
+    "451-45c 45e-45f 490-491 1e80-1e85 1ef2-1ef3 2013-2015 2017-201e 2020-2022 2026 2030 2032-2033 "
+    "2039-203a 203c 203e 2044 207f 20a3-20a4 20a7 20ac 2105 2113 2116 2122 2126 212e 215b-215e 2202 2206 "
+    "220f 2211-2212 2215 2219-221a 221e 222b 2248 2260 2264-2265 25a1 25aa-25ab 25ca 25cf 25e6 fb01-fb02 "
+)
+_VIETNAMESE = "1a0-1a1 1af-1b0 1ea0-1ef1 1ef4-1ef9 20ab "
+_SYMBOLS = (  # Arrows, triangles, circles and the like.
+    "2190-2195 21a8 221f 2229 2261 2302 2310 2320-2321 25a0 25ac 25b2 25ba 25bc 25c4 25cb 25d8-25d9 "
+    "263a-263c 2640 2642 2660 2663 2665-2666 266a-266b "
+)
+_HEBREW = (  # And some Latin and Cyrillic letters.
+    "18f 259 492-493 496-497 49a-49d 4a2-4a3 4ae-4b3 4b8-4bb 4d8-4d9 4e8-4e9 5b0-5b9 5bb-5c3 5d0-5ea "
+    "5f0-5f4 20aa "
+)
+_ARABIC = "60c 61b 61f 621-63a 640-652 660-66b 66d 671 67e 686 698 6a4 6a9 6af 6cc 6d5 6f0-6f9 "
+_MONEY = "20a0-20a2 20a5-20a6 20a8-20a9 20ab 20ad-20af "
+_TAHOMA_BOLD = (  # Also Thai.
+    _COMMON + _VIETNAMESE + _HEBREW + _ARABIC + _MONEY + "218-21b 400 40d 450 45d 5ba 653-655 66c "
+    "670-6ed 6fa-6fe e01-e3a e3f-e5b 266f"
+)
+_MOST = _COMMON + _VIETNAMESE + _SYMBOLS + _HEBREW + "1cd-1dc 2153-2154 "
+#: The characters of each font: for the regular one, the bold one, the italic one, and the bold italic one. If
+#: C-more ships no file for a style, it draws that style from the regular or the bold file. A single text is for
+#: all four styles.
+_CHARACTERS: dict[str, tuple[str, str, str, str] | str] = {
+    "Arial": (_COMMON, _MOST + _ARABIC, _MOST, _MOST),
+    "Arial Black": _COMMON + _SYMBOLS,
+    "Comic Sans MS": _COMMON,
+    "Courier New": (_COMMON, _MOST + _ARABIC + "670 674 6e4", _MOST, _MOST),
+    "Georgia": _COMMON,
+    "Impact": _COMMON + _SYMBOLS,
+    "Kino MT": (
+        "20-7e a0-ac ae-b6 b8-ff 131 152-153 160-161 178 192 2c6-2c7 2c9 2d8-2dd 3c0 2013-2014 2018-201a "
+        "201c-201e 2020-2022 2026 2030 2039-203a 2122 2126 2202 2206 220f 2211 2215 2219-221a 221e 222b "
+        "2248 2260 2264-2265 25ca"
+    ),
+    "Tahoma": (_COMMON + _MONEY, _TAHOMA_BOLD, _COMMON + _MONEY, _TAHOMA_BOLD),
+    "Times New Roman": (_COMMON, _MOST + _ARABIC, _MOST, _MOST),
+    "Trebuchet MS": (
+        "20-7e a0-ac ae-ff 102-107 10c-111 118-11b 11e-11f 130-131 139-13a 13d-144 147-148 150-155 "
+        "158-15b 15e-165 16e-171 178-17e 192 2c6-2c7 2c9 2d8-2dd 394 3a9 3bc 3c0 2010 2013-2014 2018-201a "
+        "201c-201e 2020-2022 2026 2030 2039-203a 2044 20a3 20ac 2122 2126 2202 2206 220f 2211-2212 2215 "
+        "2219-221a 221e 222b 2248 2260 2264-2265 25ca fb01-fb02"
+    ),
+    "Verdana": _COMMON + _VIETNAMESE,
+}
+# The tables leave these out, so `missing_characters` says nothing about them: control characters, accents that
+# are characters of their own, characters without a picture, lines and blocks for drawing, the characters that a
+# font maker can choose, and the forms of Arabic letters.
+_NOT_IN_TABLES = re.compile(
+    "[\x00-\x1f\x7f-\x9f\xad\u0300-\u036f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2500-\u259f"
+    "\ue000-\uf8ff\ufb1d-\ufdff\ufe00-\ufe0f\ufe70-\ufeff\ufffc]"
+)
+
+
+@cache
+def _characters(name: str, style: int) -> frozenset[str] | None:
+    """Return the characters of the font *name*, or None if they are not known.
+
+    *style* is `_BOLD`, `_ITALIC`, their sum or 0.
+    """
+    ranges = _CHARACTERS.get(name)
+    if ranges is None:
+        return None
+    parts = (ranges if isinstance(ranges, str) else ranges[style]).split()
+    ends = [[int(end, 16) for end in part.split("-")] for part in parts]
+    return frozenset(chr(n) for each in ends for n in range(each[0], each[-1] + 1))
+
+
+def missing_characters(font: Font, text: str) -> list[str]:
+    """Return each character of *text* that C-more 9.03 draws as an empty box in *font*.
+
+    The list is empty for a font that C-more 9.03 does not ship, because its characters are not known.
+    """
+    known = _characters(font.name, _BOLD * font.bold + _ITALIC * font.italic)
+    if known is None or known.issuperset(text):
+        return []
+    # C-more draws a letter with an accent of its own as one letter.
+    found = dict.fromkeys(unicodedata.normalize("NFC", text))
+    # A wide or a narrow space stays blank in every font. C-more was observed to draw U+2011, the hyphen at which
+    # no line breaks, with U+2010 if the font has only that one.
+    return [
+        char
+        for char in found
+        if char not in known
+        and not char.isspace()
+        and not _NOT_IN_TABLES.match(char)
+        and not (char == "\u2011" and "\u2010" in known)
+    ]
+
+
+def fonts_for(font: Font, text: str) -> list[str]:
+    """Return the fonts that have every character of *text*, in words such as "Verdana".
+
+    If a font has them in the style of *font*, the list has only such fonts.
+    """
+    for bold in dict.fromkeys((font.bold, True, False)):
+        style = {"bold": bold, "italic": font.italic}
+        names = [n for n in _CHARACTERS if not missing_characters(Font(n, 12, **style), text)]
+        if names:
+            return [f"{name} with bold={bold}" for name in names] if bold != font.bold else names
+    return []
 
 
 @dataclass(frozen=True)

@@ -746,6 +746,34 @@ Each object has a name in C-more. The Property List shows it, and C-more's Langu
 
 The kind is two letters, such as `PB` for `button`. An object without a text gets only the kind, and a picture gets the kind and the name of its file. In rules 2 and 3, `_` replaces everything that is not a letter from A to Z or a digit, and a name has at most 40 characters. If you change the text of an object with a tag, its name stays the same. The name of an object without a tag, such as a `text` or a `screen_button`, changes, and Language Edit no longer finds its translations. If you change the title of a screen, Language Edit no longer finds the translations of any text on it. If two objects of the same kind have the same tag, their order in your code decides which one gets `_2`. Pass `name=` to both to avoid that.
 
+## Translations
+
+A CM5 panel can show each text in nine languages. pycmore writes your text in all nine. To translate the texts, you edit a file of C-more in Excel:
+
+1. Import the screens into your project, as [above](#into-your-project).
+2. In C-more, choose File > Export > Language Edit and save the file as `texts.xls`.
+3. Open it in Excel. `Language1` has the texts of your code. Write the translations into `Language2` to `Language9`, and leave the other columns as they are. Save the file with the type Excel 97-2003 Workbook (*.xls).
+4. Run `pycmore check-languages conveyor.eap9 texts.xls`. It finds a translation that is too long for its button, for example. Correct the file and run the command again.
+5. In C-more, export Language Edit again, to another file. Then choose File > Import > Language Edit and open `texts.xls`. Without an export since you opened the project, C-more can [stop the import](../limits.md#export-language-edit-just-before-an-import).
+
+`language_button("Deutsch", language=2)` adds a button that changes the language of the panel.
+
+You can also check the file in Python, where `hmi` is your panel. Each problem has a `kind`, a `screen`, an `object` and a `language`:
+
+```python
+from pycmore.screens import check_languages
+
+for problem in check_languages(hmi, "texts.xls"):
+    if problem.language in (None, 2):
+        print(problem)
+```
+
+[What `check-languages` checks](command-details.md#what-check-languages-checks) lists the problems.
+
+**Keep `texts.xls`.** If you change your screens and import them again, their texts are not translated. Check the old file against the new `.eap9` file, and import the old file again. An object without a tag has a new name if you changed its text. The command then says which translation has no object. Pass the old name as `name=` in your code to keep it. If you changed the title of a screen, change it in the column Key1 of the file too.
+
+If two screens have the same title, C-more finds their texts by the number of the screen too. The numbers in C-more must then be those in your code.
+
 ## C-more Micro
 
 The panels EA3-T4CL and EA3-T6CL use the same code. Pass `PANEL_EA3_4IN` or `PANEL_EA3_6IN`, or its `.portrait`, and write the project with `write_micro`:

@@ -100,6 +100,7 @@ from .ea9.build import (
 from .ea9.micro import write_micro
 from .ea9.project import write_ea9
 from .ea9.themes import Colors
+from .ea9.translations import LanguageProblem, check_languages
 
 __all__: list[str] = [
     "CLASSIC",
@@ -119,6 +120,7 @@ __all__: list[str] = [
     "Colors",
     "Font",
     "FrameName",
+    "LanguageProblem",
     "LayoutError",
     "LayoutWarning",
     "PanelSize",
@@ -129,6 +131,7 @@ __all__: list[str] = [
     "box",
     "brightness",
     "button",
+    "check_languages",
     "circle",
     "clock",
     "column",

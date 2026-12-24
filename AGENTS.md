@@ -152,7 +152,7 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 - It refuses if the project changed since the pull.
 - It says that the import can start only if a run of C-more 9.03 showed that such tags end up on the right tags of the project. It refuses what goes wrong and what no run covers, such as an array or a PLC that is not a CLICK.
 - It offers only choices that the user can carry out in that case. A choice never leads back to the same conflict. The table `FIXES` in `live/_add_screens.py` has the text of each choice and the fields that it changes in the code. Only the choice that keeps the project's tag copies values from that tag. `test_each_choice_can_be_carried_out` does what the text of each choice says, and checks it against the table. `docs/research/screen-import-tags.md` has the runs, and `spike/eap9/tag_conflicts.py` makes them.
-- `ea9/_source.py` reads the `.eap9` file without the dataclasses of the object types.
+- `read_source` in `ea9/_source.py` reads the `.eap9` file without the dataclasses of the object types.
 
 `convert-screens` makes a `.cmpv` file from an `.eap9` file that pycmore wrote. Sam approved that it starts its own C-more 9.03 on a hidden desktop to convert. It keeps these rules:
 
@@ -161,6 +161,14 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 - That C-more opens a copy of the `.eap9` file and saves only with Save Project As, into a temp folder. Any window that pycmore does not expect stops the conversion.
 - Either the complete `.cmpv` file is at the target and the command exits with 0, or the target is as it was and the message says what to do. It replaces a file only with `--force`.
 - `CONVERT_REFUSED` and `CONVERT_ADVICE` in `cli.py` give the exit code for each code of `ConversionError`, and the text that names an option where `convert_ea9` names a Python argument.
+
+`check-languages` compares a Language Edit file with an `.eap9` file. `check_languages` in `ea9/translations.py` does the same for a panel. It keeps these rules:
+
+- It reads the two files, writes nothing and uses no C-more and no database, so it works on every computer.
+- `StyledObject.flaws_in` alone decides whether C-more shows a translation whole. It is also what the warnings of a panel use. The most characters that an import accepts come from `text_limit` in `language.py`, which the writers use too. A flaw that the object has without the file is no problem of the file.
+- `_CHARACTERS` in `ea9/_fonts.py` says which characters each font has. `devtools/font_characters.py` compares it with the font files of C-more.
+- `StyledObject.language_path` is the only place that says which field a Key3 of Language Edit names.
+- `tests/test_ea9_translations_live.py` compares the messages with the picture of C-more's simulator.
 
 `pycmore.live` reaches `EA_.mdb` through Jet 4.0 in the 32-bit Windows PowerShell, so the package needs no Python dependency for it. The `.xls` writers stay pure Python.
 

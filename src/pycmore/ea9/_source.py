@@ -1,7 +1,8 @@
-"""Read the screens and the tags of an `.eap9` file for a comparison with another project.
+"""Read an `.eap9` file that pycmore wrote.
 
-`read_source` uses only the container, the records of the screens and the rows of the tags. It does
-not need the dataclass of any object type.
+`read_source` returns the screens and the tags for a comparison with another project. It uses only the
+container, the records of the screens and the rows of the tags. It does not need the dataclass of any object
+type. `read_screens` returns the screens with their objects.
 """
 
 from __future__ import annotations
@@ -11,13 +12,18 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..live._jet import JetDatabase, JetError
 from ..live._project import _QUERIES, CLICK_PROTOCOLS, devices_from_table, tag_from_row
 from ..tags import Tag
-from ._container import V6_52, parse_container, version_text
+from ._container import V6_52, Container, parse_container, version_text
+from ._fonts import _font_map, _read_list
 from ._records import ScreenRecord, parse_screen
 from ._sheets import SHEETS, parse_sheets
+
+if TYPE_CHECKING:
+    from .objects import Screen
 
 _DATABASE = 6  # The section that holds the Jet database.
 _DATABASE_HEAD = 48  # The bytes before the database in that section.
@@ -98,6 +104,41 @@ def _tags(
     return tags, {device.name: device.device_id for device in devices.values()}
 
 
+@contextmanager
+def _named(path: Path) -> Generator[None]:
+    """Turn a `ValueError` about the contents of the file *path* into a `SourceError` that names it."""
+    try:
+        yield
+    except (JetError, SourceError):
+        raise
+    except ValueError as error:
+        raise SourceError(
+            f"{path} is not an .eap9 file that pycmore wrote: {error} Write it again with pycmore."
+        ) from error
+
+
+def _records(path: Path) -> tuple[Container, tuple[ScreenRecord, ...]]:
+    """Return the contents of the `.eap9` file *path*, and the record of each of its screens."""
+    try:
+        data = path.read_bytes()
+    except (OSError, ValueError) as error:  # ValueError: the path has a NUL.
+        reason = getattr(error, "strerror", None) or error
+        raise SourceError(f"pycmore could not read {path}: {reason}. Check the path.") from error
+    container = parse_container(data)
+    if container.version != V6_52:
+        raise ValueError(f"it is a file of version {version_text(container.version)}.")
+    if not container.screens:
+        raise ValueError("it has no screens.")
+    screens = []
+    for position, part in enumerate(container.screens, 1):
+        try:
+            screens.append(parse_screen(part))
+        except ValueError as error:
+            count = len(container.screens)
+            raise ValueError(f"screen {position} of {count}: {error}") from None
+    return container, tuple(screens)
+
+
 def read_source(path: Path, open_database: Callable[[Path], JetDatabase] = JetDatabase) -> Source:
     """Return the screens and the tags of the `.eap9` file *path*.
 
@@ -105,29 +146,26 @@ def read_source(path: Path, open_database: Callable[[Path], JetDatabase] = JetDa
         SourceError: The file cannot be read, or its layout is not the one that pycmore writes.
         JetError: This computer cannot read a Jet database.
     """
-    try:
-        data = path.read_bytes()
-    except (OSError, ValueError) as error:  # ValueError: the path has a NUL.
-        reason = getattr(error, "strerror", None) or error
-        raise SourceError(f"pycmore could not read {path}: {reason}. Check the path.") from error
-    try:
-        container = parse_container(data)
-        if container.version != V6_52:
-            raise ValueError(f"it is a file of version {version_text(container.version)}.")
-        if not container.screens:
-            raise ValueError("it has no screens.")
-        screens = []
-        for position, part in enumerate(container.screens, 1):
-            try:
-                screens.append(_screen(parse_screen(part)))
-            except ValueError as error:
-                count = len(container.screens)
-                raise ValueError(f"screen {position} of {count}: {error}") from None
+    with _named(path):
+        container, records = _records(path)
         sheets = parse_sheets(container.sections[SHEETS] or bytes(2))
-        return Source(tuple(screens), *_tags(container.sections[_DATABASE], open_database), sheets)
-    except JetError:
-        raise
-    except ValueError as error:
-        raise SourceError(
-            f"{path} is not an .eap9 file that pycmore wrote: {error} Write it again with pycmore."
-        ) from error
+        screens = tuple(_screen(record) for record in records)
+        return Source(screens, *_tags(container.sections[_DATABASE], open_database), sheets)
+
+
+def read_screens(path: Path) -> tuple[Screen, ...]:
+    """Return the screens of the `.eap9` file *path* with their objects.
+
+    This function does not open the database, so it works on every computer. The objects have no names of tags
+    and no pictures. Their `extra` has the numbers of these.
+
+    Raises:
+        SourceError: The file cannot be read, or its layout is not the one that pycmore writes.
+    """
+    # The commands that need only `read_source` do not load the object types.
+    from ._convert import screen_from_record
+
+    with _named(path):
+        container, records = _records(path)
+        fonts = _font_map(_read_list(container.sections[0] or b"")[0])
+        return tuple(screen_from_record(record, fonts=fonts) for record in records)

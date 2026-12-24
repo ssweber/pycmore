@@ -10,12 +10,12 @@ import math
 import re
 import sys
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from functools import lru_cache, partial
 from typing import TYPE_CHECKING
 
-from ._fonts import Font, cell
+from ._fonts import Font, cell, fonts_for, missing_characters
 from ._images import Picture, data_address, drawn_size
 from ._palette import PALETTE
 from ._rect import Rect
@@ -69,6 +69,7 @@ WHITE = 15  # white, for a numeric entry and a numeric display
 DEFAULT_FONT = Font("Arial", 12)
 
 PAD = 3  # The pixels between a text and the side of its box that it is aligned with.
+_NAMED = 3  # The number of characters, and of other fonts, that `font_flaw` names.
 _STRIP = 16  # The smallest height of a label strip.
 _STANDARD_STRIP = 17  # The height of the strip of a label with one line in Arial 12.
 
@@ -603,6 +604,40 @@ def text_lines(text: str | tuple[str, ...] | None, font: Font | None) -> Lines:
     return Lines(tuple(_NEW_LINE.split(text or "")), font or DEFAULT_FONT)
 
 
+class FontFlaw(str):
+    """What is wrong with a text because of its characters. The other flaws are about its size."""
+
+    __slots__ = ()
+
+
+def size_flaws(flaws: Iterable[str]) -> list[str]:
+    """Return the *flaws* that more room or a smaller font can remove."""
+    return [flaw for flaw in flaws if not isinstance(flaw, FontFlaw)]
+
+
+def font_flaw(lines: Lines, *, micro: bool) -> FontFlaw | None:
+    """Return which characters C-more shows as an empty box in *lines*, and what helps, or None.
+
+    Return None too for a C-more Micro, because pycmore does not know the characters of its fonts.
+    """
+    text = "".join(lines.lines)
+    if micro or not (missing := missing_characters(lines.font, text)):
+        return None
+    font = lines.font.name + " bold" * lines.font.bold + " italic" * lines.font.italic
+    shown = [
+        *map(repr, missing[:_NAMED]),
+        *[f"{len(missing) - _NAMED} more"] * (len(missing) > _NAMED),
+    ]
+    listed = " and ".join(filter(None, (", ".join(shown[:-1]), shown[-1])))
+    these = "this character" if len(missing) == 1 else "these characters"
+    way = "No font of pycmore has all of this text. Use other characters."
+    if fonts := fonts_for(lines.font, text)[:_NAMED]:
+        way = f"Use {' or '.join(fonts)}, or other characters."
+    return FontFlaw(
+        f"C-more shows an empty box in place of {listed}, because {font} does not have {these}. {way}"
+    )
+
+
 def add_text(
     canvas: Canvas,
     content: Lines,
@@ -618,7 +653,8 @@ def add_text(
 
     A text is never cut. If *flaw* says what is wrong with it, it gets a red dashed rectangle in the marks of
     *canvas*, which are on top of all objects. A text that is not *checked* yet, such as a number, is checked
-    here. *other* is what the user can do then besides a larger object.
+    here. *other* is what the user can do then besides a larger object. Every text gets the check of
+    `font_flaw` here.
     """
     if not checked:
         room = box.width, box.height
@@ -652,8 +688,8 @@ def add_text(
             f"font-family=\"'{clean(family)}', Arial, Helvetica, sans-serif\" "
             f'font-size="{content.size}"{style} fill="{hex_color(color)}"{length}>{clean(line)}</text>'
         )
-    if flaw:
-        canvas.flag(flaw, x - widest * column / 2, top, widest, height)
+    for each in filter(None, (flaw, font_flaw(content, micro=canvas.micro))):
+        canvas.flag(each, x - widest * column / 2, top, widest, height)
 
 
 @dataclass(frozen=True)
@@ -929,12 +965,12 @@ def _larger_size(
     label: Label | None,
     groove: bool,
     micro: bool,
-    side: int,
-    needed: int,
+    wide: int,
+    high: int,
 ) -> tuple[int, int]:
-    """Return the least size from *size* on at which a round object has *needed* pixels for its text.
+    """Return the least size from *size* on at which a round object has *wide* x *high* pixels for its text.
 
-    *side* is 0 for the width of the text and 1 for its height. The others are arguments of `text_room`.
+    The others are arguments of `text_room`.
     """
 
     def room() -> tuple[int, int]:
@@ -942,15 +978,16 @@ def _larger_size(
         return text_room((width, height), frame, label, **kinds)
 
     width, height = size
-    had = room()[0]
-    if micro and side == 0:
-        return width + needed - had, height
-    while room()[side] < needed:
+    if micro:
+        while room()[1] < high:
+            height += 1
+        # A higher ellipse has less width for the text.
+        return width + max(wide - room()[0], 0), height
+    while room()[0] < max(wide, high):
         box = _circle_box((width, height), frame, label)
-        width += not micro and box.width <= box.height
-        height += micro or box.height <= box.width
-    # On a C-more Micro, a higher ellipse has less width for the text.
-    return width + (max(had - room()[0], 0) if micro else 0), height
+        width += box.width <= box.height
+        height += box.height <= box.width
+    return width, height
 
 
 def fit_text(
@@ -973,7 +1010,7 @@ def fit_text(
     object. *other* is what the user can do besides a larger object, if that is not a shorter text.
 
     Pass *grow* for the text of a round object. It returns the size that the object needs for a text. Its
-    arguments are 0 for the width of the text or 1 for its height, and the pixels of that side.
+    arguments are the width and the height of that text.
 
     A text that C-more shows whole should never count as wrong, so one that is a few pixels too long can go
     unnoticed.
@@ -983,18 +1020,40 @@ def fit_text(
     # The width that shows each line without a break.
     whole = max((lines.text_width(line, micro=micro)[0] for line in lines.lines), default=0)
 
-    def flaw(side: int, what: str, needed: int, shorter: str) -> str:
-        more = size[side] + math.ceil((needed - room[side]) / (share[side] or 1))
-        larger = f"at least {more} pixels {('wide', 'high')[side]}" if share[side] else "larger"
+    def high_at(wide: int) -> int:
+        """Return the height that the text needs in *wide* pixels."""
+        text = given.wrapped(wide, micro=micro, tight=tight)[0] if breaks else given
+        return text.text_height(micro=micro, tight=tight)
+
+    def larger_size() -> str:
+        """Return the size that shows the whole text, as the rest of a sentence that starts with "Make it"."""
+        wide = room[0]
+        if word is not None:
+            wide = max(wide, given.word_width(micro=micro) if breaks else math.ceil(whole))
+        if grow and not micro:
+            # A circle with more width for the text has more height for it too.
+            while high_at(wide) > wide:
+                wide += 1
+        high = max(room[1], high_at(wide))
         if grow:
-            width, height = grow(side, needed)
-            larger = f"at least {width} x {height} pixels"
-            if width <= size[0] or height <= size[1]:
-                larger = f"at least {height} pixels high"
-                if width > size[0]:
-                    larger = f"at least {width} pixels wide"
+            width, height = grow(wide, high)
+        else:
+            missing = wide - room[0], high - room[1]
+            if any(more > 0 and not part for more, part in zip(missing, share, strict=True)):
+                return "larger"
+            width, height = (
+                side + math.ceil(more / (part or 1))
+                for side, more, part in zip(size, missing, share, strict=True)
+            )
+        if width > size[0] and height > size[1]:
+            return f"at least {width} x {height} pixels"
+        return (
+            f"at least {width} pixels wide" if width > size[0] else f"at least {height} pixels high"
+        )
+
+    def flaw(side: int, what: str, needed: int, shorter: str) -> str:
         way = canvas.way or (canvas.circle_way if grow else None)
-        way = way or f"Make it {larger}, or {other or shorter}"
+        way = way or f"Make it {larger_size()}, or {other or shorter}"
         if "{more}" in way:
             wider = math.ceil(whole - room[0])
             way = way.replace("{more}", str(wider)) if wider > 0 else "Give the label fewer lines"
@@ -1007,7 +1066,7 @@ def fit_text(
     text = " ".join(filter(None, map(str.strip, lines.lines)))
     if not text:
         return lines, None
-    tight = grow is not None
+    given, tight = lines, grow is not None
     if breaks:
         lines, word = lines.wrapped(room[0], micro=micro, strict=canvas.strict, tight=tight)
         what, shorter = f"breaks the word {word!r}", "use a shorter word or a smaller font"

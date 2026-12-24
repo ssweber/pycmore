@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import re
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,8 @@ from pycmore.ea9._fonts import (
     _read_list,
     add_fonts,
     cell,
+    fonts_for,
+    missing_characters,
     stored_font,
 )
 from pycmore.ea9._micro import TYPES
@@ -38,6 +41,7 @@ from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     PLANT_LIGHT,
     LayoutError,
+    button,
     group,
     panel,
     row,
@@ -49,6 +53,7 @@ from pycmore.ea9.kinds.texts import StaticText
 from pycmore.ea9.micro import write_micro
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import _base, _font_problems, write_ea9
+from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
 from tests.micro_candidates import KOYO_SIZES, micro_screen
 from tests.test_ea9_feel import SHORTEST, _good
@@ -513,3 +518,60 @@ def test_pycmore_knows_every_font_of_c_more_micro() -> None:
     assert set(names.values()) == set(segments)
     for file in (*koyo.values(), *segments.values()):
         assert (PROGRAMS / "C-more micro" / "Font" / file).is_file()
+
+
+def test_the_characters_of_each_font_are_those_of_its_file() -> None:
+    if not (PROGRAMS / "C-more HMI Ver9.03" / "Font").is_dir():
+        pytest.skip("C-more 9.03 is not installed.")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
+    import font_characters
+
+    assert font_characters.differences() == []
+
+
+def test_which_characters_a_font_lacks() -> None:
+    arial = Font("Arial", 12)
+    assert missing_characters(arial, "Größe ÄÖÜ 5 µm² ≥ 3 €, Пуск, Έναρξη, Łódź") == []
+    assert missing_characters(arial, "Stop → →✓") == ["→", "✓"]
+    assert missing_characters(replace(arial, bold=True), "Stop → →✓") == ["✓"]
+    assert missing_characters(Font("Kino MT", 12), "5 € Пуск")[:2] == ["€", "П"]
+    # C-more shows a space of any width as a space, and draws a letter with its accent as one letter.
+    assert missing_characters(arial, "1\u2009000\u202f000\u3000\u200be\u0301") == []
+    # Only Trebuchet MS has a hyphen that C-more can draw for U+2011.
+    assert missing_characters(arial, "a\u2011b") == ["\u2011"]
+    assert missing_characters(Font("Trebuchet MS", 12), "a\u2011b") == []
+
+
+def test_which_fonts_have_the_characters() -> None:
+    arial = Font("Arial", 12)
+    assert fonts_for(arial, "Bơm nước") == ["Verdana"]
+    assert fonts_for(arial, "→") == ["Arial Black", "Impact"]
+    # Only the bold Tahoma has Thai.
+    assert fonts_for(arial, "เริ่ม") == ["Tahoma with bold=True"]
+    assert fonts_for(Font("Arial", 12, bold=True), "เริ่ม") == ["Tahoma"]
+    assert fonts_for(arial, "始動") == []
+
+
+def test_a_panel_warns_about_characters_that_a_font_lacks() -> None:
+    with pytest.warns(build.LayoutWarning) as warned, panel(PANEL_7IN) as hmi:
+        with screen(1, "Test"):
+            text("Next →", name="ST_Next", font=Font("Georgia", 14), height=40)
+    (message,) = [str(each.message) for each in warned]
+    assert message.endswith(
+        "text \"Next →\" has characters that its font does not have. C-more shows an empty box in place of '→', "
+        "because Georgia does not have this character. Use Arial Black or Impact, or other characters."
+    )
+    assert "#ff0000" in to_svg(hmi.screens[0], PANEL_7IN)
+
+
+@pytest.mark.filterwarnings("error::pycmore.ea9.build.LayoutWarning")
+def test_a_font_with_unknown_characters_gives_no_warning() -> None:
+    with panel(PANEL_EA3_4IN), screen(1, "Test"):
+        text("始", height=40)
+    assert missing_characters(stored_font("Calibri", 12), "始") == []
+
+
+@pytest.mark.filterwarnings("error::pycmore.ea9.build.LayoutWarning")
+def test_the_standard_font_of_a_button_has_arrows() -> None:
+    with panel(PANEL_7IN, tags=[Tag("Run", TagDataType.DISCRETE)]), screen(1, "Test"):
+        button("→", tag="Run")

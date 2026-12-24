@@ -26,6 +26,7 @@ The [quickstart](../getting-started/quickstart.md) does this once from start to 
 | `pycmore screenshot OUT.png` | Save the screen that C-more shows as a PNG file. See [Screen pictures](screenshots.md). |
 | `pycmore add-screens FILE.eap9 DIR` | Check the tags of an `.eap9` file before you import its screens, and add the missing ones to the workspace `DIR`. See [Check screens before an import](#check-screens-before-an-import). |
 | `pycmore convert-screens FILE.eap9` | Make a `.cmpv` file for C-more from an `.eap9` file that pycmore wrote. See [Convert screens](#convert-screens). |
+| `pycmore check-languages FILE.eap9 TEXTS.xls` | Check the translations in a Language Edit file before you import it. See [Check translations](#check-translations). |
 
 `--dry-run` shows what `push`, `undo`, `add-nicknames` or `add-screens` would do, and writes nothing. `--json` prints one JSON object, for a script or an AI agent. `pycmore push --help` lists the options of a command.
 
@@ -201,3 +202,24 @@ The screens and tags that your project has already stay as they are.
 ```
 
 The command starts a C-more of its own on a desktop that you cannot see, and ends it afterwards. You can keep working in the C-more that you have open. When C-more 9.03 starts, it can connect to the panel whose address it saved last. That holds for this hidden C-more too. pycmore transfers nothing to a panel. If `station.cmpv` exists already, add `--force` to replace it. [What `convert-screens` does](command-details.md#what-convert-screens-does) has the details.
+
+## Check translations
+
+**This is early work**, as `add-screens` is.
+
+`check-languages` compares a file of C-more's Language Edit with an `.eap9` file that pycmore wrote. Run it after somebody has translated the texts, and before you import them. [Translations](screens.md#translations) has all the steps.
+
+```bash
+pycmore check-languages station.eap9 texts.xls
+```
+
+It lists every problem:
+
+```text
+texts.xls has 2 problems. Correct them before you import the file into C-more.
+  Screen 1 "Pumps", PB_Start, language 2: 'Beschleunigungen' for 'Start' does not fit. The object is 120 x 60 pixels. C-more breaks the word 'Beschleunigungen', which needs 179 pixels of width and has 120. Make it at least 179 pixels wide, or use a shorter word or a smaller font.
+  Screen 1 "Pumps", ST_Ready, language 2: the text is empty. Write the translation of 'Ready'.
+  Language 2: 1 text is the same as in language 1: 'OK'. Check whether the translation is missing.
+```
+
+The last line is not a problem if the text is right in both languages. The command changes neither file, and it needs no C-more. [What `check-languages` checks](command-details.md#what-check-languages-checks) has every check.

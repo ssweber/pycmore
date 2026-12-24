@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from pycmore._xls import read_text_xls
-from pycmore.ea9._object import get_field
+from pycmore.ea9._object import LANGUAGE_EDIT
 from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.objects import Line
 from pycmore.screens import (
@@ -24,6 +24,7 @@ from pycmore.screens import (
     box,
     brightness,
     button,
+    check_languages,
     circle,
     clock,
     gauge,
@@ -164,25 +165,8 @@ def build(folder: Path) -> Any:
     return hmi
 
 
-# What Language Edit calls a text, and the field that has it.
-TEXTS = {
-    "OnText": "on.text",
-    "OffText": "off.text",
-    "Text": "content.text",
-    "LabelText": "label.text",
-}
-# The texts of an array have one key in columns 1 to 3. Column 4 ends with the number of the text.
-ARRAYS = {
-    "OnTextArray": "on_texts",
-    "OffTextArray": "off_texts",
-    "TextArray": "texts",
-    "EmbeddedDataArray": "texts",
-    "LegendsArray": "line_names",
-}
-
-
-def exported(tmp_path: Path) -> tuple[Any, dict[str, list[list[str]]]]:
-    """Return the panel, and the rows of Language Edit after the conversion and after an import."""
+def exported(tmp_path: Path) -> tuple[Any, dict[str, Path]]:
+    """Return the panel, and the files of Language Edit after the conversion and after an import."""
     hmi = build(tmp_path)
     source, converted = tmp_path / "screens.eap9", tmp_path / "screens.cmpv"
     write_ea9(source, hmi)
@@ -205,12 +189,13 @@ def exported(tmp_path: Path) -> tuple[Any, dict[str, list[list[str]]]]:
             import_screens(s, converted)
             files["imported"] = cr.export_kind(s, "imported", kind, "imported")
             s.close()
-    # The raw rows also show the order and the empty texts.
-    return hmi, {name: read_text_xls(path)[1][2:] for name, path in files.items()}
+    return hmi, files
 
 
 def test_language_edit_has_the_names_of_pycmore(tmp_path: Path) -> None:
-    hmi, exports = exported(tmp_path)
+    hmi, files = exported(tmp_path)
+    # The raw rows also show the order and the empty texts.
+    exports = {name: read_text_xls(path)[1][2:] for name, path in files.items()}
 
     titles = [page.title for page in hmi.screens]
     names: dict[tuple[str, str], Any] = {}
@@ -227,13 +212,15 @@ def test_language_edit_has_the_names_of_pycmore(tmp_path: Path) -> None:
         seen = set()
         for screen_name, name, prop, *texts, number in rows:
             obj = names[screen_name, name]
-            path = TEXTS.get(prop) or ARRAYS.get(prop, "")
-            value = get_field(obj, path) if path in {p.path for p in obj.SETTINGS} else None
-            if prop in ARRAYS and value is not None:
-                index = int(number.rpartition("|")[2])
-                value = value[index] if index < len(value) else None
-            if value is not None:
-                assert texts == [value] * 9, (screen_name, name, prop)
+            index = int(number.rpartition("|")[2]) if prop.endswith("Array") else None
+            # The texts of the object by path. A text without a field, such as that of a hidden label, is not here.
+            shown = {path: value for path, _, value in obj.items()}
+            if (value := shown.get(obj.language_path(prop, index))) is not None:
+                assert texts == [value] * 9 or texts == list(value), (screen_name, name, prop)
                 seen.add(prop)
-        assert seen == {*TEXTS, *ARRAYS}
+        axes = {"X-AxisLabelText", "YAxis_Label_TextArray", "LegendsArray"}
+        assert seen == {*LANGUAGE_EDIT, *axes}
+    for path in files.values():
+        # Only the title of an axis has another text in the languages 2 to 9.
+        assert {problem.kind for problem in check_languages(hmi, path)} == {"same"}
     assert exports["imported"] == exports["converted"]

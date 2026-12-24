@@ -22,7 +22,10 @@ import difflib
 import math
 import operator
 import re
-from collections.abc import Callable, Collection, Iterator, Mapping
+import sys
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import Enum, IntEnum
 from typing import Any, ClassVar, Literal, get_args
@@ -664,6 +667,22 @@ def _text_problem(text: object, limit: int) -> str | None:
     return character_problem(text)
 
 
+_ANY_LENGTH: ContextVar[bool] = ContextVar("_ANY_LENGTH", default=False)
+
+
+@contextmanager
+def any_length() -> Generator[None]:
+    """Let a `LanguageText` accept a text of any length, to draw a translation that is only in C-more.
+
+    C-more 9.03 accepts longer texts than the EA9 editor.
+    """
+    token = _ANY_LENGTH.set(True)
+    try:
+        yield
+    finally:
+        _ANY_LENGTH.reset(token)
+
+
 @dataclass(frozen=True)
 class Text(Rule):
     """A text in one language."""
@@ -707,7 +726,8 @@ class LanguageText(Rule):
         for part in parts:
             if isinstance(part, str) and "\t" in part:
                 return "A text cannot have a tab."
-            if problem := _text_problem(part, self.limit):
+            limit = sys.maxsize if _ANY_LENGTH.get() else self.limit
+            if problem := _text_problem(part, limit):
                 return problem
         return None
 
