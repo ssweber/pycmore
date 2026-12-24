@@ -526,8 +526,9 @@ converting it and the warnings. `problems` then checks the converted object. The
 - A range has at most a fifth of the limits, or at least five times the limits. With the point one digit further,
   its largest number must also be about that of the limits. So a close view gets no warning. The sign does not
   count.
-- The value of a recipe is too small for the limits, or at least five times too large. A number just above the
-  limits can be right, such as that of an alarm.
+- The value of a recipe is at least five times too small or too large for the limits. It is also wrong if it is too
+  small, and inside the limits as the operator reads it, such as 50 for 20.0 to 80.0. Another number just outside
+  the limits can be right, such as that of an alarm.
 - A comparison is never true inside the limits, and its value is wrong by the same measure.
 - A comparison is true for at least 4/5 of the limits, and for less than half as the operator reads it. So `when("Level", ">", 80)` gets a warning for 0.0 to 100.0.
 

@@ -252,16 +252,26 @@ def _is_far(numbers: tuple[float, ...], there: _Limits) -> bool:
 
 
 def _is_outside(numbers: tuple[float, ...], there: _Limits) -> bool:
-    """Return whether a number is too small for the limits, or at least 5 times too large.
+    """Return whether a number is at least 5 times too small or too large for the limits.
 
-    The sign does not count. A number just above the limits can be right, such as that of an alarm. 0 is the
-    same number with a point and without.
+    A number that is too small also counts if it fits into the limits as the operator reads it, such as 50 for
+    20.0 to 80.0. A number just outside can be right, such as that of an alarm. The sign does not count. 0 is
+    the same number with a point and without.
     """
     (value,) = numbers
     if value == 0 or there.low <= value <= there.high:
         return False
     smallest = 0 if there.low <= 0 <= there.high else min(abs(there.low), abs(there.high))
-    return abs(value) < smallest or abs(value) >= 5 * there.largest
+    if abs(value) < smallest:
+        return 5 * abs(value) <= smallest or _fits_as_read(value, there)
+    return abs(value) >= 5 * there.largest
+
+
+def _fits_as_read(value: float, there: _Limits) -> bool:
+    """Return whether *value* is inside the limits if the author forgot digits after the point."""
+    return any(
+        there.low <= value * 10**places <= there.high for places in range(1, there.places + 1)
+    )
 
 
 def _is_misleading(condition: Condition, value: float, there: _Limits) -> bool:
@@ -282,9 +292,7 @@ def _is_misleading(condition: Condition, value: float, there: _Limits) -> bool:
         Condition.EQUAL: True,
     }
     seen = [value * 10**places for places in range(1, there.places + 1)]
-    if _is_outside((value,), there) and (
-        never.get(condition) or any(there.low <= each <= there.high for each in seen)
-    ):
+    if _is_outside((value,), there) and (never.get(condition) or _fits_as_read(value, there)):
         return True
 
     def part(value: float) -> float:

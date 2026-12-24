@@ -349,6 +349,9 @@ def test_a_number_of_the_operator_in_place_of_that_of_the_tag_warns(
         ),
         (NARROW, partial(recipe_button, "R", values={"Level": 0})),
         (NARROW, partial(recipe_button, "R", values={"Level": 200})),
+        # An alarm just below the limits.
+        *((NARROW, partial(text, "LOW", visible=when("Level", low, 150))) for low in ("<", "<=")),
+        (NARROW, partial(recipe_button, "R", values={"Level": 150})),
         # The gauge puts the point into the edges of its zones, so 5.0 is 50 in the tag.
         (
             NARROW,
@@ -387,6 +390,7 @@ def test_a_number_that_can_be_right_gives_no_warning(first: Fill, second: Fill) 
         # No other place for the point fits, so the warning has only the limits.
         (ENTRY, partial(recipe_button, "R", values={"Level": 12345}), "1234.5", None),
         (NARROW, partial(recipe_button, "R", values={"Level": 5}), "0.5", None),
+        (NARROW, partial(text, "LOW", visible=when("Level", "<", 30)), "3.0", "30.0, pass 300"),
     ],
 )  # fmt: skip
 def test_a_number_that_is_too_large_or_outside_the_limits_warns(
