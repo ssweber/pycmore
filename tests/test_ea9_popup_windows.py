@@ -397,7 +397,7 @@ def one_popup(*args: Any, **options: Any) -> Callable[[], None]:
         ({"close": " "}, "Pass a text, or None for a window without this button."),
         ({"over": True}, "over is True. Pass the number or the title of a screen."),
         ({"over": []}, "over is []. Pass the numbers or titles of the screens"),
-        ({"over": "Pump"}, "There is no screen with that title. Did you mean 'Pumps'?"),
+        ({"over": "pumps"}, "There is no screen with that title. Did you mean 'Pumps'?"),
         ({"over": [1, 9]}, "over is 9. Pass the title or the number of a screen of this panel."),
         ({"over": 101}, "over is 101. That is the popup itself."),
         (

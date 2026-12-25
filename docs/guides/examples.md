@@ -206,12 +206,12 @@ The valve says MOVING while both switches are off. It also says MOVING while bot
 
 ## Setpoints
 
-The setpoint of each control loop next to its actual value:
+A table with the actual value and the setpoint of each control loop:
 
 ```python
 from pycmore import click_tag
-from pycmore.screens import PANEL_7IN, grid, group, numeric_display, numeric_entry, panel, row
-from pycmore.screens import screen
+from pycmore.screens import PANEL_7IN, grid, numeric_display, numeric_entry, panel, row
+from pycmore.screens import screen, text
 
 loops = {  # the unit, and the lowest and highest setpoint
     "Boiler": ("°C", (20, 95)),
@@ -225,22 +225,24 @@ for n, name in enumerate(loops, start=1):
 
 
 def loop(name, unit, limits):
-    with group(f"{name}, {unit}", horizontal="stretch"):
-        with row():
-            numeric_display("Actual", tag=f"{name}_PV", decimals=1, grow=1)
-            numeric_entry("Setpoint", tag=f"{name}_SP", limits=limits, decimals=1, grow=1)
+    text(f"{name}, {unit}")
+    numeric_display("", tag=f"{name}_PV", decimals=1, horizontal="stretch")
+    numeric_entry("", tag=f"{name}_SP", limits=limits, decimals=1, horizontal="stretch")
 
 
 with panel(PANEL_7IN, tags=tags) as hmi:
     with screen(1, "Setpoints"):
-        with grid(2):
+        with row():
+            for heading in ("Loop", "Actual", "Setpoint"):
+                text(heading)
+        with grid(3):
             for name, (unit, limits) in loops.items():
                 loop(name, unit, limits)
 
 hmi.save_preview("preview")
 ```
 
-![Four loops, each with an actual value and a setpoint](images/setpoints.svg)
+![A table with the headings Loop, Actual and Setpoint, and four loops](images/setpoints.svg)
 
 **In the PLC:** a DS address holds whole numbers, so 50.5 °C is 505 there. Scale both values that way. The limits are only in the panel, so check the setpoint in the PLC too if something else can write it.
 

@@ -512,6 +512,14 @@ type, System Control. OBJECTSTYLE (0x2674) means something else in each:
 - **Never press an `IncDecHour` in the simulator.** It could change the clock of the PC. So nobody has seen what it
   does.
 
+## Objects without a label
+
+On 2026-12-24, C-more 9.03 converted a sheet with objects of 16 functions without a label. Each
+function had an object with the frame `simple`. Each one except the volume and the clocks also had one with
+`raised` or `double`. EA1-PGM opened a sheet with five of them. LABELSHOWN (0x1259) was off. In both
+programs, the frame and the control filled the whole rectangle, with no bar above them, as in the preview. The
+preview draws the parts of some objects more simply than C-more, such as the two buttons of an `up_down`.
+
 ## Round buttons and lamps
 
 With `look="round"`, C-more 9.03 draws a button, a lamp, a `language_button`, a `recipe_button`, a

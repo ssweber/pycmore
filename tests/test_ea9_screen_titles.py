@@ -168,13 +168,13 @@ def test_a_wrong_title_is_an_error_with_the_line_and_the_nearest_title() -> None
     def fill() -> None:
         with panel(PANEL_7IN):
             with screen(1, "Overview"):
-                screen_button("Pumps", to="Pmps")
+                screen_button("Pumps", to="Pmups")
             with screen(2, "Pumps", back="overview"):
                 pass
 
     line = fill.__code__.co_firstlineno
     assert report(fill).errors == (
-        f'Screen 1 "Overview": screen_button "Pumps" at {__file__}:{line + 3}: to is \'Pmps\'. There is no '
+        f'Screen 1 "Overview": screen_button "Pumps" at {__file__}:{line + 3}: to is \'Pmups\'. There is no '
         "screen with that title. Did you mean 'Pumps'?",
         f"Screen 2 \"Pumps\": the back= button at {__file__}:{line + 4}: back is 'overview'. There is no "
         "screen with that title. Did you mean 'Overview'?",
@@ -209,11 +209,11 @@ def test_a_title_must_match_exactly(to: str, problem: str) -> None:
     ("to", "found"),
     [
         (
-            ["Overview", "Pmps", "Tnks"],
+            ["Overview", "Pupms", "Tnks"],
             [
-                "to is ['Overview', 'Pmps', 'Tnks']. There is no screen with the title 'Pmps'. Did you mean "
+                "to is ['Overview', 'Pupms', 'Tnks']. There is no screen with the title 'Pupms'. Did you mean "
                 "'Pumps'?",
-                "to is ['Overview', 'Pmps', 'Tnks']. There is no screen with the title 'Tnks'. Pass the title of a screen of this panel, or its number.",
+                "to is ['Overview', 'Pupms', 'Tnks']. There is no screen with the title 'Tnks'. Pass the title of a screen of this panel, or its number.",
             ],
         ),
         (

@@ -215,10 +215,20 @@ def test_the_standard_size_shows_every_text(
 
 def drawn(state: str, **settings: Any) -> str:
     """Return the preview of a valve with the colors 32, 18 and 24 in *state*."""
-    settings = {"back_colors": (32, 18, 24), "texts": ("OPEN", "CLOSED", "MOVING")} | settings
+    looks: dict[str, Any] = {"back_colors": (32, 18, 24), "texts": ("OPEN", "CLOSED", "MOVING")}
+    settings = {"frame": 0, **looks, **settings}
     canvas = Canvas(micro=False)
-    ValveIndicator("V", Rect(0, 0, 200, 200), frame=0, **settings).draw(canvas, state)
+    ValveIndicator("V", Rect(0, 0, 200, 200), **settings).draw(canvas, state)
     return "".join(canvas.out)
+
+
+@pytest.mark.parametrize("frame", [Frame.SIMPLE, Frame.THREE_D_1, Frame.THREE_D_3])
+def test_a_valve_without_a_label_has_its_frame_around_the_page(frame: Frame) -> None:
+    # C-more 9.03 draws the same frame as with `transparent` off. Inside it, the page shows.
+    page = drawn("on", frame=frame, transparent=True)
+    gray = drawn("on", frame=frame, transparent=False)
+    fill = '<rect x="0" y="0" width="200" height="200" fill="#c6c3c6"/>'
+    assert gray.count(fill) == 1 and page == gray.replace(fill, "")
 
 
 @pytest.mark.parametrize(

@@ -7,7 +7,7 @@ the panel knows, `PanelTags`. So the caller gets the problem together with the p
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import fields, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -131,7 +131,8 @@ def tag_problems(
         what, tag = names_tag(said(path), name), tags.get(name)
         if tag is None:
             if whole:
-                found[f"{what}. There is no tag with that name in tags."] = None
+                similar = _similar(name, tags, types.types)
+                found[f"{what}. There is no tag with that name in tags.{similar}"] = None
         elif tag.data_type not in types.types:
             found[f"{what}, a tag of the type {tag.data_type}. {types.choose}"] = None
         elif obj.writes(path) and (place := _address(tag)):
@@ -152,6 +153,53 @@ def tag_problems(
                     ] = None
                     break
     yield from found
+
+
+def _similar(name: str, tags: Mapping[str, Tag], types: Collection[TagDataType]) -> str:
+    """Return the question whether *name* is a mistake for one of *tags* that has one of *types*, or ""."""
+    found = nearest(name, (each for each, tag in tags.items() if tag.data_type in types))
+    *some, last = map(repr, found[:3] or [""])
+    return f" Did you mean {', '.join(some)}{' or ' if some else ''}{last}?" if found else ""
+
+
+def _parts(name: str) -> list[str]:
+    """Return the words, the numbers and the signs of *name*. ``Pump1_Run`` and ``pump 1 run`` have the same."""
+    spaced = re.sub(
+        r"(\w)(?=(\w))", lambda m: m[1] + " " * (m[1].islower() and m[2].isupper()), name
+    )
+    return re.findall(r"\d+|[^\W\d_]+|[^\w\s]", spaced.casefold())
+
+
+def _letters(name: str) -> str:
+    """Return *name* without the spaces between its parts. Two numbers stay apart."""
+    return re.sub(r"(?<=\D) | (?=\D)", "", " ".join(_parts(name)))
+
+
+def nearest(name: str, others: Iterable[str]) -> list[str]:
+    """Return those of *others* that *name* can be a mistake for.
+
+    A wrong suggestion can start another machine or turn an action around, and one other letter is often
+    another word: Fill and Full, PUMPA and PUMPB. So the letters, numbers and signs must be the same. Only
+    capitals, spaces, ``_`` and two swapped neighbors in a word can differ.
+    """
+    others = list(others)
+    # The same order comes first. Pump_Run is Pump Run, also if there is a Pupm Run.
+    same = [each for each in others if _letters(each) == _letters(name)]
+    return same or [each for each in others if _swapped(_parts(name), _parts(each))]
+
+
+def _swapped(parts: list[str], others: list[str]) -> bool:
+    """Return whether *parts* are *others* with two neighbors swapped in some words of 4 or more letters."""
+    return len(parts) == len(others) and all(
+        word == other or (len(word) >= 4 and word.isalpha() and other in _with_a_swap(word))
+        for word, other in zip(parts, others, strict=True)
+    )
+
+
+def _with_a_swap(word: str) -> Iterator[str]:
+    """Yield *word* with each two neighbors swapped."""
+    for at in range(len(word) - 1):
+        yield word[:at] + word[at + 1] + word[at] + word[at + 2 :]
 
 
 def changed_type_problems(obj: StyledObject, tags: Mapping[str, Tag]) -> Iterator[str]:

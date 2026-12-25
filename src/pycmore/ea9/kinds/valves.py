@@ -296,9 +296,12 @@ class ValveIndicator(StyledObject):
             # C-more fills it with the back color of the label. Without a label, the page shows.
             back = None if label is None else label.back_color
         # The edges of a frame stay gray.
-        edges = _GRAY if back is not None and frame else back
+        edges = _GRAY if frame else back
         empty = Face(text_lines("", None), ValueStyle(back_color=edges), empty=None, sunken=True)
+        start = len(canvas.out)
         draw_control(canvas, rect, frame, label, empty)
+        if back is None and frame:
+            del canvas.out[start]  # The first element fills the object, and here the page shows.
         box = picture_room(rect, frame, label, sunken=True)
         if back != edges and back is not None:
             sides = (1, 1, 1, _SHADE) if frame == Frame.SIMPLE else (0, 0, 0, 0)

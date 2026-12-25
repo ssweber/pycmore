@@ -437,7 +437,7 @@ def test_the_functions_of_the_examples_work_in_one_panel(
         with screens.screen(3, "Valves"), screens.row(grow=1):
             for name in copied["valves"]:
                 copied["valve_tile"](name)
-        with screens.screen(4, "Setpoints"), screens.grid(2):
+        with screens.screen(4, "Setpoints"), screens.grid(3):
             for name, (unit, limits) in copied["loops"].items():
                 copied["loop"](name, unit, limits)
         with screens.screen(5, "Motors"):

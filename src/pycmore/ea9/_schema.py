@@ -1042,13 +1042,15 @@ class Setting:
         return self.looks or self.props[-1].rule
 
     def fields(self, value: Any) -> dict[str, Any]:
-        """Return the fields for *value*, by path. None turns off a setting that has a flag."""
+        """Return the fields for *value*, by path. None and "" turn off a setting that has a flag."""
         if self.looks is not None:
             plain = {prop.path: value for prop in self.props}
             if value is None:
                 return plain
             return dict(self.looks.fields.get(self.looks.held(value), plain))
         *flags, last = self.props
+        if flags and value == "":
+            value = None
         return {**{flag.path: value is not None for flag in flags}, last.path: value}
 
 

@@ -782,10 +782,13 @@ any_text: Any = text
             "button \"Run\" (T): action is None. Pass one of 'toggle', ",
         ),
         (lambda: any_lamp("L", tag="T", on=None), 'lamp "L" (T): on is None. Pass a string.'),
-        (lambda: any_lamp(None, tag="T"), "lamp (T): label is None. Pass a string."),
+        (
+            lambda: any_lamp(None, tag="T"),
+            'lamp (T): label is None. Pass a text, or "" for an object without a label.',
+        ),
         (
             lambda: any_numeric_entry(None, tag="T"),
-            "numeric_entry (T): label is None. Pass a string.",
+            'numeric_entry (T): label is None. Pass a text, or "" for an object without a label.',
         ),
         (lambda: any_text(7), "text: text is 7. Pass a string."),
         (
@@ -953,7 +956,7 @@ def test_screen_999_is_the_last():
 
 
 def test_an_unknown_argument():
-    with pytest.raises(TypeError, match="lamp\\(\\) got an unexpected keyword argument 'colour'"):
+    with pytest.raises(LayoutError, match="colour= is not an argument of lamp. Pass role=."):
         one_screen(lambda: lamp("L", tag="T", colour=1))
 
 
@@ -1011,19 +1014,25 @@ def test_the_panel_has_the_texts_of_its_warnings():
         with panel(PANEL_7IN) as hmi:
             for number in (1, 2):
                 with screen(number, "Pumps"):
-                    with row():
+                    with row(gap=16 * number):
                         for name in "ABCDE":
-                            button(name, tag=name)
+                            button(name, tag=name, width=160)
+            with screen(3, "Tanks"), row():
+                lamp("Full", tag="Full", width=900)
         kept.append(hmi)
 
     kept: list[Any] = []
     errors, found = report(fill)
     (hmi,) = kept
 
-    assert errors == () and len(hmi.screens) == 2
+    assert errors == () and len(hmi.screens) == 3
     assert [text.partition(": ")[2] for text in found] == list(hmi.warnings)
-    assert hmi.warnings[1].startswith('Screen 2 "Pumps": the row')
-    assert "needs 864 pixels of width and has 768." in hmi.warnings[1]
+    first, second, tanks = hmi.warnings
+    assert first.startswith('Screen 1 "Pumps": the row')
+    assert "needs 864 pixels of width and has 768." in first
+    assert second.startswith('Screen 2 "Pumps": the row')
+    assert "needs 928 pixels of width and has 768." in second
+    assert tanks.startswith('Screen 3 "Tanks": the row')
     assert [o.rect.x for o in hmi.screens[0].objects if o.name.startswith("PB_")] == [
         16 + 176 * n for n in range(5)
     ]

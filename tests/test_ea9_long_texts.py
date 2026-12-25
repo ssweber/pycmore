@@ -55,7 +55,7 @@ from pycmore.ea9.kinds.up_downs import ThumbwheelStyle, UpDownStyle
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
-from tests.ea9_reports import CUT, cut_texts, report
+from tests.ea9_reports import CUT, cut_texts, report, report_each
 
 BOLD = Font("Arial", 11, bold=True)
 SIMPLE, RAISED, DOUBLE = 16, 25, 18
@@ -480,7 +480,7 @@ def test_a_cut_text_of_each_object_of_a_stack_has_a_mark() -> None:
         screens.extend(hmi.screens)
 
     screens: list[Any] = []
-    found = cut_texts(screens, PANEL_7IN, report(fill).warnings).values()
+    found = cut_texts(screens, PANEL_7IN, report_each(fill).warnings).values()
     assert [re.findall("breaks the word '([A-Za-z]+)'", text) for text in found] == [
         ["Maintenance"],
         ["Unconfirmed"],
@@ -540,7 +540,7 @@ def test_the_marks_and_the_warnings_of_titles_and_groups_agree(size: PanelSize) 
                         text(str(part[0]))
                 screens.extend(hmi.screens)
 
-            errors, found = report(fill)
+            errors, found = report_each(fill)
             if size.micro and errors:
                 # A C-more Micro does not have some titles.
                 continue
