@@ -806,7 +806,7 @@ class AlarmMessage2(StyledObject):
         C-more 9.03 shows the texts of all buttons or of none. It breaks a text such as Page Down if
         two lines fit. A list without the button Confirm has the same limit.
         """
-        text, gap = ("Confirm", 15.5) if self._two_lines(font) else ("Line Down", 17.2)
+        text, gap = ("Confirm", 15.5) if self._two_lines(font) else ("Line Down", 17.27)
         if font.size % 3 == 1:
             gap -= 0.8  # Measured for Arial 10 and 13, which C-more draws a little narrower.
         needed = Lines((text,), font).width(text)[0] + gap + 2 * self._button_side()
@@ -872,7 +872,7 @@ class AlarmMessage2(StyledObject):
             button = Box(strip.x + n * width, strip.y, width, strip.height)
             canvas.out.append(rect_element(button, hex_color(12)))
             canvas.out.append(stroke_element(button, "#808080"))
-            broken = int(Lines((text,), font).width(text)[0]) > room
+            broken = Lines((text,), font).text_width(text, micro=False)[0] > room
             lines = Lines(tuple(text.split()) if broken else (text,), font)
             wide = math.ceil(max(lines.width(line)[0] for line in lines.lines))
             left = button.x + (width - _ICON - (5 + wide if with_texts else 0)) // 2

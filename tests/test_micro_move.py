@@ -374,7 +374,7 @@ def _shows_all(obj: Any, text: str, font: Font) -> bool:
     """Return True if the frame and the label of *obj* leave room for *text* on one line in C-more 9.03."""
     wide, high = text_edges(obj.shown_frame(), obj.shown_label(), groove=not obj.PRESSABLE)
     lines = text_lines(text, font)
-    fits = lines.width(text)[0] <= obj.rect.width - wide
+    fits = lines.text_width(text, micro=False)[0] <= obj.rect.width - wide
     return fits and lines.line_height <= obj.rect.height - high
 
 

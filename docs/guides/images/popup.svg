@@ -8,7 +8,7 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="784" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="83.35" lengthAdjust="spacingAndGlyphs">Pumps</text>
+<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="83.31" lengthAdjust="spacingAndGlyphs">Pumps</text>
 </g>
 <g><title>IndicatorLight IL_Pump1_Run</title>
 <rect x="16" y="76" width="160" height="80" fill="#d6d3d6"/>
@@ -25,8 +25,8 @@
 <rect x="17" y="153" width="158" height="2" fill="#848284"/>
 <rect x="16.5" y="76.5" width="159" height="79" fill="none" stroke="#6b696b"/>
 <rect x="16" y="155" width="160" height="1" fill="#8e8c8e"/>
-<text x="96" y="132.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="54.46" lengthAdjust="spacingAndGlyphs">STOP</text>
-<text x="96" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="51.69" lengthAdjust="spacingAndGlyphs">Pump 1</text>
+<text x="96" y="132.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="54.05" lengthAdjust="spacingAndGlyphs">STOP</text>
+<text x="96" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="51.62" lengthAdjust="spacingAndGlyphs">Pump 1</text>
 </g>
 <g><title>PushButton PB_Pump1_Stop</title>
 <rect x="192" y="76" width="160" height="80" fill="#940000"/>
@@ -38,7 +38,7 @@
 <rect x="192" y="150" width="160" height="2" fill="#760000"/>
 <rect x="192" y="152" width="160" height="2" fill="#6f0000"/>
 <rect x="192" y="154" width="160" height="2" fill="#620000"/>
-<text x="272" y="123.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="44.44" lengthAdjust="spacingAndGlyphs">Stop</text>
+<text x="272" y="123.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="44.39" lengthAdjust="spacingAndGlyphs">Stop</text>
 </g>
 <g><title>PushButton SB_Details</title>
 <rect x="368" y="76" width="160" height="80" fill="#c6c3c6"/>
@@ -50,7 +50,7 @@
 <rect x="368" y="150" width="160" height="2" fill="#9e9c9e"/>
 <rect x="368" y="152" width="160" height="2" fill="#949294"/>
 <rect x="368" y="154" width="160" height="2" fill="#848284"/>
-<text x="448" y="123.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="65.58" lengthAdjust="spacingAndGlyphs">Details</text>
+<text x="448" y="123.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="65.52" lengthAdjust="spacingAndGlyphs">Details</text>
 </g>
 <g><title>ShowPopupWindow PW_101</title>
 </g>
@@ -65,7 +65,7 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="340" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="90.3" lengthAdjust="spacingAndGlyphs">Pump 1</text>
+<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="90.25" lengthAdjust="spacingAndGlyphs">Pump 1</text>
 </g>
 <g><title>PushButton PB_Close</title>
 <rect x="360" y="0" width="88" height="60" fill="#c6c3c6"/>
@@ -77,7 +77,7 @@
 <rect x="360" y="54" width="88" height="2" fill="#9e9c9e"/>
 <rect x="360" y="56" width="88" height="2" fill="#949294"/>
 <rect x="360" y="58" width="88" height="2" fill="#848284"/>
-<text x="404" y="37.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="54.46" lengthAdjust="spacingAndGlyphs">Close</text>
+<text x="404" y="37.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="54.41" lengthAdjust="spacingAndGlyphs">Close</text>
 </g>
 <g><title>NumericEntry NE_Pump1_Speed</title>
 <rect x="16" y="76" width="200" height="96" fill="#d6d3d6"/>
@@ -94,8 +94,8 @@
 <rect x="17" y="169" width="198" height="2" fill="#aaaaaa"/>
 <rect x="16.5" y="76.5" width="199" height="95" fill="none" stroke="#6b696b"/>
 <rect x="16" y="171" width="200" height="1" fill="#8e8c8e"/>
-<text x="116" y="143.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="77.84" lengthAdjust="spacingAndGlyphs">12345</text>
-<text x="116" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.53" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
+<text x="116" y="143.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="77.81" lengthAdjust="spacingAndGlyphs">12345</text>
+<text x="116" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.42" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
 </g>
 <g><title>NumericDisplay ND_Pump1_Hours</title>
 <rect x="232" y="76" width="200" height="96" fill="#d6d3d6"/>
@@ -112,8 +112,8 @@
 <rect x="233" y="169" width="198" height="2" fill="#9a979a"/>
 <rect x="232.5" y="76.5" width="199" height="95" fill="none" stroke="#6b696b"/>
 <rect x="232" y="171" width="200" height="1" fill="#8e8c8e"/>
-<text x="332" y="143.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="77.84" lengthAdjust="spacingAndGlyphs">12345</text>
-<text x="332" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="40.01" lengthAdjust="spacingAndGlyphs">Hours</text>
+<text x="332" y="143.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="77.81" lengthAdjust="spacingAndGlyphs">12345</text>
+<text x="332" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="39.97" lengthAdjust="spacingAndGlyphs">Hours</text>
 </g>
 <g><title>PushButton PB_Pump1_Start</title>
 <rect x="16" y="188" width="160" height="80" fill="#00c300"/>
@@ -125,7 +125,7 @@
 <rect x="16" y="262" width="160" height="2" fill="#009c00"/>
 <rect x="16" y="264" width="160" height="2" fill="#009200"/>
 <rect x="16" y="266" width="160" height="2" fill="#008200"/>
-<text x="96" y="235.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="45.56" lengthAdjust="spacingAndGlyphs">Start</text>
+<text x="96" y="235.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="45.53" lengthAdjust="spacingAndGlyphs">Start</text>
 </g>
 <g><title>PushButton PB_Pump1_Stop</title>
 <rect x="192" y="188" width="160" height="80" fill="#940000"/>
@@ -137,7 +137,7 @@
 <rect x="192" y="262" width="160" height="2" fill="#760000"/>
 <rect x="192" y="264" width="160" height="2" fill="#6f0000"/>
 <rect x="192" y="266" width="160" height="2" fill="#620000"/>
-<text x="272" y="235.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="44.44" lengthAdjust="spacingAndGlyphs">Stop</text>
+<text x="272" y="235.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="44.39" lengthAdjust="spacingAndGlyphs">Stop</text>
 </g>
 </svg>
 <rect x="175.5" y="127.5" width="449" height="285" fill="none" stroke="#424142"/>

@@ -430,7 +430,7 @@ def _text_fits(
 ) -> bool:
     """Do the work of `_Mover._fits` for *text* and the text *label* of the label, in one language."""
     caption, groove = getattr(new, group), not new.PRESSABLE
-    lines = text_lines(text, caption.font)
+    lines = text_lines(text, caption.font, kerned=not isinstance(new, StaticText))
     if not "".join(lines.lines).strip() or not getattr(caption, "shown", True):
         return True
     labels = [part and replace(part, text=label) for part in (new.shown_label(), old.shown_label())]

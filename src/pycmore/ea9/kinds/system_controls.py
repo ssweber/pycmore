@@ -104,7 +104,8 @@ class _SystemButton(StyledObject):
 
     def face(self, state: str) -> Face:
         content = self.content
-        return Face(text_lines(content.text, content.font), content, content.alignment)
+        lines = text_lines(content.text, content.font)
+        return Face(lines, content, content.alignment, narrow=True)
 
 
 @dataclass(frozen=True)

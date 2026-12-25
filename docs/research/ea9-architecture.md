@@ -225,13 +225,24 @@ with any font, but `write_ea9` and `write_micro` refuse a screen with a font tha
 have.
 
 `Lines` in `_draw.py` calculates the size, the width and the line height of a text for the layout, the
-preview and the length check of a `text_display`. For Arial and the fonts with characters of one width,
-the widths are those of the font file. Each other family has average factors, so a single text can be
-wider than the estimate. "Off" in Comic Sans MS is 31 percent wider.
+preview and the length check of a `text_display`.
 
-We compared the estimate with four texts in 11 fonts and four styles, in pictures of C-more 9.03. It is
-0.95 to 1.25 of the drawn width. Only the number in Kino MT is outside that, with up to 1.52: pycmore
-gives each digit the width of the 0, which is much wider than the others.
+For C-more 9.03, the width is exact. C-more 9.03 draws with Qt and FreeType, and with the font files in its
+folder `Font`. `font_widths.txt` has the width of each character and the pairs of letters that move closer
+together, such as "To". `devtools/font_widths.py` writes this table from the font files. The docstring of
+`pycmore.ea9._font_widths` has the rules, such as how C-more rounds. The letters of a static text do not move
+closer together. The title of a screen and the label of a group are static texts too.
+
+We compared the widths with pictures of C-more 9.03. Each text was in an object with the calculated room, and
+in one with a pixel less. C-more has 11 fonts, each in four styles. The texts had 8 to 48 points. C-more broke
+none of the texts in the larger object, and all but one in the smaller one. The exception is "Operator Login" in
+the italic Courier New at 8 points, which needs one pixel less than pycmore says. `tests/test_ea9_text_width.py`
+has two texts or more for each font and style, and `tests/test_ea9_text_width_live.py` takes the pictures again.
+
+At 60, 72, 96 and 100 points, we compared only seven short words, mostly "Yard" and "Stop". In the regular and
+the italic Times New Roman, C-more draws a text one pixel larger from 80 points on. "Yard" and the number 12345 at 60, 72, 80, 96 and 100
+points agree with that to the pixel. We did not try the sizes between 72 and 80. pycmore adds the pixel there too, so that a warning
+comes too early and not too late.
 
 `Lines.wrapped` breaks a text as C-more 9.03 and EA1-PGM do. In pictures of both, a button, a lamp and
 a static text break at a space. A word breaks only if it is wider than the object, and then after any
@@ -241,7 +252,17 @@ breaks a label. They leave out the words, or the letters of the only word, that 
 
 The buttons of a selector, a pop-up screen list and an `up_down` with one button break a text in the same
 way. A round object has only a square inside its circle for the text, as "Round buttons and lamps" says. A
-sideways switch gives each text a fifth of its width and breaks it. The other switches never break a line.
+sideways switch gives each text about a fifth of its width and breaks it. The other switches never break a
+line.
+
+`text_room` in `_draw.py` calculates the room of a text. We measured it to the pixel for each type of button,
+lamp and display. These have a rule of their own:
+
+- A lamp or a `text_display` of a bit or a number has one pixel less in a frame with a groove if it has a label.
+  A `numeric_display`, a `text_display` of a string and a clock keep that pixel.
+- A `system_button`, a `language_button` and the buttons of a selector have two pixels more in the frames that
+  are not colored. `narrow_depth` has this rule.
+- If the width of a selector is not a multiple of its buttons, the first buttons get one pixel more.
 
 Only `fit_text` decides whether C-more shows a text in full. It also judges the labels, the values, the
 titles and the label of a group. The preview puts its sentence next to the red mark that it draws. To warn,
@@ -250,24 +271,34 @@ canvas in each state and each language, and collects the sentences. `to_svg` cal
 that the picture does not show is wrong, `to_svg` marks the whole object. That can be a text in another state,
 in another language or in an upper object of a `stack`. So an object has a red mark exactly if it has a
 warning about a text. A type with other states than off and on, such as a selector, lists them in `states`.
-`move_screens` chooses the fonts for a Micro project with `fit_text` too, without the tolerance below.
+`move_screens` chooses the fonts for a Micro project with `fit_text` too. It also counts the descent of the last
+line.
 
 With Back and Next in the bar, C-more 9.03 showed two lines of a title on a 7 inch panel, and three on a 4
-inch panel. It showed the label "Pump number one" of a group in full from a width of 196 pixels on a 7
-inch panel and 128 on a 4 inch panel. `fit_text` gives the same results in steps of 4 pixels.
+inch panel. It showed the label "Pump number one" of a group in full from a width of 199 pixels on a 7
+inch panel and 130 on a 4 inch panel. `fit_text` gives the same results.
 
 There is one known gap. If an object with a label is only just high enough for C-more to draw its face, the
 face covers the lower part of the label for about 4 pixels of height. `fit_text` says nothing about the
 label then. The text of the object has no room at that height, so an object with a text gets a warning.
 
-The estimated width can be larger than the drawn one. The check subtracts the largest such error: 3 pixels
-or 4 percent, whichever is more, for a font with exact widths, 9 percent on C-more Micro, and 20 percent
-for the other fonts. A text that is too long by less than that gets no warning.
+On C-more 9.03, a text gets a warning from the first pixel that it is too long. A character that the font does
+not have is the exception. Its width is an estimate, and the check subtracts 20 percent of it. The table also
+leaves out some characters that the fonts have, such as Hebrew, Arabic and Thai.
 
-The tables of Arial have the widths of ASCII, Latin-1 and some symbols, from the font files. An accented
-letter that is not in them is as wide as the letter without the accent. A character with another width, such
-as a Cyrillic letter, gets the 20 percent only for itself. In C-more 9.03, words such as "Überlastschutz",
-"12m³/h²·µm" and "Łódź–Žižkov" were whole from a width within 2 pixels of the estimate.
+On a C-more Micro, every width is an estimate. EA1-PGM draws Arial with the font of Windows, and rounds the
+width of each character to a whole pixel. The check subtracts 9 percent, so a text that is too long by less
+than that gets no warning.
+
+pycmore knows the widths of Latin-1 and of some symbols for a C-more Micro. It does not use the Cyrillic, Greek and
+Vietnamese widths of `font_widths.txt` there. We showed 30 such words in EA1-PGM, each in up to four widths, and 4 short
+Latin texts at 80 and 100 points. With the widths of the table, pycmore was nearer to EA1-PGM for most Cyrillic
+words. But it warned about "Щит" and "Ψύξη" one pixel too early, and was further off for most Vietnamese words.
+Without them, it can warn too early about a Greek word: "Αντλία" in Arial 12 needs 43 pixels, and pycmore asks for
+47.
+
+Each of the 34 texts needed exactly the width that the Windows function `GetTextExtentPoint32` gives for Arial with
+a height of `round(points * 4 / 3)` pixels. A table from this function can replace the estimate.
 
 ### Every project starts from a base
 
@@ -554,9 +585,9 @@ the size that is enough.
 circle that shows every text whole, in every state and every language, with the line breaks of C-more. The
 circle is never smaller than the one in an object with the standard height of a rectangle. So a row of round
 and rectangular objects stays even. A `width=` or `height=` of the caller does not change the circle that
-pycmore calculates for the other side. `round_size` counts the full height of the last line and the full
-estimated width of a word. The warning allows a few pixels less, so an object that is up to 5 pixels smaller
-can be without a warning. C-more can then cut off the tail of a "g" or a "p" in the last line. On a C-more Micro, `round_size` adds as few pixels as it can to the standard rectangle,
+pycmore calculates for the other side. `round_size` counts the full height of the last line. The warning allows a
+few pixels less height, so an object that is up to 5 pixels smaller can be without a warning. C-more can then cut
+off the tail of a "g" or a "p" in the last line. On a C-more Micro, `round_size` adds as few pixels as it can to the standard rectangle,
 for the width and the height together. A title bar has a fixed height, so the circle there has that height. If
 the text has too little room in it, the warning does not ask for a larger object.
 
@@ -564,9 +595,8 @@ C-more breaks a line only at a space. In a sheet, C-more 9.03 broke the word aft
 the middle, and not the line at that space. It broke a Japanese text after any character. `Lines.wrapped` and `Lines.word_width` have the same rule. The
 Japanese characters were empty boxes in Arial in that sheet.
 
-For a selector and a `language_button`, the frame takes one pixel less on each side. `text_room` ignores this
-for a `language_button`. So pycmore can warn about a text there that is up to 2 pixels too wide for its square,
-although C-more shows it whole.
+For a selector, a `language_button` and a `system_button`, the frame takes one pixel less on each side, except
+the colored frames.
 
 In C-more's simulator of a CM5-T4W, the whole rectangle of a round button takes the touch, also its corners.
 Its label does not. We tried a button with and without a lamp, a `recipe_button` and the popup button of a

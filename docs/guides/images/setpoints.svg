@@ -8,23 +8,23 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="784" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="113.9" lengthAdjust="spacingAndGlyphs">Setpoints</text>
+<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="113.81" lengthAdjust="spacingAndGlyphs">Setpoints</text>
 </g>
 <g><title>StaticText ST_Loop</title>
 <rect x="16" y="76" width="246" height="32" fill="#d6d3d6"/>
-<text x="139" y="97.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="33.36" lengthAdjust="spacingAndGlyphs">Loop</text>
+<text x="139" y="97.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="33.31" lengthAdjust="spacingAndGlyphs">Loop</text>
 </g>
 <g><title>StaticText ST_Actual</title>
 <rect x="278" y="76" width="245" height="32" fill="#d6d3d6"/>
-<text x="400.5" y="97.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="41.69" lengthAdjust="spacingAndGlyphs">Actual</text>
+<text x="400.5" y="97.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="41.64" lengthAdjust="spacingAndGlyphs">Actual</text>
 </g>
 <g><title>StaticText ST_Setpoint</title>
 <rect x="539" y="76" width="245" height="32" fill="#d6d3d6"/>
-<text x="661.5" y="97.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="55.03" lengthAdjust="spacingAndGlyphs">Setpoint</text>
+<text x="661.5" y="97.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="54.95" lengthAdjust="spacingAndGlyphs">Setpoint</text>
 </g>
 <g><title>StaticText ST_Boiler_C</title>
 <rect x="16" y="144" width="246" height="32" fill="#d6d3d6"/>
-<text x="139" y="165.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="63.51" lengthAdjust="spacingAndGlyphs">Boiler, °C</text>
+<text x="139" y="165.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="63.42" lengthAdjust="spacingAndGlyphs">Boiler, °C</text>
 </g>
 <g><title>NumericDisplay ND_Boiler_PV</title>
 <rect x="278" y="124" width="245" height="72" fill="#e7e3e7"/>
@@ -36,7 +36,7 @@
 <rect x="278" y="190" width="245" height="2" fill="#b8b5b8"/>
 <rect x="278" y="192" width="245" height="2" fill="#adaaad"/>
 <rect x="278" y="194" width="245" height="2" fill="#9a979a"/>
-<text x="400.5" y="170.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.62" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="400.5" y="170.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
 </g>
 <g><title>NumericEntry NE_Boiler_SP</title>
 <rect x="539" y="124" width="245" height="72" fill="#ffffff"/>
@@ -48,11 +48,11 @@
 <rect x="539" y="190" width="245" height="2" fill="#cccccc"/>
 <rect x="539" y="192" width="245" height="2" fill="#bfbfbf"/>
 <rect x="539" y="194" width="245" height="2" fill="#aaaaaa"/>
-<text x="661.5" y="170.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.62" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="661.5" y="170.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
 </g>
 <g><title>StaticText ST_Supply_C</title>
 <rect x="16" y="233" width="246" height="32" fill="#d6d3d6"/>
-<text x="139" y="254.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="71.03" lengthAdjust="spacingAndGlyphs">Supply, °C</text>
+<text x="139" y="254.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="70.94" lengthAdjust="spacingAndGlyphs">Supply, °C</text>
 </g>
 <g><title>NumericDisplay ND_Supply_PV</title>
 <rect x="278" y="213" width="245" height="72" fill="#e7e3e7"/>
@@ -64,7 +64,7 @@
 <rect x="278" y="279" width="245" height="2" fill="#b8b5b8"/>
 <rect x="278" y="281" width="245" height="2" fill="#adaaad"/>
 <rect x="278" y="283" width="245" height="2" fill="#9a979a"/>
-<text x="400.5" y="259.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.62" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="400.5" y="259.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
 </g>
 <g><title>NumericEntry NE_Supply_SP</title>
 <rect x="539" y="213" width="245" height="72" fill="#ffffff"/>
@@ -76,11 +76,11 @@
 <rect x="539" y="279" width="245" height="2" fill="#cccccc"/>
 <rect x="539" y="281" width="245" height="2" fill="#bfbfbf"/>
 <rect x="539" y="283" width="245" height="2" fill="#aaaaaa"/>
-<text x="661.5" y="259.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.62" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="661.5" y="259.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
 </g>
 <g><title>StaticText ST_Flow_l_min</title>
 <rect x="16" y="322" width="246" height="32" fill="#d6d3d6"/>
-<text x="139" y="343.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="71.67" lengthAdjust="spacingAndGlyphs">Flow, l/min</text>
+<text x="139" y="343.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="71.58" lengthAdjust="spacingAndGlyphs">Flow, l/min</text>
 </g>
 <g><title>NumericDisplay ND_Flow_PV</title>
 <rect x="278" y="302" width="245" height="72" fill="#e7e3e7"/>
@@ -92,7 +92,7 @@
 <rect x="278" y="368" width="245" height="2" fill="#b8b5b8"/>
 <rect x="278" y="370" width="245" height="2" fill="#adaaad"/>
 <rect x="278" y="372" width="245" height="2" fill="#9a979a"/>
-<text x="400.5" y="348.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.62" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="400.5" y="348.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
 </g>
 <g><title>NumericEntry NE_Flow_SP</title>
 <rect x="539" y="302" width="245" height="72" fill="#ffffff"/>
@@ -104,11 +104,11 @@
 <rect x="539" y="368" width="245" height="2" fill="#cccccc"/>
 <rect x="539" y="370" width="245" height="2" fill="#bfbfbf"/>
 <rect x="539" y="372" width="245" height="2" fill="#aaaaaa"/>
-<text x="661.5" y="348.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.62" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="661.5" y="348.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
 </g>
 <g><title>StaticText ST_Pressure_bar</title>
 <rect x="16" y="411" width="246" height="32" fill="#d6d3d6"/>
-<text x="139" y="432.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="90.03" lengthAdjust="spacingAndGlyphs">Pressure, bar</text>
+<text x="139" y="432.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="89.91" lengthAdjust="spacingAndGlyphs">Pressure, bar</text>
 </g>
 <g><title>NumericDisplay ND_Pressure_PV</title>
 <rect x="278" y="391" width="245" height="72" fill="#e7e3e7"/>
@@ -120,7 +120,7 @@
 <rect x="278" y="457" width="245" height="2" fill="#b8b5b8"/>
 <rect x="278" y="459" width="245" height="2" fill="#adaaad"/>
 <rect x="278" y="461" width="245" height="2" fill="#9a979a"/>
-<text x="400.5" y="437.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.62" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="400.5" y="437.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
 </g>
 <g><title>NumericEntry NE_Pressure_SP</title>
 <rect x="539" y="391" width="245" height="72" fill="#ffffff"/>
@@ -132,6 +132,6 @@
 <rect x="539" y="457" width="245" height="2" fill="#cccccc"/>
 <rect x="539" y="459" width="245" height="2" fill="#bfbfbf"/>
 <rect x="539" y="461" width="245" height="2" fill="#aaaaaa"/>
-<text x="661.5" y="437.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.62" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="661.5" y="437.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
 </g>
 </svg>

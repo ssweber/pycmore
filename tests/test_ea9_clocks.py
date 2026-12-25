@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9._draw import Lines
+from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import Label, ValueStyle, Visibility
 from pycmore.ea9._palette import contrast
 from pycmore.ea9._rect import Rect
@@ -274,6 +276,20 @@ def test_the_time_and_the_date_of_a_standard_clock_fit_on_one_line(
     svg = to_svg(hmi.screens[0], PANEL_7IN)
     assert text in svg
     assert 'stroke="#ff0000"' not in svg
+
+
+@pytest.mark.parametrize("points", range(8, 29))
+def test_a_clock_never_gets_a_line_that_is_too_long(points: int) -> None:
+    """The date goes to a line of its own exactly at the widths at which the line would get a red mark."""
+    font = Font("Arial", points)
+    whole = Lines(("14:05:36 22-DEC-26",), font).text_width("14:05:36 22-DEC-26", micro=False)[0]
+    for width in (whole - 1, whole):
+        settings = {"content": "time_and_date", "value.font": font, "frame": "none"}
+        with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+            clock("", width=int(width), height=120, settings=settings)
+        svg = to_svg(hmi.screens[0], PANEL_7IN)
+        assert ("14:05:36 22-DEC-26" in svg) == (width == whole)
+        assert 'stroke="#ff0000"' not in svg
 
 
 # The least width at which C-more 9.03 wrote both on one line, in Arial 16 bold.

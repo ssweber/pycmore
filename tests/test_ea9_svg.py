@@ -309,9 +309,9 @@ def test_font_name_and_style():
     ("font", "length"),
     [
         (Font("Arial", 12), "7.5"),
-        (Font("Courier New", 12), "9.6"),
+        (Font("Courier New", 12), "9.62"),
         (Font("KOYO32x16LO", 12), "32"),
-        (Font("Georgia", 12), None),
+        (Font("Georgia", 12), "8.08"),
         # pycmore does not know the widths of these.
         (stored_font("Calibri", 12), None),
         (stored_font("Webdings", 12), None),
@@ -378,8 +378,8 @@ def test_too_wide_label_is_marked():
 
 @pytest.mark.parametrize("alignment", [Alignment.CENTER, Alignment.LEFT])
 def test_text_that_is_wider_than_its_space_is_marked(alignment: Alignment):
-    # "WWWW" in Arial 12 is 4 * 944 * 15 / 1000 = 56.64 pixels wide. The estimate can be 3 too large.
-    narrowest = 54
+    # "WWWW" in Arial 12 is 4 * 944 * 15 / 1000 = 56.64 pixels wide. C-more rounds that to 57.
+    narrowest = 57
 
     def marked(width: int) -> bool:
         content = Caption(text="WWWW", back_color=1, alignment=alignment)

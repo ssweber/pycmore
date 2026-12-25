@@ -9,7 +9,7 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="8" y="0" width="472" height="60" fill="#424142"/>
-<text x="11" y="36.12" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="17" font-weight="bold" fill="#ffffff" textLength="56.68" lengthAdjust="spacingAndGlyphs">Pumps</text>
+<text x="11" y="36.12" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="17" font-weight="bold" fill="#ffffff" textLength="56.64" lengthAdjust="spacingAndGlyphs">Pumps</text>
 </g>
 <g><title>IndicatorLight IL_Pump1_Run</title>
 <rect x="8" y="68" width="110" height="60" fill="#d6d3d6"/>
@@ -26,8 +26,8 @@
 <rect x="9" y="125" width="108" height="2" fill="#848284"/>
 <rect x="8.5" y="68.5" width="109" height="59" fill="none" stroke="#6b696b"/>
 <rect x="8" y="127" width="110" height="1" fill="#8e8c8e"/>
-<text x="63" y="112.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OFF</text>
-<text x="63" y="82.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.52" lengthAdjust="spacingAndGlyphs">Pump1</text>
+<text x="63" y="112.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="29.97" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="63" y="82.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.47" lengthAdjust="spacingAndGlyphs">Pump1</text>
 </g>
 <g><title>IndicatorLight IL_Pump2_Run</title>
 <rect x="126" y="68" width="110" height="60" fill="#d6d3d6"/>
@@ -44,8 +44,8 @@
 <rect x="127" y="125" width="108" height="2" fill="#848284"/>
 <rect x="126.5" y="68.5" width="109" height="59" fill="none" stroke="#6b696b"/>
 <rect x="126" y="127" width="110" height="1" fill="#8e8c8e"/>
-<text x="181" y="112.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OFF</text>
-<text x="181" y="82.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.52" lengthAdjust="spacingAndGlyphs">Pump2</text>
+<text x="181" y="112.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="29.97" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="181" y="82.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.47" lengthAdjust="spacingAndGlyphs">Pump2</text>
 </g>
 <g><title>IndicatorLight IL_Pump3_Run</title>
 <rect x="244" y="68" width="110" height="60" fill="#d6d3d6"/>
@@ -62,8 +62,8 @@
 <rect x="245" y="125" width="108" height="2" fill="#848284"/>
 <rect x="244.5" y="68.5" width="109" height="59" fill="none" stroke="#6b696b"/>
 <rect x="244" y="127" width="110" height="1" fill="#8e8c8e"/>
-<text x="299" y="112.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OFF</text>
-<text x="299" y="82.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.52" lengthAdjust="spacingAndGlyphs">Pump3</text>
+<text x="299" y="112.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="29.97" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="299" y="82.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.47" lengthAdjust="spacingAndGlyphs">Pump3</text>
 </g>
 <g><title>IndicatorLight IL_Pump4_Run</title>
 <rect x="362" y="68" width="110" height="60" fill="#d6d3d6"/>
@@ -80,8 +80,8 @@
 <rect x="363" y="125" width="108" height="2" fill="#848284"/>
 <rect x="362.5" y="68.5" width="109" height="59" fill="none" stroke="#6b696b"/>
 <rect x="362" y="127" width="110" height="1" fill="#8e8c8e"/>
-<text x="417" y="112.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OFF</text>
-<text x="417" y="82.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.52" lengthAdjust="spacingAndGlyphs">Pump4</text>
+<text x="417" y="112.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="29.97" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="417" y="82.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.47" lengthAdjust="spacingAndGlyphs">Pump4</text>
 </g>
 <g><title>IndicatorLight IL_Pump5_Run</title>
 <rect x="480" y="68" width="110" height="60" fill="#d6d3d6"/>
@@ -98,8 +98,8 @@
 <rect x="481" y="125" width="108" height="2" fill="#848284"/>
 <rect x="480.5" y="68.5" width="109" height="59" fill="none" stroke="#6b696b"/>
 <rect x="480" y="127" width="110" height="1" fill="#8e8c8e"/>
-<text x="535" y="112.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OFF</text>
-<text x="535" y="82.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.52" lengthAdjust="spacingAndGlyphs">Pump5</text>
+<text x="535" y="112.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="29.97" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="535" y="82.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.47" lengthAdjust="spacingAndGlyphs">Pump5</text>
 </g>
 <rect x="0.5" y="0.5" width="479" height="271" fill="none" stroke="#ffffff" stroke-width="2"/>
 <rect x="0.5" y="0.5" width="479" height="271" fill="none" stroke="#000000" stroke-width="2" stroke-dasharray="6 6"/>

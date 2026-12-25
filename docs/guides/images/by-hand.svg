@@ -8,7 +8,7 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="600" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="98.62" lengthAdjust="spacingAndGlyphs">By hand</text>
+<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="98.56" lengthAdjust="spacingAndGlyphs">By hand</text>
 </g>
 <g><title>ChangeScreen SB_Back</title>
 <rect x="620" y="0" width="88" height="60" fill="#c6c3c6"/>
@@ -20,7 +20,7 @@
 <rect x="620" y="54" width="88" height="2" fill="#9e9c9e"/>
 <rect x="620" y="56" width="88" height="2" fill="#949294"/>
 <rect x="620" y="58" width="88" height="2" fill="#848284"/>
-<text x="664" y="37.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="47.8" lengthAdjust="spacingAndGlyphs">Back</text>
+<text x="664" y="37.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="47.77" lengthAdjust="spacingAndGlyphs">Back</text>
 </g>
 <g><title>IndicatorButton LB_Fan_Hand</title>
 <rect x="16" y="95" width="160" height="80" fill="#c6c3c6"/>
@@ -32,7 +32,7 @@
 <rect x="16" y="169" width="160" height="2" fill="#9e9c9e"/>
 <rect x="16" y="171" width="160" height="2" fill="#949294"/>
 <rect x="16" y="173" width="160" height="2" fill="#848284"/>
-<text x="96" y="142.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="35.56" lengthAdjust="spacingAndGlyphs">Fan</text>
+<text x="96" y="142.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="35.52" lengthAdjust="spacingAndGlyphs">Fan</text>
 </g>
 <g><title>IndicatorButton LB_Pump_Hand</title>
 <rect x="212" y="95" width="160" height="80" fill="#c6c3c6"/>
@@ -44,7 +44,7 @@
 <rect x="212" y="169" width="160" height="2" fill="#9e9c9e"/>
 <rect x="212" y="171" width="160" height="2" fill="#949294"/>
 <rect x="212" y="173" width="160" height="2" fill="#848284"/>
-<text x="292" y="142.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="55.56" lengthAdjust="spacingAndGlyphs">Pump</text>
+<text x="292" y="142.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="55.52" lengthAdjust="spacingAndGlyphs">Pump</text>
 </g>
 <g><title>IndicatorButton LB_Mixer_Hand</title>
 <rect x="408" y="95" width="160" height="80" fill="#c6c3c6"/>
@@ -56,7 +56,7 @@
 <rect x="408" y="169" width="160" height="2" fill="#9e9c9e"/>
 <rect x="408" y="171" width="160" height="2" fill="#949294"/>
 <rect x="408" y="173" width="160" height="2" fill="#848284"/>
-<text x="488" y="142.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="52.24" lengthAdjust="spacingAndGlyphs">Mixer</text>
+<text x="488" y="142.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="52.2" lengthAdjust="spacingAndGlyphs">Mixer</text>
 </g>
 <g><title>IndicatorButton LB_Heater_Hand</title>
 <rect x="604" y="95" width="160" height="80" fill="#c6c3c6"/>
@@ -68,7 +68,7 @@
 <rect x="604" y="169" width="160" height="2" fill="#9e9c9e"/>
 <rect x="604" y="171" width="160" height="2" fill="#949294"/>
 <rect x="604" y="173" width="160" height="2" fill="#848284"/>
-<text x="684" y="142.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="62.24" lengthAdjust="spacingAndGlyphs">Heater</text>
+<text x="684" y="142.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="62.2" lengthAdjust="spacingAndGlyphs">Heater</text>
 </g>
 <g><title>IndicatorButton LB_Inlet_Valve_Hand</title>
 <rect x="16" y="230" width="160" height="80" fill="#c6c3c6"/>
@@ -80,7 +80,7 @@
 <rect x="16" y="304" width="160" height="2" fill="#9e9c9e"/>
 <rect x="16" y="306" width="160" height="2" fill="#949294"/>
 <rect x="16" y="308" width="160" height="2" fill="#848284"/>
-<text x="96" y="277.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="98.94" lengthAdjust="spacingAndGlyphs">Inlet Valve</text>
+<text x="96" y="277.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="97.7" lengthAdjust="spacingAndGlyphs">Inlet Valve</text>
 </g>
 <g><title>IndicatorButton LB_Drain_Valve_Hand</title>
 <rect x="212" y="230" width="160" height="80" fill="#c6c3c6"/>
@@ -92,7 +92,7 @@
 <rect x="212" y="304" width="160" height="2" fill="#9e9c9e"/>
 <rect x="212" y="306" width="160" height="2" fill="#949294"/>
 <rect x="212" y="308" width="160" height="2" fill="#848284"/>
-<text x="292" y="277.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="108.94" lengthAdjust="spacingAndGlyphs">Drain Valve</text>
+<text x="292" y="277.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="107.72" lengthAdjust="spacingAndGlyphs">Drain Valve</text>
 </g>
 <g><title>IndicatorButton LB_Horn_Hand</title>
 <rect x="408" y="230" width="160" height="80" fill="#c6c3c6"/>
@@ -104,7 +104,7 @@
 <rect x="408" y="304" width="160" height="2" fill="#9e9c9e"/>
 <rect x="408" y="306" width="160" height="2" fill="#949294"/>
 <rect x="408" y="308" width="160" height="2" fill="#848284"/>
-<text x="488" y="277.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="46.66" lengthAdjust="spacingAndGlyphs">Horn</text>
+<text x="488" y="277.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="46.62" lengthAdjust="spacingAndGlyphs">Horn</text>
 </g>
 <g><title>IndicatorButton LB_Beacon_Red_Hand</title>
 <rect x="604" y="230" width="160" height="80" fill="#c6c3c6"/>
@@ -116,6 +116,6 @@
 <rect x="604" y="304" width="160" height="2" fill="#9e9c9e"/>
 <rect x="604" y="306" width="160" height="2" fill="#949294"/>
 <rect x="604" y="308" width="160" height="2" fill="#848284"/>
-<text x="684" y="277.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="115.58" lengthAdjust="spacingAndGlyphs">Beacon Red</text>
+<text x="684" y="277.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="115.47" lengthAdjust="spacingAndGlyphs">Beacon Red</text>
 </g>
 </svg>

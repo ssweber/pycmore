@@ -63,7 +63,7 @@ Follow the docstring of `src/pycmore/ea9/kinds/__init__.py`. Choose the message 
 | The object is too small to press, or extends past its row or the panel | A warning (`size_warning`, or the layout itself), and the object is written |
 | The preview cannot draw a setting | An outline in the preview, and the name of the setting in the `<title>` of the object |
 
-Never let one of these pass without a sign. A message names the object, what it has, what it needs and what to change. Do not warn about something that C-more shows correctly. Only a warning about a tight text, legend or button may come a little early.
+Never let one of these pass without a sign. A message names the object, what it has, what it needs and what to change. Do not warn about something that C-more shows correctly. Only a warning about a tight legend or button, or about a text on a C-more Micro, may come a little early.
 
 ## 5. Prove it
 

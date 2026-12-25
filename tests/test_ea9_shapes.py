@@ -886,7 +886,7 @@ def test_a_label_that_is_wider_than_its_group_is_a_warning() -> None:
 
 @pytest.mark.parametrize(
     ("size", "cut", "whole"),
-    [(PANEL_7IN, (180, 192), (196, 204)), (PANEL_4IN, (116, 124), (128, 136))],
+    [(PANEL_7IN, (180, 198), (199, 204)), (PANEL_4IN, (116, 129), (130, 136))],
 )
 def test_the_label_of_a_group_needs_the_width_that_c_more_showed(
     size: PanelSize, cut: tuple[int, int], whole: tuple[int, int]
