@@ -34,7 +34,6 @@ import pytest
 
 from pycmore import click_tag, read_events_xls, read_tags_csv, screens
 from pycmore.cli import EXIT_OK, Env, main
-from pycmore.ea9 import micro
 from pycmore.ea9.objects import Screen
 from pycmore.live._cmore import StepTimes
 from pycmore.live._win32 import Capture
@@ -391,11 +390,11 @@ def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     shutil.copy(FIXTURES / "fixture_language.XLS", folder / "texts.xls")
     if sys.platform != "win32":
         # The writers need Windows for the tags. Everything else runs everywhere.
-        for writer in ("write_ea9", "write_micro"):
+        for writer in ("write_ea9", "write_micro", "write_script"):
             monkeypatch.setattr(screens, writer, lambda *args, **options: None)
-        monkeypatch.setattr(micro, "read_micro", lambda path: SimpleNamespace(messages={}))
+        monkeypatch.setattr(screens, "read_micro", lambda path: SimpleNamespace(messages={}))
         return
-    # The old project of the example for a C-more Micro.
+    # The old project of the examples for a C-more Micro.
     blank = Screen(1, "Main", panel=screens.PANEL_EA3_4IN)
     screens.write_micro(folder / "line3.mgp", [blank], click="serial", messages={3: "Stopped"})
 

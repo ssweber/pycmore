@@ -27,8 +27,8 @@ from ._draw import (
 )
 from ._fonts import Font
 from ._layout import WINDOW_EDGE
-from ._micro import background
-from ._object import TEXT_GROUPS, StyledObject, get_field
+from ._micro import background, micro_defaults
+from ._object import TEXT_GROUPS, StyledObject, get_field, with_fields
 from ._panels import PanelSize
 from ._records import ObjectRecord
 from ._schema import STYLE, VISIBILITY, Condition, LanguageText
@@ -351,8 +351,8 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     - A color, a font or a frame that is None is a guess: black text, a light gray button,
       lamp and label, a white numeric entry or display, no background for a static text, Arial 12
       and a thin border. The white behind all objects is also a guess. A screen of
-      `pycmore.ea9.build` sets these on each object. On a C-more Micro, it sets the background color
-      of the screen, and the picture shows that color.
+      `pycmore.ea9.build` sets these on each object. For a C-more Micro, it is no guess: the picture has the
+      defaults of EA1-PGM and the background color of the screen.
     - For a C-more Micro, the picture shows ``simple`` as the simple frame of EA9. EA1-PGM draws it
       differently, and it can take a few pixels more. The size of the letters is that of C-more 9.03. So a
       number without a red mark can still be too high or too wide for EA1-PGM. The functions of
@@ -383,6 +383,13 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
 
     page = background(screen.settings) if size.micro else None
     micro = size.micro
+    if micro:
+        # `read_micro` gives None for a setting that has its default.
+        objects = (
+            with_fields(obj, micro_defaults(obj)) if isinstance(obj, StyledObject) else obj
+            for obj in screen.objects
+        )
+        screen = replace(screen, objects=tuple(objects))
     panel = Box(0, 0, size.width, size.height)
     boxes = [
         _raw(obj.record)[0] if isinstance(obj, RawObject) else _box(obj) for obj in screen.objects

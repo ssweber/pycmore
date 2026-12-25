@@ -73,7 +73,8 @@ container.
 **on_top.** You can set ``on_top=True`` on an object and on a container. Two objects may
 overlap if one of them has an ``on_top=True``, its own or a container's, that the other does
 not have. A shape and a group cannot use it to lie over a control or a text. On a C-more Micro, an
-object may lie over a control or a text only if their conditions never show both. C-more draws a
+object may lie over a control or a text only if it has a ``visible=`` that the other does not have, and
+then it needs no ``on_top=True``. If both can show at the same time, you get a warning. C-more draws a
 later object above an earlier one, so ``on_top`` also changes the order of the objects of a screen:
 
 - The objects with no ``on_top=True`` on them or around them come first.
@@ -133,10 +134,11 @@ from itertools import accumulate
 from operator import is_
 from typing import Any, NamedTuple
 
+from ._micro import MAY_NOT_WORK, has_own_condition
 from ._panels import PanelSize
 from ._rect import NO_PLACE, Rect
 from ._sizes import GAP, TOUCH, Size
-from ._values import is_whole, shown
+from ._values import is_whole, joined, shown, some_of
 
 # The largest coordinate that a screen holds.
 MAX_SIDE = 0x7FFF
@@ -615,6 +617,12 @@ def never_both(node: Node, other: Node) -> bool:
     """Return True if the conditions of the two objects never show both."""
     one, two = (each.condition if isinstance(each, Leaf) else None for each in (node, other))
     return one is not None and two is not None and one.never_with(two)
+
+
+def _takes_turns(upper: Node, lower: Node) -> bool:
+    """Return True if *upper* has a condition of its own, so that it does not always hide *lower*."""
+    one, two = (each.condition if isinstance(each, Leaf) else None for each in (upper, lower))
+    return has_own_condition(one, two)
 
 
 def warning(node: Node, text: str, *, full: bool = False) -> Warned:
@@ -1568,14 +1576,20 @@ class _Solver:
             if id(found.node) not in self.lost and isinstance(found.node, Leaf)
         ]
         pairs = [
-            (earlier, later, chain, other)
+            (earlier, later, chain, other, index, before)
             for index, (later, chain) in enumerate(leaves)
-            for earlier, other in leaves[:index]
+            for before, (earlier, other) in enumerate(leaves[:index])
         ]
+        # As in `drawing_order`.
+        places = {
+            id(found): (found.tops, index + getattr(found.node, "moved", 0))
+            for index, (found, _) in enumerate(leaves)
+        }
         reported: set[tuple[int, int]] = set()
+        shared: list[tuple[int, int]] = []
         # The panel of a group comes before its objects. So an object that overlaps the group has one
         # problem, and not one for each object in the group.
-        for earlier, later, chain, other_chain in pairs:
+        for earlier, later, chain, other_chain, number, other_number in pairs:
             over = [
                 min(
                     earlier.area[0][axis] + earlier.area[1][axis],
@@ -1584,12 +1598,16 @@ class _Solver:
                 - max(earlier.area[0][axis], later.area[0][axis])
                 for axis in (0, 1)
             ]
-            if min(over) <= 0 or other_chain[-1] in later.groups or chain == other_chain:
+            if min(over) <= 0 or other_chain[-1] in later.groups:
                 continue
             if self.micro and never_both(earlier.node, later.node):
                 continue
-            # As in `drawing_order`.
-            lower, upper = sorted((earlier, later), key=lambda found: found.tops)
+            lower, upper = sorted((earlier, later), key=lambda found: places[id(found)])
+            if self.micro and not _is_shape(lower) and _takes_turns(upper.node, lower.node):
+                shared.append((number, other_number))
+                continue
+            if chain == other_chain:
+                continue
             covers = _is_shape(upper) and (lower.part == "panel" or not _is_shape(lower))
             # On a C-more Micro, `on_top` does not allow an object above a control or a text.
             hidden = self.micro and earlier.tops != later.tops and not _is_shape(lower)
@@ -1619,6 +1637,10 @@ class _Solver:
                 f"overlaps {name_of(second)} by {size}. "
                 f"{_overlap_advice(lower, upper, first, covers=covers)}",
             )
+        for group in joined(shared):
+            found = sorted((leaves[each][0] for each in group), key=lambda each: places[id(each)])
+            names = [name_of(each.node) for each in reversed(found[:-1])]
+            self.warn(found[-1].node, f"lies above {some_of(names)}. {MAY_NOT_WORK}")
 
     def overlap(self, node: Node, text: str) -> None:
         """Warn that *node* overlaps another object. On a C-more Micro, report it.

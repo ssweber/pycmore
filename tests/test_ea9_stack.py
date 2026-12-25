@@ -531,14 +531,46 @@ def test_panel_and_write_micro_compare_the_same_conditions(first: Any, second: A
     assert not list(overlaps(objects(stacked(fill), PANEL_EA3_4IN)))
 
 
-def test_a_micro_refuses_objects_that_can_show_at_the_same_time() -> None:
-    errors, warned = said(stacked(three), PANEL_EA3_4IN)
+def test_a_micro_warns_once_about_objects_that_can_show_at_the_same_time() -> None:
+    def without_a_stack() -> None:
+        for tag in ("Run", "Manual", "Fault"):
+            lamp(tag, tag=tag, at=(0, 0, 100, 60), visible=tag)
 
-    assert len(errors) == 2 and warned == ()
+    errors, (warning,) = said(stacked(three), PANEL_EA3_4IN)
+    assert errors == ()
     assert re.search(
-        r'lamp "Pump 1" \(Fault\) at .*: It can show at the same time as lamp "Pump 1" \(Manual\) at ',
-        errors[0],
+        r'lamp "Pump 1" \(Fault\).* lies above lamp "Pump 1" \(Manual\) at .* and lamp "Pump 1" \(Run\) at .*'
+        r"More than one of them can show at a time\. EA1-PGM warns",
+        warning,
     )
-    assert (
-        'pass visible="Fault" to one and visible=when("Fault", "==", 0) to the other.' in errors[0]
-    )
+    errors, (warning,) = said(without_a_stack, PANEL_EA3_4IN)
+    assert errors == ()
+    assert re.search(r'lamp "Fault".* lies above lamp "Manual".* and lamp "Run"', warning)
+
+
+@pytest.mark.parametrize("visible", [None, "Fault"])
+def test_a_micro_refuses_an_object_that_always_covers_another_one(visible: str | None) -> None:
+    def fill(**options: Any) -> None:
+        lamp("Below", tag="Run", visible="Fault", **options)
+        lamp("Above", tag="Run", visible=visible, **options)
+
+    def in_a_stack() -> None:
+        lamp("Above", tag="Run", visible=visible)
+        lamp("Below", tag="Run", visible="Fault")
+
+    (error,), _ = said(stacked(in_a_stack), PANEL_EA3_4IN)
+    assert 'It always covers lamp "Below" (Run) at ' in error
+    (error,), _ = said(lambda: fill(at=(0, 0, 100, 60)), PANEL_EA3_4IN)
+    assert "only if it has a visible= that the other one does not have" in error
+
+
+def test_a_micro_warns_about_a_stop_that_another_object_can_cover() -> None:
+    def fill() -> None:
+        button("Reset", tag="Manual", action="set_on", visible="Fault")
+        button("Stop", tag="Run", role="stop", action="set_off", visible="Run")
+
+    def stop_warnings(size: Any) -> list[str]:
+        return [each for each in said(stacked(fill), size)[1] if "lies above" not in each]
+
+    assert stop_warnings(PANEL_EA3_4IN) == stop_warnings(PANEL_7IN)
+    assert any("Stop" in each for each in stop_warnings(PANEL_EA3_4IN))

@@ -12,9 +12,9 @@ from ._values import is_whole
 class PanelSize:
     """The size of a panel in pixels, and the smallest size that an operator can press.
 
-    `micro` says that the panel is a C-more Micro. Two objects that can show at the same time may not
-    overlap there, also not with ``on_top=True``. Only a group, or a shape without a fill or a
-    condition, may lie behind other objects.
+    `micro` says that the panel is a C-more Micro. An object may cover another one there only if it has a
+    ``visible=`` that the other one does not have, also with ``on_top=True``. A group, or a shape without a
+    fill or a condition, may lie behind any object.
 
     `small` says that the objects, the gaps and the fonts are those for a 4 inch panel, which are smaller.
     pycmore does not guess that from the number of pixels.

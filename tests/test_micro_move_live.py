@@ -25,7 +25,14 @@ import pytest
 
 from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._fonts import Font
-from pycmore.ea9._micro import COLOR_PANELS, PANEL_TYPE, PANEL_TYPE_AT, TYPES, page_settings
+from pycmore.ea9._micro import (
+    COLOR_PANELS,
+    PANEL_TYPE,
+    PANEL_TYPE_AT,
+    TYPES,
+    micro_defaults,
+    page_settings,
+)
 from pycmore.ea9._object import ProjectContents, get_field, with_fields
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment, FillEffect, Frame, Justify
@@ -35,7 +42,7 @@ from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.recipe_buttons import RecipeType
 from pycmore.ea9.kinds.shapes import Line, Rectangle
 from pycmore.ea9.micro import read_micro, write_micro
-from pycmore.ea9.move import _defaults, move_screens
+from pycmore.ea9.move import move_screens
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -81,12 +88,12 @@ ON_COLOR = 0xFFF & next(p.id for p in IndicatorLight.SETTINGS if p.path == "on.b
 
 T = TagDataType
 TAGS = [
-    Tag("Move pump run", T.DISCRETE, "C401", "DEV001", 107),
-    Tag("Move pump start", T.DISCRETE, "C402", "DEV001", 107),
-    Tag("Move pump stop", T.DISCRETE, "C403", "DEV001", 107),
-    Tag("Move level", T.SIGNED_INT_16, "DS401", "DEV001", 107),
-    Tag("Move setpoint", T.SIGNED_INT_16, "DS402", "DEV001", 107),
-    Tag("Move lamp test", T.DISCRETE),
+    Tag("MOVE PUMP RUN", T.DISCRETE, "C401", "DEV001", 107),
+    Tag("MOVE PUMP START", T.DISCRETE, "C402", "DEV001", 107),
+    Tag("MOVE PUMP STOP", T.DISCRETE, "C403", "DEV001", 107),
+    Tag("MOVE LEVEL", T.SIGNED_INT_16, "DS401", "DEV001", 107),
+    Tag("MOVE SETPOINT", T.SIGNED_INT_16, "DS402", "DEV001", 107),
+    Tag("MOVE LAMP TEST", T.DISCRETE),
 ]
 PLAIN, LARGE = Font("Arial", 12), Font("Arial", 16, bold=True)
 
@@ -113,14 +120,14 @@ SCREENS = [
             IndicatorLight(
                 "Running",
                 Rect(12, 46, 104, 84),
-                tag="Move pump run",
+                tag="MOVE PUMP RUN",
                 on=_caption("RUNNING", 0, 32, PLAIN),
                 off=_caption("STOPPED", 0, 12, PLAIN),
             ),
             NumericDisplay(
                 "Level",
                 Rect(124, 46, 104, 84),
-                tag="Move level",
+                tag="MOVE LEVEL",
                 value=ValueStyle(font=LARGE, back_color=15),
                 total_digits=5,
                 label=_label("Level"),
@@ -129,21 +136,21 @@ SCREENS = [
             PushButton(
                 "Start",
                 Rect(12, 156, 104, 100),
-                tag="Move pump start",
+                tag="MOVE PUMP START",
                 on=_caption("Start", 15, 34),
                 off=_caption("Start", 15, 34),
             ),
             PushButton(
                 "Stop",
                 Rect(124, 156, 104, 100),
-                tag="Move pump stop",
+                tag="MOVE PUMP STOP",
                 on=_caption("Stop", 15, 17),
                 off=_caption("Stop", 15, 17),
             ),
             NumericEntry(
                 "Setpoint",
                 Rect(252, 46, 104, 84),
-                tag="Move setpoint",
+                tag="MOVE SETPOINT",
                 value=ValueStyle(font=LARGE, back_color=83),
                 total_digits=4,
                 range=Range(enabled=True, minimum=10, maximum=1500),
@@ -155,7 +162,7 @@ SCREENS = [
                 "Lamp test",
                 Rect(252, 156, 104, 100),
                 frame="simple",
-                tag="Move lamp test",
+                tag="MOVE LAMP TEST",
                 on=_caption("Lamp\ntest", 0, 12, PLAIN),
                 off=_caption("Lamp\ntest", 0, 12, PLAIN),
             ),
@@ -233,28 +240,28 @@ def test_ea1_pgm_leaves_out_the_defaults(tmp_path: Path, panel_type: int) -> Non
         accepted = {prop.path for prop in obj.SETTINGS if TYPES[name].accepts(prop.id)}
         needs: dict[str, Any] = {p: True for p in accepted if p.endswith((".enabled", ".shown"))}
         bit = name in ("PushButton", "IndicatorButton", "IndicatorLight")
-        tags = {"tag": "Move pump run" if bit else "Move level", "visibility.tag": "Move level"}
+        tags = {"tag": "MOVE PUMP RUN" if bit else "MOVE LEVEL", "visibility.tag": "MOVE LEVEL"}
         others: dict[str, Any] = {"screen": 402, "texts": ("Off", "Hand", "Auto")}
-        others |= {"lamp": "Move pump run", "read_tag": "Move count", "button_count": 2}
+        others |= {"lamp": "MOVE PUMP RUN", "read_tag": "MOVE COUNT", "button_count": 2}
         others |= {"on_texts": ("1", "2"), "off_texts": ("1", "2")}
         if name == "RadioButton":
-            others["tags"] = ("Move level",)
+            others["tags"] = ("MOVE LEVEL",)
         elif name == "Recipe":
-            others |= {"tags": ("Move level",), "numbers": (5.0,), "texts": None}
+            others |= {"tags": ("MOVE LEVEL",), "numbers": (5.0,), "texts": None}
             others["data_types"] = (RecipeType.SIGNED,)
         else:
-            others["tags"] = (None, "Move pump start", "Move pump stop")
+            others["tags"] = (None, "MOVE PUMP START", "MOVE PUMP STOP")
         needs |= {path: value for path, value in {**tags, **others}.items() if path in accepted}
         if name == "IncDecValue":
             # C-more Micro uses only read_tag, and both must be equal.
-            needs["write_tag"] = "Move count"
+            needs["write_tag"] = "MOVE COUNT"
         obj = with_fields(obj, needs)
-        defaults = {path: value for path, value in _defaults(obj).items() if value is not None}
+        defaults = {path: value for path, value in micro_defaults(obj).items() if value is not None}
         written[name] = defaults
         # With the scaling on, 65535 fits the limits of an entry for a signed tag.
         objects.append(with_fields(obj, defaults))
     screens = [micro_screen(401, "Plain", tuple(objects)), micro_screen(402, "Other")]
-    count = Tag("Move count", T.UNSIGNED_INT_16)  # It holds 65535, the default of the maximum.
+    count = Tag("MOVE COUNT", T.UNSIGNED_INT_16)  # It holds 65535, the default of the maximum.
     saved = read_micro(_save_in_ea1_pgm(tmp_path, screens, "defaults", panel_type, (count,)))
     assert saved.model == COLOR_PANELS[panel_type]
     # EA1-PGM adds these two to an object that lacks them, and `read_micro` fills in the other two.

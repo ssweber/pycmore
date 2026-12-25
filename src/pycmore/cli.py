@@ -6,7 +6,8 @@ object instead of text. The exit codes are:
 - 0: The command did what it says.
 - 1: pycmore refused the input or the request, and wrote nothing to the project. For
   `convert-screens`, also: C-more did not convert every object, or pycmore could not write the
-  `.cmpv` file. For `check-languages`, also: the file has a problem.
+  `.cmpv` file. For `check-languages`, also: the file has a problem. For `write-script`, pycmore
+  wrote no script.
 - 2: The command line is not valid.
 - 3: pycmore found no single C-more 9.03 with a project open, C-more is busy, or `screenshot`
   could not show a screen or could not put C-more back as it was. `screenshot` also exits with
@@ -114,6 +115,7 @@ class Env:
     system: Callable[[], System] | None = None
     database: Callable[[Path], JetDatabase] | None = None
     out: TextIO = field(default_factory=lambda: sys.stdout)
+    err: TextIO = field(default_factory=lambda: sys.stderr)
     now: Callable[[], datetime] = datetime.now
     step_times: StepTimes | None = None
     screen_times: ScreenTimes | None = None
@@ -1650,6 +1652,62 @@ def cmd_check_languages(env: Env, args: argparse.Namespace) -> tuple[dict[str, A
     return data, [first, *lines]
 
 
+def cmd_write_script(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    from .ea9._script import made_script
+    from .ea9.micro import read_micro
+
+    source, target = Path(args.mgp), Path(args.python)
+    if target.suffix.lower() != ".py":
+        raise Failure(EXIT_REFUSED, "target", f"{target} does not end in .py.")
+    try:
+        project = read_micro(source)
+        script = made_script(project, exact=args.exact)
+    except OSError as err:
+        raise Failure(
+            EXIT_REFUSED,
+            "source",
+            f"pycmore could not read {source}: {err.strerror or err}. Check the path.",
+        ) from err
+    except (ValueError, RuntimeError) as err:
+        raise Failure(EXIT_REFUSED, "source", str(err)) from err
+    try:
+        # Mode x never replaces a file, also not one that somebody saved just now.
+        with target.open("w" if args.force else "x", encoding="utf-8", newline="\n") as file:
+            file.write(script.text)
+    except FileExistsError as err:
+        raise Failure(
+            EXIT_REFUSED,
+            "exists",
+            f"{target} exists already, and it can have your changes. Pass another name, or --force to "
+            "replace it.",
+        ) from err
+    except OSError as err:
+        raise Failure(
+            EXIT_REFUSED, "target", f"pycmore could not write {target}: {err.strerror or err}."
+        ) from err
+    missing, problems = script.missing, script.problems
+    if problems and not args.json:
+        more = f" There are {len(problems) - 1} more reasons." if len(problems) > 1 else ""
+        env.err.write(
+            f"write_micro refuses this project, so {target} cannot write a new .mgp file yet. "
+            f"{problems[0]}{more} The top of the script says what you can do.\n"
+        )
+    data = {
+        "screens": len(project.screens),
+        "missing": missing,
+        "problems": list(problems),
+        "path": str(target),
+    }
+    lines = [f"Wrote {target} with {_number(len(project.screens), 'screen')} of {source.name}."]
+    if missing:
+        lines.append(
+            f"{_number(missing, 'object')} of the project {'is' if missing == 1 else 'are'} missing. "
+            'Search the script for "Missing:".'
+        )
+    lines.append("Read the comment at the top of the script. It says what is different.")
+    return data, lines
+
+
 def _number(count: int, name: str) -> str:
     """Return *count* with the singular or the plural of *name*, such as "1 row"."""
     return f"{count} {name}{'' if count == 1 else 's'}"
@@ -1925,6 +1983,20 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("eap9", metavar="EAP9", help="the .eap9 file that pycmore wrote")
     p.add_argument("xls", metavar="XLS", help="the .xls file that C-more exported")
     p = commands.add_parser(
+        "write-script",
+        parents=[common],
+        help="write a Python script that makes the screens of a C-more Micro project",
+    )
+    p.add_argument("mgp", metavar="OLD.mgp", help="the .mgp file of the old project")
+    p.add_argument("python", metavar="NEW.py", help="the .py file to write")
+    p.add_argument(
+        "--exact",
+        action="store_true",
+        help="keep the old places, sizes, colors, fonts and frames (default: rows, columns and the "
+        "standard theme of pycmore)",
+    )
+    p.add_argument("--force", action="store_true", help="replace the .py file if it exists")
+    p = commands.add_parser(
         "convert-screens",
         parents=[common],
         help="convert an .eap9 file to a .cmpv file, which C-more can import",
@@ -1962,6 +2034,7 @@ COMMANDS = {
     "add-nicknames": cmd_add_nicknames,
     "add-screens": cmd_add_screens,
     "check-languages": cmd_check_languages,
+    "write-script": cmd_write_script,
     "convert-screens": cmd_convert_screens,
 }
 
@@ -2000,8 +2073,9 @@ def main(argv: Sequence[str] | None = None, env: Env | None = None) -> int:
 
 def run() -> None:
     """Run `pycmore` from the command line and exit with its code."""
-    if isinstance(sys.stdout, io.TextIOWrapper):
-        sys.stdout.reconfigure(errors="backslashreplace")
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
     sys.exit(main())
 
 

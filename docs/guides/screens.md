@@ -824,7 +824,9 @@ C-more Micro Programming Software 4.51 opens the `.mgp` file. Set the IP address
 
 To add the screens to a project that you have, open that project in C-more Micro. Choose File > Import > Project Data and open `pumps.mgp`. Tick Screen Data and Tag Name Database. Without the second tick, the tags lose their PLC addresses.
 
-Write each tag name with the same capitals as in that project. If the project has `PUMP1` and your code has `Pump1`, C-more Micro adds a second tag, `Pump1(1)`, and the imported screens do not use `PUMP1`.
+C-more Micro has only capitals in a tag name, so `write_micro` writes each name in capitals. Your code can say `Pump1`, and the import finds the tag `PUMP1` of your project.
+
+`write_micro` gives the CLICK the `device_name` of your tags.
 
 The EA3-T6CL has fewer pixels than the EA3-T4CL, but they are almost twice as large. So it uses the same sizes, and fewer objects fit: in landscape, two rows of two buttons below the title bar. In portrait, two buttons beside each other fit only with `width=100`. For lamps with a label such as "Pump 1", use `grid(3)` there. In `grid(4)`, C-more Micro leaves out a part of the label. An object that an operator presses should have at least 40 x 40 pixels there.
 
@@ -832,7 +834,9 @@ Rows, columns, grids and groups work as on the other panels. These objects work:
 
 A `text_entry` and a `text_display` for the text in a tag show it in a KOYO font, because the simulator of C-more Micro showed nothing in Arial or in a DSEG font. pycmore picks the KOYO font that is about as large as the one of the theme. To choose another KOYO font, pass `settings={"value.font": Font("KOYO8x16LO", 12)}`. The operator can type the letters A to Z, small letters, digits and spaces.
 
-Two objects may overlap only if they never show at the same time, or if the lower one is a shape without a fill. So each object of a `stack` needs its own `visible=` there. For two objects, use a pair such as `visible="Fault"` and `visible=when("Fault", "==", 0)`. For more objects, let your PLC write a number, and give each object its own value, such as `visible=when("State", "==", 2)`.
+Each object of a `stack` needs a `visible=` of its own there, except the last one. Outside a stack too, an object may cover another one only if it has a `visible=` that the other one does not have. A shape without a fill may lie behind any object.
+
+If more than one object can show in one place at the same time, you get a warning. C-more Micro Programming Software warns about it too: such objects may not work on the panel. We have not tested this on a panel. Test your screen on yours. There is no warning if only one object shows at a time. For two objects, use a pair such as `visible="Fault"` and `visible=when("Fault", "==", 0)`. For more objects, let your PLC write a number, and give each object its own value, such as `visible=when("State", "==", 2)`.
 
 A `text_lookup` shows the message with the number in its tag. For a C-more Micro, pass the messages to `write_micro`:
 
@@ -857,7 +861,7 @@ The simulator showed the messages 1 to 255. For a number without a message, the 
 When you import the project into another one, tick Message Database too. **First make sure that the other project has no message with the same number.** C-more Micro gives such a message another number and does not warn you. The panel then shows the wrong text. This prints the numbers that both have:
 
 ```python
-from pycmore.ea9.micro import read_micro
+from pycmore.screens import read_micro
 
 old = read_micro("line3.mgp")
 print(sorted(old.messages.keys() & messages.keys()))
@@ -881,6 +885,84 @@ For some of the others, you can use this instead:
 | `popup` | a `screen` with `back=` |
 | `valve` | two `lamp`s, one for each limit switch |
 | `brightness` | the object Adjust Contrast, which you add in C-more Micro |
+
+### Start from an old C-more Micro project
+
+`pycmore write-script` writes a Python script that makes the screens of an `.mgp` file. pycmore guesses the rows, so the script is a start and not a finished one. The PLC of the project has to be a CLICK. For another PLC, see [below](#if-write_micro-refuses-the-project).
+
+1. **Write the script.** The command only reads the project.
+
+    ```bash
+    pycmore write-script line3.mgp line3.py
+    ```
+
+2. **Tidy it up.** Run `python line3.py`. It saves a picture of each screen in the folder `preview`, and it writes `line3 new.mgp`. Read the comments at the top of the script and at the objects. They name what differs from the old project. Change the script and run it again until you like the pictures.
+3. **Import the new screens.** Make a copy of the project and open it in C-more Micro Programming Software. Choose File > Import > Project Data and open `line3 new.mgp`. Tick Screen Data and Tag Name Database, select all screens and press OK. The new screens use the tags that the project has. If the script has `messages`, read [Messages](#messages-of-the-old-project) first.
+4. **Set the passwords again.** pycmore writes no password, no interlock and no press delay. The top of the script lists each screen and each object that had one. The new ones have none, so anyone at the panel can use them. Set a password for the screen in C-more Micro Programming Software. A password for the screen does not replace an interlock or a press delay.
+5. **Delete the old screens.** Try the new screens on a panel first. In the Panel Manager, set Start Screen Number to the new first screen, such as 101. pycmore does not write function keys. If the old screens have some, add them to the new screens before you delete the old ones. Then delete the old screens with Screen > Delete Screen. The new screens keep their tags. Before you delete tags that you no longer need, open the Tag Name Database and press OK. C-more Micro counts the uses of each tag again only then.
+
+The script adds 100 to the number of each screen, so the old and the new screens can be in one project. If one of those numbers is taken or too high, the new screens get the first free numbers, and the top of the script lists them. A button that goes to another screen goes to the new one.
+
+A part of such a script looks like this:
+
+```text
+with screen(101, "Pumps", title_bar=False):
+    with row():
+        button("Start", tag="P1_START", role="start", grow=1)
+        button("Stop", tag="P1_STOP", role="stop", grow=1)
+    with row():
+        numeric_display("Level", tag="LEVEL", digits=3, suffix="%", grow=1)
+        # Missing: pycmore has no call for BarGraph 'Fill', 90 x 140 at 380, 60.
+        spacer()
+```
+
+**What the script changes:**
+
+- Objects that were nearly in line become a row or a column, so their places and sizes change. A frame gets the size of the objects inside it. If the rows do not fit on a screen, or a frame would have other objects inside it, each object of that screen has its old place with `at=`. A comment says so.
+- The screens get the standard theme of pycmore. It decides the colors, the fonts, the frames, the alignments and the places of the labels. A label that was below its button can be above it. A number or a text that was much larger than the others stays larger.
+- A button gets `role="start"` or `role="stop"` if that is its text. A red, yellow or green lamp or shape gets a role too. The top of the script lists these objects. It also lists each object with a strong color that the theme leaves out, such as a yellow button, a lamp that was red when off, or a red text. Give them back what the operator needs.
+- For an object that pycmore cannot make, the script has a comment that starts with `Missing:`. In a row, a `spacer()` keeps its place. The command prints how many there are. Keep the old screen, or add the object by hand after the import. One example is a recipe button that copies a number to a tag with fewer bits.
+- A number or the text of a tag that does not fit gets a smaller font. If the tag holds more characters than fit, the call has `longest_text=`. If the old object had room for more, a comment says so.
+- If a text display showed its text only while a trigger was true, it gets `visible=` with that condition. This hides the frame and the label too, and a comment says so.
+- For a setting that pycmore cannot write, such as the text of a button in a second language, the object has a comment that starts with `Different in the old project:`.
+
+With `--exact`, the screens look as they were: each object keeps its old place, size, colors, font and frame. The screens still get other numbers, and the comments name what still differs.
+
+#### Messages of the old project
+
+If the script has a `text_lookup`, it also has the messages of the old project, in the list `messages`. You can change them there. A message that `write_micro` refuses is only a comment, such as one with a number above 255.
+
+The old project has these messages already. An import never replaces a message. If the number is taken, C-more Micro gives the new message the number after the highest one and does not warn you. The tag of the `text_lookup` still has the old number, so the panel shows the old text. What you do depends on the script:
+
+- **You changed no message.** Do not tick Message Database when you import. The new screens show the messages of the old project.
+- **You changed or added a message.** Work in this order:
+
+    1. In the copy of the project, choose Database > Message Database. Delete each message that the script has. Keep those that are only comments in the script.
+    2. Import `line3 new.mgp` with Message Database ticked too. The messages keep their numbers.
+
+    The old screens also show the new messages then.
+
+If the script has no `text_lookup`, it has no messages. Its top says how many the old project has.
+
+#### In Python
+
+`write_script` does the same as the command:
+
+```python
+from pycmore.screens import read_micro, write_script
+
+write_script("pumps.py", read_micro("pumps.mgp"), exact=True)
+```
+
+#### If write_micro refuses the project
+
+The command writes the script for any PLC. But if `write_micro` cannot write the project, the last line of the script ends with an error. The command says so, and the top of the script lists the reasons. The pictures work.
+
+| Reason | What you can do |
+|---|---|
+| The PLC is not a CLICK. | Give `panel` tags of your CLICK with the same names, in place of the tags of the old project. |
+| The project has two PLCs. | Write a project for each CLICK, or give all tags the same `device_name`. |
+| A tag has an address that pycmore cannot write, such as `SC5`. | If no object needs the tag, write `del tags["CLOCK"]` below the line that reads the tags. Otherwise, give the object another tag. |
 
 ## Objects without a function
 

@@ -293,7 +293,7 @@ class DynamicText(_String):
         number: Any = item.value
         name = names.get(number)
         start = "The text shows only while this trigger is true, and pycmore cannot write that."
-        if (condition := self._shown_while(project.tags.get(name or ""))) is None:
+        if (condition := self.shown_while(project.tags.get(name or ""))) is None:
             return (
                 name or number,
                 f"{start} Without the trigger settings in extra, the text always shows.",
@@ -309,7 +309,7 @@ class DynamicText(_String):
             )
         return name, f"{start} {way}"
 
-    def _shown_while(self, tag: Tag | None) -> When | None:
+    def shown_while(self, tag: Tag | None) -> When | None:
         """Return the condition of the trigger in `extra`, whose tag is *tag*, or None if it is not clear."""
         found: dict[int, Any] = {item.id: item.value for item in self.extra if item.id in _NAMES}
         if tag is None or len(found) != sum(item.id in _NAMES for item in self.extra):

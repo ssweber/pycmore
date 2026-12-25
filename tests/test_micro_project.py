@@ -20,7 +20,7 @@ from pycmore.ea9._container import MICRO, parse_container
 from pycmore.ea9._convert import _all_names, _object_record
 from pycmore.ea9._draw import hex_color
 from pycmore.ea9._fonts import MICRO_FONTS, Font, _read_list
-from pycmore.ea9._object import ProjectContents, StyledObject
+from pycmore.ea9._object import ProjectContents, StyledObject, Visibility
 from pycmore.ea9._records import (
     ObjectRecord,
     ProjectRecord,
@@ -35,6 +35,7 @@ from pycmore.ea9.build import (
     PANEL_7IN,
     PANEL_EA3_4IN,
     LayoutError,
+    LayoutWarning,
     box,
     button,
     circle,
@@ -56,7 +57,7 @@ from pycmore.ea9.build import (
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.shapes import Circle, Line, LineStyle, Rectangle
 from pycmore.ea9.kinds.up_downs import IncDecValue
-from pycmore.ea9.micro import write_micro
+from pycmore.ea9.micro import read_micro, write_micro
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -72,7 +73,7 @@ from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import CLASSIC, PLANT_DARK, PLANT_LIGHT
 from pycmore.live._jet import JetDatabase, JetError
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import INTERNAL_DEVICE, Tag, TagDataType
 
 from . import micro_candidates as candidates
 from .ea9_reports import report
@@ -87,8 +88,8 @@ CHANGE = ChangeScreen("Go", RECT, screen=1)
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
 
 
-def _project(path: Path, *screens: Screen, tags: Any = ()) -> ProjectRecord:
-    write_micro(path / "p.mgp", screens, tags, click="serial")
+def _project(path: Path, *screens: Screen, tags: Any = (), click: Any = "serial") -> ProjectRecord:
+    write_micro(path / "p.mgp", screens, tags, click=click)
     return parse_project((path / "p.mgp").read_bytes(), MICRO)
 
 
@@ -162,8 +163,50 @@ def test_the_click_is_the_one_of_the_base(
 
 def test_a_tag_of_another_plc_is_refused_without_advice_for_ea9() -> None:
     # `write_ea9` advises to pass workspace=, which `write_micro` does not have.
-    (found,) = _refused(CHANGE, tags=[replace(BIT, device_name="PLC1")])
-    assert "the project has no device 'PLC1'" in found
+    (found,) = _refused(CHANGE, tags=[replace(BIT, device_name="PLC1", protocol_id=100)])
+    assert "the PLC 'PLC1' with the protocol 100, which is not a CLICK." in found
+    assert "workspace" not in found
+
+
+@windows
+@pytest.mark.parametrize("click", ["serial", "ethernet"])
+def test_the_click_has_the_device_name_of_its_tags(tmp_path: Path, click: Any) -> None:
+    tags = [replace(BIT, device_name="PLC"), Tag("INSIDE", T.DISCRETE)]
+    _project(tmp_path, micro_screen(1, "Main", (CHANGE,)), tags=tags, click=click)
+    project = read_micro(tmp_path / "p.mgp")
+    assert (project.click, project.losses) == (click, ())
+    assert {name: tag.device_name for name, tag in project.tags.items()} == {
+        "BIT": "PLC",
+        "INSIDE": INTERNAL_DEVICE,
+    }
+
+
+@windows
+def test_a_tag_name_is_written_in_capitals(tmp_path: Path) -> None:
+    # EA1-PGM made LOWER TEMPÉRATURE of Lower Température in an import of a tag CSV. The project cannot have a
+    # letter whose capital is not in cp1252.
+    names = {"Lower Température": "LOWER TEMPÉRATURE", "Maß µÿ_1": "MAß µŸ_1"}
+    objects = [
+        PushButton(f"PB{n}", replace(RECT, y=80 * n), tag=name) for n, name in enumerate(names)
+    ]
+    tags = [Tag(name, T.DISCRETE) for name in names]
+    _project(tmp_path, micro_screen(1, "Main", tuple(objects)), tags=tags)
+    project = read_micro(tmp_path / "p.mgp")
+    assert set(project.tags) == set(names.values())
+    assert [obj.tag for obj in project.screens[0].objects if isinstance(obj, PushButton)] == [
+        *names.values()
+    ]
+
+
+def test_two_tags_that_differ_only_in_capitals_are_refused() -> None:
+    (found,) = _refused(CHANGE, tags=[BIT, replace(BIT, tag_name="Bit")])
+    assert "Tag 'Bit': its name differs from the tag 'BIT' only in case." in found
+
+
+def test_tags_of_two_clicks_are_refused() -> None:
+    other = replace(BIT, tag_name="OTHER", device_name="PLC")
+    (found,) = _refused(CHANGE, tags=[BIT, other])
+    assert "The tags belong to the CLICKs 'DEV001', 'PLC'." in found
 
 
 @windows
@@ -196,7 +239,7 @@ def test_a_tag_can_have_the_protocol_of_either_connection(tmp_path: Path, protoc
 
 def test_another_protocol_is_refused() -> None:
     (problem,) = _refused(StaticText("ST", RECT), tags=[replace(BIT, protocol_id=5)])
-    assert "ProtocolID is 5" in problem
+    assert "the PLC 'DEV001' with the protocol 5, which is not a CLICK." in problem
 
 
 def test_the_type_of_a_screen_button_has_another_name(tmp_path: Path) -> None:
@@ -748,8 +791,9 @@ def test_two_objects_that_overlap_are_refused() -> None:
     lower, upper = StaticText("Under", RECT), ChangeScreen("Go", RECT, screen=1)
     (problem,) = _named([lower, upper])
     assert problem == (
-        "StaticText 'Under': it lies behind ChangeScreen 'Go'. On a C-more Micro, only a shape without a "
-        "fill or a condition may lie behind an object that can show at the same time. Move one of them."
+        "StaticText 'Under': it lies behind ChangeScreen 'Go'. On a C-more Micro, an object may cover "
+        "another one only if it has a visible= that the other one does not have, or if the other one is a "
+        "shape without a fill or a condition. Move one of them."
     )
     # A shape may not hide a control.
     (problem,) = _named([upper, Rectangle("BX", RECT)])
@@ -765,6 +809,24 @@ def test_two_objects_that_never_show_together_may_overlap(tmp_path: Path) -> Non
     _project(tmp_path, micro_screen(1, "Main", (first, second)), tags=tags)
     (problem,) = _named([first, replace(second, visibility=candidates.WHEN)], tags)
     assert problem.startswith("ChangeScreen 'First': it lies behind ChangeScreen 'Second'.")
+
+
+@windows
+def test_objects_with_conditions_of_their_own_give_one_warning(tmp_path: Path) -> None:
+    tags = [Tag(name, T.DISCRETE) for name in "ABCDE"]
+    shows = [Visibility(enabled=True, tag=tag.tag_name) for tag in tags]
+    objects = [replace(CHANGE, name=f"Go {v.tag}", visibility=v) for v in shows]
+    objects.insert(0, replace(CHANGE, name="Always"))
+    path = tmp_path / "project.mgp"
+    with pytest.warns(LayoutWarning) as caught:
+        write_micro(path, [micro_screen(1, "Main", tuple(objects))], tags, click="serial")
+    (text,) = [str(each.message) for each in caught]
+    assert text == (
+        "Screen 1 'Main', ChangeScreen 'Go E' lies above ChangeScreen 'Go D', ChangeScreen 'Go C', "
+        "ChangeScreen 'Go B' and 2 more. More than one of them can show at a time. EA1-PGM warns that "
+        "overlapping objects may not work on the panel as expected, so try them on the panel."
+    )
+    assert [obj.name for obj in read_micro(path).screens[0].objects] == [o.name for o in objects]
 
 
 def test_objects_that_touch_do_not_overlap(tmp_path: Path) -> None:
@@ -816,7 +878,7 @@ def test_a_shape_may_lie_behind_other_objects(tmp_path: Path, shape: Any) -> Non
 def test_a_shape_with_a_condition_or_a_fill_may_not_lie_behind(shape: Any, advice: str) -> None:
     (problem,) = _named([shape, CHANGE], [Tag("DS SIGNED", T.SIGNED_INT_16)])
     assert problem.startswith(f"{type(shape).__name__} 'BX': it lies behind ChangeScreen 'Go'.")
-    assert problem.endswith(f"may lie behind an object that can show at the same time. {advice}")
+    assert problem.endswith(f"is a shape without a fill or a condition. {advice}")
 
 
 @windows
@@ -873,7 +935,10 @@ def test_the_builder_refuses_what_overlaps(add: Callable[[], None]) -> None:
     assert found
     for problem in found:
         assert " overlaps " in problem
-        assert "On a C-more Micro, only a shape without a fill or a condition may lie" in problem
+        assert (
+            "On a C-more Micro, an object may cover another one only if it has a visible="
+            in problem
+        )
         assert "on_top" not in problem
     # The same code is right for the other panel.
     with panel(PANEL_4IN), screen(1, "Main"):

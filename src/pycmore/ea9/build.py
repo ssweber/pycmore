@@ -176,7 +176,7 @@ from ._checks import (
 )
 from ._draw import FontFlaw, text_lines
 from ._fonts import Font, FontName, panel_fonts
-from ._micro import nearest_frame, page_settings, refusals, title_problem
+from ._micro import has_own_condition, nearest_frame, page_settings, refusals, title_problem
 from ._object import Caption, ProjectContents, StyledObject, with_fields
 from ._panels import (
     PANEL_4IN,
@@ -1162,9 +1162,11 @@ def stack(
     - The upper one does the same as the Stop, and does not need a longer press.
     - The screen has the same Stop a second time, always visible and with nothing above it.
 
-    On a C-more Micro, only one object may show at a time, because EA1-PGM warns about objects that overlap.
-    For two objects, pass ``visible="Fault"`` to one and ``visible=when("Fault", "==", 0)`` to the other. For
-    more, compare one number with another value in each ``visible=``.
+    On a C-more Micro, each object needs a ``visible=`` of its own, except the last one. If more than one can
+    show at a time, you get a warning, because EA1-PGM warns that overlapping objects may not work on the
+    panel. There is no warning if only one shows at a time. For two objects, pass ``visible="Fault"`` to one and
+    ``visible=when("Fault", "==", 0)`` to the other. For more, compare one number with another value in each
+    ``visible=``.
     """
     options = _layout.Options(width, height, grow, at, horizontal, vertical, on_top)
     source = _blocks.call_source(1, "stack")
@@ -1192,11 +1194,12 @@ def _above(node: _layout.Leaf, lower: list[_layout.Leaf]) -> _layout.Leaf:
     if not lower:
         return node
     if _blocks.is_micro():
+        hidden = [each for each in lower if not has_own_condition(node.condition, each.condition)]
+        if not hidden:
+            return node  # The layout warns about all objects of the stack at once.
         problem = (
-            f"It can show at the same time as {_layout.name_of(lower[-1])}. On a C-more Micro, only one "
-            'object of a stack may show at a time. For two objects, pass visible="Fault" to one and '
-            'visible=when("Fault", "==", 0) to the other. For more, let the PLC write one number, and '
-            'compare it with another value in each visible=, as in when("State", "==", 1).'
+            f"It always covers {_layout.name_of(hidden[-1])}. On a C-more Micro, give each object of a stack a "
+            "visible= of its own, or write the one without visible= last."
         )
         return replace(node, problems=(*node.problems, problem))
     warnings = list(node.warnings)

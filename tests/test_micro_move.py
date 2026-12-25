@@ -26,6 +26,7 @@ from pycmore.ea9._micro import (
     PANELS,
     TARGETS,
     TYPES,
+    micro_defaults,
     page_settings,
 )
 from pycmore.ea9._object import ProjectContents, StyledObject, Unread, get_field, with_fields
@@ -37,7 +38,7 @@ from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.selectors import TriStateSwitch
 from pycmore.ea9.kinds.shapes import Circle, Line, Rectangle, RectangleStyle
 from pycmore.ea9.micro import Loss, ScreenProject, read_micro
-from pycmore.ea9.move import MoveError, _defaults, move_screens
+from pycmore.ea9.move import MoveError, move_screens
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -219,7 +220,7 @@ def test_only_tags_and_texts_have_no_default(name: str) -> None:
     obj = CLASSES[name]("X", Rect(9, 9, 200, 90))
     accepted = [prop.path for prop in obj.SETTINGS if TYPES[name].accepts(prop.id)]
     parts_on = {path: True for path in accepted if path.endswith((".enabled", ".shown"))}
-    filled = _defaults(with_fields(obj, parts_on))
+    filled = micro_defaults(with_fields(obj, parts_on))
     empty = {path.rpartition(".")[2] for path, value in filled.items() if value is None}
     texts = {
         "text",
@@ -802,9 +803,7 @@ def test_a_look_that_cannot_move_is_a_note() -> None:
 
 
 def test_an_unread_font_gets_a_note_with_its_name_and_the_font_that_the_object_has() -> None:
-    reason = (
-        "It is the number of 'Arial Narrow' with the character set 128, which no Font can hold."
-    )
+    reason = "The font is 'Arial Narrow' with the character set 128, and pycmore cannot write it."
     (font,) = (prop.id for prop in StaticText.SETTINGS if prop.path == "content.font")
     text = StaticText("ST", Rect(9, 9, 200, 60), extra=(Property(font, 2),))
     [moved], [loss] = _moved(_lacks(text, "content.font", 2, reason))

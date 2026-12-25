@@ -52,14 +52,8 @@ def _panel(size: Any = PANEL_7IN, tags: Any = (RUN,)) -> Any:
 
 def test_the_module_has_every_function_and_both_writers() -> None:
     names = set(build.__all__) - ENUMS
-    others = {
-        "Colors",
-        "LanguageProblem",
-        "MicroMessage",
-        "check_languages",
-        "write_ea9",
-        "write_micro",
-    }
+    others = {"Colors", "LanguageProblem", "check_languages", "write_ea9", "write_micro"}
+    others |= {"MicroMessage", "ScreenProject", "read_micro", "write_script"}
     assert set(screens.__all__) == names | others
     assert len(set(screens.__all__)) == len(screens.__all__)
 

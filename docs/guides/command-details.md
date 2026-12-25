@@ -19,7 +19,7 @@ Every option, rule and exit code of the `pycmore` command. [The pycmore command]
 | `--hwnd HWND`, `--pid PID` | every command that uses the open C-more | Pick one C-more when several are open. |
 | `--version` | none | Print the version of pycmore. |
 
-You can put `--json`, `--hwnd` and `--pid` before or after the command name. `restore`, `add-nicknames`, `convert-screens` and `check-languages` ignore `--hwnd` and `--pid`, because they do not use the C-more that you have open. Run `pycmore --help`, or `pycmore push --help`, for the same list.
+You can put `--json`, `--hwnd` and `--pid` before or after the command name. `restore`, `add-nicknames`, `convert-screens`, `check-languages` and `write-script` ignore `--hwnd` and `--pid`, because they do not use the C-more that you have open. Run `pycmore --help`, or `pycmore push --help`, for the same list.
 
 If more than one C-more shows its main window on your desktop and you give neither `--hwnd` nor `--pid`, pycmore stops and lists them. A C-more with no main window on your desktop does not count. In the Task Manager, the process of C-more is `EA-PGM.exe`.
 
@@ -323,12 +323,29 @@ With `--json`, the command prints these fields:
 - `not_checked`: the number of rows of `messages`, which includes alarms, and that of each of the other `screens`.
 - `problems`: each problem with its `message`, `kind`, `screen`, `object` and `language`. A value is `null` if the problem is not about one of them.
 
+## What `write-script` writes
+
+`pycmore write-script OLD.mgp NEW.py` reads the project `OLD.mgp` of C-more Micro and writes the script `NEW.py`. It needs Windows, and no C-more. [Start from an old C-more Micro project](screens.md#start-from-an-old-c-more-micro-project) says what the script has.
+
+- `--exact` keeps the old places, sizes, colors, fonts and frames.
+- If `NEW.py` exists, the command writes nothing, because the file can have your changes. `--force` replaces it.
+- The command names the old file first. In Python, `write_script` takes the new file first.
+- If `write_micro` refuses the project, for example because its PLC is not a CLICK, the command still writes the script and exits with 0. It prints the first reason to stderr. [If write_micro refuses the project](screens.md#if-write_micro-refuses-the-project) says what you can do.
+- The script has the path of `OLD.mgp` as you wrote it. If it is relative, run the script in the folder where you ran the command.
+
+With `--json`, the command prints these fields:
+
+- `path`: the script.
+- `screens`: the number of screens in it.
+- `missing`: the number of objects that are only comments, because pycmore cannot make them.
+- `problems`: each reason why `write_micro` refuses the project. The list is empty if there is none.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | The command did what it says. |
-| 1 | pycmore refused the input or the request, and wrote nothing to the project. `convert-screens` also exits with 1 if C-more did not convert everything in the file or showed an error, or if pycmore could not write the `.cmpv` file. `check-languages` also exits with 1 if it found a problem that is not only a [note](#what-check-languages-checks). |
+| 1 | pycmore refused the input or the request, and wrote nothing to the project. `convert-screens` also exits with 1 if C-more did not convert everything in the file or showed an error, or if pycmore could not write the `.cmpv` file. `check-languages` also exits with 1 if it found a problem that is not only a [note](#what-check-languages-checks). `write-script` also exits with 1 if it wrote no script. |
 | 2 | The command line is not valid. |
 | 3 | pycmore found no single C-more 9.03 with a project open, or C-more is busy. `undo` also exits with 3 if C-more could not count the uses of the tags, before it wrote anything. `push` and `undo` also exit with 3 if you stop them with Ctrl+C before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a project with the file name of the result open, or if you stopped it with Ctrl+C. It also exits with 3 if its own C-more ended, took too long or showed a window that pycmore does not know, or if the conversion failed for another reason. |
 | 4 | `push` or `undo` wrote to the project, or cannot tell whether it did, and a step failed or you stopped it with Ctrl+C. |

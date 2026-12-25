@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from enum import Enum, IntEnum
 from typing import Any
 
@@ -64,3 +64,19 @@ def plain_keys(value: Any) -> Any:
 
 def is_whole(value: object, least: int) -> bool:
     return type(value) is int and value >= least
+
+
+def some_of(names: Sequence[str]) -> str:
+    """Return the first three of *names* as a list for a sentence, and how many more there are."""
+    listed = [*names[:3], *([f"{len(names) - 3} more"] if len(names) > 3 else [])]
+    return f"{', '.join(listed[:-1])} and {listed[-1]}" if len(listed) > 1 else listed[0]
+
+
+def joined(pairs: Iterable[tuple[int, int]]) -> list[list[int]]:
+    """Return the numbers of *pairs* in groups. Two numbers of one pair are in one group."""
+    groups: list[set[int]] = []
+    for pair in pairs:
+        touched = [group for group in groups if group & set(pair)]
+        groups = [group for group in groups if group not in touched]
+        groups.append(set(pair).union(*touched))
+    return sorted(sorted(group) for group in groups)
