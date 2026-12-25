@@ -210,6 +210,12 @@ MICRO_ALARM_SETUP = 40440
 MICRO_DELETE_SCREEN = 40219
 MICRO_TAG_NAME_DATABASE = MICRO.tag_name_database
 
+# From the Setup menu of EA1-PGM 4.51. `spike/micro/save_question.py` closes the dialog without a
+# change, to see whether EA1-PGM then asks to save.
+MICRO_PANEL_MANAGER = 40404
+# From the File menu of EA1-PGM 4.51. `push` and `undo` press its OK, so that EA1-PGM asks to save.
+MICRO_PROJECT_OPTION = 40438
+
 # The commands for EA1-PGM. The ids are in the menus of EA1-PGM.exe 4.51. Other ids of
 # ALLOWED_COMMANDS mean something else there: 40397 is its Tag Name Database, and 40396 is its Tag
 # Cross Reference.
@@ -225,6 +231,8 @@ MICRO_COMMANDS = {
     MICRO_DELETE_SCREEN: "Delete Screen",
     MICRO_TAG_NAME_DATABASE: "Tag Name Database",
     MICRO_ALARM_SETUP: "Alarm Control Setup",
+    MICRO_PANEL_MANAGER: "Panel Manager",
+    MICRO_PROJECT_OPTION: "Project Option",
 }
 
 # From File > Import of EA1-PGM 4.51. `tests/test_cli_micro_live.py` compares the rows of

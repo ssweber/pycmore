@@ -59,9 +59,17 @@ When pycmore's tests imported a longer text or a higher number, C-more 9.03 refu
 
 The lowest number, 1, is a rule of the `pycmore` command. C-more accepted event 0 from a file in the All layout. [File formats](formats/index.md) has the details, and the limits of the other actions.
 
-## C-more Micro does not ask to save a push
+## C-more Micro may save a push by itself
 
-When you close a project in C-more Micro after a `push` or an `undo`, C-more Micro does not ask whether to save it, and the change is gone. Save the project right after the command. Nobody has tested whether C-more Micro saves a project by itself, as C-more 9.03 may do.
+C-more Micro does not ask to save a change that another program made in its database. So `push` and `undo` also open Project Option and close it with OK. C-more Micro then asks to save when you close the project.
+
+**That OK also lets Auto Save write the change into your `.mgp` file, with no question.** Auto Save is a setting in Project Option. A project that pycmore wrote has it on, every 30 minutes. In a test with Auto Save at 5 minutes, C-more Micro wrote the project file 5 minutes after that OK and asked nothing at the close.
+
+With Backup Save on too, C-more Micro first copies the old project to `NAME.bak` in the folder that Project Option names. `NAME` is the name of the project file. The next Auto Save replaces this copy. In the test, the `.bak` file held the project from before the push after the first Auto Save, and the project with the push after the second one. So do not rely on the `.bak` file to take a push back. Nobody has tested Auto Save with Backup Save off.
+
+After such a save, closing without saving does not take the push back. Run `pycmore undo DIR`. In the test, `undo` also worked after an Auto Save, and the next Auto Save wrote its result into the `.mgp` file. If `undo` refuses, [put back the backup of the database](#put-back-the-backup-of-the-database). If you do not want C-more Micro to save by itself, turn Auto Save off before you push, or work on a copy of the project.
+
+If the OK in Project Option fails, the output says that C-more may not ask. Save the project yourself then. Auto Save may still save the change before you do.
 
 ## C-more may save by itself
 
@@ -101,7 +109,7 @@ First copy `tags.csv`, `messages.json` and `events.json` from the workspace to a
 
 Then choose a way back:
 
-- **You have not saved since the push, and can lose everything else that you changed since the last save.** Close the project, answer No if C-more asks to save the changes, and open it again. Then look for one record of the push. If it is still there, C-more had saved the project, so use another way. C-more Micro does not ask about a push. If C-more 9.03 does not ask, it sees nothing to save: it may have saved the project already, or the last step of `push` failed. Look for the record in these cases too.
+- **You have not saved since the push, and can lose everything else that you changed since the last save.** Close the project, answer No if C-more asks to save the changes, and open it again. Then look for one record of the push. If it is still there, C-more had saved the project, so use another way. C-more Micro asks after a push, and its Auto Save may have saved the project already. If C-more does not ask, it sees nothing to save: it may have saved the project already, or the last step of `push` failed. Look for the record in these cases too.
 - **You have a copy of the project's file from before the push.** Close the project and open the copy. It holds nothing that you changed after you made it.
 - **You want to keep the work that you did on screens since the push, or you have no copy.** Put back the backup of the database. You can do this before or after a save.
 
@@ -115,7 +123,7 @@ Then choose a way back:
 - events, with their triggers and actions
 - the mail address book and the FTP address book
 
-The database of a C-more Micro project does not hold its alarms, so they stay as they are. Nobody has tested these steps in C-more Micro.
+The database of a C-more Micro project does not hold its alarms, so they stay as they are. pycmore's tests tried these steps in C-more Micro once, after a push that added a tag and a message. The database then had the same tags and messages as before the push, and the alarm was the same.
 
 The screens are not in the database, so they stay as they are. If an object on a screen uses a tag that was added since the push, the tag is gone afterwards. Nobody has tested what C-more does then.
 
@@ -127,7 +135,7 @@ Step 7 opens the Tag Name Database. If you imported a change to an OffText, read
 
     If two open projects have the same name, show a different screen in each C-more. Then run `pycmore status --pid` for each one. The line `screen:` tells you which one is yours. If you cannot tell them apart, stop here.
 
-4. Find the backup. `push` printed its path. Without `--backup-dir`, it is in `.pycmore\backups` in the workspace, and its name holds the project's name and the time of the push. Use only a backup of this project. To undo several pushes, use the backup of the first one.
+4. Find the backup. `push` printed its path. Without `--backup-dir`, it is in `.pycmore\backups` in the workspace, and its name holds the project's name and the time of the push. Use only a backup of this project. To undo several pushes, use the backup of the first one. `undo` makes a backup too, with `-before-undo` in its name. It holds the project as it was before the undo.
 5. In PowerShell, copy the database as it is now to a folder that exists. Replace the paths with your own, and use a new file name each time:
 
     ```powershell
@@ -142,7 +150,7 @@ Step 7 opens the Tag Name Database. If you imported a change to an OffText, read
     Copy-Item -LiteralPath "BACKUP.mdb" -Destination "WORKING FOLDER\EA_.mdb" -ErrorAction Stop
     ```
 
-7. Open the Tag Name Database in C-more and press OK. Without this step, C-more 9.03 may close the project without asking you to save it. C-more Micro does not ask with this step either, so do step 9 before you close the project.
+7. Open the Tag Name Database in C-more and press OK. Without this step, C-more 9.03 may close the project without asking you to save it. C-more Micro does not ask with this step either. To make it ask, open Project Option in the File menu and close it with OK. Do step 9 before you close the project.
 8. Look at the devices, tags and messages in C-more. In C-more 9.03, look at the events and both address books too.
 9. Save the project with Save Project As, under a new name. Run `pycmore pull` before you push again.
 

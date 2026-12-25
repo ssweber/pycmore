@@ -244,3 +244,64 @@ Import Project Data does not take `Pump1` for the tag `PUMP1` of the project. In
 tag, `Pump1(1)`, with the same address. With the same capitals in both projects, it added none.
 
 The import dialog for tags also has the formats of CLICK, DirectSOFT, Do-more and A-B SLC. No run has used them.
+
+## What makes EA1-PGM ask to save
+
+`save_question.py` wrote one tag into `EA_.mdb` of an open project, did one step and closed the project.
+The project had no message and no alarm. In no case did a step change a row, `Tag.Ref` aside.
+
+| Step | Asks to save |
+| --- | --- |
+| none | no |
+| File > Import > Tag Name Database or Message Database, Cancel in the file dialog | no |
+| File > Import > Tag Name Database, Cancel in the dialog of the import options | no |
+| Tag Name Database, OK or Cancel | no |
+| Message Database, Close | no |
+| Alarm Control Setup, Cancel; Project Option, Cancel | no |
+| File > Import of a CSV with a tag that the project has, unchanged | yes |
+| Tag Name Database: Edit a tag, Close, OK | yes |
+| Alarm Control Setup, Ok | yes |
+| Project Option (File menu), OK | yes |
+| Panel Manager, OK | yes |
+
+- Apply in the dialog of a tag is disabled until a value changes.
+- Alarm Control Setup, Ok, changed the time that the second section stores for the alarms.
+- Panel Manager, OK, changed bytes of the first two sections. Project Option, OK, changed only bytes of
+  section 6 in the saved file. Section 6 also differs between two runs that did the same steps.
+- Project Option shows Auto Save, every 30 minutes, and Backup Save, both checked in a project that
+  pycmore wrote.
+
+`auto_save.py` set Auto Save to 5 minutes, its shortest interval, and Backup Save to a folder in --out.
+It saved and opened the project, wrote a tag into the database and waited 5 minutes and 45 seconds.
+
+| After the write | The opened `.mgp` | Asks to save at the close |
+| --- | --- | --- |
+| nothing | not changed | no |
+| Project Option, OK | written after 302 seconds, with no question | no, it was saved |
+
+So after the OK of Project Option, C-more Micro saves the project file of the user by itself. The file in
+the backup folder, `auto.bak`, then had the content from before that save.
+
+`auto_save_undo.py` ran `pycmore push` and `pycmore undo` in a project with Auto Save at 5 minutes. Each of the
+two adds or takes out one tag and one message, and presses OK in Project Option.
+
+| When | `auto.mgp` | `auto.bak` |
+| --- | --- | --- |
+| 300 seconds after the OK of the push | has the push | does not have the push |
+| at the next interval, with no change in between | not written | not written |
+| 300 seconds after the OK of the undo, which came after the first Auto Save | does not have the push | has the push |
+
+- The interval seems to start again with the OK in Project Option. Without that, the save after the undo would
+  have come earlier.
+- After the undo, the tables had the rows from before the push, `Tag.Ref` aside.
+- After another push, the script put back the backup of `EA_.mdb` with the steps in docs/limits.md. The tables
+  had the rows from before the push, also after Save Project As and after the project was opened again.
+  `read_micro` read the same alarm. It read the same screens as in `auto.mgp`, which EA1-PGM saved.
+
+Project Option shows its settings in a `TComboBox`, a `TEdit` and two `TCheckBox`es. WM_GETTEXT returns the
+text of the first two, and MSAA returns the state of a check box.
+
+On a project with two messages and three alarms, `save_question.py --full` saved the project after the
+direct write alone, and after the OK of Project Option. `compare_saved.py` read the same screens, tags,
+messages, alarms, panel and PLC from both. In the file, only section 6 differed, beyond the bytes that
+differ between two saves without the step.

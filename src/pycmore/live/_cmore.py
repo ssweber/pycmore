@@ -4,9 +4,9 @@ EA-PGM here also means EA1-PGM, the program of C-more Micro. `_editors.py` has t
 the programs.
 
 Every function takes a `System`, so the tests can pass a fake. Nothing here writes to the
-project's database. The one command that this module sends is the Tag Name Database, and the
-one button that it presses is that dialog's OK. It sends the command only to a program in which
-`push` works. `_screens.py` switches between the project's screens.
+project's database. The commands that this module sends open the Tag Name Database and, in C-more
+Micro, Project Option. The only button that it presses is the OK of those dialogs. It sends a command
+only to a program in which `push` works. `_screens.py` switches between the project's screens.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ._editors import CM5, EDITORS, Editor, closest_editor
+from ._editors import CM5, EDITORS, Dialog, Editor, closest_editor
 from ._screenshot import crop, is_blank, png, screen_area
 from ._win32 import (
     ROLE_PUSHBUTTON,
@@ -57,7 +57,7 @@ class TargetError(RuntimeError):
 
 
 class StepError(RuntimeError):
-    """Raised when the Tag Name Database step does not go as expected.
+    """Raised when an OK step, in the Tag Name Database or in Project Option, does not go as expected.
 
     *windows* lists the windows of EA-PGM when the step stopped.
     """
@@ -305,8 +305,10 @@ def _title(window: Window) -> str:
 
 def is_tooltip(window: Window) -> bool:
     """Return whether *window* is a tooltip. WinForms puts its own text around the class name
-    of the Windows tooltip."""
-    return window.cls == "MicrosoftWindowsTooltip" or "tooltips_class32" in window.cls
+    of the Windows tooltip. `THintWindow` is the tooltip of C-more Micro."""
+    return window.cls in ("MicrosoftWindowsTooltip", "THintWindow") or (
+        "tooltips_class32" in window.cls
+    )
 
 
 def window_reasons(system: System, target: Target, *, tooltips: bool = True) -> list[str]:
@@ -363,9 +365,15 @@ def database_reasons(system: System, target: Target) -> list[str]:
 # ---------------------------------------------------------------------------- the OK step
 
 
+def tag_database_dialog(editor: Editor) -> Dialog:
+    """Return the Tag Name Database of *editor*."""
+    title = TAG_NAME_DATABASE_TITLE
+    return Dialog(editor.tag_name_database, title, f"the {title}", "tag_name_database")
+
+
 @dataclass
 class StepTimes:
-    """How long the Tag Name Database step waits, in seconds."""
+    """How long an OK step waits, in seconds."""
 
     open_timeout: float = 30.0
     close_timeout: float = 30.0
@@ -376,7 +384,7 @@ class StepTimes:
 
 @dataclass
 class StepRecord:
-    """What the Tag Name Database step did."""
+    """What an OK step did."""
 
     command: str = ""
     dialog: str = ""
@@ -390,25 +398,34 @@ def send_command(system: System, target: Target, command_id: int) -> str:
     """Post the WM_COMMAND *command_id* to the target's main window and return its name.
 
     Raises:
-        ValueError: *command_id* is not that of the Tag Name Database, or `push` does not work
-            with this program. Nothing is sent.
+        ValueError: *command_id* opens neither the Tag Name Database nor the `save_dialog` of the
+            program, or `push` does not work with this program. Nothing is sent.
     """
     editor = target.editor
-    if command_id != editor.tag_name_database or "push" not in editor.commands:
+    dialogs = [tag_database_dialog(editor), editor.save_dialog]
+    titles = {d.command: d.title for d in dialogs if d is not None}
+    if command_id not in titles or "push" not in editor.commands:
         raise ValueError(f"pycmore never sends the command {command_id} to {editor.product}.")
     system.post_command(target.main.hwnd, command_id)
-    return TAG_NAME_DATABASE_TITLE
+    return titles[command_id]
+
+
+def _capital(name: str) -> str:
+    """Return *name* for the start of a sentence."""
+    return name[0].upper() + name[1:]
 
 
 def _describe(windows: list[Window]) -> list[str]:
     return [f"{_title(w)} ({w.cls}, {w.hwnd:#x})" for w in windows]
 
 
-def _ok_button(system: System, dialog: Window, editor: Editor) -> tuple[Control, Accessible | None]:
+def _ok_button(
+    system: System, dialog: Window, editor: Editor, name: str
+) -> tuple[Control, Accessible | None]:
     """Return the OK button of *dialog*, a window of *editor*, and what MSAA reports for it.
 
     Raises:
-        StepError: *dialog* does not show exactly one OK button.
+        StepError: *dialog*, which a message calls *name*, does not show exactly one OK button.
         NoAnswer: C-more does not answer.
         WindowGone: *dialog* or one of its buttons is gone.
     """
@@ -421,8 +438,37 @@ def _ok_button(system: System, dialog: Window, editor: Editor) -> tuple[Control,
         and system.text(c.hwnd) == "OK"
     ]
     if len(buttons) != 1:
-        raise StepError(f"The Tag Name Database shows {len(buttons)} OK buttons, not one.")
+        raise StepError(
+            f"{_capital(name)} shows {len(buttons)} OK buttons, not one. pycmore pressed nothing. "
+            f"Close {name} in C-more.",
+            _describe([dialog]),
+        )
     return buttons[0], system.accessible(buttons[0].hwnd)
+
+
+#: What `_settings` returns: the handle, the state, the text and the check of each control.
+Settings = list[tuple[int, bool, bool, str, int]]
+
+
+class _Unreadable(Exception):
+    """Raised if MSAA does not report a control of a dialog whose settings pycmore reads."""
+
+
+def _settings(system: System, dialog: Window) -> Settings:
+    """Return what the controls of *dialog* show, to tell whether a user changed a setting.
+
+    Raises:
+        NoAnswer: C-more does not answer.
+        WindowGone: *dialog* or one of its controls is gone.
+        _Unreadable: MSAA does not report a control. It could be a check box that is checked.
+    """
+    found = []
+    for c in system.controls(dialog.hwnd):
+        state = system.accessible(c.hwnd)
+        if state is None:
+            raise _Unreadable
+        found.append((c.hwnd, c.visible, c.enabled, system.text(c.hwnd), state.check))
+    return found
 
 
 def mark_changed(
@@ -431,94 +477,146 @@ def mark_changed(
     times: StepTimes | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
+    dialog: Dialog | None = None,
 ) -> StepRecord:
-    """Open the Tag Name Database on the target and close it with OK.
+    """Open *dialog* on the target and close it with OK. Without *dialog*, open the Tag Name Database.
 
     A write to `EA_.mdb` alone does not make C-more ask to save the project. Closing the Tag
-    Name Database with OK does, but not in C-more Micro (`Editor.asks_to_save`). The dialog also
-    reads the tags again when it opens. When it closes with OK, C-more counts the uses of each tag
-    again and writes the count to `Tag.Ref`.
+    Name Database with OK does, but not in C-more Micro. There, the OK of `Editor.save_dialog`
+    does. The Tag Name Database also reads the tags again when it opens. When it closes with OK,
+    C-more counts the uses of each tag again and writes the count to `Tag.Ref`.
 
     The step posts the command only while C-more is not busy. It accepts only a dialog
     window that appeared after the post. It presses only the OK button of that dialog, and
     only if MSAA reports it as an available, visible push button. It presses through MSAA's
     default action, and does not set the foreground window.
 
+    If the dialog has `settings`, a user could change one while it is open, and OK would store it. So
+    the step reads the settings when the dialog appears, and again just before the press. If they
+    differ, or if another window appears in between, it presses nothing. In the step with such a dialog,
+    a tooltip does not count as a window, because the mouse can rest where the dialog opens.
+
     Raises:
         StepError: C-more was busy, did not show the dialog, showed another window, has no
-            OK button that pycmore may press, or did not close the dialog. pycmore leaves any
-            window that it did not expect to you.
+            OK button that pycmore may press, or did not close the dialog. A user may have changed
+            a setting in the dialog. pycmore leaves any window that it did not expect to you.
     """
     times = times or StepTimes()
+    opened = dialog or tag_database_dialog(target.editor)
+    name = opened.name
     record = StepRecord()
     start = clock()
 
+    def others_in(every: list[Window]) -> list[Window]:
+        """Return the windows in *every* that count, besides the main window."""
+        shown = _others(every, target)
+        return [w for w in shown if not (opened.settings and is_tooltip(w))]
+
     def windows() -> list[Window]:
-        return _others(system.windows(target.pid), target)
+        return others_in(system.windows(target.pid))
 
     # C-more can stop answering for a moment, also right after pycmore wrote to its database.
-    while (reasons := busy_reasons(system, target)) == [NO_ANSWER]:
+    while (reasons := busy_reasons(system, target, tooltips=not opened.settings)) == [NO_ANSWER]:
         if clock() >= start + times.open_timeout:
             raise StepError(
-                f"C-more did not answer within {times.open_timeout} s, so pycmore did not open the "
-                "Tag Name Database.",
+                f"C-more did not answer within {times.open_timeout} s, so pycmore did not open "
+                f"{name}.",
                 reasons,
             )
         sleep(times.poll)
     if reasons:
         raise StepError(
-            "C-more was busy, so pycmore did not open the Tag Name Database.",
+            f"C-more was busy, so pycmore did not open {name}.",
             reasons,
         )
     before = {w.hwnd for w in system.windows(target.pid)}
-    record.command = send_command(system, target, target.editor.tag_name_database)
+    record.command = send_command(system, target, opened.command)
 
     end = clock() + times.open_timeout
     unknown_since: dict[int, float] = {}
+    seen: Window | None = None  # The dialog, if it has settings.
+    settings: Settings | None = None
+
+    def in_use(what: str) -> StepError:
+        return StepError(
+            f"{what} while {name} was open. Somebody may be using it, so pycmore pressed nothing. "
+            f"Finish {name} in C-more yourself. OK stores what it shows, and Cancel stores nothing.",
+            _describe(windows()),
+        )
+
+    def closed() -> StepError:
+        return StepError(
+            f"{_capital(name)} closed before pycmore pressed OK.", _describe(windows())
+        )
+
+    def check_alone(shown: list[Window], hwnd: int) -> None:
+        """Raise StepError unless the dialog *hwnd* is the only window in *shown*."""
+        if all(w.hwnd != hwnd for w in shown):
+            raise closed()
+        if len(shown) > 1:
+            raise in_use("C-more showed another window")
+
     while True:
         now = clock()
         every = system.windows(target.pid)
-        shown = _others(every, target)
-        found = [w for w in shown if w.title == TAG_NAME_DATABASE_TITLE and w.hwnd not in before]
+        shown = others_in(every)
+        found = [w for w in shown if w.title == opened.title and w.hwnd not in before]
         others = [w for w in shown if w not in found]
-        # A window without a title did not answer yet. It can be the Tag Name Database.
+        if opened.settings and found and seen is None:
+            seen = found[0]
+        if seen:
+            check_alone(shown, seen.hwnd)
+        # A window without a title did not answer yet. It can be the dialog.
         unknown = [w for w in others if w.title is not None]
         unknown_since = {w.hwnd: unknown_since.get(w.hwnd, now) for w in unknown}
         late = [w for w in unknown if now - unknown_since[w.hwnd] >= times.grace]
         if late:
             raise StepError(
-                "C-more showed a window that pycmore did not expect while the Tag Name "
-                "Database opened. pycmore pressed nothing. Close the window in C-more.",
+                f"C-more showed a window that pycmore did not expect while {name} "
+                "opened. pycmore pressed nothing. Close the window in C-more.",
                 _describe(shown),
             )
         silent = any(w.title is None for w in every)
+        unreadable = False
         if found and not others:
-            dialog = found[0]
+            window = found[0]
             try:
-                button, state = _ok_button(system, dialog, target.editor)
+                if seen and settings is None:
+                    settings = _settings(system, window)
+                button, state = _ok_button(system, window, target.editor, name)
+                if seen:
+                    last = _settings(system, window)
+                    check_alone(windows(), seen.hwnd)
+                    if last != settings:
+                        raise in_use("A setting changed")
                 break
             except NoAnswer:
                 silent = True
+            except _Unreadable:
+                unreadable = True
             except WindowGone as err:
                 # The dialog can still be there if only a button is gone. Then look again.
-                if not system.exists(dialog.hwnd):
-                    raise StepError(
-                        "The Tag Name Database closed before pycmore pressed OK.",
-                        _describe(windows()),
-                    ) from err
+                if not system.exists(window.hwnd):
+                    raise closed() from err
+        if now >= end and unreadable:
+            raise StepError(
+                f"pycmore could not read every setting in {name}, so it pressed nothing. Look at "
+                f"{name} in C-more, and close it with OK yourself.",
+                _describe(shown),
+            )
         if now >= end:
             did = "finish opening" if found else "show"
-            did = "answer" if silent else f"{did} the Tag Name Database"
+            did = "answer" if silent else f"{did} {name}"
             raise StepError(
                 f"C-more did not {did} within {times.open_timeout} s. pycmore pressed nothing. If "
-                "the Tag Name Database opens, press OK in it yourself.",
+                f"{name} opens, press OK in it yourself.",
                 _describe(shown),
             )
         sleep(times.poll)
-    record.dialog = dialog.title or ""
+    record.dialog = window.title or ""
     if state is None or state.unavailable or state.invisible or state.role != ROLE_PUSHBUTTON:
         raise StepError(
-            "MSAA does not report the OK button of the Tag Name Database as an available, "
+            f"MSAA does not report the OK button of {name} as an available, "
             "visible push button. pycmore pressed nothing. Press OK in C-more yourself.",
             _describe(windows()),
         )
@@ -526,9 +624,9 @@ def mark_changed(
     record.msaa_name = state.name
     if not system.default_action(button.hwnd, times.press_timeout):
         raise StepError(
-            "MSAA refused to press the OK button of the Tag Name Database, or the press did not "
+            f"MSAA refused to press the OK button of {name}, or the press did not "
             "return in time and C-more may still be working on it. Look at C-more, and press "
-            "OK yourself if the Tag Name Database is still open.",
+            f"OK yourself if {name} is still open.",
             _describe(windows()),
         )
     end = clock() + times.close_timeout
@@ -539,18 +637,17 @@ def mark_changed(
         mains = [w for w in system.windows(target.pid) if w.hwnd == target.main.hwnd]
         if not shown and mains and mains[0].enabled:
             break
-        others = [w for w in shown if w.hwnd != dialog.hwnd]
+        others = [w for w in shown if w.hwnd != window.hwnd]
         unknown_since = {w.hwnd: unknown_since.get(w.hwnd, now) for w in others}
         if any(now - unknown_since[w.hwnd] >= times.grace for w in others):
             raise StepError(
-                "C-more showed a window after pycmore pressed OK in the Tag Name Database. "
-                "Read it in C-more.",
+                f"C-more showed a window after pycmore pressed OK in {name}. Read it in C-more.",
                 _describe(shown),
             )
         if now >= end:
             raise StepError(
-                f"The Tag Name Database did not close within {times.close_timeout} s after "
-                "pycmore pressed OK.",
+                f"{_capital(name)} did not close within {times.close_timeout} s after "
+                f"pycmore pressed OK. Look at C-more, and close {name} if it is still open.",
                 _describe(shown),
             )
         sleep(times.poll)

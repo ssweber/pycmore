@@ -26,16 +26,19 @@ from typing import Any
 import pytest
 
 from pycmore._xls import write_xls
-from pycmore.cli import SAVE_NOW
 from pycmore.colors import Color
 from pycmore.ea9._rect import Rect
-from pycmore.ea9.micro import write_micro
+from pycmore.ea9.micro import read_micro, write_micro
 from pycmore.ea9.objects import PushButton
+from pycmore.live._cmore import StepError, mark_changed, select_target
+from pycmore.live._editors import MICRO
+from pycmore.live._win32 import Control, Win32System
 from pycmore.live._workspace import format_messages_json, read_workspace
 from pycmore.messages import _HEADER, Message
+from pycmore.screens import MicroAlarm, when
 from pycmore.tags import Tag, TagDataType, format_tags_csv, write_tags_csv
 from tests.micro_candidates import micro_screen
-from tests.test_cli_live import cli, on_desktop, press_ok_in_tag_name_database
+from tests.test_cli_live import cli, live_system, on_desktop, press_ok_in_tag_name_database
 from tests.test_cmore_runner import cd, cr
 from tests.test_undo_push_live import close, open_project, read_tables, working_database
 
@@ -121,7 +124,12 @@ def ea1_pgm(out: Path) -> Generator[cr.Session]:
 
 def write_project(path: Path) -> None:
     write_micro(
-        path, [micro_screen(1, "Main")], HELD_TAGS, click="ethernet", messages=dict(HELD_MESSAGES)
+        path,
+        [micro_screen(1, "Main")],
+        HELD_TAGS,
+        click="ethernet",
+        messages=dict(HELD_MESSAGES),
+        alarms=[MicroAlarm("Running", when("RUN CMD", "==", 1), backlight="yellow")],
     )
 
 
@@ -249,7 +257,8 @@ def test_push_writes_the_rows_of_the_import_and_undo_takes_them_out(tmp_path: Pa
         assert rows(s) == before
 
         result = run(s, "push", ws)
-        assert result["reminder"] == SAVE_NOW
+        assert result["save"]["asks_on_close"] is True
+        assert result["save"]["auto_save_backup"] == "pushed.bak"
         added, changed = (
             {kind: n[action] for kind, n in result["counts"].items() if kind != "events"}
             for action in ("add", "update")
@@ -263,8 +272,8 @@ def test_push_writes_the_rows_of_the_import_and_undo_takes_them_out(tmp_path: Pa
         run(s, "push", ws)
         assert rows(s) == after_push
 
-        # EA1-PGM does not ask to save the push, and without a save it is gone.
-        assert not close(s)
+        # The OK of Project Option made EA1-PGM ask. The runner answers No, so the push is gone.
+        assert close(s)
         open_project(s, pushed)
         assert rows(s) == before
 
@@ -280,6 +289,27 @@ def test_push_writes_the_rows_of_the_import_and_undo_takes_them_out(tmp_path: Pa
         run(s, "pull", str(again))
         assert records(again) == records(workspace)
         s.close()
+        # The OK of Project Option changes no alarm, screen or setting of the panel.
+        old, new = read_micro(pushed), read_micro(saved)
+        for field in ("panel", "click", "screens", "alarms", "losses"):
+            assert getattr(new, field) == getattr(old, field), field
+
+        # A close asks to save after an undo too. The project is saved first, so only the undo can make
+        # EA1-PGM ask. `undo` needs the file name of the push.
+        kept = out / "kept" / pushed.name
+        kept.parent.mkdir()
+        second = str(tmp_path / "second")
+        open_project(s, pushed)
+        run(s, "pull", second)
+        edit(Path(second))
+        run(s, "push", second)
+        s.save_as(kept)
+        assert not close(s)
+        open_project(s, kept)
+        assert rows(s) == after_push
+        run(s, "undo", second)
+        assert rows(s) == before
+        assert close(s)
 
         # The new records first. An import that also overwrites tags leaves out numbers.
         open_project(s, imported)
@@ -337,3 +367,50 @@ def test_undo_and_a_new_data_type_are_refused_while_a_screen_uses_the_tag(tmp_pa
         types = {row["TagName"]: row["DataType"] for row in rows(s)["Tag"]}
         assert (types["PUSH BIT"], types["PUSH INT"]) == (0, 1)
         s.close()
+
+
+CB_SETCURSEL, CB_SHOWDROPDOWN = 0x14E, 0x14F
+
+
+@pytest.mark.parametrize(
+    ("message", "value", "problem"),
+    [
+        (CB_SETCURSEL, 0, "A setting changed while Project Option was open."),
+        (CB_SHOWDROPDOWN, 1, "C-more showed another window while Project Option was open."),
+    ],
+    ids=["setting", "list"],
+)
+def test_pycmore_does_not_press_ok_if_somebody_uses_project_option(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, message: int, value: int, problem: str
+) -> None:
+    """The test changes the interval of Auto Save, or opens its list, after pycmore read the settings."""
+    out = tmp_path / "out"
+    with ea1_pgm(out) as s:
+        project = out / "option.mgp"
+        write_project(project)
+        open_project(s, project)
+        system = live_system(s.desktop)
+        assert isinstance(system, Win32System)
+        read = system.controls
+        reads: list[int] = []
+
+        def controls(hwnd: int) -> list[Control]:
+            found = read(hwnd)
+            reads.append(hwnd)
+            if len(reads) == 2:
+                (minutes,) = (c for c in found if c.cls == "TComboBox")
+                system._send(minutes.hwnd, message, value)  # noqa: SLF001
+            return found
+
+        monkeypatch.setattr(system, "controls", controls)
+
+        def step() -> None:
+            target = select_target(system, pid=s.pid)
+            mark_changed(system, target, dialog=MICRO.save_dialog)
+
+        with pytest.raises(StepError, match=problem):
+            on_desktop(s.desktop, step)
+        dialog = next(w for w in s.desktop.windows(s.pid) if w.title == "Project Option")
+        s.click("option", dialog, "Cancel")
+        s.settle("option", (), finished=lambda main: main.enabled)
+        assert not close(s)

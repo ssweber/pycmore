@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from .ea9.cmpv import Conversion
     from .live._add_screens import Conflict
     from .live._cmore import Shot, StepTimes, Target
-    from .live._editors import Editor
+    from .live._editors import Dialog, Editor
     from .live._edits import Backup
     from .live._jet import JetDatabase
     from .live._project import Change, Plan, Project
@@ -72,13 +72,25 @@ ASK_TO_SAVE = (
     "C-more may not ask you to save this change when you close the project. To make it ask, open "
     "the Tag Name Database and close it with OK."
 )
-# C-more Micro never asks to save a change of its database that another program made.
-SAVE_NOW = "Save in C-more now. It does not ask when you close the project."
-# It also keeps nothing of a write until the user saves. So the user must look at a doubtful one first.
+# C-more Micro does not ask to save a change that another program made in its database. `push` makes
+# it ask with a second dialog. After that dialog, or if the user changed something, Auto Save of
+# C-more Micro can write the project file at any time. So none of these texts may say that closing
+# without saving takes a write back.
+# `_save_text` fills in the next two texts. SAVE_NOW is for the case that the second dialog failed.
+SAVE_NOW = (
+    "Save in C-more now. It may not ask when you close the project. If Auto Save is on in {dialog}, "
+    "{product} may also save the change by itself, without asking."
+)
+SAVE_ASKS = (
+    "{product} asks to save when you close the project. If Auto Save is on in {dialog}, it saves "
+    "the change by itself, without asking. With Backup Save on too, it first copies the old project "
+    "to {backup} in the folder that {dialog} names. The next Auto Save replaces that copy."
+)
+# The texts after a write that pycmore could not check. `_first_steps` fills in COPY_FIRST.
 DO_NOT_SAVE = "Do not save in C-more yet. "
-CLOSE = (
-    "close the project without saving and open it again. It is then as it was at your last save, "
-    "and every change since then is gone."
+COPY_FIRST = (
+    "First copy {project} to another folder in File Explorer, because Auto Save of {product} may "
+    "write that file without asking."
 )
 # The codes of ConversionError that end `convert-screens` with EXIT_REFUSED. The others end it
 # with EXIT_CMORE.
@@ -102,6 +114,8 @@ CONVERT_ADVICE = {
     "timeout": "Try again with a higher --timeout.",
 }
 UNDO_GUIDE = "https://pyrung.com/pycmore/limits/#undo-a-push"
+BACKUP_GUIDE = "https://pyrung.com/pycmore/limits/#put-back-the-backup-of-the-database"
+PUT_BACK = f"put back the backup of EA_.mdb. {BACKUP_GUIDE} has the steps."
 
 
 class Failure(Exception):
@@ -980,39 +994,67 @@ def _finish(
         ) from err
 
 
-def _asks_to_save(data: dict[str, Any]) -> bool:
-    """Return whether the program of the output *data* asks to save the project after a write."""
+def _save_dialog(data: dict[str, Any]) -> Dialog | None:
+    """Return the `save_dialog` of the program of the output *data*."""
     from .live._editors import EDITORS
 
-    return EDITORS[data["target"]["program"]].asks_to_save
+    return EDITORS[data["target"]["program"]].save_dialog
 
 
-def _checked(data: dict[str, Any]) -> None:
+def _checked(args: argparse.Namespace, data: dict[str, Any]) -> None:
     """Note in *data* that the project is as the write should leave it, so that `_save_hint` tells a
     user of C-more Micro to save."""
-    if not _asks_to_save(data):
-        data["reminder"] = SAVE_NOW
+    if _save_dialog(data):
+        data["reminder"] = _save_text(args, data, SAVE_NOW)
 
 
 def _first_hint(data: dict[str, Any]) -> str:
     """Return how a message about a failed step after a write starts. Only in C-more Micro, before
     `_checked`, it says not to save."""
-    return "" if _asks_to_save(data) or "reminder" in data else DO_NOT_SAVE
+    return DO_NOT_SAVE if _save_dialog(data) and "reminder" not in data else ""
 
 
 def _save_hint(args: argparse.Namespace, data: dict[str, Any]) -> str:
     """Return what the user must do to keep a write, or to decide whether to keep it.
 
-    `_mark_changed` sets "tag_name_database" when C-more knows of the change.
+    `_mark_changed` sets "tag_name_database" after the OK step in the Tag Name Database, and the key
+    of the `save_dialog` after the OK step there.
     """
     if _first_hint(data):
         return (
-            f"Run pycmore diff {args.dir} to see what the project holds. If that is what you want, "
-            f"save it in C-more. If not, {CLOSE}"
+            f"{_first_steps(data)} Then run pycmore diff {args.dir} to see what the project holds. If "
+            f"that is what you want, save it in C-more. If not, {PUT_BACK}"
         )
-    if not _asks_to_save(data):
-        return SAVE_NOW
+    if dialog := _save_dialog(data):
+        return _save_text(args, data, SAVE_ASKS if dialog.key in data else SAVE_NOW)
     return SAVE_REMINDER if "tag_name_database" in data else ASK_TO_SAVE
+
+
+def _backup_name(data: dict[str, Any]) -> str:
+    """Return the name of the file that Backup Save of C-more Micro writes for the project of *data*."""
+    return f"{Path(data['target']['project'] or 'project').stem}.bak"
+
+
+def _first_steps(data: dict[str, Any]) -> str:
+    """Return what a user of C-more Micro has to do first after a write that pycmore could not check."""
+    from .live._editors import EDITORS
+
+    product = EDITORS[data["target"]["program"]].product
+    return COPY_FIRST.format(product=product, project=data["target"]["project"])
+
+
+def _save_text(args: argparse.Namespace, data: dict[str, Any], text: str) -> str:
+    """Fill in *text*, which is SAVE_NOW or SAVE_ASKS, for a program with a `save_dialog`."""
+    from .live._editors import EDITORS
+
+    editor = EDITORS[data["target"]["program"]]
+    assert editor.save_dialog is not None
+    text = text.format(
+        product=editor.product, dialog=editor.save_dialog.title, backup=_backup_name(data)
+    )
+    if args.command == "push":
+        text += f" pycmore undo {args.dir} takes the push back."
+    return text
 
 
 def _interrupted(args: argparse.Namespace, data: dict[str, Any], err: KeyboardInterrupt) -> Failure:
@@ -1024,20 +1066,22 @@ def _interrupted(args: argparse.Namespace, data: dict[str, Any], err: KeyboardIn
     if data["written"] is False:
         text = f"You stopped pycmore {args.command} with Ctrl+C. It wrote nothing to the project."
         # `push` opens it before the write only in C-more Micro.
-        if args.command == "undo" or ("target" in data and not _asks_to_save(data)):
+        if args.command == "undo" or ("target" in data and _save_dialog(data)):
             text += " If C-more shows its Tag Name Database, close it."
         return Failure(EXIT_CMORE, "interrupted", text, data=data)
     if data["written"]:
         state = "after it wrote to the project"
     else:
         state = "during the write, so it cannot tell whether the write reached the project"
-    look = f" Run pycmore diff {args.dir} to see what the project holds."
+    look = (
+        "" if _first_hint(data) else f" Run pycmore diff {args.dir} to see what the project holds."
+    )
     return Failure(
         EXIT_PARTIAL,
         "interrupted",
         f"{_first_hint(data)}You stopped pycmore {args.command} with Ctrl+C {state}. "
-        f"{_save_hint(args, data)}{'' if _first_hint(data) else look} The backup of EA_.mdb from "
-        f"before the write is {data['backup']}.",
+        f"{_save_hint(args, data)}{look} The backup of EA_.mdb from before the write is "
+        f"{data['backup']}.",
         getattr(err, "__notes__", []),
         data,
     )
@@ -1070,7 +1114,7 @@ def _push(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
         raise _changed_since_pull(args, changed, data)
     if not result.changes:
         lines = ["Nothing to push: the project holds every record of the workspace."]
-        if not _asks_to_save(data) and _was_pushed(Path(args.dir), target):
+        if target.editor.save_dialog and _was_pushed(Path(args.dir), target):
             data["reminder"] = "Save in C-more, if you have not saved since the last push."
             lines.append(data["reminder"])
         return lines
@@ -1244,7 +1288,7 @@ def _after_write(
             problems,
             data,
         )
-    _checked(data)
+    _checked(args, data)
     folder = Path(args.dir)
 
     def refresh(project: Project) -> None:
@@ -1257,11 +1301,15 @@ def _after_write(
         # not pycmore's: the snapshot leaves it out, so `diff` shows it and `push` refuses.
         refresh(final)
     data["reminder"] = _save_hint(args, data)
-    return [
-        f"Backup of EA_.mdb: {backup}",
-        "C-more's Tag Name Database opened and closed with OK.",
-        data["reminder"],
-    ]
+    return [f"Backup of EA_.mdb: {backup}", *_steps_text(data), data["reminder"]]
+
+
+def _steps_text(data: dict[str, Any]) -> list[str]:
+    """Return a line for each OK step after the write."""
+    lines = ["C-more's Tag Name Database opened and closed with OK."]
+    if (dialog := _save_dialog(data)) and dialog.key in data:
+        lines.append(f"C-more's {dialog.title} opened and closed with OK.")
+    return lines
 
 
 def _mark_changed(
@@ -1272,13 +1320,14 @@ def _mark_changed(
     done: str,
     files: Callable[[], None],
 ) -> None:
-    """Open C-more's Tag Name Database after a write and close it with OK. Then run *files*.
+    """Open C-more's Tag Name Database after a write and close it with OK. In a program with a
+    `save_dialog`, do the same with that dialog. Then run *files*.
 
-    *files* writes files of the workspace. It runs also if the step in C-more fails or the user
-    presses Ctrl+C, so that the next command knows of the write. It runs second, so that its own
+    *files* writes files of the workspace. It runs also if a step in C-more fails or the user
+    presses Ctrl+C, so that the next command knows of the write. It runs last, so that its own
     failure cannot keep C-more from asking to save.
     """
-    from .live._cmore import StepError, mark_changed
+    from .live._cmore import StepError, mark_changed, tag_database_dialog
 
     def files_failed() -> list[str]:
         """Run *files* and return a line about its error, if it fails."""
@@ -1288,22 +1337,36 @@ def _mark_changed(
             return [f"Another step failed too: {type(err).__name__}: {err}"]
         return []
 
-    try:
-        step = mark_changed(env.get_system(), target, env.step_times)
-    except KeyboardInterrupt as err:
-        for line in files_failed():
-            err.add_note(line)
-        raise
-    except Exception as err:
-        details = [*(err.windows if isinstance(err, StepError) else []), *files_failed()]
-        raise Failure(
-            EXIT_PARTIAL,
-            "tag_name_database",
-            f"{done}, but the last step in C-more failed: {err} {_save_hint(args, data)}",
-            details,
-            data,
-        ) from err
-    data["tag_name_database"] = {"dialog": step.dialog, "seconds": step.seconds}
+    for dialog in (tag_database_dialog(target.editor), target.editor.save_dialog):
+        if dialog is None:
+            continue
+        try:
+            step = mark_changed(env.get_system(), target, env.step_times, dialog=dialog)
+        except KeyboardInterrupt as err:
+            for line in files_failed():
+                err.add_note(line)
+            if dialog == target.editor.save_dialog:
+                err.add_note(f"If C-more shows its {dialog.title}, close it with OK.")
+            raise
+        except Exception as err:
+            details = [*(err.windows if isinstance(err, StepError) else []), *files_failed()]
+            raise Failure(
+                EXIT_PARTIAL,
+                dialog.key,
+                f"{done}, but the last step in C-more failed: {err} {_save_hint(args, data)} The "
+                f"backup of EA_.mdb from before the write is {data['backup']}.",
+                details,
+                data,
+            ) from err
+        data[dialog.key] = {"dialog": step.dialog, "seconds": step.seconds}
+        if dialog == target.editor.save_dialog:
+            data["save"] = {
+                "asks_on_close": True,
+                "auto_save_can_save": True,
+                "auto_save_backup": _backup_name(data),
+            }
+            if args.command == "push":
+                data["save"]["undo"] = f"pycmore undo {args.dir}"
     files()
 
 
@@ -1474,16 +1537,17 @@ def _undo(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
                 f"project: {err}",
                 data=data,
             ) from err
-        advice = _save_hint(args, data)
+        first, advice = "Run", _save_hint(args, data)
         if _first_hint(data):
-            advice = f"Save in C-more. To go back to your last save instead, {CLOSE}"
+            first = f"{_first_steps(data)} Then run"
+            advice = f"Save in C-more. To take the undo back instead, {PUT_BACK}"
         raise Failure(
             EXIT_PARTIAL,
             "write_unknown",
-            f"{_first_hint(data)}pycmore cannot tell whether the undo reached the database: {err} Run "
-            f"pycmore undo {args.dir} again. It undoes the push if the project still holds it, and "
-            f"refuses if the push is gone. If it is gone: {advice} The backup of EA_.mdb from before "
-            f"the write is {backup}.",
+            f"{_first_hint(data)}pycmore cannot tell whether the undo reached the database: {err} "
+            f"{first} pycmore undo {args.dir} again. It undoes the push if the project still holds "
+            f"it, and refuses if the push is gone. If it is gone: {advice} The backup of EA_.mdb from "
+            f"before the write is {backup}.",
             data=data,
         ) from err
     data["written"] = True
@@ -1500,7 +1564,7 @@ def _undo(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
                 wrong,
                 data,
             )
-        _checked(data)
+        _checked(args, data)
 
         def files(old: Project, new: Project) -> None:
             """Change the snapshot from *old* to *new*, if it matched before the undo and
@@ -1531,7 +1595,7 @@ def _undo(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
         return [
             *_undo_text(record.pushed_at, target, undo, dry_run=False),
             f"Backup of EA_.mdb from before the undo: {backup}",
-            "C-more's Tag Name Database opened and closed with OK.",
+            *_steps_text(data),
             about_files,
             data["reminder"],
         ]
