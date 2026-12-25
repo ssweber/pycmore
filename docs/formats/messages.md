@@ -142,3 +142,13 @@ hold such a String2. C-more imported every text unchanged.
 - The meaning of a repeat count of 0 when Sound is off.
 - What Import does with a message number that the project holds, with Overwrite on and off.
 - What Import does with an embedded value whose tag the project lacks.
+
+## The file of C-more Micro
+
+`read_messages_xls` refuses the file that C-more Micro Programming Software 4.51 exports. The fixture is `messages.XLS` in `tests/fixtures/cmore-micro/v4.51/tables/`. It has the same sheet and the same 19 columns, but these things differ:
+
+- It has no marker row. The messages start in the second row.
+- A color is a small number and not an ARGB integer. The messages in the installed samples have the colors 0 and 12.
+- `TextSize` is a small number too, and not a size in points. The samples have the sizes 0, 2, 3 and 4.
+
+The Message Database of C-more Micro shows one language and none of the other eight. Its help allows 128 characters in a text and 255 messages in a project. No run has imported a message file into C-more Micro.

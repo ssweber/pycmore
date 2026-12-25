@@ -32,6 +32,7 @@ from pycmore.ea9._container import (  # noqa: E402
 )
 
 from .test_cmore_desktop import FakeDesktop  # noqa: E402
+from .test_cmore_roundtrip import FakeDatabases  # noqa: E402
 from .test_cmore_runner import FAST, FakeCmore  # noqa: E402
 
 VERSION = (4, 51, 0, 0)
@@ -214,6 +215,54 @@ def test_open_saves_a_copy_under_a_new_name(tmp_path: Path, user: Path) -> None:
     assert (tmp_path / "out" / "saved.mgp").read_bytes() == fake.saved
     assert result["stored_folder"] == micro_folder.NEUTRAL
     assert (tmp_path / "source.mgp").read_bytes() == _project()
+
+
+# ---------------------------------------------------------------- exports
+
+
+class FakeTables(FakeDatabases, FakeMicro):  # ty: ignore[inconsistent-mro]
+    """``FakeMicro`` with the dialogs of File > Export. It exports only *kind*."""
+
+    def __init__(self, kind: cr.Kind) -> None:
+        super().__init__()
+        self.kind = kind
+        self.tables[kind.name] = [["first", "second"], ["a", "b"]]
+
+    def _post_command(self, hwnd: int, command_id: int) -> None:
+        if command_id == self.kind.export_command:
+            self.commands.append((hwnd, command_id))
+            self._export_dialog(self.kind, None)
+        else:
+            super()._post_command(hwnd, command_id)
+
+
+@pytest.mark.parametrize("name", sorted(cr.MICRO_KINDS))
+def test_export_kind_exports_from_ea1_pgm(tmp_path: Path, name: str) -> None:
+    kind = cr.MICRO_KINDS[name]
+    fake = FakeTables(kind)
+    project, out = tmp_path / "project.mgp", tmp_path / "out"
+    project.write_bytes(_project())
+    out.mkdir()
+    with cd.cmore_session(
+        "tester", lock_path=tmp_path / "lock", editor=cd.MICRO, desktop_factory=lambda: fake
+    ) as (desktop, pid):
+        session = cr.Session(desktop, pid, out, FAST, False, cd.MICRO)
+        session.start()
+        session.open(project)
+        fake.modified = False  # An export does not change the project, so its close asks nothing.
+        path = cr.export_kind(session, "export", kind, "exported")
+        session.close()
+    assert path.stem == "exported"
+    assert path.suffix.lower() == kind.suffixes[0]
+    # The notice about embedded tags comes before the files of messages and of alarm texts.
+    notices = [a for a in session.answered if a["prompt"] == "Embedded tags"]
+    assert len(notices) == (0 if name.startswith("tags") else 1)
+
+
+def test_the_runner_imports_no_table_into_ea1_pgm() -> None:
+    # The button Import of EA1-PGM changes a setting of the user in the registry.
+    assert all(kind.import_dialog is None for kind in cr.MICRO_KINDS.values())
+    assert not {40366, 40298} & set(cd.MICRO_COMMANDS)
 
 
 # ---------------------------------------------------------------- nothing of the user's changes

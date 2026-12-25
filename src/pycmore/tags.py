@@ -1,7 +1,8 @@
 """Read and write the Tag Name Database CSV that C-more exports and imports.
 
 The file is C-more's own CSV ("C-more (Default)" in the Import dialog), not a CLICK nickname
-file. The format note is in `docs/formats/tags.md`.
+file. The format note is in `docs/formats/tags.md`. `read_tags_csv` also reads the CSV that
+C-more Micro exports. The writers write the CSV of C-more 9.03, and C-more Micro imports it.
 
     tags = read_tags_csv("fixture_tags.CSV")
     text = format_tags_csv(tags)  # the text of the file that C-more wrote
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -240,6 +242,28 @@ def write_tags_csv(
     return len(unique)
 
 
+#: The start, the tag name and the end of a row that C-more Micro wrote. It quotes only the name,
+#: and it does not double a quote inside it. Its Retentive is True or False.
+_MICRO_ROW = re.compile(r'(\d+,[^",]*,")(.*)("(?:,[^",]*){2},(?:True|False)(?:,[^",]*){3})')
+_MICRO_RETENTIVE = {"False": False, "True": True}
+
+
+def _csv_lines(text: str) -> tuple[list[str], set[int]]:
+    """Return the lines of *text* for the `csv` module, and the numbers of C-more Micro's rows.
+
+    In a row of C-more Micro, each quote inside the name is doubled, as the `csv` module needs it.
+    """
+    lines, micro = [], set()
+    for number, line in enumerate(io.StringIO(text, newline=""), 1):
+        row = line.rstrip("\r\n")
+        if match := _MICRO_ROW.fullmatch(row):
+            start, name, end = match.groups()
+            line = start + name.replace('"', '""') + end + line[len(row) :]
+            micro.add(number)
+        lines.append(line)
+    return lines, micro
+
+
 def _to_int(value: str, column: str, where: str) -> int:
     try:
         return int(value)
@@ -247,18 +271,29 @@ def _to_int(value: str, column: str, where: str) -> int:
         raise ValueError(f"{where}: {column} {value!r} is not a whole number.") from None
 
 
-def _parse_row(row: list[str], where: str) -> Tag:
+def _parse_row(row: list[str], where: str, is_micro: bool) -> Tag:
     if not row:
         raise ValueError(f"{where}: the line is blank.")
     if len(row) != len(TAG_COLUMNS):
         raise ValueError(f"{where}: expected {len(TAG_COLUMNS)} cells, found {len(row)}.")
+    if any("\r" in cell or "\n" in cell for cell in row):
+        raise ValueError(f"{where}: a cell holds a line break. A quote may be missing.")
+    if row[5] in _MICRO_RETENTIVE and not is_micro:
+        raise ValueError(
+            f"{where}: Retentive is {row[5]}, as in a file of C-more Micro, but the rest of the line "
+            "is not as C-more Micro writes it."
+        )
     numbers = {
         column: _to_int(row[index], column, where)
         for index, column in enumerate(TAG_COLUMNS)
-        if column in ("ProtocolID", "DataCount", "Retentive", "ArrayStart", "ArrayEnd")
+        if column in ("ProtocolID", "DataCount", "ArrayStart", "ArrayEnd")
     }
-    if numbers["Retentive"] not in (0, 1):
-        raise ValueError(f"{where}: Retentive {row[5]!r} is not 0 or 1.")
+    retentive = _MICRO_RETENTIVE.get(row[5])
+    if retentive is None:
+        number = _to_int(row[5], "Retentive", where)
+        if number not in (0, 1):
+            raise ValueError(f"{where}: Retentive {row[5]!r} is not 0 or 1.")
+        retentive = bool(number)
     try:
         return Tag(
             protocol_id=numbers["ProtocolID"],
@@ -266,7 +301,7 @@ def _parse_row(row: list[str], where: str) -> Tag:
             tag_name=row[2],
             data_type=row[3],
             data_count=numbers["DataCount"],
-            retentive=bool(numbers["Retentive"]),
+            retentive=retentive,
             address=row[6],
             array_start=numbers["ArrayStart"],
             array_end=numbers["ArrayEnd"],
@@ -276,16 +311,20 @@ def _parse_row(row: list[str], where: str) -> Tag:
 
 
 def read_tags_csv(path: str | Path) -> dict[str, Tag]:
-    """Read a tag CSV that C-more wrote and return its tags by name, in file order.
+    """Read a tag CSV that C-more or C-more Micro wrote and return its tags by name, in file order.
 
-    The file is read as cp1252. A header-only file gives an empty dict. Retentive is 1 or 0.
+    The file is read as cp1252. A header-only file gives an empty dict. Retentive is 1 or 0 in a
+    file of C-more 9.03, and True or False in a file of C-more Micro 4.51. C-more Micro does not
+    double a quote inside a tag name. This function reads such a name as it is in the project, if
+    no other program has saved the file.
 
     Raises:
         ValueError: If the file starts with a byte-order mark, the file is not cp1252 text,
             the header is not C-more's, a row does not have nine cells, a number cell is not
-            a whole number, a line is blank,
-            Retentive is not 0 or 1, a DataType is not a `TagDataType`, or two rows have the
-            same TagName. The message names the file and, for a row, its line.
+            a whole number, a line is blank, a cell holds a line break, Retentive is not 0 or 1,
+            a row with True or False is not as C-more Micro writes it, a DataType is not a
+            `TagDataType`, or two rows have the same TagName. The message names the file and, for
+            a row, its line.
     """
     name = Path(path).name
     data = Path(path).read_bytes()
@@ -298,7 +337,8 @@ def read_tags_csv(path: str | Path) -> dict[str, Tag]:
         text = data.decode(CSV_ENCODING)
     except UnicodeDecodeError as exc:
         raise ValueError(f"{name} is not cp1252 text: {exc}") from None
-    reader = csv.reader(io.StringIO(text, newline=""))
+    lines, micro = _csv_lines(text)
+    reader = csv.reader(lines)
     tags: dict[str, Tag] = {}
     try:
         header = next(reader, None)
@@ -306,7 +346,7 @@ def read_tags_csv(path: str | Path) -> dict[str, Tag]:
             raise ValueError(f"{name} does not start with the header row of a tag CSV.")
         for row in reader:
             where = f"{name} line {reader.line_num}"
-            tag = _parse_row(row, where)
+            tag = _parse_row(row, where, reader.line_num in micro)
             if tag.tag_name in tags:
                 raise ValueError(f"{where}: the tag name {tag.tag_name!r} is on an earlier line.")
             tags[tag.tag_name] = tag

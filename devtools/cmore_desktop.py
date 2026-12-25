@@ -209,6 +209,12 @@ ALLOWED_COMMANDS = {
 # The commands for EA-PGM 6.80. The user approved the simulator of 9.03 only.
 EA9_COMMANDS = {id_: name for id_, name in ALLOWED_COMMANDS.items() if id_ != SIMULATION}
 
+# From File > Export of EA1-PGM 4.51. In the runs of December 2026, these exports changed no file
+# and no registry value of the user.
+MICRO_EXPORT_TAGS = 40371
+MICRO_EXPORT_MESSAGES = 40372
+MICRO_EXPORT_ALARMS = 40439
+
 # The commands for EA1-PGM. The ids are in the File menu of EA1-PGM.exe 4.51. Other ids of
 # ALLOWED_COMMANDS mean something else there: 40397 is its Tag Name Database, and 40396 is its Tag
 # Cross Reference.
@@ -217,6 +223,9 @@ MICRO_COMMANDS = {
     CLOSE_PROJECT: "Close Project",
     IMPORT_PROJECT_DATA: "Import Project Data",
     SAVE_PROJECT_AS: "Save Project As",
+    MICRO_EXPORT_TAGS: "Export Tag Name Database",
+    MICRO_EXPORT_MESSAGES: "Export Message Database",
+    MICRO_EXPORT_ALARMS: "Export Alarm Message",
 }
 
 # The commands for an EA1-PGM that runs from a temporary copy of its program folder. The user

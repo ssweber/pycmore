@@ -789,6 +789,8 @@ C-more Micro Programming Software 4.51 opens the `.mgp` file. Set the IP address
 
 To add the screens to a project that you have, open that project in C-more Micro. Choose File > Import > Project Data and open `pumps.mgp`. Tick Screen Data and Tag Name Database. Without the second tick, the tags lose their PLC addresses.
 
+Write each tag name with the same capitals as in that project. If the project has `PUMP1` and your code has `Pump1`, C-more Micro adds a second tag, `Pump1(1)`, and the imported screens do not use `PUMP1`.
+
 The EA3-T6CL has fewer pixels than the EA3-T4CL, but they are almost twice as large. So it uses the same sizes, and fewer objects fit: in landscape, two rows of two buttons below the title bar. In portrait, two buttons beside each other fit only with `width=100`. For lamps with a label such as "Pump 1", use `grid(3)` there. In `grid(4)`, C-more Micro leaves out a part of the label. An object that an operator presses should have at least 40 x 40 pixels there.
 
 Rows, columns, grids and groups work as on the other panels. These objects work: `button` without `lamp=`, `lamp`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. A `selector` works there with `off=`, and a `text_display` with `on=` and `off=`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
