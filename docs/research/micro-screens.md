@@ -3,7 +3,7 @@
 A user builds a screen once and writes it for C-more 9.03 or for C-more Micro. This page says how
 pycmore does that for the panels EA3-T4CL and EA3-T6CL, in landscape and in portrait. It covers these
 object types: push button, button with a lamp, lamp, selector, up and down buttons, numeric entry, numeric
-display, message, recipe button, screen button, text, rectangle, circle and line.
+display, text entry, text display, message, recipe button, screen button, text, rectangle, circle and line.
 
 The facts about C-more Micro come from the files of EA1-PGM 4.51: the property lists and the dialogs in its
 DLLs, `Print.ini`, the installed samples and the help. "What EA1-PGM did" has the results of our runs.
@@ -58,9 +58,9 @@ press changed the tags as in C-more 9.03.
 `text_display` with `on=` and `off=` adds an `IndicatorLight`, so it works on a C-more Micro. The most is 40
 characters there, and `MicroType.limits` has that number.
 
-These functions are errors on a C-more Micro: `text_display` for a text or a number, `selector` with a
+These functions are errors on a C-more Micro: `text_display` for a number, `selector` with a
 Discrete tag for each button and without `off=`, `screen_list`, `switch`, `slider`, `thumbwheel`, `bar`,
-`gauge`, `trend`, `alarm_list`, `text_entry`, `clock`, `language_button`,
+`gauge`, `trend`, `alarm_list`, `clock`, `language_button`,
 `recipe_table_button`, `popup`, `picture`, `picture_button`, `valve`, `qr`, `system_button`, `brightness` and
 `volume`. Of the last four functions, EA1-PGM has only the Adjust Contrast. It has no label and no frame
 there, so the sizes of `brightness` do not fit it.
@@ -124,6 +124,8 @@ rectangle around it.
 | `NumericDisplay` | `value.back_blink`, `label.back_effect`, `locked` |
 | `ChangeScreen` | `content.back_blink`, `locked` |
 | `LookupText` | `label.back_effect`, `locked` |
+| `TextEntry` | `label.back_effect`, all of `focus`, `locked` |
+| `DynamicText` | `label.back_effect`, `locked` |
 | `Recipe` | `use_load_tag`, `load_tag`, `content.back_blink`, `label.back_effect`, all of `notification`, `password`, `locked` |
 | `StaticText` | `advanced`, `transparent`, `content.text_blink`, `content.back_blink`, `locked` |
 | `Rectangle` | `advanced`, `tag`, `off_color`, `angle`, `locked` |
@@ -164,7 +166,7 @@ Some values are missing too:
   dashed and the dotted style there. A line can have them.
 - **Keypads:** a numeric entry has only the keypad of the system. The two default keypads of pycmore, 11401
   and 11404, become that keypad. pycmore refuses any other one.
-- **Style of a numeric entry:** Style 2 uses the function keys of the panel, which is not what it does in
+- **Style of a numeric entry and of a text entry:** Style 2 uses the function keys of the panel, which is not what it does in
   EA9. pycmore refuses it.
 
 ## What a press does, and when an object shows
@@ -242,6 +244,56 @@ the row does not use and adds a note.
 
 pycmore refuses a data type that does not fit the tag, such as BCD for an unsigned tag. A hexadecimal and an
 octal value wrote the same number as a decimal one, so `write_micro` writes them as decimal ones.
+
+### The text of a tag
+
+`text_entry` writes the type TextEntry, and `text_display` writes DynamicText. In both, the tag is StringTag (0x3075).
+These facts come from the simulator of an EA3-T4CL on December 24, 2026:
+
+- Both showed a text only in a KOYO font. In Arial and in DSEG14 Classic they were empty. EA1-PGM leaves out
+  KOYO6x8LO when it saves, so that is the font of an object without one.
+- An object that is lower than a line and its frame is empty. A long text continues on the next line.
+- A press on a text entry opens a keypad with the letters A to Z, the digits, a space and CAP for small letters. It
+  takes no more characters than the tag holds. ENT with an empty field empties the tag, and ESC changes nothing.
+- With `byte_swap`, an entry and a display swap each pair of characters.
+
+EA1-PGM has a password for a text entry (0x141B). pycmore cannot set its group, so `password=True` is an error.
+
+The first section of a project has a number after the list of protocols. It was 13820 in each project without an
+object in a KOYO font, 33316 with KOYO16x32LO, and 50332 with KOYO6x6LO and KOYO8x16LO. pycmore writes 13820, and EA1-PGM wrote the
+other numbers when it saved. `read_micro` does not report it.
+
+A DynamicText shows its text only while its trigger is true. Without a trigger it showed two wrong characters. C-more
+Micro has no tag like SYS Bit On, which is always on. So pycmore uses the system tag SYS GO TO SETUP MENU with the state
+OFF (0x3074 is 30002, and 0x26A0 is 0). While that tag is on, the box is empty. When a button turned it on, the simulator
+showed the setup menu and no screen. Nobody has checked on a panel whether the tag is off again after the operator
+leaves the menu, or what happens if SYS DISABLE SYSTEM SCREEN (30001) blocks the menu. In both cases, the screen could
+show empty boxes. EA1-PGM keeps both settings when it saves.
+
+`MICRO_FIXED` of the class has this pair. It is not the pair of EA9, where 30001 is SYS Bit On.
+
+A text display of an old project can have another trigger, so that its text shows only at times. `read_micro` then
+puts the trigger into `extra`, and `losses` names the tag and the condition. `write_micro` and `move_screens` refuse the
+object. To keep the condition, set `visibility` in place of the trigger:
+
+```python
+from dataclasses import replace
+
+from pycmore.ea9._schema import Condition
+from pycmore.ea9.objects import Visibility
+
+# The loss said visible=when('Run', '==', 1).
+condition = Visibility(True, "Run", Condition.EQUAL, 1)
+display = replace(display, extra=(), visibility=condition)
+```
+
+`extra=()` also drops any other setting without a field. With a trigger, the frame stays and only the text goes. With
+`visibility`, the whole object goes. If the object already has a condition, let the PLC write one bit for both.
+
+A text display without any trigger gets the one that always shows, and a note in `losses`.
+
+In an old project, the tag can hold more characters than the object shows. `write_micro` refuses that without
+`longest_text`, so `read_micro` sets it to the number of characters that fit, and `losses` has a note.
 
 ## Messages
 
@@ -327,6 +379,8 @@ says why:
   twice.
 - **Settings without an effect:** the tag that an `up_down` writes, and the text of one with two buttons. The
   loss is a note, and `write_micro` writes the object without them.
+- **Texts of a tag:** a text display that shows its text only at times. A text display without a trigger, and a tag
+  whose text can be too long for its object, are notes. "The text of a tag" has the details.
 - **Refused objects:** what `write_micro` refuses of a single object, such as a delay, a font that C-more Micro
   does not ship, or an object that starts left of the panel or above it.
 - **Groups:** the objects of a group are on the screen without it.

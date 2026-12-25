@@ -187,6 +187,11 @@ def get_field(obj: object, path: str) -> Any:
     return obj
 
 
+def held(obj: object, path: str) -> Any:
+    """Return the value of the field at *path*, or None if the type has no such field."""
+    return get_field(obj, path) if hasattr(obj, path.partition(".")[0]) else None
+
+
 class Unread(NamedTuple):
     """A setting in a file of C-more Micro that no field of the object could hold."""
 
@@ -196,7 +201,10 @@ class Unread(NamedTuple):
     """The value in the file, or None if the setting is missing there and should not be."""
     reason: str
     has: object
-    """The value that `read_micro` gave the field. It is None for a setting without a field."""
+    """The value that `read_micro` gave the field, or None for a setting without a field.
+
+    For a setting in `extra` with a reason of its own, it is the item of `extra`.
+    """
     no_effect: bool = False
     """True if C-more Micro does not use the setting. `move_screens` then moves the object without it."""
 
@@ -274,6 +282,8 @@ class StyledObject:
 
     They are the same in every project, such as the number of a system tag.
     """
+    MICRO_FIXED: ClassVar[tuple[Property, ...]] = ()
+    """The settings of `FIXED` as C-more Micro needs them. A number can mean something else there."""
     DRAWN: ClassVar[frozenset[str]] = frozenset()
     """The paths of the fields that `face` or `draw` uses, besides those of `TEXT_GROUPS`."""
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset()
@@ -518,13 +528,36 @@ class StyledObject:
         """Yield two tags for each value that a press copies: the one that it reads and the one that it writes."""
         yield from ()
 
-    def without_leftovers(self) -> tuple[Self, list[tuple[str, object, str]]]:
-        """Return the object without the values that have no effect, and what is gone.
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        """Return the object as `read_micro` returns it, and the notes for its user.
 
-        `read_micro` calls this. An old project can have such a value, if somebody changed the object later. Each
-        item has the path of the field, its old value, and the reason.
+        The object lacks the values that have no effect. An old project can have one, if somebody changed the
+        object later. It has the values that its file leaves out and `write_micro` needs. Each note has the path
+        of a field or the editor's name of a setting, its value, and the reason.
         """
-        return self, []
+        # `write_micro` writes the settings of `MICRO_FIXED` again. Any others stay, and `refusals` refuses them.
+        ids = {item.id for item in self.MICRO_FIXED}
+        if {item for item in self.extra if item.id in ids} != set(self.MICRO_FIXED):
+            return self, []
+        return replace(self, extra=tuple(item for item in self.extra if item.id not in ids)), []
+
+    def extra_reason(
+        self, item: Property, names: Mapping[int, str], project: ProjectContents
+    ) -> tuple[object, str] | None:
+        """Return the value and the reason for the loss of *item* in `extra`, or None for the usual ones.
+
+        *names* has the tags of the project by number.
+        """
+        return None
+
+    @classmethod
+    def fixed_settings(cls, micro: bool) -> tuple[Property, ...]:
+        """Return `MICRO_FIXED` for a C-more Micro, and `FIXED` for the other panels."""
+        return cls.MICRO_FIXED if micro else cls.FIXED
+
+    def cuts_text(self, project: ProjectContents) -> bool:
+        """Return whether the object is too small for the longest text that it has to show from its tag."""
+        return False
 
     def writes(self, path: str) -> bool:
         """Return whether C-more writes to the tag at *path*, a path of `used_tags`.
@@ -996,10 +1029,10 @@ class StyledObject:
         that its field accepts. It checks the result again.
         """
         obj, _, _ = self.in_file(project)
-        if not self.FIXED:
+        if not (fixed := self.fixed_settings(project.micro)):
             return obj
-        others = tuple(item for item in self.extra if item not in self.FIXED)
-        return replace(obj, extra=(*others, *self.FIXED))
+        others = tuple(item for item in self.extra if item not in fixed)
+        return replace(obj, extra=(*others, *fixed))
 
     def face(self, state: str) -> Face | None:
         """Return what the preview draws inside the frame while the bits are *state*, on or off.

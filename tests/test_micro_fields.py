@@ -54,6 +54,7 @@ def _accepted(name: str) -> Iterator[str]:
     kind = _micro.TYPES[name]
     # C-more Micro has one keypad, and one style of a numeric entry. A shape has a solid line only.
     only_one = {("NumericEntry", "keypad"), ("NumericEntry", "object_style")}
+    only_one |= {("TextEntry", "keypad"), ("TextEntry", "object_style"), ("TextEntry", "password")}
     only_one |= {
         ("RadioButton", "tag_option"),
         ("Rectangle", "line_style"),
@@ -115,8 +116,9 @@ def _written(folder: Path, name: str) -> Path:
         ("selectors", []),
         ("controls", []),
         ("words", []),
+        ("texts", []),
     ],
-    ids=["fields", "selectors", "controls", "words"],
+    ids=["fields", "selectors", "controls", "words", "texts"],
 )
 def test_no_value_is_a_default_of_ea1_pgm(
     tmp_path: Path, name: str, defaults: list[tuple[str, str]]

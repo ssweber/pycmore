@@ -55,7 +55,7 @@ from ._micro_messages import (
     message_problems,
     read_messages,
 )
-from ._object import ProjectContents, StyledObject, Unread, get_field, with_fields
+from ._object import ProjectContents, StyledObject, Unread, get_field, held, with_fields
 from ._panels import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from ._records import ObjectRecord, ScreenRecord, parse_project
 from ._rect import Rect
@@ -116,8 +116,9 @@ class Loss:
     if the loss is about the whole thing, or if `reason` names the fields.
 
     `note` is True if `move_screens` moves the screens in spite of the loss. Only the look changes then, or
-    there is something to set or check in C-more. In the result of `read_micro`, it is True only for a setting
-    that has no effect in C-more Micro.
+    there is something to set or check in C-more. In the result of `read_micro`, it is True for a setting that
+    has no effect in C-more Micro, for a text display without a trigger, and for a tag whose text can be too
+    long for its object.
     """
 
     screen: int | None
@@ -174,6 +175,7 @@ def read_micro(path: str | Path) -> ScreenProject:
     - `total_digits` is 3, and `keypad` is 11401.
     - `range.minimum` is 0 if the limits are on.
     - The `button_count` of a selector is 2.
+    - The font of a text from a tag is KOYO6x8LO.
     - The `add_amount` and the `subtract_amount` of an `up_down` are 1, and its `data_type` is `"signed"`. Its
       `rollover` is always False, and its `write_tag` is always its `read_tag`.
 
@@ -190,6 +192,12 @@ def read_micro(path: str | Path) -> ScreenProject:
 
     The `screen` of a `ChangeScreen` is None if the button goes to the previous screen, for example.
     `losses` says what the button does. `write_micro` refuses the button until you remove it.
+
+    The tag of a text can hold more characters than the object shows. The object then has the number that it shows
+    in `longest_text`, because `write_micro` refuses the object without it. `losses` has a note.
+
+    `write_micro` refuses a text display that shows its text only while a tag has a value. The loss names the
+    condition that you can use instead.
 
     Each object also has in `unread` what its fields could not hold, so that `move_screens` knows it for a
     copy of the object too.
@@ -277,7 +285,7 @@ def read_micro(path: str | Path) -> ScreenProject:
     }
 
     names: Names = {"tags": tag_names, "fonts": known, "pictures": {}}
-    contents = ProjectContents(tags, {screen.number for screen in project.screens})
+    contents = ProjectContents(tags, {screen.number for screen in project.screens}, micro=True)
     read = partial(_read_object, names=names, contents=contents, unread_fonts=unread_fonts)
     panel = next(
         (size for size in _NAMED_PANELS.values() if (size.width, size.height) == (width, height)),
@@ -399,7 +407,8 @@ def _undecoded(number: int, section: bytes | None) -> bytes:
     """Return the bytes of section *number* that nothing else in this module reads.
 
     It leaves out the version of the program and the date in the head of the section, and the folder at the
-    end of the first one.
+    end of the first one. In the first section, it also leaves out a number that depends on the KOYO fonts of the
+    project. EA1-PGM writes it again when it saves.
     """
     section = section or b""
     if number:
@@ -408,7 +417,9 @@ def _undecoded(number: int, section: bytes | None) -> bytes:
     for _ in range(2):  # The numbers of the screens, and the protocols.
         at += 2 + 2 * int.from_bytes(section[at : at + 2], "little")
     # Byte 60 is the panel, 65 the protocol and 70 the font list. The folder follows after 96 bytes.
-    return section[:10] + section[12:52] + section[62:65] + section[66:70] + section[at : at + 96]
+    return (
+        section[:10] + section[12:52] + section[62:65] + section[66:70] + section[at + 4 : at + 96]
+    )
 
 
 def _read_screen(
@@ -505,11 +516,11 @@ def _read_object(
     # What the fields lack. A setting without a field can be in `extra` instead.
     kept = [unread(*each) for each in told]
     obj, without_effect = _without_unused(obj)
-    obj, leftovers = obj.without_leftovers()
-    without_effect += leftovers
+    obj, notes = obj.as_read(contents)
+    without_effect += notes
     for path, value, reason in without_effect:
         losses.append(Loss(None, type(obj).__name__, obj.name, reason, path, value, note=True))
-        kept.append(Unread(path, value, reason, get_field(obj, path), no_effect=True))
+        kept.append(Unread(path, value, reason, held(obj, path), no_effect=True))
     if (written := data_type_property(obj, contents.tags)) is not None:
         found = {item for item in record.properties if item.id == written.id}
         if found == {written}:
@@ -530,8 +541,13 @@ def _read_object(
             if refusal is not None and refusal.path is None:
                 losses.append(loss(item.id, value, refusal.reason))
                 continue
-            if refusal is None and counts[item.id] == 1 and not list(_extra_problems("", alone)):
+            problems = _extra_problems("", alone, micro=True)
+            if refusal is None and counts[item.id] == 1 and not list(problems):
                 continue  # `write_micro` writes it as it is.
+            if (told := obj.extra_reason(item, names["tags"], contents)) is not None:
+                losses.append(loss(item.id, *told))
+                kept.append(Unread(losses[-1].setting or "", *told, has=item))
+                continue
         if counts[item.id] > 1:
             reason = "The file has more than one value for this setting."
         elif isinstance(rule, FontRef):

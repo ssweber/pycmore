@@ -32,6 +32,7 @@ from ._micro import (
     nearest_frame,
     only_fill_hides,
     refusals,
+    with_shown_fonts,
     without_refused,
 )
 from ._object import ProjectContents, StyledObject, get_field, reason_for, with_fields
@@ -498,10 +499,14 @@ class Make:
 def _styled(obj: StyledObject, theme: Theme, role: str) -> StyledObject:
     """Return *obj* with the look of *theme*.
 
-    On a C-more Micro, a button cannot have the frame ``none``, so it gets ``simple``. `panel` warns.
+    On a C-more Micro, a button cannot have the frame ``none``, so it gets ``simple``. `panel` warns. A text
+    from a tag gets a KOYO font there.
     """
     styled = theme.style(obj, role)
-    if not _blocks.is_micro() or styled.frame is None:
+    if not _blocks.is_micro():
+        return styled
+    styled = with_shown_fonts(styled)
+    if styled.frame is None:
         return styled
     return replace(styled, frame=nearest_frame(FRAME.held(styled.frame), type(styled)))
 

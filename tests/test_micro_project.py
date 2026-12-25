@@ -499,9 +499,7 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "gauge": partial(build.gauge, "S", tag="W", limits=(0, 9)),
     "alarm_list": build.alarm_list,
     "trend": partial(build.trend, "S", tag="W", limits=(0, 9)),
-    "text_display": partial(build.text_display, "S", tag="A"),
     "text_display for a number": partial(build.text_display, "S", tag="W", states={1: "Go"}),
-    "text_entry": partial(build.text_entry, "S", tag="A"),
     "clock": partial(build.clock, "S"),
     "clock with hands": partial(build.clock, "S", look="analog"),
     "qr": partial(build.qr, "S"),
@@ -563,7 +561,6 @@ def test_a_type_without_a_row_is_named(name: str) -> None:
         "valve": "Use two lamps instead",
         "switch": 'Use button(action="toggle") instead.',
         "brightness": "Add the object Adjust Contrast in C-more Micro.",
-        "text_display": "With on= and off=, a text_display works for a Discrete tag.",
         "text_display for a number": "In a stack, add a text for each number instead",
     }
     advice = others.get(name, "Remove it.")

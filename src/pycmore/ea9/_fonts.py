@@ -174,6 +174,18 @@ def _cell_size(height: int) -> int:
     return (height * 3 + 2) // 4
 
 
+def koyo_font(font: Font) -> Font:
+    """Return the KOYO font whose capitals are about as high as those of *font*, or *font* if it is one."""
+    if cell(font.name) is not None:
+        return font
+    # The largest size in points for which each font is the choice. The last one is for every larger size.
+    names = ((7, "KOYO6x8LO"), (14, "KOYO8x16LO"), (30, "KOYO16x32LO"), (LAST_SIZE, "KOYO16x64LO"))
+    name = next(name for most, name in names if font.size <= most)
+    pixels = cell(name)
+    assert pixels is not None  # Each of `names` is a KOYO font.
+    return Font(name, _cell_size(pixels[1]))
+
+
 @dataclass(frozen=True)
 class Font:
     """A font of a panel: a name, a size in points and two styles.

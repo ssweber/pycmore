@@ -208,6 +208,10 @@ def test_each_object_names_a_font_in_the_same_way(
     if size.micro and cls is RadioButton and "tags" in _good(function, form):
         pytest.skip("On a C-more Micro, such a selector needs off=.")
     rules = {prop.path: prop.rule for prop in cls.SETTINGS}
+    # C-more Micro shows the text of a tag only in a KOYO font.
+    koyo = {
+        prop.path for prop in cls.SETTINGS if size.micro and prop.id in TYPES[cls.__name__].koyo
+    }
     accepted = set()
     for name, path in _paths(function, cls).items():
         with pytest.raises(LayoutError) as caught:
@@ -221,7 +225,13 @@ def test_each_object_names_a_font_in_the_same_way(
         if switch is not None and not (path == "label.font" and "label" in _good(function, form)):
             by_label = switch == "label.shown" and "label" in KINDS[function].settings()
             settings |= {"label": "Above"} if by_label else {switch: True}
-        for font in (good, Font("Arial", 11)):
+        fonts = [good, Font("Arial", 11)]
+        if path in koyo:
+            for font in fonts:
+                with pytest.raises(LayoutError, match="shows only in a KOYO font. Use Font"):
+                    _add(size, function, form, settings | {name: font})
+            fonts = [Font("KOYO8x16LO", 12)]
+        for font in fonts:
             try:
                 obj = _add(size, function, form, settings | {name: font})
             except LayoutError as error:
@@ -437,7 +447,7 @@ def test_a_text_display_accepts_only_what_fits_in_its_font(
         build.text_display("Recipe", tag="Name", width=width, height=50, settings=settings)
     obj = hmi.screens[0].objects[-1]
     assert isinstance(obj, DynamicText)
-    accepted, _, lines = obj.room()
+    accepted, _, lines = obj.room(ProjectContents({}, None))
     assert lines == 1
     for count in (accepted, accepted + 1):
         tags = {"Name": Tag("Name", TagDataType.ASCII_STRING, data_count=count)}

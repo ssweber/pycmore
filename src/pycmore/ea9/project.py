@@ -473,7 +473,7 @@ def _screen_problems(
             names.setdefault(folded, f"{type(obj).__name__} {obj.name!r}")
             for problem in _object_problems(obj, contents):
                 yield f"{owner}: {problem}"
-            yield from _extra_problems(owner, obj)
+            yield from _extra_problems(owner, obj, micro=micro)
     yield from panel_problems(screens)
 
 
@@ -545,11 +545,11 @@ def _sheet_problems(screens: Iterable[Screen]) -> Iterator[str]:
         yield f"There are {len(sheets)} recipe sheets. A project holds at most {_MOST_SHEETS}."
 
 
-def _extra_problems(owner: str, obj: StyledObject) -> Iterator[str]:
+def _extra_problems(owner: str, obj: StyledObject, *, micro: bool = False) -> Iterator[str]:
     """Yield a problem for each setting in `extra` that the project cannot have."""
     fields = {prop.id & 0xFFF: prop for prop in obj.SETTINGS}
     for item in obj.extra:
-        if item in obj.FIXED:
+        if item in obj.fixed_settings(micro):
             continue
         name = obj.setting_name(item.id)
         named = "" if name is None else f", {name}"

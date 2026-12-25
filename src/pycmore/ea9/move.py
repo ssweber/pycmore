@@ -16,7 +16,7 @@ from ._draw import PAD, Canvas, fit_text, size_flaws, text_lines, text_room
 from ._fonts import EA9_FONTS, LAST_SIZE, Font, FontName
 from ._micro import _DATATYPE, TYPES, _other_target, background, data_type_property, page_settings
 from ._micro_messages import MicroMessage
-from ._object import Caption, ProjectContents, StyledObject, get_field, with_fields
+from ._object import Caption, ProjectContents, StyledObject, get_field, held, with_fields
 from ._panels import CM5_PANELS, RHMI_SIZES, PanelSize
 from ._records import Property
 from ._rect import Rect
@@ -295,11 +295,13 @@ class _Mover:
         cannot = "pycmore cannot move it."
         faults = {r.path or "": (r.value, cannot) for r in refusals(whole)}
         fields = {path: get_field(obj, path) for path in paths.values()}
-        unused = set()
+        unused, explained = set(), set()
         for setting, value, why, has, no_effect in obj.unread:
             # If the field has another value than `read_micro` gave it, the user has chosen that value.
-            if fields.get(setting) == has:
+            if has in obj.extra if isinstance(has, Property) else held(obj, setting) == has:
                 faults[setting] = value, why
+                if isinstance(has, Property):
+                    explained.add(setting)
                 if no_effect:
                     unused.add(setting)
         for item in obj.extra:
@@ -310,7 +312,10 @@ class _Mover:
             path for path in faults if path.rpartition(".")[2] not in _LOOK and path not in unused
         ]
         for path in functions:
-            lose(f"{cannot} The object could do something else without it.", path, faults[path][0])
+            value, why = faults[path]
+            if path not in explained:
+                why = f"{cannot} The object could do something else without it."
+            lose(why, path, value)
         if functions:
             return None
 
@@ -329,7 +334,8 @@ class _Mover:
         new = self._sized(new, inside, lose)
         problems = list(_object_problems(new, self.contents))
         if hasattr(new, "value") and not self._fits(new, new, "value.font"):
-            problems.append("Its digits do not fit in it, not even with the smallest font.")
+            what = "The text of its tag does" if new.cuts_text(self.contents) else "Its digits do"
+            problems.append(f"{what} not fit in it, not even with the smallest font.")
         if problems:
             return lose(" ".join(problems))
         for path, (value, why) in faults.items():
@@ -404,7 +410,9 @@ class _Mover:
             count = LANGUAGES if texts else 1
             each = ({key: value[n] for key, value in texts.items()} for n in range(count))
             numbers = (with_fields(new, fields) for fields in each)
-            return not any(n.size_problem(n.rect, touch=0, project=self.contents) for n in numbers)
+            return not new.cuts_text(self.contents) and not any(
+                n.size_problem(n.rect, touch=0, project=self.contents) for n in numbers
+            )
         group = path.removesuffix(".font")
         texts, label = getattr(new, group).text, getattr(new.shown_label(), "text", None)
         # The lines of the label change the room of the text, so both are in the same language.

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, field, replace
-from typing import TYPE_CHECKING, Any, ClassVar, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 
-from ...tags import TagDataType
-from .._calls import Call, Common, adds, current_theme
-from .._draw import DEFAULT_FONT, WHITE, Face, Lines, between_sides, text_edges
+from ...tags import Tag, TagDataType
+from .._calls import COMPARISONS, Call, Common, When, adds, current_theme
+from .._draw import DEFAULT_FONT, WHITE, Face, Lines, between_sides, micro_text_edges, text_edges
+from .._fonts import Font, FontName
 from .._object import Label, ProjectContents, StyledObject, ValueStyle, colored
 from .._records import Property
 from .._rect import Rect
@@ -67,12 +68,22 @@ def _string_tag(types: TagTypes, *, writes: bool) -> tuple[Prop, ...]:
 
 _ALIGNMENT = rows(("alignment", 0x228F, choice(Alignment)))
 _LENGTH = Int(1, 0x7FFF)
+_FONT = next(prop.id for prop in VALUE if prop.path == "value.font")
 _CAPITALS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _WORD = 8  # The characters that a line can lose, because the next word does not fit in it.
 # The trigger of a text display: the number of the system tag SYS Bit On, and 1 for ON. The EA9
 # editor writes -1 for ON. C-more 9.03 drops that and leaves the value of the trigger empty.
 _ALWAYS = (Property(0x3074, 30001), Property(0x26A0, 1))
-_TRIGGER = "pycmore sets the trigger itself, so that the text always shows."
+# In C-more Micro, 30001 is SYS DISABLE SYSTEM SCREEN. 30002 is SYS GO TO SETUP MENU, and 0 is OFF. No tag is
+# always on there, and a user has a reason to turn on 30001.
+_MICRO_ALWAYS = (Property(0x3074, 30002), Property(0x26A0, 0))
+_TRIGGER = "pycmore sets the trigger itself, so that the text always shows. For a condition, use visibility."
+_NAMES = {
+    0x3074: "TRIGGERTAGID",
+    0x26A0: "TRIGGEREDGE",
+    0x26AA: "TRIGGERCONDITION",
+    0x56AB: "TRIGGERVALUE",
+}
 # The editor's own keypads for a text: the EA9 style and Classic.
 _KEYPADS = (11005, 11405)
 
@@ -113,7 +124,7 @@ class _String(StyledObject):
 
     def standard_height(self, height: int, project: ProjectContents) -> int:
         # `problems` refuses an object with no room for one line.
-        return max(height, self._edges()[1] + self._lines().line_height)
+        return max(height, self._edges(project)[1] + self._lines().line_height)
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         tag = self.known_tag(project, "tag")
@@ -128,11 +139,11 @@ class _String(StyledObject):
             return
         if not self.placed:
             return
-        fitting = self._fitting()
+        fitting = self._fitting(project)
         if longest <= fitting:
             return
-        in_line, more, lines = self.room()
-        sides, edges = self._edges()
+        in_line, more, lines = self.room(project)
+        sides, edges = self._edges(project)
         # In an object that is too low for one line, more width does not help.
         options = ["make it wider"] if lines else []
         if in_line:
@@ -162,7 +173,7 @@ class _String(StyledObject):
 
     def number_warnings(self, project: ProjectContents) -> Iterator[str]:
         """Yield that the tag can have a longer text than *longest_text*, if C-more would cut it off."""
-        tag, fitting = self.known_tag(project, "tag"), self._fitting()
+        tag, fitting = self.known_tag(project, "tag"), self._fitting(project)
         if tag is None or self.longest_text is None or not self.placed:
             return
         # `problems` reports a `longest_text` that does not fit.
@@ -173,12 +184,35 @@ class _String(StyledObject):
                 f"larger, or make sure that the PLC never has more than {fitting} characters."
             )
 
-    def _fitting(self) -> int:
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        font = self.value.font
+        if font is None and all(item.id != _FONT for item in self.extra):
+            # EA1-PGM leaves out this font when it saves.
+            font = Font(FontName.KOYO6X8LO, 6)
+        obj, notes = super().as_read(project)
+        obj = replace(obj, value=replace(self.value, font=font))
+        fitting, tag = obj._fitting(project), self.known_tag(project, "tag")
+        if tag is None or not fitting or not obj.cuts_text(project):
+            return obj, notes
+        # Without `longest_text`, `write_micro` refuses the object.
+        reason = (
+            f"{self.tag!r} can hold {tag.data_count} characters, and about {fitting} fit in the object. The "
+            "panel cuts off the rest without a sign."
+        )
+        return replace(obj, longest_text=fitting), [*notes, ("longest_text", fitting, reason)]
+
+    def cuts_text(self, project: ProjectContents) -> bool:
+        tag = self.known_tag(project, "tag")
+        if tag is None or tag.data_type != TagDataType.ASCII_STRING:
+            return False
+        return self._fitting(project) < (self.longest_text or tag.data_count)
+
+    def _fitting(self, project: ProjectContents) -> int:
         """Return about how many characters the object shows."""
-        in_line, more, lines = self.room()
+        in_line, more, lines = self.room(project)
         return in_line + more * (lines - 1) if in_line and lines else 0
 
-    def room(self) -> tuple[int, int, int]:
+    def room(self, project: ProjectContents) -> tuple[int, int, int]:
         """Return the characters that fit in the first line and in each other one, and the lines.
 
         This is an estimate for a text in capital letters. C-more goes to the next line at a space,
@@ -186,7 +220,7 @@ class _String(StyledObject):
         cuts off a text that does not fit without a sign.
         """
         lines = self._lines()
-        sides, edges = self._edges()
+        sides, edges = self._edges(project)
         in_line = int(max(self.rect.width - sides, 0) / (lines.width(_CAPITALS)[0] / 26))
         more = in_line - min(_WORD, in_line // 2)
         return in_line, more, max(self.rect.height - edges, 0) // lines.line_height
@@ -194,8 +228,13 @@ class _String(StyledObject):
     def _lines(self) -> Lines:
         return Lines(("",), self.value.font or DEFAULT_FONT)
 
-    def _edges(self) -> tuple[int, int]:
+    def _edges(self, project: ProjectContents) -> tuple[int, int]:
         """Return the width and the height that the label, the frame and its groove take."""
+        if project.micro:
+            groove, height = not self.PRESSABLE, self.rect.height
+            return micro_text_edges(
+                self.shown_frame(), self.shown_label(), groove=groove, height=height
+            )
         # In a large rectangle, because a box that has no room has the size 0.
         large, frame = Rect(0, 0, 1000, 1000), self.shown_frame()
         box = between_sides(self.pressed_box(large), frame)
@@ -209,6 +248,11 @@ class DynamicText(_String):
 
     C-more shows the text only while a trigger tag has a value. `write_ea9` sets the system tag SYS
     Bit On as the trigger, so the text always shows. Use `visibility` to hide the object.
+
+    C-more Micro has no tag that is always on. So `write_micro` sets SYS GO TO SETUP MENU with the state OFF,
+    and the box is empty while that tag is on. In the simulator, the panel then showed its setup menu and no
+    screen. Nobody has tried it on a panel. If the tag stays on after the menu, or if SYS DISABLE SYSTEM SCREEN
+    blocks the menu, the screen can show empty boxes.
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -222,17 +266,64 @@ class DynamicText(_String):
         *END,
     )
     ROLES: ClassVar[tuple[str, ...]] = ("reading",)
-    MICRO_ADVICE: ClassVar[str] = "With on= and off=, a text_display works for a Discrete tag."
     # The order of the characters. The preview shows a text of its own.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({"byte_swap"})
     FIXED: ClassVar[tuple[Property, ...]] = _ALWAYS
-    EXTRA_NAMES: ClassVar[Mapping[int, str]] = {
-        0x3074: "TRIGGERTAGID",
-        0x26A0: "TRIGGEREDGE",
-        0x26AA: "TRIGGERCONDITION",
-        0x56AB: "TRIGGERVALUE",
-    }
+    MICRO_FIXED: ClassVar[tuple[Property, ...]] = _MICRO_ALWAYS
+    EXTRA_NAMES: ClassVar[Mapping[int, str]] = _NAMES
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = dict.fromkeys(EXTRA_NAMES, _TRIGGER)
+
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        obj, notes = super().as_read(project)
+        if all(item.id not in _NAMES for item in self.extra):
+            reason = (
+                "The object has no trigger. In the simulator of C-more Micro, such an object showed two wrong "
+                "characters. pycmore writes a trigger that always shows the text."
+            )
+            notes = [*notes, ("TRIGGERTAGID", None, reason)]
+        return obj, notes
+
+    def extra_reason(
+        self, item: Property, names: Mapping[int, str], project: ProjectContents
+    ) -> tuple[object, str] | None:
+        if item.id not in _NAMES:
+            return None
+        if item.id != 0x3074:
+            return item.value, "It is a part of the trigger of the text."
+        number: Any = item.value
+        name = names.get(number)
+        start = "The text shows only while this trigger is true, and pycmore cannot write that."
+        if (condition := self._shown_while(project.tags.get(name or ""))) is None:
+            return (
+                name or number,
+                f"{start} Without the trigger settings in extra, the text always shows.",
+            )
+        way = (
+            f"Remove the trigger settings from extra and use visible={condition}. In the object, that is "
+            "the field visibility. It hides the whole object, not only the text."
+        )
+        if self.visibility.enabled:
+            way = (
+                "The object has a condition too, and it can have only one. Let your PLC write one bit for both. "
+                "Remove the trigger settings from extra and use that bit in visibility."
+            )
+        return name, f"{start} {way}"
+
+    def _shown_while(self, tag: Tag | None) -> When | None:
+        """Return the condition of the trigger in `extra`, whose tag is *tag*, or None if it is not clear."""
+        found: dict[int, Any] = {item.id: item.value for item in self.extra if item.id in _NAMES}
+        if tag is None or len(found) != sum(item.id in _NAMES for item in self.extra):
+            return None
+        if tag.data_type == TagDataType.DISCRETE:
+            # Without the setting, the simulator showed the text while the bit was on.
+            state = found.get(0x26A0, 1)
+            return When(tag.tag_name, "==", state) if state in (0, 1) else None
+        words = {int(condition): word for word, condition in COMPARISONS.items()}
+        word, value = words.get(found.get(0x26AA, -1)), found.get(0x56AB)
+        if word is None or value is None:
+            return None
+        # The file holds 3 as 3.0.
+        return When(tag.tag_name, word, int(value) if value.is_integer() else value)
 
 
 @dataclass(frozen=True)
@@ -402,6 +493,8 @@ def text_display(
     such as MESSAGE 7 NOT PROGRAMMED instead. ``settings={"other_number": "last_text"}`` keeps the last
     text, which is then wrong. All of this was seen in C-more's simulator, and not on a panel.
 
+    **A C-more Micro** shows the text of a tag only in a KOYO font, so pycmore replaces the font of the theme there.
+
     For the texts of the message database, use `text_lookup`.
     """
     call = Call("text_display", label, common)
@@ -456,7 +549,8 @@ def text_entry(
     `text_display`. It does not limit what the operator can enter.
 
     ``settings={"object_style": "no_keypad"}`` takes the keypad away, for an input device such as a bar
-    code reader.
+    code reader. `write_micro` refuses this setting. A C-more Micro shows the text only in a KOYO font, so pycmore
+    replaces the font of the theme there.
     """
     call = Call("text_entry", label, common)
     call.label(label)

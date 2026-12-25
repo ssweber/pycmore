@@ -218,14 +218,14 @@ class Recipe(StyledObject):
                     types = replace(types, choose=types.choose + _FROM)
             yield path, name, types
 
-    def without_leftovers(self) -> tuple[Self, list[tuple[str, object, str]]]:
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
         reasons = {
             "numbers": "The button copies the value of another tag there.",
             "texts": "The button copies the value of another tag there.",
             "source_tags": "The button writes a fixed value there.",
         }
         fields: dict[str, Any] = {}
-        found: list[tuple[str, object, str]] = []
+        obj, found = super().as_read(project)
         for path, reason in reasons.items():
             values = getattr(self, path)
             used = [
@@ -237,7 +237,7 @@ class Recipe(StyledObject):
                 # C-more can leave a 0 there.
                 if any(value and used[n] is None for n, value in enumerate(values)):
                     found.append((path, values, f"A part of it has no effect. {reason}"))
-        return replace(self, **fields), found
+        return replace(obj, **fields), found
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         names = self.tags or ()
