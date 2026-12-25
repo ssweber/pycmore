@@ -5,6 +5,7 @@ What pycmore does not do, what C-more 9.03 does that can surprise you, and what 
 ## What you need
 
 - The `pycmore` command works on Windows only, with C-more Programming Software 9.03 (file version 9.3). It refuses any other version.
+- Five commands also read a project that is open in the EA9 editor 6.80 or in C-more Micro 4.51: `status`, `list`, `get`, `pull` and `diff`. pycmore cannot change such a project yet. It also cannot read the alarms of a C-more Micro project. See [EA9 and C-more Micro](guides/command.md#ea9-and-c-more-micro).
 - The command works on a project that is open in C-more. It cannot open or read a `.cmpv` file. `convert-screens` needs no open project. It writes a `.cmpv` file with a C-more of its own.
 - The command adds and changes tags of CLICK devices (AutomationDirect CLICK Ethernet, protocol 113) and internal tags only. `pull` shows the tags of another PLC, and `push` leaves them as they are. It refuses to add or change one.
 - The files that the Python functions write were imported in C-more 9.03 only, most of them into projects for the CM5-T4W and the CM5-T7W. The `.mgp` files were opened and imported in C-more Micro Programming Software 4.51 only, most of them for the EA3-T4CL.

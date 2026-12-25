@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
+from ._editors import PROGRAMS
+
 # MSAA state bits and roles (oleacc.h).
 STATE_UNAVAILABLE = 0x1
 STATE_INVISIBLE = 0x8000
@@ -115,7 +117,7 @@ class System(ABC):
 
     @abstractmethod
     def ea_pgm_processes(self) -> list[int]:
-        """Return the pid of each running EA-PGM.exe."""
+        """Return the pid of each running program of `PROGRAMS`: EA-PGM.exe and EA1-PGM.exe."""
 
     @abstractmethod
     def exe_path(self, pid: int) -> Path | None:
@@ -668,7 +670,7 @@ class Win32System(System):
             entry.dwSize = ctypes.sizeof(_ProcessEntry)
             more = k.Process32FirstW(snapshot, ctypes.byref(entry))
             while more:
-                if entry.szExeFile.casefold() == "ea-pgm.exe":
+                if entry.szExeFile.casefold() in PROGRAMS:
                     found.append(entry.th32ProcessID)
                 more = k.Process32NextW(snapshot, ctypes.byref(entry))
         finally:

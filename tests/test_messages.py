@@ -15,6 +15,7 @@ from pycmore.messages import (
     write_messages_xls,
 )
 
+from . import ea9_tables
 from .message_candidates import build_candidate_messages, build_max_messages
 
 FIXTURE = Path(__file__).parent / "fixtures" / "cmore" / "v9.03" / "fixture_messages.XLS"
@@ -259,3 +260,21 @@ def test_message_rejects_a_bool_number() -> None:
 def test_message_is_frozen() -> None:
     with pytest.raises(AttributeError):
         EXPECTED[0].number = 1  # ty: ignore[invalid-assignment]
+
+
+def test_reader_returns_the_palette_colors_of_a_file_from_the_ea9_editor() -> None:
+    path = FIXTURE.parents[2] / "cmore-ea9" / "v6.80" / "messages.XLS"
+    assert _xls.read_xls(path)[1][2][:5] == [5, 24, False, 12, True]
+    assert read_messages_xls(path) == {5: ea9_tables.MESSAGE_READ}
+
+
+def test_writer_refuses_messages_that_the_reader_would_take_for_ea9(tmp_path: Path) -> None:
+    hidden = Message(1, text_color=Color.from_cmore(24), back_color=Color.from_cmore(0))
+    out = tmp_path / "messages.xls"
+    with pytest.raises(ValueError, match="colors of the EA9 palette"):
+        write_messages_xls(out, [hidden])
+    # One other color is enough to tell that the numbers are ARGB.
+    write_messages_xls(out, [hidden, Message(2)])
+    assert read_messages_xls(out)[1] == hidden
+    write_messages_xls(out, [hidden], check_limits=False)
+    assert read_messages_xls(out)[1].text_color == ea9_tables.YELLOW

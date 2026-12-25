@@ -29,6 +29,7 @@ from pycmore.ea9._sheets import SHEETS, format_sheets
 from pycmore.ea9._source import read_source
 from pycmore.live._add_screens import FIXES, Check, check_tags, choice
 from pycmore.live._cmore import StepTimes
+from pycmore.live._editors import CM5
 from pycmore.live._jet import JetError
 from pycmore.live._project import (
     CLICK_PROTOCOLS,
@@ -805,6 +806,7 @@ def compare(world: World, code: Code) -> Check:
         base = SimpleNamespace(
             devices={d.name: d.protocol for d in world.devices.values()},
             device_ids={d.name: d.device_id for d in world.devices.values()},
+            editor=CM5,
         )
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr("pycmore.ea9._click.read_base", lambda _: base)

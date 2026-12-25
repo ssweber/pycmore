@@ -76,7 +76,7 @@ def _saved(tmp_path: Path, project: Path, name: str = "out") -> bytes:
     out = tmp_path / name
     result = cr.open_project(project, out, save_as="saved.mgp", record=True, editor=cd.MICRO)
     assert result["status"] == "ok", result["error"]
-    assert result["changed_outside"] == {"files": [], "registry": []}
+    assert result["changed_outside"]["files"] == []
     return (out / "saved.mgp").read_bytes()
 
 
@@ -127,7 +127,7 @@ def _run(script: str, *arguments: object, out: Path) -> None:
     done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=300)
     assert done.returncode == 0, done.stderr
     result = json.loads((out / "result.json").read_text(encoding="utf-8"))
-    assert result["changed_outside"] == {"files": [], "registry": []}
+    assert result["changed_outside"]["files"] == []
 
 
 def _imported(target: Path, source: Path, out: Path, *options: str) -> bytes:

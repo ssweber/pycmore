@@ -1,8 +1,11 @@
-"""Check that a run of EA1-PGM, the program of C-more Micro, changed nothing of the user's.
+"""Check that a run of EA1-PGM, the program of C-more Micro, changed no file of the user's.
 
-``guard`` compares the user's files and settings before and after a run, and the run fails if
-one changed. ``take`` records the size and the time of each file in the folders that EA1-PGM can
-write, and the values of its registry key. It opens no file. ``changes`` compares two records.
+``guard`` compares the user's files and settings before and after a run. The run fails if a file
+changed. ``guard`` only reports a changed setting. EA1-PGM stores some in the registry, such as the
+folder of the last import, and the user allowed that on December 24, 2026.
+
+``take`` records the size and the time of each file in the folders that EA1-PGM can write, and the
+values of its registry key. It opens no file. ``changes`` compares two records.
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ class State:
 
 
 class ChangedOutsideError(RuntimeError):
-    """Raised when a file or a setting of the user changed during a run."""
+    """Raised when a file of the user changed during a run."""
 
 
 def user_folders() -> list[Path]:
@@ -124,8 +127,9 @@ def changes(before: State, after: State) -> dict[str, list[str]]:
 def guard(result: dict[str, Any]) -> Generator[None]:
     """Compare the user's files and settings before and after the ``with`` block.
 
-    Put the differences into *result* as ``changed_outside``. If there is one, raise
-    ChangedOutsideError. If the block raised already, add the text to that exception as a note.
+    Put the differences into *result* as ``changed_outside``. If a registry value differs, print its
+    name to stderr. If a file differs, raise ChangedOutsideError. If the block raised already, add
+    the text to that exception as a note.
     Start and end EA1-PGM inside the block.
     """
     before = take()
@@ -140,13 +144,16 @@ def guard(result: dict[str, Any]) -> Generator[None]:
 
 
 def _changed(before: State, result: dict[str, Any]) -> str:
-    """Put the changes since *before* into *result*, and return a text that names them."""
+    """Put the changes since *before* into *result*, and return a text that names the files."""
     changed = changes(before, take())
     result["changed_outside"] = changed
-    names = ", ".join([*changed["files"], *changed["registry"]])
+    if changed["registry"]:
+        names = ", ".join(changed["registry"])
+        print(f"These settings of the user changed during the run: {names}.", file=sys.stderr)
+    names = ", ".join(changed["files"])
     if not names:
         return ""
     return (
-        f"These files or settings of the user changed during the run: {names}. This run or "
+        f"These files of the user changed during the run: {names}. This run or "
         "another EA1-PGM changed them. Find out which before the next run."
     )

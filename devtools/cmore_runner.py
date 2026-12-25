@@ -79,7 +79,7 @@ import traceback
 from collections import Counter
 from collections.abc import Callable, Iterable
 from contextlib import nullcontext
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -748,6 +748,24 @@ KINDS = {
         _tag_kind("tags-click", "CLICK", "DEV001"),
     )
 }
+
+
+EA9_BOX_TITLE = "C-more Programming Software"
+
+
+def _ea9_kind(name: str) -> Kind:
+    """Return the kind *name* of `KINDS` with the texts of the export dialogs of the EA9 editor."""
+    kind = KINDS[name]
+    options = tuple(
+        ("Simple(Alarm)" if text == "Simple (Alarm Only)" else text, want)
+        for text, want in kind.export_options
+    )
+    return replace(kind, import_dialog=None, export_options=options, box_title=EA9_BOX_TITLE)
+
+
+# What ``export_kind`` can export from the EA9 editor. No run has imported a file there. An export
+# stores its folder in the user's registry.
+EA9_KINDS = {name: _ea9_kind(name) for name in ("events-simple", "events-all", "messages", "tags")}
 
 
 MICRO_EMBEDDED_TAGS = Prompt(

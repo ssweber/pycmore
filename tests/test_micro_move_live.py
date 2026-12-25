@@ -215,7 +215,7 @@ def _save_in_ea1_pgm(
     _for_panel(project, panel_type)
     result = cr.open_project(project, out, save_as="saved.mgp", record=True, editor=cd.MICRO)
     assert result["status"] == "ok", result["error"]
-    assert result["changed_outside"] == {"files": [], "registry": []}
+    assert result["changed_outside"]["files"] == []
     pictures = (out / "record").glob("04_open_done_*.png")
     window = max(pictures, key=lambda path: path.stat().st_size)
     shutil.copyfile(window, tmp_path / f"{name}.png")

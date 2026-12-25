@@ -21,6 +21,7 @@ import pytest
 
 from pycmore.ea9._fonts import Font, _font_map, _read_list
 from pycmore.ea9._records import parse_project
+from pycmore.live._editors import CM5
 from pycmore.live._win32 import Capture
 from pycmore.tags import TagDataType
 
@@ -615,7 +616,7 @@ class FakeCmore:
 
     def reader(self, out: Path = Path()) -> es._Reader:
         fake: Any = self
-        target: Any = SimpleNamespace(pid=1, main=SimpleNamespace(hwnd=1))
+        target: Any = SimpleNamespace(editor=CM5, pid=1, main=SimpleNamespace(hwnd=1))
         return es._Reader(fake, fake, target, out)
 
 

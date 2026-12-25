@@ -51,18 +51,16 @@ from ..events import (
     TagTrigger,
     TriggerDataType,
     TriggerState,
-    format_events_xls,
+    check_events,
 )
 from ..events import _data_type_for as trigger_type_for
-from ..messages import Message, format_messages_xls
+from ..messages import Message, check_messages
 from ..tags import INTERNAL_DEVICE, Tag, TagDataType, format_tags_csv, lacks_device
+from ._editors import CM5, Editor
 from ._jet import Guard, JetDatabase, Param, Statement, Table
 
 #: `Tag.DataType` holds the index of the data type in this tuple.
 DATA_TYPES = tuple(TagDataType)
-#: In the fixture project, the system tags have the TagIDs 1 to 655 and the first user tag
-#: has 10001. pycmore takes every tag below this number to be a system tag.
-FIRST_USER_TAG_ID = 10001
 #: The CLICK driver's protocol number in the tag CSV and in `Device.Protocol`.
 CLICK_PROTOCOL = 113
 #: The protocol number of the driver for a CLICK on the serial port. `push` does not write its tags.
@@ -172,7 +170,7 @@ _ALARM_FIELDS = (
     "AlarmTextBlink",
     "AlarmBackBlink",
 )
-_QUERIES = {
+_ALL_QUERIES = {
     "Device": "SELECT [DeviceID], [DeviceName], [Protocol] FROM [Device] ORDER BY [DeviceID]",
     # C-more's tag export lists the tags in this order.
     "Tag": "SELECT " + ", ".join(f"[{c}]" for c in _TAG_COLUMNS) + " FROM [Tag] "
@@ -206,6 +204,26 @@ _KIND_TABLES = {
     "messages": ("Message",),
     "events": ("Alarm", "AlarmEventTag", "AlarmActionAlarm"),
 }
+
+
+def queries(editor: Editor) -> dict[str, str]:
+    """Return the queries of `read_project` for a database of *editor*, by table.
+
+    They leave out the kinds of record and the columns that its database does not have.
+    """
+    missing = {table for kind in editor.missing_kinds for table in _KIND_TABLES[kind]}
+    result = {}
+    for table, sql in _ALL_QUERIES.items():
+        if table in missing:
+            continue
+        for column in editor.missing_columns.get(table, ()):
+            sql = sql.replace(f"[{column}], ", "")
+        result[table] = sql
+    return result
+
+
+# The queries for C-more 9.03. The devices and the tags have the same columns in every program.
+_QUERIES = queries(CM5)
 
 
 class PlanError(ValueError):
@@ -256,7 +274,7 @@ class Project:
     queries behind the hashes, with the hash of each result as read. `event_ids` holds the
     `EventID` of each row of `AlarmEventTag`, and `action_ids` the `ActionID` of each row of
     `AlarmActionAlarm`. `unmatched_rows` names each of these two tables whose rows are not
-    the ones that `Alarm` lists.
+    the ones that `Alarm` lists. `editor` is the program that the database belongs to.
     """
 
     devices: dict[str, Device]
@@ -273,6 +291,7 @@ class Project:
     action_ids: tuple[int, ...]
     unmatched_rows: tuple[str, ...]
     guards: list[Guard]
+    editor: Editor = CM5
 
 
 def _hash(tables: Iterable[Table]) -> str:
@@ -364,10 +383,14 @@ def _has_embedded(texts: Iterable[str]) -> bool:
     return any(_EMBEDDED_CHARS.search(text) for text in texts)
 
 
-def read_tables(db: JetDatabase) -> dict[str, Table]:
-    """Return the tables that `read_project` reads, by name, in one request."""
-    names = list(_QUERIES)
-    return dict(zip(names, db.query_many([_QUERIES[n] for n in names]), strict=True))
+def read_tables(db: JetDatabase, editor: Editor = CM5) -> dict[str, Table]:
+    """Return the tables that `read_project` reads, by name, in one request.
+
+    A table that the database of *editor* does not have is empty.
+    """
+    wanted = queries(editor)
+    found = dict(zip(wanted, db.query_many(list(wanted.values())), strict=True))
+    return {name: found.get(name, Table((), ())) for name in _ALL_QUERIES}
 
 
 def devices_from_table(table: Table) -> dict[int, Device]:
@@ -422,16 +445,18 @@ def read_tag_rows(db: JetDatabase) -> dict[int, tuple[Tag | None, int]]:
     }
 
 
-def project_from_tables(tables: dict[str, Table]) -> Project:
-    """Return the records that the rows of *tables* hold.
+def project_from_tables(tables: dict[str, Table], editor: Editor = CM5) -> Project:
+    """Return the records that the rows of *tables*, from a database of *editor*, hold.
 
     *tables* is what `read_tables` returns. A test passes rows of its own.
     """
     hashes = {kind: _hash(tables[t] for t in names) for kind, names in _KIND_TABLES.items()}
+    wanted = queries(editor)
     guards = [
-        Guard(_QUERIES[name], tables[name].hash)
+        Guard(wanted[name], tables[name].hash)
         for names in _KIND_TABLES.values()
         for name in names
+        if name in wanted
     ]
     skipped: dict[str, dict[str, str]] = {kind: {} for kind in KINDS}
     devices_by_id = devices_from_table(tables["Device"])
@@ -442,9 +467,10 @@ def project_from_tables(tables: dict[str, Table]) -> Project:
     max_tag_id = 0
     for row in tables["Tag"].dicts():
         tag_id = int(row["TagID"])
-        max_tag_id = max(max_tag_id, tag_id)
+        if tag_id < editor.user_tag_ids.stop:
+            max_tag_id = max(max_tag_id, tag_id)
         name = str(row["TagName"])
-        system = tag_id < FIRST_USER_TAG_ID
+        system = tag_id not in editor.user_tag_ids
         tag, reason = tag_from_row(row, devices_by_id)
         tag_row = TagRow(tag_id, int(row["Ref"] or 0), tag, system, reason)
         tag_rows[name] = tag_row
@@ -463,12 +489,19 @@ def project_from_tables(tables: dict[str, Table]) -> Project:
         if _has_embedded(texts):
             skipped["messages"][str(number)] = "a text holds an embedded value"
             continue
+        try:
+            text_color, back_color = (
+                editor.color(int(row[c])) for c in ("TextForeColor", "TextBackColor")
+            )
+        except ValueError as err:
+            skipped["messages"][str(number)] = str(err)
+            continue
         messages[number] = Message(
             number=number,
             texts=texts,
-            text_color=Color.from_cmore(int(row["TextForeColor"])),
+            text_color=text_color,
             text_blink=bool(row["TextForeBlink"]),
-            back_color=Color.from_cmore(int(row["TextBackColor"])),
+            back_color=back_color,
             back_blink=bool(row["TextBackBlink"]),
             text_size=int(row["TextSize"]),
             log=bool(row["Log"]),
@@ -512,6 +545,13 @@ def project_from_tables(tables: dict[str, Table]) -> Project:
         if _has_embedded(texts):
             skipped["events"][key] = "an alarm text holds an embedded value"
             continue
+        try:
+            text_color, back_color = (
+                editor.color(int(alarm_row[c])) for c in ("AlarmTextColor", "AlarmBackColor")
+            )
+        except ValueError as err:
+            skipped["events"][key] = str(err)
+            continue
         data_type = trigger_type_for(trigger_tag.tag)
         if data_type == TriggerDataType.DISCRETE:
             state = TriggerState.ON if trigger_row["AlarmState"] else TriggerState.OFF
@@ -533,8 +573,8 @@ def project_from_tables(tables: dict[str, Table]) -> Project:
             require_confirmation=bool(alarm_row["Confirmation"]),
             save_to_sd=bool(alarm_row["AlarmSave"]),
             show_banner=bool(alarm_row["AlarmDisplay"]),
-            text_color=Color.from_cmore(int(alarm_row["AlarmTextColor"])),
-            back_color=Color.from_cmore(int(alarm_row["AlarmBackColor"])),
+            text_color=text_color,
+            back_color=back_color,
             text_blink=bool(alarm_row["AlarmTextBlink"]),
             back_blink=bool(alarm_row["AlarmBackBlink"]),
         )
@@ -561,12 +601,13 @@ def project_from_tables(tables: dict[str, Table]) -> Project:
         action_ids=tuple(int(r["ActionID"]) for r in tables["AlarmActionAlarm"].dicts()),
         unmatched_rows=_unmatched_rows(tables),
         guards=guards,
+        editor=editor,
     )
 
 
-def read_project(db: JetDatabase) -> Project:
-    """Read the tags, messages and events of *db*."""
-    return project_from_tables(read_tables(db))
+def read_project(db: JetDatabase, editor: Editor = CM5) -> Project:
+    """Read the tags, messages and events of *db*, a database of *editor*."""
+    return project_from_tables(read_tables(db, editor), editor)
 
 
 # ---------------------------------------------------------------------------- the plan
@@ -871,7 +912,7 @@ def _check_tags(project: Project, tags: dict[str, Tag], problems: list[str]) -> 
 def _check_messages(project: Project, messages: dict[int, Message], problems: list[str]) -> None:
     """Check *messages*, the messages that a push adds or changes."""
     try:
-        format_messages_xls(messages)
+        check_messages(messages)
     except (TypeError, ValueError) as err:
         problems.append(str(err))
     for number, message in messages.items():
@@ -927,7 +968,7 @@ def _check_events(
     A trigger tag is looked up first in *tags*, every tag of the push, then in the project.
     """
     try:
-        format_events_xls(events)
+        check_events(events)
     except (TypeError, ValueError) as err:
         problems.append(str(err))
     added = [
@@ -1108,6 +1149,82 @@ def insert_tag(tag_id: int, device_id: int, tag: Tag, ref: int = 0) -> RowWrite:
     return insert("Tag", row)
 
 
+def _by_key(
+    tags: Sequence[Tag] | dict[str, Tag],
+    messages: Sequence[Message] | dict[int, Message],
+    events: Sequence[Event] | dict[int, Event],
+    problems: list[str],
+) -> tuple[dict[str, Tag], dict[int, Message], dict[int, Event]]:
+    """Return the records of each kind by key. Add a line to *problems* for a key that comes
+    twice."""
+
+    def keyed(records: Any, key: Any, noun: str) -> dict:
+        result: dict = {}
+        for record in records.values() if isinstance(records, dict) else records:
+            k = key(record)
+            if k in result:
+                problems.append(f"Two {noun} have the key {k!r}.")
+            result[k] = record
+        return result
+
+    return (
+        keyed(tags, lambda t: t.tag_name, "tags"),
+        keyed(messages, lambda m: m.number, "messages"),
+        keyed(events, lambda e: e.number, "events"),
+    )
+
+
+def compare(
+    project: Project,
+    tags: Sequence[Tag] | dict[str, Tag] = (),
+    messages: Sequence[Message] | dict[int, Message] = (),
+    events: Sequence[Event] | dict[int, Event] = (),
+) -> Plan:
+    """Return how *tags*, *messages* and *events* differ from *project*. The result has no rows.
+
+    It does not check whether C-more would take the records. `plan` does that for C-more 9.03.
+
+    Raises:
+        PlanError: Two records of a kind have the same key.
+    """
+    problems: list[str] = []
+    tags_in, messages_in, events_in = _by_key(tags, messages, events, problems)
+    if problems:
+        raise PlanError(problems)
+    result = Plan(tags=tags_in, messages=messages_in, events=events_in)
+    held: dict[str, dict[Any, Any]] = {
+        "tags": project.tags,
+        "messages": project.messages,
+        "events": project.events,
+    }
+    given: dict[str, dict[Any, Any]] = {
+        "tags": tags_in,
+        "messages": messages_in,
+        "events": dict(sorted(events_in.items())),
+    }
+    for kind in KINDS:
+        result.unchanged[kind] = 0
+        result.not_deleted[kind] = [str(key) for key in held[kind] if key not in given[kind]]
+        for key, record in given[kind].items():
+            old = held[kind].get(key)
+            if old == record:
+                result.unchanged[kind] += 1
+                continue
+            notes = ()
+            if (
+                kind == "events"
+                and old is not None
+                and not project.event_rows[key].enabled
+                and "push" in project.editor.commands
+            ):
+                notes = (
+                    "The event is disabled in C-more. C-more's import enables it, and so does this push.",
+                )
+            action = "add" if old is None else "update"
+            result.changes.append(Change(kind, str(key), action, field_changes(old, record), notes))
+    return result
+
+
 def plan(
     project: Project,
     tags: Sequence[Tag] | dict[str, Tag] = (),
@@ -1125,19 +1242,7 @@ def plan(
             be written.
     """
     problems: list[str] = []
-
-    def keyed(records: Any, key: Any, noun: str) -> dict:
-        result: dict = {}
-        for record in records.values() if isinstance(records, dict) else records:
-            k = key(record)
-            if k in result:
-                problems.append(f"Two {noun} have the key {k!r}.")
-            result[k] = record
-        return result
-
-    tags_in = keyed(tags, lambda t: t.tag_name, "tags")
-    messages_in = keyed(messages, lambda m: m.number, "messages")
-    events_in = keyed(events, lambda e: e.number, "events")
+    tags_in, messages_in, events_in = _by_key(tags, messages, events, problems)
     # Only the records that the push changes are checked. A record that the project holds
     # as it is stays as C-more keeps it, even if pycmore would not write it.
     _check_tags(project, {n: t for n, t in tags_in.items() if project.tags.get(n) != t}, problems)
@@ -1155,35 +1260,25 @@ def plan(
     if problems:
         raise PlanError(problems)
 
-    result = Plan(tags=tags_in, messages=messages_in, events=events_in)
-    result.unchanged = {kind: 0 for kind in KINDS}
-    result.not_deleted = {
-        "tags": [n for n in project.tags if n not in tags_in],
-        "messages": [str(n) for n in project.messages if n not in messages_in],
-        "events": [str(n) for n in project.events if n not in events_in],
-    }
+    result = compare(project, tags_in, messages_in, events_in)
     tag_ids = {name: row.tag_id for name, row in project.tag_rows.items()}
     next_tag = project.max_tag_id
     for name, tag in tags_in.items():
         old = project.tags.get(name)
         if old == tag:
-            result.unchanged["tags"] += 1
             continue
         device_id = project.devices[tag.device_name].device_id
         if old is None:
             next_tag += 1
             tag_ids[name] = next_tag
             result.rows.append(insert_tag(next_tag, device_id, tag))
-            result.changes.append(Change("tags", name, "add", field_changes(None, tag)))
         else:
             where = {"TagID": _p("Integer", project.tag_rows[name].tag_id)}
             result.rows.append(update("Tag", _tag_params(device_id, tag), where))
-            result.changes.append(Change("tags", name, "update", field_changes(old, tag)))
 
     for number, message in messages_in.items():
         old_message = project.messages.get(number)
         if old_message == message:
-            result.unchanged["messages"] += 1
             continue
         params = _message_params(message)
         if old_message is None:
@@ -1191,15 +1286,9 @@ def plan(
             row["TextFontID"] = _p("SmallInt", 0)
             row["LogWriteTo"] = _p("UnsignedTinyInt", 0)
             result.rows.append(insert("Message", row))
-            result.changes.append(
-                Change("messages", str(number), "add", field_changes(None, message))
-            )
         else:
             where = {"MsgID": _p("SmallInt", number)}
             result.rows.append(update("Message", params, where))
-            result.changes.append(
-                Change("messages", str(number), "update", field_changes(old_message, message))
-            )
 
     added = len([n for n in events_in if n not in project.events])
     event_ids = iter(added_ids(project.event_ids, added))
@@ -1207,7 +1296,6 @@ def plan(
     for number, event in sorted(events_in.items()):
         old_event = project.events.get(number)
         if old_event == event:
-            result.unchanged["events"] += 1
             continue
         trigger = event.trigger
         alarm = event.actions[0]
@@ -1257,7 +1345,6 @@ def plan(
                     },
                 ),
             ]
-            result.changes.append(Change("events", str(number), "add", field_changes(None, event)))
         else:
             ids = project.event_rows[number]
             alarm_id = _p("SmallInt", number)
@@ -1282,14 +1369,6 @@ def plan(
                     {"AlarmID": alarm_id, "ActionID": _p("Integer", ids.action_id)},
                 ),
             ]
-            notes = ()
-            if not ids.enabled:
-                notes = (
-                    "The event is disabled in C-more. C-more's import enables it, and so does this push.",
-                )
-            result.changes.append(
-                Change("events", str(number), "update", field_changes(old_event, event), notes)
-            )
     return result
 
 

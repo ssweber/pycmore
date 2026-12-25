@@ -10,6 +10,8 @@
 
 The [quickstart](../getting-started/quickstart.md) does this once from start to end. [Command details](command-details.md) has every option, rule and exit code.
 
+`status`, `list`, `get`, `pull` and `diff` also work on a project that is open in the EA9 editor or in C-more Micro. See [EA9 and C-more Micro](#ea9-and-c-more-micro).
+
 ## Commands
 
 | Command | What it does |
@@ -31,7 +33,23 @@ The [quickstart](../getting-started/quickstart.md) does this once from start to 
 
 `--dry-run` shows what `push`, `undo`, `add-nicknames` or `add-screens` would do, and writes nothing. `--json` prints one JSON object, for a script or an AI agent. `pycmore push --help` lists the options of a command.
 
-If two C-more windows are open, pycmore lists them and stops. Pick one with `--pid` or `--hwnd`.
+If two C-more windows are open and pycmore cannot tell which one you mean, it lists them with the name of the program and stops. Pick one with `--pid` or `--hwnd`.
+
+## EA9 and C-more Micro
+
+pycmore can read the project that you have open in one of these programs:
+
+| Program | Version | Projects |
+|---|---|---|
+| C-more Programming Software for CM5 | 9.03 | `.cmpv` |
+| C-more EA9 Programming Software | 6.80 | `.eap9` |
+| C-more Micro Programming Software | 4.51 | `.mgp` |
+
+The commands and the workspace files are the same for all three. `status`, `list`, `get`, `pull` and `diff` work in all three. `push`, `undo`, `screenshot` and `add-screens` work only in C-more 9.03. If only another program is open, they stop and say so.
+
+`pull` does not get the alarms of a C-more Micro project. C-more Micro writes them only into the saved `.mgp` file, and `pull` says so.
+
+A workspace belongs to one program. If you pulled it from an EA9 project, `pull` and `diff` refuse to use it for a project in another program.
 
 ## The workspace
 

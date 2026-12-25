@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import time
 from decimal import Decimal
 from enum import StrEnum
@@ -37,6 +37,9 @@ from ._common import (
     check_length,
     check_str,
     check_type,
+    has_palette_numbers,
+    palette_color,
+    refuse_palette_numbers,
     texts,
     to_enum,
     unique_records,
@@ -838,6 +841,31 @@ def _parse_color(text: str, column: str, where: str) -> Color:
         raise ValueError(f"{where}: column {column} holds {text!r}. {err}") from None
 
 
+def _alarm_colors(events: Iterable[Event]) -> list[Color]:
+    alarms = [a for event in events for a in event.actions if isinstance(a, AlarmAction)]
+    return [color for a in alarms for color in (a.text_color, a.back_color)]
+
+
+def _with_palette_colors(events: dict[int, Event]) -> dict[int, Event]:
+    """Return *events* with the colors of the EA9 palette, if the file has palette numbers."""
+    if not has_palette_numbers(_alarm_colors(events.values())):
+        return events
+
+    def shown(action: Any) -> Any:
+        if not isinstance(action, AlarmAction):
+            return action
+        return replace(
+            action,
+            text_color=palette_color(action.text_color),
+            back_color=palette_color(action.back_color),
+        )
+
+    return {
+        number: replace(event, actions=tuple(shown(action) for action in event.actions))
+        for number, event in events.items()
+    }
+
+
 def _unique_events(events: Mapping[int, Event] | Iterable[Event]) -> dict[int, Event]:
     return unique_records(events, Event, lambda event: event.number, "number")
 
@@ -1048,6 +1076,24 @@ def _rows(events: Iterable[Event]) -> list[list[str]]:
     return rows
 
 
+def _for_file(
+    events: Mapping[int, Event] | Iterable[Event], check_limits: bool, *, simple: bool
+) -> dict[int, Event]:
+    """Return *events* by number. With *check_limits*, refuse what the readers would misread."""
+    unique = _checked_events(events, check_limits, simple=simple)
+    if check_limits:
+        refuse_palette_numbers("events", _alarm_colors(unique.values()))
+    return unique
+
+
+def check_events(events: Mapping[int, Event]) -> None:
+    """Raise what `format_events_xls` raises for *events*, except for their colors.
+
+    `push` calls this. An alarm in the database of C-more 9.03 can have any color.
+    """
+    build_xls(SHEET, _rows(_checked_events(events, True, simple=True).values()))
+
+
 def format_events_xls(
     events: Mapping[int, Event] | Iterable[Event], *, check_limits: bool = True
 ) -> bytes:
@@ -1066,7 +1112,7 @@ def format_events_xls(
             trigger other than a `TagTrigger` or actions other than one `AlarmAction`,
             or the rows do not fit in an `.xls` file (cell length, row count, file size).
     """
-    return build_xls(SHEET, _rows(_checked_events(events, check_limits, simple=True).values()))
+    return build_xls(SHEET, _rows(_for_file(events, check_limits, simple=True).values()))
 
 
 def write_events_xls(
@@ -1080,7 +1126,7 @@ def write_events_xls(
     The file holds the bytes of `format_events_xls`. Nothing is written if that function
     raises. Return the number of events written.
     """
-    unique = _checked_events(events, check_limits, simple=True)
+    unique = _for_file(events, check_limits, simple=True)
     Path(path).write_bytes(build_xls(SHEET, _rows(unique.values())))
     return len(unique)
 
@@ -1120,7 +1166,9 @@ def _parse_event(row: Sequence[str], where: str) -> Event:
 def read_events_xls(path: str | Path) -> dict[int, Event]:
     """Return the events in the Simple-layout `.xls` file at *path* by number, in file order.
 
-    Each event has a `TagTrigger` and one `AlarmAction`.
+    Each event has a `TagTrigger` and one `AlarmAction`. The export of the EA9 editor has a number
+    from 0 to 127 for each color. If every color of the file is such a number, the function
+    returns the colors of the EA9 palette.
 
     Raises:
         ValueError: The file is not a Simple-layout export (the sheet, the header, the
@@ -1137,7 +1185,7 @@ def read_events_xls(path: str | Path) -> dict[int, Event]:
         if event.number in events:
             raise ValueError(f"{where}: EventNo {event.number} is on an earlier row.")
         events[event.number] = event
-    return events
+    return _with_palette_colors(events)
 
 
 # ---------------------------------------------------------------------------- All layout
@@ -1558,7 +1606,7 @@ def format_events_all_xls(
         ValueError: Two events share a number, a value is past a limit, or the rows do
             not fit in an `.xls` file (cell length, row count, file size).
     """
-    return build_xls(SHEET, _all_rows(_checked_events(events, check_limits, simple=False).values()))
+    return build_xls(SHEET, _all_rows(_for_file(events, check_limits, simple=False).values()))
 
 
 def write_events_all_xls(
@@ -1572,7 +1620,7 @@ def write_events_all_xls(
     The file holds the bytes of `format_events_all_xls`. Nothing is written if that function
     raises. Return the number of events written.
     """
-    unique = _checked_events(events, check_limits, simple=False)
+    unique = _for_file(events, check_limits, simple=False)
     Path(path).write_bytes(build_xls(SHEET, _all_rows(unique.values())))
     return len(unique)
 
@@ -1581,7 +1629,8 @@ def read_events_all_xls(path: str | Path) -> dict[int, Event]:
     """Return the events in the All-layout `.xls` file at *path* by number, in file order.
 
     Each event's first row is its trigger, numbered `<event>-00`. Its actions follow,
-    numbered `<event>-01`, `<event>-02` and so on.
+    numbered `<event>-01`, `<event>-02` and so on. The function reads the color numbers of the EA9
+    editor as `read_events_xls` does.
 
     Raises:
         ValueError: The file is not an All-layout export (the sheet, the header, a schema
@@ -1639,4 +1688,4 @@ def read_events_all_xls(path: str | Path) -> dict[int, Event]:
         enabled = _parse_flag(row[2], "EventName (Valid)", where)
         current["actions"].append(layout.parse(row[_LEAD:], where, enabled=enabled))
     finish()
-    return events
+    return _with_palette_colors(events)

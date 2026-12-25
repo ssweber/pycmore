@@ -77,24 +77,32 @@ from contextlib import AbstractContextManager, closing, contextmanager, nullcont
 from ctypes import wintypes
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
 import cmore_network
 
 from pycmore.live import _hidden
+from pycmore.live._editors import (  # noqa: F401
+    CM5,
+    EA9,
+    EA_PGM,
+    EDITORS,
+    MICRO,
+    PROGRAMS,
+    SUPPORTED_VERSION,
+    Editor,
+)
 
 # Scripts read these names from this module, so it imports them all. It does not import the
 # timeouts or _delete_tree: a test must replace those in _hidden, where the code reads them.
 from pycmore.live._hidden import (  # noqa: F401
     BM_CLICK,
     CLOSE_PROJECT,
-    CM5,
     COINIT_MULTITHREADED,
     CREATE_SUSPENDED,
     CREATE_UNICODE_ENVIRONMENT,
-    EA_PGM,
     GENERIC_ALL,
     GW_OWNER,
     JOB_OBJECT_BASIC_PROCESS_ID_LIST,
@@ -114,7 +122,6 @@ from pycmore.live._hidden import (  # noqa: F401
     STATE_INVISIBLE,
     STATE_SELECTED,
     STATE_UNAVAILABLE,
-    SUPPORTED_VERSION,
     TH32CS_SNAPPROCESS,
     VT_I4,
     WAIT_OBJECT_0,
@@ -127,7 +134,6 @@ from pycmore.live._hidden import (  # noqa: F401
     CmoreRunningError,
     Control,
     DesktopError,
-    Editor,
     ForbiddenCommandError,
     ForeignWindowError,
     IsolationError,
@@ -142,31 +148,6 @@ from pycmore.live._hidden import (  # noqa: F401
     read_file_version,
 )
 from pycmore.live._session import is_main
-
-EA9 = Editor(
-    "EA-PGM 6.80",
-    Path(r"C:\Program Files (x86)\AutomationDirect\C-more_EA9_V6\EA-PGM.exe"),
-    (6, 80),
-    "C-more",
-    "C-more Programming Software (Ver6.80)",
-    "EA9",
-    ".eap9",
-)
-MICRO = Editor(
-    "EA1-PGM 4.51",
-    Path(r"C:\Program Files (x86)\AutomationDirect\C-more micro\EA1-PGM.exe"),
-    (4, 51),
-    "C-more micro",
-    "C-more micro (Ver4.51.0.0)",
-    "C-more micro",
-    ".mgp",
-    "Step 1",
-    # A window of Internet Explorer with no size, which it has while a project is open.
-    frozenset({"Internet Explorer_Hidden"}),
-)
-EDITORS = {"cm5": CM5, "ea9": EA9, "micro": MICRO}
-# PureWindowsPath, because the tests also run on Linux.
-_PROGRAMS = {PureWindowsPath(editor.exe).name.casefold() for editor in EDITORS.values()}
 
 # EA-PGM's command ids. Except for Import Project Data and the two Language Edit ids, each is
 # in EA-PGM.exe's string table, with the same id in 9.03 and in 6.80. No run has sent those
@@ -206,7 +187,10 @@ ALLOWED_COMMANDS = {
     SIMULATION: "Simulation",
 }
 
-# The commands for EA-PGM 6.80. The user approved the simulator of 9.03 only.
+# The commands for EA-PGM 6.80. The user approved the simulator of 9.03 only. The Tag Name Database
+# and the Message Database, also when Cancel closes them, store their size, columns, sorting and
+# filter in the user's registry. An export stores its folder there. The user allowed both for hidden
+# runs on December 24, 2026.
 EA9_COMMANDS = {id_: name for id_, name in ALLOWED_COMMANDS.items() if id_ != SIMULATION}
 
 # From File > Export of EA1-PGM 4.51. In the runs of December 2026, these exports changed no file
@@ -224,7 +208,7 @@ MICRO_ALARM_SETUP = 40440
 # and only EA1-PGM can say what that does to the tags. ``micro_delete_screens.py`` sends both commands to a copy
 # of a project in --out. They change a project only in the memory of EA1-PGM until Save Project As.
 MICRO_DELETE_SCREEN = 40219
-MICRO_TAG_NAME_DATABASE = 40397
+MICRO_TAG_NAME_DATABASE = MICRO.tag_name_database
 
 # The commands for EA1-PGM. The ids are in the menus of EA1-PGM.exe 4.51. Other ids of
 # ALLOWED_COMMANDS mean something else there: 40397 is its Tag Name Database, and 40396 is its Tag
@@ -1358,7 +1342,7 @@ class Win32Desktop(_hidden.Win32Desktop, Desktop):
 
     def cmore_processes(self) -> list[int]:
         names = self._process_names()
-        return [pid for pid, name in names.items() if name.casefold() in _PROGRAMS]
+        return [pid for pid, name in names.items() if name.casefold() in PROGRAMS]
 
     def program_path(self, pid: int) -> Path | None:
         kernel32 = self._api.kernel32
@@ -1465,7 +1449,7 @@ class Win32Desktop(_hidden.Win32Desktop, Desktop):
         return [
             crash
             for crash in application_crashes(since)
-            if crash.pid == pid and crash.app.casefold() in _PROGRAMS
+            if crash.pid == pid and crash.app.casefold() in PROGRAMS
         ]
 
     def _items(

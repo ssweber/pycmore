@@ -1,5 +1,8 @@
 """The `pycmore` command: read, and change, the C-more project that is open on this computer.
 
+The commands that only read work on a project in C-more 9.03, the EA9 editor or C-more Micro. The
+commands that change the project or show its screens work only in C-more 9.03.
+
 Run `pycmore --help` for the commands. Every command takes `--json`, which prints one JSON
 object instead of text. The exit codes are:
 
@@ -9,8 +12,9 @@ object instead of text. The exit codes are:
   `.cmpv` file. For `check-languages`, also: the file has a problem. For `write-script`, pycmore
   wrote no script.
 - 2: The command line is not valid.
-- 3: pycmore found no single C-more 9.03 with a project open, C-more is busy, or `screenshot`
-  could not show a screen or could not put C-more back as it was. `screenshot` also exits with
+- 3: pycmore found no single C-more with a project open, the command does not work in the program
+  that has the project open, C-more is busy, or `screenshot` could not show a screen or could not
+  put C-more back as it was. `screenshot` also exits with
   3 if you stop it with Ctrl+C. `undo` exits with 3 if C-more could not count the uses of the
   tags, before it wrote anything. `push` and `undo` exit with 3 if you stop them with Ctrl+C
   before the write. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a
@@ -44,6 +48,7 @@ if TYPE_CHECKING:
     from .ea9.cmpv import Conversion
     from .live._add_screens import Conflict
     from .live._cmore import Shot, StepTimes, Target
+    from .live._editors import Editor
     from .live._edits import Backup
     from .live._jet import JetDatabase
     from .live._project import Change, Plan, Project
@@ -145,14 +150,62 @@ class Env:
 
 
 def _target(env: Env, args: argparse.Namespace, *, need_project: bool = True) -> Target:
+    """Return the C-more to work on. Refuse if the command does not work in that program."""
     from .live._cmore import TargetError, select_target
 
     try:
-        return select_target(
-            env.get_system(), hwnd=args.hwnd, pid=args.pid, need_project=need_project
+        target = select_target(
+            env.get_system(),
+            hwnd=args.hwnd,
+            pid=args.pid,
+            need_project=need_project,
+            editors=_editors(args),
         )
     except TargetError as err:
         raise Failure(EXIT_CMORE, "no_target", str(err), err.found) from err
+    if args.command not in target.editor.commands:
+        raise Failure(
+            EXIT_CMORE,
+            "program",
+            f"{target.project} is open in {target.editor.full_name}, and pycmore {args.command} "
+            f"works only in {_supporting(args.command)}. {_what_works(target.editor)}",
+            data={"target": _target_json(target)},
+        )
+    return target
+
+
+def _editors(args: argparse.Namespace) -> list[Editor]:
+    """Return the programs among whose windows the command chooses.
+
+    They are the programs in which the command works. If the workspace is from one of them, it is
+    only that one.
+    """
+    from .live._editors import EDITORS
+
+    editors = [e for e in EDITORS.values() if args.command in e.commands]
+    base = _base(Path(args.dir)) if "dir" in args else None
+    return [base.editor] if base and base.editor in editors else editors
+
+
+def _base(folder: Path) -> Base | None:
+    """Return the snapshot of the workspace *folder*, or None if there is none that is valid."""
+    from .live._workspace import WorkspaceError, read_base
+
+    try:
+        return read_base(folder)
+    except WorkspaceError:
+        return None
+
+
+def _what_works(editor: Editor) -> str:
+    return f"In {editor.product}, these commands work: {', '.join(editor.commands)}."
+
+
+def _supporting(command: str) -> str:
+    """Return the names of the programs in which *command* works."""
+    from .live._editors import EDITORS
+
+    return " and ".join(e.full_name for e in EDITORS.values() if command in e.commands)
 
 
 def _count(number: int, kind: str) -> str:
@@ -164,6 +217,7 @@ def _target_json(target: Target) -> dict[str, Any]:
     from .live._cmore import version_text
 
     return {
+        "program": target.editor.key,
         "pid": target.pid,
         "hwnd": target.main.hwnd,
         "version": version_text(target.version),
@@ -200,7 +254,7 @@ def _read(env: Env, target: Target) -> Project:
     from .live._project import read_project
 
     try:
-        return read_project(env.open_database(target.database))
+        return read_project(env.open_database(target.database), target.editor)
     except JetError as err:
         raise Failure(
             EXIT_DATABASE, "database", f"pycmore could not read {target.database}: {err}"
@@ -318,12 +372,18 @@ def cmd_status(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list
         "busy": busy,
     }
     lines = [
-        f"C-more {_target_json(target)['version']}, pid {target.pid}, window {target.main.hwnd:#x}",
+        f"{target.editor.product} {_target_json(target)['version']}, pid {target.pid}, "
+        f"window {target.main.hwnd:#x}",
         f"project: {target.project or 'none open'}",
     ]
     if target.project:
         lines += [f"screen: {target.screen}", f"working folder: {target.folder}"]
-        lines += ["busy:"] + [f"  {r}" for r in busy] if busy else ["idle: pycmore may push."]
+        if busy:
+            lines += ["busy:"] + [f"  {r}" for r in busy]
+        else:
+            lines.append("idle: pycmore may push." if "push" in target.editor.commands else "idle")
+    if "push" not in target.editor.commands:
+        lines.append(_what_works(target.editor))
     return data, lines
 
 
@@ -335,6 +395,7 @@ def cmd_list(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
         "kind": args.kind,
         args.kind: [_record_json(args.kind, r) for r in records.values()],
         "left_out": project.skipped[args.kind],
+        "note": project.editor.missing_kinds.get(args.kind),
     }
     lines = []
     for key, record in records.items():
@@ -349,6 +410,8 @@ def cmd_list(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
     for key, reason in project.skipped[args.kind].items():
         lines.append(f"not shown: {KIND_NAMES[args.kind]} {key}, because {reason}")
     lines.append(_count(len(records), args.kind))
+    if data["note"]:
+        lines.append(data["note"])
     return data, lines
 
 
@@ -369,6 +432,8 @@ def cmd_get(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[st
             message = f"pycmore does not show {args.kind} {key}, because {reason}."
         else:
             message = f"The project has no {args.kind} {key!s}."
+            if note := project.editor.missing_kinds.get(kind):
+                message = note
         raise Failure(EXIT_REFUSED, "not_found", message)
     data = {"kind": args.kind, "record": _record_json(kind, record)}
     return data, json.dumps(data["record"], ensure_ascii=False, indent=2).splitlines()
@@ -484,13 +549,16 @@ def cmd_pull(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
             "that you may read them and that no program has them open, then pull again.",
         ) from err
     if edited and not args.force:
+        can_push = _can_push(folder)
         raise Failure(
             EXIT_REFUSED,
             "edited",
-            f"{folder} holds edits that pycmore has not pushed: {', '.join(edited)}. Push "
-            f"them, or run pull with --force to replace them. {_backup_note(folder)}",
+            f"{folder} holds edits that pycmore has not pushed: {', '.join(edited)}. "
+            f"{'Push them, or run' if can_push else 'Run'} pull with --force to replace them. "
+            f"{_backup_note(folder)}",
         )
     target = _target(env, args)
+    _refuse_other_program(folder, target)
     project = _read(env, target)
     try:
         kept = keep_edits(folder, project, env.now())
@@ -520,6 +588,7 @@ def cmd_pull(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
         "files": files,
         "counts": {k: len(_records(project, k)) for k in KIND_NAMES},
         "left_out": project.skipped,
+        "notes": dict(project.editor.missing_kinds),
         "edits_backup": _edits_json(kept),
     }
     lines = [f"Pulled {target.project} into {folder}:"]
@@ -527,7 +596,27 @@ def cmd_pull(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
     for kind, skipped in project.skipped.items():
         for key, reason in skipped.items():
             lines.append(f"  not pulled: {KIND_NAMES[kind]} {key}, because {reason}")
+    lines += data["notes"].values()
     return data, lines + _edits_text(folder, kept)
+
+
+def _can_push(folder: Path) -> bool:
+    """Return whether `push` works in the program that has the project of the workspace *folder*."""
+    base = _base(folder)
+    return base is None or "push" in base.editor.commands
+
+
+def _refuse_other_program(folder: Path, target: Target) -> None:
+    """Refuse if the workspace *folder* is from a project of another program than *target*."""
+    base = _base(folder)
+    if base and base.editor != target.editor:
+        raise Failure(
+            EXIT_REFUSED,
+            "other_program",
+            f"{folder} was pulled from {base.project} in {base.editor.product}, but "
+            f"{target.project} is open in {target.editor.product}. A workspace is for one "
+            "program. Pull this project into another folder.",
+        )
 
 
 def _edits_json(kept: Backup | None) -> dict[str, Any] | None:
@@ -682,12 +771,13 @@ def _prepare(
     """Read the workspace and the project, and plan the write. Return the kinds that changed
     in the project since the pull, too. With *idle*, refuse if C-more is busy before the
     read, so that the plan rests on rows that no open dialog of C-more is changing."""
-    from .live._project import PlanError, plan
+    from .live._project import PlanError, compare, plan
     from .live._workspace import changed_kinds
 
     folder = Path(args.dir)
     base, records, _ = _read_workspace(folder)
     target = _target(env, args)
+    _refuse_other_program(folder, target)
     if target.project != base.project:
         raise Failure(
             EXIT_REFUSED,
@@ -699,7 +789,9 @@ def _prepare(
         _require_idle(env, target)
     project = _read(env, target)
     try:
-        result = plan(project, records.tags, records.messages, records.events)
+        # `plan` checks the records by the rules of C-more 9.03, so only its projects use it.
+        check = plan if "push" in target.editor.commands else compare
+        result = check(project, records.tags, records.messages, records.events)
     except PlanError as err:
         raise Failure(
             EXIT_REFUSED,
@@ -723,7 +815,15 @@ def cmd_diff(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
     }
     lines = _plan_text(result)
     refusal = None
-    if changed:
+    if "push" not in target.editor.commands:
+        refusal = (
+            "program",
+            f"pycmore push does not work in {target.editor.product} yet, so pycmore cannot write "
+            "these changes to the project.",
+        )
+        if changed:
+            lines.append(f"The project's {', '.join(changed)} changed since the pull.")
+    elif changed:
         refusal = (
             "changed_since_pull",
             f"C-more's {', '.join(changed)} changed since the pull, so push will refuse. Run "
@@ -1155,6 +1255,8 @@ def _undo(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
     try:
         record = read_record(folder)
     except UndoError as err:
+        if not _can_push(folder):
+            _target(env, args)  # It says that `undo` does not work in the program.
         raise _undo_refusal(err) from err
     target = _target(env, args)
     data["target"] = _target_json(target)
@@ -1368,7 +1470,9 @@ def cmd_add_nicknames(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any
         name = s.nickname if s.nickname == s.nickname.strip() else repr(s.nickname)
         lines.append(f"  skipped {name} ({s.address}): {s.reason}")
     if written:
-        lines.append(f"Wrote {path}. Run pycmore diff {folder} to see what push would change.")
+        can_push = "push" in base.editor.commands
+        see = "to see what push would change" if can_push else "to compare it with the project"
+        lines.append(f"Wrote {path}. Run pycmore diff {folder} {see}.")
     elif result.changes:
         lines.append("This was a dry run, so pycmore wrote nothing.")
     else:
@@ -1874,7 +1978,9 @@ def _common_options(**kwargs: Any) -> argparse.ArgumentParser:
     common.add_argument(
         "--hwnd", type=lambda s: int(s, 0), help="the handle of C-more's main window"
     )
-    common.add_argument("--pid", type=int, help="the process id of C-more (EA-PGM.exe)")
+    common.add_argument(
+        "--pid", type=int, help="the process id of C-more (EA-PGM.exe or EA1-PGM.exe)"
+    )
     return common
 
 

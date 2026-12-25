@@ -1,9 +1,10 @@
-"""Colors as C-more stores them in its export files.
+"""Colors as C-more 9.03 stores them in its export files.
 
 C-more writes a color as a signed 32-bit integer of the form 0xAARRGGBB. Opaque black is
 `-16777216` (0xFF000000), opaque white is `-1` and opaque red is `-65536`. The
 `ExportEventManager.ini` in the C-more install folder describes a palette of 0 to 127. The
-export files do not use it.
+export files of C-more 9.03 do not use it. The exports of the EA9 editor do, and the functions that
+read events and messages turn its numbers into colors.
 """
 
 from __future__ import annotations

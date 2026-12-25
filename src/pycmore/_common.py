@@ -9,6 +9,7 @@ from enum import StrEnum
 from typing import Any, TypeVar
 
 from .colors import Color
+from .ea9._palette import PALETTE
 
 LANGUAGE_COUNT = 9
 """The number of languages that C-more holds for each text."""
@@ -191,3 +192,32 @@ def unique_records(
             raise ValueError(f"Two {kind.__name__} records have the {noun} {key!r}.")
         result[key] = record
     return result
+
+
+def has_palette_numbers(colors: Iterable[Color]) -> bool:
+    """Return whether *colors*, every color of a file, are numbers of the EA9 palette.
+
+    An export of the EA9 editor has the header and the marker row of C-more 9.03. Only the values of
+    the color cells differ. An ARGB number from 0 to 127 is an invisible color, because its alpha is
+    0. So a file in which every color is such a number is from the EA9 editor.
+    """
+    numbers = [color.to_cmore() for color in colors]
+    return bool(numbers) and all(0 <= number < len(PALETTE) for number in numbers)
+
+
+def palette_color(color: Color) -> Color:
+    """Return the EA9 palette color whose number is `color.to_cmore()`."""
+    return Color(*bytes.fromhex(PALETTE[color.to_cmore()]))
+
+
+def refuse_palette_numbers(kind: str, colors: Iterable[Color]) -> None:
+    """Raise `ValueError` if pycmore would read *colors*, all those of a file, as palette numbers.
+
+    *kind* names the records in the message, such as "messages".
+    """
+    if has_palette_numbers(colors):
+        raise ValueError(
+            f"Every color of these {kind} is invisible (alpha 0) and has an ARGB number from 0 to "
+            f"{len(PALETTE) - 1}. pycmore would read the numbers as colors of the EA9 palette. Give a "
+            f"color the alpha 255. {OPT_OUT}"
+        )
