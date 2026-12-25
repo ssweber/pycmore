@@ -24,7 +24,7 @@ from pycmore.ea9._schema import LABEL, ButtonAction, Maps
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.micro import Loss, ScreenProject, read_micro, write_micro
 from pycmore.ea9.objects import NumericEntry, PushButton, RawObject
-from pycmore.ea9.project import _fitted
+from pycmore.ea9.project import _extra_problems, _fitted
 from pycmore.live._jet import JetDatabase, Statement, Table
 from pycmore.live._project import CLICK_PROTOCOL
 from pycmore.tags import INTERNAL_DEVICE, Tag, TagDataType
@@ -132,7 +132,7 @@ def _silent(record: ObjectRecord, obj: StyledObject, losses: list[Loss]) -> list
         if counts[item.id] == 1 and item in obj.extra:
             alone = replace(obj, extra=(item,))
             refused = any(r.path in (None, "extra") for r in _micro.refusals(alone))
-            if not refused and not list(micro._extra_problems("", alone, micro=True)):
+            if not refused and not list(_extra_problems("", alone, micro=True)):
                 continue  # `write_micro` writes it again as it is.
         value: Any = item.value
         if item.id in kind.zeros:

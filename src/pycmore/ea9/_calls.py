@@ -454,8 +454,8 @@ def panel_context() -> PanelContext:
 
 
 def current_theme() -> Theme:
-    """Return the theme of the open panel."""
-    return panel_context().theme
+    """Return the theme of the open screen, or that of the open panel if the screen has none of its own."""
+    return _blocks.open_theme() or panel_context().theme
 
 
 def tag_name(tag: object) -> str | None:

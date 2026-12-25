@@ -668,7 +668,7 @@ hmi.save_preview("preview", state="on")
 
 ![Two buttons without an edge, a blue lamp, and a number and a gauge with large digits](images/look.svg)
 
-- **A theme** is for every object of the panel. It has the frame, the fonts, and the colors of each role, such as `run` for a lamp. The [table of colors](../reference/api/screen-settings.md#colors) shows the numbers for `Colors`.
+- **A theme** is for every object of the panel. To give one screen another theme, pass `theme=` to `screen`. A theme has the frame, the fonts, and the colors of each role, such as `run` for a lamp. The [table of colors](../reference/api/screen-settings.md#colors) shows the numbers for `Colors`.
 - **`value_font`** is for number and text displays and entries. A gauge, a bar, a slider and a clock use `button_font`. So the gauge gets its larger digits from a `Style` here. The numbers of a scale use `note_font`. [`Theme`](../reference/api/screens.md#pycmore.screens.Theme) says what each font is for.
 - **A `Style`** is for the objects that you pass it to. It has `frame`, `font` and `label_font`. Every function that adds an object accepts `style=`. `row`, `column`, `grid`, `group`, `screen` and `panel` do not. `partial` makes a function that passes the style each time.
 - **`settings=`** replaces a value of the `Style`, and a `Style` replaces a value of the theme. An argument such as `font=` replaces a value of the `Style` too.
@@ -995,33 +995,35 @@ For some of the other objects, you can use this instead:
 | `valve` | two `lamp`s, one for each limit switch |
 | `brightness` | the object Adjust Contrast, which you add in C-more Micro |
 
-### Start from an old C-more Micro project
+## Start from an old project
 
-`pycmore write-script` writes a Python script that makes the screens of an `.mgp` file. pycmore guesses the rows, so the script is a start and not a finished one. The PLC of the project has to be a CLICK. For another PLC, see [below](#if-write_micro-refuses-the-project).
+`pycmore write-script` writes a Python script that makes the screens of an `.eap9` file of the EA9 editor or an `.mgp` file of C-more Micro. pycmore guesses the rows, so the script is a start and not a finished one. The PLC of the project has to be a CLICK. For another PLC, see [below](#if-pycmore-refuses-the-project). pycmore cannot read a `.cmpv` file, because C-more encrypts its screens.
 
 1. **Write the script.** The command only reads the project.
 
     ```bash
-    pycmore write-script line3.mgp line3.py
+    pycmore write-script line3.eap9 line3.py
     ```
 
-2. **Tidy it up.** Run `python line3.py`. It saves a picture of each screen in the folder `preview`, and it writes `line3 new.mgp`. Read the comments at the top of the script and at the objects. They name what differs from the old project. Change the script and run it again until you like the pictures.
-3. **Import the new screens.** Make a copy of the project and open it in C-more Micro Programming Software. Choose File > Import > Project Data and open `line3 new.mgp`. Tick Screen Data and Tag Name Database, select all screens and press OK. The new screens use the tags that the project has. If the script has `messages`, read [Messages](#messages-of-the-old-project) first. If it has `alarms`, read [Alarms](#alarms-of-the-old-project).
-4. **Set the passwords again.** pycmore writes no password, no interlock and no press delay. The top of the script lists each screen and each object that had one. The new ones have none, so anyone at the panel can use them. Set a password for the screen in C-more Micro Programming Software. A password for the screen does not replace an interlock or a press delay.
-5. **Delete the old screens.** Try the new screens on a panel first. In the Panel Manager, set Start Screen Number to the new first screen, such as 101. pycmore does not write function keys. If the old screens have some, add them to the new screens before you delete the old ones. Then delete the old screens with Screen > Delete Screen. The new screens keep their tags. Before you delete tags that you no longer need, open the Tag Name Database and press OK. C-more Micro counts the uses of each tag again only then.
+2. **Tidy it up.** Run `python line3.py`. It saves a picture of each screen in the folder `preview`, and it writes `line3 new.eap9`, or `line3 new.mgp` for an `.mgp` file. Read the comments at the top of the script and at the objects. They name what differs from the old project. Change the script and run it again until you like the pictures.
+3. **Import the new screens.** For an `.eap9` file, follow [Into your project](#into-your-project). For an `.mgp` file, make a copy of the project and open it in C-more Micro Programming Software. Choose File > Import > Project Data and open `line3 new.mgp`. Tick Screen Data and Tag Name Database, select all screens and press OK. The new screens use the tags that the project has. If the script has `messages`, read [Messages](#messages-of-an-old-micro-project) first. If it has `alarms`, read [Alarms](#alarms-of-an-old-micro-project).
+4. **Set the passwords again.** pycmore writes no password and no interlock. In an `.mgp` file, it writes no press delay either. The top of the script lists each screen and each object that had one. The new ones have none, so anyone at the panel can use them. Set a password for the screen in C-more or in C-more Micro Programming Software. A password for the screen does not replace an interlock or a press delay.
+5. **Delete the old screens of an `.mgp` project.** Try the new screens on a panel first. In the Panel Manager, set Start Screen Number to the new first screen, such as 101. pycmore does not write function keys. If the old screens have some, add them to the new screens before you delete the old ones. Then delete the old screens with Screen > Delete Screen. The new screens keep their tags. Before you delete tags that you no longer need, open the Tag Name Database and press OK. C-more Micro counts the uses of each tag again only then.
 
-The script adds 100 to the number of each screen, so the old and the new screens can be in one project. If one of those numbers is taken or too high, the new screens get the first free numbers, and the top of the script lists them. A button that goes to another screen goes to the new one.
+For an `.eap9` file, each screen keeps its number. The script says how many events the project has, but it does not make them. To get the events and the messages, open the old project in the EA9 editor 6.80 or in C-more 9.03 and run [`pycmore pull`](command.md#ea9-and-c-more-micro). If you want to `push` them later, open it in C-more 9.03, because `push` does not work in the EA9 editor.
+
+For an `.mgp` file, the script adds 100 to the number of each screen, so the old and the new screens can be in one project. If one of those numbers is taken or too high, the new screens get the first free numbers, and the top of the script lists them. A button that goes to another screen goes to the new one.
 
 A part of such a script looks like this:
 
 ```text
-with screen(101, "Pumps", title_bar=False):
+with screen(1, "Pumps", title_bar=False):
     with row():
         button("Start", tag="P1_START", role="start", grow=1)
         button("Stop", tag="P1_STOP", role="stop", grow=1)
     with row():
         numeric_display("Level", tag="LEVEL", digits=3, suffix="%", grow=1)
-        # Missing: pycmore has no call for StaticBitmap 'Logo', 90 x 140 at 380, 60.
+        # Missing: pycmore has no call for KeyButton 'Enter', 90 x 60 at 380, 60.
         spacer()
 ```
 
@@ -1030,14 +1032,14 @@ with screen(101, "Pumps", title_bar=False):
 - Objects that were nearly in line become a row or a column, so their places and sizes change. A frame gets the size of the objects inside it. If the rows do not fit on a screen, or a frame would have other objects inside it, each object of that screen has its old place with `at=`. A comment says so.
 - The screens get the standard theme of pycmore. It decides the colors, the fonts, the frames, the alignments and the places of the labels. A label that was below its button can be above it. A number or a text that was much larger than the others stays larger.
 - A button gets `role="start"` or `role="stop"` if that is its text. A red, yellow or green lamp or shape gets a role too. The top of the script lists these objects. It also lists each object with a strong color that the theme leaves out, such as a yellow button, a lamp that was red when off, or a red text. Give them back what the operator needs.
-- For an object that pycmore cannot make, the script has a comment that starts with `Missing:`. In a row, a `spacer()` keeps its place. The command prints how many there are. Keep the old screen, or add the object by hand after the import. One example is a recipe button that copies a number to a tag with fewer bits.
+- For an object that pycmore cannot make, the script has a comment that starts with `Missing:`. In a row, a `spacer()` keeps its place. The command prints how many there are. Keep the old screen, or add the object by hand after the import. Examples are a button that opens a popup window, a picture, and a recipe button that copies a number to a tag with fewer bits.
 - A number or the text of a tag that does not fit gets a smaller font. If the tag holds more characters than fit, the call has `longest_text=`. If the old object had room for more, a comment says so.
 - If a text display showed its text only while a trigger was true, it gets `visible=` with that condition. This hides the frame and the label too, and a comment says so.
 - For a setting that pycmore cannot write, such as the text of a button in a second language, the object has a comment that starts with `Different in the old project:`.
 
-With `--exact`, the screens look as they were: each object keeps its old place, size, colors, font and frame. The screens still get other numbers, and the comments name what still differs.
+With `--exact`, the screens look as they were: each object keeps its old place, size, colors, font and frame, and each screen its page color. The comments name what still differs. To keep only some screens as they were and tidy the others, name them after the two files, by the title or by the number in the old project: `pycmore write-script line3.eap9 line3.py --exact Main 5`. If a title has only digits, a screen with that number comes first.
 
-#### Messages of the old project
+### Messages of an old Micro project
 
 If the script has a `text_lookup`, it also has the messages of the old project, in the list `messages`. You can change them there. A message that `write_micro` refuses is only a comment, such as one with a number above 255.
 
@@ -1053,29 +1055,32 @@ The old project has these messages already. An import never replaces a message. 
 
 If the script has no `text_lookup`, it has no messages. Its top says how many the old project has.
 
-#### Alarms of the old project
+### Alarms of an old Micro project
 
 The script has the alarms of the old project in the list `alarms`, and `line3 new.mgp` gets them. An alarm that `write_micro` refuses is only a comment, such as one with a longer text.
 
 An import does not bring them along, so the old project keeps its own alarms. To change one there, use Setup > Alarm Control Setup.
 
-#### In Python
+### The old project in Python
 
-`write_script` does the same as the command:
+`write_script` does the same as the command. `read_ea9` reads an `.eap9` file, and `read_micro` an `.mgp` file:
 
 ```python
-from pycmore.screens import read_micro, write_script
+from pycmore.screens import read_ea9, write_script
 
-write_script("pumps.py", read_micro("pumps.mgp"), exact=True)
+write_script("drinks old.py", read_ea9("drinks.eap9"), exact=True)
 ```
 
-#### If write_micro refuses the project
+`exact=["Main", 5]` keeps only these screens as they were.
 
-The command writes the script for any PLC. But if `write_micro` cannot write the project, the last line of the script ends with an error. The command says so, and the top of the script lists the reasons. The pictures work.
+### If pycmore refuses the project
+
+The command writes the script for any PLC. But if `write_ea9` or `write_micro` cannot write the project, the last line of the script ends with an error. The command says so, and the top of the script lists the reasons. The pictures work.
 
 | Reason | What you can do |
 |---|---|
 | The PLC is not a CLICK. | Give `panel` tags of your CLICK with the same names, in place of the tags of the old project. |
+| A tag is a system tag of C-more, such as `SYS SECOND`. | Give the object another tag, or leave the object out and add it in C-more. |
 | The project has two PLCs. | Write a project for each CLICK, or give all tags the same `device_name`. |
 | A tag has an address that pycmore cannot write, such as `SC5`. | If no object needs the tag, write `del tags["CLOCK"]` below the line that reads the tags. Otherwise, give the object another tag. |
 

@@ -63,6 +63,7 @@ _SHEET_NAMES = (
 _RECIPE_NAME = re.compile(" *[!-~][ -~]*")
 _RECIPE_NAMES = "Pass a name of printable ASCII characters. C-more accepts no others."
 _SAME = "Each recipe needs the same tags."
+_NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?")
 # The most rows and columns that the panel shows when the table opens.
 _MOST_SHOWN = 20
 # The end of a tag in the first row of a sheet, from the help of C-more 9.03.
@@ -123,12 +124,52 @@ class RecipeSheet:
             head.append(f"!{name}:{mark}")
         return "".join("\t".join(row) + "\r\n" for row in (head, *rows))
 
+    @classmethod
+    def read(cls, text: str) -> RecipeSheet:
+        """Return the recipes of *text*, the reverse of `text`.
+
+        Raises:
+            ValueError: *text* has something that `text` cannot write.
+        """
+        head, *rows = (line.split("\t") for line in text.removesuffix("\r\n").split("\r\n"))
+        if head[0]:
+            raise ValueError(
+                f"Its first cell is {shown(head[0])}, and pycmore writes no text there."
+            )
+        tags, bits = [], []
+        for cell in head[1:]:
+            name, _, mark = cell.removeprefix("!").rpartition(":")
+            if not cell.startswith("!") or not name:
+                raise ValueError(f"Its first row has {shown(cell)}, which names no tag.")
+            tags.append(name)
+            bits.append(mark == _MARKS[TagDataType.DISCRETE])
+        recipes = []
+        for name, *cells in rows:
+            if len(cells) != len(tags):
+                raise ValueError(
+                    f"The recipe {shown(name)} has {len(cells)} values for {len(tags)} tags."
+                )
+            values = tuple(_value(cell, bit) for cell, bit in zip(cells, bits, strict=True))
+            recipes.append((name.removeprefix("'"), values))
+        return cls(tuple(tags), tuple(recipes))
+
 
 def _cell(value: bool | float | str) -> str:
     """Return *value* as a cell of a sheet has it. A number has no exponent, and a bit is 0 or 1."""
     if isinstance(value, str):
         return f"'{value}"
     return str(int(value)) if value == int(value) else f"{Decimal(repr(value)):f}"
+
+
+def _value(cell: str, bit: bool) -> bool | float | str:
+    """Return the value in *cell*, the reverse of `_cell`. *bit* says that it is for a Discrete tag."""
+    if cell.startswith("'"):
+        return cell[1:]
+    if not _NUMBER.fullmatch(cell):
+        raise ValueError(f"It has {shown(cell)}, which is not a number.")
+    if bit and cell in ("0", "1"):
+        return cell == "1"
+    return float(cell) if "." in cell else int(cell)
 
 
 @dataclass(frozen=True)

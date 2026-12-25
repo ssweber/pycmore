@@ -360,20 +360,20 @@ With `--json`, the command prints these fields:
 
 ## What `write-script` writes
 
-`pycmore write-script OLD.mgp NEW.py` reads the project `OLD.mgp` of C-more Micro and writes the script `NEW.py`. It needs Windows, and no C-more. [Start from an old C-more Micro project](screens.md#start-from-an-old-c-more-micro-project) says what the script has.
+`pycmore write-script OLD NEW.py` reads the project `OLD` and writes the script `NEW.py`. `OLD` is an `.eap9` file of the EA9 editor 6.52 or 6.80, or an `.mgp` file of C-more Micro. pycmore looks at the contents of the file, not at its ending. It needs Windows, and no C-more. [Start from an old project](screens.md#start-from-an-old-project) says what the script has.
 
-- `--exact` keeps the old places, sizes, colors, fonts and frames.
+- `--exact` keeps the old places, sizes, colors, fonts and frames of all screens. `--exact Main 5` keeps only those of the screens that you name, by the title or by the number in the old project. Put it after the two files.
 - If `NEW.py` exists, the command writes nothing, because the file can have your changes. `--force` replaces it.
 - The command names the old file first. In Python, `write_script` takes the new file first.
-- If `write_micro` refuses the project, for example because its PLC is not a CLICK, the command still writes the script and exits with 0. It prints the first reason to stderr. [If write_micro refuses the project](screens.md#if-write_micro-refuses-the-project) says what you can do.
-- The script has the path of `OLD.mgp` as you wrote it. If it is relative, run the script in the folder where you ran the command.
+- If `write_ea9` or `write_micro` refuses the project, for example because its PLC is not a CLICK, the command still writes the script and exits with 0. It prints the first reason to stderr. [If pycmore refuses the project](screens.md#if-pycmore-refuses-the-project) says what you can do.
+- The script has the path of `OLD` as you wrote it. If it is relative, run the script in the folder where you ran the command.
 
 With `--json`, the command prints these fields:
 
 - `path`: the script.
 - `screens`: the number of screens in it.
 - `missing`: the number of objects that are only comments, because pycmore cannot make them.
-- `problems`: each reason why `write_micro` refuses the project. The list is empty if there is none.
+- `problems`: each reason why `write_ea9` or `write_micro` refuses the project. The list is empty if there is none.
 - `agents`: what it did with the guide for AI agents, as in [the output of `pull`](#json-output).
 
 ## Exit codes

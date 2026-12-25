@@ -22,6 +22,8 @@ from pycmore.ea9._fonts import (
     Font,
     FontName,
     PanelFonts,
+    _Entry,
+    _entry_font,
     _font_map,
     _read_list,
     add_fonts,
@@ -316,6 +318,24 @@ def test_a_new_micro_project_has_only_its_own_fonts(tmp_path: Path, font: Font) 
             tmp_path / "p.mgp", [micro_screen(1, "Pumps", (_note(font),))], [], click="serial"
         )
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("name", "charset", "known"),
+    [
+        *((name, charset, True) for name in ("Arial", "Verdana") for charset in (0, 1)),
+        ("Verdana", 2, False),
+        ("Verdana", 204, False),
+        ("Wingdings", 1, False),
+        ("Comic Neue", 0, True),
+        ("Comic Neue", 1, False),
+    ],
+)
+def test_only_a_font_of_c_more_can_have_the_character_set_1(
+    name: str, charset: int, known: bool
+) -> None:
+    found = _entry_font(_Entry(3, name, charset, 12, 0))
+    assert found == (stored_font(name, 12) if known else None)
 
 
 def test_a_new_project_can_have_a_c_more_font_that_only_a_file_can_name(tmp_path: Path) -> None:

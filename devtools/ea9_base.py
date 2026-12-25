@@ -44,11 +44,11 @@ from pycmore.ea9._records import _Cursor, _encode_text, parse_screen
 BASE = Path(__file__).resolve().parents[1] / "src" / "pycmore" / "ea9" / "base_t7cl.eap9.gz"
 BACKUP_FOLDER = "C:\\Users\\Public\\Documents\\AutomationDirect\\C-more\\Backup\\"
 
-# The first section. After the fonts come the list of screens, the list of keypads, a word that is
-# 1, the panel, 14 bytes that nobody has decoded, and the width and height. The backup folder is
-# 90 bytes after the two lists, and six bytes follow it.
+# The first section. After the fonts come the list of screens, the list of keypads, a word that is 1, the
+# protocol of the PLC, 14 bytes that nobody has decoded, and the width and height of the panel. The backup
+# folder is 90 bytes after the two lists, and six bytes follow it.
 _LISTS = struct.pack("<HHH", 1, 1, 0)  # One screen, number 1, and no keypads.
-_PANEL = struct.pack("<HH", 1, 113)  # 113 is the EA9-T7CL.
+_PLC = struct.pack("<HH", 1, 113)  # 113 is a CLICK on Ethernet.
 _SIZE_AT, _SIZE = 18, struct.pack("<II", 800, 480)
 _FOLDER_AT, _FOLDER_END = 90, bytes.fromhex("02000000fffe")
 
@@ -73,7 +73,7 @@ def _neutral_folder(section: bytes) -> bytes:
     _, at = _read_list(section)
     _expect(section[at : at + len(_LISTS)], _LISTS, "it does not have one screen, number 1")
     at += len(_LISTS)
-    _expect(section[at : at + len(_PANEL)], _PANEL, "the panel is not an EA9-T7CL")
+    _expect(section[at : at + len(_PLC)], _PLC, "the PLC is not a CLICK on Ethernet")
     size = section[at + _SIZE_AT : at + _SIZE_AT + len(_SIZE)]
     _expect(size, _SIZE, "the panel does not have 800 x 480 pixels")
     at += _FOLDER_AT

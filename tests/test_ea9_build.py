@@ -1227,6 +1227,41 @@ _OPTIONS = {
     "vertical": (5, "middle"),
     "on_top": (None, 2),
 }
+
+
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=str)
+def test_a_screen_can_have_another_theme(size: PanelSize) -> None:
+    def add(number: int, **options: Any) -> None:
+        with screen(number, "Main", next=3, **options):
+            button("Go", tag="Go")
+            with group("Values"):
+                numeric_display("Speed", tag="Speed")
+
+    tags = [Tag("Go", TagDataType.DISCRETE), Tag("Speed", TagDataType.SIGNED_INT_16)]
+    with panel(size, tags=tags) as mixed:
+        add(1, theme=PLANT_DARK)
+        add(2)
+        with screen(3, "Last"):
+            pass
+    with panel(size, PLANT_DARK, tags=tags) as dark:
+        add(1)
+        with screen(3, "Last"):
+            pass
+    with panel(size, tags=tags) as light:
+        add(2)
+        with screen(3, "Last"):
+            pass
+    assert mixed.screens == (dark.screens[0], *light.screens)
+    assert dark.screens[1] != light.screens[1]
+
+
+def test_a_theme_of_a_screen_with_a_font_that_the_panel_lacks() -> None:
+    theme = replace(PLANT_LIGHT, value_font=Font("KOYO6x8LO", 6))
+    with pytest.raises(LayoutError, match="value_font of the theme is not valid"):
+        with panel(PANEL_7IN), screen(1, "Main", theme=theme):
+            pass
+
+
 # Both values of `settings` have a wrong type. `test_ea9_calls.py` tests its paths and values.
 _COMMON = {**_OPTIONS, "visible": (5, ""), "settings": ("a", 5), "style": (5, "simple")}
 _SPACE = {"gap": ("a", -1), "padding": ("a", -1)}
@@ -1244,6 +1279,7 @@ _ARGUMENTS = {
         "back": ("2", 1000),
         "next": (True, 0),
         "title_bar": (None, 1),
+        "theme": (5, "dark"),
         **_SPACE,
     },
     "pages": {

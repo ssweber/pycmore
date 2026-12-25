@@ -186,7 +186,7 @@ class _String(StyledObject):
 
     def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
         font = self.value.font
-        if font is None and all(item.id != _FONT for item in self.extra):
+        if project.micro and font is None and all(item.id != _FONT for item in self.extra):
             # EA1-PGM leaves out this font when it saves.
             font = Font(FontName.KOYO6X8LO, 6)
         obj, notes = super().as_read(project)
@@ -194,7 +194,7 @@ class _String(StyledObject):
         fitting, tag = obj._fitting(project), self.known_tag(project, "tag")
         if tag is None or not fitting or not obj.cuts_text(project):
             return obj, notes
-        # Without `longest_text`, `write_micro` refuses the object.
+        # Without `longest_text`, the writer refuses the object.
         reason = (
             f"{self.tag!r} can hold {tag.data_count} characters, and about {fitting} fit in the object. The "
             "panel cuts off the rest without a sign."
@@ -274,11 +274,16 @@ class DynamicText(_String):
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = dict.fromkeys(EXTRA_NAMES, _TRIGGER)
 
     def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        trigger = [item for item in self.extra if item.id in _NAMES]
+        if not project.micro and trigger == [_ALWAYS[0]]:
+            # The EA9 editor 6.80 leaves out the 1, because it is the default.
+            self = replace(self, extra=(*self.extra, _ALWAYS[1]))
         obj, notes = super().as_read(project)
-        if all(item.id not in _NAMES for item in self.extra):
+        if not trigger:
+            wrong = " In the simulator of C-more Micro, such an object showed two wrong characters."
             reason = (
-                "The object has no trigger. In the simulator of C-more Micro, such an object showed two wrong "
-                "characters. pycmore writes a trigger that always shows the text."
+                f"The object has no trigger.{wrong if project.micro else ''} pycmore writes a trigger that always "
+                "shows the text."
             )
             notes = [*notes, ("TRIGGERTAGID", None, reason)]
         return obj, notes

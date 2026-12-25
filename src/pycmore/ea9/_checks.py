@@ -144,7 +144,10 @@ def tag_problems(
     for path, name, types in obj.used_tags():
         what, tag = names_tag(said(path), name), tags.get(name)
         if tag is None:
-            if whole:
+            if whole and name.casefold().startswith("sys "):
+                why = "The names of the system tags of C-more start with SYS. pycmore cannot use them."
+                found[f"{what}. {why}"] = None
+            elif whole:
                 similar = _similar(name, tags, types.types)
                 found[f"{what}. There is no tag with that name in tags.{similar}"] = None
         elif tag.data_type not in types.types:

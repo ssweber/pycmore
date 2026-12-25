@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import KW_ONLY, dataclass, field
+from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
+from ...tags import TagDataType
 from .._draw import Face, text_lines
 from .._fonts import Font
 from .._object import Caption, Label, ProjectContents, StyledObject
@@ -181,6 +182,13 @@ class MultiStateIndicator(StyledObject):
                 "fonts": (theme.value_font,) * count,
             }
         return found
+
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        obj, notes = super().as_read(project)
+        tag = self.known_tag(project, "tag")
+        if tag is None or tag.data_type != TagDataType.UNSIGNED_INT_32:
+            return obj, notes
+        return replace(obj, numbers=self.numbers and tuple(n % 2**32 for n in self.numbers)), notes
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         if self.number_type != NUMBER_TYPE:

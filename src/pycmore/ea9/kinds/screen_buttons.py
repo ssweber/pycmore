@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
 from .. import _blocks
 from .._calls import Call, Common, adds, finds
@@ -383,6 +383,13 @@ class ScreenSelector(StyledObject):
         """Return what the button of a popup list shows."""
         text = self.content
         return Face(text_lines(text.text, text.font), text, text.alignment)
+
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        obj, notes = super().as_read(project)
+        if not self.screens or self.all_screens is not True:
+            return obj, notes
+        reason = "It has no effect, because all_screens is True. C-more then shows every screen."
+        return replace(obj, screens=None), [*notes, ("screens", self.screens, reason)]
 
     def _shape(self) -> tuple[int, int]:
         """Return the number of columns and of rows that C-more has room for."""

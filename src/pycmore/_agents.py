@@ -107,7 +107,7 @@ _LIMITS = """
 `pycmore push . --dry-run` names each value that is past a limit.
 
 If `write-script` of pycmore wrote a Python script here, read the comment at the top of the script first.
-Before an import of its screens, read [the steps for an old project]({docs}/guides/screens/#start-from-an-old-c-more-micro-project).
+Before an import of its screens, read [the steps for an old project]({docs}/guides/screens/#start-from-an-old-project).
 """
 
 _COMMANDS = """\
@@ -295,8 +295,9 @@ deletes a record of the project{except_undo}.
 _SCRIPT = f"""\
 ## This folder
 
-`write-script` of pycmore wrote a Python script here from an old C-more Micro project. The script makes the
-screens of that project. The folder has no copy of an open project. If the user wants you to work on
+`write-script` of pycmore wrote a Python script here from an old project: an `.eap9` file of the EA9 editor or an
+`.mgp` file of C-more Micro. The script makes the screens of that project. The last line has the name of
+the file that it writes. The folder has no copy of an open project. If the user wants you to work on
 the tags or messages of the project that they have open, run `pycmore pull plant`. It writes the folder
 `plant`, which gets a guide of its own.
 
@@ -307,25 +308,26 @@ the tags or messages of the project that they have open, run `pycmore pull plant
 1. Read the comment at the top of the script. It says what differs from the old project, and lists each
    password, interlock and press delay that the new screens do not have. Tell the user about these.
 2. Run the script with Python, in the folder where the user ran `write-script`. It saves one SVG file for
-   each screen in `preview`, and writes `<old name> new.mgp` next to the old project. The old project
-   stays as it is.
+   each screen in `preview`, and writes `<old name> new.eap9` or `<old name> new.mgp` next to the old
+   project. The old project stays as it is.
 3. Open the previews in a browser and look at them. A red dashed outline marks a text that does not fit.
    Python also prints a `LayoutWarning` for it, which says what helps.
 4. Search the script for `Missing:` and `Different in the old project:`. These comments name what pycmore
    could not write.
 5. Change the script and run it again. Show the user the previews.
 
-**Each run replaces `<old name> new.mgp` without asking.** If the user has changed that file, for example its
-IP address or a password, a run deletes their work. Give the file another name in the `write_micro` call at
-the end of the script.
+**Each run replaces that new file without asking.** If the user has changed it, for example its IP address or a
+password, a run deletes their work. Give the file another name in the `write_ea9` or `write_micro` call at the
+end of the script.
 
-`pycmore write-script old.mgp new.py --exact` writes a script that keeps the old places, colors and fonts.
+`pycmore write-script old.eap9 new.py --exact` writes a script that keeps the old places, colors and fonts.
 Give it a new name. `--force` replaces a script, and your changes with it.
 
 {_HELP}
 ### Get the screens into the project
 
-pycmore does not import screens. The user does that in C-more Micro:
+pycmore does not import screens. The user does that. For an `.eap9` file, follow
+[Into your project]({DOCS}/guides/screens/#into-your-project). For an `.mgp` file, the user does this in C-more Micro:
 
 1. They make a copy of the old project and open the copy.
 2. They choose File > Import > Project Data and open `<old name> new.mgp`. They tick Screen Data and Tag Name
@@ -333,13 +335,15 @@ pycmore does not import screens. The user does that in C-more Micro:
 3. They set the passwords again. Until then, anyone at the panel can use the new screens. A password does not
    replace an interlock or a press delay.
 
-- The old project still has its alarms, so nobody has to type them again. An import leaves the alarms of the
-  script behind. If you changed one, the user changes it under Setup > Alarm Control Setup too.
+- The old `.mgp` project still has its alarms, so nobody has to type them again. An import leaves the alarms of
+  the script behind. If you changed one, the user changes it under Setup > Alarm Control Setup too.
 - Before a second import, the user deletes the screens of the first one.
-- If the script has `messages`, read [Messages of the old project]({DOCS}/guides/screens/#messages-of-the-old-project)
-  before the import. Otherwise the panel can show wrong texts.
-- [Start from an old C-more Micro project]({DOCS}/guides/screens/#start-from-an-old-c-more-micro-project) has all the
-  steps, also those for the old screens.
+- If the script has `messages`, read
+  [Messages of an old Micro project]({DOCS}/guides/screens/#messages-of-an-old-micro-project) before the import.
+  Otherwise the panel can show wrong texts.
+- The script of an `.eap9` file does not make the events. Its top says how many the old project has.
+- [Start from an old project]({DOCS}/guides/screens/#start-from-an-old-project) has all the steps, also those for the
+  old screens.
 """
 
 _PROJECTS = {
@@ -355,7 +359,7 @@ def guide(editor: Editor | None) -> str:
     None stands for a folder that has a script of `write-script` and no workspace.
     """
     if editor is None:
-        head = _HEAD.format(what="the screens of an old C-more Micro project")
+        head = _HEAD.format(what="the screens of an old project")
         return "\n".join((head, _SCRIPT, _NEVER.format(except_undo="")))
     pushes = "push" in editor.commands
     names = {"product": editor.product, "full_name": editor.full_name}

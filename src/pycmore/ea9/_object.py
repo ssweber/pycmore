@@ -193,7 +193,7 @@ def held(obj: object, path: str) -> Any:
 
 
 class Unread(NamedTuple):
-    """A setting in a file of C-more Micro that no field of the object could hold."""
+    """A setting in a project file that no field of the object could hold."""
 
     setting: str
     """The path of the field, or the editor's name of a setting without a field."""
@@ -201,12 +201,12 @@ class Unread(NamedTuple):
     """The value in the file, or None if the setting is missing there and should not be."""
     reason: str
     has: object
-    """The value that `read_micro` gave the field, or None for a setting without a field.
+    """The value that the reader gave the field, or None for a setting without a field.
 
     For a setting in `extra` with a reason of its own, it is the item of `extra`.
     """
     no_effect: bool = False
-    """True if C-more Micro does not use the setting. `move_screens` then moves the object without it."""
+    """True if the program does not use the setting. `move_screens` then moves the object without it."""
 
 
 LANGUAGE_EDIT = {
@@ -353,7 +353,7 @@ class StyledObject:
     wrote only one object. The file does not hold it.
     """
     unread: tuple[Unread, ...] = field(default=(), compare=False, repr=False)
-    """The settings that no field of the object could hold, from `read_micro` for `move_screens`.
+    """The settings that no field of the object could hold, from `read_micro` or `read_ea9`.
 
     A setting that has no field and is in `extra` is not here.
 
@@ -542,15 +542,16 @@ class StyledObject:
         yield from ()
 
     def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
-        """Return the object as `read_micro` returns it, and the notes for its user.
+        """Return the object as `read_micro` or `read_ea9` returns it, and the notes for its user.
 
         The object lacks the values that have no effect. An old project can have one, if somebody changed the
-        object later. It has the values that its file leaves out and `write_micro` needs. Each note has the path
+        object later. It has the values that its file leaves out and the writer needs. Each note has the path
         of a field or the editor's name of a setting, its value, and the reason.
         """
-        # `write_micro` writes the settings of `MICRO_FIXED` again. Any others stay, and `refusals` refuses them.
-        ids = {item.id for item in self.MICRO_FIXED}
-        if {item for item in self.extra if item.id in ids} != set(self.MICRO_FIXED):
+        # The writer writes the fixed settings again. It refuses any others.
+        fixed = self.fixed_settings(project.micro)
+        ids = {item.id for item in fixed}
+        if {item for item in self.extra if item.id in ids} != set(fixed):
             return self, []
         return replace(self, extra=tuple(item for item in self.extra if item.id not in ids)), []
 

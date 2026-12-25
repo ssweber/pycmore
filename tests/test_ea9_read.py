@@ -1,0 +1,308 @@
+"""Test that `read_ea9` puts each setting of an `.eap9` file in the right field.
+
+`devtools/ea9_field_fixture.py` makes `fields.eap9`: the EA9 editor 6.80 opened the project of `tests/ea9_fields.py` and
+saved it. The editor leaves out each setting that has its default, so the tests also check the table of the defaults.
+"""
+
+from __future__ import annotations
+
+import struct
+import sys
+import warnings
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from pycmore import Tag, TagDataType
+from pycmore.ea9._ea9_defaults import _OPERATE, _default, ea9_defaults, without_calculated
+from pycmore.ea9._fonts import Font
+from pycmore.ea9._object import StyledObject, get_field, with_fields
+from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
+from pycmore.ea9._schema import Each, Flag, One, OnOff
+from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.kinds.recipe_table_buttons import RecipeSheet
+from pycmore.ea9.move import move_screens
+from pycmore.ea9.project import ProjectContents, _fitted
+from pycmore.ea9.read import read_project
+from pycmore.screens import (
+    PANEL_7IN,
+    PANEL_10IN,
+    PANEL_EA3_4IN,
+    LayoutWarning,
+    ScreenProject,
+    button,
+    panel,
+    read_ea9,
+    screen,
+    text,
+    write_ea9,
+    write_micro,
+)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
+
+from tests import ea9_fields  # noqa: E402
+from tests.ea9_fields import with_new_section  # noqa: E402
+
+FIXTURE = Path(__file__).parent / "fixtures" / "ea9" / "v6.80" / "fields.eap9"
+windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
+# The editor changed these on purpose. A shape without a condition loses the tag, and the angle of a shape that
+# cannot turn is lost.
+UNUSED = {
+    "visibility.tag": ("Circle", "Line", "Rectangle"),
+    "visibility.condition": ("Line", "Rectangle"),
+    "visibility.value": ("Line", "Rectangle"),
+    "angle": ("Circle", "Line", "Rectangle"),
+}
+
+
+# The project of the tests
+
+
+@pytest.mark.parametrize("name", ea9_fields.TYPES)
+def test_the_objects_set_each_field_to_a_value_of_its_own(name: str) -> None:
+    (page,) = (s for s in ea9_fields.project()[0] if s.title == name)
+    objects = [obj for obj in page.objects if isinstance(obj, StyledObject)]
+    assert len(objects) == ea9_fields.VARIANTS
+    patterns = []
+    for prop in CLASSES[name].SETTINGS:
+        values = [get_field(obj, prop.path) for obj in objects]
+        assert None not in values, prop.path
+        if isinstance(prop.rule, Flag | OnOff):
+            patterns.append(tuple(values))
+        elif prop.path not in ("count", "button_count", "column_order", "used"):
+            assert len(set(values)) > 1, prop.path
+    assert len(patterns) == len(set(patterns))
+    assert (True,) * len(objects) not in patterns or len(patterns) == 31
+
+
+# The fixture
+
+
+@pytest.fixture(scope="module")
+def saved() -> ScreenProject:
+    return read_ea9(FIXTURE)
+
+
+def _differences(new: ScreenProject) -> Iterator[tuple[str, str, object, object]]:
+    screens, tags = ea9_fields.project()
+    assert new.tags == tags
+    assert [(s.number, s.title, s.note) for s in new.screens] == [
+        (s.number, s.title, s.note) for s in screens
+    ]
+    for page, found in zip(screens, new.screens, strict=True):
+        for obj, read in zip(page.objects, found.objects, strict=True):
+            assert isinstance(obj, StyledObject)
+            assert isinstance(read, StyledObject)
+            assert type(read) is type(obj)
+            assert (read.name, read.rect, read.extra) == (obj.name, obj.rect, ())
+            assert getattr(read, "recipes", None) == getattr(obj, "recipes", None)
+            for prop in obj.SETTINGS:
+                value = get_field(read, prop.path)
+                value = _default(type(read), prop.path) if value is None else value
+                # The editor or the reader drops some values that have no effect. `losses` then has a note.
+                noted = any(u.setting == prop.path and u.no_effect for u in read.unread)
+                if value != get_field(obj, prop.path) and not noted:
+                    yield page.title, prop.path, get_field(obj, prop.path), value
+
+
+@windows
+def test_each_setting_of_the_fixture_is_in_its_field(saved: ScreenProject) -> None:
+    found = [each for each in _differences(saved) if each[0] not in UNUSED.get(each[1], ())]
+    # A button of the alarm list without a value is off if it is one of the first three, and on otherwise.
+    lists = [each for each in found if each[1] == "buttons.each"]
+    for _, _, old, new in lists:
+        assert isinstance(old, tuple) and isinstance(new, tuple)
+        whole = (*new, *[None] * (len(old) - len(new)))
+        assert old == tuple(n > 2 if one is None else one for n, one in enumerate(whole))
+    assert [each for each in found if each not in lists] == []
+
+
+@windows
+def test_the_fixture_has_no_loss(saved: ScreenProject) -> None:
+    # No screen can have all these settings at once, so `write_ea9` refuses the objects.
+    losses = [str(loss) for loss in saved.losses if not loss.note]
+    assert [loss for loss in losses if "write_ea9 refuses it: " not in loss] == []
+    unread = [u for s in saved.screens for o in s.objects for u in getattr(o, "unread", ())]
+    assert [u for u in unread if not u.no_effect] == []
+
+
+@windows
+def test_a_script_of_the_fixture_names_each_object(saved: ScreenProject) -> None:
+    from pycmore.ea9._script import made_script
+
+    script = made_script(saved)
+    count = sum(len(page.objects) for page in saved.screens)
+    assert 0 < script.missing < count
+    compile(script.text, "fields.py", "exec")
+
+
+# What `write_ea9` wrote
+
+
+def _as_written(read: Any, written: Any) -> Any:
+    """Return the object *read* with what `write_ea9` does not take from *written* or does not write.
+
+    It adds the settings in `FIXED` by itself. The file has no `longest_text`, and the reader calculates one.
+    """
+    changes = {"longest_text": written.longest_text} if hasattr(read, "longest_text") else {}
+    return replace(read, extra=(*read.extra, *read.FIXED), **changes)
+
+
+@windows
+def test_read_ea9_reads_what_write_ea9_wrote(tmp_path: Path) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", LayoutWarning)
+        screens, tags = ea9_fields.every_type(tmp_path)
+        write_ea9(tmp_path / "every.eap9", screens, tags)
+        new = read_ea9(tmp_path / "every.eap9")
+        contents = ProjectContents(new.tags, {page.number for page in screens})
+        old = [_fitted(page, contents) for page in sorted(screens, key=lambda s: s.number)]
+    assert [str(loss) for loss in new.losses if not loss.note] == []
+    assert new.tags == tags
+    kinds = set()
+    for page, read in zip(old, new.screens, strict=True):
+        assert (read.number, read.title, read.note) == (page.number, page.title, page.note)
+        for obj, found in zip(page.objects, read.objects, strict=True):
+            kinds.add(type(obj).__name__)
+            assert _as_written(found, obj) == obj
+    assert kinds == ea9_fields.TYPES.keys()
+
+
+@windows
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_10IN, PANEL_7IN.portrait], ids=str)
+def test_the_panel_is_that_of_the_screens(tmp_path: Path, size: Any) -> None:
+    with panel(size, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, screen(1, "Main"):
+        button("Pump", tag="PUMP")
+    write_ea9(tmp_path / "a.eap9", hmi)
+    new = read_ea9(tmp_path / "a.eap9")
+    assert new.panel == size
+    assert new.model is None
+    with pytest.raises(ValueError, match="Pass what read_micro returned. A project from read_ea9"):
+        move_screens(new, PANEL_10IN)
+
+
+# The defaults of the editor
+
+
+@pytest.mark.parametrize("name", ea9_fields.TYPES)
+def test_each_default_is_a_value_of_its_field(name: str) -> None:
+    (page,) = (s for s in ea9_fields.project()[0] if s.title == name)
+    obj = page.objects[0]
+    assert isinstance(obj, StyledObject)
+    rules = {prop.path: prop.rule for prop in obj.SETTINGS}
+    empty = with_fields(
+        obj, {p.path: p.rule.unset for p in obj.SETTINGS if p.path != "name"} | {"name": "A"}
+    )
+    for path, value in ea9_defaults(empty).items():
+        rule = rules[path]
+        assert not isinstance(rule, Each) or isinstance(rule, One)
+        assert rule.check(value) is None, path
+        assert rule.decode(rule.encode(value)) == value, path
+
+
+@pytest.mark.parametrize("value", [0, 101, 184, 255])
+def test_a_number_that_the_editor_never_sets_is_ignored(value: int) -> None:
+    trend = CLASSES["LineTrendGraph"]
+    record = ObjectRecord("LineTrendGraph", (0, 0, 99, 99), ())
+    noisy = replace(record, properties=(Property(_OPERATE, value),))
+    assert without_calculated(noisy, trend) == without_calculated(record, trend)
+
+
+# The sheets and the errors
+
+
+@pytest.mark.parametrize(
+    "sheet",
+    [
+        RecipeSheet(("A", "B"), (("One", (True, 2)), ("Two", (False, -3.5)))),
+        RecipeSheet(("A",), (("'quoted", ("text",)),)),
+        RecipeSheet(("A:B",), (("One", (1,)),)),
+    ],
+)
+def test_a_recipe_sheet_reads_its_own_text(sheet: RecipeSheet) -> None:
+    kinds = {name: TagDataType.SIGNED_INT_16 for name in sheet.tags}
+    kinds |= {
+        name: TagDataType.DISCRETE if isinstance(value, bool) else kinds[name]
+        for name, value in zip(sheet.tags, sheet.recipes[0][1], strict=True)
+    }
+    kinds |= {
+        name: TagDataType.ASCII_STRING
+        for name, value in zip(sheet.tags, sheet.recipes[0][1], strict=True)
+        if isinstance(value, str)
+    }
+    tags = {name: Tag(name, kind) for name, kind in kinds.items()}
+    assert RecipeSheet.read(sheet.text(tags)) == sheet
+
+
+def test_read_project_names_what_it_cannot_read(tmp_path: Path) -> None:
+    for name, data, says in (
+        ("a.cmpv", b"EA-PRJ", "encrypts the screens of a .cmpv file"),
+        ("a.eap9", b"other", "It is not a project of the EA9 editor or of C-more Micro."),
+        ("b.eap9", b"", "It is not a project of the EA9 editor or of C-more Micro."),
+    ):
+        (tmp_path / name).write_bytes(data)
+        with pytest.raises(ValueError, match=says) as error:
+            read_project(tmp_path / name)
+        assert str(tmp_path / name) in str(error.value)
+    data = bytearray(FIXTURE.read_bytes())
+    at = struct.unpack_from("<I", data)[0]
+    data[at + 10 : at + 12] = (0x999).to_bytes(2, "little")
+    (tmp_path / "c.eap9").write_bytes(data)
+    with pytest.raises(ValueError, match="pycmore reads the versions 6.52 and 6.80"):
+        read_project(tmp_path / "c.eap9")
+
+
+@windows
+def test_read_project_goes_by_the_contents(tmp_path: Path) -> None:
+    with panel(PANEL_EA3_4IN, tags=[]) as hmi, screen(1, "Main", title_bar=False):
+        pass
+    write_micro(tmp_path / "a.mgp", hmi, click="serial")
+    (tmp_path / "a.mgp").rename(tmp_path / "a.eap9")
+    assert read_project(tmp_path / "a.eap9").model is not None
+    (tmp_path / "b.mgp").write_bytes(FIXTURE.read_bytes())
+    assert read_project(tmp_path / "b.mgp").model is None
+
+
+@windows
+@pytest.mark.parametrize("name", ["Arial", "Verdana", "Kino MT"])
+def test_the_character_set_that_an_import_gives_a_font_is_no_loss(
+    tmp_path: Path, name: str
+) -> None:
+    """The EA9 editor 6.80 gives seven of its fonts the character set 1 when it imports screens."""
+    font = Font(name, 33)
+    with panel(PANEL_7IN, tags=[]) as hmi, screen(1, "Main"):
+        text("Hello", settings={"font": font}, height=100)
+    write_ea9(tmp_path / "a.eap9", hmi)
+    old = read_ea9(tmp_path / "a.eap9")
+    entry = name.encode("utf-16-le") + b"\0%c" + struct.pack("<H", 33)
+    with_new_section(tmp_path / "a.eap9", tmp_path / "b.eap9", entry % 0, entry % 1)
+    new = read_ea9(tmp_path / "b.eap9")
+    assert (new.screens, new.losses) == (old.screens, old.losses)
+    assert [get_field(o, "content.font") for o in new.screens[0].objects[-1:]] == [font]
+    write_ea9(tmp_path / "c.eap9", new.screens, new.tags)
+
+
+@windows
+def test_an_unreadable_value_is_a_loss(tmp_path: Path) -> None:
+    with panel(PANEL_7IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, screen(1, "Main"):
+        button("Pump", tag="PUMP")
+    write_ea9(tmp_path / "a.eap9", hmi)
+    project = parse_project((tmp_path / "a.eap9").read_bytes())
+    (page,) = project.screens
+    objects = []
+    for obj in page.objects:
+        ids = {p.id: p.path for p in CLASSES[obj.type_name].SETTINGS}
+        items = tuple(
+            replace(item, value=99) if ids.get(item.id) == "tag" else item
+            for item in obj.properties
+        )
+        objects.append(replace(obj, properties=items))
+    page = replace(page, objects=tuple(objects))
+    (tmp_path / "b.eap9").write_bytes(format_project(replace(project, screens=(page,))))
+    losses = [loss for loss in read_ea9(tmp_path / "b.eap9").losses if loss.screen == 1]
+    assert [loss.setting for loss in losses if loss.setting] == ["tag"]
+    assert not any(loss.note for loss in losses)

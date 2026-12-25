@@ -378,17 +378,26 @@ def _read_list(section: bytes) -> tuple[list[_Entry], int]:
     return entries, cursor.pos
 
 
+_DEFAULT_CHARSET = 1
+
+
 def _entry_font(entry: _Entry) -> Font | None:
     """Return the font of *entry*, or None if a `Font` cannot hold it.
 
     The name can be one that C-more does not ship.
 
-    A `Font` has no character set, so the result is None for a font with one. It is also None for a
-    font of size 0, a font with a flag other than bold, italic and 0x10, and a font whose name has a
-    character that `character_problem` refuses.
+    The result is None for a font with a character set, except for set 1 of a font that C-more ships. This set
+    stands for the default of Windows. When the EA9 editor imports screens, it gives the set to some of its fonts,
+    such as Verdana.
+
+    The result is also None for a font of size 0, a font with a flag other than bold, italic and 0x10, and a
+    font whose name has a character that `character_problem` refuses.
     """
     unknown = entry.flags & ~(_BOLD | _ITALIC | _REGULAR)
-    if entry.charset or unknown or not entry.size or not entry.name:
+    if unknown or not entry.size or not entry.name:
+        return None
+    known = any(entry.name in panel.text for panel in _PANELS)
+    if entry.charset and not (known and entry.charset == _DEFAULT_CHARSET):
         return None
     if character_problem(entry.name):
         return None

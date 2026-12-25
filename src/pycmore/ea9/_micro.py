@@ -79,6 +79,8 @@ _TAGOPTION = 0x2676
 # The tags of a recipe button, and their values.
 _TAGS, _RECIPE_NUMBERS, _RECIPE_TEXTS, _RECIPE_TYPES = 0xB085, 0xD57C, 0xE57E, 0xA57D
 _TEXT_VALUE = 7  # The number of a text in _RECIPE_TYPES.
+RECIPE_ZEROS: Mapping[int, float] = {_RECIPE_NUMBERS: 0.0, _RECIPE_TYPES: 0}
+"""The arrays of a `Recipe` from which both editors leave out this value."""
 # Where each value comes from, with 1 for another tag, and the numbers of these tags.
 _RECIPE_SOURCES, _RECIPE_SOURCE_TAGS = 0xA57B, 0xB095
 
@@ -519,7 +521,7 @@ TYPES: Mapping[str, MicroType] = {
         ),
         values=_BUTTON_FRAME,
         # In the simulator of an EA3-T4CL, a press wrote 0 to a tag without a number.
-        zeros={_RECIPE_NUMBERS: 0.0, _RECIPE_TYPES: 0},
+        zeros=RECIPE_ZEROS,
     ),
     "StaticText": MicroType(
         "StaticText",
@@ -990,7 +992,7 @@ def ea9_record(
             lost.append((item, why))
         else:
             lost.append((item, f"pycmore has no such value for C-more Micro. {_NOT_KEPT}"))
-    kept = _with_zeros(kept, kind)
+    kept = with_zeros(kept, kind.zeros)
     for unused, used in kind.same_as.items():
         kept += [
             Property(unused, item.value) for item in kept if item.id == used and counts[used] == 1
@@ -1029,15 +1031,15 @@ def _with_parts(
     return replace(record, properties=others)
 
 
-def _with_zeros(items: list[Property], kind: MicroType) -> list[Property]:
-    """Return *items* with each value that EA1-PGM left out because of `MicroType.zeros`."""
-    if not kind.zeros:
+def with_zeros(items: list[Property], zeros: Mapping[int, float]) -> list[Property]:
+    """Return *items* with each value that the editor left out because of *zeros*, as `MicroType.zeros`."""
+    if not zeros:
         return items
     counts = Counter(item.id for item in items)
     # A setting that the file has twice stays as it is, because no field can hold it.
     arrays: dict[int, Any] = {item.id: item.value for item in items if counts[item.id] == 1}
     if _TAGS not in arrays or any(
-        counts[key] > 1 for key in (*kind.zeros, _RECIPE_TEXTS, _RECIPE_SOURCES)
+        counts[key] > 1 for key in (*zeros, _RECIPE_TEXTS, _RECIPE_SOURCES)
     ):
         return items
     # A text has no number, also if the file lacks the text. Neither has a value from another tag.
@@ -1046,7 +1048,7 @@ def _with_zeros(items: list[Property], kind: MicroType) -> list[Property]:
         n for n, kind_of_value in arrays.get(_RECIPE_TYPES, ()) if kind_of_value == _TEXT_VALUE
     }
     others |= {position for position, source in arrays.get(_RECIPE_SOURCES, ()) if source}
-    for key, value in kind.zeros.items():
+    for key, value in zeros.items():
         found = dict(arrays.get(key, ()))
         for position, _ in arrays[_TAGS]:
             if key != _RECIPE_NUMBERS or position not in others:
