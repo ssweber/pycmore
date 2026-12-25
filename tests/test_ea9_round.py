@@ -217,7 +217,8 @@ def test_the_area_around_the_circle_has_the_color_of_the_label_or_none() -> None
         ("screen_list", "raised", 134),
         ("language_button", "simple", 118),
         ("system_button", "simple", 118),
-        ("system_button", "raised", 134),
+        ("language_button", "raised", 132),
+        ("system_button", "raised", 132),
         ("lamp", "none", 110),
         ("lamp", "simple", 110),
         ("lamp", "double", 118),
@@ -271,8 +272,8 @@ def test_the_size_in_the_warning_is_enough_and_the_least(
 def test_the_warning_says_what_the_circle_leaves_for_the_text() -> None:
     _, found = drawn(looked("button", "Unconfirmed", "simple", 160, 100))
     assert (
-        "is 160 x 100 pixels. C-more breaks the word 'Unconfirmed', which needs 81 pixels of width "
-        "and has 68 inside the round shape. Make it at least 119 pixels high, or use a shorter word"
+        "is 160 x 100 pixels. C-more breaks the word 'Unconfirmed', which needs 80 pixels of width "
+        "and has 68 inside the round shape. Make it at least 118 pixels high, or use a shorter word"
     ) in found
 
 
@@ -437,7 +438,7 @@ def test_a_round_object_is_as_high_as_a_rectangle_or_higher(
 
 def test_the_area_is_a_square_and_its_label() -> None:
     sizes = [built(partial(BUTTON, text, look="round"))[0].rect for text in ("Go", "START")]
-    assert [(rect.width, rect.height) for rect in sizes] == [(80, 80), (99, 99)]
+    assert [(rect.width, rect.height) for rect in sizes] == [(80, 80), (95, 95)]
     # A long label makes it wider, and not higher.
     narrow, _ = built(partial(BUTTON, "Go", look="round", label="P1"))
     wide, _ = built(partial(BUTTON, "Go", look="round", label="Main pump number 14"))
@@ -513,9 +514,9 @@ def test_no_smaller_circle_shows_each_text(name: str, size: str, frame: Frame) -
         (partial(BUTTON, "Open the inlet valve", look="round", width=400), "7", (400, 113)),
         (partial(BUTTON, "Open the inlet valve", look="round", height=200), "7", (113, 200)),
         # C-more breaks no word, so a long one needs a large circle.
-        (partial(BUTTON, "Motorschutzschalter", look="round"), "7", (292, 292)),
+        (partial(BUTTON, "Motorschutzschalter", look="round"), "7", (291, 291)),
         (partial(BUTTON, "Motorschutzschalter", look="round"), "4", (219, 219)),
-        (partial(BUTTON, "Motor\xa0an", look="round"), "7", (125, 125)),
+        (partial(BUTTON, "Motor\xa0an", look="round"), "7", (124, 124)),
     ],
 )
 def test_the_circle_is_as_large_as_the_text_needs(
@@ -528,7 +529,7 @@ def test_the_circle_is_as_large_as_the_text_needs(
 
 @pytest.mark.parametrize(
     ("texts", "expected"),
-    [(("Hand mode", "Off", "Auto mode"), 263), ([f"Step {n}" for n in range(6)], 440)],
+    [(("Hand mode", "Off", "Auto mode"), 254), ([f"Step {n}" for n in range(6)], 440)],
 )
 def test_a_round_column_has_room_on_the_panel(texts: Any, expected: int) -> None:
     states = {2**n: text for n, text in enumerate(texts)}
@@ -552,11 +553,11 @@ def test_a_side_that_is_too_small_gets_a_warning() -> None:
     for side in ("width", "height"):
         call: Any = partial(BUTTON, "START", look="round", **{side: 70})
         obj, found = on_panel(call)
-        assert sorted((obj.rect.width, obj.rect.height)) == [70, 99]
+        assert sorted((obj.rect.width, obj.rect.height)) == [70, 95]
         (warning,) = found
         way = "wide" if side == "width" else "high"
         assert "breaks the word 'START'" in warning
-        assert f"Make it at least 99 pixels {way}" in warning
+        assert f"Make it at least 95 pixels {way}" in warning
 
 
 @pytest.mark.parametrize("size", ["7", "Micro"])

@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import math
 import re
-import sys
 import unicodedata
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
-from functools import lru_cache, partial
+from dataclasses import dataclass, field, replace
+from functools import cache, lru_cache, partial
 from typing import TYPE_CHECKING
 
+from ._font_widths import UNITS, FontWidths, drawn, font_widths
 from ._fonts import Font, cell, fonts_for, missing_characters
 from ._images import Picture, data_address, drawn_size
 from ._palette import PALETTE
@@ -28,27 +28,28 @@ FRAME_NONE, FRAME_SIMPLE, FRAME_3D, FRAME_DOUBLE = 0, 16, 25, 18
 
 # How far each frame of C-more 9.03 moves the text away from the side of the object, in pixels. The second
 # number counts only for a lamp or a display. Their text is in a groove, which is one pixel wider at the
-# right and at the bottom. C-more 9.03 was observed to use these depths. `text_edges` adds them up.
+# right and at the bottom. The third is that of `narrow_depth`. C-more 9.03 was observed to use these depths.
+# `text_edges` adds them up.
 _DEPTHS = {
-    Frame.NONE: (0, 0),
-    Frame.SIMPLE: (0, 0),
-    Frame.DEFAULT: (4, 1),
-    Frame.THREE_D_1: (8, 1),
-    Frame.THREE_D_2: (8, 1),
-    Frame.THREE_D_3: (4, 4),
-    Frame.THREE_D_4: (4, 0),
-    Frame.THREE_D_5: (4, 1),
-    Frame.THREE_D_6: (4, 1),
-    Frame.AQUA: (4, 5),
-    Frame.BLACK: (4, 3),
-    Frame.CLASSIC: (4, 5),
-    Frame.CLASSIC_2: (3, 4),
-    Frame.GRAY_1: (3, 3),
-    Frame.GRAY_2: (2, 3),
-    Frame.GRAY_3: (4, 3),
-    Frame.GRAY_4: (4, 3),
-    Frame.GRAY_5: (4, 3),
-    Frame.GREEN: (4, 3),
+    Frame.NONE: (0, 0, 0),
+    Frame.SIMPLE: (0, 0, 0),
+    Frame.DEFAULT: (4, 1, 3),
+    Frame.THREE_D_1: (8, 1, 7),
+    Frame.THREE_D_2: (8, 1, 7),
+    Frame.THREE_D_3: (4, 4, 3),
+    Frame.THREE_D_4: (4, 0, 3),
+    Frame.THREE_D_5: (4, 1, 3),
+    Frame.THREE_D_6: (4, 1, 3),
+    Frame.AQUA: (4, 5, 4),
+    Frame.BLACK: (4, 3, 4),
+    Frame.CLASSIC: (4, 5, 4),
+    Frame.CLASSIC_2: (3, 4, 3),
+    Frame.GRAY_1: (3, 3, 3),
+    Frame.GRAY_2: (2, 3, 2),
+    Frame.GRAY_3: (4, 3, 4),
+    Frame.GRAY_4: (4, 3, 4),
+    Frame.GRAY_5: (4, 3, 4),
+    Frame.GREEN: (4, 3, 4),
 }
 # What each frame of EA1-PGM 4.51 takes from the width and from the height, for both sides together. In a
 # lamp or a display, each frame but None takes `_MICRO_GROOVE` more. EA1-PGM calls these frames None, Theme,
@@ -73,71 +74,19 @@ _NAMED = 3  # The number of characters, and of other fonts, that `font_flaw` nam
 _STRIP = 16  # The smallest height of a label strip.
 _STANDARD_STRIP = 17  # The height of the strip of a label with one line in Arial 12.
 
-# The characters 32 to 126 and 160 to 255, and some that labels often have. The two tables have their widths
-# in the font files of Arial, in thousandths of the font size.
-_CHARACTERS = [*map(chr, (*range(32, 127), *range(160, 256))), *"–—‘’“”„•…€™ΩμΔ≤≥≠≈←↑→↓√∞łŁđıœŒďľť"]
-
-
-def _widths(numbers: str) -> dict[str, int]:
-    return dict(zip(_CHARACTERS, map(int, numbers.split()), strict=True))
-
-
-_REGULAR_WIDTHS = _widths(
-    "278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 "
-    "556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 "
-    "1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 "
-    "667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 "
-    "333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 "
-    "556 556 333 500 278 556 500 722 500 500 500 334 260 334 584 "
-    "278 333 556 556 556 556 260 556 333 737 370 556 584 333 737 552 "
-    "400 549 333 333 333 576 537 333 333 333 365 556 834 834 834 611 "
-    "667 667 667 667 667 667 1000 722 667 667 667 667 278 278 278 278 "
-    "722 722 778 778 778 778 778 584 778 722 722 722 722 667 667 611 "
-    "556 556 556 556 556 556 889 500 556 556 556 556 278 278 278 278 "
-    "556 556 556 556 556 556 556 549 611 556 556 556 556 500 556 500 "
-    "556 1000 222 222 333 333 333 350 1000 556 1000 748 576 668 549 549 "
-    "549 549 1000 500 1000 500 549 713 222 556 556 278 944 1000 615 292 "
-    "375 "
-)
-_BOLD_WIDTHS = _widths(
-    "278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 "
-    "556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 "
-    "975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 "
-    "667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 "
-    "333 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 "
-    "611 611 389 556 333 611 556 778 556 556 500 389 280 389 584 "
-    "278 333 556 556 556 556 280 556 333 737 370 556 584 333 737 552 "
-    "400 549 333 333 333 576 556 333 333 333 365 556 834 834 834 611 "
-    "722 722 722 722 722 722 1000 722 667 667 667 667 278 278 278 278 "
-    "722 722 778 778 778 778 778 584 778 722 722 722 722 667 667 611 "
-    "556 556 556 556 556 556 889 556 556 556 556 556 278 278 278 278 "
-    "611 611 611 611 611 611 611 549 611 611 611 611 611 556 611 556 "
-    "556 1000 278 278 500 500 500 350 1000 556 1000 802 612 719 549 549 "
-    "549 549 1000 500 1000 500 549 713 278 611 611 278 944 1000 719 385 "
-    "479 "
-)
-
-# How the fonts of C-more 9.03 differ from Arial. The first number is the height of a line, in font sizes.
-# The others are factors for the widths of Arial: for a regular font those of the letters and of the
-# digits, and for a bold font the same two.
-#
-# The factor for the letters is the average over 37 labels of machine screens, in the font files. The
-# capitals would then be too narrow in the regular Times New Roman and in the bold Comic Sans MS, Georgia
-# and Times New Roman, so these factors are higher. The check of a `text_display` counts capitals. The
-# factor for the digits is that of the widest digit. In Kino MT that is the 0, and the other digits are
-# much narrower.
-_FAMILIES = {
-    "Arial": (1.15, 1, 1, 1, 1),
-    "Arial Black": (1.41, 1.22, 1.2, 1.14, 1.2),
-    "Comic Sans MS": (1.39, 1.04, 1.1, 1.02, 1.1),
-    "Courier New": (1.13, 1, 1, 1, 1),  # `_fixed_width` has its widths.
-    "Georgia": (1.14, 1.01, 1.1, 1.12, 1.26),
-    "Impact": (1.22, 0.89, 0.97, 0.83, 0.97),
-    "Kino MT": (1.13, 0.74, 1.07, 0.7, 1.07),
-    "Tahoma": (1.21, 0.97, 0.98, 1.05, 1.14),
-    "Times New Roman": (1.15, 0.96, 0.9, 0.97, 0.9),
-    "Trebuchet MS": (1.16, 0.99, 0.94, 0.97, 1.05),
-    "Verdana": (1.22, 1.11, 1.14, 1.17, 1.28),
+# The height of a line in each font of C-more 9.03, in font sizes.
+_LINES = {
+    "Arial": 1.15,
+    "Arial Black": 1.41,
+    "Comic Sans MS": 1.39,
+    "Courier New": 1.13,
+    "Georgia": 1.14,
+    "Impact": 1.22,
+    "Kino MT": 1.13,
+    "Tahoma": 1.21,
+    "Times New Roman": 1.15,
+    "Trebuchet MS": 1.16,
+    "Verdana": 1.22,
 }
 # The parts of a line in font sizes, from the font files: above the baseline, below it, and how far the
 # lowest digit goes below it.
@@ -154,6 +103,13 @@ _LINE_PARTS = {
     "Trebuchet MS": (0.939, 0.2222, 0.015),
     "Verdana": (1.0054, 0.21, 0.017),
 }
+# The characters whose width pycmore knows for a C-more Micro: those of Latin-1, and some that labels often have.
+_MICRO_CHARACTERS = [
+    *map(chr, (*range(32, 127), *range(160, 256))),
+    *"–—‘’“”„•…€™ΩμΔ≤≥≠≈√∞łŁđıœŒďľť",
+]
+# In thousandths of the font size, because the Arial of C-more 9.03 does not have them or has another width.
+_MICRO_WIDTHS = {"·": 333, "←": 1000, "→": 1000, "↑": 500, "↓": 500}
 # The height of a line of Arial in Windows, by the size in points: regular, then bold. EA1-PGM uses it.
 _POINTS = (8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 48, 60, 72)
 _WINDOWS_LINES = (
@@ -192,8 +148,6 @@ _WIDEST = dict(
     )
 )
 _WIDEST |= {"°": 611, "²": 655, "³": 655, "µ": 722, "±": 868, "€": 716, "Ω": 960}
-# C-more 9.03 draws these one pixel smaller than the others.
-_SMALLER = {"Arial", "Verdana"}
 
 
 def _fixed_width(name: str, char: str) -> float | None:
@@ -209,7 +163,7 @@ def _fixed_width(name: str, char: str) -> float | None:
     if name.startswith("DSEG"):
         # A point has no width, because it is drawn into the digit before it.
         return {" ": 200, ":": 200, ".": 0}.get(char, 816)
-    return 600 if name == "Courier New" else None
+    return None
 
 
 # XML 1.0 does not allow these characters, or advises against them.
@@ -386,29 +340,25 @@ class Lines:
 
     lines: tuple[str, ...]
     font: Font
+    kerned: bool = True
+    """False for a static text. C-more 9.03 then does not move letters such as "To" closer together."""
 
     @property
     def size(self) -> int:
         """The font size in pixels.
 
-        A point is 4/3 pixels, rounded down. C-more 9.03 draws Arial and Verdana one pixel smaller,
-        but not the bold italic Arial. The pictures have 21 sizes of Arial from 7 to 48 points,
-        regular and bold. They have every family at 12 points and six of the other ten at 14. That
-        the size is rounded down shows only at 14 points. A KOYO font has the height that is in its
-        name.
+        `drawn` has the rule of C-more 9.03. A KOYO font has the height that is in its name.
         """
         if (pixels := cell(self.font.name)) is not None:
             return pixels[1]
-        name = self._name
-        larger = name == "Arial" and self.font.bold and self.font.italic
-        return max(1, self.font.size * 4 // 3 - (name in _SMALLER and not larger))
+        return drawn(self._name, self._style, self.font.size)[0]
 
     @property
     def line_height(self) -> int:
         name = self.font.name
         if cell(name) is not None:
             return self.size
-        line = 1.09 if name.startswith("DSEG") else _FAMILIES[self._name][0]
+        line = 1.09 if name.startswith("DSEG") else _LINES[self._name]
         return int(self.size * line + 0.5)
 
     @property
@@ -451,60 +401,91 @@ class Lines:
     def _name(self) -> str:
         """The name of the font, or Arial for one that C-more does not ship."""
         name = self.font.name
-        return name if name in _FAMILIES or name.startswith("DSEG") else "Arial"
+        return name if name in _LINES or name.startswith("DSEG") else "Arial"
 
     # `StyledObject.round_size` asks for the same parts of a line again and again.
     @lru_cache(maxsize=4096)  # noqa: B019
-    def width(self, line: str) -> tuple[float, float]:
-        """Return the estimated width of *line*, and that of its characters whose width is not known."""
-        name, bold = self.font.name, self.font.bold
-        table = _BOLD_WIDTHS if bold else _REGULAR_WIDTHS
-        family = _FAMILIES.get(name, _FAMILIES["Arial"])
-        letters, digits = family[3:] if bold else family[1:3]
-        total: float = 0
-        unknown: float = 0
-        koyo = cell(name) is not None
-        exact = koyo or (name == self._name and letters == digits == 1)
-        last = "\xff" if koyo else "~" if name.startswith("DSEG") else chr(sys.maxunicode)
-        for char in line:
-            # An accent does not change the width of a letter, except of an i. The accents of Latin-1 are in
-            # the table. The Vietnamese letters with a horn are up to 14 percent of the font size wider than
-            # that, so a text with several of them can be cut without a warning.
-            part = table.get(char) or table.get(unicodedata.normalize("NFD", char)[0])
-            known = exact and part is not None and char <= last
-            if part is not None or koyo:
-                fixed = _fixed_width(name, char)
-                factor = digits if "0" <= char <= "9" else letters
-                part = (part or 0) * factor if fixed is None else fixed
-            elif unicodedata.combining(char):
-                part = 0
-            else:
-                part = 1000 if unicodedata.east_asian_width(char) in "WF" else 600
-            total += part
-            unknown += 0 if known else part
-        return total * self.size / 1000, unknown * self.size / 1000
+    def width(self, line: str, *, micro: bool = False) -> tuple[float, float]:
+        """Return the width of *line* in pixels, and that of its characters whose width is only estimated.
 
-    def free_width(self) -> int:
+        *micro* is for EA1-PGM. It draws with the fonts of Windows, so the width is then an estimate.
+        """
+        name, size = self.font.name, self.size
+        if _fixed_width(name, "0") is not None:
+            last = "~" if cell(name) is None else "\xff"
+            fixed = [((_fixed_width(name, char) or 0) * size / 1000, char <= last) for char in line]
+            return sum(part for part, _ in fixed), sum(part for part, sure in fixed if not sure)
+        if micro:
+            return self._micro_width(line)
+        table = font_widths(name, self._style) or font_widths("Arial", self._style)
+        assert table is not None
+        # C-more draws a letter and the accent after it as one letter, if the font has that.
+        if any(map(unicodedata.combining, line)):
+            line = unicodedata.normalize("NFC", line)
+        units = [table.widths.get(char) for char in line]
+        spacing = drawn(name, self._style, self.font.size)[1]
+        moves = table.moves(line, size) if self.kerned else [0] * len(line)
+        parts = []
+        for char, n, move in zip(line, units, moves, strict=True):
+            # In 1/64 of a pixel. Qt rounds the spacing toward zero.
+            part = int(self._estimate(char, table) * 64) if n is None else n * size * 64 // UNITS
+            part += move
+            parts.append((part + int((spacing - 100) * part / 100)) / 64)
+        total = sum(parts)
+        if name != self._name:
+            return total, total
+        return total, sum(part for part, n in zip(parts, units, strict=True) if n is None)
+
+    def _micro_width(self, line: str) -> tuple[float, float]:
+        """Return what `width` returns for EA1-PGM. `number_width` uses it for the fonts of C-more 9.03 too."""
+        table = _micro_widths(self._name, self.font.bold)
+        known = unknown = 0
+        for char in line:
+            # An accent does not change the width of most letters. A Vietnamese letter with a horn can be wider.
+            letter = unicodedata.normalize("NFD", char)[0]
+            if part := table.get(char) or table.get(letter):
+                known += part
+            elif not unicodedata.combining(char):
+                unknown += 1000 if unicodedata.east_asian_width(char) in "WF" else 600
+        return (known + unknown) * self.size / 1000, unknown * self.size / 1000
+
+    @property
+    def _style(self) -> int:
+        """The style of the font as `font_widths` accepts it."""
+        return self.font.bold + 2 * self.font.italic
+
+    def _estimate(self, char: str, table: FontWidths) -> float:
+        """Return about how many pixels wide *char* is, if *table* does not have it."""
+        if unicodedata.combining(char):
+            return 0
+        # Most accents do not change the width of a letter.
+        letter = table.widths.get(unicodedata.normalize("NFD", char)[0])
+        if letter is not None:
+            return letter * self.size / UNITS
+        return self.size * (1 if unicodedata.east_asian_width(char) in "WF" else 0.6)
+
+    def free_width(self, *, micro: bool = False) -> int:
         """Return the width of an object that shows each line on one line, with 3 pixels on each side."""
-        return max(int(self.width(line)[0]) for line in self.lines) + 7
+        return max(int(self.width(line, micro=micro)[0]) for line in self.lines) + 7
 
     def text_width(self, line: str, *, micro: bool, tight: bool = False) -> tuple[float, float]:
         """Return the estimated width of *line*, and the least that C-more can need for it.
 
-        *tight* is for a text in a circle, which often has just enough room. The least is then the estimate.
-        For C-more 9.03, it is one pixel less. A few words need even less, so they can get a warning too early.
+        For C-more 9.03, the two are the same whole number if the font has every character of *line*. C-more
+        breaks the line in a room with fewer pixels than that.
+
+        *tight* is for a text in a circle on a C-more Micro, which often has just enough room. The least is then
+        the estimate.
         """
-        width, unknown = self.width(line)
+        width, unknown = self.width(line, micro=micro)
         if micro and cell(self.font.name) is None:
             factor = round(self.font.size * 4 / 3) / self.size
             width, unknown = width * factor, unknown * factor
         known = width - unknown
-        # C-more 9.03 was observed to move some letters closer together, such as those of "To", by up to 2
-        # percent of a line. EA1-PGM rounds the width of each character.
-        least = known / 1.1 if micro else max(min(known - 3, known * 0.96), 0)
-        if tight:
-            least = known if micro else max(known - 1, 0)
-        return width, least + unknown / 1.25
+        if not micro:
+            return int(width + 0.5), int(known + unknown / 1.25 + 0.5)
+        # EA1-PGM rounds the width of each character.
+        return width, known / (1 if tight else 1.1) + unknown / 1.25
 
     def text_height(self, *, micro: bool, tight: bool = False) -> int:
         """Return the least height that shows each line whole. The descent of the last can be cut.
@@ -547,10 +528,10 @@ class Lines:
                 lines.append(rest[:end])
                 rest = rest[end:].lstrip(" ")
             lines.append(rest)
-        return Lines(tuple(lines), self.font), broken
+        return replace(self, lines=tuple(lines)), broken
 
     def word_width(self, *, micro: bool) -> int:
-        """Return the least room in which `wrapped` breaks no word, with the estimated widths."""
+        """Return the least room in which `wrapped` breaks no word, also if it gets ``strict=True``."""
         parts: list[str] = []
         for line in self.lines:
             for word in line.split(" "):
@@ -562,7 +543,8 @@ class Lines:
 
         *micro* is for EA1-PGM 4.51. It rounds a font size to the nearest pixel.
         """
-        # The result can be too large, but never too small. So a character whose width in this font is not
+        # The result can be too large, but never too small. C-more 9.03 draws some fonts with less space, but
+        # that does not count here. A character whose width in this font is not
         # known counts as wide as in the widest font, or as two font sizes if it is not in `_WIDEST`. Only a
         # few characters, such as the Arabic ligatures, are wider than that.
         # Windows draws the characters for EA1-PGM. It gives each one a whole number of pixels, and it can
@@ -577,8 +559,7 @@ class Lines:
             if known and key in "0-.%":
                 part = known[bold]["0-.%".index(key)]
             elif " " <= char <= ("\xff" if koyo else "~") and (known is None or name == "Arial"):
-                # The widths in the tables of Arial are rounded.
-                part = self.width(char)[0] / self.size * 1000 + 0.2
+                part = self.width(char, micro=True)[0] / self.size * 1000 + 0.2
             else:
                 part = 2000 if koyo else _WIDEST.get(char, 2000)
             pixels = part * size / 1000
@@ -586,7 +567,18 @@ class Lines:
                 pixels = int(pixels + 0.5) + (bold and known is None)
                 pixels += 0 if koyo or key in "0-." else 2 + size // 24
             total += pixels
+        if not micro and not koyo:
+            total *= max(drawn(name, self._style, self.font.size)[1], 100) / 100
         return math.ceil(total - 1e-6)
+
+
+@cache
+def _micro_widths(name: str, bold: bool) -> dict[str, int]:
+    """Return the widths of `_MICRO_CHARACTERS` in thousandths of the size of the font *name*, also in italics."""
+    table = font_widths(name, int(bold))
+    assert table is not None
+    known = {char: units for char in _MICRO_CHARACTERS if (units := table.widths.get(char))}
+    return {char: round(units * 1000 / UNITS) for char, units in known.items()} | _MICRO_WIDTHS
 
 
 def _breaks_anywhere(word: str) -> bool:
@@ -597,11 +589,16 @@ def _breaks_anywhere(word: str) -> bool:
     return any(unicodedata.east_asian_width(char) in "WF" for char in word)
 
 
-def text_lines(text: str | tuple[str, ...] | None, font: Font | None) -> Lines:
-    """Return the lines of *text*. For a text in nine languages, return those of the first."""
+def text_lines(
+    text: str | tuple[str, ...] | None, font: Font | None, *, kerned: bool = True
+) -> Lines:
+    """Return the lines of *text*. For a text in nine languages, return those of the first.
+
+    *kerned* is that of `Lines`.
+    """
     if isinstance(text, tuple):
         text = text[0]
-    return Lines(tuple(_NEW_LINE.split(text or "")), font or DEFAULT_FONT)
+    return Lines(tuple(_NEW_LINE.split(text or "")), font or DEFAULT_FONT, kerned)
 
 
 class FontFlaw(str):
@@ -675,7 +672,7 @@ def add_text(
     for index, line in enumerate(content.lines):
         if not line.strip():
             continue
-        width, unknown = content.width(line)
+        width, unknown = content.width(line, micro=canvas.micro)
         widest = max(widest, width)
         baseline = top + index * content.line_height + content.line_height / 2
         baseline += 0.36 * content.size
@@ -699,7 +696,7 @@ class Canvas:
     `micro` is True for a picture of a C-more Micro. `flaws` says what is wrong with each text that has a red
     mark. The warnings are the same sentences. `way` is what they tell the user to do. If it is None,
     that is a larger object or a shorter text. In `way`, ``{more}`` stands for the pixels of width that are
-    missing. `circle_way` is the same for a text in a circle, but not for the label of its object. If `strict`, a text also counts as wrong if it is only a few pixels too long, or if the descent of
+    missing. `circle_way` is the same for a text in a circle, but not for the label of its object. If `strict`, a text also counts as wrong if only its estimated width is too large, or if the descent of
     its last line is cut. `move_screens` chooses a font with that.
     """
 
@@ -776,6 +773,8 @@ class Face:
     picture: ShownPicture | None = None
     circle: bool = False
     """True if C-more draws the face as a circle. C-more Micro draws an ellipse."""
+    narrow: bool = False
+    """True if the frame moves the text as far as `narrow_depth` says."""
     advice: str = "use a smaller font"
     """What the user can do for a value that has no room, besides a larger object."""
     example: Font | None = None
@@ -816,7 +815,7 @@ def picture_room(rect: Rect, frame: int | None, label: Label | None, *, sunken: 
 
     *sunken* is that of `Face`.
     """
-    depth, groove = _depths(frame)
+    depth, groove, _ = _depths(frame)
     if sunken and groove:
         depth += groove + 1
     box = box_inside(rect, frame, label).inset(depth, depth, depth, depth)
@@ -839,7 +838,7 @@ def side_of(frame: int | None) -> int:
     return _depths(frame)[0] + 1 if frame else 0
 
 
-def _depths(frame: int | None) -> tuple[int, int]:
+def _depths(frame: int | None) -> tuple[int, int, int]:
     return _DEPTHS.get(frame or FRAME_NONE, _DEPTHS[Frame.THREE_D_1])
 
 
@@ -849,7 +848,7 @@ def text_edges(frame: int | None, label: Label | None, *, groove: bool) -> tuple
     The rest is the room of its text. *groove* is True for a lamp, a display or a static
     text. `micro_text_edges` is for C-more Micro.
     """
-    side, inner = _depths(frame)
+    side, inner, _ = _depths(frame)
     sides = 2 * side + (2 * inner + (inner > 0) if groove else 0)
     if label is None:
         return sides, sides
@@ -860,6 +859,16 @@ def text_edges(frame: int | None, label: Label | None, *, groove: bool) -> tuple
     # In the frames None and Simple, a label below the text takes one pixel more.
     lines = 3 if side == 0 and label.position == LabelPosition.BOTTOM else 2
     return sides, sides + lines + caption.label_height * len(caption.lines) + 1
+
+
+def narrow_depth(frame: int | None) -> int:
+    """Return how far *frame* moves the text of a selector or of a `system_button` from each side.
+
+    C-more 9.03 was observed to leave these texts one pixel more on each side than the text of another button.
+    It does so only in the frames that are not colored. Except in a circle, pycmore uses this only for the width,
+    because nobody has measured the height.
+    """
+    return _depths(frame)[2]
 
 
 def micro_text_edges(
@@ -940,16 +949,25 @@ def text_room(
     groove: bool,
     circle: bool,
     micro: bool,
+    narrow: bool = False,
+    value: bool = False,
 ) -> tuple[int, int]:
     """Return the width and the height that the text has in an object of *size*.
 
-    *circle* is `Face.circle`. The other arguments are those of `edges_of`.
+    *circle* and *narrow* are those of `Face`. *value* is True for a value from the PLC and for the time. The
+    other arguments are those of `edges_of`.
     """
+    depth = narrow_depth(frame) if narrow else frame_depth(frame)
     if circle and not micro:
         box = _circle_box(size, frame, label)
-        side = circle_room(min(box.width, box.height), _depths(frame)[0], lamp=groove)
+        side = circle_room(min(box.width, box.height), depth, lamp=groove)
         return side, side
     used, taken = edges_of(frame, label, groove, size[1], micro=micro)
+    used -= 2 * (frame_depth(frame) - depth)
+    if groove and label is not None and not (micro or value) and _depths(frame)[1]:
+        # C-more 9.03 was observed to give the text of a lamp or a display one pixel less if the object has a label.
+        # A number, a string and a clock with a label kept that pixel.
+        used += 1
     room = size[0] - used, size[1] - taken
     if not circle:
         return room
@@ -965,6 +983,7 @@ def _larger_size(
     label: Label | None,
     groove: bool,
     micro: bool,
+    narrow: bool,
     wide: int,
     high: int,
 ) -> tuple[int, int]:
@@ -974,7 +993,7 @@ def _larger_size(
     """
 
     def room() -> tuple[int, int]:
-        kinds = {"groove": groove, "circle": True, "micro": micro}
+        kinds = {"groove": groove, "circle": True, "micro": micro, "narrow": narrow}
         return text_room((width, height), frame, label, **kinds)
 
     width, height = size
@@ -1012,8 +1031,8 @@ def fit_text(
     Pass *grow* for the text of a round object. It returns the size that the object needs for a text. Its
     arguments are the width and the height of that text.
 
-    A text that C-more shows whole should never count as wrong, so one that is a few pixels too long can go
-    unnoticed.
+    A text that C-more shows whole should never count as wrong. So a text can go unnoticed if it is a few
+    pixels too high, or a few pixels too wide on a C-more Micro.
     """
     micro = canvas.micro
 
@@ -1174,8 +1193,9 @@ def draw_control(
     """
     micro = canvas.micro
     # A `Caption` is for a text of the screen. A `ValueStyle` is for a value from the PLC.
-    size = rect.width, rect.height
-    room = text_room(size, frame, label, groove=face.sunken, circle=face.circle, micro=micro)
+    size, written = (rect.width, rect.height), hasattr(face.style, "text")
+    kinds = {"groove": face.sunken, "circle": face.circle, "micro": micro, "narrow": face.narrow}
+    room = text_room(size, frame, label, value=not written, **kinds)
     if face.example:
         needed = Lines(("",), face.example).text_height(micro=micro)
         flaw = (
@@ -1184,10 +1204,11 @@ def draw_control(
         )
         fitted = face.lines, flaw if room[0] < 1 or room[1] < needed else None
     elif fitted is None:
-        written = hasattr(face.style, "text")
         other = "" if written else face.advice
         grow = (
-            partial(_larger_size, size, frame, label, face.sunken, micro) if face.circle else None
+            partial(_larger_size, size, frame, label, face.sunken, micro, face.narrow)
+            if face.circle
+            else None
         )
         fitted = fit_text(canvas, face.lines, room, size, breaks=written, other=other, grow=grow)
     lines, flaw = fitted

@@ -511,6 +511,11 @@ class Switch(_TextButton):
                 room = box.width - max(
                     texts[1 - n].text_width(t, micro=canvas.micro)[1] for t in texts[1 - n].lines
                 )
+            if style in _SIDEWAYS:
+                # C-more 9.03 was observed to break a word at one pixel less than this. In the frame None, it
+                # leaves two pixels free at each side, as in the frame Simple.
+                inside = box.width - (0 if self.shown_frame() else 4)
+                room = (inside - 1) // 5 - (2 if style == SwitchStyle.SLIDE_ACROSS else 0)
             room, breaks = (int(room), place.height), style in _SIDEWAYS
             lines, flaw = fit_text(canvas, texts[n], room, size, share=share, breaks=breaks)
             add_text(canvas, lines, place, colors[n], alignment, flaw, checked=True)

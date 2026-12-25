@@ -29,6 +29,7 @@ from ._draw import (
     edges_of,
     frame_depth,
     label_growth,
+    narrow_depth,
     text_lines,
     text_room,
 )
@@ -752,8 +753,9 @@ class StyledObject:
 
     def round_room(self, side: int) -> int:
         """Return the width and the height of the text in a circle that lies in a square of *side* pixels."""
-        depth = frame_depth(self.shown_frame())
-        return circle_room(side, depth, lamp=any(f.sunken for f in self.round_faces("off")))
+        faces, frame = self.round_faces("off"), self.shown_frame()
+        depth = narrow_depth(frame) if any(f.narrow for f in faces) else frame_depth(frame)
+        return circle_room(side, depth, lamp=any(f.sunken for f in faces))
 
     def flat_look(self) -> str:
         """Return what a caller passes for the same object with rectangles in place of circles."""

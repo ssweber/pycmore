@@ -48,7 +48,8 @@ class StaticText(StyledObject):
         return replace(self, advanced=True) if self.visibility.enabled else self
 
     def standard_width(self, width: int, project: ProjectContents) -> int:
-        return max(width, text_lines(self.content.text, self.content.font).free_width())
+        lines = text_lines(self.content.text, self.content.font, kerned=False)
+        return max(width, lines.free_width(micro=project.micro))
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         font = theme.title_font if role == "title" else theme.label_font
@@ -58,7 +59,7 @@ class StaticText(StyledObject):
         content = self.content
         if self.transparent:
             content = replace(content, back_color=None)
-        lines = text_lines(content.text, content.font)
+        lines = text_lines(content.text, content.font, kerned=False)
         return Face(lines, content, content.alignment, empty=None, sunken=True)
 
 

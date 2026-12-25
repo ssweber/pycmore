@@ -8,7 +8,7 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="784" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="86.12" lengthAdjust="spacingAndGlyphs">History</text>
+<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="86.06" lengthAdjust="spacingAndGlyphs">History</text>
 </g>
 <g><title>LineTrendGraph TR_Level</title>
 <rect x="16" y="76" width="376" height="388" fill="#d6d3d6"/>
@@ -25,7 +25,7 @@
 <rect x="17" y="461" width="374" height="2" fill="#8e8c8e"/>
 <rect x="16.5" y="76.5" width="375" height="387" fill="none" stroke="#6b696b"/>
 <rect x="16" y="463" width="376" height="1" fill="#8e8c8e"/>
-<text x="204" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="35.85" lengthAdjust="spacingAndGlyphs">Level</text>
+<text x="204" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="35.81" lengthAdjust="spacingAndGlyphs">Level</text>
 <rect x="108" y="428" width="30" height="30" fill="#c6c3c6"/>
 <rect x="108.5" y="428.5" width="29" height="29" fill="none" stroke="#808080"/>
 <path d="M-8 -7V7M1 -7L-6 0L1 7M8 -7L1 0L8 7" transform="translate(123 443)" fill="none" stroke="#000000" stroke-width="2"/>
@@ -64,9 +64,9 @@
 <text x="42" y="341.32" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">20</text>
 <text x="42" y="393.32" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="6.67" lengthAdjust="spacingAndGlyphs">0</text>
 <text x="51" y="412.32" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="30.02" lengthAdjust="spacingAndGlyphs">13:55</text>
-<text x="51" y="426.32" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="60.01" lengthAdjust="spacingAndGlyphs">22-DEC-26</text>
+<text x="51" y="426.32" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="59.97" lengthAdjust="spacingAndGlyphs">22-DEC-26</text>
 <text x="387" y="412.32" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="30.02" lengthAdjust="spacingAndGlyphs">14:05</text>
-<text x="387" y="426.32" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="60.01" lengthAdjust="spacingAndGlyphs">22-DEC-26</text>
+<text x="387" y="426.32" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="59.97" lengthAdjust="spacingAndGlyphs">22-DEC-26</text>
 </g>
 <g><title>LineTrendGraph TR_Boiler_PV</title>
 <rect x="408" y="76" width="376" height="388" fill="#d6d3d6"/>
@@ -83,14 +83,14 @@
 <rect x="409" y="461" width="374" height="2" fill="#8e8c8e"/>
 <rect x="408.5" y="76.5" width="375" height="387" fill="none" stroke="#6b696b"/>
 <rect x="408" y="463" width="376" height="1" fill="#8e8c8e"/>
-<text x="596" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="93.36" lengthAdjust="spacingAndGlyphs">Temperatures</text>
+<text x="596" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="91.58" lengthAdjust="spacingAndGlyphs">Temperatures</text>
 <rect x="410" y="437" width="372" height="25" fill="#ffffff"/>
 <path d="M413 449h22" stroke="#0000c6" stroke-width="2"/>
-<text x="439" y="453.82" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#0000c6" textLength="30.67" lengthAdjust="spacingAndGlyphs">Boiler</text>
+<text x="439" y="453.82" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#0000c6" textLength="30.64" lengthAdjust="spacingAndGlyphs">Boiler</text>
 <path d="M537 449h22" stroke="#c66100" stroke-width="2"/>
-<text x="563" y="453.82" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#c66100" textLength="36.68" lengthAdjust="spacingAndGlyphs">Supply</text>
+<text x="563" y="453.82" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#c66100" textLength="36.67" lengthAdjust="spacingAndGlyphs">Supply</text>
 <path d="M661 449h22" stroke="#009294" stroke-width="2"/>
-<text x="687" y="453.82" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#009294" textLength="36.01" lengthAdjust="spacingAndGlyphs">Return</text>
+<text x="687" y="453.82" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#009294" textLength="35.98" lengthAdjust="spacingAndGlyphs">Return</text>
 <rect x="500" y="403" width="30" height="30" fill="#c6c3c6"/>
 <rect x="500.5" y="403.5" width="29" height="29" fill="none" stroke="#808080"/>
 <path d="M-8 -7V7M1 -7L-6 0L1 7M8 -7L1 0L8 7" transform="translate(515 418)" fill="none" stroke="#000000" stroke-width="2"/>
@@ -133,8 +133,8 @@
 <text x="434" y="329.32" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">20</text>
 <text x="434" y="368.32" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="6.67" lengthAdjust="spacingAndGlyphs">0</text>
 <text x="443" y="387.32" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="30.02" lengthAdjust="spacingAndGlyphs">13:05</text>
-<text x="443" y="401.32" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="60.01" lengthAdjust="spacingAndGlyphs">22-DEC-26</text>
+<text x="443" y="401.32" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="59.97" lengthAdjust="spacingAndGlyphs">22-DEC-26</text>
 <text x="779" y="387.32" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="30.02" lengthAdjust="spacingAndGlyphs">14:05</text>
-<text x="779" y="401.32" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="60.01" lengthAdjust="spacingAndGlyphs">22-DEC-26</text>
+<text x="779" y="401.32" text-anchor="end" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="59.97" lengthAdjust="spacingAndGlyphs">22-DEC-26</text>
 </g>
 </svg>

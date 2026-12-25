@@ -8,14 +8,14 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="784" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="72.25" lengthAdjust="spacingAndGlyphs">Tanks</text>
+<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="72.2" lengthAdjust="spacingAndGlyphs">Tanks</text>
 </g>
 <g><title>Rectangle GR_Raw_water</title>
 <rect x="16.5" y="76.5" width="375" height="387" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
 </g>
 <g><title>StaticText ST_Raw_water</title>
 <rect x="28" y="88" width="352" height="27" fill="#e7e3e7"/>
-<text x="31" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="98.92" lengthAdjust="spacingAndGlyphs">Raw water</text>
+<text x="31" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="98.84" lengthAdjust="spacingAndGlyphs">Raw water</text>
 </g>
 <g><title>BarMeter BM_Tank1_Level</title>
 <rect x="28" y="131" width="176" height="321" fill="#e7e3e7"/>
@@ -32,9 +32,9 @@
 <rect x="29" y="449" width="174" height="2" fill="#9a979a"/>
 <rect x="28.5" y="131.5" width="175" height="320" fill="none" stroke="#737173"/>
 <rect x="28" y="451" width="176" height="1" fill="#9a979a"/>
-<text x="116" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="57.52" lengthAdjust="spacingAndGlyphs">Level, %</text>
+<text x="116" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="57.45" lengthAdjust="spacingAndGlyphs">Level, %</text>
 <rect x="94" y="416" width="44" height="30" fill="#e7e3e7"/>
-<text x="116" y="438.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="38.92" lengthAdjust="spacingAndGlyphs">   50</text>
+<text x="116" y="438.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="38.86" lengthAdjust="spacingAndGlyphs">   50</text>
 <rect x="94.5" y="416.5" width="43" height="29" fill="none" stroke="#000000"/>
 <rect x="67" y="164" width="131" height="244" fill="#e7e3e7"/>
 <rect x="67.5" y="164.5" width="130" height="243" fill="none" stroke="#808080"/>
@@ -72,8 +72,8 @@
 <rect x="221" y="208" width="158" height="2" fill="#848284"/>
 <rect x="220.5" y="131.5" width="159" height="79" fill="none" stroke="#737173"/>
 <rect x="220" y="210" width="160" height="1" fill="#9a979a"/>
-<text x="300" y="187.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OK</text>
-<text x="300" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="65.85" lengthAdjust="spacingAndGlyphs">High level</text>
+<text x="300" y="187.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="29.98" lengthAdjust="spacingAndGlyphs">OK</text>
+<text x="300" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="65.78" lengthAdjust="spacingAndGlyphs">High level</text>
 </g>
 <g><title>IndicatorLight IL_Tank1_Low</title>
 <rect x="220" y="372" width="160" height="80" fill="#e7e3e7"/>
@@ -90,15 +90,15 @@
 <rect x="221" y="449" width="158" height="2" fill="#848284"/>
 <rect x="220.5" y="372.5" width="159" height="79" fill="none" stroke="#737173"/>
 <rect x="220" y="451" width="160" height="1" fill="#9a979a"/>
-<text x="300" y="428.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OK</text>
-<text x="300" y="386.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="62.52" lengthAdjust="spacingAndGlyphs">Low level</text>
+<text x="300" y="428.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="29.98" lengthAdjust="spacingAndGlyphs">OK</text>
+<text x="300" y="386.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="62.45" lengthAdjust="spacingAndGlyphs">Low level</text>
 </g>
 <g><title>Rectangle GR_Clean_water</title>
 <rect x="408.5" y="76.5" width="375" height="387" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
 </g>
 <g><title>StaticText ST_Clean_water</title>
 <rect x="420" y="88" width="352" height="27" fill="#e7e3e7"/>
-<text x="423" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="112.26" lengthAdjust="spacingAndGlyphs">Clean water</text>
+<text x="423" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="112.16" lengthAdjust="spacingAndGlyphs">Clean water</text>
 </g>
 <g><title>BarMeter BM_Tank2_Level</title>
 <rect x="420" y="131" width="176" height="321" fill="#e7e3e7"/>
@@ -115,9 +115,9 @@
 <rect x="421" y="449" width="174" height="2" fill="#9a979a"/>
 <rect x="420.5" y="131.5" width="175" height="320" fill="none" stroke="#737173"/>
 <rect x="420" y="451" width="176" height="1" fill="#9a979a"/>
-<text x="508" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="57.52" lengthAdjust="spacingAndGlyphs">Level, %</text>
+<text x="508" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="57.45" lengthAdjust="spacingAndGlyphs">Level, %</text>
 <rect x="486" y="416" width="44" height="30" fill="#e7e3e7"/>
-<text x="508" y="438.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="38.92" lengthAdjust="spacingAndGlyphs">   50</text>
+<text x="508" y="438.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="38.86" lengthAdjust="spacingAndGlyphs">   50</text>
 <rect x="486.5" y="416.5" width="43" height="29" fill="none" stroke="#000000"/>
 <rect x="459" y="164" width="131" height="244" fill="#e7e3e7"/>
 <rect x="459.5" y="164.5" width="130" height="243" fill="none" stroke="#808080"/>
@@ -155,8 +155,8 @@
 <rect x="613" y="208" width="158" height="2" fill="#848284"/>
 <rect x="612.5" y="131.5" width="159" height="79" fill="none" stroke="#737173"/>
 <rect x="612" y="210" width="160" height="1" fill="#9a979a"/>
-<text x="692" y="187.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OK</text>
-<text x="692" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="65.85" lengthAdjust="spacingAndGlyphs">High level</text>
+<text x="692" y="187.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="29.98" lengthAdjust="spacingAndGlyphs">OK</text>
+<text x="692" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="65.78" lengthAdjust="spacingAndGlyphs">High level</text>
 </g>
 <g><title>IndicatorLight IL_Tank2_Low</title>
 <rect x="612" y="372" width="160" height="80" fill="#e7e3e7"/>
@@ -173,7 +173,7 @@
 <rect x="613" y="449" width="158" height="2" fill="#848284"/>
 <rect x="612.5" y="372.5" width="159" height="79" fill="none" stroke="#737173"/>
 <rect x="612" y="451" width="160" height="1" fill="#9a979a"/>
-<text x="692" y="428.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="30" lengthAdjust="spacingAndGlyphs">OK</text>
-<text x="692" y="386.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="62.52" lengthAdjust="spacingAndGlyphs">Low level</text>
+<text x="692" y="428.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="29.98" lengthAdjust="spacingAndGlyphs">OK</text>
+<text x="692" y="386.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="62.45" lengthAdjust="spacingAndGlyphs">Low level</text>
 </g>
 </svg>

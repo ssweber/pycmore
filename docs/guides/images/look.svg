@@ -8,15 +8,15 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="784" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="69.45" lengthAdjust="spacingAndGlyphs">Pump</text>
+<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="69.42" lengthAdjust="spacingAndGlyphs">Pump</text>
 </g>
 <g><title>PushButton PB_Start</title>
 <rect x="16" y="84" width="160" height="80" fill="#00c300"/>
-<text x="96" y="131.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="45.56" lengthAdjust="spacingAndGlyphs">Start</text>
+<text x="96" y="131.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="45.53" lengthAdjust="spacingAndGlyphs">Start</text>
 </g>
 <g><title>PushButton PB_Stop</title>
 <rect x="192" y="84" width="160" height="80" fill="#940000"/>
-<text x="272" y="131.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="44.44" lengthAdjust="spacingAndGlyphs">Stop</text>
+<text x="272" y="131.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="44.39" lengthAdjust="spacingAndGlyphs">Stop</text>
 </g>
 <g><title>IndicatorLight IL_Run</title>
 <rect x="368" y="84" width="160" height="80" fill="#d6d3d6"/>
@@ -33,8 +33,8 @@
 <rect x="369" y="161" width="158" height="2" fill="#000062"/>
 <rect x="368.5" y="84.5" width="159" height="79" fill="none" stroke="#6b696b"/>
 <rect x="368" y="163" width="160" height="1" fill="#8e8c8e"/>
-<text x="448" y="140.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="30" lengthAdjust="spacingAndGlyphs">ON</text>
-<text x="448" y="98.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="55.86" lengthAdjust="spacingAndGlyphs">Running</text>
+<text x="448" y="140.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="29.98" lengthAdjust="spacingAndGlyphs">ON</text>
+<text x="448" y="98.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="55.8" lengthAdjust="spacingAndGlyphs">Running</text>
 </g>
 <g><title>NumericDisplay ND_Speed</title>
 <rect x="544" y="76" width="200" height="96" fill="#d6d3d6"/>
@@ -51,8 +51,8 @@
 <rect x="545" y="169" width="198" height="2" fill="#9a979a"/>
 <rect x="544.5" y="76.5" width="199" height="95" fill="none" stroke="#6b696b"/>
 <rect x="544" y="171" width="200" height="1" fill="#8e8c8e"/>
-<text x="644" y="147.54" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="39" font-weight="bold" fill="#000000" textLength="108.42" lengthAdjust="spacingAndGlyphs">12345</text>
-<text x="644" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.53" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
+<text x="644" y="147.54" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="39" font-weight="bold" fill="#000000" textLength="108.44" lengthAdjust="spacingAndGlyphs">12345</text>
+<text x="644" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.42" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
 </g>
 <g><title>AnalogMeter AM_Speed</title>
 <rect x="16" y="188" width="768" height="276" fill="#d6d3d6"/>
@@ -69,7 +69,7 @@
 <rect x="17" y="461" width="766" height="2" fill="#8e8c8e"/>
 <rect x="16.5" y="188.5" width="767" height="275" fill="none" stroke="#6b696b"/>
 <rect x="16" y="463" width="768" height="1" fill="#8e8c8e"/>
-<text x="400" y="202.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.53" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
+<text x="400" y="202.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.42" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
 <polygon points="191.0,448.0 191.8,429.8 194.2,411.7 198.1,393.9 203.6,376.5 210.6,359.7 219.0,343.5 228.8,328.1 239.9,313.7 252.2,300.2 265.7,287.9 280.1,276.8 295.5,267.0 311.7,258.6 328.5,251.6 345.9,246.1 363.7,242.2 381.8,239.8 400.0,239.0 418.2,239.8 436.3,242.2 454.1,246.1 471.5,251.6 488.3,258.6 504.5,267.0 519.9,276.8 534.3,287.9 547.8,300.2 560.1,313.7 571.2,328.1 581.0,343.5 589.4,359.7 596.4,376.5 601.9,393.9 605.8,411.7 608.2,429.8 609.0,448.0 582.9,448.0 582.2,432.1 580.1,416.2 576.6,400.7 571.8,385.5 565.7,370.7 558.4,356.6 549.8,343.1 540.1,330.5 529.3,318.7 517.5,307.9 504.9,298.2 491.4,289.6 477.3,282.3 462.5,276.2 447.3,271.4 431.8,267.9 415.9,265.8 400.0,265.1 384.1,265.8 368.2,267.9 352.7,271.4 337.5,276.2 322.7,282.3 308.6,289.6 295.1,298.2 282.5,307.9 270.7,318.7 259.9,330.5 250.2,343.1 241.6,356.6 234.3,370.7 228.2,385.5 223.4,400.7 219.9,416.2 217.8,432.1 217.1,448.0" fill="#848284"/>
 <line x1="217.1" y1="448.0" x2="183.0" y2="448.0" stroke="#212021"/>
 <line x1="223.4" y1="400.7" x2="198.1" y2="393.9" stroke="#212021"/>
@@ -94,7 +94,7 @@
 <polygon points="400.0,249.5 396.0,448.0 404.0,448.0" fill="#212021"/>
 <circle cx="400.0" cy="448.0" r="8" fill="#212021"/>
 <rect x="354" y="384" width="92" height="52" fill="#848284"/>
-<text x="400" y="424.04" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="39" font-weight="bold" fill="#000000" textLength="86.74" lengthAdjust="spacingAndGlyphs">  900</text>
+<text x="400" y="424.04" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="39" font-weight="bold" fill="#000000" textLength="86.72" lengthAdjust="spacingAndGlyphs">  900</text>
 <rect x="354.5" y="384.5" width="91" height="51" fill="none" stroke="#000000"/>
 </g>
 </svg>

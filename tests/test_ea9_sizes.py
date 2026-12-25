@@ -461,8 +461,11 @@ def test_a_typical_text_fits_in_the_standard_size(words: str, frame: Any, size: 
     # A thick frame leaves too little of the 110 pixels for one of the labels. Four such objects fill the
     # width of the panel, so the standard size cannot be larger.
     long = words == "Temperature, °C" and frame != "simple" and size != "7 inch"
-    assert len(cut) == (3 if long else 0)
-    assert all("leaves out a part of its label" in warning for warning in cut)
+    # C-more breaks this word on each of the three buttons, because it is 3 pixels too wide.
+    broken = words == "Acknowledge" and frame == "raised" and size != "7 inch"
+    assert len(cut) == (3 if long or broken else 0)
+    flaw = "breaks the word 'Acknowledge'" if broken else "leaves out a part of its label"
+    assert all(flaw in warning for warning in cut)
 
 
 # Every function with a text in it or above it.

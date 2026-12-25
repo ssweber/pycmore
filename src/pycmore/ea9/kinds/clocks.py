@@ -160,7 +160,9 @@ class DigitalClock(StyledObject):
             ClockStyle.DATE: (date,),
             # C-more writes the date below the time if both do not fit on a line.
             ClockStyle.TIME_AND_DATE: (
-                (both,) if int(Lines((both,), font).width(both)[0]) <= room else (time, date)
+                (both,)
+                if Lines((both,), font).text_width(both, micro=False)[0] <= room
+                else (time, date)
             ),
         }
         return Face(Lines(texts[self.content], font), self.value, empty=WHITE, sunken=True)

@@ -258,7 +258,8 @@ def test_a_text_gets_a_warning_if_a_part_of_it_gets_one(
         return any(CUT.search(text) for text in found)
 
     found = set()
-    for width in range(24, 240, 24):
+    # The longest word needs 220 pixels on the button.
+    for width in range(24, 264, 24):
         whole = warned(words, width)
         # The preview must agree. The marks do not depend on which part of the text is left out.
         assert bool(flaws_of(lambda: add(words, width=width, height=height), size)) == whole  # noqa: B023
@@ -288,7 +289,7 @@ def test_a_degree_sign_does_not_hide_a_cut(words: str) -> None:
     [
         # The least width at which C-more 9.03 did not break the word, in Arial 11 and in Arial 16 bold.
         ("Überlastschutz", 86, 143),
-        ("Süßöläpfel", 60, 102),
+        ("Süßöläpfel", 62, 102),
         ("25,5°C±0,3°C", 80, 122),
         ("12m³/h²·µm", 67, 106),
         ("Łódź–Žižkov", 73, 120),
@@ -308,15 +309,16 @@ def test_a_word_with_other_characters_needs_the_width_that_c_more_showed(
             )
 
         assert not warned(whole)
-        assert warned(whole - 6)
+        assert warned(whole - 1)
 
 
 def test_only_a_character_of_unknown_width_gets_a_wide_tolerance() -> None:
     def least(line: str, font: Font = BOLD) -> float:
         return Lines((line,), font).text_width(line, micro=False)[1]
 
-    # Arial has other widths for the letters of these languages. Only their own part is a guess.
-    assert least("Motor room" + "Ж") == pytest.approx(least("Motor room") + 0.6 * 13 / 1.25)
+    # The table has no width for a Hebrew letter. Only its own part is a guess.
+    known, _ = Lines(("Motor room",), BOLD).width("Motor room")
+    assert least("Motor room" + "ש") == int(known + 0.6 * 13 / 1.25 + 0.5)
     assert Lines(("Łódź °C",), BOLD).width("Łódź °C")[1] == 0
     # An accent does not make a letter wider, also as a character of its own.
     assert least("e\u0301") == least("é") == least("ě") == least("e")
@@ -585,8 +587,7 @@ def test_the_groove_around_a_static_text_takes_room(
         return fits(partial(text, "Overview"), room + sides, 80, frame=frame, font=font)
 
     assert tall(high) and not tall(high - 1)
-    # A text can be a few pixels too long without a warning.
-    assert long(wide) and not long(wide - 4)
+    assert long(wide) and not long(wide - 1)
 
 
 @pytest.mark.parametrize(("frame", "sides"), [("simple", 2), ("default", 6), ("double", 8)])

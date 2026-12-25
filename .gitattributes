@@ -5,3 +5,5 @@ spike/captures/** -text
 *.XLS binary
 # The base project of pycmore.ea9 is compressed.
 *.gz binary
+# `devtools/font_widths.py` writes this table with LF.
+src/pycmore/ea9/font_widths.txt text eol=lf

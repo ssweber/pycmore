@@ -336,14 +336,14 @@ def test_a_problem_names_the_fonts_of_the_panel() -> None:
 @pytest.mark.parametrize(
     ("font", "line", "width"),
     [
-        # The factor of each family. At 15 points, Arial and Verdana have 19 pixels, and the others 20.
+        # The widths in the font files. At 15 points, Arial and Verdana have 19 pixels, and most others 20.
         (Font("Arial", 15), "8888", 4 * 0.556 * 19),
-        (Font("Verdana", 15), "8888", 4 * 0.556 * 1.14 * 19),
-        (Font("Verdana", 15, bold=True), "8888", 4 * 0.556 * 1.28 * 19),
-        (Font("Verdana", 15), "MM", 2 * 0.833 * 1.11 * 19),
-        (Font("Kino MT", 15), "MM", 2 * 0.833 * 0.74 * 20),
-        # Fonts with characters of the same width.
-        (Font("Courier New", 15), "iiMM", 4 * 12),
+        (Font("Verdana", 15), "8888", 4 * 0.636 * 19),
+        (Font("Verdana", 15, bold=True), "8888", 4 * 0.711 * 19),
+        (Font("Verdana", 15), "MM", 2 * 0.843 * 19),
+        (Font("Kino MT", 15), "MM", 2 * 0.656 * 20),
+        # Fonts with characters of the same width. C-more spreads those of the regular Courier New by 7 percent.
+        (Font("Courier New", 15), "iiMM", 4 * 0.6 * 18 * 1.07),
         (Font("DSEG7 Classic", 15), "12.5", 3 * 0.816 * 20),
         (Font("KOYO6x8LO", 6), "iiMM", 4 * 6),
         (Font("KOYO32x16LO", 12), "iiMM", 4 * 32),
@@ -358,10 +358,11 @@ def test_a_problem_names_the_fonts_of_the_panel() -> None:
     ],
 )
 def test_the_width_of_a_text_depends_on_its_font(font: Font, line: str, width: float) -> None:
-    assert Lines((line,), font).width(line)[0] == pytest.approx(width)
+    # C-more rounds each character down to 1/64 of a pixel.
+    assert Lines((line,), font).width(line)[0] == pytest.approx(width, abs=0.1)
 
 
-# The width in pixels of the ink of each text in pictures of C-more 9.03, at 12 points: regular and bold.
+# The width in pixels of the ink of each static text in pictures of C-more 9.03, at 12 points: regular and bold.
 TEXTS = ("Pump 1 Running", "Tank Level", "EMERGENCY STOP", "12345.67")
 DRAWN = {
     "Arial": ((110, 72, 140, 60), (118, 77, 140, 61)),
@@ -380,13 +381,11 @@ DRAWN = {
 
 @pytest.mark.parametrize("name", EA9_FONTS.text)
 @pytest.mark.parametrize("bold", [False, True])
-def test_a_text_is_not_much_wider_than_the_estimate(name: str, bold: bool) -> None:
+def test_the_width_is_that_of_the_picture_and_some_free_pixels(name: str, bold: bool) -> None:
     font = Font(name, 12, bold)
     for text_, drawn in zip(TEXTS, DRAWN[name][bold], strict=True):
-        ratio = Lines((text_,), font).width(text_)[0] / drawn
-        # Kino MT has a 0 that is much wider than the digits of this number.
-        highest = 1.53 if (name, text_) == ("Kino MT", "12345.67") else 1.26
-        assert 0.98 <= ratio < highest, text_
+        # The ink does not fill the first and the last character. In Impact, it goes past them.
+        assert -1 <= Lines((text_,), font, kerned=False).width(text_)[0] - drawn < 5, text_
 
 
 # The same at 14 points. Each text is the name of the font, and in the second column also " bold".
@@ -402,28 +401,26 @@ DRAWN_14 = {
 
 
 @pytest.mark.parametrize("name", DRAWN_14)
-def test_the_estimate_is_near_the_picture_at_another_size(name: str) -> None:
+def test_the_width_is_that_of_the_picture_at_another_size(name: str) -> None:
     for line, bold in ((name, False), (f"{name} bold", True)):
-        ratio = Lines((line,), Font(name, 14, bold)).width(line)[0] / DRAWN_14[name][bold]
-        # The factor is an average, and the letters of the word Impact are wider in Impact.
-        assert (0.94 if name == "Impact" else 0.99) < ratio < 1.08, line
+        width = Lines((line,), Font(name, 14, bold), kerned=False).width(line)[0]
+        assert -1 <= width - DRAWN_14[name][bold] < 5, line
 
 
-# The width in pixels that C-more 9.03 gives the 26 capitals at 12 points: regular, bold, italic and bold
-# italic. It is their width in the font file for the size that the pictures show. If a family has no file
-# for its italics, their widths are those of the upright styles.
+# The least room in which C-more 9.03 showed the 26 capitals on one line, in pixels, at 12 points: regular, bold,
+# italic and bold italic.
 CAPITALS = {
-    "Arial": (264, 270, 265, 281),
-    "Arial Black": (321, 323, 321, 323),
-    "Comic Sans MS": (290, 292, 290, 292),
-    "Courier New": (249, 249, 248, 249),
-    "Georgia": (282, 320, 281, 320),
-    "Impact": (212, 214, 212, 214),
-    "Kino MT": (196, 198, 196, 198),
-    "Tahoma": (253, 287, 253, 287),
-    "Times New Roman": (270, 278, 257, 272),
-    "Trebuchet MS": (245, 257, 245, 264),
-    "Verdana": (268, 298, 268, 299),
+    "Arial": (264, 268, 266, 281),
+    "Arial Black": (320, 320, 320, 320),
+    "Comic Sans MS": (289, 291, 289, 291),
+    "Courier New": (250, 249, 249, 249),
+    "Georgia": (283, 320, 283, 320),
+    "Impact": (212, 212, 212, 212),
+    "Kino MT": (195, 195, 195, 195),
+    "Tahoma": (253, 285, 253, 288),
+    "Times New Roman": (272, 280, 260, 276),
+    "Trebuchet MS": (244, 257, 245, 263),
+    "Verdana": (268, 298, 268, 298),
 }
 
 
@@ -448,8 +445,8 @@ def test_a_text_display_accepts_only_what_fits_in_its_font(
 
     space = between_sides(obj.pressed_box(obj.rect), obj.shown_frame()).width
     fitting = space / (CAPITALS[name][bold + 2 * italic] / 26)
-    # A picture gives a width in whole pixels, so the sizes in CAPITALS can be 0.5 percent too large.
-    assert 0.76 * fitting <= accepted <= 1.005 * fitting
+    # C-more rounds the width to whole pixels, so the numbers in CAPITALS can be 0.3 percent too large.
+    assert int(0.997 * fitting) <= accepted <= 1.003 * fitting
 
 
 @pytest.mark.parametrize(

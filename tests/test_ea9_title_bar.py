@@ -368,9 +368,13 @@ def test_a_label_with_a_thick_frame_needs_more_than_the_bar(size: PanelSize) -> 
                 lamp("Fault", tag="Fault", **options)
 
     for theme, needs in ((CLASSIC, 92), (replace(PLANT_LIGHT, frame="default"), 76)):
-        errors, (warned,) = report(lambda theme=theme: fill(theme))
+        errors, (warned, *more) = report(lambda theme=theme: fill(theme))
         assert errors == ()
         assert f"needs {needs} pixels of height and the title bar at " in warned
+        # On a 4 inch panel, this frame also takes the width of the text.
+        assert ["breaks the word 'OFF'" in warning for warning in more] == (
+            [True] if theme is CLASSIC and size.small else []
+        )
         assert report(lambda theme=theme: fill(theme, settings={"frame": "simple"})) == ((), ())
 
 

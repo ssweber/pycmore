@@ -937,7 +937,7 @@ def popup(
             lambda old: replace(old, on=text, off=text),
             problems,
         )
-        wide = text_lines(held, theme.button_font).free_width() + 16
+        wide = text_lines(held, theme.button_font).free_width(micro=_blocks.is_micro()) + 16
         make = _bar_make(button, "PB_Close", tags=window.known_tags)
         end = [_bar_button(make, "close", source, wide)]
     block = _screen(number, title, None, None, True, gap, padding, end=end, problems=problems)
@@ -994,7 +994,9 @@ def _title_bar(
             pressable=False,
             source=source,
             name=_TITLE_NAME,
-            least=text_lines(title, theme.title_font).free_width(),
+            least=text_lines(title, theme.title_font, kerned=False).free_width(
+                micro=_blocks.is_micro()
+            ),
         )
     if back is None and next is None:
         return first, ()
@@ -1077,14 +1079,14 @@ def group(
         lambda old: replace(old, content=caption),
         problems,
     )
-    lines = text_lines(held, font)
+    lines = text_lines(held, font, kerned=False)
 
     if padding is None:
         padding = SMALL_GROUP_PADDING if _blocks.is_small() else GROUP_PADDING
     # With a padding of 0, the label would cover the edge of the panel.
     across, down = _layout.pair_of(padding) or (GROUP_PADDING, GROUP_PADDING)
     inset = (int(across == 0), int(down == 0))
-    wide = lines.free_width() + 2 * inset[0] if held != "" else 0
+    wide = lines.free_width(micro=_blocks.is_micro()) + 2 * inset[0] if held != "" else 0
     label_height = lines.line_height * len(lines.lines) + 4 + inset[1]
 
     def leaf(

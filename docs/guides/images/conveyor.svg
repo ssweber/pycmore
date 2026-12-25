@@ -8,7 +8,7 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="784" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="115.3" lengthAdjust="spacingAndGlyphs">Conveyor</text>
+<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="115.23" lengthAdjust="spacingAndGlyphs">Conveyor</text>
 </g>
 <g><title>PushButton PB_Jog</title>
 <rect x="16" y="84" width="160" height="80" fill="#c6c3c6"/>
@@ -20,7 +20,7 @@
 <rect x="16" y="158" width="160" height="2" fill="#9e9c9e"/>
 <rect x="16" y="160" width="160" height="2" fill="#949294"/>
 <rect x="16" y="162" width="160" height="2" fill="#848284"/>
-<text x="96" y="131.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="35.56" lengthAdjust="spacingAndGlyphs">Jog</text>
+<text x="96" y="131.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="35.52" lengthAdjust="spacingAndGlyphs">Jog</text>
 </g>
 <g><title>IndicatorLight IL_Jog</title>
 <rect x="192" y="84" width="160" height="80" fill="#d6d3d6"/>
@@ -37,8 +37,8 @@
 <rect x="193" y="161" width="158" height="2" fill="#848284"/>
 <rect x="192.5" y="84.5" width="159" height="79" fill="none" stroke="#6b696b"/>
 <rect x="192" y="163" width="160" height="1" fill="#8e8c8e"/>
-<text x="272" y="140.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="40" lengthAdjust="spacingAndGlyphs">OFF</text>
-<text x="272" y="98.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="52.53" lengthAdjust="spacingAndGlyphs">Jogging</text>
+<text x="272" y="140.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="39.95" lengthAdjust="spacingAndGlyphs">OFF</text>
+<text x="272" y="98.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="52.47" lengthAdjust="spacingAndGlyphs">Jogging</text>
 </g>
 <g><title>NumericDisplay ND_Speed</title>
 <rect x="368" y="76" width="200" height="96" fill="#d6d3d6"/>
@@ -55,7 +55,7 @@
 <rect x="369" y="169" width="198" height="2" fill="#9a979a"/>
 <rect x="368.5" y="76.5" width="199" height="95" fill="none" stroke="#6b696b"/>
 <rect x="368" y="171" width="200" height="1" fill="#8e8c8e"/>
-<text x="468" y="143.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="77.84" lengthAdjust="spacingAndGlyphs">12345</text>
-<text x="468" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.53" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
+<text x="468" y="143.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="77.81" lengthAdjust="spacingAndGlyphs">12345</text>
+<text x="468" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.42" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
 </g>
 </svg>

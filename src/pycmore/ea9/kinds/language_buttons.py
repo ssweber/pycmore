@@ -85,7 +85,8 @@ class SetLanguage(StyledObject):
 
     def face(self, state: str) -> Face:
         content = self.content
-        return Face(text_lines(content.text, content.font), content, content.alignment)
+        lines = text_lines(content.text, content.font)
+        return Face(lines, content, content.alignment, narrow=True)
 
 
 @adds(SetLanguage, size=BUTTON, small=SMALL_BUTTON, labeled=LABELED_BUTTON, prefix="LG")

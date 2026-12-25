@@ -21,6 +21,7 @@ from .._draw import (
     draw_control,
     fit_text,
     frame_depth,
+    narrow_depth,
     text_edges,
     text_lines,
 )
@@ -170,8 +171,13 @@ class _Buttons(StyledObject):
         return text_edges(self.shown_frame(), self.shown_label(), groove=False)
 
     def round_room(self, side: int) -> int:
-        # The frame moves the text one pixel less than in the other round objects.
-        return circle_room(side, max(frame_depth(self.shown_frame()) - 1, 0))
+        return circle_room(side, self._text_depth())
+
+    def _text_depth(self) -> int:
+        """Return how far the frame of a button moves its text from the left and from the right side."""
+        usual, narrow = frame_depth(self.shown_frame()), narrow_depth(self.shown_frame())
+        # C-more 9.03 was observed to use 4 pixels in every colored frame, also in those with thinner sides.
+        return max(usual, 4) if usual and narrow == usual else narrow
 
     def draw(self, canvas: Canvas, state: str) -> None:
         frame = self.shown_frame()
@@ -183,16 +189,19 @@ class _Buttons(StyledObject):
         columns, lines = (1, count) if direction in _COLUMNS else (count, 1)
         # Each button has the frame again.
         across, down = self.round_edges()
-        side = text_edges(frame, None, groove=False)[0]
-        places = (size[0] - across) // columns, (size[1] - down) // lines
-        square = max(self.round_room(min(places)), 0)
+        ends = text_edges(frame, None, groove=False)[1]
+        # C-more gives the pixels that are left over to the first buttons of a row, one to each.
+        wide, left_over = divmod(size[0] - across, columns)
+        high, depth = (size[1] - down) // lines, self._text_depth()
+        if canvas.micro:
+            # Nobody has measured these two on a C-more Micro.
+            left_over, depth = 0, frame_depth(frame)
 
         def grow(wide: int, high: int) -> tuple[int, int]:
             """Return the size at which the text of each round button has *wide* x *high* pixels."""
             least = next(n for n in itertools.count() if self.round_room(n) >= max(wide, high))
             return max(size[0], across + columns * least), max(size[1], down + lines * least)
 
-        room = places[0] - side, places[1] - side
         for n, face in enumerate(faces):
             left, top, right, bottom = box.x, box.y, box.right, box.bottom
             if direction in _COLUMNS:
@@ -202,10 +211,13 @@ class _Buttons(StyledObject):
             # A button without any room still has its text, which then gets a mark.
             right, bottom = max(right, left + 1), max(bottom, top + 1)
             cell = Box(left, top, right - left, bottom - top)
+            place = wide + (n < left_over)
             if direction in _ROUND:
+                square = max(self.round_room(min(place, high)), 0)
                 _draw_round(canvas, face, cell, frame, square, size, grow)
                 continue
             share = 1 / columns, 1 / lines
+            room = place - 2 * depth, high - ends
             fitted = fit_text(canvas, face.lines, room, size, share=share)
             rect = Rect(left, top, right - left, bottom - top)
             draw_control(canvas, rect, frame, None, face, fitted)

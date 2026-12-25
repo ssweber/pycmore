@@ -36,17 +36,25 @@ FILES = {
 STYLES = ("regular", "bold", "italic", "bold italic")
 
 
-def characters(path: Path) -> set[str]:
-    """Return the characters of the TrueType font *path*, from its table for Unicode in Windows."""
+def tables(data: bytes) -> dict[bytes, int]:
+    """Return where each table of the TrueType font *data* starts, by its name."""
+    (count,) = struct.unpack_from(">H", data, 4)
+    # The list of the tables has the name, a checksum, the place and the length of each.
+    entries = [struct.unpack_from(">4sIII", data, 12 + 16 * n) for n in range(count)]
+    return {name: place for name, _, place, _ in entries}
+
+
+def characters(path: Path) -> dict[str, int]:
+    """Return the characters of the TrueType font *path*, each with the number of its glyph.
+
+    They come from the table for Unicode in Windows.
+    """
     data = path.read_bytes()
 
     def numbers(kind: str, at: int, count: int = 1) -> tuple[int, ...]:
         return struct.unpack_from(f">{count}{kind}", data, at)
 
-    # The list of the tables has the name, a checksum, the place and the length of each.
-    (count,) = numbers("H", 4)
-    entries = [struct.unpack_from(">4sIII", data, 12 + 16 * n) for n in range(count)]
-    start = next(place for name, _, place, _ in entries if name == b"cmap")
+    start = tables(data)[b"cmap"]
     (count,) = numbers("H", start + 2)
     maps = [struct.unpack_from(">HHI", data, start + 4 + 8 * n) for n in range(count)]
     at = start + next(place for system, kind, place in maps if (system, kind) == (3, 1))
@@ -61,7 +69,7 @@ def characters(path: Path) -> set[str]:
     moves = numbers("H", at + 16 + 4 * count, count)
     places = at + 16 + 6 * count
     offsets = numbers("H", places, count)
-    found = set()
+    found = {}
     for n, (first, last, move, offset) in enumerate(
         zip(firsts, lasts, moves, offsets, strict=True)
     ):
@@ -69,8 +77,9 @@ def characters(path: Path) -> set[str]:
             glyph = code + move & 0xFFFF
             if offset:
                 (glyph,) = numbers("H", places + 2 * n + offset + 2 * (code - first))
+                glyph = glyph and glyph + move & 0xFFFF
             if glyph:  # The glyph 0 is the empty box.
-                found.add(chr(code))
+                found[chr(code)] = glyph
     return found
 
 

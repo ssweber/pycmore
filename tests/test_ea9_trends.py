@@ -834,11 +834,13 @@ def test_the_title_of_an_axis_that_is_too_long() -> None:
     # A picture of C-more 9.03 showed the title of the X axis whole, and that of the left axis cut.
     (left,) = said("A", at=(0, 0, 320, 240), settings=settings, **options).warnings
     assert re.findall("cuts off the title .*? pixels (wide|high)", left) == ["high"]
-    # Pictures of C-more 9.03 showed the title of the X axis whole with this width, and cut with 12 pixels less.
-    (narrow,) = said("A", at=(0, 0, 240, 200), settings={"x_axis.title": title}, **options).warnings
-    assert "Make it at least 266 pixels wide, or use a shorter title." in narrow
+    # Pictures of C-more 9.03 showed the title of the X axis whole with 265 pixels, and cut with 254.
+    for width in (240, 254):
+        at = (0, 0, width, 200)
+        (narrow,) = said("A", at=at, settings={"x_axis.title": title}, **options).warnings
+        assert "Make it at least 265 pixels wide, or use a shorter title." in narrow
     assert (
-        said("A", at=(0, 0, 266, 200), settings={"x_axis.title": title}, **options).warnings == ()
+        said("A", at=(0, 0, 265, 200), settings={"x_axis.title": title}, **options).warnings == ()
     )
     # A chart that has no room for its scale needs another size first.
     (small,) = said("A", at=(0, 0, 200, 150), settings=settings, **options).warnings
