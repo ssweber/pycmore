@@ -40,7 +40,8 @@ def test_the_script_makes_the_screens() -> None:
     assert run("line3.mgp", "line3.py") == (
         EXIT_OK,
         "Wrote line3.py with 1 screen of line3.mgp.\n"
-        "Read the comment at the top of the script. It says what is different.\n",
+        "Read the comment at the top of the script. It says what is different.\n"
+        "Wrote AGENTS.pycmore.md for AI agents.\n",
     )
     runpy.run_path("line3.py")
     assert [s.title for s in read_micro("line3 new.mgp").screens] == ["Main"]

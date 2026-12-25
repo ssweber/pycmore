@@ -16,6 +16,7 @@ Pulled plant.cmpv into plant:
   4 tags
   1 message
   1 event
+Wrote AGENTS.pycmore.md, AGENTS.md and CLAUDE.md for AI agents.
 ```
 
 If you only want to try pycmore, you need no project. Skip this step, and leave out `workspace="plant"` at the end of the script. Also skip `add-screens` and `push` below. The file then has a CLICK with the name `DEV001` on Ethernet.

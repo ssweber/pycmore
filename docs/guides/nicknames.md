@@ -18,6 +18,7 @@ Pulled plant.cmpv into plant:
   4 tags
   1 message
   1 event
+Wrote AGENTS.pycmore.md, AGENTS.md and CLAUDE.md for AI agents.
 > pycmore add-nicknames nicknames.csv plant
 tags: 1 to add, 1 to update, 1 unchanged, 1 skipped (device DEV001)
   ~ tag Tank Level
