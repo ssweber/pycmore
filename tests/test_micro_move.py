@@ -104,7 +104,9 @@ def _rounded(obj: Any) -> bool:
 
 
 @windows
-@pytest.mark.parametrize(("name", "least"), [("fields", 500), ("selectors", 100)])
+@pytest.mark.parametrize(
+    ("name", "least"), [("fields", 500), ("selectors", 100), ("controls", 200)]
+)
 def test_every_setting_of_the_fixture_moves_to_the_same_field(
     tmp_path: Path, name: str, least: int
 ) -> None:
@@ -135,8 +137,8 @@ def test_every_setting_of_the_fixture_moves_to_the_same_field(
     assert compared > least
     # `fields.mgp` has one frame that pycmore cannot read, on four types.
     # In `selectors.mgp`, the buttons are only as high as one line, so a font gets smaller.
-    lost = {(None, True)}
-    lost |= {("frame", True)} if name == "fields" else {("font", True), ("label.font", True)}
+    settings = {"fields": ["frame"], "selectors": ["font", "label.font"], "controls": []}
+    lost = {(None, True)} | {(setting, True) for setting in settings[name]}
     assert {(loss.setting, loss.note) for loss in new.losses} == lost
     write_ea9(tmp_path / "new.eap9", new.screens, new.tags)
 
@@ -210,8 +212,11 @@ def test_only_tags_and_texts_have_no_default(name: str) -> None:
     parts_on = {path: True for path in accepted if path.endswith((".enabled", ".shown"))}
     filled = _defaults(with_fields(obj, parts_on))
     empty = {path.rpartition(".")[2] for path, value in filled.items() if value is None}
-    texts = {"text", "texts", "prefix", "suffix", "description"}
-    assert empty <= texts | {"tag", "tags", "display_tag", "decimal_point_tag", "screen"}
+    texts = {"text", "texts", "on_texts", "off_texts", "prefix", "suffix", "description"}
+    tags = {"tag", "tags", "display_tag", "decimal_point_tag", "lamp", "read_tag", "write_tag"}
+    # `read_micro` sets these, also if the file does not have them.
+    read = {"screen", "button_count", "add_amount", "subtract_amount", "data_type"}
+    assert empty <= texts | tags | read
 
 
 def test_a_font_that_the_file_lacks_is_arial_9() -> None:

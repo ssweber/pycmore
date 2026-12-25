@@ -20,6 +20,7 @@ from pycmore.ea9 import _micro  # noqa: E402
 from pycmore.ea9._micro import _DATA_TYPES, _FRAME, _VALUES, PANELS, TARGETS, TYPES  # noqa: E402
 from pycmore.ea9._schema import ButtonAction, Condition, Justify  # noqa: E402
 from pycmore.ea9.kinds import CLASSES  # noqa: E402
+from pycmore.ea9.kinds.up_downs import NumberFormat, StepOperation  # noqa: E402
 from pycmore.tags import TagDataType  # noqa: E402
 
 # The name that EA1-PGM has for the setting of each field.
@@ -73,6 +74,19 @@ NAMES = {
     "ellipse": "Ellipse",
     "ends": "ObjectStyle",
     "turn": "Turn",
+    "lamp": "IndicatorTag",
+    "read_tag": "ReadTag",
+    "write_tag": "WriteTag",
+    "data_type": "DataType",
+    "operation": "Operate",
+    "add_amount": "AddAmount",
+    "subtract_amount": "SubtractAmount",
+    "tag_option": "TagOption",
+    "button_count": "ButtonNum",
+    "back_color": "ObjectBackColor",
+    "back_effect": "ObjectBackEffect",
+    "on_texts": "OnTextArray",
+    "off_texts": "OffTextArray",
     "angle": "Angle",
 }
 for group, start in {"on": "On", "off": "Off", "content": "", "value": ""}.items():
@@ -86,6 +100,8 @@ for group, start in {"on": "On", "off": "Off", "content": "", "value": ""}.items
         f"{group}.text_blink": f"{start}TextForeBlink",
         f"{group}.back_blink": f"{start}TextBackBlink",
     }
+# The names that differ in one type.
+OWN_NAMES = {("IndicatorButton", "tag"): "ButtonTag"}
 # These names do not prove what the setting does, and no picture shows it. Somebody must check these fields in
 # the dialogs of EA1-PGM.
 UNCLEAR = {
@@ -141,7 +157,7 @@ def test_the_setting_of_a_field_has_the_name_of_ea1_pgm(name: str) -> None:
     names = micro_names()
     fields = {p.path: names.get(p.id) for p in CLASSES[name].SETTINGS if TYPES[name].accepts(p.id)}
     wanted = NAMES | UNCLEAR
-    assert fields == {path: wanted[path] for path in fields}
+    assert fields == {path: OWN_NAMES.get((name, path), wanted.get(path)) for path in fields}
 
 
 def test_the_settings_without_a_field_have_the_names_of_ea1_pgm() -> None:
@@ -175,6 +191,23 @@ def test_a_comparison_has_the_number_of_ea1_pgm(name: str) -> None:
     dialog = _installed(PROGRAM / f"OBJPPG_EATx{TYPES[name].name}.dll").read_bytes()
     at = dialog.index(b"cmbCondition\x04Left")
     assert dialog.index(b"Items.Strings\x01" + listed + b"\x00", at) - at < 400
+
+
+def test_the_numbers_of_an_up_down_are_those_of_ea1_pgm() -> None:
+    # A wrong number makes the button subtract in place of adding, or read the tag as another type.
+    assert _printed("OPERATE") == {0: "Increment", 1: "Decrement"}
+    assert (StepOperation.ADD, StepOperation.SUBTRACT) == (0, 1)
+    names = {number: name.partition(" ")[0] for number, name in _printed("DATATYPE").items()}
+    formats = {f.value: f.name for f in NumberFormat}
+    assert formats == {
+        0: "SIGNED",
+        1: "UNSIGNED",
+        2: "OCTAL",
+        3: "HEX",
+        4: "BCD",
+        5: "FLOATING_POINT",
+    }
+    assert names == {0: "Signed", 1: "Dec", 2: "Oct", 3: "Hex", 4: "BCD", 5: "Float"}
 
 
 def test_the_other_numbers_are_those_of_ea1_pgm() -> None:

@@ -1,12 +1,13 @@
-"""The project that `tests/test_simulator_micro_live.py` runs in the simulators, for a C-more Micro.
+"""The projects that `tests/test_simulator_micro_live.py` and `tests/test_simulator_micro_controls_live.py` run.
 
-It has each function of `pycmore.screens` that a C-more Micro accepts. The Screen List of the simulator of
-C-more Micro shows four rows, so the project has at most four screens. The blank project for a CM5 panel has
+Together they have each function of `pycmore.screens` that a C-more Micro accepts. The Screen List of the simulator of
+C-more Micro shows four rows, so a project has at most four screens. The blank project for a CM5 panel has
 a screen 1, so the numbers start at 2.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ from pycmore.screens import (
     button,
     circle,
     column,
+    grid,
     group,
     lamp,
     line,
@@ -40,6 +42,7 @@ from pycmore.screens import (
     stack,
     text,
     text_display,
+    up_down,
     when,
     write_ea9,
 )
@@ -159,10 +162,254 @@ def build(size: Any = PANEL_EA3_4IN) -> Any:
     return hmi
 
 
-def write(folder: Path, size: Any = PANEL_EA3_4IN) -> Path:
-    """Write the project for C-more Micro to *folder*, which it also stores as its own folder."""
+@dataclass(frozen=True)
+class Step:
+    """An `up_down` without limits, and the numbers in its tag after presses that reach both ends."""
+
+    name: str
+    data_type: TagDataType
+    step: int
+    up: tuple[
+        int, int
+    ]  # After one press and after two. The second number is the highest of the type.
+    down: tuple[int, int, int]  # The third number is the lowest of the type.
+
+
+STEPS = [
+    Step("S16", _T.SIGNED_INT_16, 30000, (30000, 32767), (2767, -27233, -32768)),
+    Step("U16", _T.UNSIGNED_INT_16, 40000, (40000, 65535), (25535, 0, 0)),
+    Step("U32", _T.UNSIGNED_INT_32, 3 * 10**9, (3 * 10**9, 2**32 - 1), (1294967295, 0, 0)),
+    Step(
+        "S32",
+        _T.SIGNED_INT_32,
+        2 * 10**9,
+        (2 * 10**9, 2**31 - 1),
+        (147483647, -1852516353, -(2**31)),
+    ),
+    Step("B16", _T.BCD_INT_16, 6000, (6000, 9999), (3999, 0, 0)),
+    Step("B32", _T.BCD_INT_32, 6 * 10**7, (6 * 10**7, 10**8 - 1), (39999999, 0, 0)),
+]
+CONTROL_TAGS = [
+    *(Tag(name, _T.DISCRETE) for name in "Press Release Flip Set Run".split()),
+    Tag("Speed", _T.UNSIGNED_INT_16),
+    *(Tag(name, _T.SIGNED_INT_16) for name in "Limited More Less".split()),
+    *(Tag(step.name, step.data_type) for step in STEPS),
+]
+COMMANDS, NUMBERS, CHOICE = "Commands", "Numbers", "Choice"
+
+
+def build_controls(size: Any = PANEL_EA3_4IN) -> Any:
+    """Return the `hmi` with the buttons with a lamp, the `up_down` objects and a `selector` of one number."""
+    whole = size == PANEL_EA3_4IN
+    with panel(size, PLANT_LIGHT, tags=CONTROL_TAGS) as hmi:
+        with screen(2, COMMANDS, title_bar=False):
+            with row(gap=2):
+                for tag in ("Press", "Release", "Flip", "Set", "Run"):
+                    marks(tag, 0, 1)
+            with row(grow=1):
+                button("Hold", tag="Press", lamp="Run", on="Running", grow=1)
+                button("Lamp", tag="Run", action="toggle", grow=1)
+            if whole:
+                with row(grow=1):
+                    button("Break", tag="Release", lamp="Run", action="momentary_off", grow=1)
+                    button("Flip", tag="Flip", lamp="Run", action="toggle", grow=1)
+                    button("On", tag="Set", lamp="Run", action="set_on", grow=1)
+                    button("Off", tag="Set", lamp="Run", action="set_off", grow=1)
+        with screen(3, NUMBERS, title_bar=False):
+            if whole:
+                with row(gap=2):
+                    for step in STEPS[:3]:
+                        marks(step.name, *dict.fromkeys((*step.up, *step.down)))
+                    marks("More", 4, 8)
+                    marks("Less", -4, -8)
+                with row(gap=2):
+                    for step in STEPS[3:]:
+                        marks(step.name, *dict.fromkeys((*step.up, *step.down)))
+                    marks("Limited", 5, 10, 12, 7, 2, -3)
+                with grid(3):
+                    for step in STEPS:
+                        up_down(step.name, tag=step.name, step=step.step, height=66)
+                    up_down("Limited", tag="Limited", step=5, limits=(-3, 12), height=66)
+                    one: Any = {"object_style": "one_button", "content.text": "Step"}
+                    less: Any = {**one, "operation": "subtract"}
+                    up_down("More", tag="More", step=4, settings=one, height=66)
+                    up_down("Less", tag="Less", step=4, settings=less, height=66)
+            else:
+                with row():
+                    up_down("Limited", tag="Limited", step=5, limits=(-3, 12))
+        with screen(4, CHOICE, title_bar=False):
+            with row(gap=2):
+                marks("Speed", 0, 1, 2, 4, 8)
+            states = {1: "Slow", 2: "Mid", 4: "Fast", 8: "Max"}
+            selector("Speed", tag="Speed", states=states if whole else {1: "Slow", 2: "Mid"})
+    return hmi
+
+
+@dataclass(frozen=True)
+class Limited:
+    """An `up_down` with limits, and the numbers in its tag after each press on one of its two buttons."""
+
+    name: str
+    data_type: TagDataType
+    step: float
+    limits: tuple[float, float]
+    up: tuple[float, ...]
+    down: tuple[float, ...]
+    settings: Any = None
+
+
+# The last press on each button is at the limit, and it must change nothing. Each tag starts at 0. If that is below
+# the lower limit, the first press sets the lower limit.
+LIMITED = [
+    Limited(
+        "U16",
+        _T.UNSIGNED_INT_16,
+        40000,
+        (100, 60000),
+        (100, 40100, 60000, 60000),
+        (20000, 100, 100),
+    ),
+    Limited(
+        "S32",
+        _T.SIGNED_INT_32,
+        70000,
+        (-100000, 100000),
+        (70000, 100000, 100000),
+        (30000, -40000, -100000, -100000),
+    ),
+    Limited(
+        "U32",
+        _T.UNSIGNED_INT_32,
+        3 * 10**9,
+        (5, 4 * 10**9),
+        (5, 3 * 10**9 + 5, 4 * 10**9, 4 * 10**9),
+        (10**9, 5, 5),
+    ),
+    Limited("B16", _T.BCD_INT_16, 3000, (10, 5000), (10, 3010, 5000, 5000), (2000, 10, 10)),
+    Limited(
+        "B32",
+        _T.BCD_INT_32,
+        3 * 10**7,
+        (10, 5 * 10**7),
+        (10, 3 * 10**7 + 10, 5 * 10**7, 5 * 10**7),
+        (2 * 10**7, 10, 10),
+    ),
+    Limited(
+        "F32",
+        _T.FLOATING_PT_32,
+        0.1,
+        (-0.25, 0.25),
+        (0.1, 0.2, 0.25, 0.25),
+        (0.15, 0.05, -0.05, -0.15, -0.25, -0.25),
+    ),
+]
+# In the tag, 10 in octal is 8, and 10 in hexadecimal is 16.
+FORMATS = [
+    Limited(
+        f"{word}{bits}",
+        data_type,
+        step,
+        limits,
+        up,
+        down,
+        {"data_type": word.lower()},
+    )
+    for word in ("Hex", "Octal")
+    for bits, data_type, step, limits, up, down in (
+        (16, _T.UNSIGNED_INT_16, 10, (0, 25), (10, 20, 25, 25), (15, 5, 0, 0)),
+        (
+            32,
+            _T.UNSIGNED_INT_32,
+            3 * 10**9,
+            (0, 4 * 10**9),
+            (3 * 10**9, 4 * 10**9, 4 * 10**9),
+            (10**9, 0, 0),
+        ),
+    )
+]
+# How many buttons each `selector` has. Button 16 of a Signed_int_16 would write 32768, which is an error.
+WORDS = {
+    "W_S16": (_T.SIGNED_INT_16, 15),
+    "W_U16": (_T.UNSIGNED_INT_16, 16),
+    "W_S32": (_T.SIGNED_INT_32, 16),
+    "W_U32": (_T.UNSIGNED_INT_32, 16),
+}
+VALUE_TAGS = [
+    *(Tag(each.name, each.data_type) for each in (*LIMITED, *FORMATS)),
+    *(Tag(name, data_type) for name, (data_type, _) in WORDS.items()),
+    *(Tag(name, _T.FLOATING_PT_32) for name in ("Tenth_Up", "Tenth_Down")),
+    Tag("Held", _T.SIGNED_INT_16),
+]
+LIMITS, FORMS, BITS, TENTHS = "Limits", "Forms", "Bits", "Tenths"
+
+
+def _limited(each: Limited, height: int) -> None:
+    up_down(
+        each.name,
+        tag=each.name,
+        step=each.step,
+        limits=each.limits,
+        settings=each.settings or {},
+        height=height,
+    )
+
+
+def build_values(size: Any = PANEL_EA3_4IN) -> Any:
+    """Return the `hmi` with the types of tag and the formats that `build_controls` does not have."""
+    with panel(size, PLANT_LIGHT, tags=VALUE_TAGS) as hmi:
+        with screen(2, LIMITS, title_bar=False):
+            with row(gap=2):
+                for each in LIMITED[:-1]:
+                    marks(each.name, *dict.fromkeys((*each.up, *each.down)))
+            with grid(3):
+                for each in LIMITED[:-1]:
+                    _limited(each, 80)
+        with screen(3, FORMS, title_bar=False):
+            for word in ("Hex", "Octal"):
+                with row(gap=2):
+                    for each in FORMATS:
+                        if each.name.startswith(word):
+                            marks(each.name, *dict.fromkeys((*each.up, *each.down)))
+            with row(gap=2):
+                marks("Held", 0, 1, 2, 3)
+            with grid(3):
+                for each in FORMATS:
+                    _limited(each, 80)
+                up_down("Held", tag="Held", step=1, limits=(0, 3), height=80)
+        with screen(4, BITS, title_bar=False):
+            for names in (["W_S16", "W_U16"], ["W_S32", "W_U32"]):
+                with row(gap=2):
+                    for name in names:
+                        marks(name, *(2**n for n in range(WORDS[name][1])))
+            for name, (_, count) in WORDS.items():
+                states = {2**n: str(n + 1) for n in range(count)}
+                selector(name, tag=name, states=states, width=464, height=48)
+        with screen(5, TENTHS, title_bar=False):
+            with row():
+                _limited(LIMITED[-1], 80)
+                one: Any = {"object_style": "one_button", "content.text": "Step"}
+                less: Any = {**one, "operation": "subtract"}
+                up_down("Tenth_Up", tag="Tenth_Up", step=0.1, settings=one, height=80)
+                up_down("Tenth_Down", tag="Tenth_Down", step=0.1, settings=less, height=80)
+            with row():
+                for name in ("F32", "Tenth_Up", "Tenth_Down"):
+                    numeric_display(name, tag=name, decimals=2)
+            # C-more cannot compare such a tag, so the test compares the number on the screen with these.
+            values = sorted({*LIMITED[-1].up, *LIMITED[-1].down, -0.1, -0.2})
+            for some in (values[:5], values[5:]):
+                with row(gap=5):
+                    for value in some:
+                        text(f"{value:.2f}", name=f"Same {value:.2f}", width=80, **SAME)
+    return hmi
+
+
+def write(folder: Path, size: Any = PANEL_EA3_4IN, make: Callable[[Any], Any] = build) -> Path:
+    """Write a project for C-more Micro to *folder*, which it also stores as its own folder.
+
+    *make* is `build`, `build_controls` or `build_values`.
+    """
     path = folder / "simulator.mgp"
-    write_micro(path, build(size), click="serial")
+    write_micro(path, make(size), click="serial")
     container = parse_container(path.read_bytes(), MICRO)
     first, *others = container.sections
     assert first is not None  # `write_micro` always writes it.
@@ -171,9 +418,9 @@ def write(folder: Path, size: Any = PANEL_EA3_4IN) -> Path:
     return path
 
 
-def write_moved(folder: Path) -> tuple[Path, ScreenProject]:
+def write_moved(folder: Path, make: Callable[[Any], Any] = build) -> tuple[Path, ScreenProject]:
     """Write the same project after `move_screens` moved it to a CM5-T4W. Return the path and the screens."""
-    moved = move_screens(read_micro(write(folder)), PANEL_4IN)
+    moved = move_screens(read_micro(write(folder, make=make)), PANEL_4IN)
     path = folder / "moved.eap9"
     write_ea9(path, moved.screens, moved.tags)
     return path, moved

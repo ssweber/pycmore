@@ -3,7 +3,7 @@
     uv run python devtools/micro_field_fixture.py run --project selectors --out DIR
     uv run python devtools/micro_field_fixture.py store --project selectors --out DIR
 
-The projects are `fields` and `selectors`. EA1-PGM saved `fields.mgp` with the frame Button-1. pycmore writes
+The projects are `fields`, `selectors` and `controls`. EA1-PGM saved `fields.mgp` with the frame Button-1. pycmore writes
 Button-2 for it, so do not store `fields` again, or the tests lose the only file with Button-1.
 
 `run` needs Windows and C-more Micro 4.51, and it takes the C-more lock. It writes these files to DIR:

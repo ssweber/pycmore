@@ -7,7 +7,6 @@ from dataclasses import KW_ONLY, dataclass, field
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
-from .. import _blocks
 from .._calls import Call, Common, adds
 from .._draw import (
     Box,
@@ -281,7 +280,6 @@ class IndicatorButton(_TextButton):
     ROLES: ClassVar[tuple[str, ...]] = (*PushButton.ROLES, *_LAMP_ROLES)
     NO_LOOK: ClassVar[frozenset[str | int]] = _Button.NO_LOOK | {"lamp"}
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"INDICATOR BUTTON", "On", "Off"})
-    MICRO_ADVICE: ClassVar[str] = "Leave lamp= out, and add a lamp for that bit."
 
     _: KW_ONLY
     lamp: str | None = None
@@ -359,13 +357,7 @@ def button(
     else:
         call.decide("lamp", "lamp")
         others = ", ".join(PushButton.ROLES)
-        if not _blocks.is_micro():
-            advice = f"Pass lamp= with the bit that lights the button, or pass one of {others}."
-        else:
-            advice = "pycmore cannot write such a button for C-more Micro. "
-            if "lamp" in call.given:
-                call.refuse("lamp", f"{advice}Leave it out, and add a lamp for that bit.")
-            advice += f"Pass one of {others}, and add a lamp with role={role!r} beside the button."
+        advice = f"Pass lamp= with the bit that lights the button, or pass one of {others}."
         if role in _LAMP_ROLES:
             call.wrong("role", role, f"Only a button with a lamp has this role. {advice}")
             role = None

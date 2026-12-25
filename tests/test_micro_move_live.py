@@ -195,11 +195,15 @@ def _changed(obj: StyledObject, found: dict[str, Any], problems: list[str]) -> l
 
 
 def _save_in_ea1_pgm(
-    tmp_path: Path, screens: list[Screen], name: str, panel_type: int = PANEL_TYPE
+    tmp_path: Path,
+    screens: list[Screen],
+    name: str,
+    panel_type: int = PANEL_TYPE,
+    more: tuple[Tag, ...] = (),
 ) -> Path:
     """Return the file that EA1-PGM saves, and put its picture at *name*.png."""
     project, out = tmp_path / f"{name}.mgp", tmp_path / name
-    write_micro(project, screens, TAGS, click="serial")
+    write_micro(project, screens, [*TAGS, *more], click="serial")
     _for_panel(project, panel_type)
     result = cr.open_project(project, out, save_as="saved.mgp", record=True, editor=cd.MICRO)
     assert result["status"] == "ok", result["error"]
@@ -224,21 +228,30 @@ def _for_panel(path: Path, panel_type: int) -> None:
 def test_ea1_pgm_leaves_out_the_defaults(tmp_path: Path, panel_type: int) -> None:
     written, objects = {}, []
     for n, name in enumerate(TYPES):
-        obj = CLASSES[name](name, Rect(4 + 78 * (n % 4), 4 + 78 * (n // 4), 72, 72))
+        obj = CLASSES[name](name, Rect(4 + 78 * (n % 6), 4 + 78 * (n // 6), 72, 72))
         accepted = {prop.path for prop in obj.SETTINGS if TYPES[name].accepts(prop.id)}
         needs: dict[str, Any] = {p: True for p in accepted if p.endswith((".enabled", ".shown"))}
-        bit = name in ("PushButton", "IndicatorLight")
+        bit = name in ("PushButton", "IndicatorButton", "IndicatorLight")
         tags = {"tag": "Move pump run" if bit else "Move level", "visibility.tag": "Move level"}
         others: dict[str, Any] = {"screen": 402, "texts": ("Off", "Hand", "Auto")}
-        others["tags"] = (None, "Move pump start", "Move pump stop")
+        others |= {"lamp": "Move pump run", "read_tag": "Move count", "button_count": 2}
+        others |= {"on_texts": ("1", "2"), "off_texts": ("1", "2")}
+        if name == "RadioButton":
+            others["tags"] = ("Move level",)
+        else:
+            others["tags"] = (None, "Move pump start", "Move pump stop")
         needs |= {path: value for path, value in {**tags, **others}.items() if path in accepted}
+        if name == "IncDecValue":
+            # C-more Micro uses only read_tag, and both must be equal.
+            needs["write_tag"] = "Move count"
         obj = with_fields(obj, needs)
         defaults = {path: value for path, value in _defaults(obj).items() if value is not None}
         written[name] = defaults
         # With the scaling on, 65535 fits the limits of an entry for a signed tag.
         objects.append(with_fields(obj, defaults))
     screens = [micro_screen(401, "Plain", tuple(objects)), micro_screen(402, "Other")]
-    saved = read_micro(_save_in_ea1_pgm(tmp_path, screens, "defaults", panel_type))
+    count = Tag("Move count", T.UNSIGNED_INT_16)  # It holds 65535, the default of the maximum.
+    saved = read_micro(_save_in_ea1_pgm(tmp_path, screens, "defaults", panel_type, (count,)))
     assert saved.model == COLOR_PANELS[panel_type]
     # EA1-PGM adds these two to an object that lacks them, and `read_micro` fills in the other two.
     added = ("font", "corner", "range.minimum", "total_digits")

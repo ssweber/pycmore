@@ -17,7 +17,7 @@ import pytest
 from pycmore.ea9 import _micro, micro
 from pycmore.ea9._container import MICRO, Container, format_container, parse_container
 from pycmore.ea9._fonts import Font, _read_list
-from pycmore.ea9._panels import PANEL_EA3_4IN
+from pycmore.ea9._panels import PANEL_7IN, PANEL_EA3_4IN
 from pycmore.ea9._records import (
     ObjectRecord,
     Property,
@@ -28,6 +28,7 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import ButtonAction, Condition, Frame
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.micro import Loss, ScreenProject, read_micro, write_micro
+from pycmore.ea9.move import move_screens
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -242,26 +243,62 @@ def test_an_entry_without_its_digits_has_three(tmp_path: Path) -> None:
 
 
 @windows
-def test_a_setting_that_the_file_has_twice_is_in_no_field(tmp_path: Path) -> None:
+def test_a_setting_with_two_values_is_in_no_field(tmp_path: Path) -> None:
     path = _write(tmp_path, replace(ENTRY, range=Range(True, minimum=5.0, maximum=9.0)))
-    for second in (5.0, 6.0):
-        project = _change(
-            path,
-            lambda obj, value=second: replace(
-                obj,
-                properties=(
-                    *(item for item in obj.properties if item.id != 0x5354),
-                    Property(0x5354, 5.0),
-                    Property(0x5354, value),
-                ),
-            ),
-        )
-        # The minimum must not become 0, the default.
-        assert _only(project).range.minimum is None
-        twice = [loss.value for loss in project.losses if "more than once" in loss.reason]
-        assert twice == [5.0, second]
-        with pytest.raises(ValueError, match="minimum"):
-            write_micro(tmp_path / "again.mgp", project.screens, project.tags, click="serial")
+
+    def twice(second: float) -> ScreenProject:
+        def change(obj: ObjectRecord) -> ObjectRecord:
+            others = [item for item in obj.properties if item.id != 0x5354]
+            both = Property(0x5354, 5.0), Property(0x5354, second)
+            return replace(obj, properties=(*others, *both))
+
+        return _change(path, change)
+
+    same = twice(5.0)
+    assert (_only(same).range.minimum, same.losses) == (5.0, ())
+
+    project = twice(6.0)
+    # The minimum must not become 0, the default.
+    assert _only(project).range.minimum is None
+    found = [loss.value for loss in project.losses if "more than one value" in loss.reason]
+    assert found == [5.0, 6.0]
+    with pytest.raises(ValueError, match="minimum"):
+        write_micro(tmp_path / "again.mgp", project.screens, project.tags, click="serial")
+
+
+@windows
+@pytest.mark.parametrize("same_tag", [True, False])
+def test_what_an_up_down_does_not_use_is_a_note(tmp_path: Path, same_tag: bool) -> None:
+    source = Path(__file__).parent / "fixtures" / "cmore-micro" / "v4.51" / "controls.mgp"
+    path = tmp_path / "old.mgp"
+    path.write_bytes(source.read_bytes())
+    old = read_micro(source)
+    write_tag, text, blink, alignment = 0x306B, 0x628B, 0x128C, 0x228F
+
+    def change(obj: ObjectRecord) -> ObjectRecord:
+        if obj.name != "UD Both":
+            return obj
+        ids = {item.id: item.value for item in obj.properties}
+        assert not {write_tag, text} & ids.keys()
+        tag = ids[0x306A] if same_tag else next(n for n in range(1, 9) if n != ids[0x306A])
+        more = (write_tag, tag), (text, "\t".join(["Up"] * 9)), (blink, True), (alignment, 0)
+        kept = [item for item in obj.properties if item.id not in (blink, alignment)]
+        return replace(obj, properties=(*kept, *(Property(*each) for each in more)))
+
+    new = _change(path, change)
+    unused = ["content.alignment", "content.text", "content.text_blink", "write_tag"]
+    assert {(loss.name, loss.note) for loss in new.losses} == {("UD Both", True)}
+    assert sorted(loss.setting or "" for loss in new.losses) == unused
+    assert isinstance(new.losses[0].value, str)  # The name of the tag, and not its number.
+    assert new.screens == old.screens
+
+    write_micro(tmp_path / "again.mgp", new.screens, new.tags, click="serial")
+    again = read_micro(tmp_path / "again.mgp")
+    assert (again.screens, again.losses) == (old.screens, ())
+
+    moved = move_screens(new, PANEL_7IN)
+    assert moved.screens == move_screens(old, PANEL_7IN).screens
+    assert sorted(loss.setting for loss in moved.losses if loss.setting) == unused
 
 
 @windows

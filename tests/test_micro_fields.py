@@ -54,7 +54,11 @@ def _accepted(name: str) -> Iterator[str]:
     kind = _micro.TYPES[name]
     # C-more Micro has one keypad, and one style of a numeric entry. A shape has a solid line only.
     only_one = {("NumericEntry", "keypad"), ("NumericEntry", "object_style")}
-    only_one |= {("Rectangle", "line_style"), ("Circle", "line_style")}
+    only_one |= {
+        ("RadioButton", "tag_option"),
+        ("Rectangle", "line_style"),
+        ("Circle", "line_style"),
+    }
     for prop in CLASSES[name].SETTINGS:
         if kind.accepts(prop.id) and (name, prop.path) not in only_one:
             yield prop.path
@@ -75,7 +79,9 @@ FULL = [obj for obj in fields.objects() if str(obj.name).endswith("Full")]
 
 @pytest.mark.parametrize("obj", FULL, ids=lambda obj: obj.name)
 def test_no_two_fields_of_a_full_object_have_the_same_value(obj: StyledObject) -> None:
-    values = [(type(value), value) for value in _set(obj).values() if not isinstance(value, bool)]
+    found = _set(obj)
+    found.pop("write_tag", None)  # It must be the tag of `read_tag`.
+    values = [(type(value), value) for value in found.values() if not isinstance(value, bool)]
     assert len(values) == len(set(values))
 
 
@@ -104,8 +110,12 @@ def _written(folder: Path, name: str) -> Path:
 @windows
 @pytest.mark.parametrize(
     ("name", "defaults"),
-    [("fields", [("NE Comma", "0x2684"), ("ND Comma", "0x2684")]), ("selectors", [])],
-    ids=["fields", "selectors"],
+    [
+        ("fields", [("NE Comma", "0x2684"), ("ND Comma", "0x2684")]),
+        ("selectors", []),
+        ("controls", []),
+    ],
+    ids=["fields", "selectors", "controls"],
 )
 def test_no_value_is_a_default_of_ea1_pgm(
     tmp_path: Path, name: str, defaults: list[tuple[str, str]]
@@ -149,7 +159,9 @@ def test_each_setting_is_in_its_field(tmp_path: Path, name: str, source: Any) ->
         (screen.number, obj.name, "frame")
         for screen in screens
         for obj in screen.objects
-        if source is _fixture and isinstance(obj, StyledObject) and obj.frame == 25
+        if (name, source) == ("fields", _fixture)
+        and isinstance(obj, StyledObject)
+        and obj.frame == 25
     ]
     assert [(loss.screen, loss.name, loss.setting) for loss in project.losses] == button_1
     assert project.tags == {tag.tag_name: tag for tag in tags}

@@ -190,6 +190,10 @@ _FORMATS = {
 }
 
 
+# What C-more Micro 4.51 shows on an `up_down` with one button and no text.
+_NO_TEXT = "Up Button"
+
+
 def _format_problem(data_type: NumberFormat | None, tag: Tag | None) -> str | None:
     """Return why the field `data_type` does not fit *tag*, or None."""
     fitting = _FORMATS.get(tag.data_type) if tag is not None else None
@@ -300,6 +304,20 @@ class IncDecValue(StyledObject):
                 yield problem
         if self.range.enabled:
             yield from range_problems(self.range, tag)
+        if project.micro and self.rollover is None:
+            yield (
+                "rollover is None. C-more 9.03 then goes on at the other end, and a C-more Micro stops at "
+                "each end. Pass False."
+            )
+
+    def number_warnings(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().number_warnings(project)
+        if project.micro and self.object_style != UpDownStyle.UP_DOWN and not self.content.text:
+            text = 'settings={"content.text": "Faster"}'
+            yield (
+                f"has one button without a text. C-more Micro then shows {_NO_TEXT!r} on it, whatever the button "
+                f"does. Pass a text, such as {text}."
+            )
 
     def fitted(self, project: ProjectContents) -> Self:
         values: dict[str, Any] = {}
@@ -324,8 +342,10 @@ class IncDecValue(StyledObject):
         content = self.content
         single = self.object_style != UpDownStyle.UP_DOWN
         if not single:
-            content = replace(content, text_color=0, back_color=LIGHT_GRAY)
-        lines = text_lines(content.text if single else None, content.font)
+            back = WHITE if canvas.micro else LIGHT_GRAY
+            content = replace(content, text_color=0, back_color=back)
+        text = content.text or (_NO_TEXT if canvas.micro else None)
+        lines = text_lines(text if single else None, content.font)
         face = Face(lines, content, content.alignment)
         box = draw_control(canvas, self.rect, self.shown_frame(), self.shown_label(), face)
         if single:
@@ -334,17 +354,19 @@ class IncDecValue(StyledObject):
         canvas.out.append(rect_element(Box(box.x + half, box.y, 1, box.height), "#808080"))
         for x, sign in ((box.x, -1), (box.x + half, 1)):
             button = Box(x, box.y, half, box.height)
-            canvas.out.append(_triangle(button, sign, 0, 0.3))
+            canvas.out.append(_triangle(button, sign, 0, 0.3, wide=canvas.micro))
 
 
-def _triangle(box: Box, sign: int, color: int, part: float = 0.2) -> str:
+def _triangle(box: Box, sign: int, color: int, part: float = 0.2, *, wide: bool = False) -> str:
     """Return a triangle in the middle of *box* that points up if *sign* is -1, and down if 1.
 
-    *part* is half of its height, as a part of the smaller side of *box*.
+    *part* is half of its height, as a part of the smaller side of *box*. With *wide*, the triangle fills
+    most of *box*, as EA1-PGM 4.51 draws it.
     """
     size = min(box.width, box.height) * part
+    across, down = (box.width * 0.45, box.height * 0.43) if wide else (size, size)
     x, y = box.x + box.width / 2, box.y + box.height / 2
-    points = [(x, y + sign * size), (x - size, y - sign * size), (x + size, y - sign * size)]
+    points = [(x, y + sign * down), (x - across, y - sign * down), (x + across, y - sign * down)]
     text = " ".join(f"{px:.1f},{py:.1f}" for px, py in points)
     return f'<polygon points="{text}" fill="{hex_color(color)}"/>'
 
@@ -701,7 +723,8 @@ def up_down(
 
     One button adds *step* to the number, and the other one subtracts it. *limits* is the lowest and
     the highest number that the buttons can set. If a whole *step* does not fit, a button sets the limit
-    itself. Without *limits*, a Signed_int_16 stopped at 32767 and at -32768 in C-more's simulator, and an
+    itself. If the number is below the lower limit, the button that adds sets the lower limit, as the simulator
+    of C-more Micro showed. Without *limits*, a Signed_int_16 stopped at 32767 and at -32768 in C-more's simulator, and an
     Unsigned_int_16 at 65535 and at 0. An Unsigned_int_32 stopped at 4294967295 and at 0. For another type,
     pass *limits*, because no one has tested what a button does at its end. The number changes again and
     again while the operator holds the button.

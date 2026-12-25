@@ -32,7 +32,10 @@ __all__ = ["MoveError", "move_screens"]
 # the path. It leaves out exactly these values when it saves. C-more 9.03 can have other defaults.
 _DEFAULTS: Mapping[str, Any] = {
     "frame": Frame.DEFAULT,
-    **dict.fromkeys(("action", "object_style", "ends", "turn", "angle", "line_style"), 0),
+    "tag_option": 1,
+    **dict.fromkeys(
+        ("action", "object_style", "operation", "ends", "turn", "angle", "line_style"), 0
+    ),
     **dict.fromkeys(("condition", "position", "fractional_digits", "text_color", "line_color"), 0),
     "back_color": 12,
     "on.back_color": 32,
@@ -266,15 +269,20 @@ class _Mover:
         cannot = "pycmore cannot move it."
         faults = {r.path or "": (r.value, cannot) for r in refusals(whole)}
         fields = {path: get_field(obj, path) for path in paths.values()}
-        for setting, value, why, has in obj.unread:
+        unused = set()
+        for setting, value, why, has, no_effect in obj.unread:
             # If the field has another value than `read_micro` gave it, the user has chosen that value.
             if fields.get(setting) == has:
                 faults[setting] = value, why
+                if no_effect:
+                    unused.add(setting)
         for item in obj.extra:
             path = paths.get(item.id) or obj.setting_name(item.id) or f"{item.id:#06x}"
             if item != natural:
                 faults.setdefault(path, (item.value, cannot))
-        functions = [path for path in faults if path.rpartition(".")[2] not in _LOOK]
+        functions = [
+            path for path in faults if path.rpartition(".")[2] not in _LOOK and path not in unused
+        ]
         for path in functions:
             lose(f"{cannot} The object could do something else without it.", path, faults[path][0])
         if functions:
@@ -301,7 +309,8 @@ class _Mover:
         for path, (value, why) in faults.items():
             has = get_field(new, path) if path in fields else None
             has = f"{has.name} {has.size}" if isinstance(has, Font) else shown(has)
-            lose(why + f" The object has {has}." * (path in fields), path, value, note=True)
+            says = path in fields and path not in unused
+            lose(why + f" The object has {has}." * says, path, value, note=True)
         return new
 
     def _sized(self, obj: StyledObject, old: Rect, lose: Callable) -> StyledObject:
@@ -439,14 +448,16 @@ def _smaller(font: Font, percent: int) -> Font:
 
 
 def _defaults(obj: StyledObject) -> dict[str, Any]:
-    """Return the defaults of EA1-PGM for the fields of *obj* that are None."""
-    found = {}
+    """Return the defaults of EA1-PGM for the fields of *obj* that are None and have an effect."""
+    found, unused = {}, obj.ignored()
     for prop in obj.SETTINGS:
         group, _, last = prop.path.rpartition(".")
         part = getattr(obj, group) if group else obj
         # A label that does not show and a condition that is off need nothing.
         used = getattr(part, "enabled", getattr(part, "shown", True))
-        has = TYPES[type(obj).__name__].accepts(prop.id)
-        if used and has and get_field(obj, prop.path) is None:
-            found[prop.path] = _DEFAULTS.get(prop.path, _DEFAULTS.get(last))
+        kind = TYPES[type(obj).__name__]
+        used = used and prop.path not in unused
+        if used and kind.accepts(prop.id) and get_field(obj, prop.path) is None:
+            usual = _DEFAULTS.get(prop.path, _DEFAULTS.get(last))
+            found[prop.path] = kind.unusual_defaults.get(prop.id, usual)
     return found

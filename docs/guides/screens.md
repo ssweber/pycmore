@@ -804,7 +804,7 @@ Write each tag name with the same capitals as in that project. If the project ha
 
 The EA3-T6CL has fewer pixels than the EA3-T4CL, but they are almost twice as large. So it uses the same sizes, and fewer objects fit: in landscape, two rows of two buttons below the title bar. In portrait, two buttons beside each other fit only with `width=100`. For lamps with a label such as "Pump 1", use `grid(3)` there. In `grid(4)`, C-more Micro leaves out a part of the label. An object that an operator presses should have at least 40 x 40 pixels there.
 
-Rows, columns, grids and groups work as on the other panels. These objects work: `button` without `lamp=`, `lamp`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. A `selector` works there with `off=`, and a `text_display` with `on=` and `off=`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
+Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `up_down`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. A `selector` works with `off=`, or with one tag that holds an integer. A `text_display` works with `on=` and `off=`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
 
 Two objects may overlap only if they never show at the same time, or if the lower one is a shape without a fill. So each object of a `stack` needs its own `visible=` there. For two objects, use a pair such as `visible="Fault"` and `visible=when("Fault", "==", 0)`. For more objects, let your PLC write a number, and give each object its own value, such as `visible=when("State", "==", 2)`.
 
@@ -813,12 +813,11 @@ For some of the others, you can use this instead:
 | On a CM5 panel | On a C-more Micro |
 |---|---|
 | `bar`, `gauge`, `trend` | `numeric_display` |
-| `button` with `lamp=` | a `button`, and a `lamp` beside it |
 | `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
 | `recipe_table_button` | a `button` for each recipe, as for `recipe_button` |
 | `text_lookup` | a `lamp` for each message, each with its own bit from your CLICK |
 | `text_display` with `states=` | a `stack` with a `text` for each number, such as `text("Filling", visible=when("Step", "==", 1))` |
-| `selector` without `off=` | a `button` for each choice. The program in your CLICK turns the other choices off. |
+| `selector` with a Discrete tag for each choice, without `off=` | a `selector` with one integer tag and `states=`, or with two Discrete tags and `off=` |
 | `alarm_list` | a `lamp` for each alarm, but it keeps no list of past alarms |
 | `popup` | a `screen` with `back=` |
 | `valve` | two `lamp`s, one for each limit switch |

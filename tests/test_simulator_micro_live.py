@@ -14,7 +14,8 @@ ten minutes. No panel has shown these results.
 from __future__ import annotations
 
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from operator import eq, ge, gt, le, lt, ne
 from pathlib import Path
 from typing import Any
@@ -42,13 +43,20 @@ MICRO, MOVED = "EA3-T4CL", "moved to a CM5-T4W"
 def sim(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Generator[cs.Simulator]:
-    out = tmp_path_factory.mktemp("simulator")
-    if request.param == MICRO:
-        path, screens = project.write(out), project.build().screens
-        with cs.simulate(lambda s: s.open(path), screens, TAGS, out, program=T4CL) as running:
+    with simulator(request.param, tmp_path_factory.mktemp("simulator"), project.build) as running:
+        yield running
+
+
+@contextmanager
+def simulator(where: str, out: Path, make: Callable[[Any], Any]) -> Generator[cs.Simulator]:
+    """Run the project of *make* in the simulator of *where*, which is `MICRO` or `MOVED`."""
+    if where == MICRO:
+        hmi = make(PANEL_EA3_4IN)
+        path, screens, tags = project.write(out, make=make), hmi.screens, hmi.tags.values()
+        with cs.simulate(lambda s: s.open(path), screens, tags, out, program=T4CL) as running:
             yield running
     else:
-        path, moved = project.write_moved(out)
+        path, moved = project.write_moved(out, make)
         # The blank project has the empty screen 1.
         screens = (Screen(1, "Screen 1"), *moved.screens)
         tags = moved.tags.values()
