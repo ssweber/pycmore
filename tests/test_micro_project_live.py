@@ -41,6 +41,7 @@ from pycmore.ea9.micro import read_micro, write_micro  # noqa: E402
 from pycmore.ea9.objects import Caption, PushButton, Screen, StaticText  # noqa: E402
 from pycmore.screens import (  # noqa: E402
     PANEL_EA3_4IN,
+    MicroAlarm,
     MicroMessage,
     button,
     numeric_display,
@@ -51,6 +52,7 @@ from pycmore.screens import (  # noqa: E402
     screen,
     screen_button,
     text_lookup,
+    when,
 )
 from pycmore.tags import Tag, TagDataType  # noqa: E402
 
@@ -145,6 +147,20 @@ def test_an_import_brings_the_screens_and_tags(tmp_path: Path) -> None:
     screens = [screen.number for screen in SCREENS]
     own_tag = "tag 'OWN TAG': only in the second file"
     assert sorted(found) == sorted([own_tag, f"screens {screens} -> {[*screens, 900]}"])
+
+
+def test_an_import_leaves_the_alarms_behind(tmp_path: Path) -> None:
+    tag = Tag("BIT", TagDataType.DISCRETE)
+    old, new = (MicroAlarm(text, when("BIT", "==", 1)) for text in ("Old", "New"))
+    source, target = tmp_path / "source.mgp", tmp_path / "target.mgp"
+    write_micro(source, [micro_screen(2, "New")], [tag], click="serial", alarms=[new])
+    for number, alarms in enumerate(((), (old,))):
+        write_micro(target, [micro_screen(1, "Own")], [tag], click="serial", alarms=alarms)
+        out = tmp_path / f"out{number}"
+        _imported(target, source, out, "--messages")
+        project = read_micro(out / "imported.mgp")
+        assert [each.number for each in project.screens] == [1, 2]
+        assert project.alarms == alarms
 
 
 def test_an_old_project_gets_its_screens_back_from_a_script(

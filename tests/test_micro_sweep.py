@@ -38,7 +38,7 @@ TARGETS = {0x26A4, 0x66A6}  # GOTOSCREEN and SCREENNAME.
 LABEL_IDS = {prop.id for prop in LABEL}
 # `write_micro` checks a project with this protocol.
 TAGS = {
-    tag.tag_name: replace(tag, protocol_id=CLICK_PROTOCOL)
+    tag.tag_name: micro._with_protocol(tag, CLICK_PROTOCOL)
     for _, tags in fields.PROJECTS.values()
     for tag in tags
 }

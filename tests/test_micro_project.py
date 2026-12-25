@@ -1138,7 +1138,7 @@ def test_a_screen_has_a_limit_of_objects(
 def test_a_project_has_a_limit_of_used_tags() -> None:
     uses = {f"T{n}": 1 for n in range(2047)}
     (problem,) = micro._limit_problems({}, uses)
-    assert "The screens use 2047 tags." in problem
+    assert "The screens and alarms use 2047 tags." in problem
     del uses["T0"]
     assert not list(micro._limit_problems({}, uses))
 

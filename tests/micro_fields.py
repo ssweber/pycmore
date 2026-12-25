@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
+from pycmore.ea9._calls import when
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
@@ -43,7 +44,7 @@ from pycmore.ea9.kinds.shapes import (
 )
 from pycmore.ea9.kinds.strings import DynamicText, TextEntry
 from pycmore.ea9.kinds.up_downs import IncDecValue, NumberFormat, StepOperation, UpDownStyle
-from pycmore.ea9.micro import MicroMessage
+from pycmore.ea9.micro import MicroAlarm, MicroMessage
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -592,12 +593,44 @@ MESSAGES: dict[str, tuple[MicroMessage, ...]] = {
         MicroMessage(255, "x" * 128, 33, Font("KOYO6x6LOB", 5)),
     )
 }
+# The TagIDs of the last tags are above 255, so that they need both bytes.
+ALARM_TAGS = [
+    _click("FAULT BIT", T.DISCRETE, "C21"),
+    _click("DOOR BIT", T.DISCRETE, "C22"),
+    Tag("COUNT WORD", T.UNSIGNED_INT_16),
+    Tag("BCD WORD", T.BCD_INT_16),
+    *(Tag(f"FILL {n}", T.SIGNED_INT_32) for n in range(300)),
+    _click("LATE BIT", T.DISCRETE, "C23"),
+    Tag("LATE WORD", T.UNSIGNED_INT_16),
+]
+# Each action is alone in one of them, and together with others in another one.
+ALARMS: dict[str, tuple[MicroAlarm, ...]] = {
+    "alarms": (
+        MicroAlarm("Pump fault", when("FAULT BIT", "==", 1), "red", beep=True, led="F1"),
+        MicroAlarm("ABCDEFGHIJKLMNOPQRSTU", when("DOOR BIT", "==", 0), ("blue", "yellow")),
+        MicroAlarm("", when("COUNT WORD", "==", 0x1234), led="F2"),
+        MicroAlarm("", when("COUNT WORD", "!=", 300), beep=True, led="F3"),
+        MicroAlarm("Low", when("COUNT WORD", "<", 10), ("purple", "green")),
+        MicroAlarm("High", when("COUNT WORD", ">", 900), ("green", "off")),
+        MicroAlarm("", when("BCD WORD", "<=", 1234), ("cyan", "normal")),
+        MicroAlarm("Full", when("BCD WORD", ">=", 9876)),
+        MicroAlarm("", when("LATE WORD", ">=", 65535), beep=True),
+        MicroAlarm("", when("LATE BIT", "==", 1), led="F4"),
+        MicroAlarm("", when("LATE BIT", "==", 0), led="F5"),
+        MicroAlarm("", when("LATE BIT", "==", 1), ("yellow", "blue")),
+        MicroAlarm("", when("DOOR BIT", "==", 1), ("off", "purple")),
+        MicroAlarm("", when("FAULT BIT", "==", 0), "normal"),
+        MicroAlarm("50% & <3> ~", when("LATE WORD", "==", 0), ("normal", "red")),
+        MicroAlarm("Last", when("LATE WORD", "!=", 7), ("normal", "cyan"), beep=True),
+    )
+}
 PROJECTS: dict[str, tuple[Sequence[Screen], Sequence[Tag]]] = {
     "fields": (SCREENS, TAGS),
     "selectors": ((micro_screen(1, "Selectors", tuple(_selectors())),), SELECTOR_TAGS),
     "controls": (CONTROLS, CONTROL_TAGS),
     "words": ((micro_screen(1, "Words", tuple(_words())),), WORD_TAGS),
     "texts": ((micro_screen(1, "Texts", tuple(_tag_texts())),), TEXT_TAGS),
+    "alarms": ((micro_screen(1, "Alarms"),), ALARM_TAGS),
 }
 
 

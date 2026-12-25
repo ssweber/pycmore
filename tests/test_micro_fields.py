@@ -22,12 +22,14 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
 from pycmore.ea9 import _micro
+from pycmore.ea9._container import parse_container
 from pycmore.ea9._fonts import Font
+from pycmore.ea9._micro_alarms import Backlight, Led
 from pycmore.ea9._object import StyledObject, get_field
 from pycmore.ea9._records import parse_project
 from pycmore.ea9.kinds import CLASSES
@@ -104,7 +106,8 @@ def test_each_flag_is_set_alone(name: str) -> None:
 def _written(folder: Path, name: str) -> Path:
     path = folder / "written.mgp"
     screens, tags = fields.PROJECTS[name]
-    write_micro(path, screens, tags, click="serial", messages=fields.MESSAGES.get(name))
+    messages, alarms = fields.MESSAGES.get(name), fields.ALARMS.get(name)
+    write_micro(path, screens, tags, click="serial", messages=messages, alarms=alarms)
     return path
 
 
@@ -117,8 +120,9 @@ def _written(folder: Path, name: str) -> Path:
         ("controls", []),
         ("words", []),
         ("texts", []),
+        ("alarms", []),
     ],
-    ids=["fields", "selectors", "controls", "words", "texts"],
+    ids=["fields", "selectors", "controls", "words", "texts", "alarms"],
 )
 def test_no_value_is_a_default_of_ea1_pgm(
     tmp_path: Path, name: str, defaults: list[tuple[str, str]]
@@ -189,3 +193,35 @@ def test_each_value_of_a_message_is_in_its_own_field(
     project = read_micro(source(tmp_path, "words"))
     assert project.losses == ()
     assert project.messages == {message.number: message for message in fields.MESSAGES["words"]}
+
+
+@windows
+def test_each_value_of_an_alarm_is_in_its_own_field(tmp_path: Path) -> None:
+    # EA1-PGM made these alarms in its dialog, from the same words.
+    project = read_micro(_fixture(tmp_path, "alarms"))
+    assert project.losses == ()
+    assert project.alarms == fields.ALARMS["alarms"]
+
+
+@windows
+def test_write_micro_writes_the_records_that_ea1_pgm_wrote(tmp_path: Path) -> None:
+    own, saved = (
+        parse_container(source(tmp_path, "alarms").read_bytes(), MICRO).sections[1] or b""
+        for source in (_written, _fixture)
+    )
+    # The start of the section has the version and the date.
+    assert own[60:] == saved[60:]
+
+
+def test_the_alarms_use_each_value() -> None:
+    alarms = fields.ALARMS["alarms"]
+    lights = [a.backlight for a in alarms if a.backlight is not None]
+    pairs = [each for each in lights if isinstance(each, tuple)]
+    first = {each[0] if isinstance(each, tuple) else each for each in lights}
+    assert first == {second for _, second in pairs} == set(get_args(Backlight))
+    assert {a.led for a in alarms} == {None, *get_args(Led)}
+    assert {a.condition.comparison for a in alarms} == {"==", "!=", "<", ">", "<=", ">="}
+    actions = [(bool(a.text), a.backlight is not None, a.beep, a.led is not None) for a in alarms]
+    # Each action is alone in one alarm, and all of them are together in another one.
+    alone = {tuple(n == m for m in range(4)) for n in range(4)}
+    assert alone | {(True,) * 4} <= set(actions)

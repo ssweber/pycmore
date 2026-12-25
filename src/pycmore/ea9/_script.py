@@ -41,6 +41,7 @@ from ._checks import with_bit_values
 from ._code import WIDTH, broken, call, code, comment, filled, flat, named, with_block
 from ._fonts import MICRO_FONTS, Font, koyo_font
 from ._micro import TYPES, _other_target, background, micro_defaults, missing, page_settings
+from ._micro_alarms import MicroAlarm, problems_of
 from ._micro_messages import MicroMessage, message_problems
 from ._object import (
     ProjectContents,
@@ -433,6 +434,8 @@ class _Writer:
         self.protected: list[str] = []
         #: The messages of the script.
         self.messages: list[MicroMessage] | None = None
+        #: The alarms of the script, which are those that `write_micro` accepts.
+        self.alarms = [a for a in project.alarms if not [*problems_of(a, project.tags)]]
         self.standard = self.theme = PLANT_LIGHT.with_fonts(small=project.panel.small)
         old = [screen.number for screen in project.screens]
         new, self.numbered = new_numbers(old)
@@ -977,8 +980,13 @@ class _Writer:
         with TemporaryDirectory(prefix="pycmore-") as folder, warnings.catch_warnings():
             warnings.simplefilter("ignore")
             try:
-                path, messages = Path(folder) / "new.mgp", self.messages
-                write_micro(path, self.hmi, click=_click(self.project), messages=messages)
+                write_micro(
+                    Path(folder) / "new.mgp",
+                    self.hmi,
+                    click=_click(self.project),
+                    messages=self.messages,
+                    alarms=self.alarms,
+                )
             except (ValueError, RuntimeError) as error:
                 return str(error).split("\n")
         return []
@@ -1076,12 +1084,18 @@ class _Writer:
                 f"The number of messages in the old project is {len(texts)}. No object of this script shows "
                 "one, so the script does not have them."
             )
-        # A value that a blank project has as "" is no loss. The script has the losses of a message.
+        if refused := len(self.project.alarms) - len(self.alarms):
+            say(
+                f"Alarms that write_micro refuses: {refused}. A comment at the alarms of the script names each one."
+            )
+        # A value that a blank project has as "" is no loss. The script has the losses of a message and of an
+        # alarm. An alarm without its tag is only here.
         file = [
             str(loss)
             for loss in self.project.losses
             if loss.screen is None and not (loss.setting and loss.value is None)
             if loss.kind != "Message" or loss.name is None
+            if loss.kind != "Alarm" or loss.setting == "TagID"
         ]
         for text, points in (
             ("These parts of the project are only in the old file:", file),
@@ -1337,8 +1351,50 @@ def _message_code(message: MicroMessage, losses: Iterable[Loss], font: Font | No
     return f"{said}{call('MicroMessage', [str(message.number), code(message.text), *options])},"
 
 
+def _alarm_code(alarm: MicroAlarm, project: ScreenProject, losses: Iterable[Loss]) -> str:
+    """Return the item of *alarm* in the list, or a comment if `write_micro` refuses it.
+
+    *losses* are those of the settings of *alarm*.
+    """
+    options = {f.name: getattr(alarm, f.name) for f in fields(alarm)[2:]}
+    options = {name: each for name, each in options.items() if each not in (None, False)}
+    made = call("MicroAlarm", [code(alarm.text), code(alarm.condition), *named(options)])
+    said = [
+        comment(f"In the old project, {loss.setting} was {flat(code(loss.value))}. {loss.reason}")
+        for loss in losses
+    ]
+    if problems := [*problems_of(alarm, project.tags)]:
+        why = " ".join(f"{each[0].upper()}{each[1:]}" for each in problems)
+        refused = f"{flat(made)} is not here, because write_micro refuses it. {why}"
+        return "\n".join([comment(refused), *said])
+    return "\n".join([*said, f"{made},"])
+
+
+def _alarms_code(project: ScreenProject) -> list[str]:
+    """Return the code for the alarms of *project*, the most important one first."""
+    lost = [
+        loss
+        for loss in project.losses
+        if loss.kind == "Alarm" and loss.setting not in (None, "TagID")
+    ]
+    items = [
+        _alarm_code(alarm, project, [loss for loss in lost if loss.name == str(number)])
+        for number, alarm in enumerate(project.alarms, 1)
+    ]
+    return [
+        comment(
+            "The old project has these alarms, and the first one is the most important. An import of the screens "
+            "leaves the alarms of this script behind, and the old project keeps its own. To change one there, "
+            "use Setup > Alarm Control Setup."
+        ),
+        f"alarms = [\n{indent(chr(10).join(items), '    ')}\n]",
+        "",
+    ]
+
+
 def _micro_code(project: ScreenProject, *, messages: bool) -> tuple[str, list[str], str]:
-    """Return the code that gets the tags from the old project, the messages, and what writes the new project.
+    """Return the code that gets the tags from the old project, the messages and the alarms, and what writes
+    the new project.
 
     There is no code for the messages unless *messages* is True.
     """
@@ -1369,6 +1425,9 @@ def _micro_code(project: ScreenProject, *, messages: bool) -> tuple[str, list[st
             "",
         ]
         options.append("messages=messages")
+    if project.alarms:
+        texts += _alarms_code(project)
+        options.append("alarms=alarms")
     return read, texts, call("write_micro", options)
 
 
@@ -1398,6 +1457,9 @@ def write_script(path: str | Path, project: ScreenProject, *, exact: bool = Fals
     If an object shows messages, the script has the messages of the old project. That project has them too. If
     you change none of them, do not tick Message Database when you import the new screens into it. If you change
     or add one, first delete these messages in a copy of the old project. Then import with Message Database ticked.
+
+    The script has the alarms of the old project too. An import leaves them behind, and the old project keeps its
+    own.
 
     The script has a comment for each object that pycmore cannot make, and for each setting of an object that
     differs from the old one. Its top lists what pycmore guessed, and each password or interlock that is gone.
