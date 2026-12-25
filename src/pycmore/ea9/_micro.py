@@ -25,6 +25,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..tags import Tag, TagDataType
+from ._fonts import Font, cell, koyo_font
 from ._object import StyledObject, get_field, with_fields
 from ._records import ObjectRecord, Property
 from ._schema import LABEL, Choice, FillEffect, Frame, listed
@@ -175,6 +176,8 @@ class MicroType:
     """The arrays from which EA1-PGM leaves out this value, with one position for each of `_TAGS`."""
     advice: Mapping[int, str] = field(default_factory=dict)
     """What to do instead, for a value that `values` does not have."""
+    koyo: frozenset[int] = frozenset()
+    """The fonts that must be a KOYO font. In any other font, the simulator of an EA3-T4CL showed nothing."""
     unusual_defaults: Mapping[int, int] = field(default_factory=dict)
     """The defaults of EA1-PGM that differ from those of the other types.
 
@@ -230,6 +233,8 @@ _NUMBER = {
 # The total digits. EA1-PGM 4.51 leaves out a 3 when it saves a numeric entry or a numeric display.
 _DIGITS = {0x2684: 3}
 _TEXT = {0x30D9, 0x30DA, 0x312D, 0x628B, 0x328D, 0x228F}
+# The text of a tag. 0x277A and 0x177E are for a text that scrolls.
+_STRING = (_BOXED | _TEXT) - {0x628B} | {0x3075, 0x128C, 0x128E, 0x16AC, 0x277A, 0x177E}
 _SHAPE = (_COMMON - {0x21FB, 0x11FC}) | {0x2452, 0x26B6, 0x26B8, 0x30D6, 0x36B9}
 _AREA = _SHAPE | {0x30D7, 0x30D8, 0x36BA, 0x36BB, 0x36BC}
 # C-more 9.03 needs EXTENSION for the condition of a shape or a text. EA1-PGM has no such setting for a
@@ -339,6 +344,20 @@ TYPES: Mapping[str, MicroType] = {
         # The look of the text, the back color and the scroll text of C-more Micro have no field.
         frozenset(_BOXED | {0x3065, 0x30DA, 0x328D, 0x128E, 0x228F, 0x277A, 0x177E}),
     ),
+    "TextEntry": MicroType(
+        "TextEntry",
+        frozenset(_STRING | {0x325B, 0x141B, 0x141C, 0x241D, 0x2674, 0x36C9, 0x276D}),
+        ignored=frozenset({0x325B}),  # The fill effect of the label.
+        # The same style and keypad as for a numeric entry. 11005 and 11405 are the keypads for a text in EA9.
+        values={0x2674: {0: 0}, 0x36C9: {11405: None, 11005: None}},
+        defaults={0x36C9: 11405},
+        koyo=frozenset({0x312D}),
+    ),
+    "DynamicText": MicroType(
+        "DynamicText",
+        frozenset(_STRING | {0x3074, 0x26A0, 0x26AA, 0x56AB}),  # The last four are the trigger.
+        koyo=frozenset({0x312D}),
+    ),
     "Recipe": MicroType(
         "RecipeButton",
         frozenset(
@@ -425,6 +444,17 @@ def nearest_frame(frame: Frame, cls: type[StyledObject] | None = None) -> Frame:
     return Frame.THREE_D_3 if frame in _LIKE_DOUBLE else Frame.THREE_D_1
 
 
+def with_shown_fonts(obj: StyledObject) -> StyledObject:
+    """Return *obj* with a KOYO font in place of each other font that C-more Micro does not show there."""
+    kind = TYPES.get(type(obj).__name__)
+    fonts = {
+        prop.path: koyo_font(font)
+        for prop in obj.SETTINGS
+        if kind and prop.id in kind.koyo and isinstance(font := get_field(obj, prop.path), Font)
+    }
+    return with_fields(obj, fonts) if fonts else obj
+
+
 def missing(cls: type[StyledObject], path: str) -> str | None:
     """Return why a caller cannot set the field at *path* of a *cls* for C-more Micro, or None.
 
@@ -471,6 +501,14 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
             if longest > most:
                 reason = f"It has {longest} characters. The most is {most} on a C-more Micro."
                 yield Refusal(prop.path, value, reason)
+        if prop.id in kind.koyo and cell(value.name) is None:
+            use = koyo_font(value)
+            reason = (
+                "In the simulator of C-more Micro, this text shows only in a KOYO font. "
+                f'Use Font("{use.name}", {use.size}).'
+            )
+            yield Refusal(prop.path, value, reason)
+            continue
         if prop.id in kind.same_as:
             continue
         if other := next(
@@ -500,6 +538,11 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
             reason = f"In C-more Micro, it can be only {choices}."
             yield Refusal(prop.path, value, reason)
     counts = Counter(item.id for item in obj.extra)
+    # One of the settings of `MICRO_FIXED` alone, or with another value, does something else than all of them.
+    ids = {item.id for item in obj.MICRO_FIXED}
+    held = [item for item in obj.extra if item.id in ids]
+    alone = len(held) == len(ids) and set(held) == set(obj.MICRO_FIXED)
+    foreign = [] if alone else held
     for item in obj.extra:
         what = f"the property {item.id:#06x}"
         if name := obj.setting_name(item.id):
@@ -516,6 +559,8 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
             why = "EA1-PGM calculates it."
         elif item.id == _ORDER:
             why = "pycmore calculates it."
+        elif item in foreign:
+            why = obj.REFUSED_EXTRA.get(item.id, "pycmore always writes the same value.")
         elif counts[item.id] > 1:
             why = "It is there more than once, and nobody knows which one C-more Micro uses."
         else:

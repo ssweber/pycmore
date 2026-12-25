@@ -24,6 +24,7 @@ from pycmore.ea9._schema import LABEL, ButtonAction, Maps
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.micro import Loss, ScreenProject, read_micro, write_micro
 from pycmore.ea9.objects import NumericEntry, PushButton, RawObject
+from pycmore.ea9.project import _fitted
 from pycmore.live._jet import JetDatabase, Statement, Table
 from pycmore.live._project import CLICK_PROTOCOL
 from pycmore.tags import INTERNAL_DEVICE, Tag, TagDataType
@@ -41,21 +42,24 @@ TAGS = {
     for _, tags in fields.PROJECTS.values()
     for tag in tags
 }
-FONTS = (*fields.FONTS, Font("Arial", 9))
+# `read_micro` gives a text from a tag KOYO6x8LO if its record has no font.
+FONTS = (*fields.FONTS, *fields.KOYO_FONTS, Font("Arial", 9), Font("KOYO6x8LO", 6))
 MAPS = Maps(
     {name: number for number, name in enumerate(TAGS, 1)},
     {font: number for number, font in enumerate(FONTS, 1)},
     {},
 )
-CONTENTS = ProjectContents(TAGS, {screen.number for screen in fields.SCREENS})
+CONTENTS = ProjectContents(TAGS, {screen.number for screen in fields.SCREENS}, micro=True)
 # The type of a value depends on the ID of its setting, and `Property` refuses the others.
-ODD: tuple[Any, ...] = (True, False, -1, 0, 1, 2, 3, 9, 255, 32767, 2**31 - 1)
+ODD: tuple[Any, ...] = (True, False, -1, 0, 1, 2, 3, 9, 255, 32767, 30001, 2**31 - 1)
 ODD += (-1.0, 0.0, 1.5, float("inf"), float("nan"), "", "x", "a\x00b", "y" * 300)
 
 
 def _full(name: str) -> ObjectRecord:
-    """Return the record of an object of the type *name* that sets each of its fields."""
+    """Return the record that `write_micro` writes for an object of the type *name* with each field set."""
     obj = next(obj for obj in fields.objects() if type(obj).__name__ == name)
+    (obj,) = _fitted(micro_screen(1, "Main", (obj,)), CONTENTS).objects
+    assert isinstance(obj, StyledObject)
     return _micro.micro_record(obj, _object_record(obj, MAPS, _all_names(MAPS)), TAGS, 1)
 
 
@@ -115,6 +119,8 @@ def _silent(record: ObjectRecord, obj: StyledObject, losses: list[Loss]) -> list
     assert plain is not None
     rebuilt = _object_record(plain, MAPS, _all_names(MAPS))
     back = {i.id: i.value for i in _micro.micro_record(plain, rebuilt, TAGS, 1).properties}
+    if not {item.id for item in obj.MICRO_FIXED} & {item.id for item in obj.extra}:
+        back |= {item.id: item.value for item in obj.MICRO_FIXED}
     found = []
     for item in record.properties:
         setting = paths.get(item.id) or obj.setting_name(item.id) or f"{item.id:#06x}"
@@ -125,7 +131,7 @@ def _silent(record: ObjectRecord, obj: StyledObject, losses: list[Loss]) -> list
         if counts[item.id] == 1 and item in obj.extra:
             alone = replace(obj, extra=(item,))
             refused = any(r.path in (None, "extra") for r in _micro.refusals(alone))
-            if not refused and not list(micro._extra_problems("", alone)):
+            if not refused and not list(micro._extra_problems("", alone, micro=True)):
                 continue  # `write_micro` writes it again as it is.
         value: Any = item.value
         if item.id in kind.zeros:
@@ -136,6 +142,14 @@ def _silent(record: ObjectRecord, obj: StyledObject, losses: list[Loss]) -> list
             continue
         found.append(item)
     return found
+
+
+@pytest.mark.parametrize("name", _micro.TYPES)
+def test_each_fixed_setting_has_a_value_for_c_more_micro(name: str) -> None:
+    cls = CLASSES[name]
+    assert [item.id for item in cls.MICRO_FIXED] == [item.id for item in cls.FIXED]
+    # So the tests below change them.
+    assert {*cls.MICRO_FIXED} <= {*_full(name).properties}
 
 
 @pytest.mark.parametrize("name", _micro.TYPES)

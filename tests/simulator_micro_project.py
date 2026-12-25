@@ -9,7 +9,7 @@ a screen 1, so the numbers start at 2.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +18,8 @@ from micro_folder import with_folder
 
 from pycmore import Tag, TagDataType
 from pycmore.ea9._container import MICRO, format_container, parse_container
-from pycmore.ea9._records import ObjectRecord, Property, format_screen, parse_screen
-from pycmore.ea9._rect import Rect
+from pycmore.ea9._draw import micro_text_edges
+from pycmore.ea9._schema import FRAME
 from pycmore.ea9.micro import ScreenProject, read_micro, write_micro
 from pycmore.ea9.move import move_screens
 from pycmore.screens import (
@@ -47,6 +47,7 @@ from pycmore.screens import (
     stack,
     text,
     text_display,
+    text_entry,
     text_lookup,
     up_down,
     when,
@@ -514,61 +515,88 @@ def build_words(size: Any = PANEL_EA3_4IN) -> Any:
     return hmi
 
 
-TEXT_TAGS = [Tag(name, _T.ASCII_STRING, data_count=20) for name in ("First", "Second")]
+TEXT_TAGS = [
+    *(Tag(name, _T.ASCII_STRING, data_count=12) for name in ("First", "Second", "Swapped")),
+    Tag("Eight", _T.ASCII_STRING, data_count=8),
+    Tag("Two", _T.ASCII_STRING, data_count=2),
+    Tag("Twelve", _T.ASCII_STRING, data_count=12),
+    Tag("Shown", _T.DISCRETE),
+]
+# What the buttons write, and then what the operator types.
 WRITTEN = ("Mix 7 long", "second", "AB")
-TEXTS = "Texts"
-_SMALL = Font("KOYO6x8LO", 6)
-# The places of the two text entries that `write_texts` adds.
-PLACES = {"First": Rect(240, 10, 110, 40), "Second": Rect(360, 10, 110, 40)}
+TYPED_TEXTS = ("ab 1", "ABC12345")
+TEXTS, SAME_TEXTS, FRAMES = "Texts", "Same texts", "Frames"
+# Texts with 12 characters, each with its lines in an object that is 8 characters wide.
+TWELVE = {"ABCDEFGHIJKL": "ABCDEFGH\nIJKL", "ABCD EFGHIJK": "ABCD\nEFGHIJK"}
+# A red. No other object has it, so a test finds the points of the letters by it.
+LETTERS = 20
+_LETTERS: Any = {"value.text_color": LETTERS}
 
 
 def build_texts(size: Any = PANEL_EA3_4IN) -> Any:
-    """Return the `hmi` with three `recipe_button` objects for texts, and the texts that they write."""
-    theme = replace(PLANT_LIGHT, smallest_label=6)
-    with panel(size, theme, tags=TEXT_TAGS) as hmi, screen(2, TEXTS, title_bar=False):
-        with column(width=200):
-            recipe_button("Long", values={"First": WRITTEN[0], "Second": WRITTEN[1]})
-            recipe_button("Short", values={"First": WRITTEN[2]})
-            recipe_button("Copy", values_from={"Second": "First"})
-        for n, words in enumerate(WRITTEN):
-            text(words, name=words, font=_SMALL, at=(240, 120 + 40 * n, 110, 30))
+    """Return the `hmi` with `text_entry` and `text_display`, and with the texts that they show."""
+    with panel(size, PLANT_LIGHT, tags=TEXT_TAGS) as hmi:
+        with screen(2, TEXTS, title_bar=False, gap=4, padding=4):
+            if size == PANEL_EA3_4IN:
+                with row():
+                    values = {"First": WRITTEN[0], "Second": WRITTEN[1]}
+                    recipe_button("Long", values=values)
+                    recipe_button("Short", values={"First": WRITTEN[2]})
+                    recipe_button("Copy", values_from={"Second": "First"})
+            pairs = ("First", "Second"), ("Eight", "Swapped")
+            for names in pairs if size == PANEL_EA3_4IN else pairs[:1]:
+                with row() if size == PANEL_EA3_4IN else column():
+                    for name in names:
+                        swapped: Any = {"byte_swap": True} if name == "Swapped" else {}
+                        text_entry(name, tag=name, settings=_LETTERS | swapped)
+            if size == PANEL_EA3_4IN:
+                with row():
+                    text_display("First", tag="First", settings=_LETTERS)
+                    # Without byte_swap, the display shows the characters as they are in the tag.
+                    text_display("Swapped", tag="Swapped", settings=_LETTERS)
+        if size != PANEL_EA3_4IN:
+            return hmi
+        same: Any = {
+            "font": Font("KOYO16x32LO", 24),
+            "settings": {"content.text_color": LETTERS, "content.back_color": 14},
+        }
+        with screen(3, SAME_TEXTS, title_bar=False), grid(2):
+            for words in (*WRITTEN, *TYPED_TEXTS, "ba1 "):
+                text(words, name=words, height=40, **same)
+        with screen(4, FRAMES, title_bar=False):
+            with row():
+                recipe_button("AB", values={"Two": WRITTEN[2]})
+                for name, words in zip(("Word", "Words"), TWELVE, strict=True):
+                    recipe_button(name, values={"Twelve": words})
+                button("Seen", tag="Shown", action="toggle")
+            with row(gap=4):
+                for frame in ("none", "default", "simple", "raised", "double"):
+                    # The lowest object that pycmore accepts.
+                    high = 32 + micro_text_edges(FRAME.held(frame), None, groove=True, height=0)[1]
+                    settings = {**_LETTERS, "frame": frame}
+                    text_display(
+                        "", tag="Two", name=frame, width=88, height=high, settings=settings
+                    )
+            small = Font("KOYO8x16LO", 12)
+            bare: Any = {"settings": {**_LETTERS, "frame": "none", "value.font": small}}
+            with row():
+                # The smallest objects that pycmore accepts for 12 characters.
+                text_display("", tag="Twelve", name="line", width=96, height=16, **bare)
+                text_display("", tag="Twelve", name="lines", width=64, height=32, **bare)
+                text_display(
+                    "", tag="Two", name="seen", width=88, height=32, visible="Shown", **bare
+                )
+            with row(gap=4):
+                for words in (each for pair in TWELVE.items() for each in pair):
+                    text(
+                        words,
+                        name=words,
+                        width=110,
+                        height=32,
+                        font=small,
+                        settings=same["settings"],
+                    )
     return hmi
-
-
-def write_texts(folder: Path) -> Path:
-    """Write the project of `build_texts` with a text entry for each tag, which pycmore cannot write yet."""
-    path = write(folder, make=build_texts)
-    container = parse_container(path.read_bytes(), MICRO)
-    page = parse_screen(container.screens[0], MICRO)
-    # The place of the font of the texts in the list of the project.
-    font = next(
-        item
-        for record in page.objects
-        if record.type_name == "StaticText"
-        for item in record.properties
-        if item.id == 0x312D
-    )
-    entries = [
-        ObjectRecord(
-            "TextEntry",
-            (rect.x, rect.y, rect.right, rect.bottom),
-            (
-                *(Property(0x61F6, name), Property(0x3075, number)),
-                # Black text on white, without a frame.
-                *(
-                    font,
-                    Property(0x30D9, 0),
-                    Property(0x30DA, 15),
-                    Property(0x21FB, 0),
-                ),
-            ),
-        )
-        for number, (name, rect) in enumerate(PLACES.items(), 1)
-    ]
-    page = replace(page, objects=(*page.objects, *entries))
-    screens = (format_screen(page, MICRO),)
-    path.write_bytes(format_container(replace(container, screens=screens), MICRO))
-    return path
 
 
 def write(folder: Path, size: Any = PANEL_EA3_4IN, make: Callable[[Any], Any] = build) -> Path:

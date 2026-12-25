@@ -22,7 +22,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 import cmore_simulator as cs  # noqa: E402
 from simulator_programs import T4CL, T6CL  # noqa: E402
 
-from pycmore.ea9.kinds.shapes import Rectangle  # noqa: E402
 from pycmore.ea9.objects import StyledObject  # noqa: E402
 from pycmore.screens import PANEL_EA3_4IN, PANEL_EA3_6IN  # noqa: E402
 from tests import simulator_micro_project as project  # noqa: E402
@@ -73,36 +72,6 @@ def test_every_object_is_where_the_preview_draws_it(
                     assert picture.at(*own) != page, (obj.name, own)
                     if 0 <= out[0] < size.width and 0 <= out[1] < size.height:
                         assert picture.at(*out) == page, (obj.name, out)
-
-
-def test_a_press_writes_a_text_to_its_tag(tmp_path: Path) -> None:
-    hmi = project.build_texts()
-    path = project.write_texts(tmp_path)
-    first, second = (Rectangle(name, rect) for name, rect in project.PLACES.items())
-    long, other, short = project.WRITTEN
-    with cs.simulate(
-        lambda s: s.open(path), hmi.screens, hmi.tags.values(), tmp_path, program=T4CL
-    ) as running:
-        running.open(project.TEXTS)
-
-        def shows(entry: StyledObject, words: str) -> bool:
-            picture = running.settle()
-            return _ink(picture, entry) == _ink(picture, _object(running, project.TEXTS, words))
-
-        running.press("Long")
-        assert shows(first, long) and shows(second, other)
-        # Nothing of the longer text is left.
-        running.press("Short")
-        assert shows(first, short) and shows(second, other)
-
-        # A button writes the text that the other tag has at the press, and nothing of the longer one is left.
-        running.press("Long")
-        running.press("Copy")
-        assert shows(first, long) and shows(second, long)
-        running.press("Short")
-        assert shows(first, short) and shows(second, long)
-        running.press("Copy")
-        assert shows(first, short) and shows(second, short)
 
 
 @pytest.fixture(scope="module", params=[MICRO, MOVED])

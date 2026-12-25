@@ -105,7 +105,8 @@ def _rounded(obj: Any) -> bool:
 
 @windows
 @pytest.mark.parametrize(
-    ("name", "least"), [("fields", 500), ("selectors", 100), ("controls", 200), ("words", 60)]
+    ("name", "least"),
+    [("fields", 500), ("selectors", 100), ("controls", 200), ("words", 60), ("texts", 60)],
 )
 def test_every_setting_of_the_fixture_moves_to_the_same_field(
     tmp_path: Path, name: str, least: int
@@ -125,7 +126,9 @@ def test_every_setting_of_the_fixture_moves_to_the_same_field(
                 if was is None or prop.path == "frame":
                     continue
                 if isinstance(was, Font):
-                    assert (now.name, now.bold, now.italic) == (was.name, was.bold, was.italic)
+                    # C-more 9.03 has no KOYO font.
+                    font = "Arial" if was.name.startswith("KOYO") else was.name
+                    assert (now.name, now.bold, now.italic) == (font, was.bold, was.italic)
                     assert now.size <= int(was.size * factor)
                 elif prop.path == "line_width":
                     assert now == min(4, int(was * factor))
@@ -142,6 +145,7 @@ def test_every_setting_of_the_fixture_moves_to_the_same_field(
         "selectors": ["font", "label.font"],
         "controls": [],
         "words": ["content.font", "label.font"],
+        "texts": ["value.font", "label.font"],
     }
     lost = {(None, True)} | {(setting, True) for setting in settings[name]}
     assert {(loss.setting, loss.note) for loss in new.losses} == lost

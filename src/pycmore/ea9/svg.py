@@ -153,7 +153,7 @@ def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]
             continue
         found.append(names.get(prop.path, prop.path))
     for item in obj.extra:
-        if item in obj.FIXED:
+        if item in obj.fixed_settings(micro):
             continue
         name = paths.get(item.id) or cls.setting_name(item.id) or f"property {item.id:#06x}"
         if not _used(name, unused):

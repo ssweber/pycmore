@@ -41,6 +41,7 @@ from pycmore.ea9.kinds.shapes import (
     Rectangle,
     RectangleStyle,
 )
+from pycmore.ea9.kinds.strings import DynamicText, TextEntry
 from pycmore.ea9.kinds.up_downs import IncDecValue, NumberFormat, StepOperation, UpDownStyle
 from pycmore.ea9.micro import MicroMessage
 from pycmore.ea9.objects import (
@@ -525,6 +526,65 @@ def _words() -> list[StyledObject]:
     ]
 
 
+TEXT_TAGS = [
+    replace(_click("OWN TEXT", T.ASCII_STRING, "TXT1"), data_count=4),
+    _click("SEEN WORD", T.SIGNED_INT_16, "DS51"),
+]
+KOYO_FONTS = _SMALL_KOYO, _KOYO = Font("KOYO6x6LO", 5), Font("KOYO8x16LO", 12)
+
+
+def _tag_texts() -> list[StyledObject]:
+    """Return the objects that show the text of a tag."""
+    label = Label(
+        shown=True,
+        text="Label text",
+        text_color=50,
+        back_color=90,
+        font=FONTS[2],
+        alignment=LabelAlignment.RIGHT,
+        position=LabelPosition.BOTTOM,
+    )
+    found: list[StyledObject] = []
+    for n, (cls, short) in enumerate(((TextEntry, "TE"), (DynamicText, "TD"))):
+        top, tag = 4 + 134 * n, "OWN TEXT"
+        value = ValueStyle(33, 80, 34, _KOYO, True, True)
+        found += [
+            cls(
+                f"{short} Full",
+                Rect(4, top, 232, 60),
+                frame=(25, 18)[n],
+                tag=tag,
+                byte_swap=True,
+                value=value,
+                alignment=Alignment.BOTTOM_LEFT,
+                label=label,
+                visibility=_seen(6.0 + n),
+                description=f"{short} note",
+            ),
+            cls(
+                f"{short} Small",
+                _small(0, 3, top=top + 68, height=40),
+                tag=tag,
+                value=ValueStyle(font=_SMALL_KOYO, text_blink=True),
+            ),
+            cls(
+                f"{short} Label",
+                _small(1, 3, top=top + 68, height=40),
+                tag=tag,
+                value=ValueStyle(font=_KOYO, back_blink=True),
+                label=Label(True, "L"),
+            ),
+            cls(
+                f"{short} Seen",
+                _small(2, 3, top=top + 68, height=40),
+                tag=tag,
+                value=ValueStyle(font=_KOYO, back_blink=True),
+                visibility=_seen(8.0 + n),
+            ),
+        ]
+    return found
+
+
 MESSAGES: dict[str, tuple[MicroMessage, ...]] = {
     "words": (
         MicroMessage(1, "Idle"),
@@ -537,6 +597,7 @@ PROJECTS: dict[str, tuple[Sequence[Screen], Sequence[Tag]]] = {
     "selectors": ((micro_screen(1, "Selectors", tuple(_selectors())),), SELECTOR_TAGS),
     "controls": (CONTROLS, CONTROL_TAGS),
     "words": ((micro_screen(1, "Words", tuple(_words())),), WORD_TAGS),
+    "texts": ((micro_screen(1, "Texts", tuple(_tag_texts())),), TEXT_TAGS),
 }
 
 

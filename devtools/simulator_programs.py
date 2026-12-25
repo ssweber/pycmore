@@ -104,6 +104,15 @@ CM5 = Program(
     },
     alarm_height=18,
 )
+# The keypad for a text of an EA3-T4CL. It fills the panel.
+_LETTERS = {
+    f"letters {key}": (109 + 38 * (n % 6), 58 + 38 * (n // 6))
+    for n, key in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890")
+}
+_LETTERS |= {
+    f"letters {key}": (353, 58 + 38 * n)
+    for n, key in enumerate(("CAP", " ", "ESC", "BS", "CLR", "ENT"))
+}
 T4CL = Program(
     editor=cd.MICRO,
     command=cd.MICRO_SIMULATION,
@@ -134,7 +143,7 @@ T4CL = Program(
     | {"Cancel": (214, 75), "Clear": (214, 180), "Enter": (214, 231)},
     quick_keys=False,  # It lost digits.
     clear="Clear",
-    points={},
+    points=_LETTERS,
     alarm_height=0,
     color_bits=0xF8,
 )

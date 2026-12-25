@@ -92,6 +92,7 @@ NAMES = {
     "data_types": "DataTypeArray",
     "sources": "SourceSelect",
     "source_tags": "SrcTagArray",
+    "byte_swap": "ByteSwap",
 }
 for group, start in {"on": "On", "off": "Off", "content": "", "value": ""}.items():
     NAMES |= {
@@ -108,6 +109,9 @@ for group, start in {"on": "On", "off": "Off", "content": "", "value": ""}.items
 OWN_NAMES = {
     ("IndicatorButton", "tag"): "ButtonTag",
     ("Recipe", "tags"): "DestTagArray",
+    ("TextEntry", "tag"): "StringTag",
+    ("TextEntry", "password"): "Password",
+    ("DynamicText", "tag"): "StringTag",
     ("Recipe", "texts"): None,
 }
 # These names do not prove what the setting does, and no picture shows it. Somebody must check these fields in
