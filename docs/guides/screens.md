@@ -197,7 +197,7 @@ hmi.save_preview("preview")
 - The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
 - For Hand, Off and Auto with a bit for Hand and one for Auto, use `selector("Pump 1", tags={"P1_Hand": "Hand", "P1_Auto": "Auto"}, off="Off")`. Its first button is Off and turns both bits off. Off is not a Stop. For a Stop, add a `button` with `role="stop"`.
 - With `tags=`, two bits of a `selector` can be on at the same time. The PLC can turn both on, and for a press the panel writes one bit after the other. Both buttons are then lit, and Off is not. So use the bits in the PLC in a way that only one of them counts.
-- A `lamp` is a status with a color, such as RUN in green. A `text_display` is words to read. It shows the text in a tag, one of two texts for a bit, or a text for each number.
+- A `lamp` is a status with a color, such as RUN in green. With `look="lock"`, it is [a drawing](#drawings-of-a-lamp) of C-more Micro. A `text_display` is words to read. It shows the text in a tag, one of two texts for a bit, or a text for each number.
 - `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` accept `digits=` and `decimals=`. Their `limits=` are the numbers that the operator sees, and so are the `zones=` of a `gauge`. A `bar` has one color and no `zones=`. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point into the number, so the PLC gets 505 for 50.5. Then pass the same `decimals=` to each object of the tag. pycmore gives a warning if one object shows 505 as 50.5 and another one as 505 or 5.05. If a tag sets the point of an object, pycmore can only compare it with an object without a point.
 - A `trend`, an `up_down`, a recipe and `when` use the number in the tag, such as 505 for 50.5. So for 0 to 100, a `trend` needs `limits=(0, 1000)`, and the operator reads 1000 for 100.0. pycmore gives a warning about a number only if it is very likely wrong. It says nothing about `values={"Level": 50}`, because you can mean 5.0.
 
@@ -752,7 +752,7 @@ smallest_text = 12
 
 ### Where C-more is installed
 
-`pycmore convert-screens` needs the installed C-more 9.03. pycmore looks for it in Windows' list of installed programs, and then in the usual folder. If it does not find yours, name the folder in `pycmore.toml`:
+`pycmore convert-screens` needs the installed C-more 9.03, and a [drawing of a lamp](#drawings-of-a-lamp) needs C-more Micro 4.51. pycmore looks for them in Windows' list of installed programs, and then in the usual folders. If it does not find yours, name the folder in `pycmore.toml`:
 
 ```toml
 [programs]
@@ -761,7 +761,7 @@ ea9 = "D:/HMI/C-more_EA9_V6"
 micro = "D:/HMI/C-more micro"
 ```
 
-`cm5` is C-more 9.03, `ea9` is the EA9 editor and `micro` is C-more Micro. Only `cm5` changes what a command does. Write only the lines that you need. A relative path counts from the folder of the file. A command looks for the file in the current folder. Inside a repository or your home folder, it also looks in the folders above, up to the repository or the home folder. It reads the nearest file that has `[programs]`. In `pyproject.toml`, the header is `[tool.pycmore.programs]`. If a folder that you set does not have the program, pycmore says so and does not look anywhere else.
+`cm5` is C-more 9.03, `ea9` is the EA9 editor and `micro` is C-more Micro. Nothing uses `ea9`. Write only the lines that you need. A relative path counts from the folder of the file. A command looks for the file in the current folder, and `panel` looks in the folder of your Python file. Inside a repository or your home folder, it also looks in the folders above, up to the repository or the home folder. It reads the nearest file that has `[programs]`. In `pyproject.toml`, the header is `[tool.pycmore.programs]`. If a folder that you set does not have the program, pycmore says so and does not look anywhere else.
 
 ## Into your project
 
@@ -925,6 +925,52 @@ The other settings ran in the simulator of an EA3-T4CL. Nobody has tested an ala
 **An import does not bring the alarms along.** If you import `tank.mgp` into another project, that project keeps its own alarms and gets none of yours. Type them there under Setup > Alarm Control Setup.
 
 A CM5 panel has no such alarms. It shows events in an `alarm_list`, and [`write_events_xls`](files.md#events-with-an-alarm) writes them. For an event with a beep, use `write_events_all_xls` and add a `SoundAction()`.
+
+### Drawings of a lamp
+
+C-more Micro has drawings for a lamp, such as a lock. Pass the word for one as `look=`:
+
+```python
+from pycmore import Tag, TagDataType
+from pycmore.screens import PANEL_EA3_4IN, lamp, panel, row, screen, when, write_micro
+
+with panel(PANEL_EA3_4IN, tags=[Tag("Clamp_Closed", TagDataType.DISCRETE)]) as hmi:
+    with screen(1, "Fill"):
+        with row():
+            lamp("Clamp", tag="Clamp_Closed", look="lock")
+            lamp("Open", tag="Clamp_Closed", look="red_lamp", visible=when("Clamp_Closed", "==", 0))
+
+write_micro("fill.mgp", hmi, click="ethernet")
+```
+
+The first lamp shows a closed lock while Clamp_Closed is on, and an open lock while it is off. The simulator of an EA3-T4CL showed this. Nobody has tested it on a panel. A drawing has no text besides its label, so `on=`, `off=` and `role=` are errors.
+
+| `look=` | On | Off |
+|---|---|---|
+| `power` | a push button with POWER and ON | the same button with OFF |
+| `power_dark` | the same as `power` | the button in black, with OFF |
+| `pilot` | a push button with ON | the same button with OFF |
+| `indicator` | a ring with rays | a black dot |
+| `led` | a small lamp with rays | the lamp in black, without rays |
+| `lock` | a closed lock with an L | an open lock with a U |
+| `contact` | a closed contact | an open contact |
+| `face` | a face that smiles, with sunglasses | an angry face |
+| `sun` | a sun | a moon |
+| `chicken` | a hen | an egg |
+| `green_lamp` | a green lamp with eight sides | the same lamp, dark |
+| `green_dome` | a round green lamp | the same lamp, dark |
+| `green_square` | a green square with a black edge | the same square, dark |
+| `green_framed_square` | a green square with a gray edge | the same square, dark |
+| `green_led` | a green LED in a dark gray ring | the same LED, dark |
+| `green_shiny_led` | a green LED in a light gray ring | the same LED, dark |
+
+Each word with `green_` also exists with `blue_`, `red_`, `white_` and `yellow_`.
+
+pycmore contains none of these drawings. The preview takes them from C-more Micro 4.51 if it is installed on your computer. Otherwise the preview has a box with the word, such as "lock". The `.mgp` file is the same in both cases. If pycmore does not find your C-more Micro, [name its folder](#where-c-more-is-installed).
+
+The same call works for a CM5 panel if C-more Micro is installed on your computer. pycmore then puts the two drawings into the `.eap9` file as a `picture`, with a `text` above it for the label. The checks are those of a `picture` and a `text` too. For example, a button may lie on the drawing, but not on the label. Without C-more Micro, the call is an error. Pass two files of your own to `picture(tag="Clamp_Closed", on="locked.png", off="open.png")` then.
+
+If C-more Micro is installed, the preview and the `.eap9` file contain drawings that belong to AutomationDirect. Think of that before you give one of them to somebody.
 
 ### Other objects on a C-more Micro
 

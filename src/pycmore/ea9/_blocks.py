@@ -868,14 +868,15 @@ def place(
     narrower: Callable[[], list[str]] | None = None,
     warnings: tuple[str, ...] = (),
     condition: Any = None,
+    areas: Callable[[Rect], tuple[tuple[Rect, bool], ...]] | None = None,
     depth: int = 1,
 ) -> None:
     """Add an object to the open block.
 
     A function such as ``button()`` calls this. *kind* is its name. `Leaf` describes *make*,
     *size*, *name*, *problems*, *parts*, *spans*, *shape*, *inside*, *fault*, *in_front*, *refused*,
-    *least*, *any_type*, *narrower*, *warnings* and *condition*. *pressable* says that an operator presses the object.
-    Errors and warnings show *text*, *tag* and the line that called the function. *depth* is the number of
+    *least*, *any_type*, *narrower*, *warnings*, *condition* and *areas*. *pressable* says that an operator presses
+    the object. Errors and warnings show *text*, *tag* and the line that called the function. *depth* is the number of
     functions between that line and `place`.
 
     Raises:
@@ -906,5 +907,6 @@ def place(
         warnings,
         condition,
         narrower=narrower,
+        areas=areas,
     )
     _innermost(kind, source, leaf).children.append(leaf)

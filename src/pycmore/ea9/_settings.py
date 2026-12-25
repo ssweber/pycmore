@@ -35,6 +35,7 @@ IntervalUnit = Literal["seconds", "minutes", "hours"]
 Justify = Literal["leading_zeros", "leading_spaces", "trailing_spaces"]
 LabelAlignment = Literal["left", "center", "right"]
 LabelPosition = Literal["top", "bottom"]
+LampLook = Literal["rectangle", "round", "power", "power_dark", "pilot", "indicator", "led", "lock", "contact", "face", "sun", "chicken", "blue_lamp", "green_lamp", "red_lamp", "white_lamp", "yellow_lamp", "blue_dome", "green_dome", "red_dome", "white_dome", "yellow_dome", "blue_square", "green_square", "red_square", "white_square", "yellow_square", "blue_framed_square", "green_framed_square", "red_framed_square", "white_framed_square", "yellow_framed_square", "blue_led", "green_led", "red_led", "white_led", "yellow_led", "blue_shiny_led", "green_shiny_led", "red_shiny_led", "white_shiny_led", "yellow_shiny_led"]
 LineEnds = Literal["none", "end", "start", "both"]
 LineStart = Literal["top_left", "top_right", "bottom_left", "bottom_right"]
 LineStyle = Literal["solid", "dash", "dot"]
@@ -349,7 +350,7 @@ _HighHigh = TypedDict("_HighHigh", {
 }, total=False)
 _LampSettings = TypedDict("_LampSettings", {
     "frame": FrameName,
-    "look": ObjectStyle,
+    "look": LampLook,
     "locked": bool,
     "description": str,
 }, total=False)

@@ -175,6 +175,7 @@ from ._checks import (
     tag_problems,
 )
 from ._draw import FontFlaw, text_lines
+from ._drawings import look_again
 from ._fonts import Font, FontName, panel_fonts
 from ._micro import has_own_condition, nearest_frame, page_settings, refusals, title_problem
 from ._object import Caption, ProjectContents, StyledObject, with_fields
@@ -565,7 +566,8 @@ def panel(
         if size.micro:
             warnings += _frame_warning(theme, file)
         warnings += _small_fonts(theme, file)
-    context = PanelContext(theme, PanelTags(known), file)
+    context = PanelContext(theme, PanelTags(known), file, script=source.file)
+    look_again()
     try:
         block = _blocks.panel(size, gap=gap, padding=padding, context=context, depth=2)
     except LayoutError as error:
@@ -798,7 +800,7 @@ def _screen(
         context.rooms[number] = Rect(0, top, size.width, size.height - top)
         for node, obj in built.added:
             assert isinstance(node.make, Make)
-            context.roles[number, obj.name] = node.make.role
+            context.roles[number, obj.name] = _role_of(obj, node.make)
         objects = (*behind, *(obj for _, obj in built.added))
         return Screen(number, title, objects, settings=settings, panel=whole)
 
@@ -1279,7 +1281,7 @@ def _object_problems(objects: list[tuple[_layout.Leaf, StyledObject]]) -> list[s
         project = ProjectContents(node.make.tags, None, _blocks.is_micro(), _blocks.open_size())
         for problem in obj.all_problems(project) or _problems_of_each_type(obj, project):
             problems.append(f"{_layout.name_of(node)}: {problem}")
-    return problems
+    return list(dict.fromkeys(problems))  # A call can add two objects with the same problem.
 
 
 def _problems_of_each_type(obj: StyledObject, project: ProjectContents) -> list[str]:
@@ -1351,9 +1353,25 @@ def _objects(
         name = names.get(id(item), obj.name)
         call = _layout.name_of(item.node)
         obj = replace(obj, name=name, added_by=call, known_tags=make.tags)
-        drawn.append((obj, make.role))
-        found.append((item.node, obj))
+        parts = (obj,) if _blocks.is_micro() else obj.parts()
+        for part in with_free_names(parts, taken):
+            drawn.append((part, _role_of(part, make)))
+            found.append((item.node, part))
     return found
+
+
+def with_free_names(parts: Iterable[StyledObject], taken: set[str]) -> Iterator[StyledObject]:
+    """Yield the objects of `StyledObject.parts`, each after the first with a name that *taken* does not have.
+
+    *taken* must have the names of all calls of the screen. A name that the user wrote then stays as it is.
+    """
+    for n, part in enumerate(parts):
+        yield replace(part, name=_free_name(part.name, taken)) if n else part
+
+
+def _role_of(obj: StyledObject, make: Make) -> str:
+    """Return the role of *obj*, the object of *make* or one of its `parts`."""
+    return make.role if make.role in obj.ROLES else obj.ROLES[0]
 
 
 def _theme_below(make: Make, rect: Rect, drawn: list[tuple[StyledObject, str]]) -> Theme | None:

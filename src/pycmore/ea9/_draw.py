@@ -732,6 +732,15 @@ class ShownPicture:
     angle: int = 0
 
 
+def image_element(box: Box, picture: Picture, place: Box) -> str:
+    """Return *picture* at *place*, which counts from the corner of *box*, without the parts outside *box*."""
+    return (
+        f'<svg x="{box.x}" y="{box.y}" width="{box.width}" height="{box.height}">'
+        f'<image x="{place.x}" y="{place.y}" width="{place.width}" height="{place.height}" '
+        f'preserveAspectRatio="none" href="{data_address(picture)}"/></svg>'
+    )
+
+
 def picture_element(box: Box, shown: ShownPicture) -> str:
     """Return *shown* in *box*, without the parts that do not fit."""
     width, height = drawn_size(
@@ -746,11 +755,7 @@ def picture_element(box: Box, shown: ShownPicture) -> str:
     # C-more 9.03 rounds half a pixel toward zero. For a picture that is too large, the number is
     # negative, and `//` would round it away from zero.
     x, y = int((box.width - width) * column / 2), int((box.height - height) * row / 2)
-    image = (
-        f'<svg x="{box.x}" y="{box.y}" width="{box.width}" height="{box.height}">'
-        f'<image x="{x}" y="{y}" width="{width}" height="{height}" preserveAspectRatio="none" '
-        f'href="{data_address(shown.picture)}"/></svg>'
-    )
+    image = image_element(box, shown.picture, Box(x, y, width, height))
     if not shown.angle:
         return image
     middle = f"{decimal(box.x + box.width / 2)} {decimal(box.y + box.height / 2)}"
@@ -893,6 +898,24 @@ def micro_text_edges(
     # are left. Two lines become at most 10, and three at most 19. For more lines, that is an assumption.
     count = max(count, min(9 * count - 8, (height - 4) // line - 1))
     return sides, sides + line * count
+
+
+def micro_inside(rect: Rect, frame: int | None, label: Label | None) -> Box:
+    """Return the part of *rect* inside *frame* and *label* on a C-more Micro. None is no frame.
+
+    It has the size that `micro_text_edges` leaves, and comes from pictures of the simulator of an EA3-T4CL.
+    """
+    frame = frame or Frame.NONE
+    across, down = micro_text_edges(frame, label, groove=False, height=rect.height)
+    sides = across
+    # The frame Button-2 has a shadow at the right and at the bottom.
+    left = 1 if frame == Frame.THREE_D_1 else sides // 2
+    top = left
+    if label is not None and label.position != LabelPosition.BOTTOM:
+        top += down - sides
+        if frame == Frame.NONE:
+            top, down = top + 1, down + 1
+    return Box(rect.x + left, rect.y + top, max(0, rect.width - across), max(0, rect.height - down))
 
 
 def edges_of(

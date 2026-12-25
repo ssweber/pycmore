@@ -346,6 +346,12 @@ class StyledObject:
     """True if the object lies above another one in a `stack`. The preview then leaves it out."""
     above: int = field(default=0, compare=False, repr=False)
     """How many objects lie above this one, if it is the lowest object of a `stack`."""
+    is_label: bool = field(default=False, compare=False, repr=False)
+    """True if `parts` made the object from the label of another one.
+
+    It has the condition of the first of the `parts`. So a check of the condition leaves it out, because the user
+    wrote only one object. The file does not hold it.
+    """
     unread: tuple[Unread, ...] = field(default=(), compare=False, repr=False)
     """The settings that no field of the object could hold, from `read_micro` for `move_screens`.
 
@@ -699,6 +705,10 @@ class StyledObject:
         """
         return None
 
+    def setting_problem(self) -> str | None:
+        """Return why pycmore cannot look for the files of the object because `pycmore.toml` is wrong, or None."""
+        return None
+
     def problems(self, project: ProjectContents) -> Iterator[str]:
         """Yield why *project* cannot have the object, in sentences that name the field.
 
@@ -1040,6 +1050,20 @@ class StyledObject:
                     # A label or a text that several looks have is there only once.
                     found.setdefault(flaw, start[:1].upper() + start[1:])
         return [(start, flaw) for flaw, start in found.items()]
+
+    def parts(self) -> tuple[StyledObject, ...]:
+        """Return the objects that a CM5 or an EA9 panel gets for this one. Most types return only themselves.
+
+        The first object has the name of this one. The others need a name that is free on the screen.
+        """
+        return (self,)
+
+    def part_areas(self, rect: Rect) -> tuple[tuple[Rect, bool], ...]:
+        """Return the rectangle of each of `parts` for an object in *rect*, and whether the part has `SHAPE`.
+
+        The layout calls this before `parts`, so that it checks what the panel gets.
+        """
+        return ((rect, self.SHAPE),)
 
     def fitted(self, project: ProjectContents) -> Self:
         """Return the object as `write_ea9` writes it to *project*.

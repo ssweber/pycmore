@@ -7,9 +7,10 @@ leaves out one color, which `picture` uses for the clear pixels.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 
@@ -265,7 +266,7 @@ def _fit(
     in the frame Simple, it draws it over the line of the frame. So pycmore does that itself.
     """
     across, down = _around(obj)
-    # `_Bitmap._frame_problem` reports a frame that leaves no room.
+    # `_Bitmap.frame_problem` reports a frame that leaves no room.
     width, height = max(1, rect.width - across), max(1, rect.height - down)
     scale = min(width / file.width, height / file.height)
     if scale == 1 or (scale > 1 and not enlarge):
@@ -276,12 +277,21 @@ def _fit(
     return True, None
 
 
-def _image(file: PictureFile, obj: _Bitmap, enlarge: bool, back: int) -> Image:
-    """Return *file* as *obj* shows it on an area with the color *back*, in its own shape."""
+def _image(
+    file: PictureFile,
+    obj: _Bitmap,
+    enlarge: bool,
+    back: int,
+    on: Callable[[PictureFile, Color, tuple[int, int] | None], Picture] = PictureFile.on,
+) -> Image:
+    """Return *file* as *obj* shows it on an area with the color *back*, in its own shape.
+
+    *on* does the work of `PictureFile.on`.
+    """
     fit, size = _fit(file, obj.rect, obj, enlarge)
     if not obj.placed:
         size = None  # The object is only checked. To change the size of a file can take seconds.
-    found = file.on(_rgb(back), size)
+    found = on(file, _rgb(back), size)
     return Image(
         picture=replace(found, transparent=None),
         stretch=fit or None,
@@ -290,6 +300,9 @@ def _image(file: PictureFile, obj: _Bitmap, enlarge: bool, back: int) -> Image:
         transparent_color=found.transparent,
     )
 
+
+# A screen can have many lamps with the same drawing, and a drawing takes about 50 ms.
+_remembered = lru_cache(maxsize=80)(PictureFile.on)
 
 # The fields that `picture` sets from its files.
 _SHOWN = ("picture", "stretch", "keep_ratio", "transparent", "transparent_color")
@@ -338,12 +351,20 @@ class _Bitmap(StyledObject):
     source: Source | None = field(default=None, compare=False, repr=False)
 
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
-        return self._frame_problem(rect)
+        return self.frame_problem(rect)
 
-    def _frame_problem(self, rect: Rect) -> str | None:
-        """Return why the frame leaves no room for a picture in the size of *rect*, or None."""
+    def room(self, rect: Rect) -> tuple[int, int]:
+        """Return the width and the height that the frame and the label leave in *rect*. They can be negative."""
         across, down = _around(self)
-        side = across // 2
+        return rect.width - across, rect.height - down
+
+    def frame_problem(self, rect: Rect, *, text: int = 0) -> str | None:
+        """Return why the frame leaves no room for a picture in the size of *rect*, or None.
+
+        *text* is the height of a text of its own that needs a part of *rect* too.
+        """
+        across, down = _around(self)
+        side, down = across // 2, down + text
         if rect.width > across and rect.height > down:
             return None
         label = " and the label needs room too" if down > across else ""
@@ -583,10 +604,20 @@ class DynamicBitmap(_Bitmap):
             found |= {f"{state}.{name}": getattr(image, name) for name in _SHOWN}
         return found
 
+    def with_pictures(self) -> Self:
+        """Return the object with the pictures of its `source`, which have no partly clear pixels."""
+        assert self.source is not None
+        enlarge = self.source.enlarge
+        on, off = (
+            replace(_image(file, self, enlarge, _GRAY, _remembered), back_color=image.back_color)
+            for file, image in zip(self.source.files, (self.on, self.off), strict=True)
+        )
+        return replace(self, on=on, off=off)
+
     def problems(self, project: ProjectContents) -> Iterator[str]:
         if self.on.picture is None and self.off.picture is None:
             yield "on.picture and off.picture are None. Pass a Picture for at least one of them."
-        if problem := self._frame_problem(self.rect):
+        if problem := self.frame_problem(self.rect):
             yield f"frame is {shown(self.shown_frame())}. {problem}"
         for state in ("on", "off"):
             for name, problem in getattr(self, state).problems():
@@ -805,7 +836,7 @@ class MultiStateBitmap(_Bitmap):
                 )
         if self.count not in (None, count):
             yield f"count is {self.count}, and there are {count} pictures. Remove count."
-        if problem := self._frame_problem(self.rect):
+        if problem := self.frame_problem(self.rect):
             yield f"frame is {shown(self.shown_frame())}. {problem}"
         if uneven:
             return

@@ -103,6 +103,8 @@ SAME_NUMBER: dict[str, set[frozenset[str]]] = {
     "RC Full": {_STYLE, _LABEL},
     "TE Full": {_LABEL, _VALUE},
     "TD Full": {_LABEL},
+    # Other objects of this type have each of the 40 styles, so a swap shows in them.
+    "GL Full": {_LABEL | {"object_style"}},
 }
 
 
@@ -156,8 +158,9 @@ def _written(folder: Path, name: str) -> Path:
         ("texts", []),
         ("alarms", []),
         ("dials", [("BM Full", "0x225d"), ("AM Full", "0x225d"), ("BM Up", "0x2674")]),
+        ("drawings", [("GL Label", "0x21fb"), ("GL POWER", "0x2674")]),
     ],
-    ids=["fields", "selectors", "controls", "words", "texts", "alarms", "dials"],
+    ids=["fields", "selectors", "controls", "words", "texts", "alarms", "dials", "drawings"],
 )
 def test_no_value_is_a_default_of_ea1_pgm(
     tmp_path: Path, name: str, defaults: list[tuple[str, str]]

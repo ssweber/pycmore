@@ -18,6 +18,7 @@ from dataclasses import replace
 from typing import Any
 
 from pycmore.ea9._calls import when
+from pycmore.ea9._drawings import Drawing
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
@@ -31,6 +32,7 @@ from pycmore.ea9._schema import (
 )
 from pycmore.ea9.kinds._scales import DigitalDisplay, DivisionPosition, Divisions
 from pycmore.ea9.kinds.buttons import IndicatorButton
+from pycmore.ea9.kinds.lamps import GraphicIndicatorLight
 from pycmore.ea9.kinds.messages import LookupText
 from pycmore.ea9.kinds.meters import (
     AnalogMeter,
@@ -722,6 +724,64 @@ def _dials() -> list[StyledObject]:
     return found
 
 
+DRAWING_TAGS = [
+    _click("CLAMP BIT", T.DISCRETE, "C31"),
+    _click("SEEN WORD", T.SIGNED_INT_16, "DS51"),
+]
+
+
+def _drawings() -> list[Any]:
+    """Return a lamp with each setting, and a small one with each drawing."""
+    found: list[Any] = [
+        GraphicIndicatorLight(
+            "GL Full",
+            Rect(4, 4, 156, 125),
+            frame=18,
+            tag="CLAMP BIT",
+            object_style=Drawing.LOCK,
+            label=Label(
+                shown=True,
+                text="Label text",
+                text_color=50,
+                back_color=90,
+                font=FONTS[2],
+                alignment=LabelAlignment.RIGHT,
+                position=LabelPosition.BOTTOM,
+            ),
+            visibility=_seen(6.0),
+            description="GL note",
+        ),
+        GraphicIndicatorLight(
+            "GL Label",
+            Rect(164, 4, 72, 60),
+            frame=0,
+            tag="CLAMP BIT",
+            object_style=Drawing.GREEN_LAMP,
+            label=Label(shown=True, text="Label"),
+        ),
+        GraphicIndicatorLight(
+            "GL Seen",
+            Rect(164, 68, 72, 60),
+            frame=16,
+            tag="CLAMP BIT",
+            object_style=Drawing.FACE,
+            visibility=_seen(7.0),
+        ),
+    ]
+    for n, style in enumerate(Drawing):
+        row, column = divmod(n, 8)
+        found.append(
+            GraphicIndicatorLight(
+                f"GL {style.name}",
+                Rect(4 + 58 * column, 134 + 27 * row, 54, 25),
+                frame=16,
+                tag="CLAMP BIT",
+                object_style=style,
+            )
+        )
+    return found
+
+
 MESSAGES: dict[str, tuple[MicroMessage, ...]] = {
     "words": (
         MicroMessage(1, "Idle"),
@@ -768,6 +828,7 @@ PROJECTS: dict[str, tuple[Sequence[Screen], Sequence[Tag]]] = {
     "texts": ((micro_screen(1, "Texts", tuple(_tag_texts())),), TEXT_TAGS),
     "alarms": ((micro_screen(1, "Alarms"),), ALARM_TAGS),
     "dials": ((micro_screen(1, "Dials", tuple(_dials())),), DIAL_TAGS),
+    "drawings": ((micro_screen(1, "Drawings", tuple(_drawings())),), DRAWING_TAGS),
 }
 
 

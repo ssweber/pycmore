@@ -442,6 +442,8 @@ class PanelContext:
     roles: dict[tuple[int, str], str] = field(default_factory=dict)
     #: A `pycmore.ea9._windows.Window` for each call of `popup`.
     windows: list[Any] = field(default_factory=list)
+    #: The Python file that calls `panel`. The search for the folder of a C-more program starts there.
+    script: str = ""
 
 
 def panel_context() -> PanelContext:
@@ -824,7 +826,8 @@ class Call:
             _, wrong_numbers, warnings = obj.in_file(project)
             self.problems += wrong_numbers
             self._check_sizes(obj, str(role))
-        shape, in_front, refused = self.cls.SHAPE, "", False
+        shapes = [is_shape for _, is_shape in obj.part_areas(NO_RECT)]
+        shape, in_front, refused = any(shapes), "", False
         if _blocks.is_micro():
             # *obj* has only what the call sets. `panel` checks the fonts of the theme, and `_styled`
             # replaces a frame that C-more Micro does not have.
@@ -932,6 +935,7 @@ class Call:
             refused=refused,
             warnings=tuple(self.warnings),
             condition=obj.visibility if obj.visibility.enabled else None,
+            areas=None if len(shapes) == 1 or _blocks.is_micro() else styled.part_areas,
             depth=3,
             **common,
         )

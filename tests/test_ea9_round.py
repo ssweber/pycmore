@@ -384,8 +384,10 @@ def built(
 
 def test_each_function_with_a_round_look_is_in_the_table() -> None:
     def looks(function: str) -> str:
-        options = inspect.signature(getattr(build, function)).parameters
-        return str(options["look"].annotation) if "look" in options else ""
+        made = inspect.unwrap(getattr(build, function))
+        look = inspect.signature(made).parameters.get("look")
+        # An annotation is a text here, and it can be the name of a type such as `LampWord`.
+        return str(eval(look.annotation, made.__globals__)) if look else ""
 
     # `screen_list` has the round look in the setting `popup_style`.
     found = {name for name in KINDS if re.search("round['\"_]", looks(name))} | {"screen_list"}

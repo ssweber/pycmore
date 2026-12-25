@@ -465,6 +465,7 @@ def _screen_problems(
             if problem := character_problem(value):
                 yield f"{where}: {field} is not valid. {problem}"
         names: dict[str, str] = {}
+        found: list[str] = []
         for obj in screen.objects:
             if isinstance(obj, RawObject):
                 yield (
@@ -479,8 +480,12 @@ def _screen_problems(
                     "Case does not count. Rename one."
                 )
             names.setdefault(folded, f"{type(obj).__name__} {obj.name!r}")
-            for problem in _object_problems(obj, contents):
-                yield f"{owner}: {problem}"
+            # A label comes after the object that it belongs to, and has the same condition.
+            said = found if obj.is_label else []
+            found = list(_object_problems(obj, contents))
+            for problem in found:
+                if problem not in said:
+                    yield f"{owner}: {problem}"
             yield from _extra_problems(owner, obj, micro=micro)
     yield from panel_problems(screens)
 
