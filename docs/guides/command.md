@@ -230,7 +230,7 @@ If the number of a screen is taken, C-more gives the screen another free number.
 The screens and tags that your project has already stay as they are.
 ```
 
-The command starts a C-more of its own on a desktop that you cannot see, and ends it afterwards. You can keep working in the C-more that you have open. When C-more 9.03 starts, it can connect to the panel whose address it saved last. That holds for this hidden C-more too. pycmore transfers nothing to a panel. If `station.cmpv` exists already, add `--force` to replace it. [What `convert-screens` does](command-details.md#what-convert-screens-does) has the details.
+The command starts a C-more of its own on a desktop that you cannot see, and ends it afterwards. You can keep working in the C-more that you have open. When C-more 9.03 starts, it can connect to the panel whose address it saved last. That holds for this hidden C-more too. pycmore transfers nothing to a panel. If `station.cmpv` exists already, add `--force` to replace it. pycmore finds C-more 9.03 where it is installed, and you can [name the folder](screens.md#where-c-more-is-installed). [What `convert-screens` does](command-details.md#what-convert-screens-does) has the details.
 
 ## Check translations
 

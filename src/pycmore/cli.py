@@ -83,6 +83,7 @@ CLOSE = (
 # The codes of ConversionError that end `convert-screens` with EXIT_REFUSED. The others end it
 # with EXIT_CMORE.
 CONVERT_REFUSED = {
+    "settings",
     "source",
     "target",
     "target_exists",
@@ -2227,7 +2228,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--exe",
         metavar="PATH",
-        help="the EA-PGM.exe of C-more 9.03, if it is not in its usual folder",
+        help="the EA-PGM.exe of C-more 9.03, if pycmore does not find it",
     )
     p.add_argument(
         "--timeout",

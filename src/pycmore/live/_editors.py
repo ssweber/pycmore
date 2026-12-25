@@ -60,6 +60,9 @@ class Editor:
     open_title: str  # The start of that title while a project is open.
     folder: str  # The start of the name of its working folder in %TEMP%.
     suffix: str  # The suffix of the projects that it saves.
+    # A regular expression that matches the start of its DisplayName in Windows' list of installed
+    # programs.
+    installed_name: str = field(kw_only=True)
     start_dialog: str = "Start a Project"  # The start of the title of its first dialog.
     # Classes of windows that it has and that no session has to answer.
     ignored_classes: frozenset[str] = frozenset()
@@ -91,6 +94,11 @@ class Editor:
     missing_kinds: Mapping[str, str] = field(default_factory=dict, hash=False)
     # The colors by their numbers, or None if a color is an ARGB number.
     palette: tuple[str, ...] | None = None
+
+    @property
+    def exe_name(self) -> str:
+        """The file name of `exe`, such as "EA-PGM.exe"."""
+        return PureWindowsPath(self.exe).name
 
     @property
     def full_name(self) -> str:
@@ -151,6 +159,7 @@ CM5 = Editor(
     "C-more HMI (Ver9.03)",
     "CMv9",
     ".cmpv",
+    installed_name=r"C-more HMI Ver\d",
 )
 EA9 = Editor(
     "EA-PGM 6.80",
@@ -160,6 +169,7 @@ EA9 = Editor(
     "C-more Programming Software (Ver6.80)",
     "EA9",
     ".eap9",
+    installed_name=r"C-more Programming Software Ver\d",
     key="ea9",
     product="C-more EA9",
     release="6.80",
@@ -201,6 +211,7 @@ MICRO = Editor(
     "Step 1",
     # A window of Internet Explorer with no size, which it has while a project is open.
     frozenset({"Internet Explorer_Hidden"}),
+    installed_name=r"C-more micro Programming Software",
     key="micro",
     product="C-more Micro",
     release="4.51",

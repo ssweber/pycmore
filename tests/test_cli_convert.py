@@ -6,6 +6,7 @@ with C-more.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import io
 import json
@@ -19,7 +20,8 @@ from pycmore import cli
 from pycmore.cli import EXIT_CMORE, EXIT_OK, EXIT_REFUSED, EXIT_USAGE, Env, main
 from pycmore.ea9 import cmpv, project
 from pycmore.ea9.cmpv import ConversionError
-from pycmore.live import _hidden
+from pycmore.live import _hidden, _programs
+from pycmore.live._editors import EDITORS
 from tests.test_ea9_cmpv import (
     GOOD,
     OLD,
@@ -195,6 +197,49 @@ def test_what_is_wrong_before_the_start(
     assert bench.started == []
     if error == "no_cmore":
         assert "name its EA-PGM.exe with --exe" in result["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    ("text", "exit_code", "error", "words"),
+    [
+        ("[programs]\ncm6 = 'x'\n", EXIT_REFUSED, "settings", "pycmore.toml:2: 'cm6' is not a key"),
+        ("[program]\ncm5 = 'x'\n", EXIT_REFUSED, "settings", "Did you mean programs?"),
+        ("[programs]\ncm5 = 'x'\n", EXIT_REFUSED, "settings", "cm5 in [programs] ("),
+        ("", EXIT_CMORE, "no_cmore", "name its EA-PGM.exe with --exe"),
+    ],
+)
+def test_without_exe_a_mistake_in_the_settings_is_not_a_missing_c_more(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    text: str,
+    exit_code: int,
+    error: str,
+    words: str,
+) -> None:
+    folder = bench.source.parent
+    (folder / ".git").mkdir()
+    (folder / "pycmore.toml").write_text(text, encoding="utf-8")
+    monkeypatch.chdir(folder)
+    monkeypatch.setattr(_programs, "installed_programs", list)
+    nowhere = dataclasses.replace(EDITORS["cm5"], exe=folder / "nowhere" / "EA-PGM.exe")
+    monkeypatch.setitem(EDITORS, "cm5", nowhere)
+
+    def convert(source: Path, target: Path, **options: Any) -> cmpv.Conversion:
+        return cmpv._convert(
+            source.resolve(),
+            target.resolve(),
+            overwrite=options["overwrite"],
+            exe=None,
+            settings=cmpv.Settings(),
+            desktop_factory=FakeConverter,
+            system=bench.user,
+        )
+
+    code, result = refused(bench, bench.source, bench.target, "--force", convert=convert)
+    assert (code, result["error"]["code"]) == (exit_code, error)
+    assert words in result["error"]["message"]
+    if error == "settings":
+        assert "Install C-more" not in result["error"]["message"]
 
 
 def test_another_system_is_refused(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
