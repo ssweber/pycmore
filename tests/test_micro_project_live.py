@@ -2,8 +2,8 @@
 
     PYCMORE_LIVE=1 uv run pytest tests/test_micro_project_live.py
 
-`devtools/micro_run_screens.py` runs the tests that have not passed yet. Only one run at a time may use
-EA1-PGM. A run of EA-PGM 9.03 may go on beside it.
+`devtools/micro_run_screens.py` runs the tests that have not passed yet. Another run of EA1-PGM or of EA-PGM
+9.03 may go on at the same time.
 
 The projects are those of `tests/micro_candidates.py`. Each run saves a picture of EA1-PGM in its folder.
 A picture shows only the left half of one screen. So `test_ea1_pgm_draws_the_screen` writes a project for

@@ -11,6 +11,7 @@ import re
 import secrets
 import shutil
 import stat
+import sys
 import tempfile
 import time
 from collections.abc import Generator
@@ -28,6 +29,7 @@ _NAME = re.compile(rf"{_PREFIX}[0-9a-f]{{16}}")
 _MARKER = "pycmore-copy.txt"
 _MARKER_TEXT = "pycmore made this folder for one run of C-more Micro, and deletes it.\n"
 _REMOVE_TIMEOUT = 30.0
+_CREATE_NEW = 1
 
 
 def _is_plain(path: Path, kind: int) -> bool:
@@ -43,16 +45,42 @@ def _is_plain(path: Path, kind: int) -> bool:
 def _is_copy(folder: Path) -> bool:
     """Return whether `copied_program` made *folder*. Its name and its marker file say so."""
     marker = folder / _MARKER
-    return (
-        _NAME.fullmatch(folder.name) is not None
-        and _is_plain(folder, stat.S_IFDIR)
-        and _is_plain(marker, stat.S_IFREG)
-        and marker.read_bytes() == _MARKER_TEXT.encode()
-    )
+    if not (_NAME.fullmatch(folder.name) and _is_plain(folder, stat.S_IFDIR)):
+        return False
+    try:
+        return _is_plain(marker, stat.S_IFREG) and marker.read_bytes() == _MARKER_TEXT.encode()
+    except OSError:  # Another run deletes the copy at this moment.
+        return False
+
+
+@contextmanager
+def _in_use(folder: Path) -> Generator[None]:
+    """Keep other runs from deleting the copy in *folder*, also while none of its programs runs.
+
+    `_runs` tries to write to each ``EA1-PGM.exe`` in a folder of the copy. So this function makes an empty file
+    with that name and keeps it open. Windows lets nobody else open it, and closes it if this process ends.
+    """
+    # The name starts with 0, so that `_runs` finds it before the program, and does not open that one.
+    file = folder / "0 in use" / "EA1-PGM.exe"
+    file.parent.mkdir()
+    if sys.platform != "win32":
+        yield
+        return
+    import _winapi
+
+    # The zeros say that nobody else may open the file, and that it has no other options.
+    handle = _winapi.CreateFile(str(file), _winapi.GENERIC_WRITE, 0, 0, _CREATE_NEW, 0, 0)
+    try:
+        yield
+    finally:
+        _winapi.CloseHandle(handle)
 
 
 def _runs(folder: Path) -> bool:
-    """Return whether a program of the copy in *folder* runs. Windows then lets nobody write to its file."""
+    """Return whether a program of the copy in *folder* runs, or `_in_use` keeps the copy.
+
+    Windows then lets nobody write to the file.
+    """
     for program in [*folder.glob("*/EA1-PGM.exe"), *folder.glob("*/Simulator/*.exe")]:
         try:
             os.chmod(program, stat.S_IWRITE | stat.S_IREAD)
@@ -78,7 +106,11 @@ def _remove(folder: Path) -> None:
                 "later run of the simulator of C-more Micro deletes it after that program has ended."
             )
         time.sleep(0.2)
-    for item in folder.iterdir():
+    try:
+        items = list(folder.iterdir())
+    except FileNotFoundError:  # Another run that starts at this moment has deleted it.
+        return
+    for item in items:
         if item.name != _MARKER:
             _remove_temp_folder(item, end)
     _remove_temp_folder(folder, end)
@@ -87,7 +119,7 @@ def _remove(folder: Path) -> None:
 def remove_old_copies() -> None:
     """Delete the copies of earlier runs that could not do it, for example because Python was ended.
 
-    A copy stays if one of its programs runs.
+    The copy of a run that still goes on stays.
     """
     for folder in Path(tempfile.gettempdir()).resolve().glob(f"{_PREFIX}*"):
         if _is_copy(folder) and not _runs(folder):
@@ -98,8 +130,8 @@ def remove_old_copies() -> None:
 def copied_program(held: CmoreLock, program: Path = PROGRAM) -> Generator[Path]:
     """Copy the folder *program* and return the path of ``EA1-PGM.exe`` in the copy.
 
-    *held* is the C-more lock of this run, taken for EA1-PGM. So no other run uses a copy, and those of
-    earlier runs are deleted first. The folder ``Project`` of the new copy is empty.
+    *held* is the C-more lock of this run, taken for EA1-PGM. The copies of earlier runs are deleted first.
+    The folder ``Project`` of the new copy is empty.
 
     The copy is deleted after the ``with`` block. If a program of the copy still runs then, the copy stays
     and DesktopError says so. If the block raised an exception, that one comes out, with a note.
@@ -110,14 +142,16 @@ def copied_program(held: CmoreLock, program: Path = PROGRAM) -> Generator[Path]:
     folder = Path(tempfile.gettempdir()).resolve() / f"{_PREFIX}{secrets.token_hex(8)}"
     folder.mkdir(mode=0o700)
     try:
-        (folder / _MARKER).write_bytes(_MARKER_TEXT.encode())
-        copy = folder / program.name
+        # Without the marker file, no other run takes the folder for a copy.
+        with _in_use(folder):
+            (folder / _MARKER).write_bytes(_MARKER_TEXT.encode())
+            copy = folder / program.name
 
-        def left_out(source: str, names: list[str]) -> list[str]:
-            return names if Path(source) == program / LEFT_OUT else []
+            def left_out(source: str, names: list[str]) -> list[str]:
+                return names if Path(source) == program / LEFT_OUT else []
 
-        shutil.copytree(program, copy, ignore=left_out)
-        yield copy / "EA1-PGM.exe"
+            shutil.copytree(program, copy, ignore=left_out)
+            yield copy / "EA1-PGM.exe"
     except BaseException as error:
         try:
             _remove(folder)

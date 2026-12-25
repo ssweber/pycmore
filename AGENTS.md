@@ -52,7 +52,7 @@
 - Any dialog it does not expect stops the run and dumps every window (JSON + PNG).
 - It runs three programs, each in one file version: EA-PGM 9.03 for CM5 projects, EA-PGM 6.80 for EA9 projects (`.eap9`), and EA1-PGM 4.51 for C-more Micro projects (`.mgp`). `EDITORS` in `devtools/cmore_desktop.py` lists them. It refuses any other version. Sam approved 6.80 on 2026-12-21 and EA1-PGM on 2026-12-22, on copies of the installed samples. The runner records the version, the git SHA, the import options and the hashes of the base project and the candidate in `result.json`.
 - At most two runs of the runner at a time. Sam approved the second one on 2026-12-22. Each run takes a slot of the C-more lock, `cmore1.lock` or `cmore2.lock` in `../pycmore-wt/.bob/`. If no slot is free, work on something else; do not wait in a loop. These rules hold for the lock:
-  - EA1-PGM runs only in the last slot, `cmore2.lock`, so two runs of EA1-PGM never go on at the same time.
+  - A run of EA1-PGM tries the last slot, `cmore2.lock`, first. Two runs of EA1-PGM may go on at the same time.
   - A run that opens two EA-PGMs, uses the clipboard, or fails if another EA-PGM starts takes both slots: `CmoreLock(..., alone=True)`.
   - `cmore.lock` exists while a slot is taken, because older branches know only that file. They refuse to start while it exists. If older code holds it, or a script made it by hand, no other run starts.
   - The empty files `cmore.start` and `cmore.slots` stay in the folder. They do not mean that C-more runs.

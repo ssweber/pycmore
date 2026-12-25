@@ -10,8 +10,8 @@ step. An empty file DIR/<step>.passed marks a step that passed. Delete it to run
 `--only NAME` runs only the steps whose name has NAME in it. `--list` prints the names.
 
 It goes on after a step that failed, and then ends with 1. It stops if a step did not end within
-`TIME_LIMIT`, or if the C-more lock is not free after a step. It then says which file the lock is and what
-to do, because every later step would fail.
+`TIME_LIMIT`, or if no slot of the C-more lock is free after a step. It then says which files the slots are
+and what to do, because every later step would fail.
 
 `tests/test_micro_project_live.py` writes a file such as `expected1.txt` for each picture. It says what
 each object must look like. No test compares the two, so somebody has to.
@@ -44,7 +44,7 @@ class Stopped(Exception):
 
 
 def check_lock(lock: Path) -> None:
-    """Raise Stopped if a run holds the slot of the C-more lock that EA1-PGM needs, or has left it
+    """Raise Stopped if no slot of the C-more lock is free, also if a run that ended has left its slot
     behind."""
     try:
         with cd.CmoreLock(lock, "micro_run_screens.py checks the lock", micro=True):
@@ -57,7 +57,7 @@ def run(*command: str, log: Path) -> bool:
     """Run Python with *command*, and write what it prints to *log*. Return True if it succeeded.
 
     Raises:
-        Stopped: the command did not end within `TIME_LIMIT`, or the lock is not free after it.
+        Stopped: the command did not end within `TIME_LIMIT`, or no slot of the lock is free after it.
     """
     environment = {**os.environ, "PYCMORE_LIVE": "1"}
     try:
@@ -82,7 +82,8 @@ def run(*command: str, log: Path) -> bool:
             reason += f" {held}"
         raise Stopped(f"{reason} See {log}.") from None
     log.write_bytes(done.stdout)
-    # A test can end its own EA1-PGM after a time limit. That also leaves the lock.
+    # A test can end its own EA1-PGM after a time limit, and its slot of the lock then stays taken. The
+    # next step can use the other one.
     check_lock(cd.default_lock_path())
     return done.returncode == 0
 

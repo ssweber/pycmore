@@ -853,16 +853,19 @@ def test_two_sessions_go_on_at_the_same_time_and_end_only_their_own_ea_pgm(tmp_p
     assert lock_files(tmp_path) == []
 
 
-def test_only_one_run_of_ea1_pgm_gets_a_slot(tmp_path: Path) -> None:
+def test_a_run_of_ea1_pgm_tries_the_last_slot_first(tmp_path: Path) -> None:
     path = tmp_path / "cmore.lock"
     fake = FakeDesktop(version=(4, 51, 0, 0), folder=cd.MICRO.folder)
     session = partial(
         cd.cmore_session, lock_path=path, editor=cd.MICRO, desktop_factory=lambda: fake
     )
     with cd.CmoreLock(path, "first micro run", micro=True):
-        with pytest.raises(cd.LockHeldError, match="first micro run"):
-            with session("second micro run"):
-                pytest.fail("the session started")
+        assert lock_files(tmp_path) == ["cmore.lock", "cmore2.lock"]
+        with cd.CmoreLock(path, "second micro run", micro=True):
+            assert lock_files(tmp_path) == ["cmore.lock", "cmore1.lock", "cmore2.lock"]
+            with pytest.raises(cd.LockHeldError, match="first micro run"):
+                with session("third micro run"):
+                    pytest.fail("the session started")
         with cd.CmoreLock(path, "a run of 9.03") as held:
             with pytest.raises(ValueError, match="micro=True"):
                 with session("micro", held=held):

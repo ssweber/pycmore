@@ -510,6 +510,21 @@ def test_a_copy_stays_while_its_program_runs(
         assert len(list(tmp_path.glob("pycmore-micro-*"))) == 1
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows keeps an open file from others.")
+def test_two_runs_have_a_copy_at_the_same_time(program: Path, tmp_path: Path) -> None:
+    path = tmp_path / "lock" / "cmore.lock"
+    first, second = (cd.CmoreLock(path, name, micro=True) for name in ("first", "second"))
+    with first, second, micro_copy.copied_program(first, program) as exe:
+        with micro_copy.copied_program(second, program) as other:
+            assert exe.exists() and other.exists() and exe != other
+        assert exe.exists() and not other.parent.parent.exists()
+        # A run also spares a copy that is not complete, so that no program is there to run.
+        exe.unlink()
+        micro_copy.remove_old_copies()
+        assert exe.parent.exists()
+    assert not list(tmp_path.glob("pycmore-micro-*"))
+
+
 def test_the_copy_leaves_out_the_projects_and_goes_away(
     copy: Path, lock: cd.CmoreLock, program: Path
 ) -> None:
