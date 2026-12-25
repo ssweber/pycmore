@@ -485,8 +485,10 @@ class Scale(Pointed):
         """
         if data_type is not None:
             name = self.tag or ""
-            tag = Tag(name, data_type)
-            self = replace(self.in_tag(tag)[0], known_tags={name: tag})
+            # The address stays, because `panel_problems` compares the tags of all objects.
+            known = self.known_tags.get(name)
+            tag = replace(known, data_type=data_type) if known else Tag(name, data_type)
+            self = replace(self.in_tag(tag)[0], known_tags={**self.known_tags, name: tag})
         if (limits := self.limits()) is None:
             return self
         low, high = limits

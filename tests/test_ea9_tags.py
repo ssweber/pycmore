@@ -18,7 +18,9 @@ from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
     LayoutError,
+    bar,
     button,
+    gauge,
     lamp,
     numeric_display,
     numeric_entry,
@@ -26,6 +28,7 @@ from pycmore.screens import (
     popup,
     screen,
     screen_button,
+    slider,
     text_display,
     valve,
     write_ea9,
@@ -143,6 +146,17 @@ def test_the_tags_of_a_writer_can_have_other_addresses(files: Any) -> None:
 def test_a_tag_of_a_call_stays_beside_the_tags_of_a_writer(files: Any) -> None:
     hmi = _panel(lambda: lamp("A", tag=RUN), lambda: numeric_display("S", tag="Speed"))
     assert set(files(hmi, [SPEED])) == {"Run", "Speed"}
+
+
+@pytest.mark.parametrize("meter", [bar, gauge, slider])
+@pytest.mark.parametrize("tag", ["Speed", SPEED], ids=["by name", "as a tag"])
+def test_a_meter_and_a_number_can_show_one_tag_of_a_plc(files: Any, meter: Any, tag: Any) -> None:
+    hmi = _panel(
+        lambda: meter("Speed", tag=tag, limits=(0, 100)),
+        lambda: numeric_display("Speed", tag=tag),
+        tags=[SPEED],
+    )
+    assert files(hmi)["Speed"] == SPEED
 
 
 def test_the_tags_of_a_writer_need_each_listed_tag_of_a_screen(files: Any) -> None:

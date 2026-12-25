@@ -557,6 +557,18 @@ def test_the_object_has_the_tags_of_the_caller(function: str, form: int) -> None
     check_tags(function, form)
 
 
+@pytest.mark.parametrize(("function", "form"), SHORTEST)
+def test_the_written_object_knows_each_tag_as_the_panel_does(function: str, form: int) -> None:
+    good = _good(function, form)
+    bare = [*_tags(_add(function, good)), Tag("Shown", TagDataType.DISCRETE)]
+    tags = [
+        replace(tag, address=f"DS{n}", device_name="DEV001", protocol_id=113)
+        for n, tag in enumerate(bare, 1)
+    ]
+    obj = replace(_add(function, good, tags=tags), known_tags={tag.tag_name: tag for tag in tags})
+    assert _fitted(obj, tags).known_tags == obj.known_tags
+
+
 def _written_tags(function: str, form: int) -> set[str]:
     """Return the tags of `_good` that an operator changes with the object."""
     # An operator also moves a slider, and cannot change the tags of a trend.

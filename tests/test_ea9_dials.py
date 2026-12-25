@@ -1756,7 +1756,9 @@ def test_fewer_wheels_than_the_tag_has_digits_is_a_warning(
         assert found == ()
         return
     (said,) = found
-    assert f"shows {digits or settings['wheels']} of the {most} digits that Batch can have." in said
+    assert (
+        f"shows {digits or settings['wheels']} of the {most} digits that its tag can have." in said
+    )
     assert f"Above {top}, the operator sees" in said and said.endswith(f"above {top}.")
     # What the warning asks for is possible, and ends the warning.
     if digits is None:

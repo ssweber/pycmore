@@ -20,6 +20,7 @@ from pycmore.ea9 import project
 from pycmore.ea9._object import StyledObject
 from pycmore.ea9._schema import Each, Number
 from pycmore.ea9.build import (
+    PANEL_7IN,
     PANEL_10IN,
     PANEL_EA3_4IN,
     PanelSize,
@@ -670,7 +671,7 @@ def test_too_few_digits_for_the_type_warn(
         return
     (warning,) = found
     assert (
-        f"shows {digits} of the {most} digits that {tag} can have. A{above}, the operator sees {sees}."
+        f"shows {digits} of the {most} digits that its tag can have. A{above}, the operator sees {sees}."
         in warning
     )
     more = f"digits={most}" if options == "digits" else f'"total_digits": {most} in settings'
@@ -725,7 +726,7 @@ def test_the_digits_of_a_scaled_number_count_for_its_numbers_on_the_panel() -> N
 
     assert scaled(3) == ()
     (warning,) = scaled(2)
-    assert "shows 2 of the 3 digits that the scaled number of Level can have." in warning
+    assert "shows 2 of the 3 digits that the scaled number can have." in warning
 
 
 def test_the_warning_of_a_micro_does_not_say_what_its_digits_look_like() -> None:
@@ -812,3 +813,23 @@ def test_only_one_of_the_panel_and_the_writer_warns_about_a_text() -> None:
         page = replace(hmi.screens[0])
         project._fitted(page, contents)  # noqa: SLF001
     assert len(found) == 1
+
+
+def test_too_few_digits_in_a_loop_give_one_warning_that_names_each_tag() -> None:
+    def fill() -> None:
+        for tag in ("Level", "Speed"):
+            numeric_display("", tag=tag, digits=2)
+
+    tags = [Tag(name, "Signed_int_16") for name in ("Level", "Speed")]
+    with warnings.catch_warnings(record=True) as found:
+        warnings.simplefilter("always")
+        with panel(PANEL_7IN, tags=tags), screen(1, "Test"):
+            fill()
+    (warning,) = found
+    assert "numeric_display (Level) and numeric_display (Speed)" in str(warning.message)
+
+
+def test_too_few_digits_for_the_shown_tag_of_an_entry_name_that_tag() -> None:
+    settings = {"use_display_tag": True, "display_tag": "Speed"}
+    (warning,) = said(partial(numeric_entry, "Setpoint", tag="Level", digits=2, settings=settings))
+    assert "digits that Speed can have." in warning

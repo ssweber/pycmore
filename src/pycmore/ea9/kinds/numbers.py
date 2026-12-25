@@ -484,10 +484,11 @@ class _Number(Pointed):
             return
         whole = _is_whole(tag)
         places = self.fractional_digits or 0
-        most, name = TYPE_DIGITS.get(tag.data_type, 0), tag.tag_name
+        most = TYPE_DIGITS.get(tag.data_type, 0)
+        what = "its tag" if tag.tag_name == getattr(self, "tag", None) else tag.tag_name
         if self.scaling.enabled:
             ends = (self.scaling.display1 or 0, self.scaling.display2 or 0)
-            most, name = _digits_of(ends, 0 if whole else places), f"the scaled number of {name}"
+            most, what = _digits_of(ends, 0 if whole else places), "the scaled number"
         if total >= most:
             return
         if self.use_decimal_point_tag:
@@ -503,7 +504,7 @@ class _Number(Pointed):
             else f"digits={most}"
         )
         yield few_digits(
-            name,
+            what,
             total,
             most,
             f"{'9' * (total - places) or 0}{'.' * bool(places)}{'9' * places}",
@@ -949,16 +950,18 @@ _MOST_DIGITS = f"The most is {MAX_DIGITS}."
 
 
 def few_digits(
-    name: str, count: int, most: int, highest: str, then: str, more: str, *, signed: bool = False
+    what: str, count: int, most: int, highest: str, then: str, more: str, *, signed: bool = False
 ) -> str:
     """Return the warning that an object shows *count* digits of a tag whose number can have *most*.
 
-    *highest* is the highest number that it shows. *then* says what happens above it, and *more* what to pass.
+    *what* names the value whose digits count, such as "its tag". Leave out the name of a tag that the warning
+    names at its start. Then the objects of one line of code share the warning. *highest* is the highest number
+    that it shows. *then* says what happens above it, and *more* what to pass.
     With *signed*, the lowest number is the same one with a minus sign, which C-more does not count.
     """
     limit = f"bove {highest}{f' or below -{highest}' if signed else ''}"
     return (
-        f"shows {count} of the {most} digits that {name} can have. A{limit}, {then}. "
+        f"shows {count} of the {most} digits that {what} can have. A{limit}, {then}. "
         f"Pass {more}, or make sure that the PLC never has a number a{limit}."
     )
 
