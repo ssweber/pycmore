@@ -60,8 +60,8 @@ press changed the tags as in C-more 9.03.
 characters there, and `MicroType.limits` has that number.
 
 These functions are errors on a C-more Micro: `text_display` for a number, `selector` with a
-Discrete tag for each button and without `off=`, `screen_list`, `switch`, `slider`, `thumbwheel`, `bar`,
-`gauge`, `trend`, `alarm_list`, `clock`, `language_button`,
+Discrete tag for each button and without `off=`, `screen_list`, `switch`, `slider`, `thumbwheel`,
+`trend`, `alarm_list`, `clock`, `language_button`,
 `recipe_table_button`, `popup`, `picture`, `picture_button`, `valve`, `qr`, `system_button`, `brightness` and
 `volume`. Of the last four functions, EA1-PGM has only the Adjust Contrast. It has no label and no frame
 there, so the sizes of `brightness` do not fit it.
@@ -129,6 +129,8 @@ rectangle around it.
 | `NumericEntry` | `value.back_blink`, `label.back_effect`, all of `focus`, all of `notification`, `password`, `locked` |
 | `NumericDisplay` | `value.back_blink`, `label.back_effect`, `locked` |
 | `ChangeScreen` | `content.back_blink`, `locked` |
+| `BarMeter` | `frame`, `bar_effect`, `bar_blink`, `track_blink`, `back_blink`, `start_angle`, `sweep`, `bar_width`, all of `bipolar`, `divisions.font`, all of `display`, `label.back_effect`, all of `scaling`, `locked` |
+| `AnalogMeter` | `object_style`, `needle_style`, `fill_effect`, `divisions.font`, all of `display`, `label.back_effect`, all of `scaling`, `low_low.tag`, `low.tag`, `high.tag`, `high_high.tag`, `locked` |
 | `LookupText` | `label.back_effect`, `locked` |
 | `TextEntry` | `label.back_effect`, all of `focus`, `locked` |
 | `DynamicText` | `label.back_effect`, `locked` |
@@ -301,6 +303,50 @@ A text display without any trigger gets the one that always shows, and a note in
 In an old project, the tag can hold more characters than the object shows. `write_micro` refuses that without
 `longest_text`, so `read_micro` sets it to the number of characters that fit, and `losses` has a note.
 
+### Bars and gauges
+
+The facts here come from the simulator of an EA3-T4CL on 2026-12-24 and 2026-12-25. No panel has shown them.
+
+EA1-PGM calls a `bar` BarGraph and a `gauge` AnalogMeter. Both were right for all seven types of a number tag, also
+with a negative low limit. Below the low limit, a bar was empty and a needle stopped at the low end. Above the high
+limit, the bar was full and the needle stopped at the high end.
+
+| | `bar` | `gauge` |
+|---|---|---|
+| Direction | 0x2674: 0 up, 1 down, 2 right, 3 left. There is no ring. | 0x2674 chooses one of eight arcs. `_ARCS` in `_micro.py` lists them. 0x2698 swaps the two ends. |
+| Colors | 0x30EB is the bar and 0x30EA the track. In EA9, that is 0x30D1 and 0x30D0, which changed nothing here. | As in EA9. |
+| Limits | They count with and without 0x1353 (Range). | As in EA9. |
+| Frame | None | As in the other types. |
+| Not there | A ring, digits, scaling, a start in the middle and blinking | Digits, scaling, other arcs and the wide needle |
+
+The numbers of a scale always have the font KOYO6x8LO, and C-more Micro shows them in full, without an exponent. For a
+tag that holds whole numbers, they never have a point, and C-more Micro rounds them. So `decimals=1` with such a tag
+is an error, unless `divisions.tick_numbers` is False. For a Floating_PT_32 tag, the scale has the decimals of 0x26F9
+(bar) or 0x3694 (gauge). The default is 2.
+
+With the defaults of EA1-PGM, a bar has 2 large divisions from 0 to 9999, so the number in the middle is 4999.5. Old
+projects have such scales. So for a C-more Micro, a rounded number is only a warning. For a CM5, `write_ea9` refuses it.
+`move_screens` leaves out `divisions.major` of such a scale, with a note, and pycmore chooses other divisions.
+
+A number of a gauge stands fully beside the end of its mark. If the mark is upright, the number is centered above or
+below it. Pictures of EA1-PGM show this for three arcs: a quarter at the bottom, a quarter on the right and a half on the
+right. For the other arcs, pycmore assumes it. In the picture of the half circle, the first and the last number were not
+centered. EA1-PGM moved them to the right, so that they stay in the object. The preview does not move them.
+
+A bar or a gauge without a fill (0x30C9 is 255) was black, so pycmore refuses that color.
+
+A bar on a C-more Micro can have a target line: 0x1781 turns it on, 0x5782 is its value and 0x309B its tag. With
+0x1783, the bar and the track have the colors 0x30EC and 0x30ED above the target. 0x30D6 is probably the color of
+the line. A CM5 has no such line. pycmore has no field for these settings. `read_micro` keeps them in `extra`,
+`write_micro` writes them again except the tag, and `move_screens` lists them as lost.
+
+A gauge without the settings of its bands showed all four, so `write_micro` always writes which ones are on. A band
+with a tag began at the number of its own value, and the tag changed nothing. So pycmore refuses the source `tag`.
+
+EA1-PGM leaves out these values when it saves, so they are its defaults: a flag of a gauge or of a scale that is on, 3
+small divisions of a gauge, and the scale color 0. It adds the center of a gauge (0x377B and 0x377C) and its radius
+(0x377D). `write_micro` leaves those three out, and the simulator showed the gauge at the right place without them.
+
 ## Messages
 
 An object of the type LookupText shows the message with the number in its tag. The messages are in the table
@@ -443,15 +489,16 @@ Each setting of the file is in a field, in the `extra` of its object, or in `los
 the file that `write_micro` would not write again. It names the screen, the object and the setting, and
 says why:
 
-- **Other types:** an object of a type without a row in the table is a `RawObject`, such as a bar graph.
+- **Other types:** an object of a type without a row in the table is a `RawObject`, such as a line graph.
 - **Values without a counterpart:** for example, the frames Button-4 and Display. The field is then None.
 - **The frame Button-1:** the object gets `raised`, and `write_micro` writes Button-2.
 - **Values that no field can hold:** for example, a number outside the limits of the field, or a setting that
   the file has with two values. The field is None. `extra` has each value, and `write_micro` refuses the object.
   If the file has a setting twice with one value, the field has it. EA1-PGM saves the back effect of an `up_down`
   twice.
-- **Settings without an effect:** the tag that an `up_down` writes, and the text of one with two buttons. The
-  loss is a note, and `write_micro` writes the object without them.
+- **Settings without an effect:** the tag that an `up_down` writes, and the text of one with two buttons. A bar can
+  have scaling, blinking, a start in the middle, and a second color of the bar or of its track. A gauge can have the
+  tag of a band. The loss is a note, and `write_micro` writes the object without them.
 - **Texts of a tag:** a text display that shows its text only at times. A text display without a trigger, and a tag
   whose text can be too long for its object, are notes. "The text of a tag" has the details.
 - **Refused objects:** what `write_micro` refuses of a single object, such as a delay, a font that C-more Micro
@@ -465,8 +512,8 @@ says why:
 - **Tags:** a tag for a bit of a word, a row of the database without a value, and the second of two tags with
   one name.
 
-`losses` does not name the settings that EA1-PGM calculates or does not use. The docstring of `read_micro`
-lists them.
+`losses` does not name some settings that say nothing about the project, such as the center of a gauge, which EA1-PGM
+calculates. The docstring of `read_micro` lists them.
 
 `ea9_record` sorts the settings of an object before it adds a default. So a value that no field can hold never
 becomes the default without a loss.

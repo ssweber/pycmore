@@ -55,6 +55,10 @@ class _Use(NamedTuple):
     """Whether the function of the object has `decimals=` for a tag that holds whole numbers."""
     shares: bool
     """Whether other tags of the object have the same range, as in a `trend` with several lines."""
+    digits: bool = True
+    """Whether the operator reads the number in digits. `StyledObject.shows_number` says so."""
+    unmarked: bool = False
+    """Whether only the limits of the object say where the point is, as for a bar without any numbers."""
     source: str | None = None
     """The tag whose number a press copies to this one."""
 
@@ -182,6 +186,8 @@ def _uses(
                     comparisons.get(name, []),
                     hasattr(obj, "POINT"),
                     len(numbers) > 1 and any(len(each) == 2 for each in own),
+                    obj.shows_number(),
+                    name in points and points[name] is None,
                     sources.get(name),
                 ),
             )
@@ -198,6 +204,14 @@ def _usual(uses: Iterable[_Use]) -> _Use | None:
     return max(fixed, key=lambda each: (count[each[1]], -each[1]), default=(None, 0))[0]
 
 
+def _pointed(uses: list[_Use]) -> _Use | None:
+    """Return the object of *uses* that says where the point is, or None if no object shows the tag with one."""
+    first = _usual(uses)
+    if first is not None and first.point:
+        return first
+    return next((use for use in uses if isinstance(use.point, str)), None)
+
+
 def _copy_faults(name: str, uses: Mapping[str, list[_Use]]) -> Iterator[_Fault]:
     """Yield a fault for each object that copies a number to the tag *name* from a tag with another point.
 
@@ -212,30 +226,54 @@ def _copy_faults(name: str, uses: Mapping[str, list[_Use]]) -> Iterator[_Fault]:
         if here is None or here.point == there.point:
             continue
         one, two = (_seen(_EXAMPLE, each.point) for each in (there, here))
+        verb, word = _says(there, here)
+        advice = "Pass the same decimals= to both."
+        for scale, other_use in ((there, here), (here, there)):
+            if _is_bare_scale(scale):
+                advice = _scale_advice(scale, f"decimals={other_use.point} and", scale.call)
         yield _Fault(
             name,
             use,
             use.source,
             f"{use.call} writes the number of the tag {use.source!r} to {name!r}.{more} The operator reads "
-            f"{use.source!r} and {other!r} with different decimals. {_EXAMPLE} shows as {one} in {there.call} "
-            f"and as {two} in {here.call}. Pass the same decimals= to both.",
+            f"{use.source!r} and {other!r} with different decimals. {_EXAMPLE} {verb} {word} {one} in "
+            f"{there.call} and {word} {two} in {here.call}. {advice}",
         )
+    if _usual(uses[name]) is None:
+        yield from _copy_range_faults(name, uses)
+
+
+def _copy_range_faults(name: str, uses: Mapping[str, list[_Use]]) -> Iterator[_Fault]:
+    """Yield a fault for each scale without any numbers for the tag *name*, if an object copies a number to that
+    tag from one with a point, and no object shows the tag *name*.
+    """
+    for copy in uses[name]:
+        source = uses.get(copy.source or "", [])
+        if (there := _pointed(source)) is None:
+            continue
+        for use in uses[name]:
+            if own := _unlike_others(use, _ranges(source)):
+                text = f"{copy.call} writes the number of the tag {copy.source!r} to {name!r}. "
+                yield _Fault(name, use, own, text + _range_warning(name, use, own, there))
+        return
 
 
 def _faults(name: str, uses: list[_Use]) -> Iterator[_Fault]:
     """Yield each fault of *uses*, the objects of the tag *name*. The order of the objects changes only which
     of them a warning names.
     """
-    if (first := _usual(uses)) is not None and isinstance(first.point, int) and first.point:
-        limits = _limits(uses, first, first.point)
-    else:
-        by_tag = next((use for use in uses if isinstance(use.point, str)), None)
-        if by_tag is None:
-            return
-        first, limits = by_tag, []
+    if (first := _pointed(uses)) is None:
+        return
+    limits = _limits(uses, first, first.point) if isinstance(first.point, int) else []
+    known = _ranges(uses)
+    if limits:
+        # The author can also pass the numbers that the operator reads. `_wrong_number` tells whether they did.
+        known |= {_as_operator(each, limits[0].places) for each in known}
     for use in uses:
         if use.point is not None and _differs(use.point, first.point):
             yield _Fault(name, use, use.point, _point_warning(name, use, first))
+        elif own := _unlike_others(use, known):
+            yield _Fault(name, use, own, _range_warning(name, use, own, first))
         elif limits and (wrong := _wrong_number(use, limits)):
             yield _Fault(name, use, wrong, _number_warning(name, use, wrong, limits[0]))
 
@@ -284,6 +322,25 @@ def _wrong_number(use: _Use, limits: list[_Limits]) -> tuple[float, ...] | None:
         if all(_is_misleading(condition, value, there) for there in limits):
             return (value,)
     return None
+
+
+def _ranges(uses: Iterable[_Use]) -> set[tuple[float, ...]]:
+    """Return the ranges of the objects of *uses* with a point, as the tag has them."""
+    return {each for use in uses if use.point for each in use.numbers if len(each) == 2}
+
+
+def _unlike_others(use: _Use, known: Collection[tuple[float, ...]]) -> tuple[float, ...] | None:
+    """Return the range of *use*, such as a bar without any numbers, if nothing tells which numbers its author means.
+
+    Return None if it is one of *known*, the ranges that other objects explain.
+    """
+    ranges = (each for each in use.numbers if len(each) == 2)
+    return next((each for each in ranges if each not in known), None) if use.unmarked else None
+
+
+def _as_operator(numbers: tuple[float, ...], places: int) -> tuple[float, ...]:
+    """Return the numbers that the operator reads for *numbers* in the tag, such as 80 for 800."""
+    return tuple(each / 10**places for each in numbers)
 
 
 def _as_read(numbers: tuple[float, ...], there: _Limits) -> tuple[float, ...]:
@@ -340,20 +397,83 @@ def _is_misleading(condition: Condition, value: float, there: _Limits) -> bool:
     return condition in (*_UP, *_DOWN) and part(value) >= 0.8 and 0 < part(read) < 0.5
 
 
+def _says(*uses: _Use) -> tuple[str, str]:
+    """Return what a number in a tag does in *uses*: it "shows as" another one, or it "stands for" it.
+
+    Without digits, a bar or the needle of a gauge only points at the number.
+    """
+    return ("shows", "as") if all(use.digits for use in uses) else ("stands", "for")
+
+
 def _point_warning(name: str, here: _Use, there: _Use) -> str:
     """Return the warning that *here* and *there* put the point of the tag *name* at two places."""
     text = f"{here.call} uses the tag {name!r} with other decimals than {there.call}. "
+    verb, word = _says(here, there)
     if isinstance(there.point, str):
+        both = f"Let {there.point!r} set the point in both, or pass the same decimals= to both."
         return (
-            f"{text}{_EXAMPLE} in the tag shows as {_EXAMPLE} here. The tag {there.point!r} sets the "
-            f"point there, so {_EXAMPLE} can show as {_seen(_EXAMPLE, 1)}. Let {there.point!r} set the "
-            "point in both, or pass the same decimals= to both."
+            f"{text}{_EXAMPLE} in the tag {verb} {word} {_EXAMPLE} here. The tag {there.point!r} sets the "
+            f"point there, so {_EXAMPLE} can show as {_seen(_EXAMPLE, 1)}. "
+            f"{_scale_advice(here, 'the same decimals= to both, and') if _is_bare_scale(here) else both}"
         )
     one, two = (_seen(_EXAMPLE, use.point) for use in (here, there))
     advice = "Pass the same decimals= to both."
     if not here.has_decimals:
         advice = f"A {here.function} has no decimals=. Use a numeric_entry in its place."
-    return f"{text}{_EXAMPLE} in the tag shows as {one} here and as {two} there. {advice}"
+    if _is_bare_scale(here):
+        advice = _scale_advice(here, f"decimals={there.point} and")
+    return f"{text}{_EXAMPLE} in the tag {verb} {word} {one} here and {word} {two} there. {advice}"
+
+
+def _is_bare_scale(use: _Use) -> bool:
+    """Return whether *use* is a bar, a gauge or a slider that shows no digits, but maybe numbers next to its scale."""
+    return use.has_decimals and not use.digits and not use.point
+
+
+def _on_scale(use: _Use) -> str:
+    """Return the words for the numbers of a scale that must be inside its limits, or an empty text."""
+    if all(len(each) == 2 for each in use.numbers):
+        return ""
+    # An object that no call added has the name of its class.
+    return (
+        "the numbers of its zones" if use.function in ("gauge", "AnalogMeter") else "bipolar.value"
+    )
+
+
+def _scale_advice(use: _Use, way: str, to: str = "this one") -> str:
+    """Return how to give *use*, a scale without digits, the point of another object. *way* sets the decimals."""
+    more = f" and {_on_scale(use)}" if _on_scale(use) else ""
+    return (
+        f"Without digits, the numbers next to the scale have no point. Pass {way} "
+        f'settings={{"divisions.tick_numbers": False}} to {to}, with limits={more} as the operator reads them.'
+    )
+
+
+def _range_warning(name: str, here: _Use, numbers: tuple[float, ...], there: _Use) -> str:
+    """Return the warning that only the author can tell whether the limits *numbers* of *here* are right.
+
+    *there* shows the number with a point, and *here* has no decimals.
+    """
+    # Nothing tells the number of a tag that sets the point, so the warning has an example.
+    places = there.point if isinstance(there.point, int) else 1
+    read = _as_operator(numbers, places)
+    why = f"With the decimals of {there.call}"
+    if isinstance(there.point, str):
+        why = f"The tag {there.point!r} sets the point in {there.call}. If {there.point!r} is 1"
+    change = f", and change {_on_scale(here)} in the same way" if _on_scale(here) else ""
+
+    def seen(each: Iterable[float]) -> str:
+        return " to ".join(f"{value:.{places}f}" for value in each)
+
+    def limits(each: Iterable[float]) -> str:
+        return f"limits=({', '.join(map(_whole, each))})"
+
+    return (
+        f"{here.call} has no decimals, so its limits are the numbers in the tag {name!r}, "
+        f"{' to '.join(map(_whole, numbers))}. {why}, that is {seen(read)}. Pass "
+        f"{limits(read)}, decimals={places} for that range{change}. If you mean {seen(numbers)}, pass "
+        f"{limits(numbers)}, decimals={places}."
+    )
 
 
 def _number_warning(name: str, here: _Use, numbers: tuple[float, ...], there: _Limits) -> str:
@@ -367,6 +487,7 @@ def _number_warning(name: str, here: _Use, numbers: tuple[float, ...], there: _L
 
     kind = "numbers" if len(numbers) > 1 else "a number"
     shows = "it" if there.shows is here else there.shows.call
+    shows += " shows the tag with" if there.shows.digits else " has"
     if there.has is here:
         limits = "Its limits"
     else:
@@ -378,7 +499,7 @@ def _number_warning(name: str, here: _Use, numbers: tuple[float, ...], there: _L
         more = f" If the other tags of the {what} have no point, make a {what} for each."
     return (
         f"{here.call} uses {in_tag(numbers)} as {kind} in the tag {name!r}. To the operator, that is "
-        f"{seen(numbers)}, because {shows} shows the tag with decimals={there.places}. {limits} are "
+        f"{seen(numbers)}, because {shows} decimals={there.places}. {limits} are "
         f"{seen((there.low, there.high))}. If you mean {seen(meant)}, pass {in_tag(meant)}.{more}"
     )
 

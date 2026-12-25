@@ -36,6 +36,7 @@ from pycmore.ea9._schema import Condition, Justify
 from pycmore.ea9._script import CALLS, Script, made_script, meaning, write_script
 from pycmore.ea9.kinds.buttons import IndicatorButton
 from pycmore.ea9.kinds.messages import LookupText
+from pycmore.ea9.kinds.meters import AnalogMeter, Band, BandSource, BarMeter, BarStyle
 from pycmore.ea9.kinds.numbers import NumericEntry, Range, Scaling
 from pycmore.ea9.kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
 from pycmore.ea9.kinds.selectors import RadioButton, TagOption
@@ -261,12 +262,12 @@ def test_script_reads_as_code_that_a_person_wrote(tmp_path: Path) -> None:
 @windows
 def test_object_that_pycmore_cannot_read_is_a_comment(tmp_path: Path) -> None:
     project = small(tmp_path)
-    record = ObjectRecord("TxBarGraph", (320, 8, 440, 108), (Property(NAME, "Level"),))
+    record = ObjectRecord("TxStaticBitmap", (320, 8, 440, 108), (Property(NAME, "Level"),))
     project = with_objects(project, project.screens[0].objects[0], RawObject(record))
     for exact in (False, True):
         code = format_script(project, exact=exact)
         assert (
-            "Missing: pycmore has no call for BarGraph 'Level', 120 x 100 at 320, 8."
+            "Missing: pycmore has no call for StaticBitmap 'Level', 120 x 100 at 320, 8."
             in comments(code)
         )
         assert run(code, tmp_path).screens[0].objects
@@ -424,6 +425,53 @@ def test_a_scale_stays(exact: bool) -> None:
     [new] = screens_of(code, project)[0].objects
     assert isinstance(new, NumericEntry)
     assert (new.scaling, new.total_digits) == (scaling, 4)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_the_scale_and_the_zones_of_a_meter_stay(exact: bool) -> None:
+    limits = Range(minimum=0.0, maximum=150.0)
+    high = Band(True, 16, BandSource.STATIC, 120.0)
+    level = BarMeter("Level", Rect(10, 10, 110, 200), tag="W", range=limits)
+    speed = AnalogMeter("Speed", Rect(150, 10, 220, 200), tag="W", range=limits, high=high)
+    # `read_micro` returns each of them without digits.
+    objects = (
+        with_fields(level, {"object_style": BarStyle.UP, "display.shown": False}),
+        with_fields(speed, {"start_angle": 180, "display.shown": False}),
+    )
+    project = project_of(objects)
+    code = format_script(project, exact=exact)
+    assert code.count("limits=(0, 150)") == 2
+    new: dict[type, Any] = {type(obj): obj for obj in screens_of(code, project)[0].objects}
+    assert new[BarMeter].object_style == BarStyle.UP
+    assert (new[AnalogMeter].high, new[AnalogMeter].low.enabled) == (high, False)
+    assert (new[AnalogMeter].start_angle, new[AnalogMeter].sweep) == (180, 180)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("ticks", [True, False])
+def test_an_old_bar_beside_a_number_with_decimals(exact: bool, ticks: bool) -> None:
+    """The limits of the old bar are the numbers in the tag, and the display puts a point into them."""
+    limits, fields = Range(minimum=0.0, maximum=1000.0), {"display.shown": False}
+    level = BarMeter("Level", Rect(10, 10, 228, 100), tag="W", range=limits)
+    level = with_fields(level, fields | {"divisions.tick_numbers": ticks})
+    display = NumericDisplay("N", Rect(10, 130, 200, 80), tag="W", fractional_digits=1)
+    project = project_of((level, display))
+    script = made_script(project, exact=exact)
+    assert (script.missing, script.problems) == (0, ())
+    with warnings.catch_warnings(record=True) as found:
+        warnings.simplefilter("always")
+        code = script.text.partition("\nhmi.save_preview")[0]
+        names: dict[str, Any] = {"tags": project.tags}
+        exec(re.sub(r"\ntags = read_micro\(.*\n", "\n", code), names)
+    (new,) = [obj for obj in names["hmi"].screens[0].objects if isinstance(obj, BarMeter)]
+    assert (new.range.minimum, new.range.maximum) == (0, 1000)
+    # At 1000 in the tag, the bar is full, and the display shows 100.0.
+    (warning,) = [str(each.message) for each in found if "'W'" in str(each.message)]
+    if ticks:
+        assert "505 in the tag stands for 505 here and for 50.5 there." in warning
+    else:
+        assert "the numbers in the tag 'W', 0 to 1000." in warning
+        assert "that is 0.0 to 100.0. Pass limits=(0, 100), decimals=1 for that range." in warning
 
 
 def test_a_label_and_the_font_of_one_state_stay() -> None:
@@ -998,7 +1046,7 @@ def test_an_object_with_the_name_of_a_part_of_the_title_bar(
                 button("Go", tag="A")
     page = hmi.screens[0]
     part = next(o for o in _styled(page) if o.name == name)
-    raw = RawObject(ObjectRecord("TxBarGraph", (10, 200, 90, 260), (Property(NAME, name),)))
+    raw = RawObject(ObjectRecord("TxStaticBitmap", (10, 200, 90, 260), (Property(NAME, name),)))
     twins = (replace(part, rect=Rect(300, 180, 100, 60)), raw)
     objects = (*twins, *page.objects) if first else (*page.objects, *twins)
     project = project_of(replace(page, objects=objects), hmi.screens[1])
@@ -1188,6 +1236,19 @@ def texts_of(*objects: StyledObject, count: int = 8) -> ScreenProject:
     return replace(project, tags=project.tags | {"NAME": name})
 
 
+@windows
+def test_the_bars_and_gauges_that_are_too_small_are_comments(tmp_path: Path) -> None:
+    """In pictures of EA1-PGM, the numbers of two of them touch or overlap. The other two have a radius of 8 and 14."""
+    old = Path(__file__).parent / "fixtures/cmore-micro/v4.51/dials.mgp"
+    project = replace(read_micro(old), path=Path(old.name))
+    for exact in (False, True):
+        script = made_script(project, exact=exact)
+        assert script.problems == ()
+        refused = re.findall(r'name="([\w ]+)"', comments(script.text))
+        assert script.missing == 4
+        assert {*refused} >= {"BM Left", "AM Band 1", "AM Band 2", "AM Band 3"}
+
+
 def triggered(*settings: tuple[int, int | float], tag: object, **fields: Any) -> DynamicText:
     """Return a text display as `read_micro` returns it, with the *settings* of its trigger."""
     items = tuple(Property(*each) for each in settings)
@@ -1203,9 +1264,14 @@ def triggered(*settings: tuple[int, int | float], tag: object, **fields: Any) ->
 def test_the_texts_that_ea1_pgm_saved(exact: bool, tmp_path: Path) -> None:
     old = Path(__file__).parent / "fixtures/cmore-micro/v4.51/texts.mgp"
     project = replace(read_micro(old), path=Path(old.name))
+    # With this height, the object is too low for its font.
+    low = [
+        replace(o, rect=replace(o.rect, height=40)) if o.name == "TD Label" else o
+        for o in _styled(project.screens[0])
+    ]
+    project = with_objects(project, *low)
     script = made_script(project, exact=exact)
     assert (script.missing, script.problems) == (0, ())
-    # In the file, this object is too low for its font.
     different = ["value.font was Font"] if exact else []
     said = comments(script.text.partition("with panel")[2])
     assert re.findall(r"Different in the old project: ([\w.]+ was \w+)", said) == different

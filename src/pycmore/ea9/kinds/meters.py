@@ -9,9 +9,9 @@ from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
 from ...tags import TagDataType
+from .. import _blocks
 from .._calls import Call, Common, adds, current_theme
 from .._draw import (
-    DEFAULT_FONT,
     WHITE,
     Box,
     Canvas,
@@ -34,6 +34,7 @@ from .._schema import (
     NUMERIC,
     ON_OFF,
     VISIBILITY,
+    Frame,
     Int,
     Prop,
     TagRef,
@@ -243,6 +244,11 @@ class BarMeter(Scale):
         (0x1712, 0x1715, 0x619A, 0x619B),
         "It uses a picture of the project, and pycmore writes none for a bar.",
     )
+    MICRO_ONLY: ClassVar[Mapping[int, str]] = dict.fromkeys(
+        (0x309B, 0x1781, 0x5782, 0x1783, 0x30D6, 0x30EC, 0x30ED),
+        "It belongs to the target line of the bar or to its colors above the target. A bar has neither in "
+        "C-more 9.03. A gauge can have zones= instead.",
+    )
     IN_TAG: ClassVar[Mapping[str, str]] = {**Scale.IN_TAG, "bipolar.value": "tag"}
 
     _: KW_ONLY
@@ -257,6 +263,19 @@ class BarMeter(Scale):
     sweep: int | None = None
     bar_width: int | None = None
     bipolar: Bipolar = field(default_factory=Bipolar)
+
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        obj, notes = super().as_read(project)
+        # The switches of the target line and of the colors above it.
+        if any(item.id in (0x1781, 0x1783) and item.value is True for item in obj.extra):
+            return obj, notes
+        unused = [item for item in obj.extra if item.id in self.MICRO_ONLY]
+        reason = "It has no effect, because the target line of the bar is off."
+        notes = [*notes, *((f"{item.id:#06x}", item.value, reason) for item in unused)]
+        return replace(obj, extra=tuple(i for i in obj.extra if i not in unused)), notes
+
+    def shown_frame(self) -> int | None:
+        return Frame.NONE if self.micro else super().shown_frame()
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         colors = theme.colors(role)
@@ -409,6 +428,11 @@ class _Dial:
     backward: bool = False
 
     @property
+    def mark(self) -> int:
+        """How far the mark of a large division reaches out of the arc."""
+        return _MICRO_DIAL_MARK if self.scale.micro else _DIAL_MARK
+
+    @property
     def radius(self) -> float:
         return max(1.0, min(self.free))
 
@@ -452,10 +476,14 @@ class _Dial:
             if text is None or (self.sweep == 360 and at == 1):
                 continue
             # The number stands outside the arc, next to the end of its mark.
-            x, y = self.point(at, radius + _DIAL_MARK)
+            x, y = self.point(at, radius + self.mark)
             right, down = self.point(at, 1)
             number = self.scale.tick_number(text, x, y)
-            x += (right - self.x) * number.width / 2
+            aside = right - self.x
+            if self.scale.micro and abs(aside) > 1e-9:
+                # In pictures of EA1-PGM, each number was fully beside the end of its mark, unless the mark was upright.
+                aside = math.copysign(1, aside)
+            x += aside * number.width / 2
             y += (down - self.y) * number.height / 2
             found.append(replace(number, x=x, y=y))
         return found
@@ -470,7 +498,7 @@ class _Dial:
             return
         for at, text in self.scale.ticks():
             x1, y1 = self.point(at, inner)
-            x2, y2 = self.point(at, outer if text is None else self.radius + _DIAL_MARK)
+            x2, y2 = self.point(at, outer if text is None else self.radius + self.mark)
             canvas.out.append(
                 f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
                 f'stroke="{hex_color(divisions.color or 0)}"/>'
@@ -478,7 +506,8 @@ class _Dial:
         self.scale.draw_numbers(canvas, self.numbers(self.radius))
 
 
-_DIAL_MARK = 8  # How far the mark of a large division reaches out of an arc.
+_DIAL_MARK = 8
+_MICRO_DIAL_MARK = 4
 _NO_RADIUS = 4000  # A radius that no panel has room for.
 
 
@@ -499,13 +528,38 @@ def _dial(scale: Scale, box: Box, start: float, sweep: float, *, backward: bool 
         top += _DIAL_MARK
         if widest := scale.widest_number():
             side += widest - 2  # C-more leaves no space beside the number.
-            top += Lines(("",), scale.divisions.font or DEFAULT_FONT).line_height
+            top += Lines(("",), scale.tick_font()).line_height
     x, y = box.x + box.width / 2, box.y + box.height / 2
     room = box.height / 2 - top
     if not below:
         y = box.bottom - 10
         room = box.height - 10 - top
     return _Dial(scale, x, y, (box.width / 2 - side, room), start, sweep, backward)
+
+
+def _micro_dial(scale: Scale, box: Box, start: float, sweep: float, *, backward: bool) -> _Dial:
+    """Return the arc of *scale* in *box* on a C-more Micro.
+
+    The sizes come from pictures of the simulator of an EA3-T4CL, and from the center and the radius that
+    EA1-PGM saves. The center and the radius are at most 3 pixels from the saved ones. For a gauge that is too
+    small for its numbers, the radius can be smaller, such as 14 for a saved 24. An arc is a half or a quarter of
+    a circle. Its center is near the side of the object that the arc does not reach.
+    """
+    middle = (start + (-sweep if backward else sweep) / 2) % 360
+    # How much of the radius the arc needs on each side of its middle.
+    half = math.sin(math.radians(min(sweep, 180) / 2))
+    number = scale.widest_number()
+    if middle in (0, 180):
+        x, y = box.x + box.width / 2, box.bottom - 5 if middle == 0 else box.y + 5
+        free = ((box.width / 2 - number - 5) / half, box.height - (23 if number else 13))
+    elif sweep < 180:
+        x, y = box.right - 5 if middle == 270 else box.x + 5, box.y + box.height / 2
+        edge = 6 + number * 2 / 3 if number else 11
+        free = (box.width / 2 - 2, (box.height / 2 - edge) / half)
+    else:
+        x, y = box.right - 12 if middle == 270 else box.x + 12, box.y + box.height / 2
+        free = (box.width - 18 - number, box.height / 2 - (20 if number else 14))
+    return _Dial(scale, x, y, free, start, sweep, backward)
 
 
 def _on_circle(angle: float) -> tuple[float, float]:
@@ -616,7 +670,7 @@ class AnalogMeter(Scale):
             return band.enabled is not False and band.source == BandSource.TAG
         return super().is_on(path)
 
-    def tag_points(self) -> Iterator[tuple[str, int | str]]:
+    def tag_points(self) -> Iterator[tuple[str, int | str | None]]:
         for path, point in super().tag_points():
             yield path, point
             # C-more compares the number of the tag with that of the edge.
@@ -682,6 +736,8 @@ class AnalogMeter(Scale):
         start = 270 if self.start_angle is None else self.start_angle
         sweep = 180 if self.sweep is None else self.sweep
         backward = self.movement == Movement.COUNTER_CLOCKWISE
+        if self.micro:
+            return _micro_dial(self, box, start, sweep, backward=backward)
         return _dial(self, box, start, sweep, backward=backward)
 
     def room(self, box: Box, widest: Widest | None) -> Sequence[Room]:
@@ -750,6 +806,9 @@ def bar(
     -2147483648 for the type Signed_int_32. The error names the size and the settings that help.
 
     A bar has one color. To show which part of the range is a warning or a fault, use `gauge`.
+
+    **A C-more Micro** shows no digits, no frame and no ring. The scale of a tag that holds whole numbers has no
+    point there, so *decimals* needs ``settings={"divisions.tick_numbers": False}``.
     """
     call = Call("bar", label, common, look=look)
     call.label(label)
@@ -759,8 +818,9 @@ def bar(
     if style in (None, BarStyle.UP, BarStyle.DOWN):
         size, small = (168, 320), (110, 172)
     elif style not in (BarStyle.RIGHT, BarStyle.LEFT):
-        # The hole of a thicker ring has no room for the digits of a tag with 32 bits.
-        call.default("bar_width", _BUILD_RING_WIDTH)
+        if not _blocks.is_micro():  # `place` refuses the ring there.
+            # The hole of a thicker ring has no room for the digits of a tag with 32 bits.
+            call.default("bar_width", _BUILD_RING_WIDTH)
         size, small = (288, 288), (196, 196)
     call.place("reading", size=size, small=small)
 
@@ -800,10 +860,16 @@ def gauge(
 
     `write_ea9` refuses a gauge that is too small for the longest number of its tag, such as
     -2147483648 for the type Signed_int_32. The error names the size and the settings that help.
+
+    **A C-more Micro** shows no digits, and its scale is a half or a quarter of a circle. The scale of a tag that
+    holds whole numbers has no point there, so *decimals* needs
+    ``settings={"divisions.tick_numbers": False}``.
     """
     call = Call("gauge", label, common, look=look)
     call.label(label)
     valid = set_scale(call, tag, limits, digits, decimals)
+    if _blocks.is_micro():
+        call.default("needle_style", NeedleStyle.THIN_LINE)
     if zones is not None:
         _set_zones(call, zones, limits if valid else None)
     start, sweep = call.setting("start_angle", 270), call.setting("sweep", 180)

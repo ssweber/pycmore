@@ -361,11 +361,7 @@ class Pointed(StyledObject):
                 "Enter a number above limits on your panel to test it."
             )
 
-    def shows_number(self) -> bool:
-        """Return whether the operator reads the number of the tag in digits."""
-        return True
-
-    def tag_points(self) -> Iterator[tuple[str, int | str]]:
+    def tag_points(self) -> Iterator[tuple[str, int | str | None]]:
         if not self.shows_number() or get_field(self, "scaling.enabled"):
             return
         by_tag = getattr(self, "use_decimal_point_tag", False)
@@ -779,7 +775,7 @@ class NumericEntry(_Number):
     def shown_tag(self) -> str | None:
         return self.display_tag if self.use_display_tag and self.display_tag else self.tag
 
-    def tag_points(self) -> Iterator[tuple[str, int | str]]:
+    def tag_points(self) -> Iterator[tuple[str, int | str | None]]:
         for path, point in super().tag_points():
             yield path, point
             if self.shown_tag() != self.tag:

@@ -284,7 +284,7 @@ class _Mover:
         # EA1-PGM leaves out the number of an unsigned tag, which is 1.
         natural = data_type_property(obj, self.old.tags) or Property(_DATATYPE, 1)
         paths = {prop.id: prop.path for prop in obj.SETTINGS}
-        whole = replace(obj, extra=(), unread=())
+        whole = replace(obj, extra=(), unread=(), micro=False)
         # The value of each setting that cannot move, and why.
         cannot = "pycmore cannot move it."
         faults = {r.path or "": (r.value, cannot) for r in refusals(whole)}
@@ -301,6 +301,10 @@ class _Mover:
         for item in obj.extra:
             path = paths.get(item.id) or obj.setting_name(item.id) or f"{item.id:#06x}"
             if item != natural:
+                if (reason := obj.MICRO_ONLY.get(item.id)) is not None:
+                    # The object does the same without it, so it still moves.
+                    lose(reason, path, item.value)
+                    continue
                 faults.setdefault(path, (item.value, cannot))
         functions = [
             path for path in faults if path.rpartition(".")[2] not in _LOOK and path not in unused
@@ -317,7 +321,7 @@ class _Mover:
         assert new is not None  # The types that `read_micro` reads are in `TYPES`.
         if "frame" in faults:
             new = replace(new, frame=Frame.THREE_D_1)
-        new = with_fields(new, micro_defaults(new))
+        new, changes = with_fields(new, micro_defaults(new)).moved_to_cm5(self.contents)
         left, top = max(obj.rect.x, 0), max(obj.rect.y, 0)
         width = min(obj.rect.right, self.old.panel.width) - left
         height = min(obj.rect.bottom, self.old.panel.height) - top
@@ -332,6 +336,8 @@ class _Mover:
             problems.append(f"{what} not fit in it, not even with the smallest font.")
         if problems:
             return lose(" ".join(problems))
+        for path, value, why in changes:
+            lose(why, path, value, note=True)
         for path, (value, why) in faults.items():
             has = get_field(new, path) if path in fields else None
             has = f"{has.name} {has.size}" if isinstance(has, Font) else shown(has)
@@ -371,7 +377,11 @@ class _Mover:
         for path in paths:
             font = get_field(new, path)
             text = "texts" if path == "font" else path.replace(".font", ".text")
-            if not path.startswith("value") and not self._fits(new, obj, path):
+            if path == "divisions.font":
+                if not self._fits(new, obj, path):
+                    reason = "The numbers of its scale have little room on the new panel. Look at it in C-more."
+                    lose(reason, note=True)
+            elif not path.startswith("value") and not self._fits(new, obj, path):
                 reason = "It does not fit on the new panel, also in a small font. C-more cuts it."
                 lose(reason, text, get_field(new, text), note=True)
             elif font != get_field(wanted, path):
@@ -399,7 +409,7 @@ class _Mover:
         """
         if path == "font":
             return all(_buttons_fit(each, strict=strict) for _, each in new.languages())
-        if path == "value.font":
+        if path in ("value.font", "divisions.font"):
             texts = {path: value for path, _, value in new.items() if isinstance(value, tuple)}
             count = LANGUAGES if texts else 1
             each = ({key: value[n] for key, value in texts.items()} for n in range(count))

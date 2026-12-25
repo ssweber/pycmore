@@ -40,7 +40,15 @@ from ._calls import COMPARISONS, KINDS, NAME_LENGTH, When
 from ._checks import with_bit_values
 from ._code import WIDTH, broken, call, code, comment, filled, flat, named, with_block
 from ._fonts import MICRO_FONTS, Font, koyo_font
-from ._micro import TYPES, _other_target, background, micro_defaults, missing, page_settings
+from ._micro import (
+    TYPES,
+    _other_target,
+    background,
+    groups_off,
+    micro_defaults,
+    missing,
+    page_settings,
+)
 from ._micro_alarms import MicroAlarm, problems_of
 from ._micro_messages import MicroMessage, message_problems
 from ._object import (
@@ -120,15 +128,13 @@ def meaning(obj: StyledObject) -> _Values:
     """
     # Some rules of `ignored` need `given`, which only an object from a call has.
     full = replace(with_fields(obj, micro_defaults(obj)), given=frozenset())
-    found, unused = _Values(), full.ignored()
+    found, unused, off = _Values(), full.ignored(), groups_off(full)
     for prop in obj.SETTINGS:
         group, _, last = prop.path.rpartition(".")
-        part = getattr(full, group) if group else full
-        value = getattr(part, last)
-        used = getattr(part, "enabled", getattr(part, "shown", True))
+        value = get_field(full, prop.path)
         # C-more Micro has one keypad, and the file does not name it.
         if prop.path in ("name", "advanced", "keypad") or not (
-            used or last in ("enabled", "shown")
+            group not in off or last in ("enabled", "shown")
         ):
             continue
         if value is None and missing(type(obj), prop.path):
@@ -273,6 +279,7 @@ _SELECTOR: dict[str, Callable] = {
     "tags": _choices,
     "off": lambda has: _first(next(iter(has["texts"] or ()), None)),
 }
+_METER: dict[str, Callable] = {"tag": _tag, "limits": _limits}
 # The function for each type, its first argument, and the others by name. `_Writer.item` leaves out an argument
 # that has its default.
 CALLS: dict[str, tuple[str, Callable | None, dict[str, Callable]]] = {
@@ -288,6 +295,8 @@ CALLS: dict[str, tuple[str, Callable | None, dict[str, Callable]]] = {
     "TriStateSwitch": ("selector", _label, _SELECTOR),
     "NumericEntry": ("numeric_entry", _label, {"tag": _tag}),
     "NumericDisplay": ("numeric_display", _label, {"tag": _tag}),
+    "BarMeter": ("bar", _label, _METER),
+    "AnalogMeter": ("gauge", _label, _METER),
     "ChangeScreen": ("screen_button", _content, {}),
     "LookupText": ("text_lookup", _label, {"tag": _tag}),
     "TextEntry": ("text_entry", _label, {"tag": _tag}),
@@ -865,7 +874,7 @@ class _Writer:
     def characters(self, obj: DynamicText | TextEntry) -> int:
         """Return about how many characters of its tag the old object *obj* could show."""
         tag = self.project.tags.get(obj.tag or "")
-        # `as_read` finds the number, but it counts a frame that the file leaves out as no frame.
+        # `as_read` finds the number. The height of the label depends on its font, which the file can leave out.
         whole = with_fields(replace(obj, longest_text=None, extra=()), micro_defaults(obj))
         read, _ = whole.as_read(self.contents)
         return read.longest_text or (tag.data_count if tag else 0)

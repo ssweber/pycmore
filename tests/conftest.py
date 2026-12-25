@@ -31,7 +31,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             continue
         skip = pytest.mark.skip(reason=f"set {variable}=1 to run tests that {what}")
         for item in items:
-            if mark in item.keywords:
+            if item.get_closest_marker(mark):
                 item.add_marker(skip)
 
 
@@ -65,6 +65,6 @@ def start_without_waiting(request: pytest.FixtureRequest, monkeypatch: pytest.Mo
     """Keep ``cmore_session`` from asking the Desktop Window Manager and from waiting for the
     windows of a fake EA-PGM. Tests that start C-more keep both waits."""
     runner = sys.modules.get("cmore_desktop")
-    if runner is not None and "cmore" not in request.keywords:
+    if runner is not None and not request.node.get_closest_marker("cmore"):
         monkeypatch.setattr(runner, "_frame_delay", lambda timeout: 0.0)
         monkeypatch.setattr(runner, "_SHOWN_TIMEOUT", 0.0)

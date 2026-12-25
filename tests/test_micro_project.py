@@ -538,8 +538,6 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "screen_list": _add_screen_list,
     "slider": partial(build.slider, "S", tag="W", limits=(0, 9)),
     "thumbwheel": partial(build.thumbwheel, "S", tag="W"),
-    "bar": partial(build.bar, "S", tag="W", limits=(0, 9)),
-    "gauge": partial(build.gauge, "S", tag="W", limits=(0, 9)),
     "alarm_list": build.alarm_list,
     "trend": partial(build.trend, "S", tag="W", limits=(0, 9)),
     "text_display for a number": partial(build.text_display, "S", tag="W", states={1: "Go"}),

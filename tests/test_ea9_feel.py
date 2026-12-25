@@ -762,7 +762,7 @@ def _looks(function: str, form: int) -> list[dict[str, Any]]:
     return looks + [{name: BIG} for name in names if name == "font" or name.endswith(".font")]
 
 
-# These three have no small sizes, and a C-more Micro does not have them.
+# These three have no small sizes.
 LARGE_ONLY = {"bar", "gauge", "slider"}
 
 

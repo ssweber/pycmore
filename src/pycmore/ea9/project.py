@@ -147,6 +147,9 @@ _PLAIN_NUMBERS = frozenset(
         0x30DC,  # ONTEXTBACKCOLOR
         0x30DD,  # OFFTEXTFORECOLOR
         0x30DE,  # OFFTEXTBACKCOLOR
+        0x30D6,  # The color of a line, and of the target line of a bar on a C-more Micro.
+        0x30EC,  # The color of a band of a gauge, and of a bar above its target.
+        0x30ED,  # The same, and the track of a bar above its target.
         0x30EE,  # LABELFORECOLOR
         0x30EF,  # LABELBACKCOLOR
         # Fill effects. Each is a number of the list "fill effects" of the editor.

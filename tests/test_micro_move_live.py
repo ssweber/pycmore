@@ -39,6 +39,7 @@ from pycmore.ea9._schema import Alignment, FillEffect, Frame, Justify
 from pycmore.ea9.build import PANEL_7IN
 from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.kinds.meters import NeedleStyle
 from pycmore.ea9.kinds.recipe_buttons import RecipeType
 from pycmore.ea9.kinds.shapes import Line, Rectangle
 from pycmore.ea9.micro import read_micro, write_micro
@@ -240,6 +241,7 @@ def test_ea1_pgm_leaves_out_the_defaults(tmp_path: Path, panel_type: int) -> Non
         accepted = {prop.path for prop in obj.SETTINGS if TYPES[name].accepts(prop.id)}
         needs: dict[str, Any] = {p: True for p in accepted if p.endswith((".enabled", ".shown"))}
         bit = name in ("PushButton", "IndicatorButton", "IndicatorLight")
+        text = name in ("TextEntry", "DynamicText")
         tags = {"tag": "MOVE PUMP RUN" if bit else "MOVE LEVEL", "visibility.tag": "MOVE LEVEL"}
         others: dict[str, Any] = {"screen": 402, "texts": ("Off", "Hand", "Auto")}
         others |= {"lamp": "MOVE PUMP RUN", "read_tag": "MOVE COUNT", "button_count": 2}
@@ -255,22 +257,46 @@ def test_ea1_pgm_leaves_out_the_defaults(tmp_path: Path, panel_type: int) -> Non
         if name == "IncDecValue":
             # C-more Micro uses only read_tag, and both must be equal.
             needs["write_tag"] = "MOVE COUNT"
+        if text:
+            needs["tag"] = "MOVE NOTE"
+        if name in ("BarMeter", "AnalogMeter"):
+            # They show no digits on a C-more Micro. A gauge needs the edges of its bands.
+            needs["display.shown"] = False
+            if name == "AnalogMeter":
+                needs["needle_style"] = NeedleStyle.THIN_LINE
+            edges = {"low_low": 10, "low": 20, "high": 80, "high_high": 90}
+            needs |= {
+                f"{band}.value": edge for band, edge in edges.items() if f"{band}.value" in accepted
+            }
         obj = with_fields(obj, needs)
         defaults = {path: value for path, value in micro_defaults(obj).items() if value is not None}
         written[name] = defaults
-        # With the scaling on, 65535 fits the limits of an entry for a signed tag.
-        objects.append(with_fields(obj, defaults))
+        # With the scaling on, 65535 fits the limits of an entry for a signed tag. The text of a tag shows only
+        # in a KOYO font.
+        font = {"value.font": Font("KOYO8x16LO", 12)} if text else {}
+        objects.append(with_fields(obj, defaults | font))
     screens = [micro_screen(401, "Plain", tuple(objects)), micro_screen(402, "Other")]
     count = Tag("MOVE COUNT", T.UNSIGNED_INT_16)  # It holds 65535, the default of the maximum.
-    saved = read_micro(_save_in_ea1_pgm(tmp_path, screens, "defaults", panel_type, (count,)))
+    note = Tag("MOVE NOTE", T.ASCII_STRING, data_count=8)
+    saved = read_micro(_save_in_ea1_pgm(tmp_path, screens, "defaults", panel_type, (count, note)))
     assert saved.model == COLOR_PANELS[panel_type]
     # EA1-PGM adds these two to an object that lacks them, and `read_micro` fills in the other two.
     added = ("font", "corner", "range.minimum", "total_digits")
+    # EA1-PGM writes these for a bar and a gauge, also with their defaults.
+    bands = ("low_low", "low", "high", "high_high")
+    always = {
+        ("BarMeter", "range.maximum"),
+        ("AnalogMeter", "range.maximum"),
+        ("AnalogMeter", "frame"),
+    }
+    always |= {("AnalogMeter", f"{band}.source") for band in bands}
     kept = []
     for obj in saved.screens[0].objects:
         assert isinstance(obj, StyledObject)
         for path in written[type(obj).__name__]:
-            if not path.endswith(added) and (value := get_field(obj, path)) is not None:
+            if path.endswith(added) or (type(obj).__name__, path) in always:
+                continue
+            if (value := get_field(obj, path)) is not None:
                 kept.append((obj.name, path, value))
     assert kept == []
 

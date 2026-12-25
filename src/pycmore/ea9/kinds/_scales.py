@@ -12,6 +12,7 @@ from itertools import combinations
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from ...tags import Tag, TagDataType
+from .. import _blocks
 from .._draw import (
     DEFAULT_FONT,
     LIGHT_GRAY,
@@ -27,6 +28,7 @@ from .._draw import (
     stroke_element,
 )
 from .._fonts import Font
+from .._micro import SCALE_FONT
 from .._object import (
     Label,
     ProjectContents,
@@ -41,6 +43,7 @@ from .._schema import (
     FONT,
     ON_OFF,
     WHOLE_NUMBERS,
+    Frame,
     Int,
     Justify,
     Prop,
@@ -394,6 +397,12 @@ def set_scale(
     call: Call, tag: object, limits: tuple[float, float], digits: object, decimals: object
 ) -> bool:
     """Set what `slider`, `bar` and `gauge` have in common. Return False if *limits* are not valid."""
+    if _blocks.is_micro():
+        call.default("display.shown", False)
+        if digits is not None:
+            reason = f"A {call.function} shows no digits on a C-more Micro. Leave it out."
+            call.wrong("digits", digits, f"{reason} A numeric_display can show the number.")
+            digits = None
     valid, count = set_limits(call, limits), len(call.problems)
     total = digit_count(call, "digits", digits, 1)
     places = digit_count(call, "decimals", decimals, 0, _MOST_DECIMALS)
@@ -409,6 +418,10 @@ def set_scale(
 
 
 _MARK = 8  # The length of the mark of a large division.
+# The same on a C-more Micro. It is also the free space at the ends of a scale without numbers.
+_MICRO_MARK = 5
+_PLACES = "divisions.decimals"
+_MICRO_DECIMALS = 2  # What a C-more Micro shows if the file does not say it.
 # The arguments of `slider`, `bar` and `gauge` that set a field.
 _ARGUMENTS = {
     "display.total_digits": "digits",
@@ -458,6 +471,30 @@ class Scale(Pointed):
     range: Range = field(default_factory=Range)
     label: Label = field(default_factory=Label)
     scaling: Scaling = field(default_factory=Scaling)
+
+    def on_panel(self, micro: bool) -> Self:
+        """Return the object with its numbers and its size as on a C-more Micro, or as on a CM5."""
+        return self if self.micro == micro else replace(self, micro=micro)
+
+    def tick_font(self) -> Font:
+        """Return the font of the numbers next to the divisions."""
+        return SCALE_FONT if self.micro else self.divisions.font or DEFAULT_FONT
+
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        obj, notes = super().as_read(project)
+        # A file can leave out the font and the decimals of the scale.
+        fields: dict[str, Any] = {"divisions.font": SCALE_FONT}
+        tag, places = self.known_tag(project, "tag"), self.divisions.decimals
+        ids = {prop.id for prop in self.SETTINGS if prop.path == _PLACES}
+        whole = tag is not None and tag.data_type in WHOLE_NUMBERS
+        if whole and places is not None:
+            fields[_PLACES] = None
+            reason = "It has no effect, because the tag holds whole numbers."
+            notes = [*notes, (_PLACES, places, reason)]
+        elif tag is not None and not whole and places is None:
+            if all(item.id not in ids for item in self.extra):
+                fields[_PLACES] = _MICRO_DECIMALS
+        return replace(with_fields(obj, fields), micro=True), notes
 
     def common_look(self, theme: Theme) -> dict[str, Any]:
         """Return the look of the fields of this class that is the same for each role."""
@@ -509,7 +546,7 @@ class Scale(Pointed):
             values["divisions.major"] = _major(low, high, whole=whole, room=room)
         if not ticks and not digits:
             return with_fields(self, values)
-        if total is None and data_type in TYPE_DIGITS:
+        if total is None and data_type in TYPE_DIGITS and not self.micro:
             total = values["display.total_digits"] = TYPE_DIGITS[TagDataType(data_type)]
         if whole:
             if digits and self.display.fractional_digits is None:
@@ -538,7 +575,7 @@ class Scale(Pointed):
         return max(0, min(needed, room - _whole_digits(low, high) - 1))
 
     def fitted(self, project: ProjectContents) -> Self:
-        tag = project.tags.get(self.tag or "")
+        tag, self = project.tags.get(self.tag or ""), self.on_panel(project.micro)
         return self if tag is None else self.completed(tag.data_type)
 
     def compared(self, tag: Tag | None) -> Tag | None:
@@ -549,6 +586,7 @@ class Scale(Pointed):
         return None if self.scaling.enabled else tag
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
+        self = self.on_panel(project.micro)
         tag = self.known_tag(project, "tag")
         found = [
             *range_problems(self.range, self.compared(tag), self.said),
@@ -557,7 +595,7 @@ class Scale(Pointed):
         yield from found
         if found or tag is None:
             return
-        if [*self._shown_problems(tag, ())]:
+        if [*self._shown_problems(tag, (), rounded=not self.micro)]:
             yield from self._shown_problems(tag, self._ways_out(tag))
         elif self.placed and self.given is not None and tag.data_type in TYPE_DIGITS:
             # The layout has checked the size without the data type of the tag.
@@ -566,6 +604,44 @@ class Scale(Pointed):
                     f"it is {self.rect.width} x {self.rect.height} pixels, and its tag "
                     f"{tag.tag_name!r} is of the type {tag.data_type}. {problem}"
                 )
+
+    def number_warnings(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().number_warnings(project)
+        yield from self._rounding(project)
+
+    def in_file(self, project: ProjectContents) -> tuple[Self, list[str], list[str]]:
+        obj, problems, warnings = super().in_file(project)
+        if self.from_call is None:
+            # `read_micro` returns an old object as it is, and no call has given this warning.
+            warnings = [*self._rounding(project)]
+        return obj, problems, warnings
+
+    def _rounding(self, project: ProjectContents) -> Iterator[str]:
+        """Yield that a C-more Micro rounds the numbers next to the divisions, if it does.
+
+        `problems` refuses that on a CM5. On a C-more Micro it is a warning, because old projects have such objects.
+        """
+        self = self.on_panel(project.micro)
+        tag = self.known_tag(project, "tag")
+        if not self.micro or tag is None or self.limits() is None or self.scaling.enabled:
+            return
+        if [*self._shown_problems(tag, (), rounded=False)]:
+            return
+        for problem in self._shown_problems(tag, self._ways_out(tag)):
+            yield f"shows rounded numbers next to its divisions. {problem}"
+
+    def moved_to_cm5(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        tag, major = self.known_tag(project, "tag"), "divisions.major"
+        if tag is None or self.limits() is None or not [*self._shown_problems(tag, ())]:
+            return self, []
+        for paths in ((major,), (major, _PLACES)):
+            obj = with_fields(self, dict.fromkeys(paths))
+            if not [*obj._shown_problems(tag, ())]:
+                reason = "The numbers next to its divisions were rounded. pycmore chooses other divisions."
+                return obj, [
+                    (p, value, reason) for p in paths if (value := get_field(self, p)) is not None
+                ]
+        return self, []
 
     def _ways_out(self, tag: Tag) -> list[str]:
         """Return the changes of settings that make the object show the right numbers.
@@ -579,7 +655,7 @@ class Scale(Pointed):
                 said = " and ".join(dict.fromkeys(map(self._said, given)))
                 changes.append((f"leave out {said}", dict.fromkeys(given)))
         for path in ("divisions.tick_numbers", "display.shown"):
-            if get_field(self, path) is not False:
+            if get_field(self, path) is not False and not (self.micro and path == "display.shown"):
                 changes.append(self._hidden(path))
 
         def works(fields: dict[str, Any]) -> bool:
@@ -621,10 +697,16 @@ class Scale(Pointed):
         by_call = self.given is not None and path not in self.given
         return argument if argument and by_call else path
 
-    def _shown_problems(self, tag: Tag, ways: Sequence[str]) -> Iterator[str]:
-        """Yield why C-more would show wrong numbers. *ways* are the changes that prevent it."""
+    def _shown_problems(
+        self, tag: Tag, ways: Sequence[str], *, rounded: bool = True
+    ) -> Iterator[str]:
+        """Yield why C-more would show wrong numbers. *ways* are the changes that prevent it.
+
+        Without *rounded*, leave out that C-more would round the numbers next to the divisions.
+        """
         found: list[str] = []
-        obj = self.completed(tag.data_type)
+        # `extra` can have a setting that `completed` calculates.
+        obj = replace(self, extra=()).completed(tag.data_type)
         ticks, digits = obj._shows_tick_numbers(), obj._shows_digits()
         places = {obj.divisions.decimals, obj.display.fractional_digits}
         whole = tag.data_type in WHOLE_NUMBERS
@@ -636,18 +718,27 @@ class Scale(Pointed):
             return
         if whole and ticks and not digits and self.display.fractional_digits:
             path = "display.fractional_digits"
+            if self.micro:
+                yield (
+                    f"{self._said(path)} is {self.display.fractional_digits}. The tag "
+                    f"{tag.tag_name!r} is of the type {tag.data_type}, and C-more Micro shows the scale "
+                    "of such a tag without a point. Set divisions.tick_numbers to False. A "
+                    "numeric_display can show the number with its decimals."
+                )
+                return
             found.append(
                 f"{self._said(path)} is {self.display.fractional_digits}, and display.shown is not "
                 f"on. The tag {tag.tag_name!r} is of the type {tag.data_type}. Without the digits, "
                 f"C-more shows its scale without a point. {_choices(*ways, 'show the digits')}"
             )
         if ticks:
-            found.extend(obj._tick_problems(tag, ways))
+            found.extend(obj._tick_problems(tag, ways, rounded=rounded))
         # For a Floating_PT_32 tag, both can complain about the same number of decimals.
         if digits and (whole or not found):
             chosen = self.display.total_digits is not None
             found.extend(obj._digit_problems(tag, ways, chosen=chosen))
-        yield from found or (obj._length_problems(tag, ways) if ticks else ())
+        # A C-more Micro shows each number of a scale in full.
+        yield from found or (obj._length_problems(tag, ways) if ticks and not self.micro else ())
 
     # Without a flag in the file, C-more shows the divisions with their numbers, and no digits.
 
@@ -658,8 +749,14 @@ class Scale(Pointed):
         return bool(self.display.shown)
 
     def shows_number(self) -> bool:
-        # The numbers next to the divisions have a point only if the digits are there.
         return self._shows_digits()
+
+    def tag_points(self) -> Iterator[tuple[str, int | str | None]]:
+        if self._shows_digits():
+            yield from super().tag_points()
+        elif not self.scaling.enabled:
+            # Without the digits, the numbers next to the divisions have no point.
+            yield "tag", 0 if self._shows_tick_numbers() else self.display.fractional_digits
 
     def _scaling_problems(self) -> Iterator[str]:
         scaling = self.scaling
@@ -683,8 +780,11 @@ class Scale(Pointed):
                 f"{_choices(hide, 'scale the number in the PLC')}"
             )
 
-    def _tick_problems(self, tag: Tag, ways: Sequence[str]) -> Iterator[str]:
-        """Yield why C-more would show a rounded number next to a division."""
+    def _tick_problems(self, tag: Tag, ways: Sequence[str], *, rounded: bool) -> Iterator[str]:
+        """Yield why C-more would show a wrong number next to a division.
+
+        Without *rounded*, leave out the rounded ones.
+        """
         divisions = self.divisions
         low, high = self.limits() or (0, 100)
         major, decimals = divisions.major or 1, divisions.decimals or 0
@@ -696,13 +796,15 @@ class Scale(Pointed):
                     f"divisions.decimals is {decimals}. The tag {tag.tag_name!r} is of the type "
                     f"{tag.data_type}, which holds whole numbers. Leave out divisions.decimals."
                 )
-            elif needed != 0:
+            elif needed != 0 and rounded:
                 why = "need more decimals" if self.moved else "are not whole numbers"
                 yield (
                     f"divisions.major is {major}. {parts} the numbers next to them {why}, and "
                     f"C-more rounds them for a tag of the type {tag.data_type}. Leave "
                     "out divisions.major, or set divisions.tick_numbers to False."
                 )
+        elif not rounded:
+            return
         elif needed is None:
             yield (
                 f"divisions.decimals can be at most {_MOST_DECIMALS}. {parts} the numbers next to "
@@ -848,7 +950,7 @@ class Scale(Pointed):
     def _numbers_reach_outside(self) -> bool:
         """Return True if the first or the last number does not fit the width of the object."""
         obj = self.completed(self._known_type())
-        track = obj.straight(obj._inside(Canvas(), self.rect))
+        track = obj.straight(obj._inside(Canvas(micro=self.micro), self.rect))
         if track is None or not track.lying:
             return False
         return any(
@@ -894,7 +996,8 @@ class Scale(Pointed):
         return Widest(text, lines.width(text)[0], self._digits_size(text), lines.size)
 
     def _rooms(self, width: int, height: int, data_type: str | None) -> list[Room]:
-        inside = self._inside(Canvas(), Rect(0, 0, width, height))
+        inside = self._inside(Canvas(micro=self.micro), Rect(0, 0, width, height))
+        self = replace(self, extra=())
         if data_type is not None:
             obj = self.completed(data_type)
             return [*obj.room(inside, obj.widest(data_type))]
@@ -907,6 +1010,7 @@ class Scale(Pointed):
 
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         # If the layout does not know the data type of the tag, `problems` checks the size again.
+        self = self.on_panel(project.micro)
         tag, problem = self.known_tag(project, "tag"), self.room_problem(rect, None, project.panel)
         if tag is None or tag.data_type not in TYPE_DIGITS:
             return problem
@@ -960,6 +1064,7 @@ class Scale(Pointed):
         return all(room.fits(side) for room in self._rooms(*both, data_type))
 
     def standard_width(self, width: int, project: ProjectContents) -> int:
+        self = self.on_panel(project.micro)
         # With a width of 1, the layout asks for the least one. That takes long to find for a scale, and
         # `room_problem` names it if the object gets too little.
         if width == 1:
@@ -969,6 +1074,7 @@ class Scale(Pointed):
         return needed if needed <= project.panel.width else width
 
     def ways_narrower(self, width: int, project: ProjectContents) -> list[str]:
+        self = self.on_panel(project.micro)
         tag = self.known_tag(project, "tag")
         data_type = TagDataType.SIGNED_INT_32 if tag is None else tag.data_type
 
@@ -981,6 +1087,7 @@ class Scale(Pointed):
         return self._ways_smaller(works)
 
     def standard_height(self, height: int, project: ProjectContents) -> int:
+        self = self.on_panel(project.micro)
         return self._standard(1, super().standard_height(height, project), project)
 
     def _standard(self, side: int, size: int, project: ProjectContents) -> int:
@@ -1038,10 +1145,16 @@ class Scale(Pointed):
         style = ValueStyle(back_color=None if back == NO_FILL else back)
         face = Face(Lines((), DEFAULT_FONT), style, empty=None, sunken=self.SUNKEN)
         box = draw_control(canvas, rect, self.shown_frame(), self.shown_label(), face)
+        if self.micro:
+            # Around a bar with a label, C-more Micro draws a line. A gauge has its frame.
+            bare = self.shown_frame() == Frame.NONE and self.shown_label() is not None
+            return box.inset(1, 2, 1, 1) if bare else box
         return box.inset(4, 4, 4, 4)
 
     def draw(self, canvas: Canvas, state: str) -> None:
-        self.completed(self._known_type()).draw_inside(canvas, self._inside(canvas, self.rect))
+        self = self.on_panel(canvas.micro)
+        obj = replace(self, extra=()).completed(self._known_type())
+        obj.draw_inside(canvas, self._inside(canvas, self.rect))
 
     def draw_inside(self, canvas: Canvas, box: Box) -> None:
         """Draw the scale of a completed object in *box*."""
@@ -1059,15 +1172,21 @@ class Scale(Pointed):
 
     def tick_number(self, text: str, x: float, y: float) -> TickNumber:
         """Return the number *text* next to a division, with its center at (*x*, *y*)."""
-        lines = Lines((text,), self.divisions.font or DEFAULT_FONT)
+        lines = Lines((text,), self.tick_font())
         return TickNumber(text, x, y, lines.width(text)[0], lines.line_height)
 
-    def widest_number(self) -> int:
-        """Return the width of the widest number next to a division, or 0 if they are hidden."""
+    def widest_number(self, *, sign: bool = True) -> int:
+        """Return the width of the widest number next to a division, or 0 if they are hidden.
+
+        Without *sign*, a minus sign does not count.
+        """
         if not self._shows_tick_numbers():
             return 0
-        lines = Lines(("",), self.divisions.font or DEFAULT_FONT)
-        return max(int(lines.width(text)[0]) + 2 for _, text in self.ticks() if text)
+        lines = Lines(("",), self.tick_font())
+        # A C-more Micro leaves no space beside the number.
+        free = 0 if self.micro else 2
+        texts = [text if sign else text.lstrip("-") for _, text in self.ticks() if text]
+        return max(int(lines.width(text)[0]) + free for text in texts)
 
     def track(self, box: Box, *, lying: bool, forward: bool, slider: bool = False) -> Track:
         """Return where the parts of a slider or of a straight bar are in *box*.
@@ -1080,9 +1199,12 @@ class Scale(Pointed):
         if self._shows_digits():
             digits = self.digits_box(box, box.bottom)
             box = box.inset(0, 0, 0, digits.height)
-        line_height = Lines(("",), divisions.font or DEFAULT_FONT).line_height
+        line_height = Lines(("",), self.tick_font()).line_height
         widest, gap = self.widest_number(), 7 if slider else 3
-        space = 0 if divisions.shown is False else _MARK + gap
+        mark = _MARK
+        if self.micro:
+            mark, gap = _MICRO_MARK, 0
+        space = 0 if divisions.shown is False else mark + gap
         if widest:
             space += line_height if lying else widest
         across = box.height if lying else box.width
@@ -1097,6 +1219,11 @@ class Scale(Pointed):
         if widest and not lying:
             # Half of the first and of the last number stands beyond the end of the track.
             ends = max(ends, math.ceil(line_height / 2))
+        if self.micro:
+            ends = 0 if divisions.shown is False else mark
+            if widest:
+                # In the pictures, a minus sign did not make the ends longer.
+                ends = math.ceil((self.widest_number(sign=False) if lying else line_height) / 2)
         bar = box.inset(ends, start, ends, after) if lying else box.inset(start, ends, after, ends)
 
         def beside(at: float, reach: float, size: int) -> tuple[float, float]:
@@ -1109,7 +1236,7 @@ class Scale(Pointed):
         ticks = [] if divisions.shown is False else [*self.ticks()]
 
         def numbers(size: int) -> tuple[TickNumber, ...]:
-            reach = gap + _MARK + (line_height if lying else widest) / 2
+            reach = gap + mark + (line_height if lying else widest) / 2
             return tuple(
                 self.tick_number(text, *beside(at, reach, size))
                 for at, text in ticks
@@ -1118,7 +1245,7 @@ class Scale(Pointed):
 
         marks = []
         for at, text in ticks:
-            length = _MARK // 2 if text is None else _MARK
+            length = mark // 2 if text is None else mark
             # The mark starts at the point that is nearest to the left or the top.
             x, y = beside(at, gap + length if first else gap, bar.width if lying else bar.height)
             marks.append(Box(round(x), round(y), *((1, length) if lying else (length, 1))))
@@ -1138,6 +1265,6 @@ class Scale(Pointed):
 
     def draw_numbers(self, canvas: Canvas, numbers: Sequence[TickNumber]) -> None:
         """Draw the numbers next to the divisions."""
-        font = self.divisions.font or DEFAULT_FONT
+        font = self.tick_font()
         for number in numbers:
             add_text(canvas, Lines((number.text,), font), number.box, self.divisions.color or 0)

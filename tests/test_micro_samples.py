@@ -98,7 +98,9 @@ def test_no_setting_of_a_sample_is_lost_in_silence(folder: Path, name: str) -> N
     assert section is not None
     fonts: dict[Any, Any] = {e.number: _entry_font(e) for e in _read_list(section)[0]}
     tags = {str(row["TagName"]): number for number, row in tag_rows(project).items()}
-    maps = Maps(tags, {font: number for number, font in fonts.items() if font is not None}, {})
+    known = {font: number for number, font in fonts.items() if font is not None}
+    # `read_micro` gives each scale this font, and the record of an object for EA9 has it.
+    maps = Maps(tags, {_micro.SCALE_FONT: max(fonts, default=0) + 1, **known}, {})
     names = _all_names(maps)
     font_ids = {0x312D, 0x312E, 0x312F, 0x3132}
     checked = 0
@@ -139,7 +141,9 @@ def test_no_setting_of_a_sample_is_lost_in_silence(folder: Path, name: str) -> N
             added = written.keys() - before.keys() - {_micro._ORDER}
             for key in added:
                 named = key == _micro._DATATYPE and "DATATYPE" in lost
-                zero = key in kind.zeros and not written[key]
+                # EA1-PGM leaves out the 0 of the first arc of a gauge.
+                arc = kind.joined is not None and key == kind.joined.setting
+                zero = (arc or key in kind.zeros) and not written[key]
                 assert named or zero or written[key] == kind.defaults.get(key), (
                     f"{name}, {key:#06x}"
                 )

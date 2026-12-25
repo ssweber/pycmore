@@ -651,7 +651,7 @@ def expected(screen: Screen) -> list[str]:
 
 
 # EA1-PGM calculates the edges of the area inside the frame.
-_RECALCULATED = {0x3772, 0x3773, 0x3774, 0x3775}
+_RECALCULATED = {0x3772, 0x3773, 0x3774, 0x3775, 0x377B, 0x377C, 0x377D}
 # In a copy of a sample, EA1-PGM saved other values of these in each run, for a rectangle that has no bit.
 # So a difference counts only if the first file has the setting.
 _UNSET_MEMORY = {"0x30d8", "0x36bc"}
@@ -674,6 +674,12 @@ _DEFAULTS: dict[int, Any] = {
 }
 # The defaults that differ in one type, or that only one type has.
 _DEFAULTS_OF: dict[str, dict[int, Any]] = {
+    "AnalogMeter": {
+        **dict.fromkeys((0x1321, 0x1324, 0x1327, 0x132A, 0x168F, 0x1693), True),
+        **dict.fromkeys((0x2322, 0x2325, 0x2328, 0x232B, 0x30CD), 0),
+        0x3692: 3,
+    },
+    "BarGraph": {0x1693: True, 0x16F6: True, 0x30CD: 0},
     "IncDecValue": {0x267D: 0, 0x267E: 0, 0x567F: 1.0, 0x5680: 1.0, 0x5355: 65535.0},
     "RadioButton": {0x2675: 2, 0x2676: 1, 0x30C9: 12, 0x30DE: 16, 0x3686: 0},
 }

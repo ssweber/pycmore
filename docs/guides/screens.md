@@ -927,12 +927,19 @@ A CM5 panel has no such alarms. It shows events in an `alarm_list`, and [`write_
 
 ### Other objects on a C-more Micro
 
+A `bar` and a `gauge` look different on a C-more Micro:
+
+- They show no digits. To show the number too, add a `numeric_display`.
+- With `decimals=` and a tag that holds whole numbers, the numbers of the scale would have no point. pycmore refuses that. Pass `settings={"divisions.tick_numbers": False}`, and add a `numeric_display` with the same `decimals=`.
+- A `bar` has no frame and cannot be a ring.
+- A `gauge` is a half or a quarter of a circle. The error for any other `start_angle` or `sweep` lists what you can pass.
+
 For some of the other objects, you can use this instead:
 
 | On a CM5 panel | On a C-more Micro |
 |---|---|
 | `switch` | `button` with `action="toggle"` |
-| `bar`, `gauge`, `trend` | `numeric_display` |
+| `trend` | `numeric_display` |
 | `recipe_table_button` | a `recipe_button` for each recipe |
 | `text_display` with `states=` | a `stack` with a `text` for each number, such as `text("Filling", visible=when("Step", "==", 1))` |
 | `selector` with a Discrete tag for each choice, without `off=` | a `selector` with one integer tag and `states=`, or with two Discrete tags and `off=` |
@@ -967,7 +974,7 @@ with screen(101, "Pumps", title_bar=False):
         button("Stop", tag="P1_STOP", role="stop", grow=1)
     with row():
         numeric_display("Level", tag="LEVEL", digits=3, suffix="%", grow=1)
-        # Missing: pycmore has no call for BarGraph 'Fill', 90 x 140 at 380, 60.
+        # Missing: pycmore has no call for StaticBitmap 'Logo', 90 x 140 at 380, 60.
         spacer()
 ```
 

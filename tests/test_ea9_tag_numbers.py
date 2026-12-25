@@ -515,7 +515,6 @@ def test_the_advice_has_the_usual_decimals_in_any_order() -> None:
     [
         partial(trend, "Limits", tag="Level", limits=(0, 1000)),
         partial(up_down, "Limits", tag="Level", step=1, limits=(0, 1000)),
-        partial(gauge, "Limits", tag="Level", limits=(0, 1000), settings={"display.shown": False}),
     ],
 )
 def test_the_range_of_another_object_counts_if_none_with_a_point_has_limits(other: Fill) -> None:
@@ -531,6 +530,160 @@ def test_the_range_of_another_object_counts_if_none_with_a_point_has_limits(othe
     assert said(DISPLAY, other, partial(alarm, visible=when("Level", ">", 800))) == ()
     # The limits of an object with a point come first. For 0.0 to 50.0, 8.0 can be right.
     assert said(partial(ENTRY, limits=(0, 50)), other, alarm) == ()
+
+
+HIDDEN = {"display.shown": False}
+NO_TICKS = {"divisions.tick_numbers": False}
+# A scale without digits, on a CM5 and on a C-more Micro.
+BARE = [
+    *((add, PANEL_10IN, HIDDEN) for add in (bar, gauge, slider)),
+    *((add, PANEL_EA3_4IN, {}) for add in (bar, gauge)),
+]
+
+
+@pytest.mark.parametrize("shows", [DISPLAY, ENTRY], ids=["display", "entry"])
+@pytest.mark.parametrize(("add", "size", "hidden"), BARE)
+@pytest.mark.parametrize(
+    ("options", "says"),
+    [
+        # The operator sees 100 next to the end of the scale, and 10.0 or 100.0 in the display.
+        ({"limits": (0, 100)}, "505 in the tag stands for 505 here and for 50.5 there."),
+        ({"limits": (0, 1000)}, "505 in the tag stands for 505 here and for 50.5 there."),
+        (
+            {"limits": (0, 100), "decimals": 2, "settings": NO_TICKS},
+            "505 in the tag stands for 5.05 here and for 50.5 there.",
+        ),
+        # At 505, the bar is full.
+        ({"limits": (0, 100), "settings": NO_TICKS}, "0.0 to 10.0"),
+        ({"limits": (0, 100), "decimals": 1, "settings": NO_TICKS}, None),
+    ],
+    ids=["plain", "raw", "two", "no-numbers", "right"],
+)
+def test_a_scale_without_digits_beside_a_number_with_decimals(
+    add: Any, size: PanelSize, hidden: Any, options: dict[str, Any], says: str | None, shows: Fill
+) -> None:
+    settings = {**hidden, **options.get("settings", {})}
+    scale = partial(add, "Scale", tag="Level", **{**options, "settings": settings})
+    for calls in ((shows, scale), (scale, shows)):
+        found = said(*calls, size=size)
+        if says is None:
+            assert found == ()
+            continue
+        (warning,) = found
+        assert "Scale" in warning.partition(" on screen")[0] and says in warning
+
+
+@pytest.mark.parametrize(("add", "size", "hidden"), BARE)
+def test_the_advice_about_a_scale_without_digits_works(add: Any, size: Any, hidden: Any) -> None:
+    def scale(limits: tuple[float, float], **options: Any) -> tuple[str, ...]:
+        settings = {**hidden, **options.pop("settings", {})}
+        call = partial(add, "S", tag="Level", limits=limits, settings=settings, **options)
+        return said(DISPLAY, call, size=size)
+
+    (plain,) = scale((0, 1000))
+    advice = "Pass decimals=1 and settings={"
+    assert f'{advice}"divisions.tick_numbers": False}} to this one, with limits=' in plain
+    assert scale((0, 100), decimals=1, settings=NO_TICKS) == ()
+
+    (bare,) = scale((5, 1005), settings=NO_TICKS)
+    assert "its limits are the numbers in the tag 'Level', 5 to 1005." in bare
+    assert "that is 0.5 to 100.5. Pass limits=(0.5, 100.5), decimals=1 for that range." in bare
+    assert bare.endswith("If you mean 5.0 to 1005.0, pass limits=(5, 1005), decimals=1.")
+    assert scale((0.5, 100.5), decimals=1, settings=NO_TICKS) == ()
+    assert scale((5, 1005), decimals=1, settings=NO_TICKS) == ()
+
+
+@pytest.mark.parametrize(("add", "size", "hidden"), BARE)
+def test_a_scale_without_digits_can_say_where_the_point_is(
+    add: Any, size: Any, hidden: Any
+) -> None:
+    settings = {**hidden, **NO_TICKS}
+    scale = partial(add, "S", tag="Level", limits=(0, 100), settings=settings)
+    whole = partial(numeric_display, "Whole", tag="Level")
+
+    # The display shows 1000 when the scale is at its end.
+    (warning,) = said(partial(scale, decimals=1), whole, size=size)
+    assert warning.startswith('numeric_display "Whole"')
+    assert "505 in the tag stands for 505 here and for 50.5 there." in warning
+    assert said(scale, whole, size=size) == ()
+    # An entry with the same limits proves that those of the scale are right.
+    assert said(ENTRY, partial(scale, limits=(0, 1000)), size=size) == ()
+    for entry, limits in ((ENTRY, (0, 500)), (NARROW, (0, 100))):
+        (warning,) = said(entry, partial(scale, limits=limits), size=size)
+        assert warning.endswith(f"pass limits={limits}, decimals=1.")
+        assert said(entry, partial(scale, limits=limits, decimals=1), size=size) == ()
+
+
+def test_the_tag_of_the_point_beside_a_scale_without_digits() -> None:
+    by_other = partial(numeric_display, "N", tag="Level", settings=by_tag("Point"))
+    (warning,) = said(by_other, partial(bar, "B", tag="Level", limits=(0, 100)), size=PANEL_EA3_4IN)
+    assert "505 in the tag stands for 505 here. The tag 'Point' sets the point there" in warning
+    assert "Pass the same decimals= to both, and settings={" in warning
+
+
+@pytest.mark.parametrize(("add", "size", "hidden"), BARE)
+def test_a_scale_without_any_numbers_beside_the_tag_of_a_point(
+    add: Any, size: Any, hidden: Any
+) -> None:
+    by_other = partial(numeric_display, "N", tag="Level", settings=by_tag("Point"))
+    scale = partial(add, "S", tag="Level", settings={**hidden, **NO_TICKS})
+    raw = partial(scale, limits=(0, 100))
+    for calls in ((by_other, raw), (raw, by_other)):
+        (warning,) = said(*calls, size=size)
+        assert "The tag 'Point' sets the point in numeric_display \"N\"" in warning
+        assert "If 'Point' is 1, that is 0.0 to 10.0. Pass limits=(0, 10), decimals=1" in warning
+    for limits in ((0, 10), (0, 100)):
+        assert said(by_other, partial(scale, limits=limits, decimals=1), size=size) == ()
+
+
+def test_a_copy_to_the_tag_of_a_scale_without_any_numbers() -> None:
+    copy = partial(recipe_button, "R", values_from={"Speed": "Level"})
+    scale = partial(bar, "B", tag="Speed", settings=NO_TICKS)
+    by_other = partial(numeric_display, "N", tag="Level", settings=by_tag("Point"))
+    for shows, places in ((DISPLAY, "With the decimals of"), (by_other, "If 'Point' is 1, that")):
+        (warning,) = said(copy, shows, partial(scale, limits=(0, 100)), size=PANEL_EA3_4IN)
+        assert "writes the number of the tag 'Level' to 'Speed'. bar \"B\"" in warning
+        assert places in warning and "Pass limits=(0, 10), decimals=1 for that range." in warning
+        right = partial(scale, limits=(0, 10), decimals=1)
+        assert said(copy, shows, right, size=PANEL_EA3_4IN) == ()
+    # The entry has the same range, so the limits of the bar are right.
+    assert said(copy, ENTRY, partial(scale, limits=(0, 1000)), size=PANEL_EA3_4IN) == ()
+    whole = partial(numeric_display, "N", tag="Level")
+    assert said(copy, whole, partial(scale, limits=(0, 1000)), size=PANEL_EA3_4IN) == ()
+
+
+@pytest.mark.parametrize(("scale_tag", "other_tag"), [("Speed", "Level"), ("Level", "Speed")])
+def test_the_advice_about_a_copy_works_for_a_scale_without_digits(
+    scale_tag: str, other_tag: str
+) -> None:
+    copy = partial(recipe_button, "R", values_from={"Speed": "Level"})
+    shows = partial(numeric_display, "N", tag=other_tag, decimals=1)
+    scale = partial(bar, "B", tag=scale_tag, limits=(0, 100))
+    (warning,) = said(copy, shows, scale, size=PANEL_EA3_4IN)
+    advice = 'Pass decimals=1 and settings={"divisions.tick_numbers": False} to bar "B"'
+    assert advice in warning and "Pass the same decimals=" not in warning
+    right = partial(scale, decimals=1, settings=NO_TICKS)
+    assert said(copy, shows, right, size=PANEL_EA3_4IN) == ()
+
+
+def test_the_advice_about_a_scale_names_its_other_numbers() -> None:
+    level = partial(gauge, "G", tag="Level")
+    raw = partial(level, limits=(0, 1000), zones={"fault": (800, 1000)})
+    (warning,) = said(DISPLAY, raw, size=PANEL_EA3_4IN)
+    assert warning.endswith("limits= and the numbers of its zones as the operator reads them.")
+    (warning,) = said(DISPLAY, partial(raw, settings=NO_TICKS), size=PANEL_EA3_4IN)
+    assert "for that range, and change the numbers of its zones in the same way. If you" in warning
+    right = partial(level, limits=(0, 100), zones={"fault": (80, 100)}, decimals=1)
+    assert said(DISPLAY, partial(right, settings=NO_TICKS), size=PANEL_EA3_4IN) == ()
+    # Without zones, there is nothing else to change.
+    (warning,) = said(
+        DISPLAY, partial(level, limits=(0, 1000), settings=NO_TICKS), size=PANEL_EA3_4IN
+    )
+    assert "zones" not in warning
+
+    settings = {**HIDDEN, **NO_TICKS, "bipolar.enabled": True, "bipolar.value": 10}
+    (warning,) = said(DISPLAY, partial(bar, "B", tag="Level", limits=(0, 100), settings=settings))
+    assert "for that range, and change bipolar.value in the same way." in warning
 
 
 def test_a_number_that_is_right_for_one_of_two_objects_gives_no_warning() -> None:
