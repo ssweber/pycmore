@@ -10,7 +10,7 @@ can hold an embedded value: the live value of a tag. The text keeps the markup a
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ._common import (
@@ -26,6 +26,9 @@ from ._common import (
     check_length,
     check_str,
     check_type,
+    has_palette_numbers,
+    palette_color,
+    refuse_palette_numbers,
     texts,
     unique_records,
 )
@@ -154,6 +157,10 @@ def _check_limits(message: Message) -> None:
         check_length(owner, f"String{column}", text, MAX_TEXT, markup=True)
 
 
+def _colors(messages: Iterable[Message]) -> list[Color]:
+    return [color for m in messages for color in (m.text_color, m.back_color)]
+
+
 def _unique_messages(
     messages: Mapping[int, Message] | Iterable[Message], check_limits: bool = False
 ) -> dict[int, Message]:
@@ -162,6 +169,24 @@ def _unique_messages(
         for message in unique.values():
             _check_limits(message)
     return unique
+
+
+def _for_file(
+    messages: Mapping[int, Message] | Iterable[Message], check_limits: bool
+) -> dict[int, Message]:
+    """Return *messages* by number. With *check_limits*, refuse what the readers would misread."""
+    unique = _unique_messages(messages, check_limits)
+    if check_limits:
+        refuse_palette_numbers("messages", _colors(unique.values()))
+    return unique
+
+
+def check_messages(messages: Mapping[int, Message]) -> None:
+    """Raise what `format_messages_xls` raises for *messages*, except for their colors.
+
+    `push` calls this. A message in the database of C-more 9.03 can have any color.
+    """
+    build_xls(SHEET, _rows(_unique_messages(messages, check_limits=True).values()))
 
 
 def _rows(messages: Iterable[Message]) -> list[list[Cell]]:
@@ -197,7 +222,7 @@ def format_messages_xls(
             *check_limits* checks, or the rows do not fit in an `.xls` file (cell length, row
             count, file size). A limit's message names the message.
     """
-    return build_xls(SHEET, _rows(_unique_messages(messages, check_limits).values()))
+    return build_xls(SHEET, _rows(_for_file(messages, check_limits).values()))
 
 
 def write_messages_xls(
@@ -212,7 +237,7 @@ def write_messages_xls(
     refuses. Nothing is written if that function raises. Return the number of messages
     written.
     """
-    unique = _unique_messages(messages, check_limits)
+    unique = _for_file(messages, check_limits)
     Path(path).write_bytes(build_xls(SHEET, _rows(unique.values())))
     return len(unique)
 
@@ -259,7 +284,9 @@ def _parse_message(row: Sequence[Cell], where: str) -> Message:
 def read_messages_xls(path: str | Path) -> dict[int, Message]:
     """Read a Message Database `.xls` file and return its messages by number, in file order.
 
-    The header row and the marker row are not part of the result.
+    The header row and the marker row are not part of the result. The export of the EA9 editor has a
+    number from 0 to 127 for each color. If every color of the file is such a number, the function
+    returns the colors of the EA9 palette.
 
     Raises:
         ValueError: The sheet or the header is not C-more's, the marker row is missing, a
@@ -287,4 +314,11 @@ def read_messages_xls(path: str | Path) -> dict[int, Message]:
         if message.number in messages:
             raise ValueError(f"{where} repeats the MsgID {message.number}.")
         messages[message.number] = message
-    return messages
+    if not has_palette_numbers(_colors(messages.values())):
+        return messages
+    return {
+        number: replace(
+            m, text_color=palette_color(m.text_color), back_color=palette_color(m.back_color)
+        )
+        for number, m in messages.items()
+    }

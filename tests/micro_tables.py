@@ -129,24 +129,42 @@ def _insert(table: str, types: dict[str, str], values: list[Any]) -> Statement:
     return Statement(f"INSERT INTO [{table}] ({columns}) VALUES ({marks})", params)
 
 
+def _names(tags: list[Tag]) -> list[Statement]:
+    """Return what gives *tags* their own small letters. `write_micro` writes the names in capitals.
+
+    The fixtures are from before that. Jet does not tell small letters from capitals in a comparison.
+    """
+    update = "UPDATE [Tag] SET [TagName] = ? WHERE [TagName] = ?"
+    return [
+        Statement(update, [Param("VarWChar", tag.tag_name), Param("VarWChar", tag.tag_name)])
+        for tag in tags
+    ]
+
+
+def _write(path: Path, statements: list[Statement]) -> None:
+    """Run *statements* on the database of the project *path*."""
+    project = parse_project(path.read_bytes(), MICRO)
+    section = project.sections[DATABASE]
+    assert section is not None
+    with tempfile.TemporaryDirectory(prefix="pycmore-") as folder:
+        database = Path(folder) / "tables.mdb"
+        database.write_bytes(section[DATABASE_HEAD:])
+        JetDatabase(database).write(statements)
+        section = section[:DATABASE_HEAD] + database.read_bytes()
+    sections = list(project.sections)
+    sections[DATABASE] = section
+    path.write_bytes(format_project(replace(project, sections=tuple(sections)), MICRO))
+
+
 def write_quoted_project(path: Path) -> None:
     """Write a project with `QUOTED_TAGS`, a CLICK on Ethernet, and no message or alarm text."""
     write_micro(path, [micro_screen(1, "Main")], QUOTED_TAGS, click="ethernet")
+    _write(path, _names(QUOTED_TAGS))
 
 
 def write_project(path: Path) -> None:
     """Write the project to *path*, an `.mgp` file. It needs Windows, because it writes a Jet database."""
     write_micro(path, [micro_screen(1, "Main")], TAGS, click="serial")
-    project = parse_project(path.read_bytes(), MICRO)
-    section = project.sections[DATABASE]
-    assert section is not None
     rows = [_insert("Message", MESSAGE_TYPES, values) for values in MESSAGES]
     rows += [_insert("AlarmActionAlarm", ALARM_TYPES, values) for values in ALARMS]
-    with tempfile.TemporaryDirectory(prefix="pycmore-") as folder:
-        database = Path(folder) / "tables.mdb"
-        database.write_bytes(section[DATABASE_HEAD:])
-        JetDatabase(database).write(rows)
-        section = section[:DATABASE_HEAD] + database.read_bytes()
-    sections = list(project.sections)
-    sections[DATABASE] = section
-    path.write_bytes(format_project(replace(project, sections=tuple(sections)), MICRO))
+    _write(path, [*_names(TAGS), *rows])

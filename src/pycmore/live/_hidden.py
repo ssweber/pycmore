@@ -46,36 +46,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Generic, TypeVar
 
-EA_PGM = Path(r"C:\Program Files (x86)\AutomationDirect\C-more HMI Ver9.03\EA-PGM.exe")
-# EA-PGM.exe of C-more 9.03 has the file version 9.3.0.111. pycmore accepts any build of 9.3.
-SUPPORTED_VERSION = (9, 3)
-
-
-@dataclass(frozen=True)
-class Editor:
-    """A version of EA-PGM that a desktop can launch."""
-
-    name: str
-    exe: Path
-    version: tuple[int, int]  # The first two numbers of the file version.
-    title: str  # The main frame's title with no project open.
-    open_title: str  # The start of that title while a project is open.
-    folder: str  # The start of the name of its working folder in %TEMP%.
-    suffix: str  # The suffix of the projects that it saves.
-    start_dialog: str = "Start a Project"  # The start of the title of its first dialog.
-    # Classes of windows that it has and that no session has to answer.
-    ignored_classes: frozenset[str] = frozenset()
-
-
-CM5 = Editor(
-    "EA-PGM 9.03",
-    EA_PGM,
-    SUPPORTED_VERSION,
-    "C-more HMI (Ver9.03)",
-    "C-more HMI (Ver9.03)",
-    "CMv9",
-    ".cmpv",
-)
+from ._editors import CM5, EA_PGM, SUPPORTED_VERSION, Editor  # noqa: F401
 
 # EA-PGM's command ids, from the string table of EA-PGM.exe. They are the same in 9.03 and in
 # 6.80.

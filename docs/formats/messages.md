@@ -136,6 +136,14 @@ The writer writes String1 to String9 as text cells. In `build_jet_messages`, mes
 hold a String1 that looks like a number, such as `007`, `1E3` and `-5`, and messages 49 to 51
 hold such a String2. C-more imported every text unchanged.
 
+## Colors in a file from the EA9 editor
+
+The EA9 editor 6.80 writes a color as a number from 0 to 127. It is the number of a color in the EA9 palette: 12 is grey and 24 is yellow. `read_messages_xls` looks at every color of the file. If each one is a number from 0 to 127, it returns the colors of the palette.
+
+In a file from C-more 9.03, such a number would be an invisible color. So the writers refuse messages whose colors are all invisible with an ARGB number from 0 to 127. Pass `check_limits=False` to write them anyway.
+
+pycmore writes only ARGB numbers. No test has imported such a file into the EA9 editor.
+
 ## Not confirmed
 
 - The largest text size, and a sound repeat count above 5.

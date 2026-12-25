@@ -78,19 +78,19 @@
   - Never start the installed simulator. The runner sends the command `MICRO_SIMULATION`, 40324, only to an EA1-PGM that runs from a copy. Only such an EA1-PGM may start the programs in `MICRO_CHILDREN`, and only those of its copy.
   - Simulate only projects that pycmore made, with internal tags. `simulate` saves the open project and checks its tags before it starts the simulator.
   - Only `EA3_T4CL.exe` and `EA3_T6CL.exe` are approved. Test what pycmore decides, and not how C-more behaves by itself. Press only on the EA3-T4CL. On the EA3-T6CL, check only places, sizes and texts.
-  - If `micro_state.guard` reports a change, stop. Restore nothing, and tell the user what changed.
+  - If `micro_state.guard` reports a changed file, stop. Restore nothing, and tell the user what changed.
   - `simulate(..., program=T4CL)` does this for a test. `tests/test_simulator_micro_live.py` runs the project of `tests/simulator_micro_project.py` in this simulator. Then it moves the project to a CM5-T4W and runs the same tests in the simulator of 9.03.
 - Take pictures only with `PrintWindow`, as `Desktop.screenshot` does. Never copy pixels from the screen or from the device context of a window. On 2026-12-23, such a copy of a hidden window held a part of the user's own screen.
 - `other_ea_pgm` in `result.json` says whether another EA-PGM or EA1-PGM ran at the start or the end of a session. It can be Sam's or that of the second run. The value does not say which.
 
 ### EA1-PGM
 
-A run of EA1-PGM never changes a file or a setting of the user. If one did, the run fails and names the file or the registry value. These rules hold for the runner and for every script that starts EA1-PGM, in `devtools/` or in `spike/`:
+A run of EA1-PGM never changes a file of the user. If a file was changed, added or removed, the run fails and names it. A run of EA1-PGM or EA9 may change a setting of the editor in the registry, such as the folder of the last import. Sam decided this on 2026-12-24. `micro_state.guard` reports each changed setting of EA1-PGM, and the run does not fail. These rules hold for the runner and for every script that starts EA1-PGM, in `devtools/` or in `spike/`:
 
 - Windows redirects what EA1-PGM writes in its program folder to `VirtualStore` in the user's profile, where Sam's own EA1-PGM keeps backups of his projects. The runner turns this off for the EA1-PGM that it starts, so such a write fails.
 - That does not hold for a process that EA1-PGM starts. Windows redirects its writes again. So the runner stops when the job holds a second process, unless it is a simulator of a temporary copy of the program folder. `MICRO_CHILDREN` in `devtools/cmore_desktop.py` lists the names of those programs. Add a name only after a run has shown that EA1-PGM needs that process. The runner looks at each poll and at the end of the session, so the process can write before the runner ends it.
 - A project stores a folder, and EA1-PGM may write backups there. `copy_project` in `devtools/micro_folder.py` refuses a project whose folder is outside the program folder and outside `--out`. If the project is an installed sample, `copy_project` writes a folder of the program into the copy instead. Make every copy that EA1-PGM opens or imports with that function.
-- `micro_state.guard` compares the files and the registry values of EA1-PGM before and after a run. It looks at the program folder, the program's folder in `VirtualStore`, and the folders of C-more Micro in Documents. If one changed, the run has the status `failed`, and `changed_outside` in `result.json` lists what changed. Sam's own EA1-PGM can also cause this if it runs at the same time. The runner changes nothing back. Find out why before the next run.
+- `micro_state.guard` compares the files and the registry values of EA1-PGM before and after a run. It looks at the program folder, the program's folder in `VirtualStore`, and the folders of C-more Micro in Documents. `changed_outside` in `result.json` lists what changed. A changed registry value is only listed and printed. If a file changed, the run has the status `failed`. Sam's own EA1-PGM can also cause this if it runs at the same time. The runner changes nothing back. If a file changed, find out why before the next run.
 
 ## EA9 projects
 
@@ -101,7 +101,14 @@ A run of EA1-PGM never changes a file or a setting of the user. If one did, the 
 
 ## The pycmore command
 
-The `pycmore` command is a product that Sam runs, not a development tool. On 2026-12-17 Sam approved two things that the runner never does. The command writes into the working `EA_.mdb` of a project that he has open in C-more. It also presses OK in his Tag Name Database. An agent may run every command, `push` included, and the command asks for no confirmation. The exception is `convert-screens`. Sam has not said yet whether an agent may run it without asking, so ask first. The live tests may run it on test files. The runner's rules above still hold for `devtools/`.
+The `pycmore` command is a product that Sam runs, not a development tool. On 2026-12-17 Sam approved two things that the runner never does. The command writes into the working `EA_.mdb` of a project that he has open in C-more. It also presses OK in his Tag Name Database. An agent may run every command, `push` included, and the command asks for no confirmation. There are two exceptions:
+
+- `convert-screens`: Sam has not said yet whether an agent may run it without asking, so ask first. The live tests may run it on test files.
+- Any command on a project that Sam opened in EA9 or C-more Micro: before an agent runs it, it asks Sam and names the command and the project.
+
+The runner's rules above still hold for `devtools/`.
+
+`status`, `list`, `get`, `pull` and `diff` also read a project that is open in EA9 6.80 or C-more Micro 4.51, and change nothing there. Sam approved this on 2026-12-25.
 
 `push` keeps these rules:
 

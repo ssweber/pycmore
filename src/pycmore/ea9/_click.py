@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..live._editors import MICRO
 from ..live._jet import Param, Statement
 from ..live._project import CLICK_PROTOCOL, CLICK_PROTOCOLS, SERIAL_CLICK_PROTOCOL, Device
 from ..live._workspace import BASE_FILE, WorkspaceError, read_base
@@ -116,11 +117,19 @@ def workspace_click(folder: str | Path, tags: Iterable[Tag]) -> Click:
     If every tag is internal, return the CLICK with the lowest number.
 
     Raises:
-        WorkspaceError: *folder* is not a workspace, or it is from an older pycmore. Or the project
-            has no CLICK, or *tags* are not all on one CLICK of the project.
+        WorkspaceError: *folder* is not a workspace, it is from an older pycmore, or its project is
+            for C-more Micro, which cannot import the file. Or the project has no CLICK, or *tags* are
+            not all on one CLICK of the project.
     """
     folder = Path(folder)
     base = read_base(folder)
+    if base.editor == MICRO:
+        raise WorkspaceError(
+            [
+                f"The project of {folder} is for {MICRO.product}, which cannot import an .eap9 file. "
+                "Name the workspace of a CM5 or an EA9 project."
+            ]
+        )
     if base.devices is None or base.device_ids is None:
         raise WorkspaceError(
             [

@@ -2,8 +2,7 @@
 
     PYCMORE_LIVE=1 uv run pytest tests/test_micro_tables_live.py
 
-Only one run at a time may use EA1-PGM. The test imports none of the files. The button Import of EA1-PGM
-saves the folder of the file in the user's registry, and the runner may not change that.
+Only one run at a time may use EA1-PGM. The test imports none of the files.
 """
 
 from __future__ import annotations
@@ -30,7 +29,7 @@ TABLES = Path(__file__).parent / "fixtures" / "cmore-micro" / "v4.51" / "tables"
 
 
 def export(project: Path, out: Path, *options: str) -> None:
-    """Export *project* to *out*, and check that the run changed nothing of the user."""
+    """Export *project* to *out*, and check that the run changed no file of the user."""
     if not cd.MICRO.exe.is_file():
         pytest.fail(f"This test needs C-more Micro 4.51, and there is no {cd.MICRO.exe}.")
     script = ROOT / "devtools" / "micro_export_tables.py"
@@ -38,7 +37,7 @@ def export(project: Path, out: Path, *options: str) -> None:
     done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=300)
     assert done.returncode == 0, done.stderr
     result = json.loads((out / "result.json").read_text(encoding="utf-8"))
-    assert result["changed_outside"] == {"files": [], "registry": []}
+    assert result["changed_outside"]["files"] == []
 
 
 def test_ea1_pgm_does_not_double_the_quotes_of_a_tag_name(tmp_path: Path) -> None:

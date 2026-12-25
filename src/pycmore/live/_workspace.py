@@ -7,7 +7,8 @@ A workspace holds these files:
   in the order of the database.
 - `.pycmore/base.json`: what the project held at the pull. It keeps a hash of each kind's
   tables, the hash of each file as pulled, and the records that pycmore did not pull. It
-  also lists the project's devices and tags, for `add-nicknames` and `write_ea9`.
+  also lists the project's devices and tags, for `add-nicknames` and `write_ea9`, and names the
+  program that has the project (`Editor.key`).
 - `.pycmore/last_push.json`: the rows that the last push wrote, for `undo`. `_undo.py`
   describes it.
 
@@ -33,6 +34,7 @@ from ..colors import Color
 from ..events import AlarmAction, Event, TagTrigger
 from ..messages import Message
 from ..tags import Tag, format_tags_csv, read_tags_csv
+from ._editors import CM5, EDITORS, Editor
 from ._project import KINDS, Project, color_text
 
 TAGS_FILE = "tags.csv"
@@ -239,7 +241,8 @@ class Base:
     of every tag of the project to its device and address. It includes the system tags and the
     tags that pycmore did not pull. The device and address are "" for a tag that pycmore cannot
     show. `device_ids` maps each device to its `DeviceID`. These three are None if the file does
-    not list them. `used_tags` lists the tags whose data type `push` refuses to change.
+    not list them. `used_tags` lists the tags whose data type `push` refuses to change. `editor`
+    is the program that has the project. It is C-more 9.03 if the file does not name one.
     """
 
     project: str
@@ -252,6 +255,7 @@ class Base:
     project_tags: dict[str, tuple[str, str]] | None = None
     used_tags: frozenset[str] = frozenset()
     device_ids: dict[str, int] | None = None
+    editor: Editor = CM5
 
 
 def _sha(data: bytes) -> str:
@@ -273,13 +277,15 @@ def _check_base(data: Any) -> None:
     if not isinstance(data, dict):
         raise TypeError("it holds no JSON object")
     for types, names in (
-        (str, ("project", "pulled_at")),
+        (str, ("project", "pulled_at", "program")),
         (dict, ("hashes", "files", "skipped", "devices", "project_tags", "device_ids")),
         (list, ("disabled_events", "used_tags")),
     ):
         for name in names:
             if name in data and not isinstance(data[name], types):
                 raise TypeError(f"{name!r} is {type(data[name]).__name__}, not {types.__name__}")
+    if data.get("program", CM5.key) not in EDITORS:
+        raise ValueError(f"pycmore does not know the program {data['program']!r}")
 
 
 def read_base(folder: Path) -> Base:
@@ -320,6 +326,7 @@ def read_base(folder: Path) -> Base:
             ),
             used_tags=frozenset(data.get("used_tags", ())),
             device_ids=data.get("device_ids"),
+            editor=EDITORS[data.get("program", CM5.key)],
         )
     except (AttributeError, KeyError, RecursionError, TypeError, ValueError) as err:
         raise WorkspaceError(
@@ -336,6 +343,7 @@ def write_base(folder: Path, project_name: str, project: Project, files: dict[st
     }
     data = {
         "version": FORMAT_VERSION,
+        "program": project.editor.key,
         "project": project_name,
         "pulled_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "hashes": project.hashes,
@@ -426,8 +434,10 @@ def replace_files(
 
 def _pulled_files(project: Project) -> dict[str, bytes]:
     """Return the bytes of each workspace file that a pull of *project* writes, by name."""
+    # The tags are in the project, so C-more takes them. The limits are those of C-more 9.03.
+    tags = format_tags_csv(project.tags.values(), check_limits=False)
     return {
-        TAGS_FILE: format_tags_csv(project.tags.values()).encode("cp1252"),
+        TAGS_FILE: tags.encode("cp1252"),
         MESSAGES_FILE: format_messages_json(project.messages.values()),
         EVENTS_FILE: format_events_json(project.events.values()),
     }
@@ -504,4 +514,5 @@ def base_matches(folder: Path, project_name: str | None, project: Project) -> bo
         base = read_base(folder)
     except WorkspaceError:
         return False
-    return base.project == project_name and not changed_kinds(base, project)
+    same = (base.project, base.editor) == (project_name, project.editor)
+    return same and not changed_kinds(base, project)

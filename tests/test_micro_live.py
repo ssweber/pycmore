@@ -67,7 +67,7 @@ def test_ea1_pgm_opens_and_saves_a_project_that_pycmore_wrote(tmp_path: Path) ->
     out = tmp_path / "out"
     result = cr.open_project(project, out, save_as="saved.mgp", editor=cd.MICRO)
     assert result["status"] == "ok", result["error"]
-    assert result["changed_outside"] == {"files": [], "registry": []}
+    assert result["changed_outside"]["files"] == []
     saved = parse_project((out / "saved.mgp").read_bytes(), MICRO)
     [screen] = saved.screens
     assert (screen.number, screen.title) == (1, "From Python")

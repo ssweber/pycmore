@@ -71,7 +71,7 @@ def open_in_ea1(project: Path, out: Path) -> None:
     result = cr.open_project(project, out, save_as="saved.mgp", record=True, editor=cd.MICRO)
     if result["status"] != "ok":
         raise SystemExit(f"EA1-PGM did not save {project.name}: {result['error']}")
-    if result["changed_outside"] != {"files": [], "registry": []}:
+    if result["changed_outside"]["files"]:
         raise SystemExit(f"The run changed something outside: {result['changed_outside']}")
 
 

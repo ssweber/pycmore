@@ -15,18 +15,22 @@ from pycmore import (
     TagTrigger,
     TriggerDataType,
     TriggerState,
+    format_events_all_xls,
     format_events_xls,
+    read_events_all_xls,
     read_events_xls,
     write_events_xls,
 )
 from pycmore._xls import Cell, read_text_xls, read_xls, write_xls
 from pycmore.events import COLUMNS, _rows
 
+from . import ea9_tables
 from .event_candidates import build_candidate_events
 
 FIXTURES = Path(__file__).parent / "fixtures" / "cmore" / "v9.03"
 SIMPLE = FIXTURES / "fixture_events_simple.XLS"
 SAMPLE = FIXTURES / "EvtMgr_simple.XLS"
+EA9 = FIXTURES.parents[1] / "cmore-ea9" / "v6.80"
 
 
 def _tag(event: Event) -> TagTrigger:
@@ -456,3 +460,55 @@ def test_reader_rejects_a_row_after_the_first_empty_row(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="row 5: this row follows an empty row"):
         read_events_xls(out)
+
+
+# ---------------------------------------------------------------------------- colors of the EA9 palette
+
+
+def test_reader_returns_the_palette_colors_of_a_file_from_the_ea9_editor() -> None:
+    _, rows = read_text_xls(EA9 / "events-simple.XLS")
+    columns = [COLUMNS.index(c) for c in ("AlarmTextColor", "AlarmBackColor")]
+    assert [rows[2][column] for column in columns] == ["0", "24"]
+    assert read_events_xls(EA9 / "events-simple.XLS") == {1: ea9_tables.EVENT}
+    assert read_events_all_xls(EA9 / "events-all.XLS") == {1: ea9_tables.EVENT}
+
+
+def _with_colors(*pairs: tuple[int, int]) -> list[Event]:
+    """Return an event for each pair, with the text color and the back color that it names."""
+    return [
+        replace(
+            FIXTURE_EVENTS[0],
+            number=number,
+            actions=(AlarmAction(("Text",), text_color=text, back_color=back),),
+        )
+        for number, pair in enumerate(pairs, start=1)
+        for text, back in [map(Color.from_cmore, pair)]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("write", "read"),
+    [(format_events_xls, read_events_xls), (format_events_all_xls, read_events_all_xls)],
+)
+def test_one_argb_color_makes_every_color_argb(tmp_path: Path, write, read) -> None:
+    out = tmp_path / "events.xls"
+    for pairs in ([(0, 24), (0, -1)], [(0, 128)], [(-16777216, 127)]):
+        events = _with_colors(*pairs)
+        out.write_bytes(write(events))
+        assert list(read(out).values()) == events
+
+
+@pytest.mark.parametrize(
+    ("write", "read"),
+    [(format_events_xls, read_events_xls), (format_events_all_xls, read_events_all_xls)],
+)
+def test_writer_refuses_events_that_the_reader_would_take_for_ea9(
+    tmp_path: Path, write, read
+) -> None:
+    events = _with_colors((0, 24), (127, 15))
+    with pytest.raises(ValueError, match="colors of the EA9 palette"):
+        write(events)
+    out = tmp_path / "events.xls"
+    out.write_bytes(write(events, check_limits=False))
+    alarms = [event.alarm for event in read(out).values()]
+    assert [a.back_color for a in alarms] == [ea9_tables.YELLOW, Color(255, 255, 255)]

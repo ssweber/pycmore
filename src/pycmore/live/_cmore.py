@@ -1,19 +1,23 @@
 """Find the EA-PGM that has a project open, tell whether it is busy, and drive its one dialog.
 
+EA-PGM here also means EA1-PGM, the program of C-more Micro. `_editors.py` has the differences between
+the programs.
+
 Every function takes a `System`, so the tests can pass a fake. Nothing here writes to the
-project's database. The one command that this module sends to EA-PGM is the Tag Name
-Database (40396), and the one button that it presses is that dialog's OK. `_screens.py`
-switches between the project's screens.
+project's database. The one command that this module sends is the Tag Name Database, and the
+one button that it presses is that dialog's OK. It sends the command only to C-more 9.03
+(40396). `_screens.py` switches between the project's screens.
 """
 
 from __future__ import annotations
 
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ._editors import CM5, EDITORS, Editor, closest_editor
 from ._screenshot import crop, is_blank, png, screen_area
 from ._win32 import (
     ROLE_PUSHBUTTON,
@@ -26,26 +30,23 @@ from ._win32 import (
     WindowGone,
 )
 
-#: The start of the main frame's title. With a project open, the title goes on with the
-#: project and the screen: ``C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]``.
-MAIN_TITLE = "C-more HMI (Ver"
-#: The file version that pycmore accepts: any build of 9.3.
-SUPPORTED_VERSION = (9, 3)
-TAG_NAME_DATABASE = 40396
 TAG_NAME_DATABASE_TITLE = "Tag Name Database"
-#: The only WM_COMMAND ids that the live commands send to EA-PGM, with their names.
-ALLOWED_COMMANDS = {TAG_NAME_DATABASE: "Tag Name Database"}
 #: Windows of these classes belong to Windows' input indicator, not to EA-PGM.
 IGNORED_CLASSES = frozenset({"UAC_InputIndicatorOverlayWnd", "UAC Input Indicator"})
 
 #: The first of the reasons in `reasons_in` if C-more does not answer.
 NO_ANSWER = "C-more does not answer. Wait until it does."
 
-TITLE = re.compile(r"^C-more HMI \(Ver[^)]*\) - \[(?P<project>.+?) - (?P<screen>#.*)\]\Z")
+#: The main frame's title with a project open, in each program:
+#: ``C-more HMI (Ver9.03) - [probe.cmpv - #1 Screen 1]``.
+TITLE = re.compile(
+    rf"^(?:{'|'.join(re.escape(e.title_start) for e in EDITORS.values())})[^)]*\) - "
+    r"\[(?P<project>.+?) - (?P<screen>#.*)\]\Z"
+)
 
 
 class TargetError(RuntimeError):
-    """Raised when no single EA-PGM 9.03 with an open project can be the target.
+    """Raised when no single EA-PGM with an open project can be the target.
 
     *found* lists what the search found, one line for each EA-PGM.
     """
@@ -70,6 +71,7 @@ class StepError(RuntimeError):
 class Target:
     """An EA-PGM and its main frame. `project` is None if no project is open."""
 
+    editor: Editor
     pid: int
     main: Window
     exe: Path | None
@@ -90,28 +92,35 @@ class Target:
 
     def describe(self) -> str:
         project = self.project or "no project open"
-        return f"C-more pid {self.pid}, window {self.main.hwnd:#x}: {project}"
+        return f"{self.editor.product} pid {self.pid}, window {self.main.hwnd:#x}: {project}"
+
+
+def _editor_shown(window: Window) -> Editor | None:
+    """Return the program whose main frame (an MFC ``Afx:`` window) is *window*, or None."""
+    if not window.cls.startswith("Afx:") or window.title is None:
+        return None
+    return next((e for e in EDITORS.values() if e.shows(window.title)), None)
 
 
 def is_main(window: Window) -> bool:
-    """Return whether *window* is EA-PGM's main frame (an MFC ``Afx:`` window)."""
-    title = window.title or ""
-    return window.cls.startswith("Afx:") and title.startswith(MAIN_TITLE)
+    """Return whether *window* is the main frame of an EA-PGM."""
+    return _editor_shown(window) is not None
 
 
 def version_text(version: tuple[int, ...] | None) -> str:
     return ".".join(map(str, version)) if version else "unknown"
 
 
-def _target(system: System, pid: int, main: Window) -> Target:
+def _target(system: System, pid: int, main: Window, editor: Editor) -> Target:
     exe = system.exe_path(pid)
     match = TITLE.match(main.title or "")
     return Target(
+        editor=editor,
         pid=pid,
         main=main,
         exe=exe,
         version=system.file_version(exe) if exe is not None else None,
-        folder=system.temp_root() / f"CMv9 ({main.hwnd:08X})",
+        folder=system.temp_root() / f"{editor.folder} ({main.hwnd:08X})",
         project=match["project"] if match else None,
         screen=match["screen"] if match else None,
     )
@@ -130,24 +139,48 @@ def find_targets(system: System) -> tuple[list[Target], list[int], dict[int, lis
     silent: dict[int, list[int]] = {}
     for pid in system.ea_pgm_processes():
         windows = system.windows(pid)
-        mains = [w for w in windows if is_main(w)]
+        mains = [(w, editor) for w in windows if (editor := _editor_shown(w))]
         unread = [w.hwnd for w in windows if w.cls.startswith("Afx:") and w.title is None]
         if not mains and unread:
             silent[pid] = unread
         elif not mains:
             hidden.append(pid)
-        targets += [_target(system, pid, main) for main in mains]
+        targets += [_target(system, pid, main, editor) for main, editor in mains]
     return targets, hidden, silent
 
 
+def _editor_of(system: System, pid: int) -> Editor:
+    """Return the program that *pid* runs, from its file. It asks no window."""
+    exe = system.exe_path(pid)
+    return closest_editor(exe, system.file_version(exe) if exe is not None else None)
+
+
+def _candidates(
+    system: System,
+    targets: list[Target],
+    silent: dict[int, list[int]],
+    editors: Collection[Editor],
+) -> tuple[list[Target], dict[int, list[int]]]:
+    """Return those of *targets* and *silent* that run a program of *editors*.
+
+    If there is none, return the first of *targets*, so that a command can name the program that is
+    open. If *targets* is empty too, return *silent*.
+    """
+    wanted = [t for t in targets if t.editor in editors]
+    unread = {pid: hwnds for pid, hwnds in silent.items() if _editor_of(system, pid) in editors}
+    if wanted or unread:
+        return wanted, unread
+    return targets[:1], {} if targets else silent
+
+
 def pids_with_project(system: System, name: str) -> list[int]:
-    """Return the pid of each C-more that shows a project with the file name *name*.
+    """Return the pid of each C-more for CM5 that shows a project with the file name *name*.
 
     It reads the titles of the main windows on this desktop and sends no message. The title has
     the file name and not the folder. Upper and lower case count as the same.
     """
     title = re.compile(
-        rf"{re.escape(MAIN_TITLE)}[^)]*\) - \[?{re.escape(name)}(?: - |\]|\Z)", re.IGNORECASE
+        rf"{re.escape(CM5.title_start)}[^)]*\) - \[?{re.escape(name)}(?: - |\]|\Z)", re.IGNORECASE
     )
     return [
         pid
@@ -162,26 +195,32 @@ def select_target(
     hwnd: int | None = None,
     pid: int | None = None,
     need_project: bool = True,
+    editors: Collection[Editor] = tuple(EDITORS.values()),
 ) -> Target:
     """Return the one EA-PGM to work on.
 
-    With *hwnd* or *pid*, return the main frame that matches. Without them, exactly one EA-PGM
-    must show its main frame on this desktop. One that shows none does not count. One that does
-    not answer counts, because pycmore cannot tell whether it shows a main frame.
+    With *hwnd* or *pid*, return the main frame that matches, in any program. Without them, exactly
+    one EA-PGM of *editors* must show its main frame on this desktop. One that shows none does not
+    count. One that does not answer counts, because pycmore cannot tell whether it shows a main
+    frame. If only other programs are open, return the first of them. The caller refuses it.
 
     Raises:
         TargetError: No EA-PGM matches, more than one could be meant, one that could be meant does
-            not answer, its file version is not 9.3, its working folder holds no `EA_.mdb`, or
-            (with *need_project*) it has no project open. `found` lists every EA-PGM.
+            not answer, pycmore does not support its file version, its working folder holds no
+            `EA_.mdb`, or (with *need_project*) it has no project open. `found` lists every EA-PGM.
     """
     targets, hidden, silent = find_targets(system)
     found = [t.describe() for t in targets]
-    found += [f"C-more pid {p}: no main window on this desktop" for p in hidden]
     found += [
-        f"C-more pid {p}, window {h:#x}: does not answer"
+        f"{_editor_of(system, p).product} pid {p}: no main window on this desktop" for p in hidden
+    ]
+    found += [
+        f"{_editor_of(system, p).product} pid {p}, window {h:#x}: does not answer"
         for p, hwnds in silent.items()
         for h in hwnds
     ]
+    if hwnd is None and pid is None:
+        targets, silent = _candidates(system, targets, silent, editors)
     unread = [
         p
         for p, hwnds in silent.items()
@@ -190,8 +229,8 @@ def select_target(
     if unread:
         others = " Or pick another C-more with --hwnd or --pid." if targets and not hwnd else ""
         raise TargetError(
-            f"C-more pid {unread[0]} does not answer. Wait until it does, then run the command "
-            f"again.{others if pid is None else ''}",
+            f"{_editor_of(system, unread[0]).product} pid {unread[0]} does not answer. Wait until it does, then "
+            f"run the command again.{others if pid is None else ''}",
             found,
         )
     if hwnd is not None or pid is not None:
@@ -229,14 +268,17 @@ def select_target(
         )
     else:
         target = targets[0]
-    if target.version is None or target.version[:2] != SUPPORTED_VERSION:
+    if target.version is None or target.version[:2] != target.editor.version:
         raise TargetError(
             f"{target.describe()} has the file version {version_text(target.version)}. "
-            f"pycmore works only with C-more 9.03.",
+            f"pycmore works only with {target.editor.full_name}.",
             found,
         )
     if need_project and target.project is None:
-        raise TargetError(f"{target.describe()}. Open a project in C-more first.", found)
+        editor = target.editor if target.editor in editors else next(iter(editors))
+        raise TargetError(
+            f"{target.describe()}. Open a project in {editor.full_name} first.", found
+        )
     if need_project and not target.database.is_file():
         raise TargetError(
             f"{target.describe()}, but {target.database} does not exist. pycmore cannot find "
@@ -250,7 +292,8 @@ def select_target(
 
 
 def _others(windows: list[Window], target: Target) -> list[Window]:
-    return [w for w in windows if w.hwnd != target.main.hwnd and w.cls not in IGNORED_CLASSES]
+    ignored = IGNORED_CLASSES | target.editor.ignored_classes
+    return [w for w in windows if w.hwnd != target.main.hwnd and w.cls not in ignored]
 
 
 def _title(window: Window) -> str:
@@ -347,13 +390,14 @@ def send_command(system: System, target: Target, command_id: int) -> str:
     """Post the WM_COMMAND *command_id* to the target's main window and return its name.
 
     Raises:
-        ValueError: *command_id* is not in `ALLOWED_COMMANDS`. Nothing is sent.
+        ValueError: *command_id* is not that of the Tag Name Database, or `push` does not work
+            with this program. Nothing is sent.
     """
-    name = ALLOWED_COMMANDS.get(command_id)
-    if name is None:
-        raise ValueError(f"pycmore never sends the command {command_id} to C-more.")
+    editor = target.editor
+    if command_id != editor.tag_name_database or "push" not in editor.commands:
+        raise ValueError(f"pycmore never sends the command {command_id} to {editor.product}.")
     system.post_command(target.main.hwnd, command_id)
-    return name
+    return TAG_NAME_DATABASE_TITLE
 
 
 def _describe(windows: list[Window]) -> list[str]:
@@ -426,7 +470,7 @@ def mark_changed(
             reasons,
         )
     before = {w.hwnd for w in system.windows(target.pid)}
-    record.command = send_command(system, target, TAG_NAME_DATABASE)
+    record.command = send_command(system, target, target.editor.tag_name_database)
 
     end = clock() + times.open_timeout
     unknown_since: dict[int, float] = {}

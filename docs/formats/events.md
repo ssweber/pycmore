@@ -105,10 +105,20 @@ The fixtures are `fixture_events_simple.XLS` and `EvtMgr_simple.XLS` in `tests/f
 | `Confirmation` | `Event.alarm.require_confirmation` | "Require Confirmation" |
 | `AlarmSave` | `Event.alarm.save_to_sd` | "Save file to SD1" |
 | `AlarmDisplay` | `Event.alarm.show_banner` | The banner |
-| `AlarmTextColor`, `AlarmBackColor` | `Event.alarm.text_color`, `back_color` | Signed 32-bit ARGB integers, for example `-16777216` for black. See `pycmore.colors.Color`. |
+| `AlarmTextColor`, `AlarmBackColor` | `Event.alarm.text_color`, `back_color` | Signed 32-bit ARGB integers, for example `-16777216` for black. See `pycmore.colors.Color`. A file from the EA9 editor has palette numbers here. See [Colors in a file from the EA9 editor](#colors-in-a-file-from-the-ea9-editor). |
 | `AlarmTextBlink`, `AlarmBackBlink` | `Event.alarm.text_blink`, `back_blink` | `True` or `False` |
 
 `read_events_xls` raises `ValueError` for a cell in `Week` to `EveryMin`, and for any row between the first empty row and the `End Of Record` row that is not empty.
+
+### Colors in a file from the EA9 editor
+
+The EA9 editor 6.80 writes a color as a number from 0 to 127. It is the number of a color in the EA9 palette: 0 is black and 24 is yellow. The rest of the file is as C-more 9.03 writes it, so nothing else in it shows which program wrote it.
+
+`read_events_xls` and `read_events_all_xls` look at every alarm color of the file. If each one is a number from 0 to 127, they return the colors of the palette. In a file from C-more 9.03, such a number would be an invisible color.
+
+For the same reason, the writers refuse events whose alarm colors are all invisible with an ARGB number from 0 to 127. Pass `check_limits=False` to write them anyway. `read_events_xls` then reads them as palette colors.
+
+pycmore writes only ARGB numbers. No test has imported such a file into the EA9 editor.
 
 ### What the Simple export leaves out
 

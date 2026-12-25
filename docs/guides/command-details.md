@@ -21,7 +21,12 @@ Every option, rule and exit code of the `pycmore` command. [The pycmore command]
 
 You can put `--json`, `--hwnd` and `--pid` before or after the command name. `restore`, `add-nicknames`, `convert-screens`, `check-languages` and `write-script` ignore `--hwnd` and `--pid`, because they do not use the C-more that you have open. Run `pycmore --help`, or `pycmore push --help`, for the same list.
 
-If more than one C-more shows its main window on your desktop and you give neither `--hwnd` nor `--pid`, pycmore stops and lists them. A C-more with no main window on your desktop does not count. In the Task Manager, the process of C-more is `EA-PGM.exe`.
+If more than one C-more shows its main window on your desktop and you give neither `--hwnd` nor `--pid`, pycmore stops and lists them. Two rules narrow the choice:
+
+- `push`, `undo`, `screenshot` and `add-screens` look only at C-more 9.03. An open EA9 or C-more Micro does not matter to them.
+- If you pulled the workspace before, `pull` and `diff` look only at the program that you pulled it from.
+
+A C-more with no main window on your desktop does not count. In the Task Manager, the process of C-more is `EA-PGM.exe`, and that of C-more Micro is `EA1-PGM.exe`.
 
 ## The files
 
@@ -36,13 +41,15 @@ plant/
   .pycmore/edits/
 ```
 
-Edit the first three files. Leave `.pycmore` alone. `base.json` records what the project held at the pull. `push` uses it to see whether someone changed the project in C-more after the pull. `last_push.json` records what the last push wrote, for `undo`. `push` and `undo` put their backups of the project's database in `backups`. `edits` holds [backups of the three files](#backups-of-your-edits).
+Edit the first three files. Leave `.pycmore` alone. `base.json` records what the project held at the pull, and which program had it open. `push` uses it to see whether someone changed the project in C-more after the pull. `last_push.json` records what the last push wrote, for `undo`. `push` and `undo` put their backups of the project's database in `backups`. `edits` holds [backups of the three files](#backups-of-your-edits).
 
 Keep the encoding of each file when you save it. `tags.csv` is in Windows-1252, as C-more's export is. `messages.json` and `events.json` are in UTF-8 without a byte-order mark. pycmore refuses a file that starts with a byte-order mark and says which encoding to save it in. If your editor saves `tags.csv` as UTF-8 without one, pycmore cannot tell, and a letter such as `ü` in a tag name becomes other characters.
 
 `tags.csv` is in the format of C-more's Tag Name Database export. `pull` writes the same bytes that C-more's export writes for the project, without the tags that it leaves out. You can open the file in a spreadsheet or import it in C-more. [Tags](../formats/tags.md#columns) describes the columns.
 
-In `messages.json` and `events.json`, pycmore leaves out empty texts at the end of a list of texts. A color is `"#RRGGBB"`, or `"#AARRGGBB"` when it is not opaque.
+In `messages.json` and `events.json`, pycmore leaves out empty texts at the end of a list of texts. A color is `"#RRGGBB"`, or `"#AARRGGBB"` when it is not opaque. EA9 and C-more Micro store a color as a number of a palette. `pull` writes the color that has this number.
+
+The `text_size` of a message is the number that the program stores. For C-more Micro, it is a number in a list of sizes and not a size in points. For example, 0 is 6x6.
 
 ### The data type of a trigger
 
@@ -63,7 +70,8 @@ A trigger in `events.json` names the data type of its tag. The default is `"D"`.
 - a tag that uses one bit of a word,
 - a tag whose name or address holds a character that `tags.csv` cannot hold. The file uses the Windows-1252 code page, as C-more's export does.
 - a message or alarm text that holds an embedded value, which shows the live value of a tag,
-- an event whose trigger is not one tag, or whose actions are not one Alarm.
+- an event whose trigger is not one tag, or whose actions are not one Alarm,
+- a message or event of an EA9 or C-more Micro project whose color number is not in the palette.
 
 C-more's Event Manager shows the type "Tag" for two kinds of event: one whose trigger is one tag, and one whose trigger combines several tags. pycmore works only with the first. For the second, it says "its trigger is a combination of tags".
 
@@ -114,6 +122,8 @@ In the output of `diff`, `+` marks a record that `push` would add, and `~` marks
 If the project holds a record that the workspace does not, `diff` lists it after the words "not deleted". `push` leaves it in the project.
 
 If the project changed since the pull, or pycmore cannot use the backup folder, the last line of `diff` says that `push` will refuse, and why. `diff` still exits with 0. `--json` gives the reason in `push_refusal`, which is `null` if `diff` found none. `diff` does not check whether C-more is busy. `pycmore push DIR --dry-run` makes the checks that `push` makes before it writes, and fails with the same error and exit code. It makes no backup, so it cannot see that you may not write to the backup folder or that the disk is full. It also cannot see that the database will refuse the write.
+
+In EA9 and C-more Micro, `push` does not work yet. `diff` compares the workspace with the project and says so. It does not check whether the program would accept your edits.
 
 ## What `push` does
 
@@ -347,7 +357,7 @@ With `--json`, the command prints these fields:
 | 0 | The command did what it says. |
 | 1 | pycmore refused the input or the request, and wrote nothing to the project. `convert-screens` also exits with 1 if C-more did not convert everything in the file or showed an error, or if pycmore could not write the `.cmpv` file. `check-languages` also exits with 1 if it found a problem that is not only a [note](#what-check-languages-checks). `write-script` also exits with 1 if it wrote no script. |
 | 2 | The command line is not valid. |
-| 3 | pycmore found no single C-more 9.03 with a project open, or C-more is busy. `undo` also exits with 3 if C-more could not count the uses of the tags, before it wrote anything. `push` and `undo` also exit with 3 if you stop them with Ctrl+C before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a project with the file name of the result open, or if you stopped it with Ctrl+C. It also exits with 3 if its own C-more ended, took too long or showed a window that pycmore does not know, or if the conversion failed for another reason. |
+| 3 | pycmore found no single C-more with a project open, the command does not work in the program that has the project open, or C-more is busy. `undo` also exits with 3 if C-more could not count the uses of the tags, before it wrote anything. `push` and `undo` also exit with 3 if you stop them with Ctrl+C before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a project with the file name of the result open, or if you stopped it with Ctrl+C. It also exits with 3 if its own C-more ended, took too long or showed a window that pycmore does not know, or if the conversion failed for another reason. |
 | 4 | `push` or `undo` wrote to the project, or cannot tell whether it did, and a step failed or you stopped it with Ctrl+C. |
 | 5 | pycmore could not read the database, or the database refused the write and rolled it back. pycmore wrote nothing to the project. |
 
@@ -390,12 +400,14 @@ Every object has `ok`, `command` and `exit_code`. When the command fails, `error
 
 `undo --json` lists the records in `changes`, with the `action` `remove` or `revert`, and the warnings in `warnings`.
 
-`list --json` and `pull --json` give the records that they leave out, with the reasons, in `left_out`.
+`list --json` and `pull --json` give the records that they leave out, with the reasons, in `left_out`. For a C-more Micro project, `note` in `list events --json` and `notes` in `pull --json` say why there are no events.
 
 `status --json` lists in `found` each C-more that pycmore found, with its window handle and pid. `hidden` lists the pid of each C-more without a main window. `silent` lists the pid of each C-more that does not answer. When `status` fails, `error.details` lists them.
 
+In `target` and in `found`, `program` is `cm5`, `ea9` or `micro`.
+
 ## How pycmore reaches the project
 
-C-more keeps the open project in a working folder, `%TEMP%\CMv9 (<main window handle>)`. The tags, messages and events are in the database `EA_.mdb` there. pycmore reads and writes that file.
+C-more keeps the open project in a working folder, `%TEMP%\CMv9 (<main window handle>)`. The name starts with `EA9` for the EA9 editor and with `C-more micro` for C-more Micro. The tags, messages and events are in the database `EA_.mdb` there. pycmore reads and writes that file.
 
 It uses the 32-bit Windows PowerShell (`C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe`) and the Jet 4.0 database driver that Windows includes. It works from 64-bit Python and needs neither admin rights nor another program.

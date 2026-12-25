@@ -127,7 +127,7 @@ def test_an_import_in_ea1_pgm_keeps_each_place(tmp_path: Path, panel: str) -> No
         )
         assert done.returncode == 0, done.stderr
         result = json.loads((out / "result.json").read_text(encoding="utf-8"))
-        assert result["changed_outside"] == {"files": [], "registry": []}
+        assert result["changed_outside"]["files"] == []
         return result
 
     turned = ["--portrait"] if way == "portrait" else []

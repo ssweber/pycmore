@@ -721,7 +721,7 @@ def test_select_target_finds_the_one_ea_pgm_and_its_working_folder(tmp_path: Pat
             lambda s: setattr(
                 s, "main", Window(MAIN.hwnd, MAIN.cls, "C-more HMI (Ver9.03)", 0, True)
             ),
-            "Open a project in C-more first",
+            "Open a project in C-more 9.03 first",
         ),
     ],
 )

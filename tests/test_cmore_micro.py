@@ -291,14 +291,15 @@ def test_a_run_that_changes_a_file_of_the_user_fails_and_names_it(
     assert [Path(name).name for name in result["changed_outside"]["files"]] == ["own.bak"]
 
 
-def test_a_run_that_changes_a_setting_fails_and_names_it(
-    tmp_path: Path, user: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_run_that_changes_a_setting_goes_on_and_names_it(
+    tmp_path: Path, user: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     values = iter([{("Key", "Folder"): "1"}, {("Key", "Folder"): "2"}])
     monkeypatch.setattr(micro_state, "_registry", lambda key: next(values))
     result = _open(tmp_path, FakeMicro())
-    assert result["status"] == "failed"
-    assert r"Key\Folder" in result["error"]
+    assert result["status"] == "ok", result["error"]
+    assert result["changed_outside"] == {"files": [], "registry": [r"Key\Folder"]}
+    assert r"Key\Folder" in capsys.readouterr().err
 
 
 def test_the_run_holds_its_slot_while_it_compares_the_files_of_the_user(
