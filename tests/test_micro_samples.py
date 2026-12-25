@@ -22,7 +22,7 @@ from pycmore.ea9._container import MICRO, format_container, parse_container, ver
 from pycmore.ea9._convert import _all_names, _object_record
 from pycmore.ea9._fonts import _entry_font, _read_list, add_fonts
 from pycmore.ea9._micro import micro_record
-from pycmore.ea9._records import ObjectRecord, format_project, parse_project
+from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
 from pycmore.ea9._schema import LABEL, Maps
 from pycmore.ea9.micro import read_micro
 from pycmore.ea9.objects import RawObject
@@ -80,6 +80,13 @@ def _leaves(objects: tuple[ObjectRecord, ...]) -> Iterator[ObjectRecord]:
     return (obj for obj in _flat(objects) if obj.children is None)
 
 
+def _without_zeros(kind: _micro.MicroType, item: Property) -> Any:
+    """Return the value of *item*, without the numbers that EA1-PGM leaves out."""
+    if item.id in kind.zeros and isinstance(item.value, tuple):
+        return tuple(pair for pair in item.value if pair[1])
+    return item.value
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
 @pytest.mark.parametrize("name", sorted(HASHES))
 def test_no_setting_of_a_sample_is_lost_in_silence(folder: Path, name: str) -> None:
@@ -111,8 +118,9 @@ def test_no_setting_of_a_sample_is_lost_in_silence(folder: Path, name: str) -> N
             kind = _micro.TYPES[type(obj).__name__]
             fields = {prop.id: prop.path for prop in obj.SETTINGS}
             new = micro_record(obj, _object_record(obj, maps, names), found.tags, 1)
-            written = {item.id: item.value for item in new.properties}
-            before = {item.id: item.value for item in old.properties}
+            # EA1-PGM leaves out a 0 of these arrays.
+            written = {item.id: _without_zeros(kind, item) for item in new.properties}
+            before = {item.id: _without_zeros(kind, item) for item in old.properties}
             hidden = set()
             if "label" not in obj.groups() and not before.get(0x1259):
                 hidden = {prop.id for prop in LABEL}
@@ -130,7 +138,10 @@ def test_no_setting_of_a_sample_is_lost_in_silence(folder: Path, name: str) -> N
             added = written.keys() - before.keys() - {_micro._ORDER}
             for key in added:
                 named = key == _micro._DATATYPE and "DATATYPE" in lost
-                assert named or written[key] == kind.defaults.get(key), f"{name}, {key:#06x}"
+                zero = key in kind.zeros and not written[key]
+                assert named or zero or written[key] == kind.defaults.get(key), (
+                    f"{name}, {key:#06x}"
+                )
     assert checked
 
 

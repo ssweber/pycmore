@@ -20,7 +20,7 @@ the right field. This is the proof for each setting:
 from __future__ import annotations
 
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -103,7 +103,7 @@ def test_each_flag_is_set_alone(name: str) -> None:
 def _written(folder: Path, name: str) -> Path:
     path = folder / "written.mgp"
     screens, tags = fields.PROJECTS[name]
-    write_micro(path, screens, tags, click="serial")
+    write_micro(path, screens, tags, click="serial", messages=fields.MESSAGES.get(name))
     return path
 
 
@@ -114,8 +114,9 @@ def _written(folder: Path, name: str) -> Path:
         ("fields", [("NE Comma", "0x2684"), ("ND Comma", "0x2684")]),
         ("selectors", []),
         ("controls", []),
+        ("words", []),
     ],
-    ids=["fields", "selectors", "controls"],
+    ids=["fields", "selectors", "controls", "words"],
 )
 def test_no_value_is_a_default_of_ea1_pgm(
     tmp_path: Path, name: str, defaults: list[tuple[str, str]]
@@ -176,3 +177,13 @@ def test_each_setting_is_in_its_field(tmp_path: Path, name: str, source: Any) ->
                 if expected is None and found in ADDED:
                     continue
                 assert found == expected, f"{own.name}: {prop.path}"
+
+
+@windows
+@pytest.mark.parametrize("source", [_fixture, _written], ids=["EA1-PGM", "pycmore"])
+def test_each_value_of_a_message_is_in_its_own_field(
+    tmp_path: Path, source: Callable[[Path, str], Path]
+) -> None:
+    project = read_micro(source(tmp_path, "words"))
+    assert project.losses == ()
+    assert project.messages == {message.number: message for message in fields.MESSAGES["words"]}

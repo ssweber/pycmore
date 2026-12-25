@@ -497,7 +497,8 @@ def test_cmore_micro_has_no_recipe_table_button() -> None:
             recipe_table_button("Recipes", sheet="Drinks", recipes=DRINKS)
     (said,) = caught.value.problems
     assert (
-        "pycmore cannot write a CallRecipe for C-more Micro. Use a button for each recipe" in said
+        "pycmore cannot write a CallRecipe for C-more Micro. Use a recipe_button for each recipe"
+        in said
     )
 
 

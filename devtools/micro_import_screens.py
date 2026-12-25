@@ -1,9 +1,10 @@
 """Import every screen of one C-more Micro project into a copy of another, in the hidden EA1-PGM.
 
-uv run python devtools/micro_import_screens.py TARGET.mgp SOURCE.mgp --out DIR [--tags]
+uv run python devtools/micro_import_screens.py TARGET.mgp SOURCE.mgp --out DIR [--tags] [--messages] [--delete-messages]
 
 The run works on copies of both projects in DIR and saves the result as DIR/imported.mgp. It uses
-File > Import > Project Data. With --tags it also checks "Tag Name Database" there.
+File > Import > Project Data. With --tags it also checks "Tag Name Database" there, and with --messages "Message Database".
+With --delete-messages, it first deletes every message of the target in Database > Message Database.
 DIR/result.json records the run. The run stops at any dialog that it does not know.
 """
 
@@ -28,7 +29,47 @@ COMPLETED = cr.Prompt(
 )
 
 
-def import_screens(s: cr.Session, source: Path, names: list[str], tags: bool) -> None:
+DATABASE = "Message Database"
+DELETE = cr.Prompt("Delete", DATABASE, "&Yes", exact=True, text="Do you want to delete")
+
+
+def delete_messages(s: cr.Session) -> int:
+    """Delete every message of the open project, one after the other, and return how many there were."""
+    count = 0
+    while left := _delete_first_message(s):
+        count = max(count, left)
+    return count
+
+
+def _delete_first_message(s: cr.Session) -> int:
+    """Delete the first message in Database > Message Database. Return how many there were before.
+
+    After one is deleted, the button Delete stays off when the Home key comes. So this opens the window
+    for one message only.
+    """
+    d = s.desktop
+    s.command(cd.MICRO_MESSAGE_DATABASE)
+    window = s.settle("messages", (), target=lambda w: w.title == DATABASE and w.enabled)
+
+    def ready(found: cd.Window) -> bool:
+        return found.hwnd == window.hwnd and found.enabled
+
+    rows = next(c.hwnd for c in d.controls(window.hwnd) if cd.is_class(c.cls, "syslistview32"))
+    before = d.list_view_count(rows)
+    if before is None:
+        raise cr.RunnerError("The list of messages did not answer.")
+    if before:
+        d.select_first_row(rows)
+        s.click("delete", window, "Delete")
+        s.settle("delete", (DELETE,), background=lambda w: w.hwnd == window.hwnd, target=ready)
+        if d.list_view_count(rows) != before - 1:
+            raise cr.RunnerError(f"The list had {before} messages, and EA1-PGM did not delete one.")
+    s.click("messages", window, "Close")
+    s.settle("messages", (), finished=lambda m: m.enabled)
+    return before
+
+
+def import_screens(s: cr.Session, source: Path, names: list[str], boxes: list[str]) -> None:
     d = s.desktop
 
     def is_dialog(window: cd.Window) -> bool:
@@ -42,8 +83,8 @@ def import_screens(s: cr.Session, source: Path, names: list[str], tags: bool) ->
     for name in names:
         if not d.select_in_list(box, name):
             raise cr.RunnerError(f"The list of screens did not select {name!r}.")
-    if tags:
-        s.set_check("import", window, "Tag Name Database", True)
+    for name in boxes:
+        s.set_check("import", window, name, True)
     s.dump("import_filled")
     # The dialog stays up until the message about the end of the import is closed.
     s.click("import", window, "OK")
@@ -57,6 +98,8 @@ def main() -> None:
     parser.add_argument("source", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--tags", action="store_true")
+    parser.add_argument("--messages", action="store_true")
+    parser.add_argument("--delete-messages", action="store_true")
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True)
@@ -66,7 +109,9 @@ def main() -> None:
     saved = out / "imported.mgp"
     screens = parse_project(source.read_bytes(), MICRO).screens
     names = [f"{screen.number:03} - {screen.title}" for screen in screens]
-    result: dict[str, object] = {"git": cr.git_state(), "screens": len(names), "tags": args.tags}
+    wanted = {"Tag Name Database": args.tags, DATABASE: args.messages}
+    boxes = [name for name, checked in wanted.items() if checked]
+    result: dict[str, object] = {"git": cr.git_state(), "screens": len(names), "checked": boxes}
     session = None
     try:
         with (
@@ -81,7 +126,9 @@ def main() -> None:
             session = cr.Session(desktop, pid, out, cr.Settings(timeout=30), False, cd.MICRO)
             session.start()
             session.open(target)
-            import_screens(session, source, names, args.tags)
+            if args.delete_messages:
+                result["deleted"] = delete_messages(session)
+            import_screens(session, source, names, boxes)
             session.save_as(saved)
             session.close()
     finally:

@@ -29,6 +29,8 @@ from pycmore.ea9._schema import (
     ObjectStyle,
 )
 from pycmore.ea9.kinds.buttons import IndicatorButton
+from pycmore.ea9.kinds.messages import LookupText
+from pycmore.ea9.kinds.recipe_buttons import Recipe, RecipeType
 from pycmore.ea9.kinds.selectors import RadioButton, SelectorStyle, TriStateSwitch
 from pycmore.ea9.kinds.shapes import (
     Circle,
@@ -40,6 +42,7 @@ from pycmore.ea9.kinds.shapes import (
     RectangleStyle,
 )
 from pycmore.ea9.kinds.up_downs import IncDecValue, NumberFormat, StepOperation, UpDownStyle
+from pycmore.ea9.micro import MicroMessage
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -453,10 +456,77 @@ CONTROL_TAGS = [
     *(tag for tag in TAGS if tag.tag_name != "SHOWN DWORD"),
     _click("LAMP BIT", T.DISCRETE, "C13"),
 ]
+WORD_TAGS = [
+    *(tag for tag in TAGS if tag.tag_name != "SHOWN DWORD"),
+    _click("LONG WORD", T.UNSIGNED_INT_32, "DD33"),
+    _click("NAME TEXT", T.ASCII_STRING, "TXT1"),
+]
+WORD_TAGS[-1] = replace(WORD_TAGS[-1], data_count=10)
+
+
+def _words() -> list[StyledObject]:
+    """Return the objects that show a message, and those that write several values."""
+    one: Any = {"tags": ("SET WORD",), "numbers": (5.0,), "data_types": (RecipeType.SIGNED,)}
+    label = Label(
+        shown=True,
+        text="Label text",
+        text_color=50,
+        back_color=90,
+        font=FONTS[2],
+        alignment=LabelAlignment.RIGHT,
+        position=LabelPosition.BOTTOM,
+    )
+    return [
+        LookupText(
+            "MD Full",
+            Rect(4, 4, 232, 50),
+            frame=25,
+            tag="POINT WORD",
+            alignment=Alignment.BOTTOM_LEFT,
+            label=label,
+            visibility=_seen(6.0),
+            description="MD note",
+        ),
+        LookupText(
+            "MD Label", _small(0, top=60, height=40), tag="POINT WORD", label=Label(True, "L")
+        ),
+        LookupText(
+            "MD Seen", _small(1, top=60, height=40), tag="POINT WORD", visibility=_seen(7.0)
+        ),
+        Recipe(
+            "RC Full",
+            Rect(4, 112, 232, 70),
+            frame=18,
+            tags=("RUN BIT", "SET WORD", "POINT WORD", "LONG WORD", "NAME TEXT"),
+            numbers=(1.0, -12.0, 0.0, 70000.0),
+            texts=(None, None, None, None, "Mix 7"),
+            data_types=tuple(map(RecipeType, (0, 1, 2, 2, 7))),
+            object_style=ObjectStyle.ROUND,
+            content=Caption("Own text", 33, 80, 17, FONTS[0], Alignment.TOP_LEFT, True),
+            label=label,
+            visibility=_seen(8.0),
+            description="RC note",
+        ),
+        Recipe(
+            "RC Blink", _small(0, 3, top=190), content=Caption("Blinks", text_blink=True), **one
+        ),
+        Recipe("RC Label", _small(1, 3, top=190), label=Label(shown=True, text="Label"), **one),
+        Recipe("RC Seen", _small(2, 3, top=190), visibility=_seen(9.0), **one),
+    ]
+
+
+MESSAGES: dict[str, tuple[MicroMessage, ...]] = {
+    "words": (
+        MicroMessage(1, "Idle"),
+        MicroMessage(7, "Tank is full", 20, Font("KOYO16x32LO", 24), beep=True, repeat=4),
+        MicroMessage(255, "x" * 128, 33, Font("KOYO6x6LOB", 5)),
+    )
+}
 PROJECTS: dict[str, tuple[Sequence[Screen], Sequence[Tag]]] = {
     "fields": (SCREENS, TAGS),
     "selectors": ((micro_screen(1, "Selectors", tuple(_selectors())),), SELECTOR_TAGS),
     "controls": (CONTROLS, CONTROL_TAGS),
+    "words": ((micro_screen(1, "Words", tuple(_words())),), WORD_TAGS),
 }
 
 

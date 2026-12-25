@@ -3,7 +3,7 @@
     uv run python devtools/micro_field_fixture.py run --project selectors --out DIR
     uv run python devtools/micro_field_fixture.py store --project selectors --out DIR
 
-The projects are `fields`, `selectors` and `controls`. EA1-PGM saved `fields.mgp` with the frame Button-1. pycmore writes
+The projects are `fields`, `selectors`, `controls` and `words`. EA1-PGM saved `fields.mgp` with the frame Button-1. pycmore writes
 Button-2 for it, so do not store `fields` again, or the tests lose the only file with Button-1.
 
 `run` needs Windows and C-more Micro 4.51, and it takes the C-more lock. It writes these files to DIR:
@@ -76,7 +76,7 @@ def run(name: str, out: Path) -> None:
     screens, tags = fields.PROJECTS[name]
     out.mkdir(parents=True, exist_ok=True)
     written = out / "written.mgp"
-    write_micro(written, screens, tags, click="serial")
+    write_micro(written, screens, tags, click="serial", messages=fields.MESSAGES.get(name))
     open_in_ea1(written, out / "out")
     for screen in screens:
         # EA1-PGM shows the screen with the lowest number. The other screens stay blank, because the screen

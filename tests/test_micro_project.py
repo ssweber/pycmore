@@ -502,7 +502,6 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "text_display": partial(build.text_display, "S", tag="A"),
     "text_display for a number": partial(build.text_display, "S", tag="W", states={1: "Go"}),
     "text_entry": partial(build.text_entry, "S", tag="A"),
-    "text_lookup": partial(build.text_lookup, "S", tag="W"),
     "clock": partial(build.clock, "S"),
     "clock with hands": partial(build.clock, "S", look="analog"),
     "qr": partial(build.qr, "S"),
@@ -511,7 +510,6 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "brightness": partial(build.brightness, "S"),
     "volume": partial(build.volume, "S"),
     "language_button": partial(build.language_button, "S", language=2),
-    "recipe_button": partial(build.recipe_button, "S", values={"W": 1}),
     "recipe_table_button": partial(
         build.recipe_table_button, "S", sheet="S", recipes={"R": {"W": 1}}
     ),
@@ -561,8 +559,9 @@ def test_a_type_without_a_row_is_named(name: str) -> None:
     errors.append(_refused(obj))
     errors.append(_refused(obj, CHANGE, tags=tags))
     others = {
-        "recipe_table_button": "Use a button for each recipe",
+        "recipe_table_button": "Use a recipe_button for each recipe",
         "valve": "Use two lamps instead",
+        "switch": 'Use button(action="toggle") instead.',
         "brightness": "Add the object Adjust Contrast in C-more Micro.",
         "text_display": "With on= and off=, a text_display works for a Discrete tag.",
         "text_display for a number": "In a stack, add a text for each number instead",
@@ -610,7 +609,9 @@ def _behind() -> None:
 )
 def test_a_refused_type_does_not_count_in_the_layout(add: Callable[[], None]) -> None:
     (found,) = _problems(add)
-    assert found.endswith("pycmore cannot write a Switch for C-more Micro. Remove it.")
+    assert found.endswith(
+        'pycmore cannot write a Switch for C-more Micro. Use button(action="toggle") instead.'
+    )
 
 
 def test_the_layout_warnings_are_those_after_the_removal() -> None:
@@ -1116,7 +1117,7 @@ def test_each_base_has_its_connection(click: str) -> None:
 
 def test_tags_need_windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
-    with pytest.raises(JetError, match="write_micro can write tags only on Windows"):
+    with pytest.raises(JetError, match="write_micro can write tags and messages only on Windows"):
         write_micro(tmp_path / "p.mgp", [micro_screen(1, "Main")], [BIT], click="serial")
     assert not list(tmp_path.iterdir())
 

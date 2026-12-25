@@ -7,12 +7,15 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Any, Literal
 
+from .._common import without_embedded
 from ..live._project import CLICK_PROTOCOL, CLICK_PROTOCOLS
+from ..messages import MAX_NUMBER, MAX_TEXT
 from ..tags import Tag, _unique_tags
 from ._click import PLC_DEVICE
 from ._draw import PAD, Canvas, fit_text, size_flaws, text_lines, text_room
 from ._fonts import EA9_FONTS, LAST_SIZE, Font, FontName
 from ._micro import _DATATYPE, TYPES, _other_target, background, data_type_property, page_settings
+from ._micro_messages import MicroMessage
 from ._object import Caption, ProjectContents, StyledObject, get_field, with_fields
 from ._panels import CM5_PANELS, RHMI_SIZES, PanelSize
 from ._records import Property
@@ -145,7 +148,7 @@ def move_screens(
     protocols = {tag.protocol_id for tag in new_tags.values() if not tag.is_internal}
     click = "ethernet" if protocols <= {CLICK_PROTOCOL} else None
     losses = (*errors, *(loss for loss in mover.losses if loss.note))
-    return ScreenProject(panel, click, screens, new_tags, losses)
+    return ScreenProject(panel, click, screens, new_tags, losses, messages=project.messages)
 
 
 def _move_tags(project: ScreenProject, given: dict[str, Tag] | None) -> dict[str, Tag]:
@@ -165,6 +168,11 @@ def _move_tags(project: ScreenProject, given: dict[str, Tag] | None) -> dict[str
         )
     changes = {"device_name": PLC_DEVICE, "protocol_id": CLICK_PROTOCOL}
     return project.tags | {name: replace(tag, **changes) for name, tag in outside.items()}
+
+
+def _on_cm5(message: MicroMessage) -> bool:
+    """Return whether the Message Database of C-more 9.03 accepts the number and the text of *message*."""
+    return 0 <= message.number <= MAX_NUMBER and len(without_embedded(message.text)) <= MAX_TEXT
 
 
 class _Mover:
@@ -191,9 +199,27 @@ class _Mover:
     def about_project(self) -> None:
         """Add the losses that belong to no screen, and compare the tags."""
         lose, old, tags = self._loser(None), self.old.tags, self.contents.tags
+        if messages := self.old.messages:
+            reason = (
+                f"write_ea9 writes no messages. The old project has {len(messages)}. They are in `messages` of "
+                "the result. Add them to the Message Database in C-more, or a text_lookup shows an error text."
+            )
+            lose("Messages", None, reason, note=True)
+            # `losses` of the old project says what a C-more Micro refuses, and a CM5 allows more.
+            for message in messages.values():
+                if not _on_cm5(message):
+                    reason = (
+                        f"C-more 9.03 imports only numbers up to {MAX_NUMBER} and texts of up to {MAX_TEXT} "
+                        "characters."
+                    )
+                    lose("Message", str(message.number), reason)
         supplied = tags.keys() - old.keys()
         for loss in self.old.losses:
-            if loss.kind == "Table" or (loss.kind == "Tag" and loss.name not in supplied):
+            if loss.kind == "Message" and loss.setting is None:
+                continue  # The loop above judges the message for a CM5.
+            if loss.kind in ("Table", "Message") or (
+                loss.kind == "Tag" and loss.name not in supplied
+            ):
                 self.losses.append(loss)
             elif loss.kind == "Section":
                 reason = "A part that pycmore cannot read does not move. A function may be missing."

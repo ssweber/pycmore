@@ -457,6 +457,7 @@ class Switch(_TextButton):
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {0x11FA: "EXTENSION"}
     DRAWN: ClassVar[frozenset[str]] = frozenset({"object_style", "back_color"})
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"SWITCH", "On", "Off"})
+    MICRO_ADVICE: ClassVar[str] = 'Use button(action="toggle") instead.'
 
     _: KW_ONLY
     action: ButtonAction | None = ButtonAction.TOGGLE
