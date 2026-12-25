@@ -1,4 +1,4 @@
-"""Test `move_screens`, which moves the screens of a C-more Micro project to a CM5 panel.
+"""Test `move_screens`, which moves the screens of a C-more Micro project to a CM5 or an EA9 panel.
 
 `tests/test_micro_move_live.py` opens a moved project in C-more 9.03.
 """
@@ -30,7 +30,16 @@ from pycmore.ea9._micro import (
     page_settings,
 )
 from pycmore.ea9._object import ProjectContents, StyledObject, Unread, get_field, with_fields
-from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
+from pycmore.ea9._panels import (
+    EA9_PANELS,
+    PANEL_4IN,
+    PANEL_7IN,
+    PANEL_EA3_4IN,
+    PANEL_EA3_6IN,
+    PANEL_EA9_6IN,
+    PANEL_EA9_10IN,
+    PanelSize,
+)
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment, ButtonAction, FillEffect, Frame, Justify, ObjectStyle
@@ -56,6 +65,7 @@ from pycmore.ea9.objects import (
     Visibility,
 )
 from pycmore.ea9.project import write_ea9
+from pycmore.ea9.read import read_ea9
 from pycmore.live._project import CLICK_PROTOCOL
 from pycmore.tags import Tag, TagDataType
 
@@ -1008,8 +1018,8 @@ def test_a_converted_rhmi_project_can_have_another_size(size: tuple[int, int]) -
 @pytest.mark.parametrize(
     "panel", [PANEL_EA3_4IN, PanelSize(1000, 600), "PANEL_7IN", (800, 480), None]
 )
-def test_a_panel_that_is_no_cm5_panel_is_refused(panel: Any) -> None:
-    with pytest.raises(ValueError, match="Pass a CM5 panel, such as PANEL_7IN"):
+def test_a_panel_that_is_no_cm5_or_ea9_panel_is_refused(panel: Any) -> None:
+    with pytest.raises(ValueError, match="Pass a CM5 or an EA9 panel, such as PANEL_7IN"):
         move_screens(_project(), panel)
 
 
@@ -1075,3 +1085,70 @@ def test_a_larger_old_panel_gets_a_note() -> None:
     assert [loss.reason for loss in new.losses if loss.kind == "Panel"] == [
         "Everything gets smaller, to 80% of its size."
     ]
+
+
+# The EA9 panels
+
+
+@pytest.mark.parametrize("name", EA9_PANELS)
+def test_every_ea9_panel_is_accepted_in_both_directions(name: str) -> None:
+    size = EA9_PANELS[name]
+    assert move_screens(_project(), size).panel == size
+    old = _project(panel=PANEL_EA3_4IN.portrait)
+    assert move_screens(old, size.portrait).panel == size.portrait
+    with pytest.raises(ValueError, match="portrait, and the panel is landscape"):
+        move_screens(old, size)
+
+
+@windows
+def test_moved_screens_keep_a_size_that_no_cm5_has_in_the_file(tmp_path: Path) -> None:
+    text = StaticText("ST", Rect(0, 0, 480, 272), content=Caption("Text", font=Font("Arial", 14)))
+    new = move_screens(_project(_button(), text), PANEL_EA9_10IN)
+    write_ea9(tmp_path / "new.eap9", new.screens, new.tags)
+    read = read_ea9(tmp_path / "new.eap9")
+    assert read.panel == new.panel == PANEL_EA9_10IN
+    page, button, moved = (o for o in read.screens[0].objects if isinstance(o, StyledObject))
+    # The factor is 800 / 480. The screen is 453 pixels high, and the rest is above and below it.
+    assert page.rect == Rect(0, 0, 800, 600)
+    assert (moved.rect.x, moved.rect.width) == (0, 800)
+    assert (moved.rect.y, moved.rect.bottom) == pytest.approx((73, 527), abs=1)
+    assert (button.rect.width, button.rect.height) == (150, 100)
+    assert get_field(moved, "content.font").size == 23
+
+
+SMALL_TEXTS = (
+    _button(
+        on=Caption("START", font=Font("Arial", 12)), off=Caption("STOP", font=Font("Arial", 12))
+    ),
+    StaticText("Low", Rect(200, 100, 120, 40), content=Caption("Low", font=Font("Arial", 9))),
+    StaticText("High", Rect(200, 150, 200, 60), content=Caption("High", font=Font("Arial", 24))),
+    # Nobody sees the small font of these two.
+    StaticText("Blank", Rect(200, 220, 120, 40), content=Caption(" ", font=Font("Arial", 9))),
+    _button(
+        "Hidden",
+        Rect(10, 200, 90, 60),
+        on=Caption("ON", font=Font("Arial", 24)),
+        off=Caption("OFF", font=Font("Arial", 24)),
+        label=Label(shown=False, text="L", font=Font("Arial", 6)),
+    ),
+)
+
+
+def test_a_note_names_the_texts_that_a_smaller_panel_makes_too_small() -> None:
+    new = move_screens(_project(*SMALL_TEXTS), PANEL_EA9_6IN)
+    [found] = [loss for loss in new.losses if loss.kind == "Screen"]
+    assert (found.screen, found.name, found.note) == (1, "One", True)
+    assert found.reason.startswith(
+        "2 of its objects have a text below 12 points. The smallest is that of 'Low', with 6 points."
+    )
+
+
+@pytest.mark.parametrize(
+    ("old", "model"), [(PANEL_EA3_6IN, "EA3-T6CL"), (PanelSize(240, 160, micro=True), "EA3-T4CL")]
+)
+def test_a_small_text_gets_no_note_if_the_panel_does_not_shrink_it(
+    old: PanelSize, model: str
+) -> None:
+    low = StaticText("Low", Rect(10, 10, 120, 40), content=Caption("Low", font=Font("Arial", 7)))
+    new = move_screens(_project(low, panel=old, model=model), PANEL_EA9_6IN)
+    assert [loss for loss in new.losses if loss.kind == "Screen"] == []

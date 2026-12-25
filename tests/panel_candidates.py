@@ -23,13 +23,20 @@ MODELS = {
     "CM5-RHMI": build.PANEL_RHMI,
 }
 MICRO_MODELS = {"EA3-T4CL": build.PANEL_EA3_4IN, "EA3-T6CL": build.PANEL_EA3_6IN}
-PANELS, MICRO = (
+#: The EA9 panels that do not have the size of a CM5 panel, or of another one here.
+EA9_MODELS = {
+    "EA9-T6CL": build.PANEL_EA9_6IN,
+    "EA9-T10CL": build.PANEL_EA9_10IN,
+    "EA9-T15CL": build.PANEL_EA9_15IN,
+    "EA9-RHMI": build.PANEL_EA9_RHMI,
+}
+PANELS, MICRO, EA9 = (
     {
         f"{model} {way}": panel
         for model, size in models.items()
         for way, panel in (("landscape", size), ("portrait", size.portrait))
     }
-    for models in (MODELS, MICRO_MODELS)
+    for models in (MODELS, MICRO_MODELS, EA9_MODELS)
 )
 TITLE = "Corners"
 TAGS = [

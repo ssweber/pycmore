@@ -1082,7 +1082,9 @@ def test_the_empty_text_that_colors_the_page_gets_no_comment(exact: bool) -> Non
     look = replace(PLANT_LIGHT, page=Colors(text=5, back=33), label_font=Font("Verdana", 14))
     with panel(PANEL_7IN, look, tags=[]) as hmi, screen(1, "Main"):
         text("Hello")
-    project = ea9_project(*(_fitted(p, ProjectContents({}, {1})) for p in hmi.screens), tags={})
+    project = ea9_project(
+        *(_fitted(p, ProjectContents({}, {1})) for p in hmi.screens), tags={}, model="EA9-T7CL"
+    )
     assert comments(format_script(project, exact=exact)) == (
         "The look that most objects of the old project have" if exact else ""
     )

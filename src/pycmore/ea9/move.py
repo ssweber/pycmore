@@ -1,4 +1,4 @@
-"""Move the screens that `read_micro` read to a CM5 panel, so that `write_ea9` can write them."""
+"""Move the screens that `read_micro` read to a CM5 or an EA9 panel, so that `write_ea9` can write them."""
 
 from __future__ import annotations
 
@@ -25,16 +25,17 @@ from ._micro import (
 )
 from ._micro_messages import MicroMessage
 from ._object import Caption, ProjectContents, StyledObject, get_field, held, with_fields
-from ._panels import CM5_PANELS, RHMI_SIZES, PanelSize
+from ._panels import CM5_PANELS, EA9_PANELS, RHMI_SIZES, PanelSize
 from ._records import Property
 from ._rect import Rect
 from ._schema import LANGUAGES, FontRef, Frame
+from ._sizes import SMALLEST as READABLE
 from ._values import shown
 from .build import _BLANK, _PAGE_NAME, _free_name, with_free_names
 from .kinds.shapes import RectangleStyle
 from .kinds.texts import StaticText
 from .micro import Loss, ScreenProject, _without_refusals, refusals
-from .objects import RawObject, Screen
+from .objects import RawObject, Screen, ScreenObject
 from .project import _count_uses, _object_problems
 
 __all__ = ["MoveError", "move_screens"]
@@ -68,13 +69,16 @@ def move_screens(
 ) -> ScreenProject:
     """Return the screens and the tags of *project*, from `read_micro`, for *panel*.
 
-    `write_ea9` accepts the result. *panel* is a CM5 panel, such as `PANEL_7IN` or
-    ``PANEL_7IN.portrait``. *project* must be for a color panel of the EA3 series that is turned the same way.
+    `write_ea9` accepts the result. *panel* is a CM5 or an EA9 panel, such as `PANEL_7IN`,
+    ``PANEL_7IN.portrait`` or `PANEL_EA9_10IN`. *project* must be for a color panel of the EA3 series that is
+    turned the same way.
 
     Everything changes its size by one factor. The screen is in the middle of the panel, and the rest has the
     page color. With ``fit="stretch"``, the screen fills the panel, and a circle can become an ellipse. If a
-    number or a text does not fit in every language, its font gets smaller. A font that C-more 9.03 does not have
-    becomes Arial. ``fonts={"Calibri": "Tahoma"}`` chooses another one.
+    number or a text does not fit in every language, its font gets smaller. A font that EA9 and CM5 panels do not
+    have becomes Arial. ``fonts={"Calibri": "Tahoma"}`` chooses another one. On a panel with fewer pixels than
+    the old one, such as `PANEL_EA9_6IN`, texts can become too small to read. `losses` then has a note for each
+    screen with a text below 12 points.
 
     The tags of a CLICK get the device `DEV001` on Ethernet and keep their addresses. *tags* replaces the tags of
     the PLC by name. You need it for another PLC. Internal tags stay. An object is lost if *tags* makes its
@@ -108,13 +112,14 @@ def move_screens(
                 f"Screen {screen.number} is for a panel of {size.width} x {size.height} pixels, and the project "
                 f"is for one of {old.width} x {old.height}. Move the screens of each project on their own."
             )
-    sizes = {(size.width, size.height) for size in CM5_PANELS} | set(RHMI_SIZES)
+    sizes = {(size.width, size.height) for size in (*CM5_PANELS, *EA9_PANELS.values())}
+    sizes |= set(RHMI_SIZES)
     if (
         not isinstance(panel, PanelSize)
         or panel.micro
         or not {(panel.width, panel.height), (panel.height, panel.width)} & sizes
     ):
-        raise ValueError(f"panel is {shown(panel)}. Pass a CM5 panel, such as PANEL_7IN.")
+        raise ValueError(f"panel is {shown(panel)}. Pass a CM5 or an EA9 panel, such as PANEL_7IN.")
     ways = ["portrait" if size.height > size.width else "landscape" for size in (old, panel)]
     if ways[0] != ways[1]:
         advice = "PANEL_7IN.portrait" if ways[0] == "portrait" else "PANEL_7IN"
@@ -210,7 +215,7 @@ class _Mover:
                 f"write_ea9 writes no alarms. The old project has {len(alarms)}. They are in `alarms` of the "
                 "result. Write an Event for each with write_events_xls, and import the file in the Event "
                 "Manager of C-more. For a beep, use write_events_all_xls, and add a SoundAction() to the Event. "
-                "The color of the backlight and the LED stay behind."
+                "The color of the backlight and the LED stay behind. Nobody has tested such a file in the EA9 editor."
             )
             lose("Alarms", None, reason, note=True)
         supplied = tags.keys() - old.keys()
@@ -239,7 +244,7 @@ class _Mover:
             lose("Tags", None, f"tags= lacks tags that no moved object uses: {missing}.", note=True)
         for device in sorted({tag.device_name for tag in tags.values() if not tag.is_internal}):
             lose("PLC", device, "Its address does not move. Set it in C-more.", note=True)
-        reason = "Frames look different in C-more 9.03. A number is in the middle of its object."
+        reason = "Frames look different in C-more 9.03 and in the EA9 editor. A number is in the middle of its object."
         lose("Look", None, reason, note=True)
         if self.factor < 1:
             reason = f"Everything gets smaller, to {float(self.factor):.0%} of its size."
@@ -277,10 +282,30 @@ class _Mover:
                     lose(f"Another object has the same name. This one is {name!r}.", note=True)
                 moved.append((replace(parts[0], name=name), *parts[1:]))
         objects = [obj for parts in moved for obj in with_free_names(parts, taken)]
+        self._note_small_texts(objects, self._loser(screen.number, "Screen", screen.title))
         content = Caption(_BLANK, text_color=0, back_color=color, font=Font(FontName.ARIAL, 10))
         whole = Rect(0, 0, self.panel.width, self.panel.height)
         page = StaticText(_free_name(_PAGE_NAME, taken), whole, frame=Frame.NONE, content=content)
         return replace(screen, objects=(page, *objects), head=None, settings=None, panel=self.panel)
+
+    def _note_small_texts(self, objects: Iterable[ScreenObject], lose: Callable) -> None:
+        """Add a note if the smaller panel gives *objects* of one screen a font below `READABLE`."""
+        if self.factor >= 1:
+            return
+        found = {
+            obj.name: min(sizes)
+            for obj in objects
+            if isinstance(obj, StyledObject) and (sizes := _shown_sizes(obj))
+        }
+        small = {name: size for name, size in found.items() if size < READABLE}
+        if small:
+            name = min(small, key=small.__getitem__)
+            reason = (
+                f"{len(small)} of its objects {'has' if len(small) == 1 else 'have'} a text below {READABLE} "
+                f"points. The smallest is that of {name!r}, with {small[name]} points. An operator may not be able "
+                "to read it. Pass a panel with more pixels, or build the screen again with pycmore.screens."
+            )
+            lose(reason, note=True)
 
     def _object(self, obj: StyledObject, lose: Callable) -> tuple[StyledObject, ...] | None:
         """Return *obj* for the new panel as its `parts`, or None if it cannot move."""
@@ -410,7 +435,9 @@ class _Mover:
         """Return *font* in the new size, or the one that takes its place."""
         name = self.fonts.get(font.name, font.name)
         if name not in EA9_FONTS.text:
-            reason = "C-more 9.03 does not have it. Its texts are in Arial. fonts= chooses another."
+            reason = (
+                "EA9 and CM5 panels do not have it. Its texts are in Arial. fonts= chooses another."
+            )
             if (loss := Loss(None, "Font", name, reason, note=True)) not in self.losses:
                 self.losses.append(loss)
             name = FontName.ARIAL
@@ -495,6 +522,21 @@ def _text_fits(
     # The text may not have more lines than in *old*, the object of the Micro.
     was, broken = text_lines(text, getattr(old, group).font).wrapped(before[0], micro=True)
     return broken is not None or len(lines.lines) <= len(was.lines)
+
+
+def _shown_sizes(obj: StyledObject) -> list[int]:
+    """Return the size in points of each font with which *obj* shows a text or a number."""
+    sizes = []
+    for path, rule, font in obj.items():
+        if not isinstance(rule, FontRef) or font is None:
+            continue
+        group = getattr(obj, path.rpartition(".")[0], None)
+        texts = getattr(group, "text", None)
+        # The font of a number or of the texts of a selector has no `text` beside it.
+        blank = isinstance(texts, str | tuple) and not "".join(texts).strip()
+        if not blank and getattr(group, "shown", True) is not False:
+            sizes.append(font.size)
+    return sizes
 
 
 def _smaller(font: Font, percent: int) -> Font:

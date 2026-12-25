@@ -72,7 +72,14 @@ which each screen has a button to every screen. The project that we imported int
 | 1, 11, 12, 13 | 2, 11, 12, 13 | 2, 11, 12, 13 |
 
 C-more also changes the numbers in a screen list. We checked this on December 22, 2026: a list of the
-screens 1, 2 and 5 had 2, 3 and 5 after the import, and still marked the open screen.
+screens 1, 2 and 5 had 2, 3 and 5 after the import, and still marked the open screen. The windows of
+`popup` get the new number too. `tests/test_ea9_import_live.py` imports a button, a window and a screen
+list twice into a project that has all their numbers.
+
+The EA9 editor 6.80 imports our `.eap9` file without a conversion. It treats the tags as in the first four
+rows of the table above. We did not write down what it makes of a tag in the last row. A screen with a taken
+number gets the lowest free one, but the editor does not change the buttons, the windows and the screen
+lists. The same test file compares each setting of an object of each type after such an import.
 
 A PLC can also change the screen by its number. We did not check what an import means for that.
 

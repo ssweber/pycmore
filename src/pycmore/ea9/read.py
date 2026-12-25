@@ -20,7 +20,7 @@ from ._container import EA9, MICRO, version_text
 from ._fonts import _read_list
 from ._images import Picture, parse_images
 from ._palette import PALETTE
-from ._panels import CM5_PANELS, PanelSize
+from ._panels import CM5_PANELS, EA9_MODELS, EA9_PANELS, PanelSize
 from ._program import PROGRAMS
 from ._records import ProjectRecord, parse_project
 from ._sheets import SHEETS, parse_sheets
@@ -44,11 +44,10 @@ from .project import _DATABASE, _PICTURES, PANEL_HEIGHT, PANEL_WIDTH, _base
 
 __all__ = ["read_ea9", "read_project"]
 
-# The EA9-T6CL has the pixels of an EA3-T6CL, and a display of the same size.
-_T6CL = PanelSize(320, 240, touch=40, small=True)
+# The panels of two programs with the same pixels are equal, so it does not matter which one is here.
 _PANELS = {
     (size.width, size.height): size
-    for panel in (*CM5_PANELS, _T6CL)
+    for panel in (*CM5_PANELS, *EA9_PANELS.values())
     for size in (panel, panel.portrait)
 }
 # What the sections without a name of their own hold, and those whose names say too little.
@@ -59,6 +58,8 @@ _SECTIONS = {
     9: "Filters of the editor's lists",
 }
 _UNREAD = "It has bytes that pycmore does not decode, and they are not those of a blank project."
+# Where the first section has the version of the editor and the number of the panel.
+_VERSION, _PANEL_TYPE = slice(10, 12), 60
 _PULL = "Open the project in the EA9 editor 6.80 or in C-more 9.03. `pycmore pull` then reads"
 
 
@@ -85,6 +86,10 @@ def read_ea9(path: str | Path) -> ScreenProject:
     An object is a `RawObject` if pycmore has no dataclass for its type, such as ``KeyButton``. The objects of a
     group are on the screen without the group.
 
+    `model` is the panel of the project, such as ``EA9-T10CL``. A file of `write_ea9` does not say it, so `model` is
+    then None. It is also None for an EA9-T7CL project of the editor 6.52, because that file looks the same. For a
+    file of `write_ea9`, `panel` is the size of the screens. It can be wrong if the file has only popup windows.
+
     `messages` has the messages of the project as `pycmore.Message`. The `text_size` is the number in the file.
 
     `losses` also names what the project has besides screens and tags: events, messages, sounds and the settings
@@ -106,8 +111,8 @@ def read_ea9(path: str | Path) -> ScreenProject:
         first = sections[0]
         assert first is not None  # parse_project checked it.
         width, height = _panel(first)
-        panel = _PANELS.get(_page(project)) or _PANELS.get((width, height))
-        panel = panel or PanelSize(width, height)
+        size, model = _size_and_model(project, first)
+        panel = _PANELS.get(size) or PanelSize(*size)
         images = sections[_PICTURES]
         stored = () if images is None else parse_images(images).pictures
         sheets = parse_sheets(sections[SHEETS] or bytes(2))
@@ -151,20 +156,30 @@ def read_ea9(path: str | Path) -> ScreenProject:
         for name in recipes
         if name not in used
     ]
-    return ScreenProject(panel, click, screens, tags, tuple(losses), None, messages, path)
+    return ScreenProject(panel, click, screens, tags, tuple(losses), model, messages, path)
 
 
-def _page(project: ProjectRecord) -> tuple[int, int] | None:
-    """Return the size of the panel for which pycmore made the screens of *project*, or None.
+def _size_and_model(project: ProjectRecord, first: bytes) -> tuple[tuple[int, int], str | None]:
+    """Return the size of the panel of *project*, and its model such as "EA9-T10CL" or None.
 
-    A file of `write_ea9` always has the same panel, but `screen` adds a text in the size of the real one. A popup
-    window has a smaller text.
+    A file of `write_ea9` always names the EA9-T7CL, also if its screens are for another panel. But `screen` adds a
+    text in the size of the real one. The text of a popup window is smaller, and does not count. *first* is the first
+    section.
     """
-    firsts = [screen.objects[0] for screen in project.screens if screen.objects]
-    if len(firsts) < len(project.screens) or any(first.name != _PAGE_NAME for first in firsts):
-        return None
-    places = (first.rect for first in firsts)
-    return max(((right - left, bottom - top) for left, top, right, bottom in places), default=None)
+    size, base = _panel(first), _base().sections[0]
+    assert base is not None
+    model, _ = EA9_MODELS.get(first[_PANEL_TYPE], (None, ""))
+    if first[_PANEL_TYPE] != base[_PANEL_TYPE]:
+        return size, model
+    if first[_VERSION] == base[_VERSION]:
+        model = None
+    texts = [screen.objects[0] for screen in project.screens if screen.objects]
+    ours = len(texts) == len(project.screens) and all(text.name == _PAGE_NAME for text in texts)
+    if not ours:
+        return size, model
+    sides = ((right - left, bottom - top) for left, top, right, bottom in (t.rect for t in texts))
+    page = max((each for each in sides if min(each) >= 240 and max(each) >= 320), default=size)
+    return page, model if page == size else None
 
 
 def read_project(path: str | Path) -> ScreenProject:

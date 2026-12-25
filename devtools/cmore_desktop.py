@@ -150,10 +150,10 @@ from pycmore.live._hidden import (  # noqa: F401
 from pycmore.live._session import is_main
 
 # EA-PGM's command ids. Except for Import Project Data and the two Language Edit ids, each is
-# in EA-PGM.exe's string table, with the same id in 9.03 and in 6.80. No run has sent those
-# three ids to 6.80. The ids of Open Project, Close Project and Save Project As are in _hidden.
-# From the File menu in the resources of EA-PGM.exe 9.03. A run in December 2026 opened the
-# dialog with it.
+# in EA-PGM.exe's string table, with the same id in 9.03 and in 6.80. No run has sent the two
+# Language Edit ids to 6.80. The ids of Open Project, Close Project and Save Project As are in _hidden.
+# From the File menu in the resources of EA-PGM.exe 9.03 and 6.80. Runs in December 2026 opened the
+# dialog with it in both.
 IMPORT_PROJECT_DATA = 40297
 SAVE_PROJECT = 40364
 TAG_NAME_DATABASE = 40396

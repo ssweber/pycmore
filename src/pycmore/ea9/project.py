@@ -195,7 +195,7 @@ def panel_contents(
 def check_panels(screens: Iterable[Screen], *, micro: bool) -> None:
     """Raise `ValueError` if `write_ea9`, or `write_micro` with *micro*, cannot write for the panel of *screens*.
 
-    `write_ea9` accepts a screen that names no panel, because its file is the same for every CM5 panel.
+    `write_ea9` accepts a screen that names no panel, because its file is the same for every CM5 and EA9 panel.
     """
     sizes: dict[tuple[int, int, bool], int] = {}
     for screen in screens:
@@ -239,7 +239,7 @@ def write_ea9(
     workspace: str | Path | None = None,
     click: Click | None = None,
 ) -> None:
-    """Write a project with *screens* to *path*, an `.eap9` file that C-more 9.03 can open:
+    """Write a project with *screens* to *path*, an `.eap9` file for C-more 9.03 or the EA9 editor 6.80:
 
         write_ea9("conveyor.eap9", hmi, workspace="plant")
 
@@ -255,9 +255,9 @@ def write_ea9(
     *screens* can be those of several `panel` blocks. If two of the panels have different tags with one name,
     it is an error, whatever *tags* has.
 
-    The screens can be for any CM5 panel, but all of them must be for the same one. The panel of the file
-    always has 800 x 480 pixels. C-more 9.03 also converts and imports the objects outside that area, and
-    keeps their places. An object can extend past the right or the lower edge of your panel, and C-more
+    The screens can be for any CM5 or EA9 panel, but all of them must be for the same one. The panel of the
+    file always has 800 x 480 pixels. Both programs also import the objects outside that area, and keep their
+    places. An object can extend past the right or the lower edge of your panel, and C-more
     draws that part on the gray area around it.
 
     The file has every tag of *tags*, also those that no screen uses. A tag is an internal tag or a
