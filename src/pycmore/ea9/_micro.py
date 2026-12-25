@@ -25,11 +25,11 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..tags import Tag, TagDataType
-from ._fonts import Font, cell, koyo_font
-from ._object import StyledObject, get_field, with_fields
+from ._fonts import Font, FontName, cell, koyo_font
+from ._object import StyledObject, Visibility, get_field, with_fields
 from ._records import ObjectRecord, Property
-from ._schema import LABEL, Choice, FillEffect, Frame, listed
-from ._values import shown
+from ._schema import LABEL, Alignment, Choice, FillEffect, Frame, Justify, listed
+from ._values import joined, shown
 
 MAX_TAG_NAME = 40
 MAX_STRING = 40
@@ -591,10 +591,20 @@ def title_problem(title: str) -> str | None:
 
 
 BEHIND = (
-    "On a C-more Micro, only a shape without a fill or a condition may lie behind an object that can "
-    "show at the same time."
+    "On a C-more Micro, an object may cover another one only if it has a visible= that the other one does not "
+    "have, or if the other one is a shape without a fill or a condition."
 )
-"""The rule of `may_lie_behind`, for an error."""
+"""What `may_lie_behind` and `has_own_condition` allow, for an error."""
+MAY_NOT_WORK = (
+    "More than one of them can show at a time. EA1-PGM warns that overlapping objects may not work on the panel "
+    "as expected, so try them on the panel."
+)
+"""The end of a warning about objects in one place."""
+
+
+def has_own_condition(upper: Visibility | None, lower: Visibility | None) -> bool:
+    """Return True if an object with the condition *upper* does not always cover one with the condition *lower*."""
+    return upper is not None and upper.enabled and upper != lower
 
 
 def may_lie_behind(obj: StyledObject) -> bool:
@@ -635,26 +645,41 @@ def _covered(obj: StyledObject) -> tuple[float, float, float, float]:
     return x - wide, y - high, x + wide, y + high
 
 
-def overlaps(objects: Sequence[StyledObject]) -> Iterator[tuple[StyledObject, list[StyledObject]]]:
-    """Yield each object that may not lie behind others but does, with the objects above it.
+def _covers(objects: Sequence[StyledObject]) -> Iterator[tuple[int, int, bool]]:
+    """Yield the numbers of a lower and an upper object that overlap, and whether pycmore allows that.
 
-    *objects* are in the order of the screen, the lowest first. Two objects whose conditions never show
-    both do not count.
+    *objects* are in the order of the screen, the lowest first. Two objects whose conditions never show both do
+    not count, and neither does a lower object that `may_lie_behind` others.
     """
     areas = [_covered(obj) for obj in objects]
-    for number, lower in enumerate(objects):
+    for low, lower in enumerate(objects):
         if may_lie_behind(lower):
             continue
-        left, top, right, bottom = areas[number]
-        above = [
-            upper
-            for upper, area in zip(objects[number + 1 :], areas[number + 1 :], strict=True)
-            if max(left, area[0]) < min(right, area[2])
-            and max(top, area[1]) < min(bottom, area[3])
-            and not lower.visibility.never_with(upper.visibility)
-        ]
-        if above:
-            yield lower, above
+        left, top, right, bottom = areas[low]
+        for high in range(low + 1, len(objects)):
+            area, shows = areas[high], objects[high].visibility
+            if (
+                max(left, area[0]) < min(right, area[2])
+                and max(top, area[1]) < min(bottom, area[3])
+                and not lower.visibility.never_with(shows)
+            ):
+                yield low, high, has_own_condition(shows, lower.visibility)
+
+
+def overlaps(objects: Sequence[StyledObject]) -> Iterator[tuple[StyledObject, list[StyledObject]]]:
+    """Yield each object of *objects* that others cover and may not, with those others. See `_covers`."""
+    above: dict[int, list[StyledObject]] = {}
+    for low, high, allowed in _covers(objects):
+        if not allowed:
+            above.setdefault(low, []).append(objects[high])
+    for low, covers in above.items():
+        yield objects[low], covers
+
+
+def shared_places(objects: Sequence[StyledObject]) -> list[list[StyledObject]]:
+    """Return the objects that lie in one place, the lowest first, for each place where pycmore allows it."""
+    pairs = ((low, high) for low, high, allowed in _covers(objects) if allowed)
+    return [[objects[number] for number in group] for group in joined(pairs)]
 
 
 def page_settings(color: int) -> bytes:
@@ -824,3 +849,53 @@ def order_kept(records: Iterable[ObjectRecord]) -> bool:
         for record in records
     ]
     return found == sorted(found)
+
+
+# What EA1-PGM 4.51 means if a file does not have a setting, by the path of its field or by the last part of
+# the path. It leaves out exactly these values when it saves. C-more 9.03 can have other defaults.
+_DEFAULTS: Mapping[str, Any] = {
+    "frame": Frame.DEFAULT,
+    "tag_option": 1,
+    **dict.fromkeys(
+        ("action", "object_style", "operation", "ends", "turn", "angle", "line_style"), 0
+    ),
+    **dict.fromkeys(("condition", "position", "fractional_digits", "text_color", "line_color"), 0),
+    "back_color": 12,
+    "on.back_color": 32,
+    "label.back_color": 15,
+    "on_color": 16,
+    "back_effect": FillEffect.SOLID,
+    "font": Font(FontName.ARIAL, 9),
+    "alignment": Alignment.CENTER,
+    "justify": Justify.LEADING_SPACES,
+    "visibility.value": 1.0,
+    "line_width": 1,
+    "fill": True,
+    "ellipse": False,
+    "sides": 8,
+    **dict.fromkeys(("corner", "scaling.plc1", "scaling.display1", "range.minimum"), 0.0),
+    **dict.fromkeys(("scaling.plc2", "scaling.display2", "range.maximum"), 65535.0),
+}
+
+
+def micro_defaults(obj: StyledObject) -> dict[str, Any]:
+    """Return the defaults of EA1-PGM for the fields of *obj* that are None and have an effect.
+
+    A field stays None if `extra` has its setting, as for a setting that a file has with two values.
+    """
+    found: dict[str, Any] = {}
+    kind = TYPES.get(type(obj).__name__)
+    if kind is None:
+        return found
+    unused, elsewhere = obj.ignored(), {item.id for item in obj.extra}
+    for prop in obj.SETTINGS:
+        group, _, last = prop.path.rpartition(".")
+        part = getattr(obj, group) if group else obj
+        # A label that does not show and a condition that is off need nothing.
+        used = getattr(part, "enabled", getattr(part, "shown", True)) and prop.path not in unused
+        if not used or prop.id in elsewhere or not kind.accepts(prop.id):
+            continue
+        if get_field(obj, prop.path) is None:
+            usual = _DEFAULTS.get(prop.path, _DEFAULTS.get(last))
+            found[prop.path] = kind.unusual_defaults.get(prop.id, usual)
+    return found

@@ -17,7 +17,9 @@ import pytest
 from pycmore.ea9 import _micro, micro
 from pycmore.ea9._container import MICRO, Container, format_container, parse_container
 from pycmore.ea9._fonts import Font, _read_list
-from pycmore.ea9._panels import PANEL_7IN, PANEL_EA3_4IN
+from pycmore.ea9._micro import micro_defaults
+from pycmore.ea9._object import with_fields
+from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN
 from pycmore.ea9._records import (
     ObjectRecord,
     Property,
@@ -38,6 +40,7 @@ from pycmore.ea9.objects import (
     PushButton,
     Range,
     RawObject,
+    Screen,
     StaticText,
     StyledObject,
 )
@@ -740,3 +743,14 @@ def _with_section(data: bytes, number: int, section: bytes) -> bytes:
     sections = list(container.sections)
     sections[number] = section
     return format_container(replace(container, sections=tuple(sections)), MICRO)
+
+
+def test_the_preview_of_a_micro_has_the_defaults_of_ea1_pgm() -> None:
+    entry = NumericEntry("NE", Rect(10, 10, 100, 60), tag="WORD", total_digits=3)
+    defaults = {path: value for path, value in micro_defaults(entry).items() if value is not None}
+    assert defaults["value.back_color"] == 12
+    screens = [Screen(1, "Main", (obj,)) for obj in (entry, with_fields(entry, defaults))]
+    pictures = [to_svg(screen, PANEL_EA3_4IN) for screen in screens]
+    assert pictures[0] == pictures[1]
+    # C-more 9.03 has other defaults, and nobody has read them.
+    assert to_svg(screens[0], PANEL_4IN) != to_svg(screens[1], PANEL_4IN)

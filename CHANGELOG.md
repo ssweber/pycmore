@@ -20,6 +20,7 @@
 - `read_tags_csv` now also reads the tag CSV that C-more Micro 4.51 exports. C-more Micro imports the file of `write_tags_csv`, but it writes the names in capitals. `read_tags_csv` now refuses a file with a line break in a cell. [What differs](https://pyrung.com/pycmore/formats/tags/#the-csv-of-c-more-micro)
 - `pycmore convert-screens` makes a `.cmpv` file from an `.eap9` file that pycmore wrote. You can import its screens and tags into your project with C-more 9.03. [Guide](https://pyrung.com/pycmore/guides/command/#convert-screens)
 - `pycmore check-languages` checks the translations in a Language Edit file against an `.eap9` file, before you import them into C-more. It lists each translation that does not fit, that is empty, that its font cannot show or whose object has another name now. [Guide](https://pyrung.com/pycmore/guides/command/#check-translations)
+- `pycmore write-script` writes a Python script that makes the screens of an old C-more Micro project. Change the script, run it and import the new screens into your project. `write_script` does the same in Python. [Guide](https://pyrung.com/pycmore/guides/screens/#start-from-an-old-c-more-micro-project)
 
 ### Fixed
 

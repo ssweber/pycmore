@@ -14,13 +14,20 @@ from ..tags import Tag, _unique_tags
 from ._click import PLC_DEVICE
 from ._draw import PAD, Canvas, fit_text, size_flaws, text_lines, text_room
 from ._fonts import EA9_FONTS, LAST_SIZE, Font, FontName
-from ._micro import _DATATYPE, TYPES, _other_target, background, data_type_property, page_settings
+from ._micro import (
+    _DATATYPE,
+    _other_target,
+    background,
+    data_type_property,
+    micro_defaults,
+    page_settings,
+)
 from ._micro_messages import MicroMessage
 from ._object import Caption, ProjectContents, StyledObject, get_field, held, with_fields
 from ._panels import CM5_PANELS, RHMI_SIZES, PanelSize
 from ._records import Property
 from ._rect import Rect
-from ._schema import LANGUAGES, Alignment, FillEffect, FontRef, Frame, Justify
+from ._schema import LANGUAGES, FontRef, Frame
 from ._values import shown
 from .build import _BLANK, _PAGE_NAME, _free_name
 from .kinds.shapes import RectangleStyle
@@ -31,31 +38,6 @@ from .project import _count_uses, _object_problems
 
 __all__ = ["MoveError", "move_screens"]
 
-# What EA1-PGM 4.51 means if a file does not have a setting, by the path of its field or by the last part of
-# the path. It leaves out exactly these values when it saves. C-more 9.03 can have other defaults.
-_DEFAULTS: Mapping[str, Any] = {
-    "frame": Frame.DEFAULT,
-    "tag_option": 1,
-    **dict.fromkeys(
-        ("action", "object_style", "operation", "ends", "turn", "angle", "line_style"), 0
-    ),
-    **dict.fromkeys(("condition", "position", "fractional_digits", "text_color", "line_color"), 0),
-    "back_color": 12,
-    "on.back_color": 32,
-    "label.back_color": 15,
-    "on_color": 16,
-    "back_effect": FillEffect.SOLID,
-    "font": Font(FontName.ARIAL, 9),
-    "alignment": Alignment.CENTER,
-    "justify": Justify.LEADING_SPACES,
-    "visibility.value": 1.0,
-    "line_width": 1,
-    "fill": True,
-    "ellipse": False,
-    "sides": 8,
-    **dict.fromkeys(("corner", "scaling.plc1", "scaling.display1", "range.minimum"), 0.0),
-    **dict.fromkeys(("scaling.plc2", "scaling.display2", "range.maximum"), 65535.0),
-}
 # The fields that only change the look, by the last part of the path, and InnerLine. Every other field can
 # change what the object does.
 _LOOK = {"frame", "text_color", "back_color", "back_effect", "font", "alignment", "position"}
@@ -323,7 +305,7 @@ class _Mover:
         assert new is not None  # The types that `read_micro` reads are in `TYPES`.
         if "frame" in faults:
             new = replace(new, frame=Frame.THREE_D_1)
-        new = with_fields(new, _defaults(new))
+        new = with_fields(new, micro_defaults(new))
         left, top = max(obj.rect.x, 0), max(obj.rect.y, 0)
         width = min(obj.rect.right, self.old.panel.width) - left
         height = min(obj.rect.bottom, self.old.panel.height) - top
@@ -479,19 +461,3 @@ def _text_fits(
 def _smaller(font: Font, percent: int) -> Font:
     """Return *font* in *percent* of its size, but not below `_SMALLEST`."""
     return replace(font, size=max(min(_SMALLEST, font.size), font.size * percent // 100))
-
-
-def _defaults(obj: StyledObject) -> dict[str, Any]:
-    """Return the defaults of EA1-PGM for the fields of *obj* that are None and have an effect."""
-    found, unused = {}, obj.ignored()
-    for prop in obj.SETTINGS:
-        group, _, last = prop.path.rpartition(".")
-        part = getattr(obj, group) if group else obj
-        # A label that does not show and a condition that is off need nothing.
-        used = getattr(part, "enabled", getattr(part, "shown", True))
-        kind = TYPES[type(obj).__name__]
-        used = used and prop.path not in unused
-        if used and kind.accepts(prop.id) and get_field(obj, prop.path) is None:
-            usual = _DEFAULTS.get(prop.path, _DEFAULTS.get(last))
-            found[prop.path] = kind.unusual_defaults.get(prop.id, usual)
-    return found

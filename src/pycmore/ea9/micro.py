@@ -11,6 +11,7 @@ from __future__ import annotations
 import gzip
 import struct
 import sys
+import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -19,10 +20,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from .._common import unique_records
-from ..live._jet import JetError, Table
+from ..live._jet import JetError, Param, Statement, Table
 from ..live._project import _QUERIES, CLICK_PROTOCOL, devices_from_table, tag_from_row
 from ..tags import INTERNAL_DEVICE, Tag, TagDataType, _unique_tags
-from ._click import DEFAULT_CLICK, PLC_DEVICE
+from ._blocks import LayoutWarning
+from ._click import PLC_DEVICE
+from ._click import Click as Device
 from ._container import MICRO, Container, format_container, parse_container
 from ._convert import _object
 from ._fonts import MICRO_FONTS, _entry_font, _read_list
@@ -34,6 +37,7 @@ from ._micro import (
     MAX_STRING,
     MAX_TAG_NAME,
     MAX_USED_TAGS,
+    MAY_NOT_WORK,
     PANEL_TYPE_AT,
     PANELS,
     TYPES,
@@ -45,6 +49,7 @@ from ._micro import (
     order_kept,
     overlaps,
     refusals,
+    shared_places,
     title_problem,
     without_refused,
 )
@@ -61,7 +66,7 @@ from ._records import ObjectRecord, ScreenRecord, parse_project
 from ._rect import Rect
 from ._schema import FontRef, Names, TagRef
 from ._source import tag_database
-from ._values import character_problem, shown
+from ._values import character_problem, shown, some_of
 from .kinds import CLASSES
 from .objects import RawObject, Screen, ScreenObject
 from .project import (
@@ -156,10 +161,13 @@ class ScreenProject:
     losses: tuple[Loss, ...]
     model: str | None = None
     messages: dict[int, MicroMessage] = field(default_factory=dict)
+    path: Path | None = field(default=None, compare=False)
 
 
 def read_micro(path: str | Path) -> ScreenProject:
     """Return the screens and the tags of the `.mgp` project at *path*.
+
+    `write_script` makes a Python script from the result. A script reads only the tags with this function.
 
     The screens have the same dataclasses that you write by hand::
 
@@ -297,7 +305,7 @@ def read_micro(path: str | Path) -> ScreenProject:
         screens.append(replace(screen, panel=panel))
         losses += found
     model = COLOR_PANELS.get(panel_type)
-    return ScreenProject(panel, click, tuple(screens), tags, tuple(losses), model, messages)
+    return ScreenProject(panel, click, tuple(screens), tags, tuple(losses), model, messages, path)
 
 
 _DEVICES = "SELECT * FROM [Device] ORDER BY [DeviceID]"
@@ -369,13 +377,13 @@ def _read_click(devices: Table) -> tuple[Click | None, list[Loss]]:
     for row in plcs:
         name, protocol = str(row["DeviceName"]), int(row["Protocol"])
         kinds = [kind for kind in get_args(Click) if _CLICKS[kind][0] == protocol]
-        if len(plcs) > 1 or name != PLC_DEVICE or not kinds:
-            reason = f"write_micro writes one PLC, a CLICK with the name {PLC_DEVICE}."
+        if len(plcs) > 1 or not kinds:
+            reason = "write_micro writes one PLC, and it must be a CLICK."
             losses.append(Loss(None, "PLC", name, reason, "Protocol", protocol))
             continue
         click = kinds[0]
         for column, own in _base_plc(click).items():
-            if row.get(column) != own:
+            if column != "DeviceName" and row.get(column) != own:
                 reason = f"write_micro writes {shown(own)}. Set it again in the Panel Manager of EA1-PGM."
                 losses.append(Loss(None, "PLC", name, reason, column, row.get(column)))
     return click, losses
@@ -420,6 +428,24 @@ def _undecoded(number: int, section: bytes | None) -> bytes:
     return (
         section[:10] + section[12:52] + section[62:65] + section[66:70] + section[at + 4 : at + 96]
     )
+
+
+def blank_head(head: bytes | None) -> bool:
+    """Return True if *head*, that of a screen, has only what a blank screen or any project of EA1-PGM can have.
+
+    It leaves out the version at byte 10 and the date at byte 293. Bytes 14 and 15 are 5 and 0 in the samples of
+    EA1-PGM 4.0. From byte 55, each fourth byte is 0 or 1. Nobody knows what they mean, but the projects of EA1-PGM
+    have other ones on almost every screen.
+    """
+
+    def rest(head: bytes) -> bytes:
+        return (
+            head[:10]
+            + head[12:14]
+            + bytes(b for n, b in enumerate(head[16:293], 16) if n < 55 or n % 4 != 3)
+        )
+
+    return head is None or rest(head) == rest(_base("serial").screens[0])
 
 
 def _read_screen(
@@ -553,7 +579,7 @@ def _read_object(
         elif isinstance(rule, FontRef):
             reason = "The project has no font with this number."
             if value in unread_fonts:
-                reason = f"It is the number of {unread_fonts[value]}, which no Font can hold."
+                reason = f"The font is {unread_fonts[value]}, and pycmore cannot write it."
         elif isinstance(rule, TagRef):
             reason = "The project has no tag with this number, or pycmore cannot use its name."
         if rule is not None and value != get_field(obj, paths[item.id]):
@@ -615,10 +641,11 @@ def write_micro(
     The project is for the panel in the `panel` field of the screens, and all of them must have the same one.
     Screens from a `panel` block and from `read_micro` have it. If you make a `Screen` yourself, pass it.
 
-    The project has one PLC, a CLICK with the device name `DEV001`. *click* says how it is connected:
-    ``"serial"`` or ``"ethernet"``. A tag is an internal tag or a tag of that CLICK. The `protocol_id` of
-    such a tag can be 107 (serial) or 113 (Ethernet). The project gets the tag with the protocol of
-    *click*.
+    The project has one PLC, a CLICK. *click* says how it is connected: ``"serial"`` or ``"ethernet"``. A tag is
+    an internal tag or a tag of that CLICK. The `device_name` of these tags is the name of the CLICK in the
+    project, and all of them must have the same one. Without such a tag, the name is `DEV001`. The
+    `protocol_id` of a tag of the CLICK can be 107 (serial) or 113 (Ethernet). The project gets the tag with
+    the protocol of *click*.
 
     *messages* has the messages that a `text_lookup` shows, by number, such as ``{1: "Idle", 2: "Running"}``.
     `MicroMessage` also sets the font and the color of a message. For a number without a message, the
@@ -635,9 +662,10 @@ def write_micro(
     - An object type, a setting, a value or a font that C-more Micro does not have.
     - A press delay or a release delay. EA1-PGM does not show them, so nobody knows what a
       panel does with them.
-    - Two objects that overlap, because EA1-PGM warns that they may not work on the panel. They may overlap
-      if their conditions never show both. A shape without a fill or a condition, such as the frame of a
-      `group`, may also lie behind other objects.
+    - An object that covers another one, unless it has a ``visible=`` that the other one does not have. EA1-PGM
+      warns that overlapping objects may not work on the panel. So you get a warning if both can show at the
+      same time. A shape without a fill or a condition, such as the frame of a `group`, may lie behind any
+      object.
     - A screen without a title, or with a title of more than 32 characters.
     - A tag name of more than 40 characters, and a string tag for more than 40 characters.
     - More than 2046 tags that a screen uses.
@@ -648,12 +676,11 @@ def write_micro(
     An object can extend past the right or the lower edge of the panel, and EA1-PGM 4.51 does not draw that
     part.
 
-    It does not check these limits of C-more Micro:
+    It does not check whether the tags fit in the 32 KB that C-more Micro has for them. The help of EA1-PGM counts
+    18 bytes for an internal Discrete tag, so about 1820 of them fill it.
 
-    - The tags have 32 KB of memory. The help of EA1-PGM counts 18 bytes for an internal Discrete tag, so
-      about 1820 of them fill it.
-    - The help says that the letters of a tag name must be capitals. This function writes the name as it
-      is, and EA1-PGM 4.51 keeps small letters.
+    The project has each tag name in capitals, as EA1-PGM requires. An import of its screens then finds the tags
+    of your project. Your code can use small letters.
 
     The project has the IP address of a blank project. Set the address of your CLICK in the Panel Manager of
     EA1-PGM.
@@ -688,6 +715,9 @@ def write_micro(
         name: _with_protocol(tag, CLICK_PROTOCOL) for name, tag in _unique_tags(tags).items()
     }
     written_messages = all_messages(messages).values()
+    device = _Device(_click_name(records))
+    if problems := device.problems():
+        raise ValueError("\n".join(problems))
     if (records or written_messages) and sys.platform != "win32":
         raise JetError(
             "write_micro can write tags and messages only on Windows, because an .mgp file holds them in a Jet "
@@ -698,6 +728,7 @@ def write_micro(
     whole = tuple(pages.values())
     _check(whole, records, system, written_messages)
     _warn_about_tags(whole, records)
+    _warn_about_places(whole)
     contents = ProjectContents(records, set(pages), micro=True)
     fitted = tuple(_fitted(screen, contents) for screen in whole)
     if fitted != whole:
@@ -706,13 +737,15 @@ def write_micro(
     assert size is not None  # check_panels checked it.
     base = _for_panel(_base(click), WRITTEN_TYPES[size.width, size.height])
     protocol, _ = _CLICKS[click]
-    written = {name: _with_protocol(tag, protocol) for name, tag in records.items()}
+    written = {
+        name: replace(_with_protocol(tag, protocol), tag_name=_capitals(name))
+        for name, tag in records.items()
+    }
     project = _build(
         base,
         fitted,
         written,
-        # The base already has the CLICK with this protocol. DEFAULT_CLICK leaves it as EA1-PGM made it.
-        click=DEFAULT_CLICK,
+        click=replace(device, protocol=protocol),
         form=MICRO,
         convert=lambda screen, record: _converted(screen, record, records),
     )
@@ -743,11 +776,57 @@ def _system_tags(click: str) -> dict[str, str]:
     return _tag_names(_base(click))
 
 
+def _capitals(name: str) -> str:
+    """Return *name* in the capitals that EA1-PGM gives a tag name, also an ``É`` for an ``é``.
+
+    A letter whose capital is not one letter of cp1252, such as ``ß``, stays. Nobody has tried it in EA1-PGM.
+    """
+    return "".join(
+        letter.upper() if len(letter.upper().encode("cp1252", "ignore")) == 1 else letter
+        for letter in name
+    )
+
+
+class _Device(Device):
+    """The CLICK of a project for C-more Micro. The base already has it, with the protocol of the project."""
+
+    def statements(self) -> list[Statement]:
+        """Return what gives the CLICK of the base the name of this one."""
+        if self.name == PLC_DEVICE:
+            return []
+        sql = "UPDATE [Device] SET [DeviceName] = ? WHERE [DeviceName] = ?"
+        return [Statement(sql, [Param("VarWChar", name) for name in (self.name, PLC_DEVICE)])]
+
+
+def _click_name(tags: Mapping[str, Tag]) -> str:
+    """Return the device name of the CLICK that *tags* belong to."""
+    others = {
+        f"{tag.device_name!r} with the protocol {tag.protocol_id}"
+        for tag in tags.values()
+        if not tag.is_internal and tag.protocol_id and not _on_click(tag)
+    }
+    if others:
+        raise ValueError(
+            f"There are tags of the PLC {' and '.join(sorted(others))}, which is not a CLICK. write_micro writes "
+            "only tags of a CLICK, with the protocol 107 (serial) or 113 (Ethernet). Pass tags with the same names "
+            "and the addresses of your CLICK."
+        )
+    found = sorted({tag.device_name for tag in tags.values() if _on_click(tag)})
+    if len(found) > 1:
+        raise ValueError(
+            f"The tags belong to the CLICKs {', '.join(map(repr, found))}. write_micro writes a project with one "
+            "CLICK. Give all tags the same device_name, or write a project for each CLICK."
+        )
+    return found[0] if found else PLC_DEVICE
+
+
+def _on_click(tag: Tag) -> bool:
+    return not tag.is_internal and tag.protocol_id in _PROTOCOLS
+
+
 def _with_protocol(tag: Tag, protocol: int) -> Tag:
-    """Return *tag* with *protocol* if it is a tag of the CLICK, on either connection."""
-    if tag.device_name == PLC_DEVICE and tag.protocol_id in _PROTOCOLS:
-        return replace(tag, protocol_id=protocol)
-    return tag
+    """Return *tag* with *protocol* if it is a tag of a CLICK, on either connection."""
+    return replace(tag, protocol_id=protocol) if _on_click(tag) else tag
 
 
 def _check(
@@ -771,7 +850,7 @@ def _check(
         kept.append(replace(screen, objects=tuple(obj for obj in found if obj is not None)))
     uses = _count_uses(kept)
     problems = [
-        *_tag_problems(tags, uses, system, DEFAULT_CLICK),
+        *_tag_problems(tags, uses, system, _Device(_click_name(tags))),
         *_limit_problems(tags, uses),
         *_screen_problems(kept, tags, micro=True),
         *_font_problems(kept, MICRO_FONTS),
@@ -852,16 +931,24 @@ def _overlap_problems(where: str, screen: Screen) -> Iterator[str]:
         if isinstance(obj, StyledObject) and type(obj).__name__ in TYPES
     ]
     for lower, above in overlaps(objects):
-        names = [obj.described() for obj in above[:3]]
-        if len(above) > 3:
-            names.append(f"{len(above) - 3} more")
-        listed = f"{', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else names[0]
+        listed = some_of([obj.described() for obj in above])
         advice = "Move one of them."
         if only_fill_hides(lower):
             advice = "Move one of them, or set its fill to False."
         if lower.rect in _PAGES:
             advice = f"To color the page, build the screen with panel({_PAGES[lower.rect]})."
         yield f"{where}, {lower.described()}: it lies behind {listed}. {BEHIND} {advice}"
+
+
+def _warn_about_places(screens: Iterable[Screen]) -> None:
+    """Warn about objects in one place, except those from a `panel` block, which has given the warning."""
+    for screen in screens:
+        objects = [obj for obj in screen.objects if isinstance(obj, StyledObject)]
+        for *lower, top in shared_places(objects):
+            if any(obj.added_by is None for obj in (*lower, top)):
+                names = some_of([obj.described() for obj in reversed(lower)])
+                text = f"Screen {screen.number} {screen.title!r}, {top.described()} lies above {names}. {MAY_NOT_WORK}"
+                warnings.warn(text, LayoutWarning, stacklevel=3)
 
 
 def _converted(screen: Screen, record: ScreenRecord, tags: Mapping[str, Tag]) -> ScreenRecord:

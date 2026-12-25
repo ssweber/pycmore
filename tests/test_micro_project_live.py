@@ -15,6 +15,8 @@ passes every other test.
 from __future__ import annotations
 
 import json
+import re
+import runpy
 import subprocess
 import sys
 from dataclasses import replace
@@ -34,8 +36,22 @@ from pycmore.ea9._container import MICRO  # noqa: E402
 from pycmore.ea9._fonts import Font, _read_list  # noqa: E402
 from pycmore.ea9._records import parse_project  # noqa: E402
 from pycmore.ea9._rect import Rect  # noqa: E402
-from pycmore.ea9.micro import write_micro  # noqa: E402
+from pycmore.ea9._script import made_script  # noqa: E402
+from pycmore.ea9.micro import read_micro, write_micro  # noqa: E402
 from pycmore.ea9.objects import Caption, PushButton, Screen, StaticText  # noqa: E402
+from pycmore.screens import (  # noqa: E402
+    PANEL_EA3_4IN,
+    MicroMessage,
+    button,
+    numeric_display,
+    numeric_entry,
+    panel,
+    recipe_button,
+    row,
+    screen,
+    screen_button,
+    text_lookup,
+)
 from pycmore.tags import Tag, TagDataType  # noqa: E402
 
 from . import micro_candidates as candidates  # noqa: E402
@@ -102,31 +118,118 @@ def test_ea1_pgm_draws_and_keeps_each_font(tmp_path: Path) -> None:
         assert set(written) <= set(kept)
 
 
+def _run(script: str, *arguments: object, out: Path) -> None:
+    """Run *script* of devtools, and check that it changed no file of the user."""
+    command = [sys.executable, str(ROOT / "devtools" / script), *map(str, arguments)]
+    command += ["--out", str(out)]
+    done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr
+    result = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    assert result["changed_outside"] == {"files": [], "registry": []}
+
+
+def _imported(target: Path, source: Path, out: Path, *options: str) -> bytes:
+    """Return a copy of *target* into which EA1-PGM imported all screens and tags of *source*."""
+    _run("micro_import_screens.py", target, source, "--tags", *options, out=out)
+    return (out / "imported.mgp").read_bytes()
+
+
 def test_an_import_brings_the_screens_and_tags(tmp_path: Path) -> None:
     source, target = tmp_path / "source.mgp", tmp_path / "target.mgp"
     write_micro(source, SCREENS, candidates.TAGS, click="serial")
     own = micro_screen(900, "Own", (StaticText("ST", Rect(4, 4, 90, 30), content=Caption("Own")),))
     write_micro(target, [own], [Tag("OWN TAG", TagDataType.DISCRETE)], click="serial")
-    out = tmp_path / "out"
-    script = ROOT / "devtools" / "micro_import_screens.py"
-    command = [sys.executable, str(script), str(target), str(source), "--out", str(out), "--tags"]
-    done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=300)
-    assert done.returncode == 0, done.stderr
-    result = json.loads((out / "result.json").read_text(encoding="utf-8"))
-    assert result["changed_outside"] == {"files": [], "registry": []}
+    imported = _imported(target, source, tmp_path / "out")
     # The target keeps its own screen and tag. Everything else is that of the source.
-    found = candidates.differences(source.read_bytes(), (out / "imported.mgp").read_bytes())
+    found = candidates.differences(source.read_bytes(), imported)
     screens = [screen.number for screen in SCREENS]
     own_tag = "tag 'OWN TAG': only in the second file"
     assert sorted(found) == sorted([own_tag, f"screens {screens} -> {[*screens, 900]}"])
 
 
-def test_ea1_pgm_keeps_a_tag_name_in_small_letters(tmp_path: Path) -> None:
-    tag = Tag("Pump1_Start", TagDataType.DISCRETE, "C1", "DEV001", 113)
+def test_an_old_project_gets_its_screens_back_from_a_script(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Take the steps of "Start from an old C-more Micro project" in docs/guides/screens.md, also the last one."""
+    monkeypatch.chdir(tmp_path)
+    tags = [
+        Tag("PUMP", TagDataType.DISCRETE, "C1", "LINE3", 107),
+        Tag("LEVEL", TagDataType.SIGNED_INT_16, "DS1", "LINE3", 107),
+        Tag("AUTO", TagDataType.DISCRETE),
+        Tag("HORN", TagDataType.DISCRETE, "C2", "LINE3", 107),
+        Tag("STEP", TagDataType.UNSIGNED_INT_16),
+    ]
+    messages = {1: MicroMessage(1, "Filling"), 7: MicroMessage(7, "Tank is full", text_color=16)}
+    with panel(PANEL_EA3_4IN, tags=tags) as hmi:
+        with screen(1, "Main"), row():
+            button("Start", tag="PUMP", visible="AUTO")
+            numeric_display("Level", tag="LEVEL", digits=5)
+            screen_button("Settings", to=2)
+            button("Horn", tag="HORN")
+        with screen(2, "Settings"), row():
+            numeric_entry("Level", tag="LEVEL", limits=(0, 100), digits=5)
+            screen_button("Back", to=1)
+        with screen(3, "Batch"):
+            text_lookup("Step", tag="STEP")
+            recipe_button("Mix", values={"STEP": 7})
+    write_micro("old.mgp", hmi, click="serial", messages=messages)
+
+    script = made_script(read_micro("old.mgp"))
+    assert (script.missing, script.problems) == (0, ())
+    code = script.text
+    # Somebody changes a text, and writes the names of the tags in small letters.
+    code = code.replace('button("Start"', 'button("Run"')
+    code, count = re.subn(
+        r'(tag=|visible=|values=\{)"(\w+)"', lambda m: f'{m[1]}"{m[2].capitalize()}"', code
+    )
+    assert count == 7
+    code = "\n".join(line for line in code.splitlines() if "Horn" not in line)
+    small = "[replace(t, tag_name=t.tag_name.capitalize()) for t in read_micro('old.mgp').tags.values()]"
+    code = code.replace('read_micro("old.mgp").tags', small)
+    Path("new.py").write_text(f"from dataclasses import replace\n{code}", encoding="utf-8")
+    runpy.run_path("new.py")
+
+    old, new = tmp_path / "old.mgp", tmp_path / "old new.mgp"
+    out = tmp_path / "out"
+    imported = _imported(old, new, out)
+    # The project gets only the screens. No tag has a second copy, such as LEVEL(1). EA1-PGM does not add the uses
+    # on the imported screens to the count of a tag that the project has.
+    found = candidates.differences(old.read_bytes(), imported)
+    assert found == ["screens [1, 2, 3] -> [1, 2, 3, 101, 102, 103]"]
+    found = candidates.differences(new.read_bytes(), imported)
+    horn = "tag 'HORN': Ref 0 -> 1"  # Only an old screen uses it.
+    assert found == [horn, "screens [101, 102, 103] -> [1, 2, 3, 101, 102, 103]"]
+    # The import was without Message Database, so the project has its own messages.
+    assert read_micro(out / "imported.mgp").messages == messages
+
+    _run(
+        "micro_delete_screens.py",
+        out / "imported.mgp",
+        "--first",
+        3,
+        "--count",
+        out=tmp_path / "del",
+    )
+    deleted, counted = (
+        (tmp_path / "del" / f"{n}.mgp").read_bytes() for n in ("deleted", "counted")
+    )
+    # The new screens and all tags stay. EA1-PGM counts the uses again only in the Tag Name Database.
+    assert candidates.differences(new.read_bytes(), deleted) == [horn]
+    assert candidates.differences(new.read_bytes(), counted) == []
+
+    # Somebody changes a message. The guide says to delete the old messages before the import.
+    changed = {**messages, 7: replace(messages[7], text="Empty the tank")}
+    write_micro("changed.mgp", hmi, click="serial", messages=changed)
+    _imported(old, tmp_path / "changed.mgp", tmp_path / "msg", "--messages", "--delete-messages")
+    assert read_micro(tmp_path / "msg" / "imported.mgp").messages == changed
+
+
+def test_ea1_pgm_keeps_the_capitals_of_a_tag_name(tmp_path: Path) -> None:
+    tag = Tag("Pumpe1_Kühlung", TagDataType.DISCRETE, "C1", "DEV001", 113)
     button = PushButton("PB", Rect(10, 10, 100, 60), tag=tag.tag_name)
     button = replace(button, off=Caption(text="Start", font=FONT))
     project = tmp_path / "written.mgp"
     write_micro(project, [micro_screen(1, "Main", (button,))], [tag], click="serial")
     saved = _saved(tmp_path, project)
     rows = candidates.tag_rows(parse_project(saved, MICRO))
-    assert [row["TagName"] for n, row in rows.items() if n < 30001] == ["Pump1_Start"]
+    assert [row["TagName"] for n, row in rows.items() if n < 30001] == ["PUMPE1_KÜHLUNG"]

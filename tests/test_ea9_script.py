@@ -1,0 +1,1412 @@
+"""`write_script` writes a script that makes the screens of a C-more Micro project."""
+
+import ast
+import contextlib
+import os
+import re
+import runpy
+import sys
+import warnings
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import replace
+from functools import cache
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+import pytest
+
+from pycmore import Tag, TagDataType, screens
+from pycmore.ea9 import _script
+from pycmore.ea9._micro import TYPES, page_settings
+from pycmore.ea9._object import (
+    Caption,
+    Label,
+    StyledObject,
+    Unread,
+    ValueStyle,
+    Visibility,
+    get_field,
+    with_fields,
+)
+from pycmore.ea9._records import ObjectRecord, Property
+from pycmore.ea9._rect import Rect
+from pycmore.ea9._schema import Condition, Justify
+from pycmore.ea9._script import CALLS, Script, made_script, meaning, write_script
+from pycmore.ea9.kinds.buttons import IndicatorButton
+from pycmore.ea9.kinds.messages import LookupText
+from pycmore.ea9.kinds.numbers import NumericEntry, Range, Scaling
+from pycmore.ea9.kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
+from pycmore.ea9.kinds.selectors import RadioButton, TagOption
+from pycmore.ea9.kinds.shapes import Circle, Rectangle, RectangleStyle
+from pycmore.ea9.kinds.strings import DynamicText, TextEntry
+from pycmore.ea9.kinds.up_downs import IncDecValue, StepOperation, UpDownStyle
+from pycmore.ea9.micro import Loss, ScreenProject, _base, read_micro
+from pycmore.ea9.objects import (
+    ChangeScreen,
+    IndicatorLight,
+    NumericDisplay,
+    PushButton,
+    RawObject,
+    Screen,
+    StaticText,
+)
+from pycmore.ea9.svg import to_svg
+from pycmore.screens import (
+    PANEL_EA3_4IN,
+    Font,
+    LayoutWarning,
+    MicroMessage,
+    Style,
+    button,
+    lamp,
+    numeric_display,
+    panel,
+    recipe_button,
+    screen,
+    stack,
+    text,
+    text_lookup,
+    title_bar,
+    write_micro,
+)
+from pycmore.tags import INTERNAL_DEVICE
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
+
+from tests import (  # noqa: E402
+    micro_candidates,
+    micro_fields,
+    simulator_micro_project,
+    test_micro_sweep,
+)
+
+NAME = 0x61F6
+GREEN, YELLOW = 34, 19
+
+windows = pytest.mark.skipif(sys.platform != "win32", reason="write_micro needs Jet for tags")
+
+
+@pytest.fixture
+def _writes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let `made_script` call `write_micro`, as it does for a user. Each call takes about two seconds."""
+    monkeypatch.setattr(_script, "write_micro", write_micro)
+
+
+@pytest.fixture(autouse=True)
+def _does_not_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_script, "write_micro", lambda *args, **options: None)
+
+
+def format_script(project: ScreenProject, *, exact: bool = False) -> str:
+    return made_script(project, exact=exact).text
+
+
+@pytest.fixture(scope="module")
+def old(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    path = tmp_path_factory.mktemp("old") / "old.mgp"
+    write_micro(path, simulator_micro_project.build(), click="serial")
+    return path
+
+
+def run(code: str, folder: Path) -> ScreenProject:
+    """Run the script *code* in *folder* and return the project that it writes."""
+    (folder / "made.py").write_text(code, encoding="utf-8")
+    before = os.getcwd()  # The script reads the old project of its own folder.
+    os.chdir(folder)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", LayoutWarning)
+            runpy.run_path("made.py")
+    finally:
+        os.chdir(before)
+    [new] = folder.glob("* new.mgp")
+    return read_micro(new)
+
+
+def look(obj: StyledObject) -> dict:
+    """Return what *obj* is, where it is and what it does. Its name can differ."""
+    return {"type": type(obj), "rect": obj.rect, **meaning(obj)}
+
+
+@windows
+def test_exact_script_gives_the_same_objects(old: Path, tmp_path: Path) -> None:
+    before = replace(read_micro(old), path=Path(old.name))
+    after = run(format_script(before, exact=True), _with_copy(old, tmp_path))
+    assert [(s.number, s.title) for s in after.screens] == [
+        (s.number + 100, s.title) for s in before.screens
+    ]
+    for one, other in zip(before.screens, after.screens, strict=True):
+        moved = [
+            replace(o, screen=o.screen - 100)
+            if isinstance(o, ChangeScreen) and o.screen is not None
+            else o
+            for o in other.objects
+        ]
+        assert _sorted(one.objects) == _sorted(moved)
+    assert after.tags == before.tags
+
+
+@windows
+def test_script_has_rows_and_other_numbers(old: Path, tmp_path: Path) -> None:
+    before = replace(read_micro(old), path=Path(old.name))
+    code = format_script(before)
+    assert "with row(" in code
+    assert OLD_PLACES not in comments(code)
+    after = run(code, _with_copy(old, tmp_path))
+    assert [s.number for s in after.screens] == [s.number + 100 for s in before.screens]
+    for one, other in zip(before.screens, after.screens, strict=True):
+        assert _tags(one.objects) == _tags(other.objects)
+    # A button that opens a screen follows the new numbers.
+    targets = [o.screen for s in after.screens for o in s.objects if isinstance(o, ChangeScreen)]
+    assert targets
+    assert set(targets) <= {s.number for s in after.screens}
+
+
+# The script for `small`.
+SMALL = '''\
+"""The screens of small.mgp.
+
+Each screen number is 100 higher than in the old project.
+
+The places and the sizes of the objects differ from the old ones, because rows and columns place
+them. The colors, the fonts, the frames, the alignments and the places of the labels are those of
+the standard theme of pycmore. For the old ones, pass --exact to pycmore write-script.
+
+pycmore guessed these roles from the texts and the colors:
+
+- button "Start": start
+- button "Stop": stop
+
+These objects had a color that the theme leaves out:
+
+- button "Reset": yellow
+"""
+
+from pycmore.screens import (
+    PANEL_EA3_4IN, Font, Style, button, numeric_display, panel, read_micro, row, screen,
+    write_micro,
+)
+
+tags = read_micro("small.mgp").tags
+
+with panel(PANEL_EA3_4IN, tags=tags) as hmi:
+    with screen(102, "Main", title_bar=False):
+        with row(grow=1):
+            button("Start", tag="A", role="start", width=100)
+            button("Stop", tag="B", role="stop", width=100)
+            button("Reset", tag="C", width=100)
+        with row():
+            numeric_display("Low", tag="N", digits=2, grow=1)
+            numeric_display("Level", tag="M", digits=2, style=Style(font=Font("Arial", 40)), grow=1)
+
+    with screen(103, "Empty", title_bar=False):
+        # The old screen has no objects.
+        pass
+
+hmi.save_preview("preview")
+write_micro("small new.mgp", hmi, click="serial")
+'''
+
+
+@cache
+def _small() -> tuple[bytes, ScreenProject]:
+    tags = [Tag(name, TagDataType.DISCRETE, "C1", "PLC", 107) for name in ("A", "B", "C")]
+    tags += [Tag(name, TagDataType.SIGNED_INT_16) for name in ("N", "M")]
+    with panel(PANEL_EA3_4IN, tags=tags) as hmi:
+        with screen(2, "Main", title_bar=False):
+            button("Start", tag="A", settings={"off.back_color": GREEN}, at=(8, 8, 100, 100))
+            button("Stop", tag="B", role="stop", at=(120, 8, 100, 100))
+            button("Reset", tag="C", settings={"off.back_color": YELLOW}, at=(230, 8, 100, 100))
+            numeric_display("Low", tag="N", digits=2, at=(8, 120, 200, 140))
+            numeric_display(
+                "Level",
+                tag="M",
+                digits=2,
+                at=(230, 120, 200, 140),
+                style=Style(font=Font("Arial", 40)),
+            )
+        with screen(3, "Empty", title_bar=False):
+            pass
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "small.mgp"
+        write_micro(path, hmi, click="serial")
+        # A script has the path that `read_micro` got.
+        return path.read_bytes(), replace(read_micro(path), path=Path(path.name))
+
+
+def small(folder: Path) -> ScreenProject:
+    """Write a project to *folder* and return it. It has a green, a red and a yellow button, and two numbers."""
+    data, project = _small()
+    (folder / "small.mgp").write_bytes(data)
+    return project
+
+
+def with_objects(project: ScreenProject, *objects) -> ScreenProject:
+    first, *others = project.screens
+    return replace(project, screens=(replace(first, objects=objects), *others))
+
+
+@windows
+def test_script_reads_as_code_that_a_person_wrote(tmp_path: Path) -> None:
+    code = format_script(small(tmp_path))
+    assert code == SMALL
+    after = run(code, tmp_path)
+    assert {tag.device_name for tag in after.tags.values()} == {"PLC", INTERNAL_DEVICE}
+
+
+@windows
+def test_object_that_pycmore_cannot_read_is_a_comment(tmp_path: Path) -> None:
+    project = small(tmp_path)
+    record = ObjectRecord("TxBarGraph", (320, 8, 440, 108), (Property(NAME, "Level"),))
+    project = with_objects(project, project.screens[0].objects[0], RawObject(record))
+    for exact in (False, True):
+        code = format_script(project, exact=exact)
+        assert (
+            "Missing: pycmore has no call for BarGraph 'Level', 120 x 100 at 320, 8."
+            in comments(code)
+        )
+        assert run(code, tmp_path).screens[0].objects
+
+
+@windows
+def test_object_that_always_covers_another_one_is_a_comment(tmp_path: Path) -> None:
+    project = small(tmp_path)
+    one, two, *_ = project.screens[0].objects
+    assert isinstance(two, PushButton) and isinstance(one, PushButton)
+    project = with_objects(project, one, replace(two, rect=one.rect))
+    code = format_script(project)
+    assert "# Missing: pycmore refuses this call: overlaps button" in code
+    assert len(run(code, tmp_path).screens[0].objects) == 1
+
+
+@windows
+def test_objects_that_take_turns_are_a_stack(tmp_path: Path) -> None:
+    tags = [Tag(name, TagDataType.DISCRETE) for name in ("A", "B", "SHOW_A", "SHOW_B")]
+    with pytest.warns(LayoutWarning, match="More than one"), panel(PANEL_EA3_4IN, tags=tags) as hmi:
+        with screen(1, "Main", title_bar=False):
+            with stack():
+                button("One", tag="A", visible="SHOW_A")
+                button("Two", tag="B", visible="SHOW_B")
+    write_micro(tmp_path / "old.mgp", hmi, click="serial")
+    project = replace(read_micro(tmp_path / "old.mgp"), path=Path("old.mgp"))
+    code = format_script(project)
+    # The first object of a stack lies on top, as in the old project.
+    assert code.index("with stack(") < code.index('button("One"') < code.index('button("Two"')
+    [after] = run(code, tmp_path).screens
+    assert _tags(after.objects) == ["A", "B", "SHOW_A", "SHOW_B"]
+
+
+@windows
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_number_that_was_much_larger_stays_larger(tmp_path: Path, exact: bool) -> None:
+    code = format_script(small(tmp_path), exact=exact)
+    sizes = {
+        obj.tag: obj.value.font.size
+        for obj in run(code, tmp_path).screens[0].objects
+        if isinstance(obj, NumericDisplay) and obj.value.font is not None
+    }
+    assert sizes["M"] >= 1.5 * sizes["N"]
+
+
+@windows
+def test_an_exact_script_guesses_no_role(tmp_path: Path) -> None:
+    project = small(tmp_path)
+    code = format_script(project, exact=True)
+    assert "role=" not in code
+    colors = [
+        [o.off.back_color for o in screen.objects if isinstance(o, PushButton)]
+        for screen in (project.screens[0], run(code, tmp_path).screens[0])
+    ]
+    assert colors[0] == colors[1]
+
+
+@windows
+def test_script_of_a_windows_path_is_python(tmp_path: Path) -> None:
+    project = replace(small(tmp_path), path=Path("C:\\Users\\new\\small.mgp"))
+    code = format_script(project)
+    assert code.startswith('"""The screens of small.mgp.')
+    assert 'read_micro("C:/Users/new/small.mgp")' in code
+    compile(code, "made.py", "exec")
+
+
+@windows
+def test_write_script_writes_utf_8(tmp_path: Path) -> None:
+    project = replace(small(tmp_path), path=Path("Füller.mgp"))
+    write_script(tmp_path / "made.py", project)
+    assert (tmp_path / "made.py").read_bytes().decode("utf-8") == format_script(project)
+
+
+@windows
+def test_project_without_a_path_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="has no path"):
+        write_script(tmp_path / "made.py", replace(small(tmp_path), path=None))
+
+
+# What the script keeps of an old project, or names
+
+OLD_PLACES = "Rows and columns do not work for this screen, so each object has its old place."
+ADVICE = "Set the passwords again in C-more Micro after the import."
+
+
+def shown_if(tag: str) -> Visibility:
+    return Visibility(True, tag, Condition.EQUAL, 1.0)
+
+
+def push(text: str, rect: tuple[int, int, int, int], **options) -> PushButton:
+    face = Caption(text=text, font=Font("Arial", 9))
+    values: dict[str, Any] = {"on": face, "off": face, "tag": "A", **options}
+    return PushButton(text[:40], Rect(*rect), **values)
+
+
+def project_of(*screens: Screen | tuple[StyledObject | RawObject, ...]) -> ScreenProject:
+    """Return a project with *screens*. A tuple has the objects of a screen."""
+    tags = [Tag(name, TagDataType.DISCRETE) for name in ("A", "B", "C")]
+    tags += [Tag("W", TagDataType.SIGNED_INT_16)]
+    made = [
+        screen_of(number, each) if isinstance(each, tuple) else each
+        for number, each in enumerate(screens, 1)
+    ]
+    known = {tag.tag_name: tag for tag in tags}
+    return ScreenProject(PANEL_EA3_4IN, "serial", tuple(made), known, (), path=Path("old.mgp"))
+
+
+def screen_of(number: int, objects: tuple = (), title: str | None = None, **options) -> Screen:
+    title = f"Page {number}" if title is None else title
+    return Screen(number, title, objects, panel=PANEL_EA3_4IN, **options)
+
+
+def screens_of(code: str, project: ScreenProject) -> list[Screen]:
+    """Run *code* without its last lines, which read and write files, and return its screens."""
+    code = code.partition("\nhmi.save_preview")[0]
+    found: dict[str, Any] = {"tags": project.tags}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", LayoutWarning)
+        exec(re.sub(r"\ntags = read_micro\(.*\n", "\n", code), found)
+    return found["hmi"].screens
+
+
+def comments(code: str) -> str:
+    """Return the comments of *code* as one line."""
+    lines = (line.strip() for line in code.splitlines())
+    return " ".join(line.strip("# ") for line in lines if line.startswith("#"))
+
+
+def test_each_type_that_pycmore_writes_has_a_call() -> None:
+    assert CALLS.keys() == TYPES.keys()
+
+
+@pytest.mark.parametrize("top", [7, 25], ids=["stack", "spot"])
+def test_the_object_on_top_stays_on_top(top: int) -> None:
+    # The upper button starts above the lower one, and the third one makes a column of them.
+    project = project_of(
+        (
+            push("Lower", (10, 30, 110, 60), visibility=shown_if("B")),
+            push("Upper", (10, top, 110, 60), visibility=shown_if("C")),
+            push("Third", (10, 170, 110, 60)),
+        )
+    )
+    code = format_script(project)
+    assert ("with stack(" in code) == (top == 25)
+    names = [obj.name for obj in screens_of(code, project)[0].objects]
+    assert names.index("Lower") < names.index("Upper")
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_scale_stays(exact: bool) -> None:
+    scaling = Scaling(True, 0.0, 4095.0, 0.0, 150.0)
+    entry = NumericEntry("Speed", Rect(10, 10, 200, 90), tag="W", total_digits=4, scaling=scaling)
+    project = project_of((entry,))
+    code = format_script(project, exact=exact)
+    [new] = screens_of(code, project)[0].objects
+    assert isinstance(new, NumericEntry)
+    assert (new.scaling, new.total_digits) == (scaling, 4)
+
+
+def test_a_label_and_the_font_of_one_state_stay() -> None:
+    large = Caption(text="Run", font=Font("Arial", 20))
+    project = project_of((push("Run", (10, 10, 200, 90), label=Label(True, "Motor"), on=large),))
+    code = format_script(project, exact=True)
+    [new] = screens_of(code, project)[0].objects
+    assert isinstance(new, PushButton)
+    assert (new.label.shown, new.label.text) == (True, "Motor")
+    assert (new.off.font, new.on.font) == (Font("Arial", 9), Font("Arial", 20))
+    assert "Different" not in code
+
+
+def test_settings_that_no_call_accepts_are_named() -> None:
+    texts = ("Run", *["Marcha"] * 8)
+    other = push("Run", (10, 10, 200, 90), off=Caption(text=texts), on=Caption(text=texts))
+    label = (Property(0x1259, True), Property(0x625A, "\t".join(["Go to"] * 9)))
+    link = ChangeScreen(
+        "Go", Rect(10, 150, 200, 90), content=Caption(text="Go"), screen=1, extra=label
+    )
+    said = comments(format_script(project_of((other, link))))
+    assert 'off.text was ("Run", "Marcha",' in said
+    assert 'LABEL was True, LABELTEXT was "Go to".' in said
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_blink_zeros_and_shapes_are_no_look(exact: bool) -> None:
+    lamp = IndicatorLight(
+        "Alarm",
+        Rect(10, 10, 100, 60),
+        tag="A",
+        on=Caption(text="ON", back_color=16, text_blink=True),
+        off=Caption(text="OFF"),
+    )
+    number = NumericDisplay("Count", Rect(150, 10, 120, 60), tag="W", justify=Justify.LEADING_ZEROS)
+    ring = Circle("Ring", Rect(300, 100, 80, 80), ellipse=False)
+    mark = Rectangle("Mark", Rect(10, 150, 80, 80), object_style=RectangleStyle.POLYGON, sides=5)
+    project = project_of((lamp, number, ring, mark))
+    code = format_script(project, exact=exact)
+    new: dict[type, Any] = {type(obj): obj for obj in screens_of(code, project)[0].objects}
+    assert new[IndicatorLight].on.text_blink
+    assert new[NumericDisplay].justify == Justify.LEADING_ZEROS
+    assert new[Circle].ellipse is False
+    assert (new[Rectangle].object_style, new[Rectangle].sides) == (RectangleStyle.POLYGON, 5)
+
+
+def test_a_button_without_a_screen_is_missing() -> None:
+    """The numbers of the script are 101 and 105, so a link to 105 would open the wrong screen."""
+    dead = ChangeScreen("Go", Rect(10, 10, 90, 60), content=Caption(text="Go"), screen=105)
+    back = replace(dead, name="Back", rect=Rect(150, 10, 90, 60), screen=None)
+    back = replace(back, extra=(Property(0x26A4, 2),))
+    project = project_of(screen_of(1, (dead, back)), screen_of(5))
+    code = format_script(project)
+    said = comments(code)
+    assert "Missing: It opens screen 105, and the old project has no such screen." in said
+    assert "Missing: The button goes back to the previous screen." in said
+    assert "to=" not in code
+    assert "Objects that this script cannot make: 2." in code
+    assert screens_of(code, project)[0].objects == ()
+
+
+def test_what_a_screen_loses_is_said_at_the_screen() -> None:
+    settings = bytearray(page_settings(15))
+    settings[2] = 1
+    loss = Loss(2, "Group", "G1", "Its objects are on the screen without it.")
+    second = screen_of(2, settings=bytes(settings), note="For the night shift")
+    code = format_script(replace(project_of((), second), losses=(loss,)))
+    said = comments(code.partition("screen(102")[2])
+    assert "Screen 1 was the background of the old screen." in said
+    assert 'The description of the old screen was "For the night shift".' in said
+    assert "Group 'G1': Its objects are on the screen without it." in said
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ((1, 899), (101, 999)),
+        ((1, 101), (2, 3)),
+        ((1, 2, 950), (3, 4, 5)),
+        ((1, 999), (2, 3)),
+        ((950,), (1,)),
+    ],
+)
+def test_new_numbers_are_free_and_valid(old: tuple[int, ...], new: tuple[int, ...]) -> None:
+    project = project_of(*(screen_of(n, (push("Go", (10, 10, 90, 60)),)) for n in old))
+    code = format_script(project)
+    found = screens_of(code, project)
+    assert tuple(screen.number for screen in found) == new
+    assert all(screen.objects for screen in found)
+    assert "than in the old project" in " ".join(code.partition("import")[0].split())
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_screen_without_a_title_leaves_the_others_alone(exact: bool) -> None:
+    objects = (push("Go", (10, 10, 90, 60)),)
+    project = project_of(screen_of(1, objects, ""), screen_of(999, objects))
+    code = format_script(project, exact=exact)
+    assert [len(screen.objects) for screen in screens_of(code, project)] == [1, 1]
+    assert 'The title of the old screen was "".' in comments(code)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_two_objects_with_one_name(exact: bool) -> None:
+    pair = (push("Go", (10, 10, 90, 60)), push("Go", (150, 10, 90, 60)))
+    code = format_script(project_of(pair), exact=exact)
+    assert len(screens_of(code, project_of(pair))[0].objects) == 2
+    assert 'Different in the old project: name was "Go".' in comments(code)
+
+
+def test_only_the_title_bar_of_pycmore_is_a_title_bar() -> None:
+    with panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi, screen(1, "Recipes"):
+        text("Title of the recipe")
+        button("Go", tag="A")
+    first = hmi.screens[0]
+    code = format_script(project_of(first))
+    assert "title_bar=False" not in code
+    assert 'text("Title of the recipe"' in code
+    # Somebody changed the text of the title in EA1-PGM.
+    changed = [
+        replace(o, content=replace(get_field(o, "content"), text="Recipes of line 3"))
+        if o.name == "ST_Title"
+        else o
+        for o in first.objects
+        if isinstance(o, StyledObject)
+    ]
+    code = format_script(project_of(replace(first, objects=tuple(changed))))
+    assert '"Recipes of line 3"' in code
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_protection_is_said_at_the_top_and_at_the_object(exact: bool) -> None:
+    locked = push("Open", (10, 10, 100, 60), password=True)
+    joined = push("Fill", (150, 10, 100, 60), extra=(Property(0x13ED, True),))
+    delayed = push("Drain", (290, 10, 100, 60), press_delay=True)
+    code = format_script(project_of((locked, joined, delayed)), exact=exact)
+    top, _, rest = code.partition("\nfrom ")
+    for line, what in (
+        ('button "Open": password was True', "password was True"),
+        ('button "Fill": INTERLOCK was True', "INTERLOCK was True"),
+        ('button "Drain": press_delay was True', "press_delay was True"),
+    ):
+        assert f'- screen 101 "Page 1", {line}' in top
+        assert f"Different in the old project: {what}." in comments(rest)
+    assert ADVICE in " ".join(top.split())
+    # A password of the screen replaces no interlock and no delay.
+    code = format_script(project_of((joined, delayed)), exact=exact)
+    assert "INTERLOCK was True" in code.partition("\nfrom ")[0]
+    assert ADVICE not in " ".join(code.split())
+
+
+def test_a_screen_with_a_setting_that_nobody_knows_is_listed() -> None:
+    settings = bytearray(page_settings(15))
+    settings[0] = 1
+    code = format_script(project_of((), screen_of(2, settings=bytes(settings))))
+    top, _, rest = code.partition("\nfrom ")
+    assert '- screen 102 "Page 2": maybe a password of the screen' in top
+    assert ADVICE in " ".join(top.split())
+    assert "It may be a password." in comments(rest.partition("screen(102")[2])
+
+
+def test_lines_are_short() -> None:
+    long = "A long text on this button of the line"
+    scaling = Scaling(True, 0.0, 4095.0, 0.0, 150.0)
+    entry = NumericEntry("Speed", Rect(10, 150, 200, 90), tag="W", scaling=scaling)
+    project = project_of((push(long, (10, 10, 400, 60), visibility=shown_if("B")), entry))
+    code = format_script(project, exact=True)
+    assert max(map(len, code.splitlines())) <= 100
+    assert len(screens_of(code, project)[0].objects) == 2
+
+
+# Texts of an old project, which are never code
+
+SEPARATORS = ["\n", "\r", "\x00", "\x01", "\x0b", "\x0c", "\x1c", "\x85", "\u2028", "\u2029"]
+SEPARATORS += ["\ud800", "\u202e", '"', "'", "\\", '\\"', '"""\n', "'''\n", '")\n', "\t"]
+
+
+def calls_of(code: str) -> set[str]:
+    """Return the name of each function that *code* calls."""
+    called = (node.func for node in ast.walk(ast.parse(code)) if isinstance(node, ast.Call))
+    return {f.id if isinstance(f, ast.Name) else ast.unparse(f) for f in called}
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("separator", SEPARATORS, ids=ascii)
+def test_no_text_of_the_project_becomes_code(separator: str, exact: bool) -> None:
+    bad = f"é{separator}INJECTED()#{separator}INJECTED()"
+    tag = Tag("A", TagDataType.DISCRETE, "C1", "DEV001", 113)
+    known = {bad: replace(tag, tag_name=bad, device_name=bad, address=bad)}
+    known["W"] = Tag("W", TagDataType.SIGNED_INT_16)
+    rect, texts, extra = Rect(10, 10, 90, 60), (bad, *["x" + bad] * 8), (Property(0x625A, bad),)
+    objects: list[StyledObject | RawObject] = []
+
+    def add(cls: type, name: str = "Name", **options: Any) -> None:
+        """Add an object, unless its dataclass refuses the text. `read_micro` returns no such object."""
+        try:
+            objects.append(cls(name, replace(rect, x=10 + 100 * (len(objects) % 4)), **options))
+        except ValueError:
+            pass
+
+    face, shows = Caption(text="Go"), Visibility(True, bad, Condition.EQUAL, 1.0)
+    for said in (bad, texts):
+        caption = Caption(text=said)
+        add(PushButton, on=caption, off=caption, label=Label(True, said), tag="W")
+        add(IndicatorLight, on=caption, off=caption, label=Label(True, said), tag="W")
+        add(StaticText, content=caption)
+        add(ChangeScreen, content=caption, screen=1)
+        add(ChangeScreen, content=caption, screen=77)
+        add(NumericDisplay, label=Label(True, said), tag="W", suffix=said)
+    add(PushButton, bad, on=face, off=face, tag=bad, visibility=shows, description=bad, extra=extra)
+    add(StaticText, bad, content=Caption(text=" "), extra=extra)
+    objects.append(RawObject(ObjectRecord("TxRecipe", (1, 1, 9, 9), (Property(NAME, bad),))))
+    pages = [
+        Screen(number, title, tuple(objects), note=bad, panel=PANEL_EA3_4IN)
+        for number, title in ((1, bad), (2, "Two"))
+    ]
+    losses = (
+        Loss(1, bad, bad, bad, bad, bad),
+        Loss(None, bad, bad, bad, bad, bad),
+        Loss(None, "Tag", bad, bad),
+    )
+    path = Path(f"{bad}.mgp".replace("\\", "/"))
+    project = ScreenProject(PANEL_EA3_4IN, "serial", tuple(pages), known, losses, path=path)
+    script = made_script(project, exact=exact)
+    assert script.missing
+    assert "INJECTED" in script.text
+    assert "é" in script.text
+    assert calls_of(script.text) <= {*screens.__all__, "replace", "hmi.save_preview"}
+    assert all(each.isprintable() for each in script.text.split("\n"))
+    names = {node.id for node in ast.walk(ast.parse(script.text)) if isinstance(node, ast.Name)}
+    assert "INJECTED" not in names
+    assert len(screens_of(script.text, project)) == 2
+
+
+@windows
+@pytest.mark.usefixtures("_writes")
+def test_no_text_of_an_error_becomes_code() -> None:
+    project = project_of((push("Go", (10, 10, 90, 60)),))
+    for bad in ('A"""\nINJECTED()\n"""', "A\u2028INJECTED()"):
+        tags = {**project.tags, bad: Tag(bad, TagDataType.DISCRETE, "C1", bad, 100)}
+        script = made_script(replace(project, tags=tags))
+        assert any("INJECTED" in each for each in script.problems)
+        assert calls_of(script.text) <= {*screens.__all__, "hmi.save_preview"}
+
+
+def _finished() -> dict[str, StyledObject]:
+    """Return an object of each type in `CALLS`, with as many settings as the candidates have."""
+    found: dict[str, StyledObject] = {}
+    objects = [*micro_fields.objects()]  # The candidates do not have every type.
+    objects += [o for s in micro_candidates.screens() for o in _styled(s)]
+    for obj in sorted(objects, key=lambda o: len([*o.items()])):
+        found[type(obj).__name__] = obj
+    return found
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("kind", CALLS)
+def test_an_unfinished_object_leaves_the_others_alone(kind: str, exact: bool) -> None:
+    """Take each setting out of the object, one at a time."""
+    whole = replace(_finished()[kind], rect=Rect(10, 10, 300, 200), name="Whole", extra=())
+    other = push("Other", (330, 10, 100, 60), tag="C BIT")
+    broken: list[StyledObject] = [whole]
+    for prop in whole.SETTINGS:
+        value = get_field(whole, prop.path)
+        if value == prop.rule.unset or prop.path == "name":
+            continue
+        broken.append(with_fields(whole, {prop.path: prop.rule.unset}))
+        if isinstance(value, tuple) and len(value) > 1:
+            # Such as a selector with one tag that the project lacks.
+            for some in (value[:-1], (value[0], None, *value[2:])):
+                with contextlib.suppress(ValueError):  # `read_micro` returns no such object.
+                    broken.append(with_fields(whole, {prop.path: some}))
+    pages = [screen_of(n, (obj, other)) for n, obj in enumerate(broken, 1)]
+    known = test_micro_sweep.TAGS | {tag.tag_name: tag for tag in micro_candidates.TAGS}
+    project = ScreenProject(PANEL_EA3_4IN, "serial", tuple(pages), known, (), path=Path("old.mgp"))
+    script = made_script(project, exact=exact)
+    new = screens_of(script.text, project)
+    assert len(new[0].objects) == 2
+    assert all("Other" in [o.name for o in screen.objects] for screen in new)
+    assert sum(len(screen.objects) for screen in new) + script.missing == 2 * len(broken)
+    assert script.missing < len(broken)
+
+
+def test_a_call_has_the_numbers_and_the_lamp_of_its_object() -> None:
+    def up_down(name: str, x: int, adds: float, subtracts: float) -> IncDecValue:
+        rect = Rect(x, 10, 90, 60)
+        numbers = {"add_amount": adds, "subtract_amount": subtracts, "data_type": "unsigned"}
+        return with_fields(IncDecValue(name, rect, read_tag="N", write_tag="N"), numbers)
+
+    face, texts = Caption(text="Go"), ("Hand", "Off", "Auto")
+    subtracts = replace(
+        up_down("UD 3", 310, 5, 2),
+        object_style=UpDownStyle.ONE_BUTTON,
+        operation=StepOperation.SUBTRACT,
+        content=face,
+        range=Range(enabled=True, minimum=4, maximum=90),
+    )
+    selector = RadioButton(
+        "Mode", Rect(10, 110, 390, 60), tag_option=TagOption.WORD_TAG, tags=("C",)
+    )
+    objects = (
+        IndicatorButton("LB", Rect(10, 10, 90, 60), tag="RUN", lamp="LIT", on=face, off=face),
+        up_down("UD 1", 110, 5, 5),
+        up_down("UD 2", 210, 5, 2),
+        subtracts,
+        replace(selector, button_count=3, on_texts=texts, off_texts=texts),
+    )
+    tags = {name: Tag(name, TagDataType.DISCRETE) for name in ("RUN", "LIT")}
+    tags |= {name: Tag(name, TagDataType.UNSIGNED_INT_16) for name in ("N", "C")}
+    code = format_script(replace(project_of(objects), tags=tags), exact=True)
+    calls = " ".join(code.split()).replace("( ", "(")
+    assert 'button("Go", tag="RUN", lamp="LIT", action="toggle", name="LB"' in calls
+    assert 'up_down("", tag="N", step=5, name="UD 1", ' in calls
+    assert 'up_down("", tag="N", step=5, name="UD 2", ' in calls
+    # One step cannot hold two numbers, but a button that only subtracts has one.
+    assert calls.count("subtract_amount was") == calls.count("subtract_amount was 2.") == 1
+    assert 'tag="N", step=2, limits=(4, 90), name="UD 3"' in calls
+    assert '"operation": "subtract"' in calls
+    assert 'tag="C", states={1: "Hand", 2: "Off", 4: "Auto"}, name="Mode"' in calls
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_setting_with_two_values_refuses_only_its_object(exact: bool) -> None:
+    """`read_micro` then leaves the field empty and keeps both values in `extra`."""
+    ids = {prop.path: prop.id for prop in PushButton.SETTINGS}
+    both = tuple(Property(ids["off.alignment"], number) for number in (3, 5))
+    odd = with_fields(push("Odd", (10, 10, 100, 60), extra=both), {"off.alignment": None})
+    project = project_of((odd, push("Go", (150, 10, 100, 60))))
+    assert "Odd" in to_svg(project.screens[0], PANEL_EA3_4IN)
+    script = made_script(project, exact=exact)
+    assert script.missing == 0
+    said = "Different in the old project: off.alignment was 3, off.alignment (again) was 5."
+    assert (said in comments(script.text)) == exact
+
+
+# What write_micro refuses
+
+
+@windows
+@pytest.mark.usefixtures("_writes")
+@pytest.mark.parametrize(
+    ("tags", "says"),
+    [
+        ([Tag("X", TagDataType.DISCRETE, "V1", "PLC1", 100)], "'PLC1' with the protocol 100"),
+        (
+            [Tag(n, TagDataType.DISCRETE, "C1", n, 107) for n in ("P1", "P2")],
+            "belong to the CLICKs 'P1', 'P2'",
+        ),
+        ([Tag("CLOCK", TagDataType.DISCRETE, "SC5", "DEV001", 107)], "Tag 'CLOCK':"),
+    ],
+    ids=["another PLC", "two CLICKs", "another bank"],
+)
+def test_the_script_says_first_that_write_micro_refuses_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tags: list[Tag], says: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    project = project_of((push("Go", (10, 10, 90, 60)),))
+    project = replace(project, tags=project.tags | {tag.tag_name: tag for tag in tags})
+    script = made_script(project)
+    top = " ".join(script.text.partition("\nfrom ")[0].split())
+    assert top.startswith(
+        '"""The screens of old.mgp. write_micro refuses this project, so the last'
+    )
+    assert says in top
+    (problem,) = script.problems
+    names: dict[str, Any] = {"tags": project.tags}
+    code = script.text.replace('tags = read_micro("old.mgp").tags', "")
+    with pytest.raises(ValueError, match=re.escape(problem)):
+        exec(code, names)
+    assert (tmp_path / "preview" / "101 - Page 1.svg").exists()
+    if "CLOCK" in says:
+        assert "SC5" in top
+        # Do what the top says.
+        exec(code.replace("\nwith panel", '\ndel tags["CLOCK"]\nwith panel'), names)
+        assert (tmp_path / "old new.mgp").exists()
+
+
+@windows
+@pytest.mark.usefixtures("_writes")
+def test_a_script_that_works_has_no_problems() -> None:
+    script = made_script(project_of((push("Go", (10, 10, 90, 60)),)))
+    assert (script.missing, script.problems) == (0, ())
+    assert "refuses" not in script.text
+
+
+# Shapes, title bars and screens
+
+
+@pytest.mark.parametrize("case", ["fits", "gets another size", "no rows"])
+def test_a_frame_has_the_same_objects_inside_it(case: str) -> None:
+    fits = case == "fits"
+    lit = Caption(text="ON", font=Font("Arial", 9))
+
+    def light(name: str, x: int) -> IndicatorLight:
+        return IndicatorLight(name, Rect(x, 40 if fits else 90, 90, 60), tag="A", on=lit, off=lit)
+
+    frame = Rect(0, 0, 480, 140) if fits else Rect(130, 60, 210, 90)
+    inside = (light("L1", 140), light("L2", 240))
+    below = [push(n, (x, 190, 100, 70)) for n, x in (("Start", 10), ("Stop", 120))]
+    if case == "no rows":  # Four buttons around a gap. No line goes between them.
+        places = (10, 155, 150, 45), (170, 155, 60, 70), (80, 235, 150, 33), (10, 210, 60, 58)
+        names = ("Start", "Stop", "Up", "Down")
+        below = [push(n, rect) for n, rect in zip(names, places, strict=True)]
+    frame = Rectangle("Frame", frame, fill=False)
+    code = format_script(project := project_of((frame, *inside, *below)))
+    [new] = screens_of(code, project)
+    rects = {o.name: o.rect for o in _styled(new)}
+    frame_now = next(o.rect for o in new.objects if isinstance(o, Rectangle))
+    lamps = [o.rect for o in new.objects if isinstance(o, IndicatorLight)]
+    assert len(lamps) == 2
+    for lamp_now in lamps:
+        assert frame_now.x <= lamp_now.x and lamp_now.right <= frame_now.right
+        assert frame_now.y <= lamp_now.y and lamp_now.bottom <= frame_now.bottom
+    assert not any(rects[name].y < frame_now.bottom for name in ("Start", "Stop"))
+    assert (OLD_PLACES in comments(code)) == (case == "no rows")
+    # The top does not speak of other places if no screen has them.
+    assert ("The places and the sizes of the objects differ" in code) == (case != "no rows")
+
+
+def test_two_frames_beside_each_other_have_rows() -> None:
+    def station(name: str, x: int) -> tuple[StyledObject, ...]:
+        lit = Caption(text="ON", font=Font("Arial", 9))
+        return (
+            Rectangle(f"Frame {name}", Rect(x, 64, 232, 200), fill=False),
+            push(f"Start {name}", (x + 8, 72, 100, 60)),
+            push(f"Stop {name}", (x + 120, 72, 100, 60)),
+            IndicatorLight(f"Runs {name}", Rect(x + 8, 150, 100, 60), tag="B", on=lit, off=lit),
+            NumericDisplay(f"Speed {name}", Rect(x + 120, 150, 100, 60), tag="W", total_digits=3),
+        )
+
+    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Pumps"):
+        pass
+    page = hmi.screens[0]
+    page = replace(page, objects=(*page.objects, *station("1", 4), *station("2", 244)))
+    code = format_script(project := project_of(page))
+    assert "with row(" in code and OLD_PLACES not in comments(code)
+    assert 'screen(101, "Pumps"):' in code
+    rects = {o.name: o.rect for o in _styled(screens_of(code, project)[0])}
+    for number, other in (("1", "2"), ("2", "1")):
+        frame = rects[f"Frame {number}"]
+        for name in ("Start", "Stop", "Runs", "Speed"):
+            inside, outside = rects[f"{name} {number}"], rects[f"{name} {other}"]
+            assert frame.x < inside.x and inside.right < frame.right
+            assert frame.y < inside.y and inside.bottom < frame.bottom
+            assert outside.right <= frame.x or outside.x >= frame.right
+    assert rects["Frame 1"].right <= rects["Frame 2"].x
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("links", [{"back": 2}, {"next": 2}, {"back": 2, "next": 3}], ids=str)
+def test_back_and_next_stay_in_the_title_bar(links: dict[str, Any], exact: bool) -> None:
+    with panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
+        with screen(1, "Main", **links):
+            button("Go", tag="A")
+        for number in (2, 3):
+            with screen(number, f"Page {number}"):
+                button("Go", tag="A")
+    project = project_of(*hmi.screens)
+    code = format_script(project, exact=exact)
+    titles = "".join(f', {name}="Page {to}"' for name, to in links.items())
+    assert f'with screen(101, "Main"{titles}):' in code
+    assert "single objects" not in code
+    new = screens_of(code, project)[0]
+    assert [o.name for o in new.objects] == [o.name for o in hmi.screens[0].objects]
+    targets = [o.screen for o in new.objects if isinstance(o, ChangeScreen)]
+    assert targets == [100 + to for to in links.values()]
+
+
+def test_another_title_bar_is_named() -> None:
+    with panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
+        with screen(1, "Main"):
+            with title_bar():
+                lamp("", tag="A")
+            button("Go", tag="A")
+    code = format_script(project := project_of(*hmi.screens), exact=True)
+    assert "The parts of the old title bar are single objects here" in comments(code)
+    assert len(screens_of(code, project)[0].objects) == len(hmi.screens[0].objects)
+
+
+def test_a_project_without_screens_is_refused() -> None:
+    with pytest.raises(ValueError, match="has no screens"):
+        made_script(project_of())
+
+
+def test_only_a_missing_object_counts_as_missing() -> None:
+    project = project_of((push("# Missing: ", (10, 10, 200, 60)),))
+    script = made_script(project)
+    assert isinstance(script, Script)
+    assert (script.missing, "cannot make" in script.text) == (0, False)
+
+
+def test_unknown_bytes_of_a_screen_are_named() -> None:
+    head = bytearray(_base("serial").screens[0][:300])
+    known = screen_of(1, head=bytes(head))
+    head[100] = 1
+    unknown = screen_of(2, head=bytes(head))
+    code = format_script(project_of(known, unknown))
+    before, _, after = code.partition("screen(102")
+    assert "bytes that pycmore cannot read" not in before
+    assert "bytes that pycmore cannot read" in comments(after)
+
+
+def test_a_reason_reads_as_a_sentence() -> None:
+    lamp_without_tag = IndicatorLight("Lamp", Rect(10, 10, 90, 60), on=Caption(text="ON"))
+    assert "pycmore refuses this call: tag= is missing." in comments(
+        format_script(project_of((lamp_without_tag,)))
+    )
+
+
+# What the file has and pycmore cannot hold
+
+
+def odd_projects(kind: str) -> Iterator[tuple[str, ScreenProject]]:
+    """Yield a project for each setting of *kind*, with an object whose file has an odd value there."""
+    other = StaticText("Other", Rect(330, 200, 100, 40), content=Caption(text="Other"))
+    done = set()
+    for record, key in test_micro_sweep._changed(kind):
+        obj, losses = test_micro_sweep._read(record)
+        if key in done or not isinstance(obj, StyledObject):
+            continue
+        if all(each.no_effect for each in obj.unread):
+            continue
+        done.add(key)
+        page = screen_of(1, (replace(obj, rect=Rect(10, 10, 300, 150)), other))
+        losses = tuple(replace(loss, screen=1) for loss in losses)
+        project = replace(project_of(page, screen_of(2)), tags=test_micro_sweep.TAGS, losses=losses)
+        yield next(each.setting for each in obj.unread if not each.no_effect), project
+
+
+@pytest.mark.parametrize("kind", CALLS)
+def test_a_value_that_no_field_holds_is_a_comment_at_its_object(kind: str) -> None:
+    count = 0
+    for setting, project in odd_projects(kind):
+        for exact in (False, True):
+            script = made_script(project, exact=exact)
+            count += 1
+            new = _styled(screens_of(script.text, project)[0])
+            texts = [o.content.text for o in new if isinstance(o, StaticText)]
+            assert "Other" in texts, setting
+            assert script.missing or setting in comments(script.text), setting
+            assert script.missing <= 1, setting
+    assert count
+    assert kind != "StaticText" or count > 10
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_text_in_a_symbol_font(exact: bool) -> None:
+    """The font list of the file says that the font has the character set 2, as Wingdings does."""
+    why = "The font is 'Wingdings' with the character set 2, and pycmore cannot write it."
+    odd = StaticText(
+        "Arrow",
+        Rect(10, 10, 100, 60),
+        content=Caption(text="à"),
+        unread=(Unread("content.font", 2, why, None),),
+    )
+    small = replace(odd, name="Small", rect=Rect(150, 10, 100, 60), unread=())
+    small = replace(small, content=Caption(text="Small", font=Font("Arial", 9)))
+    code = format_script(project := project_of((odd, small)), exact=exact)
+    said = f"Different in the old project: content.font was 2. About content.font: {why}"
+    assert said in comments(code)
+    assert len(screens_of(code, project)[0].objects) == 2
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("first", [False, True])
+@pytest.mark.parametrize("name", ["ST_Title", "ST_TitleBar", "SB_Back"])
+def test_an_object_with_the_name_of_a_part_of_the_title_bar(
+    name: str, first: bool, exact: bool
+) -> None:
+    with panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
+        for number in (1, 2):
+            with screen(number, f"Page {number}", back=3 - number):
+                button("Go", tag="A")
+    page = hmi.screens[0]
+    part = next(o for o in _styled(page) if o.name == name)
+    raw = RawObject(ObjectRecord("TxBarGraph", (10, 200, 90, 260), (Property(NAME, name),)))
+    twins = (replace(part, rect=Rect(300, 180, 100, 60)), raw)
+    objects = (*twins, *page.objects) if first else (*page.objects, *twins)
+    project = project_of(replace(page, objects=objects), hmi.screens[1])
+    script = made_script(project, exact=exact)
+    assert 'with screen(101, "Page 1", back="Page 2"):' in script.text
+    assert script.missing == 1
+    assert len(screens_of(script.text, project)[0].objects) + script.missing == len(objects)
+
+
+def test_a_broken_object_of_a_known_type_has_the_reason_of_read_micro() -> None:
+    raw = RawObject(ObjectRecord("TxIndicatorButton", (10, 10, 11, 11), (Property(NAME, "LB"),)))
+    why = "It has no valid name, size or number of digits, so it is a RawObject."
+    project = replace(project_of((raw,)), losses=(Loss(1, "IndicatorButton", "LB", why),))
+    said = comments(format_script(project))
+    assert f"Missing: IndicatorButton 'LB', 1 x 1 at 10, 10. {why}" in said
+    assert "has no call" not in said
+
+
+def test_a_setting_that_the_file_lacks() -> None:
+    face = Caption(text="On", font=Font("Arial", 9))
+    lit = push("Pump", (10, 10, 100, 60), on=face, off=Caption())
+    # The new button has an empty text there, which looks the same.
+    assert "off.text" not in comments(format_script(project_of((lit,))))
+    assert _script._difference({"off.text": None}) == "The old file has no off.text."  # noqa: SLF001
+
+
+# The look
+
+
+def test_exact_keeps_the_colors_of_a_button_that_opens_its_own_screen() -> None:
+    face = Caption(text="Go", text_color=0, back_color=12, font=Font("Arial", 9))
+    menu = [
+        ChangeScreen(f"Menu {n}", Rect(150 * n - 140, 10, 100, 60), content=face, screen=n)
+        for n in (1, 2, 3)
+    ]
+    project = project_of(tuple(menu), tuple(menu), tuple(menu))
+    code = format_script(project, exact=True)
+    assert "Different" not in code
+    for new in screens_of(code, project):
+        buttons = [o for o in new.objects if isinstance(o, ChangeScreen)]
+        assert [(o.content.text_color, o.content.back_color) for o in buttons] == [(0, 12)] * 3
+
+
+def test_the_top_lists_each_strong_color_that_is_gone() -> None:
+    red, blue = 16, next(n for n in range(128) if _script._hue(n) == "blue")
+
+    def light(name: str, x: int, on: int | None, off: int | None) -> IndicatorLight:
+        faces = [Caption(text=name, font=Font("Arial", 9), back_color=color) for color in (on, off)]
+        return IndicatorLight(name, Rect(x, 10, 90, 60), tag="A", on=faces[0], off=faces[1])
+
+    danger = Caption(text="DANGER", text_color=red, font=Font("Arial", 9))
+    objects = (
+        light("Valve", 10, blue, None),
+        light("Door", 110, GREEN, red),
+        light("Plain", 210, GREEN, None),
+        StaticText("Danger", Rect(10, 100, 200, 40), content=danger),
+    )
+    top = format_script(project := project_of(objects)).partition("\nfrom ")[0]
+    listed = top.partition("These objects had a color that the theme leaves out:")[2]
+    assert listed.strip().split("\n")[:-1] == [
+        '- lamp "Valve": blue when on',
+        '- lamp "Door": red when off',
+        '- text "DANGER": red text',
+    ]
+    assert "These objects had a color" not in format_script(project, exact=True)
+
+
+@pytest.mark.parametrize(
+    ("name", "stays"),
+    [
+        ("PB_Main feed pump", True),
+        ("PB_Feed_pump", True),
+        ("PB_A", False),
+        ("PB_a_12", False),
+        ("PB_Go", False),
+        ("PB", False),
+        ("PushButton 7", False),
+        ("Feed pump", True),
+    ],
+)
+def test_a_name_that_a_person_chose_stays(name: str, stays: bool) -> None:
+    pump = replace(push("Go", (10, 10, 90, 60)), name=name)
+    code = format_script(project := project_of((pump,)))
+    [new] = _styled(screens_of(code, project)[0])
+    assert (new.name == name) == (stays or name == "PB_A")
+    assert (f'name="{name}"' in code) == stays
+
+
+# Recipe buttons and messages
+
+
+def test_a_recipe_button_has_its_values() -> None:
+    texts = Tag("NAME", TagDataType.ASCII_STRING, data_count=20)
+    recipe = Recipe(
+        "Cola",
+        Rect(10, 10, 100, 60),
+        tags=("A", "W", "NAME", "B"),
+        numbers=(1.0, -5.0, None, 0.0),
+        texts=(None, None, "Cola"),
+        data_types=(RecipeType.DISCRETE, RecipeType.SIGNED, RecipeType.TEXT, RecipeType.DISCRETE),
+        content=Caption(text="Cola"),
+    )
+    project = project_of((recipe,))
+    project = replace(project, tags=project.tags | {"NAME": texts})
+    code = format_script(project)
+    values = 'values={"A": True, "W": -5, "NAME": "Cola", "B": False}'
+    assert f'recipe_button("Cola", {values}, name="Cola"' in " ".join(code.split()).replace(
+        "( ", "("
+    )
+    assert "Different" not in code
+
+
+def copying(**fields: Any) -> tuple[StyledObject, ScreenProject]:
+    """Return a recipe button with *fields*, and a project that has it and the tags N and M."""
+    recipe = Recipe("Load", Rect(10, 10, 100, 60), content=Caption(text="Load"), **fields)
+    project = project_of((recipe,))
+    more = {name: Tag(name, TagDataType.SIGNED_INT_16) for name in ("N", "M")}
+    more["U"] = Tag("U", TagDataType.UNSIGNED_INT_16)
+    return recipe, replace(project, tags=project.tags | more)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_recipe_button_that_only_copies_other_tags(exact: bool) -> None:
+    copy = RecipeSource.TAG
+    recipe, project = copying(tags=("W", "A"), sources=(copy, copy), source_tags=("N", "B"))
+    script = made_script(project, exact=exact)
+    assert 'values_from={"W": "N", "A": "B"}' in " ".join(script.text.split())
+    assert "values=" not in script.text
+    assert (script.missing, "Different" in script.text) == (0, False)
+    [new] = _styled(screens_of(script.text, project)[0])
+    assert isinstance(new, Recipe)
+    assert [*new.tag_copies()] == [*recipe.tag_copies()] == [("N", "W"), ("B", "A")]
+
+
+def test_a_recipe_button_with_fixed_values_and_copies() -> None:
+    """`recipe_button` writes the fixed values first. The other order in the old file is no difference."""
+    recipe, project = copying(
+        tags=("W", "A", "M"),
+        numbers=(None, 1.0, 7.0),
+        data_types=(RecipeType.SIGNED, RecipeType.DISCRETE, RecipeType.SIGNED),
+        sources=(RecipeSource.TAG, RecipeSource.VALUE),
+        source_tags=("N",),
+    )
+    script = made_script(project)
+    code = " ".join(script.text.split())
+    assert 'values={"A": True, "M": 7}, values_from={"W": "N"}' in code
+    assert (script.missing, "Different" in code) == (0, False)
+    [new] = _styled(screens_of(script.text, project)[0])
+    assert new.press_effect() == recipe.press_effect()
+    assert isinstance(new, Recipe) and [*new.tag_copies()] == [("N", "W")]
+
+
+ODD_SOURCE = Unread("sources", (3,), "No field can hold it.", None)
+
+
+@pytest.mark.parametrize(
+    ("fields", "why"),
+    [
+        ({"extra": (Property(0x2678, 3),)}, "It writes the values of a recipe sheet"),
+        ({"unread": (ODD_SOURCE,)}, "pycmore cannot read which values come from other tags."),
+        ({"numbers": None, "sources": (RecipeSource.TAG,)}, "values_from has None"),
+        (
+            {"numbers": None, "sources": (RecipeSource.TAG,), "source_tags": ("U",)},
+            "values_from has 'U' for 'W'. It is a tag of the type Unsigned_int_16",
+        ),
+    ],
+)
+def test_a_recipe_button_without_a_call_is_missing(fields: dict[str, Any], why: str) -> None:
+    """Its own numbers can mean nothing, so a call with them would write wrong values."""
+    _, project = copying(**{"tags": ("W",), "numbers": (7.0,)} | fields)
+    script = made_script(project)
+    assert script.missing == 1
+    assert "Missing: " in comments(script.text) and why in comments(script.text)
+    assert screens_of(script.text, project)[0].objects == ()
+
+
+# The text of a tag
+
+
+KOYO = Font("KOYO8x16LO", 12)
+
+
+def texts_of(*objects: StyledObject, count: int = 8) -> ScreenProject:
+    """Return a project with *objects* and the tag NAME, which holds *count* characters."""
+    project = project_of(objects)
+    name = Tag("NAME", TagDataType.ASCII_STRING, data_count=count)
+    return replace(project, tags=project.tags | {"NAME": name})
+
+
+def triggered(*settings: tuple[int, int | float], tag: object, **fields: Any) -> DynamicText:
+    """Return a text display as `read_micro` returns it, with the *settings* of its trigger."""
+    items = tuple(Property(*each) for each in settings)
+    unread = [Unread(DynamicText.EXTRA_NAMES[i.id], i.value, "Way out.", i) for i in items]
+    unread[0] = unread[0]._replace(value=tag)
+    text = DynamicText("Batch", Rect(10, 10, 200, 60), tag="NAME", value=ValueStyle(font=KOYO))
+    return replace(text, extra=items, unread=tuple(unread), **fields)
+
+
+@windows
+@pytest.mark.usefixtures("_writes")
+@pytest.mark.parametrize("exact", [False, True])
+def test_the_texts_that_ea1_pgm_saved(exact: bool, tmp_path: Path) -> None:
+    old = Path(__file__).parent / "fixtures/cmore-micro/v4.51/texts.mgp"
+    project = replace(read_micro(old), path=Path(old.name))
+    script = made_script(project, exact=exact)
+    assert (script.missing, script.problems) == (0, ())
+    # In the file, this object is too low for its font.
+    different = ["value.font was Font"] if exact else []
+    said = comments(script.text.partition("with panel")[2])
+    assert re.findall(r"Different in the old project: ([\w.]+ was \w+)", said) == different
+    new = run(script.text, _with_copy(old, tmp_path))
+    objects = _styled(new.screens[0])
+    assert Counter(map(type, objects)) == {TextEntry: 4, DynamicText: 4}
+    assert _tags(objects) == _tags(_styled(project.screens[0]))
+    assert new.losses == ()
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize(
+    ("tag", "settings", "visible"),
+    [
+        ("A", [(0x3074, 1)], 'when("A", "==", 1)'),
+        ("A", [(0x3074, 1), (0x26A0, 0)], 'when("A", "==", 0)'),
+        ("W", [(0x3074, 1), (0x26AA, 5), (0x56AB, 3.0)], 'when("W", ">=", 3)'),
+    ],
+)
+def test_a_trigger_becomes_the_condition_of_the_object(
+    tag: str, settings: list[tuple[int, int | float]], visible: str, exact: bool
+) -> None:
+    script = made_script(texts := texts_of(triggered(*settings, tag=tag)), exact=exact)
+    assert f'tag="NAME", visible={visible}' in script.text
+    said = comments(script.text)
+    assert (
+        "disappeared when this condition was false. visible= hides the frame and the label" in said
+    )
+    assert (script.missing, "Different" in said, "TRIGGER" in said) == (0, False, False)
+    [new] = _styled(screens_of(script.text, texts)[0])
+    assert isinstance(new, DynamicText)
+    assert (new.visibility.enabled, new.visibility.tag) == (True, tag)
+
+
+@pytest.mark.parametrize(
+    ("old", "why", "call"),
+    [
+        (
+            triggered((0x3074, 1), tag="A", visibility=Visibility(True, "B", Condition.EQUAL, 1)),
+            "Let your PLC write one bit for both, and use that bit in visible=.",
+            'visible="B"',
+        ),
+        (
+            triggered((0x3074, 30001), tag=30001),
+            "pycmore cannot tell which condition that is. With this call, the text always shows.",
+            'tag="NAME"',
+        ),
+        (
+            triggered((0x3074, 1), (0x26AA, 5), (0x56AB, 1.5), tag="W"),
+            "The tag 'W' is of the type Signed_int_16, which holds whole numbers.",
+            'visible=when("W", ">=", 1.5)',
+        ),
+    ],
+)
+def test_a_trigger_without_a_call_is_missing(old: DynamicText, why: str, call: str) -> None:
+    script = made_script(project := texts_of(old))
+    said = comments(script.text)
+    assert script.missing == 1
+    assert "Missing: " in said and why in said and call in said
+    assert screens_of(script.text, project)[0].objects == ()
+
+
+@pytest.mark.parametrize("cls", [DynamicText, TextEntry])
+@pytest.mark.parametrize("exact", [False, True])
+def test_longest_text_is_there_only_for_a_tag_that_holds_more(cls: Any, exact: bool) -> None:
+    old = cls("Name", Rect(10, 10, 200, 60), tag="NAME", value=ValueStyle(font=KOYO))
+    assert "longest_text" not in format_script(texts_of(old), exact=exact)
+    script = made_script(texts := texts_of(old, count=500), exact=exact)
+    [new] = _styled(screens_of(script.text, texts)[0])
+    assert script.missing == 0 and isinstance(new, cls)
+    assert new.longest_text and 20 < new.longest_text < 500
+    assert f"longest_text={new.longest_text}" in script.text
+
+
+@pytest.mark.parametrize(
+    ("font", "count", "size", "longest", "said"),
+    [
+        # In the font of the theme, KOYO16x32LO, only about 23 characters fit.
+        (Font("KOYO6x8LO", 6), 40, (1, 30), None, ""),
+        # A row is not higher than before, and the frame of the theme takes room.
+        (
+            KOYO,
+            90,
+            (3, 80),
+            34,
+            "The old object had room for about 41 characters. This one has room for",
+        ),
+    ],
+)
+def test_a_text_gets_a_smaller_font_before_it_loses_characters(
+    font: Font, count: int, size: tuple[int, int], longest: int | None, said: str
+) -> None:
+    rows, height = size
+    texts = [
+        TextEntry(
+            f"N{row}{n}",
+            Rect(10 + 116 * n, 4 + (height + 6) * row, 110, height),
+            frame="none",
+            tag="NAME",
+            value=ValueStyle(font=font),
+        )
+        for row in range(rows)
+        for n in range(4)
+    ]
+    script = made_script(project := texts_of(*texts, count=count))
+    assert "with row(" in script.text and OLD_PLACES not in comments(script.text)
+    for new in _styled(screens_of(script.text, project)[0]):
+        assert isinstance(new, TextEntry)
+        assert (new.value.font, new.longest_text) == (KOYO, longest)
+    assert said in comments(script.text) and ("had room" in script.text) == bool(said)
+
+
+TEXTS = {
+    message.number: message
+    for message in (
+        MicroMessage(1, 'Say "go"\u2028INJECTED()'),
+        MicroMessage(2, "Mixing"),
+        MicroMessage(3, "Full", 20, Font("KOYO16x32LO", 24), beep=True, repeat=4),
+        MicroMessage(300, "Never seen"),
+    )
+}
+LOSSES = (
+    Loss(None, "Message", "2", "write_micro does not write it.", "TextForeBlink", True),
+    Loss(None, "Message", "300", "write_micro refuses this message: a C-more Micro shows only"),
+)
+
+
+def test_the_script_has_the_messages_that_a_text_lookup_can_show() -> None:
+    lookup = LookupText("Step", Rect(10, 10, 200, 60), tag="W")
+    project = replace(project_of((lookup,)), messages=TEXTS, losses=LOSSES)
+    script = made_script(project)
+    top, _, code = script.text.partition("\nfrom ")
+    assert script.missing == 0
+    assert "Messages that write_micro refuses: 2." in top
+    assert "only in the old file" not in top
+    said = comments(code)
+    assert "Different in the old project: TextForeBlink was True." in said
+    assert "Message 300: a C-more Micro shows only the messages 1 to 255." in said
+    assert '"Say \\"go\\"\\u2028INJECTED()" is not here' in said
+    assert "If you change none of them, do not tick Message Database" in said
+    assert "first delete these messages in a copy of the old project" in said
+    assert "hmi, click=" in code and "messages=messages)" in code
+    names: dict[str, Any] = {"MicroMessage": MicroMessage, "Font": Font}
+    exec(code[code.index("messages = [") : code.index("hmi.save_preview")], names)
+    assert names["messages"] == [TEXTS[2], TEXTS[3]]
+    assert "font =" not in code
+
+
+def test_messages_with_one_font_share_its_name() -> None:
+    font = Font("KOYO16x32LO", 24)
+    texts = [MicroMessage(n, f"Text {n}", 16, font) for n in (1, 2)]
+    # write_micro refuses this one, so its font does not count.
+    texts.append(MicroMessage(300, "Never seen"))
+    lookup = LookupText("Step", Rect(10, 10, 200, 60), tag="W")
+    project = replace(project_of((lookup,)), messages={m.number: m for m in texts})
+    code = format_script(project)
+    assert 'MicroMessage(1, "Text 1", text_color=16, font=font),' in code
+    names: dict[str, Any] = {"MicroMessage": MicroMessage, "Font": Font}
+    exec(code[code.index("font = ") : code.index("hmi.save_preview")], names)
+    assert names["messages"] == texts[:2]
+
+
+@pytest.mark.parametrize("tag", ["A", None])
+def test_messages_that_no_object_shows_are_only_counted(tag: str | None) -> None:
+    """The second project has a text_lookup that pycmore refuses."""
+    objects = (push("Go", (10, 10, 90, 60)),)
+    if tag is None:
+        objects = (*objects, LookupText("Step", Rect(10, 100, 200, 60)))
+    project = replace(project_of(objects), messages=TEXTS, losses=LOSSES)
+    script = made_script(project)
+    assert "The number of messages in the old project is 4." in script.text
+    assert "messages=" not in script.text and "Never seen" not in script.text
+
+
+@windows
+@pytest.mark.usefixtures("_writes")
+def test_the_new_project_has_the_messages(tmp_path: Path) -> None:
+    tag = Tag("STEP", TagDataType.UNSIGNED_INT_16)
+    with panel(PANEL_EA3_4IN, tags=[tag]) as hmi, screen(1, "Batch"):
+        text_lookup("Step", tag="STEP")
+        recipe_button("Mix", values={"STEP": 2})
+    good = {number: message for number, message in TEXTS.items() if number in (2, 3)}
+    write_micro(tmp_path / "old.mgp", hmi, click="serial", messages=good)
+    project = replace(read_micro(tmp_path / "old.mgp"), path=Path("old.mgp"))
+    script = made_script(project)
+    assert (script.missing, script.problems) == (0, ())
+    new = run(script.text, tmp_path)
+    assert new.messages == good
+    assert [type(o) for o in new.screens[0].objects] == [type(o) for o in hmi.screens[0].objects]
+
+
+def _styled(screen: Screen) -> list[StyledObject]:
+    return [obj for obj in screen.objects if isinstance(obj, StyledObject)]
+
+
+def _with_copy(old: Path, folder: Path) -> Path:
+    (folder / old.name).write_bytes(old.read_bytes())
+    return folder
+
+
+def _sorted(objects) -> list[dict]:
+    return sorted((look(obj) for obj in objects), key=repr)
+
+
+def _tags(objects) -> list[str]:
+    return sorted(name for obj in objects for _, name, _ in obj.used_tags())

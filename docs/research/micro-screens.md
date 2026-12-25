@@ -22,8 +22,9 @@ write_micro("pump.mgp", hmi.screens, tags, click="serial")  # or click="ethernet
 ```
 
 `click` has no default, because a project has one PLC connection and pycmore cannot guess it. A tag of
-the CLICK has the device name `DEV001`. Its `protocol_id` can be 107 (serial) or 113 (Ethernet), and
-`click` decides which one the project gets. So the tags for C-more 9.03 fit without a change.
+the CLICK can have any device name, and the CLICK of the project gets that name. The name is only in the
+`Device` table. Its `protocol_id` can be 107 (serial) or 113 (Ethernet), and `click` decides which one the
+project gets. So the tags for C-more 9.03 fit without a change.
 
 ## Where the difference lives
 
@@ -82,11 +83,16 @@ AutomationDirect forum, a user of an EA3-T6CL wrote in the thread
 that an indicator on top covered only some of the objects below it. Another order of the objects had no
 effect on the panel. Nobody in the thread found the reason.
 
-So pycmore refuses two objects that overlap and can show at the same time, also with `on_top=True`. The
-error names both. For the same reason, the page color is the background of the screen, because a text over
-the whole page would overlap every object.
+So pycmore refuses an object that always covers another one, also with `on_top=True`. The error names both.
+For the same reason, the page color is the background of the screen, because a text over the whole page
+would overlap every object.
 
-Two objects may overlap if their conditions never show both. Such conditions compare the same tag, as in
+An object may cover another one if it has a condition that the other one does not have. People draw such screens in
+EA1-PGM: several buttons in one place, each with a bit of its own. If the conditions can show both at the same
+time, pycmore gives a warning that names the objects of that place and says what EA1-PGM says. For a Stop that
+another object can cover, there is a second warning, as on a CM5 panel.
+
+There is no warning if the conditions never show both. Such conditions compare the same tag, as in
 `when("State", "==", 1)` and `when("State", "==", 2)`. On 2026-12-23, EA1-PGM 4.51 opened and saved a
 project with such objects in one spot, and changed nothing. Nobody has tried that on a panel.
 
@@ -100,7 +106,7 @@ of AutomationDirect do this:
 None of these rectangles has a fill. No sample has a shape with a condition behind another object.
 
 So `group` draws a frame without a fill on a C-more Micro, and its texts and labels have the colors of the
-page. A `box` or a `circle` has a fill, so it is an error behind other objects. The error says how to
+page. A `box` or a `circle` has a fill, so it is an error behind an object that always shows. The error says how to
 remove the fill: `settings={"fill": False}`.
 
 pycmore is stricter here than some samples. On screen 9 of "Example2" and of "Screen examples", texts lie
@@ -348,8 +354,22 @@ C-more after the import.
   C-more Micro does not ship Arial, but most computers have it. `Font` accepts one size for a KOYO
   font, the one that draws it with the pixels in its name.
 
-It does not check the 32 KB of tag memory. The help asks for capital letters in a tag name, but EA1-PGM
-keeps small letters, so pycmore accepts them.
+It does not check the 32 KB of tag memory. The help asks for capital letters in a tag name. EA1-PGM opens and saves a
+project with small letters, but its import of a tag CSV makes capitals of them: `Lower Température` became
+`LOWER TEMPÉRATURE`. Import Project Data does not match `Pump1` with the tag `PUMP1` of the project. It adds
+`Pump1(1)`, and the imported screen uses that tag. So `write_micro` writes every tag name in capitals, and
+refuses two tags whose names differ only in capitals. `read_micro` returns the names as they are in the file.
+
+On December 24, 2026, EA1-PGM imported the screens of a script into a copy of the old project, with Screen Data and
+Tag Name Database. The project had the same three tags before and after, and the imported screens used them. Their
+`Ref`, the count of the uses of a tag, did not change.
+
+On the same day, EA1-PGM deleted the old screens with Screen > Delete Screen. It asked once for each screen, "Are you
+sure you want to delete screen?", and gave no other warning. It kept every tag, also one that only an old screen
+used. The new screens used the same tags as before, also after we saved and reopened the project. `Ref` did not
+change, so the tag of the old screen still had 1 use. Reopening the project did not correct that. Database > Tag Name
+Database and OK did. `devtools/micro_delete_screens.py` repeats these steps, and `tests/test_micro_project_live.py`
+checks them.
 
 ## Reading a project
 
@@ -533,7 +553,7 @@ larger, with the same tags and functions. If an object or a function would be lo
 ### The defaults of EA1-PGM
 
 EA1-PGM and C-more 9.03 can have different defaults. So `move_screens` writes a value for each setting that the
-file does not have. `_DEFAULTS` in `move.py` has these values. To find them, we wrote 1152 objects with every
+file does not have. `_DEFAULTS` in `_micro.py` has these values. To find them, we wrote 1152 objects with every
 color, frame, effect and alignment, and with a few values of each number. EA1-PGM 4.51 left out one value of each
 setting when it saved them. `tests/test_micro_move_live.py` checks that it leaves out these.
 
@@ -549,7 +569,11 @@ second half of the number in our reading, but no run has a background screen abo
 | 2 and 3 | The number of the background screen |
 | 5 | The number of numeric entries |
 
-`read_micro` keeps the bytes in `Screen.settings` and reports none of them. `move_screens` reports a background
+The help of EA1-PGM 4.51 describes a password only for a screen, in Screen Option (topic CMM131). The settings of
+the types that pycmore writes have no password and no interlock. So the password of an old project is in these
+bytes. No run has shown which ones, so `write_script` says "maybe a password" for each byte that it does not know.
+
+`read_micro` keeps the bytes in `Screen.settings` and reports none of them. `write_micro` writes them again. `move_screens` reports a background
 screen, and every byte other than 1 and 5 that differs from a blank screen, as a loss.
 
 ### What C-more 9.03 did

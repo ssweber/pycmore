@@ -751,7 +751,7 @@ def check_address(tag: Tag) -> str | None:
     if known is None:
         return (
             f"pycmore writes only the CLICK banks that a C-more file has shown "
-            f"({', '.join(CLICK_BANKS)}), not {bank}"
+            f"({', '.join(CLICK_BANKS)}), not {tag.address}"
         )
     types, ranges = known
     if tag.data_type not in types:

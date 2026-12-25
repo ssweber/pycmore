@@ -35,10 +35,10 @@ from pycmore.tags import Tag, TagDataType
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
 pytestmark = pytest.mark.usefixtures("jet_memory")
 
-NAME = Tag("Name", TagDataType.ASCII_STRING, data_count=8)
-LONG = Tag("Long", TagDataType.ASCII_STRING, data_count=40)
-RUN = Tag("Run", TagDataType.DISCRETE)
-STEP = Tag("Step", TagDataType.SIGNED_INT_16)
+NAME = Tag("NAME", TagDataType.ASCII_STRING, data_count=8)
+LONG = Tag("LONG", TagDataType.ASCII_STRING, data_count=40)
+RUN = Tag("RUN", TagDataType.DISCRETE)
+STEP = Tag("STEP", TagDataType.SIGNED_INT_16)
 # The trigger of a text display: its tag, its state, and the comparison and the value for a number.
 TAG, STATE, COMPARISON, VALUE = 0x3074, 0x26A0, 0x26AA, 0x56AB
 TRIGGER = {TAG, STATE, COMPARISON, VALUE}
@@ -50,10 +50,10 @@ def _built(theme: Any = PLANT_LIGHT, visible: Any = None) -> Any:
         panel(PANEL_EA3_4IN, theme, tags=[NAME, RUN, STEP]) as hmi,
         screen(1, "Main", title_bar=False),
     ):
-        text_display("Name", tag="Name", **({} if visible is None else {"visible": visible}))
-        text_entry("Name", tag="Name")
-        lamp("Run", tag="Run")
-        numeric_display("Step", tag="Step")
+        text_display("Name", tag="NAME", **({} if visible is None else {"visible": visible}))
+        text_entry("Name", tag="NAME")
+        lamp("Run", tag="RUN")
+        numeric_display("Step", tag="STEP")
     return hmi
 
 
@@ -69,7 +69,7 @@ def _with_trigger(folder: Path, trigger: Callable[[dict[str, Any]], Any]) -> Scr
     display, _, light, number = page.objects
     numbers: dict[str, Any] = {
         tag: next(item.value for item in obj.properties if item.id == 0x3065)
-        for tag, obj in (("Run", light), ("Step", number))
+        for tag, obj in (("RUN", light), ("STEP", number))
     }
     own = tuple(item for item in display.properties if item.id not in TRIGGER)
     assert {(item.id, item.value) for item in display.properties if item not in own} == {*OWN}
@@ -109,23 +109,23 @@ def test_a_text_of_a_tag_gets_the_koyo_font_for_the_theme(size: int) -> None:
 @pytest.mark.parametrize(
     ("trigger", "condition"),
     [
-        (lambda tags: [(TAG, tags["Run"])], when("Run", "==", 1)),
-        (lambda tags: [(TAG, tags["Run"]), (STATE, 1)], when("Run", "==", 1)),
-        (lambda tags: [(TAG, tags["Run"]), (STATE, 0)], when("Run", "==", 0)),
+        (lambda tags: [(TAG, tags["RUN"])], when("RUN", "==", 1)),
+        (lambda tags: [(TAG, tags["RUN"]), (STATE, 1)], when("RUN", "==", 1)),
+        (lambda tags: [(TAG, tags["RUN"]), (STATE, 0)], when("RUN", "==", 0)),
         (
-            lambda tags: [(TAG, tags["Step"]), (COMPARISON, 5), (VALUE, 3.0)],
-            when("Step", ">=", 3),
+            lambda tags: [(TAG, tags["STEP"]), (COMPARISON, 5), (VALUE, 3.0)],
+            when("STEP", ">=", 3),
         ),
         # These name no condition.
-        (lambda tags: [(TAG, tags["Step"])], None),
-        (lambda tags: [(TAG, tags["Run"]), (STATE, 255)], None),
+        (lambda tags: [(TAG, tags["STEP"])], None),
+        (lambda tags: [(TAG, tags["RUN"]), (STATE, 255)], None),
         (lambda tags: [(TAG, 30001), (STATE, 1)], None),
         (lambda tags: [(TAG, 30001)], None),
         (lambda tags: [(TAG, 30002)], None),
         (lambda tags: [(TAG, 30002), (STATE, 1)], None),
         (lambda tags: [(STATE, 0)], None),
         (lambda tags: [(STATE, 1)], None),
-        (lambda tags: [*OWN, (TAG, tags["Run"]), (STATE, 1)], None),
+        (lambda tags: [*OWN, (TAG, tags["RUN"]), (STATE, 1)], None),
     ],
 )
 def test_a_trigger_of_the_user_is_a_loss_with_a_way_out(
@@ -163,7 +163,7 @@ def test_a_trigger_of_the_user_is_a_loss_with_a_way_out(
 
 @windows
 def test_a_display_with_a_condition_and_a_trigger_needs_one_bit_for_both(tmp_path: Path) -> None:
-    old = _with_trigger(tmp_path, lambda tags: [(TAG, tags["Run"])])
+    old = _with_trigger(tmp_path, lambda tags: [(TAG, tags["RUN"])])
     path = tmp_path / "old.mgp"
     project = parse_project(path.read_bytes(), MICRO)
     (page,) = project.screens
@@ -194,7 +194,7 @@ def test_a_display_without_a_trigger_is_a_note(tmp_path: Path) -> None:
 def test_a_tag_with_more_characters_than_fit_is_a_note(tmp_path: Path, add: Any) -> None:
     path = tmp_path / "old.mgp"
     with panel(PANEL_EA3_4IN, tags=[LONG]) as hmi, screen(1, "Main", title_bar=False):
-        add("Long", tag="Long", width=120, height=60, longest_text=5)
+        add("Long", tag="LONG", width=120, height=60, longest_text=5)
     write_micro(path, hmi, click="serial")
     old = read_micro(path)
     ((obj,),) = (page.objects for page in old.screens)
@@ -203,7 +203,7 @@ def test_a_tag_with_more_characters_than_fit_is_a_note(tmp_path: Path, add: Any)
     assert fitting is not None
     (loss,) = old.losses
     assert (loss.setting, loss.value, loss.note) == ("longest_text", fitting, True)
-    assert loss.reason.startswith(f"'Long' can hold 40 characters, and about {fitting} fit")
+    assert loss.reason.startswith(f"'LONG' can hold 40 characters, and about {fitting} fit")
     assert 5 <= fitting < 40
     write_micro(tmp_path / "new.mgp", old.screens, old.tags, click="serial")
 
@@ -215,5 +215,5 @@ def test_a_tag_with_more_characters_than_fit_is_a_note(tmp_path: Path, add: Any)
 
 
 def test_visibility_is_the_condition_of_when() -> None:
-    display = _built(visible=when("Run", "==", 0)).screens[0].objects[0]
-    assert display.visibility == Visibility(True, "Run", Condition.EQUAL, 0)
+    display = _built(visible=when("RUN", "==", 0)).screens[0].objects[0]
+    assert display.visibility == Visibility(True, "RUN", Condition.EQUAL, 0)

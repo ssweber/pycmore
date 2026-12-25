@@ -29,6 +29,7 @@ Some functions also have one of these. Each works in `settings=` too, under the 
 A choice is always a word in quotes, such as `action="toggle"` or `settings={"sound": "beep"}`.
 """
 
+from .ea9._script import write_script
 from .ea9.build import (
     CLASSIC,
     PANEL_4IN,
@@ -97,7 +98,7 @@ from .ea9.build import (
     volume,
     when,
 )
-from .ea9.micro import MicroMessage, write_micro
+from .ea9.micro import MicroMessage, ScreenProject, read_micro, write_micro
 from .ea9.project import write_ea9
 from .ea9.themes import Colors
 from .ea9.translations import LanguageProblem, check_languages
@@ -125,6 +126,7 @@ __all__: list[str] = [
     "LayoutError",
     "LayoutWarning",
     "PanelSize",
+    "ScreenProject",
     "Style",
     "Theme",
     "alarm_list",
@@ -150,6 +152,7 @@ __all__: list[str] = [
     "picture",
     "picture_button",
     "qr",
+    "read_micro",
     "recipe_button",
     "recipe_table_button",
     "row",
@@ -175,4 +178,5 @@ __all__: list[str] = [
     "when",
     "write_ea9",
     "write_micro",
+    "write_script",
 ]
