@@ -32,6 +32,7 @@ from pycmore.ea9._schema import Alignment, FillEffect, Frame, Justify
 from pycmore.ea9.build import PANEL_7IN
 from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.kinds.recipe_buttons import RecipeType
 from pycmore.ea9.kinds.shapes import Line, Rectangle
 from pycmore.ea9.micro import read_micro, write_micro
 from pycmore.ea9.move import _defaults, move_screens
@@ -238,6 +239,9 @@ def test_ea1_pgm_leaves_out_the_defaults(tmp_path: Path, panel_type: int) -> Non
         others |= {"on_texts": ("1", "2"), "off_texts": ("1", "2")}
         if name == "RadioButton":
             others["tags"] = ("Move level",)
+        elif name == "Recipe":
+            others |= {"tags": ("Move level",), "numbers": (5.0,), "texts": None}
+            others["data_types"] = (RecipeType.SIGNED,)
         else:
             others["tags"] = (None, "Move pump start", "Move pump stop")
         needs |= {path: value for path, value in {**tags, **others}.items() if path in accepted}

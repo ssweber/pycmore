@@ -804,9 +804,43 @@ Write each tag name with the same capitals as in that project. If the project ha
 
 The EA3-T6CL has fewer pixels than the EA3-T4CL, but they are almost twice as large. So it uses the same sizes, and fewer objects fit: in landscape, two rows of two buttons below the title bar. In portrait, two buttons beside each other fit only with `width=100`. For lamps with a label such as "Pump 1", use `grid(3)` there. In `grid(4)`, C-more Micro leaves out a part of the label. An object that an operator presses should have at least 40 x 40 pixels there.
 
-Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `up_down`, `numeric_entry`, `numeric_display`, `screen_button`, `text`, `box`, `circle` and `line`. A `selector` works with `off=`, or with one tag that holds an integer. A `text_display` works with `on=` and `off=`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
+Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `up_down`, `numeric_entry`, `numeric_display`, `screen_button`, `recipe_button`, `text_lookup`, `text`, `box`, `circle` and `line`. A `selector` works with `off=`, or with one tag that holds an integer. A `text_display` works with `on=` and `off=`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
 
 Two objects may overlap only if they never show at the same time, or if the lower one is a shape without a fill. So each object of a `stack` needs its own `visible=` there. For two objects, use a pair such as `visible="Fault"` and `visible=when("Fault", "==", 0)`. For more objects, let your PLC write a number, and give each object its own value, such as `visible=when("State", "==", 2)`.
+
+A `text_lookup` shows the message with the number in its tag. For a C-more Micro, pass the messages to `write_micro`:
+
+```python
+from pycmore import Tag, TagDataType
+from pycmore.screens import PANEL_EA3_4IN, Font, MicroMessage, panel, screen, text_lookup, write_micro
+
+with panel(PANEL_EA3_4IN, tags=[Tag("Step", TagDataType.UNSIGNED_INT_16)]) as hmi:
+    with screen(1, "Batch"):
+        text_lookup("Step", tag="Step")
+
+messages = {
+    1: "Filling",
+    2: "Mixing",
+    3: MicroMessage(3, "Tank is full", text_color=16, font=Font("KOYO16x32LO", 24)),
+}
+write_micro("batch.mgp", hmi, click="ethernet", messages=messages)
+```
+
+The simulator showed the messages 1 to 255. For a number without a message, the object was empty.
+
+When you import the project into another one, tick Message Database too. **First make sure that the other project has no message with the same number.** C-more Micro gives such a message another number and does not warn you. The panel then shows the wrong text. This prints the numbers that both have:
+
+```python
+from pycmore.ea9.micro import read_micro
+
+old = read_micro("line3.mgp")
+print(sorted(old.messages.keys() & messages.keys()))
+```
+
+What you do then depends on the old messages:
+
+- **They are from your last import.** All numbers are taken then. In C-more Micro, choose Database > Message Database and delete each of these messages. Then import with Message Database ticked. If you did not add or change a message in your code since then, delete nothing, and do not tick Message Database.
+- **The other project needs them.** Choose other numbers for the new messages, and change your PLC program too.
 
 For some of the others, you can use this instead:
 
@@ -814,9 +848,7 @@ For some of the others, you can use this instead:
 |---|---|
 | `switch` | `button` with `action="toggle"` |
 | `bar`, `gauge`, `trend` | `numeric_display` |
-| `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
-| `recipe_table_button` | a `button` for each recipe, as for `recipe_button` |
-| `text_lookup` | a `lamp` for each message, each with its own bit from your CLICK |
+| `recipe_table_button` | a `recipe_button` for each recipe |
 | `text_display` with `states=` | a `stack` with a `text` for each number, such as `text("Filling", visible=when("Step", "==", 1))` |
 | `selector` with a Discrete tag for each choice, without `off=` | a `selector` with one integer tag and `states=`, or with two Discrete tags and `off=` |
 | `alarm_list` | a `lamp` for each alarm, but it keeps no list of past alarms |

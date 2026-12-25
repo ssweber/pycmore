@@ -184,11 +184,29 @@ class Recipe(StyledObject):
                 yield f"{path} has more values than tags has tags. {_ANY_TAG.choose}"
         for n, (name, value) in enumerate(self._values()):
             tag = known.get(f"tags[{n}]")
-            reason = value_problem(value, tag)
+            reason = value_problem(value, tag) or self._type_problem(n, tag)
             if name in names[:n]:
                 reason = TWICE
             if reason:
                 yield f"values has {shown(value)} for {name!r}. {reason}"
+
+    def _type_problem(self, n: int, tag: Tag | None) -> str | None:
+        """Return why the type of value *n* is wrong for *tag*, or None.
+
+        `fitted` writes the type of the tag. So any type of a whole number is right for a signed or an
+        unsigned tag, if it is not BCD. In the simulator of C-more Micro, a hexadecimal or an octal value wrote
+        the same number to an unsigned tag as a decimal one.
+        """
+        kind = self.data_types[n] if self.data_types and n < len(self.data_types) else None
+        if kind is None or tag is None or kind == (own := _TYPES[tag.data_type]):
+            return None
+        integers = (RecipeType.SIGNED, RecipeType.UNSIGNED)
+        if kind in (*integers, RecipeType.HEX, RecipeType.OCTAL) and own in integers:
+            return None
+        return (
+            f"data_types has {shown(kind)} for it, and the tag has the type {tag.data_type}. The type does "
+            "not fit the tag. Leave data_types out."
+        )
 
     def fitted(self, project: ProjectContents) -> Self:
         types = tuple(_TYPES[project.tags[name].data_type] for name in self.tags or ())
@@ -310,6 +328,9 @@ def recipe_button(
     In C-more's simulator, a press wrote a bit, a whole number, a decimal number and a text. A
     `text_display` then showed a short text without the rest of the longer text before it. No one has
     checked whether the rest stays in a PLC. To be sure, fill the text with spaces.
+
+    The button of a C-more Micro stores its values too. pycmore cannot write one that copies the value of
+    another tag.
 
     *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``, as for `button`.
     """

@@ -24,7 +24,6 @@ from pycmore.ea9._schema import Alignment, Condition, ObjectStyle
 from pycmore.ea9.build import (
     CLASSIC,
     PANEL_7IN,
-    PANEL_EA3_4IN,
     PLANT_LIGHT,
     LayoutError,
     Theme,
@@ -547,7 +546,17 @@ def test_a_button_that_is_too_small_for_a_finger_is_a_warning() -> None:
     assert "An object that an operator presses should be at least 60 x 60" in found
 
 
-def test_cmore_micro_has_no_recipe_yet() -> None:
-    with pytest.raises(LayoutError, match="pycmore cannot write a Recipe for C-more Micro"):
-        with panel(PANEL_EA3_4IN), screen(1, "Test"):
-            recipe_button("Cola", values={"Speed": 1})
+def test_a_value_type_that_is_not_that_of_the_tag_is_refused() -> None:
+    types = TagDataType
+    whole = (RecipeType.SIGNED, RecipeType.UNSIGNED, RecipeType.HEX, RecipeType.OCTAL)
+
+    def problems(kind: RecipeType, data_type: TagDataType = types.UNSIGNED_INT_16) -> list[str]:
+        word = Tag("Word", data_type)
+        obj = Recipe("R", Rect(0, 0, 100, 80), tags=("Word",), numbers=(31,), data_types=(kind,))
+        return [*obj.problems(ProjectContents({"Word": word}, None))]
+
+    for data_type in (types.SIGNED_INT_16, types.UNSIGNED_INT_16, types.UNSIGNED_INT_32):
+        assert not [kind for kind in whole if problems(kind, data_type)]
+        for kind in (RecipeType.BCD, RecipeType.FLOAT, RecipeType.DISCRETE):
+            assert "The type does not fit the tag." in problems(kind, data_type)[0]
+    assert problems(RecipeType.UNSIGNED, types.BCD_INT_16)

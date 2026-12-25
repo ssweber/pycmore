@@ -214,8 +214,10 @@ EA9_COMMANDS = {id_: name for id_, name in ALLOWED_COMMANDS.items() if id_ != SI
 MICRO_EXPORT_TAGS = 40371
 MICRO_EXPORT_MESSAGES = 40372
 MICRO_EXPORT_ALARMS = 40439
+# From the Database menu of EA1-PGM 4.51. In EA-PGM, this id is the Event Manager.
+MICRO_MESSAGE_DATABASE = 40398
 
-# The commands for EA1-PGM. The ids are in the File menu of EA1-PGM.exe 4.51. Other ids of
+# The commands for EA1-PGM. The ids are in the menus of EA1-PGM.exe 4.51. Other ids of
 # ALLOWED_COMMANDS mean something else there: 40397 is its Tag Name Database, and 40396 is its Tag
 # Cross Reference.
 MICRO_COMMANDS = {
@@ -226,6 +228,7 @@ MICRO_COMMANDS = {
     MICRO_EXPORT_TAGS: "Export Tag Name Database",
     MICRO_EXPORT_MESSAGES: "Export Message Database",
     MICRO_EXPORT_ALARMS: "Export Alarm Message",
+    MICRO_MESSAGE_DATABASE: "Message Database",
 }
 
 # The commands for an EA1-PGM that runs from a temporary copy of its program folder. The user
@@ -637,6 +640,19 @@ class Desktop(_hidden.Desktop):
         if not is_class(self.class_name(hwnd), "syslistview32"):
             return None
         return self._list_view_count(hwnd)
+
+    def select_first_row(self, hwnd: int) -> None:
+        """Select the first row of a list view with the Home key.
+
+        ``Win32Desktop`` sends the key to the list view itself, so no window needs the focus. Raise
+        SelectRefusedError if *hwnd* is not a list view of a launched process, or if MSAA reports it
+        unavailable or invisible.
+        """
+        self._check_box(hwnd, "the first row", "syslistview32", ROLE_LIST, "list view")
+        self._select_first_row(hwnd)
+
+    def _select_first_row(self, hwnd: int) -> None:
+        raise NotImplementedError
 
     @abstractmethod
     def _child_processes(self) -> tuple[dict[int, str], int]:
@@ -1225,6 +1241,8 @@ LB_GETCOUNT = 0x018B
 GWL_STYLE = -16
 LBS_MULTIPLESEL, LBS_EXTENDEDSEL = 0x0008, 0x0800
 LVM_GETITEMCOUNT = 0x1004
+WM_KEYDOWN = 0x0100
+VK_HOME = 0x24
 WS_OVERLAPPEDWINDOW = 0x00CF0000
 JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION = 1
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -1468,3 +1486,7 @@ class Win32Desktop(_hidden.Win32Desktop, Desktop):
     @_on_desktop_thread
     def _list_view_count(self, hwnd: int) -> int | None:
         return self._send(hwnd, LVM_GETITEMCOUNT)
+
+    @_on_desktop_thread
+    def _select_first_row(self, hwnd: int) -> None:
+        self._send(hwnd, WM_KEYDOWN, VK_HOME)

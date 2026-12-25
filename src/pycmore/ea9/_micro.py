@@ -74,6 +74,9 @@ order.
 _DATATYPE = 0x267D
 _READTAG, _WRITETAG, _ROLLOVER = 0x306A, 0x306B, 0x1749
 _TAGOPTION = 0x2676
+# The tags of a recipe button, and their values.
+_TAGS, _RECIPE_NUMBERS, _RECIPE_TEXTS, _RECIPE_TYPES = 0xB085, 0xD57C, 0xE57E, 0xA57D
+_TEXT_VALUE = 7  # The number of a text in _RECIPE_TYPES.
 
 # Maps the number of a value in EA9 to its number in EA1-PGM, by the ID of the setting. For None, pycmore
 # writes no property, and EA1-PGM uses its default. A value that is not here is refused.
@@ -166,6 +169,8 @@ class MicroType:
     Both fields must have the same value. pycmore writes only the setting that C-more Micro uses, and
     `ea9_record` puts its value in both fields.
     """
+    zeros: Mapping[int, float] = field(default_factory=dict)
+    """The arrays from which EA1-PGM leaves out this value, with one position for each of `_TAGS`."""
     advice: Mapping[int, str] = field(default_factory=dict)
     """What to do instead, for a value that `values` does not have."""
     unusual_defaults: Mapping[int, int] = field(default_factory=dict)
@@ -326,6 +331,22 @@ TYPES: Mapping[str, MicroType] = {
         frozenset(_BOXED | _TEXT | {0x128C, 0x2674, 0x26A4, 0x36A5, 0x66A6, 0x276D}),
         values=_BUTTON_FRAME,
         defaults={_SCREENNUMBER: 1},
+    ),
+    "LookupText": MicroType(
+        "LookupText",
+        # The look of the text, the back color and the scroll text of C-more Micro have no field.
+        frozenset(_BOXED | {0x3065, 0x30DA, 0x328D, 0x128E, 0x228F, 0x277A, 0x177E}),
+    ),
+    "Recipe": MicroType(
+        "RecipeButton",
+        frozenset(
+            (_BOXED | _TEXT)
+            | {_TAGS, _RECIPE_NUMBERS, _RECIPE_TEXTS, _RECIPE_TYPES}
+            | {0xA57B, 0xB095, 0x128C, 0x2674, 0x2678, 0x276D}
+        ),
+        values=_BUTTON_FRAME,
+        # In the simulator of an EA3-T4CL, a press wrote 0 to a tag without a number.
+        zeros={_RECIPE_NUMBERS: 0.0, _RECIPE_TYPES: 0},
     ),
     "StaticText": MicroType(
         "StaticText",
@@ -694,6 +715,7 @@ def ea9_record(
             lost.append((item, why))
         else:
             lost.append((item, f"pycmore has no such value for C-more Micro. {_NOT_KEPT}"))
+    kept = _with_zeros(kept, kind)
     for unused, used in kind.same_as.items():
         kept += [
             Property(unused, item.value) for item in kept if item.id == used and counts[used] == 1
@@ -705,6 +727,31 @@ def ea9_record(
         if switch is None or switch in on:
             kept.append(Property(key, kind.defaults[key]))
     return replace(record, type_name=cls.__name__, properties=tuple(kept)), tuple(lost)
+
+
+def _with_zeros(items: list[Property], kind: MicroType) -> list[Property]:
+    """Return *items* with each value that EA1-PGM left out because of `MicroType.zeros`."""
+    if not kind.zeros:
+        return items
+    counts = Counter(item.id for item in items)
+    # A setting that the file has twice stays as it is, because no field can hold it.
+    arrays: dict[int, Any] = {item.id: item.value for item in items if counts[item.id] == 1}
+    if _TAGS not in arrays or any(counts[key] > 1 for key in (*kind.zeros, _RECIPE_TEXTS)):
+        return items
+    texts = {position for position, _ in arrays.get(_RECIPE_TEXTS, ())}
+    texts |= {
+        n for n, kind_of_value in arrays.get(_RECIPE_TYPES, ()) if kind_of_value == _TEXT_VALUE
+    }
+    for key, value in kind.zeros.items():
+        found = dict(arrays.get(key, ()))
+        for position, _ in arrays[_TAGS]:
+            # A text has no number, also if the file lacks the text.
+            if key != _RECIPE_NUMBERS or position not in texts:
+                found.setdefault(position, value)
+        items = [item for item in items if item.id != key]
+        if found:
+            items.append(Property(key, tuple(sorted(found.items()))))
+    return items
 
 
 _NOT_KEPT = "The object does not have it."

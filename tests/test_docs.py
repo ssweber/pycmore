@@ -27,12 +27,15 @@ from collections.abc import Callable
 from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from pycmore import click_tag, read_events_xls, read_tags_csv, screens
 from pycmore.cli import EXIT_OK, Env, main
+from pycmore.ea9 import micro
+from pycmore.ea9.objects import Screen
 from pycmore.live._cmore import StepTimes
 from pycmore.live._win32 import Capture
 from pycmore.tags import Tag, TagDataType
@@ -390,6 +393,11 @@ def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         # The writers need Windows for the tags. Everything else runs everywhere.
         for writer in ("write_ea9", "write_micro"):
             monkeypatch.setattr(screens, writer, lambda *args, **options: None)
+        monkeypatch.setattr(micro, "read_micro", lambda path: SimpleNamespace(messages={}))
+        return
+    # The old project of the example for a C-more Micro.
+    blank = Screen(1, "Main", panel=screens.PANEL_EA3_4IN)
+    screens.write_micro(folder / "line3.mgp", [blank], click="serial", messages={3: "Stopped"})
 
 
 @pytest.mark.parametrize("page", PICTURES, ids=page_name)

@@ -711,7 +711,10 @@ def _settings(
         value: Any = item.value
         if item.id in _TAGS:
             value = tags[value]["TagName"]
-        elif item.id == 0xB08D:
+        elif item.id in (0xD57C, 0xA57D):
+            # EA1-PGM leaves out a 0 of the numbers and of the data types of a recipe button.
+            value = tuple(pair for pair in value if pair[1])
+        elif item.id in (0xB08D, 0xB085):
             value = tuple((at, tags[number]["TagName"]) for at, number in value)
         elif item.id in _FONTS:
             value = fonts[value]

@@ -127,7 +127,12 @@ def _silent(record: ObjectRecord, obj: StyledObject, losses: list[Loss]) -> list
             refused = any(r.path in (None, "extra") for r in _micro.refusals(alone))
             if not refused and not list(micro._extra_problems("", alone)):
                 continue  # `write_micro` writes it again as it is.
-        if counts[item.id] == 1 and back.get(item.id) == item.value:
+        value: Any = item.value
+        if item.id in kind.zeros:
+            # `read_micro` adds the 0 of each tag without a number, and EA1-PGM leaves it out.
+            own: Any = back.get(item.id, ())
+            back[item.id] = tuple(pair for pair in own if pair in value or pair[1])
+        if counts[item.id] == 1 and back.get(item.id) == value:
             continue
         found.append(item)
     return found
@@ -241,9 +246,11 @@ def test_a_null_in_each_cell(project: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert whole.losses == ()
     parsed = parse_project(project.read_bytes(), micro.MICRO)
     with micro.tag_database(parsed.sections[6]) as db:
-        devices, tags = db.query_many([micro._DEVICES, micro._QUERIES["Tag"]])
-    result = [devices, tags]
-    monkeypatch.setattr(JetDatabase, "table_names", lambda self: ["Device", "Tag"])
+        devices, tags, texts = db.query_many(
+            [micro._DEVICES, micro._QUERIES["Tag"], micro._QUERIES["Message"]]
+        )
+    result = [devices, tags, texts]
+    monkeypatch.setattr(JetDatabase, "table_names", lambda self: ["Device", "Tag", "Message"])
     monkeypatch.setattr(JetDatabase, "query_many", lambda self, sqls: list(result))
     # Only the tables change, so read the rest of the files once.
     base = micro._base("serial")

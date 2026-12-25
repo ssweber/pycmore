@@ -105,7 +105,7 @@ def _rounded(obj: Any) -> bool:
 
 @windows
 @pytest.mark.parametrize(
-    ("name", "least"), [("fields", 500), ("selectors", 100), ("controls", 200)]
+    ("name", "least"), [("fields", 500), ("selectors", 100), ("controls", 200), ("words", 60)]
 )
 def test_every_setting_of_the_fixture_moves_to_the_same_field(
     tmp_path: Path, name: str, least: int
@@ -136,8 +136,13 @@ def test_every_setting_of_the_fixture_moves_to_the_same_field(
                 compared += 1
     assert compared > least
     # `fields.mgp` has one frame that pycmore cannot read, on four types.
-    # In `selectors.mgp`, the buttons are only as high as one line, so a font gets smaller.
-    settings = {"fields": ["frame"], "selectors": ["font", "label.font"], "controls": []}
+    # In `selectors.mgp` and `words.mgp`, some objects are only as high as one line, so a font gets smaller.
+    settings = {
+        "fields": ["frame"],
+        "selectors": ["font", "label.font"],
+        "controls": [],
+        "words": ["content.font", "label.font"],
+    }
     lost = {(None, True)} | {(setting, True) for setting in settings[name]}
     assert {(loss.setting, loss.note) for loss in new.losses} == lost
     write_ea9(tmp_path / "new.eap9", new.screens, new.tags)
@@ -212,7 +217,17 @@ def test_only_tags_and_texts_have_no_default(name: str) -> None:
     parts_on = {path: True for path in accepted if path.endswith((".enabled", ".shown"))}
     filled = _defaults(with_fields(obj, parts_on))
     empty = {path.rpartition(".")[2] for path, value in filled.items() if value is None}
-    texts = {"text", "texts", "on_texts", "off_texts", "prefix", "suffix", "description"}
+    texts = {
+        "text",
+        "texts",
+        "numbers",
+        "data_types",
+        "on_texts",
+        "off_texts",
+        "prefix",
+        "suffix",
+        "description",
+    }
     tags = {"tag", "tags", "display_tag", "decimal_point_tag", "lamp", "read_tag", "write_tag"}
     # `read_micro` sets these, also if the file does not have them.
     read = {"screen", "button_count", "add_amount", "subtract_amount", "data_type"}

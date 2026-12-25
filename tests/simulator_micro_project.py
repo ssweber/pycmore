@@ -1,4 +1,5 @@
-"""The projects that `tests/test_simulator_micro_live.py` and `tests/test_simulator_micro_controls_live.py` run.
+"""The projects that `tests/test_simulator_micro_live.py`, `tests/test_simulator_micro_controls_live.py` and
+`tests/test_simulator_micro_words_live.py` run.
 
 Together they have each function of `pycmore.screens` that a C-more Micro accepts. The Screen List of the simulator of
 C-more Micro shows four rows, so a project has at most four screens. The blank project for a CM5 panel has
@@ -8,7 +9,7 @@ a screen 1, so the numbers start at 2.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,8 @@ from micro_folder import with_folder
 
 from pycmore import Tag, TagDataType
 from pycmore.ea9._container import MICRO, format_container, parse_container
+from pycmore.ea9._records import ObjectRecord, Property, format_screen, parse_screen
+from pycmore.ea9._rect import Rect
 from pycmore.ea9.micro import ScreenProject, read_micro, write_micro
 from pycmore.ea9.move import move_screens
 from pycmore.screens import (
@@ -24,6 +27,7 @@ from pycmore.screens import (
     PANEL_EA3_4IN,
     PLANT_LIGHT,
     Font,
+    MicroMessage,
     box,
     button,
     circle,
@@ -35,6 +39,7 @@ from pycmore.screens import (
     numeric_display,
     numeric_entry,
     panel,
+    recipe_button,
     row,
     screen,
     screen_button,
@@ -42,6 +47,7 @@ from pycmore.screens import (
     stack,
     text,
     text_display,
+    text_lookup,
     up_down,
     when,
     write_ea9,
@@ -403,13 +409,139 @@ def build_values(size: Any = PANEL_EA3_4IN) -> Any:
     return hmi
 
 
+VALUES_OF_A_RECIPE: dict[str, tuple[TagDataType, float]] = {
+    "Bit": (_T.DISCRETE, True),
+    "Low": (_T.SIGNED_INT_16, -32768),
+    "Lowest": (_T.SIGNED_INT_32, -(2**31)),
+    "High": (_T.UNSIGNED_INT_16, 65535),
+    "Highest": (_T.UNSIGNED_INT_32, 2**32 - 1),
+    "Nines": (_T.BCD_INT_16, 9999),
+    "All nines": (_T.BCD_INT_32, 10**8 - 1),
+}
+WORD_TAGS = [
+    Tag("State", _T.UNSIGNED_INT_16),
+    Tag("Ratio", _T.FLOATING_PT_32),
+    *(Tag(name, data_type) for name, (data_type, _) in VALUES_OF_A_RECIPE.items()),
+]
+# The color of each message. C-more Micro shows none for the number 3.
+MESSAGES = [
+    MicroMessage(1, "Idle", 50),
+    MicroMessage(2, "Runs", 20, Font("KOYO16x32LO", 24)),
+    MicroMessage(255, "Last", 33, Font("KOYO32x32LO", 24)),
+    MicroMessage(16, "Whole", 80, Font("KOYO16x32LO", 24)),
+    # The bits of a BCD tag that holds 16 are those of the binary number 22.
+    MicroMessage(22, "Bits", 64, Font("KOYO16x32LO", 24)),
+]
+WHOLE_TAGS = [
+    Tag("S16", _T.SIGNED_INT_16),
+    Tag("U16", _T.UNSIGNED_INT_16),
+    Tag("B16", _T.BCD_INT_16),
+    Tag("S32", _T.SIGNED_INT_32),
+    Tag("U32", _T.UNSIGNED_INT_32),
+    Tag("B32", _T.BCD_INT_32),
+]
+STATES, RECIPES, WHOLE = "States", "Recipes", "Whole numbers"
+
+
+def build_words(size: Any = PANEL_EA3_4IN) -> Any:
+    """Return the `hmi` with the `text_lookup` and `recipe_button` objects."""
+    with panel(size, PLANT_LIGHT, tags=[*WORD_TAGS, *WHOLE_TAGS]) as hmi:
+        with screen(2, STATES, title_bar=False):
+            with row(grow=1):
+                numeric_entry("State", tag="State", grow=1)
+                text_lookup("Pump", tag="State", grow=1)
+        with screen(3, RECIPES, title_bar=False):
+            with row(gap=2):
+                for name, (_, value) in VALUES_OF_A_RECIPE.items():
+                    marks(name, *dict.fromkeys((0, int(value))))
+            with row(grow=1):
+                values = {name: value for name, (_, value) in VALUES_OF_A_RECIPE.items()}
+                recipe_button("Load", values={**values, "Ratio": 1.25}, grow=1)
+                zeros = {name: type(value)(0) for name, value in values.items()}
+                recipe_button("Clear", values={**zeros, "Ratio": 0.0}, look="round", grow=1)
+                recipe_button("Some", values={"Low": 0, "High": 65535}, grow=1)
+            with row():
+                numeric_display("Ratio", tag="Ratio", decimals=2)
+                text("1.25", name="Same", **SAME)
+        if size != PANEL_EA3_4IN:
+            return hmi
+        with screen(4, WHOLE, title_bar=False):
+            with row():
+                recipe_button("16", values={tag.tag_name: 16 for tag in WHOLE_TAGS}, height=60)
+                # The lower 16 bits of the number are 16.
+                high = {tag.tag_name: 2**16 + 16 for tag in WHOLE_TAGS if "32" in tag.tag_name}
+                recipe_button("65552", values=high, height=60)
+            with grid(3):
+                for tag in WHOLE_TAGS:
+                    text_lookup(tag.tag_name, tag=tag.tag_name, height=88)
+    return hmi
+
+
+TEXT_TAGS = [Tag(name, _T.ASCII_STRING, data_count=20) for name in ("First", "Second")]
+WRITTEN = ("Mix 7 long", "second", "AB")
+TEXTS = "Texts"
+_SMALL = Font("KOYO6x8LO", 6)
+# The places of the two text entries that `write_texts` adds.
+PLACES = {"First": Rect(240, 10, 110, 40), "Second": Rect(360, 10, 110, 40)}
+
+
+def build_texts(size: Any = PANEL_EA3_4IN) -> Any:
+    """Return the `hmi` with two `recipe_button` objects for texts, and the texts that they write."""
+    theme = replace(PLANT_LIGHT, smallest_label=6)
+    with panel(size, theme, tags=TEXT_TAGS) as hmi, screen(2, TEXTS, title_bar=False):
+        with column(width=200):
+            recipe_button("Long", values={"First": WRITTEN[0], "Second": WRITTEN[1]})
+            recipe_button("Short", values={"First": WRITTEN[2]})
+        for n, words in enumerate(WRITTEN):
+            text(words, name=words, font=_SMALL, at=(240, 120 + 40 * n, 110, 30))
+    return hmi
+
+
+def write_texts(folder: Path) -> Path:
+    """Write the project of `build_texts` with a text entry for each tag, which pycmore cannot write yet."""
+    path = write(folder, make=build_texts)
+    container = parse_container(path.read_bytes(), MICRO)
+    page = parse_screen(container.screens[0], MICRO)
+    # The place of the font of the texts in the list of the project.
+    font = next(
+        item
+        for record in page.objects
+        if record.type_name == "StaticText"
+        for item in record.properties
+        if item.id == 0x312D
+    )
+    entries = [
+        ObjectRecord(
+            "TextEntry",
+            (rect.x, rect.y, rect.right, rect.bottom),
+            (
+                *(Property(0x61F6, name), Property(0x3075, number)),
+                # Black text on white, without a frame.
+                *(
+                    font,
+                    Property(0x30D9, 0),
+                    Property(0x30DA, 15),
+                    Property(0x21FB, 0),
+                ),
+            ),
+        )
+        for number, (name, rect) in enumerate(PLACES.items(), 1)
+    ]
+    page = replace(page, objects=(*page.objects, *entries))
+    screens = (format_screen(page, MICRO),)
+    path.write_bytes(format_container(replace(container, screens=screens), MICRO))
+    return path
+
+
 def write(folder: Path, size: Any = PANEL_EA3_4IN, make: Callable[[Any], Any] = build) -> Path:
     """Write a project for C-more Micro to *folder*, which it also stores as its own folder.
 
-    *make* is `build`, `build_controls` or `build_values`.
+    *make* is `build`, `build_controls`, `build_values`, `build_words` or `build_texts`.
     """
     path = folder / "simulator.mgp"
-    write_micro(path, make(size), click="serial")
+    write_micro(
+        path, make(size), click="serial", messages=MESSAGES if make is build_words else None
+    )
     container = parse_container(path.read_bytes(), MICRO)
     first, *others = container.sections
     assert first is not None  # `write_micro` always writes it.

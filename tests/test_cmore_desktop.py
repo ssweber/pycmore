@@ -193,6 +193,9 @@ class FakeDesktop(cd.Desktop):
             return None if items is None else (list(items), -1)
         return ["a"], -1
 
+    def _select_first_row(self, hwnd: int) -> None:
+        self.selects.append((hwnd, 0))
+
     def _list_view_count(self, hwnd: int) -> int | None:
         self.reads.append(("list view", hwnd))
         return 3
@@ -286,6 +289,7 @@ def test_win32_desktop_keeps_the_rules_of_desktop() -> None:
         "combo_box",
         "list_box",
         "list_view_count",
+        "select_first_row",
     )
     for name in names:
         assert getattr(cd.Win32Desktop, name) is getattr(cd.Desktop, name), name
@@ -539,6 +543,20 @@ def test_select_in_list_refuses(change: Callable[[FakeDesktop], object], match: 
     with pytest.raises(cd.SelectRefusedError, match=match):
         desktop.select_in_list(6, "002 - B")
     assert desktop.selects == []
+
+
+def test_select_first_row_selects_only_in_a_list_view_that_works() -> None:
+    list_view = cd.Accessible("Messages", cd.ROLE_LIST, 0)
+    off = cd.Accessible("Messages", cd.ROLE_LIST, cd.STATE_UNAVAILABLE)
+    desktop = FakeDesktop(classes={5: "SysListView32"}, states={5: list_view})
+    desktop.select_first_row(5)
+    assert desktop.selects == [(5, 0)]
+
+    for classes, state in (({5: "ListBox"}, list_view), ({5: "SysListView32"}, off)):
+        desktop = FakeDesktop(classes=classes, states={5: state})
+        with pytest.raises(cd.SelectRefusedError):
+            desktop.select_first_row(5)
+        assert desktop.selects == []
 
 
 # ---------------------------------------------------------------- list reads

@@ -3,7 +3,7 @@
 A user builds a screen once and writes it for C-more 9.03 or for C-more Micro. This page says how
 pycmore does that for the panels EA3-T4CL and EA3-T6CL, in landscape and in portrait. It covers these
 object types: push button, button with a lamp, lamp, selector, up and down buttons, numeric entry, numeric
-display, screen button, text, rectangle, circle and line.
+display, message, recipe button, screen button, text, rectangle, circle and line.
 
 The facts about C-more Micro come from the files of EA1-PGM 4.51: the property lists and the dialogs in its
 DLLs, `Print.ini`, the installed samples and the help. "What EA1-PGM did" has the results of our runs.
@@ -60,7 +60,7 @@ characters there, and `MicroType.limits` has that number.
 
 These functions are errors on a C-more Micro: `text_display` for a text or a number, `selector` with a
 Discrete tag for each button and without `off=`, `screen_list`, `switch`, `slider`, `thumbwheel`, `bar`,
-`gauge`, `trend`, `text_lookup`, `alarm_list`, `text_entry`, `clock`, `language_button`, `recipe_button`,
+`gauge`, `trend`, `alarm_list`, `text_entry`, `clock`, `language_button`,
 `recipe_table_button`, `popup`, `picture`, `picture_button`, `valve`, `qr`, `system_button`, `brightness` and
 `volume`. Of the last four functions, EA1-PGM has only the Adjust Contrast. It has no label and no frame
 there, so the sizes of `brightness` do not fit it.
@@ -123,6 +123,8 @@ rectangle around it.
 | `NumericEntry` | `value.back_blink`, `label.back_effect`, all of `focus`, all of `notification`, `password`, `locked` |
 | `NumericDisplay` | `value.back_blink`, `label.back_effect`, `locked` |
 | `ChangeScreen` | `content.back_blink`, `locked` |
+| `LookupText` | `label.back_effect`, `locked` |
+| `Recipe` | `use_load_tag`, `load_tag`, `content.back_blink`, `label.back_effect`, all of `notification`, `password`, `locked` |
 | `StaticText` | `advanced`, `transparent`, `content.text_blink`, `content.back_blink`, `locked` |
 | `Rectangle` | `advanced`, `tag`, `off_color`, `angle`, `locked` |
 | `Circle` | `advanced`, `tag`, `off_color`, `angle`, `locked` |
@@ -216,6 +218,48 @@ when the tags were at the positions 0 to 2 of the array. At 1 to 3, the simulato
 refuses Discrete tags there. With one integer tag, each button wrote its own bit and lit up: 15 buttons
 on a Signed_int_16, and 16 on an Unsigned_int_16, a Signed_int_32 and an Unsigned_int_32.
 
+### Recipe buttons
+
+A recipe button of C-more Micro holds its tags and values in the object, as one of C-more 9.03 does. The arrays have
+the same IDs and the same numbers for the data types. On December 24, 2026, a press in the simulator of an EA3-T4CL
+wrote the right number to a Discrete tag and to a tag of each of the seven data types for numbers. For the whole
+numbers, these were the lowest or the highest number of the type. A press also wrote a text to each of two
+Ascii_String tags for 20 characters. Then another button wrote a shorter text to one of them, and nothing of the longer
+text was left. A text entry of C-more Micro showed the texts.
+
+EA1-PGM leaves out a 0 and the data type 0 when it saves. In the simulator, a press wrote 0 to a tag without a
+number. So `read_micro` puts the 0 back.
+
+A value can also come from another tag (`SourceSelect`). `recipe_button` has no such value, so pycmore refuses it.
+It also refuses a data type that does not fit the tag, such as BCD for an unsigned tag. A hexadecimal and an
+octal value wrote the same number as a decimal one, so `write_micro` writes them as decimal ones.
+
+## Messages
+
+An object of the type LookupText shows the message with the number in its tag. The messages are in the table
+`Message` of the project. `write_micro(messages=)` writes them, and `read_micro` returns them as `messages`.
+
+These facts come from the simulator of an EA3-T4CL on December 24, 2026:
+
+- It shows the messages 1 to 255. For 0, for a higher number such as 256 or 257, and for a number without a message,
+  it shows an empty object. C-more 9.03 shows an error text for a number without a message, but nothing for 0.
+- The tag can be signed, unsigned or BCD, with 16 or 32 bits. With 16 in the tag, each type showed the message 16.
+  A BCD tag did not show the message 22, whose number has the same bits. With 65552 in a tag of 32 bits, whose lower
+  16 bits are 16, the object was empty.
+- It shows the first 128 characters of a text. The help names the same limit.
+- `TextSize` is the place of a KOYO font in a list: 6x6, 6x6 bold, 6x8, 8x16, 16x16, 32x16, 32x32, 4x6, 8x32, 8x64,
+  16x32, 16x64 and 32x64, from 0. For a larger number, it uses 4x6.
+- `TextForeColor` is a color of the palette. `TextBackColor` changes nothing. The object has the background.
+- It draws only parts of characters such as é and °, and it leaves out a line break.
+
+EA1-PGM 4.51 imported messages with File > Import > Project Data on the same day, with Message Database ticked. A
+message whose number the project had already got the number after the highest one, also if both messages were equal.
+In a project with the messages 1, 2, 3 and 9, the messages 1, 2 and 3 of the import became 10, 11 and 12, and 4 stayed 4.
+EA1-PGM gave no warning. Without the tick, the project kept its own messages and got none.
+
+In another run, EA1-PGM first deleted those four messages in Database > Message Database. The import then kept the
+numbers 1 to 4. `devtools/micro_import_screens.py --delete-messages` repeats that run.
+
 ## Conditions on a Discrete tag
 
 For a dynamic text with a Discrete tag, the help of EA1-PGM offers only ON or OFF, and no comparison. Nobody
@@ -278,7 +322,8 @@ says why:
   does not ship, or an object that starts left of the panel or above it.
 - **Groups:** the objects of a group are on the screen without it.
 - **The project:** a panel other than the EA3-T4CL and the EA3-T6CL, another PLC or other settings of the CLICK,
-  pictures, messages and alarms.
+  pictures and alarms.
+- **Messages:** a second language, and a text with the value of a tag.
 - **Tags:** a tag for a bit of a word, a row of the database without a value, and the second of two tags with
   one name.
 

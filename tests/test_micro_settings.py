@@ -88,6 +88,8 @@ NAMES = {
     "on_texts": "OnTextArray",
     "off_texts": "OffTextArray",
     "angle": "Angle",
+    "numbers": "SourceValuea",
+    "data_types": "DataTypeArray",
 }
 for group, start in {"on": "On", "off": "Off", "content": "", "value": ""}.items():
     NAMES |= {
@@ -101,7 +103,11 @@ for group, start in {"on": "On", "off": "Off", "content": "", "value": ""}.items
         f"{group}.back_blink": f"{start}TextBackBlink",
     }
 # The names that differ in one type.
-OWN_NAMES = {("IndicatorButton", "tag"): "ButtonTag"}
+OWN_NAMES = {
+    ("IndicatorButton", "tag"): "ButtonTag",
+    ("Recipe", "tags"): "DestTagArray",
+    ("Recipe", "texts"): None,
+}
 # These names do not prove what the setting does, and no picture shows it. Somebody must check these fields in
 # the dialogs of EA1-PGM.
 UNCLEAR = {

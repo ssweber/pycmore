@@ -13,7 +13,7 @@ import struct
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, get_args
@@ -48,6 +48,13 @@ from ._micro import (
     title_problem,
     without_refused,
 )
+from ._micro_messages import (
+    MicroMessage,
+    add_messages,
+    all_messages,
+    message_problems,
+    read_messages,
+)
 from ._object import ProjectContents, StyledObject, Unread, get_field, with_fields
 from ._panels import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from ._records import ObjectRecord, ScreenRecord, parse_project
@@ -79,7 +86,7 @@ from .project import (
 if TYPE_CHECKING:
     from .build import _Panel
 
-__all__ = ["Loss", "ScreenProject", "read_micro", "write_micro"]
+__all__ = ["Loss", "MicroMessage", "ScreenProject", "read_micro", "write_micro"]
 
 Click = Literal["serial", "ethernet"]
 
@@ -137,7 +144,8 @@ class ScreenProject:
     of the user by name, with the device and the protocol of the file. `losses` lists what `write_micro`
     would not write again. In the result of `move_screens`, it lists what differs from the old project.
     `model` is the name of the panel, such as ``EA3-T4CL``, if it is a color panel of the EA3 series. Otherwise
-    it is None.
+    it is None. `messages` has the messages of the project by number. It also has those that `write_micro`
+    refuses, such as a text with a degree sign, and `losses` names them.
     """
 
     panel: PanelSize
@@ -146,6 +154,7 @@ class ScreenProject:
     tags: dict[str, Tag]
     losses: tuple[Loss, ...]
     model: str | None = None
+    messages: dict[int, MicroMessage] = field(default_factory=dict)
 
 
 def read_micro(path: str | Path) -> ScreenProject:
@@ -156,7 +165,7 @@ def read_micro(path: str | Path) -> ScreenProject:
         old = read_micro("line3.mgp")
         for loss in old.losses:
             print(loss)
-        write_micro("copy.mgp", old.screens, old.tags, click=old.click)
+        write_micro("copy.mgp", old.screens, old.tags, click=old.click, messages=old.messages)
 
     Each setting of an object is in its field, in its `extra`, or in `losses`. EA1-PGM leaves out a setting
     that has its default. The field is then None, except in these fields, which get the default itself:
@@ -189,7 +198,7 @@ def read_micro(path: str | Path) -> ScreenProject:
     the name from the file, such as ``TxScrollText``. The objects of a group are on the screen without the
     group.
 
-    `losses` also names what the project has besides screens and tags, such as messages and pictures, and
+    `losses` also names what the project has besides screens and tags, such as alarms and pictures, and
     a tag that pycmore cannot hold. It does not name these, because they say nothing about the project:
 
     - The area inside the frame of an object, which EA1-PGM calculates.
@@ -227,9 +236,11 @@ def read_micro(path: str | Path) -> ScreenProject:
                 "database."
             )
         with tag_database(project.sections[_DATABASE]) as database:
-            tables = [name for name in database.table_names() if name not in ("Device", "Tag")]
-            devices, rows, *counts = database.query_many(
-                [_DEVICES, _QUERIES["Tag"], *(f"SELECT COUNT(*) FROM [{name}]" for name in tables)]
+            known_tables = ("Device", "Tag", "Message")
+            tables = [name for name in database.table_names() if name not in known_tables]
+            counted = [f"SELECT COUNT(*) FROM [{name}]" for name in tables]
+            devices, rows, texts, *counts = database.query_many(
+                [_DEVICES, _QUERIES["Tag"], _QUERIES["Message"], *counted]
             )
         click, click_losses = _read_click(devices)
     except (ValueError, struct.error) as error:
@@ -252,6 +263,10 @@ def read_micro(path: str | Path) -> ScreenProject:
             reason = f"pycmore does not read this table. Its number of rows is {count.rows[0][0]}."
             losses.append(Loss(None, "Table", name, reason))
 
+    messages, lost = read_messages(texts.dicts())
+    losses += [
+        Loss(None, "Message", name, reason, column, value) for name, column, value, reason in lost
+    ]
     tags, tag_names, found = _read_tags(rows, devices)
     losses += found
     known = {entry.number: font for entry in fonts if (font := _entry_font(entry)) is not None}
@@ -274,7 +289,7 @@ def read_micro(path: str | Path) -> ScreenProject:
         screens.append(replace(screen, panel=panel))
         losses += found
     model = COLOR_PANELS.get(panel_type)
-    return ScreenProject(panel, click, tuple(screens), tags, tuple(losses), model)
+    return ScreenProject(panel, click, tuple(screens), tags, tuple(losses), model, messages)
 
 
 _DEVICES = "SELECT * FROM [Device] ORDER BY [DeviceID]"
@@ -569,6 +584,7 @@ def write_micro(
     tags: Mapping[str, Tag] | Iterable[Tag] | None = None,
     *,
     click: Click,
+    messages: Mapping[int, MicroMessage | str] | Iterable[MicroMessage] | None = None,
 ) -> None:
     """Write a project with *screens* to *path*, an `.mgp` file for an EA3-T4CL or an EA3-T6CL:
 
@@ -586,6 +602,16 @@ def write_micro(
     such a tag can be 107 (serial) or 113 (Ethernet). The project gets the tag with the protocol of
     *click*.
 
+    *messages* has the messages that a `text_lookup` shows, by number, such as ``{1: "Idle", 2: "Running"}``.
+    `MicroMessage` also sets the font and the color of a message. For a number without a message, the
+    simulator of an EA3-T4CL showed an empty object. `write_micro` refuses a message that a C-more Micro would
+    not show in full.
+
+    If you import the project into another one, tick Message Database only if that project has no message
+    with the same number. EA1-PGM 4.51 gives such a message a number after the highest one, and says nothing.
+    The operator then sees a wrong text. Delete the old message first, or choose another number.
+    ``read_micro("old.mgp").messages`` has the numbers of that project.
+
     This function refuses what `write_ea9` refuses. It also refuses these:
 
     - An object type, a setting, a value or a font that C-more Micro does not have.
@@ -598,6 +624,8 @@ def write_micro(
     - A tag name of more than 40 characters, and a string tag for more than 40 characters.
     - More than 2046 tags that a screen uses.
     - A screen with more than 255 texts and shapes, or more than 64 other objects.
+    - A message with a number above 255, or with a text that is longer than 128 characters or has other
+      characters than those of ASCII.
 
     An object can extend past the right or the lower edge of the panel, and EA1-PGM 4.51 does not draw that
     part.
@@ -621,12 +649,13 @@ def write_micro(
     file, and the old file stays as it was.
 
     Raises:
-        TypeError: An item of *screens* is not a `Screen`, or an item of *tags* is not a `Tag`.
+        TypeError: An item of *screens* is not a `Screen`, an item of *tags* is not a `Tag`, or an item of
+            *messages* is not a `MicroMessage`.
         ValueError: *click* is not valid, a screen has no panel, the screens are for different panels or
             for a panel that pycmore does not write for, or the project is not valid. Each line of the
             message names one problem, with its screen and object or its tag.
-        RuntimeError: This is not Windows and there are tags, or the Jet database refused the tags, or it
-            does not hold them as they were passed.
+        RuntimeError: This is not Windows and there are tags or messages, or the Jet database refused them, or
+            it does not hold them as they were passed.
         OSError: The file cannot be written.
     """
     path = Path(path)
@@ -640,15 +669,16 @@ def write_micro(
     records = {
         name: _with_protocol(tag, CLICK_PROTOCOL) for name, tag in _unique_tags(tags).items()
     }
-    if records and sys.platform != "win32":
+    written_messages = all_messages(messages).values()
+    if (records or written_messages) and sys.platform != "win32":
         raise JetError(
-            "write_micro can write tags only on Windows, because an .mgp file holds them in a Jet "
+            "write_micro can write tags and messages only on Windows, because an .mgp file holds them in a Jet "
             "database.",
             nothing_written=True,
         )
     system = _system_tags(click) if records else {}
     whole = tuple(pages.values())
-    _check(whole, records, system)
+    _check(whole, records, system, written_messages)
     _warn_about_tags(whole, records)
     contents = ProjectContents(records, set(pages), micro=True)
     fitted = tuple(_fitted(screen, contents) for screen in whole)
@@ -668,6 +698,11 @@ def write_micro(
         form=MICRO,
         convert=lambda screen, record: _converted(screen, record, records),
     )
+    sections = list(project.sections)
+    database = sections[_DATABASE]
+    assert database is not None  # The base has it.
+    sections[_DATABASE] = add_messages(database, written_messages)
+    project = replace(project, sections=tuple(sections))
     _replace_file(path, format_container(project, MICRO))
 
 
@@ -701,6 +736,7 @@ def _check(
     screens: tuple[Screen, ...],
     tags: Mapping[str, Tag],
     system: Mapping[str, str],
+    messages: Iterable[MicroMessage] = (),
     *,
     fitted: bool = False,
 ) -> None:
@@ -722,6 +758,7 @@ def _check(
         *_screen_problems(kept, tags, micro=True),
         *_font_problems(kept, MICRO_FONTS),
         *_micro_problems(screens, fitted),
+        *message_problems(messages),
     ]
     if problems:
         raise ValueError("\n".join(problems))

@@ -179,9 +179,7 @@ class CallRecipe(StyledObject):
         }
     )
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"CALL RECIPE"})
-    MICRO_ADVICE: ClassVar[str] = (
-        "Use a button for each recipe, and let the program in the CLICK write the values."
-    )
+    MICRO_ADVICE: ClassVar[str] = "Use a recipe_button for each recipe."
 
     _: KW_ONLY
     sheet: str | None = None
