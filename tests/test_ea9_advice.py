@@ -181,6 +181,7 @@ def test_the_name_of_an_object_without_a_label_follows_from_its_tag() -> None:
         (lambda **o: lamp("L", tag="Bit", **o), {"x": "at=(", "y": "at=("}),
         (lambda **o: text("L", **o), {"size": "font=Font("}),
         (lambda **o: recipe_button("L", **o), {"value": "values="}),
+        (lambda **o: recipe_button("L", **o), {"value_from": "values_from="}),
         (lambda **o: lamp("L", tag="Bit", **o), {"widht": "width="}),
     ],
 )

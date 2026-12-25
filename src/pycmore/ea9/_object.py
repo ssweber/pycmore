@@ -507,6 +507,25 @@ class StyledObject:
                 for path, _, name in prop.rule.items(prop.path, value):
                     yield path, name, types
 
+    def argument_at(self, path: str) -> str | None:
+        """Return the argument for the tag at *path*, a path of `used_tags`, or None if `ARGUMENTS` has it.
+
+        A type overrides this if two arguments share a field.
+        """
+        return None
+
+    def tag_copies(self) -> Iterator[tuple[str, str]]:
+        """Yield two tags for each value that a press copies: the one that it reads and the one that it writes."""
+        yield from ()
+
+    def without_leftovers(self) -> tuple[Self, list[tuple[str, object, str]]]:
+        """Return the object without the values that have no effect, and what is gone.
+
+        `read_micro` calls this. An old project can have such a value, if somebody changed the object later. Each
+        item has the path of the field, its old value, and the reason.
+        """
+        return self, []
+
     def writes(self, path: str) -> bool:
         """Return whether C-more writes to the tag at *path*, a path of `used_tags`.
 

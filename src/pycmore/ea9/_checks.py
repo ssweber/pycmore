@@ -42,6 +42,20 @@ def same_address(one: Tag | None, two: Tag | None) -> bool:
     return bool(one and two and (place := _address(one)) and place == _address(two))
 
 
+def _count(tag: Tag) -> int:
+    """Return how many addresses *tag* has in a CLICK. A TXT address holds one character, and there are 1000."""
+    place = _address(tag)
+    return min(tag.data_count, 1000) if place and place[1] == "TXT" else 1
+
+
+def shares_address(one: Tag | None, two: Tag | None) -> bool:
+    """Return whether both tags are there and have an address of a PLC in common."""
+    if one is None or two is None or not (first := _address(one)) or not (second := _address(two)):
+        return False
+    near = first[2] < second[2] + _count(two) and second[2] < first[2] + _count(one)
+    return first[:2] == second[:2] and near
+
+
 def _differences(one: Tag, two: Tag) -> tuple[str, str] | None:
     """Return the fields in which the tags differ, with the values of each tag, or None."""
     differ = [
@@ -90,7 +104,7 @@ class PanelTags:
 
 def written(obj: StyledObject, path: str) -> str:
     """Return the words of the caller for the field at *path*, if they differ, or *path*."""
-    if argument := obj.ARGUMENTS.get(path.partition("[")[0]):
+    if argument := obj.argument_at(path) or obj.ARGUMENTS.get(path.partition("[")[0]):
         return argument
     group, _, last = path.partition(".")
     if group != "visibility" or not (obj.visibility.bit or obj.visibility.from_when):
@@ -100,7 +114,7 @@ def written(obj: StyledObject, path: str) -> str:
 
 def names_tag(field: str, tag: str) -> str:
     """Return the start of the problem that *field*, in the words of the caller, names *tag*."""
-    return f"{field} {'has' if field in ('tags', 'values', 'recipes') else 'is'} {tag!r}"
+    return f"{field} {'has' if field in ('tags', 'values', 'values_from', 'recipes') else 'is'} {tag!r}"
 
 
 def needed_tag_problems(obj: StyledObject) -> Iterator[str]:
@@ -125,7 +139,7 @@ def tag_problems(
     """
     said = said or partial(written, obj)
     # The addresses that the object writes for each field, with the name of the tag.
-    owners: dict[tuple[str, str, str, int], str] = {}
+    owners: dict[tuple[str, str, str, int], tuple[str, str]] = {}
     found: dict[str, None] = {}  # A field of a recipe can name a tag several times.
     for path, name, types in obj.used_tags():
         what, tag = names_tag(said(path), name), tags.get(name)
@@ -141,16 +155,17 @@ def tag_problems(
                 found[
                     f"{what}. The address {tag.address} is read-only in C-more. Pass another tag."
                 ] = None
-            # A TXT address holds one character, and a CLICK has 1000 of them.
-            count = min(tag.data_count, 1000) if bank == "TXT" else 1
-            for number in range(first, first + count):
+            for number in range(first, first + _count(tag)):
                 field = path.partition("[")[0]
-                other = owners.setdefault((field, device, bank, number), name)
+                there = said(path), name
+                before, other = owners.setdefault((field, device, bank, number), there)
                 if other != name:
-                    found[
-                        f"{said(path)} has {other!r} and {name!r}, which both write to {bank}{number} of "
-                        f"{device}. Pass only one of them."
-                    ] = None
+                    has = f"{before} has {other!r}, and {said(path)} has {name!r}. Both"
+                    if before == said(path):
+                        has = f"{before} has {other!r} and {name!r}, which both"
+                    found[f"{has} write to {bank}{number} of {device}. Pass only one of them."] = (
+                        None
+                    )
                     break
     yield from found
 

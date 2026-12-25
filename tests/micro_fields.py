@@ -30,7 +30,7 @@ from pycmore.ea9._schema import (
 )
 from pycmore.ea9.kinds.buttons import IndicatorButton
 from pycmore.ea9.kinds.messages import LookupText
-from pycmore.ea9.kinds.recipe_buttons import Recipe, RecipeType
+from pycmore.ea9.kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
 from pycmore.ea9.kinds.selectors import RadioButton, SelectorStyle, TriStateSwitch
 from pycmore.ea9.kinds.shapes import (
     Circle,
@@ -459,9 +459,10 @@ CONTROL_TAGS = [
 WORD_TAGS = [
     *(tag for tag in TAGS if tag.tag_name != "SHOWN DWORD"),
     _click("LONG WORD", T.UNSIGNED_INT_32, "DD33"),
-    _click("NAME TEXT", T.ASCII_STRING, "TXT1"),
+    _click("OTHER WORD", T.SIGNED_INT_16, "DS61"),
+    replace(_click("NAME TEXT", T.ASCII_STRING, "TXT1"), data_count=10),
+    replace(_click("OTHER TEXT", T.ASCII_STRING, "TXT21"), data_count=8),
 ]
-WORD_TAGS[-1] = replace(WORD_TAGS[-1], data_count=10)
 
 
 def _words() -> list[StyledObject]:
@@ -508,10 +509,19 @@ def _words() -> list[StyledObject]:
             description="RC note",
         ),
         Recipe(
-            "RC Blink", _small(0, 3, top=190), content=Caption("Blinks", text_blink=True), **one
+            "RC Blink", _small(0, 4, top=190), content=Caption("Blinks", text_blink=True), **one
         ),
-        Recipe("RC Label", _small(1, 3, top=190), label=Label(shown=True, text="Label"), **one),
-        Recipe("RC Seen", _small(2, 3, top=190), visibility=_seen(9.0), **one),
+        Recipe("RC Label", _small(1, 4, top=190), label=Label(shown=True, text="Label"), **one),
+        Recipe("RC Seen", _small(2, 4, top=190), visibility=_seen(9.0), **one),
+        Recipe(
+            "RC Copy",
+            _small(3, 4, top=190),
+            tags=("RUN BIT", "SET WORD", "NAME TEXT"),
+            numbers=(1.0,),
+            data_types=tuple(map(RecipeType, (0, 1, 7))),
+            sources=(None, RecipeSource.TAG, RecipeSource.TAG),
+            source_tags=(None, "OTHER WORD", "OTHER TEXT"),
+        ),
     ]
 
 

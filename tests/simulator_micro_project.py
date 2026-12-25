@@ -440,7 +440,26 @@ WHOLE_TAGS = [
     Tag("U32", _T.UNSIGNED_INT_32),
     Tag("B32", _T.BCD_INT_32),
 ]
-STATES, RECIPES, WHOLE = "States", "Recipes", "Whole numbers"
+STATES, RECIPES, COPIES, WHOLE = "States", "Recipes", "Copies", "Whole numbers"
+# The tags that a button writes, by name: the types of the tag that it copies and of this tag, and two values.
+COPIED: dict[str, tuple[TagDataType, TagDataType, float, float]] = {
+    "To bit": (_T.DISCRETE, _T.DISCRETE, True, False),
+    "To S16": (_T.SIGNED_INT_16, _T.SIGNED_INT_16, -5, 1234),
+    "To S32": (_T.SIGNED_INT_32, _T.SIGNED_INT_32, -100000, 2**31 - 1),
+    "To U16": (_T.UNSIGNED_INT_16, _T.UNSIGNED_INT_16, 65535, 1),
+    "To U32": (_T.UNSIGNED_INT_32, _T.UNSIGNED_INT_32, 2**32 - 1, 7),
+    "To B16": (_T.BCD_INT_16, _T.BCD_INT_16, 9999, 12),
+    "To B32": (_T.BCD_INT_32, _T.BCD_INT_32, 99999999, 34),
+    "Wide U": (_T.UNSIGNED_INT_16, _T.UNSIGNED_INT_32, 65535, 3),
+    "Wide B": (_T.BCD_INT_16, _T.BCD_INT_32, 1234, 8),
+}
+FIXED, TYPED = 77, -300  # The value of the button "Both", and the one that the operator enters.
+WORD_TAGS += [
+    Tag(f"{name}{of}", data_type)
+    for name, (source, written, *_) in COPIED.items()
+    for of, data_type in ((" from", source), ("", written))
+]
+WORD_TAGS += [Tag(name, _T.FLOATING_PT_32) for name in ("Real", "Real from")]
 
 
 def build_words(size: Any = PANEL_EA3_4IN) -> Any:
@@ -463,9 +482,27 @@ def build_words(size: Any = PANEL_EA3_4IN) -> Any:
             with row():
                 numeric_display("Ratio", tag="Ratio", decimals=2)
                 text("1.25", name="Same", **SAME)
+        with screen(4, COPIES, title_bar=False):
+            for names in (list(COPIED)[:5], list(COPIED)[5:]):
+                with row(gap=2):
+                    for name in names:
+                        more = (FIXED, TYPED) if name == "To S16" else ()
+                        marks(name, *dict.fromkeys(map(int, (0, *COPIED[name][2:], *more))))
+            with row():
+                numeric_entry("Cola", tag="To S16 from")
+                numeric_display("Cola", tag="Real from", decimals=2)
+                numeric_display("Real", tag="Real", decimals=2)
+            with row(grow=1):
+                for n, real in ((1, 12.5), (2, -2.25)):
+                    values = {f"{name} from": found[1 + n] for name, found in COPIED.items()}
+                    recipe_button(f"Set {n}", values={**values, "Real from": real}, grow=1)
+                pairs = {name: f"{name} from" for name in (*COPIED, "Real")}
+                recipe_button("Copy", values_from=pairs, grow=1)
+                pairs = {name: pairs[name] for name in ("To U32", "To bit")}
+                recipe_button("Both", values={"To S16": FIXED}, values_from=pairs, grow=1)
         if size != PANEL_EA3_4IN:
             return hmi
-        with screen(4, WHOLE, title_bar=False):
+        with screen(5, WHOLE, title_bar=False):
             with row():
                 recipe_button("16", values={tag.tag_name: 16 for tag in WHOLE_TAGS}, height=60)
                 # The lower 16 bits of the number are 16.
@@ -486,12 +523,13 @@ PLACES = {"First": Rect(240, 10, 110, 40), "Second": Rect(360, 10, 110, 40)}
 
 
 def build_texts(size: Any = PANEL_EA3_4IN) -> Any:
-    """Return the `hmi` with two `recipe_button` objects for texts, and the texts that they write."""
+    """Return the `hmi` with three `recipe_button` objects for texts, and the texts that they write."""
     theme = replace(PLANT_LIGHT, smallest_label=6)
     with panel(size, theme, tags=TEXT_TAGS) as hmi, screen(2, TEXTS, title_bar=False):
         with column(width=200):
             recipe_button("Long", values={"First": WRITTEN[0], "Second": WRITTEN[1]})
             recipe_button("Short", values={"First": WRITTEN[2]})
+            recipe_button("Copy", values_from={"Second": "First"})
         for n, words in enumerate(WRITTEN):
             text(words, name=words, font=_SMALL, at=(240, 120 + 40 * n, 110, 30))
     return hmi

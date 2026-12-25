@@ -231,7 +231,31 @@ The [API reference](../reference/api/screens.md) lists every object, such as `ba
 
 ### Recipes
 
-A `recipe_button` writes a value to each of several tags. A `recipe_table_button` is a button that opens a table of recipes on the panel. The operator selects a row and presses Write:
+A `recipe_button` writes a value to each of several tags. With `values=`, the values are fixed:
+
+```python
+from pycmore.screens import PANEL_7IN, panel, recipe_button, screen
+
+with panel(PANEL_7IN) as hmi, screen(1, "Drinks"):
+    recipe_button("Cola", values={"Speed": 100, "Heat": True})
+```
+
+With `values_from=`, each tag gets the value that another tag has at the press. Here `Speed` gets the value of `Cola_Speed`. As in `values=`, the button writes to the tag before the colon:
+
+```python
+from pycmore.screens import PANEL_7IN, column, numeric_entry, panel, recipe_button, screen
+
+with panel(PANEL_7IN) as hmi, screen(1, "Drinks"), column():
+    numeric_entry("Cola speed", tag="Cola_Speed", limits=(0, 200))
+    recipe_button("Cola", values_from={"Speed": "Cola_Speed"})
+```
+
+- **Use `values=`** if the recipe never changes, or if nobody may change it on the panel. To change it, change your code and transfer the project again.
+- **Use `values_from=`** if an operator may change the recipe on the panel, or if your PLC calculates it. Add a `numeric_entry` for each tag that the button copies. Limit what the operator can enter with `limits=`, because the button copies any value. If these tags are those of the PLC, the recipe is in the PLC, and a new transfer of the project does not change it.
+
+One button can have both. The two tags of a copy need the same data type. If an object shows one of them with `decimals=`, show the other one with the same number of decimals.
+
+A `recipe_table_button` is a button that opens a table of recipes on the panel. The operator selects a row and presses Write:
 
 ```python
 from pycmore.screens import PANEL_7IN, panel, recipe_button, recipe_table_button, row, screen, write_ea9
@@ -265,7 +289,7 @@ The table opens with up to 10 recipes and 5 tags in view. The operator drags the
 
 **A recipe sheet can write to a wrong tag.** The sheet names its tags by text. If your project has a tag `Speed` with another address or data type than the `Speed` in your code, an import by hand adds yours as `Speed(1)`. The sheet still says `Speed`, so it uses the tag of the project. C-more shows no message. To avoid this, run `pycmore add-screens` before each import. It refuses if one of the tags differs. Without it, compare each tag of your recipes with the Tag Name Database before you import: the exact name, the PLC, the address, the data type, the length of a text and the retentive setting.
 
-**Test each recipe on the panel.** One recipe from a `recipe_table_button` was loaded on a CM5-T4W. In the simulator of C-more, a `recipe_button` wrote numbers, bits and texts. Nobody has tested either with a PLC.
+**Test each recipe on the panel.** One recipe from a `recipe_table_button` was loaded on a CM5-T4W. In the simulators of C-more and of C-more Micro, a `recipe_button` wrote and copied numbers, bits and texts. Nobody has tested either with a PLC.
 
 ### Trends
 

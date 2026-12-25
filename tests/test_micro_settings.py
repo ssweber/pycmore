@@ -90,6 +90,8 @@ NAMES = {
     "angle": "Angle",
     "numbers": "SourceValuea",
     "data_types": "DataTypeArray",
+    "sources": "SourceSelect",
+    "source_tags": "SrcTagArray",
 }
 for group, start in {"on": "On", "off": "Off", "content": "", "value": ""}.items():
     NAMES |= {

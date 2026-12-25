@@ -20,10 +20,11 @@ from pycmore.ea9._blocks import LayoutWarning
 from pycmore.ea9._object import Caption, Label, ProjectContents, Visibility
 from pycmore.ea9._records import Property
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import Alignment, Condition, ObjectStyle
+from pycmore.ea9._schema import Alignment, Condition, ObjectStyle, Press
 from pycmore.ea9.build import (
     CLASSIC,
     PANEL_7IN,
+    PANEL_EA3_4IN,
     PLANT_LIGHT,
     LayoutError,
     Theme,
@@ -33,7 +34,7 @@ from pycmore.ea9.build import (
 )
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.numbers import Notification
-from pycmore.ea9.kinds.recipe_buttons import Recipe, RecipeType
+from pycmore.ea9.kinds.recipe_buttons import TWICE, Recipe, RecipeSource, RecipeType
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import _screen_problems, write_ea9
 from pycmore.ea9.svg import to_svg
@@ -63,6 +64,8 @@ FIELDS = [
     ("numbers", (5.5, None, 1), "SOURCEVALUEARRAY"),
     ("texts", (None, "Cola "), "SOURCESTRVALUEARRAY"),
     ("data_types", (6, 7, 0), "DATATYPEARRAY"),
+    ("sources", (0, None, 1), "SOURCESELECTARRAY"),
+    ("source_tags", ("tag8", None, "tag9"), "SOURCETAGIDARRAY"),
     ("use_load_tag", True, "WRITEEVENT"),
     ("load_tag", "tag5", "WRITEEVENTTAGID"),
     ("content.text", "Words", "TEXT"),
@@ -103,7 +106,10 @@ REAL = Tag("Level", T.FLOATING_PT_32)
 NAME = Tag("Product", T.ASCII_STRING, data_count=8)
 
 
-def recipe(values: Any, theme: Theme = PLANT_LIGHT, **arguments: Any) -> Recipe:
+OTHER = " To write the value of another tag, use values_from=."
+
+
+def recipe(values: Any = None, theme: Theme = PLANT_LIGHT, **arguments: Any) -> Recipe:
     with panel(PANEL_7IN, theme) as hmi, screen(1, "Test", title_bar=False):
         recipe_button("Cola", values=values, **arguments)
     obj = hmi.screens[0].objects[-1]
@@ -111,7 +117,7 @@ def recipe(values: Any, theme: Theme = PLANT_LIGHT, **arguments: Any) -> Recipe:
     return obj
 
 
-def problem(values: Any, **arguments: Any) -> str:
+def problem(values: Any = None, **arguments: Any) -> str:
     """Return the only problem of the call, without the call and its line."""
     with pytest.raises(LayoutError) as caught:
         recipe(values, **arguments)
@@ -141,7 +147,6 @@ def test_the_settings_agree_with_the_table() -> None:
         "DISPLAYFRAME", "HIDE", "INTERLOCK", "INTERLOCKCONDITION", "INTERLOCKTAGID",
         "INTERLOCKVALUE", "PASSWORDMASTER", "PASSWORDGROUP", "TAGNAME", "CHKPROGRESS", "RECIPE",
         "SOURCETYPE", "READTAGID", "SOURCETAGID", "SOURCEINDEX", "RECIPESHEET",
-        "SOURCESELECTARRAY", "SOURCETAGIDARRAY",
     }  # fmt: skip
     check_settings(Recipe, without)
 
@@ -151,7 +156,8 @@ def test_the_rules_are_those_of_the_same_ids_elsewhere() -> None:
     names = ("NumericEntry", "ChangeScreen", "PushButton")
     rules = {p.id: p.rule for name in names for p in CLASSES[name].SETTINGS}
     own = {p.path for p in Recipe.SETTINGS if rules.get(p.id) != p.rule}
-    assert own == {"tags", "numbers", "texts", "data_types", "use_load_tag", "load_tag"}
+    values = {"tags", "numbers", "texts", "data_types", "sources", "source_tags"}
+    assert own == values | {"use_load_tag", "load_tag"}
 
 
 def test_an_object_reads_back_as_it_was_written() -> None:
@@ -305,7 +311,8 @@ def test_a_value_that_its_tag_cannot_get_is_refused(tag: Any, value: Any, reason
 )
 def test_a_tag_of_another_type_is_refused(tag: Tag, value: Any, reason: str) -> None:
     said = problem({tag: value})
-    assert said == f"values has {tag.tag_name!r}, a tag of the type {tag.data_type}. {reason}"
+    hint = OTHER if isinstance(value, str) else ""
+    assert said == f"values has {tag.tag_name!r}, a tag of the type {tag.data_type}. {reason}{hint}"
 
 
 @pytest.mark.parametrize("text", ["é", "a\nb", "a\tb"])
@@ -445,6 +452,14 @@ def test_settings_cannot_change_the_values() -> None:
         "data_types": (1,),
     }.items():
         assert "Use values= instead." in problem({"Speed": 1}, settings={path: value})
+    for path, value in {"sources": ("tag",), "source_tags": ("A",)}.items():
+        assert "Use values_from= instead." in problem({"Speed": 1}, settings={path: value})
+    # Without values=, the advice must not name it.
+    for path, value in {"tags": ("A",), "numbers": (5,), "sources": ("tag",)}.items():
+        said = problem(values_from={"Speed": "Cola_Speed"}, settings={path: value})
+        assert "Use values_from= instead." in said
+    both = problem({"Heat": 1}, values_from={"Speed": "Cola_Speed"}, settings={"tags": ("A",)})
+    assert "Use values= instead." in both
 
 
 @pytest.mark.parametrize(
@@ -517,9 +532,7 @@ def test_another_tag_without_a_value_is_an_error(
     assert problems and all("'Rate'" in problem for problem in problems)
 
 
-@pytest.mark.parametrize(
-    "item", [Property(0x2678, 0), Property(0x2678, 1), Property(0xA57B, ((0, 1),))]
-)
+@pytest.mark.parametrize("item", [Property(0x2678, 0), Property(0x2678, 1)])
 def test_write_ea9_refuses_another_source_of_the_values(tmp_path: Path, item: Property) -> None:
     obj = Recipe("R", RECT, tags=("Speed",), numbers=(1,), extra=(item,))
     assert "It says where the values come from." in found_by_write(tmp_path, obj, WORD)
@@ -560,3 +573,217 @@ def test_a_value_type_that_is_not_that_of_the_tag_is_refused() -> None:
         for kind in (RecipeType.BCD, RecipeType.FLOAT, RecipeType.DISCRETE):
             assert "The type does not fit the tag." in problems(kind, data_type)[0]
     assert problems(RecipeType.UNSIGNED, types.BCD_INT_16)
+
+
+# --------------------------------------------------------- values_from=
+
+COLA = Tag("Cola_Speed", T.SIGNED_INT_16)
+
+
+def test_a_button_copies_the_value_of_another_tag() -> None:
+    obj = recipe({BIT: True, NAME: "Cola"}, values_from={WORD: COLA, "Level": "Cola_Level"})
+
+    assert obj.tags == ("Heat", "Product", "Speed", "Level")
+    assert obj.sources == (None, None, RecipeSource.TAG, RecipeSource.TAG)
+    assert obj.source_tags == (None, None, "Cola_Speed", "Cola_Level")
+    assert (obj.numbers, obj.texts) == ((1,), (None, "Cola"))
+    assert obj.press_effect() == {
+        "Heat": True,
+        "Product": "Cola",
+        "Speed": Press.ANY,
+        "Level": Press.ANY,
+    }
+    assert not obj.writes("source_tags[2]")
+    assert obj.seen_tags() == set()
+
+    level = replace(REAL, tag_name="Cola_Level")
+    tags = {tag.tag_name: tag for tag in (BIT, NAME, WORD, REAL, COLA, level)}
+    written = obj.fitted(ProjectContents(tags, {1}))
+    assert (written.numbers, written.texts) == ((1,), (None, "Cola"))
+    assert written.data_types == (0, 7, 1, 6)
+    assert (written.sources, written.source_tags) == (obj.sources, obj.source_tags)
+
+
+def test_a_button_can_only_copy(tmp_path: Path) -> None:
+    obj = recipe(values_from={WORD: COLA})
+    assert (obj.tags, obj.numbers, obj.source_tags) == (("Speed",), None, ("Cola_Speed",))
+    said = "A press writes the value of Cola_Speed to Speed."
+    assert said in to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+    assert "There is no tag with that name" in found_by_write(tmp_path, obj, WORD)
+
+
+@pytest.mark.parametrize(
+    ("source", "tag"),
+    [
+        *((kind, kind) for kind in T),
+        (T.SIGNED_INT_16, T.SIGNED_INT_32),
+        (T.UNSIGNED_INT_16, T.UNSIGNED_INT_32),
+        (T.BCD_INT_16, T.BCD_INT_32),
+    ],
+)
+def test_a_tag_can_get_the_value_of_a_tag_of_its_type(
+    source: TagDataType, tag: TagDataType
+) -> None:
+    recipe(values_from={Tag("To", tag, data_count=8): Tag("From", source, data_count=8)})
+
+
+def test_a_text_can_go_to_a_tag_for_a_longer_one() -> None:
+    recipe(values_from={NAME: Tag("Short", T.ASCII_STRING, data_count=6)})
+    said = problem(values_from={NAME: Tag("Long", T.ASCII_STRING, data_count=10)})
+    assert said.startswith(
+        "values_from has 'Long' for 'Product'. It holds 10 characters, and 'Product' holds 8."
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "tag", "reason"),
+    [
+        (T.SIGNED_INT_32, T.SIGNED_INT_16, "It holds numbers up to 2147483647, and 'To' holds"),
+        (T.UNSIGNED_INT_32, T.UNSIGNED_INT_16, "It holds numbers up to 4294967295, and 'To' holds"),
+        (T.BCD_INT_32, T.BCD_INT_16, "It holds numbers up to 99999999, and 'To' holds 0 to 9999."),
+        (T.UNSIGNED_INT_16, T.SIGNED_INT_16, "It is a tag of the type Unsigned_int_16, and 'To'"),
+        (T.BCD_INT_16, T.UNSIGNED_INT_16, "It is a tag of the type BCD_int_16, and 'To' is of"),
+        (T.SIGNED_INT_16, T.FLOATING_PT_32, "It is a tag of the type Signed_int_16, and 'To' is"),
+        (T.DISCRETE, T.SIGNED_INT_16, "It is a tag of the type Discrete, and 'To' is of the type"),
+        (T.ASCII_STRING, T.SIGNED_INT_16, "It is a tag of the type Ascii_String, and 'To' is of"),
+    ],
+)
+def test_a_tag_whose_value_does_not_fit_is_refused(
+    source: TagDataType, tag: TagDataType, reason: str
+) -> None:
+    said = problem(values_from={Tag("To", tag): Tag("From", source)})
+    assert said.startswith(f"values_from has 'From' for 'To'. {reason}")
+
+
+def test_a_micro_copies_no_signed_number_to_a_larger_tag() -> None:
+    pair = {Tag("To", T.SIGNED_INT_32): Tag("From", T.SIGNED_INT_16)}
+    with pytest.raises(LayoutError, match="a C-more Micro wrote 65531 for -5 then"):
+        with panel(PANEL_EA3_4IN), screen(1, "Test", title_bar=False):
+            recipe_button("Cola", values_from=pair)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (
+            {},
+            "Pass values= with a value for each tag, such as {'Speed': 100}, or values_from= with the",
+        ),
+        (
+            {"values": {}, "values_from": {"A": "B"}},
+            "values is {}. Pass a mapping from each tag to its value",
+        ),
+        (
+            {"values": {"A": 1}, "values_from": {}},
+            "values_from is {}. Pass a mapping from each tag to the tag that has",
+        ),
+        (
+            {"values_from": ["A"]},
+            "values_from is ['A']. Pass a mapping from each tag to the tag that has its value,",
+        ),
+        ({"values_from": {"A": 5}}, "values_from has 5, which is not a Tag or the name of a tag."),
+        ({"values_from": {5: "A"}}, "values_from has 5, which is not a Tag or the name of a tag."),
+        ({"values_from": {"A": "A"}}, "values_from has 'A' for 'A'. It is the same tag."),
+        (
+            {"values_from": {"A": "B", "B": "C"}},
+            "values_from has 'B' for 'A'. The button also writes to 'B'.",
+        ),
+        (
+            {"values": {"B": 1}, "values_from": {"A": "B"}},
+            "values_from has 'B' for 'A'. The button also writes to 'B'. Nobody has tested which",
+        ),
+        (
+            {"values": {"A": 1}, "values_from": {"A": "B"}},
+            "values_from has 'B' for 'A'. values has a value for this tag too. Pass each tag in only one",
+        ),
+        ({"values_from": {WORD: "B", "Speed": "C"}}, f"values_from has 'C' for 'Speed'. {TWICE}"),
+        (
+            {
+                "values": dict.fromkeys("ABCDEFGHIJ", 1),
+                "values_from": {f"T{n}": "Z" for n in range(90)},
+            },
+            "with 1 to 99 tags in values and values_from together.",
+        ),
+    ],
+)
+def test_a_wrong_copy_is_refused(arguments: Any, message: str) -> None:
+    assert message in problem(**arguments)
+
+
+FIXED = " To write a fixed value, use values=."
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (
+            {"values_from": {"Speed": 100}},
+            f"values_from has 100, which is not a Tag or the name of a tag.{FIXED}",
+        ),
+        (
+            {"values_from": {"Speed": True, "Level": "Cola_Speed"}},
+            f"values_from has True, which is not a Tag or the name of a tag.{FIXED}",
+        ),
+        (
+            {"values": {"Heat": True}, "values_from": {"Speed": 100}},
+            f"values_from has 100, which is not a Tag or the name of a tag.{FIXED}",
+        ),
+        ({"values": {"Speed": "Cola_Speed"}}, f"only an Ascii_String tag holds one.{OTHER}"),
+        ({"values": {"Speed": COLA}}, OTHER),
+    ],
+)
+def test_a_mix_up_of_the_two_arguments_has_one_error_that_names_the_other(
+    arguments: Any, message: str
+) -> None:
+    # The panel knows the tags, so a row without its tag would get a second error.
+    with pytest.raises(LayoutError) as caught:
+        with panel(PANEL_7IN, tags=[BIT, WORD, REAL, COLA]), screen(1, "Test", title_bar=False):
+            recipe_button("Cola", **arguments)
+    (found,) = caught.value.problems
+    assert found.endswith(message)
+
+
+def test_the_two_tags_of_a_copy_need_two_addresses() -> None:
+    first, second = (click(name, T.SIGNED_INT_16, "DS1") for name in "PQ")
+    said = problem(values_from={first: second})
+    assert said.startswith(
+        "values_from has 'Q' for 'P'. The button also writes to 'Q', because 'P' has the same"
+    )
+    to, source = click("P", T.ASCII_STRING, "TXT1", 8), click("Q", T.ASCII_STRING, "TXT8", 8)
+    assert "'P' has the same address" in problem(values_from={to: source})
+    recipe(values_from={to: replace(source, address="TXT9")})
+
+
+def test_a_copy_and_a_value_cannot_write_to_one_address() -> None:
+    first, second, source = (
+        click(name, T.SIGNED_INT_16, address)
+        for name, address in (("P", "DS1"), ("Q", "DS1"), ("R", "DS2"))
+    )
+    said = "values has 'P', and values_from has 'Q'. Both write to DS1 of A. Pass only one of them."
+    assert problem({first: 1}, values_from={second: source}) == said
+
+
+def test_a_button_can_copy_from_a_read_only_tag_and_not_to_one() -> None:
+    word, read_only = click("Out", T.DISCRETE, "C1"), click("In", T.DISCRETE, "X001")
+    recipe(values_from={word: read_only})
+    said = "values_from has 'In'. The address X001 is read-only in C-more. Pass another tag."
+    assert problem(values_from={read_only: word}) == said
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"source_tags": ("Cola_Speed",)}, "sources does not say that the button copies from it."),
+        ({"sources": (RecipeSource.TAG,), "numbers": None}, "source_tags has no tag."),
+        (
+            {"sources": (RecipeSource.TAG,), "source_tags": ("Cola_Speed",)},
+            "values_from has 'Cola_Speed' for 'Speed'. values has a value for this tag too.",
+        ),
+        ({"source_tags": (None, "Cola_Speed")}, "source_tags has more values than tags has tags."),
+    ],
+)
+def test_write_ea9_refuses_a_copy_that_is_not_complete(
+    tmp_path: Path, fields: Mapping[str, Any], message: str
+) -> None:
+    obj = replace(Recipe("R", RECT, tags=("Speed",), numbers=(1,)), **fields)
+    assert message in found_by_write(tmp_path, obj, WORD, COLA)

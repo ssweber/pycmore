@@ -77,6 +77,8 @@ _TAGOPTION = 0x2676
 # The tags of a recipe button, and their values.
 _TAGS, _RECIPE_NUMBERS, _RECIPE_TEXTS, _RECIPE_TYPES = 0xB085, 0xD57C, 0xE57E, 0xA57D
 _TEXT_VALUE = 7  # The number of a text in _RECIPE_TYPES.
+# Where each value comes from, with 1 for another tag, and the numbers of these tags.
+_RECIPE_SOURCES, _RECIPE_SOURCE_TAGS = 0xA57B, 0xB095
 
 # Maps the number of a value in EA9 to its number in EA1-PGM, by the ID of the setting. For None, pycmore
 # writes no property, and EA1-PGM uses its default. A value that is not here is refused.
@@ -342,7 +344,7 @@ TYPES: Mapping[str, MicroType] = {
         frozenset(
             (_BOXED | _TEXT)
             | {_TAGS, _RECIPE_NUMBERS, _RECIPE_TEXTS, _RECIPE_TYPES}
-            | {0xA57B, 0xB095, 0x128C, 0x2674, 0x2678, 0x276D}
+            | {_RECIPE_SOURCES, _RECIPE_SOURCE_TAGS, 0x128C, 0x2674, 0x2678, 0x276D}
         ),
         values=_BUTTON_FRAME,
         # In the simulator of an EA3-T4CL, a press wrote 0 to a tag without a number.
@@ -736,17 +738,20 @@ def _with_zeros(items: list[Property], kind: MicroType) -> list[Property]:
     counts = Counter(item.id for item in items)
     # A setting that the file has twice stays as it is, because no field can hold it.
     arrays: dict[int, Any] = {item.id: item.value for item in items if counts[item.id] == 1}
-    if _TAGS not in arrays or any(counts[key] > 1 for key in (*kind.zeros, _RECIPE_TEXTS)):
+    if _TAGS not in arrays or any(
+        counts[key] > 1 for key in (*kind.zeros, _RECIPE_TEXTS, _RECIPE_SOURCES)
+    ):
         return items
-    texts = {position for position, _ in arrays.get(_RECIPE_TEXTS, ())}
-    texts |= {
+    # A text has no number, also if the file lacks the text. Neither has a value from another tag.
+    others = {position for position, _ in arrays.get(_RECIPE_TEXTS, ())}
+    others |= {
         n for n, kind_of_value in arrays.get(_RECIPE_TYPES, ()) if kind_of_value == _TEXT_VALUE
     }
+    others |= {position for position, source in arrays.get(_RECIPE_SOURCES, ()) if source}
     for key, value in kind.zeros.items():
         found = dict(arrays.get(key, ()))
         for position, _ in arrays[_TAGS]:
-            # A text has no number, also if the file lacks the text.
-            if key != _RECIPE_NUMBERS or position not in texts:
+            if key != _RECIPE_NUMBERS or position not in others:
                 found.setdefault(position, value)
         items = [item for item in items if item.id != key]
         if found:

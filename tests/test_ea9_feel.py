@@ -106,7 +106,7 @@ REQUIRED |= {"step", "values", "language", "sheet", "recipes"}
 # `button` has a default for `action`. For `system_button`, no action is more usual than the others.
 REQUIRED |= {"action"}
 # The words that only a form can require. Without a form they need a default.
-IN_A_FORM = {"on", "off", "opened", "closed", "lamp", "look"}
+IN_A_FORM = {"on", "off", "opened", "closed", "lamp", "look", "values_from"}
 
 
 @dataclass(frozen=True)
@@ -187,6 +187,8 @@ WORDS = {
     ),
     # What a press writes to each of several tags.
     "values": Word({Mapping[Any, float | bool | str]: ({"A": 1}, {"B": 1})}, (5, {})),
+    # The tag whose value a press writes to each of several tags.
+    "values_from": Word({Mapping[Any, object]: ({"A": "S"}, {"A": "S", "B": "R"})}, (5, {})),
     # The name of a table in C-more, the values of each of its rows, and whether an operator can
     # change them.
     "sheet": Word({str: ("Drinks", "Juices")}, (5, "a/b")),
@@ -265,6 +267,8 @@ OTHER_TYPE: dict[str, dict[str, Any]] = {
     "clock": {"look": "analog"},
     "system_button": {"action": "hour_up"},
 }
+# The functions whose call needs one of these arguments, and can also have both.
+ANY_OF = {"recipe_button": (("values",), ("values_from",))}
 # The arguments that only one form accepts, with the number of that form. `_accepted` finds those that a form
 # needs in `Kind.forms`.
 ONLY_IN = {
@@ -278,7 +282,8 @@ ONLY_IN = {
 def _forms(function: str) -> tuple[tuple[str, ...], ...]:
     """Return the groups of arguments of which each call needs one. Most functions have none."""
     other = OTHER_TYPE.get(function)
-    return KINDS[function].forms or (((), tuple(other)) if other else ((),))
+    alone = ((), tuple(other)) if other else ((),)
+    return KINDS[function].forms or ANY_OF.get(function) or alone
 
 
 # Each form of each function, by its name in the tests: the function and the number of the form.
@@ -304,7 +309,7 @@ def _good(function: str, form: int = 0) -> dict[str, Any]:
 def _accepted(function: str, form: int) -> list[inspect.Parameter]:
     """Return the arguments of *function* without those that only its other forms have."""
     others = {name for (f, name), n in ONLY_IN.items() if f == function and n != form}
-    if forms := KINDS[function].forms:
+    if forms := KINDS[function].forms or ANY_OF.get(function):
         others |= {name for each in forms for name in each} - set(forms[form])
     return [p for p in _parameters(function) if p.name not in others]
 
@@ -507,8 +512,9 @@ def check_tags(function: str, form: int) -> None:
     expected = {
         arguments[word] for word in ("tag", "lamp", "opened", "closed") if word in arguments
     }
-    for word in ("tags", "values"):
+    for word in ("tags", "values", "values_from"):
         expected |= set(arguments.get(word, ()))
+    expected |= set(arguments.get("values_from", {}).values())
     for values in arguments.get("recipes", {}).values():
         expected |= set(values)
     assert {name for _, name, _ in obj.used_tags()} == expected
@@ -576,7 +582,7 @@ def _written_tags(function: str, form: int) -> set[str]:
         return set()
     arguments = _good(function, form)
     written = {arguments["tag"]} if "tag" in arguments else set()
-    for word in ("tags", "values"):
+    for word in ("tags", "values", "values_from"):
         written |= set(arguments.get(word, ()))
     for values in arguments.get("recipes", {}).values():
         written |= set(values)

@@ -714,13 +714,7 @@ class Call:
             what = "a mapping from each tag to its text" if texts else "a sequence of tags"
             self.wrong(argument, value, f"Pass {what}, with at least one.")
             return None
-        names = [self._name_of(item) for item in items]
-        for item, name in zip(items, names, strict=True):
-            if not name:
-                reason = "is not a Tag or the name of a tag."
-                self.problems.append(f"{argument} has {_cut(item)}, which {reason}")
-        found = tuple(name for name in names if name)
-        if len(found) < len(items):
+        if (found := self.names(argument, items)) is None:
             return None
         if argument == "tags":
             self._first_tag = found[0]
@@ -729,6 +723,28 @@ class Call:
         if texts and isinstance(value, Mapping):
             self.texts(argument, value, *texts)
         return found
+
+    def names(
+        self, argument: str, items: Sequence[object], hint: str = ""
+    ) -> tuple[str, ...] | None:
+        """Return the names of the tags *items* of *argument*, or report each that is no tag and return None.
+
+        *hint* goes after such a problem.
+        """
+        names = [self._name_of(item) for item in items]
+        for item, name in zip(items, names, strict=True):
+            if not name:
+                reason = f"is not a Tag or the name of a tag.{hint}"
+                self.problems.append(f"{argument} has {_cut(item)}, which {reason}")
+        found = tuple(name for name in names if name)
+        return found if len(found) == len(items) else None
+
+    def reported(self, *arguments: str) -> bool:
+        """Return whether a problem already tells the caller to pass one of *arguments*.
+
+        That is so for a wrong name of an argument, such as ``value=`` for ``values=``.
+        """
+        return any(name in self._faults.missing for name in arguments)
 
     def form(self, **values: object) -> tuple[str, ...] | None:
         """Return the arguments of the form that the caller used, one of `Kind.forms`.
@@ -741,8 +757,8 @@ class Call:
         for form in forms:
             if set(form) == set(passed):
                 return form
-        if any(name in self._faults.missing for form in forms for name in form):
-            return None  # The caller has to change the name of an argument first.
+        if self.reported(*(name for form in forms for name in form)):
+            return None
         choices = ", or ".join(_listed(form) for form in forms)
         got = f"has {_listed(passed)}" if passed else "has none of them"
         self.problems.append(f"Pass {choices}. This call {got}.")
@@ -930,7 +946,11 @@ class Call:
             # The caller has to remove these settings, so their tags do not matter.
             obj = without_refused(obj, refusals(obj))
         whole = self._panel_tags.listed is not None
-        self.problems.extend(tag_problems(obj, self._tags, self._said, whole=whole))
+
+        def said(path: str) -> str:
+            return obj.argument_at(path) or self._said(path)
+
+        self.problems.extend(tag_problems(obj, self._tags, said, whole=whole))
         if not complete:
             return
         for path, switch, types in obj.missing_tags():

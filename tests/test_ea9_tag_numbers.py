@@ -183,6 +183,44 @@ def test_a_line_that_adds_several_objects_gets_one_warning() -> None:
     assert "The same line" not in level + speed
 
 
+def test_both_tags_of_a_copy_need_the_same_decimals() -> None:
+    copy = partial(recipe_button, "Cola", values_from={"Level": "Speed"})
+    entry = partial(numeric_entry, "Entry", tag="Speed", limits=(0, 100), decimals=1)
+
+    for calls in (
+        (copy, entry),
+        (copy, entry, partial(numeric_display, "L", tag="Level", decimals=1)),
+    ):
+        assert said(*calls) == ()
+    for decimals, seen in ((0, "505"), (2, "5.05")):
+        display = partial(numeric_display, "L", tag="Level", decimals=decimals)
+        for calls in ((copy, entry, display), (display, entry, copy)):
+            (warning,) = said(*calls)
+            assert warning.startswith('recipe_button "Cola"')
+            assert "writes the number of the tag 'Speed' to 'Level'. The operator reads" in warning
+            assert "505 shows as 50.5 in numeric_entry" in warning
+            assert f"and as {seen} in numeric_display" in warning
+            assert warning.endswith("Pass the same decimals= to both.")
+
+
+def test_two_tags_that_go_to_one_tag_need_the_same_decimals() -> None:
+    cola, water = (
+        partial(recipe_button, name, values_from={"Level": tag})
+        for name, tag in (("Cola", "Speed"), ("Water", "High"))
+    )
+    speed = partial(numeric_display, "S", tag="Speed", decimals=1)
+    assert said(cola, water, speed, partial(numeric_display, "H", tag="High", decimals=1)) == ()
+
+    # No object shows the tag Level.
+    (warning,) = said(cola, water, speed, partial(numeric_display, "H", tag="High", decimals=0))
+    assert warning.startswith('recipe_button "Water"')
+    assert "writes the number of the tag 'High' to 'Level'. recipe_button \"Cola\"" in warning
+    assert "writes the number of 'Speed' to 'Level' too." in warning
+    assert (
+        "The operator reads 'High' and 'Speed' with different decimals. 505 shows as 505" in warning
+    )
+
+
 def test_a_loop_and_a_helper_give_one_warning() -> None:
     def header() -> None:
         numeric_display("Head", tag="Level")
