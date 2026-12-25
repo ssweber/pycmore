@@ -216,6 +216,9 @@ MICRO_EXPORT_MESSAGES = 40372
 MICRO_EXPORT_ALARMS = 40439
 # From the Database menu of EA1-PGM 4.51. In EA-PGM, this id is the Event Manager.
 MICRO_MESSAGE_DATABASE = 40398
+# From the Setup menu of EA1-PGM 4.51. ``micro_alarms`` makes the alarms of a fixture in this dialog,
+# because no import brings them into a project.
+MICRO_ALARM_SETUP = 40440
 
 # From the menus Screen and Database of EA1-PGM 4.51. A user who has imported new screens deletes the old ones,
 # and only EA1-PGM can say what that does to the tags. ``micro_delete_screens.py`` sends both commands to a copy
@@ -237,6 +240,7 @@ MICRO_COMMANDS = {
     MICRO_MESSAGE_DATABASE: "Message Database",
     MICRO_DELETE_SCREEN: "Delete Screen",
     MICRO_TAG_NAME_DATABASE: "Tag Name Database",
+    MICRO_ALARM_SETUP: "Alarm Control Setup",
 }
 
 # The commands for an EA1-PGM that runs from a temporary copy of its program folder. The user

@@ -327,6 +327,57 @@ EA1-PGM gave no warning. Without the tick, the project kept its own messages and
 In another run, EA1-PGM first deleted those four messages in Database > Message Database. The import then kept the
 numbers 1 to 4. `devtools/micro_import_screens.py --delete-messages` repeats that run.
 
+## Alarms
+
+The project has 16 alarms, which Setup > Alarm Control Setup shows. `write_micro(alarms=)` writes them, and
+`read_micro` returns them as `alarms`. They are not in the database. The second section of the file ends with 16
+records in the order of the priority. A record has 12 bytes and then the text, with one byte for each character:
+
+| Bytes | Value |
+| --- | --- |
+| 0 to 1 | The TagID. |
+| 2 | 255 for a number, 0 for the state of a bit. |
+| 3 | The state: 255 for ON, 0 for OFF. |
+| 4 | The comparison: `==`, `!=`, `<`, `>`, `<=` and `>=`, from 0. |
+| 5 | The actions, as a sum: 1 Beep, 2 LED, 4 Backlight, 8 Banner Message. |
+| 6 to 7 | The number, without a sign. |
+| 8 | The LED, F1 to F5, from 0. |
+| 9 | The color: Current, Blue, Red, Purple, Green, Cyan, Yellow and Off, from 0. |
+| 10 | 128 plus the second color if the backlight blinks, or else 0. |
+| 11 | The length of the text. |
+
+An empty record has 12 zeros. On December 25, 2026, `devtools/micro_alarms.py` typed 16 alarms into the dialog of
+EA1-PGM 4.51. The records that EA1-PGM saved are equal to those of `write_micro`, byte for byte. They are in
+`tests/fixtures/cmore-micro/v4.51/alarms.mgp`.
+
+The dialog offers only tags of the types Discrete, Unsigned_int_16 and BCD_int_16, and `write_micro` accepts only
+these. EA1-PGM counts the uses of a tag by an alarm in `Tag.Ref` only after OK in the Tag Name Database.
+`write_micro` counts them at once.
+
+These facts come from the simulator on the same day, that of an EA3-T4CL if nothing else is said:
+
+- An alarm acts while its condition is true. Each comparison acted at the numbers for which it is true, and not at the
+  next number. A BCD tag compared the number that the operator reads.
+- Of several alarms that are true, only the first one acts, also if it does nothing that an operator sees.
+  When it ends, the next one acts.
+- Alarms also acted on tags that the dialog does not offer. A Signed_int_16 tag at -5 was equal to 65531, but -7 was not
+  greater than 10. An Unsigned_int_32 and a Floating_PT_32 tag at 5 were equal to 5. `write_micro` refuses these tags,
+  because no panel has shown the same.
+- The backlight multiplies each color of the screen by the color of the alarm. With "Off", all is black. The
+  screen still accepts a press.
+- The text has the font KOYO 16x32 and blinks, about 0.7 seconds on and 0.7 seconds off. It covers the top 32 pixels
+  of the screen. The simulator also showed a text of 26 characters, but the help names a limit of 21.
+  It draws only parts of characters such as é and °.
+- On the other panels, the letters are smaller, and a text of 21 characters fits on each. A letter is 16 pixels wide on
+  an EA3-T4CL in landscape and 8 in portrait. On an EA3-T6CL, it is 8 pixels wide in landscape and 6 in portrait, and
+  the text covers only the top 16 pixels.
+- The simulator window of an EA3-T4CL has no function keys. The window of an EA3-T6CL has them, and the LED of the right
+  key blinked in red. Nobody has listened for the beep.
+
+An import of a project does not bring its alarms along. EA1-PGM imported one with two alarms on the same day,
+with Screen Data, Tag Name Database and Message Database ticked. The dialog has no tick for alarms. A project without
+alarms got none, and a project with one alarm kept that one.
+
 ## Conditions on a Discrete tag
 
 For a dynamic text with a Discrete tag, the help of EA1-PGM offers only ON or OFF, and no comparison. Nobody
@@ -379,7 +430,9 @@ from pycmore.ea9.micro import read_micro, write_micro
 old = read_micro("line3.mgp")
 for loss in old.losses:
     print(loss)
-write_micro("copy.mgp", old.screens, old.tags, click=old.click)
+write_micro(
+    "copy.mgp", old.screens, old.tags, click=old.click, messages=old.messages, alarms=old.alarms
+)
 ```
 
 `read_micro` returns the screens as the dataclasses that a user writes by hand, and the tags. It works only
@@ -405,7 +458,9 @@ says why:
   does not ship, or an object that starts left of the panel or above it.
 - **Groups:** the objects of a group are on the screen without it.
 - **The project:** a panel other than the EA3-T4CL and the EA3-T6CL, another PLC or other settings of the CLICK,
-  pictures and alarms.
+  and pictures.
+- **Alarms:** an alarm that `write_micro` refuses, such as one with a longer text, or one whose tag is not in the
+  project. The value of an action that is off is a note. If an alarm has a value that pycmore does not know, one loss says that pycmore cannot read the alarms.
 - **Messages:** a second language, and a text with the value of a tag.
 - **Tags:** a tag for a bit of a word, a row of the database without a value, and the second of two tags with
   one name.

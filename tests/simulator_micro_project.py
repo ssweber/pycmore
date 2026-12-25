@@ -1,5 +1,5 @@
-"""The projects that `tests/test_simulator_micro_live.py`, `tests/test_simulator_micro_controls_live.py` and
-`tests/test_simulator_micro_words_live.py` run.
+"""The projects that `tests/test_simulator_micro_live.py`, `tests/test_simulator_micro_controls_live.py`,
+`tests/test_simulator_micro_words_live.py` and `tests/test_simulator_micro_alarms_live.py` run.
 
 Together they have each function of `pycmore.screens` that a C-more Micro accepts. The Screen List of the simulator of
 C-more Micro shows four rows, so a project has at most four screens. The blank project for a CM5 panel has
@@ -27,6 +27,7 @@ from pycmore.screens import (
     PANEL_EA3_4IN,
     PLANT_LIGHT,
     Font,
+    MicroAlarm,
     MicroMessage,
     box,
     button,
@@ -599,14 +600,104 @@ def build_texts(size: Any = PANEL_EA3_4IN) -> Any:
     return hmi
 
 
+@dataclass(frozen=True)
+class Compared:
+    """An alarm that compares a number: its color, a number for which it is silent, and what each number does."""
+
+    color: Any
+    comparison: str
+    limit: int
+    silent: int
+    acts: dict[int, bool]
+
+
+# Each has a tag of its own, and the numbers just before, at and just after the limit.
+COMPARED = {
+    "EQ": Compared("red", "==", 300, 0, {299: False, 300: True, 301: False}),
+    "NE": Compared("blue", "!=", 300, 300, {299: True, 300: False, 301: True}),
+    "LT": Compared("purple", "<", 300, 300, {299: True, 300: False, 301: False}),
+    "GT": Compared("green", ">", 300, 0, {299: False, 300: False, 301: True}),
+    "LE": Compared("cyan", "<=", 300, 301, {299: True, 300: True, 301: False}),
+    "GE": Compared("yellow", ">=", 300, 0, {299: False, 300: True, 301: True}),
+    # 258 is 0x258 in a BCD tag. Compared as such a number, 257 would act too.
+    "BCD": Compared("off", ">=", 258, 0, {257: False, 258: True, 259: True}),
+}
+# The numbers of the tags for which no alarm acts. The alarm of DOOR acts while it is off.
+SILENT = {name: each.silent for name, each in COMPARED.items()} | {
+    "FAULT": 0,
+    "DOOR": 1,
+    "QUIET": 0,
+}
+FAULT, DOOR_OPEN = "Pump fault", "Door open"
+ALARMS = [
+    MicroAlarm(FAULT, when("FAULT", "==", 1)),
+    MicroAlarm(DOOR_OPEN, when("DOOR", "==", 0), ("red", "normal")),
+    MicroAlarm("", when("QUIET", "!=", 0), "normal"),
+    *(MicroAlarm("", when(tag, c.comparison, c.limit), c.color) for tag, c in COMPARED.items()),
+]
+ALARM_TAGS = [
+    *(Tag(name, _T.DISCRETE) for name in ("FAULT", "DOOR", "QUIET")),
+    *(Tag(name, _T.UNSIGNED_INT_16) for name in COMPARED if name != "BCD"),
+    Tag("BCD", _T.BCD_INT_16),
+]
+# The buttons that set the tags of several alarms.
+TOGETHER: dict[str, dict[str, int]] = {
+    "Silent": {},
+    "Fault": {"FAULT": 1},
+    "Door": {"DOOR": 0},
+    "Both": {"FAULT": 1, "DOOR": 0},
+    "Fault, 300": {"FAULT": 1, "EQ": 300},
+    "300": {"EQ": 300},
+    "Quiet, 300": {"QUIET": 1, "EQ": 300},
+}
+STATES_OF_ALARMS, FIRST_NUMBERS, MORE_NUMBERS = "Alarms", "Numbers", "More numbers"
+
+
+def build_alarms(size: Any = PANEL_EA3_4IN) -> Any:
+    """Return the `hmi` with a button for each state that a test of `ALARMS` needs.
+
+    A backlight changes the color of everything, also that of the keypad and of a mark. So the tests press buttons,
+    and type nothing.
+    """
+    screens = {
+        STATES_OF_ALARMS: TOGETHER,
+        FIRST_NUMBERS: {"Silent": {}} | _numbers_of("EQ", "NE", "LT"),
+        MORE_NUMBERS: {"Silent": {}} | _numbers_of("GT", "LE", "GE"),
+        "BCD": {"Silent": {}} | _numbers_of("BCD"),
+    }
+    with panel(size, PLANT_LIGHT, tags=ALARM_TAGS) as hmi:
+        for number, (title, buttons) in enumerate(screens.items(), 2):
+            with screen(number, title, title_bar=False):
+                with column(gap=4):
+                    if title == STATES_OF_ALARMS:
+                        for words in (FAULT, DOOR_OPEN):
+                            text(words, name=f"Same {words}", font=_BANNER, height=36)
+                    with grid(4, gap=4):
+                        for label, values in buttons.items():
+                            recipe_button(label, values=SILENT | values, width=112, height=60)
+    return hmi
+
+
+_BANNER = Font("KOYO16x32LO", 24)
+
+
+def _numbers_of(*names: str) -> dict[str, dict[str, int]]:
+    """Return the buttons that give the tag of each alarm of *names* its numbers."""
+    return {f"{name} {number}": {name: number} for name in names for number in COMPARED[name].acts}
+
+
 def write(folder: Path, size: Any = PANEL_EA3_4IN, make: Callable[[Any], Any] = build) -> Path:
     """Write a project for C-more Micro to *folder*, which it also stores as its own folder.
 
-    *make* is `build`, `build_controls`, `build_values`, `build_words` or `build_texts`.
+    *make* is `build`, `build_controls`, `build_values`, `build_words`, `build_texts` or `build_alarms`.
     """
     path = folder / "simulator.mgp"
     write_micro(
-        path, make(size), click="serial", messages=MESSAGES if make is build_words else None
+        path,
+        make(size),
+        click="serial",
+        messages=MESSAGES if make is build_words else None,
+        alarms=ALARMS if make is build_alarms else None,
     )
     container = parse_container(path.read_bytes(), MICRO)
     first, *others = container.sections

@@ -57,6 +57,7 @@ from pycmore.screens import (
     PANEL_EA3_4IN,
     Font,
     LayoutWarning,
+    MicroAlarm,
     MicroMessage,
     Style,
     button,
@@ -69,6 +70,7 @@ from pycmore.screens import (
     text,
     text_lookup,
     title_bar,
+    when,
     write_micro,
 )
 from pycmore.tags import INTERNAL_DEVICE
@@ -1410,3 +1412,61 @@ def _sorted(objects) -> list[dict]:
 
 def _tags(objects) -> list[str]:
     return sorted(name for obj in objects for _, name, _ in obj.used_tags())
+
+
+# Alarms
+
+BAD_TEXT = 'A longer "text"\u2028INJECTED()'
+OLD_ALARMS = (
+    MicroAlarm("Fault", when("A", "==", 1), ("red", "normal"), beep=True, led="F2"),
+    MicroAlarm(BAD_TEXT, when("A", "==", 0), "blue"),
+    MicroAlarm("", when("W", ">", 5), led="F1"),
+    MicroAlarm("Door", when("B", "==", 0)),
+)
+ALARM_LOSSES = (
+    Loss(None, "Alarm", "2", "write_micro refuses this alarm: its text has 26 characters."),
+    Loss(None, "Alarm", "3", "It has no effect.", "text", "Pump 3 stopped", True),
+    Loss(None, "Alarm", "4", "It has no effect, because LED Blink is off.", "led", "F4", True),
+    Loss(None, "Alarm", "7", "Row 7 of the Alarm Control Setup is not in alarms.", "TagID", 99),
+)
+
+
+def test_the_script_has_the_alarms_and_a_comment_for_each_refused_one() -> None:
+    old = project_of((push("Go", (10, 10, 90, 60)),))
+    script = made_script(replace(old, alarms=OLD_ALARMS, losses=ALARM_LOSSES))
+    top, _, code = script.text.partition("\nfrom ")
+    assert script.missing == 0
+    assert "Alarms that write_micro refuses: 2." in top
+    # Only the alarm without its tag is not in the script.
+    assert "only in the old file" in top and "Row 7 of the Alarm Control Setup" in top
+    assert "LED Blink" not in top and "26 characters" not in top
+    said = comments(code)
+    assert 'MicroAlarm("A longer \\"text\\"\\u2028INJECTED()", when("A", "==", 0)' in said
+    assert "is not here, because write_micro refuses it. Its text has 26 characters." in said
+    assert "Its tag 'W' is of the type Signed_int_16." in said
+    assert 'In the old project, text was "Pump 3 stopped". It has no effect.' in said
+    assert 'In the old project, led was "F4". It has no effect, because LED Blink is off.' in said
+    assert "An import of the screens leaves the alarms of this script behind" in said
+    assert "alarms=alarms)" in code and "INJECTED" not in calls_of(script.text)
+    names: dict[str, Any] = {"MicroAlarm": MicroAlarm, "when": when}
+    exec(code[code.index("alarms = [") : code.index("hmi.save_preview")], names)
+    assert names["alarms"] == [OLD_ALARMS[0], OLD_ALARMS[3]]
+
+
+def test_a_project_without_alarms_has_no_code_for_them() -> None:
+    assert "alarms" not in format_script(project_of((push("Go", (10, 10, 90, 60)),)))
+
+
+@windows
+@pytest.mark.usefixtures("_writes")
+def test_the_new_project_has_the_alarms(tmp_path: Path) -> None:
+    tags = [Tag("A", TagDataType.DISCRETE), Tag("LEVEL", TagDataType.UNSIGNED_INT_16)]
+    with panel(PANEL_EA3_4IN, tags=tags) as hmi, screen(1, "Main"):
+        lamp("Pump", tag="A")
+    good = (OLD_ALARMS[0], MicroAlarm("Full", when("LEVEL", ">=", 90), "yellow"))
+    write_micro(tmp_path / "old.mgp", hmi, click="serial", alarms=good)
+    old = replace(read_micro(tmp_path / "old.mgp"), path=Path("old.mgp"))
+    # An alarm that `write_micro` refuses does not stop the others.
+    script = made_script(replace(old, alarms=(OLD_ALARMS[1], *old.alarms)))
+    assert (script.missing, script.problems) == (0, ())
+    assert run(script.text, tmp_path).alarms == good

@@ -98,12 +98,16 @@ class _Fault(NamedTuple):
 
 
 def number_warnings(
-    screens: Iterable[Screen], tags: Mapping[str, Tag], told: Collection[object] = ()
+    screens: Iterable[Screen],
+    tags: Mapping[str, Tag],
+    told: Collection[object] = (),
+    alarms: Iterable[tuple[str, str, Condition, float]] = (),
 ) -> Iterator[NumberWarning]:
     """Yield a warning for each line of code with an object for which a tag is not the number that it should be.
 
     If one object has a fault with several tags, there is a warning for each of them. *tags* are those that
-    are known. *told* has the `NumberWarning.about` of the earlier warnings.
+    are known. *told* has the `NumberWarning.about` of the earlier warnings. *alarms* are those of a C-more
+    Micro. Each has the words for the alarm, the name of its tag, the comparison and the number.
     """
     uses: dict[str, list[_Use]] = {}
     count = 0
@@ -113,6 +117,10 @@ def number_warnings(
                 count += 1
                 for name, use in _uses(obj, count, screen.number, tags):
                     uses.setdefault(name, []).append(use)
+    for number, (call, name, condition, value) in enumerate(alarms, count + 1):
+        if name in tags and tags[name].data_type != TagDataType.DISCRETE:
+            use = _Use(call, number, number, 0, None, [], [(condition, value)], False, False)
+            uses.setdefault(name, []).append(use)
     lines: dict[object, list[_Fault]] = {}
     for name, found in uses.items():
         for fault in (*_faults(name, found), *_copy_faults(name, uses)):

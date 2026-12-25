@@ -53,6 +53,16 @@ from ._micro import (
     title_problem,
     without_refused,
 )
+from ._micro_alarms import (
+    MicroAlarm,
+    alarm_problems,
+    alarm_tags,
+    all_alarms,
+    comparisons,
+    read_alarms,
+    tags_with,
+    with_alarms,
+)
 from ._micro_messages import (
     MicroMessage,
     add_messages,
@@ -91,9 +101,10 @@ from .project import (
 if TYPE_CHECKING:
     from .build import _Panel
 
-__all__ = ["Loss", "MicroMessage", "ScreenProject", "read_micro", "write_micro"]
+__all__ = ["Loss", "MicroAlarm", "MicroMessage", "ScreenProject", "read_micro", "write_micro"]
 
 Click = Literal["serial", "ethernet"]
+_ALARMS = 1  # The section that ends with the alarms.
 
 # The protocol of the CLICK, and the blank project with it. devtools/micro_base.py makes the files.
 _CLICKS: dict[str, tuple[int, str]] = {
@@ -151,7 +162,8 @@ class ScreenProject:
     would not write again. In the result of `move_screens`, it lists what differs from the old project.
     `model` is the name of the panel, such as ``EA3-T4CL``, if it is a color panel of the EA3 series. Otherwise
     it is None. `messages` has the messages of the project by number. It also has those that `write_micro`
-    refuses, such as a text with a degree sign, and `losses` names them.
+    refuses, such as a text with a degree sign, and `losses` names them. `alarms` has the alarms in the order of
+    their priority. It has those that `write_micro` refuses too.
     """
 
     panel: PanelSize
@@ -162,6 +174,7 @@ class ScreenProject:
     model: str | None = None
     messages: dict[int, MicroMessage] = field(default_factory=dict)
     path: Path | None = field(default=None, compare=False)
+    alarms: tuple[MicroAlarm, ...] = ()
 
 
 def read_micro(path: str | Path) -> ScreenProject:
@@ -174,7 +187,9 @@ def read_micro(path: str | Path) -> ScreenProject:
         old = read_micro("line3.mgp")
         for loss in old.losses:
             print(loss)
-        write_micro("copy.mgp", old.screens, old.tags, click=old.click, messages=old.messages)
+        write_micro(
+            "copy.mgp", old.screens, old.tags, click=old.click, messages=old.messages, alarms=old.alarms
+        )
 
     Each setting of an object is in its field, in its `extra`, or in `losses`. EA1-PGM leaves out a setting
     that has its default. The field is then None, except in these fields, which get the default itself:
@@ -214,7 +229,7 @@ def read_micro(path: str | Path) -> ScreenProject:
     the name from the file, such as ``TxScrollText``. The objects of a group are on the screen without the
     group.
 
-    `losses` also names what the project has besides screens and tags, such as alarms and pictures, and
+    `losses` also names what the project has besides screens, tags, messages and alarms, such as pictures, and
     a tag that pycmore cannot hold. It does not name these, because they say nothing about the project:
 
     - The area inside the frame of an object, which EA1-PGM calculates.
@@ -273,7 +288,11 @@ def read_micro(path: str | Path) -> ScreenProject:
             reason = f"write_micro writes for an {written} instead."
         losses.append(Loss(None, "Panel", f"{width} x {height}", reason))
     losses += click_losses
-    losses += _section_losses(project.sections, _base(click or "serial").sections)
+    tags, tag_names, tag_losses = _read_tags(rows, devices)
+    sections, blank = list(project.sections), list(_base(click or "serial").sections)
+    alarms, found = _read_alarms(sections, blank, tag_names, tags)
+    losses += found
+    losses += _section_losses(sections, blank)
     for name, count in zip(tables, counts, strict=True):
         if count.rows[0][0]:
             reason = f"pycmore does not read this table. Its number of rows is {count.rows[0][0]}."
@@ -283,8 +302,7 @@ def read_micro(path: str | Path) -> ScreenProject:
     losses += [
         Loss(None, "Message", name, reason, column, value) for name, column, value, reason in lost
     ]
-    tags, tag_names, found = _read_tags(rows, devices)
-    losses += found
+    losses += tag_losses
     known = {entry.number: font for entry in fonts if (font := _entry_font(entry)) is not None}
     unread_fonts = {
         entry.number: f"{entry.name!r} with the character set {entry.charset}"
@@ -305,7 +323,9 @@ def read_micro(path: str | Path) -> ScreenProject:
         screens.append(replace(screen, panel=panel))
         losses += found
     model = COLOR_PANELS.get(panel_type)
-    return ScreenProject(panel, click, tuple(screens), tags, tuple(losses), model, messages, path)
+    return ScreenProject(
+        panel, click, tuple(screens), tags, tuple(losses), model, messages, path=path, alarms=alarms
+    )
 
 
 _DEVICES = "SELECT * FROM [Device] ORDER BY [DeviceID]"
@@ -395,6 +415,31 @@ def _base_plc(click: Click) -> dict[str, Any]:
     with tag_database(_base(click).sections[_DATABASE]) as database:
         rows = database.query(_DEVICES).dicts()
     return next(row for row in rows if row["DeviceName"] == PLC_DEVICE)
+
+
+def _read_alarms(
+    sections: list[bytes | None],
+    blank: list[bytes | None],
+    names: Mapping[int, str],
+    tags: Mapping[str, Tag],
+) -> tuple[tuple[MicroAlarm, ...], list[Loss]]:
+    """Return the alarms in *sections*, and the losses. Remove the alarms from *sections* and *blank*.
+
+    *blank* are the sections of a blank project. If pycmore cannot read the alarms, both stay as they are.
+    """
+    own, base = sections[_ALARMS], blank[_ALARMS]
+    assert base is not None  # The base has it.
+    read = None if own is None else read_alarms(own, base, names, tags)
+    empty = read_alarms(base, base, {}, {})
+    if own is None or read is None or empty is None:
+        reason = "pycmore cannot read the alarms of the project."
+        return (), [Loss(None, "Alarms", None, reason)]
+    sections[_ALARMS], blank[_ALARMS] = own[: read.start], base[: empty.start]
+    losses = [
+        Loss(None, "Alarm", str(lost.number), lost.reason, lost.setting, lost.value, lost.note)
+        for lost in read.losses
+    ]
+    return read.alarms, losses
 
 
 def _section_losses(
@@ -629,6 +674,7 @@ def write_micro(
     *,
     click: Click,
     messages: Mapping[int, MicroMessage | str] | Iterable[MicroMessage] | None = None,
+    alarms: Iterable[MicroAlarm] | None = None,
 ) -> None:
     """Write a project with *screens* to *path*, an `.mgp` file for an EA3-T4CL or an EA3-T6CL:
 
@@ -657,6 +703,12 @@ def write_micro(
     The operator then sees a wrong text. Delete the old message first, or choose another number.
     ``read_micro("old.mgp").messages`` has the numbers of that project.
 
+    *alarms* is a list of up to 16 `MicroAlarm`, such as
+    ``[MicroAlarm("Tank full", when("Tank_Level", ">=", 90), backlight="yellow")]``. The first one has the
+    highest priority. If a condition has a `Tag` that is not in *tags*, the project gets that tag too. If you
+    import the project into another one, EA1-PGM 4.51 leaves the alarms behind. Type them into its Alarm Control
+    Setup.
+
     This function refuses what `write_ea9` refuses. It also refuses these:
 
     - An object type, a setting, a value or a font that C-more Micro does not have.
@@ -668,10 +720,12 @@ def write_micro(
       object.
     - A screen without a title, or with a title of more than 32 characters.
     - A tag name of more than 40 characters, and a string tag for more than 40 characters.
-    - More than 2046 tags that a screen uses.
+    - More than 2046 tags that a screen or an alarm uses.
     - A screen with more than 255 texts and shapes, or more than 64 other objects.
     - A message with a number above 255, or with a text that is longer than 128 characters or has other
       characters than those of ASCII.
+    - An alarm with a text of more than 21 characters, or with a tag that is not of the type Discrete,
+      Unsigned_int_16 or BCD_int_16.
 
     An object can extend past the right or the lower edge of the panel, and EA1-PGM 4.51 does not draw that
     part.
@@ -694,8 +748,8 @@ def write_micro(
     file, and the old file stays as it was.
 
     Raises:
-        TypeError: An item of *screens* is not a `Screen`, an item of *tags* is not a `Tag`, or an item of
-            *messages* is not a `MicroMessage`.
+        TypeError: An item of *screens* is not a `Screen`, an item of *tags* is not a `Tag`, an item of
+            *messages* is not a `MicroMessage`, or an item of *alarms* is not a `MicroAlarm`.
         ValueError: *click* is not valid, a screen has no panel, the screens are for different panels or
             for a panel that pycmore does not write for, or the project is not valid. Each line of the
             message names one problem, with its screen and object or its tag.
@@ -709,10 +763,12 @@ def write_micro(
     if not isinstance(click, str) or click not in _CLICKS:
         raise ValueError(f"click is {shown(click)}. Pass 'serial' or 'ethernet'.")
     screens, tags = panel_contents(screens, tags, micro=True)
+    alarms = all_alarms(alarms)
     pages = unique_records(screens, Screen, lambda screen: screen.number, "number")
     check_panels(pages.values(), micro=True)
     records = {
-        name: _with_protocol(tag, CLICK_PROTOCOL) for name, tag in _unique_tags(tags).items()
+        name: _with_protocol(tag, CLICK_PROTOCOL)
+        for name, tag in tags_with(_unique_tags(tags), alarms).items()
     }
     written_messages = all_messages(messages).values()
     device = _Device(_click_name(records))
@@ -726,8 +782,10 @@ def write_micro(
         )
     system = _system_tags(click) if records else {}
     whole = tuple(pages.values())
-    _check(whole, records, system, written_messages)
-    _warn_about_tags(whole, records)
+    _check(whole, records, system, written_messages, alarms)
+    _warn_about_tags(
+        whole, records, [(call, *compared) for call, compared in comparisons(alarms, records)]
+    )
     _warn_about_places(whole)
     contents = ProjectContents(records, set(pages), micro=True)
     fitted = tuple(_fitted(screen, contents) for screen in whole)
@@ -748,11 +806,17 @@ def write_micro(
         click=replace(device, protocol=protocol),
         form=MICRO,
         convert=lambda screen, record: _converted(screen, record, records),
+        also_used=alarm_tags(alarms),
     )
     sections = list(project.sections)
     database = sections[_DATABASE]
     assert database is not None  # The base has it.
     sections[_DATABASE] = add_messages(database, written_messages)
+    attributes = sections[_ALARMS]
+    assert attributes is not None  # The base has it.
+    # `_build` gives the tags these numbers.
+    numbers = {name: number for number, name in enumerate(written, 1)}
+    sections[_ALARMS] = with_alarms(attributes, alarms, written, numbers)
     project = replace(project, sections=tuple(sections))
     _replace_file(path, format_container(project, MICRO))
 
@@ -834,6 +898,7 @@ def _check(
     tags: Mapping[str, Tag],
     system: Mapping[str, str],
     messages: Iterable[MicroMessage] = (),
+    alarms: Sequence[MicroAlarm] = (),
     *,
     fitted: bool = False,
 ) -> None:
@@ -849,6 +914,7 @@ def _check(
         ]
         kept.append(replace(screen, objects=tuple(obj for obj in found if obj is not None)))
     uses = _count_uses(kept)
+    uses.update(alarm_tags(alarms))
     problems = [
         *_tag_problems(tags, uses, system, _Device(_click_name(tags))),
         *_limit_problems(tags, uses),
@@ -856,6 +922,7 @@ def _check(
         *_font_problems(kept, MICRO_FONTS),
         *_micro_problems(screens, fitted),
         *message_problems(messages),
+        *alarm_problems(alarms, tags),
     ]
     if problems:
         raise ValueError("\n".join(problems))
@@ -890,7 +957,7 @@ def _limit_problems(tags: Mapping[str, Tag], uses: Mapping[str, int]) -> Iterato
             )
     if len(uses) > MAX_USED_TAGS:
         yield (
-            f"The screens use {len(uses)} tags. The most in a project for C-more Micro is "
+            f"The screens and alarms use {len(uses)} tags. The most in a project for C-more Micro is "
             f"{MAX_USED_TAGS}."
         )
 

@@ -26,6 +26,7 @@ from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_p
 from pycmore.ea9._schema import LABEL, Maps
 from pycmore.ea9.micro import read_micro
 from pycmore.ea9.objects import RawObject
+from pycmore.screens import MicroAlarm, when
 
 from .micro_candidates import tag_rows
 
@@ -143,6 +144,21 @@ def test_no_setting_of_a_sample_is_lost_in_silence(folder: Path, name: str) -> N
                     f"{name}, {key:#06x}"
                 )
     assert checked
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
+def test_the_alarms_of_the_samples_are_read(folder: Path) -> None:
+    projects = {name: read_micro(folder / name) for name in HASHES}
+    found = {name: project.alarms for name, project in projects.items() if project.alarms}
+    # The text is that of AutomationDirect, so only its length is here.
+    (alarm,) = found.pop("Example1.mgp")
+    assert not found
+    assert len(alarm.text) == 21
+    assert replace(alarm, text="") == MicroAlarm(
+        "", when("ALARMWORD", "!=", 0), backlight=("cyan", "purple")
+    )
+    kinds = {loss.kind for project in projects.values() for loss in project.losses}
+    assert not kinds & {"Alarm", "Alarms"}
 
 
 def test_the_limits_of_the_samples_are_off(folder: Path) -> None:

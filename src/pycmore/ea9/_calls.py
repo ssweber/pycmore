@@ -135,9 +135,9 @@ class When:
 
 
 def when(tag: object, comparison: str = "==", value: float = 1) -> When:
-    """Return a condition for ``visible=`` that compares *tag* with *value*.
+    """Return a condition that compares *tag* with *value*, for ``visible=`` or for a `MicroAlarm`.
 
-    The object shows while the comparison is true. For a Discrete tag, *value* is 1 for on and 0 for
+    The object shows, or the alarm acts, while the comparison is true. For a Discrete tag, *value* is 1 for on and 0 for
     off, so ``when("Fault", "==", 0)`` and ``when("Fault", "!=", 1)`` mean the same.
     *comparison* is ``==``, ``!=``, ``<``, ``>``, ``<=`` or ``>=``. *tag* is a `Tag` or the name of
     a tag. The function that gets the condition reports a wrong value. *value* is the number in the tag, so

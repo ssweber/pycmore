@@ -130,7 +130,9 @@ def move_screens(
     protocols = {tag.protocol_id for tag in new_tags.values() if not tag.is_internal}
     click = "ethernet" if protocols <= {CLICK_PROTOCOL} else None
     losses = (*errors, *(loss for loss in mover.losses if loss.note))
-    return ScreenProject(panel, click, screens, new_tags, losses, messages=project.messages)
+    return ScreenProject(
+        panel, click, screens, new_tags, losses, messages=project.messages, alarms=project.alarms
+    )
 
 
 def _move_tags(project: ScreenProject, given: dict[str, Tag] | None) -> dict[str, Tag]:
@@ -195,6 +197,14 @@ class _Mover:
                         "characters."
                     )
                     lose("Message", str(message.number), reason)
+        if alarms := self.old.alarms:
+            reason = (
+                f"write_ea9 writes no alarms. The old project has {len(alarms)}. They are in `alarms` of the "
+                "result. Write an Event for each with write_events_xls, and import the file in the Event "
+                "Manager of C-more. For a beep, use write_events_all_xls, and add a SoundAction() to the Event. "
+                "The color of the backlight and the LED stay behind."
+            )
+            lose("Alarms", None, reason, note=True)
         supplied = tags.keys() - old.keys()
         for loss in self.old.losses:
             if loss.kind == "Message" and loss.setting is None:
@@ -203,7 +213,9 @@ class _Mover:
                 loss.kind == "Tag" and loss.name not in supplied
             ):
                 self.losses.append(loss)
-            elif loss.kind == "Section":
+            elif loss.kind == "Alarm" and loss.setting is not None:
+                self.losses.append(replace(loss, note=True))
+            elif loss.kind in ("Section", "Alarms"):
                 reason = "A part that pycmore cannot read does not move. A function may be missing."
                 self.losses.append(replace(loss, reason=reason, note=True))
         for name in sorted(_count_uses(self.old.screens).keys() & old.keys() & tags.keys()):

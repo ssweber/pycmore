@@ -658,7 +658,9 @@ def test_a_change_in_another_section_is_a_loss(tmp_path: Path, number: int) -> N
     if section is None:
         pytest.skip("A blank project has no such section.")
     path.write_bytes(_with_section(data, number, section + b"\x01"))
-    assert [loss.kind for loss in read_micro(path).losses] == ["Section"]
+    # The second section must end with the alarms.
+    alarms = ["Alarms"] if number == 1 else []
+    assert [loss.kind for loss in read_micro(path).losses] == [*alarms, "Section"]
 
 
 # Errors

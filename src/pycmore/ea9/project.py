@@ -111,6 +111,7 @@ from ._schema import (
     LIBRARY_SOUND,
     NO_PASSWORD_GROUP,
     UNKNOWN,
+    Condition,
     FontRef,
     Prop,
     SoundType,
@@ -399,10 +400,14 @@ def _click_problems(tags: Mapping[str, Tag], click: Click) -> Iterator[str]:
         )
 
 
-def _warn_about_tags(screens: tuple[Screen, ...], tags: Mapping[str, Tag]) -> None:
+def _warn_about_tags(
+    screens: tuple[Screen, ...],
+    tags: Mapping[str, Tag],
+    alarms: Iterable[tuple[str, str, Condition, float]] = (),
+) -> None:
     """Give each of the `number_warnings` and `address_warnings` that no panel of *screens* has given."""
     given = {each for screen in screens for each in screen.warned}
-    numbers = [each.text for each in number_warnings(screens, tags, given)]
+    numbers = [each.text for each in number_warnings(screens, tags, given, alarms)]
     addresses = [text for text in address_warnings(screens, tags) if text not in given]
     for text in (*numbers, *addresses):
         warnings.warn(text, LayoutWarning, stacklevel=3)
@@ -593,12 +598,14 @@ def _build(
     click: Click = DEFAULT_CLICK,
     form: Format = EA9,
     convert: Callable[[Screen, ScreenRecord], ScreenRecord] = lambda screen, record: record,
+    also_used: Iterable[str] = (),
 ) -> Container:
     """Return *base* with *screens* and *click* instead of its own, and with their fonts, their
     pictures and *tags*.
 
     With `DEFAULT_CLICK`, the CLICK of *base* stays as it is. *base* has the format *form*. *convert*
-    returns the record to write for a screen and its record for EA9.
+    returns the record to write for a screen and its record for EA9. *also_used* has the name of a tag for each
+    use that is not on a screen.
     """
     template = parse_screen(base.screens[0], form)
     sections = list(base.sections)
@@ -629,7 +636,8 @@ def _build(
         )
         for screen in screens
     )
-    sections[_DATABASE] = _add_tags(database, tags, _count_uses(screens), click)
+    uses = _count_uses(screens) + Counter(also_used)
+    sections[_DATABASE] = _add_tags(database, tags, uses, click)
     return Container(tuple(sections), records)
 
 

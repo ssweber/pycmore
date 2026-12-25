@@ -450,29 +450,41 @@ def comparison_problems(
                 f"{said(f'{name}.value')} to {bit}."
             )
             continue
-        value, known = group.value, shown(group.value)
-        if value is None and tag.data_type == TagDataType.DISCRETE:
-            value, known = 1, "None, and C-more then uses 1"
-        if value is None or tag.data_type not in WHOLE_NUMBERS:
-            continue
-        what = f"{said(f'{name}.value')} is {known}. The tag {group.tag!r} is of the type"
-        if value != int(value):
-            yield f"{what} {tag.data_type}, which holds whole numbers. Pass a whole number."
-            continue
-        low, high = WHOLE_NUMBERS[tag.data_type]
-        sometimes, always = {
-            Condition.EQUAL: (low <= value <= high, False),
-            Condition.NOT_EQUAL: (True, not low <= value <= high),
-            Condition.LESS: (value > low, value > high),
-            Condition.GREATER: (value < high, value < low),
-            Condition.LESS_OR_EQUAL: (value >= low, value >= high),
-            Condition.GREATER_OR_EQUAL: (value <= high, value <= low),
-        }[Condition.EQUAL if group.condition is None else group.condition]
-        if always or not sometimes:
-            yield (
-                f"{what} {tag.data_type}, which holds {low} to {high}. So the comparison is "
-                f"{'always' if always else 'never'} true. Change the value or the comparison."
-            )
+        known = shown(group.value)
+        if group.value is None and tag.data_type == TagDataType.DISCRETE:
+            known = "None, and C-more then uses 1"
+        if problem := range_problem(f"{said(f'{name}.value')} is {known}", group, tag):
+            yield problem
+
+
+def range_problem(start: str, group: Any, tag: Tag) -> str | None:
+    """Return why the comparison of *group* with *tag* is the same for every number of the tag, or None.
+
+    *start* are the words with which the problem starts, such as "visible.value is 5".
+    """
+    value = group.value
+    if value is None and tag.data_type == TagDataType.DISCRETE:
+        value = 1
+    if value is None or tag.data_type not in WHOLE_NUMBERS:
+        return None
+    what = f"{start}. The tag {group.tag!r} is of the type {tag.data_type}, which holds"
+    if value != int(value):
+        return f"{what} whole numbers. Pass a whole number."
+    low, high = WHOLE_NUMBERS[tag.data_type]
+    sometimes, always = {
+        Condition.EQUAL: (low <= value <= high, False),
+        Condition.NOT_EQUAL: (True, not low <= value <= high),
+        Condition.LESS: (value > low, value > high),
+        Condition.GREATER: (value < high, value < low),
+        Condition.LESS_OR_EQUAL: (value >= low, value >= high),
+        Condition.GREATER_OR_EQUAL: (value <= high, value <= low),
+    }[Condition.EQUAL if group.condition is None else group.condition]
+    if not always and sometimes:
+        return None
+    return (
+        f"{what} {low} to {high}. So the comparison is {'always' if always else 'never'} true. Change the "
+        "value or the comparison."
+    )
 
 
 def with_bit_values(obj: StyledObject, tags: Mapping[str, Tag]) -> StyledObject:

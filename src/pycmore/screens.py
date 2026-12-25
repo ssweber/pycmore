@@ -98,13 +98,14 @@ from .ea9.build import (
     volume,
     when,
 )
-from .ea9.micro import MicroMessage, ScreenProject, read_micro, write_micro
+from .ea9.micro import MicroAlarm, MicroMessage, ScreenProject, read_micro, write_micro
 from .ea9.project import write_ea9
 from .ea9.themes import Colors
 from .ea9.translations import LanguageProblem, check_languages
 
 __all__: list[str] = [
     "CLASSIC",
+    "MicroAlarm",
     "MicroMessage",
     "PANEL_10IN",
     "PANEL_12IN",

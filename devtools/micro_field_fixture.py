@@ -3,7 +3,7 @@
     uv run python devtools/micro_field_fixture.py run --project selectors --out DIR
     uv run python devtools/micro_field_fixture.py store --project selectors --out DIR
 
-The projects are `fields`, `selectors`, `controls`, `words` and `texts`. EA1-PGM saved `fields.mgp` with the frame Button-1. pycmore writes
+The projects are `fields`, `selectors`, `controls`, `words`, `texts` and `alarms`. EA1-PGM saved `fields.mgp` with the frame Button-1. pycmore writes
 Button-2 for it, so do not store `fields` again, or the tests lose the only file with Button-1.
 
 `run` needs Windows and C-more Micro 4.51, and it takes the C-more lock. It writes these files to DIR:
@@ -16,6 +16,9 @@ Compare each picture with its text file, because `write_micro` and `read_micro` 
 for a setting. For the settings that no picture shows, `tests/test_micro_settings.py` compares the names in
 EA1-PGM.exe. Its table `UNCLEAR` has the fields that neither proves. To check those, open a copy of
 `out/saved.mgp` in EA1-PGM and look in the dialogs of the objects.
+
+`run` for `alarms` opens a project without alarms, makes those of `tests/micro_fields.py` in the Alarm Control Setup
+of EA1-PGM (`micro_alarms.py`), and saves it. It makes no other picture than those of the dialog.
 
 `store` starts no program. It copies `out/saved.mgp` to `<project>.mgp` in `tests/fixtures/cmore-micro/v4.51`. It
 refuses a file that differs from the project that `run` wrote, or that names the user, the computer or a
@@ -72,11 +75,26 @@ def open_in_ea1(project: Path, out: Path) -> None:
         raise SystemExit(f"The run changed something outside: {result['changed_outside']}")
 
 
+def make_alarms(name: str, out: Path) -> None:
+    """Let EA1-PGM make the alarms of the project *name* in its dialog, and save it as `out/saved.mgp`."""
+    import micro_alarms
+
+    screens, tags = fields.PROJECTS[name]
+    without = out / "without_alarms.mgp"
+    write_micro(without, screens, tags, click="serial")
+    micro_alarms.run(without, fields.ALARMS[name], out / "out")
+
+
 def run(name: str, out: Path) -> None:
     screens, tags = fields.PROJECTS[name]
+    alarms = fields.ALARMS.get(name)
     out.mkdir(parents=True, exist_ok=True)
     written = out / "written.mgp"
-    write_micro(written, screens, tags, click="serial", messages=fields.MESSAGES.get(name))
+    messages = fields.MESSAGES.get(name)
+    write_micro(written, screens, tags, click="serial", messages=messages, alarms=alarms)
+    if alarms:
+        make_alarms(name, out)
+        return
     open_in_ea1(written, out / "out")
     for screen in screens:
         # EA1-PGM shows the screen with the lowest number. The other screens stay blank, because the screen
@@ -97,6 +115,9 @@ def run(name: str, out: Path) -> None:
 def store(name: str, out: Path) -> None:
     saved = (out / "out" / "saved.mgp").read_bytes()
     found = candidates.differences((out / "written.mgp").read_bytes(), saved)
+    if name in fields.ALARMS:
+        # EA1-PGM counts the uses in alarms only after OK in its Tag Name Database.
+        found = [line for line in found if ": Ref " not in line]
     if found:
         raise SystemExit("EA1-PGM changed the project:\n" + "\n".join(found))
     names = {os.environ.get(name, "") for name in ("USERNAME", "COMPUTERNAME", "USERDOMAIN")}

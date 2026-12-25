@@ -1,0 +1,364 @@
+"""Tests of the alarms of a C-more Micro project. `tests/test_micro_fields.py` compares them with those of EA1-PGM."""
+
+from __future__ import annotations
+
+import sys
+import warnings
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from pycmore import Tag, TagDataType
+from pycmore.ea9._container import MICRO, format_container, parse_container
+from pycmore.ea9._micro_alarms import _HEAD, TYPES, alarm_problems, all_alarms, read_alarms
+from pycmore.ea9._source import tag_database
+from pycmore.ea9.micro import _DATABASE, _base, read_micro
+from pycmore.ea9.move import move_screens
+from pycmore.live._project import _QUERIES
+from pycmore.screens import (
+    PANEL_7IN,
+    PANEL_EA3_4IN,
+    LayoutWarning,
+    MicroAlarm,
+    numeric_entry,
+    panel,
+    screen,
+    text,
+    when,
+    write_micro,
+)
+
+windows = pytest.mark.skipif(sys.platform != "win32", reason="The tags need Jet.")
+T = TagDataType
+TAGS = {
+    tag.tag_name: tag
+    for tag in (
+        *(Tag(kind.value.upper(), kind) for kind in T if kind != T.ASCII_STRING),
+        Tag("ASCII_STRING", T.ASCII_STRING, data_count=10),
+    )
+}
+BIT, WORD, BCD = "DISCRETE", "UNSIGNED_INT_16", "BCD_INT_16"
+ON = when(BIT, "==", 1)
+FULL = MicroAlarm("Pump fault", ON, ("red", "normal"), beep=True, led="F3")
+
+
+def _write(path: Path, alarms: Any, tags: Any = TAGS) -> Path:
+    with panel(PANEL_EA3_4IN, tags=tags) as hmi, screen(1, "Main"):
+        text("Pump")
+    write_micro(path, hmi, click="serial", alarms=alarms)
+    return path
+
+
+# Writing
+
+
+@windows
+def test_the_alarms_come_back_in_their_order(tmp_path: Path) -> None:
+    alarms = (
+        FULL,
+        MicroAlarm("", when(WORD, "!=", 0), led="F1"),
+        MicroAlarm("Low", when(BCD, "<", 5)),
+    )
+    project = read_micro(_write(tmp_path / "p.mgp", alarms))
+    assert project.alarms == alarms
+    assert project.losses == ()
+
+
+@windows
+def test_a_project_without_alarms_is_that_of_the_blank_project(tmp_path: Path) -> None:
+    files = [
+        _write(tmp_path / f"{n}.mgp", alarms).read_bytes() for n, alarms in ((1, None), (2, []))
+    ]
+    for data in files:
+        assert parse_container(data, MICRO).sections[1] == _base("serial").sections[1]
+    assert read_micro(tmp_path / "1.mgp").alarms == ()
+
+
+@windows
+def test_a_tag_that_only_an_alarm_uses_is_in_the_project(tmp_path: Path) -> None:
+    fault = Tag("Fault", T.DISCRETE, "C5", "DEV001", 113)
+    alarms = [MicroAlarm("A", when(fault, "==", 1)), MicroAlarm("B", when(fault, "==", 0), "red")]
+    path = _write(tmp_path / "p.mgp", alarms)
+    project = read_micro(path)
+    # The project has the name in capitals, and `click` decides the protocol.
+    assert project.tags["FAULT"] == replace(fault, tag_name="FAULT", protocol_id=107)
+    assert [alarm.condition.tag for alarm in project.alarms] == ["FAULT", "FAULT"]
+    with tag_database(parse_container(path.read_bytes(), MICRO).sections[_DATABASE]) as database:
+        rows = database.query(_QUERIES["Tag"]).dicts()
+    uses = {row["TagName"]: row["Ref"] for row in rows if row["TagName"] in ("FAULT", BIT)}
+    assert uses == {"FAULT": 2, BIT: 0}
+
+
+@pytest.mark.parametrize(
+    ("condition", "same"),
+    [
+        (when(BIT, "==", True), when(BIT, "==", 1)),
+        (when(BIT, "!=", 1), when(BIT, "==", 0)),
+        (when(BIT, ">", 0), when(BIT, "==", 1)),
+        (when(BIT), when(BIT, "==", 1)),
+        (when(WORD, ">=", 90.0), when(WORD, ">=", 90)),
+    ],
+    ids=repr,
+)
+@windows
+def test_a_condition_can_be_written_in_another_way(
+    tmp_path: Path, condition: Any, same: Any
+) -> None:
+    project = read_micro(_write(tmp_path / "p.mgp", [MicroAlarm("A", condition)]))
+    assert project.alarms == (MicroAlarm("A", same),)
+
+
+@windows
+def test_a_number_of_a_tag_with_decimals_gets_a_warning(tmp_path: Path) -> None:
+    def write(number: int) -> list[str]:
+        with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "Main"):
+            numeric_entry("Level", tag=WORD, decimals=1, limits=(0, 100))
+        with warnings.catch_warnings(record=True) as given:
+            warnings.simplefilter("always")
+            alarm = MicroAlarm("Tank full", when(WORD, ">=", number))
+            write_micro(tmp_path / "p.mgp", hmi, click="serial", alarms=[alarm])
+        assert all(each.category is LayoutWarning for each in given)
+        assert all(each.filename == __file__ for each in given)
+        return [str(each.message) for each in given]
+
+    (warning,) = write(90)
+    assert warning.startswith("Alarm 'Tank full' uses 90 as a number in the tag 'UNSIGNED_INT_16'.")
+    assert "To the operator, that is 9.0" in warning
+    assert "If you mean 90.0, pass 900." in warning
+    assert write(900) == []
+
+
+# What is wrong
+
+NONE: Any = None
+BAD: list[tuple[Callable[[], Any], str]] = [
+    (lambda: replace(FULL, text="x" * 22), "its text has 22 characters"),
+    (lambda: replace(FULL, text="90 °C"), "printable ASCII"),
+    (lambda: replace(FULL, text="a\nb"), "printable ASCII"),
+    (lambda: replace(FULL, text=NONE), "Pass a string"),
+    (lambda: replace(FULL, condition=NONE), "Pass a comparison"),
+    (lambda: replace(FULL, condition=BIT), "such as when('Pump_Fault', '==', 1)"),
+    (lambda: replace(FULL, condition=when(5)), "must be a tag"),
+    (lambda: replace(FULL, condition=when(BIT, "=", 1)), "The comparison must be one of ==, !="),
+    (lambda: replace(FULL, condition=when(WORD, "==", True)), "its number is True"),
+    (lambda: replace(FULL, condition=when(WORD, "==", NONE)), "its number is None"),
+    (lambda: replace(FULL, condition=when("discrete", "==", 1)), "Did you mean 'DISCRETE'?"),
+    (lambda: replace(FULL, condition=when(WORD, ">", 65535)), "never true"),
+    (lambda: replace(FULL, condition=when(WORD, ">=", 0)), "always true"),
+    (lambda: replace(FULL, condition=when(WORD, "==", -5)), "never true"),
+    (lambda: replace(FULL, condition=when(BCD, "==", 10000)), "holds 0 to 9999"),
+    (lambda: replace(FULL, condition=when(BIT, "==", 2)), "never true"),
+    (lambda: replace(FULL, condition=when(BIT, "<=", 1)), "always true"),
+    (lambda: replace(FULL, condition=when(WORD, "==", 0.5)), "Pass a whole number"),
+    (lambda: replace(FULL, backlight="white"), "Pass one of normal, blue, red"),
+    (lambda: replace(FULL, backlight=16), "Pass one of normal, blue, red"),
+    (lambda: replace(FULL, backlight=("red", "white")), "Pass one of normal, blue, red"),
+    (lambda: replace(FULL, backlight=["red", "normal"]), "Pass a tuple, such as ('red', 'normal')"),
+    (lambda: replace(FULL, backlight=("red",)), "Pass two different colors"),
+    (lambda: replace(FULL, backlight=("red", "red")), "Pass two different colors"),
+    (lambda: replace(FULL, backlight=("red", "blue", "off")), "Pass two different colors"),
+    (lambda: replace(FULL, beep=1), "Pass True or False"),
+    (lambda: replace(FULL, led="F6"), "Pass one of F1, F2, F3, F4, F5"),
+    (lambda: replace(FULL, led=1), "Pass one of F1, F2, F3, F4, F5"),
+    (lambda: MicroAlarm("", ON), "it does nothing"),
+]
+
+
+@pytest.mark.parametrize(("make", "problem"), BAD, ids=[f"{n} {p}" for n, (_, p) in enumerate(BAD)])
+def test_a_bad_alarm_is_named(make: Callable[[], Any], problem: str) -> None:
+    alarm = make()
+    (found,) = alarm_problems([FULL, alarm], TAGS)
+    assert problem in found and found.startswith("Alarm 2 ")
+
+
+@pytest.mark.parametrize("kind", T)
+def test_only_the_types_that_ea1_pgm_offers_are_accepted(kind: TagDataType) -> None:
+    problems = [*alarm_problems([MicroAlarm("A", when(kind.value.upper(), "==", 1))], TAGS)]
+    if kind in TYPES:
+        assert problems == []
+    else:
+        (problem,) = problems
+        assert f"is of the type {kind}." in problem
+        assert "Let the PLC compare the number" in problem
+
+
+@windows
+def test_a_bad_alarm_writes_no_file(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Alarm 1 .*: its text has 30 characters"):
+        _write(tmp_path / "p.mgp", [replace(FULL, text="Pump fault" * 3)])
+    with pytest.raises(ValueError, match="at most 16. Remove 1, or let the PLC combine some."):
+        _write(tmp_path / "p.mgp", [FULL] * 17)
+    other = Tag(BIT, T.DISCRETE, "C5", "DEV001", 113)
+    with pytest.raises(ValueError, match="another tag with that name has"):
+        _write(tmp_path / "p.mgp", [replace(FULL, condition=when(other, "==", 1))])
+    assert not [*tmp_path.iterdir()]
+
+
+@pytest.mark.parametrize("alarms", [FULL, "Fault", ["Fault"], {1: FULL}, [FULL, None]], ids=repr)
+def test_alarms_of_a_wrong_kind(alarms: Any) -> None:
+    with pytest.raises(TypeError, match="Pass a "):
+        all_alarms(alarms)
+
+
+# Reading
+
+BLANK = _base("serial").sections[1] or b""
+HEAD = BLANK[: -16 * _HEAD.size]
+NAMES = {n: name for n, name in enumerate(TAGS, 1)}
+NUMBERS = {name: n for n, name in NAMES.items()}
+
+
+def _record(tag: str = BIT, text: bytes = b"", **values: int) -> bytes:
+    """Return a record. A bit that is on is its default, with the text."""
+    usual = {"kind": 0, "state": 0xFF, "condition": 0, "actions": 8, "value": 0, "led": 0}
+    usual |= {"color": 0, "blink": 0}
+    size = values.pop("size", len(text))
+    return _HEAD.pack(values.pop("number", NUMBERS[tag]), *(usual | values).values(), size) + text
+
+
+def _read(*records: bytes, head: bytes = HEAD, blank: bytes = BLANK) -> Any:
+    section = head + b"".join(records) + bytes(_HEAD.size) * (16 - len(records))
+    return read_alarms(section, blank, NAMES, TAGS)
+
+
+def test_an_empty_row_between_two_alarms_is_left_out() -> None:
+    found = _read(_record(text=b"A"), bytes(_HEAD.size), _record(text=b"B"))
+    assert [alarm.text for alarm in found.alarms] == ["A", "B"]
+    assert found.losses == [] and found.start == len(HEAD)
+
+
+@pytest.mark.parametrize(
+    ("record", "setting", "value", "reason"),
+    [
+        (_record(text=b"Old", actions=1), "text", "Old", "Banner Message is off"),
+        (_record(actions=1, led=3), "led", "F4", "LED Blink is off"),
+        (_record(actions=1, color=2), "backlight", "red", "Backlight is off"),
+        (_record(actions=1, color=2, blink=0x81), "backlight", ("red", "blue"), "Backlight is off"),
+        (_record(actions=5, color=0, blink=2), "backlight", "red", "Blink is off"),
+        (_record(actions=9), "text", "", "Banner Message is on, but it has no text"),
+    ],
+)
+def test_a_value_without_an_effect_is_a_note(
+    record: bytes, setting: str, value: Any, reason: str
+) -> None:
+    found = _read(_record(text=b"First"), record)
+    light = "normal" if record[5] & 4 else None
+    assert found.alarms[1] == MicroAlarm("", ON, light, beep=True)
+    (loss,) = found.losses
+    assert loss[:3] == (2, setting, value) and loss.note
+    assert reason in loss.reason
+
+
+@pytest.mark.parametrize(
+    ("record", "reason"),
+    [
+        (_record(text=b"x" * 26), "its text has 26 characters"),
+        (_record(text="°C".encode("cp1252")), "printable ASCII"),
+        (_record(actions=0), "it does nothing"),
+        (_record(text=b"A", actions=12, color=2, blink=0x82), "Pass two different colors"),
+        (_record(WORD, b"A", kind=0xFF, condition=5), "always true"),
+        (_record("SIGNED_INT_16", b"A", kind=0xFF, value=5), "is of the type Signed_int_16"),
+        # The type of the tag changed after the user made the alarm.
+        (_record(WORD, b"A"), "compares the state of a bit, and the tag is of the type"),
+        (_record(BIT, b"A", kind=0xFF, value=1), "compares a number, and the tag is of the type"),
+    ],
+)
+def test_what_write_micro_would_not_write_again_is_a_loss(record: bytes, reason: str) -> None:
+    found = _read(_record(text=b"First"), record)
+    assert len(found.alarms) == 2
+    (loss,) = found.losses
+    assert reason in loss.reason and loss.number == 2 and not loss.note
+
+
+def test_an_alarm_without_its_tag_is_a_loss() -> None:
+    found = _read(_record(text=b"A", number=99), _record(text=b"B"))
+    assert [alarm.text for alarm in found.alarms] == ["B"]
+    (loss,) = found.losses
+    assert loss[:3] == (1, "TagID", 99)
+    assert "Row 1 of the Alarm Control Setup is not in alarms" in loss.reason
+
+
+def test_a_loss_has_the_place_of_the_alarm_in_alarms() -> None:
+    found = _read(_record(number=99), bytes(_HEAD.size), _record(text=b"A"), _record(actions=0))
+    assert [(loss.number, loss.setting) for loss in found.losses] == [(1, "TagID"), (2, None)]
+    assert len(found.alarms) == 2
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        _record(kind=1),
+        _record(state=1),
+        _record(condition=6),
+        _record(actions=16),
+        _record(led=5),
+        _record(color=8),
+        _record(blink=0x88),
+        _record(text=b"A", size=2),
+    ],
+)
+def test_pycmore_reads_no_alarm_if_one_has_an_unknown_value(record: bytes) -> None:
+    assert _read(_record(text=b"First"), record) is None
+
+
+def test_the_alarms_are_found_after_a_part_of_another_length() -> None:
+    records = [_record(text=b"A"), _record(WORD, b"Long text", kind=0xFF, condition=3, value=258)]
+    for head in (HEAD + b"\x05\x00abc", HEAD[:-40], HEAD + bytes(24)):
+        found = _read(*records, head=head)
+        assert found.start == len(head)
+        assert [alarm.text for alarm in found.alarms] == ["A", "Long text"]
+
+
+def _with_section(path: Path, section: bytes) -> Path:
+    file = parse_container(path.read_bytes(), MICRO)
+    sections = (file.sections[0], section, *file.sections[2:])
+    path.write_bytes(format_container(replace(file, sections=sections), MICRO))
+    return path
+
+
+@windows
+def test_the_losses_name_the_row_of_the_alarm(tmp_path: Path) -> None:
+    path = _write(tmp_path / "p.mgp", [])
+    records = _record(text=b"A") + _record(text=b"x" * 26)
+    _with_section(path, HEAD + records + bytes(14 * _HEAD.size))
+    project = read_micro(path)
+    assert [alarm.text for alarm in project.alarms] == ["A", "x" * 26]
+    (loss,) = project.losses
+    assert (loss.kind, loss.name, loss.setting) == ("Alarm", "2", None)
+    assert "write_micro refuses this alarm: its text has 26 characters" in loss.reason
+
+
+@windows
+def test_a_change_before_the_alarms_is_a_loss_and_the_alarms_are_read(tmp_path: Path) -> None:
+    path = _write(tmp_path / "p.mgp", [FULL])
+    section = parse_container(path.read_bytes(), MICRO).sections[1] or b""
+    _with_section(path, section[:500] + b"abc" + section[500:])
+    project = read_micro(path)
+    assert project.alarms == (FULL,)
+    assert [loss.kind for loss in project.losses] == ["Section"]
+
+
+@windows
+def test_alarms_that_pycmore_cannot_read_are_a_loss(tmp_path: Path) -> None:
+    path = _write(tmp_path / "p.mgp", [])
+    _with_section(path, HEAD + _record(actions=16) + bytes(15 * _HEAD.size))
+    project = read_micro(path)
+    assert project.alarms == ()
+    assert "Alarms" in [loss.kind for loss in project.losses]
+    moved = move_screens(project, PANEL_7IN)
+    assert "Alarms" in [loss.kind for loss in moved.losses]
+
+
+@windows
+def test_move_screens_says_that_the_alarms_need_another_step(tmp_path: Path) -> None:
+    alarms = (FULL,)
+    moved = move_screens(read_micro(_write(tmp_path / "p.mgp", alarms)), PANEL_7IN)
+    assert moved.alarms == alarms
+    (loss,) = (loss for loss in moved.losses if loss.kind == "Alarms")
+    assert loss.note and "write_events_xls" in loss.reason and "has 1." in loss.reason
+    assert "write_events_all_xls, and add a SoundAction()" in loss.reason
+    none = move_screens(read_micro(_write(tmp_path / "q.mgp", [])), PANEL_7IN)
+    assert "Alarms" not in [loss.kind for loss in none.losses]

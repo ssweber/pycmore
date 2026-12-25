@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
 import cmore_desktop as cd  # noqa: E402
 import cmore_runner as cr  # noqa: E402
+import micro_alarms  # noqa: E402
 import micro_base  # noqa: E402
 import micro_copy  # noqa: E402
 import micro_folder  # noqa: E402
@@ -716,3 +717,56 @@ def test_changes_names_a_registry_value_and_not_its_text() -> None:
     before = micro_state.State({}, {("K", "path"): "'C:/a'", ("K", "same"): "1"})
     after = micro_state.State({}, {("K", "path"): "'C:/b'", ("K", "same"): "1"})
     assert micro_state.changes(before, after) == {"files": [], "registry": [r"K\path"]}
+
+
+class CellDesktop(micro_alarms.AlarmDesktop):
+    """A desktop that posts nothing. The list 20 is in the window 10, and the list 21 is in the window 11.
+
+    The session started the process 1, and the user started the process 2.
+    """
+
+    def __init__(self, disabled: int = 0, owners: dict[int, int] | None = None) -> None:
+        self.disabled, self.owners = disabled, owners or {}
+        self.posted: list[tuple[int, int]] = []
+
+    def launched(self) -> set[int]:
+        return {1}
+
+    def window_pid(self, hwnd: int) -> int | None:
+        return self.owners.get(hwnd, 1)
+
+    def _cell(self, window: cd.Window, at: tuple[int, int]) -> tuple[int, int]:
+        return window.hwnd + 10, at[0]
+
+    def _takes_input(self, hwnd: int) -> bool:
+        return hwnd != self.disabled
+
+    def _post_click(self, hwnd: int, place: int) -> None:
+        self.posted.append((hwnd, place))
+
+
+LISTED = cd.Window(10, "#32770", micro_alarms.TITLE, 0, True, (0, 0, 9, 9))
+
+
+def test_a_click_goes_to_the_list_of_alarms() -> None:
+    desktop = CellDesktop()
+    desktop.click_cell(LISTED, (5, 6))
+    assert desktop.posted == [(20, 5)]
+
+
+@pytest.mark.parametrize(
+    "desktop",
+    [
+        CellDesktop(disabled=20),
+        # A modal dialog disables the window of the list, and the list still counts as enabled.
+        CellDesktop(disabled=10),
+        CellDesktop(owners={10: 2}),
+        CellDesktop(owners={20: 2}),
+        CellDesktop(owners={20: 0}),
+    ],
+    ids=["list off", "window off", "window of the user", "list of the user", "no process"],
+)
+def test_no_click_goes_to_a_disabled_or_foreign_window(desktop: CellDesktop) -> None:
+    with pytest.raises(cd.ForeignWindowError):
+        desktop.click_cell(LISTED, (5, 6))
+    assert desktop.posted == []

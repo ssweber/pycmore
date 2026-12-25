@@ -872,7 +872,48 @@ What you do then depends on the old messages:
 - **They are from your last import.** All numbers are taken then. In C-more Micro, choose Database > Message Database and delete each of these messages. Then import with Message Database ticked. If you did not add or change a message in your code since then, delete nothing, and do not tick Message Database.
 - **The other project needs them.** Choose other numbers for the new messages, and change your PLC program too.
 
-For some of the others, you can use this instead:
+### Alarms on a C-more Micro
+
+A C-more Micro has up to 16 alarms. An alarm belongs to the project and not to a screen, so it works on every screen. Pass the alarms to `write_micro`:
+
+```python
+from pycmore import Tag, TagDataType
+from pycmore.screens import PANEL_EA3_4IN, MicroAlarm, numeric_display, panel, screen, when, write_micro
+
+tags = [
+    Tag("Pump_Fault", TagDataType.DISCRETE),
+    Tag("Door_Closed", TagDataType.DISCRETE),
+    Tag("Tank_Level", TagDataType.UNSIGNED_INT_16),
+]
+with panel(PANEL_EA3_4IN, tags=tags) as hmi:
+    with screen(1, "Tank"):
+        numeric_display("Level", tag="Tank_Level")
+
+alarms = [
+    MicroAlarm("Pump fault", when("Pump_Fault", "==", 1), backlight="red", beep=True, led="F1"),
+    MicroAlarm("Tank full", when("Tank_Level", ">=", 90), backlight=("yellow", "normal")),
+    MicroAlarm("", when("Door_Closed", "==", 0), led="F5"),
+]
+write_micro("tank.mgp", hmi, click="ethernet", alarms=alarms)
+```
+
+- **The first alarm in the list is the most important one.** If the conditions of several alarms are true, the panel shows only the first of these alarms. When that one ends, the next one takes its place.
+- **The text** has up to 21 letters, digits and signs from the ASCII table, so no `°` and no `é`. It blinks at the top of the screen and covers a part of the title bar. In the simulator, 21 characters fit on each panel, but only an EA3-T4CL in landscape has large letters. With `""`, the alarm has no text.
+- **The condition** needs a tag of the type Discrete, Unsigned_int_16 or BCD_int_16. For any other tag, let your PLC compare the number, and pass the Discrete tag with the result.
+- **The number** is the one in the tag. If a `numeric_display` with `decimals=1` shows 90.0, the tag has 900, so pass 900.
+- **`backlight=`** colors the whole screen: `"red"`, `"yellow"`, `"green"`, `"cyan"`, `"blue"`, `"purple"`, `"off"` for a black screen, or `"normal"`. With two colors, the screen blinks between them.
+- **`led=`** makes the LED of a function key blink, `"F1"` to `"F5"`. The simulator of an EA3-T6CL shows the LED. The simulator of an EA3-T4CL has no function keys, and nobody has tested `led=` for that panel.
+- **`beep=True`** makes the panel beep. The help of C-more Micro says so, but nobody has tested it with pycmore.
+
+The other settings ran in the simulator of an EA3-T4CL. Nobody has tested an alarm on a panel, so check each one there before you rely on it.
+
+**An import does not bring the alarms along.** If you import `tank.mgp` into another project, that project keeps its own alarms and gets none of yours. Type them there under Setup > Alarm Control Setup.
+
+A CM5 panel has no such alarms. It shows events in an `alarm_list`, and [`write_events_xls`](files.md#events-with-an-alarm) writes them. For an event with a beep, use `write_events_all_xls` and add a `SoundAction()`.
+
+### Other objects on a C-more Micro
+
+For some of the other objects, you can use this instead:
 
 | On a CM5 panel | On a C-more Micro |
 |---|---|
@@ -881,7 +922,7 @@ For some of the others, you can use this instead:
 | `recipe_table_button` | a `recipe_button` for each recipe |
 | `text_display` with `states=` | a `stack` with a `text` for each number, such as `text("Filling", visible=when("Step", "==", 1))` |
 | `selector` with a Discrete tag for each choice, without `off=` | a `selector` with one integer tag and `states=`, or with two Discrete tags and `off=` |
-| `alarm_list` | a `lamp` for each alarm, but it keeps no list of past alarms |
+| `alarm_list` | [`alarms=`](#alarms-on-a-c-more-micro) of `write_micro`, or a `lamp` for each alarm. Neither keeps a list of past alarms. |
 | `popup` | a `screen` with `back=` |
 | `valve` | two `lamp`s, one for each limit switch |
 | `brightness` | the object Adjust Contrast, which you add in C-more Micro |
@@ -897,7 +938,7 @@ For some of the others, you can use this instead:
     ```
 
 2. **Tidy it up.** Run `python line3.py`. It saves a picture of each screen in the folder `preview`, and it writes `line3 new.mgp`. Read the comments at the top of the script and at the objects. They name what differs from the old project. Change the script and run it again until you like the pictures.
-3. **Import the new screens.** Make a copy of the project and open it in C-more Micro Programming Software. Choose File > Import > Project Data and open `line3 new.mgp`. Tick Screen Data and Tag Name Database, select all screens and press OK. The new screens use the tags that the project has. If the script has `messages`, read [Messages](#messages-of-the-old-project) first.
+3. **Import the new screens.** Make a copy of the project and open it in C-more Micro Programming Software. Choose File > Import > Project Data and open `line3 new.mgp`. Tick Screen Data and Tag Name Database, select all screens and press OK. The new screens use the tags that the project has. If the script has `messages`, read [Messages](#messages-of-the-old-project) first. If it has `alarms`, read [Alarms](#alarms-of-the-old-project).
 4. **Set the passwords again.** pycmore writes no password, no interlock and no press delay. The top of the script lists each screen and each object that had one. The new ones have none, so anyone at the panel can use them. Set a password for the screen in C-more Micro Programming Software. A password for the screen does not replace an interlock or a press delay.
 5. **Delete the old screens.** Try the new screens on a panel first. In the Panel Manager, set Start Screen Number to the new first screen, such as 101. pycmore does not write function keys. If the old screens have some, add them to the new screens before you delete the old ones. Then delete the old screens with Screen > Delete Screen. The new screens keep their tags. Before you delete tags that you no longer need, open the Tag Name Database and press OK. C-more Micro counts the uses of each tag again only then.
 
@@ -943,6 +984,12 @@ The old project has these messages already. An import never replaces a message. 
     The old screens also show the new messages then.
 
 If the script has no `text_lookup`, it has no messages. Its top says how many the old project has.
+
+#### Alarms of the old project
+
+The script has the alarms of the old project in the list `alarms`, and `line3 new.mgp` gets them. An alarm that `write_micro` refuses is only a comment, such as one with a longer text.
+
+An import does not bring them along, so the old project keeps its own alarms. To change one there, use Setup > Alarm Control Setup.
 
 #### In Python
 
