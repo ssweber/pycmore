@@ -263,7 +263,17 @@ def test_export_kind_exports_from_ea1_pgm(tmp_path: Path, name: str) -> None:
 def test_the_runner_imports_no_table_into_ea1_pgm() -> None:
     # The button Import of EA1-PGM changes a setting of the user in the registry.
     assert all(kind.import_dialog is None for kind in cr.MICRO_KINDS.values())
-    assert not {40366, 40298} & set(cd.MICRO_COMMANDS)
+    imports = {cd.MICRO_IMPORT_TAGS, cd.MICRO_IMPORT_MESSAGES}
+    assert not imports & set(cd.MICRO_COMMANDS)
+    assert set(cd.MICRO_IMPORT_COMMANDS) - set(cd.MICRO_COMMANDS) == imports
+    assert not cd.Win32Desktop.table_imports
+    for command in imports:
+        with pytest.raises(cd.ForbiddenCommandError):
+            cd.check_command(command, cd.MICRO)
+        # A desktop with `table_imports` sends them only to EA1-PGM.
+        assert cd.check_command(command, cd.MICRO, table_imports=True).startswith("Import ")
+        with pytest.raises(cd.ForbiddenCommandError):
+            cd.check_command(command, cd.CM5, table_imports=True)
 
 
 # ---------------------------------------------------------------- nothing of the user's changes

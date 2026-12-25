@@ -48,6 +48,8 @@ The command uses every row that has a nickname. To choose the tags, choose the r
 
 A full export of CLICK also holds CLICK's own system nicknames, such as `_Always_ON` at SC1. The command leaves them out and prints one line with their number.
 
+In a workspace of C-more Micro, the command writes the name of a new tag in capitals, because C-more Micro does. `Pump Run` becomes `PUMP RUN`. It refuses nicknames that differ only in case.
+
 The command uses the CLICK device that the workspace's tags use. If they use none, it uses the project's only CLICK device. If there is more than one to choose from, name the device with `--device NAME`.
 
 ## Put only the public tags on the panel

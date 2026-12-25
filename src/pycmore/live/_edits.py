@@ -4,6 +4,10 @@
 a record that only those files hold, they copy the files to `.pycmore/edits/<time>`. The name is
 the UTC time of the copy. The SHA-256 of each file identifies a backup, so pycmore keeps one
 backup of the same files. The backups of `EA_.mdb` that `push` makes are in another folder.
+
+A message without a `text_size` has another size in C-more Micro than in the other programs. Only the
+workspace's snapshot names the program. If pycmore cannot read the snapshot, a record counts as held
+elsewhere only if that is true in every program.
 """
 
 from __future__ import annotations
@@ -11,17 +15,22 @@ from __future__ import annotations
 import os
 import re
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ._editors import EDITORS, Editor
 from ._project import KINDS, Project
-from ._workspace import FILES, file_hashes, read_file, replace_files
+from ._workspace import FILES, WorkspaceError, file_hashes, read_base, read_file, replace_files
 
 EDITS_FOLDER = Path(".pycmore") / "edits"
 #: pycmore deletes the oldest backups above this number.
 KEPT_BACKUPS = 20
+
+#: The records of each kind by their keys.
+Held = dict[str, dict[Any, Any]]
 
 _TIME_FORMAT = "%Y%m%dT%H%M%SZ"
 _NAME = re.compile(r"([0-9]{8}T[0-9]{6}Z)(?:-([0-9]+))?")
@@ -143,15 +152,23 @@ def _back_up(folder: Path, now: datetime) -> Path:
         raise
 
 
-def _read(folder: Path) -> tuple[dict[str, list[Any]], list[str]]:
-    """Return the records of the workspace files in *folder*, and the files that pycmore cannot
-    read as records."""
+def _programs(folder: Path) -> list[Editor]:
+    """Return the program of the workspace *folder*, or every program if no snapshot names it."""
+    try:
+        return [read_base(folder).editor]
+    except WorkspaceError:
+        return list(EDITORS.values())
+
+
+def _read(folder: Path, editor: Editor) -> tuple[dict[str, list[Any]], list[str]]:
+    """Return the records that the workspace files in *folder* hold for *editor*, and the files
+    that pycmore cannot read as records."""
     records: dict[str, list[Any]] = {kind: [] for kind in KINDS}
     unreadable = []
     for kind, name in FILES.items():
         if (folder / name).is_file():
             try:
-                records[kind] = read_file(folder, kind)
+                records[kind] = read_file(folder, kind, editor)
             except (RecursionError, TypeError, ValueError):
                 unreadable.append(name)
     return records, unreadable
@@ -161,15 +178,22 @@ def _key(kind: str, record: Any) -> Any:
     return record.tag_name if kind == "tags" else record.number
 
 
-def _keep(folder: Path, held: dict[str, dict[Any, Any]], now: datetime) -> Backup | None:
-    """Back up the workspace files if they hold a record that *held* does not hold with the
-    same values, or if pycmore cannot read one of them. Return None if there is no need."""
-    records, unreadable = _read(folder)
-    only_here = {
-        kind: [str(_key(kind, r)) for r in found if held[kind].get(_key(kind, r)) != r]
-        for kind, found in records.items()
-    }
-    only_here = {kind: keys for kind, keys in only_here.items() if keys}
+def _keep(folder: Path, held_for: Callable[[Editor], Held], now: datetime) -> Backup | None:
+    """Back up the workspace files if they hold a record that will be gone, or if pycmore cannot
+    read one of them. Return None if there is no need.
+
+    *held_for* returns the records that will be there afterwards, as a program reads them.
+    """
+    lost: dict[str, dict[str, None]] = {kind: {} for kind in KINDS}
+    unreadable: list[str] = []
+    for editor in _programs(folder):
+        held = held_for(editor)
+        records, unreadable = _read(folder, editor)
+        for kind, found in records.items():
+            for record in found:
+                if held[kind].get(_key(kind, record)) != record:
+                    lost[kind][str(_key(kind, record))] = None
+    only_here = {kind: list(keys) for kind, keys in lost.items() if keys}
     if not only_here and not unreadable:
         return None
     return Backup(_back_up(folder, now), only_here, unreadable)
@@ -184,12 +208,12 @@ def keep_edits(folder: Path, project: Project, now: datetime) -> Backup | None:
     Raises:
         OSError: A file could not be read or copied.
     """
-    held: dict[str, dict[Any, Any]] = {
+    held: Held = {
         "tags": project.tags,
         "messages": project.messages,
         "events": project.events,
     }
-    return _keep(folder, held, now)
+    return _keep(folder, lambda editor: held, now)
 
 
 def prune(folder: Path, keep: str | None = None) -> None:
@@ -238,9 +262,12 @@ def restore(folder: Path, name: str | None, now: datetime) -> Restored:
         current = file_hashes(folder)
         if all(current.get(n) == sha for n, sha in hashes.items()):
             return Restored(chosen, [], None)
-        records, _ = _read(chosen.folder)
-        held = {kind: {_key(kind, r): r for r in found} for kind, found in records.items()}
-        edits = _keep(folder, held, now)
+
+        def held_for(editor: Editor) -> Held:
+            records, _ = _read(chosen.folder, editor)
+            return {kind: {_key(kind, r): r for r in found} for kind, found in records.items()}
+
+        edits = _keep(folder, held_for, now)
         replace_files(folder, contents)
     except OSError as err:
         raise RestoreError(str(err), chosen, edits) from err

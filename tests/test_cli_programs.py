@@ -25,18 +25,38 @@ from pycmore.events import AlarmAction, Event, TagTrigger, read_events_xls
 from pycmore.live._cmore import select_target, send_command
 from pycmore.live._editors import CM5, EA9, EDITORS, MICRO, Editor, closest_editor
 from pycmore.live._project import project_from_tables, queries, read_project, read_tables
-from pycmore.live._win32 import Window
+from pycmore.live._win32 import Control, Window
 from pycmore.live._workspace import WorkspaceError, read_base, read_workspace
 from pycmore.messages import read_messages_xls
 from pycmore.tags import Tag, TagDataType, read_tags_csv
 from tests import ea9_tables, micro_tables
-from tests.live_fakes import MAIN, FakeDatabase, FakeSystem, _event, _message, _tag, project_tables
+from tests.live_fakes import (
+    DIALOG,
+    MAIN,
+    FakeDatabase,
+    FakeSystem,
+    _event,
+    _message,
+    _tag,
+    project_tables,
+)
 from tests.test_cli_add_screens import write_screens
 
 TABLES = Path(__file__).parent / "fixtures/cmore-micro/v4.51/tables"
 EA9_FILES = Path(__file__).parent / "fixtures/cmore-ea9/v6.80"
 BLACK, WHITE, YELLOW = Color(0, 0, 0), Color(255, 255, 255), Color(247, 243, 0)
 OTHERS = [EA9, MICRO]
+# The commands that work in the program, and those that do not.
+WORKING = {
+    EA9: "status, list, get, pull, diff",
+    MICRO: "status, list, get, pull, diff, push, undo",
+}
+REFUSED = [
+    (editor, command)
+    for editor in OTHERS
+    for command in ("push", "undo", "screenshot", "add-screens")
+    if command not in editor.commands
+]
 COMMANDS = {
     "push": ["push", "DIR"],
     "undo": ["undo", "DIR"],
@@ -89,6 +109,7 @@ class ProgramSystem(FakeSystem):
         self.editor = editor
         self.version = (*editor.version, 0, 0)
         self.project = f"plant{editor.suffix}"
+        self.dialog_command = editor.tag_name_database
         self.main = replace(MAIN, title=f"{editor.open_title} - [{self.project} - #1 Screen 1]")
         folder = temp / f"{editor.folder} ({MAIN.hwnd:08X})"
         folder.mkdir(parents=True, exist_ok=True)
@@ -97,6 +118,12 @@ class ProgramSystem(FakeSystem):
     def exe_path(self, pid: int) -> Path | None:
         return self.editor.exe
 
+    def controls(self, hwnd: int) -> list[Control]:
+        controls = super().controls(hwnd)
+        if self.editor == MICRO and hwnd == DIALOG.hwnd:
+            return [replace(c, cls="TButton") for c in controls]
+        return controls
+
 
 class Program:
     """Runs `pycmore` with a project that is open in *editor*. All use the same workspace."""
@@ -104,6 +131,7 @@ class Program:
     def __init__(self, tmp_path: Path, editor: Editor) -> None:
         self.system = ProgramSystem(tmp_path / editor.key, editor)
         self.db = FakeDatabase(tables(editor))
+        self.system.on_ok = self.db.count_uses
         self.workspace = tmp_path / "ws"
 
     def __call__(self, *argv: str) -> tuple[int, dict[str, Any], str]:
@@ -135,8 +163,8 @@ def test_status_names_the_program_and_the_commands_that_work(program: Program) -
     lines = text.splitlines()
     assert lines[0].startswith(f"{editor.product} {editor.release}")
     assert lines[-2:] == [
-        "idle",
-        f"In {editor.product}, these commands work: status, list, get, pull, diff.",
+        "idle: pycmore may push." if "push" in editor.commands else "idle",
+        f"In {editor.product}, these commands work: {WORKING[editor]}.",
     ]
 
 
@@ -202,9 +230,11 @@ def test_get_shows_a_record(program: Program) -> None:
     assert (code, result["record"]["address"]) == (EXIT_OK, "DS7")
 
 
-@pytest.mark.parametrize("command", COMMANDS)
-def test_other_commands_refuse_the_program(program: Program, command: str) -> None:
-    editor = program.system.editor
+@pytest.mark.parametrize(
+    ("editor", "command"), REFUSED, ids=[f"{e.product}-{c}" for e, c in REFUSED]
+)
+def test_other_commands_refuse_the_program(tmp_path: Path, editor: Editor, command: str) -> None:
+    program = Program(tmp_path, editor)
     program("pull", "DIR")
     write_screens(program.workspace.with_name("pumps.eap9"), [])
     before = json.dumps(program.db.tables)
@@ -212,13 +242,15 @@ def test_other_commands_refuse_the_program(program: Program, command: str) -> No
     assert (code, result["error"]["code"]) == (EXIT_CMORE, "program")
     assert result["error"]["message"] == (
         f"plant{editor.suffix} is open in {editor.full_name}, and pycmore {command} works only in "
-        f"C-more 9.03. In {editor.product}, these commands work: status, list, get, pull, diff."
+        f"{'C-more 9.03 and C-more Micro 4.51' if command in MICRO.commands else 'C-more 9.03'}. "
+        f"In {editor.product}, these commands work: {WORKING[editor]}."
     )
     assert (program.system.posted, program.db.writes) == ([], [])
     assert json.dumps(program.db.tables) == before
 
 
-def test_diff_shows_edits_and_says_that_push_does_not_work(program: Program) -> None:
+def test_diff_shows_edits_and_says_that_push_does_not_work(tmp_path: Path) -> None:
+    program = Program(tmp_path, EA9)
     program("pull", "DIR")
     path = program.workspace / "messages.json"
     # C-more 9.03 has no text size 0, so the rules for a push into it would refuse this message.
@@ -265,6 +297,16 @@ def test_push_refuses_a_workspace_of_another_program(tmp_path: Path) -> None:
     code, result, _ = cm5("push", "DIR")
     assert (code, result["error"]["code"]) == (EXIT_REFUSED, "other_program")
     assert cm5.db.writes == []
+
+
+def test_push_from_an_ea9_workspace_names_ea9_also_beside_another_program(tmp_path: Path) -> None:
+    ea9 = Program(tmp_path, EA9)
+    ea9("pull", "DIR")
+    ea9.system = Beside(tmp_path / "beside", EA9, MICRO)
+    for command in ("push", "undo"):
+        code, result, _ = ea9(command, "DIR")
+        assert (code, result["error"]["code"]) == (EXIT_CMORE, "program")
+        assert f"and pycmore {command} works only in " in result["error"]["message"]
 
 
 def test_a_workspace_that_names_no_program_is_for_cm5(tmp_path: Path) -> None:
@@ -374,11 +416,12 @@ def test_a_command_ignores_the_programs_in_which_it_does_not_work(
 def test_a_command_names_another_program_only_if_its_own_is_not_open(tmp_path: Path) -> None:
     program = Program(tmp_path, EA9)
     program("pull", "DIR")
+    write_screens(tmp_path / "pumps.eap9", [])
     program.system = Beside(tmp_path / "ea9", EA9, MICRO)
-    _, result, _ = program("push", "DIR")
+    _, result, _ = program(*COMMANDS["add-screens"])
     assert result["error"]["code"] == "program"
     assert result["error"]["message"].startswith(
-        "plant.eap9 is open in C-more EA9 6.80, and pycmore push works only in C-more 9.03."
+        "plant.eap9 is open in C-more EA9 6.80, and pycmore add-screens works only in C-more 9.03."
     )
 
 
@@ -437,9 +480,9 @@ def test_add_nicknames_names_the_next_step_that_works(program: Program) -> None:
     out = io.StringIO()
     env = Env(system=lambda: program.system, database=program.db, out=out)
     assert main(["add-nicknames", str(path), str(program.workspace)], env) == EXIT_OK
-    assert out.getvalue().endswith(
-        f"Run pycmore diff {program.workspace} to compare it with the project.\n"
-    )
+    can_push = "push" in program.system.editor.commands
+    why = "see what push would change" if can_push else "compare it with the project"
+    assert out.getvalue().endswith(f"Run pycmore diff {program.workspace} to {why}.\n")
 
 
 @pytest.mark.parametrize("version", [(6, 79, 0, 0), None])
@@ -462,8 +505,8 @@ def test_a_window_of_ea1_pgm_that_nobody_answers_is_not_busy(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize("command", [40396, 40397])
-def test_no_command_reaches_the_other_programs(tmp_path: Path, command: int) -> None:
-    for editor in OTHERS:
+def test_a_program_gets_only_its_own_command(tmp_path: Path, command: int) -> None:
+    for editor in OTHERS if command == 40396 else [EA9]:
         system = ProgramSystem(tmp_path, editor)
         with pytest.raises(ValueError, match=f"never sends the command {command}"):
             send_command(system, select_target(system), command)

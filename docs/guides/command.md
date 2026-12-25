@@ -10,7 +10,7 @@
 
 The [quickstart](../getting-started/quickstart.md) does this once from start to end. [Command details](command-details.md) has every option, rule and exit code.
 
-`status`, `list`, `get`, `pull` and `diff` also work on a project that is open in the EA9 editor or in C-more Micro. See [EA9 and C-more Micro](#ea9-and-c-more-micro).
+Some commands also work on a project that is open in the EA9 editor or in C-more Micro. In C-more Micro, you can push tags and messages. See [EA9 and C-more Micro](#ea9-and-c-more-micro).
 
 ## Commands
 
@@ -37,7 +37,7 @@ If two C-more windows are open and pycmore cannot tell which one you mean, it li
 
 ## EA9 and C-more Micro
 
-pycmore can read the project that you have open in one of these programs:
+pycmore works on the project that you have open in one of these programs:
 
 | Program | Version | Projects |
 |---|---|---|
@@ -45,9 +45,19 @@ pycmore can read the project that you have open in one of these programs:
 | C-more EA9 Programming Software | 6.80 | `.eap9` |
 | C-more Micro Programming Software | 4.51 | `.mgp` |
 
-The commands and the workspace files are the same for all three. `status`, `list`, `get`, `pull` and `diff` work in all three. `push`, `undo`, `screenshot` and `add-screens` work only in C-more 9.03. If only another program is open, they stop and say so.
+The commands and the workspace files are the same for all three. A command that does not work in the open program stops and says so:
 
-`pull` does not get the alarms of a C-more Micro project. C-more Micro writes them only into the saved `.mgp` file, and `pull` says so.
+| Command | C-more 9.03 | EA9 | C-more Micro |
+|---|---|---|---|
+| `status`, `list`, `get`, `pull`, `diff` | yes | yes | yes |
+| `push`, `undo` | yes | no | tags and messages |
+| `screenshot`, `add-screens` | yes | no | no |
+
+**C-more Micro does not ask you to save a push.** If you close the project without saving it, the push is gone. Save the project after each `push` and `undo`.
+
+C-more Micro has tighter limits than C-more 9.03. For example, tag names are in capitals, and message numbers end at 255. `push` refuses a record that is past them, and says why. [The rules for C-more Micro](command-details.md#the-rules-for-c-more-micro) lists the limits.
+
+`pull` does not get the alarms of a C-more Micro project. C-more Micro writes them only into the saved `.mgp` file, and `pull` says so. `push` refuses a workspace with events in `events.json`.
 
 A workspace belongs to one program. If you pulled it from an EA9 project, `pull` and `diff` refuse to use it for a project in another program.
 
@@ -124,7 +134,7 @@ Save the project in C-more to keep the changes.
 
 `push` checks your changes first. If one of them is not valid, it lists every problem and writes nothing. It makes a backup of the project's database before it writes.
 
-You see C-more's Tag Name Database open and close. pycmore does that so that C-more asks you to save the project. You can go on editing and push again without a pull.
+You see C-more's Tag Name Database open and close. pycmore does that so that C-more 9.03 asks you to save the project. C-more Micro does not ask about a push. You can go on editing and push again without a pull.
 
 `push` adds and updates. Removing a line from a file deletes nothing in the project. To delete a record or rename a tag, do it in C-more, then run `pull` again.
 

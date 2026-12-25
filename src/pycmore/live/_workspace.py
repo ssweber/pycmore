@@ -26,6 +26,7 @@ import shutil
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, fields
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -138,12 +139,14 @@ def _record(owner: str, cls: Any, data: Any, extra: Iterable[str] = ()) -> Any:
     return cls(**values)
 
 
-def message_from_json(data: Any, index: int) -> Message:
+def message_from_json(data: Any, index: int, editor: Editor = CM5) -> Message:
     """Return the message that the JSON object *data* holds. A key left out takes the
-    default of `Message`."""
+    default of `Message`, or of *editor* for the size."""
     owner = f"messages.json, record {index}"
-    if isinstance(data, dict) and "number" in data:
-        owner = f"Message {data['number']!r}"
+    if isinstance(data, dict):
+        if "number" in data:
+            owner = f"Message {data['number']!r}"
+        data = {"text_size": editor.message_size, **data}
     return _record(owner, Message, data)
 
 
@@ -461,8 +464,11 @@ def pull(folder: Path, project_name: str, project: Project) -> dict[str, str]:
     return {name: str(folder / name) for name in contents}
 
 
-def read_file(folder: Path, kind: str) -> list[Any]:
-    """Return the records of the file of *kind* in the workspace *folder*.
+def read_file(folder: Path, kind: str, editor: Editor) -> list[Any]:
+    """Return the records of the file of *kind* in *folder*, which has the files of a workspace.
+
+    The files do not name their program, and a message without a `text_size` has the default of
+    *editor*. So a caller that cannot tell the program must not guess it.
 
     Raises:
         ValueError: The file does not hold valid records.
@@ -471,26 +477,29 @@ def read_file(folder: Path, kind: str) -> list[Any]:
     path = folder / FILES[kind]
     if kind == "tags":
         return list(read_tags_csv(path).values())
-    return _load(path, kind, message_from_json if kind == "messages" else event_from_json)
+    if kind == "events":
+        return _load(path, kind, event_from_json)
+    return _load(path, kind, partial(message_from_json, editor=editor))
 
 
 def read_workspace(folder: Path) -> Records:
     """Read the records of the workspace *folder*.
 
     Raises:
-        WorkspaceError: A file is missing or holds a record that is not valid. The error lists
-            every problem.
+        WorkspaceError: A file or the snapshot is missing, or one of them is not valid. The error
+            lists every problem.
     """
     missing = [name for name in FILES.values() if not (folder / name).is_file()]
     if missing:
         raise WorkspaceError(
             [f"{folder} has no {', '.join(missing)}. Run pycmore pull {folder} first."]
         )
+    editor = read_base(folder).editor
     problems: list[str] = []
     records = Records()
     for kind in KINDS:
         try:
-            setattr(records, kind, read_file(folder, kind))
+            setattr(records, kind, read_file(folder, kind, editor))
         except WorkspaceError as err:
             problems += err.problems
         except (OSError, TypeError, ValueError) as err:

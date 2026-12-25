@@ -32,6 +32,11 @@ are these:
 
 The statements never write `Tag.Ref` of a tag that exists. C-more sets `Ref` when its Tag
 Name Database closes with OK.
+
+In a project of C-more Micro, an added tag gets the number after the largest one below 30001. A color
+is a number of the palette. tests/test_cli_micro_live.py compares the rows with those that EA1-PGM
+4.51 imports. It names the differences: the import writes null for an empty text, and it can skip
+TagIDs.
 """
 
 from __future__ import annotations
@@ -39,7 +44,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
@@ -56,15 +61,12 @@ from ..events import (
 from ..events import _data_type_for as trigger_type_for
 from ..messages import Message, check_messages
 from ..tags import INTERNAL_DEVICE, Tag, TagDataType, format_tags_csv, lacks_device
-from ._editors import CM5, Editor
+from ._editors import CLICK_PROTOCOL, CM5, SERIAL_CLICK_PROTOCOL, Editor, Limits
 from ._jet import Guard, JetDatabase, Param, Statement, Table
 
 #: `Tag.DataType` holds the index of the data type in this tuple.
 DATA_TYPES = tuple(TagDataType)
-#: The CLICK driver's protocol number in the tag CSV and in `Device.Protocol`.
-CLICK_PROTOCOL = 113
-#: The protocol number of the driver for a CLICK on the serial port. `push` does not write its tags.
-SERIAL_CLICK_PROTOCOL = 107
+#: The protocol numbers of the drivers for a CLICK, as in the tag CSV and in `Device.Protocol`.
 CLICK_PROTOCOLS = (CLICK_PROTOCOL, SERIAL_CLICK_PROTOCOL)
 #: `Tag.Bit` and `Tag.Flag` of every tag that C-more's import wrote.
 NO_BIT = 255
@@ -389,8 +391,12 @@ def read_tables(db: JetDatabase, editor: Editor = CM5) -> dict[str, Table]:
     A table that the database of *editor* does not have is empty.
     """
     wanted = queries(editor)
-    found = dict(zip(wanted, db.query_many(list(wanted.values())), strict=True))
-    return {name: found.get(name, Table((), ())) for name in _ALL_QUERIES}
+    return with_every_table(dict(zip(wanted, db.query_many(list(wanted.values())), strict=True)))
+
+
+def with_every_table(tables: dict[str, Table]) -> dict[str, Table]:
+    """Return *tables* with an empty table for each one that the database does not have."""
+    return {name: tables.get(name, Table((), ())) for name in _ALL_QUERIES}
 
 
 def devices_from_table(table: Table) -> dict[int, Device]:
@@ -658,7 +664,8 @@ class RowWrite:
 
 @dataclass
 class Plan:
-    """The changes that a write makes, and the rows that it writes, in order."""
+    """The changes that a write makes to a project of `editor`, and the rows that it writes, in
+    order."""
 
     changes: list[Change] = field(default_factory=list)
     rows: list[RowWrite] = field(default_factory=list)
@@ -667,6 +674,7 @@ class Plan:
     tags: dict[str, Tag] = field(default_factory=dict)
     messages: dict[int, Message] = field(default_factory=dict)
     events: dict[int, Event] = field(default_factory=dict)
+    editor: Editor = CM5
 
     @property
     def statements(self) -> list[Statement]:
@@ -757,8 +765,8 @@ def _without_empty_end(name: str, text: str) -> str:
     return json.dumps(values, ensure_ascii=False)
 
 
-def listed_fields(change: Change) -> tuple[tuple[str, str, str], ...]:
-    """Return the fields of *change* that the text output lists.
+def listed_fields(change: Change, editor: Editor = CM5) -> tuple[tuple[str, str, str], ...]:
+    """Return the fields of *change*, in a project of *editor*, that the text output lists.
 
     An added record leaves out its key, and each field that holds its default and does not
     identify the record or change what the operator sees. The limits of a trigger are left
@@ -767,6 +775,8 @@ def listed_fields(change: Change) -> tuple[tuple[str, str, str], ...]:
     shown = change.fields
     if change.action == "add":
         defaults = _DEFAULTS[change.kind]
+        if change.kind == "messages":
+            defaults = {**defaults, "text_size": str(editor.message_size)}
         always = _ALWAYS_LISTED
         state = next((new for name, _, new in shown if name == "trigger.state"), None)
         if state in (TriggerState.OUTSIDE_RANGE, TriggerState.INSIDE_RANGE):
@@ -864,19 +874,61 @@ def tag_problems(
     elif device.protocol not in protocols:
         problems.append(
             f"{owner}: pycmore knows the addresses of the CLICK driver only "
-            f"(protocol {CLICK_PROTOCOL}), not protocol {device.protocol}."
+            f"(protocol {' or '.join(map(str, protocols))}), not protocol {device.protocol}."
         )
     elif why := check_address(tag):
         problems.append(f"{owner}: {why}.")
     return problems
 
 
+def capitals(name: str) -> str:
+    """Return *name* in the capitals that C-more Micro writes.
+
+    A letter without a capital in Windows-1252 stays. In an import of EA1-PGM 4.51, `ÿ` became `Ÿ`,
+    and `ß`, `µ` and `ƒ` stayed.
+    """
+
+    def capital(letter: str) -> str:
+        upper = letter.upper()
+        return upper if len(upper) == 1 and _fits_cp1252(upper) else letter
+
+    return "".join(map(capital, name))
+
+
+def _limit_problems(tag: Tag, limits: Limits, product: str, *, added: bool) -> list[str]:
+    """Return each limit of *product* that *tag* is past. The name counts only if it is *added*."""
+    owner = f"Tag {tag.tag_name!r}"
+    problems = []
+    if added and capitals(tag.tag_name) != tag.tag_name:
+        problems.append(
+            f"{owner}: {product} writes tag names in capitals. Write {capitals(tag.tag_name)!r}."
+        )
+    if added and len(tag.tag_name) > limits.tag_name:
+        problems.append(
+            f"{owner}: its name has {len(tag.tag_name)} characters. The most in {product} is "
+            f"{limits.tag_name}."
+        )
+    if tag.data_type == TagDataType.ASCII_STRING and tag.data_count > limits.string:
+        problems.append(
+            f"{owner}: data_count is {shown(tag.data_count)}. A string has at most {limits.string} "
+            f"characters in {product}."
+        )
+    return problems
+
+
 def _check_tags(project: Project, tags: dict[str, Tag], problems: list[str]) -> None:
     """Check *tags*, the tags that a push adds or changes."""
+    editor = project.editor
     folded: dict[str, str] = {}
     for name in project.tag_rows:
         folded.setdefault(name.casefold(), name)
     added = [name for name in tags if name not in project.tag_rows]
+    if project.max_tag_id + len(added) not in range(editor.user_tag_ids.stop):
+        problems.append(
+            f"The highest number of a tag in {editor.product} is {editor.user_tag_ids[-1]}. The project "
+            f"has a tag with the number {project.max_tag_id}, so there is no number for each added tag "
+            f"({len(added)})."
+        )
     for name in added:
         other = folded.get(name.casefold())
         if other is not None:
@@ -894,7 +946,9 @@ def _check_tags(project: Project, tags: dict[str, Tag], problems: list[str]) -> 
         if name in project.skipped["tags"]:
             problems.append(f"{owner}: pycmore cannot change it, because {row and row.reason}.")
             continue
-        problems += tag_problems(tag, project.devices)
+        problems += tag_problems(tag, project.devices, editor.click_protocols)
+        if editor.limits is not None:
+            problems += _limit_problems(tag, editor.limits, editor.product, added=row is None)
         old = project.tags.get(name)
         if old is not None and old.data_type != tag.data_type and row is not None:
             users = [
@@ -903,27 +957,69 @@ def _check_tags(project: Project, tags: dict[str, Tag], problems: list[str]) -> 
                 if isinstance(e.trigger, TagTrigger) and e.trigger.tag_name == name
             ]
             if row.ref or users:
+                events = "" if "events" in editor.missing_kinds else f", events {users}"
                 problems.append(
                     f"{owner}: its data type changes, and the project uses it "
-                    f"(Ref {row.ref}, events {users}). Change it in C-more."
+                    f"(Ref {row.ref}{events}). Change it in C-more."
                 )
 
 
 def _check_messages(project: Project, messages: dict[int, Message], problems: list[str]) -> None:
     """Check *messages*, the messages that a push adds or changes."""
-    try:
-        check_messages(messages)
-    except (TypeError, ValueError) as err:
-        problems.append(str(err))
+    editor = project.editor
+    if editor.limits is None:
+        try:
+            check_messages(messages)
+        except (TypeError, ValueError) as err:
+            problems.append(str(err))
     for number, message in messages.items():
         owner = f"Message {number}"
         if number < 1:
             problems.append(f"{owner}: C-more numbers messages from 1.")
-        if str(number) in project.skipped["messages"]:
-            problems.append(
-                f"{owner}: pycmore cannot change it, because a text holds an embedded value."
-            )
+        if reason := project.skipped["messages"].get(str(number)):
+            problems.append(f"{owner}: pycmore cannot change it, because {reason}.")
         _check_text(owner, message.texts, problems)
+        if editor.limits is not None:
+            old = project.messages.get(number, Message(number))
+            found = _message_limits(message, old, editor.limits, editor)
+            problems += [f"{owner}: {problem}" for problem in found]
+
+
+def _message_limits(
+    message: Message, old: Message, limits: Limits, editor: Editor
+) -> Iterator[str]:
+    """Yield each limit of *editor* that *message* is past.
+
+    *old* is the message in the project, or one with every default. A field that *editor* does not
+    have must stay as in *old*.
+    """
+    product, text = editor.product, message.texts[0]
+    if message.number > limits.message_number:
+        yield f"{product} shows only the messages 1 to {limits.message_number}."
+    if len(text) > limits.message_text:
+        yield f"its text has {len(text)} characters. The most in {product} is {limits.message_text}."
+    if found := re.search(r"[^ -~\x07\x0b\x1b]", text):  # `_check_text` reports these three.
+        yield (
+            f"its text has {found[0]!r}. The fonts for a message in {product} have only the printable "
+            "ASCII characters."
+        )
+    if message.texts[1:] != old.texts[1:]:
+        yield f"a message has only one text in {product}. Leave out the texts of the other languages."
+    if message.text_size not in range(len(limits.message_sizes)):
+        sizes = ", ".join(f"{n} is {size}" for n, size in enumerate(limits.message_sizes))
+        yield f"text_size is {message.text_size}. In {product}, it is the number of a size: {sizes}."
+    try:
+        editor.color_number(message.text_color)
+    except ValueError as err:
+        yield f"text_color {color_text(message.text_color)} {err}."
+    for name in ("back_color", "text_blink", "back_blink", "log", "sound_file"):
+        if getattr(message, name) != getattr(old, name):
+            value = getattr(old, name)
+            again = color_text(value) if isinstance(value, Color) else json.dumps(value)
+            yield f"a message has no {name} in {product}. Write {again} again."
+    sound = (message.sound, message.sound_repeat)
+    if sound != (old.sound, old.sound_repeat) and not 1 <= message.sound_repeat <= limits.beeps:
+        yield f"sound_repeat is {message.sound_repeat}. pycmore writes 1 to {limits.beeps} beeps."
 
 
 def added_ids(used: Sequence[int], count: int) -> list[int]:
@@ -1060,11 +1156,11 @@ def _tag_params(device_id: int, tag: Tag) -> dict[str, Param]:
     }
 
 
-def _message_params(message: Message) -> dict[str, Param]:
+def _message_params(message: Message, editor: Editor) -> dict[str, Param]:
     params = {
-        "TextForeColor": _p("Integer", message.text_color.to_cmore()),
+        "TextForeColor": _p("Integer", editor.color_number(message.text_color)),
         "TextForeBlink": _p("Boolean", message.text_blink),
-        "TextBackColor": _p("Integer", message.back_color.to_cmore()),
+        "TextBackColor": _p("Integer", editor.color_number(message.back_color)),
         "TextBackBlink": _p("Boolean", message.back_blink),
         "TextSize": _p("SmallInt", message.text_size),
         "Log": _p("Boolean", message.log),
@@ -1182,7 +1278,8 @@ def compare(
 ) -> Plan:
     """Return how *tags*, *messages* and *events* differ from *project*. The result has no rows.
 
-    It does not check whether C-more would take the records. `plan` does that for C-more 9.03.
+    It does not check whether C-more would take the records. `plan` does that for the programs in
+    which `push` works.
 
     Raises:
         PlanError: Two records of a kind have the same key.
@@ -1191,7 +1288,7 @@ def compare(
     tags_in, messages_in, events_in = _by_key(tags, messages, events, problems)
     if problems:
         raise PlanError(problems)
-    result = Plan(tags=tags_in, messages=messages_in, events=events_in)
+    result = Plan(tags=tags_in, messages=messages_in, events=events_in, editor=project.editor)
     held: dict[str, dict[Any, Any]] = {
         "tags": project.tags,
         "messages": project.messages,
@@ -1251,12 +1348,19 @@ def plan(
         {n: m for n, m in messages_in.items() if project.messages.get(n) != m},
         problems,
     )
-    _check_events(
-        project,
-        tags_in,
-        {n: e for n, e in events_in.items() if project.events.get(n) != e},
-        problems,
-    )
+    if "events" not in project.editor.missing_kinds:
+        _check_events(
+            project,
+            tags_in,
+            {n: e for n, e in events_in.items() if project.events.get(n) != e},
+            problems,
+        )
+    elif events_in:
+        product = project.editor.product
+        problems.append(
+            f"{product} has no events, so pycmore cannot write those of events.json. Take them out of "
+            f"the file, and make the alarms in {product}."
+        )
     if problems:
         raise PlanError(problems)
 
@@ -1280,7 +1384,7 @@ def plan(
         old_message = project.messages.get(number)
         if old_message == message:
             continue
-        params = _message_params(message)
+        params = _message_params(message, project.editor)
         if old_message is None:
             row = {"MsgID": _p("SmallInt", number), **params}
             row["TextFontID"] = _p("SmallInt", 0)

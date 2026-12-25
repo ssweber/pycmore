@@ -227,6 +227,18 @@ MICRO_COMMANDS = {
     MICRO_ALARM_SETUP: "Alarm Control Setup",
 }
 
+# From File > Import of EA1-PGM 4.51. `tests/test_cli_micro_live.py` compares the rows of
+# `pycmore push` with those of these two imports, and no other run needs them. They change the open
+# project, and their button Import stores the folder of the file in the user's registry. The user
+# allowed that for hidden runs on December 24, 2026. A desktop sends them only if its
+# ``table_imports`` is True.
+MICRO_IMPORT_TAGS = 40366
+MICRO_IMPORT_MESSAGES = 40298
+MICRO_IMPORT_COMMANDS = MICRO_COMMANDS | {
+    MICRO_IMPORT_TAGS: "Import Tag Name Database",
+    MICRO_IMPORT_MESSAGES: "Import Message Database",
+}
+
 # The commands for an EA1-PGM that runs from a temporary copy of its program folder. The user
 # approved the simulator of C-more Micro only from such a copy. ``micro_copy`` makes it.
 MICRO_SIMULATION = 40324
@@ -296,10 +308,14 @@ def is_micro_copy(exe: Path, editor: Editor) -> bool:
     return Path(exe).resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
 
 
-def _commands(editor: Editor, copied: bool = False) -> tuple[str, dict[int, str]]:
+def _commands(
+    editor: Editor, copied: bool = False, table_imports: bool = False
+) -> tuple[str, dict[int, str]]:
     """Return the commands that the runner may send to *editor*, and the name of that list."""
     if editor == MICRO and copied:
         return "MICRO_COPY_COMMANDS", MICRO_COPY_COMMANDS
+    if editor == MICRO and table_imports:
+        return "MICRO_IMPORT_COMMANDS", MICRO_IMPORT_COMMANDS
     if editor == MICRO:
         return "MICRO_COMMANDS", MICRO_COMMANDS
     if editor == EA9:
@@ -307,13 +323,16 @@ def _commands(editor: Editor, copied: bool = False) -> tuple[str, dict[int, str]
     return "ALLOWED_COMMANDS", ALLOWED_COMMANDS
 
 
-def check_command(command_id: int, editor: Editor = CM5, copied: bool = False) -> str:
+def check_command(
+    command_id: int, editor: Editor = CM5, copied: bool = False, table_imports: bool = False
+) -> str:
     """Return the name of *command_id* if the runner may send it to *editor*.
 
-    *copied* says whether an EA1-PGM runs from a copy of its program folder. Raise
+    *copied* says whether an EA1-PGM runs from a copy of its program folder, and *table_imports*
+    whether the run may import tags and messages from a file into EA1-PGM. Raise
     ForbiddenCommandError if the runner may not send the command.
     """
-    listed, commands = _commands(editor, copied)
+    listed, commands = _commands(editor, copied, table_imports)
     name = commands.get(command_id)
     if name is None:
         never = _MICRO_NEVER if editor == MICRO else _NEVER
@@ -434,6 +453,8 @@ class Desktop(_hidden.Desktop):
     editor: Editor = CM5
     #: The folder of the copy that EA1-PGM runs from, or None.
     copy: Path | None = None
+    #: Whether this desktop may import tags and messages from a file into EA1-PGM.
+    table_imports = False
     #: The watch over the network connections. ``cmore_session`` sets it.
     watch: cmore_network.Watch | None = None
     _children: frozenset[int] = frozenset()
@@ -448,7 +469,7 @@ class Desktop(_hidden.Desktop):
         """
         self.editor = editor
         self.copy = exe.resolve().parent if is_micro_copy(exe, editor) else None
-        self.allowed_commands = _commands(editor, self.copy is not None)[1]
+        self.allowed_commands = _commands(editor, self.copy is not None, self.table_imports)[1]
         if self.watch is not None:
             folder = self.watch.folder
             allowed = cmore_network.allowed_addresses(folder)
@@ -518,7 +539,7 @@ class Desktop(_hidden.Desktop):
         ``check_command`` comes first, because its message names the command that it refuses. If
         the watch over the connections has found a problem, raise PanelNotAllowedError.
         """
-        check_command(command_id, self.editor, self.copy is not None)
+        check_command(command_id, self.editor, self.copy is not None, self.table_imports)
         if self.watch is not None:
             self.watch.check()
         return super().command(hwnd, command_id)

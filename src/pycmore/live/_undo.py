@@ -29,16 +29,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ._jet import Guard, JetDatabase, Param, Statement, Table
+from ._editors import CM5, Editor
+from ._jet import Guard, JetDatabase, Param, Statement
 from ._project import (
-    _QUERIES,
     KEY_COLUMNS,
     Change,
     Project,
     RowWrite,
     field_changes,
     project_from_tables,
+    queries,
     update,
+    with_every_table,
 )
 from ._workspace import BASE_FILE, pulled_hashes
 
@@ -243,25 +245,28 @@ class State:
     guards: list[Guard]
 
 
-def read_state(db: JetDatabase) -> State:
-    """Read every table of *db*."""
-    queries = {}
+def read_state(db: JetDatabase, editor: Editor = CM5) -> State:
+    """Read every table of *db*, a database of *editor*."""
+    every = {}
     for name in sorted(db.table_names()):
         order = ", ".join(f"[{c}]" for c in KEY_COLUMNS.get(name, ()))
-        queries[name] = f"SELECT * FROM [{name}]" + (f" ORDER BY {order}" if order else "")
-    results = db.query_many([*queries.values(), *_QUERIES.values()])
-    tables = dict(zip(queries, results[: len(queries)], strict=True))
-    shown: dict[str, Table] = dict(zip(_QUERIES, results[len(queries) :], strict=True))
+        every[name] = f"SELECT * FROM [{name}]" + (f" ORDER BY {order}" if order else "")
+    wanted = queries(editor)
+    results = db.query_many([*every.values(), *wanted.values()])
+    tables = dict(zip(every, results[: len(every)], strict=True))
+    shown = with_every_table(dict(zip(wanted, results[len(every) :], strict=True)))
     return State(
         {name: table.dicts() for name, table in tables.items()},
         {name: table.columns for name, table in tables.items()},
-        project_from_tables(shown),
-        [Guard(queries[name], table.hash) for name, table in tables.items()],
+        project_from_tables(shown, editor),
+        [Guard(every[name], table.hash) for name, table in tables.items()],
     )
 
 
-def read_backup(record: PushRecord, open_database: Callable[[Path], JetDatabase]) -> State:
-    """Read the backup of `EA_.mdb` that the push of *record* made.
+def read_backup(
+    record: PushRecord, open_database: Callable[[Path], JetDatabase], editor: Editor = CM5
+) -> State:
+    """Read the backup of `EA_.mdb` that the push of *record* made to a project of *editor*.
 
     pycmore checks and reads a copy, so that Jet changes nothing beside the backup.
 
@@ -284,7 +289,7 @@ def read_backup(record: PushRecord, open_database: Callable[[Path], JetDatabase]
     with tempfile.TemporaryDirectory(prefix="pycmore-undo-") as folder:
         copy = Path(folder) / "backup.mdb"
         copy.write_bytes(data)
-        return read_state(open_database(copy))
+        return read_state(open_database(copy), editor)
 
 
 # ---------------------------------------------------------------------------- the proof
@@ -417,7 +422,7 @@ def prove(record: PushRecord, before: State, now: State) -> Undo:
         changes,
         _tag_uses(record, before, now),
         [
-            *_tag_warnings(changes),
+            *_tag_warnings(changes, now.project.editor),
             *_message_warnings(changes),
             *_sound_warnings(before.project, now.project),
         ],
@@ -490,13 +495,13 @@ def _tag_uses(record: PushRecord, before: State, now: State) -> list[TagUse]:
     ]
 
 
-def _tag_warnings(changes: Iterable[Change]) -> list[str]:
+def _tag_warnings(changes: Iterable[Change], editor: Editor) -> list[str]:
     """Return a warning if the undo removes tags."""
     if not any((c.kind, c.action) == ("tags", "remove") for c in changes):
         return []
     return [
         "pycmore relies on C-more's own count of the uses of a tag. Nobody has tested whether it "
-        "counts uses outside screens, events and messages."
+        f"counts uses outside {editor.counted_uses}."
     ]
 
 

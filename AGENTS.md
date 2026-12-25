@@ -108,11 +108,17 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 
 The runner's rules above still hold for `devtools/`.
 
-`status`, `list`, `get`, `pull` and `diff` also read a project that is open in EA9 6.80 or C-more Micro 4.51, and change nothing there. Sam approved this on 2026-12-25.
+`status`, `list`, `get`, `pull` and `diff` also read a project that is open in EA9 6.80 or C-more Micro 4.51, and change nothing there. `push` and `undo` also work on a project that is open in C-more Micro 4.51, for tags and messages. Sam approved both on 2026-12-25. The rules below hold there too, with these differences:
+
+- The command for the Tag Name Database is 40397.
+- `push` writes no events, and refuses a workspace that has some.
+- The rows differ from those of EA1-PGM's import in four things. An empty text is not null. `push` writes the text size of a changed message and keeps its back color, and the import does the opposite. The import can leave out some TagIDs, and `push` does not.
+- Before `push` changes a data type, it presses OK in the Tag Name Database, so that C-more Micro counts the uses of the tags again. It refuses if the project uses the tag.
+- C-more Micro does not ask to save, so the output says to save. After a failed check, it says first not to save.
 
 `push` keeps these rules:
 
-- It works on one EA-PGM 9.03 (file version) that shows its main window on the user's desktop. If there is none, or more than one and neither `--hwnd` nor `--pid` picks one, it refuses and lists them. An EA-PGM with no main window there, such as the runner's, does not count. If an EA-PGM with a window there does not answer, `push` refuses, unless `--hwnd` or `--pid` picks another one.
+- It works on one EA-PGM 9.03 or EA1-PGM 4.51 (file version) that shows its main window on the user's desktop. If both are open, it chooses the program that the workspace came from. If there is none, or more than one and neither `--hwnd` nor `--pid` picks one, it refuses and lists them. If only the other program is open, it refuses too. A program with no main window there, such as the runner's, does not count. If an EA-PGM with a window there does not answer, `push` refuses, unless `--hwnd` or `--pid` picks another one.
 - It refuses while C-more is busy: a window of EA-PGM other than the main window, a disabled main window, an `EA_.ldb` file, or a process that holds `EA_.mdb` open. An EA-PGM that does not answer counts as busy. It checks before it reads the project, again before the write, and again before the OK step.
 - It refuses if the project changed since the pull. The write's transaction reads the tables again first, and rolls back if any row changed since `push` read them.
 - It checks every record that it adds or changes before it writes. If one of them is not valid, it writes nothing.

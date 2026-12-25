@@ -24,6 +24,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from ..live._editors import MICRO_LIMITS
 from ..tags import Tag, TagDataType
 from ._fonts import Font, FontName, cell, koyo_font
 from ._object import StyledObject, Visibility, get_field, with_fields
@@ -31,8 +32,8 @@ from ._records import ObjectRecord, Property
 from ._schema import LABEL, Alignment, Choice, FillEffect, Frame, Justify, listed
 from ._values import joined, shown
 
-MAX_TAG_NAME = 40
-MAX_STRING = 40
+MAX_TAG_NAME = MICRO_LIMITS.tag_name
+MAX_STRING = MICRO_LIMITS.string
 MAX_USED_TAGS = 2046
 MAX_TITLE = 32
 # EA1-HELP.chm calls texts, pictures and shapes static objects, and all others dynamic objects. A 3
