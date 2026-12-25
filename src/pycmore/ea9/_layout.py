@@ -281,6 +281,8 @@ class Leaf:
     `narrower` returns what the user can do so that the object needs less width, as the ends of sentences.
     `moved` is by how many places C-more draws the object later than the order of the calls says. A
     `stack` sets it, because its first object lies on top.
+    `areas` is for a call that adds several objects, such as a lamp with a drawing on a CM5. It gets the
+    rectangle of the call. For each object, it returns the rectangle and whether the object is a shape.
     """
 
     make: Callable[[Rect], object]
@@ -306,6 +308,7 @@ class Leaf:
     condition: Any = None
     moved: int = 0
     narrower: Callable[[], list[str]] | None = None
+    areas: Callable[[Rect], tuple[tuple[Rect, bool], ...]] | None = None
 
 
 @dataclass(frozen=True)
@@ -368,7 +371,8 @@ class _Found:
     tops: tuple[int, ...]
     #: The position in the tree of each group that the item is in, the outermost first.
     groups: tuple[int, ...]
-    #: "panel" for the panel of a group, "label" for its label, and "" for every other item.
+    #: "panel" for the panel of a group, "label" for its label, "text" for an object of `Leaf.areas` that is no
+    #: shape, and "" for every other item.
     part: str = ""
 
 
@@ -631,14 +635,32 @@ def warning(node: Node, text: str, *, full: bool = False) -> Warned:
     return Warned(node.source, text, _words(node), stop, node if full else None)
 
 
-def _is_background(node: Node) -> bool:
-    """Return True if *node* is a shape that the caller placed with `at`."""
-    return isinstance(node, Leaf) and node.shape and node.options.at is not None
+def _is_background(found: _Found) -> bool:
+    """Return True for a shape that the caller placed with `at`."""
+    return found.part != "panel" and _is_shape(found) and found.node.options.at is not None
 
 
 def _is_shape(found: _Found) -> bool:
     """Return True for a shape and for the panel of a group."""
-    return found.part == "panel" or (isinstance(found.node, Leaf) and found.node.shape)
+    if found.part:
+        return found.part == "panel"
+    return isinstance(found.node, Leaf) and found.node.shape
+
+
+def _split(found: _Found) -> list[_Found]:
+    """Return *found*, or an item for each object of `Leaf.areas`."""
+    areas = found.node.areas if isinstance(found.node, Leaf) else None
+    (x, y), (width, height) = found.area
+    if areas is None or min(width, height) < 1:
+        return [found]
+    return [
+        replace(
+            found,
+            area=((x + rect.x, y + rect.y), (rect.width, rect.height)),
+            part="" if is_shape else "text",
+        )
+        for rect, is_shape in areas(Rect(0, 0, width, height))
+    ]
 
 
 def _overlap_advice(lower: _Found, upper: _Found, first: Node, *, covers: bool) -> str:
@@ -648,10 +670,12 @@ def _overlap_advice(lower: _Found, upper: _Found, first: Node, *, covers: bool) 
     message names first. *covers* says that *upper* is a shape or a group that hides *lower*.
     """
     shape = upper if covers else lower
-    if shape.part != "panel" and _is_shape(shape):
+    # A text from `Leaf.areas` must not lie behind another object. So the advice to put it there would only
+    # lead to the next warning.
+    if shape.part != "panel" and _is_shape(shape) and not getattr(shape.node, "areas", None):
         assert isinstance(shape.node, Leaf)
         kind = shape.node.kind
-        steps = [] if _is_background(shape.node) else [f"place the {kind} itself with at="]
+        steps = [] if _is_background(shape) else [f"place the {kind} itself with at="]
         if covers:
             steps.append(f"call {kind}() first")
         if covers and upper.tops != lower.tops:
@@ -1565,7 +1589,7 @@ class _Solver:
                 taken[key] = name_of(node)
 
     def check_overlaps(self) -> None:
-        leaves = [
+        whole = [
             # The panel of a group stands for the group, one position lower. An object stands for its
             # stack.
             (
@@ -1575,16 +1599,17 @@ class _Solver:
             for index, found in enumerate(self.found)
             if id(found.node) not in self.lost and isinstance(found.node, Leaf)
         ]
+        leaves, places = [], {}
+        for index, (found, chain) in enumerate(whole):
+            for part in _split(found):
+                leaves.append((part, chain))
+                # As in `drawing_order`.
+                places[id(part)] = (found.tops, index + getattr(found.node, "moved", 0))
         pairs = [
             (earlier, later, chain, other, index, before)
             for index, (later, chain) in enumerate(leaves)
             for before, (earlier, other) in enumerate(leaves[:index])
         ]
-        # As in `drawing_order`.
-        places = {
-            id(found): (found.tops, index + getattr(found.node, "moved", 0))
-            for index, (found, _) in enumerate(leaves)
-        }
         reported: set[tuple[int, int]] = set()
         shared: list[tuple[int, int]] = []
         # The panel of a group comes before its objects. So an object that overlaps the group has one
@@ -1611,7 +1636,7 @@ class _Solver:
             covers = _is_shape(upper) and (lower.part == "panel" or not _is_shape(lower))
             # On a C-more Micro, `on_top` does not allow an object above a control or a text.
             hidden = self.micro and earlier.tops != later.tops and not _is_shape(lower)
-            allowed = earlier.tops != later.tops or _is_background(lower.node)
+            allowed = earlier.tops != later.tops or _is_background(lower)
             if allowed and not (covers or hidden):
                 continue
             if any((a, b) in reported for a in other_chain for b in chain):

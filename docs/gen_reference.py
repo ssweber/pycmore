@@ -200,6 +200,10 @@ _FORMS = {
         " A picture with a tag is another object there. The table has the settings of all forms of "
         "`picture`, and each form accepts only some of them."
     ),
+    "lamp": (
+        " With one of the drawings as `look=`, it is the Graphic Indicator Light of C-more Micro. The table has "
+        "the settings of both, and a drawing accepts only some of them."
+    ),
     "clock": (
         ' With `look="analog"`, it is an Analog Clock there. The table has the settings of both, and each '
         "look accepts only its own."
@@ -296,9 +300,10 @@ def _color_table() -> list[str]:
 
 def _editor_names(cls: type) -> dict[int, str]:
     """Return what the EA9 editor calls each setting of a *cls*, by the ID of the setting."""
-    settings = json.loads(EDITOR_NAMES.read_text(encoding="utf-8"))["kinds"][cls.__name__]
+    kinds = json.loads(EDITOR_NAMES.read_text(encoding="utf-8"))["kinds"]
     found = {}
-    for setting in settings["settings"]:
+    # The EA9 editor does not have the lamp with a drawing of C-more Micro.
+    for setting in kinds.get(cls.__name__, {"settings": []})["settings"]:
         names = list(dict.fromkeys(node["path"] for node in setting["nodes"]))
         if len(names) > 2:  # One setting for several places. Take the group that has them all.
             names = [os.path.commonpath(names).replace(os.sep, "/")]

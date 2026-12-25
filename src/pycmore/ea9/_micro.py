@@ -304,6 +304,24 @@ TYPES: Mapping[str, MicroType] = {
     "IndicatorLight": MicroType(
         "IndicatorLight", frozenset(_BOXED | _ON_OFF), limits={0x6290: 40, 0x6295: 40}
     ),
+    "GraphicIndicatorLight": MicroType(
+        "GraphicIndicatorLight",
+        frozenset(
+            (_BOXED - _EDGES)
+            | (_ON_OFF - {0x30DC, 0x3292, 0x2294, 0x30DE, 0x3297, 0x2299})
+            | _DELAYS
+            | {0x307B, 0x30C9, 0x11FA, 0x325B, 0x13B7, 0x23B8, 0x23BD, 0x63BE}
+            | {0x141B, 0x141C, 0x241D, 0x2673}
+        ),
+        # The fill effect of the label changed nothing in the simulator of an EA3-T4CL.
+        ignored=frozenset({0x11FA, 0x325B}),
+        # These changed nothing there either: the texts, their colors, fonts and blinking, and the back color.
+        calculated=frozenset(
+            {0x30DB, 0x312E, 0x6290, 0x1291, 0x30DD, 0x312F, 0x6295, 0x1296, 0x30C9}
+        ),
+        defaults={_FRAME: Frame.NONE, _STYLE: 0},
+        unusual_defaults={_FRAME: Frame.NONE},
+    ),
     "IndicatorButton": MicroType(
         "IndicatorButton",
         frozenset(_BOXED | (_ON_OFF - {0x3065}) | _DELAYS | {0x3066, 0x3067, 0x2673, 0x276D}),

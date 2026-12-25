@@ -715,6 +715,21 @@ class PictureFile:
         return Picture(width, height, _joined(*planes), clear)
 
 
+def enlarged(file: PictureFile, times: int) -> PictureFile:
+    """Return *file* with each pixel as a square of *times* x *times* pixels."""
+
+    def grown(data: bytes, step: int) -> bytes:
+        across = file.width * step
+        rows = (data[at : at + across] for at in range(0, len(data), across))
+        return b"".join(
+            b"".join(row[at : at + step] * times for at in range(0, across, step)) * times
+            for row in rows
+        )
+
+    alpha = None if file.alpha is None else grown(file.alpha, 1)
+    return PictureFile(file.width * times, file.height * times, grown(file.pixels, 3), alpha)
+
+
 def _joined(red: bytes, green: bytes, blue: bytes) -> bytes:
     """Return the pixels whose parts are *red*, *green* and *blue*."""
     pixels = bytearray(3 * len(red))

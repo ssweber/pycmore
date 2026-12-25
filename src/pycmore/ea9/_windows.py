@@ -260,7 +260,7 @@ class _Windows:
                         "that is false then."
                     )
                 yield (
-                    f"{' and '.join(map(call_of, covers))} can lie above {call_of(stop)} on {what} {number}. The "
+                    f"{_calls(covers)} can lie above {call_of(stop)} on {what} {number}. The "
                     f"operator may then not see or press the Stop. {advice}"
                 )
 
@@ -430,12 +430,14 @@ _Covered = tuple[StyledObject, list[StyledObject]]
 """An object and those that can lie above it."""
 
 
+def _calls(objects: Iterable[StyledObject]) -> str:
+    """Return the call of each of *objects*, for a sentence. Two objects can be from one call."""
+    return " and ".join(dict.fromkeys(map(call_of, objects)))
+
+
 def _found(covered: Iterable[_Covered]) -> str:
     """Return each object of *covered* and what can lie above it, for a sentence."""
-    found = (
-        f"{call_of(obj)}, but {' and '.join(map(call_of, covers))} can lie above it"
-        for obj, covers in covered
-    )
+    found = (f"{call_of(obj)}, but {_calls(covers)} can lie above it" for obj, covers in covered)
     return ", and ".join(dict.fromkeys(found))
 
 

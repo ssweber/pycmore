@@ -117,7 +117,7 @@ def number_warnings(
     count = 0
     for screen in screens:
         for obj in screen.objects:
-            if isinstance(obj, StyledObject):
+            if isinstance(obj, StyledObject) and not obj.is_label:
                 count += 1
                 for name, use in _uses(obj, count, screen.number, tags):
                     uses.setdefault(name, []).append(use)

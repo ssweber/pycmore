@@ -39,6 +39,7 @@ from ..tags import TagDataType
 from ._calls import COMPARISONS, KINDS, NAME_LENGTH, When
 from ._checks import with_bit_values
 from ._code import WIDTH, broken, call, code, comment, filled, flat, named, with_block
+from ._drawings import check_settings
 from ._fonts import MICRO_FONTS, Font, koyo_font
 from ._micro import (
     TYPES,
@@ -290,6 +291,11 @@ CALLS: dict[str, tuple[str, Callable | None, dict[str, Callable]]] = {
         {"tag": _tag, "lamp": lambda has: has["lamp"], **_BUTTON},
     ),
     "IndicatorLight": ("lamp", _label, _LAMP),
+    "GraphicIndicatorLight": (
+        "lamp",
+        _label,
+        {"tag": _tag, "look": lambda has: shown(has["object_style"]).strip("'")},
+    ),
     "IncDecValue": ("up_down", _label, _UP_DOWN),
     "RadioButton": ("selector", _label, _RADIO),
     "TriStateSwitch": ("selector", _label, _SELECTOR),
@@ -646,7 +652,7 @@ class _Writer:
             return item
         item.has = has
         item.function, first, others = CALLS[kind]
-        if item.function == "lamp" and has["on.text"] != has["off.text"]:
+        if kind == "IndicatorLight" and has["on.text"] != has["off.text"]:
             if all(has[f"on.{c}_color"] == has[f"off.{c}_color"] for c in ("text", "back")):
                 item.function = "text_display"
         item.text = first(has) if first is not None else None
@@ -1449,6 +1455,7 @@ def made_script(project: ScreenProject, *, exact: bool = False) -> Script:
     if project.panel not in _PANELS.values():
         size = f"{project.panel.width} x {project.panel.height}"
         raise ValueError(f"The project is for a panel of {size}. pycmore writes no such panel.")
+    check_settings(project.screens)
     return _Writer(project, exact).script()
 
 
@@ -1485,7 +1492,8 @@ def write_script(path: str | Path, project: ScreenProject, *, exact: bool = Fals
 
     Raises:
         ValueError: *project* has no path, because `read_micro` did not return it. Or it has no screens, or it
-            is for a panel that pycmore does not write for, or it has too many screens for new numbers.
+            is for a panel that pycmore does not write for, or it has too many screens for new numbers. Or a
+            lamp has a drawing of C-more Micro, and `pycmore.toml` sets a folder without that program.
         OSError: The file cannot be written.
     """
     text = made_script(project, exact=exact).text

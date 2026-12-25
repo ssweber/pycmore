@@ -1,5 +1,6 @@
 """The projects that `tests/test_simulator_micro_live.py`, `tests/test_simulator_micro_controls_live.py`,
-`tests/test_simulator_micro_words_live.py` and `tests/test_simulator_micro_alarms_live.py` run.
+`tests/test_simulator_micro_words_live.py`, `tests/test_simulator_micro_alarms_live.py`,
+`tests/test_simulator_micro_dials_live.py` and `tests/test_simulator_micro_drawings_live.py` run.
 
 Together they have each function of `pycmore.screens` that a C-more Micro accepts. The Screen List of the simulator of
 C-more Micro shows four rows, so a project has at most four screens. The blank project for a CM5 panel has
@@ -25,6 +26,7 @@ from pycmore.ea9.move import move_screens
 from pycmore.screens import (
     PANEL_4IN,
     PANEL_EA3_4IN,
+    PANEL_EA3_6IN,
     PLANT_LIGHT,
     Font,
     MicroAlarm,
@@ -815,8 +817,8 @@ def build_dials(size: Any = PANEL_EA3_4IN) -> Any:
 def write(folder: Path, size: Any = PANEL_EA3_4IN, make: Callable[[Any], Any] = build) -> Path:
     """Write a project for C-more Micro to *folder*, which it also stores as its own folder.
 
-    *make* is `build`, `build_controls`, `build_values`, `build_words`, `build_texts`, `build_alarms` or
-    `build_dials`.
+    *make* is `build`, `build_controls`, `build_values`, `build_words`, `build_texts`, `build_alarms`,
+    `build_dials` or `build_drawings`.
     """
     path = folder / "simulator.mgp"
     write_micro(
@@ -840,3 +842,39 @@ def write_moved(folder: Path, make: Callable[[Any], Any] = build) -> tuple[Path,
     path = folder / "moved.eap9"
     write_ea9(path, moved.screens, moved.tags)
     return path, moved
+
+
+CLAMP = Tag("Clamp", _T.DISCRETE)
+DRAWINGS = "Drawings"
+# The lamps that hide while the clamp is on.
+OPEN_ONLY = "Open only"
+
+
+def build_drawings(size: Any = PANEL_EA3_4IN) -> Any:
+    """Return the `hmi` with the lamps that show a drawing. An EA3-T6CL has no room for two of the objects.
+
+    It has one screen, because EA1-PGM can ask whether to save a project with several screens before it starts
+    the simulator.
+    """
+    none: Any = {"frame": "none"}
+    with (
+        panel(size, PLANT_LIGHT, tags=[CLAMP]) as hmi,
+        screen(2, DRAWINGS, title_bar=False, gap=4, padding=4),
+    ):
+        with row():
+            double: Any = {"frame": "double"}
+            big: Any = {"width": 156, "height": 125, "settings": double}
+            lamp("Clamp", tag=CLAMP, look="lock", name="Clamp", **big)
+            tall: Any = {"width": 97, "height": 124, "settings": none}
+            lamp("Fill", tag=CLAMP, look="green_lamp", name="Fill", **tall)
+            if size != PANEL_EA3_6IN:
+                hidden: Any = {"visible": when(CLAMP, "==", 0), "width": 90, "height": 60}
+                lamp(OPEN_ONLY, tag=CLAMP, look="lock", name=OPEN_ONLY, **hidden)
+                button("Toggle", tag=CLAMP, action="toggle", width=100, height=60)
+        with row():
+            for look, side in (("lock", 38), ("face", 60), ("red_led", 45), ("yellow_square", 50)):
+                word: Any = look
+                lamp(
+                    "", tag=CLAMP, look=word, name=look, width=side + 20, height=side, settings=none
+                )
+    return hmi

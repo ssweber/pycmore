@@ -687,7 +687,8 @@ _DEFAULT_FRAMES = {
     "PushButton": 0,
     "IndicatorButton": 0,
     "ScreenChangePushButton": 0,
-}  # Theme. In the other types it is 1.
+    "GraphicIndicatorLight": 0,
+}  # The theme for a button, and none for a drawing. In the other types it is 1.
 # EA1-PGM adds these if an object does not have them.
 _ADDED: dict[int, Any] = {
     **dict.fromkeys((0x312D, 0x312E, 0x312F, 0x3132), ("Arial", 9, 0)),

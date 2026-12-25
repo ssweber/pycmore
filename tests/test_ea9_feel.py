@@ -917,6 +917,10 @@ def test_each_function_names_every_type_that_it_adds() -> None:
         found = {type(_add(function, _good(function, n))) for n in range(len(_forms(function)))}
         if function == "picture":
             found.add(type(_add(function, _good(function) | {"visible": "Shown"})))
+        if function == "lamp":  # A CM5 has no drawings of its own.
+            with build.panel(PANEL_EA3_4IN) as hmi, build.screen(1, "Test", title_bar=False):
+                kind.function("Clamp", tag="Clamp", look="lock")
+            found.add(type(hmi.screens[0].objects[0]))
         assert found == set(kind.classes)
         assert kind.classes[0] is kind.cls
     # `popup` is a block, and adds the last type.

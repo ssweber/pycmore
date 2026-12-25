@@ -25,6 +25,7 @@ from ._draw import (
     rect_element,
     stroke_element,
 )
+from ._drawings import check_settings
 from ._fonts import Font
 from ._layout import WINDOW_EDGE
 from ._micro import background, micro_defaults
@@ -368,7 +369,8 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
 
     Raises:
         TypeError: *screen* is not a `Screen`, or *size* is not a `PanelSize`.
-        ValueError: *state* is not ``off`` or ``on``, or a side of *size* is not at least 1.
+        ValueError: *state* is not ``off`` or ``on``, or a side of *size* is not at least 1. Or a lamp has a
+            drawing of C-more Micro, and `pycmore.toml` sets a folder without that program.
     """
     if not isinstance(screen, Screen):
         raise TypeError(f"Pass a Screen, not {type(screen).__name__}.")
@@ -380,6 +382,7 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
         )
     if state not in ("off", "on"):
         raise ValueError(f"state is {shown(state)}. Pass 'off' or 'on'.")
+    check_settings([screen])
 
     page = background(screen.settings) if size.micro else None
     micro = size.micro

@@ -2,7 +2,7 @@
 
 A user builds a screen once and writes it for C-more 9.03 or for C-more Micro. This page says how
 pycmore does that for the panels EA3-T4CL and EA3-T6CL, in landscape and in portrait. It covers these
-object types: push button, button with a lamp, lamp, selector, up and down buttons, numeric entry, numeric
+object types: push button, button with a lamp, lamp, drawing of a lamp, selector, up and down buttons, numeric entry, numeric
 display, text entry, text display, message, recipe button, screen button, text, rectangle, circle and line.
 
 The facts about C-more Micro come from the files of EA1-PGM 4.51: the property lists and the dialogs in its
@@ -123,6 +123,7 @@ rectangle around it.
 | `PushButton` | `on.back_blink`, `off.back_blink`, `label.back_effect`, `press_delay`, `press_delay_seconds`, `release_delay`, `release_delay_seconds`, `sound`, `password`, `locked` |
 | `IndicatorButton` | `on.back_blink`, `off.back_blink`, `label.back_effect`, `press_delay`, `press_delay_seconds`, `release_delay`, `release_delay_seconds`, `sound`, `password`, `locked` |
 | `IndicatorLight` | `on.back_blink`, `off.back_blink`, `label.back_effect`, `locked` |
+| `GraphicIndicatorLight` | `label.back_effect`, `locked` |
 | `IncDecValue` | `rollover`, `password`, `locked` |
 | `RadioButton` | `press_delay`, `press_delay_seconds`, `sound`, `password`, `locked` |
 | `TriStateSwitch` | `press_delay`, `press_delay_seconds`, `sound`, `password`, `locked` |
@@ -346,6 +347,38 @@ with a tag began at the number of its own value, and the tag changed nothing. So
 EA1-PGM leaves out these values when it saves, so they are its defaults: a flag of a gauge or of a scale that is on, 3
 small divisions of a gauge, and the scale color 0. It adds the center of a gauge (0x377B and 0x377C) and its radius
 (0x377D). `write_micro` leaves those three out, and the simulator showed the gauge at the right place without them.
+
+### Drawings of a lamp
+
+EA1-PGM calls a `lamp` with a drawing GraphicIndicatorLight. The program folder has the drawings, in
+`GraphicIndicatorLight/Image`. `GraphicIndicatorLight.ini` beside it lists them: a section for each style, and in it a
+line for each size with two files. The project has only the number of the style (0x2674). `Drawing` in `_drawings.py` has a word for each of
+the 40 styles. The simulator of an EA3-T4CL showed these facts on 2026-12-25:
+
+- While the tag is on, the panel shows the first file of the line. For the lock, that is the closed one.
+- The styles 0 to 9 are black on white. The styles 100 to 129 have colors, and the page shows where their file is
+  magenta. With a frame or a label, the panel fills the area around each drawing with white.
+- The shorter side of the space inside the frame and the label decides the size. C-more takes the largest file that is
+  not larger than it, or the smallest file if all are larger. It draws the file pixel by pixel in the middle, and
+  cuts off what does not fit.
+- C-more scales a drawing only if the space differs from the file by 8 pixels or more, and the next larger file is
+  at least 20 pixels larger or does not exist. So the largest lock, 32 pixels, stays small in a space of 39 pixels and fills one
+  of 40. `chosen_size` has this rule, and `tests/test_micro_drawings.py` has the sizes that we saw. The squares, 110 to 119,
+  always fill the space.
+- Without the setting for the frame, the object has no frame. Without the style, it has the style 0.
+- The texts for on and off, their colors, fonts and blinking, the back color (0x30C9), the fill effect of
+  the label and 0x11FA changed nothing. So
+  `write_micro` leaves them out, and `read_micro` drops them.
+
+A CM5 has no such object. For it, `GraphicIndicatorLight.parts` returns a `DynamicBitmap` with the two largest files, and
+a `StaticText` for the label. `lamp` and `move_screens` use both. The layout checks them too: `part_areas` gives it their rectangles
+before the objects exist. In a `stack`, each drawing has a white area around it, so that it hides the ones below. The black files have only 32 to 51 pixels, so
+pycmore first makes each pixel a square of pixels, up to at least 240. Then C-more 9.03 only reduces the picture. The
+simulator of a CM5-T4W showed the right drawing for on and off on 2026-12-25, for screens built for a CM5 and for screens moved from
+an EA3-T4CL.
+
+EA1-PGM stores no drawing in the project that it saves. `drawings.mgp` holds none, compared with all 526 files of the
+program folder.
 
 ## Messages
 

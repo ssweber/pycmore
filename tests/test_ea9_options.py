@@ -78,7 +78,9 @@ def _values(function: str, name: str) -> list[Any]:
     if name == "look":
         rule = KINDS[function].settings()["look"].rule
         assert isinstance(rule, Choice) and rule.enum is not None
-        return list(words(rule.enum))
+        found = list(words(rule.enum))
+        # The other words are the drawings of C-more Micro. `tests/test_micro_drawings.py` tests them.
+        return found[:2] if function == "lamp" else found
     return {"press_delay": [0.5, 2, 10], "label": ["Pump 1", "Two\nlines"], "font": [FONT]}[name]
 
 

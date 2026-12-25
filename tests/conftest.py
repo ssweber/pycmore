@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from pycmore.ea9 import _theme_file
+from pycmore.ea9 import _drawings, _theme_file
+from pycmore.live._programs import ProgramError
 
 from .jet_memory import remembered
 
@@ -33,6 +34,16 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         for item in items:
             if item.get_closest_marker(mark):
                 item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def keep_drawings_of_the_computer_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let no test find the drawings of an installed C-more Micro, so that a result is the same everywhere."""
+
+    def missing(script: str = "") -> Path:
+        raise ProgramError("no_cmore", "pycmore did not find C-more Micro 4.51.")
+
+    monkeypatch.setattr(_drawings, "micro_folder", missing)
 
 
 @pytest.fixture(autouse=True)

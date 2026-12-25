@@ -13,6 +13,7 @@ from ..messages import MAX_NUMBER, MAX_TEXT
 from ..tags import Tag, _unique_tags
 from ._click import PLC_DEVICE
 from ._draw import PAD, Canvas, fit_text, size_flaws, text_lines, text_room
+from ._drawings import check_settings
 from ._fonts import EA9_FONTS, LAST_SIZE, Font, FontName
 from ._micro import (
     _DATATYPE,
@@ -29,11 +30,11 @@ from ._records import Property
 from ._rect import Rect
 from ._schema import LANGUAGES, FontRef, Frame
 from ._values import shown
-from .build import _BLANK, _PAGE_NAME, _free_name
+from .build import _BLANK, _PAGE_NAME, _free_name, with_free_names
 from .kinds.shapes import RectangleStyle
 from .kinds.texts import StaticText
 from .micro import Loss, ScreenProject, _without_refusals, refusals
-from .objects import RawObject, Screen, ScreenObject
+from .objects import RawObject, Screen
 from .project import _count_uses, _object_problems
 
 __all__ = ["MoveError", "move_screens"]
@@ -88,7 +89,8 @@ def move_screens(
     Raises:
         MoveError: An object or a function would be lost. The message has a line for each.
         ValueError: An argument is not valid, *tags* lacks a tag that a screen uses, a screen is for
-            another panel than *project*, or only one of the two panels is in portrait.
+            another panel than *project*, or only one of the two panels is in portrait. Or a lamp has a
+            drawing of C-more Micro, and `pycmore.toml` sets a folder without that program.
     """
     old = project.panel
     if project.model is None:
@@ -121,6 +123,7 @@ def move_screens(
         if name not in EA9_FONTS.text:
             raise ValueError(f"fonts has {shown(name)}. Use one of {', '.join(EA9_FONTS.text)}.")
     new_tags = _move_tags(project, None if tags is None else _unique_tags(tags))
+    check_settings(project.screens)
     mover = _Mover(project, panel, fit, fonts or {}, new_tags)
     mover.about_project()
     screens = tuple(mover.screen(screen) for screen in project.screens)
@@ -256,25 +259,26 @@ class _Mover:
             lose("pycmore cannot read its page color. It is white.", note=True)
 
         taken: set[str] = set()
-        objects: list[ScreenObject] = []
+        moved: list[tuple[StyledObject, ...]] = []
         for obj in screen.objects:
             if isinstance(obj, RawObject):
                 kind = obj.record.type_name.removeprefix("Tx")
                 self._loser(screen.number, kind, obj.name)("pycmore cannot move this object.")
                 continue
             lose = self._loser(screen.number, type(obj).__name__, obj.name)
-            if (moved := self._object(obj, lose)) is not None:
-                name = _free_name(obj.name, taken)
-                if name != obj.name:
+            if parts := self._object(obj, lose):
+                name = _free_name(parts[0].name, taken)
+                if name != parts[0].name:
                     lose(f"Another object has the same name. This one is {name!r}.", note=True)
-                objects.append(replace(moved, name=name))
+                moved.append((replace(parts[0], name=name), *parts[1:]))
+        objects = [obj for parts in moved for obj in with_free_names(parts, taken)]
         content = Caption(_BLANK, text_color=0, back_color=color, font=Font(FontName.ARIAL, 10))
         whole = Rect(0, 0, self.panel.width, self.panel.height)
         page = StaticText(_free_name(_PAGE_NAME, taken), whole, frame=Frame.NONE, content=content)
         return replace(screen, objects=(page, *objects), head=None, settings=None, panel=self.panel)
 
-    def _object(self, obj: StyledObject, lose: Callable) -> StyledObject | None:
-        """Return *obj* for the new panel, or None if it cannot move."""
+    def _object(self, obj: StyledObject, lose: Callable) -> tuple[StyledObject, ...] | None:
+        """Return *obj* for the new panel as its `parts`, or None if it cannot move."""
         targets = (_other_target(item) for item in obj.extra) if hasattr(obj, "screen") else ()
         if target := next(filter(None, targets), None):
             return lose(f"{target} pycmore cannot move such a button.")
@@ -330,7 +334,9 @@ class _Mover:
         if (inside := Rect(left, top, width, height)) != obj.rect:
             lose("It reaches past the edge of the old panel. It ends at that edge.", note=True)
         new = self._sized(new, inside, lose)
-        problems = list(_object_problems(new, self.contents))
+        parts = new.parts()
+        found = [each for part in parts for each in _object_problems(part, self.contents)]
+        problems = list(dict.fromkeys(found))
         if hasattr(new, "value") and not self._fits(new, new, "value.font"):
             what = "The text of its tag does" if new.cuts_text(self.contents) else "Its digits do"
             problems.append(f"{what} not fit in it, not even with the smallest font.")
@@ -343,7 +349,13 @@ class _Mover:
             has = f"{has.name} {has.size}" if isinstance(has, Font) else shown(has)
             says = path in fields and path not in unused
             lose(why + f" The object has {has}." * says, path, value, note=True)
-        return new
+        if parts != (new,):
+            text = ", and a text for its label" if len(parts) > 1 else ""
+            reason = f"A CM5 has no such object. A picture takes its place{text}."
+            lose(reason, note=True)
+            if warning := new.size_warning(new.rect, touch=0):
+                lose(warning, note=True)
+        return parts
 
     def _sized(self, obj: StyledObject, old: Rect, lose: Callable) -> StyledObject:
         """Return *obj*, which is at *old* on the old panel, with the new place, fonts and lines."""
