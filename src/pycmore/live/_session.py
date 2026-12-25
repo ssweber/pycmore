@@ -316,7 +316,8 @@ class Session(Generic[DesktopT, SettingsT]):
         Raise UnexpectedWindowError if a window that is neither the main frame, an allowed
         window nor one of *prompts* stays up for ``grace`` seconds. The session presses nothing
         while such a window is up. Raise StepTimeoutError if there is no result that
-        counts within ``timeout`` seconds.
+        counts within ``timeout`` seconds. The main frame has an empty title while EA-PGM is too
+        busy to answer. The session waits then, and does nothing.
         """
         settings = self.settings
         end = time.monotonic() + settings.timeout
@@ -340,8 +341,12 @@ class Session(Generic[DesktopT, SettingsT]):
                     unknown.append(window)
                 else:
                     known.append((window, prompt))
-            unknown_since = {w.hwnd: unknown_since.get(w.hwnd, now) for w in unknown}
-            for window in unknown:
+            # A main frame that is too busy to answer has no title here. It is no dialog, so only
+            # *timeout* ends the wait for it.
+            silent = [w for w in unknown if self._is_silent_main(w)]
+            asked = [w for w in unknown if w not in silent]
+            unknown_since = {w.hwnd: unknown_since.get(w.hwnd, now) for w in asked}
+            for window in asked:
                 if now - unknown_since[window.hwnd] >= settings.grace:
                     raise self._unexpected(step, window)
             result: T | None = None
@@ -364,12 +369,19 @@ class Session(Generic[DesktopT, SettingsT]):
                 raise self._fail(
                     StepTimeoutError,
                     f"'{step}' did not finish within {settings.timeout} s. "
-                    f"EA-PGM shows these windows: {shown}.",
+                    + ("Its main window did not answer. " if silent else "")
+                    + f"EA-PGM shows these windows: {shown}.",
                     f"{step}_timeout",
                 )
             before = time.monotonic()
             time.sleep(settings.poll)
             waited = time.monotonic() - before
+
+    def _is_silent_main(self, window: Window) -> bool:
+        """Return whether *window* can be the main frame while EA-PGM does not answer."""
+        if window.title or not window.cls.startswith("Afx:"):
+            return False
+        return self.main is None or window.hwnd == self.main.hwnd
 
     def wait_closed(self, step: str, window: Window, what: str) -> None:
         """Wait until *window* has closed. Raise StepTimeoutError if it is still up after

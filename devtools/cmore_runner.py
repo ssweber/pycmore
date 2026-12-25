@@ -532,7 +532,7 @@ def open_project(
             shutil.copyfile(project, copy)
         result["copy"] = {"file": copy.name, "sha256": sha256(copy)}
         with (
-            lock,  # Around the guard, so that no other run of EA1-PGM changes what it compares.
+            lock,  # Around the guard, so that it compares nothing before the run has a slot.
             guard,
             cd.cmore_session(
                 owner,

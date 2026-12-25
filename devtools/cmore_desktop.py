@@ -34,9 +34,9 @@ anything:
 
 ``cmore_session`` takes the C-more lock, launches EA-PGM and, when the ``with`` block ends,
 ends EA-PGM with its child processes and frees the lock. It does so also on an error.
-The lock has two slots, so two runs may go on at the same time (``CMORE_LIMIT``). Only one of
-them may be a run of EA1-PGM. ``StartTurn`` lets only one run start EA-PGM at a time. See
-``CmoreLock`` for a run that needs C-more alone.
+The lock has two slots, so two runs may go on at the same time (``CMORE_LIMIT``).
+``StartTurn`` lets only one run start EA-PGM at a time. See ``CmoreLock`` for a run that needs
+C-more alone.
 
 A session may run while the user has C-more open. Sam ruled so on 2026-12-18. The session's
 EA-PGM gets a temp folder of its own, so that its working folder is not next to the one that
@@ -844,9 +844,10 @@ class CmoreLock:
     With *alone*, ``acquire`` creates all the files, or raises LockHeldError if one exists. Use
     it for a run that has two EA-PGMs open, or that fails if another run starts one.
 
-    With *micro*, ``acquire`` creates only the last file. A run of EA1-PGM needs it, so that no
-    two such runs go on at the same time. ``micro_state.guard`` compares the same files and
-    settings for each of them.
+    With *micro*, ``acquire`` tries the last file first. Pass it for a run of EA1-PGM. Then the
+    first slot is more often free for EA-PGM. Two runs of EA1-PGM may go on at the same time.
+    ``micro_state.guard`` watches the same files and settings for both. If something there
+    changes, each run that goes on at that moment fails.
 
     The file *path*, ``cmore.lock``, exists as long as a slot is taken. Older branches know only
     that file and refuse to start while it exists. A script can also create it by hand. If its
@@ -882,8 +883,8 @@ class CmoreLock:
         if not self._create(self.path, _SHARED_LINE) and _read_line(self.path) != _SHARED_LINE:
             return [_held_message(self.path)]
         slots = lock_slots(self.path)
-        if self._micro and not self._alone:
-            slots = slots[-1:]
+        if self._micro:
+            slots.reverse()
         wanted = len(slots) if self._alone else 1
         refused = []
         for slot in slots:
@@ -943,7 +944,7 @@ class CmoreLock:
 
     @property
     def allows_micro(self) -> bool:
-        """Whether no other run can drive EA1-PGM while this object holds the lock."""
+        """Whether the run that holds this lock may start EA1-PGM."""
         return self._alone or self._micro
 
     def __enter__(self) -> CmoreLock:

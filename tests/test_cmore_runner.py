@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import types
+import typing
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -703,6 +704,32 @@ def test_a_window_that_closes_within_the_grace_time_is_ignored(tmp_path: Path) -
     result, _ = run(tmp_path, fake, settings=dataclasses.replace(FAST, grace=5.0))
     assert result["status"] == "ok", result["error"]
     assert "hwnd" in flash and flash["hwnd"] not in fake.shown
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_the_session_waits_for_a_main_frame_that_does_not_answer(
+    tmp_path: Path, answers: bool
+) -> None:
+    # Such a frame has an empty title. FAST has a grace of 0, so an unknown dialog would stop the
+    # run at once.
+    busy: dict[str, typing.Any] = {}
+
+    def opened(fake: FakeCmore) -> None:
+        busy["frame"], busy["until"] = fake.shown[fake.main], fake.windows_calls + 3
+        fake.shown[fake.main] = dataclasses.replace(busy["frame"], title="")
+
+    def poll(fake: FakeCmore) -> None:
+        if answers and busy.get("until") == fake.windows_calls:
+            fake.shown[fake.main] = busy["frame"]
+
+    fake = FakeCmore(hooks={"opened": opened, "poll": poll})
+    result, _ = run(tmp_path, fake, settings=dataclasses.replace(FAST, timeout=0.3))
+    assert "until" in busy
+    if answers:
+        assert result["status"] == "ok", result["error"]
+    else:
+        assert result["error"].startswith("StepTimeoutError")
+        assert "Its main window did not answer." in result["error"]
 
 
 def test_a_known_prompt_without_its_button_stops_the_run(tmp_path: Path) -> None:
