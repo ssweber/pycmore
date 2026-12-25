@@ -6,7 +6,7 @@ command against the fakes of EA-PGM and `EA_.mdb`, and compares the output with 
 that the page tells the reader to add to `tags.csv`, and a ```json block before a transcript is an
 event for `events.json`. The ```python blocks of a page run in order, in one namespace. If a block
 about screens gives a `LayoutError` or a `LayoutWarning`, the ```text block after it has the message.
-A ```toml block is the file `pycmore.toml` of the blocks after it.
+A ```toml block is the file `pycmore.toml` of the blocks after it, unless it starts with `[programs]`.
 
 The previews of the screens that a page builds are in `docs/guides/images/`. If you change such a
 screen, run this file with PYCMORE_WRITE_PICTURES=1 to write the pictures again.
@@ -23,7 +23,7 @@ import shlex
 import shutil
 import sys
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
@@ -34,6 +34,7 @@ import pytest
 
 from pycmore import click_tag, read_events_xls, read_tags_csv, screens
 from pycmore.cli import EXIT_OK, Env, main
+from pycmore.ea9._theme_file import read_programs
 from pycmore.ea9.objects import Screen
 from pycmore.live._cmore import StepTimes
 from pycmore.live._win32 import Capture
@@ -307,7 +308,7 @@ def run_python(page: Path, *, pyrung: bool = False) -> None:
     namespace: dict[str, Any] = {}
     found = blocks(page)
     for (language, text), (_, after) in pairwise([*found, ("", "")]):
-        if language == "toml":
+        if language == "toml" and not text.startswith("[programs]"):
             Path("pycmore.toml").write_text(text, encoding="utf-8")
         if language == "python" and ("from pyrung" in text) == pyrung:
             said = said_by(compile(text, page_name(page), "exec"), namespace)
@@ -455,6 +456,14 @@ def test_the_functions_of_the_examples_work_in_one_panel(
     assert len(addresses) == len(set(addresses))
 
 
+def read_programs_of(text: str, folder: Path) -> Mapping[str, object]:
+    """Return the folders that *text* sets as the file `pycmore.toml` of *folder*."""
+    (folder / "pycmore.toml").write_text(text, encoding="utf-8")
+    found = read_programs("")
+    assert found.problems == ()
+    return found.folders
+
+
 @pytest.mark.parametrize(
     ("size", "points"), [("PANEL_7IN", 30), ("PANEL_4IN", 22), ("PANEL_EA3_4IN", 22)]
 )
@@ -463,7 +472,8 @@ def test_a_panel_reads_the_example_of_pycmore_toml(
 ) -> None:
     """`panel` refuses a file with a wrong key, so this test fails if the page shows one."""
     monkeypatch.chdir(tmp_path)
-    (example,) = [text for language, text in blocks(SCREENS_PAGE) if language == "toml"]
+    (example, programs) = [text for language, text in blocks(SCREENS_PAGE) if language == "toml"]
+    assert read_programs_of(programs, tmp_path).keys() == {"cm5", "ea9", "micro"}
     Path("pycmore.toml").write_text(example, encoding="utf-8")
     code = f"""
 with panel({size}) as hmi, screen(1, "Main"):

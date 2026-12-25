@@ -745,8 +745,22 @@ smallest_text = 12
 ```
 
 - If you pass a theme, as in `panel(PANEL_7IN, PLANT_LIGHT)`, pycmore reads no file. `hmi.theme_file` is the path of the file that it read, or None.
+- A file that has only [`[programs]`](#where-c-more-is-installed) does not count. `panel` then looks in the folders above.
 - `smallest_label` and `smallest_text` are the smallest sizes that your operators can read. [Text sizes](#text-sizes) describes them.
 - The other keys are the fields of [`Theme`](../reference/api/screens.md#pycmore.screens.Theme), such as `alarm_button_font` for the buttons of an `alarm_list`. If a key or a value is wrong, `panel` raises a `LayoutError` that names the file and the line.
+
+### Where C-more is installed
+
+`pycmore convert-screens` needs the installed C-more 9.03. pycmore looks for it in Windows' list of installed programs, and then in the usual folder. If it does not find yours, name the folder in `pycmore.toml`:
+
+```toml
+[programs]
+cm5 = "D:/HMI/C-more HMI Ver9.03"
+ea9 = "D:/HMI/C-more_EA9_V6"
+micro = "D:/HMI/C-more micro"
+```
+
+`cm5` is C-more 9.03, `ea9` is the EA9 editor and `micro` is C-more Micro. Only `cm5` changes what a command does. Write only the lines that you need. A relative path counts from the folder of the file. A command looks for the file in the current folder. Inside a repository or your home folder, it also looks in the folders above, up to the repository or the home folder. It reads the nearest file that has `[programs]`. In `pyproject.toml`, the header is `[tool.pycmore.programs]`. If a folder that you set does not have the program, pycmore says so and does not look anywhere else.
 
 ## Into your project
 

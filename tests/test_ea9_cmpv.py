@@ -508,7 +508,7 @@ def test_the_public_function_passes_its_arguments_on(
         "desktop_factory": _hidden.Win32Desktop,
         "before_write": None,
     }
-    assert (second[2]["overwrite"], second[2]["exe"]) == (True, _hidden.EA_PGM)
+    assert (second[2]["overwrite"], second[2]["exe"]) == (True, None)
     assert second[2]["settings"].timeout == 120
 
 

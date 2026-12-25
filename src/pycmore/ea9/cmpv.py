@@ -29,6 +29,7 @@ from ..live._hidden import (
     Win32Desktop,
     hidden_session,
 )
+from ..live._programs import ProgramError, program_folder
 from ..live._session import (
     ALL_CONVERTED,
     CONVERSION_RESULTS,
@@ -119,6 +120,8 @@ class ConversionError(RuntimeError):
     - `target_not_written`: pycmore cannot write or replace the file at that path.
     - `target_open`: A C-more shows an open project with the file name of the `.cmpv` file.
     - `platform`: This is not Windows.
+    - `settings`: `pycmore.toml` is not valid TOML, has a mistake in its `[programs]`, or names a
+      folder that lacks C-more 9.03. pycmore reads the file only if you pass no *exe*.
     - `no_cmore`: There is no EA-PGM.exe of C-more 9.03.
     - `version`: The program is not C-more 9.03.
 
@@ -249,7 +252,10 @@ def convert_ea9(
         source: The `.eap9` file. C-more opens a copy of it.
         target: The path of the `.cmpv` file. Its folder must exist.
         overwrite: Whether to replace a file that is already at *target*.
-        exe: The EA-PGM.exe of C-more 9.03, if it is not in its usual folder.
+        exe: The EA-PGM.exe of C-more 9.03. Without it, this function looks for the folder of
+            C-more 9.03 in this order. It takes the folder that `[programs]` of `pycmore.toml`
+            sets, then a folder from Windows' list of installed programs, then the usual folder.
+            It looks for `pycmore.toml` in the current folder and in the folders above it.
         timeout: The longest that one step in C-more may take, in seconds. The start is a step
             too.
         before_write: Called with the result just before the last step. After Ctrl+C, a caller
@@ -271,12 +277,26 @@ def convert_ea9(
         _resolve(source, "source"),
         _resolve(target, "target"),
         overwrite=overwrite,
-        exe=CM5.exe if exe is None else _resolve(exe, "no_cmore"),
+        exe=None if exe is None else _resolve(exe, "no_cmore"),
         settings=Settings(timeout=timeout),
         desktop_factory=Win32Desktop,
         system=Win32System(),
         before_write=before_write,
     )
+
+
+def _installed_exe() -> Path:
+    """Return the EA-PGM.exe of the installed C-more 9.03. Raise ConversionError if there is none."""
+    try:
+        folder = program_folder(CM5.key)
+    except ProgramError as error:
+        advice = ""  # The message about a setting names the file and says what to do.
+        if error.code == "version":
+            advice = _ADVICE["version"]
+        elif error.code == "no_cmore":
+            advice = "Install C-more 9.03, or pass the path of its EA-PGM.exe as exe."
+        raise ConversionError(error.code, str(error), advice=advice) from error
+    return folder / CM5.exe_name
 
 
 def _resolve(path: str | Path, code: str) -> Path:
@@ -294,7 +314,7 @@ def _convert(
     target: Path,
     *,
     overwrite: bool,
-    exe: Path,
+    exe: Path | None,
     settings: Settings,
     desktop_factory: Callable[[], Desktop],
     system: System,
@@ -307,6 +327,8 @@ def _convert(
             "target", f"{target} is the file to convert. Pass another path for the result."
         )
     _check_target(target, overwrite)
+    if exe is None:
+        exe = _installed_exe()
     if not exe.is_file():
         raise ConversionError(
             "no_cmore",

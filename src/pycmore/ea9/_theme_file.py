@@ -1,8 +1,12 @@
-"""Read the theme of a project from `pycmore.toml`, or from `[tool.pycmore]` in `pyproject.toml`.
+"""Read `pycmore.toml`, or `[tool.pycmore]` in `pyproject.toml`: the theme and the program folders.
 
 The docstring of `pycmore.ea9.build` has an example. The docstring of `panel` says which file pycmore reads.
 The key `theme` names one of the themes of pycmore. Each other key is a field of `Theme` and changes that
 theme. The table `panel_4in` has the same keys except `theme`, and changes the theme again for a 4 inch panel.
+
+The table `programs` is not part of the theme. It names the folders of the installed C-more programs, and
+`read_programs` returns them. `panel` and `read_programs` report a misplaced or misspelled table with the
+same words.
 """
 
 from __future__ import annotations
@@ -28,6 +32,9 @@ _THEMES = {
     "classic": themes.CLASSIC,
 }
 _SMALL = "panel_4in"
+_PROGRAMS = "programs"
+#: The keys of the table `programs`. They are the keys of `pycmore.live._editors.EDITORS`.
+PROGRAM_KEYS = ("cm5", "ea9", "micro")
 # The first word of the type of each field, such as "Font" for `Font | None`.
 _TYPES = {item.name: str(item.type).split()[0] for item in fields(Theme)}
 # The types that the file writes as a table, each with an example.
@@ -68,6 +75,104 @@ def read_theme(script: str, *, small: bool) -> ThemeFile:
     return ThemeFile()
 
 
+@dataclass(frozen=True)
+class ProgramsFile:
+    """The table `programs` that `read_programs` found.
+
+    `folders` has each folder that the table sets and its place, such as " (pycmore.toml:2)".
+    """
+
+    folders: Mapping[str, tuple[Path, str]] = field(default_factory=dict, hash=False)
+    problems: tuple[str, ...] = ()
+
+
+def read_programs(script: str) -> ProgramsFile:
+    """Return the table `programs` of the nearest file that has one.
+
+    The files are those that `read_theme` reads, in the same order. Pass "" as *script* to start at the
+    current folder. A relative folder counts from the folder of the file. A file on the way whose program
+    folders are misplaced or misspelled is a problem. A mistake in its theme is not.
+    """
+    for folder in _folders(script):
+        for name in ("pycmore.toml", "pyproject.toml"):
+            path = folder / name
+            if not os.path.isfile(path) or (found := _load(path)) is None:
+                continue
+            if isinstance(found, str):
+                return ProgramsFile(problems=(found,))
+            problems = [(line, text) for line, text, programs in _key_problems(found) if programs]
+            if problems:
+                return ProgramsFile(problems=_placed(path, problems))
+            if _PROGRAMS not in found.table:
+                continue
+            value = found.table[_PROGRAMS]
+            folders = {
+                key: (
+                    path.parent / text,
+                    f" ({path}:{_line(found.text, (*found.above, _PROGRAMS, key))})",
+                )
+                for key, text in value.items()
+            }
+            return ProgramsFile(folders)
+    return ProgramsFile()
+
+
+def _key_problems(found: _Loaded) -> list[tuple[int, str, bool]]:
+    """Return the line and the text of each key that has no place in the file, and of each mistake in the
+    table `programs`. The third value is True if the mistake is about the program folders.
+    """
+    header = f"[{'.'.join((*found.above, _SMALL))}]"
+    problems = []
+    if _PROGRAMS in found.table:
+        value = found.table[_PROGRAMS]
+        problems += [(line, text, True) for line, text in _program_problems(found, value)]
+    small = found.table.get(_SMALL)
+    tables = [(found.table, (), {"theme", _SMALL, _PROGRAMS})]
+    if isinstance(small, dict):
+        tables.append((small, (_SMALL,), set()))
+    for table, inside, others in tables:
+        for name, value in table.items():
+            if name in _TYPES or name in others:
+                continue
+            line = _line(found.text, (*found.above, *inside, name))
+            text = _unknown(name, value, bool(inside), header)
+            programs = name in (*PROGRAM_KEYS, "tool", "pycmore") or _means_programs(name, value)
+            problems.append((line, text, programs))
+    return problems
+
+
+def _means_programs(name: str, value: object) -> bool:
+    """Return whether the unknown key *name* looks like the table `programs`."""
+    if get_close_matches(name.lower(), [_PROGRAMS], n=1):
+        return True
+    return isinstance(value, dict) and not value.keys().isdisjoint(PROGRAM_KEYS)
+
+
+def _program_problems(found: _Loaded, value: object) -> list[tuple[int, str]]:
+    """Return the line and the text of each mistake in the table `programs`, which is *value*."""
+    above = (*found.above, _PROGRAMS)
+    if not isinstance(value, dict):
+        header = f"[{'.'.join(above)}]"
+        return [(_line(found.text, above), f"Write {header} and the keys below it.")]
+    problems = []
+    for key, folder in value.items():
+        line = _line(found.text, (*above, key))
+        if key not in PROGRAM_KEYS:
+            close = get_close_matches(key, PROGRAM_KEYS, n=1)
+            help = (
+                f"Did you mean {close[0]}?" if close else f"Use one of {', '.join(PROGRAM_KEYS)}."
+            )
+            problems.append((line, f"{shown(key)} is not a key of [{'.'.join(above)}]. {help}"))
+        elif not isinstance(folder, str):
+            text = f'{key} is {shown(folder)}. Write the folder in quotes, such as "D:/HMI/C-more".'
+            problems.append((line, text))
+    return problems
+
+
+def _placed(path: Path, problems: list[tuple[int, str]]) -> tuple[str, ...]:
+    return tuple(f"{path}:{line}: {problem}" for line, problem in sorted(problems))
+
+
 def _folders(script: str) -> list[Path]:
     """Return the folder of *script* and those above it, up to the repository or the home folder.
 
@@ -90,12 +195,34 @@ def _is_last(folder: Path) -> bool:
     return folder == Path(os.path.expanduser("~")).resolve()
 
 
-def _read(path: Path, small: bool) -> ThemeFile | None:
-    """Return the theme in *path*, or None for a `pyproject.toml` that is not about pycmore."""
+@dataclass(frozen=True)
+class _Loaded:
+    """The part of a file that is about pycmore. The names in *above* lead to *table*."""
 
-    def refused(problem: str, line: object = None) -> ThemeFile:
+    text: str
+    table: Mapping[str, Any]
+    above: _Keys
+
+
+def _read(path: Path, small: bool) -> ThemeFile | None:
+    """Return the theme in *path*, or None for a file that says nothing about a theme."""
+    found = _load(path)
+    if found is None:
+        return None
+    if isinstance(found, str):
+        return ThemeFile(path=path, problems=(found,))
+    # A file that only names program folders does not end the search for a theme.
+    if found.table.keys() == {_PROGRAMS} and not _program_problems(found, found.table[_PROGRAMS]):
+        return None
+    return _applied(path, found, small)
+
+
+def _load(path: Path) -> _Loaded | str | None:
+    """Return the part of *path* about pycmore, or a problem, or None for a `pyproject.toml` without one."""
+
+    def refused(problem: str, line: object = None) -> str:
         place = path if line is None else f"{path}:{line}"
-        return ThemeFile(path=path, problems=(f"{place}: {problem}",))
+        return f"{place}: {problem}"
 
     is_pyproject = path.name == "pyproject.toml"
     try:
@@ -124,17 +251,17 @@ def _read(path: Path, small: bool) -> ThemeFile | None:
         table = tool["pycmore"]
         if not isinstance(table, dict):
             return refused("Write [tool.pycmore] and the keys below it.", _line(text, above))
-    return _applied(path, text, table, above, small)
+    return _Loaded(text, table, above)
 
 
-def _applied(
-    path: Path, text: str, table: Mapping[str, Any], above: _Keys, small: bool
-) -> ThemeFile:
-    """Return the theme of *table*, a part of the file *path*. The names in *above* lead to it."""
-    problems: list[tuple[int, str]] = []
+def _applied(path: Path, found: _Loaded, small: bool) -> ThemeFile:
+    """Return the theme of *found*, a part of the file *path*."""
+    text, above = found.text, found.above
+    problems = [(line, text) for line, text, _ in _key_problems(found)]
     places: dict[str, str] = {}
     header = f"[{'.'.join((*above, _SMALL))}]"
-    rest = dict(table)
+    rest = dict(found.table)
+    rest.pop(_PROGRAMS, None)
     name, own = rest.pop("theme", "plant_light"), rest.pop(_SMALL, {})
     theme = _THEMES.get(name) if isinstance(name, str) else None
     if theme is None:
@@ -148,10 +275,9 @@ def _applied(
     # A larger panel checks the table for 4 inch panels too, so that it finds every mistake.
     for part, inside in ((rest, ()), (own, (_SMALL,))):
         for name, value in part.items():
-            line = _line(text, (*above, *inside, name))
             if name not in _TYPES:
-                problems.append((line, _unknown(name, value, bool(inside), header)))
                 continue
+            line = _line(text, (*above, *inside, name))
             try:
                 changed = replace(theme, **{name: _value(name, value)})
             except (TypeError, ValueError) as error:
@@ -160,8 +286,7 @@ def _applied(
             if small or not inside:
                 theme = changed
                 places[name] = f" ({path.name}:{line})"
-    found = tuple(f"{path}:{line}: {problem}" for line, problem in sorted(problems))
-    return ThemeFile(theme, path, places, found)
+    return ThemeFile(theme, path, places, _placed(path, problems))
 
 
 def _value(name: str, value: Any) -> Any:
@@ -189,10 +314,17 @@ def _unknown(name: str, value: object, inside: bool, header: str) -> str:
         return f"theme is for every panel. Write it above {header}."
     if name in ("tool", "pycmore"):
         return "The keys of pycmore.toml have no header such as [tool.pycmore]. Remove it."
+    programs = header.replace(_SMALL, _PROGRAMS)
+    if name in PROGRAM_KEYS:
+        return f"Write {name} below the header {programs}."
+    if name == _PROGRAMS:
+        return f"{programs} is for every panel. Do not write it inside {header}."
     if name.startswith("panel_") and isinstance(value, dict):
         return f"[{name}] is not a table of this file. Only 4 inch panels have one, {header}."
     names = [*_TYPES] if inside else ["theme", _SMALL, *_TYPES]
     close = get_close_matches(name, names, n=1)
+    if _means_programs(name, value):
+        close = [_PROGRAMS]
     if name == "font":
         names, close = [*LIMITS], []
     help = f"Did you mean {close[0]}?" if close else f"Use one of {', '.join(names)}."

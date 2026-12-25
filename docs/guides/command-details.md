@@ -9,7 +9,7 @@ Every option, rule and exit code of the `pycmore` command. [The pycmore command]
 | `--force` | `pull` | Replace files that you edited and have not pushed. Without it, `pull` refuses. |
 | `--force` | `convert-screens` | Replace the `.cmpv` file if it exists. Without it, `convert-screens` refuses. |
 | `--force` | `add-screens` | Go on if the screens do not fit on the panel. It does not skip the check of the tags. |
-| `--exe PATH` | `convert-screens` | Use this `EA-PGM.exe` of C-more 9.03. You need it only if C-more is not in its usual folder. |
+| `--exe PATH` | `convert-screens` | Use this `EA-PGM.exe` of C-more 9.03. You need it only if pycmore does not [find C-more](screens.md#where-c-more-is-installed). |
 | `--timeout SECONDS` | `convert-screens` | Set the longest that one step in C-more may take. The default is 120. |
 | `--dry-run` | `push`, `undo`, `add-nicknames`, `add-screens` | Show the changes and write nothing. `push --dry-run` fails if a push would refuse now. |
 | `--backup-dir DIR` | `push`, `undo` | Put the backup in this folder, not in the workspace. |
@@ -376,7 +376,7 @@ With `--json`, the command prints these fields:
 | Code | Meaning |
 |---|---|
 | 0 | The command did what it says. |
-| 1 | pycmore refused the input or the request, and wrote nothing to the project. `convert-screens` also exits with 1 if C-more did not convert everything in the file or showed an error, or if pycmore could not write the `.cmpv` file. `check-languages` also exits with 1 if it found a problem that is not only a [note](#what-check-languages-checks). `write-script` also exits with 1 if it wrote no script. |
+| 1 | pycmore refused the input or the request, and wrote nothing to the project. `convert-screens` also exits with 1 if C-more did not convert everything in the file or showed an error, or if pycmore could not write the `.cmpv` file. It also exits with 1 if `pycmore.toml` is not valid TOML, has a mistake in its `[programs]`, or names a folder that lacks C-more 9.03. `check-languages` also exits with 1 if it found a problem that is not only a [note](#what-check-languages-checks). `write-script` also exits with 1 if it wrote no script. |
 | 2 | The command line is not valid. |
 | 3 | pycmore found no single C-more with a project open, the command does not work in the program that has the project open, or C-more is busy. `undo`, and `push` in C-more Micro, also exit with 3 if C-more could not count the uses of the tags, before they wrote anything. `push` and `undo` also exit with 3 if you stop them with Ctrl+C before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a project with the file name of the result open, or if you stopped it with Ctrl+C. It also exits with 3 if its own C-more ended, took too long or showed a window that pycmore does not know, or if the conversion failed for another reason. |
 | 4 | `push` or `undo` wrote to the project, or cannot tell whether it did, and a step failed or you stopped it with Ctrl+C. |

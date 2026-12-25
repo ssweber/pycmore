@@ -503,7 +503,8 @@ def panel(
 
     Without *theme*, the theme is that of the file ``pycmore.toml``, or of ``[tool.pycmore]`` in
     ``pyproject.toml``. pycmore looks in the folder of the Python file that contains the `panel` call, and then
-    in each folder above it. It reads the first file that it finds. The last folder is the one that has
+    in each folder above it. It reads the first file that it finds. A file that has only ``[programs]`` does
+    not count. The last folder is the one that has
     ``.git`` or ``.hg``, or your home folder. If the Python file is below neither of them, pycmore looks only
     in the folder of that file. Code without a file, as in a notebook, starts in the current folder. If pycmore
     finds nothing, the theme is `PLANT_LIGHT`. If you pass *theme*, pycmore reads no file.
