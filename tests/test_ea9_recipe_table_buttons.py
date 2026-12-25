@@ -303,7 +303,9 @@ def test_a_value_has_the_rules_of_a_recipe_button(tag: str, value: Any) -> None:
     said = problem({"Water": {tag: good}, "Cola": {tag: value}}, tags=WORDS.values())
 
     assert "'Cola'" in said and f"{tag!r}" in said
-    reason = expected.rpartition("values has ")[2].partition(". ")[2]
+    # The table button has no `values_from=`, so its text does not name it.
+    hint = " To write the value of another tag, use values_from=."
+    reason = expected.rpartition("values has ")[2].partition(". ")[2].removesuffix(hint)
     assert reason and reason in said
 
 

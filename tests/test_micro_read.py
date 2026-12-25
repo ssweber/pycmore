@@ -109,6 +109,11 @@ def _only(project: ScreenProject) -> Any:
     return obj
 
 
+def _only_named(project: ScreenProject, name: str) -> Any:
+    (obj,) = [obj for screen in project.screens for obj in screen.objects if obj.name == name]
+    return obj
+
+
 # What a user gets
 
 
@@ -299,6 +304,42 @@ def test_what_an_up_down_does_not_use_is_a_note(tmp_path: Path, same_tag: bool) 
     moved = move_screens(new, PANEL_7IN)
     assert moved.screens == move_screens(old, PANEL_7IN).screens
     assert sorted(loss.setting for loss in moved.losses if loss.setting) == unused
+
+
+@windows
+def test_what_a_recipe_does_not_use_is_a_note(tmp_path: Path) -> None:
+    source = Path(__file__).parent / "fixtures" / "cmore-micro" / "v4.51" / "words.mgp"
+    path = tmp_path / "old.mgp"
+    path.write_bytes(source.read_bytes())
+    old = read_micro(source)
+
+    def change(obj: ObjectRecord) -> ObjectRecord:
+        if obj.name != "RC Copy":
+            return obj
+        ids: dict[int, Any] = {item.id: item.value for item in obj.properties}
+        (_, word), (_, text) = ids[0xB095]
+        ids[0xB095] = (0, word), (1, word), (2, text)  # The first value is a fixed one.
+        ids[0xA57B] = (0, 0), *(pair for pair in ids[0xA57B] if pair[0])
+        ids[0xD57C] = (0, 1.0), (1, 5.0)  # The second one is a copy.
+        ids[0xE57E] = ((2, "Old"),)
+        return replace(obj, properties=tuple(Property(*each) for each in ids.items()))
+
+    new = _change(path, change)
+    unused = ["numbers", "source_tags", "texts"]
+    assert {(loss.name, loss.note) for loss in new.losses} == {("RC Copy", True)}
+    assert sorted(loss.setting or "" for loss in new.losses) == unused
+    written = [_only_named(project, "RC Copy") for project in (old, new)]
+    assert written[0].press_effect() == written[1].press_effect()
+
+    write_micro(
+        tmp_path / "again.mgp", new.screens, new.tags, click="serial", messages=new.messages
+    )
+    again = read_micro(tmp_path / "again.mgp")
+    assert (again.screens, again.losses) == (old.screens, ())
+    moved = move_screens(new, PANEL_7IN)
+    copy = _only_named(moved, "RC Copy")
+    assert list(copy.tag_copies()) == [("OTHER WORD", "SET WORD"), ("OTHER TEXT", "NAME TEXT")]
+    assert copy.numbers == (1.0,)
 
 
 @windows

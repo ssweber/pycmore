@@ -136,9 +136,12 @@ NEEDS = [
     if isinstance(single(prop.rule), TagRef)
 ]
 # The shapes can have no bit, and an `up_down` without a read tag shows the tag that it writes.
-# `problems` of the two types of a `selector` checks the number of their tags.
+# `problems` of the two types of a `selector` checks the number of their tags. That of a recipe checks that each
+# value that the button copies has a tag.
 OPTIONAL = {("RadioButton", "tags"), ("TriStateSwitch", "tags"), ("IncDecValue", "read_tag")}
-OPTIONAL |= {(name, "tag") for name in ("Circle", "Line", "Rectangle")}
+OPTIONAL |= {(name, "tag") for name in ("Circle", "Line", "Rectangle")} | {
+    ("Recipe", "source_tags")
+}
 
 
 def switched_on(cls: type[StyledObject], switch: str) -> StyledObject:

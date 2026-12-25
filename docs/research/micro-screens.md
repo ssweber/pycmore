@@ -230,8 +230,17 @@ text was left. A text entry of C-more Micro showed the texts.
 EA1-PGM leaves out a 0 and the data type 0 when it saves. In the simulator, a press wrote 0 to a tag without a
 number. So `read_micro` puts the 0 back.
 
-A value can also come from another tag (`SourceSelect`). `recipe_button` has no such value, so pycmore refuses it.
-It also refuses a data type that does not fit the tag, such as BCD for an unsigned tag. A hexadecimal and an
+A value can also come from another tag. `SourceSelect` (0xA57B) is then 1, and `SrcTagArray` (0xB095) has that tag.
+Both IDs and the 1 are the same as in C-more 9.03. On the same day, a press in the simulator copied a value of each of
+the nine data types right, if both tags had the same type. It also copied an unsigned and a BCD number from a
+tag with 16 bits to one with 32 bits. **For a signed number, it did not extend the sign:** -5 became 65531. C-more
+9.03 wrote -5 there. In the other direction, both programs wrote only the lowest 16 bits. A text of 12 characters
+in a tag for 8 lost its last four. So `recipe_button` refuses each copy that was wrong.
+
+If a row that copies has a number too, or a row with a fixed value has a source tag, `read_micro` drops the one that
+the row does not use and adds a note.
+
+pycmore refuses a data type that does not fit the tag, such as BCD for an unsigned tag. A hexadecimal and an
 octal value wrote the same number as a decimal one, so `write_micro` writes them as decimal ones.
 
 ## Messages

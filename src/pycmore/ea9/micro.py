@@ -505,6 +505,8 @@ def _read_object(
     # What the fields lack. A setting without a field can be in `extra` instead.
     kept = [unread(*each) for each in told]
     obj, without_effect = _without_unused(obj)
+    obj, leftovers = obj.without_leftovers()
+    without_effect += leftovers
     for path, value, reason in without_effect:
         losses.append(Loss(None, type(obj).__name__, obj.name, reason, path, value, note=True))
         kept.append(Unread(path, value, reason, get_field(obj, path), no_effect=True))

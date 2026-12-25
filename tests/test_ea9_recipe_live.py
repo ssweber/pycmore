@@ -81,6 +81,9 @@ def build_recipes() -> Screen:
             "notification.handshake_tag": "Seen",
         }
         recipe_button("Cola", values={"V2": 100, "V0": True}, settings=settings)
+        recipe_button(
+            "Copy", values={"V2": 100}, values_from={"V4": "V5", "V17": "V18", "V0": "V1"}
+        )
     return hmi.screens[0]
 
 
@@ -96,6 +99,13 @@ EXPECTED = {
     "RC_Cola": [
         "Data Type: Signed Decimal, Destination Data: V2, Source Data: 100",
         "Data Type: Discrete, Destination Data: V0, Source Data: 1",
+    ],
+    # C-more shows the name of the tag that the button copies.
+    "RC_Copy": [
+        "Data Type: Signed Decimal, Destination Data: V2, Source Data: 100",
+        "Data Type: Signed Decimal, Destination Data: V4, Source Data: V5",
+        "Data Type: Ascii String, Destination Data: V17, Source Data: V18",
+        "Data Type: Discrete, Destination Data: V0, Source Data: V1",
     ],
 }
 

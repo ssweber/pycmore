@@ -5,6 +5,7 @@ Another object of the same tag can show 505, or compare the tag with 80 where th
 
 Each type says what it does with a tag. `StyledObject.tag_points` yields the tags that the operator reads or
 enters, and `StyledObject.tag_numbers` the numbers that C-more compares with a tag or writes to it.
+`StyledObject.tag_copies` yields two tags that get the same number, so both need the same point.
 """
 
 from __future__ import annotations
@@ -54,6 +55,8 @@ class _Use(NamedTuple):
     """Whether the function of the object has `decimals=` for a tag that holds whole numbers."""
     shares: bool
     """Whether other tags of the object have the same range, as in a `trend` with several lines."""
+    source: str | None = None
+    """The tag whose number a press copies to this one."""
 
     @property
     def function(self) -> str:
@@ -112,7 +115,7 @@ def number_warnings(
                     uses.setdefault(name, []).append(use)
     lines: dict[object, list[_Fault]] = {}
     for name, found in uses.items():
-        for fault in _faults(name, found):
+        for fault in (*_faults(name, found), *_copy_faults(name, uses)):
             if fault.about not in told:
                 lines.setdefault(fault.use.line, []).append(fault)
     for faults in lines.values():
@@ -155,7 +158,8 @@ def _uses(
         if group.value is not None:
             compared = Condition(group.condition or Condition.EQUAL), group.value
             comparisons.setdefault(tag.tag_name, []).append(compared)
-    for name in {**points, **numbers, **comparisons}:
+    sources = {name: source for source, name in obj.tag_copies()}
+    for name in {**points, **numbers, **comparisons, **sources}:
         kind = tags[name].data_type if name in tags else None
         if kind in WHOLE_NUMBERS and kind != TagDataType.DISCRETE:
             yield (
@@ -170,20 +174,52 @@ def _uses(
                     comparisons.get(name, []),
                     hasattr(obj, "POINT"),
                     len(numbers) > 1 and any(len(each) == 2 for each in own),
+                    sources.get(name),
                 ),
             )
+
+
+def _usual(uses: Iterable[_Use]) -> _Use | None:
+    """Return the first of *uses* with the usual number of digits after the point, or None if none is known.
+
+    Most objects are right, so they say where the point is. 0 counts only if all objects have it.
+    """
+    known = [(use, use.point) for use in uses if isinstance(use.point, int)]
+    fixed = [each for each in known if each[1]] or known
+    count = Counter(point for _, point in fixed)
+    return max(fixed, key=lambda each: (count[each[1]], -each[1]), default=(None, 0))[0]
+
+
+def _copy_faults(name: str, uses: Mapping[str, list[_Use]]) -> Iterator[_Fault]:
+    """Yield a fault for each object that copies a number to the tag *name* from a tag with another point.
+
+    If no object shows the tag *name*, compare the tags that the objects copy to it with the first of them.
+    """
+    read = [(use, there) for use in uses[name] if (there := _usual(uses.get(use.source or "", ())))]
+    other, more, here = name, "", _usual(uses[name])
+    if here is None and read:
+        other, here = str(read[0][0].source), read[0][1]
+        more = f" {read[0][0].call} writes the number of {other!r} to {name!r} too."
+    for use, there in read:
+        if here is None or here.point == there.point:
+            continue
+        one, two = (_seen(_EXAMPLE, each.point) for each in (there, here))
+        yield _Fault(
+            name,
+            use,
+            use.source,
+            f"{use.call} writes the number of the tag {use.source!r} to {name!r}.{more} The operator reads "
+            f"{use.source!r} and {other!r} with different decimals. {_EXAMPLE} shows as {one} in {there.call} "
+            f"and as {two} in {here.call}. Pass the same decimals= to both.",
+        )
 
 
 def _faults(name: str, uses: list[_Use]) -> Iterator[_Fault]:
     """Yield each fault of *uses*, the objects of the tag *name*. The order of the objects changes only which
     of them a warning names.
     """
-    fixed = [(use, use.point) for use in uses if isinstance(use.point, int) and use.point]
-    if fixed:
-        # Most objects are right, so compare with the usual number of digits after the point.
-        count = Counter(point for _, point in fixed)
-        first, places = max(fixed, key=lambda each: (count[each[1]], -each[1]))
-        limits = _limits(uses, first, places)
+    if (first := _usual(uses)) is not None and isinstance(first.point, int) and first.point:
+        limits = _limits(uses, first, first.point)
     else:
         by_tag = next((use for use in uses if isinstance(use.point, str)), None)
         if by_tag is None:

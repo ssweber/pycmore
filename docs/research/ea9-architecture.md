@@ -765,6 +765,8 @@ below says.
 | SOURCEVALUEARRAY (0xD57C) | The number of a row. In the samples, some rows of a Discrete tag have no number. pycmore reads them as off |
 | SOURCESTRVALUEARRAY (0xE57E) | The text of a row |
 | DATATYPEARRAY (0xA57D) | 0 Discrete, 1 signed, 2 unsigned, 3 hexadecimal, 4 octal, 5 BCD, 6 floating point, 7 text. A row without it is Discrete |
+| SOURCESELECTARRAY (0xA57B) | Where the value of a row comes from. 0 or missing: SOURCEVALUEARRAY or SOURCESTRVALUEARRAY. 1: the tag in SOURCETAGIDARRAY |
+| SOURCETAGIDARRAY (0xB095) | The tag that a row copies |
 | RECIPE (0x2678) | 0 or missing: the values of the object. 1: a row of a recipe sheet |
 | WRITEEVENT (0x1760), WRITEEVENTTAGID (0x30A0) | The dialog calls them Use Write Event Tag. The tag loads the recipe while the screen is active |
 
@@ -773,6 +775,14 @@ below says.
 - C-more does not check a value: the table showed 40000 for a signed 16-bit tag. `write_ea9` refuses it.
 - A number beyond about 7.9e28 makes the dialog fail with a .NET error.
 - No one has pressed such a button on a panel. So no one has seen what a panel writes.
+- On 2026-12-24, the dialog showed the name of the tag for a row that copies. In the simulator, a press then
+  read that tag and wrote its value. Each of the nine data types was right if both tags had the same type.
+- A copy from a tag with 16 bits to one with 32 bits was right for signed, unsigned and BCD numbers. In the other
+  direction, the simulator wrote only the lowest 16 bits: 4464 for 70000, and 5678 for the BCD number 12345678.
+- A copy of a text with 12 characters to a tag for 8 wrote the first 8. A shorter text was right, and nothing of
+  the longer text before it was left.
+- Nobody has tried a copy between two kinds of numbers, or a button that also writes to a tag that it copies.
+  pycmore refuses both.
 
 ## Recipe sheets
 

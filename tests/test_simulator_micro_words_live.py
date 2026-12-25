@@ -27,9 +27,13 @@ from pycmore.ea9.objects import StyledObject  # noqa: E402
 from pycmore.screens import PANEL_EA3_4IN, PANEL_EA3_6IN  # noqa: E402
 from tests import simulator_micro_project as project  # noqa: E402
 from tests.simulator_micro_project import (  # noqa: E402
+    COPIED,
+    COPIES,
+    FIXED,
     MESSAGES,
     RECIPES,
     STATES,
+    TYPED,
     VALUES_OF_A_RECIPE,
     WHOLE,
 )
@@ -90,6 +94,15 @@ def test_a_press_writes_a_text_to_its_tag(tmp_path: Path) -> None:
         # Nothing of the longer text is left.
         running.press("Short")
         assert shows(first, short) and shows(second, other)
+
+        # A button writes the text that the other tag has at the press, and nothing of the longer one is left.
+        running.press("Long")
+        running.press("Copy")
+        assert shows(first, long) and shows(second, long)
+        running.press("Short")
+        assert shows(first, short) and shows(second, long)
+        running.press("Copy")
+        assert shows(first, short) and shows(second, short)
 
 
 @pytest.fixture(scope="module", params=[MICRO, MOVED])
@@ -170,3 +183,37 @@ def test_a_press_writes_each_value_to_its_own_tag(sim: cs.Simulator) -> None:
     # A button changes no other tag.
     sim.press("Some")
     assert values() == zeros | {"High": 65535}
+
+
+def test_a_press_copies_the_value_that_the_other_tag_has_then(sim: cs.Simulator) -> None:
+    sim.open(COPIES)
+
+    def values() -> dict[str, float | None]:
+        return {name: sim.value(name) for name in COPIED}
+
+    def same_float() -> bool:
+        """Return whether the displays of the two Floating_PT_32 tags show the same number."""
+        picture = sim.settle()
+        both = (_ink(picture, _object(sim, COPIES, name)) for name in ("ND_Real_from", "ND_Real"))
+        return next(both) == next(both)
+
+    zeros = dict.fromkeys(COPIED, 0)
+    sets = [{name: int(found[n]) for name, found in COPIED.items()} for n in (2, 3)]
+    copied = zeros
+    for number, there in enumerate(sets, 1):
+        sim.press(f"Set {number}")  # It changes only the tags that the button copies.
+        assert values() == copied
+        assert not same_float()
+        sim.press("Copy")
+        copied = there
+        assert values() == copied
+        assert same_float()
+    # The operator changes the recipe.
+    assert sim.type("Cola", str(TYPED))
+    assert values() == copied
+    sim.press("Copy")
+    assert values() == copied | {"To S16": TYPED}
+    # One button writes a fixed value and copies two others.
+    sim.press("Set 1")
+    sim.press("Both")
+    assert values() == copied | {"To S16": FIXED, "To U32": 2**32 - 1, "To bit": 1}
