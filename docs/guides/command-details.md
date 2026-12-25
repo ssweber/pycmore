@@ -9,6 +9,7 @@ Every option, rule and exit code of the `pycmore` command. [The pycmore command]
 | `--force` | `pull` | Replace files that you edited and have not pushed. Without it, `pull` refuses. |
 | `--force` | `convert-screens` | Replace the `.cmpv` file if it exists. Without it, `convert-screens` refuses. |
 | `--force` | `add-screens` | Go on if the screens do not fit on the panel. It does not skip the check of the tags. |
+| `--no-agents` | `pull`, `write-script` | Do not write [the guide for AI agents](command.md#work-with-an-ai-agent), and do not change `AGENTS.md` or `CLAUDE.md`. |
 | `--exe PATH` | `convert-screens` | Use this `EA-PGM.exe` of C-more 9.03. You need it only if pycmore does not [find C-more](screens.md#where-c-more-is-installed). |
 | `--timeout SECONDS` | `convert-screens` | Set the longest that one step in C-more may take. The default is 120. |
 | `--dry-run` | `push`, `undo`, `add-nicknames`, `add-screens` | Show the changes and write nothing. `push --dry-run` fails if a push would refuse now. |
@@ -35,13 +36,16 @@ plant/
   tags.csv
   messages.json
   events.json
+  AGENTS.pycmore.md
+  AGENTS.md
+  CLAUDE.md
   .pycmore/base.json
   .pycmore/last_push.json
   .pycmore/backups/
   .pycmore/edits/
 ```
 
-Edit the first three files. Leave `.pycmore` alone. `base.json` records what the project held at the pull, and which program had it open. `push` uses it to see whether someone changed the project in C-more after the pull. `last_push.json` records what the last push wrote, for `undo`. `push` and `undo` put their backups of the project's database in `backups`. `edits` holds [backups of the three files](#backups-of-your-edits).
+Edit the first three files. The next three are for [an AI agent](command.md#work-with-an-ai-agent). `diff`, `push`, `undo` and `restore` do not use them. Leave `.pycmore` alone. `base.json` records what the project held at the pull, and which program had it open. `push` uses it to see whether someone changed the project in C-more after the pull. `last_push.json` records what the last push wrote, for `undo`. `push` and `undo` put their backups of the project's database in `backups`. `edits` holds [backups of the three files](#backups-of-your-edits).
 
 Keep the encoding of each file when you save it. `tags.csv` is in Windows-1252, as C-more's export is. `messages.json` and `events.json` are in UTF-8 without a byte-order mark. pycmore refuses a file that starts with a byte-order mark and says which encoding to save it in. If your editor saves `tags.csv` as UTF-8 without one, pycmore cannot tell, and a letter such as `ü` in a tag name becomes other characters.
 
@@ -370,6 +374,7 @@ With `--json`, the command prints these fields:
 - `screens`: the number of screens in it.
 - `missing`: the number of objects that are only comments, because pycmore cannot make them.
 - `problems`: each reason why `write_micro` refuses the project. The list is empty if there is none.
+- `agents`: what it did with the guide for AI agents, as in [the output of `pull`](#json-output).
 
 ## Exit codes
 
@@ -443,6 +448,8 @@ If that OK failed, both fields are missing. Auto Save may still save the change.
 `undo --json` lists the records in `changes`, with the `action` `remove` or `revert`, and the warnings in `warnings`.
 
 `list --json` and `pull --json` give the records that they leave out, with the reasons, in `left_out`. For a C-more Micro project, `note` in `list events --json` and `notes` in `pull --json` say why there are no events.
+
+In `pull --json` and `write-script --json`, `agents` says what pycmore did with [the guide for AI agents](command.md#work-with-an-ai-agent). `files` lists the files that it wrote or changed. `unlinked` lists each `AGENTS.md` or `CLAUDE.md` that does not name the guide. `not_utf8` lists each one that is not UTF-8 text. `error` is `null`, or says why pycmore could not write the guide. The command still exits with 0 then. With `--no-agents`, `agents` is `null`.
 
 `status --json` lists in `found` each C-more that pycmore found, with its window handle and pid. `hidden` lists the pid of each C-more without a main window. `silent` lists the pid of each C-more that does not answer. When `status` fails, `error.details` lists them.
 

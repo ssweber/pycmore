@@ -39,9 +39,10 @@ Pulled plant.cmpv into plant:
   4 tags
   1 message
   1 event
+Wrote AGENTS.pycmore.md, AGENTS.md and CLAUDE.md for AI agents.
 ```
 
-The folder `plant` is your workspace. It holds three files that you can edit: `tags.csv`, `messages.json` and `events.json`.
+The folder `plant` is your workspace. It holds three files that you can edit: `tags.csv`, `messages.json` and `events.json`. The other files are [for an AI agent](../guides/command.md#work-with-an-ai-agent).
 
 If the project holds something that pycmore cannot change, such as an event with a Sound action, `pull` lists it and leaves it out. `push` never touches it.
 

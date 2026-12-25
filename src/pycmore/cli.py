@@ -616,13 +616,59 @@ def cmd_pull(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
         "notes": dict(project.editor.missing_kinds),
         "edits_backup": _edits_json(kept),
     }
+    guide = _write_guide(folder, target.editor, args, data, seeds=True)
     lines = [f"Pulled {target.project} into {folder}:"]
     lines += [f"  {_count(len(_records(project, k)), k)}" for k in KIND_NAMES]
     for kind, skipped in project.skipped.items():
         for key, reason in skipped.items():
             lines.append(f"  not pulled: {KIND_NAMES[kind]} {key}, because {reason}")
     lines += data["notes"].values()
-    return data, lines + _edits_text(folder, kept)
+    return data, lines + _edits_text(folder, kept) + guide
+
+
+def _write_guide(
+    folder: Path,
+    editor: Editor | None,
+    args: argparse.Namespace,
+    data: dict[str, Any],
+    *,
+    seeds: bool,
+) -> list[str]:
+    """Write the guide for AI agents, unless the user passed --no-agents. Return the lines about it.
+
+    *data*, the JSON output, gets the same facts. A failure here does not fail the command.
+    """
+    from ._agents import GUIDE_FILE, MARKER, write_guide
+
+    data["agents"] = None
+    if args.no_agents:
+        return []
+    done = write_guide(folder, editor, seeds=seeds)
+    data["agents"] = asdict(done)
+    lines = []
+    if done.files:
+        lines.append(f"Wrote {_listed(done.files)} for AI agents.")
+    if done.unlinked:
+        lines.append(
+            f"{_listed(done.unlinked)} {'does' if len(done.unlinked) == 1 else 'do'} not name "
+            f"{GUIDE_FILE}, the guide for AI agents. If you add a line with only {MARKER} there, "
+            "pycmore writes a link into that line the next time."
+        )
+    if done.not_utf8:
+        one = len(done.not_utf8) == 1
+        lines.append(
+            f"{_listed(done.not_utf8)} {'is' if one else 'are'} not UTF-8 text, so pycmore cannot "
+            f"tell whether {'it names' if one else 'they name'} {GUIDE_FILE}, the guide for AI "
+            f"agents. Save {'it' if one else 'them'} in UTF-8."
+        )
+    if done.error:
+        lines.append(f"pycmore could not write the guide for AI agents: {done.error}.")
+    return lines
+
+
+def _listed(names: Sequence[str]) -> str:
+    """Return *names* with commas and "and", such as "a, b and c"."""
+    return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
 
 
 def _can_push(folder: Path) -> bool:
@@ -1986,7 +2032,11 @@ def cmd_write_script(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any]
             'Search the script for "Missing:".'
         )
     lines.append("Read the comment at the top of the script. It says what is different.")
-    return data, lines
+    # A script can go into any folder, also one above other projects. Claude Code reads the CLAUDE.md of
+    # each folder above the current one. So only a workspace gets an AGENTS.md and a CLAUDE.md.
+    base = _base(target.parent)
+    editor = base.editor if base else None
+    return data, lines + _write_guide(target.parent, editor, args, data, seeds=False)
 
 
 def _number(count: int, name: str) -> str:
@@ -2195,6 +2245,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="replace files that hold edits, which restore can put back",
     )
+    p.add_argument(
+        "--no-agents",
+        action="store_true",
+        help="do not write AGENTS.pycmore.md, the guide for AI agents, or change AGENTS.md and CLAUDE.md",
+    )
     p = commands.add_parser(
         "restore",
         parents=[common],
@@ -2279,6 +2334,11 @@ def _parser() -> argparse.ArgumentParser:
         "standard theme of pycmore)",
     )
     p.add_argument("--force", action="store_true", help="replace the .py file if it exists")
+    p.add_argument(
+        "--no-agents",
+        action="store_true",
+        help="do not write AGENTS.pycmore.md, the guide for AI agents, or change AGENTS.md and CLAUDE.md",
+    )
     p = commands.add_parser(
         "convert-screens",
         parents=[common],

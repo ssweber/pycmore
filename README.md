@@ -30,6 +30,7 @@ Pulled plant.cmpv into plant:
   4 tags
   1 message
   1 event
+Wrote AGENTS.pycmore.md, AGENTS.md and CLAUDE.md for AI agents.
 ```
 
 Edit `tags.csv`, `messages.json` or `events.json` in that folder. This line in `tags.csv` adds a tag:

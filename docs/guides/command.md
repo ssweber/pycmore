@@ -68,10 +68,13 @@ plant/
   tags.csv
   messages.json
   events.json
+  AGENTS.pycmore.md
+  AGENTS.md
+  CLAUDE.md
   .pycmore/
 ```
 
-Edit the three files, and leave `.pycmore` alone. pycmore keeps its records and its backups there. Use one folder for each project.
+Edit the first three files, and leave `.pycmore` alone. pycmore keeps its records and its backups there. The next three files are for [an AI agent](#work-with-an-ai-agent). Use one folder for each project.
 
 `tags.csv` has the format of C-more's own tag export, so you can also open it in a spreadsheet. [Tags](../formats/tags.md#columns) describes the columns. Save it in Windows-1252, as it was.
 
@@ -99,6 +102,16 @@ Edit the three files, and leave `.pycmore` alone. pycmore keeps its records and 
 - The `data_type` of a trigger must match the tag. [This table](command-details.md#the-data-type-of-a-trigger) lists them.
 
 pycmore works on events whose trigger is one tag and whose only action is an Alarm. `pull` lists each record that it [leaves out](command-details.md#what-pull-leaves-out), and why. Change those in C-more.
+
+## Work with an AI agent
+
+`pull` writes `AGENTS.pycmore.md`, a guide for an AI agent that opens the folder. It says which files to edit, what each command does, how to write a screen, and that an agent pushes only if you asked for it. The guide fits the program that you pulled from.
+
+- pycmore writes `AGENTS.pycmore.md` again at each pull. Put your own notes for the agent in `AGENTS.md`.
+- If there is no `AGENTS.md` or no `CLAUDE.md`, `pull` writes a short one that names the guide.
+- In an `AGENTS.md` or a `CLAUDE.md` that exists, pycmore changes only its own line. That is a line with only `<!-- pycmore:guidance -->`, or the whole line that an older pycmore wrote. If you add text to that line, pycmore leaves it as it is. If your file does not name the guide, `pull` tells you. To get the link, add a line with only that marker, and pull again.
+- `write-script` writes the guide next to the script. It creates no `AGENTS.md` and no `CLAUDE.md`, because they would also count for the other projects below that folder.
+- With `--no-agents`, `pull` and `write-script` write and change none of these files.
 
 ## Look at the changes
 
