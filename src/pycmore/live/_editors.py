@@ -46,6 +46,19 @@ class Limits:
 
 
 @dataclass(frozen=True)
+class Dialog:
+    """A dialog that `push` opens with a WM_COMMAND and closes with its OK button."""
+
+    command: int
+    title: str
+    name: str  # What a message calls it, in the middle of a sentence.
+    key: str  # Its name in the output of `--json`.
+    # Whether it shows settings of the project. Then pycmore presses OK only if they did not change
+    # while the dialog was open.
+    settings: bool = False
+
+
+@dataclass(frozen=True)
 class Editor:
     """A version of a program that edits C-more projects.
 
@@ -75,8 +88,9 @@ class Editor:
     # there, in lower case.
     tag_name_database: int = 40396
     button_class: str = "windowsforms10.button."
-    # Whether it asks to save the project after OK in the Tag Name Database.
-    asks_to_save: bool = True
+    # The dialog whose OK makes it ask to save the project, or None if OK in the Tag Name Database
+    # does that.
+    save_dialog: Dialog | None = None
     # What it counts in `Tag.Ref`.
     counted_uses: str = "screens, events and messages"
     # The numbers of the user's tags. The system tags have the other numbers. In the fixture project of
@@ -218,7 +232,7 @@ MICRO = Editor(
     commands=(*READING, "push", "undo"),
     tag_name_database=40397,
     button_class="tbutton",
-    asks_to_save=False,
+    save_dialog=Dialog(40438, "Project Option", "Project Option", "project_option", settings=True),
     counted_uses="screens and alarms",
     user_tag_ids=range(1, 30001),
     click_protocols=(CLICK_PROTOCOL, SERIAL_CLICK_PROTOCOL),

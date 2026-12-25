@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -25,12 +26,13 @@ from pycmore.events import AlarmAction, Event, TagTrigger, read_events_xls
 from pycmore.live._cmore import select_target, send_command
 from pycmore.live._editors import CM5, EA9, EDITORS, MICRO, Editor, closest_editor
 from pycmore.live._project import project_from_tables, queries, read_project, read_tables
-from pycmore.live._win32 import Control, Window
+from pycmore.live._win32 import STATE_CHECKED, Accessible, Control, Window
 from pycmore.live._workspace import WorkspaceError, read_base, read_workspace
 from pycmore.messages import read_messages_xls
 from pycmore.tags import Tag, TagDataType, read_tags_csv
 from tests import ea9_tables, micro_tables
 from tests.live_fakes import (
+    CANCEL,
     DIALOG,
     MAIN,
     FakeDatabase,
@@ -101,6 +103,10 @@ def tables(editor: Editor) -> dict[str, list[dict[str, Any]]]:
     return rows
 
 
+MINUTES = Control(0x2003, DIALOG.hwnd, "TComboBox", True, True, (0, 30, 80, 54))
+AUTO_SAVE = Control(0x2004, DIALOG.hwnd, "TCheckBox", True, True, (0, 60, 80, 84))
+
+
 class ProgramSystem(FakeSystem):
     """An open project in *editor*, with the project plant and the suffix of that program."""
 
@@ -114,15 +120,61 @@ class ProgramSystem(FakeSystem):
         folder = temp / f"{editor.folder} ({MAIN.hwnd:08X})"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "EA_.mdb").write_bytes(b"the project's database")
+        self.shown = DIALOG
+        self.deaf: set[int] = set()  # Commands that open no dialog.
+        self.minutes = "30"  # The interval of Auto Save in Project Option.
+        self.auto_save = True
+        self.unreadable = 0  # How many reads of the check box MSAA refuses.
+        # Runs before each read of the controls of Project Option, with the number of the read.
+        self.before_read: Callable[[int], None] = lambda number: None
+        self.reads = 0
+
+    def post_command(self, hwnd: int, command_id: int) -> None:
+        other = self.editor.save_dialog
+        if other is None or command_id != other.command:
+            self.shown = DIALOG
+            super().post_command(hwnd, command_id)
+            return
+        self.posted.append(command_id)
+        if command_id not in self.deaf:
+            self.shown = replace(DIALOG, title=other.title)
+            self.dialog = True
+            self.reads = 0
+
+    def windows(self, pid: int) -> list[Window]:
+        return [self.shown if w == DIALOG else w for w in super().windows(pid)]
 
     def exe_path(self, pid: int) -> Path | None:
         return self.editor.exe
 
+    @property
+    def option_shown(self) -> bool:
+        return self.dialog and self.shown.title == "Project Option"
+
+    def text(self, hwnd: int) -> str:
+        if hwnd == MINUTES.hwnd:
+            return self.minutes
+        return "Auto Save" if hwnd == AUTO_SAVE.hwnd else super().text(hwnd)
+
+    def accessible(self, hwnd: int) -> Accessible | None:
+        if hwnd == AUTO_SAVE.hwnd:
+            if self.unreadable:
+                self.unreadable -= 1
+                return None
+            return Accessible("Auto Save", 44, STATE_CHECKED if self.auto_save else 0)
+        if hwnd in (CANCEL.hwnd, MINUTES.hwnd):
+            return Accessible(None, 0, 0)
+        return super().accessible(hwnd)
+
     def controls(self, hwnd: int) -> list[Control]:
+        option = hwnd == DIALOG.hwnd and self.option_shown
+        if option:
+            self.reads += 1
+            self.before_read(self.reads)
         controls = super().controls(hwnd)
         if self.editor == MICRO and hwnd == DIALOG.hwnd:
-            return [replace(c, cls="TButton") for c in controls]
-        return controls
+            controls = [replace(c, cls="TButton") for c in controls]
+        return [*controls, MINUTES, AUTO_SAVE] if option else controls
 
 
 class Program:
@@ -504,9 +556,13 @@ def test_a_window_of_ea1_pgm_that_nobody_answers_is_not_busy(tmp_path: Path) -> 
         assert bool(program("status")[1]["busy"]) is busy
 
 
-@pytest.mark.parametrize("command", [40396, 40397])
-def test_a_program_gets_only_its_own_command(tmp_path: Path, command: int) -> None:
-    for editor in OTHERS if command == 40396 else [EA9]:
+@pytest.mark.parametrize(
+    ("command", "editors"), [(40396, OTHERS), (40397, [CM5, EA9]), (40438, [CM5, EA9])]
+)
+def test_a_program_gets_only_its_own_command(
+    tmp_path: Path, command: int, editors: list[Editor]
+) -> None:
+    for editor in editors:
         system = ProgramSystem(tmp_path, editor)
         with pytest.raises(ValueError, match=f"never sends the command {command}"):
             send_command(system, select_target(system), command)

@@ -19,11 +19,14 @@ from typing import Any
 import pytest
 
 from pycmore.cli import (
+    BACKUP_GUIDE,
+    COPY_FIRST,
     DO_NOT_SAVE,
     EXIT_CMORE,
     EXIT_OK,
     EXIT_PARTIAL,
     EXIT_REFUSED,
+    SAVE_ASKS,
     SAVE_NOW,
     Env,
     main,
@@ -34,10 +37,12 @@ from pycmore.ea9._container import MICRO as MICRO_FILE
 from pycmore.ea9._records import parse_project
 from pycmore.ea9._source import tag_database
 from pycmore.events import AlarmAction, Event, TagTrigger
+from pycmore.live._cmore import StepTimes, mark_changed, select_target
 from pycmore.live._editors import MICRO
 from pycmore.live._jet import JetDatabase
 from pycmore.live._project import capitals
 from pycmore.live._undo import read_state
+from pycmore.live._win32 import Window
 from pycmore.live._workspace import (
     format_events_json,
     format_messages_json,
@@ -46,7 +51,7 @@ from pycmore.live._workspace import (
 from pycmore.messages import Message
 from pycmore.tags import Tag, TagDataType, format_tags_csv, read_tags_csv
 from tests import micro_tables
-from tests.live_fakes import MAIN
+from tests.live_fakes import MAIN, OK
 from tests.test_cli import FAST
 from tests.test_cli_programs import Program, ProgramSystem
 
@@ -124,6 +129,16 @@ def micro(tmp_path: Path) -> Micro:
     return Micro(tmp_path)
 
 
+def asks_text() -> str:
+    """Return the text after the OK in Project Option, for the project plant.mgp."""
+    return SAVE_ASKS.format(product="C-more Micro", dialog="Project Option", backup="plant.bak")
+
+
+def now_text() -> str:
+    """Return the text after a failed step in Project Option."""
+    return SAVE_NOW.format(product="C-more Micro", dialog="Project Option")
+
+
 def low_numbers(micro: Micro) -> None:
     """Give the user tag SPEED the number 2, so that the project has room for more tags."""
     micro.db.tables["Tag"][1]["TagID"] = 2
@@ -145,10 +160,15 @@ def test_push_writes_tags_and_messages_and_undo_takes_them_out(micro: Micro) -> 
         message(255, "Last", sound=True, sound_repeat=10),
     )
     lines = micro.lines("push", "DIR")
-    assert (
-        lines[-1] == SAVE_NOW == "Save in C-more now. It does not ask when you close the project."
+    assert lines[-1] == (
+        "C-more Micro asks to save when you close the project. If Auto Save is on in Project Option, "
+        "it saves the change by itself, without asking. With Backup Save on too, it first copies the "
+        "old project to plant.bak in the folder that Project Option names. The next Auto Save replaces "
+        "that copy. "
+        f"pycmore undo {micro.workspace} takes the push back."
     )
-    assert micro.system.posted == [40397]
+    assert lines[-2] == "C-more's Project Option opened and closed with OK."
+    assert micro.system.posted == [40397, 40438]
 
     tags = {row["TagName"]: row for row in micro.db.tables["Tag"]}
     assert (tags["STOP CMD"]["TagID"], tags["NOTE"]["TagID"], tags["SYS"]["TagID"]) == (3, 4, 30001)
@@ -160,16 +180,21 @@ def test_push_writes_tags_and_messages_and_undo_takes_them_out(micro: Micro) -> 
     assert micro("diff", "DIR")[1]["changes"] == []
 
     lines = micro.lines("undo", "DIR")
-    assert lines[-1] == SAVE_NOW
+    assert lines[-1] == asks_text()
     assert without_ref(micro.db.tables) == without_ref(before)
 
 
 def test_the_json_output_has_the_reminder(micro: Micro) -> None:
     micro.add(message(9, "Nine"))
+    facts = {"asks_on_close": True, "auto_save_can_save": True, "auto_save_backup": "plant.bak"}
+    undo = f"pycmore undo {micro.workspace}"
     code, result, _ = micro("push", "DIR")
-    assert (code, result["reminder"]) == (EXIT_OK, SAVE_NOW)
+    assert (code, result["reminder"]) == (EXIT_OK, f"{asks_text()} {undo} takes the push back.")
+    assert result["project_option"]["dialog"] == "Project Option"
+    assert result["save"] == {**facts, "undo": undo}
     code, result, _ = micro("undo", "DIR")
-    assert (code, result["reminder"]) == (EXIT_OK, SAVE_NOW)
+    assert (code, result["reminder"]) == (EXIT_OK, asks_text())
+    assert result["save"] == facts
 
 
 @pytest.mark.parametrize("command", ["push", "undo"])
@@ -180,10 +205,36 @@ def test_a_failure_after_the_write_does_not_say_that_c_more_will_ask(
     if command == "undo":
         assert micro("push", "DIR")[0] == EXIT_OK
     micro.system.dialog_opens = False
+    micro.system.posted.clear()
     code, result, _ = micro(command, "DIR")
     assert code == EXIT_PARTIAL
-    assert SAVE_NOW in result["error"]["message"]
-    assert "To make it ask" not in result["error"]["message"]
+    text = result["error"]["message"]
+    assert now_text() in text
+    assert f"The backup of EA_.mdb from before the write is {result['backup']}." in text
+    assert "To make it ask" not in text
+    # pycmore does not go on to Project Option.
+    assert 40438 not in micro.system.posted
+
+
+@pytest.mark.parametrize("command", ["push", "undo"])
+def test_if_project_option_does_not_open_the_text_says_to_save(micro: Micro, command: str) -> None:
+    micro.add(message(9, "Nine"))
+    if command == "undo":
+        assert micro("push", "DIR")[0] == EXIT_OK
+    micro.system.deaf = {40438}
+    code, result, _ = micro(command, "DIR")
+    assert (code, result["written"]) == (EXIT_PARTIAL, True)
+    assert result["error"]["code"] == "project_option"
+    text = result["error"]["message"]
+    assert now_text() in text
+    assert "If Auto Save is on in Project Option, C-more Micro may also save the change" in text
+    assert (f"pycmore undo {micro.workspace} takes the push back." in text) == (command == "push")
+    assert "asks to save" not in text
+    assert "save" not in result
+    assert DO_NOT_SAVE not in result["error"]["message"]
+    # The workspace knows of the write.
+    if command == "push":
+        assert micro("diff", "DIR")[1]["changes"] == []
 
 
 def wrong_row(micro: Micro) -> None:
@@ -213,8 +264,17 @@ def stop(micro: Micro) -> None:
     micro.db.on_write = interrupt
 
 
+def stop_in_check(micro: Micro) -> None:
+    """Press Ctrl+C during the comparison after the write."""
+
+    def interrupt(*args: Any) -> None:
+        raise KeyboardInterrupt
+
+    micro.db.on_write = lambda: setattr(micro.db, "query_many", interrupt)
+
+
 @pytest.mark.parametrize("command", ["push", "undo"])
-@pytest.mark.parametrize("fault", [wrong_row, no_read, no_answer, stop])
+@pytest.mark.parametrize("fault", [wrong_row, no_read, no_answer, stop, stop_in_check])
 def test_after_a_doubtful_write_the_text_says_first_not_to_save(
     micro: Micro, command: str, fault: Any
 ) -> None:
@@ -222,15 +282,26 @@ def test_after_a_doubtful_write_the_text_says_first_not_to_save(
     if command == "undo":
         assert micro("push", "DIR")[0] == EXIT_OK
     fault(micro)
+    micro.system.posted.clear()
     code, result, _ = micro(command, "DIR")
     text = result["error"]["message"]
+    assert 40438 not in micro.system.posted
     assert code == EXIT_PARTIAL
     assert text.startswith(DO_NOT_SAVE)
     look = "undo" if (command, fault) == ("undo", no_answer) else "diff"
-    assert text.index(f"Run pycmore {look} {micro.workspace}") < text.index("close the project")
-    assert text.count("Run pycmore") == 1
-    assert "It is then as it was at your last save" in text
-    assert SAVE_NOW not in text
+    copy_first = COPY_FIRST.format(project="plant.mgp", product="C-more Micro")
+    order = [copy_first, f"Then run pycmore {look} {micro.workspace}", "put back the backup"]
+    places = [text.index(part) for part in order]
+    assert places == sorted(places)
+    assert text.count("un pycmore") == 1
+    assert BACKUP_GUIDE in text
+    assert result["backup"] in text
+    # After an earlier push, Auto Save can have written the file. So the text does not say that
+    # closing without saving goes back to the last save.
+    assert "Auto Save" in text
+    assert "without saving" not in text
+    assert "last save" not in text
+    assert "Save in C-more now" not in text
 
 
 @pytest.mark.parametrize("command", ["push", "undo"])
@@ -246,8 +317,172 @@ def test_after_a_good_check_ctrl_c_still_says_to_save(micro: Micro, command: str
     code, result, _ = micro(command, "DIR")
     text = result["error"]["message"]
     assert (code, result["error"]["code"]) == (EXIT_PARTIAL, "interrupted")
-    assert SAVE_NOW in text
+    assert now_text() in text
     assert DO_NOT_SAVE not in text
+    assert 40438 not in micro.system.posted[-1:]
+
+
+def test_ctrl_c_at_project_option_says_what_to_do(micro: Micro) -> None:
+    micro.add(message(9, "Nine"))
+
+    def interrupt() -> None:
+        if micro.system.shown.title == "Project Option":
+            raise KeyboardInterrupt
+
+    micro.system.on_ok = interrupt
+    code, result, _ = micro("push", "DIR")
+    assert (code, result["error"]["code"]) == (EXIT_PARTIAL, "interrupted")
+    assert now_text() in result["error"]["message"]
+    assert "If C-more shows its Project Option, close it with OK." in result["error"]["details"]
+
+
+# ---------------------------------------------------------------------------- a user in Project Option
+
+LIST = Window(0x5000, "ComboLBox", "", MAIN.hwnd, True)
+
+
+def other_minutes(system: ProgramSystem) -> None:
+    system.minutes = "5"
+
+
+def no_auto_save(system: ProgramSystem) -> None:
+    system.auto_save = False
+
+
+def open_list(system: ProgramSystem) -> None:
+    system.extra = [LIST]
+
+
+@pytest.mark.parametrize("command", ["push", "undo"])
+@pytest.mark.parametrize("read", [2, 3])
+@pytest.mark.parametrize(
+    ("act", "problem"),
+    [
+        (other_minutes, "A setting changed while Project Option was open."),
+        (no_auto_save, "A setting changed while Project Option was open."),
+        (open_list, "C-more showed another window while Project Option was open."),
+    ],
+)
+def test_pycmore_does_not_press_ok_if_somebody_uses_project_option(
+    micro: Micro, command: str, read: int, act: Any, problem: str
+) -> None:
+    micro.add(message(9, "Nine"))
+    if command == "undo":
+        assert micro("push", "DIR")[0] == EXIT_OK
+    micro.system.clicked.clear()
+    micro.system.before_read = lambda number: act(micro.system) if number == read else None
+    code, result, _ = micro(command, "DIR")
+    assert (code, result["written"]) == (EXIT_PARTIAL, True)
+    assert result["error"]["code"] == "project_option"
+    text = result["error"]["message"]
+    assert problem in text
+    assert text.index("Finish Project Option in C-more yourself.") < text.index(now_text())
+    # The only press is that in the Tag Name Database.
+    assert len(micro.system.clicked) == 1
+    assert micro.system.option_shown
+
+
+@pytest.mark.parametrize("cls", ["THintWindow", "tooltips_class32"])
+@pytest.mark.parametrize("read", [2, 3])
+def test_a_tooltip_does_not_stop_the_ok_in_project_option(
+    micro: Micro, cls: str, read: int
+) -> None:
+    """The mouse can rest where the dialog opens."""
+
+    def show(number: int) -> None:
+        if number == read:
+            micro.system.extra = [Window(0x5001, cls, "Browse", MAIN.hwnd, True)]
+
+    micro.add(message(9, "Nine"))
+    micro.system.before_read = show
+    code, result, _ = micro("push", "DIR")
+    assert (code, result["project_option"]["dialog"]) == (EXIT_OK, "Project Option")
+    assert len(micro.system.clicked) == 2
+
+
+def test_a_tooltip_does_not_keep_project_option_from_opening(micro: Micro) -> None:
+    micro.system.extra = [Window(0x5001, "THintWindow", "Browse", MAIN.hwnd, True)]
+    target = select_target(micro.system)
+    record = mark_changed(micro.system, target, FAST, dialog=MICRO.save_dialog)
+    assert (record.dialog, micro.system.posted) == ("Project Option", [40438])
+
+
+@pytest.mark.parametrize("first", [1, 3])
+def test_pycmore_reads_a_check_box_again_if_msaa_refuses(micro: Micro, first: int) -> None:
+    def refuse(number: int) -> None:
+        if number == first:
+            micro.system.unreadable = 1
+
+    micro.add(message(9, "Nine"))
+    micro.system.before_read = refuse
+    assert micro("push", "DIR")[0] == EXIT_OK
+    assert micro.system.reads > 3
+
+
+def test_pycmore_does_not_press_ok_if_a_check_box_stays_unreadable(micro: Micro) -> None:
+    micro.add(message(9, "Nine"))
+    micro.system.unreadable = 10**9
+    code, result, _ = micro("push", "DIR")
+    text = result["error"]["message"]
+    assert (code, result["error"]["code"]) == (EXIT_PARTIAL, "project_option")
+    assert "pycmore could not read every setting in Project Option, so it pressed nothing." in text
+    assert "A setting changed" not in text
+    assert len(micro.system.clicked) == 1
+
+
+def test_if_project_option_stays_open_after_ok_the_text_says_what_to_do(micro: Micro) -> None:
+    def stay(number: int) -> None:
+        micro.system.ok_closes = False
+
+    micro.add(message(9, "Nine"))
+    micro.system.before_read = stay
+    code, result, _ = micro("push", "DIR")
+    text = result["error"]["message"]
+    assert (code, result["error"]["code"]) == (EXIT_PARTIAL, "project_option")
+    assert "Look at C-more, and close Project Option if it is still open." in text
+    assert now_text() in text
+
+
+def test_pycmore_says_so_if_somebody_closes_project_option(micro: Micro) -> None:
+    def cancel(read: int) -> None:
+        micro.system.dialog = read < 3
+
+    micro.add(message(9, "Nine"))
+    micro.system.before_read = cancel
+    code, result, _ = micro("push", "DIR")
+    assert (code, result["error"]["code"]) == (EXIT_PARTIAL, "project_option")
+    assert "Project Option closed before pycmore pressed OK." in result["error"]["message"]
+    assert len(micro.system.clicked) == 1
+
+
+def test_project_option_with_no_ok_button_says_to_close_it(micro: Micro) -> None:
+    def rename(read: int) -> None:
+        micro.system.texts[OK.hwnd] = "Yes"
+
+    micro.add(message(9, "Nine"))
+    micro.system.before_read = rename
+    code, result, _ = micro("push", "DIR")
+    assert (code, result["error"]["code"]) == (EXIT_PARTIAL, "project_option")
+    assert (
+        "Project Option shows 0 OK buttons, not one. pycmore pressed nothing. Close Project Option in "
+        "C-more."
+    ) in result["error"]["message"]
+
+
+def test_the_tag_name_database_still_waits_for_another_window(micro: Micro) -> None:
+    """A window that shows for less than the grace time does not stop that step."""
+    now = 0.0
+
+    def sleep(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+        micro.system.extra = []
+
+    micro.system.on_post = [LIST]
+    target = select_target(micro.system)
+    mark_changed(micro.system, target, StepTimes(), lambda: now, sleep)
+    assert now > 0
+    assert micro.system.clicked == [OK.hwnd]
 
 
 def test_a_second_push_reminds_of_the_save(micro: Micro) -> None:
@@ -270,7 +505,7 @@ def test_push_changes_the_data_type_of_a_tag_that_nothing_uses(micro: Micro) -> 
     assert "It still refuses if the project uses a tag whose data type changes." in lines[-2]
     assert (micro.system.posted, micro.db.writes, micro.db.tables) == ([], [], before)
     assert micro("push", "DIR")[0] == EXIT_OK
-    assert micro.system.posted == [40397, 40397]  # Before the write and after it.
+    assert micro.system.posted == [40397, 40397, 40438]  # Before the write and after it.
     assert micro.db.tables["Tag"][0]["DataType"] == 1
     assert micro("undo", "DIR")[0] == EXIT_OK
     assert without_ref(micro.db.tables) == without_ref(before)

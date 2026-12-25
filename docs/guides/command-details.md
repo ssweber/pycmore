@@ -133,7 +133,7 @@ In EA9, `push` does not work yet. `diff` compares the workspace with the project
 4. It copies `EA_.mdb`, the database of the open project, to `.pycmore/backups` in the workspace, or to the folder that `--backup-dir` names.
 5. It checks again that C-more is not busy. Then it writes all changes in one transaction. If a row changed in the meantime, or the database refuses one change, the transaction rolls back and the project stays as it was.
 6. It reads every changed record back and compares it with the workspace.
-7. It opens C-more's Tag Name Database and closes it with OK, so that C-more asks you to save the project. C-more Micro does not ask, so save it yourself. If C-more shows a window that pycmore does not expect, pycmore stops and presses nothing more. You then see the window in C-more.
+7. It opens C-more's Tag Name Database and closes it with OK, so that C-more asks you to save the project. C-more Micro does not ask after that OK. There, `push` also opens Project Option and closes it with OK. [Auto Save of C-more Micro](../limits.md#c-more-micro-may-save-a-push-by-itself) may then save the push by itself. If somebody changes a setting in Project Option before pycmore presses OK, or opens another window, pycmore does not press OK and exits with 4. A tooltip does not count as a window here. Finish the dialog yourself then. If C-more shows a window that pycmore does not expect, pycmore stops and presses nothing more. You then see the window in C-more.
 8. It prints what it wrote and the path of the backup, and reminds you to save the project in C-more.
 
 **Step 7 may crash C-more if you imported a Language Edit file that changes language 1 of an object's OffText.** Before you push, save the project with Save Project As, close C-more, start it again and open the saved project. See [Language Edit can crash C-more](../limits.md#language-edit-can-crash-c-more).
@@ -227,7 +227,7 @@ Language Edit finds the text of an alarm by the number of its action, and these 
 5. If the push added a tag or changed a data type, it opens C-more's Tag Name Database and closes it with OK. C-more then counts again how often the project uses each tag. `undo` repeats steps 2 and 3 with that count.
 6. It checks again that C-more is not busy, and writes all changes in one transaction. If a row changed in the meantime, the transaction rolls back.
 7. It compares every table with the backup of the push.
-8. It opens the Tag Name Database and closes it with OK, so that C-more asks you to save the project. C-more Micro does not ask, so save it yourself.
+8. It opens the Tag Name Database and closes it with OK, so that C-more asks you to save the project. In C-more Micro, it then also opens Project Option and closes it with OK, as `push` does.
 
 If `undo` refuses, it changes no record. If it refuses after step 5, C-more may still ask you to save the project. [When `undo` refuses](../limits.md#when-undo-refuses) says what you can do.
 
@@ -384,7 +384,15 @@ With `--json`, the command prints these fields:
 
 After exit 4, the output says which step failed and names the backup of `EA_.mdb` from before the write. Look at C-more first, and close any dialog that it shows. Then run `pycmore diff DIR` to see what the project holds. After a push with exit 4, `undo` works only if the whole push is in the project. It compares the project with the backup to find out.
 
-In C-more Micro, the message can start with "Do not save in C-more yet". Then look at the project with `pycmore diff DIR` first. If it is not what you want, close the project without saving and open it again. It is then as it was at your last save, and every change since then is gone. C-more Micro does not ask you to save what pycmore wrote.
+In C-more Micro, the message can start with "Do not save in C-more yet". pycmore could not check then whether the project is as it should be. Do these steps in this order:
+
+1. Copy the project's `.mgp` file to another folder in File Explorer. Auto Save of C-more Micro may write that file at any time, without asking. It does so if the project has unsaved changes of your own, or if an earlier `push` or `undo` pressed OK in Project Option.
+2. Run the command that the message names. `pycmore diff DIR` shows what the project holds. If `undo` cannot tell whether it wrote, the message names `pycmore undo DIR`.
+3. If the project is as you want it, save it in C-more. If not, [put back the backup of the database](../limits.md#put-back-the-backup-of-the-database).
+
+Do not count on closing the project without saving. If Auto Save has saved it in the meantime, the write is in the `.mgp` file.
+
+If the write is right and only the OK in Project Option failed, the message says to save the project now. C-more Micro may not ask then, and Auto Save may save the change without asking.
 
 C-more 9.03 may not ask you to save the change either. If the output of the command says so, open the Tag Name Database in C-more, close it with OK, then save the project. If you imported a change to an OffText before, read [Language Edit can crash C-more](../limits.md#language-edit-can-crash-c-more) first.
 
@@ -420,6 +428,17 @@ Every object has `ok`, `command` and `exit_code`. When the command fails, `error
 | `true` | The command wrote the records. A later step may still have failed. |
 | `false` | The command did not change the project. It refused, you stopped it before the write, the database refused the write, there was nothing to push, or you gave `--dry-run`. |
 | `null` | pycmore cannot tell. The program that writes to the database stopped or sent no valid answer, or you pressed Ctrl+C during the write. |
+
+In C-more Micro, `push --json` and `undo --json` also have these fields after the OK in Project Option:
+
+- `project_option`: the title of the dialog, and the `seconds` that the step took.
+- `save`: what can happen to the change.
+    - `asks_on_close` is always `true`. C-more Micro asks to save when you close the project. If Auto Save has saved the project before that, C-more Micro does not ask.
+    - `auto_save_can_save` is always `true`. pycmore does not tell you whether Auto Save is on.
+    - `auto_save_backup` is the name of the file to which Backup Save copies the old project.
+    - `undo` is the command that takes the push back. Only `push` has it.
+
+If that OK failed, both fields are missing. Auto Save may still save the change.
 
 `undo --json` lists the records in `changes`, with the `action` `remove` or `revert`, and the warnings in `warnings`.
 

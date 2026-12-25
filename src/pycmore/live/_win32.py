@@ -22,6 +22,8 @@ from ._editors import PROGRAMS
 
 # MSAA state bits and roles (oleacc.h).
 STATE_UNAVAILABLE = 0x1
+STATE_CHECKED = 0x10
+STATE_MIXED = 0x20
 STATE_INVISIBLE = 0x8000
 ROLE_LISTITEM = 34
 ROLE_PUSHBUTTON = 43
@@ -84,6 +86,11 @@ class Accessible:
     @property
     def invisible(self) -> bool:
         return bool(self.state & STATE_INVISIBLE)
+
+    @property
+    def check(self) -> int:
+        """The bits that say whether a check box is checked. They are 0 for other controls."""
+        return self.state & (STATE_CHECKED | STATE_MIXED)
 
 
 @dataclass(frozen=True)

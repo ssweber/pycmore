@@ -53,7 +53,7 @@ The commands and the workspace files are the same for all three. A command that 
 | `push`, `undo` | yes | no | tags and messages |
 | `screenshot`, `add-screens` | yes | no | no |
 
-**C-more Micro does not ask you to save a push.** If you close the project without saving it, the push is gone. Save the project after each `push` and `undo`.
+**C-more Micro can save a push by itself.** After a `push` or an `undo`, C-more Micro asks to save when you close the project. If Auto Save is on in Project Option, it also writes the change into your `.mgp` file without asking. See [C-more Micro may save a push by itself](../limits.md#c-more-micro-may-save-a-push-by-itself).
 
 C-more Micro has tighter limits than C-more 9.03. For example, tag names are in capitals, and message numbers end at 255. `push` refuses a record that is past them, and says why. [The rules for C-more Micro](command-details.md#the-rules-for-c-more-micro) lists the limits.
 
@@ -134,7 +134,7 @@ Save the project in C-more to keep the changes.
 
 `push` checks your changes first. If one of them is not valid, it lists every problem and writes nothing. It makes a backup of the project's database before it writes.
 
-You see C-more's Tag Name Database open and close. pycmore does that so that C-more 9.03 asks you to save the project. C-more Micro does not ask about a push. You can go on editing and push again without a pull.
+You see C-more's Tag Name Database open and close. pycmore does that so that C-more 9.03 asks you to save the project. In C-more Micro, Project Option opens and closes too. The OK in Project Option makes C-more Micro ask. Do not use C-more until the command ends. [Auto Save of C-more Micro](../limits.md#c-more-micro-may-save-a-push-by-itself) may then save the push without you. You can go on editing and push again without a pull.
 
 `push` adds and updates. Removing a line from a file deletes nothing in the project. To delete a record or rename a tag, do it in C-more, then run `pull` again.
 
