@@ -3,7 +3,7 @@
     uv run python devtools/micro_field_fixture.py run --project selectors --out DIR
     uv run python devtools/micro_field_fixture.py store --project selectors --out DIR
 
-The projects are `fields`, `selectors`, `controls`, `words`, `texts` and `alarms`. EA1-PGM saved `fields.mgp` with the frame Button-1. pycmore writes
+The projects are `fields`, `selectors`, `controls`, `words`, `texts`, `alarms` and `dials`. EA1-PGM saved `fields.mgp` with the frame Button-1. pycmore writes
 Button-2 for it, so do not store `fields` again, or the tests lose the only file with Button-1.
 
 `run` needs Windows and C-more Micro 4.51, and it takes the C-more lock. It writes these files to DIR:
@@ -11,6 +11,7 @@ Button-2 for it, so do not store `fields` again, or the tests lose the only file
 - `out/saved.mgp`: the project after EA1-PGM opened and saved it. This is the fixture.
 - `screen<n>/record/*.png`: the picture of screen n in EA1-PGM.
 - `screen<n>.txt`: what each object of screen n must look like, and the settings that no picture shows.
+- `screen<n>_2`, `screen<n>_3`: the same for the objects that the first picture cuts off at the right.
 
 Compare each picture with its text file, because `write_micro` and `read_micro` would agree on a wrong place
 for a setting. For the settings that no picture shows, `tests/test_micro_settings.py` compares the names in
@@ -99,17 +100,15 @@ def run(name: str, out: Path) -> None:
     for screen in screens:
         # EA1-PGM shows the screen with the lowest number. The other screens stay blank, because the screen
         # buttons need them.
-        (page,) = candidates.pages(screen)
         others = [micro_screen(s.number, s.title) for s in screens if s.number != 1]
-        project = out / f"screen{screen.number}.mgp"
-        write_micro(project, [page, *others], tags, click="serial")
-        lines = [*candidates.expected(page), "", "Not in the picture:", *unseen(page)]
-        text = "\n".join(lines) + "\n"
-        (out / f"screen{screen.number}.txt").write_text(text, encoding="utf-8")
-        open_in_ea1(project, out / f"screen{screen.number}")
-        print(
-            f"Screen {screen.number} {screen.title}: compare the picture with {project.stem}.txt."
-        )
+        for n, page in enumerate(candidates.pages(screen), 1):
+            name = f"screen{screen.number}" + (f"_{n}" if n > 1 else "")
+            project = out / f"{name}.mgp"
+            write_micro(project, [page, *others], tags, click="serial")
+            lines = [*candidates.expected(page), "", "Not in the picture:", *unseen(page)]
+            (out / f"{name}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            open_in_ea1(project, out / name)
+            print(f"Screen {screen.number} {screen.title}: compare the picture with {name}.txt.")
 
 
 def store(name: str, out: Path) -> None:

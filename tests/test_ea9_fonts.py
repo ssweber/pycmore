@@ -212,8 +212,18 @@ def test_each_object_names_a_font_in_the_same_way(
     koyo = {
         prop.path for prop in cls.SETTINGS if size.micro and prop.id in TYPES[cls.__name__].koyo
     }
+    # The numbers next to the scale of a bar or a gauge have no font of their own there.
+    lacks = {
+        prop.path
+        for prop in cls.SETTINGS
+        if size.micro and not TYPES[cls.__name__].accepts(prop.id)
+    }
     accepted = set()
     for name, path in _paths(function, cls).items():
+        if path in lacks:
+            with pytest.raises(LayoutError, match="does not have this setting in C-more Micro"):
+                _add(size, function, form, {name: good})
+            continue
         with pytest.raises(LayoutError) as caught:
             _add(size, function, form, {name: bad})
         (line,) = caught.value.problems

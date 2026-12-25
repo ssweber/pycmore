@@ -111,6 +111,7 @@ def _silent(record: ObjectRecord, obj: StyledObject, losses: list[Loss]) -> list
     if "label" not in obj.groups() and Property(0x1259, True) not in record.properties:
         dropped |= LABEL_IDS
     paths = {prop.id: prop.path for prop in obj.SETTINGS}
+    paths |= {own: paths[key] for key, own in kind.renamed.items()}
     flags = {prop.id for prop in obj.SETTINGS if prop.rule.unset is False}
     named = {loss.setting for loss in losses}
     counts = Counter(item.id for item in dict.fromkeys(record.properties))

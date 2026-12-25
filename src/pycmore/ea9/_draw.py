@@ -878,8 +878,10 @@ def micro_text_edges(
 
     The arguments are those of `text_edges`. A label of several lines takes more if the object has a
     larger *height*. With the *height* 0, it takes only its own lines.
+
+    EA1-PGM draws its default frame if *frame* is None.
     """
-    frame = frame or FRAME_NONE
+    frame = Frame.DEFAULT if frame is None else frame
     sides = _MICRO_DEPTHS.get(frame, _MICRO_DEPTHS[Frame.THREE_D_3])
     if groove and frame != FRAME_NONE:
         sides += _MICRO_GROOVE
@@ -971,8 +973,10 @@ def text_room(
     room = size[0] - used, size[1] - taken
     if not circle:
         return room
-    # EA1-PGM moves the text inward by a sixth of the height of the ellipse, on all four sides.
-    line = _MICRO_DEPTHS[Frame.SIMPLE] + (_MICRO_GROOVE if groove else 0) if frame else 0
+    # EA1-PGM moves the text inward by a sixth of the height of the ellipse, on all four sides. It draws its
+    # default frame if *frame* is None.
+    framed = frame != FRAME_NONE
+    line = _MICRO_DEPTHS[Frame.SIMPLE] + (_MICRO_GROOVE if groove else 0) if framed else 0
     inset = (room[1] + line) // 6
     return room[0] - 2 * inset, room[1] - 2 * inset
 

@@ -3,10 +3,10 @@
 `tests/test_micro_fields.py` compares each with the fixture that EA1-PGM 4.51 saved. `PROJECTS` has the names
 of the fixtures. `devtools/micro_field_fixture.py` makes them, and pictures of each screen in EA1-PGM.
 
-Each screen has the objects of one type. The first object sets every field, and no two of its fields of the
-same kind have the same value. A flag has only one value that EA1-PGM saves, so each other object of the
-screen sets one flag. EA1-PGM leaves out its defaults when it saves, so only one value is such a default: the
-three digits of "NE Comma" and "ND Comma".
+Each screen has the objects of one type. The first object sets every field, and its fields have different
+values, except those in `SAME_NUMBER` of `tests/test_micro_fields.py`. A flag has only one value that EA1-PGM
+saves, so each other object of the screen sets one flag. EA1-PGM leaves out its defaults when it saves, so few
+values are such a default. `test_no_value_is_a_default_of_ea1_pgm` lists them.
 
 The objects lie in the left 240 pixels, the part that a picture of EA1-PGM shows.
 """
@@ -29,8 +29,18 @@ from pycmore.ea9._schema import (
     LabelPosition,
     ObjectStyle,
 )
+from pycmore.ea9.kinds._scales import DigitalDisplay, DivisionPosition, Divisions
 from pycmore.ea9.kinds.buttons import IndicatorButton
 from pycmore.ea9.kinds.messages import LookupText
+from pycmore.ea9.kinds.meters import (
+    AnalogMeter,
+    Band,
+    BandSource,
+    BarMeter,
+    BarStyle,
+    Movement,
+    NeedleStyle,
+)
 from pycmore.ea9.kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
 from pycmore.ea9.kinds.selectors import RadioButton, SelectorStyle, TriStateSwitch
 from pycmore.ea9.kinds.shapes import (
@@ -86,10 +96,8 @@ FONTS = (
 )
 
 
-def _seen(value: float) -> Visibility:
-    return Visibility(
-        enabled=True, tag="SEEN WORD", condition=Condition.GREATER_OR_EQUAL, value=value
-    )
+def _seen(value: float, condition: Condition = Condition.GREATER_OR_EQUAL) -> Visibility:
+    return Visibility(enabled=True, tag="SEEN WORD", condition=condition, value=value)
 
 
 def _on_off(cls: type[PushButton] | type[IndicatorLight], short: str, **own: Any) -> list[Any]:
@@ -570,7 +578,7 @@ def _tag_texts() -> list[StyledObject]:
             ),
             cls(
                 f"{short} Label",
-                _small(1, 3, top=top + 68, height=40),
+                _small(1, 3, top=top + 68, height=44),
                 tag=tag,
                 value=ValueStyle(font=_KOYO, back_blink=True),
                 label=Label(True, "L"),
@@ -583,6 +591,134 @@ def _tag_texts() -> list[StyledObject]:
                 visibility=_seen(8.0 + n),
             ),
         ]
+    return found
+
+
+DIAL_TAGS = [
+    _click("OWN REAL", T.FLOATING_PT_32, "DF1"),
+    _click("OWN WORD", T.UNSIGNED_INT_16, "DH1"),
+    _click("SEEN WORD", T.SIGNED_INT_16, "DS51"),
+]
+_BANDS = ("low_low", "low", "high", "high_high")
+
+
+def _dials() -> list[StyledObject]:
+    """Return the bars and the gauges."""
+    label = Label(
+        True,
+        "Label text",
+        text_color=50,
+        back_color=88,
+        font=FONTS[2],
+        alignment=LabelAlignment.RIGHT,
+        # BOTTOM is 1, as RIGHT_BOTTOM and COUNTER_CLOCKWISE are. EA1-PGM leaves out TOP, so "BM Up" and
+        # "AM Band 1" have BOTTOM.
+        position=LabelPosition.TOP,
+    )
+    below = Label(True, "L", position=LabelPosition.BOTTOM)
+    digits = DigitalDisplay(shown=False)
+    # A bar has no frame, and the needle is always thin.
+    none: Any = {"display": digits, "frame": "none"}
+    thin: Any = {"display": digits, "needle_style": NeedleStyle.THIN_LINE}
+    limits = Range(minimum=-12.5, maximum=87.5)
+    short = Range(minimum=0.5, maximum=9.5)  # Its numbers with 3 decimals fit next to each other.
+    font = Font("KOYO6x8LO", 6)
+    found: list[StyledObject] = [
+        BarMeter(
+            "BM Full",
+            Rect(4, 4, 232, 124),
+            tag="OWN REAL",
+            object_style=BarStyle.RIGHT,
+            bar_color=21,
+            track_color=22,
+            back_color=23,
+            divisions=Divisions(True, DivisionPosition.RIGHT_BOTTOM, 6, 7, 24, True, 3, font),
+            label=label,
+            range=short,
+            visibility=_seen(11.0, Condition.LESS_OR_EQUAL),
+            description="BM note",
+            **none,
+        ),
+        AnalogMeter(
+            "AM Full",
+            Rect(238, 4, 150, 124),
+            frame=25,
+            tag="OWN REAL",
+            movement=Movement.COUNTER_CLOCKWISE,
+            needle_color=31,
+            back_color=32,
+            back_effect=33,
+            start_angle=225,
+            sweep=90,
+            divisions=Divisions(True, None, 4, 6, 34, True, 3, font),
+            label=label,
+            range=short,
+            normal_color=35,
+            low_low=Band(True, 36, BandSource.STATIC, value=1.5),
+            low=Band(True, 37, BandSource.STATIC, value=2.5),
+            high=Band(True, 38, BandSource.STATIC, value=6.5),
+            high_high=Band(True, 39, BandSource.STATIC, value=7.5),
+            visibility=_seen(7.0, Condition.LESS),
+            description="AM note",
+            **thin,
+        ),
+    ]
+    whole: Any = {"tag": "OWN WORD", "range": Range(minimum=5.0, maximum=95.0)}
+    marks = Divisions(True, None, 3, 4, 25, False, None, font)
+    hidden = Divisions(False, None, 6, 7, 28, True, None, font)
+    shown = Divisions(True, None, 3, 4, 26, True, None, font)
+    places = (Rect(390, 4, 44, 124), Rect(436, 4, 44, 124), Rect(358, 202, 50, 66))
+    for n, style in enumerate((BarStyle.UP, BarStyle.DOWN, BarStyle.LEFT)):
+        found.append(
+            BarMeter(
+                f"BM {style.name.title()}",
+                places[n],
+                object_style=style,
+                divisions=(marks, hidden, shown)[n],
+                label=(below, Label(), Label(True, "L"))[n],
+                visibility=_seen(8.0) if style == BarStyle.UP else Visibility(),
+                **whole,
+                **none,
+            )
+        )
+    for n, name in enumerate(_BANDS):
+        bands: Any = {each: Band(enabled=False) for each in _BANDS}
+        bands |= {name: Band(True, 40 + n, BandSource.STATIC, value=(10.0, 20.0, 55.0, 65.0)[n])}
+        found.append(
+            AnalogMeter(
+                f"AM Band {n}",
+                Rect(4 + 118 * n, 134, 114, 64),
+                tag="OWN REAL",
+                range=limits,
+                start_angle=(90, 180, 0, 315)[n],
+                sweep=(180, 180, 180, 90)[n],
+                divisions=Divisions(True, None, 4, 5, 27, n > 1, 3, font),
+                label=(Label(), below, Label(), Label(True, "L"))[n],
+                visibility=_seen(9.0) if n == 3 else Visibility(),
+                **thin,
+                **bands,
+            )
+        )
+    both: Any = {
+        "low_low": Band(True, 44, BandSource.STATIC, value=15.0),
+        "low": Band(enabled=False),
+        "high": Band(True, 45, BandSource.STATIC, value=50.0),
+        "high_high": Band(enabled=False),
+    }
+    for n, start in enumerate((135, 225, 45)):
+        found.append(
+            AnalogMeter(
+                f"AM Arc {start}",
+                Rect(4 + 118 * n, 202, 114, 66),
+                start_angle=start,
+                sweep=90,
+                divisions=(hidden, marks, shown)[n],
+                visibility=_seen(4.0) if n == 1 else Visibility(),
+                **both,
+                **whole,
+                **thin,
+            )
+        )
     return found
 
 
@@ -631,6 +767,7 @@ PROJECTS: dict[str, tuple[Sequence[Screen], Sequence[Tag]]] = {
     "words": ((micro_screen(1, "Words", tuple(_words())),), WORD_TAGS),
     "texts": ((micro_screen(1, "Texts", tuple(_tag_texts())),), TEXT_TAGS),
     "alarms": ((micro_screen(1, "Alarms"),), ALARM_TAGS),
+    "dials": ((micro_screen(1, "Dials", tuple(_dials())),), DIAL_TAGS),
 }
 
 

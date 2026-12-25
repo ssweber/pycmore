@@ -135,6 +135,17 @@ _DATA_TYPES = {
 
 
 @dataclass(frozen=True)
+class Joined:
+    """A setting of C-more Micro that does the job of several settings of EA9."""
+
+    setting: int
+    parts: tuple[int, ...]
+    """The IDs of the settings of EA9. One that `MicroType.has` stays in the record too."""
+    values: Mapping[tuple[int, int, int], int]
+    """The number of `setting` for the values of `parts`. A part without a value counts as 0."""
+
+
+@dataclass(frozen=True)
 class MicroType:
     """An object type of C-more Micro."""
 
@@ -151,7 +162,7 @@ class MicroType:
     """
     static: bool = False
     """True for an object that EA1-PGM counts as static."""
-    values: Mapping[int, Mapping[int, int | None]] = field(default_factory=dict)
+    values: Mapping[int, Mapping[Any, int | None]] = field(default_factory=dict)
     """The values that differ in this type only. `_VALUES` has those of every type.
 
     If `has` is False for a setting, a value with None here means that C-more Micro does not need the
@@ -173,13 +184,21 @@ class MicroType:
     Both fields must have the same value. pycmore writes only the setting that C-more Micro uses, and
     `ea9_record` puts its value in both fields.
     """
+    unused: Mapping[int, int] = field(default_factory=dict)
+    """The settings that changed nothing in the simulator, each with the ID of the setting that turns it on.
+
+    They are in `calculated` too. If one is on, `ea9_record` returns it, so `read_micro` has a note about it.
+    """
+    renamed: Mapping[int, int] = field(default_factory=dict)
+    """The settings of EA9 that have another ID in C-more Micro, each with that ID."""
+    joined: Joined | None = None
     zeros: Mapping[int, float] = field(default_factory=dict)
     """The arrays from which EA1-PGM leaves out this value, with one position for each of `_TAGS`."""
     advice: Mapping[int, str] = field(default_factory=dict)
     """What to do instead, for a value that `values` does not have."""
     koyo: frozenset[int] = frozenset()
     """The fonts that must be a KOYO font. In any other font, the simulator of an EA3-T4CL showed nothing."""
-    unusual_defaults: Mapping[int, int] = field(default_factory=dict)
+    unusual_defaults: Mapping[int, float] = field(default_factory=dict)
     """The defaults of EA1-PGM that differ from those of the other types.
 
     `move_screens` has the usual ones. `ea9_record` does not use these.
@@ -191,6 +210,8 @@ class MicroType:
 
     def accepts(self, key: int) -> bool:
         """Return True if a caller can set the setting *key* of this type."""
+        if self.joined is not None and key in (self.joined.setting, *self.joined.parts):
+            return key != self.joined.setting
         return self.has(key) and key not in self.calculated and key not in _UNPROVEN
 
 
@@ -247,6 +268,31 @@ _ANGLE = 0x36B9
 _OFF_LOOK = frozenset({0x30D8, 0x36BC})
 # EA1-PGM draws every edge of a rectangle and of a circle as a solid line, and it does not turn them.
 _SHAPE_VALUES = {**_NO_EXTENSION, 0x26B6: {0: 0}, _ANGLE: {0: None}}
+
+_STYLE = 0x2674
+_MOVEMENT, _START, _SWEEP = 0x2698, 0x3360, 0x3361
+# The start angle and the sweep of each style of a gauge in EA1-PGM, for a needle that moves clockwise.
+_ARCS = ((270, 180), (90, 180), (180, 180), (0, 180), (315, 90), (135, 90), (225, 90), (45, 90))
+# The needle that moves counter-clockwise starts at the other end of the same arc.
+_ARC_STYLES = {(start, sweep, 0): n for n, (start, sweep) in enumerate(_ARCS)} | {
+    ((start + sweep) % 360, sweep, 1): n for n, (start, sweep) in enumerate(_ARCS)
+}
+SCALE_FONT = Font("KOYO6x8LO", 6)
+"""The font of the numbers next to the divisions of a bar and of a gauge. Nothing can change it."""
+# Without the digits, `decimals=` counts only for the limits in the tag and for the divisions.
+_UNUSED_POINT: Mapping[int, int | None] = dict.fromkeys(range(16))
+# In the simulator of an EA3-T4CL, a start in the middle, scaling and blinking changed nothing.
+_BAR_UNUSED = {
+    **dict.fromkeys((0x1359, 0x535A), 0x1359),
+    **dict.fromkeys((0x1385, *range(0x5386, 0x538A)), 0x1385),
+    **{0x16AD: 0x16AD, 0x16AF: 0x16AF},
+}
+# The tag of each band, with its source. In the simulator, the band began at the number of its value.
+_BAND_TAGS = {0x3077: 0x2322, 0x3078: 0x2325, 0x3079: 0x2328, 0x307A: 0x232B}
+_NO_DIGITS = "It shows no digits there. Leave it out, or set it to False. A numeric_display can show the number."
+_NO_TAG = (
+    "A band starts at a fixed number there. Set its value, and leave out its source and its tag."
+)
 
 TYPES: Mapping[str, MicroType] = {
     "PushButton": MicroType(
@@ -339,6 +385,93 @@ TYPES: Mapping[str, MicroType] = {
         frozenset(_BOXED | _TEXT | {0x128C, 0x2674, 0x26A4, 0x36A5, 0x66A6, 0x276D}),
         values=_BUTTON_FRAME,
         defaults={_SCREENNUMBER: 1},
+    ),
+    "BarMeter": MicroType(
+        "BarGraph",
+        frozenset(
+            (_BOXED - {_FRAME, 0x11FC})
+            | {0x3065, 0x309B, 0x30C9, 0x30CD, 0x30D0, 0x30D1, 0x30D6, *range(0x30EA, 0x30EE)}
+            | {0x1353, 0x5354, 0x5355, 0x1359, 0x535A, 0x1385, *range(0x5386, 0x538A), _STYLE}
+            | {0x1693, 0x16AD, 0x16AF, 0x16F6, *range(0x26F7, 0x26FA), 0x26FE}
+            | {0x277F, 0x2780, 0x1781, 0x5782, 0x1783, 0x1784, 0x2791}
+        ),
+        # The range always counts, with and without its switch.
+        calculated=frozenset({0x1353, *_BAR_UNUSED}),
+        unused=_BAR_UNUSED,
+        values={
+            _STYLE: {n: n for n in range(4)},
+            _FRAME: {Frame.NONE: None},
+            0x30C9: {n: n for n in range(128)},
+            0x16FA: {False: None},
+            0x26FB: {Justify.LEADING_SPACES: None},
+            0x2685: _UNUSED_POINT,
+            0x3134: {SCALE_FONT: None},
+        },
+        advice={
+            _STYLE: "It has no ring. Use up, down, right or left.",
+            0x30C9: "A bar without a fill is black there. Pass a color.",
+            0x16FA: _NO_DIGITS,
+        },
+        renamed={0x30D1: 0x30EB, 0x30D0: 0x30EA},
+        defaults={
+            _FRAME: Frame.NONE,
+            _STYLE: 0,
+            0x16FA: False,
+            **{0x16F6: True, 0x1693: True},  # The scale and its numbers.
+            0x26F7: 2,  # The large divisions and the small ones.
+            0x26F8: 2,
+            0x5354: 0.0,
+            0x5355: 9999.0,
+        },
+        unusual_defaults={0x30C9: 15, 0x30D1: 50, 0x30D0: 15, 0x5355: 9999.0},
+    ),
+    "AnalogMeter": MicroType(
+        "AnalogMeter",
+        frozenset(
+            (_BOXED - {*_EDGES, _ORDER, 0x1779})
+            | {0x3065, *range(0x3077, 0x307B), 0x30C9, 0x30CD, 0x30CE, *range(0x30E9, 0x30EE)}
+            | {0x1321, 0x2322, 0x5323, 0x1324, 0x2325, 0x5326}
+            | {0x1327, 0x2328, 0x5329, 0x132A, 0x232B, 0x532C}
+            | {0x5354, 0x5355, 0x23EA, _STYLE, 0x3686, 0x168F, 0x3691, 0x3692, 0x1693, 0x3694}
+            | {_MOVEMENT, 0x377B, 0x377C, 0x377D, 0x177E}
+        ),
+        # The last three are the center and the radius, which EA1-PGM calculates.
+        calculated=frozenset({*_BAND_TAGS, 0x377B, 0x377C, 0x377D}),
+        unused=_BAND_TAGS,
+        values={
+            0x30C9: {n: n for n in range(128)},
+            0x2362: {0: None},
+            0x1695: {False: None},
+            0x2683: {Justify.LEADING_SPACES: None},
+            0x2685: _UNUSED_POINT,
+            0x3134: {SCALE_FONT: None},
+            # In the simulator of an EA3-T4CL, a band with a tag began at the number of its value.
+            **dict.fromkeys((0x2322, 0x2325, 0x2328, 0x232B), {0: 0}),
+        },
+        advice={
+            **dict.fromkeys((0x2322, 0x2325, 0x2328, 0x232B), _NO_TAG),
+            _STYLE: "Its look follows its arc. Pass start_angle and sweep in settings=, such as 90 and 180.",
+            0x30C9: "A gauge without a fill is black there. Pass a color.",
+            0x2362: "Its needle is a thin line. Leave it out.",
+            0x1695: _NO_DIGITS,
+        },
+        joined=Joined(_STYLE, (_START, _SWEEP, _MOVEMENT), _ARC_STYLES),
+        defaults={
+            0x2362: 0,
+            0x1695: False,
+            **{0x168F: True, 0x1693: True, 0x3691: 5, 0x3692: 3},
+            0x5354: 0.0,
+            0x5355: 100.0,
+            # The bands, which show if the file does not say it, and where they start or end.
+            **dict.fromkeys((0x1321, 0x1324, 0x1327, 0x132A), True),
+            **{0x5323: 20.0, 0x5326: 40.0, 0x5329: 60.0, 0x532C: 80.0},
+            # They start at a fixed number.
+            **dict.fromkeys((0x2322, 0x2325, 0x2328, 0x232B), 0),
+        },
+        unusual_defaults={
+            **{0x30C9: 15, 0x30E9: 15, 0x5355: 100.0},
+            **{0x30EA: 50, 0x30EB: 24, 0x30EC: 33, 0x30ED: 16},
+        },
     ),
     "LookupText": MicroType(
         "LookupText",
@@ -445,15 +578,21 @@ def nearest_frame(frame: Frame, cls: type[StyledObject] | None = None) -> Frame:
     return Frame.THREE_D_3 if frame in _LIKE_DOUBLE else Frame.THREE_D_1
 
 
-def with_shown_fonts(obj: StyledObject) -> StyledObject:
-    """Return *obj* with a KOYO font in place of each other font that C-more Micro does not show there."""
-    kind = TYPES.get(type(obj).__name__)
-    fonts = {
-        prop.path: koyo_font(font)
-        for prop in obj.SETTINGS
-        if kind and prop.id in kind.koyo and isinstance(font := get_field(obj, prop.path), Font)
-    }
-    return with_fields(obj, fonts) if fonts else obj
+def with_micro_look(obj: StyledObject, before: StyledObject) -> StyledObject:
+    """Return *obj* with a look that C-more Micro can show.
+
+    *obj* is *before* with the look of a theme. A setting that C-more Micro does not have for the type gets the
+    value of *before* back. A font that does not show there becomes a KOYO font.
+    """
+    if (kind := TYPES.get(type(obj).__name__)) is None:
+        return obj
+    fields: dict[str, Any] = {}
+    for prop in obj.SETTINGS:
+        if not kind.has(prop.id):
+            fields[prop.path] = get_field(before, prop.path)
+        elif prop.id in kind.koyo and isinstance(font := get_field(obj, prop.path), Font):
+            fields[prop.path] = koyo_font(font)
+    return with_fields(obj, fields)
 
 
 def missing(cls: type[StyledObject], path: str) -> str | None:
@@ -497,6 +636,8 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
         value = get_field(obj, prop.path)
         if not prop.rule.is_set(value) or (fitted and prop.id in kind.calculated):
             continue
+        if kind.joined and prop.id in kind.joined.parts and not kind.has(prop.id):
+            continue
         if (most := kind.limits.get(prop.id)) is not None:
             longest = max(map(len, value if isinstance(value, tuple) else (value,)))
             if longest > most:
@@ -538,12 +679,15 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
                 choices = shown(enum(next(iter(values))))
             reason = f"In C-more Micro, it can be only {choices}."
             yield Refusal(prop.path, value, reason)
+    if refusal := _joined_refusal(obj, kind):
+        yield refusal
     counts = Counter(item.id for item in obj.extra)
     # One of the settings of `MICRO_FIXED` alone, or with another value, does something else than all of them.
     ids = {item.id for item in obj.MICRO_FIXED}
     held = [item for item in obj.extra if item.id in ids]
     alone = len(held) == len(ids) and set(held) == set(obj.MICRO_FIXED)
     foreign = [] if alone else held
+    own_ids = {own: key for key, own in kind.renamed.items()}
     for item in obj.extra:
         what = f"the property {item.id:#06x}"
         if name := obj.setting_name(item.id):
@@ -554,6 +698,8 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
             continue
         if not kind.has(item.id):
             why = f"{_named(type_name, 'A')} does not have it in C-more Micro."
+        elif item.id in own_ids:
+            why = f"Set {next(p.path for p in obj.SETTINGS if p.id == own_ids[item.id])} instead."
         elif item.id in _UNPROVEN:
             why = _UNPROVEN[item.id]
         elif item.id in _EDGES:
@@ -567,6 +713,26 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
         else:
             continue
         yield Refusal("extra", item, f"It has {what}. {why} Remove it from extra.")
+
+
+def _joined_refusal(obj: StyledObject, kind: MicroType) -> Refusal | None:
+    """Return the refusal of values that `Joined.values` does not have together, or None."""
+    if (joined := kind.joined) is None:
+        return None
+    paths = {prop.id: prop.path for prop in obj.SETTINGS}
+    has = tuple(get_field(obj, paths[key]) or 0 for key in joined.parts)
+    if has in joined.values:
+        return None
+    # C-more Micro has the other parts too, so the caller does not have to change those.
+    own = [n for n, key in enumerate(joined.parts) if not kind.has(key)]
+    rows = [
+        row for row in joined.values if all(n in own or row[n] == has[n] for n in range(len(row)))
+    ]
+    wrong = next((n for n in own if all(row[n] != has[n] for row in rows)), own[0])
+    *some, last = (" and ".join(str(row[n]) for n in own) for row in rows)
+    path, names = paths[joined.parts[wrong]], " and ".join(paths[joined.parts[n]] for n in own)
+    reason = f"In C-more Micro, {names} can be only {', '.join(some)}, or {last}."
+    return Refusal(path, get_field(obj, path), reason)
 
 
 def _other_target(item: Property) -> str | None:
@@ -708,7 +874,7 @@ def micro_record(
     properties = []
     for item in record.properties:
         value: Any = item.value
-        if item.id in kind.same_as:
+        if item.id in kind.same_as or not kind.has(item.id):
             continue
         if (values := _values(kind, item.id)) is not None:
             value = values[value]
@@ -716,13 +882,20 @@ def micro_record(
             pairs: Any = value
             value = tuple((position - shift, each) for position, each in pairs)
         if value is not None:
-            properties.append(Property(item.id, value))
+            properties.append(Property(kind.renamed.get(item.id, item.id), value))
+    if kind.joined:
+        found = {item.id: item.value for item in record.properties}
+        key: Any = tuple(found.get(part, 0) for part in kind.joined.parts)
+        properties.append(Property(kind.joined.setting, kind.joined.values[key]))
     data_type = data_type_property(obj, tags)
     if data_type is not None and all(item.id != _DATATYPE for item in properties):
         properties.append(data_type)
     if obj.PRESSABLE and kind.has(_ORDER):
         properties.append(Property(_ORDER, order))
     return replace(record, type_name=kind.name, properties=tuple(properties))
+
+
+NOT_USED = "C-more Micro does not use it."
 
 
 def data_type_property(obj: StyledObject, tags: Mapping[str, Tag]) -> Property | None:
@@ -757,23 +930,34 @@ def ea9_record(
     ids = {prop.path: prop.id for prop in cls.SETTINGS}
     flags = {prop.id for prop in cls.SETTINGS if prop.rule.unset is False}
     record = replace(record, properties=tuple(dict.fromkeys(record.properties)))
+    lost: list[tuple[Property, str]] = []
+    if kind.joined:
+        record = _with_parts(record, kind, kind.joined, lost)
     counts = Counter(item.id for item in record.properties)
     on = {item.id for item in record.properties if item.value is True and counts[item.id] == 1}
+    on |= {key for key, value in kind.defaults.items() if value is True and not counts[key]}
     elsewhere = any(_other_target(item) for item in record.properties)
+    has = {item.id: item.value for item in record.properties}
     dropped = {*_EDGES, _ORDER, *kind.calculated}
     if "label" not in cls.groups() and Property(_LABEL_SHOWN, True) not in record.properties:
         dropped |= {prop.id for prop in LABEL}
     kept: list[Property] = []
-    lost: list[tuple[Property, str]] = []
+    renamed = {own: key for key, own in kind.renamed.items()}
     for item in record.properties:
         if (shift := kind.earlier.get(item.id)) and isinstance(item.value, tuple):
             moved = tuple((position + shift, each) for position, each in item.value)
             item = Property(item.id, moved)
         once = counts[item.id] == 1
+        # A flag is True, and the source TAG of a band is 1.
+        if has.get(kind.unused.get(item.id, 0)) == 1:
+            lost.append((item, NOT_USED))
+            continue
         if item.id in dropped or (once and (item == _BY_NUMBER or _is_off(item, flags))):
             continue
-        if item.id in kind.same_as:
-            lost.append((item, "C-more Micro does not use it."))
+        if item.id in kind.same_as or item.id in kind.renamed:
+            lost.append((item, NOT_USED))
+        elif item.id in renamed:
+            kept.append(Property(renamed[item.id], item.value))
         elif item.id == _SCREENNUMBER and elsewhere:
             why = "The button may go to another place than the screen of this number."
             lost.append((item, f"{why} {_NOT_KEPT}"))
@@ -800,6 +984,31 @@ def ea9_record(
         if switch is None or switch in on:
             kept.append(Property(key, kind.defaults[key]))
     return replace(record, type_name=cls.__name__, properties=tuple(kept)), tuple(lost)
+
+
+def _with_parts(
+    record: ObjectRecord, kind: MicroType, joined: Joined, lost: list[tuple[Property, str]]
+) -> ObjectRecord:
+    """Return *record* with `Joined.parts` in place of `Joined.setting`.
+
+    If no row of `Joined.values` has its number, add it to *lost*.
+    """
+    has = {item.id: item.value for item in record.properties}
+    others = tuple(item for item in record.properties if item.id != joined.setting)
+    numbers = [item for item in record.properties if item.id == joined.setting]
+    if len(numbers) > 1:
+        lost += [(item, f"The file has more than one value. {_NOT_KEPT}") for item in numbers]
+        return replace(record, properties=others)
+    number = has.get(joined.setting, 0)
+    for row, value in joined.values.items():
+        parts = [Property(key, part) for key, part in zip(joined.parts, row, strict=True)]
+        if value == number and all(
+            has.get(item.id, item.value or 0) == item.value for item in parts
+        ):
+            new = (item for item in parts if not kind.has(item.id))
+            return replace(record, properties=(*others, *new))
+    lost.append((Property(joined.setting, number), f"pycmore has no such value. {_NOT_KEPT}"))
+    return replace(record, properties=others)
 
 
 def _with_zeros(items: list[Property], kind: MicroType) -> list[Property]:
@@ -860,6 +1069,7 @@ _DEFAULTS: Mapping[str, Any] = {
     **dict.fromkeys(
         ("action", "object_style", "operation", "ends", "turn", "angle", "line_style"), 0
     ),
+    **dict.fromkeys(("divisions.color", "needle_color", "movement", "source"), 0),
     **dict.fromkeys(("condition", "position", "fractional_digits", "text_color", "line_color"), 0),
     "back_color": 12,
     "on.back_color": 32,
@@ -879,6 +1089,19 @@ _DEFAULTS: Mapping[str, Any] = {
 }
 
 
+def groups_off(obj: StyledObject) -> set[str]:
+    """Return the groups of fields of *obj* that their switch turns off, such as a label that does not show.
+
+    The range of a bar has no switch, so it is never off.
+    """
+    paths = (prop.path.rpartition(".") for prop in obj.SETTINGS)
+    return {
+        group
+        for group, _, last in paths
+        if group and last in ("enabled", "shown") and not getattr(getattr(obj, group), last)
+    }
+
+
 def micro_defaults(obj: StyledObject) -> dict[str, Any]:
     """Return the defaults of EA1-PGM for the fields of *obj* that are None and have an effect.
 
@@ -889,11 +1112,11 @@ def micro_defaults(obj: StyledObject) -> dict[str, Any]:
     if kind is None:
         return found
     unused, elsewhere = obj.ignored(), {item.id for item in obj.extra}
+    off = groups_off(obj)
     for prop in obj.SETTINGS:
         group, _, last = prop.path.rpartition(".")
-        part = getattr(obj, group) if group else obj
         # A label that does not show and a condition that is off need nothing.
-        used = getattr(part, "enabled", getattr(part, "shown", True)) and prop.path not in unused
+        used = group not in off and prop.path not in unused
         if not used or prop.id in elsewhere or not kind.accepts(prop.id):
             continue
         if get_field(obj, prop.path) is None:

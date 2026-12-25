@@ -536,7 +536,7 @@ class Thumbwheel(StyledObject):
         then = "the operator sees a wrong number, and a change writes the number without its first digits"
         yield few_digits("its tag", wheels, most, top, then, more)
 
-    def tag_points(self) -> Iterator[tuple[str, int | str]]:
+    def tag_points(self) -> Iterator[tuple[str, int | str | None]]:
         if self.data_type not in (NumberFormat.OCTAL, NumberFormat.HEX):
             yield "tag", 0
 

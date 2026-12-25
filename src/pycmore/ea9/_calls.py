@@ -32,7 +32,7 @@ from ._micro import (
     nearest_frame,
     only_fill_hides,
     refusals,
-    with_shown_fonts,
+    with_micro_look,
     without_refused,
 )
 from ._object import ProjectContents, StyledObject, get_field, reason_for, with_fields
@@ -500,12 +500,12 @@ def _styled(obj: StyledObject, theme: Theme, role: str) -> StyledObject:
     """Return *obj* with the look of *theme*.
 
     On a C-more Micro, a button cannot have the frame ``none``, so it gets ``simple``. `panel` warns. A text
-    from a tag gets a KOYO font there.
+    from a tag gets a KOYO font there. The theme sets nothing that the type does not have there.
     """
     styled = theme.style(obj, role)
     if not _blocks.is_micro():
         return styled
-    styled = with_shown_fonts(styled)
+    styled = replace(with_micro_look(styled, obj), micro=True)
     if styled.frame is None:
         return styled
     return replace(styled, frame=nearest_frame(FRAME.held(styled.frame), type(styled)))
@@ -1108,6 +1108,9 @@ class Call:
                 continue
             switch = _switch(path, rules)
             if switch is not None and get_field(changed, switch) is not True:
+                if _blocks.is_micro() and missing(self.cls, switch):
+                    self.wrong(self._names[path], value, missing(self.cls, path) or "Leave it out.")
+                    continue
                 reason = f"{switch} is not on. Add {switch!r}: True to settings."
                 if (option := OPTION_OF.get(switch)) in known:
                     reason = f"{option} is not set. Pass {option}= too."

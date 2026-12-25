@@ -259,6 +259,11 @@ class StyledObject:
     """False if the check for a finger counts the label and the frame around it too."""
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {}
     """The editor's names of settings with no field, by property ID, that `SETTING_NAMES` lacks."""
+    MICRO_ONLY: ClassVar[Mapping[int, str]] = {}
+    """What `move_screens` says about a setting in `extra` that only a C-more Micro has, by property ID.
+
+    The object moves without the setting.
+    """
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = {}
     """Why `write_ea9` refuses a setting in `extra`, by property ID."""
     ARGUMENTS: ClassVar[Mapping[str, str]] = {}
@@ -335,6 +340,8 @@ class StyledObject:
     """
     known_tags: Mapping[str, Tag] = field(default_factory=dict, compare=False, repr=False)
     """The tags of the panel, by name. The file does not hold them."""
+    micro: bool = field(default=False, compare=False, repr=False)
+    """True if the object is on a screen of a C-more Micro. The file does not hold it."""
     in_stack: bool = field(default=False, compare=False, repr=False)
     """True if the object lies above another one in a `stack`. The preview then leaves it out."""
     above: int = field(default=0, compare=False, repr=False)
@@ -541,6 +548,14 @@ class StyledObject:
             return self, []
         return replace(self, extra=tuple(item for item in self.extra if item.id not in ids)), []
 
+    def moved_to_cm5(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        """Return the object of a C-more Micro as a CM5 panel needs it, and the notes for the user.
+
+        `move_screens` calls this. *project* is the new one. Each note has the path of a field that this changes,
+        its old value, and the reason.
+        """
+        return self, []
+
     def extra_reason(
         self, item: Property, names: Mapping[int, str], project: ProjectContents
     ) -> tuple[object, str] | None:
@@ -598,10 +613,15 @@ class StyledObject:
                 return tag if tag.data_type in types.types else None
         return None
 
-    def tag_points(self) -> Iterator[tuple[str, int | str]]:
+    def shows_number(self) -> bool:
+        """Return whether the operator reads the number of the tag in digits."""
+        return True
+
+    def tag_points(self) -> Iterator[tuple[str, int | str | None]]:
         """Yield the path of each tag whose number the operator reads or enters, and where the point is.
 
-        That is the number of digits after the point, or the name of the tag that sets it.
+        That is the number of digits after the point, or the name of the tag that sets it. It is None if only the
+        limits of the object say where the point is, as for a bar without any numbers.
         `pycmore.ea9._tag_numbers` warns if two objects differ. Yield nothing for a number that C-more scales, or shows as octal or hex.
         """
         yield from ()
@@ -1070,7 +1090,10 @@ class StyledObject:
 
     def or_thinner_frame(self) -> str:
         """Return the end of a sentence that says how to get more room, or nothing for a thin frame."""
-        if self.shown_frame() in (None, Frame.NONE, Frame.SIMPLE):
+        frame = self.shown_frame()
+        if frame is None and self.micro:
+            frame = Frame.DEFAULT  # EA1-PGM draws it if the file names no frame.
+        if frame in (None, Frame.NONE, Frame.SIMPLE):
             return ""
         return f", or choose a frame that takes less room, such as {shown(Frame.SIMPLE)}"
 

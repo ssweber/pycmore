@@ -93,6 +93,13 @@ NAMES = {
     "sources": "SourceSelect",
     "source_tags": "SrcTagArray",
     "byte_swap": "ByteSwap",
+    "divisions.major": "MajorDivision",
+    "divisions.minor": "MinorDivision",
+    "divisions.color": "DivisionColor",
+    "divisions.tick_numbers": "TickNumber",
+    "movement": "Movement",
+    "needle_color": "NeedleColor",
+    "normal_color": "NormalColor",
 }
 for group, start in {"on": "On", "off": "Off", "content": "", "value": ""}.items():
     NAMES |= {
@@ -105,6 +112,13 @@ for group, start in {"on": "On", "off": "Off", "content": "", "value": ""}.items
         f"{group}.text_blink": f"{start}TextForeBlink",
         f"{group}.back_blink": f"{start}TextBackBlink",
     }
+for band, start in (("low_low", "Low2"), ("low", "Low"), ("high", "High"), ("high_high", "High2")):
+    NAMES |= {
+        f"{band}.enabled": f"{start}Alarm",
+        f"{band}.color": f"{start}Color",
+        f"{band}.source": f"{start}Tag",
+        f"{band}.value": f"{start}Value",
+    }
 # The names that differ in one type.
 OWN_NAMES = {
     ("IndicatorButton", "tag"): "ButtonTag",
@@ -113,6 +127,16 @@ OWN_NAMES = {
     ("TextEntry", "password"): "Password",
     ("DynamicText", "tag"): "StringTag",
     ("Recipe", "texts"): None,
+    # No picture shows what "Low2Color" is. In the simulator, it was the color of the track.
+    ("BarMeter", "bar_color"): "LowColor",
+    ("BarMeter", "track_color"): "Low2Color",
+    ("BarMeter", "divisions.shown"): "ShowDivisions",
+    ("BarMeter", "divisions.position"): "BarPosition",
+    ("BarMeter", "divisions.major"): "DivisionNumOfMajor",
+    ("BarMeter", "divisions.minor"): "DivisionNumOfMinor",
+    ("BarMeter", "divisions.decimals"): "PrecisionForFloat",
+    ("AnalogMeter", "divisions.shown"): "Division",
+    ("AnalogMeter", "divisions.decimals"): "DecimalPoint",
 }
 # These names do not prove what the setting does, and no picture shows it. Somebody must check these fields in
 # the dialogs of EA1-PGM.
@@ -166,8 +190,12 @@ def test_the_settings_are_those_of_the_program(name: str) -> None:
 def test_the_setting_of_a_field_has_the_name_of_ea1_pgm(name: str) -> None:
     # Two swapped IDs would show here, also for a setting that no picture shows.
     _installed(EXE)
-    names = micro_names()
-    fields = {p.path: names.get(p.id) for p in CLASSES[name].SETTINGS if TYPES[name].accepts(p.id)}
+    names, kind = micro_names(), TYPES[name]
+    fields = {
+        p.path: names.get(kind.renamed.get(p.id, p.id))
+        for p in CLASSES[name].SETTINGS
+        if kind.accepts(p.id)
+    }
     wanted = NAMES | UNCLEAR
     assert fields == {path: OWN_NAMES.get((name, path), wanted.get(path)) for path in fields}
 

@@ -695,13 +695,21 @@ converting it and the warnings. `problems` then checks the converted object. The
   20.0 to 80.0. Another number outside can be right, such as that of an alarm or of a broken sensor.
 - A comparison is true for at least 4/5 of the limits, and for less than half as the operator reads it. So `when("Level", ">", 80)` gets a warning for 0.0 to 100.0.
 - A low alarm is just below the limits as the operator reads it, such as `when("Level", "<", 15)` for 20.0 to 80.0.
+- A `bar`, a `gauge` or a `slider` has no digits, no numbers next to its scale and no `decimals=`, and another object
+  shows its tag with a point. The warning says what its limits are for the operator. There is no warning if an object
+  with a point has the same range.
+- A `recipe_button` copies a number between two tags that the operator reads with different decimals, or to a tag
+  that only such a scale uses.
+
+A scale without digits can still have numbers next to it. C-more shows them without a point, so for the first rule the
+scale has 0 decimals.
 
 The limits are those of each object with a point. If none of them has limits, they are the widest range of an
 object that uses the number in the tag, such as a `trend`. A number gets a warning only if it fits none of the
 limits. The number 0 gets none, because it is the same with a point and without.
 
 It says nothing if it cannot tell: about a value of 50 in a recipe for 0.0 to 100.0, about a step, about an
-object with scaling, and about each number in a tag if no object has limits.
+object with scaling, and about the numbers of a recipe or a comparison if no object of the tag has limits.
 
 One line of code gets one warning, with the number of the screens. If one object has a fault with several tags,
 there is one for each tag. `Screen.warned` has what the panel said. A writer does not repeat it.

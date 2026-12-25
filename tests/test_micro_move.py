@@ -246,6 +246,7 @@ def test_only_tags_and_texts_have_no_default(name: str) -> None:
     }
     # `read_micro` sets these, also if the file does not have them.
     read = {"screen", "button_count", "add_amount", "subtract_amount", "data_type"}
+    read |= {"major", "minor", "decimals", "value"}
     assert empty <= texts | tags | read
 
 

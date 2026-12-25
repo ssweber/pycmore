@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9._blocks import LayoutError, LayoutWarning
-from pycmore.ea9._draw import micro_text_edges, text_edges
+from pycmore.ea9._draw import micro_text_edges, text_edges, text_room
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import Label, ProjectContents
 from pycmore.ea9._panels import PANEL_7IN, PanelSize
@@ -29,6 +29,7 @@ from pycmore.ea9.build import (
     screen,
     thumbwheel,
 )
+from pycmore.ea9.kinds.meters import AnalogMeter
 from pycmore.ea9.kinds.numbers import NumericDisplay, Scaling
 from pycmore.ea9.kinds.up_downs import ThumbwheelStyle
 from pycmore.tags import Tag, TagDataType
@@ -168,6 +169,29 @@ def test_a_number_needs_the_size_that_ea1_pgm_showed(frame: Frame, widths: tuple
         assert micro_text_edges(frame, None, groove=groove, height=0) == (side, side)
         assert micro_text_edges(frame, LABEL, groove=groove, height=0) == (side, side + 17)
         assert least_size(add, frame, size=PANEL_EA3_4IN) == (width, width + 6)
+
+
+@pytest.mark.parametrize("groove", [False, True])
+@pytest.mark.parametrize("label", [None, LABEL])
+def test_an_object_without_a_frame_has_the_default_one_of_ea1_pgm(
+    label: Label | None, groove: bool
+) -> None:
+    default, missing = (
+        micro_text_edges(frame, label, groove=groove, height=0) for frame in (Frame.DEFAULT, None)
+    )
+    assert missing == default != micro_text_edges(Frame.NONE, label, groove=groove, height=0)
+
+    def round_room(frame: Frame | None) -> tuple[int, int]:
+        return text_room((100, 60), frame, label, groove=groove, circle=True, micro=True)
+
+    assert round_room(None) == round_room(Frame.DEFAULT) != round_room(Frame.NONE)
+
+
+@pytest.mark.parametrize("micro", [False, True])
+def test_only_a_micro_object_without_a_frame_can_get_a_thinner_one(micro: bool) -> None:
+    gauge = AnalogMeter("G", Rect(0, 0, 100, 100), micro=micro)
+    assert gauge.frame is None
+    assert bool(gauge.or_thinner_frame()) == micro
 
 
 def test_every_frame_has_its_depth() -> None:

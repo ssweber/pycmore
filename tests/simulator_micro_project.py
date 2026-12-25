@@ -29,10 +29,12 @@ from pycmore.screens import (
     Font,
     MicroAlarm,
     MicroMessage,
+    bar,
     box,
     button,
     circle,
     column,
+    gauge,
     grid,
     group,
     lamp,
@@ -686,10 +688,135 @@ def _numbers_of(*names: str) -> dict[str, dict[str, int]]:
     return {f"{name} {number}": {name: number} for name in names for number in COMPARED[name].acts}
 
 
+# The limits of a scale for each type of tag. The numbers of the buttons follow from them.
+SCALES: dict[str, tuple[TagDataType, float, float]] = {
+    "S16": (_T.SIGNED_INT_16, -100, 300),
+    "U16": (_T.UNSIGNED_INT_16, 10000, 60000),
+    "S32": (_T.SIGNED_INT_32, -100000, 100000),
+    "U32": (_T.UNSIGNED_INT_32, 10**9, 39 * 10**8),
+    "B16": (_T.BCD_INT_16, 1000, 9000),
+    "B32": (_T.BCD_INT_32, 10**7, 9 * 10**7),
+    "F32": (_T.FLOATING_PT_32, -0.5, 0.5),
+}
+# The buttons, and which part of the scale is below the number that each of them writes. "Below" and "Above"
+# write a number that is outside the limits.
+PARTS = {"Below": -0.1, "Low": 0.0, "Quarter": 0.25, "High": 1.0, "Above": 1.1}
+DIAL_TAGS = [
+    *(Tag(name, data_type) for name, (data_type, *_) in SCALES.items()),
+    Tag("Tenths", _T.SIGNED_INT_16),
+]
+SET, BARS, GAUGES, LOOKS = "Set", "Bars", "Gauges", "Looks"
+# The colors of the needle and of the filled part of a bar. No other object has them.
+NEEDLE, FILLED, TRACK = 20, 21, 80
+# A light color that differs from the color of the page.
+_BACK = 14
+_BAR: Any = {"bar_color": FILLED, "track_color": TRACK, "back_color": _BACK}
+_GAUGE: Any = {"needle_color": NEEDLE, "back_color": _BACK}
+ARCS = ((90, 180), (180, 180), (0, 180), (315, 90), (135, 90), (225, 90), (45, 90))
+
+
+def written(part: float) -> dict[str, float]:
+    """Return the number of each tag of `build_dials` for a *part* of its scale."""
+    numbers: dict[str, float] = {
+        name: round(low + part * (high - low), 6) for name, (_, low, high) in SCALES.items()
+    }
+    whole = {name: int(number) for name, number in numbers.items() if name != "F32"}
+    return {**numbers, **whole, "Tenths": round(1000 * part)}
+
+
+def build_dials(size: Any = PANEL_EA3_4IN) -> Any:
+    """Return the `hmi` with the `bar` and `gauge` objects. Only an EA3-T4CL has room for every object."""
+    whole = size == PANEL_EA3_4IN
+    names = [*SCALES] if whole else ["S16"]
+    with panel(size, PLANT_LIGHT, tags=DIAL_TAGS) as hmi:
+        with screen(2, SET, title_bar=False), grid(3):
+            for name, part in PARTS.items():
+                recipe_button(name, values=written(part), width=92, height=100)
+        with screen(3, BARS, title_bar=False, gap=2, padding=2), grid(2 if whole else 1, gap=2):
+            for name in names:
+                few: Any = {"divisions.major": 2, "divisions.minor": 1}
+                bar("", tag=name, limits=SCALES[name][1:], height=64, settings=_BAR | few)
+            if whole:
+                tenths: Any = {"divisions.tick_numbers": False}
+                bar(
+                    "Tenths",
+                    tag="Tenths",
+                    limits=(0, 100),
+                    decimals=1,
+                    height=64,
+                    settings=_BAR | tenths,
+                )
+        with screen(4, GAUGES, title_bar=False, gap=2, padding=2), grid(3 if whole else 1, gap=2):
+            for name in names:
+                few = {"divisions.major": 2, "divisions.minor": 1}
+                if name in ("U32", "B32"):  # These numbers are too long for the size.
+                    few["divisions.tick_numbers"] = False
+                gauge(
+                    "",
+                    tag=name,
+                    limits=SCALES[name][1:],
+                    width=157,
+                    height=86,
+                    settings=_GAUGE | few,
+                )
+            if whole:
+                zones: Any = {"warning": (50, 80), "fault": (80, 100)}
+                hidden: Any = {**_GAUGE, "divisions.tick_numbers": False}
+                gauge(
+                    "Tenths",
+                    tag="Tenths",
+                    limits=(0, 100),
+                    decimals=1,
+                    zones=zones,
+                    width=157,
+                    height=86,
+                    settings=hidden,
+                )
+        if not whole:
+            return hmi
+        with screen(5, LOOKS, title_bar=False, gap=2, padding=2):
+            with row():
+                for look in ("up", "down", "left"):
+                    bar(
+                        "",
+                        tag="S16",
+                        limits=(-100, 300),
+                        look=look,
+                        name=look,
+                        width=80,
+                        height=84,
+                        settings=_BAR | few,
+                    )
+                back = {**_GAUGE, "movement": "counter_clockwise", "start_angle": 90}
+                gauge(
+                    "",
+                    tag="S16",
+                    limits=(-100, 300),
+                    name="Back",
+                    width=200,
+                    height=84,
+                    settings=back,
+                )
+            with grid(4, gap=2):
+                for start, sweep in ARCS:
+                    arc = {**_GAUGE, "start_angle": start, "sweep": sweep, "divisions.major": 2}
+                    gauge(
+                        "",
+                        tag="S16",
+                        limits=(-100, 300),
+                        name=f"Arc {start} {sweep}",
+                        width=117,
+                        height=88,
+                        settings=arc,
+                    )
+    return hmi
+
+
 def write(folder: Path, size: Any = PANEL_EA3_4IN, make: Callable[[Any], Any] = build) -> Path:
     """Write a project for C-more Micro to *folder*, which it also stores as its own folder.
 
-    *make* is `build`, `build_controls`, `build_values`, `build_words`, `build_texts` or `build_alarms`.
+    *make* is `build`, `build_controls`, `build_values`, `build_words`, `build_texts`, `build_alarms` or
+    `build_dials`.
     """
     path = folder / "simulator.mgp"
     write_micro(

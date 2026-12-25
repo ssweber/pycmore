@@ -79,7 +79,7 @@
   - Simulate only projects that pycmore made, with internal tags. `simulate` saves the open project and checks its tags before it starts the simulator.
   - Only `EA3_T4CL.exe` and `EA3_T6CL.exe` are approved. Test what pycmore decides, and not how C-more behaves by itself. Press only on the EA3-T4CL. On the EA3-T6CL, check only places, sizes and texts.
   - If `micro_state.guard` reports a changed file, stop. Restore nothing, and tell the user what changed.
-  - `simulate(..., program=T4CL)` does this for a test. `tests/test_simulator_micro_live.py` runs the project of `tests/simulator_micro_project.py` in this simulator. Then it moves the project to a CM5-T4W and runs the same tests in the simulator of 9.03.
+  - `simulate(..., program=T4CL)` does this for a test. `tests/test_simulator_micro_live.py` runs the project of `tests/simulator_micro_project.py` in this simulator. Then it moves the project to a CM5-T4W and runs the same tests in the simulator of 9.03. `tests/test_simulator_micro_dials_live.py` does both for `bar` and `gauge`.
 - Take pictures only with `PrintWindow`, as `Desktop.screenshot` does. Never copy pixels from the screen or from the device context of a window. On 2026-12-23, such a copy of a hidden window held a part of the user's own screen.
 - `other_ea_pgm` in `result.json` says whether another EA-PGM or EA1-PGM ran at the start or the end of a session. It can be Sam's or that of the second run. The value does not say which.
 

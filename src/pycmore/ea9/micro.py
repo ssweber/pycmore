@@ -38,6 +38,7 @@ from ._micro import (
     MAX_TAG_NAME,
     MAX_USED_TAGS,
     MAY_NOT_WORK,
+    NOT_USED,
     PANEL_TYPE_AT,
     PANELS,
     TYPES,
@@ -209,9 +210,12 @@ def read_micro(path: str | Path) -> ScreenProject:
     number outside the limits of the field, or the same setting with two values. `losses` then has each value,
     and `write_micro` refuses the object. If the file has a setting twice with one value, the field has it.
 
-    A setting without an effect in C-more Micro is a `Loss` with `note`, and the object does not have it. An
-    `up_down` can have two of them: the tag that it writes, and a text on an object with two buttons.
-    `write_micro` writes the object without it.
+    A setting without an effect in C-more Micro is a `Loss` with `note`, and the object does not have it.
+    `write_micro` writes the object without it. These objects can have one:
+
+    - An `up_down`: the tag that it writes, and a text on an object with two buttons.
+    - A bar: scaling, blinking, a start in the middle, and a second color of the bar or of its track.
+    - A gauge: the tag of a band.
 
     The `screen` of a `ChangeScreen` is None if the button goes to the previous screen, for example.
     `losses` says what the button does. `write_micro` refuses the button until you remove it.
@@ -235,6 +239,8 @@ def read_micro(path: str | Path) -> ScreenProject:
     - The area inside the frame of an object, which EA1-PGM calculates.
     - The position of a control among the others, if the order is that of the screen. `write_micro`
       numbers them again.
+    - The switch of the range of a bar, because the range always counts. The center and the radius of a gauge,
+      because EA1-PGM calculates them.
     - The off color and the off effect of a rectangle or a circle. EA1-PGM has no bit for them.
     - The label of a screen button that does not show it.
     - A flag that is off. EA1-PGM leaves it out.
@@ -565,20 +571,23 @@ def _read_object(
     paths = {prop.id: prop.path for prop in obj.SETTINGS}
 
     unused = TYPES[type(obj).__name__].same_as
+    tag_ids = {prop.id for prop in obj.SETTINGS if isinstance(prop.rule, TagRef)}
 
     def loss(key: int, value: object, reason: str) -> Loss:
         setting = paths.get(key) or obj.setting_name(key) or f"{key:#06x}"
-        return Loss(None, type(obj).__name__, obj.name, reason, setting, value, note=key in unused)
+        note = key in unused or reason == NOT_USED
+        return Loss(None, type(obj).__name__, obj.name, reason, setting, value, note=note)
 
     def unread(key: int, value: object, reason: str) -> Unread:
         has = get_field(obj, paths[key]) if key in paths else None
-        return Unread(loss(key, value, reason).setting or "", value, reason, has, key in unused)
+        lacks = loss(key, value, reason)
+        return Unread(lacks.setting or "", value, reason, has, lacks.note)
 
     # The tag that an object does not use has a name, and its number says nothing to the user.
     told = [
         (
             item.id,
-            names["tags"].get(item.value, item.value) if item.id in unused else item.value,
+            names["tags"].get(item.value, item.value) if item.id in tag_ids else item.value,
             why,
         )
         for item, why in lost
@@ -586,7 +595,7 @@ def _read_object(
     losses = [loss(*each) for each in told]
     # What the fields lack. A setting without a field can be in `extra` instead.
     kept = [unread(*each) for each in told]
-    obj, without_effect = _without_unused(obj)
+    obj, without_effect = _without_unused(replace(obj, micro=True))
     obj, notes = obj.as_read(contents)
     without_effect += notes
     for path, value, reason in without_effect:
@@ -909,7 +918,9 @@ def _check(
     kept = []
     for screen in screens:
         found = [
-            obj if isinstance(obj, RawObject) else _without_refusals(obj, fitted)
+            obj
+            if isinstance(obj, RawObject)
+            else _without_refusals(replace(obj, micro=True), fitted)
             for obj in screen.objects
         ]
         kept.append(replace(screen, objects=tuple(obj for obj in found if obj is not None)))

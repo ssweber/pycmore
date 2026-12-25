@@ -32,7 +32,9 @@ from pycmore.ea9._fonts import Font
 from pycmore.ea9._micro_alarms import Backlight, Led
 from pycmore.ea9._object import StyledObject, get_field
 from pycmore.ea9._records import parse_project
+from pycmore.ea9._schema import LabelPosition
 from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.kinds.meters import AnalogMeter, BarMeter
 from pycmore.ea9.micro import MICRO, read_micro, write_micro
 
 from . import micro_candidates as candidates
@@ -80,12 +82,44 @@ def test_the_objects_set_each_field(name: str) -> None:
 FULL = [obj for obj in fields.objects() if str(obj.name).endswith("Full")]
 
 
+# The fields that have the same number, although they are of different kinds. A swap of two of them would not
+# show in the first object of the type.
+_STYLE = frozenset({"object_style", "label.position"})
+_LABEL = frozenset({"label.alignment", "visibility.condition"})
+_DIGITS = _LABEL | {"total_digits", "scaling.display1"}
+_EFFECT = frozenset({"frame", "label.back_effect"})
+_VALUE = frozenset({"alignment", "visibility.value"})
+SAME_NUMBER: dict[str, set[frozenset[str]]] = {
+    "PB Full": {_STYLE, _LABEL},
+    "IL Full": {_STYLE, _LABEL},
+    "NE Full": {_DIGITS},
+    "ND Full": {_DIGITS},
+    "LN Full": {frozenset({"line_width", "ends"})},
+    "TS Full": {_STYLE, _LABEL, _EFFECT},
+    "LB Full": {_STYLE, _LABEL},
+    "UD Full": {frozenset({"data_type", "operation", "label.position"}), _LABEL},
+    "SE Full": {_LABEL, _EFFECT, frozenset({"back_effect", "on.text_color"})},
+    "MD Full": {_LABEL, _VALUE},
+    "RC Full": {_STYLE, _LABEL},
+    "TE Full": {_LABEL, _VALUE},
+    "TD Full": {_LABEL},
+}
+
+
 @pytest.mark.parametrize("obj", FULL, ids=lambda obj: obj.name)
 def test_no_two_fields_of_a_full_object_have_the_same_value(obj: StyledObject) -> None:
-    found = _set(obj)
-    found.pop("write_tag", None)  # It must be the tag of `read_tag`.
-    values = [(type(value), value) for value in found.values() if not isinstance(value, bool)]
-    assert len(values) == len(set(values))
+    kind, ids = _micro.TYPES[type(obj).__name__], {prop.path: prop.id for prop in obj.SETTINGS}
+    paths: dict[Any, set[str]] = {}
+    for path, value in _set(obj).items():
+        # The tag to write must be that of `read_tag`. A band has only the source STATIC.
+        if isinstance(value, bool) or path == "write_tag" or path.endswith(".source"):
+            continue
+        # The file has no such setting, such as the needle, which is always thin.
+        if kind.accepts(ids[path]):
+            # 1, 1.0 and an enum with the value 1 are equal, and so are their hashes.
+            paths.setdefault(value, set()).add(path)
+    same = {frozenset(found) for found in paths.values() if len(found) > 1}
+    assert same == SAME_NUMBER.get(str(obj.name), set())
 
 
 @pytest.mark.parametrize("name", _micro.TYPES)
@@ -121,14 +155,20 @@ def _written(folder: Path, name: str) -> Path:
         ("words", []),
         ("texts", []),
         ("alarms", []),
+        ("dials", [("BM Full", "0x225d"), ("AM Full", "0x225d"), ("BM Up", "0x2674")]),
     ],
-    ids=["fields", "selectors", "controls", "words", "texts", "alarms"],
+    ids=["fields", "selectors", "controls", "words", "texts", "alarms", "dials"],
 )
 def test_no_value_is_a_default_of_ea1_pgm(
     tmp_path: Path, name: str, defaults: list[tuple[str, str]]
 ) -> None:
     project = candidates._by_name(parse_project(_written(tmp_path, name).read_bytes(), MICRO))
-    # EA1-PGM leaves out the 3 digits of these two. They show that `read_micro` reads 3 then.
+    # EA1-PGM leaves out the 3 digits of "NE Comma" and "ND Comma". They show that `read_micro` reads 3 then. It
+    # leaves out the place of a label at the top, and "BM Up" and "AM Band 1" have one at the bottom. It also leaves
+    # out some flags of a bar and of a gauge that are on, and another object has False for each of them. The source of a band
+    # can be only 0.
+    sources = {"0x2322", "0x2325", "0x2328", "0x232b"}
+    dials = {obj.name for obj in fields.objects() if isinstance(obj, BarMeter | AnalogMeter)}
     assert [
         (name, key)
         for objects in project.values()
@@ -136,6 +176,8 @@ def test_no_value_is_a_default_of_ea1_pgm(
         if name
         for key in settings
         if candidates._is_default(key, settings)
+        and not (name in dials and settings[key] is True)
+        and key not in sources
     ] == defaults
 
 
@@ -182,6 +224,9 @@ def test_each_setting_is_in_its_field(tmp_path: Path, name: str, source: Any) ->
                 expected, found = get_field(own, prop.path), get_field(obj, prop.path)
                 if expected is None and found in ADDED:
                     continue
+                if source is _fixture and expected is LabelPosition.TOP:
+                    # EA1-PGM leaves out this default.
+                    expected = None
                 assert found == expected, f"{own.name}: {prop.path}"
 
 
