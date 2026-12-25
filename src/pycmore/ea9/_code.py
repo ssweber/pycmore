@@ -51,6 +51,8 @@ def code(value: Any) -> str:
         return call("when", map(code, (value.tag, value.comparison, value.value)))
     if isinstance(value, dict):
         return call("", (f"{code(key)}: {code(item)}" for key, item in value.items()), "{}")
+    if isinstance(value, list):
+        return call("", map(code, value), "[]")
     if isinstance(value, tuple):
         return call("", map(code, value), "()" if len(value) != 1 else ("(", ",)"))
     return printable(repr(value))

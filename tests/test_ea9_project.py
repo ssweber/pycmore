@@ -184,7 +184,7 @@ def test_make_base_turns_a_blank_6_80_project_into_the_base() -> None:
     ("changes", "message"),
     [
         ({"s0": (72, b"\2")}, "does not have one screen"),
-        ({"s0": (80, b"\x72")}, "not an EA9-T7CL"),
+        ({"s0": (80, b"\x72")}, "not a CLICK on Ethernet"),
         ({"s0": (96, b"\x40\x01")}, "800 x 480"),
         ({"s0": (171, b"x")}, "backup folder is not where"),
         ({"s2": (61, b"\1")}, "names a panel or a computer"),

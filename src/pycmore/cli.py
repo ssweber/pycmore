@@ -1980,14 +1980,15 @@ def cmd_check_languages(env: Env, args: argparse.Namespace) -> tuple[dict[str, A
 
 
 def cmd_write_script(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    from .ea9._program import PROGRAMS
     from .ea9._script import made_script
-    from .ea9.micro import read_micro
+    from .ea9.read import read_project
 
-    source, target = Path(args.mgp), Path(args.python)
+    source, target = Path(args.project), Path(args.python)
     if target.suffix.lower() != ".py":
         raise Failure(EXIT_REFUSED, "target", f"{target} does not end in .py.")
     try:
-        project = read_micro(source)
+        project = read_project(source)
         script = made_script(project, exact=args.exact)
     except OSError as err:
         raise Failure(
@@ -2015,8 +2016,10 @@ def cmd_write_script(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any]
     missing, problems = script.missing, script.problems
     if problems and not args.json:
         more = f" There are {len(problems) - 1} more reasons." if len(problems) > 1 else ""
+        program = PROGRAMS[project.panel.micro]
         env.err.write(
-            f"write_micro refuses this project, so {target} cannot write a new .mgp file yet. "
+            f"{program.writer} refuses this project, so {target} cannot write a new "
+            f"{program.form.suffix} file yet. "
             f"{problems[0]}{more} The top of the script says what you can do.\n"
         )
     data = {
@@ -2211,6 +2214,24 @@ def _common_options(**kwargs: Any) -> argparse.ArgumentParser:
     return common
 
 
+class _Exact(argparse.Action):
+    """Store the screens of ``--exact``, or True without one."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: Any,
+        option_string: str | None = None,
+    ) -> None:
+        if values and not (namespace.project and namespace.python):
+            # The option has taken the names of the files.
+            parser.error(
+                "Put --exact after the two files, such as: pycmore write-script old.mgp new.py --exact Main 5"
+            )
+        setattr(namespace, self.dest, values or True)
+
+
 def _parser() -> argparse.ArgumentParser:
     # argparse copies a command's defaults over the options given before the command.
     # The commands' copies of these options have no defaults, so `pycmore --pid 5 push DIR`
@@ -2323,15 +2344,18 @@ def _parser() -> argparse.ArgumentParser:
     p = commands.add_parser(
         "write-script",
         parents=[common],
-        help="write a Python script that makes the screens of a C-more Micro project",
+        help="write a Python script that makes the screens of an EA9 or C-more Micro project",
     )
-    p.add_argument("mgp", metavar="OLD.mgp", help="the .mgp file of the old project")
+    p.add_argument("project", metavar="OLD", help="the .eap9 or .mgp file of the old project")
     p.add_argument("python", metavar="NEW.py", help="the .py file to write")
     p.add_argument(
         "--exact",
-        action="store_true",
-        help="keep the old places, sizes, colors, fonts and frames (default: rows, columns and the "
-        "standard theme of pycmore)",
+        action=_Exact,
+        nargs="*",
+        default=False,
+        metavar="SCREEN",
+        help="keep the old places, sizes, colors, fonts and frames, on all screens or only on each SCREEN, a "
+        "title or an old number (default: rows, columns and the standard theme of pycmore)",
     )
     p.add_argument("--force", action="store_true", help="replace the .py file if it exists")
     p.add_argument(

@@ -482,6 +482,8 @@ class Scale(Pointed):
 
     def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
         obj, notes = super().as_read(project)
+        if not project.micro:
+            return obj, notes
         # A file can leave out the font and the decimals of the scale.
         fields: dict[str, Any] = {"divisions.font": SCALE_FONT}
         tag, places = self.known_tag(project, "tag"), self.divisions.decimals
@@ -494,7 +496,7 @@ class Scale(Pointed):
         elif tag is not None and not whole and places is None:
             if all(item.id not in ids for item in self.extra):
                 fields[_PLACES] = _MICRO_DECIMALS
-        return replace(with_fields(obj, fields), micro=True), notes
+        return with_fields(obj, fields), notes
 
     def common_look(self, theme: Theme) -> dict[str, Any]:
         """Return the look of the fields of this class that is the same for each role."""

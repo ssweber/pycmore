@@ -267,7 +267,9 @@ class BarMeter(Scale):
     def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
         obj, notes = super().as_read(project)
         # The switches of the target line and of the colors above it.
-        if any(item.id in (0x1781, 0x1783) and item.value is True for item in obj.extra):
+        if not project.micro or any(
+            item.id in (0x1781, 0x1783) and item.value is True for item in obj.extra
+        ):
             return obj, notes
         unused = [item for item in obj.extra if item.id in self.MICRO_ONLY]
         reason = "It has no effect, because the target line of the bar is off."

@@ -393,7 +393,8 @@ def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         # The writers need Windows for the tags. Everything else runs everywhere.
         for writer in ("write_ea9", "write_micro", "write_script"):
             monkeypatch.setattr(screens, writer, lambda *args, **options: None)
-        monkeypatch.setattr(screens, "read_micro", lambda path: SimpleNamespace(messages={}))
+        for reader in ("read_ea9", "read_micro"):
+            monkeypatch.setattr(screens, reader, lambda path: SimpleNamespace(messages={}))
         return
     # The old project of the examples for a C-more Micro.
     blank = Screen(1, "Main", panel=screens.PANEL_EA3_4IN)

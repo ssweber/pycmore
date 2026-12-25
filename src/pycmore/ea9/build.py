@@ -556,16 +556,9 @@ def panel(
     if not isinstance(theme, Theme):
         problems.append(f"panel() at {source} has theme={shown(theme)}. Pass a Theme.")
     elif isinstance(size, PanelSize):
-        problems += [
-            f"panel() at {source}: {item.name} of the theme{file.place(item.name)} is not valid. {problem}"
-            for item in fields(theme)
-            if isinstance(font := getattr(theme, item.name), Font)
-            and (problem := panel_fonts(size.micro).missing(font))
-        ]
+        problems += [f"panel() at {source}: {each}" for each in _font_problems(theme, size, file)]
         theme = theme.with_fonts(small=size.small)
-        if size.micro:
-            warnings += _frame_warning(theme, file)
-        warnings += _small_fonts(theme, file)
+        warnings += _theme_warnings(theme, size, file)
     context = PanelContext(theme, PanelTags(known), file, script=source.file)
     look_again()
     try:
@@ -577,6 +570,21 @@ def panel(
     for warning in warnings:
         block.warn(warning)
     return _Panel(block, file.path)
+
+
+def _font_problems(theme: Theme, size: PanelSize, file: ThemeFile) -> list[str]:
+    """Return a problem for each font of *theme* that a panel of *size* does not have."""
+    return [
+        f"{item.name} of the theme{file.place(item.name)} is not valid. {problem}"
+        for item in fields(theme)
+        if isinstance(font := getattr(theme, item.name), Font)
+        and (problem := panel_fonts(size.micro).missing(font))
+    ]
+
+
+def _theme_warnings(theme: Theme, size: PanelSize, file: ThemeFile) -> list[str]:
+    """Return the warnings about the frame and the fonts of *theme*."""
+    return [*(_frame_warning(theme, file) if size.micro else ()), *_small_fonts(theme, file)]
 
 
 def _small_fonts(theme: Theme, file: ThemeFile) -> list[str]:
@@ -618,11 +626,12 @@ def screen(
     title_bar: bool = True,
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
+    theme: Theme | None = None,
 ) -> _blocks.ScreenBlock:
     """Collect the objects of one screen.
 
-    The title bar shows *title* at the left. ``title_bar=False`` leaves the bar out. *gap* and *padding*
-    replace those of the panel for this screen.
+    The title bar shows *title* at the left. ``title_bar=False`` leaves the bar out. *gap*, *padding* and
+    *theme* replace those of the panel for this screen.
 
     *back* and *next* are the numbers or the titles of other screens. The title bar then has a
     `screen_button` with the text "Back" or "Next" at its right end. If you pass only one of them, the place
@@ -643,7 +652,7 @@ def screen(
     If the screen has a problem, the `panel` block raises `LayoutError` when it closes. If something on
     it only does not fit, the block issues a `LayoutWarning`.
     """
-    return _screen(number, title, back, next, title_bar, gap, padding)
+    return _screen(number, title, back, next, title_bar, gap, padding, theme=theme)
 
 
 def pages(
@@ -723,9 +732,18 @@ def _screen(
     also: str = "",  # A second title that finds the screen.
     end: Sequence[_layout.Node] = (),  # More at the end of the title bar.
     problems: Sequence[str] = (),
+    theme: Theme | None = None,
 ) -> _blocks.ScreenBlock:
     """Return the block for `screen`, `pages` or `popup`. The errors name the line that called them."""
-    problems = [*problems]
+    problems, flaws = [*problems], []
+    size = _blocks.open_size()
+    if isinstance(theme, Theme):
+        problems += _font_problems(theme, size, ThemeFile())
+        theme = theme.with_fonts(small=size.small)
+        flaws += _theme_warnings(theme, size, ThemeFile())
+    elif theme is not None:
+        problems.append(wrong("theme", theme, "Pass a Theme."))
+        theme = None
     number, back, next = plain(number), plain(back), plain(next)
     if type(title_bar) is not bool:
         problems.append(wrong("title_bar", title_bar, "Pass True or False."))
@@ -733,7 +751,7 @@ def _screen(
     title = _check_screen(number, title, title_bar, problems)
     # A title with a problem may not fit into a text.
     source = _blocks.call_source(2, "title bar")
-    first, last = _title_bar("" if problems else title, back, next, source, problems)
+    first, last = _title_bar("" if problems else title, back, next, source, problems, theme)
     if not title_bar and (back, next) != (None, None):
         problems.append("back= and next= need the title bar. Remove title_bar=False.")
     reserved = (_PAGE_NAME, _BAR_NAME) if title_bar else (_PAGE_NAME,)
@@ -775,20 +793,20 @@ def _screen(
         size: PanelSize,
         problems: list[str],
     ) -> Screen | None:
-        theme = current_theme()
+        look = theme or current_theme()
         behind: list[StyledObject] = [
-            _area(_PAGE_NAME, Rect(0, 0, size.width, size.height), "page", theme)
+            _area(_PAGE_NAME, Rect(0, 0, size.width, size.height), "page", look)
         ]
         settings = None
         areas = [Rect(0, 0, size.width, TITLE_HEIGHT)] if title_bar else []
         if size.micro:
             # EA1-PGM warns about objects that overlap, and every object would overlap the page.
-            behind, settings = [], page_settings(theme.page.back)
+            behind, settings = [], page_settings(look.page.back)
             if title_bar:
                 areas = _uncovered(areas[0], built.placed)
         for n, area in enumerate(areas):
             name = _free_name(_BAR_NAME, built.taken) if n else _BAR_NAME
-            behind.append(_area(name, area, "title", theme))
+            behind.append(_area(name, area, "title", look))
         context = panel_context()
         context.screens.append(block.known_as)
         for node, obj in built.added:
@@ -818,6 +836,8 @@ def _screen(
         depth=3,
     )
     block.known_as = (number if isinstance(number, int) else None, *filter(None, (title, also)))
+    block.theme = theme
+    block.flaws += flaws
     for argument, to in (("back", back), ("next", next)):
         if type(to) in (int, str) and finds(to, block.known_as):
             block.flaws.append(f"{argument}= is the screen itself. Pass another screen.")
@@ -941,7 +961,7 @@ def popup(
             problems,
         )
         wide = text_lines(held, theme.button_font).free_width(micro=_blocks.is_micro()) + 16
-        make = _bar_make(button, "PB_Close", tags=window.known_tags)
+        make = _bar_make(button, "PB_Close", theme, tags=window.known_tags)
         end = [_bar_button(make, "close", source, wide)]
     block = _screen(number, title, None, None, True, gap, padding, end=end, problems=problems)
     block.name = "popup"
@@ -959,9 +979,9 @@ def popup(
     return block
 
 
-def _bar_make(button: StyledObject | None, name: str, **more: Any) -> Make:
+def _bar_make(button: StyledObject | None, name: str, theme: Theme, **more: Any) -> Make:
     way = "Use a theme with a smaller button_font"
-    return Make(button, name, current_theme(), "neutral", way=way, **more)
+    return Make(button, name, theme, "neutral", way=way, **more)
 
 
 def _bar_button(make: Make, argument: str, source: _layout.Source, width: int = 0) -> _layout.Leaf:
@@ -972,10 +992,15 @@ def _bar_button(make: Make, argument: str, source: _layout.Source, width: int = 
 
 
 def _title_bar(
-    title: str, back: object, next: object, source: _layout.Source, problems: list[str]
+    title: str,
+    back: object,
+    next: object,
+    source: _layout.Source,
+    problems: list[str],
+    theme: Theme | None,
 ) -> tuple[Sequence[_layout.Node], Sequence[_layout.Node]]:
     """Return what the title bar has before and after the objects of the `title_bar` blocks."""
-    theme, small = current_theme(), _blocks.is_small()
+    theme, small = theme or current_theme(), _blocks.is_small()
 
     def space(width: int | None) -> _layout.Spacer:
         return _layout.Spacer(_layout.Options(width=width))
@@ -1011,7 +1036,7 @@ def _title_bar(
             continue
         field, targets = screen_field(argument, to, "screen", problems)
         button = ChangeScreen("?", NO_RECT, content=Caption(text=text), **field) if field else None
-        make = _bar_make(button, f"SB_{text}", targets=targets)
+        make = _bar_make(button, f"SB_{text}", theme, targets=targets)
         last.append(_bar_button(make, argument, source))
     return first, last
 

@@ -106,6 +106,8 @@ class _Open:
     context: object = None
     #: `ScreenBlock.known_as` of the screen. For a screen only.
     known_as: tuple[object, ...] = ()
+    #: The theme of the screen, or None for that of the panel. For a screen only.
+    theme: Any = None
     #: The calls in this block that no `with` statement has used.
     unopened: list[_Block] = field(default_factory=list)
     #: The blocks that a `with` statement opened in this one: the screens of a panel, or the
@@ -190,6 +192,11 @@ def is_micro() -> bool:
 def open_screen() -> tuple[object, ...]:
     """Return the number and the titles of the open screen, or () if no screen is open."""
     return next((block.known_as for block in _STACK.get() if block.kind == "screen"), ())
+
+
+def open_theme() -> Any:
+    """Return the theme of the open screen, or None if no screen is open or it has none of its own."""
+    return next((block.theme for block in _STACK.get() if block.kind == "screen"), None)
 
 
 def open_size() -> PanelSize:
@@ -429,6 +436,8 @@ class ScreenBlock(_Block):
         self.title = title
         #: The number of the screen and the titles that find it.
         self.known_as: tuple[object, ...] = (number, title)
+        #: The theme of the screen, or None for that of the panel.
+        self.theme: Any = None
         self.gap = gap
         self.padding = padding
         #: The width and the height of a window, if this is the screen that a window shows. For one that is
@@ -463,6 +472,7 @@ class ScreenBlock(_Block):
                 panel.padding,
                 context=panel.context,
                 known_as=self.known_as,
+                theme=self.theme,
                 frame=body,
             )
         )

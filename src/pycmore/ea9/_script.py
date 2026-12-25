@@ -1,4 +1,4 @@
-"""Write the Python script that makes the screens of a project from `read_micro`.
+"""Write the Python script that makes the screens of a project from `read_micro` or `read_ea9`.
 
 `made_script` works in these steps:
 
@@ -8,12 +8,12 @@
 2. `pycmore.ea9._rows` guesses the rows and columns from the places of the objects. If the guess does not work,
    `_Writer.place` gives each object of that screen its old place with ``at=``.
 3. `_Writer.check` runs the whole panel and compares each object with the old one. A comment names what still
-   differs. So everything that `read_micro` read is in the script, or the script says that it is missing.
+   differs. So everything that the reader read is in the script, or the script says that it is missing.
 4. `_Writer.write_problems` does what the last line of the script does, and the top of the script says why
-   `write_micro` refuses it.
+   `write_micro` or `write_ea9` refuses it.
 
-An object of a type that has no row in `CALLS` is a comment. Everything that is only for a C-more Micro is in
-`_PANELS` and `_micro_code`, and in the functions that this module takes from `_micro`.
+An object of a type that has no row in `CALLS` is a comment. `_Target` has what differs between a script for a
+C-more Micro and one for the other panels. `_Writer.target` is the one for the project.
 """
 
 from __future__ import annotations
@@ -25,7 +25,8 @@ import re
 import sys
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field, fields, replace
 from itertools import zip_longest
 from pathlib import Path
@@ -37,19 +38,12 @@ from typing import Any, NamedTuple
 from ..live._project import CLICK_PROTOCOL
 from ..tags import TagDataType
 from ._calls import COMPARISONS, KINDS, NAME_LENGTH, When
-from ._checks import with_bit_values
+from ._checks import nearest, with_bit_values
+from ._click import DEFAULT_CLICK, Click
 from ._code import WIDTH, broken, call, code, comment, filled, flat, named, with_block
 from ._drawings import check_settings
-from ._fonts import MICRO_FONTS, Font, koyo_font
-from ._micro import (
-    TYPES,
-    _other_target,
-    background,
-    groups_off,
-    micro_defaults,
-    missing,
-    page_settings,
-)
+from ._fonts import LAST_SIZE, Font, PanelFonts, koyo_font
+from ._micro import TYPES, _other_target, background, groups_off, missing, page_settings
 from ._micro_alarms import MicroAlarm, problems_of
 from ._micro_messages import MicroMessage, message_problems
 from ._object import (
@@ -63,19 +57,27 @@ from ._object import (
     with_fields,
 )
 from ._palette import PALETTE
-from ._panels import PANEL_EA3_4IN, PANEL_EA3_6IN
+from ._panels import CM5_PANELS, PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
+from ._program import PROGRAMS, Program
 from ._records import Property
 from ._rect import Rect
 from ._rows import Block, arranged, body_code, leaves
-from ._schema import LAST_SCREEN, Condition, Each, LanguageText
+from ._schema import LAST_SCREEN, OPTIONS, Condition, Each, Frame, LanguageText
 from ._sizes import SMALL_GAP, TITLE_HEIGHT
 from ._values import shown
+from .build import _PAGE_NAME
+from .kinds.messages import AlarmView
 from .kinds.numbers import WHOLE_NUMBERS
 from .kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
+from .kinds.recipe_table_buttons import CallRecipe, RecipeAccess
+from .kinds.screen_buttons import ScreenSelector
+from .kinds.selectors import TagOption
 from .kinds.strings import DynamicText, TextEntry
+from .kinds.texts import StaticText
 from .kinds.up_downs import IncDecValue, StepOperation, UpDownStyle
 from .micro import Loss, ScreenProject, blank_head, write_micro
 from .objects import ChangeScreen, Screen, ScreenObject
+from .project import write_ea9
 from .themes import PLANT_LIGHT, Colors, Theme
 
 __all__ = ["Script", "made_script", "write_script"]
@@ -83,12 +85,59 @@ __all__ = ["Script", "made_script", "write_script"]
 LARGE = 1.5
 """A text or a number that is this many times as large as the usual one keeps its font in every look."""
 MOST = 20
-"""How many problems of `write_micro` the top of the script lists."""
+"""How many problems of `write_micro` or `write_ea9` the top of the script lists."""
 
-_PANELS = {
-    f"{name}{turned}": size.portrait if turned else size
-    for name, size in (("PANEL_EA3_4IN", PANEL_EA3_4IN), ("PANEL_EA3_6IN", PANEL_EA3_6IN))
-    for turned in ("", ".portrait")
+
+def _named(names: Iterable[str], sizes: Iterable[PanelSize]) -> dict[str, PanelSize]:
+    """Return the code for each of *sizes* and for its portrait form."""
+    return {
+        f"{name}{turned}": size.portrait if turned else size
+        for name, size in zip(names, sizes, strict=True)
+        for turned in ("", ".portrait")
+    }
+
+
+@dataclass(frozen=True)
+class _Target:
+    """What differs between the scripts for the two programs."""
+
+    program: Program
+    #: The code for each panel that has a name.
+    panels: Mapping[str, PanelSize]
+    #: The settings of a blank screen.
+    blank: bytes
+    #: The bytes of the settings that `_Writer.describe` reads, or that the editor calculates.
+    known: tuple[int, ...]
+    #: Whether each screen gets another number, because an import into the old project needs a free one.
+    renumbered: bool
+    #: What to do with the passwords of the old project.
+    passwords: str
+    #: The fonts for the text of a tag that does not fit, the largest first.
+    text_fonts: tuple[Font, ...]
+
+
+_TARGETS = {
+    True: _Target(
+        PROGRAMS[True],
+        _named(("PANEL_EA3_4IN", "PANEL_EA3_6IN"), (PANEL_EA3_4IN, PANEL_EA3_6IN)),
+        page_settings(0),
+        (1, 2, 3, 5),
+        True,
+        "Set the passwords again in C-more Micro after the import. It has them only for a whole screen.",
+        tuple(koyo_font(Font("Arial", size)) for size in (48, 24, 12, 6)),
+    ),
+    False: _Target(
+        PROGRAMS[False],
+        _named(
+            (f"PANEL_{size}" for size in ("4IN", "7IN", "10IN", "12IN", "15IN", "22IN", "RHMI")),
+            CM5_PANELS,
+        ),
+        page_settings(15),
+        (1, 2, 3, 5, 7, 9),
+        False,
+        "Set the passwords again in C-more after the import.",
+        tuple(Font("Arial", size) for size in range(48, 5, -1)),
+    ),
 }
 # The settings that a theme decides, by the last part of the path. Unless the script is exact, it leaves them
 # out and says so at its top. A blink, leading zeros and the form of a shape are not among them.
@@ -103,8 +152,6 @@ _LIT |= dict.fromkeys(("Rectangle", "Circle"), "on_color")
 _ROLES = {"red": "fault", "yellow": "warning", "green": "run"}
 _RECIPE = ("tags", "numbers", "texts", "data_types", "sources", "source_tags")
 _SIGNS = {condition: sign for sign, condition in COMPARISONS.items()}
-_KOYO = tuple(koyo_font(Font("Arial", size)) for size in (48, 24, 12, 6))
-"""The fonts for the text of a tag, the largest first."""
 _READABLE = 12
 """The smallest font that the text of a tag gets, unless the old one was smaller."""
 
@@ -115,30 +162,37 @@ class Script(NamedTuple):
     text: str
     #: How many objects are only a comment that starts with ``Missing:``.
     missing: int
-    #: Why `write_micro` refuses the screens and the tags of the script.
+    #: Why `write_micro` or `write_ea9` refuses the screens and the tags of the script.
     problems: tuple[str, ...]
 
 
 # What an object does and shows
 
 
-def meaning(obj: StyledObject) -> _Values:
+def meaning(obj: StyledObject, *, micro: bool = True) -> _Values:
     """Return the value of each setting of *obj* that has an effect, by its path.
 
-    A setting that the file does not have gets the default of EA1-PGM. The name is left out.
+    A setting that the file does not have gets the default of EA1-PGM, or of the EA9 editor if *micro* is False.
+    The name is left out.
     """
     # Some rules of `ignored` need `given`, which only an object from a call has.
-    full = replace(with_fields(obj, micro_defaults(obj)), given=frozenset())
+    full = replace(with_fields(obj, PROGRAMS[micro].defaults(obj)), given=frozenset())
     found, unused, off = _Values(), full.ignored(), groups_off(full)
+    paths = {prop.path for prop in obj.SETTINGS}
+    # Such as the seconds of a delay that is off.
+    pairs = [pair for pair in OPTIONS.values() if len(pair) == 2 and paths.issuperset(pair)]
+    idle = {value for flag, value in pairs if not get_field(full, flag)}
     for prop in obj.SETTINGS:
         group, _, last = prop.path.rpartition(".")
         value = get_field(full, prop.path)
-        # C-more Micro has one keypad, and the file does not name it.
-        if prop.path in ("name", "advanced", "keypad") or not (
-            group not in off or last in ("enabled", "shown")
-        ):
+        if prop.path in idle:
             continue
-        if value is None and missing(type(obj), prop.path):
+        # C-more Micro has one keypad, and the file does not name it.
+        if prop.path in ("name", "advanced") or (micro and prop.path == "keypad"):
+            continue
+        if group in off and last not in ("enabled", "shown"):
+            continue
+        if micro and value is None and missing(type(obj), prop.path):
             continue
         # A password without an effect still says what somebody wanted.
         if reason_for(prop.path, unused) and not (value and _protects(prop.path)):
@@ -169,7 +223,8 @@ def _first(value: Any) -> str:
 
 
 def _protects(path: str) -> bool:
-    return any(word in path.lower() for word in _PROTECTIONS)
+    """Return whether the setting at *path* keeps an operator from a press. A release delay does not."""
+    return any(word in path.lower() for word in _PROTECTIONS) and "release" not in path
 
 
 def _hue(color: int | None) -> str | None:
@@ -207,7 +262,14 @@ def _content(has: Mapping[str, Any]) -> str:
 
 
 def _limits(has: Mapping[str, Any], factor: float = 1) -> tuple[float, ...]:
-    return tuple(has[f"range.{end}"] / factor for end in ("minimum", "maximum"))
+    ends = [has[f"range.{end}"] for end in ("minimum", "maximum")]
+    return () if None in ends else tuple(end / factor for end in ends)
+
+
+def _button_tags(has: Mapping[str, Any]) -> dict[str, str]:
+    """Return the text of each button of a selector by its tag."""
+    texts = map(_first, has["off_texts"] or ())
+    return {tag: text for tag, text in zip(has["tags"] or (), texts, strict=False) if tag}
 
 
 def _choices(has: Mapping[str, Any]) -> dict[str, str]:
@@ -271,16 +333,48 @@ _LAMP: dict[str, Callable] = {
     "on": lambda has: _first(has["on.text"]),
     "off": lambda has: _first(has["off.text"]),
 }
+
+
+def _of_a_number(has: Mapping[str, Any]) -> bool:
+    """Return True if the buttons of a selector change the bits of one tag, and not a tag for each button."""
+    return has["tag_option"] != TagOption.DISCRETE_TAGS
+
+
 _RADIO: dict[str, Callable] = {
-    "tag": lambda has: next(iter(has["tags"] or ()), None),
+    "tag": lambda has: next(iter(has["tags"] or ()), None) if _of_a_number(has) else None,
     # C-more gives each button one bit of the number.
-    "states": lambda has: {2**n: _first(text) for n, text in enumerate(has["off_texts"] or ())},
+    "states": lambda has: (
+        {2**n: _first(text) for n, text in enumerate(has["off_texts"] or ())}
+        if _of_a_number(has)
+        else None
+    ),
+    "tags": lambda has: None if _of_a_number(has) else _button_tags(has),
 }
 _SELECTOR: dict[str, Callable] = {
     "tags": _choices,
     "off": lambda has: _first(next(iter(has["texts"] or ()), None)),
 }
-_METER: dict[str, Callable] = {"tag": _tag, "limits": _limits}
+_METER: dict[str, Callable] = {
+    "tag": _tag,
+    "limits": _limits,
+    # A bar and a gauge of a C-more Micro have no digits.
+    "digits": lambda has: has["display.total_digits"],
+    "decimals": lambda has: has["display.fractional_digits"] or None,
+}
+
+
+def _numbered_texts(has: Mapping[str, Any]) -> dict[int, str]:
+    """Return the text for each number of a text display. C-more ignores its field `used`."""
+    rows = zip_longest(has["numbers"] or (), has["texts"] or ())
+    return {number: _first(text) for number, text in rows if number is not None}
+
+
+def _lines(has: Mapping[str, Any]) -> dict[str, str]:
+    """Return the name of each line of a trend by its tag."""
+    rows = zip_longest(has["tags"] or (), has["line_names"] or ())
+    return {tag: _first(name) or tag for tag, name in rows if tag}
+
+
 # The function for each type, its first argument, and the others by name. `_Writer.item` leaves out an argument
 # that has its default.
 CALLS: dict[str, tuple[str, Callable | None, dict[str, Callable]]] = {
@@ -316,7 +410,75 @@ CALLS: dict[str, tuple[str, Callable | None, dict[str, Callable]]] = {
     "Rectangle": ("box", None, {}),
     "Circle": ("circle", None, {}),
     "Line": ("line", None, {}),
+    "Switch": ("switch", _label, _LAMP),
+    "DigitalClock": ("clock", _label, {}),
+    "AnalogClock": ("clock", _label, {"look": lambda has: "analog"}),
+    "SetLanguage": (
+        "language_button",
+        _content,
+        {
+            "language": lambda has: (has["language_index"] or 0) + 1,
+            "label": lambda has: _label(has) or None,
+        },
+    ),
+    "AlarmMessage2": (
+        "alarm_list",
+        None,
+        {"history": lambda has: has["view"] == AlarmView.HISTORICAL_ALARM_VIEW},
+    ),
+    "Slider": ("slider", _label, _METER),
+    "QR": ("qr", lambda has: _first(has["text"]), {"label": lambda has: _label(has) or None}),
+    "CallRecipe": (
+        "recipe_table_button",
+        _content,
+        {
+            "sheet": lambda has: has["sheet"],
+            "edit": lambda has: has["access"] == RecipeAccess.EDIT,
+            "label": lambda has: _label(has) or None,
+        },
+    ),
+    "ScreenSelector": ("screen_list", None, {"label": lambda has: _label(has) or None}),
+    "MultiStateIndicator": ("text_display", _label, {"tag": _tag, "states": _numbered_texts}),
+    "ActiveScreenSaver": (
+        "system_button",
+        _content,
+        {"action": lambda has: "screen_off", "label": lambda has: _label(has) or None},
+    ),
+    "IncDecHour": (
+        "system_button",
+        _content,
+        {
+            "action": lambda has: "hour_down" if has["operation"] else "hour_up",
+            "label": lambda has: _label(has) or None,
+        },
+    ),
+    "AdjustContrast": ("brightness", _label, {}),
+    "VolumeControl": ("volume", _label, {}),
+    "LineTrendGraph": (
+        "trend",
+        lambda has: _label(has) or None,
+        {"tags": _lines, "limits": _limits, "decimals": lambda has: has["decimals"] or None},
+    ),
+    "Thumbwheel": ("thumbwheel", _label, {"tag": _tag, "digits": lambda has: has["wheels"]}),
+    "ValveIndicator": (
+        "valve",
+        _label,
+        {"opened": lambda has: has["opened"], "closed": lambda has: has["closed"]},
+    ),
 }
+_NO_PICTURE = (
+    "The picture is only in the old project. Save it as a file, and pass that file to {}()."
+)
+_PARTS_OF_A_SCALE = ("display.shown", "divisions.shown", "divisions.tick_numbers")
+_OTHER_WAYS = {
+    **dict.fromkeys(
+        ("StaticBitmap", "DynamicBitmap", "MultiStateBitmap"), _NO_PICTURE.format("picture")
+    ),
+    "AnimationBitmap": f"{_NO_PICTURE.format('picture')} pycmore cannot move it or show several in turn.",
+    "BitmapButton": _NO_PICTURE.format("picture_button"),
+    "ShowPopupWindow": "To open a screen as a window, make that screen with popup().",
+}
+"""What to do instead for a type that has no row in `CALLS`."""
 # The argument of `Style` for a setting.
 _STYLE = {
     **dict.fromkeys(("on.font", "off.font", "value.font"), "font"),
@@ -367,17 +529,22 @@ class Item:
             return "\n".join(said)
         kind = KINDS[self.function]
         # A setting such as `object_style` has another name in the function, and can be an argument.
-        names = {prop.path: name for name, each in kind.settings().items() for prop in each.props}
+        settings = kind.settings()
+        names = {prop.path: name for name, each in settings.items() for prop in each.props}
         names["total_digits"] = "digits"
         given, style, rest = dict(self.arguments), {}, {}
         for path, value in self.settings.items():
             name = names.get(path, path)
+            if name in settings and len(props := settings[name].props) == 2:
+                # A flag and its value, such as those of `release_delay`, have one name.
+                flag, last = (prop.path for prop in props)
+                value = self.has[last] if self.has[flag] else None
             if name in kind.arguments:
                 given[name] = value
             elif self._is_style(path, value):
                 style[_STYLE[path]] = value
             else:
-                rest[path] = value
+                rest[name if name in settings else path] = value
         order = sorted(given, key=lambda name: _LAST.index(name) + 1 if name in _LAST else 0)
         found = [] if self.text is None else [code(self.text)]
         found += named({name: given[name] for name in order})
@@ -392,7 +559,8 @@ class Item:
         """Return whether a `Style` can set *path* to *value*, because all settings that it changes have it."""
         name = _STYLE.get(path)
         same = [p for p, each in _STYLE.items() if each == name and p in self.has]
-        values = (self.settings.get(p, _shipped(self.has[p])) for p in same)
+        fonts = self.page.fonts
+        values = (self.settings.get(p, _shipped(self.has[p], fonts)) for p in same)
         return name is not None and all(each == value for each in values)
 
 
@@ -406,10 +574,14 @@ class Page:
     old: Screen
     number: int
     title: str
+    #: The fonts of the panel.
+    fonts: PanelFonts
     #: The arguments for the title bar.
     options: dict[str, Any] = field(default_factory=lambda: {"title_bar": False})
     #: The old object for each one that the title bar makes, by the name of the new one.
     bar: Mapping[str, StyledObject] = field(default_factory=dict)
+    #: The old text without letters that gave the whole page its color.
+    area: StyledObject | None = None
     #: What the script says at the top of the screen.
     said: list[str] = field(default_factory=list)
     #: The items in the order of their calls.
@@ -418,30 +590,44 @@ class Page:
     write: Callable[[], str] = str
     #: Whether each object has its old place.
     placed: bool = False
+    #: Whether the screen keeps its old look.
+    exact: bool = False
+    #: The code of the theme of the screen, or "" if it has that of the panel.
+    theme: str = ""
 
     def code(self, body: str = "") -> str:
-        head = call("screen", [str(self.number), code(self.title), *named(self.options)])
+        theme = [f"theme={self.theme}"] if self.theme else []
+        head = call("screen", [str(self.number), code(self.title), *named(self.options), *theme])
         said = [comment(each) for each in dict.fromkeys(self.said)]
         return with_block(head, [*said, body])
+
+    def objects(self, new: Screen) -> list[StyledObject]:
+        """Return the objects of the screen *new* without the text that `screen` adds to color the page."""
+        found = _styled(new)
+        return found[1:] if found and found[0].name == _PAGE_NAME else found
 
     def made(self, new: Screen) -> list[tuple[Item, StyledObject]]:
         """Return each item with the object on the screen *new* that its call made."""
         items = [item for item in self.items if item.made]
-        found = sorted((obj for obj in _styled(new) if obj.name not in self.bar), key=_line)
+        found = sorted((o for o in self.objects(new) if o.name not in self.bar), key=_line)
         return list(zip(items, found, strict=True))
 
 
 class _Writer:
     """Writes the code for the screens of *project*."""
 
-    def __init__(self, project: ScreenProject, exact: bool) -> None:
+    def __init__(self, project: ScreenProject, exact: Collection[int]) -> None:
         from .. import screens  # It imports this module.
 
         #: The condition of each text display that had a trigger, by the ID of its object.
         self.triggers: dict[int, When] = {}
         project = self.without_triggers(project)
-        self.project, self.exact = project, exact
-        self.contents = ProjectContents(project.tags, None, True, project.panel)
+        self.project = project
+        #: Whether every screen keeps its old look. The panel then has the theme of the old project.
+        self.exact = all(screen.number in exact for screen in project.screens)
+        self.target = _TARGETS[project.panel.micro]
+        self.fonts = self.target.program.fonts
+        self.contents = ProjectContents(project.tags, None, project.panel.micro, project.panel)
         self.names = {name: getattr(screens, name) for name in screens.__all__}
         #: The top of the script lists these.
         self.roles: list[str] = []
@@ -451,11 +637,18 @@ class _Writer:
         self.messages: list[MicroMessage] | None = None
         #: The alarms of the script, which are those that `write_micro` accepts.
         self.alarms = [a for a in project.alarms if not [*problems_of(a, project.tags)]]
-        self.standard = self.theme = PLANT_LIGHT.with_fonts(small=project.panel.small)
+        self.standard = PLANT_LIGHT.with_fonts(small=project.panel.small)
+        #: The theme with the look of the old project.
+        self.old = self.standard
         old = [screen.number for screen in project.screens]
-        new, self.numbered = new_numbers(old)
+        new, self.numbered = old, _SAME_NUMBERS
+        if self.target.renumbered:
+            new, self.numbered = new_numbers(old)
         self.numbers = dict(zip(old, new, strict=True))
-        self.pages = [Page(s, n, s.title or "") for s, n in zip(project.screens, new, strict=True)]
+        self.pages = [
+            Page(s, n, s.title or "", self.fonts, exact=s.number in exact)
+            for s, n in zip(project.screens, new, strict=True)
+        ]
         self.targets: dict[int, int | str] = {}
         for page in self.pages:
             if self.run((page, ""))[1]:
@@ -475,10 +668,24 @@ class _Writer:
         # The usual size of a number and of a text.
         self.usual: dict[str, int] = {}
         for path in ("value.font", "content.font"):
-            if sizes := [has[path].size for has in self.meanings.values() if has[path]]:
+            shown = (_shipped(has[path], self.fonts) for has in self.meanings.values() if has[path])
+            if sizes := [font.size for font in shown]:
                 self.usual[path] = median_low(sizes)
         if exact:
-            self.theme = self.old_theme()
+            self.old = self.old_theme()
+        self.changed = {
+            f.name: value
+            for f in fields(Theme)
+            if (value := getattr(self.old, f.name)) != getattr(self.standard, f.name)
+        }
+        #: The code of the old theme. Each screen runs with the theme that this code makes, as in the finished script.
+        self.old_code = "PLANT_LIGHT"
+        if self.changed:
+            self.old_code = call("replace", ["PLANT_LIGHT", *named(self.changed)])
+        self.old = eval(flat(self.old_code), {**self.names, "replace": replace})
+        for page in self.pages:
+            if page.exact:
+                page.theme = self.theme_of(page)
 
     def without_triggers(self, project: ScreenProject) -> ScreenProject:
         """Return *project* with a ``visible=`` for each trigger of a text display, if one can say the same."""
@@ -512,7 +719,8 @@ class _Writer:
         if isinstance(obj, Recipe):
             obj = _fixed_first(obj)
         # `extra` can have two values for a field, and then the field cannot get its default. `lost` names them.
-        return meaning(with_bit_values(replace(obj, visibility=shows, extra=()), self.project.tags))
+        obj = with_bit_values(replace(obj, visibility=shows, extra=()), self.project.tags)
+        return meaning(obj, micro=self.project.panel.micro)
 
     def old_theme(self) -> Theme:
         """Return a theme with the frame, the fonts and the colors that most objects of the project have."""
@@ -530,7 +738,7 @@ class _Writer:
         marked = replace(self.standard, **changes)
         votes: dict[tuple[str, str], Counter] = {}
         for screen in self.project.screens:
-            if (page := background(screen.settings)) is not None:
+            if (page := self.page_color(screen)) is not None:
                 votes.setdefault(("page", "back"), Counter())[page] += 1
             for obj in _styled(screen):
                 has = self.meanings.get(id(obj))
@@ -545,7 +753,7 @@ class _Writer:
                     if path.endswith(("color", "font")):
                         key = marks.get(value)
                     if key and has[path] is not None:
-                        votes.setdefault(key, Counter())[_shipped(has[path])] += 1
+                        votes.setdefault(key, Counter())[_shipped(has[path], self.fonts)] += 1
         found: dict[str, Any] = {}
         for (name, part), counts in votes.items():
             value = counts.most_common(1)[0][0]
@@ -555,11 +763,28 @@ class _Writer:
             found[name] = value
         return replace(self.standard, **found)
 
+    @property
+    def old_name(self) -> str:
+        """The name of `old` in the script."""
+        return "theme" if self.exact else "old_theme"
+
+    def theme_of(self, page: Page) -> str:
+        """Return the code of the theme for the exact screen *page*, or "" if that of the panel is right."""
+        old = self.old_name if self.changed else "PLANT_LIGHT"
+        color, usual = self.page_color(page.old), self.old.page
+        if color not in (None, usual.back):
+            return call("replace", [old, *named({"page": Colors(usual.text, color)})])
+        return old if self.changed and not self.exact else ""
+
+    def page_color(self, screen: Screen) -> int | None:
+        """Return the color of the whole page of *screen*, or None if it has none."""
+        if (area := _page_area(screen)) is not None:
+            return self.meaning(area)["content.back_color"]
+        return background(screen.settings)
+
     def role(self, obj: StyledObject, has: Mapping[str, Any]) -> str | None:
         """Return the role of an object, or None for the default of its function."""
         kind = type(obj).__name__
-        if self.exact:
-            return None
         if kind in ("PushButton", "IndicatorButton"):
             word = _first(has["off.text"]).strip().casefold()
             if word in ("start", "stop"):
@@ -583,9 +808,14 @@ class _Writer:
             if p.number not in given and code(self.targets.get(p.old.number)) in whole
         ]
         blocks += given.values()
-        self.ran = flat(with_block("panel(size, theme, tags=tags) as hmi", blocks))
-        names: dict[str, Any] = {**self.names, "size": self.project.panel, "theme": self.theme}
-        names["tags"] = self.project.tags
+        self.ran = flat(with_block("panel(size, look, tags=tags) as hmi", blocks))
+        names: dict[str, Any] = {
+            **self.names,
+            "size": self.project.panel,
+            "tags": self.project.tags,
+        }
+        names |= {"look": self.old if self.exact else self.standard, "replace": replace}
+        names[self.old_name] = self.old
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             try:
@@ -599,10 +829,18 @@ class _Writer:
     # The objects
 
     def lost(self, old: StyledObject, new: StyledObject) -> dict[str, Any]:
-        """Return each setting of *old* that *new* does not have, by its path or its name in EA1-PGM."""
+        """Return each setting of *old* that *new* does not have, by its path or its name in the editor."""
         has, now = self.meaning(old), self.meaning(new.fitted(self.contents))
         if "screen" in has:
             has["screen"] = self.numbers.get(has["screen"])
+        if (
+            isinstance(old, CallRecipe)
+            and isinstance(new, CallRecipe)
+            and old.recipes != new.recipes
+        ):
+            has["recipes"] = old.recipes
+        if has.get("all_screens"):
+            has.pop("screens", None)  # The list has every screen, and the call names each of them.
         if old.name != new.name and not _is_automatic(old):
             has["name"] = old.name
         if type(new) is not type(old):
@@ -626,15 +864,15 @@ class _Writer:
                 found[setting] = value
         return found | twice
 
-    def is_look(self, path: str, value: Any) -> bool:
-        """Return True if the theme decides the setting at *path*, and not the old project.
+    def is_look(self, page: Page, path: str, value: Any) -> bool:
+        """Return True if the theme decides the setting at *path* on *page*, and not the old project.
 
         *value* can be anything that the file has, such as the number of a font that the project lacks.
         """
         usual = self.usual.get(path)
         large = usual and isinstance(value, Font) and value.size >= LARGE * usual
         last = path.removesuffix(" (again)").rpartition(".")[2]
-        return not self.exact and not large and last in _THEMED
+        return not page.exact and not large and last in _THEMED
 
     def item(self, obj: ScreenObject, page: Page) -> Item:
         """Return *obj* with its call, for the screen *page*."""
@@ -644,8 +882,11 @@ class _Writer:
         if has is None or not isinstance(obj, StyledObject):
             what = f"{kind} {obj.name!r}, {rect.width} x {rect.height} at {rect.x}, {rect.y}"
             item.refused = f"pycmore has no call for {what}."
-            if any(kind == each.name for each in TYPES.values()):
-                # The type has a call, but `read_micro` could not read this object.
+            if kind in _OTHER_WAYS:
+                item.refused = f"{what}. {_OTHER_WAYS[kind]}{_uses(obj)}"
+            micro = self.project.panel.micro
+            if any(kind == each.name for each in TYPES.values()) if micro else kind in CALLS:
+                # The type has a call, but the reader could not read this object.
                 found = (o for o in self.project.losses if (o.kind, o.name) == (kind, obj.name))
                 why = next((o.reason for o in found if o.screen == page.old.number), "")
                 item.refused = f"{what}. {why}".strip()
@@ -666,13 +907,28 @@ class _Writer:
             elif given["to"] is None:
                 where = f"It opens screen {has['screen']}, and the old project has no such screen."
                 item.refused = where
+        if isinstance(obj, ScreenSelector):
+            given["to"] = [self.targets.get(number) for number in has["screens"] or ()]
+            if has["all_screens"] is not False:
+                given["to"] = list(self.targets.values())
+            if None in given["to"]:
+                item.refused = "It opens a screen that the old project does not have."
+        if isinstance(obj, CallRecipe):
+            if obj.recipes is None:
+                item.refused = f"The old project has no recipes for the sheet {code(obj.sheet)}."
+            else:
+                tags = obj.recipes.tags
+                rows = obj.recipes.recipes
+                given["recipes"] = {n: dict(zip(tags, row, strict=False)) for n, row in rows}
         if isinstance(obj, Recipe) and (sources := _sources(obj)):
             item.refused = sources
         if any(_is_trigger(each) for each in obj.extra) and isinstance(obj, DynamicText):
             item.refused = _trigger(obj)
         if item.function in ("numeric_entry", "numeric_display"):
             given |= self.number(has)
-        given["role"] = self.role(obj, has)
+        elif item.function in ("gauge", "bar", "slider"):
+            given["limits"] = _limits(has, self.factor(has))
+        given["role"] = None if page.exact else self.role(obj, has)
         if has["visibility.enabled"]:
             given["visible"] = self.condition(has)
         if id(obj) in self.triggers:
@@ -696,7 +952,7 @@ class _Writer:
         said = f"{item.function} {self.said_of(item)}"
         if role := item.arguments.get("role"):
             self.roles.append(f"{said}: {role}")
-        if item.colors and not self.exact:
+        if item.colors and not page.exact:
             self.colors.append(f"{said}: {item.colors}")
         return item
 
@@ -704,16 +960,29 @@ class _Writer:
         """Return the text of *item*, or its name if it has none."""
         return code(" ".join((item.text or "").split()) or item.obj.name or "")
 
+    def shown(self, item: Item, path: str, value: Any) -> Any:
+        """Return *value*, which the file has for the field at *path*, as the operator sees it."""
+        obj = item.obj
+        if isinstance(obj, StyledObject) and path in obj.IN_TAG and isinstance(value, int | float):
+            return value / self.factor(item.has)
+        return value
+
+    def factor(self, has: Mapping[str, Any]) -> int:
+        """Return by what the limits in the file differ from those that the operator sees.
+
+        The operator sees 50.5, and the file has 505.
+        """
+        places = has.get("fractional_digits") or has.get("display.fractional_digits") or 0
+        tag = self.project.tags.get(has.get("tag") or "")
+        whole = tag is not None and tag.data_type in WHOLE_NUMBERS
+        return 10**places if whole and not has.get("scaling.enabled") else 1
+
     def number(self, has: Mapping[str, Any]) -> dict[str, Any]:
         """Return the decimals, the limits and the suffix of a number."""
-        places = has["fractional_digits"] or 0
-        tag = self.project.tags.get(has["tag"])
-        whole = tag is not None and tag.data_type in WHOLE_NUMBERS
-        found: dict[str, Any] = {"suffix": has["suffix"], "decimals": places or None}
+        found: dict[str, Any] = {"suffix": has["suffix"]}
+        found["decimals"] = has["fractional_digits"] or None
         if has["range.enabled"]:
-            # The operator sees 50.5, and the file has 505.
-            factor = 10**places if whole and not has["scaling.enabled"] else 1
-            found["limits"] = _limits(has, factor)
+            found["limits"] = _limits(has, self.factor(has))
         return found
 
     def condition(self, has: Mapping[str, Any]) -> Any:
@@ -729,7 +998,8 @@ class _Writer:
     def trial(self, item: Item, more: Mapping[str, Any]) -> tuple[StyledObject | None, list[str]]:
         """Run the call of *item* with *more* settings, alone on its screen, where every font has room."""
         # A button that opens its own screen has other colors than one that opens another screen.
-        page = Page(item.page.old, item.page.number, item.page.title)
+        own = item.page
+        page = Page(own.old, own.number, own.title, self.fonts, exact=own.exact, theme=own.theme)
         size = (0, 0, self.project.panel.width, self.project.panel.height)
         if item.function == "line":
             size = (0, 0, 100, 1)
@@ -738,7 +1008,7 @@ class _Writer:
         if isinstance(item.obj, DynamicText | TextEntry):
             options["longest_text"] = 1  # `fitted` finds out how many characters fit.
         made, problems = self.run((page, tried.code(options)))
-        return (_styled(made[page.number])[0] if made else None), problems
+        return (page.objects(made[page.number])[0] if made else None), problems
 
     def settle(self, item: Item) -> None:
         """Compare what the call of *item* makes with the old object, and set what differs."""
@@ -748,16 +1018,23 @@ class _Writer:
             item.arguments = {k: v for k, v in item.arguments.items() if k not in ("name", "role")}
             made, problems = self.trial(item, {})
         if made is None:
+            # A scale can need more room than the old object has, if it did not show every part of it.
+            hidden = {path: False for path in _PARTS_OF_A_SCALE if item.has.get(path) is False}
+            made, _ = self.trial(item, hidden) if hidden else (None, None)
+            item.settings |= hidden if made else {}
+        if made is None:
             item.refused = _reason(problems)
             return
         tried: set[str] = set()
         while True:
-            now = self.meaning(made)
+            now = self.meaning(made.fitted(self.contents))
             new = {
-                path: _shipped(value)
+                path: self.shown(item, path, _shipped(value, self.fonts))
                 for path, value in self.lost(item.obj, made).items()
-                if path in item.has and path not in tried and not self.is_look(path, value)
-                if _shipped(value) != now.get(path)
+                if path in item.has
+                and path not in tried
+                and not self.is_look(item.page, path, value)
+                if _shipped(value, self.fonts) != now.get(path)
             }
             tried |= new.keys()
             after = self.trial(item, new)[0] if new else None
@@ -781,21 +1058,25 @@ class _Writer:
         screen, said = page.old, page.said
         if screen.note:
             said.append(f"The description of the old screen was {code(screen.note)}.")
-        # Byte 1 is the page color, bytes 2 and 3 the background screen, and byte 5 counts the numeric entries.
-        settings, blank = screen.settings or page_settings(0), page_settings(0)
+        # Byte 1 is the page color, bytes 2 and 3 are the background screen, and byte 5 counts the numeric entries
+        # and the text entries. In an `.eap9` file, byte 7 counts the buttons for popup windows and byte 9 the trends.
+        blank = self.target.blank
+        settings = screen.settings or blank
         if number := int.from_bytes(settings[2:4], "little"):
             said.append(
                 f"Screen {number} was the background of the old screen. Its objects are not on this one."
             )
+            # The EA9 editor also sets bit 1 of byte 4 for a background screen.
+            settings = settings[:4] + bytes([settings[4] & ~2]) + settings[5:]
         pairs = enumerate(zip(settings, blank, strict=True))
-        if any(a != b for n, (a, b) in pairs if n not in (1, 2, 3, 5)):
+        if any(a != b for n, (a, b) in pairs if n not in self.target.known):
             said.append(
                 "The old screen had a setting that pycmore cannot read. It may be a password. The new one has none."
             )
             self.protected.append(
                 f"screen {page.number} {code(page.title)}: maybe a password of the screen"
             )
-        if not blank_head(screen.head):
+        if not blank_head(screen.head, micro=self.project.panel.micro):
             said.append(
                 "The old screen had bytes that pycmore cannot read. They are not in the new one."
             )
@@ -814,7 +1095,8 @@ class _Writer:
             return type(obj), obj.rect, text and text.strip()
 
         # An object further down can have the name of a part of the title bar.
-        old = [obj for obj in _styled(page.old) if obj.rect.y < TITLE_HEIGHT]
+        objects = [obj for obj in page.old.objects if obj is not page.area]
+        old = [o for o in objects if isinstance(o, StyledObject) and o.rect.y < TITLE_HEIGHT]
         options: dict[str, Any] = {
             name.lower(): self.targets[link.screen]
             for name in ("Back", "Next")
@@ -823,7 +1105,7 @@ class _Writer:
             if link.screen in self.targets
         }
         made, _ = self.run((replace(page, options=options), ""))
-        new = _styled(made[page.number]) if made else []
+        new = page.objects(made[page.number]) if made else []
         bar = {
             each.name: obj
             for each in new
@@ -831,9 +1113,7 @@ class _Writer:
             if (obj.name, seen(obj)) == (each.name, seen(each))
         }
         # Everything else has to lie below the title bar.
-        if made and len(bar) == len(new) == sum(
-            _place(o).y < TITLE_HEIGHT for o in page.old.objects
-        ):
+        if made and len(bar) == len(new) == sum(_place(o).y < TITLE_HEIGHT for o in objects):
             page.options, page.bar = options, bar
         else:
             page.said.append(
@@ -870,7 +1150,7 @@ class _Writer:
             # An object without room for one character needs any font that fits.
             least = min(_READABLE, old.size if old else _READABLE) if fitting else 0
             sizes = range(least, item.font.size)
-            if smaller := next((font for font in _KOYO if font.size in sizes), None):
+            if smaller := next((f for f in self.target.text_fonts if f.size in sizes), None):
                 item.font = item.settings["value.font"] = smaller
                 return True
         if fitting:
@@ -881,7 +1161,8 @@ class _Writer:
         """Return about how many characters of its tag the old object *obj* could show."""
         tag = self.project.tags.get(obj.tag or "")
         # `as_read` finds the number. The height of the label depends on its font, which the file can leave out.
-        whole = with_fields(replace(obj, longest_text=None, extra=()), micro_defaults(obj))
+        defaults = self.target.program.defaults(obj)
+        whole = with_fields(replace(obj, longest_text=None, extra=()), defaults)
         read, _ = whole.as_read(self.contents)
         return read.longest_text or (tag.data_count if tag else 0)
 
@@ -932,15 +1213,17 @@ class _Writer:
 
     def fill(self, page: Page) -> None:
         """Add the objects of the old screen to *page*."""
+        if not self.project.panel.micro:
+            page.area = _page_area(page.old)
         self.describe(page)
-        bar = {id(obj) for obj in page.bar.values()}
+        bar = {id(obj) for obj in (*page.bar.values(), page.area)}
         for layer, obj in enumerate(page.old.objects):
             if id(obj) not in bar:
                 page.items.append(self.item(obj, page))
                 page.items[-1].layer = layer
         if not page.items:
             page.said.append("The old screen has no objects.")
-        elif self.exact:
+        elif page.exact:
             self.place(page)
         else:
             before = [replace(item, settings={**item.settings}) for item in page.items]
@@ -956,21 +1239,33 @@ class _Writer:
         screens, problems = self.run(*((page, page.write()) for page in self.pages))
         assert screens, problems  # `fill` ran each screen.
         for page in self.pages:
-            new, color = screens[page.number], background(page.old.settings)
-            if self.exact and color not in (None, background(new.settings)):
+            new, color = screens[page.number], self.page_color(page.old)
+            if page.exact and color not in (None, self.page_color(new)):
                 page.said.append(f"The page had the color {color}.")
             pairs: list[tuple[ScreenObject, StyledObject, Item | None]] = [
                 *((item.obj, obj, item) for item, obj in page.made(new)),
                 *((page.bar[o.name], o, None) for o in _styled(new) if o.name in page.bar),
             ]
+            if page.area is not None and (area := _page_area(new)) is not None:
+                pairs.append((page.area, area, None))
             for old, obj, item in pairs:
                 assert isinstance(old, StyledObject)
                 found = self.lost(old, obj)
+                if old is page.area:
+                    # Its text is empty, so nobody sees these.
+                    unseen = ("text", "text_color", "font", "alignment", "text_blink")
+                    found = {
+                        p: v for p, v in found.items() if p.removeprefix("content.") not in unseen
+                    }
+                if item and found.pop("all_screens", False):
+                    item.comments.append(
+                        "The old list showed every screen, also one that you add later."
+                    )
                 if page.placed and old.rect != obj.rect:
                     found["rect"] = old.rect
                 # No field holds these, so the theme does not decide them.
                 odd = {each.setting: each.reason for each in old.unread if not each.no_effect}
-                there = {p: v for p, v in found.items() if p in odd or not self.is_look(p, v)}
+                there = {p: v for p, v in found.items() if p in odd or not self.is_look(page, p, v)}
                 if there:
                     said = [_difference(there)]
                     said += [f"About {p}: {why}" for p, why in odd.items() if p in there]
@@ -989,19 +1284,23 @@ class _Writer:
                     self.protected.append(f"{where}, {what}: {', '.join(gone)}")
 
     def write_problems(self) -> list[str]:
-        """Do what the last line of the script does, in a temporary folder. Return why `write_micro` refuses it."""
+        """Do what the last line of the script does, in a temporary folder. Return why the writer refuses it."""
         if sys.platform != "win32":
-            return []  # `write_micro` needs Windows.
+            return []  # The writer needs Windows.
         with TemporaryDirectory(prefix="pycmore-") as folder, warnings.catch_warnings():
             warnings.simplefilter("ignore")
             try:
-                write_micro(
-                    Path(folder) / "new.mgp",
-                    self.hmi,
-                    click=_click(self.project),
-                    messages=self.messages,
-                    alarms=self.alarms,
-                )
+                path = Path(folder) / f"new{self.target.program.form.suffix}"
+                if self.project.panel.micro:
+                    write_micro(
+                        path,
+                        self.hmi,
+                        click=_click(self.project),
+                        messages=self.messages,
+                        alarms=self.alarms,
+                    )
+                else:
+                    write_ea9(path, self.hmi, click=_ea9_click(self.project))
             except (ValueError, RuntimeError) as error:
                 return str(error).split("\n")
         return []
@@ -1012,22 +1311,24 @@ class _Writer:
         for page in self.pages:
             self.fill(page)
         self.check()
-        changed = {
-            f.name: value
-            for f in fields(Theme)
-            if (value := getattr(self.theme, f.name)) != getattr(self.standard, f.name)
-        }
         items = [item for page in self.pages for item in page.items]
         shown = any(item.made and item.function == "text_lookup" for item in items)
-        if shown:
-            self.messages = [m for m in project.messages.values() if not [*message_problems([m])]]
-        read, texts, write = _micro_code(project, messages=shown and bool(project.messages))
+        if project.panel.micro:
+            if shown:
+                good = (m for m in project.messages.values() if not [*message_problems([m])])
+                self.messages = [*good]
+            read, texts, write = _micro_code(project, messages=shown and bool(project.messages))
+        else:
+            read, texts, write = _ea9_code(project)
         main = [read, ""]
-        if changed:
-            theme = call("replace", ["PLANT_LIGHT", *named(changed)])
-            main += ["# The look that most objects of the old project have", f"theme = {theme}", ""]
-        size = next(name for name, size in _PANELS.items() if size == project.panel)
-        head = call("panel", [size, *(["theme"] if changed else []), "tags=tags"])
+        if self.changed:
+            main += ["# The look that most objects of the old project have"]
+            main += [f"{self.old_name} = {self.old_code}", ""]
+        names = (name for name, size in self.target.panels.items() if size == project.panel)
+        size = next(names, code(project.panel))
+        head = call(
+            "panel", [size, *(["theme"] if self.changed and self.exact else []), "tags=tags"]
+        )
         pages = "\n\n".join(page.code(page.write()) for page in self.pages)
         main += [with_block(f"{head} as hmi", [pages])]
         main += ["", *texts, 'hmi.save_preview("preview")', write, ""]
@@ -1046,6 +1347,7 @@ class _Writer:
     def head(self, lost: int, problems: Sequence[str]) -> str:
         """Return the docstring of the script, with what it lacks and what pycmore guessed."""
         assert self.project.path is not None  # `made_script` checked it.
+        writer, micro = self.target.program.writer, self.project.panel.micro
         lines = [filled(f"The screens of {self.project.path.name}.")]
 
         def say(text: str, points: Iterable[str] = ()) -> None:
@@ -1055,7 +1357,7 @@ class _Writer:
         if problems:
             more = [f"{len(problems) - MOST} more. Run the script to see all."]
             say(
-                "write_micro refuses this project, so the last line of the script ends with an error. The "
+                f"{writer} refuses this project, so the last line of the script ends with an error. The "
                 "pictures in the folder preview work. The reasons:",
                 [*problems[:MOST], *(more if len(problems) > MOST else [])],
             )
@@ -1065,17 +1367,24 @@ class _Writer:
                     "Otherwise, give the object another tag."
                 )
         say(self.numbered)
+        exact = [f"screen {page.number} {code(page.title)}" for page in self.pages if page.exact]
+        if exact and not self.exact:
+            say(
+                "These screens look as they were, because --exact names them. Each object has its old place, size, "
+                "colors, font and frame:",
+                exact,
+            )
         if not self.exact:
             theme = (
                 "The colors, the fonts, the frames, the alignments and the places of the labels are those of "
                 "the standard theme of pycmore. For the old ones, pass --exact to pycmore write-script."
             )
-            if any(page.items and not page.placed for page in self.pages):
+            if any(page.items and not page.placed for page in self.pages if not page.exact):
                 theme = (
                     "The places and the sizes of the objects differ from the old ones, because rows and "
                     f"columns place them. {theme}"
                 )
-            say(theme)
+            say(f"The other screens have another look. {theme}" if exact else theme)
         if lost:
             say(f'Objects that this script cannot make: {lost}. Search for "Missing:".')
         if self.protected:
@@ -1085,16 +1394,14 @@ class _Writer:
                 self.protected,
             )
         if any("password" in each for each in self.protected):
-            say(
-                "Set the passwords again in C-more Micro after the import. It has them only for a whole screen."
-            )
+            say(self.target.passwords)
         texts = self.project.messages
         if self.messages is not None and (refused := len(texts) - len(self.messages)):
             say(
                 f"Messages that write_micro refuses: {refused}. A comment at the messages of the script names "
                 "each one."
             )
-        elif texts and self.messages is None:
+        elif micro and texts and self.messages is None:
             say(
                 f"The number of messages in the old project is {len(texts)}. No object of this script shows "
                 "one, so the script does not have them."
@@ -1112,14 +1419,32 @@ class _Writer:
             if loss.kind != "Message" or loss.name is None
             if loss.kind != "Alarm" or loss.setting == "TagID"
         ]
+        old_fonts = {
+            value.name
+            for page in self.pages
+            for obj in _styled(page.old)
+            if obj is not page.area
+            for value in self.meanings.get(id(obj), {}).values()
+            if isinstance(value, Font) and _shipped(value, self.fonts).name != value.name
+        }
         for text, points in (
             ("These parts of the project are only in the old file:", file),
+            (
+                "pycmore cannot write these fonts. The texts have Arial or the font of the theme instead:",
+                sorted(old_fonts),
+            ),
             ("pycmore guessed these roles from the texts and the colors:", self.roles),
             ("These objects had a color that the theme leaves out:", self.colors),
         ):
             if points:
                 say(text, points)
         return "\n".join([*lines, ""]).replace("\\", "\\\\").replace('"""', "'''")
+
+
+_SAME_NUMBERS = (
+    "Each screen has its old number. If that number is taken in the project that you import the screens into, C-more "
+    "gives the screen another one."
+)
 
 
 def new_numbers(old: Sequence[int]) -> tuple[list[int], str]:
@@ -1144,6 +1469,33 @@ def _at(item: Item) -> str:
     """Return the code of *item* with its old place."""
     rect = item.rect
     return item.code({"at": (rect.x, rect.y, rect.width, rect.height)})
+
+
+def _uses(obj: ScreenObject) -> str:
+    """Return the sentences that name the tags of *obj* and the screen that it opens."""
+    if not isinstance(obj, StyledObject):
+        return ""
+    names = [*dict.fromkeys(name for _, name, _ in obj.used_tags())]
+    found = (
+        f" Its tag{'s are' if len(names) > 1 else ' is'} {', '.join(map(code, names))}."
+        if names
+        else ""
+    )
+    screen = getattr(obj, "screen", None)
+    return found if screen is None else f"{found} It opens screen {screen}."
+
+
+def _page_area(screen: Screen) -> StaticText | None:
+    """Return the lowest object of *screen* if it only gives the page a color, as that of `screen` does."""
+    first, panel = next(iter(screen.objects), None), screen.panel
+    if panel is None or panel.micro or not isinstance(first, StaticText):
+        return None
+    # The page of a popup window is smaller than the panel.
+    whole = first.rect == Rect(0, 0, panel.width, panel.height) or first.name == _PAGE_NAME
+    plain = first.frame in (None, Frame.NONE, Frame.DEFAULT) and not first.visibility.enabled
+    texts = first.content.text or ""
+    blank = not "".join([texts] if isinstance(texts, str) else texts).strip()
+    return first if whole and plain and blank else None
 
 
 def _styled(screen: Screen) -> list[StyledObject]:
@@ -1177,7 +1529,7 @@ def _lost_colors(item: Item, now: Mapping[str, Any]) -> str:
             continue
         if hue in _ROLES and path == _LIT.get(_kind(item.obj)):
             continue  # The object has the role for it.
-        # A color that the file does not have is the default of EA1-PGM, so nobody chose it.
+        # A color that the file does not have is the default of the editor, so nobody chose it.
         if get_field(item.obj, path) is None or (last == "text_color" and item.has.get(text) == ""):
             continue
         part = " label" * (group == "label") + " text" * (last == "text_color")
@@ -1304,11 +1656,21 @@ def _shapes_hold(places: Sequence[tuple[Rect, Item, Rect]]) -> bool:
     return True
 
 
-def _shipped(value: Any) -> Any:
-    """Return Arial in place of a font that a C-more Micro does not ship, and any other *value* as it is."""
-    if isinstance(value, Font) and MICRO_FONTS.missing(value):
-        return replace(value, name="Arial")
-    return value
+def _shipped(value: Any, fonts: PanelFonts) -> Any:
+    """Return Arial in place of a font that the script cannot have, and any other *value* as it is.
+
+    These are the fonts that the panel of *fonts* does not have, and those that a `Font` refuses, such as Classic.
+    Arial gets the size of the old font, or the largest one that a `Font` can have. Classic has no size in points,
+    because the file stores a number from 0 to 9 for it. Its texts get 12 points, the standard size of pycmore.
+    """
+    if not isinstance(value, Font):
+        return value
+    size = 12 if value.name == "Classic" else min(value.size, LAST_SIZE)
+    with suppress(ValueError):
+        font = Font(value.name, size, value.bold, value.italic)
+        if not fonts.missing(font):
+            return font
+    return Font("Arial", size, value.bold, value.italic)
 
 
 # The names that EA1-PGM gives an object, without the number. pycmore's own start with the prefix of a kind.
@@ -1345,6 +1707,30 @@ def _click(project: ScreenProject) -> Any:
     """Return the ``click=`` of `write_micro` for *project*. Its PLC may be no CLICK."""
     ethernet = any(tag.protocol_id == CLICK_PROTOCOL for tag in project.tags.values())
     return project.click or ("ethernet" if ethernet else "serial")
+
+
+def _ea9_click(project: ScreenProject) -> Click | None:
+    """Return the ``click=`` of `write_ea9` for *project*, or None if it needs none."""
+    return (
+        None if project.click == DEFAULT_CLICK or isinstance(project.click, str) else project.click
+    )
+
+
+def _new_path(project: ScreenProject) -> Path:
+    """Return the path of the project that the script writes."""
+    old = project.path
+    assert old is not None  # `made_script` checked it.
+    return old.with_name(f"{old.stem} new{PROGRAMS[project.panel.micro].form.suffix}")
+
+
+def _ea9_code(project: ScreenProject) -> tuple[str, list[str], str]:
+    """Return what `_micro_code` does, for an `.eap9` file. `write_ea9` writes no messages."""
+    assert project.path is not None  # `made_script` checked it.
+    old = f"read_ea9({code(project.path.as_posix())})"
+    new = [code(_new_path(project).as_posix()), "hmi"]
+    if _ea9_click(project) is None:
+        return f"tags = {old}.tags", [], call("write_ea9", new)
+    return f"old = {old}\ntags = old.tags", [], call("write_ea9", [*new, "click=old.click"])
 
 
 def _message_code(message: MicroMessage, losses: Iterable[Loss], font: Font | None) -> str:
@@ -1413,9 +1799,8 @@ def _micro_code(project: ScreenProject, *, messages: bool) -> tuple[str, list[st
 
     There is no code for the messages unless *messages* is True.
     """
-    old = project.path
+    old, new = project.path, _new_path(project)
     assert old is not None  # `made_script` checked it.
-    new = old.with_name(f"{old.stem} new.mgp")
     read = f"tags = read_micro({code(old.as_posix())}).tags"
     options = [code(new.as_posix()), "hmi", f"click={code(_click(project))}"]
     texts = []
@@ -1446,54 +1831,104 @@ def _micro_code(project: ScreenProject, *, messages: bool) -> tuple[str, list[st
     return read, texts, call("write_micro", options)
 
 
-def made_script(project: ScreenProject, *, exact: bool = False) -> Script:
+def _exact_screens(project: ScreenProject, exact: bool | Iterable[int | str]) -> set[int]:
+    """Return the old numbers of the screens that *exact* names.
+
+    Raises:
+        ValueError: *exact* names a screen that *project* does not have, or a title that two screens have.
+    """
+    numbers = [screen.number for screen in project.screens]
+    if isinstance(exact, bool):
+        return set(numbers) if exact else set()
+    if isinstance(exact, str) or not isinstance(exact, Iterable):
+        raise ValueError(
+            f"exact is {shown(exact)}. Pass True, or a list such as [{code('Main')}, 5]."
+        )
+    titles = [(screen.title or "").replace("\r\n", "\n") for screen in project.screens]
+    found: set[int] = set()
+    problems = []
+    for name in exact:
+        if isinstance(name, bool) or not isinstance(name, int | str):
+            problems.append(f"exact has {shown(name)}. Pass the title or the number of a screen.")
+            continue
+        number = (
+            int(name) if not isinstance(name, str) or re.fullmatch("[0-9]{1,9}", name) else None
+        )
+        if number in numbers:
+            found.add(number)
+            continue
+        same = [n for n, title in zip(numbers, titles, strict=True) if title == name]
+        if len(same) == 1:
+            found.add(same[0])
+        elif same:
+            listed = ", ".join(map(str, same))
+            problems.append(f"The screens {listed} have the title {code(name)}. Pass the number.")
+        else:
+            close = nearest(name, titles) if isinstance(name, str) else []
+            guess = f" Did you mean {code(close[0])}?" if close else ""
+            problems.append(f"The old project has no screen {code(name)}.{guess}")
+    if problems:
+        known = ", ".join(f"{n} {code(t)}" for n, t in sorted(zip(numbers, titles, strict=True)))
+        raise ValueError(" ".join([*problems, f"Its screens are: {known}."]))
+    return found
+
+
+def made_script(project: ScreenProject, *, exact: bool | Iterable[int | str] = False) -> Script:
     """Return the script that `write_script` writes, and what is wrong with it."""
     if project.path is None:
-        raise ValueError("The project has no path. Pass what read_micro returned.")
+        raise ValueError("The project has no path. Pass what read_micro or read_ea9 returned.")
     if not project.screens:
         raise ValueError("The project has no screens, so there is no script to write.")
-    if project.panel not in _PANELS.values():
+    if project.panel.micro and project.panel not in _TARGETS[True].panels.values():
         size = f"{project.panel.width} x {project.panel.height}"
         raise ValueError(f"The project is for a panel of {size}. pycmore writes no such panel.")
     check_settings(project.screens)
-    return _Writer(project, exact).script()
+    return _Writer(project, _exact_screens(project, exact)).script()
 
 
-def write_script(path: str | Path, project: ScreenProject, *, exact: bool = False) -> None:
-    """Write a Python script to *path* that makes the screens of *project*, the result of `read_micro`:
+def write_script(
+    path: str | Path, project: ScreenProject, *, exact: bool | Iterable[int | str] = False
+) -> None:
+    """Write a Python script to *path* that makes the screens of *project*:
 
-        write_script("line3.py", read_micro("line3.mgp"))
+        write_script("line3.py", read_ea9("line3.eap9"))
 
-    Change the script as you like. If you run it, it writes a project with the screens. It reads the tags from the
-    old project, whose path it has as you passed it to `read_micro`.
+    *project* is the result of `read_ea9` or `read_micro`. Change the script as you like. If you run it, it writes a
+    project with the screens. It reads the tags from the old project, whose path it has as you passed it to the
+    reader.
 
     pycmore guesses rows and columns from the places of the objects, so the places and the sizes change. If the
     guess does not work for a screen, each object of it keeps its place with ``at=``.
 
-    If an object shows messages, the script has the messages of the old project. That project has them too. If
-    you change none of them, do not tick Message Database when you import the new screens into it. If you change
-    or add one, first delete these messages in a copy of the old project. Then import with Message Database ticked.
+    If an object of a C-more Micro shows messages, the script has the messages of the old project. That project
+    has them too. If you change none of them, do not tick Message Database when you import the new screens into
+    it. If you change or add one, first delete these messages in a copy of the old project. Then import with
+    Message Database ticked.
 
-    The script has the alarms of the old project too. An import leaves them behind, and the old project keeps its
-    own.
+    The script of a C-more Micro project also has its alarms. An import leaves them behind, and the old project
+    keeps its own.
 
     The script has a comment for each object that pycmore cannot make, and for each setting of an object that
     differs from the old one. Its top lists what pycmore guessed, and each password or interlock that is gone.
-    If `write_micro` refuses the project, the top says why. An example is a PLC that is not a CLICK. The script
+    If `write_ea9` or `write_micro` refuses the project, the top says why. An example is a PLC that is not a CLICK. The script
     can still save the pictures.
 
     The screens have the standard theme of pycmore, but a number or a text that was much larger than the others
-    stays larger. With *exact*, each object has its old place, size, colors, font and frame.
+    stays larger. With ``exact=True``, each object has its old place, size, colors, font and frame, and each
+    screen has its old page color. ``exact=["Main", 5]`` keeps only these screens as they were, by the title or by
+    the number in the old project. If a title has only digits, a screen with that number comes first.
 
-    Each screen gets a new number, so that one project can have the old screens and the new ones. It is 100
-    higher, if those numbers are free. The top of the script says it.
+    A screen of an `.eap9` project keeps its number. One of an `.mgp` project gets a new number, so that one project
+    can have the old screens and the new ones. It is 100 higher, if those numbers are free. The top of the script
+    says it.
 
     This function replaces a file that is already at *path* without asking.
 
     Raises:
-        ValueError: *project* has no path, because `read_micro` did not return it. Or it has no screens, or it
-            is for a panel that pycmore does not write for, or it has too many screens for new numbers. Or a
-            lamp has a drawing of C-more Micro, and `pycmore.toml` sets a folder without that program.
+        ValueError: *project* has no path, because no reader returned it. Or it has no screens, or it
+            is for a panel that pycmore does not write for, or it has too many screens for new numbers.
+            Or *exact* names no screen of *project*, or a title that several screens have. Or a lamp
+            has a drawing of C-more Micro, and `pycmore.toml` sets a folder without that program.
         OSError: The file cannot be written.
     """
     text = made_script(project, exact=exact).text

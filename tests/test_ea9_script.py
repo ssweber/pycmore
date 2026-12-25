@@ -1,4 +1,4 @@
-"""`write_script` writes a script that makes the screens of a C-more Micro project."""
+"""`write_script` writes a script that makes the screens of a C-more Micro project or an EA9 project."""
 
 import ast
 import contextlib
@@ -19,10 +19,13 @@ import pytest
 
 from pycmore import Tag, TagDataType, screens
 from pycmore.ea9 import _script
+from pycmore.ea9._click import DEFAULT_CLICK
+from pycmore.ea9._fonts import EA9_FONTS, stored_font
 from pycmore.ea9._micro import TYPES, page_settings
 from pycmore.ea9._object import (
     Caption,
     Label,
+    ProjectContents,
     StyledObject,
     Unread,
     ValueStyle,
@@ -34,13 +37,16 @@ from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Condition, Justify
 from pycmore.ea9._script import CALLS, Script, made_script, meaning, write_script
-from pycmore.ea9.kinds.buttons import IndicatorButton
+from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.kinds.buttons import ButtonAction, IndicatorButton
 from pycmore.ea9.kinds.messages import LookupText
 from pycmore.ea9.kinds.meters import AnalogMeter, Band, BandSource, BarMeter, BarStyle
 from pycmore.ea9.kinds.numbers import NumericEntry, Range, Scaling
 from pycmore.ea9.kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
+from pycmore.ea9.kinds.screen_buttons import ScreenSelector
 from pycmore.ea9.kinds.selectors import RadioButton, TagOption
 from pycmore.ea9.kinds.shapes import Circle, Rectangle, RectangleStyle
+from pycmore.ea9.kinds.sliders import Slider
 from pycmore.ea9.kinds.strings import DynamicText, TextEntry
 from pycmore.ea9.kinds.up_downs import IncDecValue, StepOperation, UpDownStyle
 from pycmore.ea9.micro import Loss, ScreenProject, _base, read_micro
@@ -53,9 +59,13 @@ from pycmore.ea9.objects import (
     Screen,
     StaticText,
 )
+from pycmore.ea9.project import _fitted
 from pycmore.ea9.svg import to_svg
 from pycmore.screens import (
+    PANEL_7IN,
     PANEL_EA3_4IN,
+    PLANT_LIGHT,
+    Colors,
     Font,
     LayoutWarning,
     MicroAlarm,
@@ -79,6 +89,7 @@ from pycmore.tags import INTERNAL_DEVICE
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
 from tests import (  # noqa: E402
+    ea9_fields,
     micro_candidates,
     micro_fields,
     simulator_micro_project,
@@ -100,9 +111,10 @@ def _writes(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _does_not_write(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_script, "write_micro", lambda *args, **options: None)
+    monkeypatch.setattr(_script, "write_ea9", lambda *args, **options: None)
 
 
-def format_script(project: ScreenProject, *, exact: bool = False) -> str:
+def format_script(project: ScreenProject, *, exact: Any = False) -> str:
     return made_script(project, exact=exact).text
 
 
@@ -262,12 +274,12 @@ def test_script_reads_as_code_that_a_person_wrote(tmp_path: Path) -> None:
 @windows
 def test_object_that_pycmore_cannot_read_is_a_comment(tmp_path: Path) -> None:
     project = small(tmp_path)
-    record = ObjectRecord("TxStaticBitmap", (320, 8, 440, 108), (Property(NAME, "Level"),))
+    record = ObjectRecord("TxScrollText", (320, 8, 440, 108), (Property(NAME, "Level"),))
     project = with_objects(project, project.screens[0].objects[0], RawObject(record))
     for exact in (False, True):
         code = format_script(project, exact=exact)
         assert (
-            "Missing: pycmore has no call for StaticBitmap 'Level', 120 x 100 at 320, 8."
+            "Missing: pycmore has no call for ScrollText 'Level', 120 x 100 at 320, 8."
             in comments(code)
         )
         assert run(code, tmp_path).screens[0].objects
@@ -386,7 +398,7 @@ def screens_of(code: str, project: ScreenProject) -> list[Screen]:
     found: dict[str, Any] = {"tags": project.tags}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", LayoutWarning)
-        exec(re.sub(r"\ntags = read_micro\(.*\n", "\n", code), found)
+        exec(re.sub(r"\ntags = read_\w+\(.*\n", "\n", code), found)
     return found["hmi"].screens
 
 
@@ -397,7 +409,9 @@ def comments(code: str) -> str:
 
 
 def test_each_type_that_pycmore_writes_has_a_call() -> None:
-    assert CALLS.keys() == TYPES.keys()
+    assert CALLS.keys() >= TYPES.keys()
+    assert CALLS.keys() | _script._OTHER_WAYS.keys() == CLASSES.keys()
+    assert not CALLS.keys() & _script._OTHER_WAYS.keys()
 
 
 @pytest.mark.parametrize("top", [7, 25], ids=["stack", "spot"])
@@ -717,7 +731,7 @@ def test_no_text_of_an_error_becomes_code() -> None:
 
 
 def _finished() -> dict[str, StyledObject]:
-    """Return an object of each type in `CALLS`, with as many settings as the candidates have."""
+    """Return an object of each type of C-more Micro, with as many settings as the candidates have."""
     found: dict[str, StyledObject] = {}
     objects = [*micro_fields.objects()]  # The candidates do not have every type.
     objects += [o for s in micro_candidates.screens() for o in _styled(s)]
@@ -727,11 +741,25 @@ def _finished() -> dict[str, StyledObject]:
 
 
 @pytest.mark.parametrize("exact", [False, True])
-@pytest.mark.parametrize("kind", CALLS)
+@pytest.mark.parametrize("kind", TYPES)
 def test_an_unfinished_object_leaves_the_others_alone(kind: str, exact: bool) -> None:
     """Take each setting out of the object, one at a time."""
     whole = replace(_finished()[kind], rect=Rect(10, 10, 300, 200), name="Whole", extra=())
+    broken = _broken(whole)
     other = push("Other", (330, 10, 100, 60), tag="C BIT")
+    pages = [screen_of(n, (obj, other)) for n, obj in enumerate(broken, 1)]
+    known = test_micro_sweep.TAGS | {tag.tag_name: tag for tag in micro_candidates.TAGS}
+    project = ScreenProject(PANEL_EA3_4IN, "serial", tuple(pages), known, (), path=Path("old.mgp"))
+    script = made_script(project, exact=exact)
+    new = screens_of(script.text, project)
+    assert len(new[0].objects) == 2
+    assert all("Other" in [o.name for o in screen.objects] for screen in new)
+    assert sum(len(screen.objects) for screen in new) + script.missing == 2 * len(broken)
+    assert script.missing < len(broken)
+
+
+def _broken(whole: StyledObject) -> list[StyledObject]:
+    """Return *whole*, and a copy without each of its settings."""
     broken: list[StyledObject] = [whole]
     for prop in whole.SETTINGS:
         value = get_field(whole, prop.path)
@@ -743,15 +771,340 @@ def test_an_unfinished_object_leaves_the_others_alone(kind: str, exact: bool) ->
             for some in (value[:-1], (value[0], None, *value[2:])):
                 with contextlib.suppress(ValueError):  # `read_micro` returns no such object.
                     broken.append(with_fields(whole, {prop.path: some}))
-    pages = [screen_of(n, (obj, other)) for n, obj in enumerate(broken, 1)]
-    known = test_micro_sweep.TAGS | {tag.tag_name: tag for tag in micro_candidates.TAGS}
-    project = ScreenProject(PANEL_EA3_4IN, "serial", tuple(pages), known, (), path=Path("old.mgp"))
+    return broken
+
+
+# EA9 projects
+
+
+def ea9_project(*pages: Screen, **options: Any) -> ScreenProject:
+    values: dict[str, Any] = {"path": Path("old.eap9"), "tags": ea9_fields.project()[1], **options}
+    pages = tuple(replace(page, panel=PANEL_7IN) for page in pages)
+    return ScreenProject(PANEL_7IN, DEFAULT_CLICK, pages, losses=(), **values)
+
+
+@cache
+def _objects_of_each_type() -> tuple[dict[str, StyledObject], dict[str, Tag]]:
+    """Return an object of each type in `ea9_fields.TYPES`, the one with the most settings, and the tags."""
+    with TemporaryDirectory() as folder, warnings.catch_warnings():
+        warnings.simplefilter("ignore", LayoutWarning)
+        pages, tags = ea9_fields.every_type(Path(folder))
+    contents = ProjectContents(tags, {page.number for page in pages})
+    objects = [obj for page in pages for obj in _styled(_fitted(page, contents))]
+    return {type(o).__name__: o for o in sorted(objects, key=lambda o: len([*o.items()]))}, tags
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("kind", ea9_fields.TYPES)
+def test_an_unfinished_ea9_object_leaves_the_others_alone(kind: str, exact: bool) -> None:
+    objects, tags = _objects_of_each_type()
+    broken = _broken(replace(objects[kind], rect=Rect(10, 10, 300, 200), name="Whole"))
+    other = push("Other", (330, 10, 100, 60), tag="Bit")
+    pages = [Screen(n, f"Page {n}", (obj, other)) for n, obj in enumerate(broken, 1)]
+    project = replace(ea9_project(*pages), tags=tags | {"Bit": Tag("Bit", TagDataType.DISCRETE)})
     script = made_script(project, exact=exact)
     new = screens_of(script.text, project)
-    assert len(new[0].objects) == 2
-    assert all("Other" in [o.name for o in screen.objects] for screen in new)
-    assert sum(len(screen.objects) for screen in new) + script.missing == 2 * len(broken)
-    assert script.missing < len(broken)
+    names = [[o.name for o in page.objects if o.name != "ST_Page"] for page in new]
+    assert all("Other" in found for found in names)
+    assert sum(map(len, names)) + script.missing == 2 * len(broken)
+    assert script.text.count("Missing:") >= script.missing
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("separator", SEPARATORS, ids=ascii)
+def test_no_text_of_an_ea9_project_becomes_code(separator: str, exact: bool) -> None:
+    bad = f"é{separator}INJECTED()#{separator}INJECTED()"
+    known = {
+        name: replace(tag, tag_name=bad + name) for name, tag in ea9_fields.project()[1].items()
+    }
+    tags = {tag.tag_name: tag for tag in known.values()}
+
+    def with_bad(value: Any) -> Any:
+        if isinstance(value, str) and value:
+            return bad + value if value in known else (bad + value)[:40]
+        if type(value) is tuple:
+            return tuple(map(with_bad, value))
+        return value
+
+    pages = []
+    for page in ea9_fields.project()[0]:
+        made: list[StyledObject | RawObject] = []
+        for obj in _styled(page)[:1]:
+            for prop in obj.SETTINGS:
+                with contextlib.suppress(ValueError):  # `read_ea9` returns no such object.
+                    obj = with_fields(obj, {prop.path: with_bad(get_field(obj, prop.path))})
+            made.append(obj)
+        made.append(RawObject(ObjectRecord("KeyButton", (1, 1, 9, 9), (Property(NAME, bad),))))
+        pages.append(replace(page, title=bad + page.title, objects=tuple(made), note=bad))
+    losses = (Loss(1, bad, bad, bad, bad, bad), Loss(None, bad, bad, bad))
+    project = replace(ea9_project(*pages), tags=tags, losses=losses, path=Path("old.eap9"))
+    script = made_script(project, exact=exact)
+    assert script.missing
+    assert "INJECTED" in script.text
+    assert all(each.isprintable() for each in script.text.split("\n"))
+    names = {node.id for node in ast.walk(ast.parse(script.text)) if isinstance(node, ast.Name)}
+    assert "INJECTED" not in names
+    assert len(screens_of(script.text, project)) == len(pages)
+
+
+def test_an_ea9_script_keeps_the_numbers_and_the_page_color() -> None:
+    page = StaticText(
+        "ST_Page",
+        Rect(0, 0, 800, 480),
+        content=Caption(text="", back_color=GREEN, font=Font("Arial", 9)),
+    )
+    go = ChangeScreen("Go", Rect(10, 10, 90, 60), screen=7, content=Caption(text="Go"))
+    project = ea9_project(Screen(3, "Main", (page, go)), Screen(7, "Other", ()))
+    new = screens_of(format_script(project, exact=True), project)
+    assert [s.number for s in new] == [3, 7]
+    (button,) = (o for o in new[0].objects if isinstance(o, ChangeScreen))
+    assert button.screen == 7
+    pages = [o for o in new[0].objects if o.name == "ST_Page"]
+    assert [get_field(o, "content.back_color") for o in pages] == [GREEN]
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("cls", [AnalogMeter, BarMeter, Slider])
+def test_an_ea9_scale_has_its_digits_or_its_scaling(cls: Any, exact: bool) -> None:
+    """The bar and the gauge of a C-more Micro have neither. pycmore refuses digits with scaling."""
+    scaling = Scaling(True, 0.0, 4095.0, 0.0, 150.0)
+    raw = cls("Raw", Rect(10, 10, 300, 300), tag="W", range=Range(minimum=0.0, maximum=1500.0))
+    scaled = cls("Scaled", Rect(400, 10, 300, 300), tag="W", scaling=scaling)
+    digits = {"display.shown": True, "display.total_digits": 5, "display.fractional_digits": 1}
+    bare = {"display.shown": False, "divisions.tick_numbers": False}
+    limits = {"range.minimum": 0.0, "range.maximum": 150.0}
+    page = Screen(1, "Main", (with_fields(raw, digits), with_fields(scaled, bare | limits)))
+    project = ea9_project(page, tags={"W": Tag("W", TagDataType.SIGNED_INT_16)})
+    script = made_script(project, exact=exact)
+    assert script.missing == 0
+    calls = " ".join(script.text.split())
+    # The operator reads 150.0 for the 1500 in the file of the first object.
+    assert calls.count("limits=(0, 150)") == 2
+    assert calls.count("digits=5, decimals=1") == 1
+    contents = ProjectContents(project.tags, {1})
+    made: Any = [o.fitted(contents) for o in _styled(screens_of(script.text, project)[0])[-2:]]
+    first, second = sorted(made, key=lambda obj: obj.name)
+    assert (first.range.maximum, second.range.maximum) == (1500, 150)
+    assert (first.display.total_digits, first.display.fractional_digits) == (5, 1)
+    assert (first.scaling.enabled, second.scaling) == (False, scaling)
+    assert (second.display.shown, second.divisions.tick_numbers) == (False, False)
+
+
+def _mixed_project(micro: bool) -> ScreenProject:
+    """Return a project with three screens that do not look like the standard theme."""
+    size = PANEL_EA3_4IN if micro else PANEL_7IN
+    look = replace(PLANT_LIGHT, page=Colors(text=0, back=33), frame="double")
+    with panel(size, look, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
+        with screen(3, "Main", next="5"):
+            button("Start", tag="A", settings={"off.back_color": 51})
+        with screen(4, "Pumps", theme=replace(look, page=Colors(text=0, back=40)), title_bar=False):
+            lamp("Run", tag="A", at=(20, 30, 90, 60))
+        with screen(5, "5", title_bar=False):
+            button("Stop", tag="A", at=(33, 40, 100, 70))
+    contents = ProjectContents(hmi.tags, {3, 4, 5}, size.micro, size)
+    pages = tuple(_fitted(page, contents) for page in hmi.screens)
+    path = Path("old.mgp" if micro else "old.eap9")
+    return ScreenProject(size, "serial" if micro else DEFAULT_CLICK, pages, hmi.tags, (), path=path)
+
+
+@pytest.mark.parametrize("exact", [["Main", 4], ["4", "5"], (3, 4, 5), []], ids=str)
+@pytest.mark.parametrize("micro", [False, True], ids=["ea9", "micro"])
+def test_exact_keeps_only_the_screens_that_it_names(micro: bool, exact: Any) -> None:
+    project = _mixed_project(micro)
+    kept = {"Main": 3, "4": 4, "5": 5}
+    numbers = {kept.get(str(each), each) for each in exact}
+    old, tidy, mixed = (
+        screens_of(format_script(project, exact=each), project) for each in (True, False, exact)
+    )
+    for page, whole, free, found in zip(project.screens, old, tidy, mixed, strict=True):
+        assert found == (whole if page.number in numbers else free)
+        assert whole.objects != free.objects
+        if page.number in numbers:
+            assert [o.rect for o in _styled(found)] == [o.rect for o in _styled(page)]
+            assert found.settings == page.settings
+            if not micro:
+                (new, was) = (s.objects[0] for s in (found, page))
+                assert get_field(new, "content.back_color") == get_field(was, "content.back_color")
+    top = format_script(project, exact=exact).split('"""')[1]
+    assert ("These screens look as they were" in top) == (0 < len(numbers) < 3)
+    assert ("have another look" in top) == (0 < len(numbers) < 3)
+    assert ("rows and columns place them" in " ".join(top.split())) == (len(numbers) < 3)
+    assert ("Start" in top) == (3 not in numbers)  # Its color and its role.
+    for page, number in zip(project.screens, (3, 4, 5), strict=True):
+        new = number + 100 * micro
+        listed = f'- screen {new} "{page.title}"' in top.splitlines()
+        assert listed == (number in numbers and len(numbers) < 3)
+
+
+@pytest.mark.parametrize(
+    ("exact", "says"),
+    [
+        (["main"], 'The old project has no screen "main". Did you mean "Main"?'),
+        ([103], 'The old project has no screen 103. Its screens are: 3 "Main", 4 "Pumps", 5 "5".'),
+        (["6"], 'The old project has no screen "6". Its'),
+        (["Two"], 'The screens 7, 8 have the title "Two". Pass the number.'),
+        ("Main", "exact is 'Main'. Pass True, or a list"),
+        (4, "exact is 4. Pass True, or a list"),
+        ([True], "exact has True. Pass the title or the number of a screen."),
+        ([4, "x\u2028"], r'has no screen "x\u2028".'),
+    ],
+)
+def test_exact_with_a_screen_that_is_not_there(exact: Any, says: str) -> None:
+    project = _mixed_project(micro=False)
+    if exact == ["Two"]:
+        more = (Screen(7, "Two", ()), Screen(8, "Two", ()))
+        project = replace(project, screens=(*project.screens, *more))
+    with pytest.raises(ValueError, match=re.escape(says)):
+        made_script(project, exact=exact)
+
+
+def test_the_number_comes_before_a_title_with_only_digits() -> None:
+    pages = (Screen(1, "2", ()), Screen(2, "Two", ()), Screen(3, "9", ()))
+    project = replace(ea9_project(*pages), tags={})
+    assert '- screen 2 "Two"' in format_script(project, exact=["2"])
+    assert '- screen 3 "9"' in format_script(project, exact=["9"])
+
+
+def _objects_of(script: Script, project: ScreenProject) -> list[Any]:
+    """Return the objects of the first screen that the finished *script* makes, without the page and the title bar."""
+    assert not script.problems
+    made = screens_of(script.text, project)[0].objects
+    return [o for o in made if not (o.name or "").startswith("ST_")]
+
+
+@pytest.mark.parametrize("exact", [False, True, ["Main"]], ids=str)
+@pytest.mark.parametrize("name", [*(n for n in EA9_FONTS.other if n != "Classic"), "Comic Neue"])
+def test_a_font_that_pycmore_cannot_write_becomes_arial(name: str, exact: Any) -> None:
+    """If most objects have the font, the theme of the script has it too, and no trial of a call shows that."""
+    small, large = stored_font(name, 11), stored_font(name, 40, bold=True)
+    low = NumericDisplay("Low", Rect(10, 10, 200, 90), tag="W", value=ValueStyle(font=small))
+    also = replace(low, name="Also", rect=Rect(10, 110, 200, 90))
+    big = replace(low, name="Big", rect=Rect(250, 10, 400, 190), value=ValueStyle(font=large))
+    project = ea9_project(Screen(1, "Main", (low, also, big)), Screen(2, "Two", ()))
+    project = replace(project, tags={"W": Tag("W", TagDataType.SIGNED_INT_16)})
+    script = made_script(project, exact=exact)
+    fonts = {o.name: o.value.font for o in _objects_of(script, project)}
+    assert fonts["Big"] == Font("Arial", 40, bold=True)
+    assert (fonts["Low"] == fonts["Also"] == Font("Arial", 11)) == (exact is not False)
+    assert f"\n- {name}\n" in script.text.split('"""')[1]
+    said = comments(script.text)
+    assert f'value.font was Font("{name}", 40, bold=True)' in said
+    assert (f'value.font was Font("{name}", 11)' in said) == (exact is not False)
+
+
+@pytest.mark.parametrize("exact", [True, ["Main"]], ids=str)
+def test_classic_becomes_a_size_that_the_user_can_read(exact: Any) -> None:
+    """The file has a number from 0 to 9 for the size of Classic, and Arial with that size would be too small."""
+    small = ValueStyle(font=stored_font("Classic", 1))
+    low = NumericDisplay("Low", Rect(10, 10, 200, 90), tag="W", value=small)
+    project = ea9_project(Screen(1, "Main", (low,)), Screen(2, "Two", ()))
+    project = replace(project, tags={"W": Tag("W", TagDataType.SIGNED_INT_16)})
+    script = made_script(project, exact=exact)
+    (made,) = _objects_of(script, project)
+    assert made.value.font == Font("Arial", 12)
+    assert 'Font("Classic", 1)' in comments(script.text)
+
+
+def test_the_size_of_classic_does_not_make_the_others_large() -> None:
+    small, usual = stored_font("Classic", 1), Font("Arial", 12)
+    objects = [
+        NumericDisplay(
+            f"N{n}",
+            Rect(10, 100 * n, 200, 90),
+            tag="W",
+            value=ValueStyle(font=usual if n == 3 else small),
+        )
+        for n in range(4)
+    ]
+    project = ea9_project(Screen(1, "Main", tuple(objects)))
+    project = replace(project, tags={"W": Tag("W", TagDataType.SIGNED_INT_16)})
+    script = made_script(project)
+    assert len({o.value.font for o in _objects_of(script, project)}) == 1
+
+
+@pytest.mark.parametrize("exact", [False, True, ["Main"]], ids=str)
+def test_a_font_that_is_too_large_gets_the_largest_size(exact: Any) -> None:
+    sign = StaticText(
+        "Sign", Rect(0, 0, 800, 480), content=Caption(text="I", font=stored_font("Arial", 501))
+    )
+    project = ea9_project(Screen(1, "Main", (sign,)), Screen(2, "Two", ()))
+    script = made_script(project, exact=exact)
+    assert screens_of(script.text, project)
+    assert ('Font("Arial", 501)' in comments(script.text)) == (exact is not False)
+    if exact:
+        assert Font("Arial", 500) in [
+            get_field(o, "content.font") for o in _styled(screens_of(script.text, project)[0])
+        ]
+
+
+def test_the_theme_is_what_its_line_in_the_script_makes() -> None:
+    project = _mixed_project(micro=False)
+    for exact in (True, ["Main", 4]):
+        script = made_script(project, exact=exact)
+        (line,) = re.findall(r"^(?:old_)?theme = (replace\(.*?^\))", script.text, re.M | re.S)
+        writer = _script._Writer(project, {3, 4, 5} if exact is True else {3, 4})
+        assert eval(line, {**vars(screens), "replace": replace}) == writer.old
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("seconds", [0.5, 1.5])
+def test_a_button_of_an_ea9_project_keeps_its_delays(seconds: float, exact: bool) -> None:
+    """The EA9 editor leaves out 0.5 seconds, because that is its default."""
+    has = None if seconds == 0.5 else seconds
+    options = {"action": ButtonAction.MOMENTARY_ON, "tag": "Bit"}
+    both = {"release_delay": True, "release_delay_seconds": has}
+    both |= {"press_delay": True, "press_delay_seconds": has}
+    # The seconds of a delay that is off have no effect.
+    off = {"press_delay_seconds": 3.0, "release_delay_seconds": 3.0}
+    page = (
+        push("Both", (10, 10, 100, 60), **options, **both),
+        push("Off", (150, 10, 100, 60), **options, **off),
+    )
+    project = ea9_project(Screen(1, "Main", page), tags={"Bit": Tag("Bit", TagDataType.DISCRETE)})
+    script = made_script(project, exact=exact)
+    found = {o.name: o for o in _objects_of(script, project)}
+    values = {n: [get_field(o, path) for path in both] for n, o in found.items()}
+    assert values["Both"] == [True, seconds, True, seconds]
+    assert not values["Off"][0] and not values["Off"][2]
+    assert "delay" not in comments(script.text) + script.text.split('"""')[1]
+
+
+def test_a_release_delay_is_no_protection() -> None:
+    """C-more Micro has none. The operator can press the button at once, with it and without it."""
+    late = push("Late", (10, 10, 100, 60), release_delay=True, action=ButtonAction.MOMENTARY_ON)
+    code = format_script(project_of((late,)))
+    assert "release_delay was True" in comments(code)
+    assert "anyone at the panel" not in " ".join(code.split())
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_the_empty_text_that_colors_the_page_gets_no_comment(exact: bool) -> None:
+    look = replace(PLANT_LIGHT, page=Colors(text=5, back=33), label_font=Font("Verdana", 14))
+    with panel(PANEL_7IN, look, tags=[]) as hmi, screen(1, "Main"):
+        text("Hello")
+    project = ea9_project(*(_fitted(p, ProjectContents({}, {1})) for p in hmi.screens), tags={})
+    assert comments(format_script(project, exact=exact)) == (
+        "The look that most objects of the old project have" if exact else ""
+    )
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_list_of_every_screen_says_what_is_lost(exact: bool) -> None:
+    pages = ScreenSelector("Go", Rect(10, 10, 400, 200), all_screens=True)
+    project = ea9_project(Screen(1, "Main", (pages,)), Screen(2, "Two", ()), tags={})
+    code = format_script(project, exact=exact)
+    assert "The old list showed every screen, also one that you add later." in comments(code)
+    assert "all_screens" not in code
+    assert 'to=["Main", "Two"]' in code
+
+
+def test_an_ea9_script_names_what_it_cannot_make() -> None:
+    (page,) = (s for s in ea9_fields.project()[0] if s.title == "ShowPopupWindow")
+    script = made_script(ea9_project(page))
+    assert script.missing == len(page.objects)
+    said = comments(script.text)
+    assert said.count("Missing:") >= len(page.objects)
+    assert "popup" in said
 
 
 def test_a_call_has_the_numbers_and_the_lamp_of_its_object() -> None:
@@ -1000,7 +1353,7 @@ def odd_projects(kind: str) -> Iterator[tuple[str, ScreenProject]]:
         yield next(each.setting for each in obj.unread if not each.no_effect), project
 
 
-@pytest.mark.parametrize("kind", CALLS)
+@pytest.mark.parametrize("kind", TYPES)
 def test_a_value_that_no_field_holds_is_a_comment_at_its_object(kind: str) -> None:
     count = 0
     for setting, project in odd_projects(kind):
@@ -1046,7 +1399,7 @@ def test_an_object_with_the_name_of_a_part_of_the_title_bar(
                 button("Go", tag="A")
     page = hmi.screens[0]
     part = next(o for o in _styled(page) if o.name == name)
-    raw = RawObject(ObjectRecord("TxStaticBitmap", (10, 200, 90, 260), (Property(NAME, name),)))
+    raw = RawObject(ObjectRecord("TxScrollText", (10, 200, 90, 260), (Property(NAME, name),)))
     twins = (replace(part, rect=Rect(300, 180, 100, 60)), raw)
     objects = (*twins, *page.objects) if first else (*page.objects, *twins)
     project = project_of(replace(page, objects=objects), hmi.screens[1])

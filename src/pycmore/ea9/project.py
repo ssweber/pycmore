@@ -105,7 +105,7 @@ from ._images import Picture, add_pictures
 from ._micro import WRITTEN_TYPES
 from ._object import ProjectContents, StyledObject
 from ._panels import PANEL_7IN
-from ._records import Kind, ScreenRecord, _cut, format_screen, parse_screen
+from ._records import Kind, Property, ScreenRecord, _cut, format_screen, parse_screen
 from ._schema import (
     LAST_SCREEN,
     LIBRARY_SOUND,
@@ -560,13 +560,18 @@ def _sheet_problems(screens: Iterable[Screen]) -> Iterator[str]:
 
 def _extra_problems(owner: str, obj: StyledObject, *, micro: bool = False) -> Iterator[str]:
     """Yield a problem for each setting in `extra` that the project cannot have."""
+    for item, why in extra_refusals(obj, micro=micro):
+        name = obj.setting_name(item.id)
+        named = "" if name is None else f", {name}"
+        yield f"{owner}: extra has the property {item.id:#06x}{named}. {why} Remove it from extra."
+
+
+def extra_refusals(obj: StyledObject, *, micro: bool = False) -> Iterator[tuple[Property, str]]:
+    """Yield each setting in `extra` that the project cannot have, with the reason."""
     fields = {prop.id & 0xFFF: prop for prop in obj.SETTINGS}
     for item in obj.extra:
         if item in obj.fixed_settings(micro):
             continue
-        name = obj.setting_name(item.id)
-        named = "" if name is None else f", {name}"
-        what = f"{owner}: extra has the property {item.id:#06x}{named}."
         values = [v for _, v in item.value] if isinstance(item.value, tuple) else [item.value]
         characters = [
             problem
@@ -595,7 +600,7 @@ def _extra_problems(owner: str, obj: StyledObject, *, micro: bool = False) -> It
             why = characters[0]
         else:
             continue
-        yield f"{what} {why} Remove it from extra."
+        yield item, why
 
 
 def _build(

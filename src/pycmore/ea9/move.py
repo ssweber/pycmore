@@ -93,6 +93,11 @@ def move_screens(
             drawing of C-more Micro, and `pycmore.toml` sets a folder without that program.
     """
     old = project.panel
+    if not old.micro:
+        raise ValueError(
+            "Pass what read_micro returned. A project from read_ea9 needs no move, because write_ea9 accepts its "
+            "screens as they are."
+        )
     if project.model is None:
         needed = "Pass what read_micro returned for an EA3-T4CL, EA3-T6CL, EA3-T8CL or EA3-T10CL"
         raise ValueError(f"{needed}. This one is for another panel, {old.width} x {old.height}.")

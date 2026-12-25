@@ -100,6 +100,7 @@ from .ea9.build import (
 )
 from .ea9.micro import MicroAlarm, MicroMessage, ScreenProject, read_micro, write_micro
 from .ea9.project import write_ea9
+from .ea9.read import read_ea9
 from .ea9.themes import Colors
 from .ea9.translations import LanguageProblem, check_languages
 
@@ -153,6 +154,7 @@ __all__: list[str] = [
     "picture",
     "picture_button",
     "qr",
+    "read_ea9",
     "read_micro",
     "recipe_button",
     "recipe_table_button",

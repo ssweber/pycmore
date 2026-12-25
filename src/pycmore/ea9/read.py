@@ -1,0 +1,312 @@
+"""Read the `.eap9` projects of the EA9 editor.
+
+`read_ea9` returns the screens and the tags of a project, and lists what it could not read. It shares its steps
+with `pycmore.ea9.micro.read_micro`. `read_project` reads a file of either program.
+"""
+
+from __future__ import annotations
+
+import struct
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+from zlib import crc32
+
+from ..colors import Color
+from ..live._project import _STRINGS, SERIAL_CLICK_PROTOCOL
+from ..messages import Message
+from ._click import _SERIAL, Click
+from ._container import EA9, MICRO, version_text
+from ._fonts import _read_list
+from ._images import Picture, parse_images
+from ._palette import PALETTE
+from ._panels import CM5_PANELS, PanelSize
+from ._program import PROGRAMS
+from ._records import ProjectRecord, parse_project
+from ._sheets import SHEETS, parse_sheets
+from ._source import tag_database
+from .build import _PAGE_NAME
+from .kinds.recipe_table_buttons import CallRecipe, RecipeSheet
+from .micro import (
+    _DEVICES,
+    Loss,
+    ScreenProject,
+    named_errors,
+    plc_losses,
+    read_micro,
+    read_pages,
+    read_plc,
+    read_tables,
+    read_tags,
+    table_losses,
+)
+from .project import _DATABASE, _PICTURES, PANEL_HEIGHT, PANEL_WIDTH, _base
+
+__all__ = ["read_ea9", "read_project"]
+
+# The EA9-T6CL has the pixels of an EA3-T6CL, and a display of the same size.
+_T6CL = PanelSize(320, 240, touch=40, small=True)
+_PANELS = {
+    (size.width, size.height): size
+    for panel in (*CM5_PANELS, _T6CL)
+    for size in (panel, panel.portrait)
+}
+# What the sections without a name of their own hold, and those whose names say too little.
+_SECTIONS = {
+    4: "Sounds",
+    5: "Videos",
+    7: "Section 7",
+    9: "Filters of the editor's lists",
+}
+_UNREAD = "It has bytes that pycmore does not decode, and they are not those of a blank project."
+_PULL = "Open the project in the EA9 editor 6.80 or in C-more 9.03. `pycmore pull` then reads"
+
+
+def read_ea9(path: str | Path) -> ScreenProject:
+    """Return the screens and the tags of the `.eap9` project at *path*.
+
+    `write_script` makes a Python script from the result. The screens have the same dataclasses that you write
+    by hand::
+
+        old = read_ea9("line3.eap9")
+        for loss in old.losses:
+            print(loss)
+        write_ea9("copy.eap9", old.screens, old.tags, click=old.click)
+
+    It reads the files of the EA9 editor 6.52 and 6.80, and those of `write_ea9`.
+
+    Each setting of an object is in its field, in its `extra`, or in `losses`. The editor 6.80 leaves out a
+    setting that has its default. The field is then None, except where `write_ea9` needs a value, such as the
+    `screen` of a `ChangeScreen`. The field then has the default itself.
+
+    A field is also None, or False for a flag, if it cannot hold what the file has. `losses` then has the value,
+    and `write_ea9` refuses the object. Each object also has in `unread` what its fields could not hold.
+
+    An object is a `RawObject` if pycmore has no dataclass for its type, such as ``KeyButton``. The objects of a
+    group are on the screen without the group.
+
+    `messages` has the messages of the project as `pycmore.Message`. The `text_size` is the number in the file.
+
+    `losses` also names what the project has besides screens and tags: events, messages, sounds and the settings
+    of the panel. It does not name the version, the dates and the backup folder of the file. It names what
+    `write_ea9` refuses of a single object. It does not name what `write_ea9` refuses of a tag or of a whole
+    screen, such as two objects with the same name. `write_ea9` then raises an error with the names.
+
+    Raises:
+        ValueError: The file is not an `.eap9` project that pycmore can read. The message names the file.
+        JetError: This is not Windows, or the Jet database of the tags cannot be read. The message names
+            the file.
+        OSError: The file cannot be read.
+    """
+    path = Path(path)
+    program = PROGRAMS[False]
+    with named_errors(path):
+        project = parse_project(path.read_bytes())
+        sections = project.sections
+        first = sections[0]
+        assert first is not None  # parse_project checked it.
+        width, height = _panel(first)
+        panel = _PANELS.get(_page(project)) or _PANELS.get((width, height))
+        panel = panel or PanelSize(width, height)
+        images = sections[_PICTURES]
+        stored = () if images is None else parse_images(images).pictures
+        sheets = parse_sheets(sections[SHEETS] or bytes(2))
+        devices, rows, texts, counts = read_tables(sections[_DATABASE], program)
+        row, losses = read_plc(devices, program)
+    if (width, height) != (PANEL_WIDTH, PANEL_HEIGHT):
+        reason = (
+            f"The file of write_ea9 always has a panel of {PANEL_WIDTH} x {PANEL_HEIGHT} pixels. C-more imports "
+            "the screens for another panel too, and keeps the places of the objects."
+        )
+        losses.append(Loss(None, "Panel", f"{width} x {height}", reason, note=True))
+    click = None
+    if row is not None:
+        click = Click(str(row["DeviceName"]), int(row["DeviceID"]), int(row["Protocol"]))
+        losses += plc_losses(row, _plc_row(click), program)
+    losses += _section_losses(sections)
+    losses += _count_losses(counts)
+    messages, found = _read_messages(texts.dicts())
+    losses += found
+    tags, tag_names, found = read_tags(rows, devices)
+    losses += found
+
+    pictures: dict[int, Picture] = {}
+    for item in stored:
+        try:
+            pictures[item.number] = item.picture()
+        except ValueError as error:
+            losses.append(Loss(None, "Picture", item.name, f"pycmore cannot read it. {error}"))
+    recipes: dict[str, RecipeSheet] = {}
+    for name, text in sheets.items():
+        try:
+            recipes[name] = RecipeSheet.read(text)
+        except ValueError as error:
+            losses.append(Loss(None, "Recipe sheet", name, f"pycmore cannot read it. {error}"))
+    names = {"tags": tag_names, "pictures": pictures}
+    screens, found = read_pages(project, tags, names, panel, recipes)
+    losses += found
+    used = {obj.sheet for s in screens for obj in s.objects if isinstance(obj, CallRecipe)}
+    losses += [
+        Loss(None, "Recipe sheet", name, "No button opens it, so write_ea9 does not write it.")
+        for name in recipes
+        if name not in used
+    ]
+    return ScreenProject(panel, click, screens, tags, tuple(losses), None, messages, path)
+
+
+def _page(project: ProjectRecord) -> tuple[int, int] | None:
+    """Return the size of the panel for which pycmore made the screens of *project*, or None.
+
+    A file of `write_ea9` always has the same panel, but `screen` adds a text in the size of the real one. A popup
+    window has a smaller text.
+    """
+    firsts = [screen.objects[0] for screen in project.screens if screen.objects]
+    if len(firsts) < len(project.screens) or any(first.name != _PAGE_NAME for first in firsts):
+        return None
+    places = (first.rect for first in firsts)
+    return max(((right - left, bottom - top) for left, top, right, bottom in places), default=None)
+
+
+def read_project(path: str | Path) -> ScreenProject:
+    """Return the result of `read_micro` or `read_ea9` for the project at *path*. The contents of the file decide.
+
+    Raises:
+        ValueError: The file is not a project that pycmore can read.
+    """
+    path = Path(path)
+    with path.open("rb") as file:
+        start = file.read(0x200)
+    if path.suffix.lower() == ".cmpv":
+        raise ValueError(
+            f"pycmore cannot read {path}: C-more 9.03 encrypts the screens of a .cmpv file. If you still have the "
+            ".eap9 file or the .mgp file that the project came from, pass that one."
+        )
+    # The header starts with the offset of the first section, and the version is a word of that section.
+    at = int.from_bytes(start[:4], "little")
+    version = int.from_bytes(start[at + 10 : at + 12], "little")
+    if start[at : at + 8] != b"EA-PRJ  ":
+        raise ValueError(
+            f"pycmore cannot read {path}: It is not a project of the EA9 editor or of C-more Micro. Pass an "
+            f"{EA9.suffix} file or an {MICRO.suffix} file."
+        )
+    if version in MICRO.slots:
+        return read_micro(path)
+    if version in EA9.slots:
+        return read_ea9(path)
+    raise ValueError(
+        f"pycmore cannot read {path}: Its version is {version_text(version)}. pycmore reads the versions "
+        f"{EA9.versions()} of {EA9.suffix} files and {MICRO.versions()} of {MICRO.suffix} files. Open a copy of "
+        "the project in the newest version of its editor and save it."
+    )
+
+
+def _after_lists(first: bytes) -> int:
+    """Return where the block with the protocol and the size of the panel starts in the *first* section."""
+    _, at = _read_list(first)
+    for _ in range(2):  # The numbers of the screens and those of the keypads.
+        at += 2 + 2 * int.from_bytes(first[at : at + 2], "little")
+    return at
+
+
+def _panel(first: bytes) -> tuple[int, int]:
+    """Return the width and the height of the panel in the *first* section."""
+    width, height = struct.unpack_from("<II", first, _after_lists(first) + 18)
+    if not (1 <= width <= 0x7FFF and 1 <= height <= 0x7FFF):
+        raise ValueError(f"its panel has {width} x {height} pixels.")
+    return width, height
+
+
+def _plc_row(click: Click) -> dict[str, Any]:
+    """Return the row of the PLC that `write_ea9` writes for *click*."""
+    with tag_database(_base().sections[_DATABASE]) as database:
+        rows = database.query(_DEVICES).dicts()
+    row = next(row for row in rows if row["DeviceID"] == Click().number)
+    serial = _SERIAL if click.protocol == SERIAL_CLICK_PROTOCOL else {}
+    own = {"DeviceID": click.number, "DeviceName": click.name, "Protocol": click.protocol}
+    return {**row, **serial, **own}
+
+
+def _section_losses(sections: Sequence[bytes | None]) -> Iterator[Loss]:
+    """Yield a loss for each of *sections* that nothing here reads and that is not that of a blank project."""
+    base = _base().sections
+    for number, own in enumerate(sections):
+        blank = base[number] if number < len(base) else None
+        if number in (_DATABASE, _PICTURES, SHEETS):
+            continue
+        body = _undecoded(number, own)
+        if not body.strip(b"\0") or body == _undecoded(number, blank):
+            continue
+        if crc32(body) == _LATER.get(number):
+            continue
+        name = (own or b"")[:8].decode("latin-1").strip()
+        name = _SECTIONS.get(number, name if name.startswith("EA-") else f"Section {number}")
+        yield Loss(None, "Section", name, _UNREAD)
+
+
+def _undecoded(number: int, section: bytes | None) -> bytes:
+    """Return the bytes of section *number* that say something about the project and that pycmore does not decode.
+
+    They are not the version, the dates, the backup folder and the size of the panel.
+    """
+    section = section or b""
+    if number:
+        return section[60:] if section.startswith(b"EA-") else section
+    at = _after_lists(section)
+    # Byte 60 is another number for each size of the panel, and byte 65 is the protocol.
+    return section[66:70] + section[at + 12 : at + 18] + section[at + 28 : at + 88]
+
+
+# The CRC-32 of `_undecoded` for the sections of a blank project that the editor 6.80 saved, if it differs from
+# the project of the editor 6.52. The first one adds the name "Web Server", and the second one "SM.txt".
+_LATER = {2: 0x56FC18ED, 15: 0xE25E329D}
+
+
+def _count_losses(counts: Mapping[str, int]) -> Iterator[Loss]:
+    """Yield a loss for the events and for each other table that has rows."""
+    if events := counts.get("Alarm", 0):
+        what = f"{events} event{'' if events == 1 else 's'} of the Event Manager."
+        yield Loss(None, "Events", None, f"{what} write_ea9 writes none. {_PULL} them.")
+    # The other tables with this name have the triggers and the actions of the events.
+    yield from table_losses({n: count for n, count in counts.items() if not n.startswith("Alarm")})
+
+
+def _read_messages(
+    rows: Iterable[Mapping[str, Any]],
+) -> tuple[dict[int, Message], list[Loss]]:
+    """Return the messages in *rows* by number, and the losses."""
+    messages: dict[int, Message] = {}
+    losses = []
+    for row in rows:
+        try:
+            message = Message(
+                row["MsgID"],
+                tuple(row[column] or "" for column in _STRINGS),
+                text_color=_color(row["TextForeColor"]),
+                text_blink=bool(row["TextForeBlink"]),
+                back_color=_color(row["TextBackColor"]),
+                back_blink=bool(row["TextBackBlink"]),
+                text_size=row["TextSize"],
+                log=bool(row["Log"]),
+                sound=bool(row["Sound"]),
+                sound_file=row["SoundFile"] or "",
+                sound_repeat=row["SoundRepeat"],
+            )
+        except (TypeError, ValueError) as error:
+            reason = f"It is not in messages. {error}"
+            losses.append(
+                Loss(None, "Message", str(row["MsgID"]), reason, "String1", row["String1"])
+            )
+        else:
+            messages[message.number] = message
+    if count := len(messages):
+        what = f"{count} message{'' if count == 1 else 's'} of the Message Database."
+        reason = f"{what} write_ea9 writes none. {_PULL} them."
+        losses.append(Loss(None, "Messages", None, reason))
+    return messages, losses
+
+
+def _color(number: object) -> Color:
+    """Return the color of the palette with *number*."""
+    if type(number) is not int or not 0 <= number < len(PALETTE):
+        raise ValueError(f"It has the color {number}, and the palette has 0 to {len(PALETTE) - 1}.")
+    return Color(*bytes.fromhex(PALETTE[number].removeprefix("#")[:6]))

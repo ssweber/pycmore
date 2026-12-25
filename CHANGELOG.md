@@ -24,7 +24,7 @@
 - `pycmore convert-screens` makes a `.cmpv` file from an `.eap9` file that pycmore wrote. You can import its screens and tags into your project with C-more 9.03. pycmore finds C-more 9.03 in Windows' list of installed programs or in its usual folder. You can name the folder in `[programs]` of `pycmore.toml`. [Guide](https://pyrung.com/pycmore/guides/command/#convert-screens)
 - `pycmore check-languages` checks the translations in a Language Edit file against an `.eap9` file, before you import them into C-more. It lists each translation that does not fit, that is empty, that its font cannot show or whose object has another name now. [Guide](https://pyrung.com/pycmore/guides/command/#check-translations)
 - `pycmore pull` and `write-script` now also write `AGENTS.pycmore.md`, a guide that tells an AI agent how to work in the folder. `pull` also creates an `AGENTS.md` and a `CLAUDE.md` that name the guide, if the folder has none. `--no-agents` leaves this out. [Guide](https://pyrung.com/pycmore/guides/command/#work-with-an-ai-agent)
-- `pycmore write-script` writes a Python script that makes the screens of an old C-more Micro project. Change the script, run it and import the new screens into your project. `write_script` does the same in Python. [Guide](https://pyrung.com/pycmore/guides/screens/#start-from-an-old-c-more-micro-project)
+- `pycmore write-script` writes a Python script that makes the screens of an old `.eap9` project of the EA9 editor or an old `.mgp` project of C-more Micro. Change the script, run it and import the new screens into your project. `write_script` does the same in Python with the result of `read_ea9` or `read_micro`. [Guide](https://pyrung.com/pycmore/guides/screens/#start-from-an-old-project)
 
 ### Fixed
 

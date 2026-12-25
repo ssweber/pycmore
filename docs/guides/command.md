@@ -29,7 +29,7 @@ Some commands also work on a project that is open in the EA9 editor or in C-more
 | `pycmore add-screens FILE.eap9 DIR` | Check the tags of an `.eap9` file before you import its screens, and add the missing ones to the workspace `DIR`. See [Check screens before an import](#check-screens-before-an-import). |
 | `pycmore convert-screens FILE.eap9` | Make a `.cmpv` file for C-more from an `.eap9` file that pycmore wrote. See [Convert screens](#convert-screens). |
 | `pycmore check-languages FILE.eap9 TEXTS.xls` | Check the translations in a Language Edit file before you import it. See [Check translations](#check-translations). |
-| `pycmore write-script OLD.mgp NEW.py` | Write a Python script that makes the screens of an old C-more Micro project. See [Start from an old C-more Micro project](screens.md#start-from-an-old-c-more-micro-project). |
+| `pycmore write-script OLD.eap9 NEW.py` | Write a Python script that makes the screens of an old project of the EA9 editor or of C-more Micro. See [Start from an old project](screens.md#start-from-an-old-project). |
 
 `--dry-run` shows what `push`, `undo`, `add-nicknames` or `add-screens` would do, and writes nothing. `--json` prints one JSON object, for a script or an AI agent. `pycmore push --help` lists the options of a command.
 
