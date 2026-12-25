@@ -32,7 +32,7 @@ import inspect
 import sys
 import warnings
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Container, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from types import FrameType
@@ -42,6 +42,7 @@ from ._layout import (
     MAX_SIDE,
     NOWHERE,
     Box,
+    Layout,
     Leaf,
     Node,
     Options,
@@ -49,10 +50,14 @@ from ._layout import (
     Source,
     Spacer,
     Warned,
+    advise_grow,
     arrange,
+    leaves,
+    merged,
     name_of,
     one_line,
     window_size,
+    with_grow,
 )
 from ._panels import PANEL_7IN, PanelSize
 from ._rect import Rect
@@ -95,6 +100,8 @@ class _Open:
     numbers: list[object] = field(default_factory=list)
     #: The warnings about the screens that have closed. For a panel only.
     warnings: list[Warned] = field(default_factory=list)
+    #: The layout of each screen that has closed. For a panel only.
+    layouts: list[Layout] = field(default_factory=list)
     #: What the function that called `panel` gave it.
     context: object = None
     #: `ScreenBlock.known_as` of the screen. For a screen only.
@@ -318,15 +325,17 @@ class _Panel(_Block):
         self.padding = padding
         self._screens: list[Any] = []
         self._warnings: list[Warned] = []
+        #: What `advise_grow` calls for the messages about all screens together.
+        self.more: Callable[[Mapping[object, Any]], Collection[str]] = lambda built: ()
 
     @property
     def warnings(self) -> tuple[str, ...]:
         """The text of each `LayoutWarning` about the screens that have closed."""
-        return tuple(text for _, text in self._warnings)
+        return tuple(text for _, text in merged(self._warnings))
 
     def warn(self, text: str) -> None:
         """Add a warning about the call of `panel`."""
-        self._warnings.append((self.source, text))
+        self._warnings.append(Warned(self.source, text))
 
     @property
     def screens(self) -> tuple[Any, ...]:
@@ -365,8 +374,15 @@ class _Panel(_Block):
             problems = [*self._lost(ended), *found]
             if ended:
                 problems += ended.problems
+            if not problems:
+                # `advise_grow` builds screens again, and that asks for the size and the theme of the open panel.
+                token = _STACK.set((self._open,))
+                try:
+                    self._warnings[:] = advise_grow(self._open.layouts, self._warnings, self.more)
+                finally:
+                    _STACK.reset(token)
             try:
-                for source, text in self._warnings:
+                for source, text in merged(self._warnings):
                     warnings.warn_explicit(text, LayoutWarning, source.file, source.line)
             finally:
                 # The error also comes if a filter turns the warnings into errors.
@@ -376,9 +392,13 @@ class _Panel(_Block):
             error.add_note("\n".join(["The screens before this error have problems too:", *found]))
 
 
-Finish = Callable[[int, str, tuple[Placed, ...], PanelSize, list[str], list[Warned]], object]
-"""Return the screen. Add the problems and the warnings about its objects to the two lists. If there is a
-problem, return None."""
+Build = Callable[[tuple[Placed, ...], PanelSize, list[str], list[Warned]], Any]
+"""Return the objects of a screen. Add the problems and the warnings about them to the two lists. The panel
+can call this again for another layout of the screen, so it must change nothing else."""
+
+Finish = Callable[[int, str, Any, PanelSize, list[str]], object]
+"""Return the screen from what `Build` returned. The list has the problems of the screen. If there is one, return
+None."""
 
 
 class ScreenBlock(_Block):
@@ -394,6 +414,7 @@ class ScreenBlock(_Block):
         problems: Sequence[str],
         finish: Finish,
         bar: tuple[Sequence[Node], Sequence[Node]],
+        build: Build,
     ) -> None:
         super().__init__("screen", source)
         #: The texts of further warnings about the screen.
@@ -403,6 +424,7 @@ class ScreenBlock(_Block):
         self.reserved = reserved
         self.problems = problems
         self.finish = finish
+        self.build = build
         self.number = number
         self.title = title
         #: The number of the screen and the titles that find it.
@@ -498,26 +520,37 @@ class ScreenBlock(_Block):
                 f"{size.height} pixels high. Set title_bar=False."
             )
             top = 0
-        placed, found, warned = arrange(
-            box,
-            Rect(0, top, size.width, size.height - top),
-            touch=size.touch,
-            reserved=self.reserved,
-            micro=size.micro,
-            finished=finished,
-            bar=(bar, Rect(0, 0, size.width, top)) if top else None,
-        )
-        problems += found
+        before = tuple(problems)
+
+        def again(growing: Container[int]) -> tuple[Any, list[str], list[Warned]]:
+            placed, found, warned = arrange(
+                with_grow(box, growing),
+                Rect(0, top, size.width, size.height - top),
+                touch=size.touch,
+                reserved=self.reserved,
+                micro=size.micro,
+                finished=finished,
+                bar=(with_grow(bar, growing), Rect(0, 0, size.width, top)) if top else None,
+            )
+            problems = [*before, *found]
+            return self.build(placed, size, problems, warned), problems, warned
+
+        built, problems, warned = again(())
+        objects = (*(leaves(bar) if top else ()), *leaves(box))
+        self._panel.layouts.append(Layout(self.number, objects, tuple(warned), again))
         title = f' "{one_line(self.title)}"' if self.title else ""
         # `one_line` cannot take the `str` of a number with too many digits.
         self.said = name = f"Screen {shown(self.number)}{title}"
-        screen = self.finish(self.number, self.title, placed, size, problems, warned)
+        screen = self.finish(self.number, self.title, built, size, problems)
         if finished and not problems:
             self._panel.screens.append(screen)
         # The panel reports the problems of all its screens when it closes.
         self._panel.problems += [f"{name}: {problem}" for problem in problems]
-        warned += [(self.source, text) for text in self.flaws]
-        self._panel.warnings += [(source, f"{name}: {text}") for source, text in warned]
+        warned += [Warned(self.source, text) for text in self.flaws]
+        self._panel.warnings += [
+            each._replace(start=f"{name}: ", screen=self.number, whole=name_of(box))
+            for each in warned
+        ]
 
 
 class ContainerBlock(_Block):
@@ -680,6 +713,7 @@ def screen(
     problems: Sequence[str] = (),
     finish: Finish,
     bar: tuple[Sequence[Node], Sequence[Node]] = ((), ()),
+    build: Build = lambda placed, *_: placed,
     depth: int = 1,
 ) -> ScreenBlock:
     """Collect the objects of one screen, and calculate their rectangles when the block closes.
@@ -697,7 +731,9 @@ def screen(
     *depth* is as for `place`.
     """
     source = call_source(depth, "screen")
-    return ScreenBlock(number, title, gap, padding, source, top, reserved, problems, finish, bar)
+    return ScreenBlock(
+        number, title, gap, padding, source, top, reserved, problems, finish, bar, build
+    )
 
 
 def title_bar() -> ContainerBlock:

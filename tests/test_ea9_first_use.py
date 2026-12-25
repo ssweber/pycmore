@@ -477,7 +477,9 @@ def test_the_mistakes_of_two_screens_come_in_one_round(first: str) -> None:
             "title is",
             "title_bar",
         ]
-        assert len(found) == len(words), found
+        # One warning covers both screens if it is true of both. An overlap is with another object on each.
+        merged = first == second and first in PLACES - {"overlap"}
+        assert len(found) == len(words) - merged, found
         assert all(any(word in problem for problem in found) for word in words)
 
 

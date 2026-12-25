@@ -93,10 +93,11 @@ tags = [
 ]
 ```
 
+- The name of a tag is `tag.tag_name`. So `for tag in tags: lamp(tag.tag_name, tag=tag)` makes a lamp for each tag of a list.
 - `click_tag` and `tags_from_nicknames` put the tags on the device `DEV001`. If the CLICK has another name in C-more, pass that name as `device_name=`.
 - If the CLICK is on the serial port, also pass `protocol_id=107`. `pycmore push` cannot add such a tag. Add the tags in C-more yourself, and pull again before you run `add-screens`.
 - The import adds every tag of the file to your project, also a tag that no screen uses. So pass only the nicknames that the panel needs. [CLICK nicknames](nicknames.md#choose-the-nicknames) shows how to choose them.
-- pycmore checks each tag before it writes the file. A name that is not in `tags` is an error, and so is a number tag for a lamp.
+- pycmore checks each tag before it writes the file. A name that is not in `tags` is an error. If a tag has the same name except for capitals, spaces, `_` or two swapped letters, the error suggests that tag. A number tag for a lamp is an error too.
 - Two different tags with one name are an error, also in two `panel` blocks whose screens go into one file. A button on an address that C-more can only read, such as X001, is an error too.
 - If two names on your screens have the same address, you get a warning.
 - `write_ea9(..., tags=...)` gives the same screens other addresses, for example for a second machine. Pass every tag of `panel(tags=...)` that a screen uses, with the same data type. A `Tag` that you passed only to an object keeps its address, unless `tags` has one with its name.
@@ -150,6 +151,8 @@ A screen places its objects from top to bottom, as `column` does. `row` places t
 | `horizontal="stretch"` | It is as wide as its column or its grid cell, and keeps its height. In a row, `vertical="stretch"` does the same for the height. |
 | `at=(x, y, width, height)` | It has an exact place, counted from the corner of the block around it. On a screen, that is the corner below the title bar. |
 
+The label above an object is its first argument. With `""`, the object has no label. Its standard height is then lower, but never below 60 pixels. [The setpoints](examples.md#setpoints) use that for a table with one line of headings. `group("")` is a panel without a label.
+
 `spacer()` adds empty space, and it pushes what follows to the end of the row. `row`, `column`, `grid`, `group` and `stack` accept these options too.
 
 ### More objects
@@ -186,6 +189,7 @@ hmi.save_preview("preview")
 ![A switch, a button, a lamp, a text, a gauge and a selector with three buttons](images/objects.svg)
 
 - A `button` keeps its tag on only while the operator presses it. With `action="toggle"`, each press changes the tag to its other state. Such a button looks the same in both states unless you pass `on=`. Then pycmore gives a warning, unless something else on the screen shows the tag. [`ActionName`](../reference/api/screens.md#pycmore.screens.ActionName) lists the other actions.
+- A `button` with the tag of an output, such as Y1, writes the output itself. If the PLC program writes it too, the press has no effect or only a short one. So on a page that turns on outputs by hand, give each button a bit of its own, such as C1. [Inputs and outputs](examples.md#inputs-and-outputs) shows such a page.
 - `button("Start", tag="Pump1_Start", lamp="Pump1_Run", on="Runs")` writes one bit and shows another. It has the text "Runs" and the color of a running pump only while Pump1_Run is on. That color is the one of the role `run`, which a button with `lamp=` has if you pass no `role=`. A Stop keeps its color in both states, so pass `on=` there. Use `lamp=` if your PLC decides whether a press has an effect. The operator then sees that the pump runs, and not only that the button was pressed.
 - `picture_button("gear.png", tag="Setup")` is a button with a picture from a PNG or BMP file. With `on=` and `off=`, it has a picture for each state of its bit. With `lamp=`, it shows the state of another bit, as a `button` does. `role="stop"` gives it the color of a Stop.
 - `visible=` takes a Discrete tag, or a comparison with `when`. The object shows only while it is on or true.
@@ -193,7 +197,7 @@ hmi.save_preview("preview")
 - For Hand, Off and Auto with a bit for Hand and one for Auto, use `selector("Pump 1", tags={"P1_Hand": "Hand", "P1_Auto": "Auto"}, off="Off")`. Its first button is Off and turns both bits off. Off is not a Stop. For a Stop, add a `button` with `role="stop"`.
 - With `tags=`, two bits of a `selector` can be on at the same time. The PLC can turn both on, and for a press the panel writes one bit after the other. Both buttons are then lit, and Off is not. So use the bits in the PLC in a way that only one of them counts.
 - A `lamp` is a status with a color, such as RUN in green. A `text_display` is words to read. It shows the text in a tag, one of two texts for a bit, or a text for each number.
-- `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` accept `digits=` and `decimals=`. Their `limits=` and `zones=` are the numbers that the operator sees. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point into the number, so the PLC gets 505 for 50.5. Then pass the same `decimals=` to each object of the tag. pycmore gives a warning if one object shows 505 as 50.5 and another one as 505 or 5.05. If a tag sets the point of an object, pycmore can only compare it with an object without a point.
+- `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` accept `digits=` and `decimals=`. Their `limits=` are the numbers that the operator sees, and so are the `zones=` of a `gauge`. A `bar` has one color and no `zones=`. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point into the number, so the PLC gets 505 for 50.5. Then pass the same `decimals=` to each object of the tag. pycmore gives a warning if one object shows 505 as 50.5 and another one as 505 or 5.05. If a tag sets the point of an object, pycmore can only compare it with an object without a point.
 - A `trend`, an `up_down`, a recipe and `when` use the number in the tag, such as 505 for 50.5. So for 0 to 100, a `trend` needs `limits=(0, 1000)`, and the operator reads 1000 for 100.0. pycmore gives a warning about a number only if it is very likely wrong. It says nothing about `values={"Level": 50}`, because you can mean 5.0.
 
 Here the PLC writes a number for each step, and the panel shows its text. The step 9 has the color of a fault:
@@ -221,6 +225,7 @@ These objects need no tag:
 - `qr("https://example.com/manual", label="Manual")` shows a QR code. The text can have only ASCII characters. The preview shows no real code, so scan the code on the panel before you rely on it.
 - `system_button("Screen off", action="screen_off")` turns the screen off, for example to clean it. The actions `hour_up` and `hour_down` change the clock of the panel by an hour.
 - `brightness("Brightness")` and `volume("Volume")` have arrows that change the brightness of the screen and the volume. A CM5 panel needs a USB audio adapter to play a sound file.
+- `language_button("Deutsch", language=2)` changes the language of the panel. It changes only texts that have a translation, so [translate the project](files.md#translate-a-project) after the import.
 
 The [API reference](../reference/api/screens.md) lists every object, such as `bar`, `slider` and `picture`, with its arguments.
 
@@ -377,7 +382,9 @@ hmi.save_preview("preview/7 inch")
 
 `pages` makes a screen for each part of the list. Here they are the screens 10, 11 and 12, "Pumps 1 of 3" to "Pumps 3 of 3". With 4 pumps or fewer, there is one screen, and its title is "Pumps". `pages` also adds Back and Next. `title_bar` adds your own objects to the bar at the top.
 
-`to=`, `back=` and `next=` accept the title of a screen or its number. `to="Pumps"` finds the first of the screens that `pages` makes. A screen still has a number, because C-more and your PLC know it by that number, and it should not change when you add a screen. A title finds only the screens of the same `panel` block, and becomes a number when the block closes. So if you leave out the screen that it names, do not give its number to another screen. If you write the screens of two `panel` blocks for the same panel into one file, use the number between them. `write_ea9` refuses a button to a screen that is not in the file.
+If a screen has several rows, also pass their number, as in `grid(4, 3)` for 12 objects on each screen. Otherwise a last screen with 2 objects has one high row, and the objects are in the middle of the screen.
+
+`to=`, `back=` and `next=` accept the title of a screen or its number. `to="Pumps"` finds the first of the screens that `pages` makes. `back="Pumps"` finds the last one if the `next=` of those `pages` leads to the screen with that `back=`. A screen still has a number, because C-more and your PLC know it by that number, and it should not change when you add a screen. A title finds only the screens of the same `panel` block, and becomes a number when the block closes. So if you leave out the screen that it names, do not give its number to another screen. If you write the screens of two `panel` blocks for the same panel into one file, use the number between them. `write_ea9` refuses a button to a screen that is not in the file.
 
 `role=` says what an object is for, such as `"start"`, `"stop"` or `"fault"`. The theme of the panel gives each role its colors. To change them on every screen, pass another theme, such as `panel(PANEL_7IN, PLANT_DARK, tags=tags)`. [Your own look](#your-own-look) shows how to make one.
 
@@ -542,10 +549,12 @@ hmi.save_preview("preview/too wide")
 ```
 
 ```text
-LayoutWarning: Screen 1 "Pumps": the row needs 582 pixels of width and has 464. The objects need 550 and the gaps need 32. Remove 118 pixels.
+LayoutWarning: Screen 1 "Pumps": the row needs 582 pixels of width and has 464. The objects need 550 and the gaps need 32. Remove 118 pixels. Or pass grow=1 to each lamp in it, and they fit.
 ```
 
 ![The fifth lamp extends past the right edge of the panel, which is a dashed line](images/too-wide.svg)
+
+The warning suggests `grow=1` only if everything that the same line of your code adds then fits, on all screens of the panel, with enough room for a finger and for the texts. If the same warning is true of several objects of one line, you get one warning that names them. An object with other numbers has a warning of its own.
 
 The preview shows the edge of the panel as a dashed line. `hmi.warnings` has the texts of the warnings.
 
@@ -557,16 +566,18 @@ A gray dashed outline at the right edge of an `alarm_list` means that some colum
 
 A wrong tag, a wrong value, a title that no screen has, or a gauge that is too small for its numbers is an error. You get it when the `panel` block ends. It lists the problems of all screens, each with the line of your code. pycmore writes no file.
 
+If you pass a wrong argument to a function that adds an object, such as `lamp`, the same error names the argument to pass. A wrong argument of `panel`, `screen`, `pages`, `popup`, `row`, `column`, `grid`, `group`, `stack`, `spacer`, `title_bar`, `when`, `Font` or `Style` is a `TypeError` of Python. It ends your program at once.
+
 `write_ea9` checks more when it writes, such as a button with the number of a screen that does not exist. It then raises a `ValueError` and writes no file.
 
 ```python
 with panel(PANEL_4IN, tags=pump_tags) as hmi:
     with screen(1, "Pumps"):
-        lamp("Pump 1", tag="Pump1_Rum")
+        lamp("Pump 1", tag="Pupm1_Run")
 ```
 
 ```text
-LayoutError: Screen 1 "Pumps": lamp "Pump 1" (Pump1_Rum) at pumps.py:3: tag is 'Pump1_Rum'. There is no tag with that name in tags.
+LayoutError: Screen 1 "Pumps": lamp "Pump 1" (Pupm1_Run) at pumps.py:3: tag is 'Pupm1_Run'. There is no tag with that name in tags. Did you mean 'Pump1_Run'?
 ```
 
 ## Other settings

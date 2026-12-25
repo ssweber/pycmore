@@ -74,7 +74,7 @@ class _Windows:
         self.problems.append(f"{block.said}: popup() at {block.source}: {problem}")
 
     def warn(self, window: Window, text: str) -> None:
-        self.warnings.append((window.block.source, f"{window.block.said}: {text}"))
+        self.warnings.append(_layout.Warned(window.block.source, f"{window.block.said}: {text}"))
 
     def link(self) -> None:
         """Turn each `screen_button` to a popup into a button that opens the window."""

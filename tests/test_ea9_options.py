@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import fields
 from functools import partial
 from pathlib import Path
@@ -137,8 +138,8 @@ def test_look_never_changes_what_a_press_does() -> None:
 
 @pytest.mark.parametrize("function", STYLES)
 def test_a_function_without_look_names_the_setting_of_c_more(function: str) -> None:
-    with pytest.raises(TypeError, match="unexpected keyword argument 'look'"):
-        _call(function, look="round")
+    (problem,) = _problems(function, look="round")
+    assert f"look= is not an argument of {function}. {function} accepts label, tag, " in problem
     (problem,) = _problems(function, settings={"look": "round"})
     assert "settings['look'] is not a setting. Use 'object_style' instead." in problem
 
@@ -203,7 +204,11 @@ def test_the_error_for_the_old_name_gives_the_argument(function: str) -> None:
             assert path not in known
             (problem,) = _problems(function, settings={path: 1})
             instead = f"{name}=" if name in KINDS[function].arguments else repr(name)
-            assert f"settings['{path}']" in problem and f"Use {instead} instead" in problem
+            advice = f"Use {instead} instead"
+            label = inspect.signature(KINDS[function].function).parameters.get("label")
+            if path == "label.shown" and label is not None and label.default is label.empty:
+                advice = 'Pass "" as the label for an object without a label.'
+            assert f"settings['{path}']" in problem and advice in problem
 
 
 @pytest.mark.parametrize("function", KINDS)

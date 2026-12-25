@@ -34,6 +34,8 @@ The editor does not show what an object does with a value or a press. C-more's s
 Write the example first, as a user would type it. Then compare it with its neighbors in `src/pycmore/ea9/build.py`.
 
 - The first argument is the text or the label. A tag is `tag=`. A look is `role=`, `style=` or `settings=`.
+- A label that is the first argument goes through `Call.label`. With `""`, the object has no label. Its standard height is then lower by `LABEL_BAR` of `src/pycmore/ea9/_sizes.py`, or by `SMALL_LABEL_BAR` on a 4 inch panel.
+- If users will try another name for an argument, add that name to the table in `src/pycmore/ea9/_arguments.py`. The error for an unknown argument then names the right one.
 - Start with few arguments. Every other setting is in `settings=`. A setting gets an argument when real screens show that users often need it, and the argument then has the same name as in `settings=`.
 - Four arguments are shared by many functions: `look=`, `press_delay=`, `label=` and `font=`. `OPTIONS` in `src/pycmore/ea9/_schema.py` connects each to a setting. `look=` must never change what a press does. If C-more's setting does that for your type, leave it in `settings=`.
 - A choice is a word, such as `action="toggle"`. Users import no enum.

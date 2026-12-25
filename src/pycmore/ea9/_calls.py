@@ -10,16 +10,18 @@ from __future__ import annotations
 import contextlib
 import difflib
 import inspect
+import json
 import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import IntEnum
-from functools import partial
-from typing import Any, Generic, TypedDict, TypeVar
+from functools import partial, wraps
+from typing import Any, Generic, TypedDict, TypeVar, cast
 
 from ..tags import Tag
 from . import _blocks
+from ._arguments import Faults, replacement, unknown_problems
 from ._checks import PanelTags, comparison_problems, tag_problems, with_bit_values
 from ._draw import drawn_frame, frame_growth
 from ._fonts import Font, panel_fonts
@@ -54,7 +56,15 @@ from ._schema import (
     settings_of,
     word_problem,
 )
-from ._sizes import BUTTON, SMALL_TITLE_BUTTON, TITLE_BUTTON, TOUCH, Size
+from ._sizes import (
+    BUTTON,
+    LABEL_BAR,
+    SMALL_LABEL_BAR,
+    SMALL_TITLE_BUTTON,
+    TITLE_BUTTON,
+    TOUCH,
+    Size,
+)
 from ._theme_file import ThemeFile
 from ._values import is_whole, plain, shown
 from .themes import LIMITS, PLANT_LIGHT, Style, Theme, least_size
@@ -184,13 +194,24 @@ def adds(
     passes them to `Call.form`.
 
     *looks* has the words of ``look=``, if they are not those of `object_style`.
+
+    A call can leave out an argument that has no default, pass one that the function does not have, or pass too
+    many without a name. Each of these is a problem of the screen, as a wrong value is.
     """
 
     def register(function: _Function) -> _Function:
         name = getattr(function, "__name__", "")
-        arguments = frozenset(inspect.signature(function).parameters)
+        parameters = inspect.signature(function).parameters
+        arguments = frozenset(parameters)
+        own = {p.name: p for p in parameters.values() if p.kind != p.VAR_KEYWORD}
+
+        @wraps(function)
+        def checked(*args: Any, **options: Any) -> None:
+            args, options = _without_faults(name, own, args, options)
+            function(*args, **options)
+
         KINDS[name] = Kind(
-            function,
+            checked,
             cls,
             (cls, *others),
             size,
@@ -201,9 +222,108 @@ def adds(
             arguments,
             looks,
         )
-        return function
+        return cast(_Function, checked)
 
     return register
+
+
+_FAULTS = "faults"
+"""The key of the `Faults` in what `adds` passes on to a function, and the function passes on to its `Call`."""
+
+
+def _without_faults(
+    function: str,
+    own: Mapping[str, inspect.Parameter],
+    args: tuple[Any, ...],
+    options: dict[str, Any],
+) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """Return *args* and *options* so that *function*, which has the arguments *own*, accepts them.
+
+    If something is wrong with them, the options have `Faults`. A missing argument is None.
+    """
+    first = [name for name, p in own.items() if p.kind is not p.KEYWORD_ONLY]
+    given = dict(zip(first, args, strict=False))
+    needed = [name for name, p in own.items() if p.default is p.empty]
+    missing = [name for name in needed if name not in given and name not in options]
+    unknown = [n for n in options if n not in own and n not in Common.__annotations__]
+    twice, extra = [name for name in given if name in options], args[len(first) :]
+    if not (missing or unknown or twice or extra):
+        return args, options
+    faults, accepted = Faults(), _accepted(function, {*given, *options})
+    codes = {name: replacement(name, accepted) for name in unknown}
+    advised = {code.partition("=")[0] for code in codes.values() if code}
+    arguments = {name: kind.arguments for name, kind in KINDS.items()}
+    faults.problems += unknown_problems(function, codes, arguments, _listing(function))
+    for name in twice:
+        values = f"{_cut(given[name])} and {_cut(options[name])}"
+        faults.problems.append(f"{name} has two values, {values}. Remove one.")
+    if extra:
+        takes = f"{len(first) or 'no'} argument{'s' * (len(first) != 1)} without a name"
+        others = " and ".join(map(_cut, extra))
+        advice = (
+            f"Pass {others} by {'its' if len(extra) == 1 else 'their'} name. {_listing(function)}"
+        )
+        tag = tag_name(extra[0])
+        if len(extra) == 1 and "tag" in accepted:
+            if isinstance(extra[0], Tag) or tag in panel_context().tags.known:
+                advised.add("tag")
+                code = [json.dumps(a, ensure_ascii=False) for a in args[:-1] if type(a) is str]
+                code.append(f"tag={json.dumps(tag, ensure_ascii=False)}")
+                advice = f"Pass the tag by its name, as in {function}({', '.join(code)})."
+        faults.problems.append(
+            f"{function} accepts {takes}, and this call has {len(args)}. {advice}"
+        )
+    for name in missing:
+        if name == "label":
+            faults.problems.append(
+                'label is missing. Pass a text, or "" for an object without a label.'
+            )
+        elif name not in advised:  # The advice about the other argument says it.
+            faults.problems.append(f"{name}= is missing.")
+    faults.missing = {*missing, *advised}
+    known = {k: v for k, v in options.items() if k not in unknown and k not in twice}
+    return args[: len(first)], {**known, **dict.fromkeys(missing), _FAULTS: faults}
+
+
+def _own(function: str) -> list[str]:
+    return [
+        name for name in inspect.signature(KINDS[function].function).parameters if name != "common"
+    ]
+
+
+def _listing(function: str) -> str:
+    """Return the sentences that name the arguments of *function* and say where its settings are."""
+    kind = KINDS[function]
+    own, common = (
+        ", ".join(name for name in names if not (_blocks.is_micro() and _micro_lacks(kind, name)))
+        for names in (_own(function), Common.__annotations__)
+    )
+    return (
+        f"{function} accepts {own}, and also what every object accepts: {common}. "
+        '"Screen settings API" in the docs of pycmore lists what settings= accepts.'
+    )
+
+
+def _accepted(function: str, passed: set[str]) -> list[str]:
+    """Return the arguments that can still go into a call of *function* that has those in *passed*."""
+    kind, closed = KINDS[function], set(passed)
+    forms = [set(form) for form in kind.forms]
+    of_forms = set().union(*forms)
+    used = of_forms & passed
+    closed |= {name for name in of_forms if not any({name, *used} <= form for form in forms)}
+    if "states" not in passed:
+        closed.add("roles")
+    return [
+        name
+        for name in (*_own(function), *Common.__annotations__)
+        if name not in closed and not (_blocks.is_micro() and _micro_lacks(kind, name))
+    ]
+
+
+def _micro_lacks(kind: Kind, argument: str) -> bool:
+    """Return whether C-more Micro has no field for *argument* in one of the types of *kind*."""
+    paths = OPTIONS.get(argument, (argument,))
+    return any(missing(cls, path) for cls in kind.classes for path in paths)
 
 
 # Every error about an argument goes through `wrong`, and every error of a dataclass goes through
@@ -309,6 +429,8 @@ class PanelContext:
     file: ThemeFile = ThemeFile()
     #: `known_as` of each screen that has closed.
     screens: list[tuple[object, ...]] = field(default_factory=list)
+    #: The first number, the last number, the title and `next` of each call of `pages`.
+    pages: list[tuple[int, int, str, int | str | None]] = field(default_factory=list)
     #: The number of the screen that has the object, the name of the object, the start of an error message
     #: about it, and its target.
     targets: list[tuple[int, str, str, Target]] = field(default_factory=list)
@@ -399,9 +521,6 @@ class Call:
         *options* are the arguments of `OPTIONS` that the function has, such as ``look=look``. None is
         an argument that the caller did not pass.
         """
-        unknown = sorted(set(common) - set(Common.__annotations__))
-        if unknown:
-            raise TypeError(f"{function}() got an unexpected keyword argument {unknown[0]!r}.")
         self.function = function
         #: The dataclass of the object. A function that adds one of several types can change it.
         self.cls = KINDS[function].cls
@@ -414,7 +533,11 @@ class Call:
         self.warnings: list[str] = []
         self._targets: tuple[Target, ...] = ()
         self._shown = shown
+        faults: Any = cast(dict[str, Any], common).pop(_FAULTS, Faults())
+        self._faults: Faults = faults
         self._common = common
+        #: Whether the caller passed "" as the label, so the object has no bar for it.
+        self._no_label = False
         self._options = {name: value for name, value in options.items() if value is not None}
         # What the caller wrote for a field, such as `settings['locked']`, by its path.
         self._names: dict[str, str] = {}
@@ -428,8 +551,8 @@ class Call:
         # The tag in the name of an object without `name=`: the first one of `tag=`, `tags=` or `opened=`.
         self._first_tag: str | None = None
         self._panel_tags = panel_context().tags
-        # The line that called *function*.
-        self._place = f"{function}() at {_blocks.line_of(sys._getframe(2))}"
+        # The line that called *function*. The function of `adds` is between them.
+        self._place = f"{function}() at {_blocks.line_of(sys._getframe(3))}"
         # Each `Tag` that the panel refused, because it knows another one with that name.
         self._refused_tags: dict[str, Tag] = {}
         # Each setting that `refuse` reported.
@@ -479,7 +602,7 @@ class Call:
     @property
     def shows_label(self) -> bool:
         """Whether `label=` adds a label. The object then needs a larger standard size."""
-        return self.setting("label") is not None
+        return self.setting("label") not in (None, "")
 
     def wrong(self, argument: str, value: object, reason: str) -> None:
         """Report that *argument* has the value *value*, because of *reason*."""
@@ -537,7 +660,14 @@ class Call:
             self.set(argument, values, dict.fromkeys(paths, tuple(held)))
 
     def label(self, value: object) -> None:
-        """Set the label above the object to *value*."""
+        """Set the label above the object to *value*. An object with the label "" has no bar for it."""
+        if value is None:
+            self.wrong("label", value, 'Pass a text, or "" for an object without a label.')
+            return
+        if value == "":
+            self._no_label = True
+            self.set("label", value, {"label.shown": False, "label.text": None})
+            return
         # `settings` can move the label, because no argument says where it is.
         self.default("label.position", LabelPosition.TOP)
         if (held := held_text("label", value, self.problems)) is not None:
@@ -610,6 +740,8 @@ class Call:
         for form in forms:
             if set(form) == set(passed):
                 return form
+        if any(name in self._faults.missing for form in forms for name in form):
+            return None  # The caller has to change the name of an argument first.
         choices = ", or ".join(_listed(form) for form in forms)
         got = f"has {_listed(passed)}" if passed else "has none of them"
         self.problems.append(f"Pass {choices}. This call {got}.")
@@ -656,6 +788,13 @@ class Call:
             obj = self._with_settings(obj, settings)
         if style is not None:
             obj = self._with_style(obj, style, str(role))
+        if faults := self._faults.problems:
+            # The function got None for a missing argument, and one of the faults says that it is missing.
+            none = tuple(f"{name} is None. " for name in self._faults.missing)
+            self.problems[:] = [
+                *faults,
+                *(each for each in self.problems if not each.startswith(none)),
+            ]
         project = ProjectContents(self._tags, None, _blocks.is_micro(), _blocks.open_size())
         warnings: Sequence[str] = ()
         if not self.problems:
@@ -696,6 +835,10 @@ class Call:
                 # The sizes for 4 inch have the height for a thin frame only, so that more objects fit.
                 more = frame_growth(styled.shown_frame())
                 height = height and height + more
+        rows = (parts or (1, 1))[1]
+        if self._no_label and height is not None:
+            bar = SMALL_LABEL_BAR if _blocks.is_small() or in_title_bar else LABEL_BAR
+            height = max(height - bar, rows * TOUCH)
         checked_inside = obj.PRESSABLE and obj.PRESSED_INSIDE
         # The sides of a frame are thinner on a C-more Micro. A type such as a picture has no frame to replace.
         frame = drawn_frame(styled.shown_frame(), micro=_blocks.is_micro())
@@ -703,6 +846,9 @@ class Call:
         pressed = partial(_pressed, framed)
         if height is not None:
             height = styled.standard_height(height, project)
+            if self._no_label and checked_inside and not in_title_bar:
+                # On a 4 inch panel, the frame can leave too little of the lower object to press.
+                height += max(0, rows * TOUCH - pressed(width or 1000, height)[1])
         least, any_type = styled.standard_width(1, project), False
         if width is not None:
             usual, width = width, styled.standard_width(width, project)
@@ -764,7 +910,7 @@ class Call:
             refused=refused,
             warnings=tuple(self.warnings),
             condition=obj.visibility if obj.visibility.enabled else None,
-            depth=2,
+            depth=3,
             **common,
         )
 
@@ -882,9 +1028,10 @@ class Call:
                     # C-more Micro can lack *instead* too, such as the tag of a box.
                     self.wrong(where, value, why)
                     continue
-                self.problems.append(
-                    f"{where} sets a field that {argument}= decides. Use {instead}= instead."
-                )
+                advice = f"Use {instead}= instead."
+                if paths == ["label.shown"]:
+                    advice = 'Pass "" as the label for an object without a label.'
+                self.problems.append(f"{where} sets a field that {argument}= decides. {advice}")
             elif name not in known:
                 self.problems.append(f"{where} is not a setting. {self._advice(name)}")
             else:

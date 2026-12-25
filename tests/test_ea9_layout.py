@@ -21,7 +21,7 @@ from pycmore.ea9._layout import Box, Leaf, Options, Spacer, arrange
 from pycmore.ea9._panels import PANEL_7IN, PanelSize
 from pycmore.ea9._rect import Rect
 
-from .ea9_reports import report
+from .ea9_reports import report, report_each
 
 HERE = __file__
 
@@ -38,7 +38,7 @@ class ScreenLayout:
     objects: tuple[object, ...]
 
 
-def _layout_screen(number, title, placed, size, problems, warned) -> ScreenLayout | None:
+def _layout_screen(number, title, placed, size, problems) -> ScreenLayout | None:
     if problems:
         return None
     ordered = _layout.drawing_order(placed)
@@ -794,7 +794,7 @@ def test_a_warning_from_a_helper_names_the_same_lines():
             for _ in range(2):
                 tile()
 
-    first, second = report(build).warnings
+    first, second = report_each(build).warnings
     body, helper = number_of(where[0]) + 2, number_of(where[1]) + 1
     assert first.startswith(
         f"{HERE}:{helper}: Screen 1: lamp (called from {HERE}:{body}) needs 900 pixels"
@@ -1265,7 +1265,7 @@ def test_an_object_that_does_not_fit_across():
     found, (first, second) = warned_of(build)
     assert first.startswith(f"{HERE}:")
     assert '"Test": button "Run" needs 80 pixels of height and the row at' in first
-    assert first.endswith("has 64. Remove 16 pixels.")
+    assert first.endswith("has 64. Remove 16 pixels. Or pass grow=1 to the button, and it fits.")
     assert second.endswith("has 64. Remove 6 pixels.")
     # The last lamp moves down by the 16 pixels, so that it is not behind the button.
     assert found == [(16, 16, 160, 80), (192, 16, 160, 70), (16, 112, 160, 80)]
@@ -1279,7 +1279,7 @@ def test_an_object_that_does_not_fit_its_cell():
 
     found, (problem,) = warned_of(build)
     assert "button (Pump1_Cmd) needs 160 pixels of width and its cell in the grid at" in problem
-    assert problem.endswith("has 63. Remove 97 pixels.")
+    assert problem.endswith("has 63. Remove 97 pixels. Or pass grow=1 to the button, and it fits.")
     assert found == [(16, 200, 160, 80), (192, 16, 63, 448)]
 
 
@@ -1464,7 +1464,10 @@ def test_a_filter_for_warnings_leaves_the_panel_complete(action):
 
     assert _blocks._STACK.get() == ()
     assert [s.number for s in hmi.screens] == [1, 2]
-    assert len(hmi.warnings) == 2
+    (found,) = hmi.warnings
+    assert found.endswith(
+        " The same line of code does this 2 times: lamp on screen 1 and lamp on screen 2."
+    )
 
 
 @pytest.mark.parametrize("action", ["always", "error"])
@@ -2025,7 +2028,7 @@ def _check_overlaps(root: Box, placed, warned) -> tuple[int, int]:
     }
     said = [
         frozenset((source.line, int(found[1])))
-        for source, text in warned
+        for source, text, *_ in warned
         if (found := re.search(r"(?:overlaps|of the label of) .* at tree:(\d+)", text))
     ]
     assert len(said) == len(set(said))

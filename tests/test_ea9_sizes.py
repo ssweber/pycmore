@@ -910,9 +910,12 @@ def test_a_screen_that_is_too_full_says_how_many_items_fit(count: int, fit: int)
 
     # Four buttons of 80 pixels and their gaps need 368 of the 448 pixels.
     warning = next(text for text in said(fill)[1] if "the screen needs" in text)
-    assert warning.endswith(
+    said_items = (
         f" The first {fit} of its {count} items fit. You can put the others on another screen."
     )
+    # Six buttons of 61 pixels also fit, and nine would be too small for a finger.
+    grow = " Or pass grow=1 to each button in it, and they fit." if count < 9 else ""
+    assert warning.endswith(said_items + grow)
 
 
 def test_a_screen_with_room_for_one_item_says_so() -> None:

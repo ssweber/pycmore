@@ -27,6 +27,9 @@ Each panel has a constant, such as `PANEL_10IN`. ``PANEL_10IN.portrait`` is the 
 a larger panel. Three rows of four buttons fit there below the title bar. The EA3-T6CL, `PANEL_EA3_6IN`, has
 the same sizes, and two rows of two buttons fit in landscape.
 
+The label above an object is the first argument of its function. With ``""``, the object has no label. Its
+standard height is then lower, but never below 60 pixels.
+
 Every function that adds an object also accepts ``visible=``, ``name=``, ``settings=`` and ``style=``::
 
     lamp("Fault", tag="Fault", role="fault", visible="Fault")
@@ -139,10 +142,9 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import fields, replace
-from difflib import get_close_matches
 from itertools import pairwise
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, NamedTuple, TypeVar
 
 from .._common import screen_file_name
 from ..tags import Tag, TagDataType, _unique_tags
@@ -153,6 +155,7 @@ from ._calls import (
     NO_RECT,
     Make,
     PanelContext,
+    Target,
     apply,
     current_theme,
     finds,
@@ -167,6 +170,7 @@ from ._checks import (
     PanelTags,
     address_warnings,
     hides_stop,
+    nearest,
     press_warnings,
     tag_problems,
 )
@@ -270,6 +274,20 @@ _BLANK = " "
 _Item = TypeVar("_Item")
 
 
+class _Built(NamedTuple):
+    """The objects of a screen before the page and the title bar are added."""
+
+    placed: tuple[_layout.Placed, ...]
+    #: Each object with its leaf.
+    added: list[tuple[_layout.Leaf, StyledObject]]
+    #: The names of the objects and those that no object may have, in small letters.
+    taken: set[str]
+
+
+def _targets(node: _layout.Leaf) -> tuple[Target, ...]:
+    return node.make.targets if isinstance(node.make, Make) else ()
+
+
 class _Panel:
     """The block of a panel."""
 
@@ -333,6 +351,8 @@ class _Panel:
             several = isinstance(to, tuple)
             parts = to if several else (to,)
             numbers = tuple(_number(part, context.screens, several) for part in parts)
+            if argument == "back":
+                numbers = (_last_page(to, numbers[0], number, context),)
             reasons = [each for each in numbers if isinstance(each, str)]
             if not reasons and len(set(map(shown, numbers))) < len(numbers):
                 reasons = ["It has a screen two times. Pass each screen one time."]
@@ -351,9 +371,24 @@ class _Panel:
         """
         if self._block._open.problems:
             return
-        screens, problems, warnings, covered = add_windows(
-            self._block.context, self._block._screens, _number
-        )
+        before = self.screens
+
+        def more(built: Mapping[object, _Built]) -> set[str]:
+            """Return the messages about windows and covered Stops with the places of the objects in *built*."""
+            screens = []
+            for screen in before:
+                added = built[screen.number].added if screen.number in built else ()
+                places = {obj.name: obj.rect for _, obj in added}
+                objects = (
+                    replace(o, rect=places[o.name]) if o.name in places else o
+                    for o in screen.objects
+                )
+                screens.append(replace(screen, objects=tuple(objects)))
+            _, problems, warned, covered = add_windows(self._block.context, screens, _number)
+            return {*problems, *(each.text for each in warned), *covered}
+
+        self._block.more = more
+        screens, problems, warnings, covered = add_windows(self._block.context, before, _number)
         tags = self.tags
         numbers, addresses = [*number_warnings(screens, tags)], [*address_warnings(screens, tags)]
         warned = (*(about for each in numbers for about in each.about), *addresses)
@@ -417,12 +452,27 @@ def _number(to: Any, screens: list[tuple[Any, ...]], several: bool) -> Any:
     if found:
         return found.popitem()[1]
     more = " Pass the title of a screen of this panel, or its number."
-    titles = {t.casefold(): t.replace("\r\n", "\n") for known in screens for t in known[1:]}
+    titles = [title.replace("\r\n", "\n") for known in screens for title in known[1:]]
     if to in [shown(known[0]) for known in screens]:
         more = f" For the screen with the number {to}, pass {to} without quotes."
-    elif close := get_close_matches(to.casefold(), titles, n=1):
-        more = f" Did you mean {shown(titles[close[0]])}?"
+    elif close := nearest(to, titles):
+        more = f" Did you mean {shown(close[0])}?"
     return f"There is no screen with {what}.{more}"
+
+
+def _last_page(to: Any, first: Any, number: int, context: PanelContext) -> Any:
+    """Return the last screen of the `pages` with the title *to* if its `next` is screen *number*.
+
+    Otherwise return *first*, the number that *to* finds.
+    """
+    for start, last, title, after in context.pages:
+        if (
+            start == first
+            and finds(to, (title,))
+            and number == _number(after, context.screens, False)
+        ):
+            return last
+    return first
 
 
 def panel(
@@ -582,6 +632,8 @@ def screen(
     - Capitals, spaces and line breaks must match exactly. If two screens have the title, pass the number.
     - A string is always a title. So ``"2"`` finds a screen with the title "2", and not screen 2.
     - The title that you pass to `pages` finds the first of its screens. "Pumps 2 of 3" finds the second.
+      There is one exception. If the ``next=`` of those `pages` leads to this screen, ``back=`` with their
+      title finds the last of them.
     - A screen has one title for all languages.
     - A title that no screen has is an error when the `panel` block closes. `write_ea9` checks a number.
 
@@ -614,6 +666,7 @@ def pages(
     here are 10, 11 and 12, with the titles "Pumps 1 of 3" to "Pumps 3 of 3". Back and Next link the
     screens. Pass *back* to give the first screen a Back button, and *next* to give the last screen a Next
     button. Each is the number or the title of a screen. ``to="Pumps"`` leads to the first screen, here 10.
+    On the screen that *next* names, ``back="Pumps"`` leads to the last screen, here 12.
     A single screen has the title "Pumps". Without items there is no screen.
 
     The body of the loop is like that of a `screen` block, and *gap* and *padding* are those of `screen`.
@@ -636,6 +689,7 @@ def pages(
     rest = list(items)
     parts = [rest[n : n + per_screen] for n in range(0, len(rest), per_screen)]
     last = start + len(parts) - 1
+    panel_context().pages.append((start, last, title, plain(next)))
     for number, part in enumerate(parts, start):
         shown_title = f"{number - start + 1} of {len(parts)}"
         if title.strip():
@@ -682,13 +736,41 @@ def _screen(
     reserved = (_PAGE_NAME, _BAR_NAME) if title_bar else (_PAGE_NAME,)
     whole = _blocks.open_size()  # `finish` gets the size of the window for a popup.
 
-    def finish(
-        number: int,
-        title: str,
+    def build(
         placed: tuple[_layout.Placed, ...],
         size: PanelSize,
         problems: list[str],
         warned: list[_layout.Warned],
+    ) -> _Built:
+        taken: set[str] = {name.casefold() for name in reserved}
+        added = _objects(placed, taken, TITLE_HEIGHT if title_bar else 0)
+        problems += _object_problems(added)
+        for n, (node, obj) in enumerate(added):
+            # `write_ea9` refuses None. So nobody can write the screen before `panel` sets the number.
+            obj = with_fields(obj, {path: None for _, path, _ in _targets(node)})
+            obj, texts = obj.with_placed_warnings()
+            warned += [_layout.warning(node, text) for text in texts]
+            added[n] = node, obj
+        for node, obj in () if problems else added:
+            assert isinstance(node.make, Make)
+            # The preview calls this for the same objects, so it marks each text that gets a warning.
+            way, circle_way = node.make.way, node.make.circle_way
+            flaws = obj.text_flaws(micro=size.micro, way=way, circle_way=circle_way)
+            if flaws:
+                what = f"is {obj.rect.width} x {obj.rect.height} pixels."
+                if all(isinstance(flaw, FontFlaw) for _, flaw in flaws):
+                    what = "has characters that its font does not have."
+                elif node.kind == "group":
+                    what = "has too little room for its label."
+                warned.append(_layout.warning(node, " ".join([what, *map("".join, flaws)])))
+        return _Built(placed, added, taken)
+
+    def finish(
+        number: int,
+        title: str,
+        built: _Built,
+        size: PanelSize,
+        problems: list[str],
     ) -> Screen | None:
         theme = current_theme()
         behind: list[StyledObject] = [
@@ -700,43 +782,24 @@ def _screen(
             # EA1-PGM warns about objects that overlap, and every object would overlap the page.
             behind, settings = [], page_settings(theme.page.back)
             if title_bar:
-                areas = _uncovered(areas[0], placed)
-        taken: set[str] = {name.casefold() for name in reserved}
-        added = _objects(placed, taken, TITLE_HEIGHT if title_bar else 0)
+                areas = _uncovered(areas[0], built.placed)
         for n, area in enumerate(areas):
-            name = _free_name(_BAR_NAME, taken) if n else _BAR_NAME
+            name = _free_name(_BAR_NAME, built.taken) if n else _BAR_NAME
             behind.append(_area(name, area, "title", theme))
-        problems += _object_problems(added)
         context = panel_context()
         context.screens.append(block.known_as)
-        objects = []
-        for node, obj in added:
-            for target in node.make.targets if isinstance(node.make, Make) else ():
-                said = f"{block.said}: {obj.added_by}"
-                context.targets.append((number, obj.name, said, target))
-                # `write_ea9` refuses None. So nobody can write the screen before `panel` sets the number.
-                obj = with_fields(obj, {target[1]: None})
-            obj, texts = obj.with_placed_warnings()
-            warned += [_layout.warning(node, text) for text in texts]
-            objects.append(obj)
+        for node, obj in built.added:
+            said = f"{block.said}: {obj.added_by}"
+            context.targets.extend((number, obj.name, said, target) for target in _targets(node))
         if problems:
             return None
         top = TITLE_HEIGHT if title_bar else 0
         context.rooms[number] = Rect(0, top, size.width, size.height - top)
-        for node, obj in added:
+        for node, obj in built.added:
             assert isinstance(node.make, Make)
             context.roles[number, obj.name] = node.make.role
-            # The preview calls this for the same objects, so it marks each text that gets a warning.
-            way, circle_way = node.make.way, node.make.circle_way
-            flaws = obj.text_flaws(micro=size.micro, way=way, circle_way=circle_way)
-            if flaws:
-                what = f"is {obj.rect.width} x {obj.rect.height} pixels."
-                if all(isinstance(flaw, FontFlaw) for _, flaw in flaws):
-                    what = "has characters that its font does not have."
-                elif node.kind == "group":
-                    what = "has too little room for its label."
-                warned.append(_layout.warning(node, " ".join([what, *map("".join, flaws)])))
-        return Screen(number, title, (*behind, *objects), settings=settings, panel=whole)
+        objects = (*behind, *(obj for _, obj in built.added))
+        return Screen(number, title, objects, settings=settings, panel=whole)
 
     block = _blocks.screen(
         number,
@@ -748,6 +811,7 @@ def _screen(
         problems=problems,
         finish=finish,
         bar=(first, (*last, *end)),
+        build=build,
         depth=3,
     )
     block.known_as = (number if isinstance(number, int) else None, *filter(None, (title, also)))
@@ -988,6 +1052,8 @@ def group(
                     lamp("Running", tag=f"Pump{n}_Run")
                     button("Start", tag=f"Pump{n}_Start")
 
+    With the label "", the group is only the panel and the objects.
+
     A group accepts the options of `column`. In a row it is as wide as its widest object or its
     label. A group can be in another group. Without *padding*, it leaves 12 pixels inside its edge, or 8 on
     a 4 inch panel.
@@ -1000,12 +1066,9 @@ def group(
     theme = current_theme()
     font = theme.button_font
     problems: list[str] = []
-    held = held_text("label", label, problems)
-    if held is not None and not held.strip():
-        reason = (
-            "Pass a text. For a panel without a label, place a box() with at= and call it first."
-        )
-        problems.append(wrong("label", label, reason))
+    held = held_text("label", label, problems) if label is not None else None
+    if held is None and not problems or held and not held.strip():
+        problems.append(wrong("label", label, 'Pass a text, or "" for a panel without a label.'))
     caption = Caption(text=held, font=font, alignment=Alignment.LEFT)
     title = apply(
         StaticText("?", NO_RECT),
@@ -1021,7 +1084,7 @@ def group(
     # With a padding of 0, the label would cover the edge of the panel.
     across, down = _layout.pair_of(padding) or (GROUP_PADDING, GROUP_PADDING)
     inset = (int(across == 0), int(down == 0))
-    wide = lines.free_width() + 2 * inset[0]
+    wide = lines.free_width() + 2 * inset[0] if held != "" else 0
     label_height = lines.line_height * len(lines.lines) + 4 + inset[1]
 
     def leaf(
@@ -1058,7 +1121,7 @@ def group(
         gap,
         padding,
         backdrop=leaf((panel, "GR", "panel"), None, []),
-        first=(leaf((title, "ST", "label"), label_height, problems, *inset),),
+        first=() if held == "" else (leaf((title, "ST", "label"), label_height, problems, *inset),),
     )
 
 

@@ -663,6 +663,8 @@ def selector(
         call.cls = TriStateSwitch
         call.other_type = "A selector with off= does not have it. There, 'font' and 'alignment' are for all buttons."
         count = _set_off(call, tags, off)
+    elif tag is not None:
+        call.tag(tag, path="tags", array=True)  # So the error says that a tag is wrong, too.
     size: Size | None = None
     small: Size | None = None
     parts = (1, 1)

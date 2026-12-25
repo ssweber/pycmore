@@ -34,6 +34,10 @@ BUTTON, SMALL_BUTTON = (160, 80), (110, TOUCH)
 """A button, a lamp or a box."""
 LABELED_BUTTON = (160, 104), (110, 94)
 """Both sizes of a button with a label above the part that the operator presses."""
+LABEL_BAR, SMALL_LABEL_BAR = 24, 34
+"""What the bar with a label adds to the height of an object. Without a label, an object is that much lower,
+but never lower than `TOUCH`. On a 4 inch panel, this is a step of the grid of the sizes.
+"""
 
 TITLE_HEIGHT = 60
 """The height of the title bar on every panel."""

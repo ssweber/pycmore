@@ -95,10 +95,10 @@ with a fill or a condition may not lie behind other objects.
 **The title bar.** The title bar of a screen places its items from left to right, as a row does. The title
 comes first, then the objects of each `title_bar` block, and then the buttons that `screen` adds.
 
-**group.** A group is a column with a panel behind its objects and a label as its first item. The
-panel fills the rectangle of the group. The objects inside do not overlap the panel. For an object
-outside, the group counts as one object. A group may never lie over a control or a text, not even
-with ``on_top=True``.
+**group.** A group is a column with a panel behind its objects and a label as its first item. A group
+with the label ``""`` has only the panel. The panel fills the rectangle of the group. The objects
+inside do not overlap the panel. For an object outside, the group counts as one object. A group may
+never lie over a control or a text, not even with ``on_top=True``.
 
 **What does not fit.** Every object keeps its size, and pycmore builds the screen. If a row, a column
 or a grid has too little space, its last objects extend past its right or bottom edge, never past the
@@ -110,6 +110,13 @@ follow it move, so that they do not overlap. An item with ``at=`` does not move 
 hard to use, such as an object that is too small for a finger or an argument that has no effect.
 `LayoutError` is for a value that is not allowed, and for a screen that would show something false.
 
+If several objects of a grid are larger than their cells, the grid gets one warning for them. An object in a
+column or a row of a fixed size, such as ``"50px"``, still gets its own. If one line of code adds several
+objects and the same warning is true of each, they share one warning that names them. A warning about too
+little space advises ``grow=1`` only if you can pass it to everything that the same lines of code add in the
+panel. Each of these objects must be in something that is too full. With ``grow=1``, each one must fit, with
+enough room for a finger and for its texts, and there must be no other warning.
+
 **gap and padding.** ``gap`` is the space between two neighbors. ``padding`` is the space
 inside the edge of a container. It is one number, or two: left and right, then top and
 bottom. The gaps and the padding of a screen are 16 pixels, or 8 on a 4 inch panel, unless you choose them.
@@ -118,7 +125,8 @@ bottom. The gaps and the padding of a screen are 16 pixels, or 8 on a 4 inch pan
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Collection, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from itertools import accumulate
@@ -161,8 +169,69 @@ class Source:
 
 
 NOWHERE = Source("?", 0)
-#: The call that a warning is about, and the text.
-Warned = tuple[Source, str]
+
+
+class Warned(NamedTuple):
+    """A warning: the call that it is about, and what is wrong."""
+
+    #: Python prints the file and the line before the message.
+    source: Source
+    text: str
+    #: The object that `text` is about, which comes before it. `merged` leaves a warning without one alone.
+    name: str = ""
+    #: Whether the object is a Stop.
+    stop: bool = False
+    #: The container that is too full, or the object that is too large for its place.
+    full: Node | None = None
+    #: The number of the screen, and the start of each message about it.
+    screen: object = None
+    start: str = ""
+    #: What `text` calls the screen, such as "the screen at main.py:7".
+    whole: str = ""
+
+
+_NAMED = 8
+"""The most objects that a warning names, unless more of them are Stops."""
+
+
+def merged(warned: Iterable[Warned]) -> list[tuple[Source, str]]:
+    """Return the place and the message of each warning.
+
+    Warnings about one line of code become one if they say the same. It names each object.
+    """
+    found: dict[object, list[Warned]] = {}
+    for number, each in enumerate(warned):
+        text = each.text.replace(each.whole, "the screen") if each.whole else each.text
+        same = (each.source.file, each.source.line, text) if each.name else number
+        found.setdefault(same, []).append(each)
+    result = []
+    for same in found.values():
+        first = same[0]
+        text = f"{first.start}{first.text}"
+        if first.name:
+            text = f"{first.start}{first.name}{first.source.notes} {first.text}"
+        result.append((first.source, text + _all_named(same)))
+    return result
+
+
+def _all_named(same: Sequence[Warned]) -> str:
+    """Return a sentence that names the objects of the warnings *same*, or "" if there is only one."""
+    several = len({each.screen for each in same}) > 1
+    count = Counter((each.screen, each.name) for each in same)
+    stops: dict[str, bool] = {}
+    for each in same:
+        # The notes tell two objects with the same name apart.
+        name = each.name + each.source.notes * (count[each.screen, each.name] > 1)
+        stops[f"{name} on screen {shown(each.screen)}" if several else name] = each.stop
+    if len(stops) == 1:
+        return ""
+    # A list that is too long must not leave out a Stop.
+    kept = sorted(stops, key=lambda name: not stops[name])[: max(_NAMED, sum(stops.values()))]
+    names = [name for name in stops if name in kept]
+    if more := len(stops) - len(names):
+        names.append(f"{more} more")
+    listed = f"{', '.join(names[:-1])} and {names[-1]}"
+    return f" The same line of code does this {len(stops)} times: {listed}."
 
 
 # The records of the tree. `arrange` checks their values.
@@ -353,6 +422,144 @@ def arrange(
     return tuple(placed), solver.problems, solver.warnings
 
 
+@dataclass(frozen=True)
+class Layout:
+    """One screen, for `advise_grow`."""
+
+    number: object
+    #: Its objects, also those in the title bar.
+    leaves: tuple[Leaf, ...]
+    warned: tuple[Warned, ...]
+    #: Builds the screen again with ``grow=1`` on each object whose `id` it gets. It returns what `panel` builds,
+    #: the problems and the warnings.
+    again: Callable[[Container[int]], tuple[Any, list[str], list[Warned]]]
+
+
+_Call = tuple[str, int, str]
+
+
+def _call(leaf: Leaf) -> _Call:
+    """Return the line of code that added *leaf*, and the function."""
+    return leaf.source.file, leaf.source.line, leaf.kind
+
+
+def advise_grow(
+    layouts: Sequence[Layout],
+    warned: Iterable[Warned],
+    more: Callable[[Mapping[object, Any]], Collection[str]],
+) -> list[Warned]:
+    """Return *warned*, the warnings about *layouts*, with the advice to pass ``grow=1`` where it helps.
+
+    *more* gets what `Layout.again` built, by the number of the screen. It returns the messages about all screens
+    together, with these in place of the old ones.
+    """
+    warned = list(warned)
+    crowded = {id(leaf) for each in warned if each.full for leaf in _objects_in(each.full)}
+    helps: dict[frozenset[_Call], bool] = {}
+    # All calls that a warning advises to change, and the screens with these changes.
+    advised: frozenset[_Call] = frozenset()
+    screens: dict[object, Any] = {}
+    said = set(more({})) if crowded else set()
+
+    def works(calls: frozenset[_Call]) -> bool:
+        """Return whether ``grow=1`` in *calls* helps, alone and together with the other advice."""
+        nonlocal advised
+        alone = _with_growing(layouts, calls, calls, crowded)
+        if not alone or not said.issuperset(more(alone)):
+            return False
+        both = _with_growing(layouts, calls, advised | calls, crowded) if advised else alone
+        if not both or not said.issuperset(more(screens | both)):
+            return False
+        advised |= calls
+        screens.update(both)
+        return True
+
+    result = []
+    for each in warned:
+        # An object that is lower than a finger, such as a text, has no pixels to give.
+        growing = [
+            leaf
+            for leaf in (_objects_in(each.full) if each.full else ())
+            if leaf.kind != "group" and not leaf.options.grow and (_standard(leaf, 1) or 0) >= TOUCH
+        ]
+        moving = set(map(id, _objects_in(each.full))) if each.full else set()
+        skipped = (
+            [leaf for leaf in leaves(each.full) if id(leaf) not in moving] if each.full else []
+        )
+        # The advice cannot name an object that is only left out because the row or group around it has at=.
+        if growing and each.full and all(leaf.options.at is not None for leaf in skipped):
+            calls = frozenset(map(_call, growing))
+            if calls not in helps:
+                helps[calls] = works(calls)
+            if helps[calls]:
+                *some, last = dict.fromkeys(leaf.kind for leaf in growing)
+                kinds = f"{', '.join(some)} and {last}" if some else last
+                # `Layout.again` leaves an object with at= as it is.
+                free = " without at=" if skipped else ""
+                what = f"each {kinds}{free} in it, and they fit"
+                if isinstance(each.full, Leaf):
+                    what = f"the {last}, and it fits"
+                each = each._replace(text=f"{each.text} Or pass grow=1 to {what}.")
+        result.append(each)
+    return result
+
+
+def _with_growing(
+    layouts: Iterable[Layout],
+    calls: Collection[_Call],
+    growing: Collection[_Call],
+    crowded: Container[int],
+) -> dict[object, Any]:
+    """Return what `Layout.again` builds for each screen that has one of *calls*, with ``grow=1`` in *growing*.
+
+    Return an empty dict if something still does not fit, or if there is another warning. *crowded* has the `id`
+    of each object in something that is too full.
+    """
+    screens = {}
+    for layout in layouts:
+        if not any(_call(leaf) in calls for leaf in layout.leaves):
+            continue
+        changed = {id(leaf) for leaf in layout.leaves if _call(leaf) in growing}
+        if not all(leaf in crowded for leaf in changed):
+            return {}
+        built, problems, warned = layout.again(changed)
+        known = {
+            (each.source, each.name, each.text)
+            for each in layout.warned
+            if not (each.full and any(id(leaf) in changed for leaf in _objects_in(each.full)))
+        }
+        if problems or any((each.source, each.name, each.text) not in known for each in warned):
+            return {}
+        screens[layout.number] = built
+    return screens
+
+
+def leaves(node: Node) -> list[Leaf]:
+    """Return *node* itself if it is an object, or every object in it."""
+    if isinstance(node, Box):
+        return [leaf for child in node.children for leaf in leaves(child)]
+    return [node] if isinstance(node, Leaf) else []
+
+
+def _objects_in(node: Node) -> list[Leaf]:
+    """Return *node* itself if it is an object, or the objects in it that have no `at`."""
+    if isinstance(node, Box):
+        flow = [child for child in node.children if child.options.at is None]
+        return [leaf for child in flow for leaf in _objects_in(child)]
+    return [node] if isinstance(node, Leaf) else []
+
+
+def with_grow(box: Box, growing: Container[int]) -> Box:
+    """Return *box* with ``grow=1`` on each object whose `id` is in *growing*."""
+
+    def changed(node: Node) -> Node:
+        if isinstance(node, Box):
+            return with_grow(node, growing)
+        return replace(node, options=replace(node.options, grow=1)) if id(node) in growing else node
+
+    return replace(box, children=tuple(map(changed, box.children)))
+
+
 def drawing_order(placed: Sequence[Placed]) -> list[Placed]:
     """Return *placed* in the order that C-more draws, the lowest item first.
 
@@ -390,7 +597,7 @@ def _words(node: Node) -> str:
     """Return the kind of *node*, and its text and its tag if it has them."""
     if isinstance(node, Leaf):
         words = [node.kind]
-        if node.text is not None:
+        if node.text:
             words.append(f'"{_start(one_line(node.text))}"')
         if node.tag:
             words.append(f"({one_line(node.tag)})")
@@ -410,10 +617,10 @@ def never_both(node: Node, other: Node) -> bool:
     return one is not None and two is not None and one.never_with(two)
 
 
-def warning(node: Node, text: str) -> Warned:
-    """Return the warning that *node* and then *text* say."""
-    # Python prints the file and the line of `source` before the text.
-    return node.source, f"{_words(node)}{node.source.notes} {text}"
+def warning(node: Node, text: str, *, full: bool = False) -> Warned:
+    """Return the warning that *node* and then *text* say. *full* says that it goes into `Warned.full`."""
+    stop = isinstance(node, Leaf) and getattr(node.make, "role", None) == "stop"
+    return Warned(node.source, text, _words(node), stop, node if full else None)
 
 
 def _is_background(node: Node) -> bool:
@@ -639,6 +846,25 @@ def _narrower(nodes: Sequence[Node]) -> str:
     )
 
 
+def _needs(
+    axis: int, has: int, items: str, total: int, gaps: int, padding: int, largest: str = ""
+) -> str:
+    """Return the warning that a container needs more pixels than the *has* that it has.
+
+    *items* says what needs *total* pixels, such as "the rows need". *largest* is a sentence about the largest item,
+    with a space before it.
+    """
+    needs = [f"{items} {shown(total)}", f"the gaps need {shown(gaps)}"]
+    if padding:
+        needs.append(f"the padding needs {shown(padding)}")
+    listed = f"{', '.join(needs[:-1])} and {needs[-1]}"
+    need = total + gaps + padding
+    return (
+        f"needs {shown(need)} pixels of {_SIDES[axis]} and has {shown(has)}. "
+        f"{listed[0].upper()}{listed[1:]}.{largest} Remove {shown(need - has)} pixels."
+    )
+
+
 class _Solver:
     def __init__(self, touch: int, micro: bool = False) -> None:
         self.touch = touch
@@ -656,9 +882,9 @@ class _Solver:
     def report(self, problem: str) -> None:
         self.problems.append(problem)
 
-    def warn(self, node: Node, text: str) -> None:
-        """Add the warning that *node* and then *text* say."""
-        self.warnings.append(warning(node, text))
+    def warn(self, node: Node, text: str, *, full: bool = False) -> None:
+        """Add the `warning` with these arguments."""
+        self.warnings.append(warning(node, text, full=full))
 
     def lose(self, start: int) -> None:
         """Note that the items of `found` from *start* have no position."""
@@ -725,8 +951,9 @@ class _Solver:
                     self.left_out(child)
                 continue
             ((x, y), size), end, child_tight = slot
-            # The label of a group is its first item.
-            part = "label" if box.backdrop is not None and child is box.children[0] else ""
+            # The label of a group is its first item. A group can have no label.
+            is_label = isinstance(child, Leaf) and child.kind == "group"
+            part = "label" if box.backdrop is not None and is_label else ""
             child_area = ((x + right, y + down), size)
             last = self.item(child, child_area, area, child_tight, tops, groups, part)
             right = max(right, last[0] - end[0])
@@ -971,12 +1198,7 @@ class _Solver:
         left = has - fixed - gaps - padding
         if tight or left < 0:
             total = sum(natural)
-            need = total + gaps + padding
-            if need > has:
-                needs = [f"the {what} need {shown(total)}", f"the gaps need {shown(gaps)}"]
-                if padding:
-                    needs.append(f"the padding needs {shown(padding)}")
-                listed = f"{', '.join(needs[:-1])} and {needs[-1]}"
+            if total + gaps + padding > has:
                 advice = ""
                 ends = accumulate(natural, lambda end, length: end + gap + length)
                 count = sum(e + padding <= has and i for e, i in zip(ends, items, strict=False))
@@ -993,11 +1215,8 @@ class _Solver:
                     )
                 else:
                     advice = narrower()
-                self.warn(
-                    box,
-                    f"needs {shown(need)} pixels of {_SIDES[axis]} and has {shown(has)}. "
-                    f"{listed[0].upper()}{listed[1:]}. Remove {shown(need - has)} pixels.{advice}",
-                )
+                needs = _needs(axis, has, f"the {what} need", total, gaps, padding)
+                self.warn(box, needs + advice, full=True)
             return list(natural), True
         left = has - gaps - padding - sum(size for size, _ in specs if size is not None)
         total = sum(weight for size, weight in specs if size is None)
@@ -1098,19 +1317,31 @@ class _Solver:
         return [None if extent is None else next(placed) for extent in extents]
 
     def across(
-        self, node: Node, axis: int, start: int, room: int, fixed: int | None, box: Box
+        self,
+        node: Node,
+        axis: int,
+        start: int,
+        room: int,
+        fixed: int | None,
+        box: Box,
+        told: bool = False,
     ) -> _Pair:
-        """Return the position and the size of *node* in *room* pixels of *box*."""
+        """Return the position and the size of *node* in *room* pixels of *box*.
+
+        *told* says that a warning about *box* covers what does not fit.
+        """
         if fixed is None:
             if (fixed := _least(node, axis)) <= room:
                 return start, room
         if fixed > room:
             where = f"its cell in {name_of(box)}" if box.kind == "grid" else name_of(box)
-            self.warn(
-                node,
-                f"needs {shown(fixed)} pixels of {_SIDES[axis]} and {where} has {shown(room)}. "
-                f"Remove {shown(fixed - room)} pixels.{'' if axis else _narrower([node])}",
-            )
+            if not told:
+                self.warn(
+                    node,
+                    f"needs {shown(fixed)} pixels of {_SIDES[axis]} and {where} has {shown(room)}. "
+                    f"Remove {shown(fixed - room)} pixels.{'' if axis else _narrower([node])}",
+                    full=True,
+                )
             return start, fixed
         align = getattr(node.options, _ALIGN[axis]) or _ALIGN_DEFAULT[axis]
         if align == "center":
@@ -1149,23 +1380,37 @@ class _Solver:
         starts: list[list[int]] = []
         lengths: list[list[int]] = []
         short: list[list[bool]] = []
+        #: For each column and each row, whether the warning about the grid is about its objects too.
+        told: list[list[bool]] = []
         for axis, specs, what in ((0, columns, "columns"), (1, rows, "rows")):
+            edges = 2 * padding[axis], gap[axis]
             length, less = self.split(
                 box,
                 axis,
                 size[axis],
-                (2 * padding[axis], gap[axis]),
+                edges,
                 specs,
                 _in_tracks(flow, columns, rows, axis),
                 tight[axis],
                 what,
             )
+            cells = [
+                (child, divmod(n, len(columns))[1 - axis])
+                for n, child in enumerate(flow)
+                if n < len(columns) * len(rows)
+            ]
+            small = not less and self.small_cells(
+                box, axis, size[axis], edges, specs, length, cells
+            )
             flags = [less and fixed is None for fixed, _ in specs]
+            covered = [small and fixed is None for fixed, _ in specs]
             if axis == 1:
                 # The objects without a cell go into rows below the grid, as high as its last row.
                 more = max(0, needed_rows - len(rows))
                 length += length[-1:] * more
                 flags += flags[-1:] * more
+                covered += [False] * more
+            told.append(covered)
             position = origin[axis] + padding[axis]
             start = []
             for each in length:
@@ -1179,8 +1424,8 @@ class _Solver:
             row, column = divmod(index, len(columns))
             x, y = starts[0][column], starts[1][row]
             wide, high = lengths[0][column], lengths[1][row]
-            left, width = self.across(child, 0, x, wide, _fixed(child, 0), box)
-            top, height = self.across(child, 1, y, high, _fixed(child, 1), box)
+            left, width = self.across(child, 0, x, wide, _fixed(child, 0), box, told[0][column])
+            top, height = self.across(child, 1, y, high, _fixed(child, 1), box, told[1][row])
             slots.append(
                 _Slot(
                     ((left, top), (width, height)),
@@ -1189,6 +1434,42 @@ class _Solver:
                 )
             )
         return slots, len(columns)
+
+    def small_cells(
+        self,
+        box: Box,
+        axis: int,
+        has: int,
+        edges: _Pair,
+        specs: Sequence[_Spec],
+        lengths: Sequence[int],
+        cells: Sequence[tuple[Node, int]],
+    ) -> bool:
+        """Warn about the grid *box* if several objects are larger than their cells. Return whether it did.
+
+        *axis*, *has*, *edges* and *specs* are those of `split`, and *lengths* is what it returned. *cells* has each
+        item with the number of its row or column.
+        """
+        needed = []
+        for node, track in cells:
+            if specs[track][0] is None:  # The caller chose the pixels of any other row or column.
+                fixed = _fixed(node, axis)
+                needed.append((_least(node, axis) if fixed is None else fixed, track, node))
+        if sum(need > lengths[track] for need, track, _ in needed) < 2:
+            return False
+        padding, gap = edges
+        # The rows divide the space by weight, so the item that needs the most for each weight decides.
+        share = max(-(-need // specs[track][1]) for need, track, _ in needed)
+        total = sum(share * weight if size is None else size for size, weight in specs)
+        most, _, largest = max(needed, key=lambda each: each[0])
+        what = ("column", "row")[axis]
+        items = f"the {len(specs)} {what}s need" if len(specs) > 1 else f"the {what} needs"
+        example = (
+            f" The {('widest', 'highest')[axis]} object is {_words(largest)} with {shown(most)}."
+        )
+        text = _needs(axis, has, items, total, gap * (len(specs) - 1), padding, example)
+        self.warn(box, text + ("" if axis else _narrower([largest])), full=True)
+        return True
 
     def stack(self, box: Box, flow: list[Node], area: _Area) -> list[_Slot]:
         """Return the place of each item of a stack. All of them have the same."""

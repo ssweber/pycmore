@@ -7,8 +7,11 @@ import warnings
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from typing import Any, NamedTuple
+from unittest import mock
 
+from pycmore.ea9 import _blocks
 from pycmore.ea9._blocks import LayoutError, LayoutWarning
+from pycmore.ea9._layout import merged
 from pycmore.ea9._object import StyledObject
 from pycmore.ea9._panels import PanelSize
 from pycmore.ea9.objects import Screen, StaticText
@@ -75,3 +78,13 @@ def report(fill: Callable[[], Any]) -> Report:
             errors = error.problems
     assert all(found.category is LayoutWarning for found in caught), caught
     return Report(errors, tuple(f"{w.filename}:{w.lineno}: {w.message}" for w in caught))
+
+
+def report_each(fill: Callable[[], Any]) -> Report:
+    """Do the same as `report`, but do not merge the warnings of one line of code."""
+
+    def alone(warned: list[Any]) -> list[Any]:
+        return [each for one in warned for each in merged([one])]
+
+    with mock.patch.object(_blocks, "merged", alone):
+        return report(fill)

@@ -914,14 +914,31 @@ def test_the_label_of_a_group_needs_the_width_that_c_more_showed(
             assert not warned(width + int(more), label)
 
 
-@pytest.mark.parametrize("label", ["", " ", "\n"])
-def test_an_empty_label_is_refused(label: str) -> None:
+@pytest.mark.parametrize("label", [None, " ", "\n"])
+def test_a_blank_label_is_refused(label: Any) -> None:
     def fill() -> None:
         with group(label):
             pass
 
     (problem,) = problems_of(fill)
-    assert "Pass a text. For a panel without a label, place a box() with at=" in problem
+    assert problem.endswith('Pass a text, or "" for a panel without a label.')
+
+
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["cm5", "micro"])
+def test_a_group_without_a_label_is_a_panel_around_its_objects(size: PanelSize) -> None:
+    def rects(label: str) -> dict[str, Rect]:
+        with panel(size) as hmi, screen(1, "Test", title_bar=False):
+            with group(label):
+                lamp("L", tag="Bit")
+        objects: Any = hmi.screens[0].objects
+        return {obj.name: obj.rect for obj in objects if obj.name != "ST_Page"}
+
+    plain, labeled = rects(""), rects("Pump")
+    assert list(plain) == ["GR", "IL_Bit"]
+    assert list(labeled) == ["GR_Pump", "ST_Pump", "IL_Bit"]
+    lamp_rect, edge = plain["IL_Bit"], plain["GR"]
+    assert lamp_rect.y - edge.y == edge.bottom - lamp_rect.bottom
+    assert edge.height < labeled["GR_Pump"].height
 
 
 def test_a_warning_about_space_names_the_group() -> None:
