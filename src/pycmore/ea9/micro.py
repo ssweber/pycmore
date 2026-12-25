@@ -46,6 +46,7 @@ from ._micro import (
     overlaps,
     refusals,
     title_problem,
+    without_refused,
 )
 from ._object import ProjectContents, StyledObject, Unread, get_field, with_fields
 from ._panels import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
@@ -108,7 +109,8 @@ class Loss:
     if the loss is about the whole thing, or if `reason` names the fields.
 
     `note` is True if `move_screens` moves the screens in spite of the loss. Only the look changes then, or
-    there is something to set or check in C-more. `read_micro` leaves it False.
+    there is something to set or check in C-more. In the result of `read_micro`, it is True only for a setting
+    that has no effect in C-more Micro.
     """
 
     screen: int | None
@@ -157,15 +159,25 @@ def read_micro(path: str | Path) -> ScreenProject:
         write_micro("copy.mgp", old.screens, old.tags, click=old.click)
 
     Each setting of an object is in its field, in its `extra`, or in `losses`. EA1-PGM leaves out a setting
-    that has its default. The field is then None, except in four fields that get the default itself: the
-    `screen` of a `ChangeScreen` (1), `total_digits` (3), `keypad` (11401), and `range.minimum` if the limits
-    are on (0).
+    that has its default. The field is then None, except in these fields, which get the default itself:
+
+    - The `screen` of a `ChangeScreen` is 1.
+    - `total_digits` is 3, and `keypad` is 11401.
+    - `range.minimum` is 0 if the limits are on.
+    - The `button_count` of a selector is 2.
+    - The `add_amount` and the `subtract_amount` of an `up_down` are 1, and its `data_type` is `"signed"`. Its
+      `rollover` is always False, and its `write_tag` is always its `read_tag`.
+
     The limits of a `NumericEntry` are on only if `range.enabled` is True. EA1-PGM also saves a
     `range.maximum` for an entry whose limits are off.
 
     A field is also None, or False for a flag, if it cannot hold what the file has. The file can have a
-    number outside the limits of the field, or the same setting twice. `losses` then has each value.
-    `write_micro` refuses an object with a setting that the file has twice, even if both values are equal.
+    number outside the limits of the field, or the same setting with two values. `losses` then has each value,
+    and `write_micro` refuses the object. If the file has a setting twice with one value, the field has it.
+
+    A setting without an effect in C-more Micro is a `Loss` with `note`, and the object does not have it. An
+    `up_down` can have two of them: the tag that it writes, and a text on an object with two buttons.
+    `write_micro` writes the object without it.
 
     The `screen` of a `ChangeScreen` is None if the button goes to the previous screen, for example.
     `losses` says what the button does. `write_micro` refuses the button until you remove it.
@@ -455,20 +467,35 @@ def _read_object(
 
     paths = {prop.id: prop.path for prop in obj.SETTINGS}
 
+    unused = TYPES[type(obj).__name__].same_as
+
     def loss(key: int, value: object, reason: str) -> Loss:
         setting = paths.get(key) or obj.setting_name(key) or f"{key:#06x}"
-        return Loss(None, type(obj).__name__, obj.name, reason, setting, value)
+        return Loss(None, type(obj).__name__, obj.name, reason, setting, value, note=key in unused)
 
     def unread(key: int, value: object, reason: str) -> Unread:
         has = get_field(obj, paths[key]) if key in paths else None
-        return Unread(loss(key, value, reason).setting or "", value, reason, has)
+        return Unread(loss(key, value, reason).setting or "", value, reason, has, key in unused)
 
-    losses = [loss(item.id, item.value, reason) for item, reason in lost]
+    # The tag that an object does not use has a name, and its number says nothing to the user.
+    told = [
+        (
+            item.id,
+            names["tags"].get(item.value, item.value) if item.id in unused else item.value,
+            why,
+        )
+        for item, why in lost
+    ]
+    losses = [loss(*each) for each in told]
     # What the fields lack. A setting without a field can be in `extra` instead.
-    kept = [unread(item.id, item.value, reason) for item, reason in lost]
+    kept = [unread(*each) for each in told]
+    obj, without_effect = _without_unused(obj)
+    for path, value, reason in without_effect:
+        losses.append(Loss(None, type(obj).__name__, obj.name, reason, path, value, note=True))
+        kept.append(Unread(path, value, reason, get_field(obj, path), no_effect=True))
     if (written := data_type_property(obj, contents.tags)) is not None:
-        found = [item for item in record.properties if item.id == written.id]
-        if found == [written]:
+        found = {item for item in record.properties if item.id == written.id}
+        if found == {written}:
             obj = replace(obj, extra=tuple(item for item in obj.extra if item != written))
         elif not found:
             reason = f"write_micro writes {written.value}, the number for the data type of the tag."
@@ -489,7 +516,7 @@ def _read_object(
             if refusal is None and counts[item.id] == 1 and not list(_extra_problems("", alone)):
                 continue  # `write_micro` writes it as it is.
         if counts[item.id] > 1:
-            reason = "The file has this setting more than once."
+            reason = "The file has more than one value for this setting."
         elif isinstance(rule, FontRef):
             reason = "The project has no font with this number."
             if value in unread_fonts:
@@ -512,6 +539,28 @@ def _read_object(
             for problem in _object_problems(accepted, contents)
         ]
     return replace(obj, unread=tuple(kept)) if kept else obj, losses
+
+
+_OF_A_TEXT = {"text", "alignment", "text_blink"}
+
+
+def _without_unused(obj: StyledObject) -> tuple[StyledObject, list[tuple[str, object, str]]]:
+    """Return *obj* without a text that it does not show, and the path, the value and the reason of each.
+
+    An old project can have such a text, such as on an `up_down` that got two buttons later. Any other
+    setting that `StyledObject.ignored` names stays, because it can say what the author wanted, such as a
+    password.
+    """
+    found, blank = [], type(obj)(obj.name, obj.rect)
+    for path, reason in obj.ignored().items():
+        value, usual = (
+            get_field(each, path) if path.rpartition(".")[2] in _OF_A_TEXT else None
+            for each in (obj, blank)
+        )
+        if value not in (None, usual):
+            found.append((path, value, f"It has no effect, because {reason}"))
+    fields = {path: get_field(blank, path) for path, _, _ in found}
+    return with_fields(obj, fields), found
 
 
 def write_micro(
@@ -687,10 +736,9 @@ def _without_refusals(obj: StyledObject, fitted: bool) -> StyledObject | None:
     found = list(refusals(obj, fitted=fitted))
     if any(r.path is None for r in found):
         return None
-    blank = type(obj)(obj.name, obj.rect)
-    paths = {r.path: get_field(blank, r.path) for r in found if r.path not in (None, "extra")}
     refused = [r.value for r in found if r.path == "extra"]
-    return replace(with_fields(obj, paths), extra=tuple(p for p in obj.extra if p not in refused))
+    left = tuple(prop for prop in obj.extra if prop not in refused)
+    return replace(without_refused(obj, found), extra=left)
 
 
 def _limit_problems(tags: Mapping[str, Tag], uses: Mapping[str, int]) -> Iterator[str]:

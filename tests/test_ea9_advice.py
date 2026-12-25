@@ -118,7 +118,8 @@ def test_an_object_without_a_label_has_no_problem_in_any_frame(name: str, size: 
         options: Any = {"theme": framed(frame), "tags": None}
         labeled, before = said(lambda: _call(function, form, "Speed"), SIZES[size], **options)
         if labeled.errors:
-            assert "cannot write" in labeled.errors[0]  # A C-more Micro does not have the type.
+            # A C-more Micro does not have the type, or not a selector with a Discrete tag for each button.
+            assert "cannot write" in labeled.errors[0] or name == "selector-tags"
             continue
         found, (obj,) = said(lambda: _call(function, form, ""), SIZES[size], **options)
         assert found.errors == () and set(found.warnings) <= set(labeled.warnings)

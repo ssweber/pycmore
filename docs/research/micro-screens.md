@@ -1,8 +1,9 @@
 # C-more Micro screens from the same code
 
 A user builds a screen once and writes it for C-more 9.03 or for C-more Micro. This page says how
-pycmore does that for the panels EA3-T4CL and EA3-T6CL, in landscape and in portrait. It covers nine object
-types: push button, lamp, numeric entry, numeric display, screen button, text, rectangle, circle and line.
+pycmore does that for the panels EA3-T4CL and EA3-T6CL, in landscape and in portrait. It covers these
+object types: push button, button with a lamp, lamp, selector, up and down buttons, numeric entry, numeric
+display, screen button, text, rectangle, circle and line.
 
 The facts about C-more Micro come from the files of EA1-PGM 4.51: the property lists and the dialogs in its
 DLLs, `Print.ini`, the installed samples and the help. "What EA1-PGM did" has the results of our runs.
@@ -57,11 +58,11 @@ press changed the tags as in C-more 9.03.
 `text_display` with `on=` and `off=` adds an `IndicatorLight`, so it works on a C-more Micro. The most is 40
 characters there, and `MicroType.limits` has that number.
 
-These functions are errors on a C-more Micro: `selector` without `off=`, `text_display` for a text or a
-number, `screen_list`, `switch`, `slider`, `up_down`, `thumbwheel`, `bar`, `gauge`, `trend`, `text_lookup`,
-`alarm_list`, `text_entry`, `clock`, `language_button`, `recipe_button`, `recipe_table_button`, `popup`,
-`picture`, `picture_button`, `valve`, `qr`, `system_button`, `brightness` and `volume`. So is `lamp=` of
-`button`. Of the last four functions, EA1-PGM has only the Adjust Contrast. It has no label and no frame
+These functions are errors on a C-more Micro: `text_display` for a text or a number, `selector` with a
+Discrete tag for each button and without `off=`, `screen_list`, `switch`, `slider`, `thumbwheel`, `bar`,
+`gauge`, `trend`, `text_lookup`, `alarm_list`, `text_entry`, `clock`, `language_button`, `recipe_button`,
+`recipe_table_button`, `popup`, `picture`, `picture_button`, `valve`, `qr`, `system_button`, `brightness` and
+`volume`. Of the last four functions, EA1-PGM has only the Adjust Contrast. It has no label and no frame
 there, so the sizes of `brightness` do not fit it.
 
 The function calculates these settings of EA1-PGM:
@@ -114,7 +115,10 @@ rectangle around it.
 | Type | Fields that you cannot set for C-more Micro |
 | --- | --- |
 | `PushButton` | `on.back_blink`, `off.back_blink`, `label.back_effect`, `press_delay`, `press_delay_seconds`, `release_delay`, `release_delay_seconds`, `sound`, `password`, `locked` |
+| `IndicatorButton` | `on.back_blink`, `off.back_blink`, `label.back_effect`, `press_delay`, `press_delay_seconds`, `release_delay`, `release_delay_seconds`, `sound`, `password`, `locked` |
 | `IndicatorLight` | `on.back_blink`, `off.back_blink`, `label.back_effect`, `locked` |
+| `IncDecValue` | `rollover`, `password`, `locked` |
+| `RadioButton` | `press_delay`, `press_delay_seconds`, `sound`, `password`, `locked` |
 | `TriStateSwitch` | `press_delay`, `press_delay_seconds`, `sound`, `password`, `locked` |
 | `NumericEntry` | `value.back_blink`, `label.back_effect`, all of `focus`, all of `notification`, `password`, `locked` |
 | `NumericDisplay` | `value.back_blink`, `label.back_effect`, `locked` |
@@ -169,7 +173,7 @@ if the files of EA1-PGM show what its numbers mean:
 | Setting | What shows the meaning of its numbers |
 | --- | --- |
 | The action of a button, 0x2673 | `Print.ini` in the program folder has the text that EA1-PGM prints for each number: 0 is Toggle, 1 Momentary On, 2 Momentary Off, 3 Set On and 4 Set Off. The dialog of a push button stores the same numbers. |
-| The comparison of a condition, 0x23EB | The dialog of each of the nine types has the list `=`, `<>`, `<`, `>`, `<=` and `>=`. It stores the position of the chosen one, from 0. |
+| The comparison of a condition, 0x23EB | The dialogs of nine types that we opened have the list `=`, `<>`, `<`, `>`, `<=` and `>=`. EA1-PGM stores the position of the chosen one, from 0. |
 | The screen of a screen button, 0x36A5 | In "EA3-T4CL Example 3", the buttons "Oven 2 Screen", "Oven 3 Screen" and "Oven 4 Screen" have the numbers 2, 3 and 4. |
 
 These are the numbers of EA9. `tests/test_micro_settings.py` compares pycmore with `Print.ini` and with the
@@ -179,6 +183,38 @@ No test checks that.
 pycmore refuses the press delay and the release delay of a button. The dialog of EA1-PGM has both on a part
 that it never shows. The help does not name them, and no sample has one. The lists in that part have the
 same times as EA9, but nobody knows whether a panel uses a delay.
+
+### Up and down buttons
+
+EA9 has a tag that the buttons read and one that they write. The dialog of EA1-PGM shows only one, READTAG. On
+2026-12-24, a press in the simulator of an EA3-T4CL changed READTAG, also when WRITETAG was another tag. So pycmore
+writes only READTAG, and refuses an object with two different tags. `read_micro` puts the tag in both fields.
+
+C-more Micro has no `rollover`. In the same run, the number stopped at both ends of the six integer types.
+The number also stopped at the limits, and at the limit itself if a whole step did not fit. That was so for each
+type of tag, and with `data_type` `"hex"` and `"octal"`. If the number was below the lower limit, a press on the
+button that adds set the lower limit. Nobody has looked at that case in C-more 9.03. Nobody has tried the button
+that subtracts there, or a number above the upper limit.
+
+So a `rollover` of False is right, and pycmore writes nothing for it. True is an error. None is one too, because
+C-more 9.03 then goes on at the other end.
+
+A `step` of 0.1 changed a floating-point tag by 0.1. Nobody has tried where such a number stops without limits.
+While the operator held a button, the number changed again and again.
+
+A project can have a text on an `up_down` with two buttons. In the simulator, the object looked the same with and
+without the text, so `read_micro` drops it with a note. On one button without a text, C-more Micro draws "Up Button",
+also if the button subtracts. So `up_down` gives a warning.
+
+If a file has no DATATYPE, `read_micro` reads it as signed, because EA1-PGM leaves out that value.
+
+### Selectors
+
+A selector without `off=` can have one tag with an integer, or a Discrete tag for each button. The dialog of EA1-PGM
+has this choice, but does not show it. In the simulator, a press on a button with a Discrete tag changed nothing
+when the tags were at the positions 0 to 2 of the array. At 1 to 3, the simulator ended at the first press. So pycmore
+refuses Discrete tags there. With one integer tag, each button wrote its own bit and lit up: 15 buttons
+on a Signed_int_16, and 16 on an Unsigned_int_16, a Signed_int_32 and an Unsigned_int_32.
 
 ## Conditions on a Discrete tag
 
@@ -233,8 +269,11 @@ says why:
 - **Values without a counterpart:** for example, the frames Button-4 and Display. The field is then None.
 - **The frame Button-1:** the object gets `raised`, and `write_micro` writes Button-2.
 - **Values that no field can hold:** for example, a number outside the limits of the field, or a setting that
-  the file has twice. The field is None. `extra` has each value, and `write_micro` refuses the object, even if
-  both values are equal.
+  the file has with two values. The field is None. `extra` has each value, and `write_micro` refuses the object.
+  If the file has a setting twice with one value, the field has it. EA1-PGM saves the back effect of an `up_down`
+  twice.
+- **Settings without an effect:** the tag that an `up_down` writes, and the text of one with two buttons. The
+  loss is a note, and `write_micro` writes the object without them.
 - **Refused objects:** what `write_micro` refuses of a single object, such as a delay, a font that C-more Micro
   does not ship, or an object that starts left of the panel or above it.
 - **Groups:** the objects of a group are on the screen without it.
@@ -257,6 +296,10 @@ too. These fields get the default as their value:
 - `total_digits` of an entry or a display is 3. EA1-PGM left out the 3 of two objects when it saved
   `tests/fixtures/cmore-micro/v4.51/fields.mgp`.
 - The keypad of an entry is 11401, which is the default of the field too.
+- A selector has 2 buttons.
+- An `up_down` adds and subtracts 1. Its number is signed.
+
+An `up_down` also gets a `rollover` of False, and in `write_tag` the tag that it reads.
 
 ### The limits of a numeric entry
 
@@ -376,8 +419,8 @@ larger, with the same tags and functions. If an object or a function would be lo
   object. It has no loss. The notes about a group and the Tab Index belong to the number of the screen. They are
   missing if that number changes.
 - **Notes:** a `Loss` with `note` is no error. It is a changed look, or something to set in C-more.
-- **Left out:** an object with a delay, a function key or a number in octal or hexadecimal does not move,
-  because nobody knows what it would do without the setting.
+- **Left out:** an object with a delay or a function key does not move. A `numeric_entry` or a `numeric_display`
+  in octal or hexadecimal does not move either, because nobody knows what it would do without the setting.
 
 ### The defaults of EA1-PGM
 
@@ -417,7 +460,7 @@ in C-more's files, so we compared those in the pictures. Two things look differe
 write a list of what each object must look like, next to each picture. We compared each picture with its
 list on December 22, 2026.
 
-- EA1-PGM opens, draws and saves a project with each setting that pycmore accepts for the nine types, for a
+- EA1-PGM opens, draws and saves a project with each setting that pycmore accepts for each type, for a
   CLICK on the serial port and on Ethernet. The saved file has the same settings, except for defaults,
   which EA1-PGM leaves out. In an earlier run, we also opened the saved files again, and the pictures were
   the same.

@@ -109,7 +109,7 @@ def _silent(record: ObjectRecord, obj: StyledObject, losses: list[Loss]) -> list
     paths = {prop.id: prop.path for prop in obj.SETTINGS}
     flags = {prop.id for prop in obj.SETTINGS if prop.rule.unset is False}
     named = {loss.setting for loss in losses}
-    counts = Counter(item.id for item in record.properties)
+    counts = Counter(item.id for item in dict.fromkeys(record.properties))
     # The fields that `write_micro` accepts must come back with the value of the file.
     plain = micro._without_refusals(replace(obj, extra=()), fitted=False)
     assert plain is not None
@@ -153,9 +153,11 @@ def test_each_setting_is_in_the_object_or_a_loss(name: str) -> None:
         assert _silent(record, obj, losses) == [], what
         # What `write_micro` refuses of the object is a loss.
         assert losses or _is_accepted(obj), what
-        # It refuses an object with a setting that the file has twice, unless pycmore calculates the setting.
-        twice = [item for item in record.properties if item.id == key][1:]
+        # It refuses an object with two values for a setting, unless pycmore calculates the setting or C-more
+        # Micro does not use it. The object does not keep a setting that is not used.
+        twice = [*dict.fromkeys(item for item in record.properties if item.id == key)][1:]
         ignored = {*_micro._EDGES, _micro._ORDER, *_micro.TYPES[name].calculated}
+        ignored |= _micro.TYPES[name].same_as.keys()
         if "label" not in obj.groups():
             ignored |= LABEL_IDS
         assert not twice or key in ignored or not _is_accepted(obj), what

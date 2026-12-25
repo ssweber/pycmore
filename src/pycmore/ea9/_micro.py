@@ -25,7 +25,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..tags import Tag, TagDataType
-from ._object import StyledObject, get_field
+from ._object import StyledObject, get_field, with_fields
 from ._records import ObjectRecord, Property
 from ._schema import LABEL, Choice, FillEffect, Frame, listed
 from ._values import shown
@@ -72,6 +72,8 @@ EA1-PGM calls it TabIndex. The help says that the arrow keys of a keypad bezel s
 order.
 """
 _DATATYPE = 0x267D
+_READTAG, _WRITETAG, _ROLLOVER = 0x306A, 0x306B, 0x1749
+_TAGOPTION = 0x2676
 
 # Maps the number of a value in EA9 to its number in EA1-PGM, by the ID of the setting. For None, pycmore
 # writes no property, and EA1-PGM uses its default. A value that is not here is refused.
@@ -158,6 +160,19 @@ class MicroType:
     """The most characters of a text, if C-more 9.03 accepts longer ones."""
     earlier: Mapping[int, int] = field(default_factory=dict)
     """How many positions earlier each value of an array is in C-more Micro."""
+    same_as: Mapping[int, int] = field(default_factory=dict)
+    """The settings that C-more Micro does not use, each with the setting that it uses in its place.
+
+    Both fields must have the same value. pycmore writes only the setting that C-more Micro uses, and
+    `ea9_record` puts its value in both fields.
+    """
+    advice: Mapping[int, str] = field(default_factory=dict)
+    """What to do instead, for a value that `values` does not have."""
+    unusual_defaults: Mapping[int, int] = field(default_factory=dict)
+    """The defaults of EA1-PGM that differ from those of the other types.
+
+    `move_screens` has the usual ones. `ea9_record` does not use these.
+    """
 
     def has(self, key: int) -> bool:
         """Return True if objects of this type can have the setting *key*."""
@@ -229,6 +244,52 @@ TYPES: Mapping[str, MicroType] = {
     # Nobody has tried a longer text in EA1-PGM.
     "IndicatorLight": MicroType(
         "IndicatorLight", frozenset(_BOXED | _ON_OFF), limits={0x6290: 40, 0x6295: 40}
+    ),
+    "IndicatorButton": MicroType(
+        "IndicatorButton",
+        frozenset(_BOXED | (_ON_OFF - {0x3065}) | _DELAYS | {0x3066, 0x3067, 0x2673, 0x276D}),
+        values=_BUTTON_FRAME,
+    ),
+    "IncDecValue": MicroType(
+        "IncDecValue",
+        frozenset(
+            (_BOXED | _TEXT)
+            | {_READTAG, _WRITETAG, 0x325B, 0x128C, 0x128E, 0x1353, 0x5354, 0x5355}
+            | {0x2674, _DATATYPE, 0x267E, 0x567F, 0x5680, 0x276D, 0x2771}
+        ),
+        # In the simulator of an EA3-T4CL, the number stopped at both ends of the six integer types.
+        values={_ROLLOVER: {False: None}},
+        advice={
+            _ROLLOVER: "The number stops at its lowest and at its highest value. Leave it out."
+        },
+        # The dialog shows only READTAG. In the simulator, a press changed that tag, also if WRITETAG was
+        # another one.
+        same_as={_WRITETAG: _READTAG},
+        defaults={
+            _ROLLOVER: False,
+            _DATATYPE: 0,  # Signed, whatever the type of the tag is.
+            0x567F: 1.0,  # The number that a press adds, and the one that it subtracts.
+            0x5680: 1.0,
+            0x5354: 0.0,  # The lowest number that the buttons can set.
+        },
+    ),
+    "RadioButton": MicroType(
+        "RadioButton",
+        frozenset(
+            _BOXED
+            | (_ON_OFF - {0x3065, 0x6290, 0x6295})
+            | {0xB08D, 0x30C9, 0x325B, 0x1293, 0x1298, 0xE2A3, 0xE2A8, 0x2675, _TAGOPTION, 0x3686}
+            | {0x276D, 0x2771, *range(0x2793, 0x27A1)}
+        ),
+        # The dialog does not show the choice "Set by Discrete Tags". In the simulator of an EA3-T4CL, a press
+        # on such a button changed no tag, or ended the simulator.
+        values={_TAGOPTION: {1: 1}},
+        advice={
+            _TAGOPTION: "In its simulator, no button with a Discrete tag of its own worked. Pass one tag that "
+            "holds an integer, or two Discrete tags and off=."
+        },
+        defaults={0x2675: 2},  # The number of buttons.
+        unusual_defaults={0x30DE: 16},
     ),
     "TriStateSwitch": MicroType(
         "TriStateSwitch",
@@ -354,6 +415,18 @@ def missing(cls: type[StyledObject], path: str) -> str | None:
     return f"{_UNPROVEN.get(key, reason)} Leave it out."
 
 
+def without_refused(obj: StyledObject, found: Iterable[Refusal]) -> StyledObject:
+    """Return *obj* with the default for each setting that *found*, from `refusals`, names.
+
+    A value with its own advice in `MicroType.advice` stays. Without it, the rules of an object would judge the
+    tags of a selector as those of another kind.
+    """
+    kind, blank = TYPES.get(type(obj).__name__), type(obj)("?", obj.rect)
+    advised = {prop.path for prop in obj.SETTINGS if kind and prop.id in kind.advice}
+    paths = {item.path for item in found if item.path is not None} - {"extra"} - advised
+    return with_fields(obj, {path: get_field(blank, path) for path in paths})
+
+
 def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
     """Yield each thing of *obj* that C-more Micro does not have.
 
@@ -375,10 +448,22 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
             if longest > most:
                 reason = f"It has {longest} characters. The most is {most} on a C-more Micro."
                 yield Refusal(prop.path, value, reason)
+        if prop.id in kind.same_as:
+            continue
+        if other := next(
+            (row for row in obj.SETTINGS if kind.same_as.get(row.id) == prop.id), None
+        ):
+            unused = get_field(obj, other.path)
+            if unused is not None and unused != value:
+                reason = f"C-more Micro has one tag for this and for {other.path}, which is {shown(unused)}."
+                yield Refusal(prop.path, value, f"{reason} Leave {prop.path} out.")
+            continue
         values = _values(kind, prop.id)
         if values is not None and value in values:
             continue
-        if reason := missing(type(obj), prop.path):
+        if advice := kind.advice.get(prop.id):
+            yield Refusal(prop.path, value, f"C-more Micro does not have that. {advice}")
+        elif reason := missing(type(obj), prop.path):
             yield Refusal(prop.path, value, reason)
         elif values is not None:
             enum = prop.rule.enum if isinstance(prop.rule, Choice) else None
@@ -529,6 +614,8 @@ def micro_record(
     properties = []
     for item in record.properties:
         value: Any = item.value
+        if item.id in kind.same_as:
+            continue
         if (values := _values(kind, item.id)) is not None:
             value = values[value]
         if value is not None and (shift := kind.earlier.get(item.id)):
@@ -562,7 +649,8 @@ def ea9_record(
 
     This is the reverse of `micro_record`. The second item of the result has each setting of *record* that
     is lost, with the reason. The dataclass keeps every setting of the new record, in a field or in
-    `extra`. It keeps a setting that the file has twice in `extra`, because a field holds one value.
+    `extra`. It keeps a setting that the file has with two values in `extra`, because a field holds one. If
+    both are equal, one of them goes. EA1-PGM itself saves the back effect of an `up_down` twice.
 
     The record has `MicroType.defaults` for the settings that the file does not have at all. A setting
     with a value that no field can hold gets no default.
@@ -574,6 +662,7 @@ def ea9_record(
     kind = TYPES[cls.__name__]
     ids = {prop.path: prop.id for prop in cls.SETTINGS}
     flags = {prop.id for prop in cls.SETTINGS if prop.rule.unset is False}
+    record = replace(record, properties=tuple(dict.fromkeys(record.properties)))
     counts = Counter(item.id for item in record.properties)
     on = {item.id for item in record.properties if item.value is True and counts[item.id] == 1}
     elsewhere = any(_other_target(item) for item in record.properties)
@@ -589,7 +678,9 @@ def ea9_record(
         once = counts[item.id] == 1
         if item.id in dropped or (once and (item == _BY_NUMBER or _is_off(item, flags))):
             continue
-        if item.id == _SCREENNUMBER and elsewhere:
+        if item.id in kind.same_as:
+            lost.append((item, "C-more Micro does not use it."))
+        elif item.id == _SCREENNUMBER and elsewhere:
             why = "The button may go to another place than the screen of this number."
             lost.append((item, f"{why} {_NOT_KEPT}"))
         elif not once or (values := _values(kind, item.id)) is None:
@@ -603,6 +694,10 @@ def ea9_record(
             lost.append((item, why))
         else:
             lost.append((item, f"pycmore has no such value for C-more Micro. {_NOT_KEPT}"))
+    for unused, used in kind.same_as.items():
+        kept += [
+            Property(unused, item.value) for item in kept if item.id == used and counts[used] == 1
+        ]
     for path, key in ids.items():
         if key not in kind.defaults or counts[key] or (key == _SCREENNUMBER and elsewhere):
             continue

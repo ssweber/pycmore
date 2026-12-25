@@ -1,4 +1,4 @@
-"""Two projects for C-more Micro in which a swap of two settings shows.
+"""Projects for C-more Micro in which a swap of two settings shows.
 
 `tests/test_micro_fields.py` compares each with the fixture that EA1-PGM 4.51 saved. `PROJECTS` has the names
 of the fixtures. `devtools/micro_field_fixture.py` makes them, and pictures of each screen in EA1-PGM.
@@ -14,6 +14,7 @@ The objects lie in the left 240 pixels, the part that a picture of EA1-PGM shows
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 from pycmore.ea9._fonts import Font
@@ -27,7 +28,8 @@ from pycmore.ea9._schema import (
     LabelPosition,
     ObjectStyle,
 )
-from pycmore.ea9.kinds.selectors import SelectorStyle, TriStateSwitch
+from pycmore.ea9.kinds.buttons import IndicatorButton
+from pycmore.ea9.kinds.selectors import RadioButton, SelectorStyle, TriStateSwitch
 from pycmore.ea9.kinds.shapes import (
     Circle,
     Line,
@@ -37,6 +39,7 @@ from pycmore.ea9.kinds.shapes import (
     Rectangle,
     RectangleStyle,
 )
+from pycmore.ea9.kinds.up_downs import IncDecValue, NumberFormat, StepOperation, UpDownStyle
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -316,6 +319,115 @@ def _selectors() -> list[Any]:
     ]
 
 
+def _lamp_buttons() -> list[Any]:
+    look: Any = {"tag": "RUN BIT", "lamp": "LAMP BIT"}
+    full = IndicatorButton(
+        "LB Full",
+        Rect(4, 4, 232, 110),
+        frame=18,
+        **look,
+        action=ButtonAction.SET_ON,
+        object_style=ObjectStyle.ROUND,
+        on=Caption("On text", 33, 80, 17, FONTS[0], Alignment.TOP_LEFT, True),
+        off=Caption("Off text", 36, 85, 19, FONTS[1], Alignment.BOTTOM_RIGHT, True),
+        label=_LABEL,
+        visibility=_seen(6.0),
+        description="LB note",
+    )
+    return [
+        full,
+        IndicatorButton("LB On", _small(0), **look, on=Caption("On", text_blink=True)),
+        IndicatorButton("LB Off", _small(1), **look, off=Caption("Off", text_blink=True)),
+        IndicatorButton("LB Label", _small(2), **look, label=Label(shown=True, text="Label")),
+        IndicatorButton("LB Seen", _small(3), **look, visibility=_seen(7.0)),
+    ]
+
+
+_LABEL = Label(
+    shown=True,
+    text="Label text",
+    text_color=50,
+    back_color=90,
+    font=FONTS[2],
+    alignment=LabelAlignment.RIGHT,
+    position=LabelPosition.BOTTOM,
+)
+
+
+def _up_downs() -> list[Any]:
+    tag: Any = {"read_tag": "POINT WORD", "write_tag": "POINT WORD"}
+    tag["data_type"] = NumberFormat.UNSIGNED
+    full = IncDecValue(
+        "UD Full",
+        Rect(4, 4, 232, 80),
+        frame=25,
+        **tag,
+        object_style=None,
+        operation=StepOperation.SUBTRACT,
+        add_amount=2.0,
+        subtract_amount=3.0,
+        content=Caption("Less", 33, 80, 17, FONTS[0], Alignment.TOP_LEFT, True, True),
+        label=replace(_LABEL, back_effect=18),
+        range=Range(enabled=True, minimum=4.0, maximum=500.0),
+        visibility=_seen(6.0),
+        description="UD note",
+    )
+    style: Any = {"object_style": None}  # EA1-PGM leaves out the style with one button.
+    more: list[tuple[str, Any]] = [
+        ("Both", {"object_style": UpDownStyle.UP_DOWN}),
+        ("Text", {"content": Caption("Text", text_blink=True)}),
+        ("Back", {"content": Caption("Back", back_blink=True)}),
+        ("Label", {"label": Label(shown=True, text="Label")}),
+        ("Seen", {"visibility": _seen(7.0)}),
+        ("Range", {"range": Range(enabled=True, minimum=5.0, maximum=600.0)}),
+    ]
+    return [full] + [
+        IncDecValue(
+            f"UD {name}",
+            _small(n, top=92, height=50),
+            add_amount=6.0 + n,
+            subtract_amount=20.0 + n,
+            **tag,
+            **style | own,
+        )
+        for n, (name, own) in enumerate(more)
+    ]
+
+
+def _radio_buttons() -> list[Any]:
+    words: Any = {"button_count": 3, "tags": ("POINT WORD",)}
+    words |= {"on_texts": ("A", "B", "C"), "off_texts": ("a", "b", "c")}
+    full = RadioButton(
+        "SE Full",
+        Rect(4, 4, 232, 90),
+        frame=18,
+        button_count=4,
+        tags=("SET WORD",),
+        object_style=SelectorStyle.ROUND_ROW,
+        back_color=100,
+        back_effect=33,
+        on_texts=("1", "2", "3", "4"),
+        off_texts=("5", "6", "7", "8"),
+        on=Caption(None, 33, 80, 17, FONTS[0], Alignment.TOP_LEFT, True, True),
+        off=Caption(None, 36, 85, 19, FONTS[1], Alignment.BOTTOM_RIGHT, True, True),
+        label=replace(_LABEL, back_effect=18),
+        visibility=_seen(6.0),
+        description="SE note",
+    )
+    alone: list[tuple[str, dict[str, Any]]] = [
+        ("On Text", {"on": Caption(text_blink=True)}),
+        ("On Back", {"on": Caption(back_blink=True)}),
+        ("Off Text", {"off": Caption(text_blink=True)}),
+        ("Off Back", {"off": Caption(back_blink=True)}),
+        ("Label", {"label": Label(shown=True, text="Label")}),
+        ("Seen", {"visibility": _seen(7.0)}),
+    ]
+    return [full] + [
+        RadioButton(f"SE {name}", _small(n, top=102, height=48), **words, **own)
+        for n, (name, own) in enumerate(alone)
+    ]
+
+
 SCREENS: Sequence[Screen] = (
     micro_screen(1, "Buttons", tuple(_on_off(PushButton, "PB", action=ButtonAction.SET_OFF))),
     micro_screen(2, "Lamps", tuple(_on_off(IndicatorLight, "IL"))),
@@ -332,9 +444,19 @@ SELECTOR_TAGS = [
     *(tag for tag in TAGS if tag.tag_name in ("RUN BIT", "SEEN WORD")),
     _click("AUTO BIT", T.DISCRETE, "C12"),
 ]
+CONTROLS = (
+    micro_screen(1, "Lamp buttons", tuple(_lamp_buttons())),
+    micro_screen(2, "Up and down", tuple(_up_downs())),
+    micro_screen(3, "Radio buttons", tuple(_radio_buttons())),
+)
+CONTROL_TAGS = [
+    *(tag for tag in TAGS if tag.tag_name != "SHOWN DWORD"),
+    _click("LAMP BIT", T.DISCRETE, "C13"),
+]
 PROJECTS: dict[str, tuple[Sequence[Screen], Sequence[Tag]]] = {
     "fields": (SCREENS, TAGS),
     "selectors": ((micro_screen(1, "Selectors", tuple(_selectors())),), SELECTOR_TAGS),
+    "controls": (CONTROLS, CONTROL_TAGS),
 }
 
 

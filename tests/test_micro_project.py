@@ -17,9 +17,10 @@ import pytest
 from pycmore.ea9 import _micro, build, micro
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._container import MICRO, parse_container
+from pycmore.ea9._convert import _all_names, _object_record
 from pycmore.ea9._draw import hex_color
 from pycmore.ea9._fonts import MICRO_FONTS, Font, _read_list
-from pycmore.ea9._object import StyledObject
+from pycmore.ea9._object import ProjectContents, StyledObject
 from pycmore.ea9._records import (
     ObjectRecord,
     ProjectRecord,
@@ -28,7 +29,7 @@ from pycmore.ea9._records import (
     parse_project,
 )
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import ButtonAction, Condition, FrameName, SoundType
+from pycmore.ea9._schema import ButtonAction, Condition, FrameName, Maps, SoundType
 from pycmore.ea9.build import (
     PANEL_4IN,
     PANEL_7IN,
@@ -54,6 +55,7 @@ from pycmore.ea9.build import (
 )
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.shapes import Circle, Line, LineStyle, Rectangle
+from pycmore.ea9.kinds.up_downs import IncDecValue
 from pycmore.ea9.micro import write_micro
 from pycmore.ea9.objects import (
     Caption,
@@ -112,7 +114,7 @@ def test_a_project_has_every_setting_and_tag(tmp_path: Path) -> None:
     path = tmp_path / "p.mgp"
     write_micro(path, candidates.screens(), candidates.TAGS, click="serial")
     project = parse_project(path.read_bytes(), MICRO)
-    assert [s.number for s in project.screens] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    assert [s.number for s in project.screens] == list(range(1, 12))
     for written, record in zip(candidates.screens(), project.screens, strict=True):
         assert [o.name for o in record.objects] == [
             getattr(o, "name", None) for o in written.objects
@@ -123,7 +125,7 @@ def test_a_project_has_every_setting_and_tag(tmp_path: Path) -> None:
             wanted = {
                 p.id
                 for p in getattr(obj, "SETTINGS", ())
-                if p.path not in ("keypad", "advanced")
+                if p.path not in ("keypad", "advanced", "write_tag", "rollover")
                 and p.rule.is_set(candidates.get_field(obj, p.path))
             }
             assert wanted <= _properties(item).keys()
@@ -418,36 +420,68 @@ def test_the_builder_does_not_say_how_to_set_a_password(function: Any, tag: str)
 
 
 @pytest.mark.parametrize("role", ["warning", "fault"])
-def test_the_advice_for_a_role_of_a_lamp_works(role: Any) -> None:
+def test_a_button_with_a_lamp_has_the_roles_of_a_lamp(role: Any) -> None:
     (error,) = _problems(lambda: button("Go", tag="BIT", role=role))
-    assert f"role is '{role}'. Only a button with a lamp has this role. pycmore cannot" in error
-    advice = "Pass one of neutral, start, stop, reset, run, and add a lamp with role="
-    assert error.endswith(f"{advice}'{role}' beside the button.")
-
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
-        button("Go", tag="BIT", role="run")
-        lamp("Go", tag="B", role=role)
-    assert not list(micro._micro_problems(hmi.screens, False))  # noqa: SLF001
+    assert "Only a button with a lamp has this role. Pass lamp= with the bit" in error
+    _screen(lambda: button("Go", tag="BIT", lamp="B", role=role))
 
 
-def test_a_setting_for_the_lamp_of_a_button_says_to_add_a_lamp() -> None:
-    settings: Any = {"lamp": "B"}
-    (error,) = _problems(lambda: button("Go", tag="BIT", settings=settings))
-    assert "settings['lamp'] is 'B'. pycmore cannot write such a button for C-more Micro." in error
-    assert error.endswith("Leave it out, and add a lamp for that bit.")
-    assert "lamp=" not in error
+@pytest.mark.parametrize("path", ["read_tag", "write_tag"])
+def test_an_up_down_writes_only_the_tag_that_c_more_micro_uses(path: str) -> None:
+    tags = [Tag("W", T.SIGNED_INT_16), Tag("V", T.SIGNED_INT_16)]
+    both = IncDecValue("X", RECT, read_tag="W", write_tag="W")
+    contents = ProjectContents({tag.tag_name: tag for tag in tags}, set(), micro=True)
+    fitted = replace(both, read_tag=None).fitted(contents)
+    maps = Maps({"W": 1, "V": 2}, {}, {})
+    record = _object_record(fitted, maps, _all_names(maps))
+    written = {
+        i.id: i.value for i in _micro.micro_record(fitted, record, contents.tags, 1).properties
+    }
+    assert (written[0x306A], 0x306B in written, 0x1749 in written) == (1, False, False)
+
+    (error,) = _refused(replace(both, **{path: "V"}), tags=tags)
+    assert "C-more Micro has one tag for this and for write_tag, which is" in error
+    assert error.endswith("Leave read_tag out.")
+    alone = replace(both, read_tag=None)
+    micro._check((micro_screen(1, "Main", (alone,)),), contents.tags, {})
+
+
+def test_the_number_of_an_up_down_cannot_start_again_at_its_other_end() -> None:
+    (error,) = _problems(lambda: build.up_down("S", tag="W", step=1, settings={"rollover": True}))
+    assert "The number stops at its lowest and at its highest value. Leave it out." in error
+    # In C-more 9.03, None also means that it starts again.
+    (error,) = _problems(lambda: build.up_down("S", tag="W", step=1, settings={"rollover": None}))
+    assert "rollover is None." in error and error.endswith("Pass False.")
+
+
+def test_one_button_without_a_text_says_what_ea1_pgm_draws() -> None:
+    def add(**settings: Any) -> Callable[[], None]:
+        one: Any = {"object_style": "one_button", "operation": "subtract", **settings}
+        return lambda: build.up_down("S", tag="W", step=1, settings=one)
+
+    no_errors, warnings = report(lambda: _screen(add()))
+    assert no_errors == () and ["'Up Button'" in warning for warning in warnings] == [True]
+    text: Any = {"content.text": "Less"}
+    assert report(lambda: _screen(add(**text))) == ((), ())
+    assert report(lambda: _screen(add(), PANEL_4IN)) == ((), ())
+
+
+def test_a_selector_without_off_needs_a_tag_with_a_number() -> None:
+    (error,) = _problems(lambda: selector("S", tags={"BIT": "Hand", "B": "Auto"}))
+    advice = "Pass one tag that holds an integer, or two Discrete tags and off=."
+    assert advice in error
+    _screen(lambda: selector("S", tag="W", states={1: "Hand", 2: "Auto"}))
+    _screen(lambda: selector("S", tags={"BIT": "Hand", "B": "Auto"}, off="Off"))
+    # A panel that knows the types of the tags says the same, and nothing about each tag.
+    tags = [Tag(name, "Discrete") for name in ("BIT", "B")]
+    with pytest.raises(LayoutError) as caught, build.panel(PANEL_EA3_4IN, tags=tags):
+        with build.screen(1, "Main"):
+            selector("S", tags={"BIT": "Hand", "B": "Auto"})
+    assert [advice in problem for problem in caught.value.problems] == [True]
 
 
 def _add_switch(**common: Any) -> None:
     switch("S", tag="BIT", **common)
-
-
-def _add_button_with_a_lamp(**common: Any) -> None:
-    button("S", tag="BIT", lamp="B", **common)
-
-
-def _add_selector(**common: Any) -> None:
-    selector("S", tags={"BIT": "Hand", "B": "Auto"}, **common)
 
 
 def _add_screen_list(**common: Any) -> None:
@@ -458,11 +492,8 @@ def _add_screen_list(**common: Any) -> None:
 # the name of the function.
 WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "switch": _add_switch,
-    "button with a lamp": _add_button_with_a_lamp,
-    "selector": _add_selector,
     "screen_list": _add_screen_list,
     "slider": partial(build.slider, "S", tag="W", limits=(0, 9)),
-    "up_down": partial(build.up_down, "S", tag="W", step=1),
     "thumbwheel": partial(build.thumbwheel, "S", tag="W"),
     "bar": partial(build.bar, "S", tag="W", limits=(0, 9)),
     "gauge": partial(build.gauge, "S", tag="W", limits=(0, 9)),
@@ -530,11 +561,9 @@ def test_a_type_without_a_row_is_named(name: str) -> None:
     errors.append(_refused(obj))
     errors.append(_refused(obj, CHANGE, tags=tags))
     others = {
-        "button with a lamp": "Leave lamp= out, and add a lamp for that bit.",
         "recipe_table_button": "Use a button for each recipe",
         "valve": "Use two lamps instead",
         "brightness": "Add the object Adjust Contrast in C-more Micro.",
-        "selector": "With off=, a selector with two Discrete tags works.",
         "text_display": "With on= and off=, a text_display works for a Discrete tag.",
         "text_display for a number": "In a stack, add a text for each number instead",
     }

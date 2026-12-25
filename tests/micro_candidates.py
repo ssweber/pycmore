@@ -32,7 +32,8 @@ from pycmore.ea9._schema import (
     LabelPosition,
     ObjectStyle,
 )
-from pycmore.ea9.kinds.selectors import SelectorStyle, TriStateSwitch
+from pycmore.ea9.kinds.buttons import IndicatorButton
+from pycmore.ea9.kinds.selectors import RadioButton, SelectorStyle, TagOption, TriStateSwitch
 from pycmore.ea9.kinds.shapes import (
     Circle,
     Line,
@@ -42,6 +43,7 @@ from pycmore.ea9.kinds.shapes import (
     Rectangle,
     RectangleStyle,
 )
+from pycmore.ea9.kinds.up_downs import _FORMATS, IncDecValue, StepOperation, UpDownStyle
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -417,6 +419,72 @@ def _selectors() -> Screen:
     return micro_screen(10, "Selectors", tuple(selectors))
 
 
+def _controls() -> Screen:
+    """Return a screen with the buttons with a lamp, the up and down buttons and the radio buttons."""
+    seen: Any = {"visibility": WHEN, "description": "Every setting"}
+    none: Any = {}
+    lamps = [
+        IndicatorButton(
+            f"LB {action.name}",
+            _cell(n, columns=5),
+            frame=(1, 16, 25, 18)[n % 4],
+            tag="C BIT",
+            lamp="X BIT",
+            action=action,
+            object_style=ObjectStyle(n % 2),
+            on=_caption(2 * n, f"On {n}"),
+            off=_caption(2 * n + 1, "F" * 40 if n == 4 else f"Off {n}"),
+            label=_label(n),
+            **(seen if n == 1 else none),
+        )
+        for n, action in enumerate(ButtonAction)
+    ]
+    # Each data type. The last one has two buttons and no text.
+    up_downs = [
+        IncDecValue(
+            f"UD {n}",
+            _cell(5 + n, columns=5),
+            frame=(0, 1, 16, 25, 18)[n % 5],
+            read_tag=tag.tag_name,
+            write_tag=tag.tag_name,
+            object_style=UpDownStyle(n == 6),
+            data_type=_FORMATS[T(tag.data_type)],
+            operation=StepOperation(n % 2),
+            add_amount=1.0 + n,
+            subtract_amount=1.0 + n % 3,
+            content=Caption(back_effect=16)
+            if n == 6
+            else replace(_caption(n, f"{n}"), back_blink=True),
+            label=_label(n, back_effect=16 + n % 4),
+            range=Range(enabled=True, minimum=0.0 + n, maximum=90.0 + n) if n % 2 else Range(),
+            **(seen if n == 1 else none),
+        )
+        for n, tag in enumerate(NUMBERS)
+    ]
+    counts = (2, 3, 16)
+    radios = [
+        RadioButton(
+            f"SE {n}",
+            Rect((244, 4, 124)[n], (136, 204, 204)[n], (232, 112, 352)[n], 62),
+            frame=(16, 25, 18)[n],
+            tag_option=TagOption.WORD_TAG,
+            button_count=count,
+            tags=("DH WORD",),
+            object_style=SelectorStyle((2, 0, 0)[n]),
+            back_color=40 + n,
+            back_effect=16 + n,
+            on_texts=tuple(f"N{k}" for k in range(count)),
+            off_texts=tuple(f"F{k}" for k in range(count)),
+            on=replace(_caption(n, "x"), text=None, back_blink=True),
+            off=replace(_caption(n + 9, "x"), text=None, back_blink=True),
+            label=_label(n + 2, back_effect=16 + n),
+            **(seen if n == 1 else none),
+        )
+        for n, count in enumerate(counts)
+    ]
+    return micro_screen(11, "More controls", (*lamps, *up_downs, *radios))
+
+
 def _fills() -> Screen:
     """Return a screen with a text for each fill effect. Each text shows the number of its effect."""
     texts = [
@@ -463,7 +531,7 @@ def built() -> tuple[Screen, ...]:
 
 def screens() -> tuple[Screen, ...]:
     own = (_buttons(), _lamps(), _entries(), _displays(), _texts(), _shapes())
-    return (*own, *built(), _fills(), _selectors())
+    return (*own, *built(), _fills(), _selectors(), _controls())
 
 
 def pages(screen: Screen) -> list[Screen]:
@@ -517,6 +585,16 @@ _FRAMES: dict[Any, str] = {
 # bit is off. EA1-PGM shows a button and a lamp as they are while the bit is on.
 _UNSEEN = {"name", "description", "action", "visibility", "range", "scaling", "tag", "screen"}
 _UNSEEN |= {"decimal_point_tag", "display_tag", "text_blink", "shown", "frame", "advanced"}
+_UNSEEN |= {
+    "lamp",
+    "read_tag",
+    "write_tag",
+    "data_type",
+    "add_amount",
+    "subtract_amount",
+    "tag_option",
+}
+_UNSEEN |= {"tags", "operation", "rollover"}
 _UNSEEN |= {"use_decimal_point_tag", "use_display_tag", "keypad", "fixed", "off"}
 
 
@@ -594,8 +672,14 @@ _DEFAULTS: dict[int, Any] = {
     0x5354: 0.0,
     0x53EC: 1.0,
 }
+# The defaults that differ in one type, or that only one type has.
+_DEFAULTS_OF: dict[str, dict[int, Any]] = {
+    "IncDecValue": {0x267D: 0, 0x267E: 0, 0x567F: 1.0, 0x5680: 1.0, 0x5355: 65535.0},
+    "RadioButton": {0x2675: 2, 0x2676: 1, 0x30C9: 12, 0x30DE: 16, 0x3686: 0},
+}
 _DEFAULT_FRAMES = {
     "PushButton": 0,
+    "IndicatorButton": 0,
     "ScreenChangePushButton": 0,
 }  # Theme. In the other types it is 1.
 # EA1-PGM adds these if an object does not have them.
@@ -604,7 +688,7 @@ _ADDED: dict[int, Any] = {
     0x56C1: 0.25,  # The corner, for a polygon.
 }
 _FONTS = {0x312D, 0x312E, 0x312F, 0x3132}
-_TAGS = {0x3065, 0x306C, 0x306D, 0x307D}
+_TAGS = {0x3065, 0x3066, 0x3067, 0x306A, 0x306B, 0x306C, 0x306D, 0x307D}
 
 
 def tag_rows(project: ProjectRecord) -> dict[int, dict[str, Any]]:
@@ -713,7 +797,8 @@ def _is_default(key: str, settings: dict[str, Any]) -> bool:
         return False
     if key == "0x21fb":
         return settings[key] == _DEFAULT_FRAMES.get(settings["type"], 1)
-    return int(key, 16) in _DEFAULTS and settings[key] == _DEFAULTS[int(key, 16)]
+    known = _DEFAULTS | _DEFAULTS_OF.get(settings["type"], {})
+    return int(key, 16) in known and settings[key] == known[int(key, 16)]
 
 
 def _is_added(key: str, value: Any) -> bool:

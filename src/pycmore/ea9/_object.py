@@ -196,6 +196,8 @@ class Unread(NamedTuple):
     reason: str
     has: object
     """The value that `read_micro` gave the field. It is None for a setting without a field."""
+    no_effect: bool = False
+    """True if C-more Micro does not use the setting. `move_screens` then moves the object without it."""
 
 
 LANGUAGE_EDIT = {

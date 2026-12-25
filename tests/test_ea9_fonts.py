@@ -48,6 +48,7 @@ from pycmore.ea9.build import (
     screen,
     text,
 )
+from pycmore.ea9.kinds.selectors import RadioButton
 from pycmore.ea9.kinds.strings import DynamicText
 from pycmore.ea9.kinds.texts import StaticText
 from pycmore.ea9.micro import write_micro
@@ -204,6 +205,8 @@ def test_each_object_names_a_font_in_the_same_way(
     cls = type(_add(PANEL_7IN, function, form, {}))
     if size.micro and cls.__name__ not in TYPES:
         pytest.skip(f"C-more Micro has no {cls.__name__}.")
+    if size.micro and cls is RadioButton and "tags" in _good(function, form):
+        pytest.skip("On a C-more Micro, such a selector needs off=.")
     rules = {prop.path: prop.rule for prop in cls.SETTINGS}
     accepted = set()
     for name, path in _paths(function, cls).items():

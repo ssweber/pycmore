@@ -296,7 +296,6 @@ class RadioButton(_Buttons):
         *END,
     )
     ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
-    MICRO_ADVICE: ClassVar[str] = "With off=, a selector with two Discrete tags works."
     DRAWN: ClassVar[frozenset[str]] = frozenset(
         {"button_count", "object_style", "back_color", "on_texts", "off_texts"}
     )

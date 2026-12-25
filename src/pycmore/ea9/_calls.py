@@ -32,6 +32,7 @@ from ._micro import (
     nearest_frame,
     only_fill_hides,
     refusals,
+    without_refused,
 )
 from ._object import ProjectContents, StyledObject, get_field, reason_for, with_fields
 from ._rect import Rect
@@ -927,9 +928,7 @@ class Call:
         complete = not self.problems
         if not complete and _blocks.is_micro():
             # The caller has to remove these settings, so their tags do not matter.
-            blank = self.cls("?", NO_RECT)
-            refused = [r.path for r in refusals(obj) if r.path is not None]
-            obj = with_fields(obj, {path: get_field(blank, path) for path in refused})
+            obj = without_refused(obj, refusals(obj))
         whole = self._panel_tags.listed is not None
         self.problems.extend(tag_problems(obj, self._tags, self._said, whole=whole))
         if not complete:
