@@ -159,4 +159,10 @@ pycmore writes only ARGB numbers. No test has imported such a file into the EA9 
 - A color is a small number and not an ARGB integer. The messages in the installed samples have the colors 0 and 12.
 - `TextSize` is a small number too, and not a size in points. The samples have the sizes 0, 2, 3 and 4.
 
-The Message Database of C-more Micro shows one language and none of the other eight. Its help allows 128 characters in a text and 255 messages in a project. No run has imported a message file into C-more Micro.
+The Message Database of C-more Micro shows one language and none of the other eight. Its help allows 128 characters in a text and 255 messages in a project.
+
+C-more Micro 4.51 imported a message file in this layout, with "My file contains a Header Row" and the box for the overwrite ticked. For some values it stored something else:
+
+- A new message with a `TextSize` above 6 got the size 2.
+- A message that the import overwrote kept its old size. Its text color became its back color too. C-more Micro shows no back color for a message.
+- A new message with the number 301 went into the project. The panel's simulator shows only the messages 1 to 255.

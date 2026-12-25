@@ -23,8 +23,8 @@ You can put `--json`, `--hwnd` and `--pid` before or after the command name. `re
 
 If more than one C-more shows its main window on your desktop and you give neither `--hwnd` nor `--pid`, pycmore stops and lists them. Two rules narrow the choice:
 
-- `push`, `undo`, `screenshot` and `add-screens` look only at C-more 9.03. An open EA9 or C-more Micro does not matter to them.
-- If you pulled the workspace before, `pull` and `diff` look only at the program that you pulled it from.
+- Each command looks only at the programs in which it works. An open EA9 does not matter to `push`, for example.
+- If you pulled the workspace before, `pull`, `diff`, `push` and `undo` look only at the program that you pulled it from.
 
 A C-more with no main window on your desktop does not count. In the Task Manager, the process of C-more is `EA-PGM.exe`, and that of C-more Micro is `EA1-PGM.exe`.
 
@@ -49,7 +49,7 @@ Keep the encoding of each file when you save it. `tags.csv` is in Windows-1252, 
 
 In `messages.json` and `events.json`, pycmore leaves out empty texts at the end of a list of texts. A color is `"#RRGGBB"`, or `"#AARRGGBB"` when it is not opaque. EA9 and C-more Micro store a color as a number of a palette. `pull` writes the color that has this number.
 
-The `text_size` of a message is the number that the program stores. For C-more Micro, it is a number in a list of sizes and not a size in points. For example, 0 is 6x6.
+The `text_size` of a message is the number that the program stores. For C-more Micro, it is a number in a list of sizes and not a size in points. For example, 0 is 6x6. A message without a `text_size` gets 12 in C-more 9.03. In C-more Micro, it gets 3, which is 8x16.
 
 ### The data type of a trigger
 
@@ -81,7 +81,7 @@ C-more's Event Manager shows the type "Tag" for two kinds of event: one whose tr
 
 ## Backups of your edits
 
-`pull` replaces the three files. If they hold a record that the project does not hold with the same values, `pull` first copies them to a new folder in `.pycmore/edits`. It prints the folder and lists those records. It also makes the copy if it cannot read one of the files. If the copy fails, `pull` replaces nothing and exits with 1.
+`pull` replaces the three files. If they hold a record that the project does not hold with the same values, `pull` first copies them to a new folder in `.pycmore/edits`. It prints the folder and lists those records. It also makes the copy if it cannot read one of the files. If it cannot read `.pycmore/base.json`, it cannot tell which size a message without a `text_size` has. Then it also copies files with such a message. If the copy fails, `pull` replaces nothing and exits with 1.
 
 For example, C-more closes without saving after a push. The next `pull` then backs up the records that you pushed. A record that somebody changed or deleted in C-more since the last `pull` is backed up too.
 
@@ -123,7 +123,7 @@ If the project holds a record that the workspace does not, `diff` lists it after
 
 If the project changed since the pull, or pycmore cannot use the backup folder, the last line of `diff` says that `push` will refuse, and why. `diff` still exits with 0. `--json` gives the reason in `push_refusal`, which is `null` if `diff` found none. `diff` does not check whether C-more is busy. `pycmore push DIR --dry-run` makes the checks that `push` makes before it writes, and fails with the same error and exit code. It makes no backup, so it cannot see that you may not write to the backup folder or that the disk is full. It also cannot see that the database will refuse the write.
 
-In EA9 and C-more Micro, `push` does not work yet. `diff` compares the workspace with the project and says so. It does not check whether the program would accept your edits.
+In EA9, `push` does not work yet. `diff` compares the workspace with the project and says so. It does not check whether EA9 would accept your edits.
 
 ## What `push` does
 
@@ -133,7 +133,7 @@ In EA9 and C-more Micro, `push` does not work yet. `diff` compares the workspace
 4. It copies `EA_.mdb`, the database of the open project, to `.pycmore/backups` in the workspace, or to the folder that `--backup-dir` names.
 5. It checks again that C-more is not busy. Then it writes all changes in one transaction. If a row changed in the meantime, or the database refuses one change, the transaction rolls back and the project stays as it was.
 6. It reads every changed record back and compares it with the workspace.
-7. It opens C-more's Tag Name Database and closes it with OK, so that C-more asks you to save the project. If C-more shows a window that pycmore does not expect, pycmore stops and presses nothing more. You then see the window in C-more.
+7. It opens C-more's Tag Name Database and closes it with OK, so that C-more asks you to save the project. C-more Micro does not ask, so save it yourself. If C-more shows a window that pycmore does not expect, pycmore stops and presses nothing more. You then see the window in C-more.
 8. It prints what it wrote and the path of the backup, and reminds you to save the project in C-more.
 
 **Step 7 may crash C-more if you imported a Language Edit file that changes language 1 of an object's OffText.** Before you push, save the project with Save Project As, close C-more, start it again and open the saved project. See [Language Edit can crash C-more](../limits.md#language-edit-can-crash-c-more).
@@ -152,7 +152,7 @@ Tags:
 
 - The device must be one of the project's devices, with the same protocol id. An internal tag has no address.
 - pycmore knows the addresses of the CLICK driver only. A CLICK tag's address must be in one of the banks X, Y, C, T, CT, DS, DD, DH, DF, TD, CTD and TXT, within CLICK's range, and the bank must hold the tag's data type. A tag on any other driver is refused.
-- pycmore refuses to change the data type of a tag that the project uses. A tag counts as used if an event's trigger names it, or if C-more has counted a use of it in the project.
+- pycmore refuses to change the data type of a tag that the project uses. A tag counts as used if an event's trigger names it, or if C-more has counted a use of it in the project. In C-more Micro, `push` opens the Tag Name Database before the write and closes it with OK if a data type changes. C-more Micro then counts the uses in screens and alarms again.
 - The name of an added tag must differ from the name of every other tag in more than case. That includes the system tags and the other tags of the push.
 
 Messages and events:
@@ -166,6 +166,27 @@ Two rules stop only an added event. C-more keeps its own number for each trigger
 
 - `push` gives an added event the numbers that C-more's own import would give it. If another event already has one of them, `push` refuses to add any event. See [If an event number is already taken](#if-an-event-number-is-already-taken).
 - `push` refuses if C-more's tables of triggers and alarms do not match its list of events. Add the events in C-more then.
+
+### The rules for C-more Micro
+
+In C-more Micro, `push` writes tags and messages. The rules above hold, and these too:
+
+| Value | Rule |
+|---|---|
+| Name of an added tag | In capitals, at most 40 characters |
+| `Ascii_String` tag | At most 40 characters |
+| PLC tag | On a CLICK, on Ethernet (protocol 113) or on the serial port (protocol 107) |
+| Message number | 1 to 255 |
+| Message text | At most 128 printable ASCII characters. The fonts have no `é` and no `°`. |
+| `texts` | One text. The project has one language. |
+| `text_size` | 0 to 12, the number of a size: 6x6, 6x6 bold, 6x8, 8x16, 16x16, 32x16, 32x32, 4x6, 8x32, 8x64, 16x32, 16x64 and 32x64 |
+| `text_color` | One of the 128 colors of C-more Micro. `push` names the closest one. |
+| `sound_repeat` | 1 to 10 |
+| `events.json` | No events |
+
+A message in C-more Micro has no `back_color`, `text_blink`, `back_blink`, `log` or `sound_file`. `push` refuses to change them. Leave them out of a message that you add.
+
+`pull` also shows a tag whose name is not in capitals, if the project has one. `push` can change such a tag. `add-nicknames` writes the name of a new tag in capitals.
 
 ### If an event number is already taken
 
@@ -206,7 +227,7 @@ Language Edit finds the text of an alarm by the number of its action, and these 
 5. If the push added a tag or changed a data type, it opens C-more's Tag Name Database and closes it with OK. C-more then counts again how often the project uses each tag. `undo` repeats steps 2 and 3 with that count.
 6. It checks again that C-more is not busy, and writes all changes in one transaction. If a row changed in the meantime, the transaction rolls back.
 7. It compares every table with the backup of the push.
-8. It opens the Tag Name Database and closes it with OK, so that C-more asks you to save the project.
+8. It opens the Tag Name Database and closes it with OK, so that C-more asks you to save the project. C-more Micro does not ask, so save it yourself.
 
 If `undo` refuses, it changes no record. If it refuses after step 5, C-more may still ask you to save the project. [When `undo` refuses](../limits.md#when-undo-refuses) says what you can do.
 
@@ -357,13 +378,15 @@ With `--json`, the command prints these fields:
 | 0 | The command did what it says. |
 | 1 | pycmore refused the input or the request, and wrote nothing to the project. `convert-screens` also exits with 1 if C-more did not convert everything in the file or showed an error, or if pycmore could not write the `.cmpv` file. `check-languages` also exits with 1 if it found a problem that is not only a [note](#what-check-languages-checks). `write-script` also exits with 1 if it wrote no script. |
 | 2 | The command line is not valid. |
-| 3 | pycmore found no single C-more with a project open, the command does not work in the program that has the project open, or C-more is busy. `undo` also exits with 3 if C-more could not count the uses of the tags, before it wrote anything. `push` and `undo` also exit with 3 if you stop them with Ctrl+C before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a project with the file name of the result open, or if you stopped it with Ctrl+C. It also exits with 3 if its own C-more ended, took too long or showed a window that pycmore does not know, or if the conversion failed for another reason. |
+| 3 | pycmore found no single C-more with a project open, the command does not work in the program that has the project open, or C-more is busy. `undo`, and `push` in C-more Micro, also exit with 3 if C-more could not count the uses of the tags, before they wrote anything. `push` and `undo` also exit with 3 if you stop them with Ctrl+C before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a project with the file name of the result open, or if you stopped it with Ctrl+C. It also exits with 3 if its own C-more ended, took too long or showed a window that pycmore does not know, or if the conversion failed for another reason. |
 | 4 | `push` or `undo` wrote to the project, or cannot tell whether it did, and a step failed or you stopped it with Ctrl+C. |
 | 5 | pycmore could not read the database, or the database refused the write and rolled it back. pycmore wrote nothing to the project. |
 
 After exit 4, the output says which step failed and names the backup of `EA_.mdb` from before the write. Look at C-more first, and close any dialog that it shows. Then run `pycmore diff DIR` to see what the project holds. After a push with exit 4, `undo` works only if the whole push is in the project. It compares the project with the backup to find out.
 
-C-more may not ask you to save the change. If the output says so, open the Tag Name Database in C-more, close it with OK, then save the project. If you imported a change to an OffText before, read [Language Edit can crash C-more](../limits.md#language-edit-can-crash-c-more) first.
+In C-more Micro, the message can start with "Do not save in C-more yet". Then look at the project with `pycmore diff DIR` first. If it is not what you want, close the project without saving and open it again. It is then as it was at your last save, and every change since then is gone. C-more Micro does not ask you to save what pycmore wrote.
+
+C-more 9.03 may not ask you to save the change either. If the output of the command says so, open the Tag Name Database in C-more, close it with OK, then save the project. If you imported a change to an OffText before, read [Language Edit can crash C-more](../limits.md#language-edit-can-crash-c-more) first.
 
 ## JSON output
 

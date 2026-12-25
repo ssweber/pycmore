@@ -5,8 +5,8 @@ the programs.
 
 Every function takes a `System`, so the tests can pass a fake. Nothing here writes to the
 project's database. The one command that this module sends is the Tag Name Database, and the
-one button that it presses is that dialog's OK. It sends the command only to C-more 9.03
-(40396). `_screens.py` switches between the project's screens.
+one button that it presses is that dialog's OK. It sends the command only to a program in which
+`push` works. `_screens.py` switches between the project's screens.
 """
 
 from __future__ import annotations
@@ -404,8 +404,8 @@ def _describe(windows: list[Window]) -> list[str]:
     return [f"{_title(w)} ({w.cls}, {w.hwnd:#x})" for w in windows]
 
 
-def _ok_button(system: System, dialog: Window) -> tuple[Control, Accessible | None]:
-    """Return the OK button of *dialog* and what MSAA reports for it.
+def _ok_button(system: System, dialog: Window, editor: Editor) -> tuple[Control, Accessible | None]:
+    """Return the OK button of *dialog*, a window of *editor*, and what MSAA reports for it.
 
     Raises:
         StepError: *dialog* does not show exactly one OK button.
@@ -417,7 +417,7 @@ def _ok_button(system: System, dialog: Window) -> tuple[Control, Accessible | No
         for c in system.controls(dialog.hwnd)
         if c.visible
         and c.enabled
-        and (c.cls.casefold() == "button" or c.cls.casefold().startswith("windowsforms10.button."))
+        and (c.cls.casefold() == "button" or c.cls.casefold().startswith(editor.button_class))
         and system.text(c.hwnd) == "OK"
     ]
     if len(buttons) != 1:
@@ -435,8 +435,9 @@ def mark_changed(
     """Open the Tag Name Database on the target and close it with OK.
 
     A write to `EA_.mdb` alone does not make C-more ask to save the project. Closing the Tag
-    Name Database with OK does. The dialog also reads the tags again when it opens. When it
-    closes with OK, C-more counts the uses of each tag again and writes the count to `Tag.Ref`.
+    Name Database with OK does, but not in C-more Micro (`Editor.asks_to_save`). The dialog also
+    reads the tags again when it opens. When it closes with OK, C-more counts the uses of each tag
+    again and writes the count to `Tag.Ref`.
 
     The step posts the command only while C-more is not busy. It accepts only a dialog
     window that appeared after the post. It presses only the OK button of that dialog, and
@@ -494,7 +495,7 @@ def mark_changed(
         if found and not others:
             dialog = found[0]
             try:
-                button, state = _ok_button(system, dialog)
+                button, state = _ok_button(system, dialog, target.editor)
                 break
             except NoAnswer:
                 silent = True

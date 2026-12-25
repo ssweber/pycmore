@@ -233,7 +233,7 @@ class FakeDatabase:
 
     def count_uses(self) -> None:
         """Set each `Tag.Ref`, as C-more does when its Tag Name Database closes with OK."""
-        used = [*self.object_uses, *(row["TagID"] for row in self.tables["AlarmEventTag"])]
+        used = [*self.object_uses, *(row["TagID"] for row in self.tables.get("AlarmEventTag", []))]
         for row in self.tables["Tag"]:
             row["Ref"] = used.count(row["TagID"])
         self.save()
@@ -283,7 +283,9 @@ class FakeDatabase:
             if match := _INSERT.match(statement.sql):
                 columns = _NAME.findall(match["columns"])
                 # Jet stores null in a column that an INSERT does not name.
-                row = dict.fromkeys(_COLUMNS[match["table"]])
+                rows = copy[match["table"]]
+                row = dict.fromkeys(rows[0] if rows else _COLUMNS[match["table"]])
+                assert set(columns) <= set(row), statement.sql
                 copy[match["table"]].append({**row, **dict(zip(columns, values, strict=True))})
                 counts.append(1)
             elif match := _DELETE.match(statement.sql):
@@ -330,8 +332,8 @@ CANCEL = Control(0x2002, DIALOG.hwnd, "WindowsForms10.BUTTON.app.0.1", True, Tru
 class FakeSystem(System):
     """One EA-PGM, pid 42, with the project plant.cmpv open.
 
-    `extra` holds more top-level windows of EA-PGM. `dialog_opens` decides whether command
-    40396 shows the Tag Name Database, and `ok_closes` whether OK closes it. `on_post` and
+    `extra` holds more top-level windows of EA-PGM. `dialog_opens` decides whether `dialog_command`
+    shows the Tag Name Database, and `ok_closes` whether OK closes it. `on_post` and
     `after_ok` hold windows that appear when a command is posted and when OK is pressed.
     `press_works` False makes the MSAA press fail. `on_ok` runs when OK closes the dialog.
     """
@@ -344,6 +346,7 @@ class FakeSystem(System):
         self.extra: list[Window] = []
         self.users: list[int] = []
         self.dialog = False
+        self.dialog_command = 40396
         self.dialog_opens = True
         self.ok_closes = True
         self.after_ok: list[Window] = []
@@ -403,7 +406,7 @@ class FakeSystem(System):
 
     def post_command(self, hwnd: int, command_id: int) -> None:
         self.posted.append(command_id)
-        if command_id == 40396 and self.dialog_opens:
+        if command_id == self.dialog_command and self.dialog_opens:
             self.dialog = True
         self.extra += self.on_post
 

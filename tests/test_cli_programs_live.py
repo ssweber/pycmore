@@ -95,7 +95,8 @@ def all_rows(folder: str) -> dict[str, list[str]]:
 def read_everything(s: cr.Session, project: Path, workspace: Path) -> dict[str, Any]:
     """Run each command that only reads, and return the output of `pull`.
 
-    Check that the database has the same rows after them, and that the other commands refuse the program.
+    Check that the database has the same rows after them, and that the commands that do not work
+    in the program refuse it.
     """
     pid = ("--pid", str(s.pid))
     code, status = cli(s.desktop, "status", *pid)
@@ -112,8 +113,8 @@ def read_everything(s: cr.Session, project: Path, workspace: Path) -> dict[str, 
         assert (code, len(listed[kind])) == (0, pulled["counts"][kind]), listed
     code, diff = cli(s.desktop, "diff", str(workspace), *pid)
     assert (code, diff["changes"], diff["changed_in_cmore"]) == (0, [], []), diff
-    if s.editor != cd.CM5:
-        for argv in (["push", str(workspace)], ["undo", str(workspace)], ["screenshot", "x.png"]):
+    for argv in (["push", str(workspace)], ["undo", str(workspace)], ["screenshot", "x.png"]):
+        if argv[0] not in s.editor.commands:
             code, refused = cli(s.desktop, *argv, *pid)
             assert (code, refused["error"]["code"]) == (3, "program"), refused
     assert all_rows(target["folder"]) == before

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .._common import LANGUAGE_COUNT, unique_records
+from ..live._editors import MICRO_LIMITS
 from ..live._jet import JetDatabase, JetError
 from ..live._project import _QUERIES, _STRINGS, _p, insert
 from ._fonts import Font, _cell_size, cell
@@ -44,9 +45,9 @@ MESSAGE_FONTS = tuple(
     if (size := cell(name))
 )
 _PLAIN = MESSAGE_FONTS[3]
-MAX_NUMBER = 255
-MAX_TEXT = 128
-MAX_REPEAT = 10
+MAX_NUMBER = MICRO_LIMITS.message_number
+MAX_TEXT = MICRO_LIMITS.message_text
+MAX_REPEAT = MICRO_LIMITS.beeps
 # In the simulator, the KOYO fonts have no other characters.
 _PRINTABLE = re.compile("[ -~]*")
 # The color that EA1-PGM stores. In the simulator, a message has the background of its object.

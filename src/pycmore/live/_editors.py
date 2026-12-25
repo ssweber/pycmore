@@ -16,6 +16,10 @@ from ..colors import Color
 from ..ea9._palette import PALETTE
 
 EA_PGM = Path(r"C:\Program Files (x86)\AutomationDirect\C-more HMI Ver9.03\EA-PGM.exe")
+#: The protocol numbers of a CLICK on Ethernet and of one on the serial port.
+CLICK_PROTOCOL = 113
+SERIAL_CLICK_PROTOCOL = 107
+
 # EA-PGM.exe of C-more 9.03 has the file version 9.3.0.111. pycmore accepts any build of 9.3.
 SUPPORTED_VERSION = (9, 3)
 
@@ -23,6 +27,22 @@ SUPPORTED_VERSION = (9, 3)
 READING = ("status", "list", "get", "pull", "diff")
 # Text10 to Text32 of an alarm. Only C-more 9.03 has these columns, and it leaves them empty.
 _LATE_TEXTS = frozenset(f"Text{n}" for n in range(10, 33))
+
+
+@dataclass(frozen=True)
+class Limits:
+    """The limits of the tags and messages of a program that takes less than C-more 9.03.
+
+    Such a program also writes tag names in capitals. A message has one text of printable ASCII
+    characters, a text color, a size and a beep, and nothing else.
+    """
+
+    tag_name: int  # The most characters in the name of a tag.
+    string: int  # The most characters in a string tag.
+    message_number: int  # The highest number of a message.
+    message_text: int  # The most characters in the text of a message.
+    message_sizes: tuple[str, ...]  # The sizes of a message by their numbers.
+    beeps: int  # The most beeps of a message.
 
 
 @dataclass(frozen=True)
@@ -48,11 +68,23 @@ class Editor:
     release: str = "9.03"
     # The commands of `pycmore` that work on a project that is open in it.
     commands: tuple[str, ...] = (*READING, "screenshot", "push", "undo", "add-screens")
-    # The WM_COMMAND that opens its Tag Name Database.
+    # The WM_COMMAND that opens its Tag Name Database, and the start of the class of the buttons
+    # there, in lower case.
     tag_name_database: int = 40396
+    button_class: str = "windowsforms10.button."
+    # Whether it asks to save the project after OK in the Tag Name Database.
+    asks_to_save: bool = True
+    # What it counts in `Tag.Ref`.
+    counted_uses: str = "screens, events and messages"
     # The numbers of the user's tags. The system tags have the other numbers. In the fixture project of
     # C-more 9.03, the system tags have 1 to 655. In EA9 and C-more Micro, they start at 30001.
     user_tag_ids: range = range(10001, 2**31)
+    # The protocols of the PLCs whose tags `push` writes.
+    click_protocols: tuple[int, ...] = (CLICK_PROTOCOL,)
+    # The limits of its tags and messages, or None if they are those of C-more 9.03.
+    limits: Limits | None = None
+    # The `text_size` of a message in `messages.json` that has none.
+    message_size: int = 12
     # The columns that its database lacks, by table.
     missing_columns: Mapping[str, frozenset[str]] = field(default_factory=dict, hash=False)
     # The kinds of record that its database does not have, each with a sentence for the user.
@@ -86,6 +118,30 @@ class Editor:
             raise ValueError(f"its color {number} is not in the palette of {self.product}")
         return Color(*bytes.fromhex(self.palette[number]))
 
+    def color_number(self, color: Color) -> int:
+        """Return the number that the database has for *color*.
+
+        Raises:
+            ValueError: *color* is not a color of this program.
+        """
+        if self.palette is None:
+            return color.to_cmore()
+        numbers = range(len(self.palette))
+        for number in numbers:
+            if self.color(number) == color:
+                return number
+
+        def distance(number: int) -> int:
+            other = self.color(number)
+            pairs = ((color.red, other.red), (color.green, other.green), (color.blue, other.blue))
+            return sum((a - b) ** 2 for a, b in pairs)
+
+        closest = self.palette[min(numbers, key=distance)].upper()
+        raise ValueError(
+            f"is not one of the {len(self.palette)} colors of {self.product}. The closest one is "
+            f"#{closest}"
+        )
+
 
 CM5 = Editor(
     "EA-PGM 9.03",
@@ -112,6 +168,28 @@ EA9 = Editor(
     missing_columns={"AlarmActionAlarm": _LATE_TEXTS},
     palette=PALETTE,
 )
+MICRO_LIMITS = Limits(
+    tag_name=40,
+    string=40,
+    message_number=255,
+    message_text=128,
+    message_sizes=(
+        "6x6",
+        "6x6 bold",
+        "6x8",
+        "8x16",
+        "16x16",
+        "32x16",
+        "32x32",
+        "4x6",
+        "8x32",
+        "8x64",
+        "16x32",
+        "16x64",
+        "32x64",
+    ),
+    beeps=10,
+)
 MICRO = Editor(
     "EA1-PGM 4.51",
     Path(r"C:\Program Files (x86)\AutomationDirect\C-more micro\EA1-PGM.exe"),
@@ -126,9 +204,15 @@ MICRO = Editor(
     key="micro",
     product="C-more Micro",
     release="4.51",
-    commands=READING,
+    commands=(*READING, "push", "undo"),
     tag_name_database=40397,
+    button_class="tbutton",
+    asks_to_save=False,
+    counted_uses="screens and alarms",
     user_tag_ids=range(1, 30001),
+    click_protocols=(CLICK_PROTOCOL, SERIAL_CLICK_PROTOCOL),
+    limits=MICRO_LIMITS,
+    message_size=3,  # 8x16, the default of `MicroMessage` too.
     missing_kinds={
         "events": "C-more Micro writes the alarms only into the saved .mgp file, so pycmore cannot "
         "read them from the open project."

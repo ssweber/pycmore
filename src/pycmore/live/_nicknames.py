@@ -14,6 +14,7 @@ import csv
 import io
 import re
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -21,7 +22,7 @@ from typing import TYPE_CHECKING
 from ..click import is_system_nickname, tags_from_nicknames
 from ..events import TagTrigger
 from ..tags import Tag, TagDataType, format_tags_csv
-from ._project import CLICK_BANKS, CLICK_PROTOCOL, Change, check_address, field_changes
+from ._project import CLICK_BANKS, CLICK_PROTOCOL, Change, capitals, check_address, field_changes
 from ._workspace import TAGS_FILE, Base, Records
 
 if TYPE_CHECKING:
@@ -199,10 +200,16 @@ def read_nicknames(path: Path) -> Nicknames:
     return Nicknames(records, len(named) - len(records))
 
 
-def choose_device(tags: list[Tag], devices: dict[str, int], name: str | None) -> str:
+def choose_device(
+    tags: list[Tag],
+    devices: dict[str, int],
+    name: str | None,
+    protocols: Collection[int] = (CLICK_PROTOCOL,),
+) -> str:
     """Return the CLICK device for the nicknames.
 
-    *devices* maps each device of the project to its protocol id. With *name* None, the
+    *devices* maps each device of the project to its protocol id, and *protocols* has those of a
+    CLICK whose tags `push` writes. With *name* None, the
     device is the one CLICK device that *tags* use. If they use none, it is the project's
     only CLICK device.
 
@@ -210,7 +217,7 @@ def choose_device(tags: list[Tag], devices: dict[str, int], name: str | None) ->
         NicknamesError: *name* is not a CLICK device of the project, or *name* is None and
             there is no single device to choose.
     """
-    known = sorted(n for n, protocol in devices.items() if protocol == CLICK_PROTOCOL)
+    known = sorted(n for n, protocol in devices.items() if protocol in protocols)
     if not known:
         raise NicknamesError(
             "device",
@@ -240,6 +247,31 @@ def _key(address: str) -> tuple[str, int]:
     """Return *address* as bank and number, so that `X1` and `X001` are equal."""
     match = _ADDRESS.match(address.upper())
     return (match[1], int(match[2])) if match else (address.upper(), -1)
+
+
+def _in_capitals(nicknames: list[AddressRecord], known: Collection[str]) -> list[AddressRecord]:
+    """Return *nicknames* with the names in the capitals of C-more Micro. A name in *known* stays.
+
+    Raises:
+        NicknamesError: Two nicknames have the same capitals.
+    """
+    renamed = [
+        r if r.nickname in known else replace(r, nickname=capitals(r.nickname)) for r in nicknames
+    ]
+    counts = Counter(r.nickname for r in renamed)
+    twins = [
+        f"{old.nickname!r} ({old.display_address}) becomes {new.nickname!r}"
+        for old, new in zip(nicknames, renamed, strict=True)
+        if counts[new.nickname] > 1 and new.nickname.strip()
+    ]
+    if twins:
+        raise NicknamesError(
+            "csv",
+            "C-more Micro writes tag names in capitals, and these nicknames differ only in case. "
+            "Rename one of them in CLICK, then export the file again.",
+            twins,
+        )
+    return renamed
 
 
 def _preset(record: AddressRecord, device: str) -> Tag:
@@ -305,12 +337,14 @@ def merge(
     *nicknames* holds the records that `read_nicknames` returned, and *base* is the
     workspace's snapshot.
     `choose_device` says how *device* None is resolved. A nickname that the workspace has at
-    another address updates the tag's address. A nickname at the address of a tag with another
+    another address updates the tag's address. In a workspace of C-more Micro, a new tag gets its
+    name in capitals. A nickname at the address of a tag with another
     name is skipped. It is probably a rename if *nicknames* does not hold the other name.
 
     Raises:
-        NicknamesError: No CLICK device can be chosen, or the snapshot does not list the
-            project's devices and tags.
+        NicknamesError: No CLICK device can be chosen, the snapshot does not list the project's
+            devices and tags, or two nicknames differ only in case and the project is for C-more
+            Micro.
     """
     if base.devices is None or base.project_tags is None:
         raise NicknamesError(
@@ -319,9 +353,11 @@ def merge(
             "older pycmore wrote it. Push your edits or discard them, then pull the project "
             "again.",
         )
-    device = choose_device(records.tags, base.devices, device)
+    device = choose_device(records.tags, base.devices, device, base.editor.click_protocols)
     result = Merge(device)
     tags = {tag.tag_name: tag for tag in records.tags}
+    if base.editor.limits is not None:
+        nicknames = _in_capitals(nicknames, tags.keys() | base.project_tags.keys())
     used = set(base.used_tags) | {
         e.trigger.tag_name for e in records.events if isinstance(e.trigger, TagTrigger)
     }
@@ -428,7 +464,8 @@ def merge(
                 result.skipped.append(Skipped(name, address, "invalid", why))
             else:
                 added.append(record)
-    for tag in tags_from_nicknames(added, device_name=device, protocol_id=CLICK_PROTOCOL):
+    protocol = base.devices[device]
+    for tag in tags_from_nicknames(added, device_name=device, protocol_id=protocol):
         tags[tag.tag_name] = tag
         notes = _name_notes(tag.tag_name)
         result.changes.append(Change("tags", tag.tag_name, "add", field_changes(None, tag), notes))

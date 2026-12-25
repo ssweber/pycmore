@@ -18,6 +18,7 @@ import pytest
 from pycmore.cli import EXIT_DATABASE, EXIT_OK, EXIT_PARTIAL, EXIT_REFUSED, Env, main
 from pycmore.live import _edits
 from pycmore.live import _workspace as workspace
+from pycmore.live._editors import CM5
 from pycmore.messages import Message
 from pycmore.tags import Tag, read_tags_csv
 
@@ -494,7 +495,7 @@ def test_no_order_of_steps_loses_a_record_of_the_workspace(
         return {
             (kind, repr(record))
             for kind in workspace.FILES
-            for record in workspace.read_file(folder, kind)
+            for record in workspace.read_file(folder, kind, CM5)
         }
 
     work = held(run.workspace)
@@ -675,6 +676,24 @@ def test_restore_keeps_the_chosen_backup_when_it_is_the_oldest(run: Edits) -> No
     run.edit(tags=[named("F")])
     assert run("restore", run.ws, names[0])[0] == EXIT_OK
     assert run.names() == ["20261217T095000Z", *reversed(names)]
+
+
+def test_a_size_left_out_is_no_edit_in_c_more_9_03(run: Edits) -> None:
+    """A message without a `text_size` has the size 12 there, so nothing would be lost."""
+    path = run.workspace / "messages.json"
+
+    def leave_out() -> None:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        sizes = [record.pop("text_size") for record in document["messages"]]
+        assert sizes == [12]
+        path.write_text(json.dumps(document), encoding="utf-8")
+
+    leave_out()
+    assert run("diff", run.ws)[1]["changes"] == []
+    assert run("pull", run.ws, "--force")[1]["edits_backup"] is None
+    leave_out()
+    run.keep_tag("Extra")
+    assert run("restore", run.ws)[1]["edits_backup"] is None
 
 
 def test_restore_list_shows_the_local_time(run: Edits) -> None:
