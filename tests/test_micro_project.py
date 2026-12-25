@@ -563,6 +563,7 @@ def test_a_type_without_a_row_is_named(name: str) -> None:
     others = {
         "recipe_table_button": "Use a button for each recipe",
         "valve": "Use two lamps instead",
+        "switch": 'Use button(action="toggle") instead.',
         "brightness": "Add the object Adjust Contrast in C-more Micro.",
         "text_display": "With on= and off=, a text_display works for a Discrete tag.",
         "text_display for a number": "In a stack, add a text for each number instead",
@@ -610,7 +611,9 @@ def _behind() -> None:
 )
 def test_a_refused_type_does_not_count_in_the_layout(add: Callable[[], None]) -> None:
     (found,) = _problems(add)
-    assert found.endswith("pycmore cannot write a Switch for C-more Micro. Remove it.")
+    assert found.endswith(
+        'pycmore cannot write a Switch for C-more Micro. Use button(action="toggle") instead.'
+    )
 
 
 def test_the_layout_warnings_are_those_after_the_removal() -> None:

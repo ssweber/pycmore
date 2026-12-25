@@ -812,6 +812,7 @@ For some of the others, you can use this instead:
 
 | On a CM5 panel | On a C-more Micro |
 |---|---|
+| `switch` | `button` with `action="toggle"` |
 | `bar`, `gauge`, `trend` | `numeric_display` |
 | `recipe_button` | a `button` for each recipe. The program in your CLICK writes the values. |
 | `recipe_table_button` | a `button` for each recipe, as for `recipe_button` |
