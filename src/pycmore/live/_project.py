@@ -92,6 +92,15 @@ ETHERNET_PORT = 5
 #: The column with the station of a CLICK or a Productivity on the serial port. The Panel Manager of C-more Micro 4.51
 #: showed it as "PLC Slave Number" for a project with a CLICK that had 5 in `Addr` and 7 here.
 SERIAL_STATION = "StationNumber"
+#: The other columns of `Device` that say where a PLC is: two for Ethernet, and one for the serial port.
+IP_ADDRESS, TCP_PORT, SERIAL_PORT = "PLCIPAddress", "PLCPort", "Port"
+#: What a new PLC has there. So a file can have these values also if nobody typed them.
+NEW_ADDRESS: Mapping[str, str | int] = {
+    TCP_PORT: "502",
+    SERIAL_PORT: 1,
+    "StationNumber": FIRST_STATION,
+    "Addr": FIRST_STATION,
+}
 #: `Tag.Bit` and `Tag.Flag` of every tag that C-more's import wrote.
 NO_BIT = 255
 # The largest number that `DataCount`, `ArrayStart`, `ArrayEnd` and `Ref` of a tag can hold.
@@ -269,18 +278,37 @@ class DeviceRow:
         return Device(self.protocol).kind if self.protocol > 0 else None
 
     @property
-    def address(self) -> tuple[str | int | None, int | None]:
-        """The IP address or the number of the serial port, and the station.
-
-        None stands for a cell that is empty. A serial PLC without `settings` has the port and the station of a
-        new one.
-        """
+    def address_columns(self) -> tuple[str, ...]:
+        """The columns that say where the PLC is, first the IP address or the serial port, and last the station."""
         if self.is_ethernet:
-            return self.settings.get("PLCIPAddress") or None, self.settings.get("StationNumber")
+            return IP_ADDRESS, TCP_PORT, "StationNumber"
         # Nobody has checked which column another serial driver uses. In the samples of the EA9 editor, the
         # `StationNumber` of K-Sequence is 0, and its `Addr` is 1.
-        column = SERIAL_STATION if self._kind in SERIAL_KINDS else "Addr"
-        return self.settings.get("Port", 1), self.settings.get(column, FIRST_STATION)
+        return SERIAL_PORT, SERIAL_STATION if self._kind in SERIAL_KINDS else "Addr"
+
+    @property
+    def address_parts(self) -> dict[str, str | int]:
+        """The address by its columns, without the cells that are empty. An IP address has no zeros such as 002.
+
+        A serial PLC without `settings` has the port and the station of a new one.
+        """
+        found = {}
+        for column in self.address_columns:
+            value = self.settings.get(column, None if self.is_ethernet else NEW_ADDRESS[column])
+            if isinstance(value, str):
+                parts = value.strip().split(".")
+                numbers = all(part.isascii() and part.isdigit() for part in parts)
+                value = ".".join(str(int(part)) for part in parts) if numbers else value.strip()
+            if value not in (None, ""):
+                found[column] = value
+        return found
+
+    @property
+    def address(self) -> tuple[str | int | None, int | None]:
+        """The IP address or the number of the serial port, and the station. None stands for a cell that is empty."""
+        columns, parts = self.address_columns, self.address_parts
+        station = parts.get(columns[-1])
+        return parts.get(columns[0]), None if station is None else int(station)
 
     def device(self) -> Device:
         """Return the PLC, with the address that it has in `settings`. Leave out the station 1, C-more's default.
@@ -289,18 +317,15 @@ class DeviceRow:
             ValueError: No `Device` can have its name or its protocol.
         """
         plc = Device(self.protocol, self.name)
+        where, station = self.address
+        given: dict[str, Any] = {}
         if plc.kind in ETHERNET_KINDS:
-            name, column = "ip", "PLCIPAddress"
-        elif plc.kind in SERIAL_KINDS:
-            name, column = "station", SERIAL_STATION
-        else:
-            return plc
-        value = self.settings.get(column)
-        if name == "station" and value == FIRST_STATION:
-            return plc
+            given = {"ip": where}
+        elif plc.kind in SERIAL_KINDS and station != FIRST_STATION:
+            given = {"station": station}
         try:
-            return replace(plc, **{name: value})
-        except (TypeError, ValueError):  # An empty address, for example.
+            return replace(plc, **given)
+        except (TypeError, ValueError):  # An address that no `Device` can have.
             return plc
 
 

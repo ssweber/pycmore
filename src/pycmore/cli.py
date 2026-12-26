@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING, Any, TextIO
 
 if TYPE_CHECKING:
     from .ea9.cmpv import Conversion
-    from .live._add_screens import Conflict
+    from .live._add_screens import Conflict, MessageConflict
     from .live._cmore import Shot, StepTimes, Target
     from .live._editors import Editor
     from .live._edits import Backup
@@ -56,6 +56,7 @@ if TYPE_CHECKING:
     from .live._undo import State, Undo, UndoError
     from .live._win32 import System
     from .live._workspace import Base, Records
+    from .messages import Message
     from .tags import Tag
 
 EXIT_OK = 0
@@ -834,20 +835,36 @@ def _write_tags(
     folder: Path, tags: Iterable[Tag], read: dict[str, str], command: str, data: Any = None
 ) -> None:
     """Replace the `tags.csv` of the workspace *folder*, if it is still as in *read*."""
-    from .live._workspace import TAGS_FILE, FileChanged, replace_files
-    from .tags import CSV_ENCODING, project_csv
+    from .live._workspace import TAGS_FILE
+    from .tags import project_csv
 
-    path = folder / TAGS_FILE
+    _write_files(folder, {TAGS_FILE: project_csv(tags)}, read, command, data)
+
+
+def _write_files(
+    folder: Path, texts: dict[str, str], read: dict[str, str], command: str, data: Any = None
+) -> None:
+    """Replace the files of the workspace *folder* with *texts*, by name, if they are still as in *read*.
+
+    It replaces every file or none."""
+    from .live._workspace import TAGS_FILE, FileChanged, replace_files
+    from .tags import CSV_ENCODING
+
     try:
-        content = project_csv(tags).encode(CSV_ENCODING)
-        replace_files(folder, {TAGS_FILE: content}, {TAGS_FILE: read.get(TAGS_FILE, "")})
+        contents = {
+            name: text.encode(CSV_ENCODING if name == TAGS_FILE else "utf-8")
+            for name, text in texts.items()
+        }
+        replace_files(folder, contents, {name: read.get(name, "") for name in contents})
     except FileChanged as err:
-        raise _file_changed(path, command) from err
+        raise _file_changed(folder / str(err), command) from err
     except (OSError, ValueError) as err:
+        paths = " and ".join(str(folder / name) for name in texts)
+        what = "the file is as it was" if len(texts) == 1 else "the files are as they were"
         raise Failure(
             EXIT_REFUSED,
             "file",
-            f"pycmore could not write {path}, and the file is as it was: {_os_reason(err)}",
+            f"pycmore could not write {paths}, and {what}: {_os_reason(err)}",
             data=data,
         ) from err
 
@@ -1717,6 +1734,10 @@ def _tag_or_none(tag: Tag | None) -> dict[str, Any] | None:
     return None if tag is None else _record_json("tags", tag)
 
 
+def _message_or_none(message: Message | None) -> dict[str, Any] | None:
+    return None if message is None else _record_json("messages", message)
+
+
 def _conflict_lines(conflict: Conflict, source: str) -> list[str]:
     """Return the lines about one tag that C-more would not use as the file *source* expects."""
     from .live._add_screens import describe
@@ -1731,20 +1752,22 @@ def _conflict_lines(conflict: Conflict, source: str) -> list[str]:
         lines.append(f"    the project: {describe(conflict.project)} ({uses})")
     if conflict.edited is not None:
         lines.append(f"    tags.csv, not pushed: {describe(conflict.edited)}")
-    if not conflict.second and conflict.code != "device":
+    if not conflict.tested:
         lines.append("    Nobody has tested what C-more does with such a tag in an import.")
     if conflict.second:
         lines.append(f"    C-more would add the tag {conflict.second} and use that one.")
     return lines
 
 
-def _choices(conflicts: list[Conflict], folder: Path, unpushed: bool) -> list[str]:
+def _choices(conflicts: list[Conflict], folder: Path, unpushed: bool, editor: Editor) -> list[str]:
     """Return what the user can do about *conflicts*. Tags with the same choices share them."""
     from .live._add_screens import choice, choice_values
 
     groups: dict[tuple[str, ...], list[Conflict]] = {}
     for conflict in conflicts:
-        texts = tuple(choice(f, conflict, folder, unpushed, below=True) for f in conflict.fixes)
+        texts = tuple(
+            choice(f, conflict, folder, unpushed, below=True, editor=editor) for f in conflict.fixes
+        )
         groups.setdefault(texts, []).append(conflict)
     lines = ["Choose what is right for each tag. Then run add-screens again."]
     for texts, group in groups.items():
@@ -1755,23 +1778,106 @@ def _choices(conflicts: list[Conflict], folder: Path, unpushed: bool) -> list[st
         for fix, text in zip(group[0].fixes, texts, strict=True):
             values = [choice_values(fix, c) for c in group]
             if len(set(values)) == 1:
-                lines.append(f"  - {choice(fix, group[0], folder, unpushed)}")
+                lines.append(f"  - {choice(fix, group[0], folder, unpushed, editor=editor)}")
             else:
                 lines.append(f"  - {text}")
                 lines += [f"      {c.name}: {v}" for c, v in zip(group, values, strict=True)]
     return lines
 
 
+def _refuse_other_file(path: Path, folder: Path, base: Base) -> None:
+    """Refuse the file *path* if the program of the workspace *folder* cannot import its screens."""
+    from .live._editors import EDITORS
+
+    editor, suffix = base.editor, path.suffix.lower()
+    files = {each.suffix for each in EDITORS.values()} | {
+        each.screens_suffix for each in EDITORS.values()
+    }
+    if suffix == editor.screens_suffix or suffix not in files:
+        return
+    project = f"{base.project}, the project of {folder}, is for {editor.product}"
+    right = path.with_suffix(editor.screens_suffix)
+    if suffix == ".cmpv":
+        advice = (
+            f"add-screens reads the {editor.screens_suffix} file that {editor.writer} wrote. Run pycmore add-screens "
+            f"{right} {folder}."
+        )
+        if editor.suffix != suffix:
+            advice = f"{project}, which cannot import a .cmpv file. {advice}"
+    else:
+        advice = (
+            f"{project}, which cannot import the screens of {'an' if suffix == '.eap9' else 'a'} {suffix} file. In your "
+            f"code, write them with {editor.writer}({right.name!r}, ...) for a panel of that program."
+        )
+        if suffix == ".mgp":
+            advice += " Use move_screens first if they came from an old C-more Micro project."
+    raise Failure(EXIT_REFUSED, "file_kind", f"pycmore cannot check {path}. {advice}")
+
+
+def _message_lines(
+    conflicts: list[MessageConflict], source: str, folder: Path, editor: Editor
+) -> list[str]:
+    """Return the lines about the messages of the file *source* that would show another text."""
+    lines = []
+    for conflict in conflicts:
+        lines.append(f"Message {conflict.number}: {conflict.reason}.")
+        lines.append(f"    {source}: {conflict.yours.texts[0]!r}")
+        if conflict.project is not None:
+            lines.append(f"    the project: {conflict.project.texts[0]!r}")
+        if conflict.edited is not None:
+            lines.append(f"    messages.json, not pushed: {conflict.edited.texts[0]!r}")
+    again = f"write the {editor.screens_suffix} file again"
+    return [
+        *lines,
+        "Your screens would show the text of the project. Choose what is right for each message. Then run "
+        "add-screens again.",
+        f"  - Keep the project's text: use it in the messages of {editor.writer}, and {again}.",
+        f"  - Change the project's text: in {folder / 'messages.json'}, give the message your text. Then run "
+        f"pycmore push {folder}. If pycmore cannot read the message, change it in C-more, then pull.",
+        "  - Keep both: give your message a number that the project does not have, in your code and in the PLC "
+        f"program that sends it. Then {again}.",
+    ]
+
+
+def _import_steps(path: Path, editor: Editor) -> list[str]:
+    """Return how the user imports the screens of *path* into a project that is open in *editor*."""
+    if editor.suffix == path.suffix.lower():
+        steps = [f"In {editor.product}, choose File > Import > Project Data and open {path}."]
+    else:
+        steps = [
+            f"Run pycmore convert-screens {path}. It writes {path.with_suffix(editor.suffix)}.",
+            f"In C-more, choose File > Import > Project Data and open that {editor.suffix} file.",
+        ]
+    return [
+        *steps,
+        "Tick Screen Data and Tag Name Database, and nothing else. Select all screens and press OK.",
+    ]
+
+
+def _numbered(steps: list[str]) -> list[str]:
+    return [f"  {number}. {step}" for number, step in enumerate(steps, 1)]
+
+
 def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     from .ea9._source import SourceError, read_source
-    from .live._add_screens import check_tags, choice, panel_size, sheet_conflicts
+    from .live._add_screens import (
+        check_messages,
+        check_tags,
+        choice,
+        compare_sheets,
+        fits_a_panel,
+        panel_size,
+        taken_screens,
+    )
     from .live._jet import JetError
     from .live._project import Change, field_changes
-    from .live._screenshot import is_panel
-    from .live._workspace import TAGS_FILE
+    from .live._workspace import MESSAGES_FILE, TAGS_FILE, format_messages_json
+    from .tags import project_csv
 
-    path, folder = Path(args.eap9), Path(args.dir)
+    path, folder = Path(args.file), Path(args.dir)
     system = env.get_system()
+    base, records, read = _read_workspace(folder)
+    _refuse_other_file(path, folder, base)
     try:
         source = read_source(path, env.open_database)
     except SourceError as err:
@@ -1780,42 +1886,80 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
         raise Failure(
             EXIT_DATABASE, "database", f"pycmore could not read the tags of {path}: {err}"
         ) from err
-    tags_file = folder / TAGS_FILE
-    base, records, read = _read_workspace(folder)
     # This refuses a workspace that push would refuse.
     target, project, _, changed = _prepare(env, args)
     if changed:
         raise _changed_since_pull(args, changed)
-    edits = records.tags
-    check = check_tags(source.tags, source.devices, project, edits)
-    sheets = sheet_conflicts(source.sheets, target.folder)
+    editor = target.editor
+    check = check_tags(source.tags, source.devices, project, records.tags, source.cells)
+    messages = check_messages(source.messages, project, records.messages)
+    sheets, sheet_notes = compare_sheets(source.sheets, target.folder, editor)
+    notes = [*check.notes, *messages.notes, *sheet_notes]
+    if source.alarms != 0:
+        what = "has alarms that pycmore cannot read"
+        if source.alarms:
+            what = f"has {_number(source.alarms, 'alarm')}"
+        notes.append(
+            f"{path.name} {what}. The import leaves them out. Type them in {editor.product}, in Setup > Alarm Control "
+            "Setup."
+        )
+    # What the user does before anything else.
+    first = []
+    numbers = [screen.number for screen in source.screens]
+    if not editor.keeps_links and (taken := taken_screens(numbers, target.folder)):
+        listed = ", ".join(map(str, taken))
+        first = [
+            f"The project seems to use these screen numbers of your file: {listed}. The import then gives your screens "
+            "other numbers, and your buttons go to the old screens. Give your screens free numbers and write the "
+            f"{editor.screens_suffix} file again, or delete the old screens. If you deleted them already, go on."
+        ]
     unpushed = read != base.files
     right = max(screen.right for screen in source.screens)
     bottom = max(screen.bottom for screen in source.screens)
+    if source.panel:
+        right, bottom = source.panel
     panel = panel_size(system, target)
-    if _read_workspace(folder)[2].get(TAGS_FILE) != read.get(TAGS_FILE):
-        raise _file_changed(tags_file, "add-screens")
+    now = _read_workspace(folder)[2]
+    for name in (TAGS_FILE, MESSAGES_FILE):
+        if now.get(name) != read.get(name):
+            raise _file_changed(folder / name, "add-screens")
     too_large = panel is not None and (right > panel[0] or bottom > panel[1])
 
     changes = [Change("tags", tag.tag_name, "add", field_changes(None, tag)) for tag in check.add]
+    changes += [
+        Change("messages", str(each.number), "add", field_changes(None, each))
+        for each in messages.add
+    ]
     data: dict[str, Any] = {
         "target": _target_json(target),
         "screens": [{"number": s.number, "title": s.title} for s in source.screens],
         "area": {"width": right, "height": bottom},
         "panel": {"width": panel[0], "height": panel[1]} if panel else None,
         "counts": {
-            "tags": {
-                "add": len(check.add),
-                "waiting": len(check.waiting),
-                "unchanged": check.unchanged,
-                "conflicts": len(check.conflicts),
+            kind: {
+                "add": len(found.add),
+                "waiting": len(found.waiting),
+                "unchanged": found.unchanged,
+                "conflicts": len(found.conflicts),
             }
+            for kind, found in (("tags", check), ("messages", messages))
         },
         "changes": _changes_json(changes),
         "waiting": check.waiting,
+        "waiting_messages": messages.waiting,
         "sheets": list(source.sheets),
         "sheet_conflicts": [{"sheet": name, "reason": why} for name, why in sheets.items()],
-        "notes": check.notes,
+        "message_conflicts": [
+            {
+                "number": c.number,
+                "reason": c.reason,
+                "file": _message_or_none(c.yours),
+                "project": _message_or_none(c.project),
+                "workspace": _message_or_none(c.edited),
+            }
+            for c in messages.conflicts
+        ],
+        "notes": [*notes, *first],
         "conflicts": [
             {
                 "code": c.code,
@@ -1828,7 +1972,7 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
                 "uses": c.uses,
                 "events": list(c.events),
                 "second_name": c.second or None,
-                "choices": [choice(fix, c, folder, unpushed) for fix in c.fixes],
+                "choices": [choice(fix, c, folder, unpushed, editor=editor) for fix in c.fixes],
             }
             for c in check.conflicts
         ],
@@ -1836,7 +1980,12 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
         "ready": False,
     }
     size = ""
-    if panel is None and right and bottom:
+    if source.panel and panel is None:
+        size = (
+            f"pycmore cannot tell the size of the project's panel. {path.name} is for a panel of {right} x {bottom} "
+            f"pixels. Check the panel, because {editor.product} does not warn you if it is another one."
+        )
+    elif panel is None and right and bottom:
         size = (
             f"pycmore could not tell the size of the project's panel. Your screens need {right} x "
             f"{bottom} pixels. Check the panel, because C-more does not warn you if it is smaller."
@@ -1847,84 +1996,119 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
             f"{panel[0]} x {panel[1]}. C-more imports them all the same, and a part of them is "
             "outside the panel."
         )
-    elif panel is not None and (right, bottom) != panel and is_panel(right, bottom):
+    elif (
+        panel is not None
+        and (right, bottom) != panel
+        and fits_a_panel(right, bottom, editor.panel_sizes)
+    ):
         size = (
             f"Your screens are for a panel of {right} x {bottom} pixels, but the panel of {target.project} "
             f"has {panel[0]} x {panel[1]}. C-more does not scale them, so a part of the panel stays empty."
         )
-    if check.conflicts or sheets or (too_large and not args.force):
+    conflicts = check.conflicts or messages.conflicts or sheets
+    if conflicts or (too_large and not args.force):
         what = []
         details = []
-        if number := len(check.conflicts):
-            what.append(f"{_count(number, 'tags')} of {path.name} would go wrong in an import")
+        steps = first
+        if check.conflicts:
+            missing = sum(conflict.code == "missing" for conflict in check.conflicts)
+            if number := len(check.conflicts) - missing:
+                what.append(f"{_count(number, 'tags')} of {path.name} would go wrong in an import")
+            if missing:
+                what.append(f"pycmore cannot add {_count(missing, 'tags')} of {path.name}")
             for conflict in check.conflicts:
                 details += _conflict_lines(conflict, path.name)
-            details += _choices(check.conflicts, folder, unpushed)
+            details += _choices(check.conflicts, folder, unpushed, editor)
+        if number := len(messages.conflicts):
+            what.append(f"{_count(number, 'messages')} of {path.name} would show another text")
+            details += _message_lines(messages.conflicts, path.name, folder, editor)
         if sheets:
-            what.append(f"an import would leave out recipe sheets of {path.name}")
             details += [f"{name}: {why}." for name, why in sheets.items()]
-            details.append(
-                "C-more keeps the sheet of the project and shows no message. In your code, give your "
-                "sheet another name, or the values of the project. Or delete the sheet of the project "
-                "in C-more, in the Recipe Database. Then run add-screens again."
-            )
+            if editor.renames_sheets:
+                what.append(f"recipe sheets of {path.name} do not match those of the project")
+                details.append(
+                    "In your code, give your sheet the name as the project has it, or another name. Then write the "
+                    f"{editor.screens_suffix} file and run add-screens again."
+                )
+            else:
+                what.append(f"an import would leave out recipe sheets of {path.name}")
+                details.append(
+                    "C-more keeps the sheet of the project and shows no message. In your code, give your "
+                    "sheet another name, or the values of the project. Or delete the sheet of the project "
+                    "in C-more, in the Recipe Database. Then run add-screens again."
+                )
         if too_large:
             what.append("the screens do not fit on the panel")
             details.append(size)
             if not args.force:
                 details.append(
-                    "Write the .eap9 file for that panel. To import the screens as they are, run "
+                    f"Write the {editor.screens_suffix} file for that panel. To import the screens as they are, run "
                     "add-screens with --force."
                 )
-        details += check.notes
+        details += notes
+        others = messages.conflicts or messages.add or messages.waiting or sheets or too_large
+        if check.can_import and not others:
+            details += [size] if size else []
+            details.append(
+                "Or import the screens without add-screens. The import adds these tags on the PLC that your file names:"
+            )
+            steps = _numbered([*first, "Save the project in C-more.", *_import_steps(path, editor)])
+        details += steps
         message = " and ".join(what)
+        if not message.startswith("pycmore"):
+            message = f"{message[0].upper()}{message[1:]}"
         raise Failure(
             EXIT_REFUSED,
-            "conflicts" if check.conflicts or sheets else "panel",
-            f"{message[0].upper()}{message[1:]}, so pycmore wrote nothing.",
+            "conflicts" if conflicts else "panel",
+            f"{message}, so pycmore wrote nothing.",
             details,
             data,
         )
 
-    if check.add and not args.dry_run:
-        # `check_tags` and `write_ea9` checked the added tags. The others stay as they are.
-        _write_tags(folder, [*edits, *check.add], read, "add-screens", data)
+    # The checks above and the writer of the file checked the added records. The others stay as they are.
+    texts = {}
+    if check.add:
+        texts[TAGS_FILE] = project_csv([*records.tags, *check.add])
+    if messages.add:
+        content = format_messages_json([*records.messages, *messages.add])
+        texts[MESSAGES_FILE] = content.decode("utf-8")
+    if texts and not args.dry_run:
+        _write_files(folder, texts, read, "add-screens", data)
         data["written"] = True
-    data["ready"] = not check.add and not check.waiting
+    data["ready"] = not (check.add or check.waiting or messages.add or messages.waiting)
 
     lines = [
         f"tags: {len(check.add)} to add, {len(check.waiting)} in tags.csv and not pushed, "
-        f"{check.unchanged} unchanged",
-        *_change_lines(changes, target.editor),
+        f"{check.unchanged} unchanged"
+    ]
+    if source.messages:
+        lines.append(
+            f"messages: {len(messages.add)} to add, {len(messages.waiting)} in messages.json and not pushed, "
+            f"{messages.unchanged} unchanged"
+        )
+    lines += [
+        *_change_lines(changes, editor),
         f"screens: {len(source.screens)} to import",
         *(f"  #{s.number} {s.title}" for s in source.screens),
         *(f"recipe sheet: {name}" for name in source.sheets),
-        *check.notes,
+        *notes,
     ]
     if size:
         lines.append(size)
     if data["written"]:
-        lines.append(f"Wrote {tags_file}.")
-    elif check.add:
-        lines.append("This was a dry run, so pycmore wrote nothing.")
-        return data, lines
+        lines.append(f"Wrote {' and '.join(str(folder / name) for name in texts)}.")
+    elif texts:
+        return data, [*lines, *first, "This was a dry run, so pycmore wrote nothing."]
+    steps = [*first, "Save the project in C-more.", *_import_steps(path, editor)]
     if data["ready"]:
         when = "after you have checked the panel" if size and not panel else "now"
-        lines.append(f"{target.project} has every tag of {path.name}, so you can import {when}:")
-        steps = ["Save the project in C-more."]
+        what = "tag and every message" if source.messages else "tag"
+        has = f"{target.project} has every {what} of {path.name}"
+        lines.append(f"{has}. Next:" if first else f"{has}, so you can import {when}:")
     else:
         lines.append("Next:")
-        steps = [
-            f"Run pycmore push {folder}. Until then, do not import.",
-            "Save the project in C-more.",
-        ]
-    steps += [
-        f"Run pycmore convert-screens {path}. It writes {path.with_suffix('.cmpv')}.",
-        "In C-more, choose File > Import > Project Data and open that .cmpv file.",
-        "Tick Screen Data and Tag Name Database, and nothing else. Select all screens and "
-        "press OK.",
-    ]
-    return data, [*lines, *(f"  {n}. {step}" for n, step in enumerate(steps, 1))]
+        steps.insert(len(first), f"Run pycmore push {folder}. Until then, do not import.")
+    return data, [*lines, *_numbered(steps)]
 
 
 def cmd_check_languages(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
@@ -2351,9 +2535,13 @@ def _parser() -> argparse.ArgumentParser:
     p = commands.add_parser(
         "add-screens",
         parents=[common],
-        help="check the tags of an .eap9 file before you import its screens",
+        help="check the tags of an .eap9 or .mgp file before you import its screens",
     )
-    p.add_argument("eap9", metavar="EAP9", help="the .eap9 file that pycmore wrote")
+    p.add_argument(
+        "file",
+        metavar="FILE",
+        help="the .eap9 file that pycmore wrote, or the .mgp file for a project in C-more Micro",
+    )
     p.add_argument("dir", nargs="?", default=".", help=_WORKSPACE_HELP)
     p.add_argument(
         "--force", action="store_true", help="go on if the screens do not fit on the panel"

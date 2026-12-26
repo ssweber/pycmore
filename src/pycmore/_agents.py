@@ -257,18 +257,18 @@ _MICRO_IMPORT = """\
 
 pycmore does not import screens. The user does that in C-more Micro. Go on only if they want the screens there:
 
-1. Run `pycmore diff .`. If `tags.csv` has tags or addresses that are not in the project yet, push them
-   first. Ask the user before you run `pycmore push .`.
-2. The user saves the project, chooses File > Import > Project Data and opens the `.mgp` file of your script.
-3. They tick Screen Data and Tag Name Database, select all screens and press OK.
+1. Run `pycmore add-screens example.mgp .`. It compares the tags and the messages of the file with the project,
+   and adds the missing ones to `tags.csv` and `messages.json`. If something would go wrong, it says what you
+   can do.
+2. If the workspace has records that are not in the project yet, push them first. Ask the user before you run
+   `pycmore push .`.
+3. The user saves the project, chooses File > Import > Project Data and opens the `.mgp` file of your script.
+4. They tick Screen Data and Tag Name Database, and nothing else. They select all screens and press OK.
 
-- If the project has a tag with the same name and another address, C-more 9.03 adds a second tag, such as
-  `SPEED(1)`, and the new screens use that one. Nobody has tested this case in C-more Micro.
 - An import leaves the alarms behind. The user types them under Setup > Alarm Control Setup.
-- Give each new screen a number that the project does not use. Before a second import, the user deletes
-  the screens of the first one.
-- If your script passes `messages=`, read [the page about C-more Micro]({docs}/guides/screens/#c-more-micro)
-  before the import. The panel can show wrong texts if the project has a message with the same number.
+- Give each new screen a number that the project does not use. If a number is taken, the buttons to that screen
+  open the old one. Before a second import, the user deletes the screens of the first one.
+- The user must not tick Message Database. C-more Micro would add messages a second time, under other numbers.
 """
 _EA9_IMPORT = """\
 ### Get the screens into the project
@@ -278,10 +278,9 @@ The user imports screens in the EA9 editor, which opens the `.eap9` file as it i
 1. Give each new screen a number that the project does not use. If a number is taken, the editor gives the
    screen another one without a message. The buttons to it then open the old screen with that number. Before
    a second import, the user deletes the screens of the first one.
-2. If you have edits that are not in the project yet, ask the user before you run `pycmore push .`. Then run
-   `pycmore pull .`, so that `tags.csv` has the addresses of the project, and run your script again.
-   Compare each tag that the script makes by hand with `tags.csv`. If a tag has another address in the
-   project, the editor adds a second one, such as `Speed(1)`, and the new screens use that one.
+2. Run `pycmore add-screens example.eap9 .`. It compares the tags of the file with the project, and adds the
+   missing ones to `tags.csv`. If a tag would go wrong, it says what you can do. Then ask the user before you run
+   `pycmore push .`.
 3. The user saves the project, chooses File > Import > Project Data and opens `example.eap9`.
 4. They tick Screen Data and Tag Name Database. Without the second one, the new tags have no address in the PLC,
    and the editor does not say so. They select all screens and press OK.

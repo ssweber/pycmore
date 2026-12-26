@@ -96,7 +96,7 @@ tags = [
 
 - The name of a tag is `tag.tag_name`. So `for tag in tags: lamp(tag.tag_name, tag=tag)` makes a lamp for each tag of a list.
 - `Device("click")` is a CLICK on Ethernet with the name `DEV001`, as in a new project of C-more. If the CLICK has another name in C-more, pass that name: `Device("click", "PRESS")`.
-- In a new project, `ip="192.0.2.10"` sets the address of the CLICK. An import into your project keeps the address that the project has.
+- In a new project, `ip="192.0.2.10"` sets the address of the CLICK. An import into your project keeps the address that the project has, and `add-screens` refuses the file if yours is another one.
 - The import adds every tag of the file to your project, also a tag that no screen uses. So pass only the nicknames that the panel needs. [CLICK nicknames](nicknames.md#choose-the-nicknames) shows how to choose them.
 - pycmore checks each tag before it writes the file. A name that is not in `tags` is an error. If a tag has the same name except for capitals, spaces, `_` or two swapped letters, the error suggests that tag. A number tag for a lamp is an error too.
 - Two different tags with one name are an error, also in two `panel` blocks whose screens go into one file. A button on an address that C-more can only read, such as X001, is an error too.
@@ -131,7 +131,7 @@ with panel(PANEL_7IN, tags=tags) as hmi:
 - **A string** needs `data_count`, its Number of Characters in the Suite.
 - **A C-more Micro** has only strings with an even number of characters up to 40, and names of up to 40 characters. If a tag does not fit and nothing uses it, `write_micro` leaves it out, and a warning lists it. If an object or an alarm uses it, `write_micro` raises `ValueError`. Change the string in the Suite, or change the tag: `dataclasses.replace(tag, data_count=40)`.
 - **A button or an entry field** cannot write to `DI`, `MST`, `AIS32`, `AIF32`, `SBR`, `SWR` and `SSTR`. pycmore raises `ValueError` if one does.
-- **To import the screens,** pass your project as `workspace`, and import the file in C-more. Do not run `add-screens` or `push` for these tags. The import adds them.
+- **To import the screens,** pass your project as `workspace`, and import the file in C-more. If your project lacks one of these tags, `add-screens` refuses the file, because `push` cannot add it. Add the tag in C-more and pull. Or import without `add-screens`: the import adds the tag.
 
 `Device("productivity serial", "PACK", station=3)` is a Productivity on the serial port. We have not tested whether C-more uses this `station`, so check it in C-more after the import.
 
@@ -162,8 +162,8 @@ with panel(PANEL_7IN, tags=tags) as hmi:
 ```
 
 - **The names of the tags must differ**, because an object names only its tag. If two CLICKs run the same program, give each one a prefix: `press.read_nicknames("nicknames.csv", prefix="Press_")`.
-- **`"click serial"`** is a CLICK on the serial port, and `station` is its number there. Set the baud rate and the port in C-more. `pycmore push` cannot add a tag of such a CLICK. Add it in C-more yourself, and pull again before you run `add-screens`.
-- **A Productivity** can be beside a CLICK, also on one screen. [A Productivity](#a-productivity) shows how to make its tags. `add-screens` refuses a file with such tags.
+- **`"click serial"`** is a CLICK on the serial port, and `station` is its number there. Set the baud rate and the port in C-more. `pycmore push` can add a tag of such a CLICK only in C-more Micro. In the other programs, add it yourself, and pull again before you run `add-screens`.
+- **A Productivity** can be beside a CLICK, also on one screen. [A Productivity](#a-productivity) shows how to make its tags. `add-screens` accepts such a tag if your project has it.
 - **For another kind of PLC**, add the tags in C-more first. Then take them from your project, with `read_tags_csv("plant/tags.csv")` or `read_micro("old.mgp").tags`. pycmore copies these tags, but it cannot make one.
 - **If you import the screens into your project**, pass `workspace=`. [The numbers of the PLCs](#the-numbers-of-the-plcs) says why.
 
@@ -354,7 +354,7 @@ To load a recipe, the operator presses the number of its row, opens the menu wit
 
 The table opens with up to 10 recipes and 5 tags in view. The operator drags the table to see the others, and pycmore warns that this is necessary. To show up to 20 of each, set `sheet_rows` and `sheet_columns`, as in `settings={"sheet_rows": 14}`. If you have more than 20 recipes, split them over several sheets, each with its own `recipe_table_button`. If a recipe has more than 20 tags, use a `recipe_button` for each recipe. It can write 99 tags.
 
-**An import does not replace a recipe sheet.** If your project has a sheet with the same name, C-more keeps that one and shows no message. The table on the panel then has the old values. `pycmore add-screens` compares the sheets and refuses if they differ. If you import by hand, compare them yourself in C-more, in the Recipe Database.
+**An import does not replace a recipe sheet.** If your project has a sheet with the same name, C-more 9.03 keeps that one and shows no message. The table on the panel then has the old values. `pycmore add-screens` compares the sheets and refuses if they differ. If you import by hand, compare them yourself in C-more, in the Recipe Database.
 
 **A recipe sheet can write to a wrong tag.** The sheet names its tags by text. If your project has a tag `Speed` with another address or data type than the `Speed` in your code, an import by hand adds yours as `Speed(1)`. The sheet still says `Speed`, so it uses the tag of the project. C-more shows no message. To avoid this, run `pycmore add-screens` before each import. It refuses if one of the tags differs. Without it, compare each tag of your recipes with the Tag Name Database before you import: the exact name, the PLC, the address, the data type, the length of a text and the retentive setting.
 
@@ -885,28 +885,29 @@ Check these before you save:
 
 ## Import into an EA9 project
 
-The EA9 editor 6.80 imports the `.eap9` file as it is, so you do not need `convert-screens`. `add-screens` does not work in the EA9 editor. The import adds the tags too.
+The EA9 editor 6.80 imports the `.eap9` file as it is, so you do not need `convert-screens`.
 
 Open your project in the EA9 editor and run `pycmore pull plant`. Then write your screens as in [A complete example](#a-complete-example), with these changes:
 
 - Pass the constant of your panel to `panel`, such as `PANEL_EA9_7IN`.
 - Give each screen a number that is free in your project, such as 101. A new project has a screen 1 already.
-- Pass `workspace="plant"` to `write_ea9`. Then the file has the CLICK of your project.
+- Pass `workspace="plant"` to `write_ea9`. Then the file has the PLCs of your project.
 
 Run the script, and import its file:
 
-1. Compare the screen numbers in your code with those of the project again. **Each number must be free.** If you imported the screens before, delete the old ones first with Screen > Delete Screen.
-2. Save the project, so that you can close it without saving if something is wrong.
-3. Choose File > Import > Project Data and open `conveyor.eap9`. The window Import Project Data opens.
-4. Tick **Screen Data** and **Tag Name Database**. Both are empty at first.
-5. Select all screens in the list and press OK.
-6. Look for new names such as `Speed(1)` in the Tag Name Database, and look at each new screen. Then save the project.
+1. Run `pycmore add-screens conveyor.eap9 plant`. It compares the tags with the project, and adds the missing ones to `plant/tags.csv`. Then run `pycmore push plant`. If a tag would go wrong, the command says what you can do.
+2. Compare the screen numbers in your code with those of the project again. **Each number must be free.** If you imported the screens before, delete the old ones first with Screen > Delete Screen.
+3. Save the project, so that you can close it without saving if something is wrong.
+4. Choose File > Import > Project Data and open `conveyor.eap9`. The window Import Project Data opens.
+5. Tick **Screen Data** and **Tag Name Database**. Both are empty at first.
+6. Select all screens in the list and press OK.
+7. Look for new names such as `Speed(1)` in the Tag Name Database, and look at each new screen. Then save the project.
 
 The editor shows no warning if something does not match. These things can go wrong:
 
 - **A screen number is taken.** The editor gives the new screen the lowest free number, but it does not change the buttons, windows and screen lists that show that screen. They show the screen of your project that has the number. C-more 9.03 does change them.
 - **Tag Name Database is not ticked.** The editor makes each missing tag as an internal tag without an address. The screens look right, but they show no values from the PLC.
-- **A tag has another address in the project.** The editor adds a second tag, such as `Speed(1)`, and the new screens use it. A recipe sheet uses the old `Speed`. Look for such names in the Tag Name Database. If there is one, close the project without saving, correct the address in your code, and import again.
+- **A tag has another address in the project.** `add-screens` finds such a tag before the import. Without it, the editor adds a second tag, such as `Speed(1)`, and the new screens use it. A recipe sheet uses the old `Speed`. Look for such names in the Tag Name Database. If there is one, close the project without saving, correct the address in your code, and import again.
 - **A recipe sheet with the same name has other recipes.** The editor adds yours as a second sheet, such as `Recipes(1)`, and the new button opens that one. If you import again, delete the old sheet too.
 
 The preview and the warnings show how C-more 9.03 draws the objects. The EA9 editor draws the texts of some fonts up to 5% wider, so a text that only just fits can break into two lines. A `trend`, a `gauge` and an `up_down` look a little different. Open each screen in the editor and look at it.
@@ -965,9 +966,14 @@ write_micro("pumps.mgp", hmi)
 
 C-more Micro Programming Software 4.51 opens the `.mgp` file. If you gave no `ip` to `Device`, set the address of your CLICK there, in the Panel Manager.
 
-To add the screens to a project that you have, open that project in C-more Micro. Choose File > Import > Project Data and open `pumps.mgp`. Tick Screen Data and Tag Name Database. Without the second tick, the tags lose their PLC addresses.
+To add the screens to a project that you have, open that project in C-more Micro and run `pycmore pull plant`. Pass the folder when you write the file: `write_micro("pumps.mgp", hmi, workspace="plant")`. A saved copy of the project works too, such as `workspace="plant.mgp"`. The file then has [the numbers of your PLCs](#the-numbers-of-the-plcs). Without `workspace`, a button can run the wrong machine, or the import adds second tags such as `JOG(1)`.
 
-For such an import, pass a saved copy of your project: `write_micro("pumps.mgp", hmi, workspace="plant.mgp")`. The folder of `pycmore pull` works too. The file then has [the numbers of your PLCs](#the-numbers-of-the-plcs). Without `workspace`, a button can run the wrong machine, or the import adds second tags such as `JOG(1)`.
+1. Run `pycmore add-screens pumps.mgp plant`, then `pycmore push plant`. [`add-screens`](command.md#check-screens-before-an-import) compares the tags and the messages of the file with the project, and `push` writes the missing ones.
+2. Save the project.
+3. Choose File > Import > Project Data and open `pumps.mgp`. Tick Screen Data and Tag Name Database. Without the second tick, the tags lose their PLC addresses.
+4. Select all screens and press OK.
+
+**Each screen needs a number that is free in the project.** If a number is taken, C-more Micro gives the new screen another one without a message. It does not change the buttons that go to that screen. They go to the old screen with the number.
 
 C-more Micro has only capitals in a tag name, so `write_micro` writes each name in capitals. Your code can say `Pump1`, and the import finds the tag `PUMP1` of your project.
 
@@ -1003,19 +1009,12 @@ write_micro("batch.mgp", hmi, messages=messages)
 
 The simulator showed the messages 1 to 255. For a number without a message, the object was empty.
 
-When you import the project into another one, tick Message Database too. **First make sure that the other project has no message with the same number.** C-more Micro gives such a message another number and does not warn you. The panel then shows the wrong text. This prints the numbers that both have:
+When you import the project into another one, **do not tick Message Database**. If a number is taken, C-more Micro adds your message under another number and does not warn you. The panel then shows the wrong text. Use `pycmore` for the messages instead:
 
-```python
-from pycmore.screens import read_micro
+1. `pycmore add-screens batch.mgp plant` adds the messages that the project lacks to `plant/messages.json`.
+2. `pycmore push plant` writes them into the project.
 
-old = read_micro("line3.mgp")
-print(sorted(old.messages.keys() & messages.keys()))
-```
-
-What you do then depends on the old messages:
-
-- **They are from your last import.** All numbers are taken then. In C-more Micro, choose Database > Message Database and delete each of these messages. Then import with Message Database ticked. If you did not add or change a message in your code since then, delete nothing, and do not tick Message Database.
-- **The other project needs them.** Choose other numbers for the new messages, and change your PLC program too.
+If the project has another text for a number, `add-screens` refuses and shows both texts. You can use the text of the project in your code. You can write your text into `plant/messages.json` and push it. Or you can choose another number for your message, and change your PLC program too.
 
 ### Alarms on a C-more Micro
 
@@ -1180,7 +1179,7 @@ For some of the other objects, you can use this instead:
     ```
 
 2. **Tidy it up.** Run `python line3.py`. It saves a picture of each screen in the folder `preview`, and it writes `line3 new.eap9`, or `line3 new.mgp` for an `.mgp` file. Read the comments at the top of the script and at the objects. They name what differs from the old project. Change the script and run it again until you like the pictures.
-3. **Import the new screens.** For an `.eap9` file, follow [Import into an EA9 project](#import-into-an-ea9-project), or [Into your project](#into-your-project) for a CM5 project. For an `.mgp` file, make a copy of the project and open it in C-more Micro Programming Software. Choose File > Import > Project Data and open `line3 new.mgp`. Tick Screen Data and Tag Name Database, select all screens and press OK. The new screens use the tags that the project has. If the script has `messages`, read [Messages](#messages-of-an-old-micro-project) first. If it has `alarms`, read [Alarms](#alarms-of-an-old-micro-project).
+3. **Import the new screens.** Make a copy of the project and open the copy. Then run `pycmore pull`, write the file with the pulled folder as `workspace=`, and run [`add-screens`](command.md#check-screens-before-an-import) and `push`. This works in all three programs. For the import of an `.eap9` file, follow [Import into an EA9 project](#import-into-an-ea9-project), or [Into your project](#into-your-project) for a CM5 project. For an `.mgp` file, choose File > Import > Project Data and open `line3 new.mgp`. Tick Screen Data and Tag Name Database, select all screens and press OK. The new screens use the tags that the project has. If the script has `messages`, read [Messages](#messages-of-an-old-micro-project) first. If it has `alarms`, read [Alarms](#alarms-of-an-old-micro-project).
 4. **Set the passwords again.** pycmore writes no password and no interlock. In an `.mgp` file, it writes no press delay either. The top of the script lists each screen and each object that had one. The new ones have none, so anyone at the panel can use them. Set a password for the screen in C-more or in C-more Micro Programming Software. A password for the screen does not replace an interlock or a press delay.
 5. **Delete the old screens of an `.mgp` project.** Try the new screens on a panel first. In the Panel Manager, set Start Screen Number to the new first screen, such as 101. pycmore does not write function keys. If the old screens have some, comments in the script name them. Add those keys to the new screens before you delete the old ones. Then delete the old screens with Screen > Delete Screen. The new screens keep their tags. Before you delete tags that you no longer need, open the Tag Name Database and press OK. C-more Micro counts the uses of each tag again only then.
 
@@ -1236,10 +1235,11 @@ If the script has a `text_lookup`, it also has the messages of the old project, 
 The old project has these messages already. An import never replaces a message. If the number is taken, C-more Micro gives the new message the number after the highest one and does not warn you. The tag of the `text_lookup` still has the old number, so the panel shows the old text. What you do depends on the script:
 
 - **You changed no message.** Do not tick Message Database when you import. The new screens show the messages of the old project.
-- **You changed or added a message.** Work in this order:
+- **You changed or added a message.** Do not tick Message Database then either. Work in this order:
 
-    1. In the copy of the project, choose Database > Message Database. Delete each message that the script has. Keep those that are only comments in the script.
-    2. Import `line3 new.mgp` with Message Database ticked too. The messages keep their numbers.
+    1. Open the copy of the project in C-more Micro, and run `pycmore pull plant`. Write each changed text into `plant/messages.json`.
+    2. Run `pycmore add-screens "line3 new.mgp" plant`. It adds the messages that the project lacks, and names each text that still differs.
+    3. Run `pycmore push plant`. Then save the project and import `line3 new.mgp`.
 
     The old screens also show the new messages then.
 

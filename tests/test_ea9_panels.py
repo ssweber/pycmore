@@ -21,7 +21,8 @@ from pycmore.ea9._records import parse_screen
 from pycmore.ea9.micro import _overlap_problems, read_micro, write_micro
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
-from pycmore.live._screenshot import PANEL_SIZES, is_panel
+from pycmore.live._add_screens import fits_a_panel
+from pycmore.live._editors import PANEL_SIZES
 from pycmore.tags import Tag, TagDataType
 
 from .panel_candidates import EA9, MICRO, PANELS, TAGS, corners
@@ -243,6 +244,6 @@ def test_advice_about_a_scale_knows_the_panel(size: PanelSize, advised: bool) ->
     assert ("ake it at least" in str(caught.value)) == advised
 
 
-def test_is_panel() -> None:
-    assert is_panel(1024, 600) and is_panel(600, 1024)
-    assert not is_panel(1000, 600)
+def test_fits_a_panel() -> None:
+    assert fits_a_panel(1024, 600, PANEL_SIZES) and fits_a_panel(600, 1024, PANEL_SIZES)
+    assert not fits_a_panel(1000, 600, PANEL_SIZES)

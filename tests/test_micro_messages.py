@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -122,20 +121,6 @@ def _old_project(path: Path, messages: list[MicroMessage]) -> Path:
     sections[_DATABASE] = section[:_DATABASE_HEAD] + mdb.read_bytes()
     path.write_bytes(format_container(replace(file, sections=tuple(sections)), MICRO))
     return path
-
-
-@windows
-def test_the_snippet_of_the_guide_prints_each_number_that_both_have(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _old_project(tmp_path / "line3.mgp", OLD)
-    guide = (DOCS / "guides" / "screens.md").read_text(encoding="utf-8")
-    (snippet,) = (
-        block for block in re.findall("```python\n(.*?)```", guide, re.S) if "old.messages" in block
-    )
-    monkeypatch.chdir(tmp_path)
-    exec(snippet, {"messages": dict.fromkeys((2, 3, 4, 5, 300), "New")})
-    assert capsys.readouterr().out == "[3, 4, 5, 300]\n"
 
 
 @windows

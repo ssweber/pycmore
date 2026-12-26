@@ -166,16 +166,22 @@ In C-more Micro, the rules below hold, with these differences:
 - They save a picture only if the canvas is in the window of the expected screen and has stopped changing.
 - They leave C-more with the same active screen and the same screens open, in the same order. They never set the foreground window, move the mouse or change the project.
 
-`add-screens` compares the tags of an `.eap9` file with the open project before Sam imports its screens. It keeps these rules:
+`add-screens` compares the tags of an `.eap9` or `.mgp` file with the project that is open in C-more 9.03, in the EA9 editor or in C-more Micro, before Sam imports its screens. It keeps these rules:
 
 - It sends no message that changes C-more, writes nothing to the project and never saves. It reads `EA_.mdb`, and it takes a picture of the open screen to measure the panel.
-- It writes only `tags.csv`, and only tags that the project and the file lack. If one tag would go wrong, it lists every problem and writes nothing.
-- It replaces `tags.csv` in one step, and only if the file did not change since the command read it. `add-nicknames` does the same.
+- It writes only `tags.csv` and `messages.json`, and only records that neither the project nor these files have. `push` writes them into the project. If one record would go wrong, it lists every problem and writes nothing.
+- It replaces both files or none, and only if they did not change since the command read them. `add-nicknames` does the same for `tags.csv`.
+- What an import does in each program is data in `Editor` (`live/_editors.py`): `compares_counts`, `renames_sheets`, `keeps_links`.
 - It refuses if the project changed since the pull.
-- It says that the import can start only if a run of C-more 9.03 showed that such tags end up on the right tags of the project. It refuses what goes wrong and what no run covers, such as an array or a PLC that is not a CLICK.
-- It accepts a tag only if the import puts it on the CLICK that the file names. One CLICK in the project must have the driver, the number and the name that the file has. If the file and the project have only one CLICK each, the names can differ. An IP address or a station other than 1 in the file must be that of the project too. If only the file has an IP address, or if only the file has station 1, `add-screens` prints a note.
-- It offers only choices that the user can carry out in that case. A choice never leads back to the same conflict. The table `FIXES` in `live/_add_screens.py` has the text of each choice and the fields that it changes in the code. Only the choice that keeps the project's tag copies values from that tag. `test_each_choice_can_be_carried_out` does what the text of each choice says, and checks it against the table. `docs/research/screen-import-tags.md` has the runs, and `spike/eap9/tag_conflicts.py` makes them.
-- `read_source` in `ea9/_source.py` reads the `.eap9` file without the dataclasses of the object types.
+- It says that the import can start only if a run of that program showed that such tags end up on the right tags of the project. It refuses what goes wrong and what no run covers, such as a name that the project has twice in different case.
+- It compares the address by its cells (`Cells`), not by its text, because the import does so.
+- It adds a tag only if `push` would write it, and asks `_check_tags` in `live/_project.py`, the check of `push`. If only such tags are in the way, it names two ways: add them in C-more and pull, or import the file without `add-screens`.
+- `_find_plc` in `live/_add_screens.py` decides which PLC of the project a PLC of the file is. No other function does, and the rule is the same for every kind of PLC. The PLC of the project must have the name, the number and the driver that the file has. The name can differ if the file has only one PLC, the project has only one of the same `family` (`tags.py`), `Device` can make it, and no other PLC of the project has the name. A name in another case is refused.
+- It compares each part of the address that both sides have: the IP address, the PLC port, the serial port of the panel and the station (`DeviceRow.address_parts`). It refuses if one differs. The file can have the PLC port 502, the serial port 1 and the station 1 also if nobody typed them (`NEW_ADDRESS`). If the project has another value there, or if only the file has an address, `add-screens` prints a note. But if another PLC of the project has the address of the file, it refuses and names both.
+- `plan_file` in `ea9/_devices.py` puts the address that the code says into the file, also if the project of `workspace=` has another one. Otherwise `add-screens` could not compare it. The import keeps the address of the project.
+- `tests/test_add_screens_plcs.py` compares the rule with a model of the import, for random projects and files. It also carries out each choice there. A choice must end with a right file or with another refusal.
+- It offers only choices that the user can carry out in that case. A choice never leads back to the same conflict. The table `FIXES` in `live/_add_screens.py` has the text of each choice. Only the choice that keeps the project's tag copies values from that tag. `test_each_choice_can_be_carried_out` does what the text of each choice says, and checks which fields of the tag change. `docs/research/screen-import-tags.md` has the runs, and `spike/eap9/tag_conflicts.py` and `spike/eap9/import_values.py` make them.
+- `read_source` in `ea9/_source.py` reads the file. For an `.eap9` file, it does not load the dataclasses of the object types.
 
 `convert-screens` makes a `.cmpv` file from an `.eap9` file that pycmore wrote. Sam approved that it starts its own C-more 9.03 on a hidden desktop to convert. It keeps these rules:
 

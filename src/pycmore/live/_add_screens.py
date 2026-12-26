@@ -1,56 +1,61 @@
-"""Compare the tags and the size of generated screens with the project that is open in C-more.
+"""Compare the tags, the messages and the size of generated screens with the project that is open.
 
-C-more 9.03 imports a screen together with its tags. It uses a tag of the project only if the name,
-the data type, the address, the data count and the retentive setting are the same as in the import.
-The case of the name and the zeros of an address such as `X001` count too. If the project has the
-name with another value, C-more adds a second tag, such as `Pump1_Cmd(1)`, and the imported screens
-use that one. C-more shows no message. It compares the device by its `DeviceID`, not by its name.
-If the caller of `write_ea9` passed no workspace, `DEV001` has the `DeviceID` 2 in the file, and a
-CLICK with another name has one that follows from the name. docs/research/screen-import-tags.md has
-the runs that showed how C-more compares them.
+C-more 9.03, the EA9 editor and C-more Micro import a screen together with its tags. An import uses a
+tag of the project only if it has the same name and the same values as the tag of the file. The case of
+the name and the zeros of an address such as `X001` count too. If the project has the name with
+another value, the import adds a second tag, such as `Pump1_Cmd(1)`, and the imported screens use that
+one. No program shows a message. An import finds the PLC by its `DeviceID`, not by its name. It compares
+an address by the cells of its row, `Cells`, not by its text. If the caller of `write_ea9` passed no
+workspace, `DEV001` has the `DeviceID` 2 in the file, and a CLICK with another name has one that
+follows from the name. docs/research/screen-import-tags.md has the runs that showed what counts in
+each program, and `Editor` has the differences as data.
 
-`check_tags` finds these tags before the import, and `choice` says what the user can do. No function
-here changes a file or C-more.
+`check_tags` finds these tags before the import, and `choice` says what the user can do.
+`check_messages` compares the messages of a C-more Micro. No function here changes a file or C-more.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, NamedTuple
+from types import MappingProxyType
+from typing import Any
 
+from .._addresses import address_cells, place
 from ..events import TagTrigger
+from ..messages import Message
 from ..tags import (
     CLICK_PROTOCOL,
-    FIRST_STATION,
+    KINDS,
+    PRODUCTIVITY_PROTOCOL,
+    Cells,
     Device,
     Tag,
     TagDataType,
-    csv_fields,
     device_name,
-    protocol_id,
+    family,
 )
-from ._cmore import Target, TargetError, canvas
-from ._nicknames import _key as address_key
-from ._project import CLICK_PROTOCOLS, DeviceRow, Project, tag_problems
-from ._screenshot import is_blank, screen_area
-from ._win32 import NoAnswer, System, WindowGone
-
-
-class Address(NamedTuple):
-    """The address of a CLICK in the file and in the project. `option` is the argument of `Device` for it."""
-
-    option: str
-    file: str | int
-    project: str | int
-
-    @property
-    def what(self) -> str:
-        """What the address is, in words."""
-        return "IP address" if self.option == "ip" else "station"
+from ..tags import place as place_in_words
+from ._cmore import Target, TargetError, below, canvas, mdi_windows
+from ._editors import CM5, Editor
+from ._project import (
+    IP_ADDRESS,
+    NEW_ADDRESS,
+    SERIAL_PORT,
+    TCP_PORT,
+    DeviceRow,
+    Project,
+    _check_tags,
+    _limit_problems,
+    cells_from_row,
+    row_problems,
+    tag_problems,
+)
+from ._screenshot import _content_size, is_blank
+from ._win32 import Capture, NoAnswer, System, WindowGone
 
 
 @dataclass(frozen=True)
@@ -64,17 +69,18 @@ class Conflict:
     - `left_out`: The project has the name, and pycmore cannot read that tag. Case does not count.
     - `case`: The project has the name with other upper and lower case.
     - `different`: The project has the name, and `fields` lists what differs.
-    - `array`: The tag is an array in the file or in the project.
-    - `device`: The import cannot use the right CLICK, or pycmore cannot tell which one is right.
+    - `device`: `_find_plc` does not find the PLC of the tag in the project.
+    - `missing`: The project lacks the tag, and `push` cannot add it.
 
     `project` is the tag in C-more. `edited` is the tag in tags.csv, if that differs from C-more.
-    `second` is the name of the tag that C-more would add. It is "" for `device`, and if no run
-    showed what C-more does.
-    `fixes` names what the user can do. Each is a key of `FIXES`. `other` is the name in the project
-    that differs in case, and `usable` the CLICK whose tags the import can use. `device` is the
-    device that has the name of the file's CLICK and another protocol. `clicks` has the name and the
-    protocol of each CLICK to which the user can move the tag. `address` is there if the CLICK has another
-    address in the file than in the project.
+    `second` is the name of the tag that C-more would add. It is "" for `device` and `missing`, and if no run
+    showed what C-more does. `tested` is False then. `fixes` names what the user can do. Each is a key of
+    `FIXES`. `other` is the name in the project that differs in case. `plc` is the PLC of the project for the tag.
+    For `device` it is that of the file, `own` the one that has its name in the project, and `plcs` has the PLCs on
+    which the user can put the tag. `address` is what the file has as another address, in words. `only_copied` says that
+    the file can have the project's tag only with the argument `workspace`. `addable` says that the user can give the
+    tag another name in the code, and `push` adds it then. For `device`, it says that the user need not add the tag in
+    C-more first.
     """
 
     code: str
@@ -89,10 +95,13 @@ class Conflict:
     events: tuple[int, ...] = ()
     second: str = ""
     other: str = ""
-    usable: str = ""
-    device: str = ""
-    clicks: tuple[tuple[str, int], ...] = ()
-    address: Address | None = None
+    plc: DeviceRow | None = None
+    plcs: tuple[DeviceRow, ...] = ()
+    own: DeviceRow | None = None
+    address: str = ""
+    tested: bool = True
+    only_copied: bool = False
+    addable: bool = True
 
 
 @dataclass
@@ -100,7 +109,8 @@ class Check:
     """The result of `check_tags`.
 
     `add` holds the tags that go into tags.csv. `waiting` names the tags that tags.csv has already
-    and C-more does not. `unchanged` counts the tags that C-more has.
+    and C-more does not. `unchanged` counts the tags that C-more has. `can_import` says that pycmore refuses only
+    because `push` cannot add some tags. An import of the file adds them on the right PLC.
     """
 
     add: list[Tag] = field(default_factory=list)
@@ -108,6 +118,7 @@ class Check:
     unchanged: int = 0
     conflicts: list[Conflict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    can_import: bool = False
 
 
 @dataclass(frozen=True)
@@ -115,60 +126,61 @@ class Fix:
     """What the user can do about a conflict.
 
     `text` is a template, and `choice` fills it in. `copies` lists the fields that get the value of
-    the project's tag in the code. `chooses` lists the fields for which the user finds a value. The
-    text names each of these fields. No other field of the tag in the code changes.
+    the project's tag in the code, and the text names each of them.
     """
 
     text: str
     copies: tuple[str, ...] = ()
-    chooses: tuple[str, ...] = ()
 
 
 _NEW_NAME = "a name that the project does not have. Upper and lower case do not count."
-_ARRAY = ("array_start", "array_end")
 
 FIXES: dict[str, Fix] = {
     # The user changes the code.
     "match_project": Fix(
         "Keep {kept}: in your code, set {values}. {write}",
-        copies=("tag_name", "device", "address", "data_type", "data_count", "retentive"),
+        copies=(
+            "tag_name",
+            "device",
+            "address",
+            "data_type",
+            "data_count",
+            "retentive",
+            "array_start",
+            "array_end",
+        ),
     ),
     "move": Fix(
-        "Use a CLICK of the project: in your code, put the tag on {clicks}. {write_for_click}",
-        chooses=("device",),
+        "Use a {kind} of the project: in your code, put the tag on {plcs}.{first_add} {write_with_workspace}",
     ),
-    "move_renamed": Fix(
-        "Keep both tags: in your code, put your tag on {clicks}. Give it " + _NEW_NAME + " "
-        "{write_for_click}",
-        chooses=("tag_name", "device"),
+    "plc_name": Fix(
+        "Write the name as the project has it: in your code, put the tag on {plcs}.{first_add} {write_with_workspace}",
     ),
     "rename_code": Fix(
         "Keep both tags: in your code, give your tag " + _NEW_NAME + " {write}",
-        chooses=("tag_name",),
     ),
-    "no_array": Fix("In your code, use a tag that is not an array. {write}", chooses=_ARRAY),
-    "no_array_renamed": Fix(
-        "In your code, use a tag that is not an array. Give it " + _NEW_NAME + " {write}",
-        chooses=("tag_name", *_ARRAY),
+    "add_renamed": Fix(
+        "Keep both tags: add your tag on {plc} in C-more, under "
+        + _NEW_NAME
+        + " {pull} In your code, give the tag that name. {write}",
     ),
-    "internal": Fix(
-        "An import cannot use the tags of another PLC. To import the screens all the same, use an "
-        "internal tag in your code. Give it " + _NEW_NAME + " {write} After the import, give the "
-        "objects their tag in C-more.",
-        chooses=("tag_name", "device", "address"),
+    "same_cells": Fix(
+        "Keep {kept}, with the address as the project stores it. {write_with_workspace}"
     ),
-    "add_click": Fix(
-        "Add the CLICK in C-more. {pull} In your code, make the tag with the Device of that CLICK. Its "
-        'kind is "click" on Ethernet and "click serial" on the serial port. {write_for_click}',
-        chooses=("device",),
-    ),
-    "pass_workspace": Fix("Use the CLICK {plc} of the project. {write_for_click}"),
+    "pass_workspace": Fix("Use {plc} of the project. {write_with_workspace}"),
     "address_in_code": Fix(
-        "Correct the address in your code: in the Device of the tag, set {address}. If you pass workspace to "
-        "write_ea9, first {pull_now} {write}",
-        chooses=("device",),
+        "Correct the address in your code: make the tag with {device}. {write_with_workspace}",
     ),
+    "correct_code": Fix("Correct the tag in your code. {write}"),
     # The user changes tags.csv or the project.
+    "add_plc": Fix(
+        "Add {plc} in C-more, on {port}.{tag_too} {pull} {write_with_workspace}",
+    ),
+    "add_plc_renamed": Fix(
+        "Add your {kind} in C-more, on {port}. Give the {kind} "
+        + _NEW_NAME
+        + "{tag_too} {pull} In your code, give its Device that name. {write_with_workspace}",
+    ),
     "drop_edit": Fix(
         "Keep the project's tag: in {tags_csv}, give the tag the values that it has in the project."
     ),
@@ -181,12 +193,35 @@ FIXES: dict[str, Fix] = {
     ),
     "rename_project": Fix("Keep your spelling: rename {values} {where}"),
     "rename_other": Fix("Keep {name}: give {other} another name {where}"),
-    "rename_device": Fix("Rename the device {device} in C-more. {pull}"),
-    "address_in_cmore": Fix(
-        "Correct the address in C-more: give the CLICK {usable} the {own_address}. {pull}"
-    ),
+    "address_in_cmore": Fix("Correct the address in C-more: give {own} the {address}. {pull}"),
     "add_in_cmore": Fix("Add the tag of your file in the Tag Name Database of C-more{on}. {pull}"),
 }
+
+
+def _kind(protocol: int) -> str:
+    """Return what a message calls a PLC with the driver *protocol*."""
+    if protocol in family(CLICK_PROTOCOL):
+        return "CLICK"
+    return "Productivity" if protocol in family(PRODUCTIVITY_PROTOCOL) else "PLC"
+
+
+def _called(plc: DeviceRow) -> str:
+    """Return what a message calls *plc*, such as "the CLICK DEV001"."""
+    return f"the {_kind(plc.protocol)} {plc.name}"
+
+
+def _port(plc: DeviceRow) -> str:
+    return "Ethernet" if plc.is_ethernet else "the serial port"
+
+
+def _on(tag: Tag, plc: DeviceRow) -> Tag:
+    """Return *tag* on *plc*."""
+    return replace(tag, device=Device(plc.protocol, plc.name))
+
+
+def _differs_in_cells(yours: Tag, theirs: Tag, fields: tuple[str, ...]) -> bool:
+    """Return whether both have the same address, and only store it in different cells."""
+    return fields == ("address",) and yours.address == theirs.address
 
 
 def _settings(conflict: Conflict) -> dict[str, Any]:
@@ -194,15 +229,20 @@ def _settings(conflict: Conflict) -> dict[str, Any]:
     yours, kept = conflict.yours, conflict.edited or conflict.project
     if kept is None:
         return {}
-    if yours.is_internal or kept.is_internal:
-        moves = yours.is_internal != kept.is_internal
-    else:
-        # A CLICK with the number of the file's CLICK needs no move, whatever its name is.
-        moves = bool(conflict.device) or device_name(kept) != conflict.usable
+    # The PLC of the project can have another name than that of the file. If the file must copy the tag from the
+    # workspace, it gets the PLCs from there too, so the code must have the name there.
+    copied = conflict.only_copied or _differs_in_cells(yours, kept, conflict.fields)
+    names = {device_name(yours)}
+    if conflict.plc and not copied:
+        names.add(conflict.plc.name)
     return {
         name: getattr(kept, name)
         for name in FIXES["match_project"].copies
-        if (moves if name == "device" else getattr(kept, name) != getattr(yours, name))
+        if (
+            device_name(kept) not in names
+            if name == "device"
+            else getattr(kept, name) != getattr(yours, name)
+        )
     }
 
 
@@ -219,53 +259,65 @@ def choice_values(fix: str, conflict: Conflict) -> str:
 
 
 def choice(
-    fix: str, conflict: Conflict, folder: Path, unpushed: bool, *, below: bool = False
+    fix: str,
+    conflict: Conflict,
+    folder: Path,
+    unpushed: bool,
+    *,
+    below: bool = False,
+    editor: Editor = CM5,
 ) -> str:
     """Return what *fix* of *conflict* means for the user of the workspace *folder*.
 
     *unpushed* says that the workspace has edits, so `pull` needs `--force`. With *below*, the text
-    refers to a list of `choice_values` below it, and tags with other values can share it.
+    refers to a list of `choice_values` below it, and tags with other values can share it. *editor* is the
+    program of the project.
     """
-    again = "write the .eap9 file again."
-    for_click = f"Pass workspace={str(folder)!r} to write_ea9 and {again}"
+    again = f"write the {editor.screens_suffix} file again."
+    with_workspace = f"Pass workspace={str(folder)!r} to {editor.writer} and {again}"
     pull = f"run pycmore pull {folder}"
     force = f"{pull} --force. That replaces all your edits, and keeps a copy of them."
     pull_now = force if unpushed else f"{pull}."
-    address = own_address = ""
-    if there := conflict.address:
-        for_click += f" If you changed an address in C-more after the last pull, first {pull_now}"
-        value = f'"{there.project}"' if there.option == "ip" else there.project
-        address, own_address = f"{there.option}={value}", f"{there.what} {there.file}"
+    if conflict.address:
+        with_workspace += (
+            f" If you changed an address in C-more after the last pull, first {pull_now}"
+        )
     pull = f"Then {pull_now}"
     tags_csv = folder / "tags.csv"
-    usable = conflict.usable
+    plc = conflict.plc
     values = choice_values(fix, conflict)
     if below and values:
         values = "the values below" if fix == "match_project" else "the tags below"
-    moves = fix == "match_project" and _settings(conflict).get("device")
+    # The file can have a tag of a PLC that `Device` cannot make only as a copy from the project.
+    copied = plc is not None and plc.protocol not in KINDS.values()
+    if fix == "match_project":
+        copied = conflict.only_copied or _settings(conflict).get("device") is not None
     return FIXES[fix].text.format(
         kept="the tag of tags.csv" if conflict.edited else "the project's tag",
         values=values,
-        write=for_click if moves else f"Then {again}",
-        write_for_click=for_click,
-        clicks=" or ".join(
-            f"the CLICK {name} (device={Device(protocol, name)})"
-            for name, protocol in conflict.clicks
+        write=with_workspace if copied else f"Then {again}",
+        write_with_workspace=with_workspace,
+        plcs=" or ".join(
+            f"{_called(row)} (device={Device(row.protocol, row.name)})" for row in conflict.plcs
         ),
+        first_add=""
+        if conflict.addable
+        else f" If the project does not have this tag on that PLC, first add it there in C-more and {pull_now}",
+        tag_too="" if conflict.addable else " Also add the tag of your file on it.",
+        device=conflict.own.device() if conflict.own else "",
         pull=pull,
         pull_force=force,
-        pull_now=pull_now,
-        plc=device_name(conflict.yours),
+        plc=_called(plc) if plc else "",
+        kind=_kind(plc.protocol) if plc else "",
+        port=_port(plc) if plc else "",
+        own=_called(conflict.own) if conflict.own else "",
         where=f"in C-more. {pull}" if conflict.project else f"in {tags_csv}.",
-        on=f", with the device {usable}" if usable and not conflict.yours.is_internal else "",
+        on=f", with the device {plc.name}" if plc else "",
         tags_csv=tags_csv,
         folder=folder,
-        usable=usable,
-        device=conflict.device,
         name=conflict.name,
         other=conflict.other,
-        address=address,
-        own_address=own_address,
+        address=conflict.address,
     )
 
 
@@ -276,40 +328,63 @@ def describe(tag: Tag) -> str:
         kind += f" of {tag.data_count} characters"
     elif tag.data_count != 1:
         kind += f", data count {tag.data_count}"
-    if _is_array(tag):
+    if (tag.array_start, tag.array_end) != (0, 0):
         kind += f", array {tag.array_start} to {tag.array_end}"
     where = "internal" if tag.is_internal else f"{tag.address} on {device_name(tag)}"
     return f"{where}, {kind}{', retentive' if tag.retentive else ''}"
 
 
-def _is_array(tag: Tag) -> bool:
-    return (tag.array_start, tag.array_end) != (0, 0)
+def _cells(tag: Tag, row: Mapping[str, Any] | None = None) -> Cells:
+    """Return how the project stores the address of *tag*: as in *row*, its row, or as pycmore writes it."""
+    if row:
+        return cells_from_row(row)
+    return Cells("", tag.address) if place(tag) is None else address_cells(tag)
 
 
-def _differences(yours: Tag, theirs: Tag, same_device: bool) -> tuple[str, ...]:
-    """Return the fields that C-more compares and that differ. `check_tags` refuses arrays."""
+def _spot(tag: Tag) -> tuple[object, ...]:
+    """Return what two tags at one address have in common, also if they write it in different ways."""
+    return (device_name(tag), tag.address) if (at := place(tag)) is None else at[:4]
+
+
+def _differences(yours: Tag, theirs: Tag, same_cells: bool, editor: Editor) -> tuple[str, ...]:
+    """Return the fields that an import into a project of *editor* compares and that differ.
+
+    *yours* has the PLC of the project, and *same_cells* says whether both have the address in the same cells."""
     if yours.is_internal != theirs.is_internal:
         return ("device_name",)
-    names = ("address", "data_type", "data_count", "retentive")
-    pair = csv_fields(yours), csv_fields(theirs)
-    found = tuple(name for name in names if pair[0][name] != pair[1][name])
-    return found if same_device else ("device_name", *found)
+    names = ["data_type", "retentive", "array_start", "array_end"]
+    if editor.compares_counts or yours.data_type == TagDataType.ASCII_STRING:
+        names.append("data_count")
+    found = {name for name in names if getattr(yours, name) != getattr(theirs, name)}
+    if not same_cells:
+        found.add("address")
+    if device_name(yours) != device_name(theirs):
+        found.add("device_name")
+    return tuple(name for name in _WORDS if name in found)
+
+
+# What `_reason` calls each field that differs, in the order of the message.
+_WORDS = {
+    "device_name": "another device",
+    "address": "another address",
+    "data_type": "another data type",
+    "data_count": "another data count",
+    "retentive": "another retentive setting",
+    "array_start": "another start of the array",
+    "array_end": "another end of the array",
+}
 
 
 def _reason(yours: Tag, theirs: Tag, fields: tuple[str, ...]) -> str:
-    """Return in words what *fields* says about the two tags."""
+    """Return in words what *fields* says about the two tags. *yours* has the PLC of the project."""
     if yours.is_internal != theirs.is_internal:
         return "one is an internal tag and the other is a tag of a PLC"
-    if fields == ("address",) and address_key(yours.address) == address_key(theirs.address):
-        return "the same address, written in another way"
-    words = {
-        "device_name": "another device",
-        "address": "another address",
-        "data_type": "another data type",
-        "data_count": "another data count",
-        "retentive": "another retentive setting",
-    }
-    return _join(words[name] for name in fields)
+    if fields == ("address",):
+        if yours.address == theirs.address:
+            return "the same address, stored in another way"
+        if _spot(yours) == _spot(theirs):
+            return "the same address, written in another way"
+    return _join(_WORDS[name] for name in fields)
 
 
 def _sheet_rows(text: str) -> list[tuple[str | Decimal, ...]]:
@@ -321,15 +396,18 @@ def _sheet_rows(text: str) -> list[tuple[str | Decimal, ...]]:
     ]
 
 
-def sheet_conflicts(sheets: Mapping[str, str], folder: Path) -> dict[str, str]:
-    """Return why an import would not bring each of *sheets*, by the name of the sheet.
+def compare_sheets(
+    sheets: Mapping[str, str], folder: Path, editor: Editor
+) -> tuple[dict[str, str], list[str]]:
+    """Return why each of *sheets* would go wrong in an import, by the name of the sheet, and the notes.
 
-    *sheets* maps the name of each recipe sheet to its text. *folder* is C-more's working folder,
-    which has a file for each sheet of the project. If the project has a sheet with the same name,
-    an import keeps that one, and C-more shows no message.
+    *sheets* maps the name of each recipe sheet to its text. *folder* is the working folder of *editor*,
+    which has a file for each sheet of the project. If the project has another sheet with the same name,
+    an import of C-more 9.03 keeps that one and shows no message. The EA9 editor adds the sheet under
+    another name, such as `Drinks(1)`, and the imported button uses that one.
     """
     files = {file.stem.casefold(): file for file in (folder / "Recipe").glob("*.csv")}
-    found = {}
+    found, notes = {}, []
     for name, text in sheets.items():
         if (file := files.get(name.casefold())) is None:
             continue
@@ -341,6 +419,11 @@ def sheet_conflicts(sheets: Mapping[str, str], folder: Path) -> dict[str, str]:
         rows = _sheet_rows(text)
         if file.stem != name:
             found[name] = f"the project has it as {file.stem}, with other upper and lower case"
+        elif rows != others and editor.renames_sheets:
+            notes.append(
+                f"The project has another recipe sheet {name}. The import adds yours as "
+                f"{_second_name(name, (f.stem for f in files.values()))}, and your buttons use that one."
+            )
         elif rows != others:
             changed = [row for row in (*rows, *others) if (row in rows) != (row in others)]
             names = {
@@ -348,7 +431,7 @@ def sheet_conflicts(sheets: Mapping[str, str], folder: Path) -> dict[str, str]:
             }
             what = ", ".join(names) or "the order of the recipes"
             found[name] = f"the project has another sheet with this name. They differ in: {what}"
-    return found
+    return found, notes
 
 
 def _join(parts: Iterable[str]) -> str:
@@ -366,64 +449,272 @@ def _second_name(name: str, taken: Iterable[str]) -> str:
     return f"{name}({number})"
 
 
+@dataclass(frozen=True)
+class _Found:
+    """What `_find_plc` says about a PLC of the file.
+
+    `plc` is the PLC of the project for its tags, and `note` what the user should know. If `plc` is None, the other
+    fields have the meaning of those of `Conflict`.
+    """
+
+    plc: DeviceRow | None = None
+    note: str = ""
+    reason: str = ""
+    fixes: tuple[str, ...] = ()
+    plcs: tuple[DeviceRow, ...] = ()
+    own: DeviceRow | None = None
+    address: str = ""
+
+
+# What a message calls each column of an address.
+_ADDRESS_WORDS = {
+    IP_ADDRESS: "IP address",
+    TCP_PORT: "PLC port",
+    SERIAL_PORT: "serial port",
+    "StationNumber": "station",
+    "Addr": "station",
+}
+
+
+def _at_the_address(plc: DeviceRow, rows: Iterable[DeviceRow]) -> list[DeviceRow]:
+    """Return those of *rows* that have the address of *plc*, a PLC of the file.
+
+    If none has it, a value that the file can have only because nobody typed one does not count.
+    """
+    mine = plc.address_parts
+    typed = {column: value for column, value in mine.items() if value != NEW_ADDRESS.get(column)}
+    if plc.is_ethernet and IP_ADDRESS not in mine:
+        return []
+    others = [(row, row.address_parts) for row in rows if row.is_ethernet == plc.is_ethernet]
+    others = [(row, parts) for row, parts in others if not row.is_ethernet or IP_ADDRESS in parts]
+    exact = [row for row, parts in others if all(parts.get(c, v) == v for c, v in mine.items())]
+    if exact or not typed:
+        return exact
+    return [row for row, parts in others if all(parts.get(c) == v for c, v in typed.items())]
+
+
+def _find_plc(plc: DeviceRow, alone: bool, project: Project) -> _Found:
+    """Return which PLC of *project* the PLC *plc* of the file is, or why none is. Nothing else decides this.
+
+    An import finds a tag by the number of its PLC. The user knows the PLC by its name and by the address in
+    `Device`. So the PLC of the project must have the same name, number and driver, and no other address.
+
+    The name can differ if the user can mean no other PLC. That is so if the file has only this PLC (*alone*), the
+    project has only one of its `family`, `Device` can make it, and no PLC of the project has the name in another case.
+
+    Every part of the address that both sides have is compared. `NEW_ADDRESS` has the parts that the file has also if
+    the user typed none, such as station 1. Another value there, or a part that only the file has, is a note. But if
+    another PLC of the project has the address of the file, the user can mean that one, and no PLC is found.
+    """
+    rows = [row for row in project.devices.values() if not row.is_internal]
+    related = [row for row in rows if row.protocol in family(plc.protocol)]
+    named = project.devices.get(plc.name) or next(
+        (row for row in rows if row.name.casefold() == plc.name.casefold()), None
+    )
+    number = plc.device_id, plc.protocol
+    any_name = (
+        named is None
+        and alone
+        and plc.protocol in KINDS.values()
+        and [(row.device_id, row.protocol) for row in related] == [number]
+    )
+    own = related[0] if any_name else named
+    mine = plc.address_parts
+    typed = {column for column, value in mine.items() if value != NEW_ADDRESS.get(column)}
+    there = _at_the_address(plc, rows)
+    elsewhere = [] if own in there else there
+
+    def refuse(
+        reason: str, *fixes: str, plcs: Iterable[DeviceRow] = (), address: str = ""
+    ) -> _Found:
+        """Return the refusal. The user can also mean each PLC with the address of the file.
+
+        An address that the file has also if nobody typed one says nothing if the name or the driver is wrong."""
+        others = elsewhere if typed or address else []
+        if others:
+            reason += (
+                f". The address in your file, {place_in_words(plc.address)}, is that of "
+                f"{_join(map(_called, others))}"
+            )
+        offers = dict.fromkeys(row.name for row in (*plcs, *others) if row in related)
+        if not offers:
+            fixes = tuple(fix for fix in fixes if fix != "move")
+        found = tuple(project.devices[name] for name in offers)
+        return _Found(reason=reason, fixes=fixes, plcs=found, own=own, address=address)
+
+    if own is None:
+        has = f". It has {_join(map(_called, related))}" if related else ""
+        reason = f"the project has no {_kind(plc.protocol)} {plc.name}{has}"
+        return refuse(reason, "add_plc", "move", plcs=related)
+    if (own.protocol, own.is_ethernet) != (plc.protocol, plc.is_ethernet):
+        reason = f"{own.name} is another kind of PLC in the project"
+        if own in related:
+            reason = (
+                f"{_called(own)} is on {_port(plc)} in the file and on {_port(own)} in the project"
+            )
+        return refuse(reason, "move", "add_plc_renamed", plcs=(own, *related))
+
+    theirs = own.address_parts
+    differs = [column for column in mine if column in theirs and mine[column] != theirs[column]]
+    lacks = [column for column in mine if column in typed and column not in theirs]
+    if elsewhere or typed.intersection(differs):
+        wrong = [column for column in differs if elsewhere or column in typed]
+        wrong += lacks if elsewhere else []
+        words = {column: _ADDRESS_WORDS[column] for column in wrong}
+        address = _join(f"{word} {mine[column]}" for column, word in words.items())
+        reason = f"{_called(plc)} has the {address} in the file, and "
+        if known := {column: word for column, word in words.items() if column in theirs}:
+            has = [f"{'' if len(words) == 1 else f'{w} '}{theirs[c]}" for c, w in known.items()]
+            reason += (
+                f"{_called(own)} of the project has {_join(has)}. An import keeps the {_join(known.values())} of the "
+                "project, so your screens would run that machine"
+            )
+        else:
+            reason += f"the project has no {_join(words.values())} for {own.name}"
+        # The code has no address for a PLC that `Device` cannot make.
+        can_type = plc.protocol in KINDS.values()
+        fixes = ["address_in_code"] if can_type else ["move", "add_plc_renamed"]
+        if elsewhere:
+            fixes = list(dict.fromkeys(("move", *fixes)))
+        else:
+            fixes.append("address_in_cmore")
+        return refuse(reason, *fixes, plcs=() if can_type else (own,), address=address)
+    if own.name != plc.name and not any_name:
+        kind = _kind(plc.protocol)
+        reason = f"your file has the {kind} as {plc.name}, and the project has it as {own.name}"
+        return refuse(reason, "plc_name", plcs=(own,))
+    if own.device_id != plc.device_id:
+        reason = (
+            f"{_called(plc)} has the number {plc.device_id} in the file and {own.device_id} in the project. "
+            "C-more finds the tags by this number"
+        )
+        other = [row for row in rows if row.device_id == plc.device_id]
+        if other:
+            reason += f", and {other[0].name} has the number {plc.device_id}"
+        # The user can mean the other PLC, unless the address in the file says which one it is.
+        return refuse(reason, "move", "pass_workspace", plcs=() if there and typed else other)
+
+    notes = [
+        f"The project has no {_ADDRESS_WORDS[column]} for {own.name}, and your file has {mine[column]}. An import "
+        "keeps the settings of the project. Set it in C-more."
+        for column in lacks
+    ]
+    # It has another PLC port, or it would be in `elsewhere`.
+    if IP_ADDRESS in lacks and (
+        same := [row for row in rows if row.address_parts.get(IP_ADDRESS) == mine[IP_ADDRESS]]
+    ):
+        notes.append(
+            f"{_join(map(_called, same))} has this IP address in the project, with another PLC port. If you mean that "
+            "PLC, use its name in your code."
+        )
+    notes += [
+        f"{own.name} has the {_ADDRESS_WORDS[column]} {theirs[column]} in the project, and C-more keeps it. The file "
+        f"has {_ADDRESS_WORDS[column]} {mine[column]}. It has that also if you typed no {_ADDRESS_WORDS[column]}."
+        for column in differs
+    ]
+    return _Found(own, " ".join(notes))
+
+
+def _push_problems(project: Project, tag: Tag) -> list[str]:
+    """Return why `push` would not write *tag* into *project*. `push` asks the same function."""
+    problems: list[str] = []
+    _check_tags(project, {tag.tag_name: tag}, problems)
+    return [problem.removeprefix(f"Tag {tag.tag_name!r}: ").rstrip(".") for problem in problems]
+
+
 def check_tags(
     tags: dict[str, Tag],
     devices: Mapping[str, DeviceRow],
     project: Project,
     edits: Iterable[Tag],
+    cells: Mapping[str, Cells] = MappingProxyType({}),
 ) -> Check:
     """Compare *tags*, every tag of the generated screens, with the open *project*.
 
-    *devices* has each device of the screens' file by name. C-more imports also the tags
-    that no screen uses. *edits* holds the tags of tags.csv. The next push writes them, so a tag of
-    *edits* counts instead of the one that C-more has. The caller checks first that *project* did
-    not change since the pull.
+    *devices* has each device of the screens' file by name, and *cells* says how the file stores the
+    address of each tag. C-more imports also the tags that no screen uses. *edits* holds the tags of
+    tags.csv. The next push writes them, so a tag of *edits* counts instead of the one that C-more has.
+    The caller checks first that *project* did not change since the pull, and that `push` accepts *edits*.
     """
     result = Check()
+    editor = project.editor
     edited = {tag.tag_name: tag for tag in edits}
     names = list(dict.fromkeys((*project.tag_rows, *edited)))
     folded: dict[str, list[str]] = {}
     for name in names:
         folded.setdefault(name.casefold(), []).append(name)
-    plcs = {tag.device for tag in tags.values() if tag.device}
-    several = len(plcs) > 1
-    all_clicks = {
-        d.name: d.protocol for d in project.devices.values() if d.protocol in CLICK_PROTOCOLS
-    }
     with_tags: set[str] = set()
-    at: dict[tuple[str, tuple[str, int]], list[str]] = {}
+    at: dict[tuple[object, ...], list[str]] = {}
     for name in names:
         row = project.tag_rows.get(name)
         tag = edited.get(name) or (row.tag if row else None)
         if tag is not None:
             with_tags.add(device_name(tag))
-        if tag is not None and tag.address:
-            at.setdefault((device_name(tag), address_key(tag.address)), []).append(name)
+            if tag.address:
+                at.setdefault(_spot(tag), []).append(name)
 
-    compared = {plc.name: _compare_click(devices[plc.name], several, project) for plc in plcs}
-    result.notes += [found for found in compared.values() if isinstance(found, str)]
+    plcs = [row for row in devices.values() if not row.is_internal]
+    used = {device_name(tag) for tag in tags.values()}
+    found_plcs = {
+        plc.name: _find_plc(plc, len(plcs) == 1, project) for plc in plcs if plc.name in used
+    }
+    result.notes += [each.note for each in found_plcs.values() if each.note]
+    unused_name = _second_name("N", names)
+
+    def addable(tag: Tag) -> bool:
+        """Return whether the code can have *tag* under another name, and `push` then adds it."""
+        tag, there = replace(tag, tag_name=unused_name), project
+        if tag.device:
+            plc = devices[device_name(tag)]
+            if plc.protocol not in KINDS.values():  # `write_ea9` only copies such a tag.
+                return False
+            tag = _on(tag, plc)
+            # This is about the address and the driver, so the project need not have the PLC.
+            there = replace(project, devices={**project.devices, plc.name: plc})
+        return not _push_problems(there, tag)
+
+    def can_keep(theirs: Tag | None) -> tuple[str, ...]:
+        """Return the fix that uses *theirs* in the code, if a file can have such a tag."""
+        if theirs is None or _limits(theirs, editor):
+            return ()
+        row = project.tag_rows.get(theirs.tag_name)
+        copied = row is not None and row.tag == theirs and not row_problems(theirs)
+        return ("match_project",) if copied or not _needs_copy(theirs, project) else ()
+
     for name, yours in tags.items():
+        if (first := f"{name}(1)") in project.tag_rows and first not in tags:
+            result.notes.append(
+                f"The project has {first}. C-more may have added it in an earlier import. Check "
+                f"which of the two tags your other screens use."
+            )
+        found_plc = found_plcs.get(device_name(yours))
+        if found_plc and not found_plc.plc:
+            result.conflicts.append(
+                Conflict(
+                    "device",
+                    name,
+                    yours,
+                    found_plc.reason,
+                    found_plc.fixes,
+                    plc=devices[device_name(yours)],
+                    plcs=found_plc.plcs,
+                    own=found_plc.own,
+                    address=found_plc.address,
+                    addable=name.casefold() in folded or addable(yours),
+                )
+            )
+            continue
+        plc = found_plc.plc if found_plc else None
+        mine = _on(yours, plc) if plc else yours
+        own_cells = cells.get(name) or _cells(yours)
         row = project.tag_rows.get(name)
         old = row.tag if row else None
         planned = edited.get(name) or old
-        number = devices[device_name(yours)].device_id
-        # Nobody has tested a CLICK on Ethernet against one on the serial port, so only the CLICKs with the
-        # protocol of the tag count. For an internal tag they do not matter.
-        protocol = CLICK_PROTOCOL if yours.is_internal else protocol_id(yours)
-        clicks = _clicks(project, protocol)
-        # The CLICK of the project whose tags the import can use, or "".
-        usable = next((n for n, other in clicks.items() if other == number), "")
-        # What to do in the code if the project keeps its tag.
-        own_way = "rename_code" if yours.is_internal or all_clicks else "internal"
-        # What to do in the code if the tag must go to another device.
-        move = "internal" if not all_clicks else "move_renamed" if planned else "move"
-
-        def keep(theirs: Tag | None) -> tuple[str, ...]:
-            """Return the fix that uses *theirs* in the code, if a file can have such a tag."""
-            if theirs is None or _is_array(theirs):
-                return ()
-            refused = tag_problems(theirs, project.devices, CLICK_PROTOCOLS)
-            return () if refused else ("match_project",)
+        same_name = folded.get(name.casefold(), [])
+        others = [other for other in same_name if other != name]
+        # The name in the project that pycmore compares with: the same one, or one in another case.
+        found = name if name in same_name else (others or [""])[0]
+        found_row = project.tag_rows.get(found)
 
         def conflict(
             code: str,
@@ -432,18 +723,19 @@ def check_tags(
             fields: tuple[str, ...] = (),
             other: str = "",
             tested: bool = True,
-            device: str = "",
-            clicks: tuple[tuple[str, int], ...] = (),
-            address: Address | None = None,
-            yours: Tag = yours,
             name: str = name,
-            usable: str = usable,
+            yours: Tag = yours,
+            plc: DeviceRow | None = plc,
         ) -> None:
             """Add a conflict with the tag *name* or *other* of the project or of tags.csv."""
             of = other or name
             there = project.tag_rows.get(of)
             theirs = there.tag if there else None
-            change = edited.get(of)
+            change = edited.get(of) if edited.get(of) != theirs else None
+            kept = change or theirs
+            can_add = addable(yours)
+            if code != "missing":
+                fixes = (*fixes, "rename_code" if can_add else "add_renamed")
             result.conflicts.append(
                 Conflict(
                     code,
@@ -453,50 +745,45 @@ def check_tags(
                     fixes,
                     fields,
                     project=theirs,
-                    edited=change if change != theirs else None,
+                    edited=change,
                     uses=there.ref if there else 0,
                     events=tuple(
                         n
                         for n, event in project.events.items()
                         if isinstance(event.trigger, TagTrigger) and event.trigger.tag_name == of
                     ),
-                    second=_second_name(name, names) if tested and code != "device" else "",
+                    second=_second_name(name, names) if tested and code != "missing" else "",
                     other=other,
-                    usable=usable,
-                    device=device,
-                    clicks=clicks or tuple(all_clicks.items()),
-                    address=address,
+                    plc=plc,
+                    tested=tested,
+                    only_copied=kept is not None and _needs_copy(kept, project),
+                    addable=can_add,
                 )
             )
 
         def differences(
-            theirs: Tag,
-            yours: Tag = yours,
-            number: int = number,
-            clicks: Mapping[str, int] = clicks,
+            theirs: Tag, mine: Tag = mine, own_cells: Cells = own_cells
         ) -> tuple[str, ...]:
-            there = project.devices.get(device_name(theirs))
-            same = there is not None and there.device_id == number
-            if not theirs.is_internal and device_name(theirs) not in clicks:
-                same = False  # A PLC of another protocol can have the number too.
-            return _differences(yours, theirs, same)
+            """Return the fields in which *theirs*, a tag of the project or of tags.csv, differs."""
+            stored = project.tag_rows.get(theirs.tag_name)
+            before = stored.tag if stored else None
+            # `push` writes the cells only if the address changes.
+            moved = before is None or (before.address, before.device) != (
+                theirs.address,
+                theirs.device,
+            )
+            theirs_cells = _cells(theirs, None if moved or stored is None else stored.columns)
+            return _differences(mine, theirs, own_cells == theirs_cells, editor)
 
-        same_name = folded.get(name.casefold(), [])
-        others = [other for other in same_name if other != name]
-        # The name in the project that pycmore compares with: the same one, or one in another case.
-        found = name if name in same_name else (others or [""])[0]
-        found_row = project.tag_rows.get(found)
         named = "" if found == name else f" {found}"
-        other_plc = _other_plc(project, device_name(yours), protocol)
         if found_row is not None and found_row.system:
             reason = f"C-more has the system tag{named}" if named else "a system tag has this name"
-            conflict("system", reason, own_way, other=found if named else "", tested=not named)
+            conflict("system", reason, other=found if named else "", tested=not named)
         elif found in project.skipped["tags"]:
             conflict(
                 "left_out",
                 f"pycmore cannot compare the project's tag{named}, because "
                 f"{found_row and found_row.reason}",
-                own_way,
                 other=found if named else "",
                 tested=False,
             )
@@ -505,89 +792,50 @@ def check_tags(
                 "case",
                 f"the project has this tag and also {others[0]}",
                 *(() if (o := project.tag_rows.get(others[0])) and o.system else ("rename_other",)),
-                own_way,
                 other=others[0],
                 tested=False,
             )
-        elif _is_array(yours) or (planned is not None and _is_array(planned)):
-            fix = own_way
-            if _is_array(yours):
-                taken = planned is not None and _is_array(planned)
-                fix = "no_array_renamed" if taken else "no_array"
-            conflict("array", "the tag is an array", fix, tested=False)
-        elif not yours.is_internal and other_plc:
-            if other_plc in all_clicks:
-                ports = ("Ethernet", "the serial port")
-                in_file, in_project = ports if protocol == CLICK_PROTOCOL else ports[::-1]
-                reason = (
-                    f"the CLICK {other_plc} is on {in_file} in the file and on {in_project} in the "
-                    "project, and nobody has tested such an import"
-                )
-                fixes = (*keep(planned), move)
-            else:
-                reason = (
-                    f"the project's device {other_plc} is not a CLICK, and nobody has tested an "
-                    "import into such a project"
-                )
-                fixes = (*(("rename_device",) if usable else ()), *keep(planned), move)
-            conflict("device", reason, *fixes, device=other_plc)
-        elif isinstance(why := compared.get(device_name(yours)), _WrongPlc):
-            conflict("device", why.reason, *why.fixes, clicks=why.clicks, address=why.address)
         elif planned is not None:
             if fields := differences(planned):
-                reason = _reason(yours, planned, fields)
-                fixes = [*keep(planned)]
-                if old is not None and not differences(old):
+                fixes = [*can_keep(planned)]
+                if _differs_in_cells(yours, planned, fields):
+                    # No text shows the cells, so the user can only let `write_ea9` copy them.
+                    if yours.is_internal:
+                        fixes = []
+                    elif device_name(yours) == device_name(planned):
+                        fixes = ["same_cells"]
+                elif old is not None and not differences(old):
                     fixes.append("drop_edit")
-                elif yours.is_internal or (usable and protocol == CLICK_PROTOCOL):
+                elif not _push_problems(project, mine):
                     fixes.append("edit_tag")
-                elif usable:  # `push` does not write a tag on the serial port.
+                else:
                     fixes.append("edit_in_cmore" if old else "add_in_cmore")
-                if "device_name" in fields and usable and not planned.is_internal and not several:
-                    reason += f". An import can use only the tags of {usable}"
-                known = planned.is_internal or device_name(planned) in clicks
-                conflict("different", reason, *fixes, own_way, fields=fields, tested=known)
-            elif old is None or differences(old):
-                result.waiting.append(name)
-            else:
+                conflict("different", _reason(mine, planned, fields), *fixes, fields=fields)
+            elif old is not None and not differences(old):
                 result.unchanged += 1
+            else:
+                result.waiting.append(name)
         elif others:
             theirs = edited.get(found) or (found_row.tag if found_row else None)
-            fixes = keep(theirs)
-            # An array would be refused under the name of the file too.
-            if own_way == "rename_code" and theirs is not None and not _is_array(theirs):
-                fixes += ("rename_project",)
             reason = f"the project has the name as {found}"
-            conflict("case", reason, *fixes, own_way, other=found)
-        elif yours.is_internal:
-            result.add.append(yours)
-        elif not clicks:
-            if all_clicks:
-                reason = (
-                    f"the project has the CLICK {_list(sorted(all_clicks))} with another protocol"
-                )
-                conflict("device", reason, "move")
-            else:
-                conflict("device", "the project has no CLICK device", "add_click", "internal")
-        elif not usable:
-            conflict("device", f"the project has the CLICK {_list(clicks)}", "move")
-        elif protocol != CLICK_PROTOCOL:
-            reason = "the project lacks it, and pycmore push adds no tags on the serial port"
-            conflict("device", reason, "add_in_cmore")
+            conflict("case", reason, *can_keep(theirs), "rename_project", other=found)
+        elif problems := _push_problems(project, mine):
+            # C-more itself has no such tag, whatever its PLC is.
+            wrong = row_problems(mine) or _limits(mine, editor)
+            reason = f"the project lacks it, and pycmore cannot add it: {problems[0]}"
+            conflict("missing", reason, "correct_code" if wrong else "add_in_cmore")
         else:
-            result.add.append(replace(yours, device=Device(protocol, usable)))
-        if (first := f"{name}(1)") in project.tag_rows and first not in tags:
-            result.notes.append(
-                f"The project has {first}. C-more may have added it in an earlier import. Check "
-                f"which of the two tags your other screens use."
-            )
-    # With several CLICKs, each of them has the name and the number of one in the project, so there is nothing to note.
-    if not several:
-        protocol = next((plc.protocol for plc in plcs), CLICK_PROTOCOL)
-        clicks = _clicks(project, protocol)
-        result.notes += _device_notes(tags, devices, result.add, project, clicks, with_tags)
+            result.add.append(mine)
+    # An import adds a tag on the PLC that has the name in the file. It does not see the edits of tags.csv.
+    result.can_import = (
+        bool(result.conflicts)
+        and all(conflict.fixes == ("add_in_cmore",) for conflict in result.conflicts)
+        and all(each.plc and each.plc.name == name for name, each in found_plcs.items())
+        and not any(name in project.tag_rows for name in result.waiting)
+    )
+    result.notes += _device_notes(plcs, found_plcs, result.add, project, with_tags)
     for tag in result.add:
-        if same_address := at.get((device_name(tag), address_key(tag.address))):
+        if same_address := tag.address and at.get(_spot(tag)):
             result.notes.append(
                 f"{tag.address}, the address of {tag.tag_name}, is also the address of "
                 f"{', '.join(same_address)}."
@@ -595,157 +843,136 @@ def check_tags(
     return result
 
 
-class _WrongPlc(NamedTuple):
-    """Why an import would not put the tags of a CLICK on the machine that the file means.
-
-    The fields are those of `Conflict`. If `clicks` is empty, the user can move the tags to every CLICK of the
-    project.
-    """
-
-    reason: str
-    fixes: tuple[str, ...]
-    clicks: tuple[tuple[str, int], ...] = ()
-    address: Address | None = None
+def _limits(tag: Tag, editor: Editor) -> list[str]:
+    """Return why the function that writes a file for *editor* cannot write *tag* as it is."""
+    if editor.limits is None:
+        return []
+    return _limit_problems(tag, editor.limits, editor.product, added=True)
 
 
-def _compare_click(plc: DeviceRow, several: bool, project: Project) -> _WrongPlc | str | None:
-    """Return why an import would not put the tags of *plc*, a CLICK of the file, on the right CLICK.
-
-    The import finds the CLICK by its number. The user knows it by its name, its driver and the address in `Device`.
-    So all of these must be those of one CLICK in the project. No other function decides this. If the file or the
-    project does not say the address, return a note for the user, or None if there is nothing to say.
-
-    *several* says that the file has the tags of more than one CLICK. The result is None too if the project has no
-    CLICK with this driver, or if the only CLICK of the file has a number that the project does not have.
-    `check_tags` refuses these tags then.
-    """
-    rows = [row for row in project.devices.values() if row.protocol in CLICK_PROTOCOLS]
-    clicks = {row.name: row for row in rows if row.protocol == plc.protocol}
-    if not clicks:
-        return None
-    own = clicks.get(plc.name)
-    used = next((row for row in clicks.values() if row.device_id == plc.device_id), None)
-    if own is None:
-        for name in clicks:
-            if name.casefold() == plc.name.casefold():
-                reason = f"your file has the CLICK as {plc.name}, and the project has it as {name}"
-                return _WrongPlc(reason, ("move",), ((name, plc.protocol),))
-    if used is None and not several:
-        return None
-    if used is None or used is not own:
-        if own:
-            reason = (
-                f"the CLICK {plc.name} has the number {plc.device_id} in the file and {own.device_id} in the project. "
-                "C-more finds the tags by this number"
-            )
-            if used is None:
-                return _WrongPlc(reason, ("pass_workspace",))
-            return _WrongPlc(
-                f"{reason}, and {used.name} has the number {used.device_id}",
-                ("move", "pass_workspace"),
-                ((used.name, used.protocol),),
-            )
-        # If the file and the project have only one CLICK each, the user can mean no other one.
-        if used is None or several or len(rows) > 1:
-            has = f"the CLICK{'s' if len(rows) > 1 else ''} {_join(row.name for row in rows)}"
-            return _WrongPlc(
-                f"the project has no CLICK {plc.name}. It has {has}", ("add_click", "move")
-            )
-    # If the user gave no address, the file has no IP address and the station 1. `device` leaves these out.
-    said, (place, station) = plc.device(), used.address
-    if said.kind == "click":
-        option, mine, theirs = "ip", said.ip, place
-        same = [row.name for row in clicks.values() if row.address[0] == mine]
-    else:
-        option, mine, theirs = "station", said.station, station
-        same = [row.name for row in clicks.values() if row.address == (place, mine)]
-        if mine is None and theirs not in (None, FIRST_STATION):
-            return (
-                f"The CLICK {used.name} has the station {theirs} in the project, and C-more keeps it. Your file has the "
-                f"station {FIRST_STATION}, also if you typed none."
-            )
-    if mine is None or mine == theirs:
-        return None
-    # Another CLICK of the project with the address in the file.
-    other = f"The CLICK {same[0]} of the project has {mine}" if same else ""
-    if theirs is None:
-        advice = "Set it in C-more."
-        if same:
-            advice = f"{other}. If you mean that one, make your tags with {Device(plc.protocol, same[0])}."
-        return (
-            f"The project has no address for {used.name}, and your file has {mine}. An import keeps the settings of "
-            f"the project. {advice}"
-        )
-    address = Address(option, mine, theirs)
-    return _WrongPlc(
-        f"the CLICK {plc.name} has the {address.what} {mine} in the file, and the CLICK {used.name} of the project has "
-        f"{theirs}. An import keeps the {address.what} of the project, so your screens would run that machine"
-        + (f". {other}" if other else ""),
-        ("move", "address_in_code", *(() if other else ("address_in_cmore",))),
-        tuple((name, plc.protocol) for name in (used.name, *same)),
-        address,
-    )
-
-
-def _clicks(project: Project, protocol: int) -> dict[str, int]:
-    """Return the number of each device of *project* with *protocol*, by name."""
-    return {d.name: d.device_id for d in project.devices.values() if d.protocol == protocol}
-
-
-def _list(names: Iterable[str]) -> str:
-    return " and ".join(names)
-
-
-def _other_plc(project: Project, name: str, protocol: int) -> str:
-    """Return the device of *project* that has the name *name* and not *protocol*, or "".
-
-    Case does not count, because nobody has tested whether it counts for C-more."""
-    for device in project.devices.values():
-        if device.name.casefold() == name.casefold() and device.protocol != protocol:
-            return device.name
-    return ""
+def _needs_copy(tag: Tag, project: Project) -> bool:
+    """Return whether a file can have *tag*, a tag of *project*, only with the argument ``workspace``."""
+    return bool(tag_problems(tag, project.devices, tuple(KINDS.values())))
 
 
 def _device_notes(
-    tags: dict[str, Tag],
-    devices: Mapping[str, DeviceRow],
+    plcs: list[DeviceRow],
+    found: Mapping[str, _Found],
     added: list[Tag],
     project: Project,
-    clicks: dict[str, int],
     with_tags: set[str],
 ) -> list[str]:
-    """Return what the user should know about the devices of *tags* and of the *added* ones."""
+    """Return what the user should know about *plcs*, the PLCs of the file, and about those of the *added* tags."""
     notes = []
     known = {name.casefold() for name in project.devices}
-    only_internal = all(tag.is_internal for tag in tags.values())
-    if tags and (clicks or only_internal):
-        theirs = "" if only_internal else " They use the tags of the project's own CLICK."
-        again = "pass the workspace to write_ea9 and write the .eap9 file again."
-        for device, row in devices.items():
-            if device.casefold() in known:
-                continue
-            usable = next((name for name, other in clicks.items() if other == row.device_id), "")
-            advice = ""
-            if usable and not only_internal:
-                plc = Device(project.devices[usable].protocol, usable)
-                advice = f" To import no device, make your tags with {plc}, {again}"
-            elif only_internal and any(
-                d.protocol in CLICK_PROTOCOLS for d in project.devices.values()
-            ):
-                advice = f" To import no device, {again}"
+    editor = project.editor
+    again = (
+        f"pass the workspace to {editor.writer} and write the {editor.screens_suffix} file again."
+    )
+    for plc in plcs:
+        own = found.get(plc.name, _Found())
+        if plc.name.casefold() in known or own.reason:
+            continue
+        theirs = advice = ""
+        if own.plc:
+            theirs = f" They use the tags of {own.plc.name}."
+            advice = f"make your tags with {Device(own.plc.protocol, own.plc.name)}, "
+        if len(known) > 1:  # `write_ea9` finds a PLC in the workspace.
+            theirs += f" To import no device, {advice}{again}"
+        notes.append(
+            f"The project has no device {plc.name}, so the import adds a {_kind(plc.protocol)} with that name. "
+            f"Your screens do not use it.{theirs}"
+        )
+    for plc in {each.plc.name: each.plc for each in found.values() if each.plc}.values():
+        others = sorted(
+            row.name
+            for row in project.devices.values()
+            if row.name in with_tags and row.protocol in family(plc.protocol)
+        )
+        if others and plc.name not in with_tags and plc.name in map(device_name, added):
             notes.append(
-                f"The project has no device {device}, so the import adds a CLICK with that name. "
-                f"Your screens do not use it.{theirs}{advice}"
-            )
-    for device in sorted({device_name(tag) for tag in added} & clicks.keys() - with_tags):
-        if others := sorted(with_tags & clicks.keys()):
-            notes.append(
-                f"The added tags are on {device}, which has no other tags. The file cannot use "
-                f"the tags of {_list(others)}. If your screens are for {' or '.join(others)}, do "
+                f"The added tags are on {plc.name}, which has no other tags. The file cannot use "
+                f"the tags of {_join(others)}. If your screens are for {' or '.join(others)}, do "
                 "not push, and take the added tags out of tags.csv. Then make your tags with that "
-                "Device, pass the workspace to write_ea9 and write the .eap9 file again."
+                f"Device, {again}"
             )
     return notes
+
+
+@dataclass(frozen=True)
+class MessageConflict:
+    """A message of the file whose number the project uses for another text.
+
+    `project` is the message in C-more, or None if pycmore cannot read it. `edited` is the one in messages.json, if
+    that differs from C-more."""
+
+    number: int
+    yours: Message
+    reason: str
+    project: Message | None = None
+    edited: Message | None = None
+
+
+@dataclass
+class MessageCheck:
+    """The result of `check_messages`. The fields have the meaning of those of `Check`."""
+
+    add: list[Message] = field(default_factory=list)
+    waiting: list[int] = field(default_factory=list)
+    unchanged: int = 0
+    conflicts: list[MessageConflict] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+
+def check_messages(
+    messages: Mapping[int, Message], project: Project, edits: Iterable[Message]
+) -> MessageCheck:
+    """Compare *messages*, those of a file for C-more Micro, with the open *project*.
+
+    An import without the tick at Message Database leaves the messages of the project as they are. With the tick, C-more
+    Micro adds a message under another number if its own number is taken. The objects show the text of the project all
+    the same. So the texts must be equal before the import, and the user leaves out the tick. *edits* holds the
+    messages of messages.json. The next push writes them, so they count instead of those that C-more has.
+    """
+    result = MessageCheck()
+    edited = {message.number: message for message in edits}
+    look = ("text_color", "text_size", "sound", "sound_repeat")
+    other_look = []
+    for number, yours in messages.items():
+        old = project.messages.get(number)
+        planned = edited.get(number) or old
+        if reason := project.skipped["messages"].get(str(number)):
+            reason = f"pycmore cannot compare the project's message, because {reason}"
+            result.conflicts.append(MessageConflict(number, yours, reason))
+        elif planned is None:
+            # The object has the background, and `push` writes only the default one.
+            result.add.append(replace(yours, back_color=Message(number).back_color))
+        elif planned.texts[0] != yours.texts[0]:
+            reason = "the project has another text for this number"
+            change = planned if planned != old else None
+            result.conflicts.append(MessageConflict(number, yours, reason, old, change))
+        else:
+            if any(getattr(planned, name) != getattr(yours, name) for name in look):
+                other_look.append(str(number))
+            if old is None or old.texts[0] != yours.texts[0]:
+                result.waiting.append(number)
+            else:
+                result.unchanged += 1
+    if other_look:
+        many = len(other_look) > 1
+        result.notes.append(
+            f"The message{'s' if many else ''} {_join(other_look)} of the project {'have' if many else 'has'} the same "
+            "text, but another color, size or sound. Your screens show the text as the project has it."
+        )
+    return result
+
+
+def taken_screens(numbers: Iterable[int], folder: Path) -> list[int]:
+    """Return those of *numbers* for which *folder*, the working folder, has the file of a screen.
+
+    The EA9 editor and C-more Micro keep each screen of the open project in ``Scr<number>.tmp``. Nobody has tested
+    whether they delete the file together with the screen, so the caller must not say that the screen is there."""
+    return [number for number in numbers if (folder / f"Scr{number}.tmp").is_file()]
 
 
 def panel_size(system: System, target: Target) -> tuple[int, int] | None:
@@ -754,16 +981,53 @@ def panel_size(system: System, target: Target) -> tuple[int, int] | None:
     No plain file in C-more's working folder has the panel type. So this function measures the
     picture of the screen, as `pycmore screenshot` does. It returns None if C-more shows no screen
     or does not answer, if there is no grey on the right of the screen and below it, or if the size
-    is not that of a CM5 panel, such as at another zoom than 100%.
+    is not that of a panel of the program, such as at another zoom than 100%. For C-more Micro it
+    always returns None.
     """
+    sizes = target.editor.panel_sizes
+    if not sizes:
+        return None
     try:
-        hwnd, _ = canvas(system, target)
-        capture = system.capture(hwnd)
+        capture = _view(system, target)
     except (TargetError, NoAnswer, WindowGone):
         return None
     if capture is None or is_blank(capture):
         return None
-    area = screen_area(capture)
-    if area.note or area.width == capture.width or area.height == capture.height:
+    width, height = _content_size(capture)
+    if width == capture.width or height == capture.height:
         return None
-    return area.width, area.height
+    return (width, height) if fits_a_panel(width, height, sizes) else None
+
+
+def fits_a_panel(width: int, height: int, sizes: Collection[tuple[int, int]]) -> bool:
+    """Return whether *sizes* has *width* x *height* pixels, in landscape or in portrait."""
+    return (width, height) in sizes or (height, width) in sizes
+
+
+def _view(system: System, target: Target) -> Capture | None:
+    """Return the picture of the window that shows the open screen, or None if there is none.
+
+    The window of the EA9 editor has a frame and scroll bars, and the picture leaves them out."""
+    if not target.editor.view_class:
+        return system.capture(canvas(system, target)[0])
+    controls = system.controls(target.main.hwnd)
+    _, frames = mdi_windows(controls)
+    views = [
+        c
+        for c in below(controls, frames[0].hwnd if frames else 0)
+        if c.visible and c.cls.startswith(target.editor.view_class)
+    ]
+    if not views:
+        return None
+    capture, inside = system.capture(views[0].hwnd), system.client_area(views[0].hwnd)
+    if capture is None or inside is None:
+        return None
+    left, top = inside[0] - views[0].rect[0], inside[1] - views[0].rect[1]
+    width, height = inside[2] - inside[0], inside[3] - inside[1]
+    if min(left, top) < 0 or left + width > capture.width or top + height > capture.height:
+        return None
+    rows = (
+        capture.bgra[(y * capture.width + left) * 4 : (y * capture.width + left + width) * 4]
+        for y in range(top, top + height)
+    )
+    return Capture(width, height, b"".join(rows))

@@ -21,7 +21,9 @@ from .._common import first_five
 from ..live._editors import MICRO
 from ..live._jet import Param, Statement
 from ..live._project import (
+    IP_ADDRESS,
     SERIAL_STATION,
+    TCP_PORT,
     DeviceRow,
     cells_from_row,
     row_problems,
@@ -311,6 +313,7 @@ class _Planner:
         self.tags, self.uses, self.micro = tags, uses, micro
         self.project = project or _project_of(tags.values(), micro)
         self.problems, self.notes = compare_plcs(tags.values(), self.project)
+        self.addresses = _own_addresses(tags.values())
         self.plcs: dict[str, DeviceRow] = {}
         self.added: dict[str, Device] = {}  # The PLCs that the project does not have.
         # Why no tag of a PLC can be in the file, by the name of the PLC.
@@ -348,8 +351,10 @@ class _Planner:
             plcs = self.project.plcs[:1] if self.project else []
         if not plcs:
             plcs = [first_plc(KINDS["click"])]
-        # Every PLC that the project has after the import.
-        after = {row.name: row for row in (*(self.project.plcs if self.project else ()), *plcs)}
+        # Every PLC that the project has after the import, which keeps the addresses that are there.
+        after = {row.name: row for row in (self.project.plcs if self.project else ())}
+        for row in plcs:
+            after.setdefault(row.name, row)
         self._shared_addresses(list(after.values()), {row.name for row in plcs})
         return FilePlan(tuple(plcs), kept, cells, tuple(self.problems), tuple(self.notes))
 
@@ -360,7 +365,8 @@ class _Planner:
             return
         row = self.project.devices.get(name) if self.project else None
         if row is not None and self.project is not None:
-            self.plcs[name] = row
+            # `add-screens` compares the address in the file with that of the open project.
+            self.plcs[name] = replace(row, settings={**row.settings, **self.addresses[name]})
             if row.protocol != device.protocol:
                 self.refused[name] = (
                     f"{self.project.where} has {name} as another kind of PLC. Write {_own_name(row)} instead of "
@@ -389,7 +395,13 @@ class _Planner:
             stored, own = project.tags.get(tag.tag_name), tag._origin
             if stored and _same_tag(tag, stored[0]):
                 cells = stored[1]
-            elif own and own.project.micro == self.micro and same_row(tag, own.tag):
+            # The project must have a PLC that pycmore cannot write, also if the tag is from another project.
+            elif (
+                own
+                and (device.kind in KINDS or device.name in self.plcs)
+                and own.project.micro == self.micro
+                and same_row(tag, own.tag)
+            ):
                 cells = own.cells
         if cells is not None:
             return row_problems(tag), cells
@@ -426,7 +438,10 @@ class _Planner:
         """Give each PLC that the project does not have a number, unless there are too many PLCs."""
         there = self.project.plcs if self.project else []
         taken = {1, *(row.device_id for row in there)}
-        rows = [DeviceRow(0, n, plc.protocol, _address(plc)) for n, plc in self.added.items()]
+        rows = [
+            DeviceRow(0, name, plc.protocol, {**self._tcp_port(name), **_address(plc)})
+            for name, plc in self.added.items()
+        ]
         if rows and not self._too_many([*there, *rows]):
             for row in rows:
                 self.plcs[row.name] = replace(row, device_id=_number_of(row.name, taken))
@@ -435,6 +450,13 @@ class _Planner:
                     self.notes.append(
                         f"{self.project.where} has no PLC {row.name}, so the import adds {self.added[row.name]}."
                     )
+
+    def _tcp_port(self, name: str) -> dict[str, Any]:
+        """Return the PLC port of *name* in the old project of its tags. A `Device` cannot have one.
+
+        The serial port is one of the old panel, so it says nothing about the new one.
+        """
+        return {c: value for c, value in self.addresses[name].items() if c == TCP_PORT}
 
     def _too_many(self, rows: list[DeviceRow]) -> bool:
         """Return whether a project cannot have all PLCs of *rows*, and add the problems."""
@@ -513,8 +535,27 @@ def _number_of(name: str, taken: Collection[int]) -> int:
 
 def _address(device: Device) -> dict[str, Any]:
     """Return the settings that the user gave *device*, by their columns."""
-    given = {"PLCIPAddress": device.ip, SERIAL_STATION: device.station}
+    given = {IP_ADDRESS: device.ip, SERIAL_STATION: device.station}
     return {name: value for name, value in given.items() if value is not None}
+
+
+def _own_addresses(tags: Iterable[Tag]) -> dict[str, dict[str, Any]]:
+    """Return what the code of the user says about the address of each PLC, by the name of the PLC and by the columns.
+
+    That is what the `Device` of a tag says, or for a tag of an old project, what that project says.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    for tag in tags:
+        if tag.device is None:
+            continue
+        own = found.setdefault(tag.device.name, {})
+        if origin := origin_of(tag):
+            row = origin.project.devices[tag.device.name]
+            columns = ("Port", *row.address_columns)
+            own.update((c, v) for c in columns if (v := row.settings.get(c)) not in (None, ""))
+        else:
+            own.update(_address(tag.device))
+    return found
 
 
 def plan_file(

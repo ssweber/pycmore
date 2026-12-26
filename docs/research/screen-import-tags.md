@@ -77,7 +77,7 @@ same:
 | The same again | The project after that import | It added nothing |
 | `L3 Run`, C1 on `LINE3` (122) | PLCs with the numbers 66, 128, 200 and 255 | It added `LINE3` as 122 and `L3 Run` on it |
 
-`add-screens` goes by these runs. It accepts a tag only if its CLICK has the same name and the same number in the project. If the file and the project have only one CLICK each, the name can differ. It also refuses a CLICK with another address than in the project. These runs did not test addresses. `tests/test_cli_add_screens_live.py` imports such a file.
+`add-screens` goes by these runs. It accepts a tag only if its PLC has the same name, number and driver in the project. If the file has only one PLC and the project has only one of that kind, the name can differ. It also refuses a PLC with another address than in the project. "The address of a PLC" below has the runs. `tests/test_cli_add_screens_live.py` imports such a file.
 
 So an added PLC keeps the number of the file if the project does not use that number. Each project was
 then saved and opened again, and had the same PLCs and tags. C-more accepted 66 and 255, the lowest and
@@ -102,13 +102,58 @@ from the EA9 editor. Its `DEV001` has the protocol 100, so it is not a CLICK.
 | `fixture.cmpv`, which has `Int Signed16` and no device `PLC9`, the CLICK of the file | It used `Int Signed16` and added `Int Added`. It also added the device `PLC9` | It used both tags and added nothing |
 | The sample, which has neither tag | It added both tags as internal tags, and no device | It used both tags and added nothing |
 
+## The three programs, value by value
+
+On December 26, 2026, the same tags went into C-more 9.03, the EA9 editor 6.80 and C-more Micro 4.51. pycmore wrote a project and a file of screens for each program, and `spike/eap9/import_values.py` then changed the rows of the tags in both. For C-more 9.03, `convert_ea9` converted the project and the file. Each tag had one object, and the count of uses after OK in the Tag Name Database shows which tag the object uses. Each project also had a second PLC with the number 3 and the protocol 212.
+
+The import used the tag of the project if both had the same value here, and added `NAME(1)` if one of these differed:
+
+| What differs | 9.03 | EA9 | Micro |
+| --- | --- | --- | --- |
+| The case of the name, `Lower` against `LOWER` | adds | adds | adds |
+| `X1` against `X001` | adds | adds | adds |
+| `MemoryType` and `Address`, `DS1` + `0` against `DS` + `10` | adds | adds | adds |
+| `Bit`, `Flag`, `ArrayStart` or `ArrayEnd` | adds | adds | adds |
+| `DataType` or `Retentive` | adds | adds | adds |
+| `DataCount` of a string | adds | adds | adds |
+| `DataCount` of a Signed_int_16, 1 against 2 | uses | uses | adds |
+| Internal against a PLC, both ways | adds | adds | adds |
+| An internal tag with `C` + `7` in the cells against empty cells | adds | adds | adds |
+
+- An internal tag whose cells are Null in the project is the same as one with empty cells in the file. This was tested in the EA9 editor and in C-more Micro.
+- A tag with the same array, the same `Bit` or the same `Flag` on both sides is the same tag.
+- A tag of the second PLC with the same cells was used. A tag that the project lacked went to that PLC.
+- A tag that the project lacks is added, also at the address of another tag. No run changed a row of the devices.
+
+## The address of a PLC
+
+On December 26, 2026, `tests/test_cli_add_screens_programs_live.py` imported a file whose PLCs had the names, the numbers and the drivers of the project, but other addresses. All three programs used the tags of the project. They added no PLC, and each column of the table `Device` had the same value before and after:
+
+| The PLC | The file has | The project has | Program |
+| --- | --- | --- | --- |
+| A CLICK on Ethernet | 192.0.2.99 | 192.0.2.10 | all three |
+| A Productivity on Ethernet | 192.0.2.98 | no address | all three |
+| A CLICK on the serial port | station 4 | station 3 | all three |
+| The same CLICK | serial port 2 of the panel | serial port 1 | EA9 and Micro |
+
+So an import keeps the address of the project, also an empty one, and shows no message about it. For C-more 9.03, the column "The file has" is that of the `.eap9` file, before C-more converted it. That file had the serial port 1, because a CM5-T7W has no port 2. No run had another PLC port on Ethernet.
+
+## Messages, recipe sheets and screen numbers
+
+Runs on the same day in the EA9 editor and in C-more Micro showed this:
+
+- **The messages of C-more Micro.** The project had 1 Idle, 2 Old and 9 Nine. The file had 1 Idle, 2 Running and 5 New. Without the tick at Message Database, the project kept its three messages and got none. With the tick, it had 1 Idle, 2 Old, 5 New, 9 Nine, 10 Idle and 11 Running.
+- **A recipe sheet in the EA9 editor.** A sheet with a taken name and other values came in as `Drinks(1)`, and the imported button opened that one. A sheet with the same values was not added again. For the sheet `Lower` with the values of the project's `lower`, the editor added no sheet, and the button kept the name `Lower`. Nobody has tested whether a panel finds the sheet then.
+- **A taken screen number.** Both programs gave the screens 1 and 2 of the file the free numbers 3 and 4. A button to screen 2 still went to screen 2, the old one. The screen 60 kept its number.
+- **The files of the screens.** Both programs keep each screen in `Scr<number>.tmp` in the working folder. Nobody has tested whether they delete the file with the screen.
+- **The panel.** C-more Micro imported a screen for 480 x 272 pixels into a project for 272 x 480 without a message.
+
 ## Not tested
 
-- An array, and a tag that uses a bit of a word.
-- A PLC that is not a CLICK.
 - A project that has a name twice, in different case.
 - The `DeviceID` that C-more gives a CLICK that you add in the Protocol Manager.
 - A CLICK on the serial port that you add in C-more.
+- A PLC whose name differs from that of the file only in case.
 
 ## The panel size
 
@@ -123,3 +168,7 @@ in view.
 On December 22, 2026, screens of 800 x 480 pixels went into a project of 480 x 272. C-more showed no
 message, did not scale the objects, and left the project's own objects unchanged.
 `tests/test_cli_add_screens_live.py` makes the same import with projects of this repo.
+
+In the EA9 editor, the window `AfxFrameOrView100u` shows the screen at its top left corner, with the same grey around it.
+The window also has a frame and scroll bars. C-more Micro showed a screen of 272 x 480 pixels at 200%, and its window was
+too small for the whole screen. So pycmore does not measure the panel there.

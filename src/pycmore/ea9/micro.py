@@ -880,8 +880,9 @@ def write_micro(
 
     Pass *workspace* if you import the screens into a project of yours. It is the `.mgp` file of that project, or
     the folder that `pycmore pull` wrote for it. The PLCs of your tags then get their numbers and settings from the
-    project, so the import adds no PLC and no tag that is there already. An `ip` in your code has no effect on a PLC
-    of the project. If your tags have a PLC that the project lacks, the import adds it, and you get a warning.
+    project, so the import adds no PLC and no tag that is there already. The import keeps the address
+    that the project has for a PLC. If your code has another `ip` or `station`, that is in the file, and `pycmore
+    add-screens` refuses it. If your tags have a PLC that the project lacks, the import adds it, and you get a warning.
 
     The tags of ``read_micro("plant.mgp").tags`` work for every kind of PLC, because pycmore copies them from that
     project. If your tags have some of them, you can leave out *workspace*.
@@ -894,10 +895,9 @@ def write_micro(
     simulator of an EA3-T4CL showed an empty object. `write_micro` refuses a message that a C-more Micro would
     not show in full.
 
-    If you import the project into another one, tick Message Database only if that project has no message
-    with the same number. EA1-PGM 4.51 gives such a message a number after the highest one, and says nothing.
-    The operator then sees a wrong text. Delete the old message first, or choose another number.
-    ``read_micro("old.mgp").messages`` has the numbers of that project.
+    If you import the project into another one, do not tick Message Database. If that project has a message with
+    the same number, EA1-PGM 4.51 gives yours the number after the highest one, and says nothing. The operator
+    then sees a wrong text. ``pycmore add-screens`` and ``pycmore push`` bring the messages into the project.
 
     *alarms* is a list of up to 16 `MicroAlarm`, such as
     ``[MicroAlarm("Tank full", when("Tank_Level", ">=", 90), backlight="yellow")]``. The first one has the

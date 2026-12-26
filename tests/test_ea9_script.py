@@ -2200,8 +2200,8 @@ def test_the_script_has_the_messages_that_a_text_lookup_can_show() -> None:
     assert "Different in the old project: TextForeBlink was True." in said
     assert "Message 300: a C-more Micro shows only the messages 1 to 255." in said
     assert '"Say \\"go\\"\\u2028INJECTED()" is not here' in said
-    assert "If you change none of them, do not tick Message Database" in said
-    assert "first delete these messages in a copy of the old project" in said
+    assert "Do not tick Message Database when you import the screens into it." in said
+    assert "run pycmore add-screens and pycmore push before the import" in said
     assert "hmi, messages=messages," in code
     names: dict[str, Any] = {"MicroMessage": MicroMessage, "Font": Font}
     exec(code[code.index("messages = [") : code.index("hmi.save_preview")], names)

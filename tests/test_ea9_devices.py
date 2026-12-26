@@ -26,7 +26,7 @@ from pycmore.ea9._devices import (
     workspace_devices,
 )
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._source import SourceError, read_source
+from pycmore.ea9._source import read_source
 from pycmore.ea9.micro import of_project, read_micro, write_micro
 from pycmore.ea9.objects import PushButton, Screen
 from pycmore.ea9.project import panel_contents, protocol_list, read_devices, write_ea9
@@ -204,7 +204,7 @@ def test_an_address_that_the_project_does_not_take_is_said_once() -> None:
     there = known((2, "PRESS", 113), PRESS={"PLCIPAddress": "192.0.2.77"})
     found = plan(PRESS.tag("A", "C1"), PRESS.tag("B", "C2"), project=there)
     (note,) = found.notes
-    assert "has PRESS at 192.0.2.77, and an import keeps that" in note
+    assert "has PRESS at 192.0.2.77. The file has the address of" in note
     same = known((2, "PRESS", 113), PRESS={"PLCIPAddress": "192.0.2.10"})
     assert plan(PRESS.tag("A", "C1"), project=same).notes == ()
 
@@ -273,15 +273,67 @@ def test_a_tag_that_says_no_address_does_not_hide_two_plcs() -> None:
             assert problem.startswith("Two PLCs have the name 'DEV001'")
 
 
-def test_the_project_of_the_tags_decides_the_address() -> None:
+def test_a_typed_address_and_that_of_an_old_project_are_two_plcs() -> None:
+    """The file has one address for DEV001, so `add-screens` would not see the other one."""
     new = THERE.tag("New", "C5")
-    for tags in ([new, *ONE], [*ONE, new]):
-        found = plan(*tags)
-        assert found.problems == ()
-        assert [plc.settings["PLCIPAddress"] for plc in found.plcs] == ["192.0.2.10"]
-        (note,) = found.notes
-        assert note.startswith("one.eap9 has DEV001 at 192.0.2.10, and an import keeps that. The")
-        assert f"The address of {THERE} has no effect." in note
+    for there in (None, known((2, "DEV001", 113), **OTHER_AT)):
+        for tags in ([new, *ONE], [*ONE, new]):
+            (problem,) = plan(*tags, project=there).problems
+            assert problem.startswith("Two PLCs have the name 'DEV001'")
+            assert (
+                "leave the address out of your Device. Or, if the PLC has a new address, give each"
+                in problem
+            )
+    # Both ways work.
+    assert not plan(Device("click").tag("New", "C5"), *ONE).problems
+    assert not plan(new, *(replace(tag, device=THERE) for tag in ONE)).problems
+
+
+def file_address(*tags: Tag, project: ProjectDevices | None = None) -> dict[str, Any]:
+    """Return the settings of the only PLC of a file with *tags*."""
+    (plc,) = plan(*tags, project=project).plcs
+    return dict(plc.settings)
+
+
+@pytest.mark.parametrize("ip", ["", "192.0.2.77"])
+def test_the_file_has_the_address_that_the_code_says(ip: str) -> None:
+    """`add-screens` compares the address in the file, so what the code says must be there."""
+    row = {"Port": 5, "PLCIPAddress": ip, "PLCPort": "503", "StationNumber": 7}
+    there = known((2, "DEV001", 113), DEV001=row)
+    assert file_address(HERE.tag("A", "C1"), project=there) == {**row, "PLCIPAddress": "192.0.2.10"}
+    assert file_address(Device("click").tag("A", "C1"), project=there) == row
+    # An old project says the address of its tags.
+    assert file_address(*ONE, project=there) == {**row, **CLICK_AT["DEV001"]}
+    # The user typed the address for the tags of an old project.
+    typed = [replace(tag, device=THERE) for tag in ONE]
+    assert file_address(*typed)["PLCIPAddress"] == "192.0.2.20"
+
+
+def test_the_file_has_the_serial_port_and_the_station_that_the_code_says() -> None:
+    here, old = ({"Port": port, "Addr": 1, "StationNumber": 3} for port in (1, 2))
+    there = known((2, "OLD", 107), OLD=here)
+    typed = replace(OLD, station=9).tag("A", "C1")
+    assert file_address(typed, project=there) == {**here, "StationNumber": 9}
+    assert file_address(*from_file("old.eap9", OLD.tag("A", "C1"), OLD=old), project=there) == old
+
+
+def test_an_old_project_of_the_other_kind_of_panel_says_the_plc_port() -> None:
+    """The serial port is one of the old panel, so the file does not get it."""
+    at = {**CLICK_AT["DEV001"], "PLCPort": "503"}
+    old = from_file("old.mgp", HERE.tag("ONE", "C1"), micro=True, DEV001=at)
+    assert file_address(*old) == {"PLCIPAddress": "192.0.2.10", "PLCPort": "503"}
+    old = from_file(
+        "old.mgp", OLD.tag("ONE", "C1"), micro=True, OLD={"Port": 2, "StationNumber": 3}
+    )
+    assert file_address(*old) == {"StationNumber": 3}
+
+
+def test_a_file_with_another_address_gets_the_warnings_of_the_project() -> None:
+    """After the import, DEV001 has the address of the project. So it does not share that of MILL."""
+    mill = {"Port": 5, "PLCIPAddress": "192.0.2.10", "StationNumber": 1}
+    there = known((2, "DEV001", 113), (3, "MILL", 113), **OTHER_AT, MILL=mill)
+    (note,) = plan(HERE.tag("A", "C1"), project=there).notes
+    assert "has DEV001 at 192.0.2.20. The file has the address of" in note
 
 
 def test_the_workspace_decides_the_address_of_the_tags_of_a_file() -> None:
@@ -308,7 +360,9 @@ def test_a_project_for_another_panel_decides_no_address() -> None:
         (problem,) = plan(*tags).problems
         assert problem.startswith("Two PLCs have the name 'DEV001'")
         assert problem.endswith('such as Device("click", "OTHER", ip="192.0.2.20").')
-        assert plan(*tags, micro=True).problems == ()
+    # The project is one for a C-more Micro, so it decides the number of DEV001 there.
+    assert numbers(plan(*MICRO_ONE, micro=True)) == {"DEV001": 5}
+    assert numbers(plan(*MICRO_ONE)) == {"DEV001": 2}
 
 
 def test_a_changed_tag_does_not_lose_its_project() -> None:
@@ -481,6 +535,16 @@ def test_a_tag_of_an_unknown_plc_needs_the_project() -> None:
     assert "has it with other values" in problem
 
 
+def test_a_tag_of_an_old_file_needs_its_plc_in_the_workspace() -> None:
+    """Else the file has a tag of a PLC that it does not have."""
+    tag = Tag("Level", "Signed_int_16", "V2000", Device(5, "KOYO"))
+    old = replace(tag, _origin=Origin(tag, Cells("V", "2000"), known((66, "KOYO", 5))))
+    found = plan(old, project=known((2, "KOYO", 5)))
+    assert (found.problems, numbers(found)) == ((), {"KOYO": 2})
+    (problem,) = plan(old, project=known((2, "DEV001", 113))).problems
+    assert "and the project of plant does not have it" in problem
+
+
 def test_a_tag_that_nothing_uses_stops_no_file_for_a_project() -> None:
     bad = Tag("Level", "Signed_int_16", "V2000", Device(5, "KOYO"))
     good = PRESS.tag("Run", "C1")
@@ -581,22 +645,28 @@ def test_a_project_file_gives_the_numbers_of_its_plcs(tmp_path: Path, suffix: st
         if suffix == ".mgp"
         else (write_ea9, read_ea9, screens())
     )
-    there = known((2, "PRESS", 113), (3, "LINE2", 113), LINE2={"PLCIPAddress": "192.0.2.99"})
+    there = known((2, "PRESS", 113), (3, "LINE2", 113), LINE2={"PLCIPAddress": "192.0.2.50"})
     there = replace(there, micro=suffix == ".mgp")
     run = PRESS.tag("RUN", "C1")
     from_there = replace(run, _origin=Origin(run, Cells("C", "1"), there))
+    line_before = replace(LINE, ip="192.0.2.99")
     with pytest.warns(LayoutWarning):
-        write(old, page, [from_there, replace(from_there, tag_name="RUN2", device=LINE)])
-    # The numbers do not follow from the names, and the address of LINE2 is that of the project.
+        write(old, page, [from_there, replace(from_there, tag_name="RUN2", device=line_before)])
+    # The numbers do not follow from the names. The address of LINE2 is that of the code, or else of the project.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", LayoutWarning)
         write(new, page, [LINE.tag("RUN2", "C1")], workspace=old)
+        untyped = Device("click", "LINE2").tag("RUN2", "C1")
+        write(tmp_path / f"untyped{suffix}", page, [untyped], workspace=old)
         write(other, page, [LINE.tag("RUN2", "C1")])
     form = MICRO if suffix == ".mgp" else EA9
     rows = [read_devices(parse_container(path.read_bytes(), form))[1] for path in (new, other)]
+    untyped_rows = read_devices(
+        parse_container((tmp_path / f"untyped{suffix}").read_bytes(), form)
+    )[1]
     assert [(row["DeviceID"], row["DeviceName"]) for row in rows][0] == (3, "LINE2")
     assert rows[1]["DeviceID"] != 3
-    assert rows[0]["PLCIPAddress"] == "192.0.2.99"
+    assert (rows[0]["PLCIPAddress"], untyped_rows["PLCIPAddress"]) == ("192.0.2.11", "192.0.2.99")
     # The tags of an unknown PLC come from the file too.
     assert target_project(old, new, micro=suffix == ".mgp").tags.keys() == {"RUN", "RUN2"}
     with pytest.raises(ValueError, match="Give the new file another name"):
@@ -671,8 +741,12 @@ def test_a_bit_of_an_unknown_plc_goes_from_the_workspace_to_the_file(tmp_path: P
     assert origin is not None and origin.cells == Cells("V", "2000", 4)
     koyo = old.tags["Word"].device
     assert koyo == Device(5, "KOYO")
-    with pytest.raises(SourceError, match="which is not a CLICK. add-screens can check only"):
-        read_source(path)
+    source = read_source(path)
+    assert source.tags.keys() == old.tags.keys()
+    assert {name: str(tag) for name, tag in source.tags.items()} == {
+        name: str(tag) for name, tag in tags.items()
+    }
+    assert source.cells["Bit 4"] == Cells("V", "2000", 4)
 
 
 @windows

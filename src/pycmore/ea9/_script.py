@@ -2137,10 +2137,10 @@ def _micro_code(project: ScreenProject, *, messages: bool) -> tuple[list[str], s
         items = [_message_code(m, losses, font) for _, m in sorted(project.messages.items())]
         texts = [
             comment(
-                "The old project has these messages. If you change none of them, do not tick Message Database "
-                "when you import the screens into it. Otherwise C-more Micro adds each message again, with "
-                "another number. If you change or add one, first delete these messages in a copy of the old "
-                "project. Then import with Message Database ticked."
+                "The old project has these messages. Do not tick Message Database when you import the screens "
+                "into it. Otherwise C-more Micro adds each message again, with another number. If you change or "
+                "add one, run pycmore add-screens and pycmore push before the import. The guide of pycmore has the "
+                'steps, in "Messages of an old Micro project".'
             ),
             *([f"font = {code(font)}"] if font else []),
             f"messages = [\n{indent(chr(10).join(items), '    ')}\n]",
@@ -2237,9 +2237,8 @@ def write_script(
     guess does not work for a screen, each object of it keeps its place with ``at=``.
 
     If an object of a C-more Micro shows messages, the script has the messages of the old project. That project
-    has them too. If you change none of them, do not tick Message Database when you import the new screens into
-    it. If you change or add one, first delete these messages in a copy of the old project. Then import with
-    Message Database ticked.
+    has them too, so do not tick Message Database when you import the new screens into it. If you change or add
+    one, run ``pycmore add-screens`` and ``pycmore push`` before the import.
 
     The script of a C-more Micro project also has its alarms. An import leaves them behind, and the old project
     keeps its own.

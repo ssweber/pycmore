@@ -255,61 +255,90 @@ It lists each record that it deletes with `-`, and each one that it changes back
 
 ## What `add-screens` checks
 
-`pycmore add-screens EAP9 [DIR]` compares the tags of `EAP9`, an `.eap9` file that pycmore wrote, with the project that is open in C-more. `DIR` is the workspace of that project. Without `DIR`, it is the current folder. The command refuses if the project changed since the pull.
+`pycmore add-screens FILE [DIR]` compares the tags of `FILE` with the project that is open in C-more. `FILE` is the file that `write_ea9` or `write_micro` wrote. `DIR` is the workspace of that project. Without `DIR`, it is the current folder. The command refuses if the project changed since the pull.
 
-C-more imports every tag of the file, also a tag that no screen uses. It uses the tag of the project only if all of these are the same: the name, the device, the address, the data type, the data count and the retentive setting. Otherwise it adds a second tag, such as `Pump1_Cmd(1)`, and the imported screens use that one. `add-screens` refuses these tags:
+The workspace says which program the project belongs to, and each program needs its own file:
 
-- A tag with another address. `X1` and `X001` count as two addresses.
-- A tag with another data type, data count or retentive setting.
-- A tag that is internal on one side and a CLICK tag on the other.
-- A tag whose name differs from one of the project only in case.
+| Your project | The file |
+|---|---|
+| `.cmpv`, C-more 9.03 | the `.eap9` file of `write_ea9`. After the check, `convert-screens` makes a `.cmpv` file from it. |
+| `.eap9`, the EA9 editor | the `.eap9` file of `write_ea9` |
+| `.mgp`, C-more Micro | the `.mgp` file of `write_micro` |
+
+If the file is for another program, the command refuses and names the function that writes the right one.
+
+An import brings every tag of the file, also a tag that no screen uses. It uses the tag of the project only if all of these are the same: the name, the device, the address, the data type, the length of a text, the retentive setting, and the start and the end of an array. Otherwise it adds a second tag, such as `Pump1_Cmd(1)`, and the imported screens use that one. All three programs do this. C-more Micro also adds a second tag if the data count of a number differs. `add-screens` refuses these tags:
+
+- A tag with another address. `X1` and `X001` count as two addresses. So do two bits of a word.
+- A tag with another data type, text length, array or retentive setting. In C-more Micro, also one with another data count.
+- A tag that is internal on one side and a tag of a PLC on the other.
+- A tag whose name differs from one of the project only in case. `write_micro` writes capitals. If your C-more Micro project has a name with small letters, rename that tag in C-more Micro.
 - A tag with the name of a system tag.
-- A tag on a CLICK that the import cannot use. C-more compares the number that it gives each device, not the name. If you pass `workspace` to `write_ea9`, the file has the CLICK of your project with its number. Without `workspace`, `DEV001` has the number 2 in the file, and a CLICK with another name has a number that follows from the name. Your project has that number only if it got the CLICK from an earlier import.
-- A tag of a CLICK whose name your project lacks, or has with another number. Pass `workspace` to `write_ea9`, or add the CLICK in C-more first. If the file and the project have only one CLICK each, its name can differ.
-- A tag of a CLICK that has another IP address or station in your project than in the file. An import keeps the address of the project, so your screens would run that machine. `add-screens` compares an IP address only if the file has one. It does not compare station 1, because the file has it also if you typed none. So it accepts a project with station 3, and C-more keeps station 3.
-- A file with the tags of a PLC that is not a CLICK. If you passed `workspace` to `write_ea9`, import such a file without `add-screens`.
-- A tag that the project lacks, if its CLICK is on the serial port. `push` does not add such a tag. Add it in C-more and pull again.
+- A tag on a PLC that the import cannot use. C-more compares the number that it gives each device, not the name. If you pass `workspace` to `write_ea9` or `write_micro`, the file has the PLCs of your project with their numbers. Without `workspace`, `DEV001` has the number 2 in the file, and a CLICK with another name has a number that follows from the name. Your project has that number only if it got the CLICK from an earlier import.
+- A tag of a PLC that your project does not have. [The PLC of a tag](#the-plc-of-a-tag) has the rule.
+- A tag that the project lacks and that `push` cannot add. Add it in C-more, then pull. This is so for every PLC that is not a CLICK. For a CLICK on the serial port, `push` adds tags only in C-more Micro. If the file has no other problem, you can also import it without `add-screens`. The import adds these tags on the PLC that your file names.
 
 It also refuses these tags, because nobody has tested what C-more does with them:
 
-- An array, in the file or in the project.
-- A tag on a PLC that is not a CLICK, and a CLICK tag if the project has a PLC of another type with the name of the CLICK in the file. Case does not count.
-- A tag of a CLICK on Ethernet, if the CLICK of the project is on the serial port, or the other way round.
 - A tag whose name the project has twice, in different case.
 - A tag with the name of one that `pull` leaves out, because pycmore cannot compare it.
 
-If the file has the tags of several CLICKs, a tag that the project lacks goes to the CLICK with the same name. If the file and the project have only one CLICK each, such a tag goes to the CLICK of the project, whatever its name is. If the names differ, the import also adds a CLICK with the name in the file, so the project then has two. From then on, `add-screens` refuses such a file, because it cannot tell which CLICK you mean. Use the name of the right CLICK in your code, and pass `workspace` to `write_ea9`.
+### The PLC of a tag
+
+The rule is the same for a CLICK, for a Productivity and for every other PLC. A PLC of the file is the PLC of your project with the same name, if these are the same too:
+
+- The number and the driver. A CLICK on Ethernet and one on the serial port have two drivers.
+- Each part of the address that both the file and the project have. On Ethernet, these are the IP address, the port of the PLC and the station. On the serial port, these are the port of the panel and the station.
+
+**An import keeps the address of the project.** If the file has another address, your screens would run another machine than the one in your code. The file has the address that you type in your code, also if you pass `workspace`. If you type none, it has the address of the `workspace`.
+
+The file has station 1, the serial port 1 and the PLC port 502 also if nobody typed them. If your project has another value there, you get a note, and C-more keeps that value.
+
+If another PLC of your project has the address of the file, `add-screens` refuses the tags. The name says one machine and the address says another one. The message names both.
+
+**The name can differ in one case.** The file has only one PLC, and your project has only one PLC of that kind, with the same number and driver. A CLICK on Ethernet and one on the serial port count as one kind, and so do the two of a Productivity. No other PLC of the project has the name, not even in another case. The tags then go to the PLC of the project. The import also adds a PLC with the name in the file, so the project then has two. From then on, `add-screens` refuses such a file, because it cannot tell which one you mean. Use the name of the right PLC in your code, and pass `workspace`.
+
+This exception does not apply to a PLC that `Device` cannot make, such as one with the driver 111. Its name must be that of your project.
+
+### The other checks
 
 If `tags.csv` has an edit that you have not pushed, `add-screens` compares with the edited tag, because the next push writes it.
 
 It prints a note, and does not refuse, in these cases:
 
 - Another tag has the address of a tag that it adds.
-- The file has an IP address for the CLICK, and the project has none. C-more keeps the CLICK as it is in the project.
-- The file has station 1, and the project has another one. C-more keeps the station of the project.
-- The added tags go to a CLICK that has no other tags, and another CLICK has some.
+- The file has an IP address for the PLC, and your project has none for it. C-more keeps the PLC as it is in the project.
+- The file has station 1, the serial port 1 or the PLC port 502, and the project has another value. C-more keeps the value of the project.
+- The added tags go to a PLC that has no other tags, and another PLC of that kind has some.
 - The project has a tag such as `Pump1_Cmd(1)`. An earlier import may have added it.
-- The project has no device with the name of the CLICK in the file. The import adds a CLICK with that name, also if the file has only internal tags. The screens do not use it. If you pass `workspace` to `write_ea9`, this does not happen.
+- The project has no device with the name of the PLC in the file. The import adds a PLC with that name, also if the file has only internal tags. The screens do not use it. If you pass `workspace`, this does not happen.
+- The project seems to have a screen with the number of one of yours. The EA9 editor and C-more Micro then give your screen another number, and your buttons go to the old screen. This note is the first of the steps at the end. It says what to do before the import. For C-more 9.03 there is no note, because it changes the buttons too.
+- The `.mgp` file has alarms. An import leaves them out, so type them in C-more Micro, in Setup > Alarm Control Setup.
 
-If `tags.csv` changes while the command runs, `add-screens` writes nothing and asks you to run it again.
+If `tags.csv` or `messages.json` changes while the command runs, `add-screens` writes nothing and asks you to run it again.
 
-**The recipe sheets.** If the project has a recipe sheet with the same name as one of the file, an import keeps the sheet of the project, and C-more shows no message. So `add-screens` compares the two sheets and refuses if they are not the same, also with `--force`. It names the recipes that differ. A number can have another form, so 4 and 4.0 are the same. Give your sheet another name, use the values of the project in your code, or delete the sheet in C-more's Recipe Database.
+**The messages of a C-more Micro.** A `text_lookup` shows the message that the project has for a number. `add-screens` compares the messages of the `.mgp` file with those of the project and of `messages.json`. It adds a message that the project lacks to `messages.json`, and `push` writes it. If the project has another text for the number, `add-screens` refuses. Only another color, size or sound is a note. **Do not tick Message Database in the import.** If a number is taken, C-more Micro then adds your message again, with the number after the highest one.
 
-**The panel.** C-more imports screens for another panel size without a message. So `add-screens` measures the picture of the screen that C-more shows, and compares it with the area that your screens use. If they do not fit, it refuses, unless you add `--force`. If the screens are for a smaller CM5 panel, it tells you that a part of the panel stays empty. It can measure only at a zoom of 100% and if C-more shows the whole screen with grey to its right and below it. If it cannot measure the panel, it prints the size that your screens need, and you must check the panel yourself. That is often so for a panel of 12 inches or more, or in portrait. A screen with the same grey as C-more's own can measure too small. If you know that your screens fit, add `--force`.
+**The recipe sheets.** If the project has a recipe sheet with the same name as one of the file, an import of C-more 9.03 keeps the sheet of the project and shows no message. So `add-screens` compares the two sheets and refuses if they are not the same, also with `--force`. It names the recipes that differ. A number can have another form, so 4 and 4.0 are the same. Give your sheet another name, use the values of the project in your code, or delete the sheet in C-more's Recipe Database. The EA9 editor adds your sheet under another name, such as `Drinks(1)`, and your button opens that one, so `add-screens` prints only a note there. In both programs, it refuses a name that differs from a sheet of the project only in case.
+
+**The panel.** C-more imports screens for another panel size without a message. So `add-screens` measures the picture of the screen that C-more shows, and compares it with the area that your screens use. If they do not fit, it refuses, unless you add `--force`. If the screens are for a smaller panel, it tells you that a part of the panel stays empty. It can measure only at a zoom of 100% and if C-more shows the whole screen with grey to its right and below it. If it cannot measure the panel, it prints the size that your screens need, and you must check the panel yourself. That is often so for a panel of 12 inches or more, or in portrait. A screen with the same grey as C-more's own can measure too small. If you know that your screens fit, add `--force`.
+
+It cannot measure the panel of a C-more Micro project. It prints the size of the panel that the `.mgp` file is for. Compare it with your project yourself, also whether the panel stands upright.
 
 With `--json`, the command prints these fields:
 
 - `screens`: the number and the title of each screen.
-- `area` and `panel`: the size that the screens need and the size of the panel. `panel` is `null` if pycmore could not measure it.
-- `counts`: how many tags are to add, waiting for a push, unchanged and in conflict.
-- `changes`: the tags that it adds to `tags.csv`.
-- `waiting`: the tags that `tags.csv` has and the next push writes.
-- `conflicts`: each tag that would go wrong. It has the tag of the file, of the project and of `tags.csv`, the name of the tag that C-more would add, and what you can do. That name is `null` if nobody has tested the case.
+- `area` and `panel`: the size that the screens need and the size of the panel. For an `.mgp` file, `area` is the size of the panel that the file is for. `panel` is `null` if pycmore could not measure it.
+- `counts`: how many tags and messages are to add, waiting for a push, unchanged and in conflict.
+- `changes`: the tags and the messages that it adds to the workspace.
+- `waiting` and `waiting_messages`: the tags and the numbers of the messages that the workspace has and the next push writes.
+- `conflicts`: each tag that would go wrong, or that pycmore cannot add. The `code` of the second kind is `missing`. A conflict has the tag of the file, of the project and of `tags.csv`, the name of the tag that C-more would add, and what you can do. That name is `null` if C-more would add none, or if nobody has tested the case.
 - `sheets`: the names of the recipe sheets in the file.
-- `sheet_conflicts`: each sheet that an import would leave out, and the reason.
+- `sheet_conflicts`: each sheet that an import would leave out, or whose name differs from one of the project only in case, and the reason.
+- `message_conflicts`: each message with another text in the project. It has the message of the file, of the project and of `messages.json`.
 - `notes`: the notes.
-- `written`: whether it changed `tags.csv`.
-- `ready`: whether the project has every tag, so that you need no push before the import. It says nothing about the panel. If `panel` is `null`, check the size yourself.
+- `written`: whether it changed `tags.csv` or `messages.json`.
+- `ready`: whether the project has every tag and message, so that you need no push before the import. It says nothing about the panel. If `panel` is `null`, check the size yourself.
 
 ## What `convert-screens` does
 

@@ -14,6 +14,7 @@ from pathlib import Path, PureWindowsPath
 
 from ..colors import Color
 from ..ea9._palette import PALETTE
+from ..ea9._panels import EA9_PANELS
 from ..tags import CLICK_PROTOCOL, SERIAL_CLICK_PROTOCOL
 
 EA_PGM = Path(r"C:\Program Files (x86)\AutomationDirect\C-more HMI Ver9.03\EA-PGM.exe")
@@ -21,6 +22,8 @@ EA_PGM = Path(r"C:\Program Files (x86)\AutomationDirect\C-more HMI Ver9.03\EA-PG
 # EA-PGM.exe of C-more 9.03 has the file version 9.3.0.111. pycmore accepts any build of 9.3.
 SUPPORTED_VERSION = (9, 3)
 
+#: The screen sizes of the CM5 panels, from `HMIType.ini` in the C-more 9.03 install folder.
+PANEL_SIZES = ((480, 272), (800, 480), (1024, 600), (1280, 800), (1366, 768), (1920, 1080))
 #: The commands of `pycmore` that only read the open project and its database.
 READING = ("status", "list", "get", "pull", "diff")
 # Text10 to Text32 of an alarm. Only C-more 9.03 has these columns, and it leaves them empty.
@@ -116,6 +119,20 @@ class Editor:
     missing_kinds: Mapping[str, str] = field(default_factory=dict, hash=False)
     # The colors by their numbers, or None if a color is an ARGB number.
     palette: tuple[str, ...] | None = None
+    # The function of pycmore that writes screens for it, and the suffix of the files of that function.
+    writer: str = "write_ea9"
+    screens_suffix: str = ".eap9"
+    # What an import of screens does. `add-screens` goes by these, and docs/research/screen-import-tags.md
+    # has the runs. Whether it adds a second tag if only the data count of a number differs.
+    compares_counts: bool = False
+    # Whether it adds a recipe sheet whose name is taken under another name. If not, it leaves the sheet out.
+    renames_sheets: bool = False
+    # Whether a button still goes to its screen if the import gives that screen another number.
+    keeps_links: bool = True
+    # The sizes of its panels, if pycmore can measure the open screen, and the start of the class of the window
+    # that shows the screen. Without the class, `canvas` finds the window.
+    panel_sizes: tuple[tuple[int, int], ...] = PANEL_SIZES
+    view_class: str = ""
 
     @property
     def exe_name(self) -> str:
@@ -195,11 +212,15 @@ EA9 = Editor(
     key="ea9",
     product="C-more EA9",
     release="6.80",
-    commands=(*READING, "push", "undo"),
+    commands=(*READING, "push", "undo", "add-screens"),
     auto_save=AutoSave("File > Auto Save and Backup", ".bak9"),
     user_tag_ids=range(1, 30001),
     missing_columns={"AlarmActionAlarm": _LATE_TEXTS},
     palette=PALETTE,
+    renames_sheets=True,
+    keeps_links=False,
+    panel_sizes=tuple(sorted({(size.width, size.height) for size in EA9_PANELS.values()})),
+    view_class="AfxFrameOrView",
 )
 MICRO_LIMITS = Limits(
     tag_name=40,
@@ -238,7 +259,7 @@ MICRO = Editor(
     key="micro",
     product="C-more Micro",
     release="4.51",
-    commands=(*READING, "push", "undo"),
+    commands=(*READING, "push", "undo", "add-screens"),
     tag_name_database=40397,
     button_class="tbutton",
     save_dialog=Dialog(40438, "Project Option", "Project Option", "project_option", settings=True),
@@ -253,6 +274,12 @@ MICRO = Editor(
         "read them from the open project."
     },
     palette=PALETTE,
+    writer="write_micro",
+    screens_suffix=".mgp",
+    compares_counts=True,
+    keeps_links=False,
+    # C-more Micro shows a small screen at 200%, so the picture does not tell the size of the panel.
+    panel_sizes=(),
 )
 #: Every program that pycmore drives, by its `key`.
 EDITORS = {editor.key: editor for editor in (CM5, EA9, MICRO)}

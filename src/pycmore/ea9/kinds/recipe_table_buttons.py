@@ -395,8 +395,8 @@ def recipe_table_button(
     ``sheet_columns`` in *settings*, 20 at most. pycmore warns if some recipes or tags are not in
     view. The operator drags the table to see them.
 
-    An import does not replace a sheet that the project has already. ``pycmore add-screens`` compares
-    the two.
+    An import into C-more 9.03 does not replace a sheet that the project has already. The EA9 editor
+    adds yours under another name. ``pycmore add-screens`` compares the sheets.
     """
     call = Call("recipe_table_button", text, common, label=label, look=look)
     call.text("text", text, "content.text")

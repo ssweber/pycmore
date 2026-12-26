@@ -102,6 +102,15 @@ FIRST_STATION = 1
 _LAST_STATION = 247
 
 
+def family(protocol: int) -> tuple[int, ...]:
+    """Return the drivers of the PLCs of one maker, *protocol* among them.
+
+    A driver that no kind of `Device` has is the only one of its family.
+    """
+    kinds = next((kinds for kinds in _FAMILIES if _KIND_OF.get(protocol) in kinds), ())
+    return tuple(KINDS[kind] for kind in kinds) or (protocol,)
+
+
 class TagDataType(StrEnum):
     """A `DataType` name that C-more writes in the tag CSV.
 
@@ -133,7 +142,7 @@ class Device:
 
     `ip` is the address of a PLC on Ethernet, and `station` the number of a PLC on the serial port, from 1 to
     247. They count only for a PLC that your project does not have. If it has a PLC with this name, an import of
-    the screens keeps the settings of the project.
+    the screens keeps the settings of the project. `pycmore add-screens` refuses the file if it has another address.
 
     If you leave `ip` out in a new project, set the address in C-more. The default station is 1. C-more gives the
     other settings, such as the baud rate, their defaults. Change them in C-more.
@@ -583,13 +592,13 @@ def compare_plcs(tags: Iterable[Tag], project: Any = None) -> tuple[list[str], l
 
     An import sends the tags of two such PLCs to one of them, without a message. *project* is the `ProjectDevices`
     of the import, if pycmore knows it. An import keeps the address that it has, so another one in a `Device` of
-    the user or in an old project is only a warning.
+    the user or in an old project is only a warning. The file has that other address, and `add-screens` compares it
+    with the open project.
     """
     used = [*dict.fromkeys(plc for tag in tags if (plc := plc_of(tag)))]
     problems, notes = [], []
-    there = {}
     for row in project.plcs if project else ():
-        there[row.name] = own = Plc(row.device(), row.address, project.where)
+        own = Plc(row.device(), row.address, project.where)
         for plc in used:
             if plc.device.protocol != row.protocol or plc.device.name != row.name:
                 continue  # Another kind, or other capitals, is a problem of `plan_file`.
@@ -598,9 +607,7 @@ def compare_plcs(tags: Iterable[Tag], project: Any = None) -> tuple[list[str], l
     for one, two in combinations(used, 2):
         if one.device.name.casefold() != two.device.name.casefold() or one.is_same(two):
             continue
-        # If the project has the PLC, the note above is enough for that of an old project.
-        if one.device.name not in there or (one.where is None and two.where is None):
-            problems.append(_two_plcs(one, two))
+        problems.append(_two_plcs(one, two))
     return problems, notes
 
 
@@ -617,8 +624,9 @@ def _kept_text(own: Plc, plc: Plc) -> str:
             f"buttons work on the machine there. If you mean the other machine, {advice}."
         )
     return (
-        f"{has}, and an import keeps that. The address of {plc} has no effect. Change it in C-more, or leave it out. "
-        f"If you mean another PLC, give it another name, such as {other}."
+        f"{has}. The file has the address of {plc}. An import keeps that of the project, and pycmore add-screens "
+        "refuses the file. If the PLC moved, change the address in C-more too. If you mean another PLC, give it "
+        f"another name, such as {other}."
     )
 
 
@@ -626,10 +634,16 @@ def _two_plcs(one: Plc, two: Plc) -> str:
     """Return the message for two PLCs with one name."""
     if two.where:
         one, two = two, one  # The user can correct the own Device more easily.
+    advice = "use the same Device for all its tags"
+    if one.where and one.device.kind == two.device.kind:
+        advice = (
+            f"leave the address out of your Device. Or, if the PLC has a new address, give each tag of {one.where} your "
+            "Device: dataclasses.replace(tag, device=plc)"
+        )
     return (
         f"Two PLCs have the name {two.device.name!r}: {one} and {two}. C-more would send the tags of both to one "
-        "of them. If they are one PLC, use the same Device for all its tags. Otherwise give one of them another "
-        f"name, such as {another(two.device)}."
+        f"of them. If they are one PLC, {advice}. Otherwise give one of them another name, such as "
+        f"{another(two.device)}."
     )
 
 

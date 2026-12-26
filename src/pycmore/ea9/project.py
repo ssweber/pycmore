@@ -300,7 +300,8 @@ def write_ea9(
     Pass *workspace* if you import the screens into a project of yours. It is the folder that `pycmore pull`
     wrote for that project. For a project of the EA9 editor, it can also be the `.eap9` file. The PLCs of your tags
     then get their numbers and settings from the project, so the import adds no PLC and no tag that is there
-    already. An `ip` in your code has no effect on a PLC of the project. The tags of
+    already. The import keeps the address that the project has for a PLC. If
+    your code has another `ip` or `station`, that is in the file, and `pycmore add-screens` refuses it. The tags of
     ``read_tags_csv("plant/tags.csv")`` work for every kind of PLC, because pycmore copies them from the project. If
     the project changes, pull again and write the file again.
 

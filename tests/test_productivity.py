@@ -29,7 +29,7 @@ from pycmore.ea9._checks import same_address, shares_address
 from pycmore.ea9._code import broken
 from pycmore.ea9._container import EA9, MICRO, parse_container
 from pycmore.ea9._devices import ProjectDevices, plan_file
-from pycmore.ea9._source import SourceError, read_source
+from pycmore.ea9._source import read_source
 from pycmore.ea9._tag_code import tag_code
 from pycmore.ea9.project import read_devices
 from pycmore.live._project import DeviceRow, tag_problems
@@ -725,9 +725,11 @@ def test_a_file_with_each_type_comes_back(tmp_path: Path, suffix: str) -> None:
         {n: t._origin.cells for n, t in read(p).tags.items() if t._origin} for p in (path, again)
     ]
     assert cells[0] == cells[1]
-    if not is_micro:
-        with pytest.raises(SourceError, match="which is not a CLICK"):
-            read_source(path)
+    source = read_source(path)
+    assert {name: tag.device.name for name, tag in source.tags.items() if tag.device} == {
+        tag.tag_name: tag.device.name for tag in tags if tag.device
+    }
+    assert source.cells == cells[0]
 
 
 @windows

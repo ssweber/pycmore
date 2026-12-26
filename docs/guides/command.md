@@ -10,7 +10,7 @@
 
 The [quickstart](../getting-started/quickstart.md) does this once from start to end. [Command details](command-details.md) has every option, rule and exit code.
 
-Some commands also work on a project that is open in the EA9 editor or in C-more Micro. You can push tags, messages and alarms in EA9, and tags and messages in C-more Micro. See [EA9 and C-more Micro](#ea9-and-c-more-micro).
+Most commands also work on a project that is open in the EA9 editor or in C-more Micro. You can push tags, messages and alarms in EA9, and tags and messages in C-more Micro. See [EA9 and C-more Micro](#ea9-and-c-more-micro).
 
 ## Commands
 
@@ -26,7 +26,7 @@ Some commands also work on a project that is open in the EA9 editor or in C-more
 | `pycmore undo DIR` | Take the last push back out of the open project. See [Take a push back](#take-a-push-back). |
 | `pycmore add-nicknames CSV DIR` | Add the tags of a CLICK nickname CSV to the workspace `DIR`. See [CLICK nicknames](nicknames.md). |
 | `pycmore screenshot OUT.png` | Save the screen that C-more shows as a PNG file. See [Screen pictures](screenshots.md). |
-| `pycmore add-screens FILE.eap9 DIR` | Check the tags of an `.eap9` file before you import its screens, and add the missing ones to the workspace `DIR`. See [Check screens before an import](#check-screens-before-an-import). |
+| `pycmore add-screens FILE.eap9 DIR` | Check the tags of an `.eap9` or `.mgp` file before you import its screens, and add the missing ones to the workspace `DIR`. See [Check screens before an import](#check-screens-before-an-import). |
 | `pycmore convert-screens FILE.eap9` | Make a `.cmpv` file for C-more from an `.eap9` file that pycmore wrote. See [Convert screens](#convert-screens). |
 | `pycmore check-languages FILE.eap9 TEXTS.xls` | Check the translations in a Language Edit file before you import it. See [Check translations](#check-translations). |
 | `pycmore write-script OLD.eap9 NEW.py` | Write a Python script that makes the screens of an old project of the EA9 editor or of C-more Micro. See [Start from an old project](screens.md#start-from-an-old-project). |
@@ -55,7 +55,8 @@ The commands and the workspace files are the same for all three. A command that 
 |---|---|---|---|
 | `status`, `list`, `get`, `pull`, `diff` | yes | yes | yes |
 | `push`, `undo` | yes | yes | tags and messages |
-| `screenshot`, `add-screens` | yes | no | no |
+| `add-screens` | yes | yes | yes, with an `.mgp` file |
+| `screenshot` | yes | no | no |
 
 **EA9 and C-more Micro can save a push by itself.** After a `push` or an `undo`, both programs ask to save when you close the project. If Auto Save is on, they also write the change into your project file without asking. You find Auto Save in EA9 under File > Auto Save and Backup, and in C-more Micro in Project Option. See [EA9](../limits.md#ea9-may-save-a-push-by-itself) and [C-more Micro](../limits.md#c-more-micro-may-save-a-push-by-itself).
 
@@ -189,11 +190,11 @@ Look at `diff` before you push. The files hold old values, and a push would undo
 
 ## Check screens before an import
 
-**This is early work.** [Screens from Python](screens.md) shows how to write an `.eap9` file. The Python module for it, `pycmore.screens`, can still change.
+**This is early work.** [Screens from Python](screens.md) shows how to write an `.eap9` file, or an `.mgp` file for C-more Micro. The Python module for it, `pycmore.screens`, can still change.
 
 When you import screens, C-more imports their tags too. If your project has a tag with the same name and another address, C-more adds a second tag without a message, and the imported screens use the second one. `add-screens` finds such tags before you import.
 
-Pull first. When you write the `.eap9` file in Python, pass the workspace: `write_ea9("station.eap9", hmi, workspace="plant")`. The file then has the CLICK of your project, so the import adds no second CLICK and can find your tags. Then run `add-screens`:
+Pull first. When you write the `.eap9` file in Python, pass the workspace: `write_ea9("station.eap9", hmi, workspace="plant")`. The file then has the PLCs of your project, so the import adds no second PLC and can find your tags. Then run `add-screens`:
 
 ```text
 > pycmore add-screens station.eap9 plant
@@ -216,6 +217,8 @@ Next:
 ```
 
 It adds the tags that the project lacks to `tags.csv`. It changes nothing in C-more. When you run it again after the push, it says that you can import.
+
+For a project in the EA9 editor or in C-more Micro, the command is the same. The steps at the end are those of your program. Both import the file as it is, so you do not need `convert-screens`. For C-more Micro, write the file with `write_micro("station.mgp", hmi, workspace="plant")`. If you pass `messages` to `write_micro`, `add-screens` compares them too, and adds the missing ones to `messages.json`.
 
 If a tag would go wrong, `add-screens` writes nothing and lists every problem:
 

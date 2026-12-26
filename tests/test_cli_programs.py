@@ -51,8 +51,8 @@ BLACK, WHITE, YELLOW = Color(0, 0, 0), Color(255, 255, 255), Color(247, 243, 0)
 OTHERS = [EA9, MICRO]
 # The commands that work in the program, and those that do not.
 WORKING = {
-    EA9: "status, list, get, pull, diff, push, undo",
-    MICRO: "status, list, get, pull, diff, push, undo",
+    EA9: "status, list, get, pull, diff, push, undo, add-screens",
+    MICRO: "status, list, get, pull, diff, push, undo, add-screens",
 }
 REFUSED = [
     (editor, command)
@@ -148,6 +148,9 @@ class ProgramSystem(FakeSystem):
     def exe_path(self, pid: int) -> Path | None:
         return self.editor.exe
 
+    def client_area(self, hwnd: int) -> tuple[int, int, int, int] | None:
+        return None  # So `add-screens` cannot measure the panel.
+
     @property
     def option_shown(self) -> bool:
         return self.dialog and self.shown.title == "Project Option"
@@ -189,16 +192,21 @@ class Program:
 
     def __call__(self, *argv: str) -> tuple[int, dict[str, Any], str]:
         """Return the exit code, the JSON output and the text of a command."""
-        out, text = io.StringIO(), io.StringIO()
-        for stream, more in ((text, []), (out, ["--json"])):
-            env = Env(system=lambda: self.system, database=self.db, out=stream, step_times=FAST)
-            paths = {
-                "DIR": self.workspace,
-                "EAP9": self.workspace.with_name("pumps.eap9"),
-                "PNG": self.workspace.with_name("one.png"),
-            }
-            code = main([str(paths.get(a, a)) for a in argv] + more, env)
-        return code, json.loads(out.getvalue()), text.getvalue()
+        _, text = self.run(*argv)
+        code, out = self.run(*argv, "--json")
+        return code, json.loads(out), text
+
+    def run(self, *argv: str) -> tuple[int, str]:
+        """Run a command once, and return the exit code and the output."""
+        out = io.StringIO()
+        env = Env(system=lambda: self.system, database=self.db, out=out, step_times=FAST)
+        paths = {
+            "DIR": self.workspace,
+            "EAP9": self.workspace.with_name("pumps.eap9"),
+            "PNG": self.workspace.with_name("one.png"),
+        }
+        code = main([str(paths.get(a, a)) for a in argv], env)
+        return code, out.getvalue()
 
 
 @pytest.fixture(params=OTHERS, ids=lambda e: e.product)
@@ -536,16 +544,13 @@ def test_a_command_ignores_the_programs_in_which_it_does_not_work(
     assert result["error"]["message"].startswith("More than one C-more runs.")
 
 
-def test_a_command_names_another_program_only_if_its_own_is_not_open(tmp_path: Path) -> None:
+def test_add_screens_looks_only_at_the_program_of_the_workspace(tmp_path: Path) -> None:
     program = Program(tmp_path, EA9)
     program("pull", "DIR")
     write_screens(tmp_path / "pumps.eap9", [])
-    program.system = Beside(tmp_path / "ea9", EA9, MICRO)
-    _, result, _ = program(*COMMANDS["add-screens"])
-    assert result["error"]["code"] == "program"
-    assert result["error"]["message"].startswith(
-        "plant.eap9 is open in C-more EA9 6.80, and pycmore add-screens works only in C-more 9.03."
-    )
+    program.system = Beside(tmp_path / "ea9", EA9, MICRO, CM5)
+    code, result, _ = program(*COMMANDS["add-screens"])
+    assert (code, result["target"]["pid"]) == (EXIT_OK, 42), result
 
 
 @pytest.mark.parametrize("editor", EDITORS.values(), ids=lambda e: e.product)

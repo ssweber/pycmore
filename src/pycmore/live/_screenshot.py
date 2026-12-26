@@ -6,17 +6,11 @@ import struct
 import zlib
 from dataclasses import dataclass
 
+from ._editors import PANEL_SIZES
 from ._win32 import Capture
 
 #: The color that C-more paints around the screen, the same in red, green and blue.
 CANVAS_GREY = 192
-#: The screen sizes of the CM5 panels, from `HMIType.ini` in the C-more 9.03 install folder.
-PANEL_SIZES = ((480, 272), (800, 480), (1024, 600), (1280, 800), (1366, 768), (1920, 1080))
-
-
-def is_panel(width: int, height: int) -> bool:
-    """Return whether a CM5 panel has *width* x *height* pixels, in landscape or in portrait."""
-    return (max(width, height), min(width, height)) in PANEL_SIZES
 
 
 @dataclass(frozen=True)
