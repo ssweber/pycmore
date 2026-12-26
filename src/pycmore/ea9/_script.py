@@ -24,11 +24,12 @@ import inspect
 import re
 import sys
 import warnings
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, fields, replace
-from itertools import zip_longest
+from itertools import islice, zip_longest
 from pathlib import Path
 from statistics import median_low
 from tempfile import TemporaryDirectory
@@ -418,7 +419,16 @@ CALLS: dict[str, tuple[str, Callable | None, dict[str, Callable]]] = {
     "Rectangle": ("box", None, {}),
     "Circle": ("circle", None, {}),
     "Line": ("line", None, {}),
-    "Switch": ("switch", _label, _LAMP),
+    "Switch": (
+        "switch",
+        _label,
+        {
+            "tag": _tag,
+            # A rocker has no texts, and `write_ea9` refuses a call that passes them.
+            "on": lambda has: has["on.text"] and _first(has["on.text"]),
+            "off": lambda has: has["off.text"] and _first(has["off.text"]),
+        },
+    ),
     "DigitalClock": ("clock", _label, {}),
     "AnalogClock": ("clock", _label, {"look": lambda has: "analog"}),
     "SetLanguage": (
@@ -518,6 +528,8 @@ class Item:
     colors: str = ""
     #: Why pycmore refuses the call, so that it is only a comment.
     refused: str = ""
+    #: Why pycmore refuses each setting that the call leaves out, by its path.
+    left_out: dict[str, str] = field(default_factory=dict)
     #: The value of each setting of the old object, from `meaning`.
     has: Mapping[str, Any] = field(default_factory=dict)
     #: The position on the old screen. The object with the highest one lies on top.
@@ -528,6 +540,20 @@ class Item:
         """Whether the script makes the object."""
         return bool(self.function) and not self.refused
 
+    @property
+    def names(self) -> dict[str, str]:
+        """The name in the function of each setting, such as ``look`` for `object_style`, by its path."""
+        settings = KINDS[self.function].settings().items()
+        names = {prop.path: name for name, each in settings for prop in each.props}
+        return {**names, "total_digits": "digits"}
+
+    def named_in(self, problem: str, paths: Iterable[str]) -> list[str]:
+        """Return the path of *paths* that *problem* names first, or both paths of a flag and its value."""
+        names = {path: (path, self.names.get(path, path)) for path in paths}
+        words = "|".join(re.escape(word) for each in names.values() for word in each)
+        first = re.search(rf"(?<![\w.])(?:{words})(?!\.?\w)", _reason(problem))
+        return [path for path, each in names.items() if first and first[0] in each]
+
     def code(self, options: Mapping[str, Any]) -> str:
         """Return the call with the *options* for its place, below its comments."""
         said = [comment(each) for each in self.comments]
@@ -536,10 +562,7 @@ class Item:
         if not self.function:
             return "\n".join(said)
         kind = KINDS[self.function]
-        # A setting such as `object_style` has another name in the function, and can be an argument.
-        settings = kind.settings()
-        names = {prop.path: name for name, each in settings.items() for prop in each.props}
-        names["total_digits"] = "digits"
+        settings, names = kind.settings(), self.names
         given, style, rest = dict(self.arguments), {}, {}
         for path, value in self.settings.items():
             name = names.get(path, path)
@@ -1031,7 +1054,7 @@ class _Writer:
             made, _ = self.trial(item, hidden) if hidden else (None, None)
             item.settings |= hidden if made else {}
         if made is None:
-            item.refused = _reason(problems)
+            item.refused = f"pycmore refuses this call: {_reason(problems[0])}"
             return
         tried: set[str] = set()
         while True:
@@ -1044,20 +1067,47 @@ class _Writer:
                 and not self.is_look(item.page, path, value)
                 if _shipped(value, self.fonts) != now.get(path)
             }
-            tried |= new.keys()
-            after = self.trial(item, new)[0] if new else None
-            while new and after is None:
-                # Leave out the setting without which the fewest problems are left.
-                left = {p: {k: v for k, v in new.items() if k != p} for p in new}
-                new = min(left.values(), key=lambda some: len(self.trial(item, some)[1]))
-                after = self.trial(item, new)[0]
-            if after is None or not new:
+            if not new:
                 break
-            item.settings |= new
-            made = after
+            tried |= new.keys()
+            made = self.add(item, new) or made
         if isinstance(value := getattr(made, "value", None), ValueStyle):
             item.font = value.font
         item.colors = _lost_colors(item, self.meaning(made))
+
+    def add(self, item: Item, new: dict[str, Any]) -> StyledObject | None:
+        """Give *item* the settings of *new* that pycmore accepts together, and say why it refuses the others.
+
+        Return the object with the settings, or None if pycmore refuses all of them.
+        """
+        made, more, refused = None, new, dict[str, str]()
+        while more:
+            made, problems = self.trial(item, more)
+            if made:
+                item.settings |= more
+                break
+            # The other problems can be only consequences of the first one.
+            first = problems[0]
+            named = item.named_in(first, more) or [self.cause(item, more, first)]
+            refused |= dict.fromkeys(named, first)
+            more = {path: value for path, value in more.items() if path not in refused}
+        for path, problem in refused.items():
+            item.left_out.setdefault(path, _reason(problem))
+        for path in refused if len(refused) > 1 else ():
+            # pycmore can accept a setting without the others that it refused.
+            made = self.add(item, {path: new[path]}) or made
+        return made
+
+    def cause(self, item: Item, new: Mapping[str, Any], problem: str) -> str:
+        """Return the path of a setting of *new* that causes *problem*, which names none of them.
+
+        pycmore reports *problem* for the settings up to this one, and does not report it without this one.
+        """
+
+        def reported(count: int) -> bool:
+            return problem in self.trial(item, dict(islice(new.items(), count)))[1]
+
+        return [*new][bisect_left(range(len(new)), True, lo=1, key=reported) - 1]
 
     # The screens
 
@@ -1195,7 +1245,8 @@ class _Writer:
         page.write = lambda: "\n".join(map(_at, page.items))
         while problems := self.fitted(page)[1]:
             made = [item for item in page.items if item.made]
-            (self.blamed(page, problems[0]) or made[-1]).refused = _reason(problems)
+            blamed = self.blamed(page, problems[0]) or made[-1]
+            blamed.refused = f"pycmore refuses this call: {_reason(problems[0])}"
 
     def arrange(self, page: Page) -> bool:
         """Give the objects of *page* rows and columns. Return False if that does not work."""
@@ -1271,12 +1322,22 @@ class _Writer:
                     )
                 if page.placed and old.rect != obj.rect:
                     found["rect"] = old.rect
+                odd = {**item.left_out} if item else {}
                 # No field holds these, so the theme does not decide them.
-                odd = {each.setting: each.reason for each in old.unread if not each.no_effect}
+                odd |= {each.setting: each.reason for each in old.unread if not each.no_effect}
                 there = {p: v for p, v in found.items() if p in odd or not self.is_look(page, p, v)}
                 if there:
                     said = [_difference(there)]
-                    said += [f"About {p}: {why}" for p, why in odd.items() if p in there]
+                    reasons = {path: why for path, why in odd.items() if path in there}
+                    for n, (path, why) in enumerate(reasons.items()):
+                        # If the reason is that an earlier setting of these is missing, it does not help.
+                        states = (
+                            f"{p} is {how}"
+                            for p in islice(reasons, n)
+                            for how in ("None", "not on")
+                        )
+                        if not any(state in why for state in states):
+                            said.append(f"About {path}: {why}")
                     (item.comments if item else page.said).append(" ".join(said))
                 if item and isinstance(old, DynamicText | TextEntry):
                     before, after = self.characters(old), getattr(obj, "longest_text", None)
@@ -1594,11 +1655,9 @@ def _trigger(obj: DynamicText) -> str:
     )
 
 
-def _reason(problems: Sequence[str]) -> str:
-    """Return the first of *problems* without the place in the script."""
-    first = re.sub(rf"^.*?{_FILE}:\d+:? ", "", problems[0], count=1)
-    first = re.sub(rf" at {_FILE}:\d+", "", first)
-    return f"pycmore refuses this call: {first}"
+def _reason(problem: str) -> str:
+    """Return *problem* without the place in the script."""
+    return re.sub(rf"^.*?{_FILE}:\d+:? | at {_FILE}:\d+", "", problem)
 
 
 def _kind(obj: ScreenObject) -> str:
@@ -1938,9 +1997,9 @@ def write_script(
     keeps its own.
 
     The script has a comment for each object that pycmore cannot make, and for each setting of an object that
-    differs from the old one. Its top lists what pycmore guessed, and each password or interlock that is gone.
-    If `write_ea9` or `write_micro` refuses the project, the top says why. An example is a PLC that is not a CLICK. The script
-    can still save the pictures.
+    differs from the old one. If pycmore refuses the setting, the comment says why. The top of the script lists
+    what pycmore guessed, and each password or interlock that is gone. If `write_ea9` or `write_micro` refuses the
+    project, the top says why. An example is a PLC that is not a CLICK. The script can still save the pictures.
 
     The screens have the standard theme of pycmore, but a number or a text that was much larger than the others
     stays larger. With ``exact=True``, each object has its old place, size, colors, font and frame, and each
