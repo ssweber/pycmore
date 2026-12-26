@@ -670,7 +670,7 @@ def test_undo_leaves_a_snapshot_of_another_state_alone(
             other["Message"][1]["TextSize"] = 99
         tables = pushed.db.tables
         show(pushed, "other.cmpv" if how == "another project" else "plant.cmpv", other)
-        assert pushed("pull", pushed.ws)[0] == EXIT_OK
+        assert pushed("pull", pushed.ws, "--force")[0] == EXIT_OK
         show(pushed, "plant.cmpv", tables)
     snapshot = base.read_bytes() if base.exists() else None
 

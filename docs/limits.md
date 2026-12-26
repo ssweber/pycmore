@@ -152,7 +152,7 @@ Step 7 opens the Tag Name Database. If you imported a change to an OffText, read
 
 7. Open the Tag Name Database in C-more and press OK. Without this step, C-more 9.03 may close the project without asking you to save it. C-more Micro does not ask with this step either. To make it ask, open Project Option in the File menu and close it with OK. Do step 9 before you close the project.
 8. Look at the devices, tags and messages in C-more. In C-more 9.03, look at the events and both address books too.
-9. Save the project with Save Project As, under a new name. Run `pycmore pull` before you push again.
+9. Save the project with Save Project As, under a new name. Run `pycmore pull DIR --force` before you push again. Without `--force`, `pull` refuses because the project has another name.
 
 **A sound file may be missing.** If the push took a sound file off the last message that played it, and C-more has saved since, the project no longer holds the sound. The backup brings back only its name. Choose the file again in the Message Database. Nobody has tested that. C-more drops the sound in the same way after its own import into the Message Database.
 

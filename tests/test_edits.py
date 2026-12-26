@@ -421,7 +421,7 @@ def test_pull_of_another_project_backs_up_the_records(run: Edits) -> None:
     path = run.workspace / ".pycmore" / "base.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     path.write_text(json.dumps({**data, "project": "other.cmpv"}), encoding="utf-8")
-    run.pull_keeps({"tags": ["Sync Bit"]})
+    run.pull_keeps({"tags": ["Sync Bit"]}, "--force")
 
 
 # ---------------------------------------------------------------------------- the backups

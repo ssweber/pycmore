@@ -120,7 +120,7 @@ With `--json`, a command prints one JSON object. [The guide to the commands]({do
 | Command | What it does |
 |---|---|
 | `pycmore status` | Shows which project is open, and whether {product} is busy. |
-| `pycmore pull .` | Copies the project into this folder again. It refuses if you have edits that are not in the project. With `--force`, it backs them up and replaces them. |
+| `pycmore pull .` | Copies the project into this folder again. It refuses if you have edits that are not in the project, or if another project is open. With `--force`, it backs up the edits and replaces the files. Ask the user before you use `--force`. |
 | `pycmore diff .` | Shows how your files differ from the project. |
 | `pycmore restore .` | Puts back the files from the newest backup of your edits. That backup can be from any `pull`, or from an earlier `restore`. Run `pycmore diff .` afterwards. The files have old values, and {old_values} |
 """

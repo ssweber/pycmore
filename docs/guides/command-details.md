@@ -6,7 +6,7 @@ Every option, rule and exit code of the `pycmore` command. [The pycmore command]
 
 | Option | Commands | What it does |
 |---|---|---|
-| `--force` | `pull` | Replace files that you edited and have not pushed. Without it, `pull` refuses. |
+| `--force` | `pull` | Replace files that you edited and have not pushed, or files from another project. Without it, `pull` refuses. |
 | `--force` | `convert-screens` | Replace the `.cmpv` file if it exists. Without it, `convert-screens` refuses. |
 | `--force` | `add-screens` | Go on if the screens do not fit on the panel. It does not skip the check of the tags. |
 | `--no-agents` | `pull`, `write-script` | Do not write [the guide for AI agents](command.md#work-with-an-ai-agent), and do not change `AGENTS.md` or `CLAUDE.md`. |

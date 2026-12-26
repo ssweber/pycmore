@@ -561,9 +561,29 @@ def _other_screens(
 
 def cmd_pull(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     from .live._edits import keep_edits, prune
-    from .live._workspace import edited_files, pull
+    from .live._workspace import BASE_FILE, edited_files, pull
 
+    if args.dir is None:
+        if not BASE_FILE.is_file():
+            raise Failure(
+                EXIT_USAGE,
+                "usage",
+                "The current folder is not a workspace yet. Name the folder that pull writes to, such as "
+                "pycmore pull plant. For the current folder, run pycmore pull .",
+            )
+        args.dir = "."
     folder = Path(args.dir)
+    target = _target(env, args)
+    _refuse_other_program(folder, target)
+    base = _base(folder)
+    old = base.project if base and base.project != target.project else None
+    if old and not args.force:
+        raise Failure(
+            EXIT_REFUSED,
+            "other_project",
+            f"The workspace {folder.resolve()} was pulled from {old}, but C-more has {target.project} open. Pull this project into "
+            "another folder. If it is the same project under a new name, run pull with --force.",
+        )
     try:
         edited = edited_files(folder) if folder.exists() else []
     except OSError as err:
@@ -582,8 +602,6 @@ def cmd_pull(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
             f"{'Push them, or run' if can_push else 'Run'} pull with --force to replace them. "
             f"{_backup_note(folder)}",
         )
-    target = _target(env, args)
-    _refuse_other_program(folder, target)
     project = _read(env, target)
     try:
         kept = keep_edits(folder, project, env.now())
@@ -610,6 +628,7 @@ def cmd_pull(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
         prune(folder)
     data = {
         "target": _target_json(target),
+        "replaced_project": old,
         "files": files,
         "counts": {k: len(_records(project, k)) for k in KIND_NAMES},
         "left_out": project.skipped,
@@ -617,7 +636,8 @@ def cmd_pull(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
         "edits_backup": _edits_json(kept),
     }
     guide = _write_guide(folder, target.editor, args, data, seeds=True)
-    lines = [f"Pulled {target.project} into {folder}:"]
+    lines = [f"The workspace {folder.resolve()} was from {old}."] if old else []
+    lines += [f"Pulled {target.project} into {folder}:"]
     lines += [f"  {_count(len(_records(project, k)), k)}" for k in KIND_NAMES]
     for kind, skipped in project.skipped.items():
         for key, reason in skipped.items():
@@ -684,7 +704,7 @@ def _refuse_other_program(folder: Path, target: Target) -> None:
         raise Failure(
             EXIT_REFUSED,
             "other_program",
-            f"{folder} was pulled from {base.project} in {base.editor.product}, but "
+            f"The workspace {folder.resolve()} was pulled from {base.project} in {base.editor.product}, but "
             f"{target.project} is open in {target.editor.product}. A workspace is for one "
             "program. Pull this project into another folder.",
         )
@@ -853,7 +873,7 @@ def _prepare(
         raise Failure(
             EXIT_REFUSED,
             "other_project",
-            f"{folder} was pulled from {base.project}, but C-more has {target.project} open. "
+            f"The workspace {folder.resolve()} was pulled from {base.project}, but C-more has {target.project} open. "
             "Pull this project into another folder.",
         )
     if idle:
@@ -1493,7 +1513,7 @@ def _undo(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
         raise _undo_refusal(
             UndoError(
                 "other_project",
-                f"The last push from {folder} went to {record.project}, but C-more has "
+                f"The last push from {folder.resolve()} went to {record.project}, but C-more has "
                 f"{target.project} open. If that is another project, open {record.project} and "
                 "run undo again. If you saved the project under a new name, save it as "
                 f"{record.project} in another folder and run undo again.",
@@ -2232,6 +2252,9 @@ class _Exact(argparse.Action):
         setattr(namespace, self.dest, values or True)
 
 
+_WORKSPACE_HELP = "the folder of the workspace (default: the current folder)"
+
+
 def _parser() -> argparse.ArgumentParser:
     # argparse copies a command's defaults over the options given before the command.
     # The commands' copies of these options have no defaults, so `pycmore --pid 5 push DIR`
@@ -2260,11 +2283,15 @@ def _parser() -> argparse.ArgumentParser:
         "--full", action="store_true", help="save the whole canvas, with the grey around the screen"
     )
     p = commands.add_parser("pull", parents=[common], help="write the project to a workspace")
-    p.add_argument("dir")
+    p.add_argument(
+        "dir",
+        nargs="?",
+        help="the folder of the workspace (default: the current folder, if it is a workspace)",
+    )
     p.add_argument(
         "--force",
         action="store_true",
-        help="replace files that hold edits, which restore can put back",
+        help="replace files that hold edits, which restore can put back, or that are from another project",
     )
     p.add_argument(
         "--no-agents",
@@ -2283,9 +2310,9 @@ def _parser() -> argparse.ArgumentParser:
         help="the name of a backup, or list to show the names (default: the newest backup)",
     )
     p = commands.add_parser("diff", parents=[common], help="show what push would change")
-    p.add_argument("dir")
+    p.add_argument("dir", nargs="?", default=".", help=_WORKSPACE_HELP)
     p = commands.add_parser("push", parents=[common], help="write the workspace to the project")
-    p.add_argument("dir")
+    p.add_argument("dir", nargs="?", default=".", help=_WORKSPACE_HELP)
     p.add_argument(
         "--dry-run",
         action="store_true",
@@ -2299,7 +2326,7 @@ def _parser() -> argparse.ArgumentParser:
         parents=[common],
         help="take the last push back out of the project, not out of the workspace files",
     )
-    p.add_argument("dir")
+    p.add_argument("dir", nargs="?", default=".", help=_WORKSPACE_HELP)
     p.add_argument(
         "--dry-run",
         action="store_true",
@@ -2314,6 +2341,7 @@ def _parser() -> argparse.ArgumentParser:
         help="add the tags of a CLICK nickname CSV to a workspace",
     )
     p.add_argument("csv", help="the nickname CSV that CLICK, ClickNick or pyclickplc wrote")
+    # With a default here, Python 3.11 refuses `add-nicknames FILE --dry-run DIR`.
     p.add_argument("dir")
     p.add_argument("--device", metavar="NAME", help="the CLICK device that the nicknames belong to")
     p.add_argument("--dry-run", action="store_true", help="show the changes and write nothing")
@@ -2323,13 +2351,7 @@ def _parser() -> argparse.ArgumentParser:
         help="check the tags of an .eap9 file before you import its screens",
     )
     p.add_argument("eap9", metavar="EAP9", help="the .eap9 file that pycmore wrote")
-    p.add_argument(
-        "dir",
-        metavar="DIR",
-        nargs="?",
-        default=".",
-        help="the workspace of the project (default: the current folder)",
-    )
+    p.add_argument("dir", nargs="?", default=".", help=_WORKSPACE_HELP)
     p.add_argument(
         "--force", action="store_true", help="go on if the screens do not fit on the panel"
     )
