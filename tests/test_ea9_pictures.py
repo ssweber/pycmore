@@ -82,6 +82,13 @@ ONE, TWO, THREE, FOUR = PICTURES
 ALWAYS = [item for item in COMMON if item[0] in ("name", "locked", "description")]
 SHOWN = [item for item in COMMON if item[0].startswith("visibility")]
 FRAME = [item for item in COMMON if item[0] == "frame"]
+# The dialog of a StaticBitmap does not have them.
+VISIBLE = {
+    "visibility.enabled": "VISIBLE",
+    "visibility.tag": "VISIBLETAGID",
+    "visibility.condition": "VISIBLECONDITION",
+    "visibility.value": "VISIBLEVALUE",
+}
 
 
 def one_picture(group: str) -> list[Any]:
@@ -116,6 +123,7 @@ def image_rows(field: str, shown: Picture, first: int) -> list[Any]:
 ROWS: dict[type, list[Any]] = {
     StaticBitmap: [
         *[(p, v, "DESCRIPTION" if p == "description" else label) for p, v, label in ALWAYS],
+        *((path, value, VISIBLE[path]) for path, value, _ in SHOWN),
         *one_picture("General"),
     ],
     AnimationBitmap: [
@@ -184,8 +192,7 @@ _LABEL = """
     LABELBACKEFFECT LABELTEXT
 """
 WITHOUT_A_FIELD: dict[type, str] = {
-    StaticBitmap: _MOVES
-    + "VISIBLE VISIBLEEDGE VISIBLECONDITION VISIBLETAGID VISIBLEVALUE ASPECTLOCKCX ASPECTLOCKCY",
+    StaticBitmap: _MOVES + "VISIBLEEDGE ASPECTLOCKCX ASPECTLOCKCY",
     AnimationBitmap: _MOVES
     + "EXTENSION BITMAPTAGID ASPECTLOCKCXARRAY ASPECTLOCKCYARRAY BMPNUMBERARRAY BMPNOTEARRAY",
     DynamicBitmap: _LABEL
@@ -232,7 +239,6 @@ def test_an_object_reads_back_as_it_was_written(cls: type) -> None:
         ({"back_color": 128}, "back_color is 128. It must be 0 to 127, or 255 for no color."),
         ({"transparent_color": 0xFF00FF}, "Pass the red, green and blue of a color"),
         ({"transparent_color": (0, 0, 256)}, "Pass the red, green and blue of a color"),
-        ({"visibility": Visibility(enabled=True)}, "does not have this setting"),
     ],
 )
 def test_a_wrong_value_is_refused(fields: dict[str, Any], message: str) -> None:
@@ -673,7 +679,10 @@ def test_a_file_that_cannot_be_read_is_named_in_full(
         ),
         ({"file": "FILE", "settings": {"stretch": True}}, "width= decides. Use width= instead."),
         ({"file": "FILE", "settings": {"transparent": True}}, "file= decides. Use file= instead."),
-        ({"file": "FILE", "settings": {"visibility.enabled": True}}, "is not a setting"),
+        (
+            {"file": "FILE", "settings": {"visibility.enabled": True}},
+            "Leave it out, and pass visible= instead.",
+        ),
     ],
 )
 def test_wrong_arguments(draw: Draw, arguments: dict[str, Any], message: str) -> None:
@@ -782,7 +791,7 @@ def problem_of(tmp_path: Path, obj: Any, *tags: Tag) -> str:
             "transparent_color is (1, 2, 3). It has no effect, because transparent is not True.",
         ),
         (
-            replace(STATIC, extra=(Property(0x13E9, True),)),
+            replace(STATIC, visibility=Visibility(True, BIT.tag_name, Condition.EQUAL, 1.0)),
             "C-more drops the condition of this type, so the picture would always show.",
         ),
         (replace(STATIC, extra=(Property(0x2452, 1),)), "0x2452, TURN. C-more does not turn"),

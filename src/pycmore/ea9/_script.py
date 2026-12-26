@@ -21,6 +21,7 @@ from __future__ import annotations
 import ast
 import colorsys
 import inspect
+import itertools
 import re
 import sys
 import warnings
@@ -44,6 +45,7 @@ from ._click import DEFAULT_CLICK, Click
 from ._code import WIDTH, broken, call, code, comment, filled, flat, named, with_block
 from ._drawings import check_settings
 from ._fonts import LAST_SIZE, Font, PanelFonts, koyo_font
+from ._images import PictureFile, decode_file, held_files, png_of
 from ._micro import TYPES, _other_target, background, groups_off, missing, page_settings
 from ._micro_alarms import MicroAlarm, problems_of
 from ._micro_messages import MicroMessage, message_problems
@@ -72,14 +74,16 @@ from ._rect import Rect
 from ._rows import Block, arranged, body_code, leaves
 from ._schema import LAST_SCREEN, OPTIONS, Condition, Each, Frame, LanguageText
 from ._sizes import SMALL_GAP, TITLE_HEIGHT
-from ._values import shown
+from ._values import shown, some_of
 from .build import _PAGE_NAME
 from .kinds.messages import AlarmView
 from .kinds.numbers import WHOLE_NUMBERS
+from .kinds.pictures import AnimationBitmap, MultiStateBitmap, StaticBitmap
 from .kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
 from .kinds.recipe_table_buttons import CallRecipe, RecipeAccess
 from .kinds.screen_buttons import ScreenSelector
 from .kinds.selectors import TagOption
+from .kinds.states import MultiStateIndicator
 from .kinds.strings import DynamicText, TextEntry
 from .kinds.texts import StaticText
 from .kinds.up_downs import IncDecValue, StepOperation, UpDownStyle
@@ -173,6 +177,22 @@ class Script(NamedTuple):
     missing: int
     #: Why `write_micro` or `write_ea9` refuses the screens and the tags of the script.
     problems: tuple[str, ...]
+    #: The bytes of each PNG that the script names, by its path.
+    pictures: Mapping[Path, bytes]
+
+    def save_pictures(self) -> None:
+        """Save `pictures`. A file that is there already stays.
+
+        Raises:
+            OSError: A file cannot be written, or another program has just made one with other bytes.
+        """
+        for path, data in self.pictures.items():
+            try:
+                with path.open("xb") as file:
+                    file.write(data)
+            except FileExistsError:
+                if path.read_bytes() != data:
+                    raise
 
 
 # What an object does and shows
@@ -194,7 +214,7 @@ def meaning(obj: StyledObject, *, micro: bool = True) -> _Values:
     for prop in obj.SETTINGS:
         group, _, last = prop.path.rpartition(".")
         value = get_field(full, prop.path)
-        if prop.path in idle:
+        if prop.path in idle or last in obj.FROM_FILES:
             continue
         # C-more Micro has one keypad, and the file does not name it.
         if prop.path in ("name", "advanced") or (micro and prop.path == "keypad"):
@@ -237,8 +257,8 @@ def _protects(path: str) -> bool:
 
 
 def _hue(color: int | None) -> str | None:
-    """Return the name of a strong color of the palette, or None for a gray or a pale one."""
-    if color is None:
+    """Return the name of a strong color of the palette, or None for a gray or a pale one, and for no color."""
+    if color is None or color >= len(PALETTE):
         return None
     red, green, blue = (int(PALETTE[color][at : at + 2], 16) / 255 for at in (0, 2, 4))
     hue, saturation, _ = colorsys.rgb_to_hsv(red, green, blue)
@@ -326,6 +346,41 @@ def _fixed_first(obj: Recipe) -> Recipe:
     return replace(obj, **changes)
 
 
+def _one_state_each(obj: MultiStateBitmap | MultiStateIndicator) -> tuple[StyledObject, list[str]]:
+    """Return *obj* with one state for each number, and a comment for each thing that is gone.
+
+    C-more shows the first state of a number. The states of a picture go up, as `picture` sorts them.
+    """
+    picture = isinstance(obj, MultiStateBitmap)
+    numbers = (obj.values if picture else obj.numbers) or ()
+    arrays = {p.path: getattr(obj, p.path) or () for p in obj.SETTINGS if isinstance(p.rule, Each)}
+    count = min(len(numbers), len(arrays["pictures" if picture else "texts"]))
+    first = {number: n for n, number in reversed([*enumerate(numbers[:count])])}
+    order = [
+        first[number] for number in (sorted(first) if picture else dict.fromkeys(numbers[:count]))
+    ]
+    if order == [*range(count)]:
+        return obj, []
+    said = []
+    if twice := [str(number) for number, times in Counter(numbers[:count]).items() if times > 1]:
+        said.append(
+            f"The old object had more than one {'picture' if picture else 'text'} for {some_of(twice)}. C-more shows "
+            "the first one, so the others are not here."
+        )
+    # A damaged file can have more entries in one array than in another. Entries without a state stay at the end.
+    order += range(count, max(map(len, arrays.values())))
+    changes: dict[str, Any] = {
+        path: tuple(entries[n] for n in order if n < len(entries))
+        for path, entries in arrays.items()
+        if entries
+    }
+    # An array with too few entries cannot skip a state, so it would move an entry to another state.
+    if short := [path for path, entries in arrays.items() if 0 < len(entries) < count]:
+        changes |= dict.fromkeys(short)
+        said.append(f"The old file has too few values for {some_of(short)}, so they are not here.")
+    return replace(obj, **changes), said
+
+
 _BUTTON: dict[str, Callable] = {
     "tag": _tag,
     "on": lambda has: None if has["on.text"] == has["off.text"] else _first(has["on.text"]),
@@ -384,6 +439,21 @@ def _lines(has: Mapping[str, Any]) -> dict[str, str]:
     return {tag: _first(name) or tag for tag, name in rows if tag}
 
 
+_ON_OFF_FILES: dict[str, Callable] = {
+    "on": lambda has: has["files"][0],
+    "off": lambda has: has["files"][1],
+}
+
+
+def _is_one_file(has: Mapping[str, Any]) -> bool:
+    """Return whether one file is enough for a picture button. With a lamp, both pictures have to be in the call."""
+    return has["files"][0] == has["files"][1] and has["lamp"] == has["tag"]
+
+
+def _unless_one_file(find: Callable) -> Callable:
+    return lambda has: None if _is_one_file(has) else find(has)
+
+
 # The function for each type, its first argument, and the others by name. `_Writer.item` leaves out an argument
 # that has its default.
 CALLS: dict[str, tuple[str, Callable | None, dict[str, Callable]]] = {
@@ -414,6 +484,29 @@ CALLS: dict[str, tuple[str, Callable | None, dict[str, Callable]]] = {
         "recipe_button",
         _content,
         {"values": _written, "values_from": _copied, "label": lambda has: _label(has) or None},
+    ),
+    **dict.fromkeys(
+        ("StaticBitmap", "AnimationBitmap"), ("picture", lambda has: has["files"][0], {})
+    ),
+    "DynamicBitmap": ("picture", None, {"tag": _tag, **_ON_OFF_FILES}),
+    "MultiStateBitmap": (
+        "picture",
+        None,
+        {
+            "tag": _tag,
+            "states": lambda has: dict(zip(has["values"] or (), has["files"], strict=False)),
+        },
+    ),
+    "BitmapButton": (
+        "picture_button",
+        lambda has: has["files"][0] if _is_one_file(has) else None,
+        {
+            "tag": _tag,
+            "lamp": lambda has: None if has["lamp"] == has["tag"] else has["lamp"],
+            **{name: _unless_one_file(find) for name, find in _ON_OFF_FILES.items()},
+            "action": _BUTTON["action"],
+            "label": _BUTTON["label"],
+        },
     ),
     "StaticText": ("text", _content, {}),
     "Rectangle": ("box", None, {}),
@@ -484,16 +577,8 @@ CALLS: dict[str, tuple[str, Callable | None, dict[str, Callable]]] = {
         {"opened": lambda has: has["opened"], "closed": lambda has: has["closed"]},
     ),
 }
-_NO_PICTURE = (
-    "The picture is only in the old project. Save it as a file, and pass that file to {}()."
-)
 _PARTS_OF_A_SCALE = ("display.shown", "divisions.shown", "divisions.tick_numbers")
 _OTHER_WAYS = {
-    **dict.fromkeys(
-        ("StaticBitmap", "DynamicBitmap", "MultiStateBitmap"), _NO_PICTURE.format("picture")
-    ),
-    "AnimationBitmap": f"{_NO_PICTURE.format('picture')} pycmore cannot move it or show several in turn.",
-    "BitmapButton": _NO_PICTURE.format("picture_button"),
     "ShowPopupWindow": "To open a screen as a window, make that screen with popup().",
 }
 """What to do instead for a type that has no row in `CALLS`."""
@@ -647,17 +732,24 @@ class Page:
 class _Writer:
     """Writes the code for the screens of *project*."""
 
-    def __init__(self, project: ScreenProject, exact: Collection[int]) -> None:
+    def __init__(self, project: ScreenProject, exact: Collection[int], script: Path) -> None:
         from .. import screens  # It imports this module.
 
         #: The condition of each text display that had a trigger, by the ID of its object.
         self.triggers: dict[int, When] = {}
-        project = self.without_triggers(project)
+        #: What the script says of an object whose states changed, by the ID of the object.
+        self.states: dict[int, list[str]] = {}
+        project = self.with_one_state_each(self.without_triggers(project))
         self.project = project
+        #: The path of the script. Its pictures go beside it.
+        self.path = script
         #: Whether every screen keeps its old look. The panel then has the theme of the old project.
         self.exact = all(screen.number in exact for screen in project.screens)
         self.target = _TARGETS[project.panel.micro]
         self.fonts = self.target.program.fonts
+        #: The path of each picture by its bytes, and what `picture` reads from it.
+        self.files: dict[bytes, Path] = {}
+        self.held: dict[str, PictureFile] = {}
         self.contents = ProjectContents(project.tags, None, project.panel.micro, project.panel)
         self.names = {name: getattr(screens, name) for name in screens.__all__}
         #: The top of the script lists these.
@@ -696,6 +788,14 @@ class _Writer:
             for obj in _styled(screen)
             if type(obj).__name__ in CALLS
         }
+        for obj in (obj for screen in project.screens for obj in _styled(screen)):
+            if id(obj) not in self.meanings or not obj.FROM_FILES:
+                continue
+            # The room for a picture depends on the frame and the label, and the file can leave out both.
+            usual = self.target.program.defaults(obj).items()
+            around = {p: v for p, v in usual if p.rpartition(".")[2] not in obj.FROM_FILES}
+            if (found := with_fields(obj, around).picture_files()) is not None:
+                self.meanings[id(obj)]["files"] = tuple(map(self.saved, found))
         # The usual size of a number and of a text.
         self.usual: dict[str, int] = {}
         for path in ("value.font", "content.font"):
@@ -718,6 +818,25 @@ class _Writer:
             if page.exact:
                 page.theme = self.theme_of(page)
 
+    def saved(self, file: PictureFile) -> str:
+        """Return the path that *file* gets beside the script.
+
+        The number in the name is pycmore's. A name from the project could have characters that a file name cannot
+        have, or name a file in another folder. If a file of the user has the name, the picture gets the next number.
+        """
+        data = png_of(file)
+        if data not in self.files:
+            taken = {*self.files.values()}
+            names = (f"{self.path.stem}_picture_{n}.png" for n in itertools.count(1))
+            paths = (self.path.with_name(name) for name in names)
+            self.files[data] = path = next(
+                path
+                for path in paths
+                if path not in taken and (not path.exists() or _holds(path, data))
+            )
+            self.held[path.as_posix()] = decode_file(data)
+        return self.files[data].as_posix()
+
     def without_triggers(self, project: ScreenProject) -> ScreenProject:
         """Return *project* with a ``visible=`` for each trigger of a text display, if one can say the same."""
 
@@ -738,11 +857,19 @@ class _Writer:
             self.triggers[id(new)] = shown_while
             return new
 
-        screens = (
-            replace(screen, objects=tuple(map(changed, screen.objects)))
-            for screen in project.screens
-        )
-        return replace(project, screens=tuple(screens))
+        return _with_objects(project, changed)
+
+    def with_one_state_each(self, project: ScreenProject) -> ScreenProject:
+        """Return *project* with the states that C-more shows, because `states=` has each number one time."""
+
+        def changed(obj: ScreenObject) -> ScreenObject:
+            if not isinstance(obj, MultiStateBitmap | MultiStateIndicator):
+                return obj
+            new, said = _one_state_each(obj)
+            self.states[id(new)] = said
+            return new
+
+        return _with_objects(project, changed)
 
     def meaning(self, obj: StyledObject) -> dict[str, Any]:
         """Return `meaning` of *obj*, with the condition on a bit as `when` writes it."""
@@ -825,10 +952,12 @@ class _Writer:
             return None  # The default.
         return _ROLES.get(color or "")
 
-    def run(self, *pages: tuple[Page, str]) -> tuple[dict[int, Screen], list[str]]:
+    def run(
+        self, *pages: tuple[Page, str], files: Mapping[str, PictureFile] | None = None
+    ) -> tuple[dict[int, Screen], list[str]]:
         """Run the panel with the code of the objects of some screens.
 
-        Return the new screens by number, or the problems.
+        Return the new screens by number, or the problems. `picture` reads *files* in place of `held`.
         """
         given = {page.number: page.code(body) for page, body in pages}
         whole = "\n".join(given.values())
@@ -847,13 +976,16 @@ class _Writer:
         }
         names |= {"look": self.old if self.exact else self.standard, "replace": replace}
         names[self.old_name] = self.old
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            try:
+        held = held_files.set(self.held if files is None else files)
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
                 exec(compile(self.ran, _FILE, "exec"), names)
-            except (TypeError, ValueError) as error:
-                # Only a LayoutError has several problems.
-                return {}, [*getattr(error, "problems", [str(error)])]
+        except (TypeError, ValueError) as error:
+            # Only a LayoutError has several problems.
+            return {}, [*getattr(error, "problems", [str(error)])]
+        finally:
+            held_files.reset(held)
         self.hmi = names["hmi"]
         return {screen.number: screen for screen in self.hmi.screens}, []
 
@@ -874,7 +1006,11 @@ class _Writer:
             has.pop("screens", None)  # The list has every screen, and the call names each of them.
         if old.name != new.name and not _is_automatic(old):
             has["name"] = old.name
-        if type(new) is not type(old):
+        # `picture` chooses between these two types. They look the same.
+        one_picture = StaticBitmap | AnimationBitmap
+        if type(new) is not type(old) and not (
+            isinstance(old, one_picture) and isinstance(new, one_picture)
+        ):
             # Such as a button with a lamp, but without the tag of the lamp.
             has["type"] = type(old).__name__
         found = {path: value for path, value in has.items() if now.get(path) != value}
@@ -923,6 +1059,13 @@ class _Writer:
                 item.refused = f"{what}. {why}".strip()
             return item
         item.has = has
+        item.comments += self.states.get(id(obj), [])
+        if has["files"] == ():
+            why = "pycmore cannot read its picture."
+            if isinstance(obj, AnimationBitmap) and (obj.count or 1) > 1:
+                why = "It shows several pictures in turn, and no call of pycmore does that."
+            item.refused = f"{kind} {obj.name!r}. {why}"
+            return item
         item.function, first, others = CALLS[kind]
         if kind == "IndicatorLight" and has["on.text"] != has["off.text"]:
             if all(has[f"on.{c}_color"] == has[f"off.{c}_color"] for c in ("text", "back")):
@@ -955,6 +1098,11 @@ class _Writer:
             item.refused = sources
         if any(_is_trigger(each) for each in obj.extra) and isinstance(obj, DynamicText):
             item.refused = _trigger(obj)
+        if isinstance(obj, AnimationBitmap) and obj.moves:
+            item.refused = (
+                "A tag moves the old picture, turns it or changes its size, and no call of pycmore does that. "
+                "This call shows the picture without the animation."
+            )
         if item.function in ("numeric_entry", "numeric_display"):
             given |= self.number(has)
         elif item.function in ("gauge", "bar", "slider"):
@@ -1038,7 +1186,9 @@ class _Writer:
         options: dict[str, Any] = {"at": size}
         if isinstance(item.obj, DynamicText | TextEntry):
             options["longest_text"] = 1  # `fitted` finds out how many characters fit.
-        made, problems = self.run((page, tried.code(options)))
+        # Nothing looks at the pictures of a trial, and to change the size of a large one takes seconds.
+        files = dict.fromkeys(self.held, PictureFile(1, 1, bytes(3)))
+        made, problems = self.run((page, tried.code(options)), files=files)
         return (page.objects(made[page.number])[0] if made else None), problems
 
     def settle(self, item: Item) -> None:
@@ -1411,7 +1561,9 @@ class _Writer:
         lost = sum(not item.made for item in items)
         problems = tuple(self.write_problems())
         text = f'"""{self.head(lost, problems)}"""\n\n{imports}\n\n{body}'
-        return Script(text, lost, problems)
+        # A call that is only a comment has its picture too, because the user can change the call.
+        pictures = {path: data for data, path in self.files.items()}
+        return Script(text, lost, problems, pictures)
 
     def head(self, lost: int, problems: Sequence[str]) -> str:
         """Return the docstring of the script, with what it lacks and what pycmore guessed."""
@@ -1555,6 +1707,14 @@ def new_numbers(old: Sequence[int]) -> tuple[list[int], str]:
     return new, f"These screens have another number than in the old project: {changed}."
 
 
+def _holds(path: Path, data: bytes) -> bool:
+    """Return whether the file at *path* has the bytes *data*."""
+    try:
+        return path.read_bytes() == data
+    except OSError:
+        return False
+
+
 def _at(item: Item) -> str:
     """Return the code of *item* with its old place."""
     rect = item.rect
@@ -1590,6 +1750,16 @@ def _page_area(screen: Screen) -> StaticText | None:
 
 def _styled(screen: Screen) -> list[StyledObject]:
     return [obj for obj in screen.objects if isinstance(obj, StyledObject)]
+
+
+def _with_objects(
+    project: ScreenProject, change: Callable[[ScreenObject], ScreenObject]
+) -> ScreenProject:
+    """Return *project* with the result of *change* for each object."""
+    screens = (
+        replace(screen, objects=tuple(map(change, screen.objects))) for screen in project.screens
+    )
+    return replace(project, screens=tuple(screens))
 
 
 def _line(obj: StyledObject) -> int:
@@ -1961,8 +2131,13 @@ def _exact_screens(project: ScreenProject, exact: bool | Iterable[int | str]) ->
     return found
 
 
-def made_script(project: ScreenProject, *, exact: bool | Iterable[int | str] = False) -> Script:
-    """Return the script that `write_script` writes, and what is wrong with it."""
+def made_script(
+    project: ScreenProject,
+    *,
+    exact: bool | Iterable[int | str] = False,
+    target: str | Path = "screens.py",
+) -> Script:
+    """Return the script that `write_script` writes to *target*, its pictures, and what is wrong with it."""
     if project.path is None:
         raise ValueError("The project has no path. Pass what read_micro or read_ea9 returned.")
     if not project.screens:
@@ -1971,7 +2146,7 @@ def made_script(project: ScreenProject, *, exact: bool | Iterable[int | str] = F
         size = f"{project.panel.width} x {project.panel.height}"
         raise ValueError(f"The project is for a panel of {size}. pycmore writes no such panel.")
     check_settings(project.screens)
-    return _Writer(project, _exact_screens(project, exact)).script()
+    return _Writer(project, _exact_screens(project, exact), Path(target)).script()
 
 
 def write_script(
@@ -1999,7 +2174,7 @@ def write_script(
     The script has a comment for each object that pycmore cannot make, and for each setting of an object that
     differs from the old one. If pycmore refuses the setting, the comment says why. The top of the script lists
     what pycmore guessed, and each password or interlock that is gone. If `write_ea9` or `write_micro` refuses the
-    project, the top says why. An example is a PLC that is not a CLICK. The script can still save the pictures.
+    project, the top says why. An example is a PLC that is not a CLICK. The script can still save its previews.
 
     The screens have the standard theme of pycmore, but a number or a text that was much larger than the others
     stays larger. With ``exact=True``, each object has its old place, size, colors, font and frame, and each
@@ -2010,14 +2185,20 @@ def write_script(
     can have the old screens and the new ones. It is 100 higher, if those numbers are free. The top of the script
     says it.
 
-    This function replaces a file that is already at *path* without asking.
+    If objects of the project show pictures, the script reads them from PNG files. This function saves them in the
+    folder of *path*, with names such as ``line3_picture_1.png``. The script has the path of each file as *path*
+    has it. So run the script in the folder in which you called this function, or pass the whole path.
+
+    This function replaces a script that is already at *path* without asking. It never replaces a picture. If another
+    file has the name, the picture gets the next number.
 
     Raises:
         ValueError: *project* has no path, because no reader returned it. Or it has no screens, or it
             is for a panel that pycmore does not write for, or it has too many screens for new numbers.
             Or *exact* names no screen of *project*, or a title that several screens have. Or a lamp
             has a drawing of C-more Micro, and `pycmore.toml` sets a folder without that program.
-        OSError: The file cannot be written.
+        OSError: A file cannot be written.
     """
-    text = made_script(project, exact=exact).text
-    Path(path).write_text(text, encoding="utf-8", newline="\n")
+    script = made_script(project, exact=exact, target=path)
+    script.save_pictures()
+    Path(path).write_text(script.text, encoding="utf-8", newline="\n")

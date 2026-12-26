@@ -112,6 +112,28 @@ for group, start in {"on": "On", "off": "Off", "content": "", "value": ""}.items
         f"{group}.text_blink": f"{start}TextForeBlink",
         f"{group}.back_blink": f"{start}TextBackBlink",
     }
+# The names of a type with one or more pictures. `OWN_NAMES` has those that another type uses too.
+NAMES |= {
+    "picture": "BmpName",
+    "pictures": "BmpName",
+    "keep_ratio": "BmpMaintainRatio",
+    "stretch": "BmpStretch",
+    "back_colors": "BmpBackColorArray",
+    "transparent": "BmpTransparent",
+    "transparent_color": "OnTransparentColor",
+    "transparent_colors": "BmpTransparentColor",
+    "count": "NumberOfBmp",
+    "values": "BmpNumber",
+    "other_value": "DefaultAction",
+}
+for group, start in (("on", "On"), ("off", "Off")):
+    NAMES |= {
+        f"{group}.picture": f"{start}BmpName",
+        f"{group}.keep_ratio": f"{start}BmpMaintainRatio",
+        f"{group}.stretch": f"{start}BmpStretch",
+        f"{group}.transparent": f"{start}BmpTransparent",
+        f"{group}.transparent_color": f"{start}TransparentColor",
+    }
 for band, start in (("low_low", "Low2"), ("low", "Low"), ("high", "High"), ("high_high", "High2")):
     NAMES |= {
         f"{band}.enabled": f"{start}Alarm",
@@ -122,6 +144,15 @@ for band, start in (("low_low", "Low2"), ("low", "Low"), ("high", "High"), ("hig
 # The names that differ in one type.
 OWN_NAMES = {
     ("IndicatorButton", "tag"): "ButtonTag",
+    ("BitmapButton", "tag"): "ButtonTag",
+    ("StaticBitmap", "back_color"): "BmpBackColorArray",
+    ("StaticBitmap", "back_effect"): "BmpBackEffect",
+    ("StaticBitmap", "alignment"): "BmpAlignment",
+    **{
+        (name, f"{state.lower()}.back_color"): f"{state}BmpBackColor"
+        for name in ("DynamicBitmap", "BitmapButton")
+        for state in ("On", "Off")
+    },
     ("Recipe", "tags"): "DestTagArray",
     ("TextEntry", "tag"): "StringTag",
     ("TextEntry", "password"): "Password",

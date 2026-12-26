@@ -42,15 +42,13 @@ from the tables and names no type. The modules in `kinds/` do not change. A type
 table is refused.
 
 To add a type, add its row. The rectangle, the circle and the line needed only their rows. A row is not
-enough in three cases:
+enough in two cases:
 
 - EA1-PGM needs a setting that no EA9 object has. The function must then calculate it.
 - The values in an array have other numbers in C-more Micro. The table can translate only a setting with
   one value. If the values are only at other positions, `MicroType.earlier` moves them.
-- The type shows a picture. `_images.py` cannot read the section with the pictures of an `.mgp` file,
-  because that section does not end with the four zero bytes of an `.eap9` file.
 
-`TriStateSwitch`, which `selector` adds for `off=`, is the only type with an array that has a row. An
+`selector` with `off=` adds a `TriStateSwitch`. An
 `.eap9` file has the tags of its second and third button at the positions 1 and 2 of the array. C-more Micro
 needs them at 0 and 1, and a `.cmpv` file of C-more 9.03 has them there too. On 2026-12-24, the simulator
 of an EA3-T4CL ended at a press on such a button with the tags at 1 and 2. With the tags at 0 and 1, each
@@ -62,7 +60,7 @@ characters there, and `MicroType.limits` has that number.
 These functions are errors on a C-more Micro: `text_display` for a number, `selector` with a
 Discrete tag for each button and without `off=`, `screen_list`, `switch`, `slider`, `thumbwheel`,
 `trend`, `alarm_list`, `clock`, `language_button`,
-`recipe_table_button`, `popup`, `picture`, `picture_button`, `valve`, `qr`, `system_button`, `brightness` and
+`recipe_table_button`, `popup`, `valve`, `qr`, `system_button`, `brightness` and
 `volume`. Of the last four functions, EA1-PGM has only the Adjust Contrast. It has no label and no frame
 there, so the sizes of `brightness` do not fit it.
 
@@ -105,16 +103,84 @@ of AutomationDirect do this:
 
 None of these rectangles has a fill. No sample has a shape with a condition behind another object.
 
+A picture that does not change may lie behind other objects too. In the samples, such pictures lie behind texts, push
+buttons, bar graphs and other types. No sample has a picture that changes behind another object.
+
 So `group` draws a frame without a fill on a C-more Micro, and its texts and labels have the colors of the
 page. A `box` or a `circle` has a fill, so it is an error behind an object that always shows. The error says how to
 remove the fill: `settings={"fill": False}`.
 
 pycmore is stricter here than some samples. On screen 9 of "Example2" and of "Screen examples", texts lie
-behind bitmap buttons. On screen 5 of both, texts lie on switches. "Example1" has a picture behind a
-screen selector. pycmore refuses such texts, because EA1-PGM warns about objects that overlap.
+behind bitmap buttons. On screen 5 of both, texts lie on switches. pycmore refuses such texts, because EA1-PGM warns about objects that overlap.
 
 The comparison uses the rectangles of the objects. For a turned line, it uses the smallest upright
 rectangle around it.
+
+## Pictures
+
+Section 3 of an `.mgp` file has the pictures in the form of an `.eap9` file: a count, and for each picture its
+number, its size and a DIB. Only the end differs. An `.eap9` file has four zero bytes after the last picture, and an
+`.mgp` file has nothing. `Format.after_pictures` has the difference.
+
+EA1-PGM has `StaticBitmap`, `DynamicBitmap`, `BitmapButton` and `MultiStateBitmap`. It has no `AnimationBitmap`, which
+`picture` uses on a CM5 panel for `visible=`. A `StaticBitmap` obeys a condition in the simulator, and C-more 9.03 drops
+the condition of that type. So `picture(file, visible=)` adds a `StaticBitmap` here, and `move_screens` turns one with a
+condition into an `AnimationBitmap`.
+
+EA1-PGM leaves out a setting that has its default, as for the other types. These defaults differ from those of
+C-more 9.03, so pycmore writes the settings also when they are off:
+
+| Setting | Default of EA1-PGM |
+| --- | --- |
+| Stretch, keep the shape | True. For a `MultiStateBitmap`, False. |
+| Transparent | True |
+| Transparent color | White |
+| Back color | 255, no color |
+| Alignment | The middle |
+
+In a `MultiStateBitmap`, EA1-PGM leaves out the default only in the first item of an array. `MicroType.firsts` has the
+values.
+
+The setting NUMBERTYPE of a `MultiStateBitmap` is Bit Number or Image Number in the dialog. Image Number is 1, and
+pycmore writes it. Bit Number is 0, and EA1-PGM leaves out the 0. In the simulator, both showed the same picture for
+each value from 0 to 6: the one with the value of the tag, and not one for a bit that is on. Nobody has tried it on a
+panel. So `losses` names an object with Bit Number.
+
+On 2026-12-25, we observed this in the simulator of an EA3-T4CL:
+
+- **Size:** Without both flags, a picture has its own size and is at its alignment. What does not fit is cut off. A
+  picture is still stretched if only the flag to stretch is off. So pycmore turns off both.
+- **Stretching:** The simulator copies or leaves out whole pixels, also when it makes a picture smaller. So pycmore
+  reduces a picture itself. With the shape kept, the size is rounded, not cut as in C-more 9.03.
+- **Transparent color:** Only the exact color is clear. A pixel of the color (250, 4, 250) stayed visible with the
+  transparent color (255, 0, 255).
+- **Colors:** The simulator shows 5 bits of each part of a color.
+- **Frame:** The room for the picture is the rectangle without the frame and the label. There is no groove inside the
+  frame, as C-more 9.03 has it for a `DynamicBitmap`.
+- **States:** A `DynamicBitmap` and a `BitmapButton` changed with the bit. A state without a picture showed only its
+  back color. For a value without a picture, a `MultiStateBitmap` showed nothing, the last picture or a small text
+  such as "BITMAP 6", as `other_value` says.
+- **Order of the numbers:** A `MultiStateBitmap` with the numbers 3 and 1 showed the right picture for each. If a
+  number was there twice, the first picture showed, for example that of the first 3 in 3, 1 and 3. A picture and a
+  `MultiStateIndicator` did the same in the simulator of a CM5-T4W. So `write_script` keeps the first one.
+- **Missing settings:** On a green page, the white pixels of an object without any of these settings showed the page.
+
+`tests/test_simulator_micro_pictures_live.py` compares the pictures with the preview in the simulators of an EA3-T4CL
+and an EA3-T6CL. It does the same for the screens of the EA3-T4CL after `move_screens`, in the simulator of a CM5-T4W.
+
+EA1-PGM calculates the sizes ONBMPSIZE, OFFBMPSIZE and BMPSIZEARRAY. In BMPBACKEFFECTARRAY of a `MultiStateBitmap`, it saves
+other numbers each time. pycmore reads neither.
+
+pycmore refuses more than 16 pictures in a `MultiStateBitmap`. The page `help\EATxMultiStateBitmap.htm` in the program
+folder of C-more Micro names 16 as the most. In the help topic "Multi-State Bitmap Object", the preview of the dialog
+has the numbers 0 to 15. Nobody has tried an object with 17 pictures.
+
+The help of EA1-PGM has the error GUI-164, "Project file size is too large". It names no size, so pycmore gives no
+warning.
+
+`write_script` saves each picture as a PNG with a number in its name, such as `line3_picture_1.png`. It does not use the
+name of the object. `picture` keeps the shape of a file and fills the object with it. A picture that has another place or
+shape in its object gets a file in the size of the object, with clear pixels around it.
 
 ## Settings that you cannot use
 
@@ -136,6 +202,10 @@ rectangle around it.
 | `TextEntry` | `label.back_effect`, all of `focus`, `locked` |
 | `DynamicText` | `label.back_effect`, `locked` |
 | `Recipe` | `use_load_tag`, `load_tag`, `content.back_blink`, `label.back_effect`, all of `notification`, `password`, `locked` |
+| `StaticBitmap` | `angle`, `drawn_width`, `drawn_height`, `locked` |
+| `DynamicBitmap` | `locked` |
+| `BitmapButton` | `label.back_effect`, `press_delay`, `press_delay_seconds`, `release_delay`, `release_delay_seconds`, `sound`, `password`, `locked` |
+| `MultiStateBitmap` | `locked` |
 | `StaticText` | `advanced`, `transparent`, `content.text_blink`, `content.back_blink`, `locked` |
 | `Rectangle` | `advanced`, `tag`, `off_color`, `angle`, `locked` |
 | `Circle` | `advanced`, `tag`, `off_color`, `angle`, `locked` |
@@ -537,8 +607,8 @@ says why:
 - **Refused objects:** what `write_micro` refuses of a single object, such as a delay, a font that C-more Micro
   does not ship, or an object that starts left of the panel or above it.
 - **Groups:** the objects of a group are on the screen without it.
-- **The project:** a panel other than the EA3-T4CL and the EA3-T6CL, another PLC or other settings of the CLICK,
-  and pictures.
+- **The project:** a panel other than the EA3-T4CL and the EA3-T6CL, another PLC or other settings of the CLICK.
+- **Pictures:** a picture that pycmore cannot read. A picture that no object shows is a note.
 - **Alarms:** an alarm that `write_micro` refuses, such as one with a longer text, or one whose tag is not in the
   project. The value of an action that is off is a note. If an alarm has a value that pycmore does not know, one loss says that pycmore cannot read the alarms.
 - **Messages:** a second language, and a text with the value of a tag.

@@ -20,11 +20,13 @@ from typing import Any
 from pycmore.ea9._calls import when
 from pycmore.ea9._drawings import Drawing
 from pycmore.ea9._fonts import Font
+from pycmore.ea9._images import Picture
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
     Alignment,
     ButtonAction,
     Condition,
+    FillEffect,
     Justify,
     LabelAlignment,
     LabelPosition,
@@ -42,6 +44,14 @@ from pycmore.ea9.kinds.meters import (
     BarStyle,
     Movement,
     NeedleStyle,
+)
+from pycmore.ea9.kinds.pictures import (
+    BitmapButton,
+    DynamicBitmap,
+    Image,
+    MultiStateBitmap,
+    OtherValue,
+    StaticBitmap,
 )
 from pycmore.ea9.kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
 from pycmore.ea9.kinds.selectors import RadioButton, SelectorStyle, TriStateSwitch
@@ -782,6 +792,172 @@ def _drawings() -> list[Any]:
     return found
 
 
+PICTURE_TAGS = [
+    _click("SHOWN BIT", T.DISCRETE, "C41"),
+    _click("COMMAND BIT", T.DISCRETE, "C42"),
+    _click("STEP WORD", T.UNSIGNED_INT_16, "DH43"),
+    _click("SEEN WORD", T.SIGNED_INT_16, "DS51"),
+]
+_CLEAR = (255, 0, 255), (0, 255, 255), (255, 255, 0)
+
+
+def _drawn(number: int, clear: int = 0) -> Picture:
+    """Return a picture with the shape and the colors of *number*. Its left half has the color *clear* of `_CLEAR`."""
+    width, height = 20 + 2 * number, 14 + number
+    row = bytes(_CLEAR[clear]) * (width // 2) + bytes((8 * number, 200, 40)) * (width // 2)
+    return Picture(width, height, row * height)
+
+
+def _pictures() -> list[Any]:
+    """Return the objects of the four types that show a picture of a file."""
+    full = Image(_drawn(1), 50, None, None, True, _CLEAR[0])
+    other = Image(_drawn(2, 1), 90, None, None, True, _CLEAR[1])
+    label = Label(
+        shown=True,
+        text="Label text",
+        text_color=51,
+        back_color=91,
+        font=FONTS[2],
+        alignment=LabelAlignment.RIGHT,
+        position=LabelPosition.BOTTOM,
+    )
+    found: list[Any] = [
+        StaticBitmap(
+            "SB Full",
+            Rect(4, 4, 76, 52),
+            picture=_drawn(3, 2),
+            back_color=60,
+            back_effect=FillEffect.VERTICAL_2,
+            alignment=Alignment.TOP_RIGHT,
+            transparent=True,
+            transparent_color=_CLEAR[2],
+            visibility=_seen(6.0),
+            description="SB note",
+        ),
+        StaticBitmap(
+            "SB Stretch", Rect(84, 4, 72, 24), picture=_drawn(3), back_color=255, stretch=True
+        ),
+        StaticBitmap(
+            "SB Shape",
+            Rect(84, 32, 72, 24),
+            picture=_drawn(3),
+            back_color=255,
+            stretch=True,
+            keep_ratio=True,
+        ),
+        StaticBitmap(
+            "SB Seen",
+            Rect(160, 4, 72, 24),
+            picture=_drawn(4),
+            back_color=255,
+            visibility=_seen(7.0),
+        ),
+        StaticBitmap(
+            "SB Clear",
+            Rect(160, 32, 72, 24),
+            picture=_drawn(4),
+            back_color=255,
+            transparent=True,
+            transparent_color=_CLEAR[0],
+        ),
+        DynamicBitmap(
+            "DB Full",
+            Rect(4, 60, 76, 52),
+            frame=18,
+            tag="SHOWN BIT",
+            on=full,
+            off=other,
+            visibility=_seen(8.0),
+            description="DB note",
+        ),
+        BitmapButton(
+            "BB Full",
+            Rect(84, 60, 148, 76),
+            frame=25,
+            tag="COMMAND BIT",
+            lamp="SHOWN BIT",
+            action=ButtonAction.SET_ON,
+            on=full,
+            off=other,
+            label=label,
+            visibility=_seen(9.0),
+            description="BB note",
+        ),
+        MultiStateBitmap(
+            "MB Full",
+            Rect(4, 116, 76, 52),
+            frame=18,
+            tag="STEP WORD",
+            count=3,
+            values=(2, 5, 9),
+            pictures=(_drawn(5), _drawn(6, 1), _drawn(7, 2)),
+            keep_ratio=(False, False, True),
+            stretch=(False, True, True),
+            back_colors=(50, 60, 70),
+            transparent=(True, True, True),
+            transparent_colors=_CLEAR,
+            other_value=OtherValue.LAST_PICTURE,
+            visibility=_seen(10.0),
+            description="MB note",
+        ),
+        # EA1-PGM leaves out the 0 and the False of the first picture.
+        MultiStateBitmap(
+            "MB Zero",
+            Rect(84, 140, 72, 28),
+            tag="STEP WORD",
+            count=2,
+            values=(0, 1),
+            pictures=(_drawn(5), _drawn(6)),
+            keep_ratio=(False, False),
+            stretch=(False, False),
+            back_colors=(255, 255),
+            transparent=(False, False),
+            transparent_colors=((255, 255, 255),) * 2,
+            other_value=OtherValue.NOTHING,
+        ),
+        MultiStateBitmap(
+            "MB One",
+            Rect(160, 140, 72, 28),
+            tag="STEP WORD",
+            count=1,
+            values=(0,),
+            pictures=(_drawn(7),),
+            keep_ratio=(False,),
+            stretch=(False,),
+            back_colors=(255,),
+            transparent=(False,),
+            transparent_colors=((255, 255, 255),),
+            other_value=OtherValue.ERROR_MESSAGE,
+        ),
+    ]
+    plain, wide = Image(_drawn(1), 255), Image(_drawn(1), 255, stretch=True)
+    same = replace(wide, keep_ratio=True)
+    clear = replace(plain, transparent=True, transparent_color=_CLEAR[0])
+    pairs = [(wide, plain), (same, plain), (clear, plain), (plain, wide), (plain, same)]
+    for n, (on, off) in enumerate([*pairs, (plain, clear), (plain, Image(back_color=70))]):
+        x = 4 + 33 * n
+        found.append(
+            DynamicBitmap(f"DB {n}", Rect(x, 172, 30, 28), tag="SHOWN BIT", on=on, off=off)
+        )
+        button: Any = {"tag": "COMMAND BIT", "lamp": "SHOWN BIT", "on": on, "off": off}
+        found.append(BitmapButton(f"BB {n}", Rect(x, 204, 30, 28), **button))
+    flags = {"DB": DynamicBitmap, "BB": BitmapButton}
+    for n, (short, cls) in enumerate(flags.items()):
+        own: Any = {"lamp": "SHOWN BIT"} if cls is BitmapButton else {}
+        seen = cls(
+            f"{short} Seen",
+            Rect(4 + 40 * n, 236, 36, 30),
+            tag="SHOWN BIT",
+            on=plain,
+            off=plain,
+            **own,
+        )
+        found.append(replace(seen, visibility=_seen(11.0)))
+    titled: Any = {"tag": "COMMAND BIT", "lamp": "SHOWN BIT", "on": plain, "off": plain}
+    label = Label(shown=True, text="Label")
+    return [*found, BitmapButton("BB Label", Rect(84, 236, 60, 34), label=label, **titled)]
+
+
 MESSAGES: dict[str, tuple[MicroMessage, ...]] = {
     "words": (
         MicroMessage(1, "Idle"),
@@ -829,6 +1005,7 @@ PROJECTS: dict[str, tuple[Sequence[Screen], Sequence[Tag]]] = {
     "alarms": ((micro_screen(1, "Alarms"),), ALARM_TAGS),
     "dials": ((micro_screen(1, "Dials", tuple(_dials())),), DIAL_TAGS),
     "drawings": ((micro_screen(1, "Drawings", tuple(_drawings())),), DRAWING_TAGS),
+    "pictures": ((micro_screen(1, "Pictures", tuple(_pictures())),), PICTURE_TAGS),
 }
 
 

@@ -8,12 +8,11 @@ file, and `ea9_record` does the reverse. All three work from the table and name 
 To write another type for C-more Micro, add its row to `TYPES`. `devtools/micro_bindings.py` prints the
 settings of a type. If EA9 needs a setting that EA1-PGM does not have, `MicroType.values` can say so. If a
 setting decides what a press does or when an object shows, find out first what its numbers mean in EA1-PGM.
-`_UNPROVEN` is for a setting for which nobody knows it. A row is not enough for three things:
+`_UNPROVEN` is for a setting for which nobody knows it. A row is not enough for two things:
 
 - A setting that EA1-PGM needs and that no EA9 object has. `micro_record` must calculate it.
 - A setting whose values in an array have other numbers in C-more Micro. `values` is only for a setting
   with one value. `MicroType.earlier` is for values at other positions of an array.
-- A picture. `pycmore.ea9._images` cannot read the section with the pictures of an `.mgp` file.
 """
 
 from __future__ import annotations
@@ -170,7 +169,7 @@ class MicroType:
     If `has` is False for a setting, a value with None here means that C-more Micro does not need the
     setting. pycmore then writes nothing for it. Any other value of the setting is refused.
     """
-    defaults: Mapping[int, float] = field(default_factory=dict)
+    defaults: Mapping[int, Any] = field(default_factory=dict)
     """What `read_micro` puts in the field of a setting that a file does not have.
 
     It is what EA1-PGM means in that case. A group with a field `enabled` gets it only if that field is
@@ -196,11 +195,20 @@ class MicroType:
     joined: Joined | None = None
     zeros: Mapping[int, float] = field(default_factory=dict)
     """The arrays from which EA1-PGM leaves out this value, with one position for each of `_TAGS`."""
+    firsts: Mapping[int, Any] = field(default_factory=dict)
+    """The arrays of an object with pictures from which EA1-PGM leaves out this value at position 0 only."""
+    usual: Mapping[int, Any] = field(default_factory=dict)
+    """The arrays that EA1-PGM saves with this value for each picture. `ea9_record` leaves such an array out."""
+    replaced: Mapping[int, str] = field(default_factory=dict)
+    """The settings for which pycmore writes another value than 0, each with the reason for the loss of a 0.
+
+    EA1-PGM leaves out the 0.
+    """
     advice: Mapping[int, str] = field(default_factory=dict)
     """What to do instead, for a value that `values` does not have."""
     koyo: frozenset[int] = frozenset()
     """The fonts that must be a KOYO font. In any other font, the simulator of an EA3-T4CL showed nothing."""
-    unusual_defaults: Mapping[int, float] = field(default_factory=dict)
+    unusual_defaults: Mapping[int, float | None] = field(default_factory=dict)
     """The defaults of EA1-PGM that differ from those of the other types.
 
     `move_screens` has the usual ones. `ea9_record` does not use these.
@@ -294,6 +302,32 @@ _BAND_TAGS = {0x3077: 0x2322, 0x3078: 0x2325, 0x3079: 0x2328, 0x307A: 0x232B}
 _NO_DIGITS = "It shows no digits there. Leave it out, or set it to False. A numeric_display can show the number."
 _NO_TAG = (
     "A band starts at a fixed number there. Set its value, and leave out its source and its tag."
+)
+
+# The settings of the two pictures of an object. EA1-PGM calculates the size of the picture for on in the object
+# (0x42C9), and that of the picture for off (0x42D0).
+_PICTURE_SIZES = frozenset({0x42C9, 0x42D0})
+_TWO_PICTURES = {
+    *(0x6192, 0x12C4, 0x12C5, 0x22C6, 0x30E0, 0x32C7, 0x12C8, 0x473C, 0x42C9, 0x374E, 0x374F),
+    *(0x6193, 0x12CB, 0x12CC, 0x22CD, 0x30E1, 0x32CE, 0x12CF, 0x473D, 0x42D0, 0x374A, 0x374B),
+}
+_PICTURE_NUMBERS = 0xE194
+_PICTURE_ARRAYS = {_PICTURE_NUMBERS, 0x92D3, 0x92D4, 0x92D5, 0xA2D6, 0xB118, 0xB2D8, 0x92D9}
+_WHITE = 0xFFFFFF
+# A picture in EA1-PGM is stretched in its own shape, white is clear in it, and it has no back color. C-more 9.03
+# does the reverse without these settings.
+_ONE_PICTURE_DEFAULTS = {
+    **{key: ((0, True),) for key in (0x92D4, 0x92D5, 0x92D9)},
+    **{0xB118: ((0, 255),), 0x473C: _WHITE},
+}
+_TWO_PICTURES_DEFAULTS = {
+    **dict.fromkeys((0x12C4, 0x12C5, 0x12C8, 0x12CB, 0x12CC, 0x12CF), True),
+    **{0x30E0: 255, 0x30E1: 255, 0x473C: _WHITE, 0x473D: _WHITE},
+}
+_TURN_THE_FILE = "Turn the picture in its file."
+_BIT_NUMBER = (
+    "This is Bit Number, and write_micro writes Image Number. In the simulator, both showed the same pictures for each "
+    "value from 0 to 6. No test has shown what a panel does."
 )
 
 TYPES: Mapping[str, MicroType] = {
@@ -522,6 +556,47 @@ TYPES: Mapping[str, MicroType] = {
         values=_BUTTON_FRAME,
         # In the simulator of an EA3-T4CL, a press wrote 0 to a tag without a number.
         zeros=RECIPE_ZEROS,
+    ),
+    "StaticBitmap": MicroType(
+        "StaticBitmap",
+        frozenset(
+            (_COMMON - {0x21FB, 0x11FC})
+            | _PICTURE_ARRAYS
+            | {0x11FA, 0x145A, 0x473C, 0x374A, 0x374B, 0x1792}
+        ),
+        static=True,
+        values={_ANGLE: {0: None}},
+        defaults=_ONE_PICTURE_DEFAULTS,
+        unusual_defaults={0xB2D8: None},
+        advice={_ANGLE: _TURN_THE_FILE},
+    ),
+    "DynamicBitmap": MicroType(
+        "DynamicBitmap",
+        frozenset((_BOXED - _EDGES) | _TWO_PICTURES | {0x3065, 0x12C3, 0x12CA, 0x1792}),
+        calculated=_PICTURE_SIZES,
+        defaults=_TWO_PICTURES_DEFAULTS,
+    ),
+    "BitmapButton": MicroType(
+        "BitmapButton",
+        frozenset(
+            (_BOXED - _EDGES) | _TWO_PICTURES | _DELAYS | {0x3066, 0x3067, 0x2673, 0x276D, 0x1792}
+        ),
+        calculated=_PICTURE_SIZES,
+        defaults=_TWO_PICTURES_DEFAULTS,
+    ),
+    "MultiStateBitmap": MicroType(
+        "MultiStateBitmap",
+        frozenset(
+            (_BOXED | _PICTURE_ARRAYS)
+            | {0x3065, 0x325B, 0x26A1, 0x26A2, 0x26A3, 0x32DC, 0xC2D1, 0xC2DA, 0xC2DD, 0xE2DB}
+            | {0xB74C, 0xB74D, 0x1792}
+        ),
+        # The back effects that EA1-PGM saves are not of any use: they were other numbers after each save.
+        calculated=frozenset({0xC2DD, 0xB2D8}),
+        firsts={0xC2D1: 0, 0x92D4: False, 0x92D5: False, 0x92D9: True, 0xC2DA: _WHITE},
+        defaults={0x26A1: 0},
+        usual={0xA2D6: Alignment.CENTER, 0xB74C: 0, 0xB74D: 0, 0xE2DB: ""},
+        replaced={0x26A2: _BIT_NUMBER},
     ),
     "StaticText": MicroType(
         "StaticText",
@@ -779,7 +854,7 @@ def title_problem(title: str) -> str | None:
 
 BEHIND = (
     "On a C-more Micro, an object may cover another one only if it has a visible= that the other one does not "
-    "have, or if the other one is a shape without a fill or a condition."
+    "have, or if the other one has no visible= and is a shape without a fill or a picture that does not change."
 )
 """What `may_lie_behind` and `has_own_condition` allow, for an error."""
 MAY_NOT_WORK = (
@@ -798,11 +873,13 @@ def may_lie_behind(obj: StyledObject) -> bool:
     """Return True if *obj* may lie behind other objects of a screen.
 
     EA1-PGM warns that objects that overlap may not work on the panel. But the samples of
-    AutomationDirect have rectangles without a fill behind buttons, entries and displays. So a shape
-    that has no fill and always shows may lie behind. No sample has a shape with a fill or a condition
-    there.
+    AutomationDirect have rectangles without a fill behind buttons, entries and displays, and pictures behind
+    texts, buttons and bars. So a shape that has no fill and always shows may lie behind, and so may a picture
+    that does not change. No sample has a shape with a fill or a condition there, or a picture that changes.
     """
-    return obj.SHAPE and not _has_fill(obj) and not obj.visibility.enabled
+    kind = TYPES.get(type(obj).__name__)
+    changes = kind is not None and not kind.static
+    return obj.SHAPE and not changes and not _has_fill(obj) and not obj.visibility.enabled
 
 
 def only_fill_hides(obj: StyledObject) -> bool:
@@ -974,6 +1051,9 @@ def ea9_record(
             continue
         if item.id in dropped or (once and (item == _BY_NUMBER or _is_off(item, flags))):
             continue
+        if once and item.id in kind.usual and isinstance(item.value, tuple):
+            if all(each == kind.usual[item.id] for _, each in item.value):
+                continue
         if item.id in kind.same_as or item.id in kind.renamed:
             lost.append((item, NOT_USED))
         elif item.id in renamed:
@@ -992,7 +1072,11 @@ def ea9_record(
             lost.append((item, why))
         else:
             lost.append((item, f"pycmore has no such value for C-more Micro. {_NOT_KEPT}"))
-    kept = with_zeros(kept, kind.zeros)
+    kept = _with_firsts(with_zeros(kept, kind.zeros), kind)
+    for key, reason in kind.replaced.items():
+        if not counts[key] or (counts[key] == 1 and has[key] == 0):
+            kept = [item for item in kept if item.id != key]
+            lost.append((Property(key, 0), reason))
     for unused, used in kind.same_as.items():
         kept += [
             Property(unused, item.value) for item in kept if item.id == used and counts[used] == 1
@@ -1056,6 +1140,20 @@ def with_zeros(items: list[Property], zeros: Mapping[int, float]) -> list[Proper
         items = [item for item in items if item.id != key]
         if found:
             items.append(Property(key, tuple(sorted(found.items()))))
+    return items
+
+
+def _with_firsts(items: list[Property], kind: MicroType) -> list[Property]:
+    """Return *items* with each value that EA1-PGM left out because of `MicroType.firsts`."""
+    counts = Counter(item.id for item in items)
+    if not kind.firsts or not counts[_PICTURE_NUMBERS]:
+        return items
+    for key, value in kind.firsts.items():
+        found: Any = next((item.value for item in items if item.id == key), ())
+        if counts[key] > 1 or any(position == 0 for position, _ in found):
+            continue
+        items = [item for item in items if item.id != key]
+        items.append(Property(key, ((0, value), *found)))
     return items
 
 

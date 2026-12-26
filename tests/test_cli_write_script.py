@@ -17,6 +17,8 @@ import pytest
 from pycmore import Tag, TagDataType
 from pycmore.cli import EXIT_OK, EXIT_REFUSED, EXIT_USAGE, Env, main
 from pycmore.ea9 import _script, read
+from pycmore.ea9._convert import screen_pictures
+from pycmore.ea9._images import PictureFile, decode_file, png_of
 from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
@@ -25,6 +27,8 @@ from pycmore.screens import (
     button,
     numeric_display,
     panel,
+    picture,
+    picture_button,
     read_ea9,
     read_micro,
     screen,
@@ -247,3 +251,93 @@ def test_the_project_stays_as_it_is() -> None:
     before = Path("line3.mgp").read_bytes()
     run("line3.mgp", "line3.py")
     assert Path("line3.mgp").read_bytes() == before
+
+
+def _with_pictures() -> None:
+    for name, color in (("red.png", (200, 0, 0)), ("blue.png", (0, 0, 200))):
+        Path(name).write_bytes(png_of(PictureFile(30, 20, bytes(color) * 600)))
+    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main", title_bar=False):
+        picture("red.png")
+        picture("blue.png")
+        picture("red.png", name="Again")
+    write_micro("line3.mgp", hmi, click="serial")
+
+
+def test_the_pictures_are_saved_beside_the_script() -> None:
+    _with_pictures()
+    Path("new").mkdir()
+    code, out = run("line3.mgp", "new/line3.py")
+    assert code == EXIT_OK
+    assert out.startswith(
+        "Wrote new\\line3.py with 1 screen of line3.mgp.\nSaved 2 pictures beside it.\n"
+    )
+    files = [Path(f"new/line3_picture_{n}.png") for n in (1, 2)]
+    assert sorted(Path("new").glob("*.png")) == files
+    assert [decode_file(path.read_bytes()).pixels[:3] for path in files] == [
+        bytes((200, 0, 0)),
+        bytes((0, 0, 200)),
+    ]
+    # The script reads them, and makes the same pictures again.
+    runpy.run_path("new/line3.py")
+    old, new = read_micro("line3.mgp").screens[0], read_micro("line3 new.mgp").screens[0]
+    assert screen_pictures(new) == screen_pictures(old)
+    assert len(screen_pictures(new)) == 2
+
+
+def test_the_pictures_of_an_ea9_project() -> None:
+    _with_pictures()
+    with panel(PANEL_7IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, screen(4, "Pump room"):
+        picture("red.png", visible="PUMP")
+        picture(tag="PUMP", on="red.png", off="blue.png")
+        picture_button("blue.png", tag="PUMP")
+    write_ea9("line4.eap9", hmi)
+    code, out = run("line4.eap9", "line4.py")
+    # The button is larger than its picture, so it has a file of its own with a clear border.
+    assert (code, out.splitlines()[1]) == (EXIT_OK, "Saved 3 pictures beside it.")
+    whole, _, border = (decode_file(Path(f"line4_picture_{n}.png").read_bytes()) for n in (1, 2, 3))
+    assert (whole.width, whole.height, whole.alpha) == (30, 20, None)
+    assert border.alpha is not None and border.alpha.count(255) == 600
+    # The script needs only its own files.
+    for name in ("red.png", "blue.png"):
+        Path(name).unlink()
+    runpy.run_path("line4.py")
+    old, new = read_ea9("line4.eap9").screens[0], read_ea9("line4 new.eap9").screens[0]
+    assert [type(o) for o in new.objects] == [type(o) for o in old.objects]
+    assert screen_pictures(new)[:2] == screen_pictures(old)
+    assert len(screen_pictures(new)) == 3
+
+
+def test_a_picture_never_replaces_a_file() -> None:
+    _with_pictures()
+    Path("line3_picture_1.png").write_text("mine", "utf-8")
+    code, out = run("line3.mgp", "line3.py", "--json")
+    assert (code, json.loads(out)["pictures"]) == (
+        EXIT_OK,
+        ["line3_picture_2.png", "line3_picture_3.png"],
+    )
+    # The second run finds its own files, and makes no copies of them.
+    assert run("line3.mgp", "line3.py", "--force")[0] == EXIT_OK
+    assert Path("line3_picture_1.png").read_text("utf-8") == "mine"
+    assert len([*Path().glob("line3_picture_*.png")]) == 3
+
+
+def test_no_picture_is_saved_if_the_script_exists() -> None:
+    _with_pictures()
+    Path("line3.py").write_text("mine", "utf-8")
+    assert run("line3.mgp", "line3.py")[0] == EXIT_REFUSED
+    assert not [*Path().glob("line3_picture_*")]
+
+
+def test_a_picture_that_cannot_be_written(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_pictures()
+
+    def full(self: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(_script.Script, "save_pictures", full)
+    code, out = run("line3.mgp", "line3.py")
+    assert code == EXIT_REFUSED
+    assert out == (
+        "pycmore could not write the pictures beside line3.py: No space left on device.\n"
+    )
+    assert not Path("line3.py").exists()

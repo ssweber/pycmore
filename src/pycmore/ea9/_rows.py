@@ -86,12 +86,12 @@ def leaves(node: Block | Item) -> list[Item]:
 
 
 def _stays_small(part: Block | Item, kind: str) -> bool:
-    """Return True for a line, a text in a column and a mark, which is a small shape. They do not grow."""
+    """Return True for a picture, a line, a text in a column and a mark, which is a small shape. They do not grow."""
     if isinstance(part, Block):
         return all(_stays_small(each, "column") for each in part.parts)
     if part.function in ("box", "circle"):
         return min(part.rect.width, part.rect.height) < TOUCH / 2
-    return part.function == "line" or (part.function == "text" and kind == "column")
+    return part.function in ("picture", "line") or (part.function == "text" and kind == "column")
 
 
 def _part_code(node: Block | Item, room: Rect, options: Mapping[str, Any]) -> str:
@@ -133,7 +133,7 @@ def body_code(block: Block, room: Rect) -> list[str]:
         if gap >= wide[axis]:
             found.append("spacer()")
         options: dict[str, Any] = {}
-        if keeps and not isinstance(part, Block) and part.function in ("box", "circle"):
+        if keeps and not isinstance(part, Block) and part.function in ("box", "circle", "picture"):
             options = {"width": part.rect.width, "height": part.rect.height}
         elif not keeps and fills:
             options["grow"] = max(1, round(size / least))

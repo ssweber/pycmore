@@ -36,6 +36,7 @@ from pycmore.ea9._schema import (
     One,
     OnOff,
     PictureRef,
+    Prop,
     Rule,
     TagRef,
     Text,
@@ -135,6 +136,12 @@ def with_new_section(source: Path, target: Path, old: bytes, new: bytes) -> None
     target.write_bytes(format_container(changed))
 
 
+def settings(cls: type[StyledObject]) -> list[Prop]:
+    """Return the settings of *cls* that `write_ea9` accepts. Only a C-more Micro has a `StaticBitmap` with a condition."""
+    without = "visibility." if cls.__name__ == "StaticBitmap" else "-"
+    return [prop for prop in cls.SETTINGS if not prop.path.startswith(without)]
+
+
 def _objects(cls: type[StyledObject], tags: dict[str, Tag]) -> Iterator[StyledObject]:
     for variant in range(VARIANTS):
         rect = Rect(10 + 150 * variant, 20 + variant, 130 + variant, 100 + 2 * variant)
@@ -143,7 +150,7 @@ def _objects(cls: type[StyledObject], tags: dict[str, Tag]) -> Iterator[StyledOb
         values: dict[str, Any] = {}
         used: set[Any] = set()
         switches = count(1)
-        for prop in cls.SETTINGS:
+        for prop in settings(cls):
             if prop.path == "name":
                 continue
             rule = prop.rule.rule if isinstance(prop.rule, Each) else prop.rule

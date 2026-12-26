@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import _micro, micro
-from pycmore.ea9._convert import _all_names, _object_record
+from pycmore.ea9._convert import _all_names, _object_record, screen_pictures
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import ProjectContents, StyledObject, get_field
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
@@ -44,10 +44,17 @@ TAGS = {
 }
 # `read_micro` gives a text from a tag KOYO6x8LO if its record has no font.
 FONTS = (*fields.FONTS, *fields.KOYO_FONTS, Font("Arial", 9), Font("KOYO6x8LO", 6))
+PICTURES = dict.fromkeys(
+    picture
+    for screens, _ in fields.PROJECTS.values()
+    for screen in screens
+    for picture in screen_pictures(screen)
+)
 MAPS = Maps(
     {name: number for number, name in enumerate(TAGS, 1)},
     {font: number for number, font in enumerate(FONTS, 1)},
-    {},
+    # `EA-IMG` has no picture 1.
+    {picture: number for number, picture in enumerate(PICTURES, 2)},
 )
 CONTENTS = ProjectContents(TAGS, {screen.number for screen in fields.SCREENS}, micro=True)
 # The type of a value depends on the ID of its setting, and `Property` refuses the others.
@@ -139,7 +146,8 @@ def _silent(record: ObjectRecord, obj: StyledObject, losses: list[Loss]) -> list
             # `read_micro` adds the 0 of each tag without a number, and EA1-PGM leaves it out.
             own: Any = back.get(item.id, ())
             back[item.id] = tuple(pair for pair in own if pair in value or pair[1])
-        if counts[item.id] == 1 and back.get(item.id) == value:
+        # EA1-PGM reads a missing setting as its default, so a default that `write_micro` leaves out is not lost.
+        if counts[item.id] == 1 and back.get(item.id, kind.defaults.get(item.id)) == value:
             continue
         found.append(item)
     return found
@@ -148,7 +156,7 @@ def _silent(record: ObjectRecord, obj: StyledObject, losses: list[Loss]) -> list
 @pytest.mark.parametrize("name", _micro.TYPES)
 def test_each_fixed_setting_has_a_value_for_c_more_micro(name: str) -> None:
     cls = CLASSES[name]
-    assert [item.id for item in cls.MICRO_FIXED] == [item.id for item in cls.FIXED]
+    assert {item.id for item in cls.FIXED} <= {item.id for item in cls.MICRO_FIXED}
     # So the tests below change them.
     assert {*cls.MICRO_FIXED} <= {*_full(name).properties}
 

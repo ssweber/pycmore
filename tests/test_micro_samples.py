@@ -21,6 +21,7 @@ from pycmore.ea9 import _micro
 from pycmore.ea9._container import MICRO, format_container, parse_container, version_text
 from pycmore.ea9._convert import _all_names, _object_record
 from pycmore.ea9._fonts import _entry_font, _read_list, add_fonts
+from pycmore.ea9._images import parse_images
 from pycmore.ea9._micro import micro_record
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
 from pycmore.ea9._schema import LABEL, Maps
@@ -100,7 +101,9 @@ def test_no_setting_of_a_sample_is_lost_in_silence(folder: Path, name: str) -> N
     tags = {str(row["TagName"]): number for number, row in tag_rows(project).items()}
     known = {font: number for number, font in fonts.items() if font is not None}
     # `read_micro` gives each scale this font, and the record of an object for EA9 has it.
-    maps = Maps(tags, {_micro.SCALE_FONT: max(fonts, default=0) + 1, **known}, {})
+    stored = parse_images(project.sections[3], MICRO).pictures if project.sections[3] else ()
+    pictures = {item.picture(): item.number for item in stored}
+    maps = Maps(tags, {_micro.SCALE_FONT: max(fonts, default=0) + 1, **known}, pictures)
     names = _all_names(maps)
     font_ids = {0x312D, 0x312E, 0x312F, 0x3132}
     checked = 0

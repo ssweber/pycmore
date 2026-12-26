@@ -631,7 +631,10 @@ def expected(screen: Screen) -> list[str]:
                 seen.append(f"the number at the {side}")
                 continue
             if field.endswith("_color"):
-                value = hex_color(value)
+                if isinstance(value, tuple):
+                    value = f"#{bytes(value).hex().upper()}"
+                else:
+                    value = "none" if value == 255 else hex_color(value)
             elif field == "back_effect":
                 value = effects[str(value)]
             elif isinstance(value, IntEnum):
@@ -652,6 +655,8 @@ def expected(screen: Screen) -> list[str]:
 
 # EA1-PGM calculates the edges of the area inside the frame.
 _RECALCULATED = {0x3772, 0x3773, 0x3774, 0x3775, 0x377B, 0x377C, 0x377D}
+# It also calculates the size of each picture.
+_RECALCULATED |= {0x42C9, 0x42D0, 0xC2DD}
 # In a copy of a sample, EA1-PGM saved other values of these in each run, for a rectangle that has no bit.
 # So a difference counts only if the first file has the setting.
 _UNSET_MEMORY = {"0x30d8", "0x36bc"}
@@ -683,6 +688,24 @@ _DEFAULTS_OF: dict[str, dict[int, Any]] = {
     "IncDecValue": {0x267D: 0, 0x267E: 0, 0x567F: 1.0, 0x5680: 1.0, 0x5355: 65535.0},
     "RadioButton": {0x2675: 2, 0x2676: 1, 0x30C9: 12, 0x30DE: 16, 0x3686: 0},
 }
+_ONE = dict.fromkeys((0x92D4, 0x92D5, 0x92D9), ((0, True),)) | {
+    0xB118: ((0, 255),),
+    0x473C: 0xFFFFFF,
+}
+_BOTH = {
+    **dict.fromkeys((0x12C4, 0x12C5, 0x12C8, 0x12CB, 0x12CC, 0x12CF), True),
+    **{0x30E0: 255, 0x30E1: 255, 0x473C: 0xFFFFFF, 0x473D: 0xFFFFFF},
+}
+_DEFAULTS_OF |= {
+    "StaticBitmap": _ONE,
+    "DynamicBitmap": _BOTH,
+    "BitmapButton": _BOTH,
+    "MultiStateBitmap": {0x26A1: 0},
+}
+# EA1-PGM leaves these out for the first picture of a MultiStateBitmap, and only for that one.
+_FIRSTS = {0xC2D1: 0, 0x92D4: False, 0x92D5: False, 0x92D9: True, 0xC2DA: 0xFFFFFF}
+# It adds these for each of its other pictures.
+_FOR_EACH = {0xA2D6: 4, 0xB74C: 0, 0xB74D: 0, 0xE2DB: ""}
 _DEFAULT_FRAMES = {
     "PushButton": 0,
     "IndicatorButton": 0,
@@ -725,6 +748,14 @@ def _settings(
             value = tuple((at, tags[number]["TagName"]) for at, number in value)
         elif item.id in _FONTS:
             value = fonts[value]
+        elif obj.type_name == "MultiStateBitmap" and isinstance(value, tuple):
+            # EA1-PGM saves other back effects each time.
+            if item.id == 0xB2D8 or {each for _, each in value} == {_FOR_EACH.get(item.id)}:
+                continue
+            if item.id in _FIRSTS:
+                value = tuple(pair for pair in value if pair != (0, _FIRSTS[item.id]))
+                if not value:
+                    continue
         found[f"{item.id:#06x}"] = value
     return found
 

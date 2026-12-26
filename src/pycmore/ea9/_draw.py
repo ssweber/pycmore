@@ -741,7 +741,7 @@ def image_element(box: Box, picture: Picture, place: Box) -> str:
     )
 
 
-def picture_element(box: Box, shown: ShownPicture) -> str:
+def picture_element(box: Box, shown: ShownPicture, *, micro: bool = False) -> str:
     """Return *shown* in *box*, without the parts that do not fit."""
     width, height = drawn_size(
         shown.picture,
@@ -749,7 +749,7 @@ def picture_element(box: Box, shown: ShownPicture) -> str:
         box.height,
         stretch=shown.stretch,
         keep_ratio=shown.keep_ratio,
-        cut=True,
+        cut=not micro,
     )
     column, row = shown.alignment % 3, shown.alignment // 3
     # C-more 9.03 rounds half a pixel toward zero. For a picture that is too large, the number is
@@ -815,11 +815,15 @@ def between_sides(box: Box, frame: int | None) -> Box:
     return box.inset(depth, depth, depth, depth)
 
 
-def picture_room(rect: Rect, frame: int | None, label: Label | None, *, sunken: bool) -> Box:
-    """Return the part of *rect* that C-more 9.03 gives a picture in *frame*, with *label*.
+def picture_room(
+    rect: Rect, frame: int | None, label: Label | None, *, sunken: bool, micro: bool = False
+) -> Box:
+    """Return the part of *rect* that C-more 9.03 or EA1-PGM 4.51 gives a picture in *frame*, with *label*.
 
-    *sunken* is that of `Face`.
+    *sunken* is that of `Face`. It counts only for C-more 9.03. EA1-PGM draws its default frame if *frame* is None.
     """
+    if micro:
+        return micro_inside(rect, Frame.DEFAULT if frame is None else frame, label)
     depth, groove, _ = _depths(frame)
     if sunken and groove:
         depth += groove + 1
@@ -1299,9 +1303,12 @@ def draw_control(
         if frame != FRAME_NONE:
             out.append(stroke_element(box, "#808080"))
     room = between_sides(inside, frame)
-    for_picture = picture_room(rect, frame, label, sunken=face.sunken)
-    if face.picture is not None and min(for_picture.width, for_picture.height) > 0:
-        out.append(picture_element(for_picture, face.picture))
+    if face.picture is not None:
+        for_picture = picture_room(rect, frame, label, sunken=face.sunken, micro=micro)
+        if micro and back is not None:
+            out.append(rect_element(for_picture, hex_color(back)))  # C-more Micro shades nothing.
+        if min(for_picture.width, for_picture.height) > 0:
+            out.append(picture_element(for_picture, face.picture, micro=micro))
     if frame == FRAME_SIMPLE and label is not None and (micro or not face.circle):
         edge = LIGHT_GRAY if label.back_color is None else label.back_color
         out.append(stroke_element(box, shade(edge, -0.5)))

@@ -44,6 +44,7 @@ __all__ = ["MoveError", "move_screens"]
 # change what the object does.
 _LOOK = {"frame", "text_color", "back_color", "back_effect", "font", "alignment", "position"}
 _LOOK |= {"text_blink", "back_blink", "justify", "line_width", "line_color", "line_style", "corner"}
+_LOOK |= {"stretch", "keep_ratio", "transparent_color"}
 _LOOK |= {"sides", "ellipse", "on_color", "off_color", "angle", "transparent", "locked", "0x11fc"}
 # The smallest font in points that a text gets so that it fits.
 _SMALLEST = 6
@@ -429,7 +430,7 @@ class _Mover:
             elif font != get_field(wanted, path):
                 reason = f"It needs a smaller font on the new panel, {font.name} {font.size}."
                 lose(reason, path, get_field(obj, path), note=True)
-        return new
+        return new.grown(self.across, self.down)
 
     def _font(self, font: Font) -> Font:
         """Return *font* in the new size, or the one that takes its place."""
