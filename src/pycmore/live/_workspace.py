@@ -300,7 +300,10 @@ def read_base(folder: Path) -> Base:
     path = folder / BASE_FILE
     if not path.is_file():
         raise WorkspaceError(
-            [f"{folder} has no {BASE_FILE.as_posix()}. Run pycmore pull {folder} first."]
+            [
+                f"{folder.resolve()} is not a workspace, because it has no {BASE_FILE.as_posix()}. Name the folder "
+                f"of your workspace, or run pycmore pull {folder} first."
+            ]
         )
     try:
         content = path.read_bytes()

@@ -571,7 +571,7 @@ def test_a_folder_that_is_no_workspace_is_refused(empty: Nicknames) -> None:
     empty.write(("Pump Run", "Y001"))
     error = empty.refuse()
     assert error["code"] == "workspace"
-    assert "Run pycmore pull" in error["details"][0]
+    assert "run pycmore pull" in error["details"][0]
     assert not empty.workspace.exists()
 
 

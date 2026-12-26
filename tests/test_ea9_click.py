@@ -101,7 +101,7 @@ def test_a_project_without_a_click_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_folder_that_is_no_workspace_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(WorkspaceError, match="Run pycmore pull"):
+    with pytest.raises(WorkspaceError, match="run pycmore pull"):
         write_ea9(tmp_path / "a.eap9", screens(PAGE), [PAGE], workspace=tmp_path)
 
 

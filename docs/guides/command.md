@@ -31,6 +31,10 @@ Some commands also work on a project that is open in the EA9 editor or in C-more
 | `pycmore check-languages FILE.eap9 TEXTS.xls` | Check the translations in a Language Edit file before you import it. See [Check translations](#check-translations). |
 | `pycmore write-script OLD.eap9 NEW.py` | Write a Python script that makes the screens of an old project of the EA9 editor or of C-more Micro. See [Start from an old project](screens.md#start-from-an-old-project). |
 
+Inside a workspace, you can leave out `DIR`: after `cd plant`, run `pycmore push`. This works for `pull`, `diff`, `push`, `undo` and `add-screens`. `restore` and `add-nicknames` need the folder, such as `pycmore restore .`.
+
+A workspace belongs to one project. If you have another one open, `pull`, `diff` and `push` stop and name both. `undo` stops if the last push from the folder went to another project. pycmore compares only the names of the project files, so after Save Project As with a new name, run `pycmore pull --force` once.
+
 `--dry-run` shows what `push`, `undo`, `add-nicknames` or `add-screens` would do, and writes nothing. `--json` prints one JSON object, for a script or an AI agent. `pycmore push --help` lists the options of a command.
 
 If two C-more windows are open and pycmore cannot tell which one you mean, it lists them with the name of the program and stops. Pick one with `--pid` or `--hwnd`.

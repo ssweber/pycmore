@@ -12,9 +12,11 @@
 - `write_language_xls` and `format_language_xls` now raise `ValueError` if a text in any of the nine languages is longer than C-more imports. 0.1.0 checked only language 1. Shorten the text, or pass `check_limits=False`. [Limits](https://pyrung.com/pycmore/formats/language/#what-import-does)
 - `read_language_xls` now raises `ValueError` if Key4 of a text that is not one of several ends with a number, such as `0000000005|1`, and the number is none of its texts. 0.1.0 ignored Key4. Export the file from C-more again.
 - `pycmore status`, `list`, `get` and the first `pull` into a folder now also see C-more EA9 and C-more Micro. If one of them is open beside C-more 9.03, these commands list both and stop. 0.1.0 used C-more 9.03. Pick one with `--pid` or `--hwnd`.
+- `pycmore pull` now refuses if the folder is from a project with another name. 0.1.0 replaced its files if you had no unpushed edits. Pull into another folder. If you gave the project a new name with Save Project As, pass `--force` once.
 
 ### Added
 
+- `pycmore pull`, `diff`, `push` and `undo` now work without a folder name inside a workspace: `cd plant`, then `pycmore push`.
 - `LanguageKey` now has a fourth field, `index`, for an object with several texts, such as a selector. [Guide](https://pyrung.com/pycmore/guides/files/#translate-a-project)
 - `lamp` accepts `look="lock"` and 39 more words, for the drawings of C-more Micro. A CM5 shows them too if C-more Micro is installed on your computer. [Guide](https://pyrung.com/pycmore/guides/screens/#drawings-of-a-lamp)
 - `pycmore.screens` builds the screens of a CM5 panel, an EA9 panel, an EA3-T4CL or an EA3-T6CL in Python, in landscape or in portrait. It saves a preview and writes a project file. C-more 9.03 converts an `.eap9` file, the EA9 editor 6.80 [imports it](https://pyrung.com/pycmore/guides/screens/#import-into-an-ea9-project), and C-more Micro 4.51 opens an `.mgp` file. `write_micro` also writes the messages and the alarms of a C-more Micro. If you pass `workspace=`, the folder of `pycmore pull`, the `.eap9` file has the CLICK of your project, so an import adds no second CLICK. If an older pycmore wrote the workspace, pull again first. You can set the frames, the fonts and the colors in Python or in the file `pycmore.toml`. The module can still change in any release. [Guide](https://pyrung.com/pycmore/guides/screens/)

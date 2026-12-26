@@ -18,7 +18,16 @@ from typing import Any
 import pytest
 
 from pycmore import cli
-from pycmore.cli import EXIT_CMORE, EXIT_DATABASE, EXIT_OK, EXIT_PARTIAL, EXIT_REFUSED, Env, main
+from pycmore.cli import (
+    EXIT_CMORE,
+    EXIT_DATABASE,
+    EXIT_OK,
+    EXIT_PARTIAL,
+    EXIT_REFUSED,
+    EXIT_USAGE,
+    Env,
+    main,
+)
 from pycmore.colors import Color
 from pycmore.events import (
     AlarmAction,
@@ -1211,6 +1220,49 @@ def test_pull_writes_the_workspace_and_refuses_to_overwrite_edits(run: Run) -> N
     assert code == EXIT_OK
 
 
+def _open_project(run: Run, name: str) -> None:
+    title = f"C-more HMI (Ver9.03) - [{name} - #1 S]"
+    run.system.main = Window(MAIN.hwnd, MAIN.cls, title, 0, True)
+
+
+def test_pull_replaces_a_workspace_of_another_project_only_with_force(run: Run) -> None:
+    """Save Project As gives a project a new name, so --force is for that too."""
+    _, first = run("pull", str(run.workspace))
+    assert first["replaced_project"] is None
+    # `pull` names the other project first, because --force would be the wrong advice for the edits.
+    run.edit(tags=[Tag("New", TagDataType.DISCRETE, "C9", "DEV001", 113)])
+    before = {p: p.read_bytes() for p in run.workspace.rglob("*") if p.is_file()}
+    _open_project(run, "other.cmpv")
+    code, result = run("pull", str(run.workspace))
+    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "other_project")
+    assert (
+        "was pulled from plant.cmpv, but C-more has other.cmpv open" in result["error"]["message"]
+    )
+    assert {p: p.read_bytes() for p in run.workspace.rglob("*") if p.is_file()} == before
+    code, result = run("pull", str(run.workspace), "--force")
+    assert (code, result["replaced_project"]) == (EXIT_OK, "plant.cmpv")
+    assert "New" in result["edits_backup"]["records"]["tags"]
+    code, _ = run("push", str(run.workspace))
+    assert code == EXIT_OK
+
+
+def test_the_commands_use_the_current_folder(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    run.workspace.mkdir(exist_ok=True)
+    monkeypatch.chdir(run.workspace)
+    code, result = run("pull")
+    assert (code, result["error"]["code"]) == (EXIT_USAGE, "usage")
+    assert [*run.workspace.iterdir()] == []
+    code, result = run("diff")
+    assert code == EXIT_REFUSED
+    assert "is not a workspace" in str(result["error"])
+    assert run("pull", ".")[0] == EXIT_OK
+    run.edit(tags=SYNC_TAGS[:1])
+    assert [c["key"] for c in run("diff")[1]["changes"]] == ["Sync Bit"]
+    assert run("push")[1]["written"] is True
+    assert run("undo")[0] == EXIT_OK
+    assert run("pull", "--force")[0] == EXIT_OK
+
+
 def test_push_writes_backs_up_reads_back_and_marks_the_project_changed(run: Run) -> None:
     run("pull", str(run.workspace))
     run.edit(tags=SYNC_TAGS, messages=[SYNC_MESSAGE], events=[SYNC_EVENT])
@@ -1518,9 +1570,7 @@ def test_push_refuses_a_taken_event_number_and_writes_nothing(run: Run) -> None:
 
 def test_push_refuses_a_workspace_of_another_project(run: Run) -> None:
     run("pull", str(run.workspace))
-    run.system.main = Window(
-        MAIN.hwnd, MAIN.cls, "C-more HMI (Ver9.03) - [other.cmpv - #1 S]", 0, True
-    )
+    _open_project(run, "other.cmpv")
     code, result = run("push", str(run.workspace))
     assert (code, result["error"]["code"]) == (EXIT_REFUSED, "other_project")
 
