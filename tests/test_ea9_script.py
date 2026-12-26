@@ -8,7 +8,7 @@ import runpy
 import sys
 import warnings
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
@@ -1737,6 +1737,63 @@ def test_a_text_gets_a_smaller_font_before_it_loses_characters(
         assert isinstance(new, TextEntry)
         assert (new.value.font, new.longest_text) == (KOYO, longest)
     assert said in comments(script.text) and ("had room" in script.text) == bool(said)
+
+
+@pytest.mark.parametrize(
+    ("rules", "left_out", "most"),
+    [
+        ({}, set(), 1),
+        ({"settings['s4'] is 3.": {"s4"}}, {"s4"}, 2),
+        # The one that pycmore reports later is the reason for both.
+        ({"s4 needs s9, not s8.": {"s4", "s8"}, "s8 is 3.": {"s8"}}, {"s8"}, 5),
+        # These problems name no setting.
+        ({"It is too small.": {"s20"}}, {"s20"}, 7),
+        ({"It is too small.": {"s7", "s20"}}, {"s20"}, 7),
+        ({"It is too small.": {"s20"}, "No room.": {"s3"}}, {"s3", "s20"}, 15),
+    ],
+)
+def test_a_call_keeps_each_setting_that_pycmore_accepts(
+    rules: dict[str, set[str]], left_out: set[str], most: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each of *rules* is a problem, with the settings that a call must have for it."""
+    trials = []
+
+    def trial(_: Any, item: Any, more: Mapping[str, Any]) -> tuple[StyledObject | None, list[str]]:
+        given = item.settings.keys() | more.keys()
+        trials.append(given)
+        problems = [
+            f'button "s1" at <script>:3: {p}' for p, paths in rules.items() if paths <= given
+        ]
+        return None if problems else old, problems
+
+    monkeypatch.setattr(_script._Writer, "trial", trial)
+    project = project_of((old := push("Go", (10, 10, 90, 60)),))
+    writer = _script._Writer(project, ())
+    item = _script.Item(old, old.rect, writer.pages[0], function="button")
+    settings = {f"s{n}": 3 for n in range(32)}
+    assert writer.add(item, settings) is old
+    assert item.settings.keys() == settings.keys() - left_out
+    assert {item.left_out[path] for path in left_out} <= rules.keys()
+    assert len(trials) <= most
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_wrong_band_of_a_gauge_does_not_take_the_next_one_with_it(exact: bool) -> None:
+    """pycmore also refuses 90, but only because it is less than the wrong 650."""
+    gauge = AnalogMeter(
+        "Gauge1",
+        Rect(10, 10, 300, 300),
+        tag="W",
+        range=Range(minimum=0.0, maximum=100.0),
+        high=Band(True, 19, value=650.0),
+        high_high=Band(True, 24, value=90.0),
+    )
+    tags = {"W": Tag("W", TagDataType.SIGNED_INT_16)}
+    text = format_script(ea9_project(Screen(1, "Main", (gauge,)), tags=tags), exact=exact)
+    said = comments(text)
+    assert "'high_high.value': 90" in text.replace('"', "'")
+    assert said.count("About high") == 1
+    assert "About high.value: high.value is 650. It must be in the range, 0 to 100." in said
 
 
 TEXTS = {

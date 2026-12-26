@@ -1073,7 +1073,7 @@ with screen(1, "Pumps", title_bar=False):
 - For an object that pycmore cannot make, the script has a comment that starts with `Missing:`. In a row, a `spacer()` keeps its place. The command prints how many there are. Keep the old screen, or add the object by hand after the import. Examples are a button that opens a popup window, a picture, and a recipe button that copies a number to a tag with fewer bits.
 - A number or the text of a tag that does not fit gets a smaller font. If the tag holds more characters than fit, the call has `longest_text=`. If the old object had room for more, a comment says so.
 - If a text display showed its text only while a trigger was true, it gets `visible=` with that condition. This hides the frame and the label too, and a comment says so.
-- For a setting that pycmore cannot write, such as the text of a button in a second language, the object has a comment that starts with `Different in the old project:`.
+- For a setting that pycmore cannot write, such as the text of a button in a second language, the object has a comment that starts with `Different in the old project:`. If pycmore refuses the setting, the comment says why.
 
 With `--exact`, the screens look as they were: each object keeps its old place, size, colors, font and frame, and each screen its page color. The comments name what still differs. To keep only some screens as they were and tidy the others, name them after the two files, by the title or by the number in the old project: `pycmore write-script line3.eap9 line3.py --exact Main 5`. If a title has only digits, a screen with that number comes first.
 

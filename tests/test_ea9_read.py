@@ -148,6 +148,37 @@ def test_a_script_of_the_fixture_names_each_object(saved: ScreenProject) -> None
     compile(script.text, "fields.py", "exec")
 
 
+@windows
+def test_a_script_needs_few_trials_to_keep_the_valid_settings(
+    saved: ScreenProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pycmore.ea9._script import _Writer
+
+    trial, trials = _Writer.trial, []
+
+    def counted(self: Any, *args: Any) -> Any:
+        trials.append(args)
+        return trial(self, *args)
+
+    monkeypatch.setattr(_Writer, "trial", counted)
+    writer = _Writer(saved, {page.number for page in saved.screens})
+    script = writer.script()
+    assert script.problems == ()  # `write_ea9` accepts the new project.
+    items = [item for page in writer.pages for item in page.items]
+    assert len(trials) < 5 * len(items)
+    # pycmore refuses the limits of two bands of this gauge, one after the other.
+    (gauge,) = (i for i in items if i.function == "gauge" and i.arguments.get("tag") == "T88")
+    assert {
+        "needle_color",
+        "scaling.enabled",
+        "scaling.plc1",
+        "description",
+    } <= gauge.settings.keys()
+    assert "low.value" in gauge.left_out
+    said = " ".join(line.strip("# ") for line in script.text.splitlines())
+    assert "About low.value: low.value is 34. It must be in the range, 24 to 25." in said
+
+
 # What `write_ea9` wrote
 
 
