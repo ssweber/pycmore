@@ -118,7 +118,7 @@ The EA9 editor 6.80 writes a color as a number from 0 to 127. It is the number o
 
 For the same reason, the writers refuse events whose alarm colors are all invisible with an ARGB number from 0 to 127. Pass `check_limits=False` to write them anyway. `read_events_xls` then reads them as palette colors.
 
-pycmore writes only ARGB numbers. No test has imported such a file into the EA9 editor.
+pycmore writes only ARGB numbers. The EA9 editor refused an event with such colors, in the Simple and in the All layout. Its log said `AlarmTextColor Data Range Error`.
 
 ### What the Simple export leaves out
 

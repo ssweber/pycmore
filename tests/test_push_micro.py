@@ -64,8 +64,10 @@ class Micro(Program):
     """Runs `pycmore` on the project plant.mgp, after a pull. The message 6 is taken out, because its
     color is not in the palette."""
 
+    editor = MICRO
+
     def __init__(self, tmp_path: Path) -> None:
-        super().__init__(tmp_path, MICRO)
+        super().__init__(tmp_path, self.editor)
         del self.db.tables["Message"][1]
         assert self("pull", "DIR")[0] == EXIT_OK
 
@@ -131,12 +133,12 @@ def micro(tmp_path: Path) -> Micro:
 
 def asks_text() -> str:
     """Return the text after the OK in Project Option, for the project plant.mgp."""
-    return SAVE_ASKS.format(product="C-more Micro", dialog="Project Option", backup="plant.bak")
+    return SAVE_ASKS.format(product="C-more Micro", place="Project Option", backup="plant.bak")
 
 
 def now_text() -> str:
     """Return the text after a failed step in Project Option."""
-    return SAVE_NOW.format(product="C-more Micro", dialog="Project Option")
+    return SAVE_NOW.format(product="C-more Micro", place="Project Option")
 
 
 def low_numbers(micro: Micro) -> None:
@@ -163,7 +165,7 @@ def test_push_writes_tags_and_messages_and_undo_takes_them_out(micro: Micro) -> 
     assert lines[-1] == (
         "C-more Micro asks to save when you close the project. If Auto Save is on in Project Option, "
         "it saves the change by itself, without asking. With Backup Save on too, it first copies the "
-        "old project to plant.bak in the folder that Project Option names. The next Auto Save replaces "
+        "old project to plant.bak in the folder that Project Option names. The next save can replace "
         "that copy. "
         f"pycmore undo {micro.workspace} takes the push back."
     )

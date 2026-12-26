@@ -795,7 +795,7 @@ After the import, check these before you save:
 
 ## Import into an EA9 project
 
-The EA9 editor 6.80 imports the `.eap9` file as it is, so you do not need `convert-screens`. `add-screens` and `push` do not work in the EA9 editor. The import adds the tags too.
+The EA9 editor 6.80 imports the `.eap9` file as it is, so you do not need `convert-screens`. `add-screens` does not work in the EA9 editor. The import adds the tags too.
 
 Open your project in the EA9 editor and run `pycmore pull plant`. Then write your screens as in [A complete example](#a-complete-example), with these changes:
 
@@ -1080,7 +1080,7 @@ For some of the other objects, you can use this instead:
 4. **Set the passwords again.** pycmore writes no password and no interlock. In an `.mgp` file, it writes no press delay either. The top of the script lists each screen and each object that had one. The new ones have none, so anyone at the panel can use them. Set a password for the screen in C-more or in C-more Micro Programming Software. A password for the screen does not replace an interlock or a press delay.
 5. **Delete the old screens of an `.mgp` project.** Try the new screens on a panel first. In the Panel Manager, set Start Screen Number to the new first screen, such as 101. pycmore does not write function keys. If the old screens have some, add them to the new screens before you delete the old ones. Then delete the old screens with Screen > Delete Screen. The new screens keep their tags. Before you delete tags that you no longer need, open the Tag Name Database and press OK. C-more Micro counts the uses of each tag again only then.
 
-For an `.eap9` file, each screen keeps its number. If you import the new screens into the old EA9 project, work in a copy and delete the old screens there first. Nobody has tried to delete every screen of a project. If the editor keeps the last one, do not give its number to a new screen. The script says how many events the project has, but it does not make them. To get the events and the messages, open the old project in the EA9 editor 6.80 or in C-more 9.03 and run [`pycmore pull`](command.md#ea9-and-c-more-micro). If you want to `push` them later, open it in C-more 9.03, because `push` does not work in the EA9 editor.
+For an `.eap9` file, each screen keeps its number. If you import the new screens into the old EA9 project, work in a copy and delete the old screens there first. Nobody has tried to delete every screen of a project. If the editor keeps the last one, do not give its number to a new screen. The script says how many events the project has, but it does not make them. To get the events and the messages, open the old project in the EA9 editor 6.80 or in C-more 9.03 and run [`pycmore pull`](command.md#ea9-and-c-more-micro). If you want to `push` them later, open it in the program in which you will push. A folder that you pulled from one program does not work with the other.
 
 For an `.mgp` file, the script adds 100 to the number of each screen, so the old and the new screens can be in one project. If one of those numbers is taken or too high, the new screens get the first free numbers, and the top of the script lists them. A button that goes to another screen goes to the new one.
 
