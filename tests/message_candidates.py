@@ -9,6 +9,8 @@ same name.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from pycmore import LANGUAGE_COUNT, Color
 from pycmore.messages import Message
 
@@ -24,8 +26,7 @@ def build_candidate_messages() -> list[Message]:
     include transparent black and white. The flags take every value, and the sound is a
     file, a built-in sound, a loop and none. Message 255 has the text size 200.
 
-    `build_limit_messages` holds the limits that C-more showed in live runs. The largest text
-    size and sound repeat count are not known.
+    `build_limit_messages` and `build_range_messages` hold the limits that C-more showed in live runs.
     """
     long_texts = tuple(chr(ord("A") + i) * 200 for i in range(LANGUAGE_COUNT))
     numeric = (
@@ -171,3 +172,25 @@ def build_limit_messages() -> list[Message]:
         text(999, "Number 999"),
         text(1000, "Number 1000"),
     ]
+
+
+def build_range_messages() -> tuple[list[Message], list[Message]]:
+    """Return two lists of messages.
+
+    C-more imports every message of the first list. It has the lowest and the highest text size and
+    sound repeat count. C-more refuses every message of the second list, whose values are one past
+    those limits.
+    """
+
+    def messages(first: int, sizes: tuple[int, int], repeats: tuple[int, int]) -> list[Message]:
+        made = [
+            *(Message(0, ("Range",), text_size=n) for n in sizes),
+            *(
+                Message(0, ("Range",), sound=on, sound_repeat=n)
+                for on in (True, False)
+                for n in repeats
+            ),
+        ]
+        return [replace(message, number=first + i) for i, message in enumerate(made)]
+
+    return messages(100, (1, 500), (0, 10)), messages(200, (0, 501), (-1, 11))

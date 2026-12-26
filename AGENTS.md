@@ -113,7 +113,6 @@ The runner's rules above still hold for `devtools/`.
 - The command for the Tag Name Database is 40397.
 - `push` writes no events, and refuses a workspace that has some.
 - The rows differ from those of EA1-PGM's import in four things. An empty text is not null. `push` writes the text size of a changed message and keeps its back color, and the import does the opposite. The import can leave out some TagIDs, and `push` does not.
-- Before `push` changes a data type, it presses OK in the Tag Name Database, so that C-more Micro counts the uses of the tags again. It refuses if the project uses the tag.
 - After the write and the comparison, `push` and `undo` open File > Project Option (40438) and press OK there. Without that OK, C-more Micro closes the project without asking to save. With it, C-more Micro asks. Sam approved this on 2026-12-25, after Sam read that Auto Save of C-more Micro may then write the change into the `.mgp` without asking. The output says so. Before that OK, they compare the settings that Project Option shows with those that it showed when it appeared. If one differs, or if another window of C-more appeared that is not a tooltip, they press nothing and exit with 4. After a write that they could not check, the output says first to copy the `.mgp` file, and names the backup of `EA_.mdb` as the way back. No output says that closing without saving takes a write back, because Auto Save may have saved it. If the write added or changed nothing, if a check failed, or after Ctrl+C before this step, they do not open the dialog. If the step fails, the exit code is 4 and the output says that C-more Micro may not ask. After a failed check, the output says first not to save.
 
 `push` keeps these rules:
@@ -122,6 +121,7 @@ The runner's rules above still hold for `devtools/`.
 - It refuses while C-more is busy: a window of EA-PGM other than the main window, a disabled main window, an `EA_.ldb` file, or a process that holds `EA_.mdb` open. An EA-PGM that does not answer counts as busy. It checks before it reads the project, again before the write, and again before the OK step.
 - It refuses if the project changed since the pull. The write's transaction reads the tables again first, and rolls back if any row changed since `push` read them.
 - It checks every record that it adds or changes before it writes. If one of them is not valid, it writes nothing.
+- Before it changes a data type, it presses OK in the Tag Name Database, so that C-more counts the uses of the tags again. Then it reads the project again, and refuses if the project uses the tag. C-more does not count when the user imports a screen, so an older count can be too low.
 - It copies `EA_.mdb` before the write, to the workspace or to `--backup-dir`. The backup never goes into C-more's working folder.
 - It adds and updates records in one transaction, by key, with the rows that C-more's own import writes. It never deletes. Only `undo` does.
 - It writes only events with a tag trigger and one Alarm action.

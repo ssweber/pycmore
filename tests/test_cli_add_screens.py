@@ -30,7 +30,7 @@ from pycmore.ea9._source import read_source
 from pycmore.live._add_screens import FIXES, Check, check_tags, choice
 from pycmore.live._cmore import StepTimes
 from pycmore.live._editors import CM5
-from pycmore.live._jet import JetError
+from pycmore.live._jet import Guard, JetError
 from pycmore.live._project import (
     CLICK_PROTOCOLS,
     DATA_TYPES,
@@ -752,6 +752,7 @@ class World:
             action_ids=(),
             unmatched_rows=(),
             guards=[],
+            uses=Guard("", ""),
         )
 
     def pull(self, text: str) -> World:

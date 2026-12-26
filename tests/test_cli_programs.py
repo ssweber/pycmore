@@ -29,7 +29,7 @@ from pycmore.live._project import project_from_tables, queries, read_project, re
 from pycmore.live._win32 import STATE_CHECKED, Accessible, Control, Window
 from pycmore.live._workspace import WorkspaceError, read_base, read_workspace
 from pycmore.messages import read_messages_xls
-from pycmore.tags import Tag, TagDataType, read_tags_csv
+from pycmore.tags import Tag, TagDataType, format_tags_csv, read_tags_csv
 from tests import ea9_tables, micro_tables
 from tests.live_fakes import (
     CANCEL,
@@ -42,6 +42,7 @@ from tests.live_fakes import (
     _tag,
     project_tables,
 )
+from tests.test_cli import FAST
 from tests.test_cli_add_screens import write_screens
 
 TABLES = Path(__file__).parent / "fixtures/cmore-micro/v4.51/tables"
@@ -190,7 +191,7 @@ class Program:
         """Return the exit code, the JSON output and the text of a command."""
         out, text = io.StringIO(), io.StringIO()
         for stream, more in ((text, []), (out, ["--json"])):
-            env = Env(system=lambda: self.system, database=self.db, out=stream)
+            env = Env(system=lambda: self.system, database=self.db, out=stream, step_times=FAST)
             paths = {
                 "DIR": self.workspace,
                 "EAP9": self.workspace.with_name("pumps.eap9"),
@@ -341,6 +342,81 @@ def test_write_ea9_refuses_the_workspace_of_a_micro_project(tmp_path: Path) -> N
                 workspace_click(program.workspace, [])
         else:
             assert workspace_click(program.workspace, []).name == "DEV001"
+
+
+def type_change(tmp_path: Path, editor: Editor) -> tuple[Program, dict[str, Any]]:
+    """Return a program whose workspace changes the type of the tag BIT, and the row of BIT."""
+    program = Program(tmp_path, editor)
+    bit = _tag(editor.user_tag_ids.start + 500, 1, "BIT", 0)
+    program.db.tables["Tag"].append(bit)
+    program("pull", "DIR")
+    path = program.workspace / "tags.csv"
+    tags = {**read_tags_csv(path), "BIT": Tag("BIT", TagDataType.SIGNED_INT_16)}
+    path.write_bytes(format_tags_csv(tags).encode("cp1252"))
+    return program, bit
+
+
+@pytest.mark.parametrize("used", [True, False], ids=["used", "unused"])
+@pytest.mark.parametrize("editor", [CM5, MICRO], ids=lambda e: e.product)
+def test_push_counts_the_uses_before_it_changes_a_data_type(
+    tmp_path: Path, editor: Editor, used: bool
+) -> None:
+    """`Tag.Ref` of BIT is 0. With *used*, a screen that was imported since the count uses it."""
+    program, bit = type_change(tmp_path, editor)
+    program.db.object_uses = [bit["TagID"]] if used else []
+
+    code, result, text = program("push", "DIR", "--dry-run")
+    assert code == EXIT_OK, result
+    assert "Before it writes, push has C-more count again" in text
+    assert program.system.posted == []
+
+    program.system.dialog_opens = False
+    code, result, _ = program("push", "DIR")
+    assert (code, result["error"]["code"]) == (EXIT_CMORE, "tag_name_database")
+    assert program.db.writes == []
+
+    program.system.dialog_opens = True
+    code, result, text = program("push", "DIR")
+    if used:
+        assert (code, result["error"]["code"]) == (EXIT_REFUSED, "invalid")
+        assert "Tag 'BIT': its data type changes" in result["error"]["details"][0]
+        # `Program` runs each command twice. The second push sees the count at once.
+        assert "so C-more can ask you to save the project" in text
+        assert program.db.writes == []
+    else:
+        assert code == EXIT_OK, result
+        # `Program` runs each command twice, and the second push finds nothing to do.
+        assert len(program.db.writes) == 1
+        assert program.db.tables["Tag"][-1]["DataType"] == 1
+
+
+@pytest.mark.parametrize("editor", [CM5, MICRO], ids=lambda e: e.product)
+def test_push_changes_no_data_type_if_a_use_appears_before_the_write(
+    tmp_path: Path, editor: Editor
+) -> None:
+    program, bit = type_change(tmp_path, editor)
+    program.db.before_write = lambda: bit.update(Ref=1)
+    code, result, _ = program("push", "DIR")
+    assert (code, result["error"]["code"]) in [
+        (EXIT_REFUSED, "changed_since_pull"),
+        (EXIT_REFUSED, "invalid"),  # `Program` runs each command twice.
+    ]
+    assert program.db.tables["Tag"][-1]["DataType"] == 0
+
+
+@pytest.mark.parametrize("editor", [CM5, MICRO], ids=lambda e: e.product)
+def test_ctrl_c_during_the_count_names_the_open_dialog(tmp_path: Path, editor: Editor) -> None:
+    program, _ = type_change(tmp_path, editor)
+
+    def stop() -> None:
+        raise KeyboardInterrupt
+
+    program.system.on_ok = stop
+    code, result, _ = program("push", "DIR")
+    assert (code, result["error"]["code"]) == (EXIT_CMORE, "interrupted")
+    assert "It wrote nothing" in result["error"]["message"]
+    assert "If C-more shows its Tag Name Database, close it." in result["error"]["message"]
+    assert program.db.writes == []
 
 
 def test_push_refuses_a_workspace_of_another_program(tmp_path: Path) -> None:
