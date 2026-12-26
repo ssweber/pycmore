@@ -156,7 +156,7 @@ After a push, the workspace matches the project. You can edit it and push again 
 Tags:
 
 - The device must be one of the project's devices, with the same protocol id. An internal tag has no address.
-- pycmore knows the addresses of the CLICK driver only. A CLICK tag's address must be in one of the banks X, Y, C, T, CT, DS, DD, DH, DF, TD, CTD and TXT, within CLICK's range, and the bank must hold the tag's data type. A tag on any other driver is refused.
+- `push` adds and changes only tags of a CLICK and internal tags. A CLICK tag's address must be in one of the banks X, Y, C, T, CT, DS, DD, DH, DF, TD, CTD and TXT, within CLICK's range, and the bank must hold the tag's data type. A tag on any other driver is refused.
 - pycmore refuses to change the data type of a tag that the project uses. A tag counts as used if an event's trigger names it, or if C-more has counted a use of it in the project. C-more does not count when you import a screen. So if a data type changes, `push` opens the Tag Name Database before the write and closes it with OK. C-more then counts the uses again. After this step, C-more 9.03 and EA9 can ask you to save the project, also if `push` then refuses.
 - The name of an added tag must differ from the name of every other tag in more than case. That includes the system tags and the other tags of the push.
 
@@ -377,7 +377,7 @@ With `--json`, the command prints these fields:
 - If `NEW.py` exists, the command writes nothing, because the file can have your changes. `--force` replaces it.
 - The command saves the pictures of the project beside `NEW.py`, as `NEW_picture_1.png` and so on. It never replaces a file for them, also not with `--force`. If you run the command again, it uses the files that it saved before.
 - The command names the old file first. In Python, `write_script` takes the new file first.
-- If `write_ea9` or `write_micro` refuses the project, for example because its PLC is not a CLICK, the command still writes the script and exits with 0. It prints the first reason to stderr. [If pycmore refuses the project](screens.md#if-pycmore-refuses-the-project) says what you can do.
+- If `write_ea9` or `write_micro` refuses the project, for example because a screen uses a system tag, the command still writes the script and exits with 0. It prints the first reason to stderr. [If pycmore refuses the project](screens.md#if-pycmore-refuses-the-project) says what you can do.
 - The script has the path of `OLD` as you wrote it. If it is relative, run the script in the folder where you ran the command.
 
 With `--json`, the command prints these fields:

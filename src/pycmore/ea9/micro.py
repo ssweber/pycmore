@@ -20,15 +20,18 @@ from functools import lru_cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .._common import first_five
 from ..live._jet import JetError, Table
 from ..live._project import (
     _QUERIES,
     cells_from_row,
     devices_from_table,
+    row_problems,
     tag_from_row,
 )
 from ..tags import (
     CLICK_PROTOCOL,
+    PRODUCTIVITY_KINDS,
     SERIAL_CLICK_PROTOCOL,
     Origin,
     Tag,
@@ -191,8 +194,8 @@ class ScreenProject:
 
     `panel` is the size of the panel. `screens` are in the order of their numbers. `tags` has the tags of the user
     by name. If you pass them to the writer of the same file, it copies their PLCs from the project, also those
-    that are no CLICK. To use the screens with tags on another PLC, change the project first, and then pass its
-    screens: ``old = dataclasses.replace(old, tags=tags)``. `losses` lists what `write_micro` or
+    of a kind that `Device` does not have. To use the screens with tags on another PLC, change the project first,
+    and then pass its screens: ``old = dataclasses.replace(old, tags=tags)``. `losses` lists what `write_micro` or
     `write_ea9` would not write again. In the result of `move_screens`, it lists what differs from the old project.
     `model` is the name of the panel, such as ``EA3-T4CL`` or ``EA9-T7CL``. It is None for a C-more Micro that is
     not a color panel of the EA3 series, and if the file does not say which panel it is for.
@@ -871,8 +874,9 @@ def write_micro(
     The project is for the panel in the `panel` field of the screens, and all of them must have the same one.
     Screens from a `panel` block and from `read_micro` have it. If you make a `Screen` yourself, pass it.
 
-    The project has each PLC that your tags have. Make the tags of a PLC with `Device.tag` or
-    `Device.read_nicknames`. Without a tag of a PLC, the project has the CLICK `DEV001` on Ethernet.
+    The project has each PLC that your tags have. Make the tags of a PLC with `Device.tag`,
+    `Device.read_nicknames` or `Device.read_tags`. Without a tag of a PLC, the project has the CLICK `DEV001` on
+    Ethernet.
 
     Pass *workspace* if you import the screens into a project of yours. It is the `.mgp` file of that project, or
     the folder that `pycmore pull` wrote for it. The PLCs of your tags then get their numbers and settings from the
@@ -911,7 +915,9 @@ def write_micro(
       same time. A shape without a fill, such as the frame of a `group`, and a `picture` of one file may lie
       behind any object, if they have no ``visible=``.
     - A screen without a title, or with a title of more than 32 characters.
-    - A tag name of more than 40 characters, and a string tag for more than 40 characters.
+    - A tag that something in the file uses, if its name has more than 40 characters, or if it is a string with
+      more than 40 characters or an odd number of them. If nothing uses such a tag, the file does not have it, and
+      you get a warning.
     - More than 2046 tags that a screen or an alarm uses.
     - More than 8 PLCs on Ethernet. The help of C-more Micro gives this limit.
     - A screen with more than 255 texts and shapes, or more than 64 other objects.
@@ -961,6 +967,7 @@ def write_micro(
     whole = tuple(pages.values())
     uses = _count_uses(whole)
     uses.update(alarm_tags(alarms))
+    found, left_out = _without_misfits(found, uses)
     plan = plan_file(found, uses, source, micro=True)
     records = plan.tags
     if (records or written_messages) and sys.platform != "win32":
@@ -972,7 +979,7 @@ def write_micro(
     system = _system_tags() if records else {}
     _check(whole, plan, system, written_messages, alarms)
     compared = [(call, *each) for call, each in comparisons(alarms, records)]
-    _warn_about_tags(whole, records, compared, plan.notes)
+    _warn_about_tags(whole, records, compared, [*left_out, *plan.notes])
     _warn_about_places(whole)
     contents = ProjectContents(records, set(pages), micro=True)
     fitted = tuple(_fitted(screen, contents) for screen in whole)
@@ -1028,7 +1035,7 @@ def _system_tags() -> dict[str, str]:
 @lru_cache(maxsize=1)
 def _new_plcs() -> dict[int, dict[str, Any]]:
     """Return the row of a new PLC by its driver, and at 0 that of the internal device."""
-    return standard_rows(row for each in _BASES for row in read_devices(_base(each)))
+    return standard_rows((row for each in _BASES for row in read_devices(_base(each))), micro=True)
 
 
 def _capitals(name: str) -> str:
@@ -1094,19 +1101,83 @@ def _without_refusals(obj: StyledObject, fitted: bool) -> StyledObject | None:
     return replace(without_refused(obj, found), extra=left)
 
 
+_LONG_NAME = f"a name with more than {MAX_TAG_NAME} characters"
+_LONG_STRING = f"a string with more than {MAX_STRING} characters"
+_ODD_STRING = "a string with an odd number of characters"
+
+
+def _misfits(tag: Tag) -> Iterator[tuple[str, int]]:
+    """Yield each reason why only C-more Micro cannot have *tag*, with the number of characters."""
+    if len(tag.tag_name) > MAX_TAG_NAME:
+        yield _LONG_NAME, len(tag.tag_name)
+    if tag.data_type == TagDataType.ASCII_STRING:
+        if tag.data_count > MAX_STRING:
+            yield _LONG_STRING, tag.data_count
+        elif tag.data_count % 2 and not row_problems(tag):
+            yield _ODD_STRING, tag.data_count
+
+
+def _without_misfits(
+    tags: Mapping[str, Tag], uses: Mapping[str, int]
+) -> tuple[dict[str, Tag], list[str]]:
+    """Return *tags* without those that C-more Micro cannot have and nothing uses, and the warning about them.
+
+    The file of a PLC program lists all of its tags. A long string that no screen shows must not stop the file.
+    """
+    kept: dict[str, Tag] = {}
+    left_out: dict[str, list[str]] = {}
+    count = 0
+    for name, tag in tags.items():
+        # A tag that no program can have is a mistake, also if nothing uses it.
+        found = [] if uses.get(name) or row_problems(tag) else [*_misfits(tag)]
+        if not found:
+            kept[name] = tag
+            continue
+        count += 1
+        reason, length = found[0]
+        left_out.setdefault(reason, []).append(f"{name!r} ({length})")
+    if not left_out:
+        return kept, []
+    why = ". ".join(
+        f"{reason[0].upper()}{reason[1:]}: {first_five(names)}"
+        for reason, names in left_out.items()
+    )
+    many = "1 tag, because C-more Micro cannot have it and nothing in the file uses it"
+    if count > 1:
+        many = (
+            f"{count} tags, because C-more Micro cannot have them and nothing in the file uses them"
+        )
+    return kept, [f"The file does not have {many}. {why}."]
+
+
 def _limit_problems(tags: Mapping[str, Tag], uses: Mapping[str, int]) -> Iterator[str]:
     """Yield a problem for each limit of the tags in C-more Micro."""
     for name, tag in tags.items():
-        if len(name) > MAX_TAG_NAME:
-            yield (
-                f"Tag {name!r}: its name has {len(name)} characters. The most in C-more Micro is "
-                f"{MAX_TAG_NAME}."
-            )
-        if tag.data_type == TagDataType.ASCII_STRING and tag.data_count > MAX_STRING:
-            yield (
-                f"Tag {name!r}: data_count is {tag.data_count}. A string has at most {MAX_STRING} "
-                "characters in C-more Micro."
-            )
+        from_suite = tag.device is not None and tag.device.kind in PRODUCTIVITY_KINDS
+        for reason, count in _misfits(tag):
+            if reason == _LONG_NAME:
+                yield (
+                    f"Tag {name!r}: its name has {count} characters. The most in C-more Micro is {MAX_TAG_NAME}. "
+                    'Give it a shorter name: dataclasses.replace(tag, tag_name="...").'
+                )
+            elif reason == _LONG_STRING:
+                shorter = (
+                    "Make it shorter in the Productivity Suite. Or use" if from_suite else "Use"
+                )
+                yield (
+                    f"Tag {name!r}: data_count is {count}. A string has at most {MAX_STRING} characters in C-more "
+                    f"Micro. {shorter} only its first {MAX_STRING} characters: "
+                    f"dataclasses.replace(tag, data_count={MAX_STRING})."
+                )
+            else:
+                longer = (
+                    f"Give it {count + 1} characters in the Productivity Suite, or in your script"
+                )
+                yield (
+                    f"Tag {name!r}: data_count is {count}. C-more Micro has only strings with an even number of "
+                    f"characters. {longer if from_suite else f'Give it {count + 1} characters'}: "
+                    f"dataclasses.replace(tag, data_count={count + 1})."
+                )
     if len(uses) > MAX_USED_TAGS:
         yield (
             f"The screens and alarms use {len(uses)} tags. The most in a project for C-more Micro is "

@@ -75,8 +75,8 @@ from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import CLASSIC, PLANT_DARK, PLANT_LIGHT
 from pycmore.live._jet import JetDatabase, JetError
-from pycmore.tags import KINDS as DEVICE_KINDS
 from pycmore.tags import (
+    CLICK_KINDS,
     Device,
     DeviceKind,
     Tag,
@@ -84,6 +84,7 @@ from pycmore.tags import (
     device_name,
     protocol_id,
 )
+from pycmore.tags import KINDS as DEVICE_KINDS
 
 from . import micro_candidates as candidates
 from .ea9_reports import report
@@ -152,7 +153,7 @@ def test_the_candidate_uses_each_setting() -> None:
 
 @windows
 @pytest.mark.parametrize("name", ["DEV001", "PRESS"])
-@pytest.mark.parametrize("kind", DEVICE_KINDS)
+@pytest.mark.parametrize("kind", CLICK_KINDS)
 def test_the_click_is_the_one_of_the_base(tmp_path: Path, kind: DeviceKind, name: str) -> None:
     # `write_ea9` has numbers of EA9 for a CLICK on the serial port. They must not get into an .mgp.
     tags = [Device(kind, name).tag("BIT", "C1")]
@@ -177,7 +178,10 @@ def test_the_click_is_the_one_of_the_base(tmp_path: Path, kind: DeviceKind, name
 def test_a_tag_of_another_plc_is_refused_without_advice_for_ea9() -> None:
     # `write_ea9` advises to pass workspace=, which `write_micro` does not have.
     (found,) = _refused(CHANGE, tags=[replace(BIT, device=Device(100, "PLC1"))])
-    assert "Tag 'BIT' is of Device(100, \"PLC1\"), a PLC that is not a CLICK." in found
+    assert (
+        "Tag 'BIT' is of Device(100, \"PLC1\"), a PLC that is not a CLICK or a Productivity."
+        in found
+    )
     assert found.endswith('Use read_micro("old.mgp").tags.')
     assert "workspace" not in found
 
@@ -1172,9 +1176,21 @@ def test_a_tag_name_and_a_string_have_at_most_40_characters(tmp_path: Path) -> N
         ]
 
     _project(tmp_path, micro_screen(1, "Main"), tags=tags(40))
-    name, count = _refused(tags=tags(42))
+    with panel(PANEL_EA3_4IN, tags=tags(42)) as hmi, screen(1, "Main"), row():
+        lamp("A", tag="N" * 42)
+        build.text_display("B", tag="TEXT", longest_text=8)
+    with pytest.raises(ValueError) as caught:
+        write_micro(tmp_path / "p.mgp", hmi)
+    name, count = str(caught.value).splitlines()
     assert "its name has 42 characters. The most in C-more Micro is 40." in name
     assert "data_count is 42. A string has at most 40 characters" in count
+    assert count.endswith(
+        "Use only its first 40 characters: dataclasses.replace(tag, data_count=40)."
+    )
+    # A tag that nothing uses must not stop the file.
+    with pytest.warns(LayoutWarning, match="does not have 2 tags, because C-more Micro cannot"):
+        _project(tmp_path, micro_screen(1, "Main"), tags=tags(42))
+    assert read_micro(tmp_path / "p.mgp").tags == {}
 
 
 @pytest.mark.parametrize(
@@ -1226,7 +1242,7 @@ def test_another_suffix_is_refused(tmp_path: Path) -> None:
         write_micro(tmp_path / "p.eap9", [micro_screen(1, "Main")], [])
 
 
-@pytest.mark.parametrize("protocol", DEVICE_KINDS.values())
+@pytest.mark.parametrize("protocol", [DEVICE_KINDS[kind] for kind in CLICK_KINDS])
 def test_each_base_has_its_driver(protocol: int) -> None:
     section = micro._base(protocol).sections[0]
     assert section is not None

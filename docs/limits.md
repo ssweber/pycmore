@@ -28,7 +28,7 @@ What pycmore does not do, what C-more 9.03 does that can surprise you, and what 
 
 | Record | What the command cannot handle |
 |---|---|
-| Tag | A change of a tag on a PLC that is not a CLICK. `pull` reads such a tag. |
+| Tag | A change of a tag on a PLC that is not a CLICK, also on a Productivity. `pull` reads such a tag. |
 | Tag | A CLICK address in the bank SC, SD, XD or YD. |
 | Tag | A name or address with a character that the Windows-1252 code page does not have. |
 | Message or alarm text | An embedded value, which shows the live value of a tag in the text. |

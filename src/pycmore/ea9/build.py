@@ -307,7 +307,8 @@ def _targets(node: _layout.Leaf) -> tuple[Target, ...]:
 
 def _project_on(obj: StyledObject, tags: Mapping[str, Tag]) -> Any:
     """Return the old project of the tags of *obj*, or None."""
-    return next(projects_of(tags[n] for _, n, _ in obj.used_tags() if n in tags), None)
+    found = projects_of(tags[n] for _, n, _ in obj.used_tags() if n in tags)
+    return next((project for project, _ in found), None)
 
 
 class _Panel:

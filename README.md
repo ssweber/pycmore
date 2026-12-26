@@ -18,7 +18,7 @@ With [uv](https://docs.astral.sh/uv/getting-started/installation/):
 uv tool install "pycmore[click]"
 ```
 
-Works with C-more Programming Software 9.03 on Windows, and CLICK PLCs. To use pycmore from your own Python code, on any system: `pip install "pycmore[click]"`. Requires Python 3.11 or later.
+Works with C-more Programming Software 9.03 on Windows, and CLICK PLCs. The Python code also makes the tags of a Productivity. To use pycmore from your own Python code, on any system: `pip install "pycmore[click]"`. Requires Python 3.11 or later.
 
 ## Quick example
 

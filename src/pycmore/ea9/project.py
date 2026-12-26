@@ -75,6 +75,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .._addresses import address_cells
 from .._common import unique_records
 from ..live._jet import JetDatabase, JetError
 from ..live._project import (
@@ -294,7 +295,7 @@ def write_ea9(
     draws that part on the gray area around it.
 
     The file has every tag of *tags*, also those that no screen uses, and each PLC that these tags have. Make
-    the tags of a PLC with `Device.tag` or `Device.read_nicknames`.
+    the tags of a PLC with `Device.tag`, `Device.read_nicknames` or `Device.read_tags`.
 
     Pass *workspace* if you import the screens into a project of yours. It is the folder that `pycmore pull`
     wrote for that project. For a project of the EA9 editor, it can also be the `.eap9` file. The PLCs of your tags
@@ -727,7 +728,7 @@ def read_devices(project: Container) -> list[dict[str, Any]]:
 @lru_cache(maxsize=1)
 def _new_plcs() -> dict[int, dict[str, Any]]:
     """Return the row of a new PLC by its driver, and at 0 that of the internal device."""
-    return standard_rows(read_devices(_base()))
+    return standard_rows(read_devices(_base()), micro=False)
 
 
 def _add_tags(
@@ -772,9 +773,10 @@ def _add_tags(
         stored = read_tag_rows(database)
         changed = []
         for number, (name, tag) in numbered:
-            got, own = stored.get(number), plan.cells.get(name)
-            same = got is not None and same_row(got.tag, tag) and got.ref == uses[name]
-            if not same or (own is not None and got is not None and got.cells != own):
+            got, own = stored.get(number), plan.cells.get(name) or address_cells(tag)
+            # The address can have another spelling than `tag_from_row` gives it, so the cells count.
+            row = replace(got.tag, address=tag.address) if got and got.tag else None
+            if not (same_row(row, tag) and got and (got.ref, got.cells) == (uses[name], own)):
                 changed.append(
                     f"Tag {name!r}: the database holds {got!r} after the write, not "
                     f"{(tag, uses[name], own)!r}."

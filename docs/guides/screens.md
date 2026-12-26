@@ -4,7 +4,7 @@ Write the screens of a panel as Python code, look at a preview, and import them 
 
 **This is early work.** The module `pycmore.screens` can change in any release. One project of test screens has run on a CM5-T4W. Nobody has run one on another panel.
 
-You need Windows, Python 3.11 or later and C-more 9.03. For a C-more Micro, you need C-more Micro 4.51 instead, and for an EA9 panel the [EA9 editor 6.80](#import-into-an-ea9-project). pycmore makes tags of a CLICK and internal tags. It writes the tags of another PLC only if your project has them. Install pycmore with `pip install "pycmore[click]"`.
+You need Windows, Python 3.11 or later and C-more 9.03. For a C-more Micro, you need C-more Micro 4.51 instead, and for an EA9 panel the [EA9 editor 6.80](#import-into-an-ea9-project). pycmore makes tags of a CLICK, tags of a Productivity and internal tags. It writes the tags of another PLC only if your project has them. Install pycmore with `pip install "pycmore[click]"`.
 
 ## A complete example
 
@@ -103,6 +103,40 @@ tags = [
 - If two names on your screens have the same address, you get a warning.
 - `write_ea9(..., tags=...)` gives the same screens other addresses, for example for a second machine. Pass every tag of `panel(tags=...)` that a screen uses, with the same data type. A `Tag` that you passed only to an object keeps its address, unless `tags` has one with its name.
 
+### A Productivity
+
+```python
+from pycmore import Device
+from pycmore.screens import PANEL_7IN, lamp, numeric_display, panel, row, screen
+
+pack = Device("productivity", "PACK", ip="192.0.2.11")
+tags = pack.read_tags("line_Basic.csv")
+tags += [
+    pack.tag("Pack_Speed", "S16-000001"),
+    pack.tag("Pack_Count", "S16-000002", "Unsigned_int_16"),
+    pack.tag("Pack_Fault", "S16-000003/4"),  # bit 4 of the number
+    pack.tag("Pack_Name", "STR-000002", data_count=20),
+]
+
+with panel(PANEL_7IN, tags=tags) as hmi:
+    with screen(1, "Packer"), row():
+        lamp("Running", tag="Pack_Run")
+        numeric_display("Speed", tag="Pack_Speed", suffix=" rpm")
+```
+
+- **The file.** The Productivity Suite writes `line_Basic.csv` next to the project `line` each time that you save. `read_tags` returns a tag for each row. It leaves out the more than 100 system tags that the Suite adds. Pass `system_tags=True` to get those too. It also leaves out a row with an address that C-more does not have, and a warning names its line.
+- **One more tag:** use `tag` for a name that the file does not have. Two tags with one name are an error.
+- **An address** is the System ID of the Suite, such as `S16-000001`, `AR1F32-000004(3)` or `DI-0.1.1.5`. `S16000001`, as C-more writes it, works too.
+- **The data type** follows from the address. You pass one only to change the sign of a number.
+- **A string** needs `data_count`, its Number of Characters in the Suite.
+- **A C-more Micro** has only strings with an even number of characters up to 40, and names of up to 40 characters. If a tag does not fit and nothing uses it, `write_micro` leaves it out, and a warning lists it. If an object or an alarm uses it, `write_micro` raises `ValueError`. Change the string in the Suite, or change the tag: `dataclasses.replace(tag, data_count=40)`.
+- **A button or an entry field** cannot write to `DI`, `MST`, `AIS32`, `AIF32`, `SBR`, `SWR` and `SSTR`. pycmore raises `ValueError` if one does.
+- **To import the screens,** pass your project as `workspace`, and import the file in C-more. Do not run `add-screens` or `push` for these tags. The import adds them.
+
+`Device("productivity serial", "PACK", station=3)` is a Productivity on the serial port. We have not tested whether C-more uses this `station`, so check it in C-more after the import.
+
+C-more 9.03, the EA9 editor and C-more Micro imported such files on our computers. We have not tested them on a panel or with a Productivity. Which addresses are read-only comes from the help of C-more. [Tags of a Productivity](../formats/tags.md#tags-of-a-productivity) lists the address types.
+
 ### Several PLCs
 
 Make a `Device` with its own name for each PLC. The names are those that the PLCs have in C-more:
@@ -129,6 +163,7 @@ with panel(PANEL_7IN, tags=tags) as hmi:
 
 - **The names of the tags must differ**, because an object names only its tag. If two CLICKs run the same program, give each one a prefix: `press.read_nicknames("nicknames.csv", prefix="Press_")`.
 - **`"click serial"`** is a CLICK on the serial port, and `station` is its number there. Set the baud rate and the port in C-more. `pycmore push` cannot add a tag of such a CLICK. Add it in C-more yourself, and pull again before you run `add-screens`.
+- **A Productivity** can be beside a CLICK, also on one screen. [A Productivity](#a-productivity) shows how to make its tags. `add-screens` refuses a file with such tags.
 - **For another kind of PLC**, add the tags in C-more first. Then take them from your project, with `read_tags_csv("plant/tags.csv")` or `read_micro("old.mgp").tags`. pycmore copies these tags, but it cannot make one.
 - **If you import the screens into your project**, pass `workspace=`. [The numbers of the PLCs](#the-numbers-of-the-plcs) says why.
 
@@ -1168,7 +1203,7 @@ write_ea9("line3 new.eap9", hmi, workspace="line3.eap9")
 **The tags and the PLCs:**
 
 - The script has a line for each tag that its objects use. If a PLC has more than 12 of them, they share a table of names and addresses. The other tags stay in the old project, and an import does not change them. The top of the script says how many there are, and how to use one.
-- A tag of a PLC that is not a CLICK comes from the old file. A comment says so. Keep the old file in its place then.
+- A tag of a PLC that is neither a CLICK nor a Productivity comes from the old file. A comment says so. Keep the old file in its place then.
 - The last line passes the old project as `workspace`. So the PLCs keep their numbers and addresses, and the import adds no second PLC. If you import the screens into another project, pass that one: its file, or the folder of `pycmore pull`.
 
 **What the script changes:**

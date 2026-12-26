@@ -33,7 +33,7 @@ SECTIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
             ("Events API", "reference/api/events.md"),
             ("Messages API", "reference/api/messages.md"),
             ("Language Edit API", "reference/api/language.md"),
-            ("CLICK API", "reference/api/click.md"),
+            ("PLC API", "reference/api/click.md"),
             ("Colors API", "reference/api/colors.md"),
             ("Screens API", "reference/api/screens.md"),
             ("Screen settings API", "reference/api/screen-settings.md"),

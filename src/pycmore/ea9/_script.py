@@ -2225,9 +2225,9 @@ def write_script(
     *project* is the result of `read_ea9` or `read_micro`. Change the script as you like. If you run it, it writes a
     project with the screens.
 
-    The script makes the tags that its screens use, with a `Device` for each CLICK. pycmore can only copy the tags of
-    another PLC, so the script reads those from the old project. Its last line names the old project as `workspace`,
-    so each PLC keeps its number. The path is the one that you passed to the reader.
+    The script makes the tags that its screens use, with a `Device` for each CLICK and each Productivity. pycmore
+    can only copy the tags of another PLC, so the script reads those from the old project. Its last line names the
+    old project as `workspace`, so each PLC keeps its number. The path is the one that you passed to the reader.
 
     pycmore guesses rows and columns from the places of the objects, so the places and the sizes change. If the
     guess does not work for a screen, each object of it keeps its place with ``at=``.

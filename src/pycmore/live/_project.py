@@ -51,7 +51,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
-from .._clicks import CLICK_ADDRESS, check_address
+from .._addresses import address_cells, check_address
 from .._common import LANGUAGE_COUNT, OPT_OUT, shown
 from ..colors import Color
 from ..events import (
@@ -66,9 +66,11 @@ from ..events import _data_type_for as trigger_type_for
 from ..messages import Message, check_messages
 from ..tags import (
     CLICK_PROTOCOL,
+    ETHERNET_KINDS,
     FIRST_STATION,
     INTERNAL_DEVICE,
     SERIAL_CLICK_PROTOCOL,
+    SERIAL_KINDS,
     Cells,
     Device,
     Tag,
@@ -87,8 +89,8 @@ DATA_TYPES = tuple(TagDataType)
 CLICK_PROTOCOLS = (CLICK_PROTOCOL, SERIAL_CLICK_PROTOCOL)
 #: `Device.Port` of a PLC on Ethernet.
 ETHERNET_PORT = 5
-#: The column with the station of a CLICK on the serial port. The Panel Manager of C-more Micro 4.51 showed it as "PLC
-#: Slave Number" for a project with 5 in `Addr` and 7 here.
+#: The column with the station of a CLICK or a Productivity on the serial port. The Panel Manager of C-more Micro 4.51
+#: showed it as "PLC Slave Number" for a project with a CLICK that had 5 in `Addr` and 7 here.
 SERIAL_STATION = "StationNumber"
 #: `Tag.Bit` and `Tag.Flag` of every tag that C-more's import wrote.
 NO_BIT = 255
@@ -259,7 +261,12 @@ class DeviceRow:
     @property
     def is_ethernet(self) -> bool:
         """True if it is a PLC on Ethernet."""
-        return self.settings.get("Port") == ETHERNET_PORT or self.protocol == CLICK_PROTOCOL
+        return self.settings.get("Port") == ETHERNET_PORT or self._kind in ETHERNET_KINDS
+
+    @property
+    def _kind(self) -> object:
+        """The kind of its `Device`, or its protocol if there is no such kind."""
+        return Device(self.protocol).kind if self.protocol > 0 else None
 
     @property
     def address(self) -> tuple[str | int | None, int | None]:
@@ -272,7 +279,7 @@ class DeviceRow:
             return self.settings.get("PLCIPAddress") or None, self.settings.get("StationNumber")
         # Nobody has checked which column another serial driver uses. In the samples of the EA9 editor, the
         # `StationNumber` of K-Sequence is 0, and its `Addr` is 1.
-        column = SERIAL_STATION if self.protocol == SERIAL_CLICK_PROTOCOL else "Addr"
+        column = SERIAL_STATION if self._kind in SERIAL_KINDS else "Addr"
         return self.settings.get("Port", 1), self.settings.get(column, FIRST_STATION)
 
     def device(self) -> Device:
@@ -282,10 +289,12 @@ class DeviceRow:
             ValueError: No `Device` can have its name or its protocol.
         """
         plc = Device(self.protocol, self.name)
-        address = {"click": ("ip", "PLCIPAddress"), "click serial": ("station", SERIAL_STATION)}
-        if plc.kind not in address:
+        if plc.kind in ETHERNET_KINDS:
+            name, column = "ip", "PLCIPAddress"
+        elif plc.kind in SERIAL_KINDS:
+            name, column = "station", SERIAL_STATION
+        else:
             return plc
-        name, column = address[plc.kind]
         value = self.settings.get(column)
         if name == "station" and value == FIRST_STATION:
             return plc
@@ -913,10 +922,11 @@ def tag_problems(
         return problems
     if device.protocol not in protocols:
         problems.append(
-            f"{owner}: pycmore knows the addresses of the CLICK driver only "
-            f"(protocol {' or '.join(map(str, protocols))}), not protocol {device.protocol}."
+            f"{owner}: pycmore can add or change only a tag of a CLICK here "
+            f"(protocol {' or '.join(map(str, protocols))}), not one of protocol {device.protocol}. Change it in "
+            "C-more, then pull."
         )
-    elif why := check_address(tag):
+    elif protocol_id(tag) == device.protocol and (why := check_address(tag)):
         problems.append(f"{owner}: {why}.")
     return problems
 
@@ -1216,14 +1226,9 @@ def _p(kind: str, value: Any) -> Param:
 
 
 def _tag_params(device_id: int, tag: Tag, cells: Cells | None = None) -> dict[str, Param]:
-    """Return the columns of *tag*. *cells* are those of its address. Without them, it is one of a CLICK."""
+    """Return the columns of *tag*. *cells* are those of its address, if they do not follow from it."""
     if cells is None:
-        memory, address = "", ""
-        if not tag.is_internal:
-            match = CLICK_ADDRESS.match(tag.address)
-            assert match is not None
-            memory, address = match.groups()
-        cells = Cells(memory, address)
+        cells = address_cells(tag)
     return {
         "DeviceID": _p("UnsignedTinyInt", device_id),
         "DataType": _p("UnsignedTinyInt", DATA_TYPES.index(TagDataType(tag.data_type))),
@@ -1313,7 +1318,7 @@ def insert_tag(
 ) -> RowWrite:
     """Return the insert of *tag* with the number *tag_id*. *ref* is the count of its uses.
 
-    *cells* are those of its address. A tag of a PLC that is not a CLICK needs them.
+    *cells* are those of its address. A tag of a PLC whose kind `Device` does not know needs them.
     """
     params = _tag_params(device_id, tag, cells)
     row = {

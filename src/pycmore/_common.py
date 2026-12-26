@@ -221,3 +221,8 @@ def refuse_palette_numbers(kind: str, colors: Iterable[Color]) -> None:
             f"{len(PALETTE) - 1}. pycmore would read the numbers as colors of the EA9 palette. Give a "
             f"color the alpha 255. {OPT_OUT}"
         )
+
+
+def first_five(names: Sequence[str]) -> str:
+    """Return the first five of *names* in one text, with "..." if there are more."""
+    return ", ".join([*names[:5], "..."] if len(names) > 5 else names)

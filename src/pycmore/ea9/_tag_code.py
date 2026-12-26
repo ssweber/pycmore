@@ -14,7 +14,8 @@ from keyword import iskeyword, issoftkeyword
 from textwrap import indent
 from typing import Any
 
-from ..tags import FIRST_DEVICE, KINDS, Device, Tag, same_row
+from .._addresses import address_cells
+from ..tags import FIRST_DEVICE, KINDS, PRODUCTIVITY_KINDS, Device, Tag, TagDataType, same_row
 from ._code import WIDTH, call, code, comment, named
 
 MOST_LINES = 12
@@ -138,13 +139,19 @@ def _made(tag: Tag) -> _Made | None:
     elif plc.kind not in KINDS:
         return None
     else:
+        # The address of a string in a Productivity does not say how long it is.
+        is_string = tag.data_type == TagDataType.ASCII_STRING and plc.kind in PRODUCTIVITY_KINDS
+        count = {"data_count": tag.data_count} if is_string else {}
         tries = []
         for more in ((), (data_type,)):
             try:
-                new = plc.tag(tag.tag_name, tag.address, *more)
+                new = plc.tag(tag.tag_name, tag.address, *more, **count)
             except ValueError:
                 continue
-            tries.append((new, tuple(map(code, (tag.address, *more)))))
+            if tag._origin and address_cells(new) == tag._origin.cells:
+                # C-more writes a bit as /03, and `read_ea9` returns /3. An import compares only the cells.
+                new = replace(new, address=tag.address)
+            tries.append((new, (*map(code, (tag.address, *more)), *named(count))))
     for new, arguments in tries:
         names = [f.name for f in fields(Tag) if f.name not in ("tag_name", "data_type", "address")]
         others = {n: getattr(tag, n) for n in names if getattr(tag, n) != getattr(new, n)}
@@ -188,7 +195,7 @@ def _addresses(variable: str, tags: Iterable[Tag]) -> str:
     banks: dict[str, list[str]] = {}
     for tag in tags:
         entry = f"{code(tag.tag_name)}: {code(tag.address)},"
-        banks.setdefault(tag.address.rstrip("0123456789"), []).append(entry)
+        banks.setdefault(address_cells(tag).memory, []).append(entry)
     rows = map(_filled, banks.values())
     return "\n".join([f"{variable} = {{", *rows, "}"])
 

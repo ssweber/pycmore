@@ -77,14 +77,29 @@ OTHER_NAME = "OTHER"
 CLICK_PROTOCOL = 113
 SERIAL_CLICK_PROTOCOL = 107
 
-DeviceKind = Literal["click", "click serial"]
+#: The numbers of the drivers for a Productivity.
+PRODUCTIVITY_PROTOCOL = 212
+SERIAL_PRODUCTIVITY_PROTOCOL = 201
+
+DeviceKind = Literal["click", "click serial", "productivity", "productivity serial"]
 
 #: The number of the driver for each kind of `Device`.
-KINDS: dict[str, int] = {"click": CLICK_PROTOCOL, "click serial": SERIAL_CLICK_PROTOCOL}
+KINDS: dict[str, int] = {
+    "click": CLICK_PROTOCOL,
+    "click serial": SERIAL_CLICK_PROTOCOL,
+    "productivity": PRODUCTIVITY_PROTOCOL,
+    "productivity serial": SERIAL_PRODUCTIVITY_PROTOCOL,
+}
 _KIND_OF = {protocol: kind for kind, protocol in KINDS.items()}
-#: The station that C-more gives a new CLICK on the serial port.
+#: The kinds that a family of PLCs has, first the one on Ethernet, which has an `ip`. The other one has a `station`.
+CLICK_KINDS = ("click", "click serial")
+PRODUCTIVITY_KINDS = ("productivity", "productivity serial")
+_FAMILIES = (CLICK_KINDS, PRODUCTIVITY_KINDS)
+ETHERNET_KINDS, SERIAL_KINDS = zip(*_FAMILIES, strict=True)
+#: The station that C-more gives a new PLC on the serial port.
 FIRST_STATION = 1
-_LAST_STATION = 247  # The help of CLICK gives 1 to 247 for a Modbus node.
+#: The help gives 1 to 247 for the node of a CLICK, and for that of a Productivity.
+_LAST_STATION = 247
 
 
 class TagDataType(StrEnum):
@@ -112,11 +127,11 @@ class Device:
         plc = Device("click", ip="192.0.2.10")
         tags = [plc.tag("Jog", "C1"), plc.tag("Speed", "DS1")]
 
-    `kind` is ``"click"`` for a CLICK on Ethernet, or ``"click serial"`` for one on the serial port. `name` is
-    the name of the PLC in C-more. With several PLCs, give each one its own name of up to 8 letters, digits and
-    ``_``.
+    `kind` is ``"click"`` or ``"productivity"`` for a PLC on Ethernet, and ``"click serial"`` or ``"productivity
+    serial"`` for one on the serial port. `name` is the name of the PLC in C-more. With several PLCs, give each one
+    its own name of up to 8 letters, digits and ``_``.
 
-    `ip` is the address of a CLICK on Ethernet, and `station` the number of a CLICK on the serial port, from 1 to
+    `ip` is the address of a PLC on Ethernet, and `station` the number of a PLC on the serial port, from 1 to
     247. They count only for a PLC that your project does not have. If it has a PLC with this name, an import of
     the screens keeps the settings of the project.
 
@@ -155,10 +170,10 @@ class Device:
             raise ValueError(f"name is {self.name!r}. Pass the name of the PLC in C-more.")
         if self.ip is not None:
             check_str("Device", "ip", self.ip)
-            if self.kind != "click":
-                advice = " Pass station." if self.kind == "click serial" else ""
+            if self.kind not in ETHERNET_KINDS:
+                advice = " Pass station." if self.kind in SERIAL_KINDS else ""
                 raise ValueError(
-                    f'ip is only for the kind "click", not for {_code(self.kind)}.{advice}'
+                    f"ip is only for the kind {_either(ETHERNET_KINDS)}, not for {_code(self.kind)}.{advice}"
                 )
             try:
                 IPv4Address(self.ip)
@@ -168,10 +183,10 @@ class Device:
                 ) from None
         if self.station is not None:
             check_int("Device", "station", self.station)
-            if self.kind != "click serial":
-                advice = " Pass ip." if self.kind == "click" else ""
+            if self.kind not in SERIAL_KINDS:
+                advice = " Pass ip." if self.kind in ETHERNET_KINDS else ""
                 raise ValueError(
-                    f'station is only for the kind "click serial", not for {_code(self.kind)}.{advice}'
+                    f"station is only for the kind {_either(SERIAL_KINDS)}, not for {_code(self.kind)}.{advice}"
                 )
             if not FIRST_STATION <= self.station <= _LAST_STATION:
                 raise ValueError(
@@ -183,10 +198,11 @@ class Device:
             return f"The kind comes first: Device({_code(self.name)}, {_code(kind)})."
         folded = kind.casefold()
         close = get_close_matches(folded, KINDS, 1)
-        if folded.startswith("click"):
-            # "click ethernet" has more letters in common with "click serial" than with "click".
-            serial = get_close_matches(folded.removeprefix("click").strip(" -_"), ["serial"], 1)
-            close = ["click serial" if serial else "click"]
+        for ethernet, serial in _FAMILIES:
+            if folded.startswith(ethernet):
+                # "click ethernet" has more letters in common with "click serial" than with "click".
+                rest = folded.removeprefix(ethernet).strip(" -_")
+                close = [serial if get_close_matches(rest, ["serial"], 1) else ethernet]
         if close:
             return f"Did you mean {_code(close[0])}?"
         return (
@@ -208,25 +224,48 @@ class Device:
         """The number of its driver. The tag CSV has it in ProtocolID."""
         return self.kind if isinstance(self.kind, int) else KINDS[self.kind]
 
-    def tag(self, name: str, address: str, data_type: TagDataType | str | None = None) -> Tag:
+    def tag(
+        self,
+        name: str,
+        address: str,
+        data_type: TagDataType | str | None = None,
+        *,
+        data_count: int | None = None,
+    ) -> Tag:
         """Return the tag *name* for *address* in this PLC, such as ``plc.tag("Pump_Run", "Y1")``.
 
         The tag belongs to a project only if you pass it on, for example in ``panel(tags=...)``.
 
-        *address* is a CLICK address, such as ``C1``, ``y1`` or ``DS100``. The tag gets it as CLICK displays it,
-        such as ``Y001``. Without *data_type*, the tag gets the type that C-more gives a CLICK nickname in that
-        memory type: Discrete, Signed_int_16, Signed_int_32, Floating_PT_32 or Ascii_String. No file of C-more
-        shows it for CT, DH, TD and CTD, so pass *data_type* for these. A TXT tag has 40 characters. Change it
-        with ``dataclasses.replace(tag, data_count=20)``.
+        **A CLICK.** *address* is a CLICK address, such as ``C1``, ``y1`` or ``DS100``. The tag gets it as CLICK
+        displays it, such as ``Y001``. Without *data_type*, the tag gets the type that C-more gives a CLICK nickname
+        in that memory type: Discrete, Signed_int_16, Signed_int_32, Floating_PT_32 or Ascii_String. No file of
+        C-more shows it for CT, DH, TD and CTD, so pass *data_type* for these. *data_count* is the number of
+        characters of a TXT tag, and 40 without it.
+
+        **A Productivity.** *address* is a System ID of the Productivity Suite, such as ``S16-000001``,
+        ``AR1F32-000004(3)`` or ``DI-0.1.1.5``. The spelling of C-more, ``S16000001``, works too, and the tag gets it.
+        ``S16-000001/3`` is bit 3 of the number. The address decides the data type. Pass *data_type* only to change
+        the sign, such as ``"Unsigned_int_16"`` for an S16. A string needs *data_count*, its Number of Characters in
+        the Suite.
 
         Raises:
-            ImportError: pyclickplc is not installed. Install `pycmore[click]`.
-            ValueError: *address* is not one that a tag of C-more can have, *data_type* does not fit it, or this
-                PLC is not a CLICK.
+            ImportError: This PLC is a CLICK, and pyclickplc is not installed. Install `pycmore[click]`.
+            ValueError: *address* is not one that a tag of C-more can have, *data_type* or *data_count* does not fit
+                it, or this PLC is neither a CLICK nor a Productivity.
         """
+        if self.kind in PRODUCTIVITY_KINDS:
+            from ._productivity import productivity_tag
+
+            return productivity_tag(self, name, address, data_type, data_count)
+        if self.kind not in CLICK_KINDS:
+            raise ValueError(
+                f"tag works only for a CLICK and a Productivity, and {self} is a PLC with another driver. Take its "
+                'tags from your project, with read_tags_csv("plant/tags.csv") or read_micro("old.mgp").tags. To add '
+                "a tag, add it in C-more first."
+            )
         from ._clicks import click_tag
 
-        return click_tag(self, name, address, data_type)
+        return click_tag(self, name, address, data_type, data_count)
 
     def read_nicknames(
         self,
@@ -255,6 +294,36 @@ class Device:
 
         return nickname_tags(self, nicknames, prefix)
 
+    def read_tags(
+        self, path: str | Path, prefix: str = "", *, system_tags: bool = False
+    ) -> list[Tag]:
+        """Return a tag of this PLC for each tag of a Productivity project:
+
+            tags = pack.read_tags("line_Basic.csv")
+
+        *path* is the file with the end ``_Basic.csv``. The Productivity Suite writes it next to the project each
+        time that you save. *prefix* comes before each name, so that two PLCs can run the same project:
+        ``line1.read_tags("line_Basic.csv", prefix="LINE1_")``.
+
+        An array has a tag for each element that the file lists. The comments and the initial values are left out. A
+        string of more than 128 characters gets 128, as in the import of C-more 9.03. The tags are in the order of
+        the file.
+
+        A row with an address that C-more does not have is left out. One warning lists these rows. Change the length
+        of a string with ``dataclasses.replace(tag, data_count=40)``.
+
+        The Suite also lists more than 100 tags for the system of the PLC, with the types SBR, SBRW, SWR, SWRW and
+        SSTR. They are left out. Pass *system_tags* True to get them too.
+
+        Raises:
+            OSError: The file cannot be read.
+            ValueError: The file is not one of the Productivity Suite, or a row has no name or not the cells of the
+                first line. The message names the file and the line. Or this PLC is not a Productivity.
+        """
+        from ._productivity import suite_tags
+
+        return suite_tags(self, path, prefix, system_tags)
+
 
 def _code(value: object) -> str:
     """Return *value* as Python code with double quotes."""
@@ -276,6 +345,26 @@ class Cells:
     address: str
     bit: int = 255
     flag: int = 255
+
+
+class Place(NamedTuple):
+    """Where a tag is in a PLC. Two spellings of one address have the same place."""
+
+    #: The name of the PLC.
+    device: str
+    bank: str
+    #: The number in the bank. For a Productivity, the bank is the whole address and this is the bit.
+    number: int
+    #: Whether the tag is the whole address and not a bit of it.
+    whole: bool
+    #: How many numbers it covers.
+    count: int = 1
+    #: The address for a message, if it is not the bank and the number.
+    text: str = ""
+
+    def at(self, number: int) -> str:
+        """Return the address with *number* for a message."""
+        return self.text or f"{self.bank}{number}"
 
 
 @dataclass(frozen=True)
@@ -420,32 +509,52 @@ def origin_of(tag: Tag) -> Origin | None:
     return origin if origin and tag.device is origin.tag.device else None
 
 
-def projects_of(tags: Iterable[Tag]) -> Iterator[Any]:
-    """Yield the old project of each tag of a PLC that is from one. An internal tag is of no machine."""
-    yield from (origin.project for tag in tags if tag.device and (origin := origin_of(tag)))
+def projects_of(tags: Iterable[Tag]) -> Iterator[tuple[Any, Device]]:
+    """Yield the old project and the PLC of each tag of a PLC that is from one. An internal tag is of no machine."""
+    for tag in tags:
+        if tag.device and (origin := origin_of(tag)):
+            yield origin.project, tag.device
 
 
-def two_projects(tags: Iterable[Any], screens: Iterable[Any] = ()) -> str | None:
+def another(device: Device, *, address: bool = False) -> Device:
+    """Return the example of another PLC for advice to a user who has *device*. It has the kind of *device*.
+
+    With *address*, it has an `ip` or a `station` too.
+    """
+    ip, station = device.ip, device.station
+    if address and device.kind in ETHERNET_KINDS:
+        ip = ip or "192.0.2.10"
+    elif address and device.kind in SERIAL_KINDS:
+        station = station or 3
+    return replace(device, name=OTHER_NAME, ip=ip, station=station)
+
+
+def two_projects(tags: Iterable[tuple[Any, Device]], screens: Iterable[Any] = ()) -> str | None:
     """Return why a file cannot have parts of two old projects, or None if there is at most one.
 
-    *tags* and *screens* have the project of each part, or None for a part that the user made. The names and the
-    addresses of the PLCs cannot tell whether two projects are for one machine. So pycmore compares none of them.
+    *tags* has what `projects_of` yields. *screens* has the project of each part of the screens, or None for a part
+    that the user made. The names and the addresses of the PLCs cannot tell whether two projects are for one machine.
+    So pycmore compares none of them.
     """
     drawn = {project.key: project.where for project in screens if project}
-    found = drawn | {project.key: project.where for project in tags if project}
+    found, plcs = dict(drawn), {}
+    for project, device in tags:
+        found[project.key] = project.where
+        plcs.setdefault(project.key, device)
     if len(found) < 2:
         return None
-    one, two, *_ = found.values()
+    (_, one), (key, two), *_ = found.items()
     text = (
         f"{'The screens and the tags' if drawn else 'The tags'} are from two old projects, {one} and {two}. A "
         "button for one machine could run the other one. Write a file for each project, and import both."
     )
-    if drawn:
-        # A screen has only the names of its tags. With other tags for these names, it runs another machine.
+    # A screen has only the names of its tags. With other tags for these names, it runs another machine. And
+    # pycmore cannot write a tag of an unknown kind of PLC with a `Device` that the user typed.
+    if drawn or plcs[key].kind not in KINDS:
         return text
     return (
         f"{text} Or type the PLC of each tag from {two} yourself: dataclasses.replace(tag, "
-        'device=Device("click", "LINE1", ip="192.0.2.10")). If both projects have a tag with the same name, also '
+        f"device={another(plcs[key], address=True)}). If both projects have a tag with the same name, also "
         "pass tag_name= with another one."
     )
 
@@ -498,7 +607,7 @@ def compare_plcs(tags: Iterable[Tag], project: Any = None) -> tuple[list[str], l
 def _kept_text(own: Plc, plc: Plc) -> str:
     """Return the note for *plc*, which has another address than *own*, that of the project."""
     has = f"{own.where} has {own.device.name} at {place(own.address)}"
-    other = replace(plc.device, name=OTHER_NAME)
+    other = another(plc.device)
     if plc.where:
         advice = "pass its project as workspace"
         if plc.device.kind in KINDS:
@@ -520,7 +629,7 @@ def _two_plcs(one: Plc, two: Plc) -> str:
     return (
         f"Two PLCs have the name {two.device.name!r}: {one} and {two}. C-more would send the tags of both to one "
         "of them. If they are one PLC, use the same Device for all its tags. Otherwise give one of them another "
-        f"name, such as {replace(two.device, name=OTHER_NAME)}."
+        f"name, such as {another(two.device)}."
     )
 
 
@@ -562,12 +671,15 @@ def _unique_tags(tags: Mapping[str, Tag] | Iterable[Tag]) -> dict[str, Tag]:
                 continue  # `unique_records` refuses it.
             other = first.setdefault(tag.tag_name, tag)
             if device_name(other) != device_name(tag):
-                name = device_name(tag if tag.device else other)
+                device = tag.device or other.device
+                assert device is not None  # Only one of them is internal.
+                call = 'the nicknames of a CLICK, pass a prefix: read_nicknames("nicknames.csv"'
+                if device.kind in PRODUCTIVITY_KINDS:
+                    call = 'the tags of a Productivity, pass a prefix: read_tags("line_Basic.csv"'
                 raise ValueError(
                     f"Two tags have the name {tag.tag_name!r}: one of {_where(other)} and one of "
                     f"{_where(tag)}. A project has each name only once. Give one of them another name. For "
-                    f'the nicknames of a CLICK, pass a prefix: read_nicknames("nicknames.csv", '
-                    f"prefix={_code(f'{name}_')})."
+                    f"{call}, prefix={_code(f'{device.name}_')})."
                 )
     return _by_name(tags)
 
@@ -584,8 +696,8 @@ def plc_name_problem(device: Device) -> str | None:
     if device.kind not in KINDS or _PLC_NAME.fullmatch(device.name):
         return None  # The tags of another kind come from a project, so C-more has the name.
     return (
-        f"{device}: the name of a PLC in C-more has 1 to 8 letters, digits or _. Pass a shorter name, "
-        'such as Device("click", "LINE2").'
+        f"{device}: the name of a PLC in C-more has 1 to 8 letters, digits or _. Pass such a name, "
+        f"as in {another(device)}."
     )
 
 
@@ -601,6 +713,13 @@ def _check_limits(tag: Tag) -> None:
     owner = f"Tag {tag.tag_name!r}"
     check_length(owner, "tag_name", tag.tag_name, MAX_TAG_NAME)
     count = tag.data_count
+    if tag.device is not None and tag.device.kind in PRODUCTIVITY_KINDS:
+        from ._productivity import characters_problem
+
+        is_string = tag.data_type == TagDataType.ASCII_STRING
+        if is_string and (why := characters_problem(tag)):
+            raise ValueError(f"{owner}: {why}. {OPT_OUT}")
+        return
     if tag.data_type == TagDataType.ASCII_STRING and (
         count % 2 or not MIN_STRING_CHARS <= count <= MAX_STRING_CHARS
     ):
@@ -675,8 +794,9 @@ def format_tags_csv(tags: Mapping[str, Tag] | Iterable[Tag], *, check_limits: bo
     unchanged. `write_tags_csv` does that.
 
     A tag that C-more refused to import in a round trip is refused: a tag name longer than
-    128 characters, and an `Ascii_String` tag whose `data_count` is odd or outside 2 to 128. So is a CLICK
-    whose name does not have 1 to 8 letters, digits or ``_``, the names that the help of C-more allows. Pass
+    128 characters, and an `Ascii_String` tag whose `data_count` is odd or outside 2 to 128. For a Productivity,
+    C-more accepts 1 to 128 characters, also an odd number, and at most 50 for an SSTR. A CLICK or a Productivity is
+    refused if its name does not have 1 to 8 letters, digits or ``_``, the names that the help of C-more allows. Pass
     *check_limits* False to write such tags anyway.
 
     Two PLCs with one name are always refused, because the file has no other way to tell them apart. So are the

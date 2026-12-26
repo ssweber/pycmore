@@ -16,7 +16,7 @@ import micro_base  # noqa: E402
 from pycmore.ea9._container import MICRO, checksum, parse_container  # noqa: E402
 from pycmore.ea9.micro import _BASES  # noqa: E402
 from pycmore.live._jet import JetDatabase, powershell_path  # noqa: E402
-from pycmore.tags import KINDS  # noqa: E402
+from pycmore.tags import CLICK_KINDS, KINDS  # noqa: E402
 
 
 def _read(click: str) -> bytes:
@@ -37,7 +37,7 @@ def _changed(data: bytes, at: int, new: bytes) -> bytes:
     return bytes(out)
 
 
-@pytest.mark.parametrize("click", KINDS)
+@pytest.mark.parametrize("click", CLICK_KINDS)
 def test_the_base_is_blank_and_names_nobody(click: str) -> None:
     micro_base.check_base(_read(click), click=click)
 
@@ -68,7 +68,7 @@ def test_another_project_is_refused(base: bytes, at: int, new: bytes, what: str)
 
 
 @pytest.mark.skipif(not powershell_path().is_file(), reason="Jet needs the 32-bit PowerShell.")
-@pytest.mark.parametrize("click", KINDS)
+@pytest.mark.parametrize("click", CLICK_KINDS)
 def test_the_base_has_a_click_and_only_system_tags(click: str, tmp_path: Path) -> None:
     section = parse_container(_read(click), MICRO).sections[6]
     assert section is not None

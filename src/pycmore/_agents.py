@@ -168,8 +168,8 @@ You write screens as Python code. {python} This example runs in this folder on W
 {example}```
 
 - Pass only the tags that your screens need, by name in `names`. One tag that pycmore cannot write stops
-  `{writer}`, also if no screen uses it. pycmore writes internal tags and most tags of a CLICK, but not `SC5`,
-  for example. If a screen needs a tag that pycmore cannot write, tell the user.
+  `{writer}`, also if no screen uses it. pycmore writes internal tags, the tags of a Productivity and most
+  tags of a CLICK, but not `SC5`, for example. If a screen needs a tag that pycmore cannot write, tell the user.
 - Never change the device or the protocol of a tag in `tags.csv` because of an error. A push would move it to another PLC.
 - Use the panel of the project, such as {panels}. If you do not know it, ask the user.
 - **`{writer}` replaces a file without asking.** Never give it the name of a file of the user.

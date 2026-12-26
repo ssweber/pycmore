@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from .._common import without_embedded
 from ..messages import MAX_NUMBER, MAX_TEXT
-from ..tags import KINDS, Device, Tag, _unique_tags
+from ..tags import ETHERNET_KINDS, KINDS, Device, Tag, _unique_tags
 from ._checks import one_project
 from ._draw import PAD, Canvas, fit_text, size_flaws, text_lines, text_room
 from ._drawings import check_settings
@@ -83,7 +83,8 @@ def move_screens(
     Each tag keeps its PLC and its address, and `losses` has a note for each PLC. A CLICK on the serial port stays
     there. For another connection, pass your own *tags*, such as
     ``[Device("click", ip="192.0.2.10").tag("RUN", "C1")]``. They replace all tags of the PLCs by name, and internal
-    tags stay. For a PLC that is not a CLICK, `write_ea9` needs a CM5 project with the same tags as `workspace`.
+    tags stay. For a PLC that is neither a CLICK nor a Productivity, `write_ea9` needs a CM5 project with the same
+    tags as `workspace`.
 
     An object is lost if *tags* makes its internal tag a tag of a PLC, or the reverse. It is also lost if the tag
     has another kind of number, such as a float, or 16 bits instead of 32.
@@ -171,7 +172,7 @@ def _about_plc(plc: Device) -> str:
             "pycmore copies the tags of this PLC only from a CM5 project that has them. Make them there in C-more, "
             "run pycmore pull, and pass its folder as workspace to write_ea9."
         )
-    lacks = " It has no IP address." if plc.kind == "click" and plc.ip is None else ""
+    lacks = " It has no IP address." if plc.kind in ETHERNET_KINDS and plc.ip is None else ""
     return f"It is {plc} in the new file.{lacks} Check its other settings in C-more."
 
 

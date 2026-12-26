@@ -436,14 +436,14 @@ def test_the_error_names_both_ways_out() -> None:
     run, go = _bits("GO")
     with pytest.raises(ValueError, match=REFUSED) as caught:
         _write([], [run, go])
-    advice = 'dataclasses.replace(tag, device=Device("click", "LINE1", ip="192.0.2.10"))'
+    advice = 'dataclasses.replace(tag, device=Device("click serial", "OTHER", station=3))'
     assert str(caught.value).endswith(
         f"Or type the PLC of each tag from two.mgp yourself: {advice}. If both projects have a tag with the same "
         "name, also pass tag_name= with another one."
     )
     changed = eval(advice, {"dataclasses": dataclasses, "tag": go, "Device": Device})
     _write([], [run, changed])
-    # An old screen has only the names of its tags, and both projects have the same names. So it runs LINE1 if
+    # An old screen has only the names of its tags, and both projects have the same names. So it runs OTHER if
     # the typed tags take the place of its own.
     for count in (1, 2):
         pages = [page for n in range(count) for page in _project((run, go)[n], n + 1).screens]

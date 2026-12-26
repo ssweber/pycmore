@@ -16,7 +16,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from .tags import KINDS, Device, Tag, TagDataType
+from .tags import CLICK_KINDS, Cells, Device, Place, Tag, TagDataType
 
 if TYPE_CHECKING:
     from pyclickplc import AddressRecord
@@ -62,6 +62,11 @@ CLICK_BANKS: dict[str, tuple[frozenset[TagDataType], tuple[tuple[int, int], ...]
 }
 #: The bank and the number of a CLICK address.
 CLICK_ADDRESS = re.compile(r"([A-Z]+)([0-9]+)\Z")
+_PLACE = re.compile("([A-Z]+)([0-9]{1,9})", re.IGNORECASE)
+# The banks of a CLICK that the help of C-more 9.03 calls Read Only ("AutomationDirect CLICK Modbus
+# Addressing"). A CLICK lets other devices write to a few of the SC and SD addresses. No one has tested
+# whether C-more can. `write_ea9` refuses each tag in XD, SC and SD anyway.
+_READ_ONLY = ("X", "XD", "SC", "SD")
 # What `pycmore pull` writes for a tag on a bit, such as DS9/3, or on a part of an address, such as T4.2.
 _BIT_ADDRESS = re.compile(r"[A-Z]+[0-9]+([./][0-9]+)+")
 
@@ -117,21 +122,38 @@ def check_address(tag: Tag) -> str | None:
     return None
 
 
-def _need_click(device: Device, what: str) -> None:
-    """Raise `ValueError` if *device* is not a CLICK. *what* is the call that needs one."""
-    if device.kind not in KINDS:
-        raise ValueError(
-            f"{what} works only for a CLICK, and {device} is a PLC with another driver. Take its tags from "
-            'your project, with read_tags_csv("plant/tags.csv") or read_micro("old.mgp").tags. To add a tag, '
-            "add it in C-more first."
-        )
+def address_cells(tag: Tag) -> Cells:
+    """Return how a project stores the address of *tag*, which `check_address` accepts."""
+    match = CLICK_ADDRESS.match(tag.address)
+    assert match is not None
+    return Cells(match[1], match[2])
+
+
+def place(tag: Tag) -> Place | None:
+    """Return the bank and the number of *tag*, or None if its address has another form."""
+    found = _PLACE.fullmatch(tag.address)
+    if found is None or tag.device is None:
+        return None
+    bank, number = found[1].upper(), int(found[2])
+    # A TXT address holds one character, and there are 1000.
+    count = min(tag.data_count, 1000) if bank == "TXT" else 1
+    return Place(tag.device.name, bank, number, True, count)
+
+
+def is_read_only(tag: Tag) -> bool:
+    """Return whether the help of C-more says that a panel cannot write the address of *tag*."""
+    found = place(tag)
+    return found is not None and found.bank in _READ_ONLY
 
 
 def click_tag(
-    device: Device, name: str, address: str, data_type: TagDataType | str | None = None
+    device: Device,
+    name: str,
+    address: str,
+    data_type: TagDataType | str | None = None,
+    data_count: int | None = None,
 ) -> Tag:
-    """Return what ``device.tag(name, address, data_type)`` returns."""
-    _need_click(device, "tag")
+    """Return what ``device.tag(name, address, data_type, data_count=data_count)`` returns."""
     try:
         from pyclickplc import format_address_display, parse_address
     except ImportError as err:
@@ -160,7 +182,11 @@ def click_tag(
             f"of that bank. {advice}"
         )
     is_text = data_type == TagDataType.ASCII_STRING
-    tag = Tag(name, data_type, display, device, _TEXT_DATA_COUNT if is_text else 1)
+    if data_count is None:
+        data_count = _TEXT_DATA_COUNT if is_text else 1
+    elif not is_text:
+        raise ValueError(f"Tag {name!r}: data_count is only for a string, and {display} is none.")
+    tag = Tag(name, data_type, display, device, data_count)
     if why := check_address(tag):
         raise ValueError(f"Tag {name!r}: {why}.")
     return tag
@@ -196,7 +222,12 @@ def nickname_tags(
     prefix: str = "",
 ) -> list[Tag]:
     """Return what ``device.read_nicknames(nicknames, prefix)`` returns."""
-    _need_click(device, "read_nicknames")
+    if device.kind not in CLICK_KINDS:
+        raise ValueError(
+            f"read_nicknames works only for a CLICK, and {device} is another PLC. For a Productivity, use "
+            'read_tags("line_Basic.csv"). For the others, take the tags from your project, with '
+            'read_tags_csv("plant/tags.csv").'
+        )
     if not isinstance(prefix, str):
         raise TypeError(f"prefix is {prefix!r}. Pass a string, such as 'LINE1_'.")
     if isinstance(nicknames, str | Path):

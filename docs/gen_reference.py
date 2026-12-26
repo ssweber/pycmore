@@ -154,8 +154,11 @@ PAGES: tuple[ReferencePage, ...] = (
     ),
     ReferencePage(
         slug="click",
-        title="CLICK API",
-        summary="A PLC, and the tags with an address in it. `tag` and `read_nicknames` need the `click` extra.",
+        title="PLC API",
+        summary=(
+            "A CLICK or a Productivity, and the tags with an address in it. For a CLICK, `tag` and "
+            "`read_nicknames` need the `click` extra."
+        ),
         symbols=("Device",),
     ),
     ReferencePage(

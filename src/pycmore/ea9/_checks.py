@@ -12,7 +12,7 @@ from dataclasses import fields, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from ..live._project import CLICK_PROTOCOLS
+from .._addresses import is_read_only, place
 from ..tags import (
     Tag,
     TagDataType,
@@ -34,37 +34,29 @@ if TYPE_CHECKING:
 
 # `same_plc` compares the devices.
 _FIELDS = tuple(item.name for item in fields(Tag) if item.name != "device")
-_ADDRESS = re.compile("([A-Z]+)([0-9]{1,9})", re.IGNORECASE)
-# The banks of a CLICK that the help of C-more 9.03 calls Read Only ("AutomationDirect CLICK Modbus
-# Addressing"). A CLICK lets other devices write to a few of the SC and SD addresses. No one has tested
-# whether C-more can. `write_ea9` refuses each tag in XD, SC and SD anyway.
-_READ_ONLY = ("X", "XD", "SC", "SD")
 
 
-def _address(tag: Tag) -> tuple[str, str, int] | None:
-    """Return the device, the bank and the number of the address of *tag* in a CLICK, or None."""
-    found = _ADDRESS.fullmatch(tag.address)
-    if found is None or tag.device is None or tag.device.protocol not in CLICK_PROTOCOLS:
-        return None
-    return tag.device.name, found[1].upper(), int(found[2])
+def _address(tag: Tag) -> tuple[str, str, int, bool] | None:
+    """Return the device, the bank and the number of *tag* in its PLC, and whether it is no bit of a word.
+
+    Return None for an internal tag and for an address that pycmore cannot read.
+    """
+    found = place(tag)
+    return found and (found.device, found.bank, found.number, found.whole)
 
 
 def same_address(one: Tag | None, two: Tag | None) -> bool:
     """Return whether both tags are there and have the same address in a PLC."""
-    return bool(one and two and (place := _address(one)) and place == _address(two))
-
-
-def _count(tag: Tag) -> int:
-    """Return how many addresses *tag* has in a CLICK. A TXT address holds one character, and there are 1000."""
-    place = _address(tag)
-    return min(tag.data_count, 1000) if place and place[1] == "TXT" else 1
+    return bool(one and two and (first := _address(one)) and first == _address(two))
 
 
 def shares_address(one: Tag | None, two: Tag | None) -> bool:
-    """Return whether both tags are there and have an address of a PLC in common."""
-    if one is None or two is None or not (first := _address(one)) or not (second := _address(two)):
+    """Return whether both tags are there and have an address of a PLC in common, or a bit of one."""
+    if one is None or two is None or not (first := place(one)) or not (second := place(two)):
         return False
-    near = first[2] < second[2] + _count(two) and second[2] < first[2] + _count(one)
+    near = (
+        first.number < second.number + second.count and second.number < first.number + first.count
+    )
     return first[:2] == second[:2] and near
 
 
@@ -133,13 +125,15 @@ def one_project(
     projects = [getattr(part, "project", None) for part in (*parts, *alarms)]
     conditions = (getattr(alarm.condition, "tag", None) for alarm in alarms)
     of_tags = [
-        project
-        for project in projects_of([*tags, *(tag for tag in conditions if isinstance(tag, Tag))])
+        (project, plc)
+        for project, plc in projects_of(
+            [*tags, *(tag for tag in conditions if isinstance(tag, Tag))]
+        )
         if target is None or project.key != target.key
     ]
     if problem := two_projects(of_tags, projects):
         raise ValueError(problem)
-    return next((project for project in (*projects, *of_tags) if project), None)
+    return next((each for each in (*projects, *(project for project, _ in of_tags)) if each), None)
 
 
 class PanelTags:
@@ -219,23 +213,22 @@ def tag_problems(
                 found[f"{what}. There is no tag with that name in tags.{similar}"] = None
         elif tag.data_type not in types.types:
             found[f"{what}, a tag of the type {tag.data_type}. {types.choose}"] = None
-        elif obj.writes(path) and (place := _address(tag)):
-            device, bank, first = place
-            if bank in _READ_ONLY:
+        elif obj.writes(path) and (address := place(tag)):
+            if is_read_only(tag):
                 found[
                     f"{what}. The address {tag.address} is read-only in C-more. Pass another tag."
                 ] = None
-            for number in range(first, first + _count(tag)):
+            for number in range(address.number, address.number + address.count):
                 field = path.partition("[")[0]
                 there = said(path), name
-                before, other = owners.setdefault((field, device, bank, number), there)
+                key = field, address.device, address.bank, number
+                before, other = owners.setdefault(key, there)
                 if other != name:
                     has = f"{before} has {other!r}, and {said(path)} has {name!r}. Both"
                     if before == said(path):
                         has = f"{before} has {other!r} and {name!r}, which both"
-                    found[f"{has} write to {bank}{number} of {device}. Pass only one of them."] = (
-                        None
-                    )
+                    both = f"write to {address.at(number)} of {address.device}"
+                    found[f"{has} {both}. Pass only one of them."] = None
                     break
     yield from found
 
@@ -323,14 +316,14 @@ def address_warnings(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iter
 
     Two texts that only share some of their characters get none, because a part of a text can be meant.
     """
-    first: dict[tuple[str, str, int], tuple[str, str]] = {}
+    first: dict[tuple[str, str, int, bool], tuple[str, str]] = {}
     seen = set()
     for _, call, name in _uses(screens):
         tag = tags.get(name)
-        if name in seen or tag is None or (place := _address(tag)) is None:
+        if name in seen or tag is None or (address := _address(tag)) is None:
             continue
         seen.add(name)
-        other, owner = first.setdefault(place, (name, call))
+        other, owner = first.setdefault(address, (name, call))
         if other != name:
             yield (
                 f"The tags {other!r} and {name!r} have the same address, {tag.address} of "
@@ -361,7 +354,7 @@ def machine_problems(
         drawn, written, old = part.known_tags.get(name), tags.get(name), is_old(part)
         if drawn is None or written is None or (old, name) in found or same_plc(drawn, written):
             continue
-        if old and target and any(each.key == target.key for each in projects_of([written])):
+        if old and target and any(each.key == target.key for each, _ in projects_of([written])):
             continue
         found.add((old, name))
         advice = (

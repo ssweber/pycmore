@@ -15,11 +15,12 @@ from pathlib import Path
 from typing import Any
 from zlib import crc32
 
+from .._addresses import place as place_in
 from .._clicks import CLICK_ADDRESS, CLICK_BANKS
+from .._common import first_five
 from ..live._editors import MICRO
 from ..live._jet import Param, Statement
 from ..live._project import (
-    CLICK_PROTOCOLS,
     SERIAL_STATION,
     DeviceRow,
     cells_from_row,
@@ -29,14 +30,17 @@ from ..live._project import (
 )
 from ..live._workspace import BASE_FILE, WorkspaceError, read_base
 from ..tags import (
+    CLICK_KINDS,
     FIRST_DEVICE,
     INTERNAL_DEVICE,
     KINDS,
-    OTHER_NAME,
+    PRODUCTIVITY_PROTOCOL,
     SERIAL_CLICK_PROTOCOL,
+    SERIAL_PRODUCTIVITY_PROTOCOL,
     Cells,
     Device,
     Tag,
+    another,
     compare_plcs,
     device_name,
     origin_of,
@@ -71,6 +75,15 @@ SERIAL_SETTINGS: Mapping[str, int | str] = {
     "AddressMode": 0,
     "Retries": 0,
 }
+# The columns in which a new Productivity differs from a new CLICK with the same connection. The three programs wrote
+# these values, except that C-more Micro has the timeout of its CLICK on Ethernet, 10.
+PRODUCTIVITY_SETTINGS: Mapping[str, int | str] = {"Maker": "M2", "AddressMode": 1}
+_LONGER_TIMEOUT: Mapping[str, int | str] = {"DataTimeout": 3}
+SERIAL_PRODUCTIVITY_SETTINGS: Mapping[str, int | str] = {
+    "Maker": "M2",
+    "Baudrate": 19200,
+    "PollTime": 3,
+}
 _INTERNAL_ROW = DeviceRow(1, INTERNAL_DEVICE, 0)
 
 
@@ -103,8 +116,8 @@ class ProjectDevices:
 
 @dataclass(frozen=True)
 class FilePlan:
-    """What a file gets: its PLCs in the order of their numbers, its tags, and the cells of the tags that pycmore
-    copies from a project.
+    """What a file gets: its PLCs in the order of their numbers, its tags, and the cells of the tags whose address the
+    project has already. For any other tag, pycmore works out the cells from the address.
 
     The `settings` of a PLC are those that differ from the standard ones. `problems` says why there can be no such
     file, and `notes` what the user should know.
@@ -280,7 +293,7 @@ def _missing(device: Device, project: ProjectDevices) -> str | None:
     if device.name != FIRST_DEVICE or not plcs:
         return None
     listed = " or ".join(map(_own_name, plcs))
-    other = replace(device, name=OTHER_NAME)
+    other = another(device)
     return (
         f"{project.where} has no PLC {device.name}. Write {listed}. If it is another PLC, give it its own name, "
         f"such as {other}."
@@ -325,7 +338,7 @@ class _Planner:
         self.added = {name: plc for name, plc in self.added.items() if name in used}
         self._add_new()
         if left_out:
-            some = ", ".join(left_out[:5]) + (", ..." if len(left_out) > 5 else "")
+            some = first_five(left_out)
             what = f"{len(left_out)} tag{'s' if len(left_out) > 1 else ''} ({some})"
             self.notes.append(
                 f"The file does not have {what}, because pycmore cannot write them and no object or alarm uses them."
@@ -374,7 +387,7 @@ class _Planner:
         cells = None
         if project is not None:
             stored, own = project.tags.get(tag.tag_name), tag._origin
-            if stored and same_row(tag, stored[0]):
+            if stored and _same_tag(tag, stored[0]):
                 cells = stored[1]
             elif own and own.project.micro == self.micro and same_row(tag, own.tag):
                 cells = own.cells
@@ -382,16 +395,17 @@ class _Planner:
             return row_problems(tag), cells
         if device.kind in KINDS:
             row = DeviceRow(FIRST_NUMBER, device.name, device.protocol)
-            found = tag_problems(tag, {device.name: row}, CLICK_PROTOCOLS)
+            found = tag_problems(tag, {device.name: row}, tuple(KINDS.values()))
             address = CLICK_ADDRESS.match(tag.address)
             unknown = address is None or address[1] not in CLICK_BANKS
-            if unknown and project is None and not self.micro:
+            if device.kind in CLICK_KINDS and unknown and project is None and not self.micro:
                 found[-1] += (
                     " If the tag is in your project, pass the folder of pycmore pull as workspace."
                 )
             return found, None
         reason = (
-            f"{owner} is of {device}, a PLC that is not a CLICK. pycmore can only copy such a tag"
+            f"{owner} is of {device}, a PLC that is not a CLICK or a Productivity. pycmore can only copy such a "
+            "tag"
         )
         if project is None:
             source = (
@@ -467,6 +481,17 @@ class _Planner:
             )
 
 
+def _same_tag(tag: Tag, stored: Tag) -> bool:
+    """Return whether *tag* is *stored*, a tag of the project. The spelling of a valid address does not count.
+
+    An import compares the text of the address. So a tag gets the cells of the project, also if that has `C7` and
+    *tag* has `C000007`.
+    """
+    if (one := place_in(tag)) and one == place_in(stored):
+        tag = replace(tag, address=stored.address)
+    return same_row(tag, stored)
+
+
 def _number_of(name: str, taken: Collection[int]) -> int:
     """Return the number of the PLC *name*, which the project does not have or which is for no known project.
 
@@ -518,14 +543,20 @@ def unused_plcs(devices: Mapping[str, DeviceRow], tags: Iterable[Tag]) -> Iterat
     """
     used = {device_name(tag) for tag in tags}
     for row in devices.values():
-        blank = row.name == FIRST_DEVICE and row.protocol in KINDS.values()
+        blank = row.name == FIRST_DEVICE and row.protocol in map(KINDS.get, CLICK_KINDS)
         if not row.is_internal and row.name not in used and not blank:
             yield row
 
 
-def standard_rows(rows: Iterable[Mapping[str, Any]]) -> dict[int, dict[str, Any]]:
-    """Return the row of a new PLC by its driver. *rows* are those of the table Device in a blank project."""
+def standard_rows(rows: Iterable[Mapping[str, Any]], *, micro: bool) -> dict[int, dict[str, Any]]:
+    """Return the row of a new PLC by its driver. *rows* are those of the table Device in the blank projects.
+
+    *micro* says that the projects are for C-more Micro.
+    """
     found = {int(row["Protocol"]): dict(row) for row in rows}
-    if SERIAL_CLICK_PROTOCOL not in found and (click := found.get(KINDS["click"])):
-        found[SERIAL_CLICK_PROTOCOL] = {**click, **SERIAL_SETTINGS}
+    click = found[KINDS["click"]]
+    serial = found.setdefault(SERIAL_CLICK_PROTOCOL, {**click, **SERIAL_SETTINGS})
+    timeout = {} if micro else _LONGER_TIMEOUT
+    found[PRODUCTIVITY_PROTOCOL] = {**click, **PRODUCTIVITY_SETTINGS, **timeout}
+    found[SERIAL_PRODUCTIVITY_PROTOCOL] = {**serial, **SERIAL_PRODUCTIVITY_SETTINGS}
     return found

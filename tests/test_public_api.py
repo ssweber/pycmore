@@ -49,8 +49,13 @@ EXPECTED: dict[str, object] = {
         "(self, nicknames: 'str | Path | Mapping[int, AddressRecord] | Iterable[AddressRecord]', "
         "prefix: 'str' = '') -> 'list[Tag]'"
     ),
+    "Device.read_tags": (
+        "(self, path: 'str | Path', prefix: 'str' = '', *, "
+        "system_tags: 'bool' = False) -> 'list[Tag]'"
+    ),
     "Device.tag": (
-        "(self, name: 'str', address: 'str', data_type: 'TagDataType | str | None' = None) -> 'Tag'"
+        "(self, name: 'str', address: 'str', data_type: 'TagDataType | str | None' = None, *, "
+        "data_count: 'int | None' = None) -> 'Tag'"
     ),
     "Event": (
         "(number: 'int', name: 'str', trigger: 'Trigger', "

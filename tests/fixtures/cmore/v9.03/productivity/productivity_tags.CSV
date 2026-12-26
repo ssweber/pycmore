@@ -1,0 +1,80 @@
+"ProtocolID","DeviceName","TagName","DataType","DataCount","Retentive","Address","ArrayStart","ArrayEnd"
+0,"<INTERNAL>","Internal","Floating_PT_32",1,0,"",0,0
+212,"DEV001","C tag","Discrete",1,0,"C001001",0,0
+212,"DEV001","SBR tag","Discrete",1,0,"SBR002002",0,0
+212,"DEV001","SBRW tag","Discrete",1,0,"SBRW003003",0,0
+212,"DEV001","US8 tag","Unsigned_int_16",1,0,"US8004004",0,0
+212,"DEV001","US8 other sign","Signed_int_16",1,0,"US8004004",0,0
+212,"DEV001","US8 bit","Discrete",1,0,"US8004004/05",0,0
+212,"DEV001","S16 tag","Signed_int_16",1,0,"S16005005",0,0
+212,"DEV001","S16 other sign","Unsigned_int_16",1,0,"S16005005",0,0
+212,"DEV001","S16 bit","Discrete",1,0,"S16005005/06",0,0
+212,"DEV001","BCD16 tag","BCD_int_16",1,0,"BCD16006006",0,0
+212,"DEV001","BCD16 bit","Discrete",1,0,"BCD16006006/07",0,0
+212,"DEV001","US16 tag","Unsigned_int_16",1,0,"US16007007",0,0
+212,"DEV001","US16 other sign","Signed_int_16",1,0,"US16007007",0,0
+212,"DEV001","US16 bit","Discrete",1,0,"US16007007/01",0,0
+212,"DEV001","SWR tag","Signed_int_16",1,0,"SWR008008",0,0
+212,"DEV001","SWR other sign","Unsigned_int_16",1,0,"SWR008008",0,0
+212,"DEV001","SWR bit","Discrete",1,0,"SWR008008/02",0,0
+212,"DEV001","SWRW tag","Signed_int_16",1,0,"SWRW009009",0,0
+212,"DEV001","SWRW other sign","Unsigned_int_16",1,0,"SWRW009009",0,0
+212,"DEV001","SWRW bit","Discrete",1,0,"SWRW009009/03",0,0
+212,"DEV001","S32 tag","Signed_int_32",1,0,"S32010010",0,0
+212,"DEV001","S32 other sign","Unsigned_int_32",1,0,"S32010010",0,0
+212,"DEV001","S32 bit","Discrete",1,0,"S32010010/04",0,0
+212,"DEV001","BCD32 tag","BCD_int_32",1,0,"BCD32011011",0,0
+212,"DEV001","BCD32 bit","Discrete",1,0,"BCD32011011/05",0,0
+212,"DEV001","F32 tag","Floating_PT_32",1,0,"F32012012",0,0
+212,"DEV001","STR tag","Ascii_String",17,0,"STR013013",0,0
+212,"DEV001","SSTR tag","Ascii_String",50,0,"SSTR014014",0,0
+212,"DEV001","AR1C tag","Discrete",1,0,"AR1C015015(115)",0,0
+212,"DEV001","AR2C tag","Discrete",1,0,"AR2C016016(116)(216)",0,0
+212,"DEV001","AR1US8 tag","Unsigned_int_16",1,0,"AR1US8017017(117)",0,0
+212,"DEV001","AR1US8 other sign","Signed_int_16",1,0,"AR1US8017017(117)",0,0
+212,"DEV001","AR1US8 bit","Discrete",1,0,"AR1US8017017(117)/04",0,0
+212,"DEV001","AR2US8 tag","Unsigned_int_16",1,0,"AR2US8018018(118)(218)",0,0
+212,"DEV001","AR2US8 other sign","Signed_int_16",1,0,"AR2US8018018(118)(218)",0,0
+212,"DEV001","AR2US8 bit","Discrete",1,0,"AR2US8018018(118)(218)/05",0,0
+212,"DEV001","AR1S16 tag","Signed_int_16",1,0,"AR1S16019019(119)",0,0
+212,"DEV001","AR1S16 other sign","Unsigned_int_16",1,0,"AR1S16019019(119)",0,0
+212,"DEV001","AR1S16 bit","Discrete",1,0,"AR1S16019019(119)/06",0,0
+212,"DEV001","AR2S16 tag","Signed_int_16",1,0,"AR2S16020020(120)(220)",0,0
+212,"DEV001","AR2S16 other sign","Unsigned_int_16",1,0,"AR2S16020020(120)(220)",0,0
+212,"DEV001","AR2S16 bit","Discrete",1,0,"AR2S16020020(120)(220)/07",0,0
+212,"DEV001","AR1US16 tag","Unsigned_int_16",1,0,"AR1US16021021(121)",0,0
+212,"DEV001","AR1US16 other sign","Signed_int_16",1,0,"AR1US16021021(121)",0,0
+212,"DEV001","AR1US16 bit","Discrete",1,0,"AR1US16021021(121)/01",0,0
+212,"DEV001","AR2US16 tag","Unsigned_int_16",1,0,"AR2US16022022(122)(222)",0,0
+212,"DEV001","AR2US16 other sign","Signed_int_16",1,0,"AR2US16022022(122)(222)",0,0
+212,"DEV001","AR2US16 bit","Discrete",1,0,"AR2US16022022(122)(222)/02",0,0
+212,"DEV001","AR1BCD16 tag","BCD_int_16",1,0,"AR1BCD16023023(123)",0,0
+212,"DEV001","AR1BCD16 bit","Discrete",1,0,"AR1BCD16023023(123)/03",0,0
+212,"DEV001","AR2BCD16 tag","BCD_int_16",1,0,"AR2BCD16024024(124)(224)",0,0
+212,"DEV001","AR2BCD16 bit","Discrete",1,0,"AR2BCD16024024(124)(224)/04",0,0
+212,"DEV001","AR1S32 tag","Signed_int_32",1,0,"AR1S32025025(125)",0,0
+212,"DEV001","AR1S32 other sign","Unsigned_int_32",1,0,"AR1S32025025(125)",0,0
+212,"DEV001","AR1S32 bit","Discrete",1,0,"AR1S32025025(125)/05",0,0
+212,"DEV001","AR2S32 tag","Signed_int_32",1,0,"AR2S32026026(126)(226)",0,0
+212,"DEV001","AR2S32 other sign","Unsigned_int_32",1,0,"AR2S32026026(126)(226)",0,0
+212,"DEV001","AR2S32 bit","Discrete",1,0,"AR2S32026026(126)(226)/06",0,0
+212,"DEV001","AR1BCD32 tag","BCD_int_32",1,0,"AR1BCD32027027(127)",0,0
+212,"DEV001","AR1BCD32 bit","Discrete",1,0,"AR1BCD32027027(127)/07",0,0
+212,"DEV001","AR2BCD32 tag","BCD_int_32",1,0,"AR2BCD32028028(128)(228)",0,0
+212,"DEV001","AR2BCD32 bit","Discrete",1,0,"AR2BCD32028028(128)(228)/01",0,0
+212,"DEV001","AR1F32 tag","Floating_PT_32",1,0,"AR1F32029029(129)",0,0
+212,"DEV001","AR2F32 tag","Floating_PT_32",1,0,"AR2F32030030(130)(230)",0,0
+212,"DEV001","AR1STR tag","Ascii_String",128,0,"AR1STR031031(131)",0,0
+212,"DEV001","AR2STR tag","Ascii_String",2,0,"AR2STR032032(132)(232)",0,0
+212,"DEV001","DI tag","Discrete",1,0,"DI5.4.8.93",0,0
+212,"DEV001","DO tag","Discrete",1,0,"DO6.5.9.94",0,0
+212,"DEV001","MST tag","Discrete",1,0,"MST0.1.10.95",0,0
+212,"DEV001","AIS32 tag","Signed_int_32",1,0,"AIS321.2.11.96",0,0
+212,"DEV001","AIS32 other sign","Unsigned_int_32",1,0,"AIS321.2.11.96",0,0
+212,"DEV001","AOS32 tag","Signed_int_32",1,0,"AOS322.3.12.97",0,0
+212,"DEV001","AOS32 other sign","Unsigned_int_32",1,0,"AOS322.3.12.97",0,0
+212,"DEV001","AIF32 tag","Floating_PT_32",1,0,"AIF323.4.13.98",0,0
+212,"DEV001","First","Discrete",1,0,"C000001",0,0
+212,"DEV001","Last","Discrete",1,0,"C999999",0,0
+212,"DEV001","Bit ""Q"", kept","Discrete",1,1,"C000002",0,0
+212,"DEV001","Array cells","Signed_int_16",1,0,"AR1S16000007(3)",5,9
