@@ -1,8 +1,7 @@
 """The `pycmore` command: read, and change, the C-more project that is open on this computer.
 
-The commands that only read work on a project in C-more 9.03, the EA9 editor or C-more Micro. `push`
-and `undo` work in C-more 9.03 and C-more Micro. The commands that use its screens work only in
-C-more 9.03.
+The commands that read or change the tags, messages and events work on a project in C-more 9.03, the EA9
+editor or C-more Micro. The commands that use its screens work only in C-more 9.03.
 
 Run `pycmore --help` for the commands. Every command takes `--json`, which prints one JSON
 object instead of text. The exit codes are:
@@ -49,7 +48,7 @@ if TYPE_CHECKING:
     from .ea9.cmpv import Conversion
     from .live._add_screens import Conflict
     from .live._cmore import Shot, StepTimes, Target
-    from .live._editors import Dialog, Editor
+    from .live._editors import Editor
     from .live._edits import Backup
     from .live._jet import JetDatabase
     from .live._project import Change, Plan, Project
@@ -72,19 +71,22 @@ ASK_TO_SAVE = (
     "C-more may not ask you to save this change when you close the project. To make it ask, open "
     "the Tag Name Database and close it with OK."
 )
-# C-more Micro does not ask to save a change that another program made in its database. `push` makes
-# it ask with a second dialog. After that dialog, or if the user changed something, Auto Save of
+# After the last OK of `push`, or if the user changed something, Auto Save of the EA9 editor and of
 # C-more Micro can write the project file at any time. So none of these texts may say that closing
 # without saving takes a write back.
-# `_save_text` fills in the next two texts. SAVE_NOW is for the case that the second dialog failed.
+# `_save_text` fills in the next two texts. SAVE_NOW is for the case that an OK step failed.
 SAVE_NOW = (
-    "Save in C-more now. It may not ask when you close the project. If Auto Save is on in {dialog}, "
+    "Save in C-more now. It may not ask when you close the project. If Auto Save is on in {place}, "
     "{product} may also save the change by itself, without asking."
 )
 SAVE_ASKS = (
-    "{product} asks to save when you close the project. If Auto Save is on in {dialog}, it saves "
+    "{product} asks to save when you close the project. If Auto Save is on in {place}, it saves "
     "the change by itself, without asking. With Backup Save on too, it first copies the old project "
-    "to {backup} in the folder that {dialog} names. The next Auto Save replaces that copy."
+    "to {backup} in the folder that {place} names. The next save can replace that copy."
+)
+COUNTS_FIRST = (
+    "Before it writes, push has C-more count again how often the project uses the tags. It still "
+    "refuses if the project uses a tag whose data type changes."
 )
 # The texts after a write that pycmore could not check. `_first_steps` fills in COPY_FIRST.
 DO_NOT_SAVE = "Do not save in C-more yet. "
@@ -406,7 +408,7 @@ def cmd_status(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list
         if busy:
             lines += ["busy:"] + [f"  {r}" for r in busy]
         else:
-            lines.append("idle: pycmore may push." if "push" in target.editor.commands else "idle")
+            lines.append("idle: pycmore may push.")
     if "screenshot" not in target.editor.commands:
         lines.append(_what_works(target.editor))
     return data, lines
@@ -594,13 +596,11 @@ def cmd_pull(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
             "that you may read them and that no program has them open, then pull again.",
         ) from err
     if edited and not args.force:
-        can_push = _can_push(folder)
         raise Failure(
             EXIT_REFUSED,
             "edited",
             f"{folder} holds edits that pycmore has not pushed: {', '.join(edited)}. "
-            f"{'Push them, or run' if can_push else 'Run'} pull with --force to replace them. "
-            f"{_backup_note(folder)}",
+            f"Push them, or run pull with --force to replace them. {_backup_note(folder)}",
         )
     project = _read(env, target)
     try:
@@ -689,12 +689,6 @@ def _write_guide(
 def _listed(names: Sequence[str]) -> str:
     """Return *names* with commas and "and", such as "a, b and c"."""
     return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
-
-
-def _can_push(folder: Path) -> bool:
-    """Return whether `push` works in the program that has the project of the workspace *folder*."""
-    base = _base(folder)
-    return base is None or "push" in base.editor.commands
 
 
 def _refuse_other_program(folder: Path, target: Target) -> None:
@@ -862,7 +856,7 @@ def _prepare(
     """Read the workspace and the project, and plan the write. Return the kinds that changed
     in the project since the pull, too. With *idle*, refuse if C-more is busy before the
     read, so that the plan rests on rows that no open dialog of C-more is changing."""
-    from .live._project import PlanError, compare, plan
+    from .live._project import PlanError, plan
     from .live._workspace import changed_kinds
 
     folder = Path(args.dir)
@@ -880,9 +874,7 @@ def _prepare(
         _require_idle(env, target)
     project = _read(env, target)
     try:
-        # `plan` has the rules of the programs in which `push` works.
-        check = plan if "push" in target.editor.commands else compare
-        result = check(project, records.tags, records.messages, records.events)
+        result = plan(project, records.tags, records.messages, records.events)
     except PlanError as err:
         raise Failure(
             EXIT_REFUSED,
@@ -903,18 +895,11 @@ def cmd_diff(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
         "not_deleted": result.not_deleted,
         "changed_in_cmore": changed,
         "push_refusal": None,
+        "push_counts_uses": _changes_a_type(result),
     }
     lines = _plan_text(result)
     refusal = None
-    if "push" not in target.editor.commands:
-        refusal = (
-            "program",
-            f"pycmore push does not work in {target.editor.product} yet, so pycmore cannot write "
-            "these changes to the project.",
-        )
-        if changed:
-            lines.append(f"The project's {', '.join(changed)} changed since the pull.")
-    elif changed:
+    if changed:
         refusal = (
             "changed_since_pull",
             f"C-more's {', '.join(changed)} changed since the pull, so push will refuse. Run "
@@ -933,6 +918,8 @@ def cmd_diff(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
     if refusal:
         data["push_refusal"] = {"code": refusal[0], "message": refusal[1]}
         lines.append(refusal[1])
+    elif data["push_counts_uses"]:
+        lines.append(COUNTS_FIRST)
     return data, lines
 
 
@@ -1060,24 +1047,24 @@ def _finish(
         ) from err
 
 
-def _save_dialog(data: dict[str, Any]) -> Dialog | None:
-    """Return the `save_dialog` of the program of the output *data*."""
+def _editor(data: dict[str, Any]) -> Editor:
+    """Return the program of the output *data*."""
     from .live._editors import EDITORS
 
-    return EDITORS[data["target"]["program"]].save_dialog
+    return EDITORS[data["target"]["program"]]
 
 
 def _checked(args: argparse.Namespace, data: dict[str, Any]) -> None:
     """Note in *data* that the project is as the write should leave it, so that `_save_hint` tells a
-    user of C-more Micro to save."""
-    if _save_dialog(data):
+    user of a program with an `auto_save` to save."""
+    if _editor(data).auto_save:
         data["reminder"] = _save_text(args, data, SAVE_NOW)
 
 
 def _first_hint(data: dict[str, Any]) -> str:
-    """Return how a message about a failed step after a write starts. Only in C-more Micro, before
-    `_checked`, it says not to save."""
-    return DO_NOT_SAVE if _save_dialog(data) and "reminder" not in data else ""
+    """Return the start of a message about a step that failed after a write. Only in a program with an
+    `auto_save`, before `_checked`, it says not to save."""
+    return DO_NOT_SAVE if _editor(data).auto_save and "reminder" not in data else ""
 
 
 def _save_hint(args: argparse.Namespace, data: dict[str, Any]) -> str:
@@ -1091,32 +1078,32 @@ def _save_hint(args: argparse.Namespace, data: dict[str, Any]) -> str:
             f"{_first_steps(data)} Then run pycmore diff {args.dir} to see what the project holds. If "
             f"that is what you want, save it in C-more. If not, {PUT_BACK}"
         )
-    if dialog := _save_dialog(data):
-        return _save_text(args, data, SAVE_ASKS if dialog.key in data else SAVE_NOW)
-    return SAVE_REMINDER if "tag_name_database" in data else ASK_TO_SAVE
+    editor = _editor(data)
+    asks = (editor.save_dialog.key if editor.save_dialog else "tag_name_database") in data
+    if editor.auto_save:
+        return _save_text(args, data, SAVE_ASKS if asks else SAVE_NOW)
+    return SAVE_REMINDER if asks else ASK_TO_SAVE
 
 
 def _backup_name(data: dict[str, Any]) -> str:
-    """Return the name of the file that Backup Save of C-more Micro writes for the project of *data*."""
-    return f"{Path(data['target']['project'] or 'project').stem}.bak"
+    """Return the name of the file that Backup Save of the program writes for the project of *data*."""
+    auto_save = _editor(data).auto_save
+    assert auto_save is not None
+    return Path(data["target"]["project"] or "project").stem + auto_save.suffix
 
 
 def _first_steps(data: dict[str, Any]) -> str:
-    """Return what a user of C-more Micro has to do first after a write that pycmore could not check."""
-    from .live._editors import EDITORS
-
-    product = EDITORS[data["target"]["program"]].product
-    return COPY_FIRST.format(product=product, project=data["target"]["project"])
+    """Return what the user of a program with an `auto_save` has to do first after a write that
+    pycmore could not check."""
+    return COPY_FIRST.format(product=_editor(data).product, project=data["target"]["project"])
 
 
 def _save_text(args: argparse.Namespace, data: dict[str, Any], text: str) -> str:
-    """Fill in *text*, which is SAVE_NOW or SAVE_ASKS, for a program with a `save_dialog`."""
-    from .live._editors import EDITORS
-
-    editor = EDITORS[data["target"]["program"]]
-    assert editor.save_dialog is not None
+    """Fill in *text*, which is SAVE_NOW or SAVE_ASKS, for a program with an `auto_save`."""
+    editor = _editor(data)
+    assert editor.auto_save is not None
     text = text.format(
-        product=editor.product, dialog=editor.save_dialog.title, backup=_backup_name(data)
+        product=editor.product, place=editor.auto_save.place, backup=_backup_name(data)
     )
     if args.command == "push":
         text += f" pycmore undo {args.dir} takes the push back."
@@ -1131,7 +1118,7 @@ def _interrupted(args: argparse.Namespace, data: dict[str, Any], err: KeyboardIn
     """
     if data["written"] is False:
         text = f"You stopped pycmore {args.command} with Ctrl+C. It wrote nothing to the project."
-        # Both can open it before the write.
+        # `push` opens it before the write if a data type changes.
         if args.command == "undo" or "target" in data:
             text += " If C-more shows its Tag Name Database, close it."
         return Failure(EXIT_CMORE, "interrupted", text, data=data)
@@ -1180,7 +1167,7 @@ def _push(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
         raise _changed_since_pull(args, changed, data)
     if not result.changes:
         lines = ["Nothing to push: the project holds every record of the workspace."]
-        if target.editor.save_dialog and _was_pushed(Path(args.dir), target):
+        if target.editor.auto_save and _was_pushed(Path(args.dir), target):
             data["reminder"] = "Save in C-more, if you have not saved since the last push."
             lines.append(data["reminder"])
         return lines
@@ -1209,10 +1196,7 @@ def _push(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
     if args.dry_run:
         lines = _plan_text(result)
         if count_first:
-            lines.append(
-                "Before it writes, push has C-more count again how often the project uses the tags. "
-                "It still refuses if the project uses a tag whose data type changes."
-            )
+            lines.append(COUNTS_FIRST)
         return [*lines, "This was a dry run, so pycmore wrote nothing."]
     data["backup"] = str(backup)
     folder = Path(args.dir)
@@ -1381,7 +1365,7 @@ def _after_write(
 def _steps_text(data: dict[str, Any]) -> list[str]:
     """Return a line for each OK step after the write."""
     lines = ["C-more's Tag Name Database opened and closed with OK."]
-    if (dialog := _save_dialog(data)) and dialog.key in data:
+    if (dialog := _editor(data).save_dialog) and dialog.key in data:
         lines.append(f"C-more's {dialog.title} opened and closed with OK.")
     return lines
 
@@ -1433,14 +1417,14 @@ def _mark_changed(
                 data,
             ) from err
         data[dialog.key] = {"dialog": step.dialog, "seconds": step.seconds}
-        if dialog == target.editor.save_dialog:
-            data["save"] = {
-                "asks_on_close": True,
-                "auto_save_can_save": True,
-                "auto_save_backup": _backup_name(data),
-            }
-            if args.command == "push":
-                data["save"]["undo"] = f"pycmore undo {args.dir}"
+    if target.editor.auto_save:
+        data["save"] = {
+            "asks_on_close": True,
+            "auto_save_can_save": True,
+            "auto_save_backup": _backup_name(data),
+        }
+        if args.command == "push":
+            data["save"]["undo"] = f"pycmore undo {args.dir}"
     files()
 
 
@@ -1512,8 +1496,6 @@ def _undo(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
     try:
         record = read_record(folder)
     except UndoError as err:
-        if not _can_push(folder):
-            _target(env, args)  # It says that `undo` does not work in the program.
         raise _undo_refusal(err) from err
     target = _target(env, args)
     data["target"] = _target_json(target)
@@ -1721,9 +1703,7 @@ def cmd_add_nicknames(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any
         name = s.nickname if s.nickname == s.nickname.strip() else repr(s.nickname)
         lines.append(f"  skipped {name} ({s.address}): {s.reason}")
     if written:
-        can_push = "push" in base.editor.commands
-        see = "to see what push would change" if can_push else "to compare it with the project"
-        lines.append(f"Wrote {path}. Run pycmore diff {folder} {see}.")
+        lines.append(f"Wrote {path}. Run pycmore diff {folder} to see what push would change.")
     elif result.changes:
         lines.append("This was a dry run, so pycmore wrote nothing.")
     else:

@@ -147,7 +147,7 @@ The EA9 editor 6.80 writes a color as a number from 0 to 127. It is the number o
 
 In a file from C-more 9.03, such a number would be an invisible color. So the writers refuse messages whose colors are all invisible with an ARGB number from 0 to 127. Pass `check_limits=False` to write them anyway.
 
-pycmore writes only ARGB numbers. No test has imported such a file into the EA9 editor.
+pycmore writes only ARGB numbers. The EA9 editor refused a message with such a color, and its log said `TextForeColor Data Range Error`.
 
 ## Not confirmed
 

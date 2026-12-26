@@ -33,10 +33,13 @@ are these:
 The statements never write `Tag.Ref` of a tag that exists. C-more sets `Ref` when its Tag
 Name Database closes with OK.
 
-In a project of C-more Micro, an added tag gets the number after the largest one below 30001. A color
-is a number of the palette. tests/test_cli_micro_live.py compares the rows with those that EA1-PGM
-4.51 imports. It names the differences: the import writes null for an empty text, and it can skip
-TagIDs.
+In a project of the EA9 editor or of C-more Micro, an added tag gets the number after the largest one
+below 30001, and a color is a number of the palette. An alarm of the EA9 editor has only the columns
+`Text1` to `Text9`. tests/test_cli_ea9_live.py compares the rows with those that the editor imports, and
+finds no difference.
+
+tests/test_cli_micro_live.py compares the rows with those that EA1-PGM 4.51 imports. It names the
+differences: the import writes null for an empty text, and it can skip TagIDs.
 """
 
 from __future__ import annotations
@@ -969,13 +972,14 @@ def _check_tags(project: Project, tags: dict[str, Tag], problems: list[str]) -> 
 def _check_messages(project: Project, messages: dict[int, Message], problems: list[str]) -> None:
     """Check *messages*, the messages that a push adds or changes."""
     editor = project.editor
-    if editor.limits is None:
-        try:
-            check_messages(messages)
-        except (TypeError, ValueError) as err:
-            problems.append(str(err).removesuffix(OPT_OUT).rstrip())
     for number, message in messages.items():
         owner = f"Message {number}"
+        if editor.limits is None:
+            try:
+                check_messages({number: message})
+            except (TypeError, ValueError) as err:
+                problems.append(str(err).removesuffix(OPT_OUT).rstrip())
+            problems += _color_problems(owner, message, editor)
         if number < 1:
             problems.append(f"{owner}: C-more numbers messages from 1.")
         if reason := project.skipped["messages"].get(str(number)):
@@ -985,6 +989,16 @@ def _check_messages(project: Project, messages: dict[int, Message], problems: li
             old = project.messages.get(number, Message(number))
             found = _message_limits(message, old, editor.limits, editor)
             problems += [f"{owner}: {problem}" for problem in found]
+
+
+def _color_problems(owner: str, record: Message | AlarmAction, editor: Editor) -> Iterator[str]:
+    """Yield a problem for each color of *record* that is not in the palette of *editor*."""
+    for name in ("text_color", "back_color"):
+        color = getattr(record, name)
+        try:
+            editor.color_number(color)
+        except ValueError as err:
+            yield f"{owner}: {name} {color_text(color)} {err}."
 
 
 def _message_limits(
@@ -1050,11 +1064,16 @@ def _check_added_ids(project: Project, numbers: list[int], problems: list[str]) 
             continue
         taken = sorted(set(used) & set(added_ids(used, len(numbers))))
         if taken:
-            problems.append(
-                f"{owner}: pycmore cannot add events yet, because {column} {taken[0]} is already "
-                f"in {table}. Follow the steps under {TAKEN_NUMBER_GUIDE}. They import an event "
+            advice = (
+                f"Follow the steps under {TAKEN_NUMBER_GUIDE}. They import an event "
                 "with Overwrite Existing Event Manager on. Overwrite replaces all actions of that "
                 "event, so do not import it before you read the steps."
+            )
+            if project.editor != CM5:  # The EA9 editor refuses the colors in the file of the steps.
+                advice = f"Add the events in {project.editor.product}. See {TAKEN_NUMBER_GUIDE}."
+            problems.append(
+                f"{owner}: pycmore cannot add events yet, because {column} {taken[0]} is already "
+                f"in {table}. {advice}"
             )
 
 
@@ -1065,10 +1084,11 @@ def _check_events(
 
     A trigger tag is looked up first in *tags*, every tag of the push, then in the project.
     """
-    try:
-        check_events(events)
-    except (TypeError, ValueError) as err:
-        problems.append(str(err).removesuffix(OPT_OUT).rstrip())
+    for number, event in events.items():
+        try:
+            check_events({number: event})
+        except (TypeError, ValueError) as err:
+            problems.append(str(err).removesuffix(OPT_OUT).rstrip())
     added = [
         n for n in events if n not in project.events and str(n) not in project.skipped["events"]
     ]
@@ -1101,6 +1121,7 @@ def _check_events(
                 "checked action."
             )
         _check_text(owner, (event.name, *alarm.texts), problems)
+        problems += _color_problems(owner, alarm, project.editor)
         tag = tags.get(trigger.tag_name)
         if tag is None:
             row = project.tag_rows.get(trigger.tag_name)
@@ -1197,7 +1218,7 @@ def _save_to(alarm: AlarmAction, old: AlarmAction | None, stored: int | None) ->
     return 255 if alarm.save_to_sd else 0
 
 
-def _alarm_params(alarm: AlarmAction, save_to: int) -> dict[str, Param]:
+def _alarm_params(alarm: AlarmAction, save_to: int, editor: Editor) -> dict[str, Param]:
     params = {
         column: _p("VarWChar", text)
         for column, text in zip(_TEXTS[:LANGUAGE_COUNT], alarm.texts, strict=True)
@@ -1209,8 +1230,8 @@ def _alarm_params(alarm: AlarmAction, save_to: int) -> dict[str, Param]:
             "AlarmSave": _p("Boolean", alarm.save_to_sd),
             "AlarmSaveTo": _p("UnsignedTinyInt", save_to),
             "AlarmDisplay": _p("Boolean", alarm.show_banner),
-            "AlarmTextColor": _p("Integer", alarm.text_color.to_cmore()),
-            "AlarmBackColor": _p("Integer", alarm.back_color.to_cmore()),
+            "AlarmTextColor": _p("Integer", editor.color_number(alarm.text_color)),
+            "AlarmBackColor": _p("Integer", editor.color_number(alarm.back_color)),
             "AlarmTextBlink": _p("Boolean", alarm.text_blink),
             "AlarmBackBlink": _p("Boolean", alarm.back_blink),
         }
@@ -1280,8 +1301,7 @@ def compare(
 ) -> Plan:
     """Return how *tags*, *messages* and *events* differ from *project*. The result has no rows.
 
-    It does not check whether C-more would take the records. `plan` does that for the programs in
-    which `push` works.
+    It does not check whether C-more would take the records. `plan` does that.
 
     Raises:
         PlanError: Two records of a kind have the same key.
@@ -1310,12 +1330,7 @@ def compare(
                 result.unchanged[kind] += 1
                 continue
             notes = ()
-            if (
-                kind == "events"
-                and old is not None
-                and not project.event_rows[key].enabled
-                and "push" in project.editor.commands
-            ):
+            if kind == "events" and old is not None and not project.event_rows[key].enabled:
                 notes = (
                     "The event is disabled in C-more. C-more's import enables it, and so does this push.",
                 )
@@ -1399,6 +1414,8 @@ def plan(
     added = len([n for n in events_in if n not in project.events])
     event_ids = iter(added_ids(project.event_ids, added))
     action_ids = iter(added_ids(project.action_ids, added))
+    missing = project.editor.missing_columns.get("AlarmActionAlarm", ())
+    late_texts = [column for column in _TEXTS[LANGUAGE_COUNT:] if column not in missing]
     for number, event in sorted(events_in.items()):
         old_event = project.events.get(number)
         if old_event == event:
@@ -1410,7 +1427,7 @@ def plan(
         old_alarm = old_event.actions[0] if old_event is not None else None
         stored = project.event_rows[number].save_to if old_event is not None else None
         assert old_alarm is None or isinstance(old_alarm, AlarmAction)
-        alarm_params = _alarm_params(alarm, _save_to(alarm, old_alarm, stored))
+        alarm_params = _alarm_params(alarm, _save_to(alarm, old_alarm, stored), project.editor)
         if old_event is None:
             event_id, action_id = next(event_ids), next(action_ids)
             alarm_id = _p("SmallInt", number)
@@ -1446,7 +1463,7 @@ def plan(
                         "AlarmID": alarm_id,
                         "ActionID": _p("Integer", action_id),
                         **{c: alarm_params[c] for c in _TEXTS[:LANGUAGE_COUNT]},
-                        **{c: _p("VarWChar", "") for c in _TEXTS[LANGUAGE_COUNT:]},
+                        **{c: _p("VarWChar", "") for c in late_texts},
                         **{c: alarm_params[c] for c in _ALARM_FIELDS},
                     },
                 ),

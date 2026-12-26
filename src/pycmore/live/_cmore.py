@@ -399,12 +399,12 @@ def send_command(system: System, target: Target, command_id: int) -> str:
 
     Raises:
         ValueError: *command_id* opens neither the Tag Name Database nor the `save_dialog` of the
-            program, or `push` does not work with this program. Nothing is sent.
+            program. Nothing is sent.
     """
     editor = target.editor
     dialogs = [tag_database_dialog(editor), editor.save_dialog]
     titles = {d.command: d.title for d in dialogs if d is not None}
-    if command_id not in titles or "push" not in editor.commands:
+    if command_id not in titles:
         raise ValueError(f"pycmore never sends the command {command_id} to {editor.product}.")
     system.post_command(target.main.hwnd, command_id)
     return titles[command_id]

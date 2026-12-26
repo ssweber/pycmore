@@ -59,6 +59,14 @@ class Dialog:
 
 
 @dataclass(frozen=True)
+class AutoSave:
+    """How a program saves a changed project by itself, at an interval that the user sets."""
+
+    place: str  # Where the user finds the setting.
+    suffix: str  # The suffix of the copy that its Backup Save makes of the old project.
+
+
+@dataclass(frozen=True)
 class Editor:
     """A version of a program that edits C-more projects.
 
@@ -91,6 +99,8 @@ class Editor:
     # The dialog whose OK makes it ask to save the project, or None if OK in the Tag Name Database
     # does that.
     save_dialog: Dialog | None = None
+    # Its Auto Save, or None if no run has shown what Auto Save does with a push.
+    auto_save: AutoSave | None = None
     # What it counts in `Tag.Ref`.
     counted_uses: str = "screens, events and messages"
     # The numbers of the user's tags. The system tags have the other numbers. In the fixture project of
@@ -187,7 +197,8 @@ EA9 = Editor(
     key="ea9",
     product="C-more EA9",
     release="6.80",
-    commands=READING,
+    commands=(*READING, "push", "undo"),
+    auto_save=AutoSave("File > Auto Save and Backup", ".bak9"),
     user_tag_ids=range(1, 30001),
     missing_columns={"AlarmActionAlarm": _LATE_TEXTS},
     palette=PALETTE,
@@ -233,6 +244,7 @@ MICRO = Editor(
     tag_name_database=40397,
     button_class="tbutton",
     save_dialog=Dialog(40438, "Project Option", "Project Option", "project_option", settings=True),
+    auto_save=AutoSave("Project Option", ".bak"),
     counted_uses="screens and alarms",
     user_tag_ids=range(1, 30001),
     click_protocols=(CLICK_PROTOCOL, SERIAL_CLICK_PROTOCOL),

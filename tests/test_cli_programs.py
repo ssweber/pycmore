@@ -51,7 +51,7 @@ BLACK, WHITE, YELLOW = Color(0, 0, 0), Color(255, 255, 255), Color(247, 243, 0)
 OTHERS = [EA9, MICRO]
 # The commands that work in the program, and those that do not.
 WORKING = {
-    EA9: "status, list, get, pull, diff",
+    EA9: "status, list, get, pull, diff, push, undo",
     MICRO: "status, list, get, pull, diff, push, undo",
 }
 REFUSED = [
@@ -216,7 +216,7 @@ def test_status_names_the_program_and_the_commands_that_work(program: Program) -
     lines = text.splitlines()
     assert lines[0].startswith(f"{editor.product} {editor.release}")
     assert lines[-2:] == [
-        "idle: pycmore may push." if "push" in editor.commands else "idle",
+        "idle: pycmore may push.",
         f"In {editor.product}, these commands work: {WORKING[editor]}.",
     ]
 
@@ -295,29 +295,11 @@ def test_other_commands_refuse_the_program(tmp_path: Path, editor: Editor, comma
     assert (code, result["error"]["code"]) == (EXIT_CMORE, "program")
     assert result["error"]["message"] == (
         f"plant{editor.suffix} is open in {editor.full_name}, and pycmore {command} works only in "
-        f"{'C-more 9.03 and C-more Micro 4.51' if command in MICRO.commands else 'C-more 9.03'}. "
+        "C-more 9.03. "
         f"In {editor.product}, these commands work: {WORKING[editor]}."
     )
     assert (program.system.posted, program.db.writes) == ([], [])
     assert json.dumps(program.db.tables) == before
-
-
-def test_diff_shows_edits_and_says_that_push_does_not_work(tmp_path: Path) -> None:
-    program = Program(tmp_path, EA9)
-    program("pull", "DIR")
-    path = program.workspace / "messages.json"
-    # C-more 9.03 has no text size 0, so the rules for a push into it would refuse this message.
-    path.write_text(path.read_text(encoding="utf-8").replace("Full", "Empty"), encoding="utf-8")
-    code, result, text = program("diff", "DIR")
-    assert code == EXIT_OK, result
-    assert [(c["kind"], c["key"], c["action"]) for c in result["changes"]] == [
-        ("message", "5", "update")
-    ]
-    assert result["push_refusal"]["code"] == "program"
-    assert result["push_refusal"]["message"] in text
-    code, result, _ = program("pull", "DIR")
-    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "edited")
-    assert "Push them" not in result["error"]["message"]
 
 
 @pytest.mark.parametrize("command", [["pull", "DIR"], ["pull", "DIR", "--force"], ["diff", "DIR"]])
@@ -357,7 +339,7 @@ def type_change(tmp_path: Path, editor: Editor) -> tuple[Program, dict[str, Any]
 
 
 @pytest.mark.parametrize("used", [True, False], ids=["used", "unused"])
-@pytest.mark.parametrize("editor", [CM5, MICRO], ids=lambda e: e.product)
+@pytest.mark.parametrize("editor", EDITORS.values(), ids=lambda e: e.product)
 def test_push_counts_the_uses_before_it_changes_a_data_type(
     tmp_path: Path, editor: Editor, used: bool
 ) -> None:
@@ -367,6 +349,9 @@ def test_push_counts_the_uses_before_it_changes_a_data_type(
 
     code, result, text = program("push", "DIR", "--dry-run")
     assert code == EXIT_OK, result
+    assert "Before it writes, push has C-more count again" in text
+    code, result, text = program("diff", "DIR")
+    assert (code, result["push_counts_uses"], result["push_refusal"]) == (EXIT_OK, True, None)
     assert "Before it writes, push has C-more count again" in text
     assert program.system.posted == []
 
@@ -427,14 +412,23 @@ def test_push_refuses_a_workspace_of_another_program(tmp_path: Path) -> None:
     assert cm5.db.writes == []
 
 
-def test_push_from_an_ea9_workspace_names_ea9_also_beside_another_program(tmp_path: Path) -> None:
+def test_push_from_an_ea9_workspace_goes_to_ea9_also_beside_other_programs(tmp_path: Path) -> None:
     ea9 = Program(tmp_path, EA9)
     ea9("pull", "DIR")
-    ea9.system = Beside(tmp_path / "beside", EA9, MICRO)
-    for command in ("push", "undo"):
-        code, result, _ = ea9(command, "DIR")
-        assert (code, result["error"]["code"]) == (EXIT_CMORE, "program")
-        assert f"and pycmore {command} works only in " in result["error"]["message"]
+    path = ea9.workspace / "messages.json"
+    path.write_text(
+        path.read_text("utf-8")
+        .replace("Full", "Empty")
+        .replace('"text_size": 0', '"text_size": 12'),
+        "utf-8",
+    )
+    ea9.system = Beside(tmp_path / "ea9", EA9, CM5, MICRO)
+    for command, text in (("push", "Empty"), ("undo", "Full")):
+        out = io.StringIO()
+        env = Env(system=lambda: ea9.system, database=ea9.db, out=out)
+        assert main([command, str(ea9.workspace), "--json"], env) == EXIT_OK, out.getvalue()
+        assert json.loads(out.getvalue())["target"]["program"] == "ea9"
+        assert ea9.db.tables["Message"][0]["String1"] == text
 
 
 def test_a_workspace_that_names_no_program_is_for_cm5(tmp_path: Path) -> None:
@@ -608,9 +602,9 @@ def test_add_nicknames_names_the_next_step_that_works(program: Program) -> None:
     out = io.StringIO()
     env = Env(system=lambda: program.system, database=program.db, out=out)
     assert main(["add-nicknames", str(path), str(program.workspace)], env) == EXIT_OK
-    can_push = "push" in program.system.editor.commands
-    why = "see what push would change" if can_push else "compare it with the project"
-    assert out.getvalue().endswith(f"Run pycmore diff {program.workspace} to {why}.\n")
+    assert out.getvalue().endswith(
+        f"Run pycmore diff {program.workspace} to see what push would change.\n"
+    )
 
 
 @pytest.mark.parametrize("version", [(6, 79, 0, 0), None])
@@ -633,7 +627,7 @@ def test_a_window_of_ea1_pgm_that_nobody_answers_is_not_busy(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize(
-    ("command", "editors"), [(40396, OTHERS), (40397, [CM5, EA9]), (40438, [CM5, EA9])]
+    ("command", "editors"), [(40396, [MICRO]), (40397, [CM5, EA9]), (40438, [CM5, EA9])]
 )
 def test_a_program_gets_only_its_own_command(
     tmp_path: Path, command: int, editors: list[Editor]

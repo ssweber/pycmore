@@ -108,7 +108,15 @@ The `pycmore` command is a product that Sam runs, not a development tool. On 202
 
 The runner's rules above still hold for `devtools/`.
 
-`status`, `list`, `get`, `pull` and `diff` also read a project that is open in EA9 6.80 or C-more Micro 4.51, and change nothing there. `push` and `undo` also work on a project that is open in C-more Micro 4.51, for tags and messages. Sam approved both on 2026-12-25. The rules below hold there too, with these differences:
+`status`, `list`, `get`, `pull` and `diff` also read a project that is open in EA9 6.80 or C-more Micro 4.51, and change nothing there. `push` and `undo` also work on a project that is open in C-more Micro 4.51, for tags and messages. Sam approved both on 2026-12-25. `push` and `undo` also work on a project that is open in EA9 6.80, for tags, messages and events. Sam approved this on 2026-12-26, knowing that Auto Save of EA9 can write a push into the project file without asking.
+
+In EA9, the rules below hold, with these differences:
+
+- A color is a number of the palette. `push` refuses a color that is not in it.
+- An alarm has only the texts `Text1` to `Text9`.
+- OK in the Tag Name Database makes EA9 ask to save. Auto Save of EA9 may then write the change into the `.eap9` without asking. The output says so. After a write that `push` or `undo` could not check, the output says first not to save, then to copy the `.eap9` file, and names the backup of `EA_.mdb` as the way back. No output says that closing without saving takes a write back.
+
+In C-more Micro, the rules below hold, with these differences:
 
 - The command for the Tag Name Database is 40397.
 - `push` writes no events, and refuses a workspace that has some.
@@ -117,7 +125,7 @@ The runner's rules above still hold for `devtools/`.
 
 `push` keeps these rules:
 
-- It works on one EA-PGM 9.03 or EA1-PGM 4.51 (file version) that shows its main window on the user's desktop. If both are open, it chooses the program that the workspace came from. If there is none, or more than one and neither `--hwnd` nor `--pid` picks one, it refuses and lists them. If only the other program is open, it refuses too. A program with no main window there, such as the runner's, does not count. If an EA-PGM with a window there does not answer, `push` refuses, unless `--hwnd` or `--pid` picks another one.
+- It works on one EA-PGM 9.03, EA-PGM 6.80 or EA1-PGM 4.51 (file version) that shows its main window on the user's desktop. If several of these programs are open, it chooses the one that the workspace came from. If there is none, or more than one and neither `--hwnd` nor `--pid` picks one, it refuses and lists them. If only another program is open, it refuses too. A program with no main window there, such as the runner's, does not count. If an EA-PGM with a window there does not answer, `push` refuses, unless `--hwnd` or `--pid` picks another one.
 - It refuses while C-more is busy: a window of EA-PGM other than the main window, a disabled main window, an `EA_.ldb` file, or a process that holds `EA_.mdb` open. An EA-PGM that does not answer counts as busy. It checks before it reads the project, again before the write, and again before the OK step.
 - It refuses if the project changed since the pull. The write's transaction reads the tables again first, and rolls back if any row changed since `push` read them.
 - It checks every record that it adds or changes before it writes. If one of them is not valid, it writes nothing.
@@ -186,7 +194,7 @@ The runner's rules above still hold for `devtools/`.
 
 `pycmore.live` reaches `EA_.mdb` through Jet 4.0 in the 32-bit Windows PowerShell, so the package needs no Python dependency for it. The `.xls` writers stay pure Python.
 
-`tests/test_cli.py` tests the command with fakes of EA-PGM and of `EA_.mdb` (`tests/live_fakes.py`). `tests/test_jet_worker.py` tests the Jet worker on a scratch `.mdb` on Windows. `tests/test_win32_reads.py` tests the reads of `Win32System` on invisible windows of its own process, on Windows. `tests/test_cli_live.py` is marked `cmore`. It runs the command on the runner's hidden desktop against copies of `fixture.cmpv` and `base_T7W.cmpv`. Then it compares the rows of the device, tag, message and event tables of `EA_.mdb` after a push with those after C-more's own import of the same records. For `fixture.cmpv` it compares C-more's exports too. `tests/test_cli_add_screens.py` tests `add-screens` with the fakes, and `tests/test_cli_add_screens_live.py` compares what it says with what C-more's import does. `tests/test_cli_convert.py` tests `convert-screens` with a fake of the hidden C-more, and `tests/test_ea9_cmpv_live.py` runs it with C-more.
+`tests/test_cli.py` tests the command with fakes of EA-PGM and of `EA_.mdb` (`tests/live_fakes.py`). `tests/test_jet_worker.py` tests the Jet worker on a scratch `.mdb` on Windows. `tests/test_win32_reads.py` tests the reads of `Win32System` on invisible windows of its own process, on Windows. `tests/test_cli_live.py` is marked `cmore`. It runs the command on the runner's hidden desktop against copies of `fixture.cmpv` and `base_T7W.cmpv`. Then it compares the rows of the device, tag, message and event tables of `EA_.mdb` after a push with those after C-more's own import of the same records. For `fixture.cmpv` it compares C-more's exports too. `tests/test_cli_ea9_live.py` makes the same comparison of rows in the EA9 editor 6.80, with a project that the test makes. `tests/test_cli_add_screens.py` tests `add-screens` with the fakes, and `tests/test_cli_add_screens_live.py` compares what it says with what C-more's import does. `tests/test_cli_convert.py` tests `convert-screens` with a fake of the hidden C-more, and `tests/test_ea9_cmpv_live.py` runs it with C-more.
 
 ## Round trips
 

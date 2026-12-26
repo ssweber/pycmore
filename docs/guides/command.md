@@ -10,7 +10,7 @@
 
 The [quickstart](../getting-started/quickstart.md) does this once from start to end. [Command details](command-details.md) has every option, rule and exit code.
 
-Some commands also work on a project that is open in the EA9 editor or in C-more Micro. In C-more Micro, you can push tags and messages. See [EA9 and C-more Micro](#ea9-and-c-more-micro).
+Some commands also work on a project that is open in the EA9 editor or in C-more Micro. You can push tags, messages and alarms in EA9, and tags and messages in C-more Micro. See [EA9 and C-more Micro](#ea9-and-c-more-micro).
 
 ## Commands
 
@@ -54,10 +54,12 @@ The commands and the workspace files are the same for all three. A command that 
 | Command | C-more 9.03 | EA9 | C-more Micro |
 |---|---|---|---|
 | `status`, `list`, `get`, `pull`, `diff` | yes | yes | yes |
-| `push`, `undo` | yes | no | tags and messages |
+| `push`, `undo` | yes | yes | tags and messages |
 | `screenshot`, `add-screens` | yes | no | no |
 
-**C-more Micro can save a push by itself.** After a `push` or an `undo`, C-more Micro asks to save when you close the project. If Auto Save is on in Project Option, it also writes the change into your `.mgp` file without asking. See [C-more Micro may save a push by itself](../limits.md#c-more-micro-may-save-a-push-by-itself).
+**EA9 and C-more Micro can save a push by itself.** After a `push` or an `undo`, both programs ask to save when you close the project. If Auto Save is on, they also write the change into your project file without asking. You find Auto Save in EA9 under File > Auto Save and Backup, and in C-more Micro in Project Option. See [EA9](../limits.md#ea9-may-save-a-push-by-itself) and [C-more Micro](../limits.md#c-more-micro-may-save-a-push-by-itself).
+
+EA9 and C-more Micro have a palette of 128 colors. `push` refuses another color, and names the closest one. The other limits of EA9 are those of C-more 9.03.
 
 C-more Micro has tighter limits than C-more 9.03. For example, tag names are in capitals, and message numbers end at 255. `push` refuses a record that is past them, and says why. [The rules for C-more Micro](command-details.md#the-rules-for-c-more-micro) lists the limits.
 
@@ -151,7 +153,7 @@ Save the project in C-more to keep the changes.
 
 `push` checks your changes first. If one of them is not valid, it lists every problem and writes nothing. It makes a backup of the project's database before it writes.
 
-You see C-more's Tag Name Database open and close. pycmore does that so that C-more 9.03 asks you to save the project. In C-more Micro, Project Option opens and closes too. The OK in Project Option makes C-more Micro ask. Do not use C-more until the command ends. [Auto Save of C-more Micro](../limits.md#c-more-micro-may-save-a-push-by-itself) may then save the push without you. You can go on editing and push again without a pull.
+You see C-more's Tag Name Database open and close. pycmore does that so that C-more 9.03 and EA9 ask you to save the project. In C-more Micro, Project Option opens and closes too. The OK in Project Option makes C-more Micro ask. Do not use C-more until the command ends. Auto Save of [EA9](../limits.md#ea9-may-save-a-push-by-itself) and of [C-more Micro](../limits.md#c-more-micro-may-save-a-push-by-itself) may then save the push without you. You can go on editing and push again without a pull.
 
 `push` adds and updates. Removing a line from a file deletes nothing in the project. To delete a record or rename a tag, do it in C-more, then run `pull` again.
 

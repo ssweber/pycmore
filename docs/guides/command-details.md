@@ -24,7 +24,7 @@ You can put `--json`, `--hwnd` and `--pid` before or after the command name. `re
 
 If more than one C-more shows its main window on your desktop and you give neither `--hwnd` nor `--pid`, pycmore stops and lists them. Two rules narrow the choice:
 
-- Each command looks only at the programs in which it works. An open EA9 does not matter to `push`, for example.
+- Each command looks only at the programs in which it works. An open EA9 does not matter to `screenshot`, for example.
 - If you pulled the workspace before, `pull`, `diff`, `push` and `undo` look only at the program that you pulled it from.
 
 A C-more with no main window on your desktop does not count. In the Task Manager, the process of C-more is `EA-PGM.exe`, and that of C-more Micro is `EA1-PGM.exe`.
@@ -125,9 +125,7 @@ In the output of `diff`, `+` marks a record that `push` would add, and `~` marks
 
 If the project holds a record that the workspace does not, `diff` lists it after the words "not deleted". `push` leaves it in the project.
 
-If the project changed since the pull, or pycmore cannot use the backup folder, the last line of `diff` says that `push` will refuse, and why. `diff` still exits with 0. `--json` gives the reason in `push_refusal`, which is `null` if `diff` found none. `diff` does not check whether C-more is busy. `pycmore push DIR --dry-run` makes the checks that `push` makes before it writes, and fails with the same error and exit code. It makes no backup, so it cannot see that you may not write to the backup folder or that the disk is full. It also cannot see that the database will refuse the write. If a data type changes, it cannot see a use of the tag that C-more has not counted yet.
-
-In EA9, `push` does not work yet. `diff` compares the workspace with the project and says so. It does not check whether EA9 would accept your edits.
+If the project changed since the pull, or pycmore cannot use the backup folder, the last line of `diff` says that `push` will refuse, and why. `diff` still exits with 0. `--json` gives the reason in `push_refusal`, which is `null` if `diff` found none. If your edits change the data type of a tag, the last line says so. `push` then has C-more count the uses of the tags first, and refuses if the project uses such a tag. `push_counts_uses` in `--json` is `true` then. `diff` does not check whether C-more is busy. `pycmore push DIR --dry-run` makes the checks that `push` makes before it writes, and fails with the same error and exit code. It makes no backup, so it cannot see that you may not write to the backup folder or that the disk is full. It also cannot see that the database will refuse the write. If a data type changes, it cannot see a use of the tag that C-more has not counted yet.
 
 ## What `push` does
 
@@ -137,7 +135,7 @@ In EA9, `push` does not work yet. `diff` compares the workspace with the project
 4. It copies `EA_.mdb`, the database of the open project, to `.pycmore/backups` in the workspace, or to the folder that `--backup-dir` names.
 5. It checks again that C-more is not busy. Then it writes all changes in one transaction. If a row changed in the meantime, or the database refuses one change, the transaction rolls back and the project stays as it was.
 6. It reads every changed record back and compares it with the workspace.
-7. It opens C-more's Tag Name Database and closes it with OK, so that C-more asks you to save the project. C-more Micro does not ask after that OK. There, `push` also opens Project Option and closes it with OK. [Auto Save of C-more Micro](../limits.md#c-more-micro-may-save-a-push-by-itself) may then save the push by itself. If somebody changes a setting in Project Option before pycmore presses OK, or opens another window, pycmore does not press OK and exits with 4. A tooltip does not count as a window here. Finish the dialog yourself then. If C-more shows a window that pycmore does not expect, pycmore stops and presses nothing more. You then see the window in C-more.
+7. It opens C-more's Tag Name Database and closes it with OK, so that C-more asks you to save the project. C-more Micro does not ask after that OK. There, `push` also opens Project Option and closes it with OK. Auto Save of [EA9](../limits.md#ea9-may-save-a-push-by-itself) and of [C-more Micro](../limits.md#c-more-micro-may-save-a-push-by-itself) may save the push by itself after this step. If somebody changes a setting in Project Option before pycmore presses OK, or opens another window, pycmore does not press OK and exits with 4. A tooltip does not count as a window here. Finish the dialog yourself then. If C-more shows a window that pycmore does not expect, pycmore stops and presses nothing more. You then see the window in C-more.
 8. It prints what it wrote and the path of the backup, and reminds you to save the project in C-more.
 
 If your edits change the data type of a tag, `push` also opens the Tag Name Database and closes it with OK before step 4. See [the rules for tags](#the-rules-that-push-checks).
@@ -158,7 +156,7 @@ Tags:
 
 - The device must be one of the project's devices, with the same protocol id. An internal tag has no address.
 - pycmore knows the addresses of the CLICK driver only. A CLICK tag's address must be in one of the banks X, Y, C, T, CT, DS, DD, DH, DF, TD, CTD and TXT, within CLICK's range, and the bank must hold the tag's data type. A tag on any other driver is refused.
-- pycmore refuses to change the data type of a tag that the project uses. A tag counts as used if an event's trigger names it, or if C-more has counted a use of it in the project. C-more does not count when you import a screen. So if a data type changes, `push` opens the Tag Name Database before the write and closes it with OK. C-more then counts the uses again. After this step, C-more 9.03 can ask you to save the project, also if `push` then refuses.
+- pycmore refuses to change the data type of a tag that the project uses. A tag counts as used if an event's trigger names it, or if C-more has counted a use of it in the project. C-more does not count when you import a screen. So if a data type changes, `push` opens the Tag Name Database before the write and closes it with OK. C-more then counts the uses again. After this step, C-more 9.03 and EA9 can ask you to save the project, also if `push` then refuses.
 - The name of an added tag must differ from the name of every other tag in more than case. That includes the system tags and the other tags of the push.
 
 Messages and events:
@@ -166,6 +164,7 @@ Messages and events:
 - An event's trigger tag must be in the project or in the same push. It cannot be a string tag.
 - The Alarm action must be checked, so `enabled` cannot be `false`. C-more's import refuses an event with no checked action.
 - A text must not hold an embedded value.
+- In EA9, a color must be one of the 128 colors of its palette. `push` names the closest one.
 - The limits of pycmore's writers hold, such as message numbers up to 999. [Known limits](../limits.md#sizes) lists them.
 
 Two rules stop only an added event. C-more keeps its own number for each trigger and each action, apart from the event number that you see.
@@ -196,7 +195,11 @@ A message in C-more Micro has no `back_color`, `text_blink`, `back_blink`, `log`
 
 ### If an event number is already taken
 
-`push` says that it cannot add events yet, because an `EventID` or `ActionID` is already in a table. C-more numbers the triggers and actions again when you import an event that the project already has. Nobody has tested these steps together, so keep the copy of the project until you have checked the result:
+`push` says that it cannot add events yet, because an `EventID` or `ActionID` is already in a table. C-more numbers the triggers and actions again when you import an event that the project already has.
+
+In EA9, take the new events out of `events.json` and push your other edits. Then add the events in the EA9 editor and run `pycmore pull` again. The steps below do not work there, because the EA9 editor refuses the colors in the file of `write_events_all_xls`.
+
+In C-more 9.03, follow these steps. Nobody has tested them together, so keep the copy of the project until you have checked the result:
 
 1. Save the project in C-more, then copy its `.cmpv` file in File Explorer.
 2. Copy your edited workspace files to another folder.
@@ -393,15 +396,15 @@ With `--json`, the command prints these fields:
 
 After exit 4, the output says which step failed and names the backup of `EA_.mdb` from before the write. Look at C-more first, and close any dialog that it shows. Then run `pycmore diff DIR` to see what the project holds. After a push with exit 4, `undo` works only if the whole push is in the project. It compares the project with the backup to find out.
 
-In C-more Micro, the message can start with "Do not save in C-more yet". pycmore could not check then whether the project is as it should be. Do these steps in this order:
+In EA9 and C-more Micro, the message can start with "Do not save in C-more yet". pycmore could not check then whether the project is as it should be. Do these steps in this order:
 
-1. Copy the project's `.mgp` file to another folder in File Explorer. Auto Save of C-more Micro may write that file at any time, without asking. It does so if the project has unsaved changes of your own, or if an earlier `push` or `undo` pressed OK in Project Option.
+1. Copy the project's `.eap9` or `.mgp` file to another folder in File Explorer. Auto Save may write that file at any time, without asking. It does so if the project has unsaved changes of your own, or if a `push` or an `undo` has already pressed OK in a dialog.
 2. Run the command that the message names. `pycmore diff DIR` shows what the project holds. If `undo` cannot tell whether it wrote, the message names `pycmore undo DIR`.
 3. If the project is as you want it, save it in C-more. If not, [put back the backup of the database](../limits.md#put-back-the-backup-of-the-database).
 
-Do not count on closing the project without saving. If Auto Save has saved it in the meantime, the write is in the `.mgp` file.
+Do not count on closing the project without saving. If Auto Save has saved it in the meantime, the write is in the project file.
 
-If the write is right and only the OK in Project Option failed, the message says to save the project now. C-more Micro may not ask then, and Auto Save may save the change without asking.
+If the write is right and only the OK at the end failed, the message says to save the project now. EA9 and C-more Micro may not ask then, and Auto Save may save the change without asking.
 
 C-more 9.03 may not ask you to save the change either. If the output of the command says so, open the Tag Name Database in C-more, close it with OK, then save the project. If you imported a change to an OffText before, read [Language Edit can crash C-more](../limits.md#language-edit-can-crash-c-more) first.
 
@@ -438,16 +441,16 @@ Every object has `ok`, `command` and `exit_code`. When the command fails, `error
 | `false` | The command did not change the project. It refused, you stopped it before the write, the database refused the write, there was nothing to push, or you gave `--dry-run`. |
 | `null` | pycmore cannot tell. The program that writes to the database stopped or sent no valid answer, or you pressed Ctrl+C during the write. |
 
-In C-more Micro, `push --json` and `undo --json` also have these fields after the OK in Project Option:
+In EA9 and C-more Micro, `push --json` and `undo --json` also have these fields after the last OK:
 
-- `project_option`: the title of the dialog, and the `seconds` that the step took.
+- `project_option`: the title of the dialog Project Option, and the `seconds` that the step took. Only C-more Micro has it.
 - `save`: what can happen to the change.
-    - `asks_on_close` is always `true`. C-more Micro asks to save when you close the project. If Auto Save has saved the project before that, C-more Micro does not ask.
+    - `asks_on_close` is always `true`. The program asks to save when you close the project. If Auto Save has saved the project before that, C-more Micro does not ask. In a test, EA9 still asked.
     - `auto_save_can_save` is always `true`. pycmore does not tell you whether Auto Save is on.
     - `auto_save_backup` is the name of the file to which Backup Save copies the old project.
     - `undo` is the command that takes the push back. Only `push` has it.
 
-If that OK failed, both fields are missing. Auto Save may still save the change.
+If the last OK failed, both fields are missing. Auto Save may still save the change.
 
 `undo --json` lists the records in `changes`, with the `action` `remove` or `revert`, and the warnings in `warnings`.
 

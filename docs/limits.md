@@ -5,7 +5,7 @@ What pycmore does not do, what C-more 9.03 does that can surprise you, and what 
 ## What you need
 
 - The `pycmore` command works on Windows only, with C-more Programming Software 9.03 (file version 9.3). It refuses any other version.
-- `status`, `list`, `get`, `pull` and `diff` also work on a project that is open in the EA9 editor 6.80 or in C-more Micro 4.51. `push` and `undo` also work in C-more Micro, for tags and messages. pycmore cannot change a project in the EA9 editor yet, and it cannot read or write the alarms of an open C-more Micro project. See [EA9 and C-more Micro](guides/command.md#ea9-and-c-more-micro).
+- `status`, `list`, `get`, `pull` and `diff` also work on a project that is open in the EA9 editor 6.80 or in C-more Micro 4.51. `push` and `undo` work in both too, but in C-more Micro only for tags and messages. pycmore cannot read or write the alarms of an open C-more Micro project. `push` was not tested with an EA9 panel. See [EA9 and C-more Micro](guides/command.md#ea9-and-c-more-micro).
 - The command works on a project that is open in C-more. It cannot open or read a `.cmpv` file. `convert-screens` needs no open project. It writes a `.cmpv` file with a C-more of its own.
 - The command adds and changes tags of CLICK devices (AutomationDirect CLICK Ethernet, protocol 113) and internal tags only. In C-more Micro, it also takes a CLICK on the serial port (protocol 107). `pull` shows the tags of another PLC, and `push` leaves them as they are. It refuses to add or change one.
 - The files that the Python functions write were imported in C-more 9.03, most of them into projects for the CM5-T4W and the CM5-T7W. The `.eap9` files with screens were also imported in the EA9 editor 6.80, with an object of each type. The `.mgp` files were opened and imported in C-more Micro Programming Software 4.51 only, most of them for the EA3-T4CL.
@@ -61,6 +61,16 @@ When pycmore's tests imported a longer text or a higher number, C-more 9.03 refu
 
 For messages and events, the lowest number, 1, is a rule of the `pycmore` command. C-more accepted event 0 from a file in the All layout. [File formats](formats/index.md) has the details, and the limits of the other actions.
 
+## EA9 may save a push by itself
+
+After `push` and `undo`, the EA9 editor asks to save when you close the project.
+
+**Auto Save of EA9 can write the change into your `.eap9` file before that, with no question.** You find the setting under File > Auto Save and Backup. It applies to every project that you open. In a test with Auto Save at 5 minutes, EA9 wrote the project file 5 minutes after the push. EA9 still asked at the close. The answer was No, and the file kept the push.
+
+With Backup Save on too, EA9 first copies the old project to `NAME.bak9` in the folder that File > Auto Save and Backup names. `NAME` is the name of the project file. The help of EA9 says that the next save replaces this copy. So do not rely on it to take a push back.
+
+After such a save, closing without saving does not take the push back. Run `pycmore undo DIR`. In a test, `undo` worked after the project was saved and opened again. Nobody has tested it after an Auto Save. If `undo` refuses, [put back the backup of the database](#put-back-the-backup-of-the-database). If you do not want EA9 to save by itself, turn Auto Save off before you push, or work on a copy of the project.
+
 ## C-more Micro may save a push by itself
 
 C-more Micro does not ask to save a change that another program made in its database. So `push` and `undo` also open Project Option and close it with OK. C-more Micro then asks to save when you close the project.
@@ -98,7 +108,7 @@ pycmore never saves your project. C-more may save a pushed change before you do.
 ### Before you pull, make a copy
 
 1. Save the project in C-more.
-2. Copy the project's file, `.cmpv` or `.mgp`, to another folder in File Explorer.
+2. Copy the project's file, `.cmpv`, `.eap9` or `.mgp`, to another folder in File Explorer.
 3. Run `pycmore pull`.
 
 Do not make the copy with C-more's Save Project As. C-more then has the copy open, and `push` changes the copy. If the copy has another name, `push` refuses, because the workspace was pulled from a project with the old name.
@@ -111,7 +121,7 @@ First copy `tags.csv`, `messages.json` and `events.json` from the workspace to a
 
 Then choose a way back:
 
-- **You have not saved since the push, and can lose everything else that you changed since the last save.** Close the project, answer No if C-more asks to save the changes, and open it again. Then look for one record of the push. If it is still there, C-more had saved the project, so use another way. C-more Micro asks after a push, and its Auto Save may have saved the project already. If C-more does not ask, it sees nothing to save: it may have saved the project already, or the last step of `push` failed. Look for the record in these cases too.
+- **You have not saved since the push, and can lose everything else that you changed since the last save.** Close the project, answer No if C-more asks to save the changes, and open it again. Then look for one record of the push. If it is still there, C-more had saved the project, so use another way. EA9 and C-more Micro ask after a push, and their Auto Save may have saved the project already. If C-more does not ask, it sees nothing to save: it may have saved the project already, or the last step of `push` failed. Look for the record in these cases too.
 - **You have a copy of the project's file from before the push.** Close the project and open the copy. It holds nothing that you changed after you made it.
 - **You want to keep the work that you did on screens since the push, or you have no copy.** Put back the backup of the database. You can do this before or after a save.
 
@@ -125,13 +135,13 @@ Then choose a way back:
 - events, with their triggers and actions
 - the mail address book and the FTP address book
 
-The database of a C-more Micro project does not hold its alarms, so they stay as they are. pycmore's tests tried these steps in C-more Micro once, after a push that added a tag and a message. The database then had the same tags and messages as before the push, and the alarm was the same.
+The database of a C-more Micro project does not hold its alarms, so they stay as they are. pycmore's tests tried these steps in C-more Micro once, after a push that added a tag and a message. The database then had the same tags and messages as before the push, and the alarm was the same. Nobody has tried these steps in EA9.
 
 The screens are not in the database, so they stay as they are. If an object on a screen uses a tag that was added since the push, the tag is gone afterwards. Nobody has tested what C-more does then.
 
 Step 7 opens the Tag Name Database. If you imported a change to an OffText, read [Language Edit can crash C-more](#language-edit-can-crash-c-more) before you start.
 
-1. Copy the project's file, `.cmpv` or `.mgp`, to another folder in File Explorer. The copy holds the project as C-more last saved it.
+1. Copy the project's file, `.cmpv`, `.eap9` or `.mgp`, to another folder in File Explorer. The copy holds the project as C-more last saved it.
 2. Open the project in C-more if it is not open, and close every dialog. From here to step 6, do not close or restart C-more. Its working folder changes with each start.
 3. Run `pycmore status`. If more than one C-more is open, add `--pid` to choose the one with your project. Check that the output names your project and says `idle: pycmore may push.` Note the path after `working folder:`.
 
@@ -153,7 +163,7 @@ Step 7 opens the Tag Name Database. If you imported a change to an OffText, read
     ```
 
 7. Open the Tag Name Database in C-more and press OK. Without this step, C-more 9.03 may close the project without asking you to save it. C-more Micro does not ask with this step either. To make it ask, open Project Option in the File menu and close it with OK. Do step 9 before you close the project.
-8. Look at the devices, tags and messages in C-more. In C-more 9.03, look at the events and both address books too.
+8. Look at the devices, tags and messages in C-more. In C-more 9.03 and EA9, look at the events and both address books too.
 9. Save the project with Save Project As, under a new name. Run `pycmore pull DIR --force` before you push again. Without `--force`, `pull` refuses because the project has another name.
 
 **A sound file may be missing.** If the push took a sound file off the last message that played it, and C-more has saved since, the project no longer holds the sound. The backup brings back only its name. Choose the file again in the Message Database. Nobody has tested that. C-more drops the sound in the same way after its own import into the Message Database.

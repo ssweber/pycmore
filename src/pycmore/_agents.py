@@ -59,7 +59,7 @@ _FOLDER = """\
 ## This folder
 
 This folder has a copy of the {kinds} of a project that the user had open in
-{full_name} at the last pull. {effect}
+{full_name} at the last pull. A change in these files does not reach the project until you push.
 
 | File | What it has |
 |---|---|
@@ -115,16 +115,14 @@ _COMMANDS = """\
 
 Run the commands in this folder. The `.` is this folder. `pycmore pull --help` lists the options of `pull`.
 With `--json`, a command prints one JSON object. [The guide to the commands]({docs}/guides/command/) has the details.
-{changing}
+Only `push` and `undo` change the project that the user has open.
 
 | Command | What it does |
 |---|---|
 | `pycmore status` | Shows which project is open, and whether {product} is busy. |
 | `pycmore pull .` | Copies the project into this folder again. It refuses if you have edits that are not in the project, or if another project is open. With `--force`, it backs up the edits and replaces the files. Ask the user before you use `--force`. |
 | `pycmore diff .` | Shows how your files differ from the project. |
-| `pycmore restore .` | Puts back the files from the newest backup of your edits. That backup can be from any `pull`, or from an earlier `restore`. Run `pycmore diff .` afterwards. The files have old values, and {old_values} |
-"""
-_CHECKING = """\
+| `pycmore restore .` | Puts back the files from the newest backup of your edits. That backup can be from any `pull`, or from an earlier `restore`. Run `pycmore diff .` afterwards. The files have old values, and a push would undo what somebody changed in the project since then. |
 | `pycmore push . --dry-run` | Checks your edits as a push does, and writes nothing. |
 | `pycmore add-nicknames nicknames.csv .` | Adds the tags of a CLICK nickname CSV to `tags.csv`. |
 """
@@ -138,30 +136,26 @@ _WRITING = """\
 
 **Run `push` only if the user asked for the change to go into {product}.** If they asked only for an edit,
 stop after `pycmore diff .` and show them the result. Run `undo` only if they want the push taken back.
+
 """
 _ASKS = f"""\
 Neither command saves the project. Tell the user to look at the change in C-more and to save there.
 
 - If the user has imported a Language Edit file, read [Language Edit can crash C-more]({DOCS}/limits/#language-edit-can-crash-c-more)
   before `push` or `undo`. After some of these imports, C-more can crash, and the user loses unsaved work.
-- `push` also enables an alarm that you change, if it is disabled in C-more. `diff` shows a note. Tell the user.
 """
-_AUTO_SAVE = """
+_ENABLES = """\
+`push` also enables an alarm that you change, if it is disabled in C-more. `diff` shows a note. Tell the user.
+"""
+_AUTO_SAVE = """\
 Neither command saves the project. Tell the user to look at the change in {product} and to save there.
-**If Auto Save is on in Project Option, {product} saves the change by itself, without asking.** Tell the
+**If Auto Save is on in {place}, {product} saves the change by itself, without asking.** Tell the
 user what the output of the command says about that. If it says "Do not save in C-more yet", tell them that first.
 """
-_READ_ONLY = """
-pycmore cannot write into a project that is open in {full_name}. Show the user the output of
-`pycmore diff .`, and ask them to make the changes in {product}.
-"""
-
 _CODES = """
 If a command fails, its output says why. The project did not change if the exit code is 1 (pycmore refused the
 input), 3 (it cannot use an open project, for example because {product} is busy) or 5 (it could not read or
 write the database of the project).
-"""
-_PARTIAL = """\
 **After exit code 4, the project may have changed.** Do not push again, and show the user the output.
 """
 
@@ -176,7 +170,7 @@ You write screens as Python code. {python} This example runs in this folder on W
 - Pass only the tags that your screens need, by name in `names`. One tag that pycmore cannot write stops
   `{writer}`, also if no screen uses it. pycmore writes internal tags and most tags of a CLICK, but not `SC5`,
   for example. If a screen needs a tag that pycmore cannot write, tell the user.
-- Never change the device or the protocol of a tag in `tags.csv` because of an error. {moves}
+- Never change the device or the protocol of a tag in `tags.csv` because of an error. A push would move it to another PLC.
 - Use the panel of the project, such as {panels}. If you do not know it, ask the user.
 - **`{writer}` replaces a file without asking.** Never give it the name of a file of the user.
 
@@ -280,25 +274,22 @@ pycmore does not import screens. The user does that in C-more Micro. Go on only 
 _EA9_IMPORT = """\
 ### Get the screens into the project
 
-pycmore does not import screens. The user does that in the EA9 editor, which opens the `.eap9` file as it is.
-Go on only if they want the screens there:
+The user imports screens in the EA9 editor, which opens the `.eap9` file as it is. Go on only if they want that:
 
 1. Give each new screen a number that the project does not use. If a number is taken, the editor gives the
    screen another one without a message. The buttons to it then open the old screen with that number. Before
    a second import, the user deletes the screens of the first one.
-2. Run `pycmore pull .` again, so that `tags.csv` has the addresses of the project, and then run your script
-   again. Compare each tag that the script makes by hand with `tags.csv`. If a tag has another address in the
+2. If you have edits that are not in the project yet, ask the user before you run `pycmore push .`. Then run
+   `pycmore pull .`, so that `tags.csv` has the addresses of the project, and run your script again.
+   Compare each tag that the script makes by hand with `tags.csv`. If a tag has another address in the
    project, the editor adds a second one, such as `Speed(1)`, and the new screens use that one.
 3. The user saves the project, chooses File > Import > Project Data and opens `example.eap9`.
 4. They tick Screen Data and Tag Name Database. Without the second one, the new tags have no address in the PLC,
    and the editor does not say so. They select all screens and press OK.
-5. They look in the Tag Name Database for new names that end in a number in brackets, such as
-   `Speed(1)`. If there is one, they close the project without saving, and you correct the address.
-6. They look at each new screen and save the project. The preview shows how C-more 9.03 draws a screen. The
-   EA9 editor draws some texts up to 5% wider.
+5. If the Tag Name Database then has a tag such as `Speed(1)`, they close the project without saving. Correct the address.
+6. They look at each new screen and save the project. The editor draws some texts up to 5% wider than the preview.
 
-This was tested in the EA9 editor 6.80, and not on a panel. Tell the user that.
-[The guide]({docs}/guides/screens/#import-into-an-ea9-project) has more.
+This was tested in the EA9 editor 6.80, and not on a panel. Tell the user that. [The guide]({docs}/guides/screens/#import-into-an-ea9-project) has more.
 """
 
 _NEVER = """\
@@ -381,15 +372,11 @@ def guide(editor: Editor | None) -> str:
     if editor is None:
         head = _HEAD.format(what="the screens of an old project")
         return "\n".join((head, _SCRIPT, _NEVER.format(except_undo="")))
-    pushes = "push" in editor.commands
     names = {"product": editor.product, "full_name": editor.full_name}
     has_events = "events" not in editor.missing_kinds
     folder = _FOLDER.format(
         **names,
         kinds="tags, messages and alarms" if has_events else "tags and messages",
-        effect="A change in these files does not reach the project until you push."
-        if pushes
-        else "A change in these files does not reach the project.",
         events=_EVENTS if has_events else _NO_EVENTS,
         editable="three" if has_events else "two",
         records=_TAG.format(protocol=113, name="PUMP RUN" if editor == MICRO else "Pump Run")
@@ -397,24 +384,17 @@ def guide(editor: Editor | None) -> str:
         + (_EVENT if has_events else ""),
         limits=_LIMITS.format(**names, docs=DOCS) if editor.limits else "",
     )
-    commands = _COMMANDS.format(
-        **names,
-        docs=DOCS,
-        changing="Only `push` and `undo` change the project that the user has open."
-        if pushes
-        else "None of these commands changes the project.",
-        old_values="a push would undo what somebody changed in the project since then."
-        if pushes
-        else "somebody can have changed the project since then.",
-    )
-    if pushes:
-        commands += _CHECKING
+    commands = _COMMANDS.format(**names, docs=DOCS)
     if "screenshot" in editor.commands:
         commands += _PICTURE
-    commands += (_WRITING if pushes else _READ_ONLY).format(**names)
-    if pushes:
-        commands += _AUTO_SAVE.format(**names) if editor.save_dialog else _ASKS
-    commands += _CODES.format(**names) + (_PARTIAL if pushes else "")
+    commands += _WRITING.format(**names)
+    if editor.auto_save:
+        commands += _AUTO_SAVE.format(**names, place=editor.auto_save.place)
+    else:
+        commands += _ASKS + "- "  # The next sentence is another point of its list.
+    if has_events:
+        commands += _ENABLES
+    commands += _CODES.format(**names)
     micro = editor == MICRO
     example, panels = _EA9_EXAMPLE, "`PANEL_4IN` or `PANEL_10IN`"
     if micro:
@@ -428,15 +408,10 @@ def guide(editor: Editor | None) -> str:
         example=example,
         writer="write_micro" if micro else "write_ea9",
         panels=panels,
-        moves="A push would move it to another PLC."
-        if pushes
-        else "It would be on another PLC then.",
     )
     imports = {CM5.key: _IMPORT, EA9.key: _EA9_IMPORT, MICRO.key: _MICRO_IMPORT}[editor.key]
     imports = imports.format(docs=DOCS)
-    never = _NEVER.format(
-        except_undo=". Only `undo` does, and only those that the last push added" if pushes else ""
-    )
+    never = _NEVER.format(except_undo=". Only `undo` does, and only those that the last push added")
     head = _HEAD.format(what=_PROJECTS[editor.key])
     return "\n".join((head, folder, commands, screens + _HELP, imports, never))
 
