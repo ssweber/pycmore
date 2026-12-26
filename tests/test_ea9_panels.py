@@ -11,11 +11,12 @@ from typing import Any
 
 import pytest
 
+from pycmore import screens
 from pycmore.ea9 import build
 from pycmore.ea9._container import MICRO as FORMAT
 from pycmore.ea9._container import parse_container
 from pycmore.ea9._micro import PANEL_TYPE_AT
-from pycmore.ea9._panels import CM5_PANELS, PanelSize
+from pycmore.ea9._panels import CM5_PANELS, EA9_MODELS, EA9_PANELS, PanelSize
 from pycmore.ea9._records import parse_screen
 from pycmore.ea9.micro import _overlap_problems, read_micro, write_micro
 from pycmore.ea9.objects import Screen
@@ -23,10 +24,10 @@ from pycmore.ea9.project import write_ea9
 from pycmore.live._screenshot import PANEL_SIZES, is_panel
 from pycmore.tags import Tag, TagDataType
 
-from .panel_candidates import MICRO, PANELS, TAGS, corners
+from .panel_candidates import EA9, MICRO, PANELS, TAGS, corners
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="The tags need the Jet database.")
-EACH_PANEL = pytest.mark.parametrize("size", PANELS.values(), ids=PANELS)
+EACH_PANEL = pytest.mark.parametrize("size", (PANELS | EA9).values(), ids=PANELS | EA9)
 
 # The projects for all panels have the same tags.
 pytestmark = pytest.mark.usefixtures("jet_memory")
@@ -65,14 +66,40 @@ def test_the_constants_are_the_sizes_of_the_cm5_panels() -> None:
     assert [size for size in CM5_PANELS if size.small] == [build.PANEL_4IN]
 
 
+def test_the_ea9_panels() -> None:
+    sizes = {name: (size.width, size.height) for name, size in EA9_PANELS.items()}
+    assert sizes == {
+        "PANEL_EA9_6IN": (320, 240),
+        "PANEL_EA9_7IN": (800, 480),
+        "PANEL_EA9_8IN": (800, 600),
+        "PANEL_EA9_10IN": (800, 600),
+        "PANEL_EA9_10IN_WIDE": (1024, 600),
+        "PANEL_EA9_12IN": (800, 600),
+        "PANEL_EA9_15IN": (1024, 768),
+        "PANEL_EA9_RHMI": (1280, 720),
+    }
+    assert {name: getattr(screens, name) for name in sizes} == EA9_PANELS
+    assert {name for _, name in EA9_MODELS.values()} == EA9_PANELS.keys()
+    assert [name for name, size in EA9_PANELS.items() if size.small] == ["PANEL_EA9_6IN"]
+
+
+def test_panels_with_the_same_pixels_are_equal() -> None:
+    """`read_ea9` finds the panel by its pixels, so each number of pixels must have one `PanelSize`."""
+    known: dict[tuple[int, int], PanelSize] = {}
+    for size in (*CM5_PANELS, *EA9_PANELS.values()):
+        assert known.setdefault((size.width, size.height), size) == size
+
+
 def test_portrait_turns_a_panel() -> None:
     assert build.PANEL_10IN.portrait == PanelSize(600, 1024)
     assert build.PANEL_4IN.portrait == PanelSize(272, 480, small=True)
     assert build.PANEL_10IN.portrait.portrait == build.PANEL_10IN.portrait
 
 
-# Two standard buttons beside each other are too wide for an EA3-T6CL in portrait. The next test is about it.
-FITTING = PANELS | {name: size for name, size in MICRO.items() if name != "EA3-T6CL portrait"}
+# Two standard buttons beside each other are too wide for a panel of 240 x 320 pixels. The next test is about it.
+FITTING = {
+    name: size for name, size in (PANELS | MICRO | EA9).items() if "T6CL portrait" not in name
+}
 
 
 @pytest.mark.parametrize("size", FITTING.values(), ids=FITTING)

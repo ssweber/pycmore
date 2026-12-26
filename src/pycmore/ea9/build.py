@@ -24,8 +24,8 @@ for the `with` blocks. The functions that add an object, and `row`, `column`, `g
 
 Each panel has a constant, such as `PANEL_10IN`. ``PANEL_10IN.portrait`` is the same panel in portrait. On a
 4 inch panel, `PANEL_4IN` or `PANEL_EA3_4IN`, the standard sizes, the gaps and the fonts are smaller than on
-a larger panel. Three rows of four buttons fit there below the title bar. The EA3-T6CL, `PANEL_EA3_6IN`, has
-the same sizes, and two rows of two buttons fit in landscape.
+a larger panel. Three rows of four buttons fit there below the title bar. The EA3-T6CL, `PANEL_EA3_6IN`, and
+the EA9-T6CL, `PANEL_EA9_6IN`, have the same sizes, and two rows of two buttons fit in landscape.
 
 The label above an object is the first argument of its function. With ``""``, the object has no label. Its
 standard height is then lower, but never below 60 pixels.
@@ -188,6 +188,14 @@ from ._panels import (
     PANEL_22IN,
     PANEL_EA3_4IN,
     PANEL_EA3_6IN,
+    PANEL_EA9_6IN,
+    PANEL_EA9_7IN,
+    PANEL_EA9_8IN,
+    PANEL_EA9_10IN,
+    PANEL_EA9_10IN_WIDE,
+    PANEL_EA9_12IN,
+    PANEL_EA9_15IN,
+    PANEL_EA9_RHMI,
     PANEL_RHMI,
     PanelSize,
 )
@@ -238,6 +246,14 @@ __all__ = [
     "PANEL_7IN",
     "PANEL_EA3_4IN",
     "PANEL_EA3_6IN",
+    "PANEL_EA9_10IN",
+    "PANEL_EA9_10IN_WIDE",
+    "PANEL_EA9_12IN",
+    "PANEL_EA9_15IN",
+    "PANEL_EA9_6IN",
+    "PANEL_EA9_7IN",
+    "PANEL_EA9_8IN",
+    "PANEL_EA9_RHMI",
     "PANEL_RHMI",
     "PLANT_DARK",
     "PLANT_LIGHT",

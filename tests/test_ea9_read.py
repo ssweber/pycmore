@@ -17,24 +17,32 @@ from typing import Any
 import pytest
 
 from pycmore import Tag, TagDataType
+from pycmore.ea9._code import code
+from pycmore.ea9._container import format_container, parse_container
 from pycmore.ea9._ea9_defaults import _OPERATE, _default, ea9_defaults, without_calculated
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import StyledObject, get_field, with_fields
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
 from pycmore.ea9._schema import Each, Flag, One, OnOff
+from pycmore.ea9._script import _TARGETS, made_script, panel_code
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.recipe_table_buttons import RecipeSheet
 from pycmore.ea9.move import move_screens
+from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import ProjectContents, _fitted
-from pycmore.ea9.read import read_project
+from pycmore.ea9.read import _after_lists, read_project
 from pycmore.screens import (
     PANEL_7IN,
     PANEL_10IN,
     PANEL_EA3_4IN,
+    PANEL_EA9_12IN,
+    PANEL_EA9_15IN,
     LayoutWarning,
+    PanelSize,
     ScreenProject,
     button,
     panel,
+    popup,
     read_ea9,
     screen,
     text,
@@ -173,7 +181,18 @@ def test_read_ea9_reads_what_write_ea9_wrote(tmp_path: Path) -> None:
 
 
 @windows
-@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_10IN, PANEL_7IN.portrait], ids=str)
+@pytest.mark.parametrize(
+    "size",
+    [
+        PANEL_7IN,
+        PANEL_10IN,
+        PANEL_7IN.portrait,
+        # No constant has these pixels.
+        PanelSize(720, 480),
+        PanelSize(720, 480).portrait,
+    ],
+    ids=str,
+)
 def test_the_panel_is_that_of_the_screens(tmp_path: Path, size: Any) -> None:
     with panel(size, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, screen(1, "Main"):
         button("Pump", tag="PUMP")
@@ -183,6 +202,106 @@ def test_the_panel_is_that_of_the_screens(tmp_path: Path, size: Any) -> None:
     assert new.model is None
     with pytest.raises(ValueError, match="Pass what read_micro returned. A project from read_ea9"):
         move_screens(new, PANEL_10IN)
+
+
+@windows
+@pytest.mark.parametrize(
+    ("number", "size", "model", "constant"),
+    [
+        (103, (800, 600), "EA9-T8CL", "PANEL_EA9_8IN"),
+        (105, (800, 600), "EA9-T12CL", "PANEL_EA9_12IN"),
+        (108, (480, 800), "EA9-T7CL", "PANEL_EA9_7IN.portrait"),
+        (109, (1024, 600), "EA9-T10WCL", "PANEL_EA9_10IN_WIDE"),
+        (100, (640, 480), "EA9-RHMI", code(PanelSize(640, 480))),
+    ],
+)
+def test_a_project_of_the_editor_names_its_panel(
+    tmp_path: Path, number: int, size: tuple[int, int], model: str, constant: str
+) -> None:
+    """The numbers are those that the EA9 editor 6.80 writes for a blank project of each panel."""
+    data = bytearray(FIXTURE.read_bytes())
+    at = struct.unpack_from("<I", data)[0]
+    data[at + 60] = number
+    first = parse_project(FIXTURE.read_bytes()).sections[0]
+    assert first is not None
+    struct.pack_into("<II", data, at + _after_lists(first) + 18, *size)
+    (tmp_path / "a.eap9").write_bytes(data)
+    project = read_ea9(tmp_path / "a.eap9")
+    assert (project.model, (project.panel.width, project.panel.height)) == (model, size)
+    assert panel_code(project, _TARGETS[False].panels) == (constant, "")
+
+
+@windows
+@pytest.mark.parametrize(
+    ("size", "constant", "others"),
+    [
+        (PANEL_7IN, "PANEL_7IN", "PANEL_EA9_7IN has"),
+        (PANEL_EA9_12IN, "PANEL_EA9_8IN", "PANEL_EA9_10IN and PANEL_EA9_12IN have"),
+        (PANEL_EA9_15IN.portrait, "PANEL_EA9_15IN.portrait", None),
+        (PanelSize(720, 480), code(PanelSize(720, 480)), None),
+    ],
+    ids=str,
+)
+def test_a_script_names_the_other_panels_of_the_same_size(
+    tmp_path: Path, size: Any, constant: str, others: str | None
+) -> None:
+    """A file of `write_ea9` does not say which panel it is for."""
+    with panel(size, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, screen(1, "Main"):
+        button("Pump", tag="PUMP")
+    write_ea9(tmp_path / "a.eap9", hmi)
+    script = made_script(read_ea9(tmp_path / "a.eap9"), exact=False).text
+    head = f"with panel({constant}, tags=tags) as hmi:"
+    assert head in script
+    note = f"The old file does not say which panel it is for. {others} the same size. {head}"
+    # A long comment has two lines.
+    assert (note in " ".join(script.replace("\n# ", " ").split())) == (others is not None)
+    assert ("does not say which panel" in script) == (others is not None)
+
+
+def _choose_panel(path: Path, number: int, size: tuple[int, int] | None = None) -> None:
+    """Change the number of the panel in a file of `write_ea9`, and its size, as the editor does."""
+    container = parse_container(path.read_bytes())
+    first, *others = container.sections
+    assert first is not None
+    changed = bytearray(first)
+    changed[60] = number
+    if size:
+        struct.pack_into("<II", changed, _after_lists(first) + 18, *size)
+    path.write_bytes(format_container(replace(container, sections=(bytes(changed), *others))))
+
+
+@windows
+@pytest.mark.parametrize("number", [108, 106])
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_10IN], ids=str)
+def test_a_window_does_not_decide_the_panel(tmp_path: Path, size: Any, number: int) -> None:
+    """The file has only a popup window. `write_ea9` writes 108, and 106 is the number of an EA9-T15CL."""
+    with panel(size, tags=[Tag("SHOW", TagDataType.DISCRETE)]) as hmi:
+        with screen(1, "Main"):
+            button("Show", tag="SHOW")
+        with popup(101, "Pump", tag="SHOW"):
+            button("Stop", tag="SHOW")
+    (window,) = (s for s in hmi.screens if s.number == 101)
+    write_ea9(tmp_path / "a.eap9", [window], hmi.tags)
+    _choose_panel(tmp_path / "a.eap9", number)
+    project = read_ea9(tmp_path / "a.eap9")
+    assert project.panel == PANEL_7IN  # The size of each file of `write_ea9`.
+    assert project.model == (None if number == 108 else "EA9-T15CL")
+
+
+@windows
+def test_a_file_of_write_ea9_never_names_a_panel(tmp_path: Path) -> None:
+    write_ea9(tmp_path / "a.eap9", [Screen(1, "Blank", ())])
+    assert read_ea9(tmp_path / "a.eap9").model is None
+
+
+@windows
+def test_the_editor_names_the_panel_also_for_screens_of_another_size(tmp_path: Path) -> None:
+    with panel(PANEL_10IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, screen(1, "Main"):
+        button("Pump", tag="PUMP")
+    write_ea9(tmp_path / "a.eap9", hmi)
+    _choose_panel(tmp_path / "a.eap9", 106, (1024, 768))
+    project = read_ea9(tmp_path / "a.eap9")
+    assert (project.model, project.panel) == ("EA9-T15CL", PANEL_EA9_15IN)
 
 
 # The defaults of the editor
@@ -262,9 +381,9 @@ def test_read_project_goes_by_the_contents(tmp_path: Path) -> None:
         pass
     write_micro(tmp_path / "a.mgp", hmi, click="serial")
     (tmp_path / "a.mgp").rename(tmp_path / "a.eap9")
-    assert read_project(tmp_path / "a.eap9").model is not None
+    assert read_project(tmp_path / "a.eap9").model == "EA3-T4CL"
     (tmp_path / "b.mgp").write_bytes(FIXTURE.read_bytes())
-    assert read_project(tmp_path / "b.mgp").model is None
+    assert read_project(tmp_path / "b.mgp").model == "EA9-T7CL"
 
 
 @windows

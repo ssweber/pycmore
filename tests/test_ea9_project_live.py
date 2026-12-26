@@ -119,6 +119,8 @@ DEFAULTS = {
 DELAYS = {"press_delay_seconds": 0x3BA, "release_delay_seconds": 0x3BC}
 
 
+# The property that holds the numbers of the screens in a screen list.
+LISTED_SCREENS = 0x731
 # The bytes of a number, by the low byte of its form.
 SIZES = {0x20: 1, 0x30: 2, 0x40: 4}
 
@@ -180,9 +182,11 @@ def read_screen(data: bytes) -> tuple[int, list[dict[str, Any]]]:
                 elif (value := read(key, form)) is not None:
                     values[key] = value
                 continue
-            # An array has an index of one byte before each value. The index 255 ends it.
+            # An array has an index of one byte before each value. The index 255 ends it. In a list of
+            # screens, the index has two bytes, and 1024 ends it.
             values[key] = {}
-            while (index := number(1)) != 0xFF:
+            size, last = (2, 0x400) if key == LISTED_SCREENS else (1, 0xFF)
+            while (index := number(size)) != last:
                 if form & 0xFF == 0x10:
                     flags.append((key, index))
                 else:

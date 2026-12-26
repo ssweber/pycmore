@@ -280,9 +280,25 @@ pycmore does not import screens. The user does that in C-more Micro. Go on only 
 _EA9_IMPORT = """\
 ### Get the screens into the project
 
-pycmore does not import screens, and `write_ea9` makes them for a CM5 panel. In a test, number displays with
-tags were imported into a project of EA9 6.80. Nobody has tested the other objects there. Tell the user that
-before you write more than a preview.
+pycmore does not import screens. The user does that in the EA9 editor, which opens the `.eap9` file as it is.
+Go on only if they want the screens there:
+
+1. Give each new screen a number that the project does not use. If a number is taken, the editor gives the
+   screen another one without a message. The buttons to it then open the old screen with that number. Before
+   a second import, the user deletes the screens of the first one.
+2. Run `pycmore pull .` again, so that `tags.csv` has the addresses of the project, and then run your script
+   again. Compare each tag that the script makes by hand with `tags.csv`. If a tag has another address in the
+   project, the editor adds a second one, such as `Speed(1)`, and the new screens use that one.
+3. The user saves the project, chooses File > Import > Project Data and opens `example.eap9`.
+4. They tick Screen Data and Tag Name Database. Without the second one, the new tags have no address in the PLC,
+   and the editor does not say so. They select all screens and press OK.
+5. They look in the Tag Name Database for new names that end in a number in brackets, such as
+   `Speed(1)`. If there is one, they close the project without saving, and you correct the address.
+6. They look at each new screen and save the project. The preview shows how C-more 9.03 draws a screen. The
+   EA9 editor draws some texts up to 5% wider.
+
+This was tested in the EA9 editor 6.80, and not on a panel. Tell the user that.
+[The guide]({docs}/guides/screens/#import-into-an-ea9-project) has more.
 """
 
 _NEVER = """\
@@ -327,7 +343,9 @@ Give it a new name. `--force` replaces a script, and your changes with it.
 ### Get the screens into the project
 
 pycmore does not import screens. The user does that. For an `.eap9` file, follow
-[Into your project]({DOCS}/guides/screens/#into-your-project). For an `.mgp` file, the user does this in C-more Micro:
+[Import into an EA9 project]({DOCS}/guides/screens/#import-into-an-ea9-project), or
+[Into your project]({DOCS}/guides/screens/#into-your-project) if the user has a CM5 now. For an `.mgp` file, the user
+does this in C-more Micro:
 
 1. They make a copy of the old project and open the copy.
 2. They choose File > Import > Project Data and open `<old name> new.mgp`. They tick Screen Data and Tag Name
@@ -396,11 +414,18 @@ def guide(editor: Editor | None) -> str:
         commands += _AUTO_SAVE.format(**names) if editor.save_dialog else _ASKS
     commands += _CODES.format(**names) + (_PARTIAL if pushes else "")
     micro = editor == MICRO
+    example, panels = _EA9_EXAMPLE, "`PANEL_4IN` or `PANEL_10IN`"
+    if micro:
+        example, panels = _MICRO_EXAMPLE, "`PANEL_EA3_4IN` or `PANEL_EA3_6IN`"
+    elif editor == EA9:
+        # A project has a screen 1 already, and the editor does not change the buttons to a new number.
+        example = example.replace("PANEL_7IN", "PANEL_EA9_7IN").replace("screen(1,", "screen(101,")
+        panels = "`PANEL_EA9_6IN` or `PANEL_EA9_10IN`"
     screens = _SCREEN.format(
         python=_PYTHON,
-        example=_MICRO_EXAMPLE if micro else _EA9_EXAMPLE,
+        example=example,
         writer="write_micro" if micro else "write_ea9",
-        panels="`PANEL_EA3_4IN` or `PANEL_EA3_6IN`" if micro else "`PANEL_4IN` or `PANEL_10IN`",
+        panels=panels,
         moves="A push would move it to another PLC."
         if pushes
         else "It would be on another PLC then.",

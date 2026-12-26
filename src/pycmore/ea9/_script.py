@@ -57,7 +57,14 @@ from ._object import (
     with_fields,
 )
 from ._palette import PALETTE
-from ._panels import CM5_PANELS, PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
+from ._panels import (
+    CM5_PANELS,
+    EA9_MODELS,
+    EA9_PANELS,
+    PANEL_EA3_4IN,
+    PANEL_EA3_6IN,
+    PanelSize,
+)
 from ._program import PROGRAMS, Program
 from ._records import Property
 from ._rect import Rect
@@ -131,7 +138,8 @@ _TARGETS = {
         _named(
             (f"PANEL_{size}" for size in ("4IN", "7IN", "10IN", "12IN", "15IN", "22IN", "RHMI")),
             CM5_PANELS,
-        ),
+        )
+        | _named(EA9_PANELS, EA9_PANELS.values()),
         page_settings(15),
         (1, 2, 3, 5, 7, 9),
         False,
@@ -1324,8 +1332,8 @@ class _Writer:
         if self.changed:
             main += ["# The look that most objects of the old project have"]
             main += [f"{self.old_name} = {self.old_code}", ""]
-        names = (name for name, size in self.target.panels.items() if size == project.panel)
-        size = next(names, code(project.panel))
+        size, note = panel_code(project, self.target.panels)
+        main += [f"# {line}" for line in wrap(note, WIDTH - 2)]
         head = call(
             "panel", [size, *(["theme"] if self.changed and self.exact else []), "tags=tags"]
         )
@@ -1441,9 +1449,30 @@ class _Writer:
         return "\n".join([*lines, ""]).replace("\\", "\\\\").replace('"""', "'''")
 
 
+def panel_code(project: ScreenProject, panels: Mapping[str, PanelSize]) -> tuple[str, str]:
+    """Return the code for the panel of *project*, and a comment if other panels have the same size.
+
+    *panels* has the code for each panel that has a name. If the file says which panel it is for, there is no comment.
+    """
+    names = [name for name, size in panels.items() if size == project.panel]
+    own = [name for model, name in EA9_MODELS.values() if model == project.model]
+    for name in names:
+        if name.removesuffix(".portrait") in own:
+            return name, ""
+    if not names:
+        return code(project.panel), ""
+    first, *others = names
+    if not others:
+        return first, ""
+    listed = " and ".join(filter(None, [", ".join(others[:-1]), others[-1]]))
+    same = "has" if len(others) == 1 else "have"
+    return first, f"The old file does not say which panel it is for. {listed} {same} the same size."
+
+
 _SAME_NUMBERS = (
     "Each screen has its old number. If that number is taken in the project that you import the screens into, C-more "
-    "gives the screen another one."
+    "gives the screen another one. C-more 9.03 then also changes the buttons to that screen, but the EA9 editor does "
+    "not. If you import the screens into the old EA9 project, delete the old screens first."
 )
 
 

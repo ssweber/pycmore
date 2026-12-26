@@ -556,7 +556,7 @@ class StyledObject:
         return replace(self, extra=tuple(item for item in self.extra if item.id not in ids)), []
 
     def moved_to_cm5(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
-        """Return the object of a C-more Micro as a CM5 panel needs it, and the notes for the user.
+        """Return the object of a C-more Micro as a CM5 or an EA9 panel needs it, and the notes for the user.
 
         `move_screens` calls this. *project* is the new one. Each note has the path of a field that this changes,
         its old value, and the reason.

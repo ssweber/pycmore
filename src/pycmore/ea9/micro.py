@@ -168,8 +168,10 @@ class ScreenProject:
     accepts it. It is None if the PLC is not a CLICK. `screens` are in the order of their numbers. `tags` has the
     tags of the user by name, with the device and the protocol of the file. `losses` lists what `write_micro` or
     `write_ea9` would not write again. In the result of `move_screens`, it lists what differs from the old project.
-    `model` is the name of the panel, such as ``EA3-T4CL``, if it is a color panel of the EA3 series. Otherwise
-    it is None. `messages` has the messages of the project by number. `read_micro` makes each a `MicroMessage`, also
+    `model` is the name of the panel, such as ``EA3-T4CL`` or ``EA9-T7CL``. It is None for a C-more Micro that is
+    not a color panel of the EA3 series, and if the file does not say which panel it is for.
+
+    `messages` has the messages of the project by number. `read_micro` makes each a `MicroMessage`, also
     those that `write_micro` refuses, such as a text with a degree sign, and `losses` names them. `read_ea9` makes
     each a `pycmore.Message`. `alarms` has the alarms of a C-more Micro in the order of their priority. It has those
     that `write_micro` refuses too. An `.eap9` project has events instead, and `alarms` is empty.

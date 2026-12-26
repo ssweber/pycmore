@@ -640,7 +640,7 @@ Runs on 2026-12-23 also showed these things about C-more itself, and no test rep
 - A hidden button took no touch.
 - The simulator rounds each part of a color down to a multiple of 8.
 
-## Moving a project to a CM5 panel
+## Moving a project to a CM5 or an EA9 panel
 
 ```python
 from pycmore.ea9.build import PANEL_7IN
@@ -653,11 +653,11 @@ new = move_screens(old, PANEL_7IN)
 write_ea9("line3.eap9", new.screens, new.tags)
 ```
 
-`move_screens` in `move.py` makes a CM5 project from the screens of `read_micro`. The user gets the old screen,
-larger, with the same tags and functions. If an object or a function would be lost, `MoveError` lists it. With
-`allow_loss=True`, the rest moves, and `new.losses` lists what did not.
+`move_screens` in `move.py` makes a project for a CM5 or an EA9 panel from the screens of `read_micro`. The user
+gets the old screen in the size of the new panel, with the same tags and functions. If an object or a function
+would be lost, `MoveError` lists it. With `allow_loss=True`, the rest moves, and `new.losses` lists what did not.
 
-- **New panel:** any CM5 panel that is turned the same way as the old one.
+- **New panel:** any CM5 or EA9 panel that is turned the same way as the old one.
 - **Old panel:** only an EA3-T4CL, EA3-T6CL, EA3-T8CL or EA3-T10CL. The file names the type of its
   panel, and `read_micro` puts these four into `model`. Every other panel is refused: the ones with 128 x 64
   pixels, the monochrome ones and the EA1 ones.
@@ -670,6 +670,9 @@ larger, with the same tags and functions. If an object or a function would be lo
   language, gets a smaller font and a note. The smallest is 6 points. If that does not fit either, the note says
   that C-more cuts the text. Both programs start another line before a word that does not fit. A text may not
   have more lines than it had in EA1-PGM.
+- **Smaller panels:** on a panel with fewer pixels than the old one, such as `PANEL_EA9_6IN`, everything gets
+  smaller. Each screen that then has a text below 12 points gets a note with the number of such objects and the
+  smallest size. `panel` warns about a font of the theme below the same size.
 - **Tags:** a CLICK on the serial port or on Ethernet becomes `DEV001` on Ethernet. For another PLC, or for two
   PLCs, the user passes `tags=`. An object is lost if its tag is then internal and was not, or the reverse. It is
   also lost if the tag has another kind of number: float, signed, unsigned or BCD. The same is true if the tag

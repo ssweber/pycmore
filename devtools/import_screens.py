@@ -24,7 +24,6 @@ from pycmore.live._jet import JetDatabase
 
 TITLE = "Import Project Data"
 OK, SCREENS, SELECT_ALL = 1, 1308, 1225  # Control ids in the dialog.
-COMPLETED = cr.Prompt("Import completed", cr.MAIN_TITLE, "OK", exact=True, text="Import Completed.")
 # The progress window of the import. On a busy computer it stays up for longer than the grace time.
 IMPORTING = cr.Prompt("Import progress", "Project Import...", None, exact=True)
 
@@ -56,7 +55,10 @@ def screen_files(s: cr.Session) -> set[str]:
 
 
 def import_screens(s: cr.Session, source: Path, tags: bool) -> list[str]:
-    """Import every screen of *source* and return their names as the dialog lists them."""
+    """Import every screen of *source* and return their names as the dialog lists them.
+
+    This also works in the EA9 editor, with an `.eap9` file.
+    """
     s.command(cd.IMPORT_PROJECT_DATA)
     s.file_dialog("import", "Open", source)
     window = s.settle("import", (), target=lambda w: w.title == TITLE and w.enabled)
@@ -77,10 +79,13 @@ def import_screens(s: cr.Session, source: Path, tags: bool) -> list[str]:
     if not handles()[OK].enabled:
         raise cr.RunnerError("OK stays disabled after the script selected the screens.")
     s.desktop.press(handles()[OK].hwnd)
-    # The dialog stays open behind the box that reports the end of the import.
+    # The dialog stays open behind the box that reports the end of the import. That box has the title of
+    # the program.
+    title = s.editor.open_title
+    completed = cr.Prompt("Import completed", title, "OK", exact=True, text="Import Completed.")
     s.settle(
         "import",
-        (COMPLETED, IMPORTING),
+        (completed, IMPORTING),
         finished=lambda m: m.enabled,
         background=lambda w: w.hwnd == window.hwnd,
     )

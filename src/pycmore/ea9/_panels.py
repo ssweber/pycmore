@@ -60,3 +60,45 @@ PANEL_EA3_6IN = PanelSize(320, 240, touch=40, micro=True, small=True)
 Its pixels are almost twice as large as those of the EA3-T4CL, so it has the sizes for a 4 inch panel. The
 smallest side of a control is 40 pixels here, about 14 mm. 60 pixels of the EA3-T4CL are about 12 mm. These
 numbers are calculated from the size of the display. Nobody has tried them on a panel."""
+PANEL_EA9_6IN = PanelSize(320, 240, touch=40, small=True)
+"""The EA9-T6CL, a 6 inch panel of 320 x 240 pixels, in landscape.
+
+It has the pixels of the EA3-T6CL and a display of the same size, so it has the same sizes of the objects."""
+PANEL_EA9_7IN = PanelSize(800, 480)
+"""The EA9-T7CL, a 7 inch panel of 800 x 480 pixels, in landscape."""
+PANEL_EA9_8IN = PanelSize(800, 600)
+"""The EA9-T8CL, an 8 inch panel of 800 x 600 pixels, in landscape."""
+PANEL_EA9_10IN = PanelSize(800, 600)
+"""The EA9-T10CL, a 10 inch panel of 800 x 600 pixels, in landscape."""
+PANEL_EA9_10IN_WIDE = PanelSize(1024, 600)
+"""The EA9-T10WCL, a wide 10 inch panel of 1024 x 600 pixels, in landscape."""
+PANEL_EA9_12IN = PanelSize(800, 600)
+"""The EA9-T12CL, a 12 inch panel of 800 x 600 pixels, in landscape."""
+PANEL_EA9_15IN = PanelSize(1024, 768)
+"""The EA9-T15CL, a 15 inch panel of 1024 x 768 pixels, in landscape."""
+PANEL_EA9_RHMI = PanelSize(1280, 720)
+"""The EA9-RHMI, which has no screen of its own. A blank project for it has 1280 x 720 pixels."""
+EA9_PANELS = {
+    "PANEL_EA9_6IN": PANEL_EA9_6IN,
+    "PANEL_EA9_7IN": PANEL_EA9_7IN,
+    "PANEL_EA9_8IN": PANEL_EA9_8IN,
+    "PANEL_EA9_10IN": PANEL_EA9_10IN,
+    "PANEL_EA9_10IN_WIDE": PANEL_EA9_10IN_WIDE,
+    "PANEL_EA9_12IN": PANEL_EA9_12IN,
+    "PANEL_EA9_15IN": PANEL_EA9_15IN,
+    "PANEL_EA9_RHMI": PANEL_EA9_RHMI,
+}
+EA9_MODELS = {
+    100: ("EA9-RHMI", "PANEL_EA9_RHMI"),
+    101: ("EA9-T6CL-R", "PANEL_EA9_6IN"),
+    102: ("EA9-T6CL", "PANEL_EA9_6IN"),
+    103: ("EA9-T8CL", "PANEL_EA9_8IN"),
+    104: ("EA9-T10CL", "PANEL_EA9_10IN"),
+    105: ("EA9-T12CL", "PANEL_EA9_12IN"),
+    106: ("EA9-T15CL", "PANEL_EA9_15IN"),
+    107: ("EA9-T7CL-R", "PANEL_EA9_7IN"),
+    108: ("EA9-T7CL", "PANEL_EA9_7IN"),
+    109: ("EA9-T10WCL", "PANEL_EA9_10IN_WIDE"),
+    110: ("EA9-T15CL-R", "PANEL_EA9_15IN"),
+}
+"""The model and its constant for the number of a panel in an `.eap9` file. The editor 6.80 wrote these numbers."""

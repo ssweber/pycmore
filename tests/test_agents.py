@@ -95,6 +95,9 @@ def test_the_guide_fits_the_program(editor: Editor) -> None:
     assert ("alarms=alarms" in text) == (editor == MICRO)
     assert ("convert-screens" in text) == (editor == CM5)
     assert ("exit code 4" in text) == (editor != EA9)
+    assert ("PANEL_EA9_7IN" in text) == (editor == EA9)
+    assert ("screen(1," in text) == (editor == CM5)
+    assert ("The buttons to it then open the old screen" in text) == (editor == EA9)
     assert ("Language Edit" in text, "also enables an alarm" in text) == (
         editor == CM5,
         editor == CM5,
