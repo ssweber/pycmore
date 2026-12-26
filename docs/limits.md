@@ -49,6 +49,8 @@ Use [C-more's import files](guides/files.md) for events with other triggers and 
 | `Ascii_String` tag | 2 to 128 characters, an even number |
 | Message number | 1 to 999 with the command, up to 999 with the Python functions |
 | Message text | 200 characters |
+| Text size of a message | 1 to 500 |
+| Sound repeat of a message | 0 to 10. C-more exports 0 for a sound that loops. |
 | Event number | 1 to 999 with the command, up to 999 in the Simple layout. The All layout has no such limit. |
 | Event name | 40 characters with the command and in the Simple layout |
 | Alarm text | 64 characters |
@@ -57,7 +59,7 @@ C-more Micro has tighter limits than C-more 9.03. For example, tag names are in 
 
 When pycmore's tests imported a longer text or a higher number, C-more 9.03 refused the record and wrote a line in its import log. The event number was the exception. C-more dropped event 1000 of a Simple file without a line in the log.
 
-The lowest number, 1, is a rule of the `pycmore` command. C-more accepted event 0 from a file in the All layout. [File formats](formats/index.md) has the details, and the limits of the other actions.
+For messages and events, the lowest number, 1, is a rule of the `pycmore` command. C-more accepted event 0 from a file in the All layout. [File formats](formats/index.md) has the details, and the limits of the other actions.
 
 ## C-more Micro may save a push by itself
 

@@ -119,9 +119,14 @@ messages of the file:
 - A message number above 999: "MsgID is already exists in the Message Database or Data range
   Error."
 
+Another test imported messages into a CM5-T7W project only. C-more refused these:
+
+- A text size below 1 or above 500: "TextSize Data Range Error."
+- A sound repeat count below 0 or above 10, also if Sound is off: "SoundRepeat Data Range Error."
+
 `format_messages_xls` and `write_messages_xls` raise `ValueError` for a text of more than
-200 characters in any of String1 to String9, and for a message number above 999. Nothing is
-written. Pass `check_limits=False` to write the message anyway.
+200 characters in any of String1 to String9, and for a number, a text size or a sound repeat
+count that C-more refuses. Nothing is written. Pass `check_limits=False` to write the message anyway.
 
 C-more counts a text after it expands each embedded value. The writers cannot know the length
 of the expanded value, so they count only the text outside each complete `<!<` ... `!>`. An
@@ -146,7 +151,6 @@ pycmore writes only ARGB numbers. No test has imported such a file into the EA9 
 
 ## Not confirmed
 
-- The largest text size, and a sound repeat count above 5.
 - The meaning of a repeat count of 0 when Sound is off.
 - What Import does with a message number that the project holds, with Overwrite on and off.
 - What Import does with an embedded value whose tag the project lacks.

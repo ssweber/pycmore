@@ -11,6 +11,7 @@
   - `read_language_xls` refuses a file that 0.1.0 wrote for such a text. Write the file again with the index.
 - `write_language_xls` and `format_language_xls` now raise `ValueError` if a text in any of the nine languages is longer than C-more imports. 0.1.0 checked only language 1. Shorten the text, or pass `check_limits=False`. [Limits](https://pyrung.com/pycmore/formats/language/#what-import-does)
 - `read_language_xls` now raises `ValueError` if Key4 of a text that is not one of several ends with a number, such as `0000000005|1`, and the number is none of its texts. 0.1.0 ignored Key4. Export the file from C-more again.
+- `write_messages_xls` and `format_messages_xls` now raise `ValueError` for a `text_size` outside 1 to 500 and a `sound_repeat` outside 0 to 10. `pycmore push` refuses them too. 0.1.0 accepted them, and C-more refuses such a message at the import. Change the value, or pass `check_limits=False` to the functions.
 - `pycmore status`, `list`, `get` and the first `pull` into a folder now also see C-more EA9 and C-more Micro. If one of them is open beside C-more 9.03, these commands list both and stop. 0.1.0 used C-more 9.03. Pick one with `--pid` or `--hwnd`.
 - `pycmore pull` now refuses if the folder is from a project with another name. 0.1.0 replaced its files if you had no unpushed edits. Pull into another folder. If you gave the project a new name with Save Project As, pass `--force` once.
 
@@ -40,6 +41,7 @@
 - `pycmore screenshot --screen` and `--all` now wait up to 20 seconds for a C-more that does not answer. Then they stop and say so. If C-more answers again within a minute, they put its screens back. 0.1.0 could stop at once and say that screens were gone or had changed. [How long a run can take](https://pyrung.com/pycmore/guides/screenshots/#how-pycmore-waits-for-a-screen)
 - `pycmore` commands that need an open project now say so if C-more does not answer. 0.1.0 said that C-more showed no main window. If two C-mores run and one does not answer, the commands now ask you to wait, or to pick the other one with `--hwnd` or `--pid`. 0.1.0 used the one that answered and did not tell you. `status --json` has a new key `silent`, which lists the pid of each C-more that does not answer.
 - `pycmore push` and `undo` now write nothing if C-more stops answering before the write.
+- `pycmore push` now refuses to change the data type of a tag if a screen that you just imported uses the tag. 0.1.0 changed it, because C-more does not count the uses of your tags when it imports a screen. If you did this with 0.1.0, check the objects that use the tag. [The rules for tags](https://pyrung.com/pycmore/guides/command-details/#the-rules-that-push-checks)
 
 ## 0.1.0 - 2026-12-18
 

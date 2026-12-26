@@ -61,6 +61,10 @@ MESSAGE_CASES = [
     pytest.param(_message(5, "a" * 200), _message(5, "a" * 201), id="String1"),
     pytest.param(_message(5, "a" * 200, 2), _message(5, "a" * 201, 2), id="String2"),
     pytest.param(_message(5, "a" * 200, 9), _message(5, "a" * 201, 9), id="String9"),
+    pytest.param(Message(5, text_size=1), Message(5, text_size=0), id="size-min"),
+    pytest.param(Message(5, text_size=500), Message(5, text_size=501), id="size-max"),
+    pytest.param(Message(5, sound_repeat=0), Message(5, sound_repeat=-1), id="repeat-min"),
+    pytest.param(Message(5, sound_repeat=10), Message(5, sound_repeat=11), id="repeat-max"),
 ]
 
 

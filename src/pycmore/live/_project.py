@@ -276,7 +276,7 @@ class Project:
     queries behind the hashes, with the hash of each result as read. `event_ids` holds the
     `EventID` of each row of `AlarmEventTag`, and `action_ids` the `ActionID` of each row of
     `AlarmActionAlarm`. `unmatched_rows` names each of these two tables whose rows are not
-    the ones that `Alarm` lists. `editor` is the program that the database belongs to.
+    the ones that `Alarm` lists. `uses` is a guard for the tags with their `Ref`. `editor` is the program that the database belongs to.
     """
 
     devices: dict[str, Device]
@@ -293,6 +293,7 @@ class Project:
     action_ids: tuple[int, ...]
     unmatched_rows: tuple[str, ...]
     guards: list[Guard]
+    uses: Guard
     editor: Editor = CM5
 
 
@@ -607,6 +608,7 @@ def project_from_tables(tables: dict[str, Table], editor: Editor = CM5) -> Proje
         action_ids=tuple(int(r["ActionID"]) for r in tables["AlarmActionAlarm"].dicts()),
         unmatched_rows=_unmatched_rows(tables),
         guards=guards,
+        uses=Guard(wanted["Tag"], tables["Tag"].hash),
         editor=editor,
     )
 
@@ -971,7 +973,7 @@ def _check_messages(project: Project, messages: dict[int, Message], problems: li
         try:
             check_messages(messages)
         except (TypeError, ValueError) as err:
-            problems.append(str(err))
+            problems.append(str(err).removesuffix(OPT_OUT).rstrip())
     for number, message in messages.items():
         owner = f"Message {number}"
         if number < 1:
@@ -1066,7 +1068,7 @@ def _check_events(
     try:
         check_events(events)
     except (TypeError, ValueError) as err:
-        problems.append(str(err))
+        problems.append(str(err).removesuffix(OPT_OUT).rstrip())
     added = [
         n for n in events if n not in project.events and str(n) not in project.skipped["events"]
     ]

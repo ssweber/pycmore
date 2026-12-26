@@ -16,8 +16,8 @@ object instead of text. The exit codes are:
 - 3: pycmore found no single C-more with a project open, the command does not work in the program
   that has the project open, C-more is busy, or `screenshot` could not show a screen or could not
   put C-more back as it was. `screenshot` also exits with
-  3 if you stop it with Ctrl+C. `undo` exits with 3 if C-more could not count the uses of the
-  tags, before it wrote anything. `push` and `undo` exit with 3 if you stop them with Ctrl+C
+  3 if you stop it with Ctrl+C. `push` and `undo` exit with 3 if C-more could not count the uses
+  of the tags, before they wrote anything. They also exit with 3 if you stop them with Ctrl+C
   before the write. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a
   project with the name of the `.cmpv` file open, if you stop it with Ctrl+C, or if the conversion
   failed for another reason.
@@ -1131,8 +1131,8 @@ def _interrupted(args: argparse.Namespace, data: dict[str, Any], err: KeyboardIn
     """
     if data["written"] is False:
         text = f"You stopped pycmore {args.command} with Ctrl+C. It wrote nothing to the project."
-        # `push` opens it before the write only in C-more Micro.
-        if args.command == "undo" or ("target" in data and _save_dialog(data)):
+        # Both can open it before the write.
+        if args.command == "undo" or "target" in data:
             text += " If C-more shows its Tag Name Database, close it."
         return Failure(EXIT_CMORE, "interrupted", text, data=data)
     if data["written"]:
@@ -1184,11 +1184,17 @@ def _push(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
             data["reminder"] = "Save in C-more, if you have not saved since the last push."
             lines.append(data["reminder"])
         return lines
-    count_first = _changes_a_type(result) and "events" in target.editor.missing_kinds
+    count_first = _changes_a_type(result)
     if count_first and not args.dry_run:
+        # An import of a screen does not change the `Tag.Ref` of a tag that the project has. So a
+        # tag with Ref 0 can be in use until C-more counts again.
         _count_uses(env, target, data, "pycmore wrote nothing to the project", "push")
-        # `Tag.Ref` changed, and a tag that something uses makes the plan refuse.
-        target, project, result, changed = _prepare(env, args, idle=True)
+        # The plan refuses if the new count shows a use of a tag whose data type changes.
+        try:
+            target, project, result, changed = _prepare(env, args, idle=True)
+        except Failure as err:
+            err.message += " pycmore closed the Tag Name Database with OK, so C-more can ask you to save the project."
+            raise
         if changed:
             raise _changed_since_pull(args, changed, data)
         # The second plan reads the files of the workspace again, so it can differ from the first.
@@ -1231,8 +1237,10 @@ def _push(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
     data["written"] = None
     try:
         # The guards run the queries of the read in the write's transaction. The write
-        # rolls back if any rows changed since the read.
-        database.write(statements, project.guards)
+        # rolls back if any rows changed since the read. If a data type changes, a new use
+        # of a tag counts as a change too.
+        guards = [*project.guards, project.uses] if _changes_a_type(result) else project.guards
+        database.write(statements, guards)
     except Exception as err:
         if isinstance(err, JetError) and err.nothing_written:
             data["written"] = False

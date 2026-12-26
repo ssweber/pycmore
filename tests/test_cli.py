@@ -1558,6 +1558,15 @@ def test_push_refuses_invalid_records_and_writes_nothing(run: Run) -> None:
     assert run.db.writes == []
 
 
+def test_push_names_the_field_and_the_range_of_a_message_that_cmore_refuses(run: Run) -> None:
+    run("pull", str(run.workspace))
+    run.edit(messages=[Message(40, ("a",), text_size=0)])
+    code, result = run("push", str(run.workspace))
+    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "invalid")
+    assert result["error"]["details"] == ["Message 40: text_size is 0. C-more accepts 1 to 500."]
+    assert run.db.writes == []
+
+
 def test_push_refuses_a_taken_event_number_and_writes_nothing(run: Run) -> None:
     renumber(run.db, 1, 5, 5)
     run("pull", str(run.workspace))

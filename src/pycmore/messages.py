@@ -145,6 +145,12 @@ MAX_NUMBER = 999
 #: The longest text that C-more imports, in any language.
 MAX_TEXT = 200
 
+#: The text sizes that C-more 9.03 imports.
+_SIZES = range(1, 501)
+
+#: The sound repeat counts that C-more 9.03 imports, also for a message without a sound.
+_REPEATS = range(11)
+
 
 def _check_limits(message: Message) -> None:
     owner = f"Message {message.number}"
@@ -155,6 +161,13 @@ def _check_limits(message: Message) -> None:
         )
     for column, text in enumerate(message.texts, 1):
         check_length(owner, f"String{column}", text, MAX_TEXT, markup=True)
+    for name, allowed in (("text_size", _SIZES), ("sound_repeat", _REPEATS)):
+        value = getattr(message, name)
+        if value not in allowed:
+            raise ValueError(
+                f"{owner}: {name} is {value}. C-more accepts {allowed.start} to {allowed[-1]}. "
+                + OPT_OUT
+            )
 
 
 def _colors(messages: Iterable[Message]) -> list[Color]:
@@ -210,11 +223,11 @@ def format_messages_xls(
     cells, as in C-more's export. C-more's Import, Message Database reads the file with "My
     file contains a Header Row" on.
 
-    A message that C-more refused to import in a round trip is refused: a number above 999,
-    and a text longer than 200 characters in any language. Embedded values are not counted,
-    because C-more counts the text after it expands them. Pass *check_limits* False to
-    write such a message anyway. The Numeric digit limits depend on the tag's data type and
-    are not checked.
+    The function raises for a value that C-more refused to import: a number above 999, a text longer
+    than 200 characters in any language, a `text_size` outside 1 to 500, and a `sound_repeat` outside
+    0 to 10. It does not count embedded values, because C-more counts the text after it expands
+    them. Pass *check_limits* False to write such a message anyway. The Numeric digit limits
+    depend on the tag's data type and are not checked.
 
     Raises:
         TypeError: An item is not a `Message`.
