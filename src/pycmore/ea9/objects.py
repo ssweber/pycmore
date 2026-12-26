@@ -103,6 +103,9 @@ class Screen:
     `warned` says which warnings about the tags of several objects the `panel` block gave. It has the texts of
     the `address_warnings`, and the `NumberWarning.about` of the `number_warnings`. A writer does not give them
     again.
+
+    `project` is the old project that a reader took the screen from, or None. `StyledObject.project` is the same for
+    an object, which can get to another screen.
     """
 
     number: int
@@ -114,6 +117,7 @@ class Screen:
     note: str = ""
     panel: PanelSize | None = field(default=None, compare=False)
     warned: tuple[object, ...] = field(default=(), compare=False, repr=False)
+    project: Any = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.panel, PanelSize | None):

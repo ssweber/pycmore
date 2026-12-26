@@ -16,6 +16,7 @@ import pytest
 
 from pycmore.ea9 import _micro, micro
 from pycmore.ea9._convert import _all_names, _object_record, screen_pictures
+from pycmore.ea9._devices import plan_file
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import ProjectContents, StyledObject, get_field
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
@@ -26,8 +27,7 @@ from pycmore.ea9.micro import Loss, ScreenProject, read_micro, write_micro
 from pycmore.ea9.objects import NumericEntry, PushButton, RawObject
 from pycmore.ea9.project import _extra_problems, _fitted
 from pycmore.live._jet import JetDatabase, Statement, Table
-from pycmore.live._project import CLICK_PROTOCOL
-from pycmore.tags import INTERNAL_DEVICE, Tag, TagDataType
+from pycmore.tags import CLICK_PROTOCOL, Device, Tag, TagDataType
 
 from . import micro_fields as fields
 from .jet_memory import changed_cell
@@ -36,12 +36,7 @@ from .micro_candidates import micro_screen
 NAME = 0x61F6
 TARGETS = {0x26A4, 0x66A6}  # GOTOSCREEN and SCREENNAME.
 LABEL_IDS = {prop.id for prop in LABEL}
-# `write_micro` checks a project with this protocol.
-TAGS = {
-    tag.tag_name: micro._with_protocol(tag, CLICK_PROTOCOL)
-    for _, tags in fields.PROJECTS.values()
-    for tag in tags
-}
+TAGS = {tag.tag_name: tag for _, tags in fields.PROJECTS.values() for tag in tags}
 # `read_micro` gives a text from a tag KOYO6x8LO if its record has no font.
 FONTS = (*fields.FONTS, *fields.KOYO_FONTS, Font("Arial", 9), Font("KOYO6x8LO", 6))
 PICTURES = dict.fromkeys(
@@ -105,7 +100,9 @@ def _is_accepted(obj: StyledObject) -> bool:
     """Return True if `write_micro` accepts a project with *obj*. This does not need the database."""
     others = [micro_screen(screen.number, screen.title) for screen in fields.SCREENS[1:]]
     try:
-        micro._check((micro_screen(1, "Main", (obj,)), *others), TAGS, {})
+        micro._check(
+            (micro_screen(1, "Main", (obj,)), *others), plan_file(TAGS, {}, micro=True), {}
+        )
     except ValueError:
         return False
     return True
@@ -219,7 +216,7 @@ def test_a_button_with_another_target_has_no_screen() -> None:
         # Advice to remove a setting would leave a button for screen 1.
         assert not any("Remove it from extra" in loss.reason for loss in losses), what
         with pytest.raises(ValueError, match=r"Remove it\."):
-            micro._check((micro_screen(1, "Main", (obj,)),), TAGS, {})
+            micro._check((micro_screen(1, "Main", (obj,)),), plan_file(TAGS, {}, micro=True), {})
 
 
 def test_a_target_of_another_kind_gives_no_screen_either() -> None:
@@ -232,14 +229,14 @@ def test_a_target_of_another_kind_gives_no_screen_either() -> None:
         assert obj.screen is None, f"{key:#06x}"
         assert not any("Remove it from extra" in loss.reason for loss in losses), f"{key:#06x}"
         with pytest.raises(ValueError, match=r"Remove it\."):
-            micro._check((micro_screen(1, "Main", (obj,)),), TAGS, {})
+            micro._check((micro_screen(1, "Main", (obj,)),), plan_file(TAGS, {}, micro=True), {})
 
 
 # The tables
 
 WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
-WORD = Tag("WORD", TagDataType.SIGNED_INT_16, "DS1", "DEV001", 107)
-FLAG = Tag("FLAG", TagDataType.DISCRETE, "", INTERNAL_DEVICE, 0)
+WORD = Tag("WORD", TagDataType.SIGNED_INT_16, "DS1", Device("click serial"))
+FLAG = Tag("FLAG", TagDataType.DISCRETE)
 
 pytestmark = pytest.mark.usefixtures("jet_memory")
 
@@ -249,7 +246,7 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     path = tmp_path_factory.mktemp("sweep") / "p.mgp"
     entry = NumericEntry("NE", Rect(10, 20, 100, 60), tag="WORD")
     button = PushButton("PB", Rect(10, 100, 100, 60), tag="FLAG", action=ButtonAction.TOGGLE)
-    write_micro(path, [micro_screen(1, "Main", (entry, button))], [WORD, FLAG], click="serial")
+    write_micro(path, [micro_screen(1, "Main", (entry, button))], [WORD, FLAG])
     return path
 
 
@@ -276,9 +273,9 @@ def test_a_null_in_each_cell(project: Path, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(JetDatabase, "table_names", lambda self: ["Device", "Tag", "Message"])
     monkeypatch.setattr(JetDatabase, "query_many", lambda self, sqls: list(result))
     # Only the tables change, so read the rest of the files once.
-    base = micro._base("serial")
+    base = micro._base(CLICK_PROTOCOL)
     monkeypatch.setattr(micro, "parse_project", lambda data, form: parsed)
-    monkeypatch.setattr(micro, "_base", lambda click: base)
+    monkeypatch.setattr(micro, "_base", lambda protocol: base)
 
     def lost(found: ScreenProject) -> set[tuple[str, str | None]]:
         return {(loss.kind, loss.name) for loss in found.losses}
@@ -294,9 +291,7 @@ def test_a_null_in_each_cell(project: Path, monkeypatch: pytest.MonkeyPatch) -> 
                 tag, kind, obj = ("WORD", "NumericEntry", "NE")
             assert tag not in found.tags
             assert {("Tag", tag), (kind, obj)} <= lost(found), column
-        elif row["DeviceName"] == "DEV001" and row[column] is not None:
-            assert [(loss.kind, loss.setting) for loss in found.losses] == [("PLC", column)]
-        else:  # `read_micro` uses no other column of the device for internal tags.
+        else:  # `write_micro` copies the other columns as they are.
             assert found == whole, column
     result[0] = devices
     # The tags of the user, and one system tag.

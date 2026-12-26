@@ -13,15 +13,27 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from ..live._project import CLICK_PROTOCOLS
-from ..tags import Tag, TagDataType
+from ..tags import (
+    Tag,
+    TagDataType,
+    device_name,
+    origin_of,
+    plc_of,
+    projects_of,
+    same_plc,
+    two_projects,
+)
 from ._object import COMPARE, Caption, StyledObject, get_field
 from ._schema import WHOLE_NUMBERS, Condition, Press
 from ._values import shown
 
 if TYPE_CHECKING:
     from ._calls import PanelContext
+    from ._micro_alarms import MicroAlarm
     from .objects import Screen
 
+# `same_plc` compares the devices.
+_FIELDS = tuple(item.name for item in fields(Tag) if item.name != "device")
 _ADDRESS = re.compile("([A-Z]+)([0-9]{1,9})", re.IGNORECASE)
 # The banks of a CLICK that the help of C-more 9.03 calls Read Only ("AutomationDirect CLICK Modbus
 # Addressing"). A CLICK lets other devices write to a few of the SC and SD addresses. No one has tested
@@ -32,9 +44,9 @@ _READ_ONLY = ("X", "XD", "SC", "SD")
 def _address(tag: Tag) -> tuple[str, str, int] | None:
     """Return the device, the bank and the number of the address of *tag* in a CLICK, or None."""
     found = _ADDRESS.fullmatch(tag.address)
-    if found is None or tag.protocol_id not in CLICK_PROTOCOLS:
+    if found is None or tag.device is None or tag.device.protocol not in CLICK_PROTOCOLS:
         return None
-    return tag.device_name, found[1].upper(), int(found[2])
+    return tag.device.name, found[1].upper(), int(found[2])
 
 
 def same_address(one: Tag | None, two: Tag | None) -> bool:
@@ -58,18 +70,76 @@ def shares_address(one: Tag | None, two: Tag | None) -> bool:
 
 def _differences(one: Tag, two: Tag) -> tuple[str, str] | None:
     """Return the fields in which the tags differ, with the values of each tag, or None."""
-    differ = [
-        item.name
-        for item in fields(Tag)
-        if getattr(one, item.name) != getattr(two, item.name)
-        and not (item.name == "address" and same_address(one, replace(one, address=two.address)))
-    ]
+    if one is two:
+        return None
+    pair = [{name: getattr(tag, name) for name in _FIELDS} for tag in (one, two)]
+    differ = [name for name, value in pair[0].items() if value != pair[1][name]]
+    if same_address(one, two):
+        differ = [name for name in differ if name != "address"]
+    if not same_plc(one, two):
+        differ.append("device")
     if not differ:
         return None
     this, that = (
-        " and ".join(f"{name} {str(getattr(tag, name))!r}" for name in differ) for tag in (one, two)
+        " and ".join(
+            f"device {plc_of(tag)}" if name == "device" else f"{name} {_word(getattr(tag, name))}"
+            for name in differ
+        )
+        for tag in (one, two)
     )
     return this, that
+
+
+def _word(value: object) -> str:
+    return repr(str(value) if isinstance(value, TagDataType) else value)
+
+
+def two_tags(one: Tag, two: Tag, this: str, there: str) -> str | None:
+    """Return why *one*, of *this*, and *two*, of *there*, cannot both have their name, or None."""
+    if (differ := _differences(one, two)) is None:
+        return None
+    return (
+        f"Two different tags have the name {one.tag_name!r}. The one of {this} has {differ[0]}. The one of {there} "
+        f"has {differ[1]}. Pass the same Tag, or give one of them another name."
+    )
+
+
+def better(one: Tag, two: Tag) -> Tag:
+    """Return the one of two equal tags that says more about its PLC. An old project has its number too."""
+
+    def known(tag: Tag) -> tuple[bool, int]:
+        plc = plc_of(tag)
+        address = plc.address if plc else ()
+        return origin_of(tag) is not None, sum(part is not None for part in address)
+
+    return max(one, two, key=known)
+
+
+def one_project(
+    screens: Iterable[Screen],
+    tags: Iterable[Tag],
+    alarms: Collection[MicroAlarm] = (),
+    target: Any = None,
+) -> Any:
+    """Return the old project that parts of a file are from, or None if the user made all of them.
+
+    *target* is the project of ``workspace=``. Its tags do not count, because the file goes into it. On the screens
+    of an old project, their names then mean the tags of the target.
+
+    Raises:
+        ValueError: The parts are from two old projects.
+    """
+    parts: list[Any] = [part for screen in screens for part in (screen, *screen.objects)]
+    projects = [getattr(part, "project", None) for part in (*parts, *alarms)]
+    conditions = (getattr(alarm.condition, "tag", None) for alarm in alarms)
+    of_tags = [
+        project
+        for project in projects_of([*tags, *(tag for tag in conditions if isinstance(tag, Tag))])
+        if target is None or project.key != target.key
+    ]
+    if problem := two_projects(of_tags, projects):
+        raise ValueError(problem)
+    return next((project for project in (*projects, *of_tags) if project), None)
 
 
 class PanelTags:
@@ -80,25 +150,22 @@ class PanelTags:
         self.listed = listed
         #: All tags by name. `add` replaces this mapping, so whoever has it sees no later tag.
         self.known: Mapping[str, Tag] = dict(listed or {})
-        #: The name of each `Tag` that a call passed, with the place of the first of these calls.
-        self.passed: dict[str, str] = {}
+        #: Each `Tag` that somebody passed, with the place, by its name.
+        self.passed = {name: [(tag, "panel(tags=...)")] for name, tag in self.known.items()}
 
     def add(self, tag: Tag, place: str) -> str | None:
         """Add *tag*, which the call at *place* passed. Return why that is wrong, or None."""
         name = tag.tag_name
-        other = self.known.get(name)
-        if other is None:
-            self.known = {**self.known, name: tag}
-        elif differ := _differences(tag, other):
-            first = (
-                "of panel(tags=...)" if name in (self.listed or ()) else f"of {self.passed[name]}"
-            )
-            this, that = differ
-            return (
-                f"Two different tags have the name {name!r}. The one of this call has {this}. The one "
-                f"{first} has {that}. Pass the same Tag, or give one of them another name."
-            )
-        self.passed.setdefault(name, place)
+        passed = self.passed.setdefault(name, [])
+        if any(tag is other for other, _ in passed):
+            return None
+        for other, there in passed:
+            if problem := two_tags(tag, other, "this call", there):
+                return problem
+        if problem := two_projects(projects_of([*self.known.values(), tag])):
+            return problem
+        passed.append((tag, place))
+        self.known = {**self.known, name: better(self.known.get(name, tag), tag)}
         return None
 
 
@@ -267,27 +334,65 @@ def address_warnings(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iter
         if other != name:
             yield (
                 f"The tags {other!r} and {name!r} have the same address, {tag.address} of "
-                f"{tag.device_name}. So they are one tag in the PLC. {owner} uses {other!r}, and "
+                f"{device_name(tag)}. So they are one tag in the PLC. {owner} uses {other!r}, and "
                 f"{call} uses {name!r}. Correct one address, or use one name for both."
             )
 
 
+def is_old(part: Any) -> bool:
+    """Return whether a reader made *part*, an object or an alarm, and not a call in a `panel` block."""
+    return getattr(part, "project", None) is not None and not getattr(part, "added_by", "")
+
+
+def machine_problems(
+    screens: Iterable[Screen],
+    tags: Mapping[str, Tag],
+    alarms: Iterable[tuple[MicroAlarm, str, str]] = (),
+    target: Any = None,
+) -> Iterator[str]:
+    """Yield a problem for each name on *screens* that is a tag of another PLC in *tags*, those of the file.
+
+    `a.tags | b.tags` and a list can put the tag of another panel in the place of the one that the object got.
+    *alarms* are those of `alarm_uses`. On an old screen, a name can mean a tag of *target*, the project of
+    ``workspace=``.
+    """
+    found = set()
+    for part, call, name in (*_uses(screens), *alarms):
+        drawn, written, old = part.known_tags.get(name), tags.get(name), is_old(part)
+        if drawn is None or written is None or (old, name) in found or same_plc(drawn, written):
+            continue
+        if old and target and any(each.key == target.key for each in projects_of([written])):
+            continue
+        found.add((old, name))
+        advice = (
+            "To give the old screens your tags, change the project first: old = dataclasses.replace(old, tags=tags). "
+            "Then pass its screens and alarms."
+            if old
+            else "To write the same screens for another PLC, pass the hmi of the panel block and not its screens."
+        )
+        where = written.device.name if written.device else "the panel"
+        yield (
+            f"{call} got the tag {name!r} of {plc_of(drawn) or 'the panel'}, and tags= has {name!r} of "
+            f"{plc_of(written) or 'the panel'}. In the file, the object would use the tag of {where}. If they are "
+            f"two tags, give one of them another name, or write a file for each. {advice}"
+        )
+
+
 def panel_problems(screens: Iterable[Screen]) -> Iterator[str]:
     """Yield a problem for each name on *screens* that two panels know as different tags."""
-    first: dict[str, tuple[Tag, str]] = {}
+    best: dict[str, tuple[Tag, str]] = {}
     found = set()
     for obj, call, name in _uses(screens):
         tag = obj.known_tags.get(name)
         if tag is None or name in found:
             continue
-        other, owner = first.setdefault(name, (tag, call))
-        if differ := _differences(other, tag):
+        other, owner = best.setdefault(name, (tag, call))
+        if problem := two_tags(tag, other, call, owner):
             found.add(name)
-            yield (
-                f"Two panels have different tags with the name {name!r}. The one of {owner} has "
-                f"{differ[0]}. The one of {call} has {differ[1]}. Use the same Tag in both panels, "
-                "or give one of them another name."
-            )
+            yield problem
+        elif better(other, tag) is tag:
+            # A tag without the address of its PLC is equal to the tags of two machines, so it must not stay here.
+            best[name] = tag, call
 
 
 def _uses(screens: Iterable[Screen]) -> Iterator[tuple[StyledObject, str, str]]:

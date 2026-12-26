@@ -49,7 +49,7 @@ from pycmore.live._workspace import (
     read_workspace,
 )
 from pycmore.messages import Message
-from pycmore.tags import Tag, TagDataType, format_tags_csv, read_tags_csv
+from pycmore.tags import Device, Tag, TagDataType, format_tags_csv, protocol_id, read_tags_csv
 from tests import micro_tables
 from tests.live_fakes import MAIN, OK
 from tests.test_cli import FAST
@@ -119,7 +119,7 @@ class Micro(Program):
 
 
 def click(name: str, data_type: TagDataType, address: str, count: int = 1) -> Tag:
-    return Tag(name, data_type, address, "DEV001", 113, data_count=count)
+    return Tag(name, data_type, address, Device("click"), data_count=count)
 
 
 def message(number: int, text: str, **more: Any) -> Message:
@@ -687,7 +687,7 @@ def test_push_writes_a_tag_of_a_serial_click(micro: Micro) -> None:
     low_numbers(micro)
     micro.db.tables["Device"][1]["Protocol"] = 107
     assert micro("pull", "DIR")[0] == EXIT_OK
-    micro.add(replace(click("STOP CMD", T.DISCRETE, "C2"), protocol_id=107))
+    micro.add(replace(click("STOP CMD", T.DISCRETE, "C2"), device=Device("click serial")))
     assert micro("push", "DIR")[0] == EXIT_OK
     assert micro.db.tables["Tag"][-1]["TagName"] == "STOP CMD"
 
@@ -801,7 +801,7 @@ def test_nicknames_become_tags_that_push_takes(micro: Micro, protocol: int) -> N
     code, result = nicknames(micro, ("C2", "BIT", "Stop Cmd"), ("C5", "BIT", "Run Cmd"))
     assert code == EXIT_OK, result
     tags = read_tags_csv(micro.workspace / "tags.csv")
-    assert (tags["STOP CMD"].address, tags["STOP CMD"].protocol_id) == ("C2", protocol)
+    assert (tags["STOP CMD"].address, protocol_id(tags["STOP CMD"])) == ("C2", protocol)
     assert tags["Run Cmd"].address == "C5"  # The project has this name.
     code, result, _ = micro("push", "DIR")
     assert code == EXIT_OK, result
@@ -862,7 +862,7 @@ def test_push_and_undo_on_a_real_database(tmp_path: Path) -> None:
     tags = [
         *held.tags,
         Tag("NEW TEXT", T.ASCII_STRING, data_count=40, retentive=True),
-        replace(click("NEW BIT", T.DISCRETE, "C77"), protocol_id=107),
+        replace(click("NEW BIT", T.DISCRETE, "C77"), device=Device("click serial")),
     ]
     messages = [replace(held.messages[0], text_color=YELLOW), *held.messages[1:]]
     messages.append(message(20, "Twenty"))

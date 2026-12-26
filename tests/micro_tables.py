@@ -20,17 +20,16 @@ from pycmore.ea9._container import MICRO
 from pycmore.ea9._records import format_project, parse_project
 from pycmore.ea9.micro import write_micro
 from pycmore.live._jet import JetDatabase, Param, Statement
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import Device, Tag, TagDataType
 
 from .micro_candidates import micro_screen
 
 T = TagDataType
 DATABASE, DATABASE_HEAD = 6, 48  # The section with the Jet database, and the dates before it.
-SERIAL = 107  # The protocol of a CLICK on the serial port.
 
 
 def click(name: str, data_type: TagDataType, address: str, count: int = 1) -> Tag:
-    return Tag(name, data_type, address, "DEV001", SERIAL, data_count=count)
+    return Tag(name, data_type, address, Device("click serial"), data_count=count)
 
 
 # In the order of the export: by data type, and then in the order in which `write_project` adds them.
@@ -54,8 +53,8 @@ TAGS = [
 
 # EA1-PGM does not double the quotes of the first name in the CSV.
 QUOTED_TAGS = [
-    Tag('Bit "Q"', T.DISCRETE, "X001", "DEV001", 113),
-    Tag("'MIXER'", T.SIGNED_INT_16, "DS7", "DEV001", 113),
+    Tag('Bit "Q"', T.DISCRETE, "X001", Device("click")),
+    Tag("'MIXER'", T.SIGNED_INT_16, "DS7", Device("click")),
 ]
 
 _NO_TEXTS: list[str | None] = [None] * 8
@@ -158,13 +157,13 @@ def _write(path: Path, statements: list[Statement]) -> None:
 
 def write_quoted_project(path: Path) -> None:
     """Write a project with `QUOTED_TAGS`, a CLICK on Ethernet, and no message or alarm text."""
-    write_micro(path, [micro_screen(1, "Main")], QUOTED_TAGS, click="ethernet")
+    write_micro(path, [micro_screen(1, "Main")], QUOTED_TAGS)
     _write(path, _names(QUOTED_TAGS))
 
 
 def write_project(path: Path) -> None:
     """Write the project to *path*, an `.mgp` file. It needs Windows, because it writes a Jet database."""
-    write_micro(path, [micro_screen(1, "Main")], TAGS, click="serial")
+    write_micro(path, [micro_screen(1, "Main")], TAGS)
     rows = [_insert("Message", MESSAGE_TYPES, values) for values in MESSAGES]
     rows += [_insert("AlarmActionAlarm", ALARM_TYPES, values) for values in ALARMS]
     _write(path, [*_names(TAGS), *rows])

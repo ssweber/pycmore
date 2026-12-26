@@ -10,10 +10,10 @@ Event Manager, Import reads both layouts. Pick All or Simple(Alarm) in its dialo
 ```python
 from pycmore import (
     AlarmAction,
+    Device,
     Event,
     ScheduleTrigger,
     SoundAction,
-    Tag,
     TagAction,
     TagTrigger,
     format_events_xls,
@@ -25,7 +25,7 @@ from pycmore import (
 events = read_events_xls("fixture_events_simple.XLS")  # {1: Event(...), ...}
 everything = read_events_all_xls("fixture_events_all.XLS")  # every action of each event
 
-speed = Tag("Speed SP", "Signed_int_16", "DS7", "DEV001", 113)
+speed = Device("click").tag("Speed SP", "DS7")
 events[5] = Event(
     number=5,
     name="Speed out of range",

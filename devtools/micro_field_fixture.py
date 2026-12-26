@@ -82,7 +82,7 @@ def make_alarms(name: str, out: Path) -> None:
 
     screens, tags = fields.PROJECTS[name]
     without = out / "without_alarms.mgp"
-    write_micro(without, screens, tags, click="serial")
+    write_micro(without, screens, tags)
     micro_alarms.run(without, fields.ALARMS[name], out / "out")
 
 
@@ -92,7 +92,7 @@ def run(name: str, out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     written = out / "written.mgp"
     messages = fields.MESSAGES.get(name)
-    write_micro(written, screens, tags, click="serial", messages=messages, alarms=alarms)
+    write_micro(written, screens, tags, messages=messages, alarms=alarms)
     if alarms:
         make_alarms(name, out)
         return
@@ -104,7 +104,7 @@ def run(name: str, out: Path) -> None:
         for n, page in enumerate(candidates.pages(screen), 1):
             name = f"screen{screen.number}" + (f"_{n}" if n > 1 else "")
             project = out / f"{name}.mgp"
-            write_micro(project, [page, *others], tags, click="serial")
+            write_micro(project, [page, *others], tags)
             lines = [*candidates.expected(page), "", "Not in the picture:", *unseen(page)]
             (out / f"{name}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
             open_in_ea1(project, out / name)

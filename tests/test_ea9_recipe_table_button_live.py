@@ -37,7 +37,7 @@ from pycmore.ea9.project import write_ea9
 from pycmore.live._cmore import select_target
 from pycmore.live._screens import Screen as ListedScreen
 from pycmore.live._screens import ScreenTimes, _Camera
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import Device, Tag, TagDataType
 from tests.test_cli_live import cli, dump_tables, on_desktop, press_ok_in_tag_name_database
 from tests.test_cmore_runner import FIXTURES, cd, cr
 from tests.test_ea9_messages_live import import_screens
@@ -51,7 +51,7 @@ DRINKS: dict[str, dict[Any, Any]] = {
     "Water": {"Speed": 140, "Heat": False, "Temp": 4.0},
 }
 CLASHES = [
-    Tag("Speed", TagDataType.SIGNED_INT_16, "DS1", "DEV001", 113),  # An internal tag in `TAGS`.
+    Tag("Speed", TagDataType.SIGNED_INT_16, "DS1", Device("click")),  # An internal tag in `TAGS`.
     Tag("Count", TagDataType.UNSIGNED_INT_16),  # Signed_int_32 in `TAGS`.
     Tag("Heat", TagDataType.DISCRETE),  # The same tag.
 ]

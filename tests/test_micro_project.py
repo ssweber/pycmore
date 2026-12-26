@@ -10,7 +10,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Literal, get_args
+from typing import Any, get_args
 
 import pytest
 
@@ -18,6 +18,7 @@ from pycmore.ea9 import _micro, build, micro
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._container import MICRO, parse_container
 from pycmore.ea9._convert import _all_names, _object_record
+from pycmore.ea9._devices import plan_file
 from pycmore.ea9._draw import hex_color
 from pycmore.ea9._fonts import MICRO_FONTS, Font, _read_list
 from pycmore.ea9._images import Picture
@@ -75,7 +76,15 @@ from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import CLASSIC, PLANT_DARK, PLANT_LIGHT
 from pycmore.live._jet import JetDatabase, JetError
-from pycmore.tags import INTERNAL_DEVICE, Tag, TagDataType
+from pycmore.tags import KINDS as DEVICE_KINDS
+from pycmore.tags import (
+    Device,
+    DeviceKind,
+    Tag,
+    TagDataType,
+    device_name,
+    protocol_id,
+)
 
 from . import micro_candidates as candidates
 from .ea9_reports import report
@@ -85,13 +94,13 @@ from .test_ea9_feel import PICTURES as FILES
 T = TagDataType
 RECT = Rect(10, 20, 100, 60)
 PAGE = Path(__file__).resolve().parents[1] / "docs" / "research" / "micro-screens.md"
-BIT = Tag("BIT", T.DISCRETE, "C1", "DEV001", 113)
+BIT = Tag("BIT", T.DISCRETE, "C1", Device("click"))
 CHANGE = ChangeScreen("Go", RECT, screen=1)
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
 
 
-def _project(path: Path, *screens: Screen, tags: Any = (), click: Any = "serial") -> ProjectRecord:
-    write_micro(path / "p.mgp", screens, tags, click=click)
+def _project(path: Path, *screens: Screen, tags: Any = ()) -> ProjectRecord:
+    write_micro(path / "p.mgp", screens, tags)
     return parse_project((path / "p.mgp").read_bytes(), MICRO)
 
 
@@ -104,8 +113,8 @@ def _refused(*objects: Any, tags: Any = (), number: int = 1) -> list[str]:
     with TemporaryDirectory() as folder, pytest.raises(ValueError) as caught:
         if tags and sys.platform != "win32":
             # `write_micro` needs the Jet database for tags, but its checks do not.
-            micro._check(screens, {tag.tag_name: tag for tag in tags}, {})
-        write_micro(Path(folder) / "p.mgp", screens, tags, click="serial")
+            micro._check(screens, plan_file({t.tag_name: t for t in tags}, {}, micro=True), {})
+        write_micro(Path(folder) / "p.mgp", screens, tags)
     return str(caught.value).splitlines()
 
 
@@ -115,7 +124,7 @@ def _refused(*objects: Any, tags: Any = (), number: int = 1) -> list[str]:
 @windows
 def test_a_project_has_every_setting_and_tag(tmp_path: Path) -> None:
     path = tmp_path / "p.mgp"
-    write_micro(path, candidates.screens(), candidates.TAGS, click="serial")
+    write_micro(path, candidates.screens(), candidates.TAGS)
     project = parse_project(path.read_bytes(), MICRO)
     assert [s.number for s in project.screens] == list(range(1, 12))
     for written, record in zip(candidates.screens(), project.screens, strict=True):
@@ -143,14 +152,14 @@ def test_the_candidate_uses_each_setting() -> None:
 
 
 @windows
-@pytest.mark.parametrize("click", micro._CLICKS)
-def test_the_click_is_the_one_of_the_base(
-    tmp_path: Path, click: Literal["serial", "ethernet"]
-) -> None:
+@pytest.mark.parametrize("name", ["DEV001", "PRESS"])
+@pytest.mark.parametrize("kind", DEVICE_KINDS)
+def test_the_click_is_the_one_of_the_base(tmp_path: Path, kind: DeviceKind, name: str) -> None:
     # `write_ea9` has numbers of EA9 for a CLICK on the serial port. They must not get into an .mgp.
-    write_micro(tmp_path / "p.mgp", [micro_screen(1, "Main", (CHANGE,))], [BIT], click=click)
+    tags = [Device(kind, name).tag("BIT", "C1")]
+    write_micro(tmp_path / "p.mgp", [micro_screen(1, "Main", (CHANGE,))], tags)
     projects = [
-        micro._base(click),
+        micro._base(DEVICE_KINDS[kind]),
         parse_container((tmp_path / "p.mgp").read_bytes(), MICRO),
     ]
     rows = []
@@ -159,28 +168,31 @@ def test_the_click_is_the_one_of_the_base(
         assert section is not None
         database = tmp_path / f"{number}.mdb"
         database.write_bytes(section[48:])
-        rows.append(JetDatabase(database).query("SELECT * FROM [Device] ORDER BY [DeviceID]"))
+        query = "SELECT * FROM [Device] ORDER BY [DeviceID]"
+        rows.append(JetDatabase(database).query(query).dicts())
+    # Only `DEV001` keeps the number of the base. An import finds the tags of a PLC by its number.
+    rows[0][1] |= {"DeviceName": name, "DeviceID": 2 if name == "DEV001" else 205}
     assert rows[0] == rows[1]
 
 
 def test_a_tag_of_another_plc_is_refused_without_advice_for_ea9() -> None:
     # `write_ea9` advises to pass workspace=, which `write_micro` does not have.
-    (found,) = _refused(CHANGE, tags=[replace(BIT, device_name="PLC1", protocol_id=100)])
-    assert "the PLC 'PLC1' with the protocol 100, which is not a CLICK." in found
+    (found,) = _refused(CHANGE, tags=[replace(BIT, device=Device(100, "PLC1"))])
+    assert "Tag 'BIT' is of Device(100, \"PLC1\"), a PLC that is not a CLICK." in found
+    assert found.endswith('Use read_micro("old.mgp").tags.')
     assert "workspace" not in found
 
 
 @windows
-@pytest.mark.parametrize("click", ["serial", "ethernet"])
-def test_the_click_has_the_device_name_of_its_tags(tmp_path: Path, click: Any) -> None:
-    tags = [replace(BIT, device_name="PLC"), Tag("INSIDE", T.DISCRETE)]
-    _project(tmp_path, micro_screen(1, "Main", (CHANGE,)), tags=tags, click=click)
+@pytest.mark.parametrize("kind", DEVICE_KINDS)
+def test_the_tags_come_back_with_their_plc(tmp_path: Path, kind: DeviceKind) -> None:
+    tags = [replace(BIT, device=Device(kind, "PLC")), Tag("INSIDE", T.DISCRETE)]
+    _project(tmp_path, micro_screen(1, "Main", (CHANGE,)), tags=tags)
     project = read_micro(tmp_path / "p.mgp")
-    assert (project.click, project.losses) == (click, ())
-    assert {name: tag.device_name for name, tag in project.tags.items()} == {
-        "BIT": "PLC",
-        "INSIDE": INTERNAL_DEVICE,
-    }
+    assert project.losses == ()
+    assert device_name(project.tags["BIT"]) == "PLC"
+    assert protocol_id(project.tags["BIT"]) == DEVICE_KINDS[kind]
+    assert project.tags["INSIDE"].device is None
 
 
 @windows
@@ -205,16 +217,10 @@ def test_two_tags_that_differ_only_in_capitals_are_refused() -> None:
     assert "Tag 'Bit': its name differs from the tag 'BIT' only in case." in found
 
 
-def test_tags_of_two_clicks_are_refused() -> None:
-    other = replace(BIT, tag_name="OTHER", device_name="PLC")
-    (found,) = _refused(CHANGE, tags=[BIT, other])
-    assert "The tags belong to the CLICKs 'DEV001', 'PLC'." in found
-
-
 @windows
 def test_the_comparison_notices_each_lost_setting(tmp_path: Path) -> None:
     # EA1-PGM leaves a default out, so each setting also needs another value in the candidate.
-    write_micro(tmp_path / "p.mgp", candidates.screens(), candidates.TAGS, click="serial")
+    write_micro(tmp_path / "p.mgp", candidates.screens(), candidates.TAGS)
     assert candidates.unnoticed_losses((tmp_path / "p.mgp").read_bytes()) == []
 
 
@@ -228,20 +234,6 @@ def test_the_comparison_notices_another_order(tmp_path: Path) -> None:
     other = replace(project, screens=(replace(page, objects=page.objects[::-1]),))
     (found,) = candidates.differences(written, format_project(other, MICRO))
     assert found == "screen 1 '': order ['BX', 'Go'] -> ['Go', 'BX']"
-
-
-@windows
-@pytest.mark.parametrize("protocol", [107, 113])
-def test_a_tag_can_have_the_protocol_of_either_connection(tmp_path: Path, protocol: int) -> None:
-    lit = PushButton("PB", RECT, tag="BIT")
-    tags = [replace(BIT, protocol_id=protocol)]
-    project = _project(tmp_path, micro_screen(1, "Main", (lit,)), tags=tags)
-    assert candidates.tag_rows(project)[1]["DeviceID"] == 2
-
-
-def test_another_protocol_is_refused() -> None:
-    (problem,) = _refused(StaticText("ST", RECT), tags=[replace(BIT, protocol_id=5)])
-    assert "the PLC 'DEV001' with the protocol 5, which is not a CLICK." in problem
 
 
 def test_the_type_of_a_screen_button_has_another_name(tmp_path: Path) -> None:
@@ -488,7 +480,7 @@ def test_an_up_down_writes_only_the_tag_that_c_more_micro_uses(path: str) -> Non
     assert "C-more Micro has one tag for this and for write_tag, which is" in error
     assert error.endswith("Leave read_tag out.")
     alone = replace(both, read_tag=None)
-    micro._check((micro_screen(1, "Main", (alone,)),), contents.tags, {})
+    micro._check((micro_screen(1, "Main", (alone,)),), plan_file(contents.tags, {}, micro=True), {})
 
 
 def test_the_number_of_an_up_down_cannot_start_again_at_its_other_end() -> None:
@@ -829,7 +821,7 @@ def test_objects_with_conditions_of_their_own_give_one_warning(tmp_path: Path) -
     objects.insert(0, replace(CHANGE, name="Always"))
     path = tmp_path / "project.mgp"
     with pytest.warns(LayoutWarning) as caught:
-        write_micro(path, [micro_screen(1, "Main", tuple(objects))], tags, click="serial")
+        write_micro(path, [micro_screen(1, "Main", tuple(objects))], tags)
     (text,) = [str(each.message) for each in caught]
     assert text == (
         "Screen 1 'Main', ChangeScreen 'Go E' lies above ChangeScreen 'Go D', ChangeScreen 'Go C', "
@@ -1091,7 +1083,7 @@ def test_the_font_pages_have_each_font_once(tmp_path: Path) -> None:
     assert [obj.name for obj in found] == list(MICRO_FONTS.text)
     assert all(obj.rect.right <= 240 and obj.rect.bottom <= 260 for obj in found)
     for page in pages:
-        write_micro(tmp_path / "p.mgp", [page], [], click="serial")
+        write_micro(tmp_path / "p.mgp", [page], [])
 
 
 def test_the_list_has_only_what_a_picture_can_show() -> None:
@@ -1168,7 +1160,7 @@ def _tiny(number: int) -> Rect:
 def test_a_title_has_1_to_32_characters(tmp_path: Path, title: str) -> None:
     reason = "In C-more Micro, a screen needs a title of 1 to 32 characters."
     with pytest.raises(ValueError, match=reason):
-        write_micro(tmp_path / "p.mgp", [micro_screen(1, title)], [], click="serial")
+        write_micro(tmp_path / "p.mgp", [micro_screen(1, title)], [])
     with pytest.raises(LayoutError, match=reason), panel(PANEL_EA3_4IN), screen(1, title):
         text("A")
     _project(tmp_path, micro_screen(1, "N" * 32))
@@ -1239,26 +1231,20 @@ def test_what_is_refused_does_not_count_as_a_use(monkeypatch: pytest.MonkeyPatch
 
 def test_another_suffix_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=r"does not end in \.mgp"):
-        write_micro(tmp_path / "p.eap9", [micro_screen(1, "Main")], [], click="serial")
+        write_micro(tmp_path / "p.eap9", [micro_screen(1, "Main")], [])
 
 
-@pytest.mark.parametrize("click", ["Serial", "usb", None, 107])
-def test_another_connection_is_refused(tmp_path: Path, click: Any) -> None:
-    with pytest.raises(ValueError, match="Pass 'serial' or 'ethernet'"):
-        write_micro(tmp_path / "p.mgp", [micro_screen(1, "Main")], [], click=click)
-
-
-@pytest.mark.parametrize("click", micro._CLICKS)
-def test_each_base_has_its_connection(click: str) -> None:
-    section = micro._base(click).sections[0]
+@pytest.mark.parametrize("protocol", DEVICE_KINDS.values())
+def test_each_base_has_its_driver(protocol: int) -> None:
+    section = micro._base(protocol).sections[0]
     assert section is not None
-    assert section[65] == micro._CLICKS[click][0]
+    assert section[65] == protocol
 
 
 def test_tags_need_windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
     with pytest.raises(JetError, match="write_micro can write tags and messages only on Windows"):
-        write_micro(tmp_path / "p.mgp", [micro_screen(1, "Main")], [BIT], click="serial")
+        write_micro(tmp_path / "p.mgp", [micro_screen(1, "Main")], [BIT])
     assert not list(tmp_path.iterdir())
 
 

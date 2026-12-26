@@ -66,14 +66,14 @@ from pycmore.ea9.themes import (
     PLANT_LIGHT_PLAIN_BUTTONS,
     Theme,
 )
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import Device, Tag, TagDataType
 
 T = TagDataType
 LONG_NAME = "Long " + "n" * 123  # 128 characters, the most that C-more accepts.
 
 
 def click(name: str, data_type: TagDataType, address: str, count: int = 1) -> Tag:
-    return Tag(name, data_type, address, "DEV001", 113, data_count=count)
+    return Tag(name, data_type, address, Device("click"), data_count=count)
 
 
 BITS = [
@@ -406,7 +406,7 @@ def build_ea9_messages() -> tuple[list[Screen], list[Tag]]:
                 ui.clock("Clock")
                 ui.language_button("Deutsch", language=2)
     tags = [
-        Tag("Speed SP", T.SIGNED_INT_16, "DS7", "DEV001", 113),
+        Tag("Speed SP", T.SIGNED_INT_16, "DS7", Device("click")),
         Tag("Int Text", T.ASCII_STRING, data_count=12),
     ]
     return list(hmi.screens), tags

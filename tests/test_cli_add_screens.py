@@ -15,26 +15,24 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from pycmore.cli import EXIT_DATABASE, EXIT_OK, EXIT_REFUSED, Env, main
 from pycmore.ea9 import project as ea9_project
-from pycmore.ea9._click import Click, workspace_click
 from pycmore.ea9._container import Container, format_container, parse_container
+from pycmore.ea9._devices import ProjectDevices, plan_file, workspace_devices
 from pycmore.ea9._records import ObjectRecord, format_screen, parse_screen
 from pycmore.ea9._sheets import SHEETS, format_sheets
 from pycmore.ea9._source import read_source
 from pycmore.live._add_screens import FIXES, Check, check_tags, choice
 from pycmore.live._cmore import StepTimes
-from pycmore.live._editors import CM5
 from pycmore.live._jet import Guard, JetError
 from pycmore.live._project import (
     CLICK_PROTOCOLS,
     DATA_TYPES,
-    Device,
+    DeviceRow,
     Project,
     TagRow,
     _check_tags,
@@ -43,7 +41,16 @@ from pycmore.live._project import (
     tag_problems,
 )
 from pycmore.live._win32 import Capture
-from pycmore.tags import Tag, TagDataType, read_tags_csv, write_tags_csv
+from pycmore.tags import (
+    CLICK_PROTOCOL,
+    INTERNAL_DEVICE,
+    Device,
+    Tag,
+    TagDataType,
+    device_name,
+    read_tags_csv,
+    write_tags_csv,
+)
 from tests.live_fakes import FakeDatabase, FakeSystem, _tag
 
 T = TagDataType
@@ -51,11 +58,49 @@ BASE = Path(ea9_project.__file__).with_name("base_t7cl.eap9.gz")
 FAST = StepTimes(open_timeout=0.05, close_timeout=0.05, grace=0.02, poll=0.001)
 
 
+@dataclass(frozen=True)
+class Click:
+    """The one PLC of an `.eap9` file."""
+
+    name: str = "DEV001"
+    number: int = 2
+    protocol: int = CLICK_PROTOCOL
+    # `write_ea9` writes these two if the `Device` has no address.
+    ip: str = ""
+    station: int = 1
+
+
+def click_in(project: ProjectDevices, tag: Tag) -> Click:
+    """Return the CLICK that `write_ea9` gives a file with *tag*, for *project* in its argument `workspace`."""
+    plan = plan_file({tag.tag_name: tag}, {tag.tag_name: 1}, project)
+    assert not plan.problems, plan.problems
+    (plc,) = plan.plcs
+    ip, station = plc.settings.get("PLCIPAddress"), plc.settings.get("StationNumber")
+    return Click(plc.name, plc.device_id, plc.protocol, ip or "", station or 1)
+
+
+def workspace_click(folder: Path, tag: Tag) -> Click:
+    return click_in(workspace_devices(folder), tag)
+
+
 def click(name: str, address: str, data_type: TagDataType = T.DISCRETE, count: int = 1) -> Tag:
-    return Tag(name, data_type, address, "DEV001", 113, data_count=count)
+    return Tag(name, data_type, address, Device("click"), data_count=count)
 
 
 BIT = click('Bit "Q"', "C3")  # The project has this tag.
+
+
+def device(number: int, name: str, protocol: int, ip: str = "", station: int = 1) -> dict[str, Any]:
+    """Return a row of the table `Device`."""
+    port = 5 if protocol == CLICK_PROTOCOL else 1
+    return {
+        "DeviceID": number,
+        "DeviceName": name,
+        "Protocol": protocol,
+        "Port": port,
+        "PLCIPAddress": ip,
+        "StationNumber": station,
+    }
 
 
 def write_screens(
@@ -65,9 +110,10 @@ def write_screens(
     titles: tuple[str, ...] = ("Pump 1", "Pump 2"),
     click: Click = Click(),  # noqa: B008
     sheets: dict[str, str] | None = None,
+    others: tuple[Click, ...] = (),
 ) -> None:
     """Write an `.eap9` with *tags* on *click*, and a screen for each of *titles*, numbered from 1.
-    *sheets* has the text of each recipe sheet.
+    *sheets* has the text of each recipe sheet. A tag with the name of one of *others* is on that one.
 
     The first screen has an object with the rectangle *rect*, and the others have a small one.
 
@@ -76,11 +122,12 @@ def write_screens(
     base = parse_container(gzip.decompress(BASE.read_bytes()))
     rows = [_tag(30001, 1, "SYS Run", 0)]
     for number, tag in enumerate(tags, 1):
-        row = insert_tag(number, 1 if tag.is_internal else click.number, tag, 1)
+        plc = next((each for each in others if each.name == device_name(tag)), click)
+        row = insert_tag(number, 1 if tag.is_internal else plc.number, tag, 1)
         rows.append({name: param.value for name, param in row.values.items()})
     devices = [
-        {"DeviceID": device.device_id, "DeviceName": device.name, "Protocol": device.protocol}
-        for device in click.devices().values()
+        device(plc.number, plc.name, plc.protocol, plc.ip, plc.station)
+        for plc in (Click(INTERNAL_DEVICE, 1, 0), click, *others)
     ]
     tables = {"Device": devices, "Tag": rows}
     sections = list(base.sections)
@@ -152,6 +199,12 @@ def bench(tmp_path: Path) -> Bench:
     result = Bench(tmp_path, system, db)
     assert result.run("pull", result.workspace)[0] == EXIT_OK
     return result
+
+
+def add_odd_tag(bench: Bench) -> None:
+    """Add a tag to the project that `pull` leaves out, because pycmore does not know its data type."""
+    bench.db.tables["Tag"].append(_tag(10018, 2, "Odd", 99, "DS", "9"))
+    assert bench.run("pull", bench.workspace)[0] == EXIT_OK
 
 
 def test_a_tag_that_the_project_lacks_goes_into_tags_csv_and_push_adds_it(bench: Bench) -> None:
@@ -295,12 +348,14 @@ def test_a_dry_run_writes_nothing(bench: Bench) -> None:
         ),
         (click('bit "q"', "C3"), "case", [], 'the project has the name as Bit "Q"'),
         (click("SYS Run", "C5"), "system", [], "system tag"),
-        (click("Bit of word", "DS9", T.SIGNED_INT_16), "left_out", [], "uses a bit of a word"),
+        (click("Bit of word", "DS9", T.SIGNED_INT_16), "different", ["address"], "another address"),
+        (click("Odd", "DS9", T.SIGNED_INT_16), "left_out", [], "its DataType 99 is not one"),
     ],
 )
 def test_a_tag_that_c_more_would_add_again_is_refused(
     bench: Bench, tag: Tag, code: str, fields: list[str], reason: str
 ) -> None:
+    add_odd_tag(bench)
     content = bench.tags_file.read_bytes()
     result = bench.add_json([tag, click("New", "C500")])
     assert (result["exit_code"], result["error"]["code"]) == (EXIT_REFUSED, "conflicts")
@@ -388,7 +443,7 @@ def test_a_click_with_another_name_gets_the_tags(bench: Bench) -> None:
     assert bench.run("pull", bench.workspace)[0] == EXIT_OK
     result = bench.add_json([BIT, click("Pump1_Cmd", "C150")])
     assert result["counts"]["tags"]["unchanged"] == 1
-    assert read_tags_csv(bench.tags_file)["Pump1_Cmd"].device_name == "Mixer"
+    assert device_name(read_tags_csv(bench.tags_file)["Pump1_Cmd"]) == "Mixer"
     (note,) = result["notes"]
     assert "The project has no device DEV001, so the import adds a CLICK with that name." in note
 
@@ -405,8 +460,8 @@ def test_a_file_with_the_click_of_the_workspace_has_no_conflict(
     bench.db.tables["Device"][-1]["Protocol"] = protocol
     bench.db.tables["Tag"].append(_tag(10020, 3, "Device bit", 0, "C", "310"))
     assert bench.run("pull", bench.workspace)[0] == EXIT_OK
-    tag = replace(click("Device bit", "C310"), device_name="Mixer", protocol_id=protocol)
-    mixer = workspace_click(bench.workspace, [tag])
+    tag = replace(click("Device bit", "C310"), device=Device(protocol, "Mixer"))
+    mixer = workspace_click(bench.workspace, tag)
     assert mixer == Click("Mixer", 3, protocol)
     result = bench.add_json([tag], click=mixer)
     assert result["ready"], result
@@ -427,6 +482,221 @@ def test_a_file_with_the_click_of_the_workspace_has_no_conflict(
     ]
 
 
+@pytest.fixture
+def mixer(bench: Bench) -> Tag:
+    """Add a second CLICK, `Mixer`, to the project of *bench*. Return its tag."""
+    add_click(bench, "Mixer", 3)
+    bench.db.tables["Tag"].append(_tag(10020, 3, "Device bit", 0, "C", "310"))
+    assert bench.run("pull", bench.workspace)[0] == EXIT_OK
+    return Tag("Device bit", T.DISCRETE, "C310", Device("click", "Mixer"))
+
+
+def test_a_file_with_the_tags_of_two_clicks(bench: Bench, mixer: Tag) -> None:
+    others = (Click("Mixer", 3),)
+    new = [NEW, replace(mixer, tag_name="Mixer New", address="C311")]
+    result = bench.add_json([BIT, mixer, *new], others=others)
+    assert result["counts"]["tags"] == {"add": 2, "waiting": 0, "unchanged": 2, "conflicts": 0}
+    assert (result["written"], result["notes"]) == (True, [])
+    written = read_tags_csv(bench.tags_file)
+    assert [written[tag.tag_name] for tag in new] == new
+    assert bench.run("push", bench.workspace)[0] == EXIT_OK
+    assert bench.add_json([BIT, mixer, *new], others=others)["ready"]
+    # A tag of one CLICK that the project has on the other one.
+    moved = replace(BIT, device=mixer.device)
+    (conflict,) = bench.add_json([moved, NEW], others=others)["conflicts"]
+    assert (conflict["code"], conflict["fields"]) == ("different", ["device_name"])
+    assert conflict["reason"] == "another device"
+
+
+def test_a_file_with_other_numbers_for_two_clicks_is_refused(bench: Bench, mixer: Tag) -> None:
+    before = bench.tags_file.read_bytes()
+    # `write_ea9` gives the numbers 2 and 215 without a workspace.
+    result = bench.add_json([BIT, NEW, mixer], others=(Click("Mixer", 215),))
+    assert (result["exit_code"], result["written"]) == (EXIT_REFUSED, False)
+    (conflict,) = result["conflicts"]
+    assert (conflict["code"], conflict["tag"]) == ("device", "Device bit")
+    assert conflict["reason"] == (
+        "the CLICK Mixer has the number 215 in the file and 3 in the project. C-more finds the tags by this number"
+    )
+    assert conflict["choices"] == [
+        f"Use the CLICK Mixer of the project. Pass workspace={str(bench.workspace)!r} to write_ea9 and write the "
+        ".eap9 file again."
+    ]
+    # Each CLICK has the number of the other one, so each button would run the wrong machine.
+    result = bench.add_json([BIT, mixer], click=Click(number=3), others=(Click("Mixer", 2),))
+    assert [each["code"] for each in result["conflicts"]] == ["device", "device"]
+    # The project lacks one, although it has a CLICK with that number.
+    oven = replace(NEW, device=Device("click", "OVEN"))
+    (conflict,) = bench.add_json([BIT, oven], others=(Click("OVEN", 3),))["conflicts"]
+    assert conflict["reason"] == "the project has no CLICK OVEN. It has the CLICKs DEV001 and Mixer"
+    assert [text.partition(" in ")[0] for text in conflict["choices"]] == [
+        "Add the CLICK", "Use a CLICK of the project:"
+    ]  # fmt: skip
+    assert bench.tags_file.read_bytes() == before
+
+
+@pytest.mark.parametrize("others", [(), (Click("Mixer", 3),)], ids=["one", "several"])
+def test_the_spelling_of_the_project_is_the_first_advice(
+    bench: Bench, mixer: Tag, others: tuple[Click, ...]
+) -> None:
+    tag, plc = replace(BIT, device=Device("click", "Dev001")), Click("Dev001", 90)
+    result = bench.add_json([tag, *([mixer] if others else [])], click=plc, others=others)
+    (conflict,) = result["conflicts"]
+    assert (
+        conflict["reason"] == "your file has the CLICK as Dev001, and the project has it as DEV001"
+    )
+    (choice,) = conflict["choices"]
+    assert 'put the tag on the CLICK DEV001 (device=Device("click", "DEV001")). Pass' in choice
+
+
+@pytest.mark.parametrize("name", ['Bit "Q"', "New"])
+@pytest.mark.parametrize("second", ["DEV001", "LINE2"])
+def test_the_name_in_the_file_must_be_that_of_the_click(
+    bench: Bench, name: str, second: str
+) -> None:
+    """The file has DEV001 as 2, and 2 is PRESS in the project. The project has the first of the two tags."""
+    bench.db.tables["Device"][1]["DeviceName"] = "PRESS"
+    add_click(bench, second, 3)
+    bench.db.tables["Tag"].append(_tag(10020, 3, "Own", 0, "C", "310"))
+    assert bench.run("pull", bench.workspace)[0] == EXIT_OK
+    before = bench.tags_file.read_bytes()
+    result = bench.add_json([click(name, "C3")])
+    assert (result["exit_code"], result["ready"], result["written"]) == (EXIT_REFUSED, False, False)
+    (conflict,) = result["conflicts"]
+    if second == "DEV001":
+        assert conflict["reason"] == (
+            "the CLICK DEV001 has the number 2 in the file and 3 in the project. C-more finds the tags by this "
+            "number, and PRESS has the number 2"
+        )
+        own, workspace = conflict["choices"]
+        assert 'put the tag on the CLICK PRESS (device=Device("click", "PRESS")). Pass' in own
+        assert workspace.startswith("Use the CLICK DEV001 of the project. Pass workspace=")
+    else:
+        assert (
+            conflict["reason"]
+            == "the project has no CLICK DEV001. It has the CLICKs PRESS and LINE2"
+        )
+        assert '(device=Device("click", "PRESS")) or the CLICK LINE2' in conflict["choices"][1]
+    assert f"Pass workspace={str(bench.workspace)!r} to write_ea9" in conflict["choices"][-1]
+    assert bench.tags_file.read_bytes() == before
+
+
+def at_two_addresses(bench: Bench, protocol: int) -> None:
+    """Give the project the CLICKs DEV001 and LINE2, each with an address."""
+    serial = protocol == 107
+    bench.db.tables["Device"] = [
+        device(1, INTERNAL_DEVICE, 0),
+        device(2, "DEV001", protocol, "" if serial else "192.0.2.10", 3 if serial else 1),
+        device(3, "LINE2", protocol, "" if serial else "192.0.2.20", 4 if serial else 1),
+    ]
+    assert bench.run("pull", bench.workspace)[0] == EXIT_OK
+
+
+@pytest.mark.parametrize("several", [False, True])
+def test_another_address_than_in_the_project_is_another_machine(
+    bench: Bench, several: bool
+) -> None:
+    at_two_addresses(bench, 113)
+    before = bench.tags_file.read_bytes()
+    line2 = Tag("Line2 New", T.DISCRETE, "C9", Device("click", "LINE2"))
+    result = bench.add_json(
+        [BIT, *([line2] if several else [])],
+        click=Click(ip="192.0.2.20"),
+        others=(Click("LINE2", 3),) if several else (),
+    )
+    assert (result["exit_code"], result["written"]) == (EXIT_REFUSED, False)
+    (conflict,) = result["conflicts"]
+    assert (conflict["code"], conflict["tag"], conflict["second_name"]) == (
+        "device",
+        BIT.tag_name,
+        None,
+    )
+    assert conflict["reason"] == (
+        "the CLICK DEV001 has the IP address 192.0.2.20 in the file, and the CLICK DEV001 of the project has "
+        "192.0.2.10. An import keeps the IP address of the project, so your screens would run that machine. The "
+        "CLICK LINE2 of the project has 192.0.2.20"
+    )
+    again = "write the .eap9 file again."
+    pull = f"first run pycmore pull {bench.workspace}."
+    # With this address on DEV001 in C-more, the old buttons would run LINE2. So this is no choice.
+    assert conflict["choices"] == [
+        'Use a CLICK of the project: in your code, put the tag on the CLICK DEV001 (device=Device("click", '
+        '"DEV001")) or the CLICK LINE2 (device=Device("click", "LINE2")). Pass '
+        f"workspace={str(bench.workspace)!r} to write_ea9 and {again} If you changed an address in C-more after "
+        f"the last pull, {pull}",
+        'Correct the address in your code: in the Device of the tag, set ip="192.0.2.10". If you pass workspace to '
+        f"write_ea9, {pull} Then {again}",
+    ]
+    assert bench.tags_file.read_bytes() == before
+    # No other CLICK has this address.
+    (conflict,) = bench.add_json([BIT], click=Click(ip="192.0.2.30"))["conflicts"]
+    assert "the CLICK DEV001 (" in conflict["choices"][0] and "LINE2" not in conflict["choices"][0]
+    assert conflict["choices"][2:] == [
+        "Correct the address in C-more: give the CLICK DEV001 the IP address 192.0.2.30. Then run pycmore pull "
+        f"{bench.workspace}."
+    ]
+
+
+def test_a_note_says_that_the_project_has_no_address(bench: Bench) -> None:
+    at_two_addresses(bench, 113)
+    bench.db.tables["Device"][1]["PLCIPAddress"] = ""
+    start = "The project has no address for DEV001, and your file has "
+    result = bench.add_json([BIT], click=Click(ip="192.0.2.30"))
+    assert result["ready"]
+    (note,) = result["notes"]
+    assert note.startswith(start) and note.endswith("Set it in C-more.")
+    # The user can mean the other CLICK.
+    result = bench.add_json([BIT], click=Click(ip="192.0.2.20"))
+    assert result["ready"]
+    (note,) = result["notes"]
+    assert note.startswith(start) and note.endswith(
+        'The CLICK LINE2 of the project has 192.0.2.20. If you mean that one, make your tags with Device("click", '
+        '"LINE2").'
+    )
+
+
+@pytest.mark.parametrize("ip", ["", "192.0.2.10"])
+def test_the_same_address_or_none_is_fine(bench: Bench, ip: str) -> None:
+    """If nobody typed an address, `write_ea9` leaves it empty."""
+    at_two_addresses(bench, 113)
+    assert bench.add_json([BIT], click=Click(ip=ip))["ready"]
+
+
+def test_the_station_of_a_serial_click_counts_too(bench: Bench) -> None:
+    """The file has the station 1 if nobody typed one, so pycmore cannot compare it."""
+    at_two_addresses(bench, 107)
+    tag = replace(BIT, device=Device("click serial"))
+    for station in (1, 3):
+        result = bench.add_json([tag], click=Click(protocol=107, station=station))
+        assert result["ready"]
+        note = (
+            "The CLICK DEV001 has the station 3 in the project, and C-more keeps it. Your file has the station 1, "
+            "also if you typed none."
+        )
+        assert result["notes"] == ([note] if station == 1 else [])
+    (conflict,) = bench.add_json([tag], click=Click(protocol=107, station=4))["conflicts"]
+    assert conflict["reason"].endswith("The CLICK LINE2 of the project has 4")
+    assert len(conflict["choices"]) == 2
+    assert conflict["reason"].startswith(
+        "the CLICK DEV001 has the station 4 in the file, and the CLICK "
+    )
+    assert "in the Device of the tag, set station=3. If you pass" in conflict["choices"][1]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="write_ea9 needs Jet for tags")
+def test_the_file_has_an_address_only_if_the_user_typed_one(tmp_path: Path) -> None:
+    from pycmore.ea9.objects import Screen
+
+    path = tmp_path / "pumps.eap9"
+    for plc in (
+        Device("click"),
+        Device("click", ip="192.0.2.20"),
+        Device("click serial", station=4),
+    ):
+        ea9_project.write_ea9(path, [Screen(7, "Pumps")], [plc.tag("Run", "C1")])
+        assert read_source(path).devices["DEV001"].device() == plc
+
+
 def test_ethernet_and_the_serial_port_are_two_devices(bench: Bench) -> None:
     """The CLICK of the file and that of the project have the same number."""
     bench.db.tables["Device"][1]["Protocol"] = 107
@@ -435,22 +705,25 @@ def test_ethernet_and_the_serial_port_are_two_devices(bench: Bench) -> None:
     assert conflict["reason"].startswith(
         "the CLICK DEV001 is on Ethernet in the file and on the serial port in the "
     )
-    assert "set device_name='DEV001' and protocol_id=107. Pass" in conflict["choices"][0]
+    assert 'set device=Device("click serial", "DEV001"). Pass' in conflict["choices"][0]
     bench.db.tables["Device"][1]["DeviceName"] = "Mixer"
     assert bench.run("pull", bench.workspace)[0] == EXIT_OK
     (conflict,) = bench.add_json([NEW])["conflicts"]
     assert conflict["reason"] == "the project has the CLICK Mixer with another protocol"
-    assert "(device_name='Mixer', protocol_id=107). Pass" in conflict["choices"][0]
+    assert '(device=Device("click serial", "Mixer")). Pass' in conflict["choices"][0]
 
 
-def test_the_click_that_an_import_left_behind_does_not_get_the_tags(bench: Bench) -> None:
+def test_the_click_that_an_import_left_behind_counts_as_a_second_one(bench: Bench) -> None:
+    """The user can have added it too, so pycmore does not guess."""
     bench.db.tables["Device"][1]["DeviceName"] = "Mixer"
     add_click(bench, "DEV001", 3)
     assert bench.run("pull", bench.workspace)[0] == EXIT_OK
     result = bench.add_json([BIT, click("Pump1_Cmd", "C150")])
-    assert result["counts"]["tags"]["unchanged"] == 1
-    assert read_tags_csv(bench.tags_file)["Pump1_Cmd"].device_name == "Mixer"
-    assert result["notes"] == []
+    assert (result["written"], result["ready"], result["notes"]) == (False, False, [])
+    assert len(result["conflicts"]) == 2
+    for conflict in result["conflicts"]:
+        assert conflict["reason"].endswith("and Mixer has the number 2")
+        assert len(conflict["choices"]) == 2
 
 
 def test_a_tag_on_a_click_with_another_device_id_is_refused(bench: Bench) -> None:
@@ -462,7 +735,7 @@ def test_a_tag_on_a_click_with_another_device_id_is_refused(bench: Bench) -> Non
     assert conflict["reason"] == "another device. An import can use only the tags of DEV001"
     assert conflict["second_name"] == "Device bit(1)"
     assert conflict["choices"][0].startswith(
-        "Keep the project's tag: in your code, set device_name='PLC9' and protocol_id=113. Pass "
+        'Keep the project\'s tag: in your code, set device=Device("click", "PLC9"). Pass '
     )
 
 
@@ -604,12 +877,13 @@ def test_an_array_is_refused_because_nobody_has_tested_one(bench: Bench) -> None
     ("tag", "code"),
     [
         (click("sys run", "C5"), "system"),
-        (click("BIT OF WORD", "DS9", T.SIGNED_INT_16), "left_out"),
+        (click("ODD", "DS9", T.SIGNED_INT_16), "left_out"),
     ],
 )
 def test_a_name_that_nobody_can_rename_gets_only_the_choice_in_the_code(
     bench: Bench, tag: Tag, code: str
 ) -> None:
+    add_odd_tag(bench)
     (conflict,) = bench.add_json([tag])["conflicts"]
     assert (conflict["code"], conflict["second_name"]) == (code, None)
     (text,) = conflict["choices"]
@@ -705,29 +979,43 @@ def test_an_edit_that_is_saved_during_the_command_is_kept(
 NEW = click("New", "C500")
 MOVED = click('Bit "Q"', "C4")
 SETTING = re.compile(r"""(\w+)=('[^']*'|"[^"]*"|\d+|True|False)""")
+DEVICE = re.compile(r"device=(?:Device(\(.*?\))|None)")
 FOLDER = Path("plant")
 
 
 @dataclass(frozen=True)
 class Code:
-    """What a user has in Python: one tag, and the CLICK or the workspace that `write_ea9` gets."""
+    """What a user has in Python: one tag, and whether `write_ea9` gets the workspace."""
 
     tag: Tag
-    click: Click = Click()
     workspace: bool = False
+    #: A tag on another CLICK of the project, which the file has too. The project has the same tag.
+    other: Tag | None = None
+
+    @property
+    def tags(self) -> dict[str, Tag]:
+        return {tag.tag_name: tag for tag in (self.other, self.tag) if tag}
+
+
+def stored(tag: Tag) -> Tag:
+    """Return *tag* as tags.csv and the project have it: without the address of its `Device`."""
+    plc = tag.device
+    return replace(tag, device=Device(plc.kind, plc.name)) if plc else tag
 
 
 @dataclass(frozen=True)
 class World:
     """The project that is open in C-more, and tags.csv. A user changes them in memory.
 
-    `edits` holds the tags of tags.csv, and `pulled` those that it had after the last pull or push.
+    `edits` holds the tags of tags.csv, and `pulled` those that it had after the last pull or push. `workspace` has
+    the devices at the last pull. `add-screens` does not refuse if only an address changed since then.
     """
 
-    devices: dict[str, Device]
+    devices: dict[str, DeviceRow]
     rows: dict[str, TagRow]
     edits: dict[str, Tag]
     pulled: dict[str, Tag]
+    workspace: dict[str, DeviceRow]
 
     @property
     def tags(self) -> dict[str, Tag]:
@@ -759,7 +1047,7 @@ class World:
         """Run the `pull` that *text* names. It refuses to replace an edit without `--force`."""
         assert f"run pycmore pull {FOLDER}" in text
         assert self.edits == self.pulled or "--force" in text, text
-        return replace(self, edits=self.tags, pulled=self.tags)
+        return replace(self, edits=self.tags, pulled=self.tags, workspace=self.devices)
 
     def push(self) -> World | None:
         """Return the project after a push, or None if `push` refuses."""
@@ -776,10 +1064,10 @@ class World:
     def with_tag(self, tag: Tag) -> World:
         """Give the project *tag*. It replaces the tag with that name."""
         old = self.rows.get(tag.tag_name, TagRow(0, 0, tag, False))
-        return replace(self, rows=self.rows | {tag.tag_name: replace(old, tag=tag)})
+        return replace(self, rows=self.rows | {tag.tag_name: replace(old, tag=stored(tag))})
 
     def with_edit(self, tag: Tag) -> World:
-        return replace(self, edits=self.edits | {tag.tag_name: tag})
+        return replace(self, edits=self.edits | {tag.tag_name: stored(tag)})
 
     def rename_tag(self, old: str, new: str) -> World:
         assert new not in self.rows
@@ -792,8 +1080,8 @@ class World:
         devices = dict(self.devices)
         devices[new] = replace(devices.pop(old), name=new)
         rows = {
-            name: replace(row, tag=replace(row.tag, device_name=new))
-            if row.tag is not None and row.tag.device_name == old
+            name: replace(row, tag=replace(row.tag, device=replace(row.tag.device, name=new)))
+            if row.tag is not None and row.tag.device and row.tag.device.name == old
             else row
             for name, row in self.rows.items()
         }
@@ -802,54 +1090,59 @@ class World:
 
 def compare(world: World, code: Code) -> Check:
     """Do what `write_ea9` and `add-screens` do with the tag of *code*."""
-    its_click = code.click
-    if code.workspace:
-        base = SimpleNamespace(
-            devices={d.name: d.protocol for d in world.devices.values()},
-            device_ids={d.name: d.device_id for d in world.devices.values()},
-            editor=CM5,
-        )
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr("pycmore.ea9._click.read_base", lambda _: base)
-            its_click = workspace_click(FOLDER, [code.tag])
-    devices = its_click.devices()
-    problems = tag_problems(code.tag, devices, CLICK_PROTOCOLS)
+    project = ProjectDevices("The project", False, world.workspace)
+    uses = dict.fromkeys(code.tags, 1)
+    plan = plan_file(code.tags, uses, project if code.workspace else None)
+    problems = [*plan.problems, *tag_problems(code.tag, plan.devices, CLICK_PROTOCOLS)]
     assert not problems, (code, problems)  # `write_ea9` refuses these.
-    numbers = {name: device.device_id for name, device in devices.items()}
-    return check_tags({code.tag.tag_name: code.tag}, numbers, world.project, world.edits.values())
+    return check_tags(code.tags, plan.devices, world.project, world.edits.values())
 
 
 def follow_in_code(fix: str, text: str, code: Code) -> list[Code]:
     """Change *code* as *text* says. Return one result for each CLICK that the text offers."""
-    assert "n your code" in text and "rite the .eap9 file again." in text
+    assert "n your code" in text or fix == "pass_workspace"
+    assert "rite the .eap9 file again." in text
     tag, new = code.tag, code.tag
     if "use an internal tag" in text:
-        new = replace(tag, device_name="<INTERNAL>", protocol_id=0, address="")
+        new = replace(tag, device=None, address="")
     if "use a tag that is not an array" in text:
         new = replace(new, array_start=0, array_end=0)
     if "a name that the project does not have" in text:
         new = replace(new, tag_name=f"{tag.tag_name}_2")
-    if "give the tag the device_name and the protocol_id of that CLICK" in text:
-        new = replace(new, device_name="Added", protocol_id=113)
+    if "make the tag with the Device of that CLICK" in text:
+        new = replace(new, device=Device("click", "Added"))
+    if found := re.search(r'in the Device of the tag, set (?:ip="(.+?)"|station=(\d+))\.', text):
+        assert tag.device is not None
+        ip, station = found.groups()
+        plc = replace(tag.device, ip=ip) if ip else replace(tag.device, station=int(station))
+        return [replace(code, tag=replace(tag, device=plc))]
     # A text that offers CLICKs has the settings of each in brackets.
-    offers = re.findall(r"\((device_name=.*?)\)", text) or [text.partition(" Pass ")[0]]
+    offers = re.findall(r"\((device=Device\(.*?\))\)", text) or [text.partition(" Pass ")[0]]
     result = []
     for offer in offers:
         values = {name: ast.literal_eval(value) for name, value in SETTING.findall(offer)}
+        if found := DEVICE.search(offer):
+            values["device"] = Device(*ast.literal_eval(found[1])) if found[1] else None
         after = Code(
             replace(new, **values),
-            code.click,
             code.workspace or f"Pass workspace={str(FOLDER)!r} to write_ea9" in text,
+            code.other,
         )
         changed = {
             field.name
             for field in fields(Tag)
             if getattr(after.tag, field.name) != getattr(tag, field.name)
         }
-        assert after != code, text
+        # After a pull, the same code writes another file.
+        assert after != code or "after the last pull, first run pycmore pull" in text, text
         assert changed <= {*FIXES[fix].copies, *FIXES[fix].chooses}, (text, code)
         result.append(after)
     return result
+
+
+def addresses(devices: dict[str, DeviceRow]) -> list[tuple[str | int | None, int | None]]:
+    """Return the address of each of *devices*. `DeviceRow` neither compares nor shows it."""
+    return [row.address for row in devices.values()]
 
 
 def follow(fix: str, text: str, world: World, code: Code) -> list[tuple[World, Code]]:
@@ -858,12 +1151,19 @@ def follow(fix: str, text: str, world: World, code: Code) -> list[tuple[World, C
     Return the project and the code after it, one pair for each CLICK that the text offers."""
     tag = code.tag
     named = re.search(", with the device ([^,.]+)", text)
-    in_project = replace(tag, device_name=named[1]) if named else tag
+    in_project = (
+        replace(tag, device=replace(tag.device, name=named[1])) if named and tag.device else tag
+    )
     tags_csv = FOLDER / "tags.csv"
     if text.startswith("Add the CLICK in C-more. "):
-        devices = world.devices | {"Added": Device(9, "Added", 113)}
+        devices = world.devices | {"Added": DeviceRow(9, "Added", 113)}
         world = replace(world, devices=devices).pull(text)
-    if FIXES[fix].copies or FIXES[fix].chooses:
+    old = addresses(world.workspace) != addresses(world.devices)
+    if (old and "If you changed an address in C-more after the last pull, first run " in text) or (
+        code.workspace and "If you pass workspace to write_ea9, first run " in text
+    ):
+        world = world.pull(text)
+    if FIXES[fix].copies or FIXES[fix].chooses or fix == "pass_workspace":
         return [(world, after) for after in follow_in_code(fix, text, code)]
     if text.startswith(f"Keep the project's tag: in {tags_csv}, give the tag the values that it"):
         after = world.with_edit(world.tags[tag.tag_name])
@@ -876,10 +1176,14 @@ def follow(fix: str, text: str, world: World, code: Code) -> list[tuple[World, C
     elif text.startswith("Add the tag of your file in the Tag Name Database of C-more"):
         assert tag.tag_name not in world.rows
         after = world.with_tag(in_project).pull(text)
-    elif f"add the tag to {tags_csv}, with the device " in text:
-        assert f"run pycmore push {FOLDER}." in text
-        after = world.with_edit(in_project).push()
-        assert after is not None, text
+    elif found := re.match(
+        r"Correct the address in C-more: give the CLICK (.+) the (IP address|station) ([\d.]+)\. ",
+        text,
+    ):
+        row = world.devices[found[1]]
+        ip, station = (found[3], 1) if found[2] == "IP address" else ("", int(found[3]))
+        row = replace(row, settings=device(row.device_id, row.name, row.protocol, ip, station))
+        after = replace(world, devices=world.devices | {row.name: row}).pull(text)
     elif found := re.match(r"Rename the device (.+) in C-more\. ", text):
         after = world.rename_device(found[1], "Other PLC").pull(text)
     else:
@@ -896,13 +1200,19 @@ def follow(fix: str, text: str, world: World, code: Code) -> list[tuple[World, C
     return [(after, code)]
 
 
-# The devices of a project: the number and the protocol of each. 5 is a PLC that is not a CLICK.
-PROJECTS: list[dict[str, tuple[int, int]]] = [
+# The devices of a project: the number, the protocol and maybe the address of each. 5 is a PLC that is not a
+# CLICK.
+Devices = dict[str, tuple[Any, ...]]
+PROJECTS: list[Devices] = [
     {"DEV001": (2, 113)},
     {"Mixer": (2, 113)},
     {"Mixer": (3, 113)},
     {"DEV001": (2, 113), "Mixer": (3, 113)},
     {"Mixer": (2, 113), "Tank": (3, 113)},
+    {"Mixer": (2, 113), "DEV001": (3, 113)},
+    {"DEV001": (2, 113, "192.0.2.10"), "Mixer": (3, 113, "192.0.2.20")},
+    {"Mixer": (2, 113, "192.0.2.10")},
+    {"DEV001": (2, 107, 3), "Mixer": (3, 107, 4)},
     {"DEV001": (2, 107)},
     {"Mixer": (3, 107)},
     {"Mixer": (2, 107), "Tank": (3, 107)},
@@ -918,14 +1228,20 @@ PROJECTS: list[dict[str, tuple[int, int]]] = [
 NAME = "Bit"
 
 
-def worlds(devices: dict[str, tuple[int, int]]) -> list[World]:
+def device_row(name: str, number: int, protocol: int, address: str | int = "") -> DeviceRow:
+    """Return a device. *address* is its IP address or its station."""
+    where = (address, 1) if isinstance(address, str) else ("", address)
+    return DeviceRow(number, name, protocol, device(number, name, protocol, *where))
+
+
+def worlds(devices: Devices) -> list[World]:
     """Return projects that differ in their tags with the name `Bit`, and in the edits."""
-    by_id = {n: Device(n, name, protocol) for name, (n, protocol) in devices.items()}
-    by_id[1] = Device(1, "<INTERNAL>", 0)
+    by_id = {values[0]: device_row(name, *values) for name, values in devices.items()}
+    by_id[1] = DeviceRow(1, "<INTERNAL>", 0)
     internal = _tag(10050, 1, NAME, 0)
     found = [[], [internal], [internal | {"Retentive": True}], [internal | {"TagID": 300}]]
     others = [_tag(10040, 1, "Page", 1)]
-    for number, protocol in devices.values():
+    for number, protocol, *_ in devices.values():
         # A CLICK has no address with V.
         bits, words = ("V", "V") if protocol == 5 else ("C", "DS")
         others.append(_tag(10020 + number, number, f"On {number}", 1, words, "7"))
@@ -950,34 +1266,64 @@ def worlds(devices: dict[str, tuple[int, int]]) -> list[World]:
         for row in [*others, *tag_rows]:
             tag, reason = tag_from_row(row, by_id)
             system = row["TagID"] < 10001
-            rows[row["TagName"]] = TagRow(row["TagID"], row["Ref"], tag, system, reason)
-        world = World({d.name: d for d in by_id.values()}, rows, {}, {})
-        world = replace(world, edits=world.tags, pulled=world.tags)
+            rows[row["TagName"]] = TagRow(
+                row["TagID"], row["Ref"], tag and stored(tag), system, reason
+            )
+        world = World({d.name: d for d in by_id.values()}, rows, {}, {}, {})
+        world = replace(world, edits=world.tags, pulled=world.tags, workspace=world.devices)
         result += [world, world.with_edit(replace(world.tags["Page"], retentive=True))]
         if (old := world.tags.get(NAME)) is not None:
             result.append(world.with_edit(replace(old, retentive=not old.retentive)))
         elif not tag_rows:
-            clicks = [name for name, (_, protocol) in devices.items() if protocol == 113]
+            clicks = [name for name, values in devices.items() if values[1] == 113]
             edit = (
-                Tag(NAME, T.DISCRETE, "C312", clicks[0], 113) if clicks else Tag(NAME, T.DISCRETE)
+                Tag(NAME, T.DISCRETE, "C312", Device("click", clicks[0]))
+                if clicks
+                else Tag(NAME, T.DISCRETE)
             )
             result += [world.with_edit(replace(edit, tag_name=name)) for name in (NAME, "BIT")]
+    if any(len(values) > 2 for values in devices.values()):
+        # The user changed each address after the last pull.
+        old = {
+            row.name: row
+            if row.is_internal
+            else device_row(row.name, row.device_id, row.protocol, "192.0.2.30")
+            for row in by_id.values()
+            if row.protocol != 107
+        } | {
+            row.name: device_row(row.name, row.device_id, row.protocol, 5)
+            for row in by_id.values()
+            if row.protocol == 107
+        }
+        result += [replace(world, workspace=old) for world in result]
     # `add-screens` refuses an edit that `push` refuses.
     return [world for world in result if world.push()]
 
 
-def codes(devices: dict[str, tuple[int, int]]) -> list[Code]:
+def codes(devices: Devices) -> list[Code]:
     bit = click(NAME, "C310")
     found = [
         Code(bit),
         Code(replace(bit, array_end=3)),
         Code(Tag(NAME, T.DISCRETE)),
-        Code(replace(bit, protocol_id=107), Click(protocol=107)),
+        Code(replace(bit, device=Device("click serial"))),
+        Code(replace(bit, device=Device("click", ip="192.0.2.20"))),
+        Code(replace(bit, device=Device("click serial", station=4))),
     ]
-    for name, (_, protocol) in devices.items():
+    for name, (_, protocol, *_) in devices.items():
         if protocol in CLICK_PROTOCOLS:
-            tag = replace(bit, device_name=name, protocol_id=protocol)
+            tag = replace(bit, device=Device(protocol, name))
             found.append(Code(tag, workspace=True))
+    # Files with two CLICKs: both of the project, or one that it lacks.
+    for name, (number, protocol, *_) in devices.items():
+        if protocol not in CLICK_PROTOCOLS:
+            continue
+        other = Tag(f"On {number}", T.SIGNED_INT_16, "DS7", Device(protocol, name))
+        for plc in ("New", *(each for each in devices if each != name)):
+            driver = devices.get(plc, (0, 113))[1]
+            if driver in CLICK_PROTOCOLS:
+                tag = replace(bit, device=Device(driver, plc))
+                found += [Code(tag, workspace=way, other=other) for way in (False, True)]
     return found
 
 
@@ -986,11 +1332,11 @@ def test_each_choice_can_be_carried_out() -> None:
 
     The user does only what the text says. `FIXES` lists the fields that a choice may change."""
     # The conflicts that the user can still meet, by the state of the project and the code.
-    ahead: dict[str, set[tuple[str, str]] | None] = {}
+    ahead: dict[str, set[tuple[str, str, str]] | None] = {}
     fixes = set()
 
-    def explore(world: World, code: Code) -> set[tuple[str, str]]:
-        state = repr((world, code))
+    def explore(world: World, code: Code) -> set[tuple[str, str, str]]:
+        state = repr((world, addresses(world.devices), addresses(world.workspace), code))
         if state in ahead:
             known = ahead[state]
             assert known is not None, f"The choices lead back to {state}"
@@ -1003,20 +1349,36 @@ def test_each_choice_can_be_carried_out() -> None:
                 world = world.with_edit(tag)
             pushed = world.push()
             assert pushed is not None, state
-            assert compare(pushed, code).unchanged == 1, state
+            assert compare(pushed, code).unchanged == len(code.tags), state
         met = set()
         for conflict in check.conflicts:
             assert conflict.fixes, conflict
-            key = (conflict.code, conflict.reason)
-            met.add(key)
+            kind = conflict.code, conflict.reason
+            met.add((*kind, conflict.name))
+            # Each tag has conflicts of its own, and the user changes the tag that the conflict names.
+            its_code = code
+            if code.other and conflict.name == code.other.tag_name:
+                its_code = replace(code, tag=code.other, other=code.tag)
             for fix in conflict.fixes:
                 fixes.add(fix)
                 text = choice(fix, conflict, FOLDER, world.edits != world.pulled)
-                for after in follow(fix, text, world, code):
+                for after in follow(fix, text, world, its_code):
                     later = explore(*after)
-                    assert key not in later, (text, state)
-                    # The tag in the code is then the one that the project has.
-                    assert fix != "match_project" or not later, (text, state)
+                    # With two tags, a later choice for the other one can replace the edit of this one.
+                    left = later
+                    if code.other:
+                        left = {(c.code, c.reason, c.name) for c in compare(*after).conflicts}
+                    mine = {each[:2] for each in left if each[2] == after[1].tag.tag_name}
+                    assert kind not in mine, (text, state)
+                    # The tag in the code is then the one that the project has. But an old workspace can have
+                    # another address for its CLICK, and that conflict has choices of its own.
+                    if addresses(world.workspace) != addresses(world.devices):
+                        mine = {
+                            c.reason
+                            for c in compare(*after).conflicts
+                            if c.name == after[1].tag.tag_name and not c.address
+                        }
+                    assert fix != "match_project" or not mine, (text, state)
                     met |= later
         ahead[state] = met
         return met
@@ -1047,13 +1409,13 @@ def test_a_name_that_a_tag_of_another_plc_has_needs_a_new_name(other_plc: Bench)
     bench, level = other_plc, click("Level", "DS7", T.SIGNED_INT_16)
     (conflict,) = bench.add_json([level])["conflicts"]
     assert conflict["choices"] == [
-        "Keep both tags: in your code, put your tag on the CLICK Mixer (device_name='Mixer', "
-        "protocol_id=113). Give it a name that the project does not have. Upper and lower case do "
+        'Keep both tags: in your code, put your tag on the CLICK Mixer (device=Device("click", '
+        '"Mixer")). Give it a name that the project does not have. Upper and lower case do '
         f"not count. Pass workspace={str(bench.workspace)!r} to write_ea9 and write the .eap9 file "
-        "again. All PLC tags of a file must be on one CLICK."
+        "again."
     ]
-    moved = replace(level, tag_name="Level 2", device_name="Mixer")
-    mixer = workspace_click(bench.workspace, [moved])
+    moved = replace(level, tag_name="Level 2", device=Device("click", "Mixer"))
+    mixer = workspace_click(bench.workspace, moved)
     assert bench.add_json([moved], click=mixer)["written"]
     assert bench.run("push", bench.workspace)[0] == EXIT_OK
     assert bench.add_json([moved], click=mixer)["ready"]
@@ -1061,7 +1423,7 @@ def test_a_name_that_a_tag_of_another_plc_has_needs_a_new_name(other_plc: Bench)
 
 def test_an_internal_tag_and_a_plc_tag_with_its_name_can_both_stay(other_plc: Bench) -> None:
     keep, both = other_plc.add_json([click("Int Bit", "C200")])["conflicts"][0]["choices"]
-    assert "set device_name='<INTERNAL>', protocol_id=0 and address=''. Then write" in keep
+    assert "set device=None and address=''. Then write" in keep
     assert both.startswith("Keep both tags: in your code, put your tag on the CLICK Mixer (")
 
 
@@ -1069,7 +1431,7 @@ def test_a_tag_to_add_in_c_more_needs_force_if_an_edit_waits(bench: Bench) -> No
     """`pull` refuses to replace the edit, so the choice names the option."""
     bench.db.tables["Device"][1]["Protocol"] = 107
     assert bench.run("pull", bench.workspace)[0] == EXIT_OK
-    tag, serial = replace(NEW, protocol_id=107), Click(protocol=107)
+    tag, serial = replace(NEW, device=Device("click serial")), Click(protocol=107)
     text = (
         "Add the tag of your file in the Tag Name Database of C-more, with the device DEV001. "
         f"Then run pycmore pull {bench.workspace}"
@@ -1103,9 +1465,9 @@ def test_thirty_tags_on_the_wrong_click_share_their_choices(bench: Bench) -> Non
         "- Change the project's tag",
         "- Keep both tags",
     ]
-    assert "in your code, set device_name='Mixer' and protocol_id=113. Pass workspace=" in choices
-    moved = [replace(tag, device_name="Mixer") for tag in tags]
-    assert bench.add_json(moved, click=workspace_click(bench.workspace, moved))["ready"]
+    assert 'in your code, set device=Device("click", "Mixer"). Pass workspace=' in choices
+    moved = [replace(tag, device=Device("click", "Mixer")) for tag in tags]
+    assert bench.add_json(moved, click=workspace_click(bench.workspace, moved[0]))["ready"]
 
 
 def test_values_that_differ_are_below_the_choice_that_the_tags_share(bench: Bench) -> None:
@@ -1113,8 +1475,8 @@ def test_values_that_differ_are_below_the_choice_that_the_tags_share(bench: Benc
     text = bench.add([replace(first, address="C1"), replace(second, retentive=True)])[1]
     assert "For each of the 2 tags:" in text
     assert "- Keep the project's tag: in your code, set the values below. Pass workspace=" in text
-    assert "    Pump1: device_name='Mixer', protocol_id=113 and address='C601'\n" in text
-    assert "    Pump2: device_name='Mixer', protocol_id=113 and retentive=False\n" in text
+    assert '    Pump1: device=Device("click", "Mixer") and address=\'C601\'\n' in text
+    assert '    Pump2: device=Device("click", "Mixer") and retentive=False\n' in text
     text = bench.add([replace(first, tag_name="PUMP1"), replace(second, tag_name="PUMP2")])[1]
     assert "- Keep your spelling: rename the tags below in C-more. Then run pycmore pull" in text
     assert "    PUMP1: Pump1 to PUMP1\n" in text

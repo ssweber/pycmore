@@ -38,7 +38,7 @@ from pycmore.screens import (  # noqa: E402
     text,
     write_ea9,
 )
-from pycmore.tags import Tag, TagDataType  # noqa: E402
+from pycmore.tags import Device, Tag, TagDataType  # noqa: E402
 
 from . import ea9_fields  # noqa: E402
 from .test_ea9_project_live import LISTED_SCREENS, read_screen  # noqa: E402
@@ -55,7 +55,7 @@ SHOWN_SCREEN = 0x6A5
 
 
 def _speed(address: str) -> Tag:
-    return Tag("Speed", WORD, address, device_name="DEV001", protocol_id=113)
+    return Tag("Speed", WORD, address, Device("click"))
 
 
 def _differences(old: Any, new: Any) -> Iterator[tuple[str, object, object]]:

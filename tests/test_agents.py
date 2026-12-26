@@ -29,6 +29,7 @@ from pycmore.cli import EXIT_OK, Env, _parser, main
 from pycmore.live._editors import CM5, EA9, EDITORS, MICRO, Editor
 from pycmore.live._workspace import read_workspace
 from pycmore.screens import PANEL_EA3_4IN, button, panel, screen, write_micro
+from pycmore.tags import Device
 from tests.live_fakes import _tag
 from tests.test_cli_programs import Program
 
@@ -169,7 +170,7 @@ def test_the_sample_records_are_valid(editor: Editor, tmp_path: Path) -> None:
     found = read_workspace(program.workspace)
     size = editor.message_size
     name = "PUMP RUN" if editor == MICRO else "Pump Run"
-    assert Tag(name, "Discrete", "C1", device_name="DEV001", protocol_id=113) in found.tags
+    assert Tag(name, "Discrete", "C1", device=Device("click")) in found.tags
     assert found.messages == [Message(77, ["Tank is full"], text_size=size)]
     trigger = TagTrigger("Tank Level", "S16", "Outside", 100, 900)
     event = Event(20, "Tank high", trigger, [AlarmAction(["Tank level high"])])
@@ -393,7 +394,7 @@ def test_write_script_writes_only_the_guide(
     with panel(PANEL_EA3_4IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi:
         with screen(1, "Main"):
             button("Pump", tag="PUMP")
-    write_micro("line3.mgp", hmi, click="serial")
+    write_micro("line3.mgp", hmi)
 
     code, result = run("line3.mgp", "line3.py", "--no-agents")
     assert (code, result["agents"], contents(tmp_path)) == (EXIT_OK, None, {})

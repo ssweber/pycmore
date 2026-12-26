@@ -13,7 +13,7 @@ import pytest
 
 from pycmore._xls import Cell, read_xls
 from pycmore.messages import _HEADER, read_messages_xls
-from pycmore.tags import TAG_COLUMNS, format_tags_csv, read_tags_csv
+from pycmore.tags import TAG_COLUMNS, device_name, format_tags_csv, protocol_id, read_tags_csv
 
 from .micro_tables import ALARM_TYPES, ALARMS, MESSAGE_TYPES, MESSAGES, QUOTED_TAGS, TAGS
 
@@ -62,7 +62,7 @@ def test_the_tag_xls_of_c_more_micro_has_the_sheet_and_columns_of_c_more() -> No
     assert (sheet, rows[0]) == (cmore_sheet, cmore_rows[0])
     assert [type(cell) for cell in rows[1]] == [type(cell) for cell in cmore_rows[1]]
     expected: list[list[Cell]] = [
-        [t.protocol_id, t.device_name, t.tag_name, str(t.data_type), t.data_count]
+        [protocol_id(t), device_name(t), t.tag_name, str(t.data_type), t.data_count]
         + [t.retentive, t.address, t.array_start, t.array_end]
         for t in TAGS
     ]

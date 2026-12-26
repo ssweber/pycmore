@@ -22,8 +22,9 @@ from pycmore import (
     format_language_xls,
     format_messages_xls,
     format_tags_csv,
-    tags_from_nicknames,
 )
+from pycmore._clicks import nickname_tags
+from pycmore.tags import Device
 from tests import (
     click_candidates,
     event_all_candidates,
@@ -51,7 +52,7 @@ def _click(build: Callable[[], list]) -> Callable[[], bytes]:
 
 
 def _click_expect(build: Callable[[], list]) -> Callable[[], bytes]:
-    return lambda: format_tags_csv(tags_from_nicknames(build())).encode("cp1252")
+    return lambda: format_tags_csv(nickname_tags(Device("click"), build())).encode("cp1252")
 
 
 FILES: dict[str, Callable[[], bytes]] = {

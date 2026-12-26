@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from dataclasses import asdict, fields, replace
 from pathlib import Path
 
 import pytest
 
 from pycmore.tags import (
-    INTERNAL_DEVICE,
     TAG_COLUMNS,
+    Cells,
+    Device,
+    Origin,
     Tag,
     TagDataType,
     format_tags_csv,
@@ -27,8 +30,7 @@ def _plc(name: str, data_type: str, address: str, count: int = 1) -> Tag:
         tag_name=name,
         data_type=data_type,
         address=address,
-        device_name="DEV001",
-        protocol_id=113,
+        device=Device("click"),
         data_count=count,
     )
 
@@ -74,8 +76,7 @@ def test_field_mapping_of_every_column() -> None:
 def test_each_column_reaches_its_own_field() -> None:
     by_name = read_tags_csv(ALL)
     tag = by_name["Recipe Name"]
-    assert tag.protocol_id == 113
-    assert tag.device_name == "DEV001"
+    assert tag.device == Device("click", "DEV001")
     assert tag.tag_name == "Recipe Name"
     assert tag.data_type is TagDataType.ASCII_STRING
     assert tag.data_count == 6
@@ -84,8 +85,7 @@ def test_each_column_reaches_its_own_field() -> None:
     assert (tag.array_start, tag.array_end) == (0, 0)
     internal = by_name["Int Float"]
     assert internal.is_internal
-    assert internal.device_name == INTERNAL_DEVICE
-    assert internal.protocol_id == 0
+    assert internal.device is None
     assert internal.retentive is True
     assert internal.address == ""
 
@@ -267,7 +267,16 @@ def test_format_rejects_a_line_break(text: str) -> None:
     with pytest.raises(ValueError, match="line break"):
         format_tags_csv([Tag(text, "Discrete")])
     with pytest.raises(ValueError, match="line break"):
-        format_tags_csv([Tag("T", "Discrete", text, "DEV001", 113)])
+        format_tags_csv([Tag("T", "Discrete", text, Device("click"))])
+
+
+def test_replace_keeps_the_project_of_a_tag_and_asdict_leaves_it_out() -> None:
+    tag = Device("click").tag("Run", "C1")
+    read = replace(tag, _origin=Origin(tag, Cells("C", "1"), object()))
+    assert replace(read, address="C2")._origin is read._origin
+    assert asdict(read) == asdict(tag)
+    assert "_origin" not in {item.name for item in fields(Tag)}
+    assert (read, repr(read), hash(read)) == (tag, repr(tag), hash(tag))
 
 
 def test_read_says_when_a_line_is_blank(tmp_path: Path) -> None:

@@ -20,7 +20,7 @@ import pytest
 from pycmore.ea9._draw import PALETTE
 from pycmore.live._hidden import _png
 from pycmore.screens import PANEL_4IN, PLANT_LIGHT, button, numeric_display, panel, row, screen
-from pycmore.tags import Tag, TagDataType, write_tags_csv
+from pycmore.tags import Device, Tag, TagDataType, write_tags_csv
 
 DEVTOOLS = Path(__file__).resolve().parents[1] / "devtools"
 sys.path.insert(0, str(DEVTOOLS))
@@ -270,7 +270,7 @@ def test_mouse_messages_go_only_to_the_simulator_of_the_session() -> None:
 
 
 def test_a_project_with_a_tag_of_a_plc_does_not_start(tmp_path: Path) -> None:
-    tags = [*TAGS, Tag("Pressure", TagDataType.SIGNED_INT_16, "DS1", "DEV001", 113)]
+    tags = [*TAGS, Tag("Pressure", TagDataType.SIGNED_INT_16, "DS1", Device("click"))]
     with pytest.raises(ValueError, match="Not internal: \\['Pressure'\\]"):
         with cs.simulate(lambda _: pytest.fail("C-more started"), (), tags, tmp_path):
             pass
@@ -311,7 +311,9 @@ def test_the_simulator_of_c_more_micro_runs_from_a_copy(
     monkeypatch.setattr(cs.micro_copy, "copied_program", lambda _: step("copy", copied))
     monkeypatch.setattr(cd, "cmore_session", session)
     monkeypatch.setattr(cs.cr, "Session", lambda *_: SimpleNamespace(start=lambda: None))
-    monkeypatch.setattr(cs, "_tags_of", lambda *_: [Tag("P", TagDataType.DISCRETE, "C1", "D", 113)])
+    monkeypatch.setattr(
+        cs, "_tags_of", lambda *_: [Tag("P", TagDataType.DISCRETE, "C1", Device("click", "D"))]
+    )
     with pytest.raises(ValueError, match="Not internal"):
         with cs.simulate(lambda _: None, (), TAGS, tmp_path, program=T4CL):
             pass
@@ -324,7 +326,7 @@ def test_the_tags_of_the_open_project_decide(
 ) -> None:
     """The caller passes no tag, but the project has one of a PLC."""
     write_tags_csv(
-        tmp_path / "tags.csv", [Tag("Pressure", TagDataType.SIGNED_INT_16, "DS1", "DEV001", 113)]
+        tmp_path / "tags.csv", [Tag("Pressure", TagDataType.SIGNED_INT_16, "DS1", Device("click"))]
     )
     steps: list[str] = []
 

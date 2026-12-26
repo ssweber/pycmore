@@ -101,7 +101,7 @@ def test_titles_give_the_same_panel_as_numbers(size: Any, tmp_path: Path) -> Non
         pictures = [path.read_bytes() for path in hmi.save_preview(tmp_path / folder)]
         file = tmp_path / f"{folder}{'.mgp' if size.micro else '.eap9'}"
         if size.micro:
-            write_micro(file, hmi, click="serial")
+            write_micro(file, hmi)
         else:
             write_ea9(file, hmi)
         # The names of the calls do not count for ==, and `write_ea9` shows them in its errors.

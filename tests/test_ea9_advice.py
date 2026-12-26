@@ -46,7 +46,7 @@ from pycmore.screens import (
     valve,
     when,
 )
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import Device, Tag, TagDataType
 
 from .ea9_reports import Report, report
 from .test_ea9_feel import EACH_FORM, _good, _parameters, _values
@@ -664,17 +664,10 @@ def test_each_button_that_toggles_has_a_warning_about_its_tag() -> None:
 
 
 def test_different_addresses_do_not_become_one_warning() -> None:
-    tags = [Tag("A1", T.DISCRETE, address="C1"), Tag("A2", T.DISCRETE, address="C1")]
-    tags += [Tag("B1", T.DISCRETE, address="C2"), Tag("B2", T.DISCRETE, address="C2")]
-    tags = [_click(tag) for tag in tags]
+    plc = Device("click")
+    tags = [plc.tag("A1", "C1"), plc.tag("A2", "C1"), plc.tag("B1", "C2"), plc.tag("B2", "C2")]
     found = warned(lambda: _lamps("A1", "A2", "B1", "B2"), tags=tags)
     assert len(found) == 2 and not any("times" in text for text in found)
-
-
-def _click(tag: Tag) -> Tag:
-    from pycmore import click_tag  # noqa: PLC0415
-
-    return click_tag(tag.tag_name, tag.address)
 
 
 def _lamps(*tags: str) -> None:

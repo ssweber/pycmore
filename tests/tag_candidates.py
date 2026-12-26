@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pycmore.tags import Tag
+from pycmore.tags import Device, Tag
 
 
 def build_candidate_tags() -> list[Tag]:
@@ -24,9 +24,7 @@ def build_candidate_tags() -> list[Tag]:
     """
 
     def plc(name: str, data_type: str, address: str, data_count: int = 1) -> Tag:
-        return Tag(
-            name, data_type, address, device_name="DEV001", protocol_id=113, data_count=data_count
-        )
+        return Tag(name, data_type, address, device=Device("click"), data_count=data_count)
 
     return [
         plc("Cand Bit", "Discrete", "X001"),
@@ -67,7 +65,7 @@ def build_limit_tags() -> list[Tag]:
     texts = [
         Tag(f"Limit text {count}", "Ascii_String", data_count=count) for count in (0, 1, 3, 129)
     ]
-    retentive = Tag("Limit PLC retentive", "Discrete", "C400", "DEV001", 113, retentive=True)
+    retentive = Tag("Limit PLC retentive", "Discrete", "C400", Device("click"), retentive=True)
     return names + texts + [retentive]
 
 
@@ -79,10 +77,10 @@ def build_project_tags() -> list[Tag]:
     needs its tag to exist.
     """
     return [
-        Tag('Bit "Q"', "Discrete", "C3", "DEV001", 113),
-        Tag("Timer Done", "Discrete", "T4", "DEV001", 113),
-        Tag("Speed SP", "Signed_int_16", "DS7", "DEV001", 113),
-        Tag("Total Count", "Signed_int_32", "DD9", "DEV001", 113),
+        Tag('Bit "Q"', "Discrete", "C3", Device("click")),
+        Tag("Timer Done", "Discrete", "T4", Device("click")),
+        Tag("Speed SP", "Signed_int_16", "DS7", Device("click")),
+        Tag("Total Count", "Signed_int_32", "DD9", Device("click")),
         Tag("Int Text", "Ascii_String", data_count=12),
     ]
 
@@ -100,9 +98,11 @@ def build_jet_tags() -> list[Tag]:
     PLC tags with text names, and at the end PLC tags whose names look like numbers again.
     """
     early = [Tag(name, "Signed_int_16") for name in NUMBER_LIKE[:9]]
-    middle = [Tag(f"Jet text {i}", "Discrete", f"C{300 + i}", "DEV001", 113) for i in range(1, 11)]
+    middle = [
+        Tag(f"Jet text {i}", "Discrete", f"C{300 + i}", Device("click")) for i in range(1, 11)
+    ]
     late = [
-        Tag(f"{name}9", "Signed_int_16", f"DS{400 + i}", "DEV001", 113)
+        Tag(f"{name}9", "Signed_int_16", f"DS{400 + i}", Device("click"))
         for i, name in enumerate(NUMBER_LIKE)
     ]
     return early + middle + late

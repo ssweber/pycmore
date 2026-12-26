@@ -27,16 +27,19 @@ import pytest
 
 from pycmore._xls import write_xls
 from pycmore.colors import Color
+from pycmore.ea9._container import MICRO as MICRO_FILE
+from pycmore.ea9._container import parse_container
 from pycmore.ea9._rect import Rect
 from pycmore.ea9.micro import read_micro, write_micro
 from pycmore.ea9.objects import PushButton
+from pycmore.ea9.project import read_devices
 from pycmore.live._cmore import StepError, mark_changed, select_target
 from pycmore.live._editors import MICRO
 from pycmore.live._win32 import Control, Win32System
 from pycmore.live._workspace import format_messages_json, read_workspace
 from pycmore.messages import _HEADER, Message
 from pycmore.screens import MicroAlarm, when
-from pycmore.tags import Tag, TagDataType, format_tags_csv, write_tags_csv
+from pycmore.tags import Device, Tag, TagDataType, format_tags_csv, write_tags_csv
 from tests.micro_candidates import micro_screen
 from tests.test_cli_live import cli, live_system, on_desktop, press_ok_in_tag_name_database
 from tests.test_cmore_runner import cd, cr
@@ -53,7 +56,7 @@ Tables = dict[str, list[dict[str, Any]]]
 
 
 def click(name: str, data_type: TagDataType, address: str, count: int = 1, **more: Any) -> Tag:
-    return Tag(name, data_type, address, "DEV001", 113, data_count=count, **more)
+    return Tag(name, data_type, address, Device("click"), data_count=count, **more)
 
 
 def message(number: int, text: str, size: int = 3, **more: Any) -> Message:
@@ -127,7 +130,6 @@ def write_project(path: Path) -> None:
         path,
         [micro_screen(1, "Main")],
         HELD_TAGS,
-        click="ethernet",
         messages=dict(HELD_MESSAGES),
         alarms=[MicroAlarm("Running", when("RUN CMD", "==", 1), backlight="yellow")],
     )
@@ -289,10 +291,14 @@ def test_push_writes_the_rows_of_the_import_and_undo_takes_them_out(tmp_path: Pa
         run(s, "pull", str(again))
         assert records(again) == records(workspace)
         s.close()
-        # The OK of Project Option changes no alarm, screen or setting of the panel.
+        # The OK of Project Option changes no alarm, screen, PLC or setting of the panel.
         old, new = read_micro(pushed), read_micro(saved)
-        for field in ("panel", "click", "screens", "alarms", "losses"):
+        for field in ("panel", "screens", "alarms", "losses"):
             assert getattr(new, field) == getattr(old, field), field
+        plcs = [
+            read_devices(parse_container(each.read_bytes(), MICRO_FILE)) for each in (pushed, saved)
+        ]
+        assert plcs[0] == plcs[1]
 
         # A close asks to save after an undo too. The project is saved first, so only the undo can make
         # EA1-PGM ask. `undo` needs the file name of the push.
@@ -343,7 +349,7 @@ def test_undo_and_a_new_data_type_are_refused_while_a_screen_uses_the_tag(tmp_pa
         write_project(project)
         tag = next(t for t in NEW_TAGS if t.tag_name == "PUSH BIT")
         button = PushButton("PB", Rect(10, 10, 120, 60), tag=tag.tag_name)
-        write_micro(source, [micro_screen(7, "Uses", (button,))], [tag], click="ethernet")
+        write_micro(source, [micro_screen(7, "Uses", (button,))], [tag])
         workspace = tmp_path / "ws"
         open_project(s, project)
         run(s, "pull", str(workspace))

@@ -69,7 +69,7 @@ from pycmore.ea9.kinds.trends import LineTrendGraph
 from pycmore.ea9.objects import NumericDisplay, Screen, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import Device, Tag, TagDataType
 
 from .ea9_reports import cut_texts, report
 from .test_ea9_images import png
@@ -389,7 +389,7 @@ def without_jet(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setattr(project, "_base", _base)
     monkeypatch.setattr(project, "_system_tags", dict)
-    monkeypatch.setattr(project, "_add_tags", lambda section, tags, uses, click: section)
+    monkeypatch.setattr(project, "_add_tags", lambda section, *_: section)
 
 
 def test_the_functions_of_the_catalog_are_found() -> None:
@@ -567,10 +567,7 @@ def test_the_object_has_the_tags_of_the_caller(function: str, form: int) -> None
 def test_the_written_object_knows_each_tag_as_the_panel_does(function: str, form: int) -> None:
     good = _good(function, form)
     bare = [*_tags(_add(function, good)), Tag("Shown", TagDataType.DISCRETE)]
-    tags = [
-        replace(tag, address=f"DS{n}", device_name="DEV001", protocol_id=113)
-        for n, tag in enumerate(bare, 1)
-    ]
+    tags = [replace(tag, address=f"DS{n}", device=Device("click")) for n, tag in enumerate(bare, 1)]
     obj = replace(_add(function, good, tags=tags), known_tags={tag.tag_name: tag for tag in tags})
     assert _fitted(obj, tags).known_tags == obj.known_tags
 
@@ -593,7 +590,7 @@ def _written_tags(function: str, form: int) -> set[str]:
 def test_a_tag_that_an_object_writes_has_no_read_only_address(function: str, form: int) -> None:
     arguments = _good(function, form)
     tags = [
-        replace(tag, address=f"X{n:03}", device_name="A", protocol_id=113)
+        replace(tag, address=f"X{n:03}", device=Device("click", "A"))
         for n, tag in enumerate(_tags(_add(function, arguments)), 1)
     ]
     errors = report(lambda: _add(function, arguments, tags=tags)).errors

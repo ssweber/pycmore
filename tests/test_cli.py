@@ -75,7 +75,7 @@ from pycmore.live._workspace import (
     read_workspace,
 )
 from pycmore.messages import Message
-from pycmore.tags import Tag, TagDataType, format_tags_csv, read_tags_csv
+from pycmore.tags import Device, Tag, TagDataType, format_tags_csv, read_tags_csv
 from tests.live_fakes import (
     CANCEL,
     DIALOG,
@@ -152,13 +152,13 @@ def test_read_project_shows_user_tags_in_export_order_and_skips_what_it_cannot_w
         "Timer Done",
         "Ctr Done",
         "Speed SP",
+        "Bit of word",
     ]
-    assert p.tags["Ctr Done"] == Tag("Ctr Done", TagDataType.DISCRETE, "CT5", "DEV001", 113)
+    assert p.tags["Bit of word"].address == "DS9/3"
+    assert p.tags["Ctr Done"] == Tag("Ctr Done", TagDataType.DISCRETE, "CT5", Device("click"))
     assert p.tags["Recipe Name"] == Tag("Recipe Name", TagDataType.ASCII_STRING, data_count=12)
     assert "SYS Run" not in p.tags
-    assert p.skipped["tags"] == {
-        "Bit of word": "it uses a bit of a word, which pycmore cannot write"
-    }
+    assert p.skipped["tags"] == {}
     assert p.skipped["messages"] == {"12": "a text holds an embedded value"}
     assert p.skipped["events"] == {"4": "its actions are Alarm and Sound, not one Alarm"}
     assert p.disabled_events == [3]
@@ -215,9 +215,9 @@ def test_hash_of_tags_ignores_ref_and_sees_every_other_change() -> None:
 
 
 SYNC_TAGS = [
-    Tag("Sync Bit", TagDataType.DISCRETE, "C100", "DEV001", 113),
-    Tag("Sync S16", TagDataType.SIGNED_INT_16, "DS100", "DEV001", 113),
-    Tag("Sync F32", TagDataType.FLOATING_PT_32, "DF100", "DEV001", 113),
+    Tag("Sync Bit", TagDataType.DISCRETE, "C100", Device("click")),
+    Tag("Sync S16", TagDataType.SIGNED_INT_16, "DS100", Device("click")),
+    Tag("Sync F32", TagDataType.FLOATING_PT_32, "DF100", Device("click")),
     Tag("Sync Text", TagDataType.ASCII_STRING, data_count=10),
 ]
 SYNC_MESSAGE = Message(20, ("Sync message", "Sync Nachricht"))
@@ -243,7 +243,7 @@ def test_plan_writes_the_rows_that_cmores_import_wrote() -> None:
 
 
 def test_plan_writes_cmores_trigger_columns_for_each_state() -> None:
-    tags = [Tag("Level", TagDataType.FLOATING_PT_32, "DF5", "DEV001", 113)]
+    tags = [Tag("Level", TagDataType.FLOATING_PT_32, "DF5", Device("click"))]
     events = [
         Event(10, "off", TagTrigger("Timer Done", TriggerDataType.DISCRETE, TriggerState.OFF)),
         Event(
@@ -371,7 +371,7 @@ def test_an_event_with_a_null_id_can_be_read_and_stops_only_added_events() -> No
 
 def test_plan_updates_keep_the_keys_and_match_cmores_update() -> None:
     p = project()
-    ctr = Tag("Ctr Done", TagDataType.DISCRETE, "CT6", "DEV001", 113)
+    ctr = Tag("Ctr Done", TagDataType.DISCRETE, "CT6", Device("click"))
     message = Message(8, ("Tank level LOW (sync)", "Füllstand niedrig"))
     result = plan(p, [ctr], [message], [])
     (_, tag_table, tag_row), (_, msg_table, msg_row) = [rows_of(s) for s in result.statements]
@@ -464,28 +464,35 @@ def test_plan_skips_unchanged_records_and_lists_what_it_does_not_delete() -> Non
     p = project()
     result = plan(p, list(p.tags.values())[1:], list(p.messages.values()), [p.events[1]])
     assert result.statements == [] and result.changes == []
-    assert result.unchanged == {"tags": 5, "messages": 1, "events": 1}
+    assert result.unchanged == {"tags": 6, "messages": 1, "events": 1}
     assert result.not_deleted == {"tags": ["Int Bit"], "messages": [], "events": ["2", "3"]}
 
 
 @pytest.mark.parametrize(
     ("tags", "events", "problem"),
     [
-        ([Tag("A", TagDataType.DISCRETE, "C1", "PLC9", 113)], [], "has no device 'PLC9'"),
-        ([Tag("A", TagDataType.DISCRETE, "C1", "DEV001", 7)], [], "ProtocolID is 7"),
-        ([Tag("A", TagDataType.DISCRETE, "Q1", "DEV001", 113)], [], "not Q"),
-        ([Tag("A", TagDataType.DISCRETE, "X17", "DEV001", 113)], [], "outside CLICK's X"),
-        ([Tag("A", TagDataType.SIGNED_INT_16, "C1", "DEV001", 113)], [], "a C address holds"),
-        ([Tag("A", TagDataType.DISCRETE, "C 1", "DEV001", 113)], [], "not a CLICK address"),
+        (
+            [Tag("A", TagDataType.DISCRETE, "C1", Device("click", "PLC9"))],
+            [],
+            "has no device 'PLC9'",
+        ),
+        ([Tag("A", TagDataType.DISCRETE, "C1", Device(7))], [], "ProtocolID is 7"),
+        ([Tag("A", TagDataType.DISCRETE, "Q1", Device("click"))], [], "not Q"),
+        ([Tag("A", TagDataType.DISCRETE, "X17", Device("click"))], [], "outside CLICK's X"),
+        ([Tag("A", TagDataType.SIGNED_INT_16, "C1", Device("click"))], [], "a C address holds"),
+        ([Tag("A", TagDataType.DISCRETE, "C 1", Device("click"))], [], "not a CLICK address"),
         ([Tag("", TagDataType.DISCRETE)], [], "Tag '': its name is empty"),
         ([Tag("A", TagDataType.DISCRETE, data_count=40000)], [], "Tag 'A': data_count is 40000"),
         ([Tag("A", TagDataType.DISCRETE, array_start=-1)], [], "Tag 'A': array_start is -1"),
         ([Tag("A", TagDataType.DISCRETE, array_end=40000)], [], "Tag 'A': array_end is 40000"),
-        ([Tag("A", TagDataType.DISCRETE, "C1")], [], "an internal tag has no address"),
         ([Tag("SYS Run", TagDataType.DISCRETE)], [], "is a system tag"),
-        ([Tag("Bit of word", TagDataType.DISCRETE)], [], "bit of a word"),
         (
-            [Tag("Speed SP", TagDataType.SIGNED_INT_32, "DD7", "DEV001", 113)],
+            [Tag("Bit of word", TagDataType.SIGNED_INT_16, "DS9/4", Device("click"))],
+            [],
+            "is a bit or a part of an address",
+        ),
+        (
+            [Tag("Speed SP", TagDataType.SIGNED_INT_32, "DD7", Device("click"))],
             [],
             "its data type changes, and the project uses it",
         ),
@@ -533,7 +540,7 @@ def test_plan_lists_every_problem_at_once() -> None:
     with pytest.raises(PlanError) as error:
         plan(
             project(),
-            [Tag("A", TagDataType.DISCRETE, "Q1", "DEV001", 113)],
+            [Tag("A", TagDataType.DISCRETE, "Q1", Device("click"))],
             [Message(12, ("x",))],
             [Event(9, "e", TagTrigger("Nowhere"))],
         )
@@ -562,22 +569,30 @@ def test_plan_checks_only_the_records_that_the_push_changes() -> None:
     p = project(odd_project_db())
     assert {"Old SC", "Old XD", "Old DS"} <= set(p.tags)
     assert {7, 8, 9} <= set(p.events)
-    tag = Tag("New Bit", TagDataType.DISCRETE, "C200", "DEV001", 113)
+    tag = Tag("New Bit", TagDataType.DISCRETE, "C200", Device("click"))
     result = plan(p, [*p.tags.values(), tag], list(p.messages.values()), list(p.events.values()))
     assert [(c.kind, c.key) for c in result.changes] == [("tags", "New Bit")]
-    assert result.unchanged == {"tags": 9, "messages": 1, "events": 6}
+    assert result.unchanged == {"tags": 10, "messages": 1, "events": 6}
     # A change to one of them is checked.
     old = p.tags["Old DS"]
     with pytest.raises(PlanError, match="outside CLICK's DS"):
-        plan(p, [Tag(old.tag_name, old.data_type, "DS9998", "DEV001", 113)])
+        plan(p, [Tag(old.tag_name, old.data_type, "DS9998", Device("click"))])
     renamed = Event(7, "Renamed", p.events[7].trigger, p.events[7].actions)
     with pytest.raises(PlanError, match="unchecked"):
         plan(p, (), (), [renamed])
 
 
 def test_an_address_with_a_line_break_is_not_a_click_address() -> None:
-    tag = Tag("A", TagDataType.DISCRETE, "C1\n", "DEV001", 113)
+    tag = Tag("A", TagDataType.DISCRETE, "C1\n", Device("click"))
     assert check_address(tag) == ("the address 'C1\\n' is not a CLICK address such as C100 or DS5")
+
+
+@pytest.mark.parametrize("address", ["DS9/3", "T4.2", "T4.2/12"])
+def test_a_tag_on_a_bit_can_only_change_in_cmore(address: str) -> None:
+    tag = Tag("Bit of word", TagDataType.DISCRETE, address, Device("click"))
+    assert check_address(tag) == (
+        f"{address} is a bit or a part of an address. pycmore cannot write a tag there. Change the tag in C-more"
+    )
 
 
 def test_plan_names_every_tag_that_a_csv_cannot_hold() -> None:
@@ -628,7 +643,7 @@ def test_plan_keeps_the_stored_alarm_save_to_unless_save_to_sd_changes() -> None
 
 
 def test_plan_takes_a_trigger_tag_from_the_same_push() -> None:
-    tag = Tag("New Bit", TagDataType.DISCRETE, "C200", "DEV001", 113)
+    tag = Tag("New Bit", TagDataType.DISCRETE, "C200", Device("click"))
     result = plan(project(), [tag], (), [Event(9, "e", TagTrigger("New Bit"))])
     trigger = next(
         row for _, table, row in map(rows_of, result.statements) if table == "AlarmEventTag"
@@ -1209,11 +1224,11 @@ def test_list_and_get_show_records_and_say_why_one_is_not_shown(run: Run) -> Non
 def test_pull_writes_the_workspace_and_refuses_to_overwrite_edits(run: Run) -> None:
     code, result = run("pull", str(run.workspace))
     assert code == EXIT_OK, result
-    assert result["counts"] == {"tags": 6, "messages": 1, "events": 3}
+    assert result["counts"] == {"tags": 7, "messages": 1, "events": 3}
     records = read_workspace(run.workspace)
     assert [t.tag_name for t in records.tags][0] == "Int Bit"
     assert [e.number for e in records.events] == [1, 2, 3]
-    run.edit(tags=[Tag("New", TagDataType.DISCRETE, "C9", "DEV001", 113)])
+    run.edit(tags=[Tag("New", TagDataType.DISCRETE, "C9", Device("click"))])
     code, result = run("pull", str(run.workspace))
     assert (code, result["error"]["code"]) == (EXIT_REFUSED, "edited")
     code, _ = run("pull", str(run.workspace), "--force")
@@ -1230,7 +1245,7 @@ def test_pull_replaces_a_workspace_of_another_project_only_with_force(run: Run) 
     _, first = run("pull", str(run.workspace))
     assert first["replaced_project"] is None
     # `pull` names the other project first, because --force would be the wrong advice for the edits.
-    run.edit(tags=[Tag("New", TagDataType.DISCRETE, "C9", "DEV001", 113)])
+    run.edit(tags=[Tag("New", TagDataType.DISCRETE, "C9", Device("click"))])
     before = {p: p.read_bytes() for p in run.workspace.rglob("*") if p.is_file()}
     _open_project(run, "other.cmpv")
     code, result = run("pull", str(run.workspace))
@@ -1268,7 +1283,7 @@ def test_push_writes_backs_up_reads_back_and_marks_the_project_changed(run: Run)
     run.edit(tags=SYNC_TAGS, messages=[SYNC_MESSAGE], events=[SYNC_EVENT])
     code, diff = run("diff", str(run.workspace))
     assert code == EXIT_OK
-    assert diff["counts"]["tags"] == {"add": 4, "update": 0, "unchanged": 6, "not_deleted": 0}
+    assert diff["counts"]["tags"] == {"add": 4, "update": 0, "unchanged": 7, "not_deleted": 0}
     assert run.db.writes == []
     before = json.dumps(run.db.tables)
     code, result = run("push", str(run.workspace))
@@ -1308,7 +1323,7 @@ def _changed_in_cmore(run: Run) -> None:
 
 
 def _invalid(run: Run) -> None:
-    run.edit(tags=[Tag("Bad", "Discrete", "C9999", "DEV001", 113)])
+    run.edit(tags=[Tag("Bad", "Discrete", "C9999", Device("click"))])
 
 
 def _other_project(run: Run) -> None:
@@ -1470,7 +1485,7 @@ def test_diff_and_dry_run_list_the_changes_and_push_prints_a_summary(run: Run) -
     )
     diff = run.text("diff", ws)
     assert diff[:3] == [
-        "tags: 2 to add, 0 to update, 6 unchanged",
+        "tags: 2 to add, 0 to update, 7 unchanged",
         "messages: 0 to add, 1 to update, 0 unchanged",
         "events: 1 to add, 1 to update, 2 unchanged",
     ]
@@ -1552,7 +1567,7 @@ def test_push_refuses_while_cmore_is_busy(run: Run) -> None:
 
 def test_push_refuses_invalid_records_and_writes_nothing(run: Run) -> None:
     run("pull", str(run.workspace))
-    run.edit(tags=[Tag("Bad", TagDataType.DISCRETE, "Q1", "DEV001", 113)])
+    run.edit(tags=[Tag("Bad", TagDataType.DISCRETE, "Q1", Device("click"))])
     code, result = run("push", str(run.workspace))
     assert (code, result["error"]["code"]) == (EXIT_REFUSED, "invalid")
     assert run.db.writes == []

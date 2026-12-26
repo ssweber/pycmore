@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from pycmore._xls import Cell, write_xls
+from pycmore.tags import Device
 from tests.test_cmore_runner import (
     BASE_T4W,
     CRASH,
@@ -1076,7 +1077,7 @@ SPIKE = Path(__file__).resolve().parents[1] / "spike" / "captures"
 def _live_tags(path: Path) -> Path:
     from pycmore import Tag, write_tags_csv
 
-    write_tags_csv(path, [Tag(f"C{i}", "Discrete", f"C{i}", "DEV001", 113) for i in range(1, 6)])
+    write_tags_csv(path, [Tag(f"C{i}", "Discrete", f"C{i}", Device("click")) for i in range(1, 6)])
     return path
 
 

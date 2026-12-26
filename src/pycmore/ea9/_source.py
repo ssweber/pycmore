@@ -15,7 +15,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..live._jet import JetDatabase, JetError
-from ..live._project import _QUERIES, CLICK_PROTOCOLS, devices_from_table, tag_from_row
+from ..live._project import (
+    _QUERIES,
+    CLICK_PROTOCOLS,
+    DeviceRow,
+    devices_from_table,
+    tag_from_row,
+)
 from ..tags import Tag
 from ._container import V6_52, Container, parse_container, version_text
 from ._fonts import _font_map, _read_list
@@ -48,12 +54,11 @@ class SourceScreen:
 class Source:
     """What an `.eap9` file adds to a project. `tags` leaves out the system tags of the editor.
 
-    `devices` maps the name of each device to its `DeviceID`, and `sheets` the name of each recipe
-    sheet to its text."""
+    `devices` has the row of each device by name, and `sheets` the text of each recipe sheet by name."""
 
     screens: tuple[SourceScreen, ...]
     tags: dict[str, Tag]
-    devices: dict[str, int]
+    devices: dict[str, DeviceRow]
     sheets: dict[str, str]
 
 
@@ -82,11 +87,14 @@ def tag_database(
 
 
 def _tags(
-    section: bytes | None, open_database: Callable[[Path], JetDatabase]
-) -> tuple[dict[str, Tag], dict[str, int]]:
+    path: Path, section: bytes | None, open_database: Callable[[Path], JetDatabase]
+) -> tuple[dict[str, Tag], dict[str, DeviceRow]]:
     """Return the user's tags and the devices in *section*, the one that holds the database."""
     with tag_database(section, open_database) as database:
-        table, rows = database.query_many([_QUERIES["Device"], _QUERIES["Tag"]])
+        table, settings, rows = database.query_many(
+            [_QUERIES[name] for name in ("Device", "DeviceSettings", "Tag")]
+        )
+    # The tags get the device without its address, as those that `read_project` returns.
     devices = devices_from_table(table)
     tags: dict[str, Tag] = {}
     names: dict[str, str] = {}
@@ -96,12 +104,16 @@ def _tags(
         tag, reason = tag_from_row(row, devices)
         if tag is None:
             raise ValueError(f"pycmore cannot read its tag {row['TagName']!r}, because {reason}.")
-        if not tag.is_internal and tag.protocol_id not in CLICK_PROTOCOLS:
-            raise ValueError(f"its device {tag.device_name} is not a CLICK.")
+        if tag.device is not None and tag.device.protocol not in CLICK_PROTOCOLS:
+            raise SourceError(
+                f"{path} has tags of {tag.device}, which is not a CLICK. add-screens can check only the tags of a "
+                "CLICK. If you passed workspace= to write_ea9, the import uses the tags of your project. Import the "
+                "file in C-more without add-screens."
+            )
         if (other := names.setdefault(tag.tag_name.casefold(), tag.tag_name)) != tag.tag_name:
             raise ValueError(f"its tags {other} and {tag.tag_name} differ only in case.")
         tags[tag.tag_name] = tag
-    return tags, {device.name: device.device_id for device in devices.values()}
+    return tags, {row.name: row for row in devices_from_table(settings).values()}
 
 
 @contextmanager
@@ -150,7 +162,7 @@ def read_source(path: Path, open_database: Callable[[Path], JetDatabase] = JetDa
         container, records = _records(path)
         sheets = parse_sheets(container.sections[SHEETS] or bytes(2))
         screens = tuple(_screen(record) for record in records)
-        return Source(screens, *_tags(container.sections[_DATABASE], open_database), sheets)
+        return Source(screens, *_tags(path, container.sections[_DATABASE], open_database), sheets)
 
 
 def read_screens(path: Path) -> tuple[Screen, ...]:

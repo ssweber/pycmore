@@ -31,8 +31,8 @@ from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.recipe_table_buttons import RecipeSheet
 from pycmore.ea9.move import move_screens
 from pycmore.ea9.objects import Screen
-from pycmore.ea9.project import ProjectContents, _fitted
-from pycmore.ea9.read import _after_lists, read_project
+from pycmore.ea9.project import ProjectContents, _fitted, protocol_list
+from pycmore.ea9.read import read_project
 from pycmore.screens import (
     PANEL_7IN,
     PANEL_10IN,
@@ -257,7 +257,7 @@ def test_a_project_of_the_editor_names_its_panel(
     data[at + 60] = number
     first = parse_project(FIXTURE.read_bytes()).sections[0]
     assert first is not None
-    struct.pack_into("<II", data, at + _after_lists(first) + 18, *size)
+    struct.pack_into("<II", data, at + protocol_list(first, EA9)[1] + 14, *size)
     (tmp_path / "a.eap9").write_bytes(data)
     project = read_ea9(tmp_path / "a.eap9")
     assert (project.model, (project.panel.width, project.panel.height)) == (model, size)
@@ -299,7 +299,7 @@ def _choose_panel(path: Path, number: int, size: tuple[int, int] | None = None) 
     changed = bytearray(first)
     changed[60] = number
     if size:
-        struct.pack_into("<II", changed, _after_lists(first) + 18, *size)
+        struct.pack_into("<II", changed, protocol_list(first, EA9)[1] + 14, *size)
     path.write_bytes(format_container(replace(container, sections=(bytes(changed), *others))))
 
 
@@ -412,7 +412,7 @@ def test_read_project_names_what_it_cannot_read(tmp_path: Path) -> None:
 def test_read_project_goes_by_the_contents(tmp_path: Path) -> None:
     with panel(PANEL_EA3_4IN, tags=[]) as hmi, screen(1, "Main", title_bar=False):
         pass
-    write_micro(tmp_path / "a.mgp", hmi, click="serial")
+    write_micro(tmp_path / "a.mgp", hmi)
     (tmp_path / "a.mgp").rename(tmp_path / "a.eap9")
     assert read_project(tmp_path / "a.eap9").model == "EA3-T4CL"
     (tmp_path / "b.mgp").write_bytes(FIXTURE.read_bytes())

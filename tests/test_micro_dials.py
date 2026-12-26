@@ -73,7 +73,7 @@ def _changed(folder: Path, obj: Any, *changes: tuple[int, object]) -> ScreenProj
 
     A setting that is None is not in the file.
     """
-    write_micro(folder / "new.mgp", [_page(obj)], LEVEL, click="serial")
+    write_micro(folder / "new.mgp", [_page(obj)], LEVEL)
     project = parse_project((folder / "new.mgp").read_bytes(), MICRO)
     (page,) = project.screens
     (record,) = page.objects
@@ -261,7 +261,7 @@ TARGET = {0x1781: True, 0x5782: 60.0, 0x1783: True, 0x30D6: 24, 0x30EC: 20, 0x30
 def test_the_target_line_of_an_old_bar_stays_on_a_c_more_micro(tmp_path: Path) -> None:
     extra = tuple(Property(*item) for item in TARGET.items())
     page, tags = _page(replace(_add(bar), extra=extra)), [Tag("Level", T.SIGNED_INT_16)]
-    write_micro(tmp_path / "old.mgp", [page], tags, click="serial")
+    write_micro(tmp_path / "old.mgp", [page], tags)
     found = read_micro(tmp_path / "old.mgp")
     obj: Any = found.screens[0].objects[0]
     assert {*obj.extra} == {*extra}
@@ -272,7 +272,7 @@ def test_the_target_line_of_an_old_bar_stays_on_a_c_more_micro(tmp_path: Path) -
 def test_the_target_line_is_a_loss_on_a_cm5(tmp_path: Path) -> None:
     extra = tuple(Property(*item) for item in TARGET.items())
     page, tags = _page(replace(_add(bar), extra=extra)), [Tag("Level", T.SIGNED_INT_16)]
-    write_micro(tmp_path / "old.mgp", [page], tags, click="serial")
+    write_micro(tmp_path / "old.mgp", [page], tags)
     old = read_micro(tmp_path / "old.mgp")
     with pytest.raises(MoveError, match="It belongs to the target line of the bar"):
         move_screens(old, PANEL_4IN)
@@ -287,7 +287,7 @@ def test_the_target_line_is_a_loss_on_a_cm5(tmp_path: Path) -> None:
 def test_the_colors_of_a_target_line_that_is_off_are_a_note(tmp_path: Path) -> None:
     extra = (Property(0x30EC, 20), Property(0x30ED, 7))
     page, tags = _page(replace(_add(bar), extra=extra)), [Tag("Level", T.SIGNED_INT_16)]
-    write_micro(tmp_path / "old.mgp", [page], tags, click="serial")
+    write_micro(tmp_path / "old.mgp", [page], tags)
     old = read_micro(tmp_path / "old.mgp")
     assert [(loss.setting, loss.value, loss.note) for loss in old.losses] == [
         ("0x30ec", 20, True),
@@ -370,7 +370,7 @@ def test_an_old_scale_with_rounded_numbers_stays(
     old = replace(old, tags=tags)
     assert old.losses == ()
     with pytest.warns(LayoutWarning, match="shows rounded numbers next to its divisions") as found:
-        write_micro(tmp_path / "again.mgp", old.screens, old.tags, click="serial")
+        write_micro(tmp_path / "again.mgp", old.screens, old.tags)
     assert len(found) == 1
     again: Any = read_micro(tmp_path / "again.mgp").screens[0].objects[0]
     assert again.divisions.major == major
@@ -395,7 +395,7 @@ def test_a_call_with_rounded_numbers_warns_once_and_its_advice_works(
     with pytest.warns(LayoutWarning, match="With 3 large divisions from 0 to 100") as found:
         hmi = fill(**{"divisions.major": 3})
         if sys.platform == "win32":
-            write_micro(tmp_path / "new.mgp", hmi, click="serial")
+            write_micro(tmp_path / "new.mgp", hmi)
     (warning,) = found
     advice = "Leave out divisions.major, or set divisions.tick_numbers to False."
     assert str(warning.message).endswith(advice)

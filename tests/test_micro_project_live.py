@@ -21,7 +21,6 @@ import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -31,7 +30,6 @@ sys.path.insert(0, str(ROOT / "devtools"))
 import cmore_desktop as cd  # noqa: E402
 import cmore_runner as cr  # noqa: E402
 
-from pycmore.ea9 import micro  # noqa: E402
 from pycmore.ea9._container import MICRO  # noqa: E402
 from pycmore.ea9._fonts import Font, _read_list  # noqa: E402
 from pycmore.ea9._records import parse_project  # noqa: E402
@@ -54,7 +52,7 @@ from pycmore.screens import (  # noqa: E402
     text_lookup,
     when,
 )
-from pycmore.tags import Tag, TagDataType  # noqa: E402
+from pycmore.tags import Device, DeviceKind, Tag, TagDataType  # noqa: E402
 
 from . import micro_candidates as candidates  # noqa: E402
 from .micro_candidates import micro_screen  # noqa: E402
@@ -80,10 +78,11 @@ def _saved(tmp_path: Path, project: Path, name: str = "out") -> bytes:
     return (out / "saved.mgp").read_bytes()
 
 
-@pytest.mark.parametrize("click", micro._CLICKS)
-def test_ea1_pgm_keeps_every_setting_and_tag(tmp_path: Path, click: Any) -> None:
+@pytest.mark.parametrize("kind", ["click", "click serial"])
+def test_ea1_pgm_keeps_every_setting_and_tag(tmp_path: Path, kind: DeviceKind) -> None:
     project = tmp_path / "written.mgp"
-    write_micro(project, SCREENS, candidates.TAGS, click=click)
+    tags = [replace(tag, device=tag.device and Device(kind)) for tag in candidates.TAGS]
+    write_micro(project, SCREENS, tags)
     saved = _saved(tmp_path, project)
     assert candidates.differences(project.read_bytes(), saved) == []
 
@@ -98,7 +97,7 @@ def test_ea1_pgm_draws_the_screen(tmp_path: Path, screen: Screen) -> None:
         others.append(micro_screen(screen.number, SCREENS[0].title))
     for number, page in enumerate(candidates.pages(screen), 1):
         project = tmp_path / f"page{number}.mgp"
-        write_micro(project, [page, *others], candidates.TAGS, click="serial")
+        write_micro(project, [page, *others], candidates.TAGS)
         lines = "\n".join(candidates.expected(page))
         (tmp_path / f"expected{number}.txt").write_text(lines + "\n", encoding="utf-8")
         _saved(tmp_path, project, f"out{number}")
@@ -108,7 +107,7 @@ def test_ea1_pgm_draws_the_screen(tmp_path: Path, screen: Screen) -> None:
 def test_ea1_pgm_draws_and_keeps_each_font(tmp_path: Path) -> None:
     for number, page in enumerate(candidates.font_pages(), 1):
         project = tmp_path / f"page{number}.mgp"
-        write_micro(project, [page], [], click="serial")
+        write_micro(project, [page], [])
         lines = "\n".join(candidates.expected(page))
         (tmp_path / f"expected{number}.txt").write_text(lines + "\n", encoding="utf-8")
         saved = _saved(tmp_path, project, f"out{number}")
@@ -138,9 +137,9 @@ def _imported(target: Path, source: Path, out: Path, *options: str) -> bytes:
 
 def test_an_import_brings_the_screens_and_tags(tmp_path: Path) -> None:
     source, target = tmp_path / "source.mgp", tmp_path / "target.mgp"
-    write_micro(source, SCREENS, candidates.TAGS, click="serial")
+    write_micro(source, SCREENS, candidates.TAGS)
     own = micro_screen(900, "Own", (StaticText("ST", Rect(4, 4, 90, 30), content=Caption("Own")),))
-    write_micro(target, [own], [Tag("OWN TAG", TagDataType.DISCRETE)], click="serial")
+    write_micro(target, [own], [Tag("OWN TAG", TagDataType.DISCRETE)])
     imported = _imported(target, source, tmp_path / "out")
     # The target keeps its own screen and tag. Everything else is that of the source.
     found = candidates.differences(source.read_bytes(), imported)
@@ -153,9 +152,9 @@ def test_an_import_leaves_the_alarms_behind(tmp_path: Path) -> None:
     tag = Tag("BIT", TagDataType.DISCRETE)
     old, new = (MicroAlarm(text, when("BIT", "==", 1)) for text in ("Old", "New"))
     source, target = tmp_path / "source.mgp", tmp_path / "target.mgp"
-    write_micro(source, [micro_screen(2, "New")], [tag], click="serial", alarms=[new])
+    write_micro(source, [micro_screen(2, "New")], [tag], alarms=[new])
     for number, alarms in enumerate(((), (old,))):
-        write_micro(target, [micro_screen(1, "Own")], [tag], click="serial", alarms=alarms)
+        write_micro(target, [micro_screen(1, "Own")], [tag], alarms=alarms)
         out = tmp_path / f"out{number}"
         _imported(target, source, out, "--messages")
         project = read_micro(out / "imported.mgp")
@@ -169,10 +168,10 @@ def test_an_old_project_gets_its_screens_back_from_a_script(
     """Take the steps of "Start from an old C-more Micro project" in docs/guides/screens.md, also the last one."""
     monkeypatch.chdir(tmp_path)
     tags = [
-        Tag("PUMP", TagDataType.DISCRETE, "C1", "LINE3", 107),
-        Tag("LEVEL", TagDataType.SIGNED_INT_16, "DS1", "LINE3", 107),
+        Tag("PUMP", TagDataType.DISCRETE, "C1", Device("click serial", "LINE3")),
+        Tag("LEVEL", TagDataType.SIGNED_INT_16, "DS1", Device("click serial", "LINE3")),
         Tag("AUTO", TagDataType.DISCRETE),
-        Tag("HORN", TagDataType.DISCRETE, "C2", "LINE3", 107),
+        Tag("HORN", TagDataType.DISCRETE, "C2", Device("click serial", "LINE3")),
         Tag("STEP", TagDataType.UNSIGNED_INT_16),
     ]
     messages = {1: MicroMessage(1, "Filling"), 7: MicroMessage(7, "Tank is full", text_color=16)}
@@ -188,7 +187,7 @@ def test_an_old_project_gets_its_screens_back_from_a_script(
         with screen(3, "Batch"):
             text_lookup("Step", tag="STEP")
             recipe_button("Mix", values={"STEP": 7})
-    write_micro("old.mgp", hmi, click="serial", messages=messages)
+    write_micro("old.mgp", hmi, messages=messages)
 
     script = made_script(read_micro("old.mgp"))
     assert (script.missing, script.problems) == (0, ())
@@ -235,17 +234,17 @@ def test_an_old_project_gets_its_screens_back_from_a_script(
 
     # Somebody changes a message. The guide says to delete the old messages before the import.
     changed = {**messages, 7: replace(messages[7], text="Empty the tank")}
-    write_micro("changed.mgp", hmi, click="serial", messages=changed)
+    write_micro("changed.mgp", hmi, messages=changed)
     _imported(old, tmp_path / "changed.mgp", tmp_path / "msg", "--messages", "--delete-messages")
     assert read_micro(tmp_path / "msg" / "imported.mgp").messages == changed
 
 
 def test_ea1_pgm_keeps_the_capitals_of_a_tag_name(tmp_path: Path) -> None:
-    tag = Tag("Pumpe1_Kühlung", TagDataType.DISCRETE, "C1", "DEV001", 113)
+    tag = Tag("Pumpe1_Kühlung", TagDataType.DISCRETE, "C1", Device("click"))
     button = PushButton("PB", Rect(10, 10, 100, 60), tag=tag.tag_name)
     button = replace(button, off=Caption(text="Start", font=FONT))
     project = tmp_path / "written.mgp"
-    write_micro(project, [micro_screen(1, "Main", (button,))], [tag], click="serial")
+    write_micro(project, [micro_screen(1, "Main", (button,))], [tag])
     saved = _saved(tmp_path, project)
     rows = candidates.tag_rows(parse_project(saved, MICRO))
     assert [row["TagName"] for n, row in rows.items() if n < 30001] == ["PUMPE1_KÜHLUNG"]

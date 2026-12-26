@@ -170,7 +170,7 @@ def test_a_file_has_the_style_and_reads_back_the_same(tmp_path: Path) -> None:
         for n, style in enumerate(Drawing)
     )
     path = tmp_path / "drawings.mgp"
-    write_micro(path, [micro_screen(1, "Drawings", objects)], [BIT], click="serial")
+    write_micro(path, [micro_screen(1, "Drawings", objects)], [BIT])
     project = read_micro(path)
     assert project.losses == ()
     assert project.screens[0].objects == objects
@@ -374,7 +374,7 @@ def moved(tmp_path: Path) -> Any:
     )
     alone = replace(shape, name="Alone", rect=Rect(200, 16, 90, 60), label=Label())
     path = tmp_path / "old.mgp"
-    write_micro(path, [micro_screen(1, "S", (shape, alone))], [BIT], click="serial")
+    write_micro(path, [micro_screen(1, "S", (shape, alone))], [BIT])
     return move_screens(read_micro(path), PANEL_4IN)
 
 
@@ -417,7 +417,7 @@ def test_a_move_names_what_the_old_lamp_had(installed: Path, tmp_path: Path) -> 
     path = tmp_path / "old.mgp"
     # The old project has the name that the text for the label of M would get.
     shapes = (shape, other, replace(other, name="M_Label", rect=Rect(200, 0, 90, 90)))
-    write_micro(path, [micro_screen(1, "S", shapes)], [BIT], click="serial")
+    write_micro(path, [micro_screen(1, "S", shapes)], [BIT])
     project = move_screens(read_micro(path), PANEL_4IN)
     names = [str(obj.name) for obj in project.screens[0].objects]
     assert len({name.casefold() for name in names}) == len(names)
@@ -717,7 +717,7 @@ def test_such_a_folder_is_an_error_for_an_old_project(
     job: Job, installed: Path, tmp_path: Path, monkeypatch: Any
 ) -> None:
     path = tmp_path / "old.mgp"
-    write_micro(path, job.run(CLAMP_CALL, "PANEL_EA3_4IN"), [BIT], click="serial")
+    write_micro(path, job.run(CLAMP_CALL, "PANEL_EA3_4IN"), [BIT])
     old = read_micro(path)
     job.set(tmp_path)
     # Without a script, the search starts at the current folder.

@@ -137,18 +137,15 @@ The command writes nothing and exits with 1 in these cases:
 
 ## From Python
 
-`tags_from_nicknames` builds the tags from the records that pyclickplc reads. `write_tags_csv` writes them to a file that you import in C-more's Tag Name Database with CSV Format "C-more (Default)":
+`Device.read_nicknames` makes the tags of a CLICK from its nickname CSV. `write_tags_csv` writes them to a file that you import in C-more's Tag Name Database with CSV Format "C-more (Default)":
 
 ```python
-import pyclickplc
+from pycmore import Device, write_tags_csv
 
-from pycmore import tags_from_nicknames, write_tags_csv
-
-records = pyclickplc.read_csv("nicknames.csv")
-tags = tags_from_nicknames(records)
+tags = Device("click").read_nicknames("nicknames.csv")
 write_tags_csv("tags.csv", tags)
 ```
 
-The tags belong to the device `DEV001` unless you pass `device_name`. `tags_from_nicknames` skips records without a nickname and CLICK's system nicknames. It raises `ValueError` for any other nickname in one of the eight banks above. `click_tag` builds one tag from a nickname and an address.
+The CLICK has the name `DEV001` in C-more, unless you give it another one: `Device("click", "PRESS")`. `read_nicknames` skips records without a nickname and CLICK's system nicknames. It raises `ValueError` for any other nickname in one of the eight banks above. `Device.tag` makes one tag from a nickname and an address.
 
 C-more can also import a nickname CSV itself, without pycmore: choose CSV Format CLICK in the Tag Name Database import. [The CLICK notes](../formats/click.md) describe that import.

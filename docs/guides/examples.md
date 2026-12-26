@@ -19,11 +19,11 @@ This script makes a lamp for each X and Y address that has a nickname in CLICK. 
 ```python
 import pyclickplc
 
-from pycmore import tags_from_nicknames
+from pycmore import Device
 from pycmore.screens import PANEL_7IN, button, grid, lamp, pages, panel
 
 records = pyclickplc.read_csv("nicknames.csv").values()
-tags = tags_from_nicknames(r for r in records if r.memory_type in ("X", "Y", "C"))
+tags = Device("click").read_nicknames(r for r in records if r.memory_type in ("X", "Y", "C"))
 names = [tag.tag_name for tag in tags]
 inputs = [tag.tag_name for tag in tags if tag.address.startswith("X")]
 outputs = [tag.tag_name for tag in tags if tag.address.startswith("Y")]
@@ -70,18 +70,19 @@ A hand button writes its own bit on a C address, and not the output. It is green
 Two pumps beside each other, on a 7 inch and on a 4 inch panel:
 
 ```python
-from pycmore import click_tag
+from pycmore import Device
 from pycmore.screens import PANEL_4IN, PANEL_7IN, button, group, lamp, numeric_display, panel
 from pycmore.screens import row, screen
 
 tags = []
+plc = Device("click")
 for n in (1, 2):
     tags += [
-        click_tag(f"Pump{n}_Run", f"Y{n}"),
-        click_tag(f"Pump{n}_Start", f"C{n}"),
-        click_tag(f"Pump{n}_Stop", f"C{100 + n}"),
-        click_tag(f"Pump{n}_Fault", f"C{200 + n}"),
-        click_tag(f"Pump{n}_Speed", f"DS{n}"),
+        plc.tag(f"Pump{n}_Run", f"Y{n}"),
+        plc.tag(f"Pump{n}_Start", f"C{n}"),
+        plc.tag(f"Pump{n}_Stop", f"C{100 + n}"),
+        plc.tag(f"Pump{n}_Fault", f"C{200 + n}"),
+        plc.tag(f"Pump{n}_Speed", f"DS{n}"),
     ]
 
 
@@ -124,15 +125,16 @@ Only the size changes for the 4 inch panel. `grow=1` divides the space, so the t
 A level bar with a lamp for the high level at its top and one for the low level at its bottom:
 
 ```python
-from pycmore import click_tag
+from pycmore import Device
 from pycmore.screens import PANEL_7IN, bar, column, group, lamp, panel, row, screen, spacer
 
 tags = []
+plc = Device("click")
 for n in (1, 2):
     tags += [
-        click_tag(f"Tank{n}_Level", f"DS{100 + n}"),
-        click_tag(f"Tank{n}_High", f"C{300 + n}"),
-        click_tag(f"Tank{n}_Low", f"C{400 + n}"),
+        plc.tag(f"Tank{n}_Level", f"DS{100 + n}"),
+        plc.tag(f"Tank{n}_High", f"C{300 + n}"),
+        plc.tag(f"Tank{n}_Low", f"C{400 + n}"),
     ]
 
 
@@ -166,17 +168,18 @@ hmi.save_preview("preview")
 A valve with an output for each direction and two limit switches:
 
 ```python
-from pycmore import click_tag
+from pycmore import Device
 from pycmore.screens import PANEL_7IN, button, group, panel, row, screen, valve
 
 valves = ["Inlet", "Outlet", "Drain"]
 tags = []
+plc = Device("click")
 for n, name in enumerate(valves, start=1):
     tags += [
-        click_tag(f"{name}_Opened", f"X{n}"),
-        click_tag(f"{name}_Closed", f"X{100 + n}"),
-        click_tag(f"{name}_Open_Cmd", f"C{500 + n}"),
-        click_tag(f"{name}_Close_Cmd", f"C{600 + n}"),
+        plc.tag(f"{name}_Opened", f"X{n}"),
+        plc.tag(f"{name}_Closed", f"X{100 + n}"),
+        plc.tag(f"{name}_Open_Cmd", f"C{500 + n}"),
+        plc.tag(f"{name}_Close_Cmd", f"C{600 + n}"),
     ]
 
 
@@ -209,7 +212,7 @@ The valve says MOVING while both switches are off. It also says MOVING while bot
 A table with the actual value and the setpoint of each control loop:
 
 ```python
-from pycmore import click_tag
+from pycmore import Device
 from pycmore.screens import PANEL_7IN, grid, numeric_display, numeric_entry, panel, row
 from pycmore.screens import screen, text
 
@@ -220,8 +223,9 @@ loops = {  # the unit, and the lowest and highest setpoint
     "Pressure": ("bar", (0, 6)),
 }
 tags = []
+plc = Device("click")
 for n, name in enumerate(loops, start=1):
-    tags += [click_tag(f"{name}_PV", f"DS{200 + n}"), click_tag(f"{name}_SP", f"DS{300 + n}")]
+    tags += [plc.tag(f"{name}_PV", f"DS{200 + n}"), plc.tag(f"{name}_SP", f"DS{300 + n}")]
 
 
 def loop(name, unit, limits):
@@ -253,18 +257,19 @@ hmi.save_preview("preview")
 A selector for each motor, and the step of the machine as a text:
 
 ```python
-from pycmore import click_tag
+from pycmore import Device
 from pycmore.screens import PANEL_7IN, button, lamp, panel, row, screen, selector, text_display
 
 steps = {0: "Ready", 1: "Filling", 2: "Mixing", 3: "Draining", 9: "Stopped by a fault"}
 motors = ["Pump", "Mixer"]
-tags = [click_tag("Step", "DS401")]
+plc = Device("click")
+tags = [plc.tag("Step", "DS401")]
 for n, name in enumerate(motors, start=1):
     tags += [
-        click_tag(f"{name}_Run", f"Y{100 + n}"),
-        click_tag(f"{name}_Hand", f"C{700 + n}"),
-        click_tag(f"{name}_Auto", f"C{800 + n}"),
-        click_tag(f"{name}_Stop", f"C{900 + n}"),
+        plc.tag(f"{name}_Run", f"Y{100 + n}"),
+        plc.tag(f"{name}_Hand", f"C{700 + n}"),
+        plc.tag(f"{name}_Auto", f"C{800 + n}"),
+        plc.tag(f"{name}_Stop", f"C{900 + n}"),
     ]
 
 
@@ -295,11 +300,12 @@ hmi.save_preview("preview")
 A button for each screen, and a screen with the settings of the panel:
 
 ```python
-from pycmore import click_tag
+from pycmore import Device
 from pycmore.screens import PANEL_7IN, brightness, clock, grid, lamp, language_button, panel, row
 from pycmore.screens import screen, screen_button, system_button, volume
 
-tags = [click_tag("Any_Pump_Run", "Y201"), click_tag("Tank_Full", "X201")]
+plc = Device("click")
+tags = [plc.tag("Any_Pump_Run", "Y201"), plc.tag("Tank_Full", "X201")]
 
 
 def menu(*titles):

@@ -314,9 +314,7 @@ def test_a_new_micro_project_has_only_its_own_fonts(tmp_path: Path, font: Font) 
         f"Screen 1 'Pumps', StaticText 'Note': content.font is not valid. {font.name!r} {ON_MICRO}"
     )
     with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
-        write_micro(
-            tmp_path / "p.mgp", [micro_screen(1, "Pumps", (_note(font),))], [], click="serial"
-        )
+        write_micro(tmp_path / "p.mgp", [micro_screen(1, "Pumps", (_note(font),))], [])
     assert not list(tmp_path.iterdir())
 
 
@@ -352,7 +350,7 @@ def test_a_micro_project_has_the_font_that_the_caller_named(tmp_path: Path, name
     font = Font(name, _size(name))
     with panel(PANEL_EA3_4IN) as hmi, screen(1, "Test", title_bar=False):
         text("12.5", height=80, settings={"font": font})
-    write_micro(tmp_path / "p.mgp", hmi.screens, [], click="serial")
+    write_micro(tmp_path / "p.mgp", hmi.screens, [])
     section = parse_container((tmp_path / "p.mgp").read_bytes(), MICRO).sections[0]
     assert section is not None
     (entry,) = _read_list(section)[0]

@@ -442,7 +442,7 @@ def test_write_ea9_accepts_a_list_of_the_function(
     history: bool, settings: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(project, "_system_tags", dict)
-    monkeypatch.setattr(project, "_add_tags", lambda section, tags, uses, click: section)
+    monkeypatch.setattr(project, "_add_tags", lambda section, *_: section)
     obj = _add(history=history, settings=settings)
     write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
 

@@ -13,7 +13,14 @@ import pytest
 
 from pycmore import Tag, TagDataType
 from pycmore.ea9._container import MICRO, format_container, parse_container
-from pycmore.ea9._micro_alarms import _HEAD, TYPES, alarm_problems, all_alarms, read_alarms
+from pycmore.ea9._micro_alarms import (
+    _HEAD,
+    TYPES,
+    alarm_problems,
+    all_alarms,
+    read_alarms,
+    tags_with,
+)
 from pycmore.ea9._source import tag_database
 from pycmore.ea9.micro import _DATABASE, _base, read_micro
 from pycmore.ea9.move import move_screens
@@ -30,6 +37,7 @@ from pycmore.screens import (
     when,
     write_micro,
 )
+from pycmore.tags import CLICK_PROTOCOL, Device
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="The tags need Jet.")
 T = TagDataType
@@ -48,7 +56,7 @@ FULL = MicroAlarm("Pump fault", ON, ("red", "normal"), beep=True, led="F3")
 def _write(path: Path, alarms: Any, tags: Any = TAGS) -> Path:
     with panel(PANEL_EA3_4IN, tags=tags) as hmi, screen(1, "Main"):
         text("Pump")
-    write_micro(path, hmi, click="serial", alarms=alarms)
+    write_micro(path, hmi, alarms=alarms)
     return path
 
 
@@ -73,18 +81,18 @@ def test_a_project_without_alarms_is_that_of_the_blank_project(tmp_path: Path) -
         _write(tmp_path / f"{n}.mgp", alarms).read_bytes() for n, alarms in ((1, None), (2, []))
     ]
     for data in files:
-        assert parse_container(data, MICRO).sections[1] == _base("serial").sections[1]
+        assert parse_container(data, MICRO).sections[1] == _base(CLICK_PROTOCOL).sections[1]
     assert read_micro(tmp_path / "1.mgp").alarms == ()
 
 
 @windows
 def test_a_tag_that_only_an_alarm_uses_is_in_the_project(tmp_path: Path) -> None:
-    fault = Tag("Fault", T.DISCRETE, "C5", "DEV001", 113)
+    fault = Tag("Fault", T.DISCRETE, "C5", Device("click"))
     alarms = [MicroAlarm("A", when(fault, "==", 1)), MicroAlarm("B", when(fault, "==", 0), "red")]
     path = _write(tmp_path / "p.mgp", alarms)
     project = read_micro(path)
-    # The project has the name in capitals, and `click` decides the protocol.
-    assert project.tags["FAULT"] == replace(fault, tag_name="FAULT", protocol_id=107)
+    # The project has the name in capitals.
+    assert project.tags["FAULT"] == replace(fault, tag_name="FAULT")
     assert [alarm.condition.tag for alarm in project.alarms] == ["FAULT", "FAULT"]
     with tag_database(parse_container(path.read_bytes(), MICRO).sections[_DATABASE]) as database:
         rows = database.query(_QUERIES["Tag"]).dicts()
@@ -119,7 +127,7 @@ def test_a_number_of_a_tag_with_decimals_gets_a_warning(tmp_path: Path) -> None:
         with warnings.catch_warnings(record=True) as given:
             warnings.simplefilter("always")
             alarm = MicroAlarm("Tank full", when(WORD, ">=", number))
-            write_micro(tmp_path / "p.mgp", hmi, click="serial", alarms=[alarm])
+            write_micro(tmp_path / "p.mgp", hmi, alarms=[alarm])
         assert all(each.category is LayoutWarning for each in given)
         assert all(each.filename == __file__ for each in given)
         return [str(each.message) for each in given]
@@ -185,14 +193,26 @@ def test_only_the_types_that_ea1_pgm_offers_are_accepted(kind: TagDataType) -> N
         assert "Let the PLC compare the number" in problem
 
 
+def test_an_alarm_of_another_machine_is_refused() -> None:
+    bare, one, two = (
+        Tag(BIT, T.DISCRETE, "C5", Device("click", ip=ip))
+        for ip in (None, "192.0.2.10", "192.0.2.20")
+    )
+    first, second = (replace(FULL, condition=when(tag, "==", 1)) for tag in (one, two))
+    assert tags_with({BIT: bare}, [first])[BIT].device == one.device
+    for tags, alarms in (({BIT: one}, [second]), ({BIT: bare}, [first, second])):
+        with pytest.raises(ValueError, match=r"has device .*192\.0\.2\.20.* has device .*2\.10"):
+            tags_with(tags, alarms)
+
+
 @windows
 def test_a_bad_alarm_writes_no_file(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Alarm 1 .*: its text has 30 characters"):
         _write(tmp_path / "p.mgp", [replace(FULL, text="Pump fault" * 3)])
     with pytest.raises(ValueError, match="at most 16. Remove 1, or let the PLC combine some."):
         _write(tmp_path / "p.mgp", [FULL] * 17)
-    other = Tag(BIT, T.DISCRETE, "C5", "DEV001", 113)
-    with pytest.raises(ValueError, match="another tag with that name has"):
+    other = Tag(BIT, T.DISCRETE, "C5", Device("click"))
+    with pytest.raises(ValueError, match="Alarm 1 .*: Two different tags have the name"):
         _write(tmp_path / "p.mgp", [replace(FULL, condition=when(other, "==", 1))])
     assert not [*tmp_path.iterdir()]
 
@@ -205,7 +225,7 @@ def test_alarms_of_a_wrong_kind(alarms: Any) -> None:
 
 # Reading
 
-BLANK = _base("serial").sections[1] or b""
+BLANK = _base(CLICK_PROTOCOL).sections[1] or b""
 HEAD = BLANK[: -16 * _HEAD.size]
 NAMES = {n: name for n, name in enumerate(TAGS, 1)}
 NUMBERS = {name: n for n, name in NAMES.items()}

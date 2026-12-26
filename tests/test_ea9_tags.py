@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from pycmore import Tag, TagDataType, click_tag
+from pycmore import Device, Tag, TagDataType
 from pycmore.ea9 import project
 from pycmore.ea9._blocks import LayoutWarning
 from pycmore.ea9._schema import DISCRETE, TagRef
@@ -36,10 +36,11 @@ from pycmore.screens import (
 )
 
 T = TagDataType
-RUN = click_tag("Run", "C1")
-GO = click_tag("Go", "C5")
-SPEED = click_tag("Speed", "DS1")
-NAME = replace(click_tag("Name", "TXT1"), data_count=8)
+PLC = Device("click")
+RUN = PLC.tag("Run", "C1")
+GO = PLC.tag("Go", "C5")
+SPEED = PLC.tag("Speed", "DS1")
+NAME = replace(PLC.tag("Name", "TXT1"), data_count=8)
 
 
 def _panel(*calls: Any, tags: Any = None) -> Any:
@@ -62,8 +63,8 @@ def files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     """Return a function that writes a project, and returns the tags of the file by name."""
     found: list[Any] = []
 
-    def add_tags(section: Any, tags: Any, *_: Any, **__: Any) -> Any:
-        found.append(tags)
+    def add_tags(section: Any, plan: Any, *_: Any, **__: Any) -> Any:
+        found.append(plan.tags)
         return section
 
     # Jet, which writes the tags, runs only on Windows.
@@ -83,10 +84,10 @@ def files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     ("other", "words"),
     [
         (replace(SPEED, address="DS2"), "address 'DS2'"),
-        (replace(SPEED, device_name="B"), "device_name 'B'"),
+        (replace(SPEED, device=Device("click", "B")), 'device Device("click", "B")'),
         (replace(SPEED, data_type=T.UNSIGNED_INT_16), "data_type 'Unsigned_int_16'"),
         (replace(SPEED, retentive=not SPEED.retentive), "retentive"),
-        (replace(NAME, tag_name="Speed", data_count=9), "data_count '9'"),
+        (replace(NAME, tag_name="Speed", data_count=9), "data_count 9"),
     ],
     ids=["address", "device", "type", "retentive", "text length"],
 )
@@ -111,6 +112,41 @@ def test_two_different_tags_in_one_call_are_an_error() -> None:
         lamp("L", tag=RUN, visible=replace(RUN, address="C2"))
 
     assert "Two different tags have the name 'Run'." in _errors(fill)
+
+
+ONE = Device("click", ip="192.0.2.10")
+TWO = Device("click", ip="192.0.2.20")
+
+
+def test_one_name_on_two_machines_is_an_error() -> None:
+    """Both buttons would run the first machine."""
+    one, two = (plc.tag("Run", "C1") for plc in (ONE, TWO))
+    show = [lambda tag=tag: button("Run", tag=tag) for tag in (one, two)]
+    for error in (_errors(*show), _errors(show[1], tags=[one])):
+        assert f"The one of this call has device {TWO}." in error
+        assert f"has device {ONE}." in error
+
+
+def test_a_tag_without_an_address_does_not_hide_two_machines() -> None:
+    bare, one, two = (plc.tag("Run", "C1") for plc in (PLC, ONE, TWO))
+    show = [lambda tag=tag: lamp("Run", tag=tag) for tag in (one, two)]
+    # The tag of panel(tags=...) has no address, so the message names the call that has one.
+    error = _errors(*show, tags=[bare])
+    assert "The one of lamp() at " in error and f" has device {ONE}." in error
+    hmi = _panel(show[0], tags=[bare])
+    assert hmi.tags["Run"].device == ONE
+
+
+def test_two_panels_with_one_name_on_two_machines_are_an_error(files: Any) -> None:
+    hmis = []
+    for number, plc in enumerate((PLC, ONE, TWO), 1):
+        with panel(PANEL_7IN) as hmi, screen(number, f"Main {number}"):
+            lamp("Run", tag=plc.tag("Run", "C1"))
+        hmis.append(hmi)
+    first, second, third = (hmi.screens for hmi in hmis)
+    assert files([*first, *second], [RUN]) == {"Run": RUN}
+    with pytest.raises(ValueError, match="Two different tags have the name 'Run'"):
+        files([*first, *second, *third], [RUN])
 
 
 def test_the_same_tag_can_be_there_twice() -> None:
@@ -187,19 +223,18 @@ def test_two_panels_in_one_file_have_one_tag_for_a_name(
         return hmi
 
     a, b, same = make(1, RUN), make(2, other), make(3, RUN)
-    options: Any = {} if writer is write_ea9 else {"click": "serial"}
     path = tmp_path / ("a.eap9" if writer is write_ea9 else "a.mgp")
     # The first screen of each panel names the tag before the panel gets it.
     for tags in (a.tags | b.tags, [replace(RUN, address="C9")]):
-        with pytest.raises(ValueError, match="Two panels have different tags") as caught:
-            writer(path, [a.screens[0], b.screens[0]], tags, **options)
+        with pytest.raises(ValueError, match="Two different tags have the name") as caught:
+            writer(path, [a.screens[0], b.screens[0]], tags)
         (error,) = str(caught.value).splitlines()
-        assert "with the name 'Run'. The one of lamp \"Lamp 1\" (Run) at " in error
-        assert "has address 'C1'. The one of lamp \"Lamp 2\" (Run) at " in error
-        assert "has address 'C2'." in error
+        assert "the name 'Run'. The one of lamp \"Lamp 2\" (Run) at " in error
+        assert "has address 'C2'. The one of lamp \"Lamp 1\" (Run) at " in error
+        assert "has address 'C1'." in error
     if sys.platform == "win32":
         # Both panels agree, so the writer can give the tag another address.
-        writer(path, [*a.screens, *same.screens], [replace(RUN, address="C9")], **options)
+        writer(path, [*a.screens, *same.screens], [replace(RUN, address="C9")])
 
 
 @pytest.mark.parametrize(
@@ -207,14 +242,14 @@ def test_two_panels_in_one_file_have_one_tag_for_a_name(
     [
         (lambda: numeric_display("S", tag="Speed"), SPEED, replace(SPEED, data_type=T.BCD_INT_16)),
         (lambda: text_display("N", tag="Name"), NAME, replace(NAME, data_count=9)),
-        (lambda: lamp("L", tag="Go", visible="Run"), RUN, click_tag("Run", "DS1")),
+        (lambda: lamp("L", tag="Go", visible="Run"), RUN, PLC.tag("Run", "DS1")),
     ],
     ids=["type", "text length", "condition"],
 )
 def test_the_tags_of_a_writer_have_the_type_that_the_panel_used(
     files: Any, add: Any, first: Tag, second: Tag
 ) -> None:
-    others = [click_tag("Go", "C5")]
+    others = [PLC.tag("Go", "C5")]
     hmi = _panel(add, tags=[first, *others])
     assert files(hmi, [replace(first, address=first.address[:-1] + "3"), *others])
     with pytest.raises(ValueError, match=r"tests.test_ea9_tags\.py:[0-9]+.*Use the same type"):
@@ -226,8 +261,8 @@ def test_the_tags_of_a_writer_have_the_type_that_the_panel_used(
 
 @pytest.mark.parametrize("late", [False, True], ids=["panel", "writer"])
 def test_two_names_with_one_address_get_one_warning(files: Any, late: bool) -> None:
-    stop = replace(click_tag("Stop", "C1"), address="C001")
-    free = click_tag("Stop", "C2")
+    stop = replace(PLC.tag("Stop", "C1"), address="C001")
+    free = PLC.tag("Stop", "C2")
 
     def make() -> Any:
         return _panel(
@@ -250,7 +285,7 @@ def test_two_names_with_one_address_get_one_warning(files: Any, late: bool) -> N
 
 
 def test_a_writer_gives_each_warning_about_an_address_that_no_panel_gave(files: Any) -> None:
-    stop = click_tag("Stop", "C1")
+    stop = PLC.tag("Stop", "C1")
 
     def said(screens: Any, tags: Any) -> list[str]:
         with warnings.catch_warnings(record=True) as found:
@@ -288,7 +323,7 @@ def test_write_micro_warns_about_an_address_too(tmp_path: Path) -> None:
         lamp("A", tag="Run")
         lamp("B", tag="Other")
     with pytest.warns(LayoutWarning, match="'Run' and 'Other' have the same address") as said:
-        write_micro(tmp_path / "a.mgp", hmi, [RUN, click_tag("Other", "C1")], click="serial")
+        write_micro(tmp_path / "a.mgp", hmi, [RUN, PLC.tag("Other", "C1")])
     assert [each.filename for each in said] == [__file__]
 
 
@@ -296,9 +331,9 @@ def test_write_micro_warns_about_an_address_too(tmp_path: Path) -> None:
     "tags",
     [
         # Not in use on a screen.
-        [RUN, click_tag("Other", "C1")],
+        [RUN, PLC.tag("Other", "C1")],
         # Another device.
-        [RUN, click_tag("Used", "C1", device_name="B")],
+        [RUN, Device("click", "B").tag("Used", "C1")],
         # A text that has a part of another one.
         [NAME, replace(NAME, tag_name="Used", address="TXT5")],
         # Internal tags have no address.
@@ -318,7 +353,7 @@ def test_the_two_switches_of_a_valve_have_two_addresses(files: Any) -> None:
     def fill() -> None:
         valve("V1", opened="Opened", closed="Closed")
 
-    tags = [click_tag("Opened", "X001"), click_tag("Closed", "X001")]
+    tags = [PLC.tag("Opened", "X001"), PLC.tag("Closed", "X001")]
     words = "opened is 'Opened' and closed is 'Closed', and both have the address X001 of DEV001."
     assert words in _errors(fill, tags=tags)
     with pytest.raises(ValueError, match=words):
@@ -337,15 +372,15 @@ def test_a_type_must_say_whether_it_writes_its_tag() -> None:
 def test_the_notification_tag_has_no_read_only_address() -> None:
     settings: Any = {
         "notification.enabled": True,
-        "notification.tag": click_tag("Sent", "X002"),
-        "notification.handshake_tag": click_tag("Seen", "X003"),
+        "notification.tag": PLC.tag("Sent", "X002"),
+        "notification.handshake_tag": PLC.tag("Seen", "X003"),
     }
     error = _errors(lambda: numeric_entry("N", tag=SPEED, settings=settings))
     assert "'Sent'. The address X002 is read-only in C-more." in error and "Seen" not in error
 
 
 def test_a_writer_and_a_popup_refuse_a_read_only_address(files: Any) -> None:
-    sensor = click_tag("In", "X001")
+    sensor = PLC.tag("In", "X001")
     words = r"tag is 'In'\. The address X001 is read-only in C-more\. Pass another tag\."
     with pytest.raises(ValueError, match=words):
         files(_panel(lambda: button("Go", tag="In")), [sensor])

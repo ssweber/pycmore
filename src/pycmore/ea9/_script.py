@@ -37,17 +37,15 @@ from tempfile import TemporaryDirectory
 from textwrap import indent, wrap
 from typing import Any, NamedTuple
 
-from ..live._project import CLICK_PROTOCOL
-from ..tags import TagDataType
+from ..tags import Device, Tag, TagDataType
 from ._calls import COMPARISONS, KINDS, NAME_LENGTH, When
-from ._checks import nearest, with_bit_values
-from ._click import DEFAULT_CLICK, Click
+from ._checks import nearest, one_project, with_bit_values
 from ._code import WIDTH, broken, call, code, comment, filled, flat, named, with_block
 from ._drawings import check_settings
 from ._fonts import LAST_SIZE, Font, PanelFonts, koyo_font
 from ._images import PictureFile, decode_file, held_files, png_of
 from ._micro import TYPES, _other_target, background, groups_off, missing, page_settings
-from ._micro_alarms import MicroAlarm, problems_of
+from ._micro_alarms import MicroAlarm, alarm_tags, problems_of
 from ._micro_messages import MicroMessage, message_problems
 from ._object import (
     ProjectContents,
@@ -74,6 +72,7 @@ from ._rect import Rect
 from ._rows import Block, arranged, body_code, leaves
 from ._schema import LAST_SCREEN, OPTIONS, Condition, Each, Frame, LanguageText
 from ._sizes import SMALL_GAP, TITLE_HEIGHT
+from ._tag_code import TagCode, tag_code
 from ._values import shown, some_of
 from .build import _PAGE_NAME
 from .kinds.messages import AlarmView
@@ -89,7 +88,7 @@ from .kinds.texts import StaticText
 from .kinds.up_downs import IncDecValue, StepOperation, UpDownStyle
 from .micro import Loss, ScreenProject, blank_head, write_micro
 from .objects import ChangeScreen, Screen, ScreenObject
-from .project import write_ea9
+from .project import _count_uses, write_ea9
 from .themes import PLANT_LIGHT, Colors, Theme
 
 __all__ = ["Script", "made_script", "write_script"]
@@ -1502,10 +1501,37 @@ class _Writer:
                     what = f"{item.function} {self.said_of(item)}"
                     self.protected.append(f"{where}, {what}: {', '.join(gone)}")
 
-    def write_problems(self) -> list[str]:
-        """Do what the last line of the script does, in a temporary folder. Return why the writer refuses it."""
+    def tag_code(self, rest: str) -> TagCode:
+        """Return the code for the tags that the script needs. *rest* is the other code of the script."""
+        project = self.project
+        assert project.path is not None  # `made_script` checked it.
+        objects = [obj for screen in project.screens for obj in screen.objects]
+        used = {*_count_uses(project.screens), *alarm_tags(project.alarms)}
+        used |= {
+            u.value
+            for obj in objects
+            for u in getattr(obj, "unread", ())
+            if isinstance(u.value, str)
+        }
+        # A call that is a comment has its tags too, because the user can change the call.
+        used |= {name for name in project.tags if f'"{name}"' in rest or f"'{name}'" in rest}
+        source = f"{self.target.program.reader}({code(project.path.as_posix())}).tags"
+        taken = {*self.names, "replace", "Device", "hmi", "messages", "alarms", "font"}
+        return tag_code(project.tags, used, source, taken | {self.old_name})
+
+    def write_problems(self, made: TagCode) -> list[str]:
+        """Do what the last line of the script does, in a temporary folder. Return why the writer refuses it.
+
+        *made* has the tags of the script.
+        """
         if sys.platform != "win32":
             return []  # The writer needs Windows.
+        old = self.project.path
+        assert old is not None  # `made_script` checked it.
+        names: dict[str, Any] = {"Device": Device, "Tag": Tag, "replace": replace}
+        names[self.target.program.reader] = lambda path: self.project
+        exec(compile(flat(made.text), _FILE, "exec"), names)
+        tags, workspace = names["tags"], old if old.is_file() else None
         with TemporaryDirectory(prefix="pycmore-") as folder, warnings.catch_warnings():
             warnings.simplefilter("ignore")
             try:
@@ -1514,12 +1540,13 @@ class _Writer:
                     write_micro(
                         path,
                         self.hmi,
-                        click=_click(self.project),
+                        tags,
                         messages=self.messages,
                         alarms=self.alarms,
+                        workspace=workspace,
                     )
                 else:
-                    write_ea9(path, self.hmi, click=_ea9_click(self.project))
+                    write_ea9(path, self.hmi, tags, workspace=workspace)
             except (ValueError, RuntimeError) as error:
                 return str(error).split("\n")
         return []
@@ -1536,10 +1563,10 @@ class _Writer:
             if shown:
                 good = (m for m in project.messages.values() if not [*message_problems([m])])
                 self.messages = [*good]
-            read, texts, write = _micro_code(project, messages=shown and bool(project.messages))
+            texts, write = _micro_code(project, messages=shown and bool(project.messages))
         else:
-            read, texts, write = _ea9_code(project)
-        main = [read, ""]
+            texts, write = _ea9_code(project)
+        main = []
         if self.changed:
             main += ["# The look that most objects of the old project have"]
             main += [f"{self.old_name} = {self.old_code}", ""]
@@ -1550,23 +1577,30 @@ class _Writer:
         )
         pages = "\n\n".join(page.code(page.write()) for page in self.pages)
         main += [with_block(f"{head} as hmi", [pages])]
-        main += ["", *texts, 'hmi.save_preview("preview")', write, ""]
-        body = "\n".join(map(broken, "\n".join(main).split("\n")))
+        main += ["", *texts, 'hmi.save_preview("preview")', "", write, ""]
+        rest = "\n".join(main)
+        tags = self.tag_code(flat(rest))
+        body = "\n".join(map(broken, f"{tags.text}\n\n{rest}".split("\n")))
         used = {node.id for node in ast.walk(ast.parse(body)) if isinstance(node, ast.Name)}
         names = sorted(self.names.keys() & used, key=lambda name: (not name.isupper(), name))
         listed = indent("\n".join(wrap(", ".join(names) + ",", WIDTH - 4)), "    ")
         imports = f"from pycmore.screens import (\n{listed}\n)"
+        if records := ", ".join(sorted({"Device", "Tag"} & used)):
+            imports = f"from pycmore import {records}\n{imports}"
         if "replace" in used:
             imports = f"from dataclasses import replace\n\n{imports}"
         lost = sum(not item.made for item in items)
-        problems = tuple(self.write_problems())
-        text = f'"""{self.head(lost, problems)}"""\n\n{imports}\n\n{body}'
+        problems = tuple(self.write_problems(tags))
+        text = f'"""{self.head(lost, problems, tags.others)}"""\n\n{imports}\n\n{body}'
         # A call that is only a comment has its picture too, because the user can change the call.
         pictures = {path: data for data, path in self.files.items()}
         return Script(text, lost, problems, pictures)
 
-    def head(self, lost: int, problems: Sequence[str]) -> str:
-        """Return the docstring of the script, with what it lacks and what pycmore guessed."""
+    def head(self, lost: int, problems: Sequence[str], others: int) -> str:
+        """Return the docstring of the script, with what it lacks and what pycmore guessed.
+
+        *others* is the number of tags that are only in the old project.
+        """
         assert self.project.path is not None  # `made_script` checked it.
         writer, micro = self.target.program.writer, self.project.panel.micro
         lines = [filled(f"The screens of {self.project.path.name}.")]
@@ -1584,9 +1618,19 @@ class _Writer:
             )
             if any(each.startswith("Tag ") for each in problems):
                 say(
-                    'If no object needs such a tag, write del tags["NAME"] below the line that reads the tags. '
-                    "Otherwise, give the object another tag."
+                    "Correct such a tag, or take it out of tags and give the objects that use it another one."
                 )
+        if others:
+            tag = (
+                f'{self.target.program.reader}({code(self.project.path.as_posix())}).tags["NAME"],'
+            )
+            more = "1 more tag" if others == 1 else f"{others} more tags"
+            say(
+                f"The old project has {more}, which no object here uses. An import of the screens changes no tag "
+                f"there. To use one here, import {self.target.program.reader} from pycmore.screens. Then add this line "
+                "to the list `tags`, and write the name of the tag in place of NAME:"
+            )
+            lines.extend(["", f"    {tag}"])
         say(self.numbered)
         exact = [f"screen {page.number} {code(page.title)}" for page in self.pages if page.exact]
         if exact and not self.exact:
@@ -1961,19 +2005,6 @@ def _is_automatic(obj: StyledObject) -> bool:
     )
 
 
-def _click(project: ScreenProject) -> Any:
-    """Return the ``click=`` of `write_micro` for *project*. Its PLC may be no CLICK."""
-    ethernet = any(tag.protocol_id == CLICK_PROTOCOL for tag in project.tags.values())
-    return project.click or ("ethernet" if ethernet else "serial")
-
-
-def _ea9_click(project: ScreenProject) -> Click | None:
-    """Return the ``click=`` of `write_ea9` for *project*, or None if it needs none."""
-    return (
-        None if project.click == DEFAULT_CLICK or isinstance(project.click, str) else project.click
-    )
-
-
 def _new_path(project: ScreenProject) -> Path:
     """Return the path of the project that the script writes."""
     old = project.path
@@ -1981,14 +2012,19 @@ def _new_path(project: ScreenProject) -> Path:
     return old.with_name(f"{old.stem} new{PROGRAMS[project.panel.micro].form.suffix}")
 
 
-def _ea9_code(project: ScreenProject) -> tuple[str, list[str], str]:
+def _ea9_code(project: ScreenProject) -> tuple[list[str], str]:
     """Return what `_micro_code` does, for an `.eap9` file. `write_ea9` writes no messages."""
     assert project.path is not None  # `made_script` checked it.
-    old = f"read_ea9({code(project.path.as_posix())})"
-    new = [code(_new_path(project).as_posix()), "hmi"]
-    if _ea9_click(project) is None:
-        return f"tags = {old}.tags", [], call("write_ea9", new)
-    return f"old = {old}\ntags = old.tags", [], call("write_ea9", [*new, "click=old.click"])
+    said = comment(
+        "workspace= names the project that you import the screens into. For a project of C-more 9.03, run pycmore "
+        "pull and pass the folder that it wrote."
+    )
+    new = [code(_new_path(project).as_posix()), "hmi", _workspace(project.path)]
+    return [], f"{said}\n{call('write_ea9', new)}"
+
+
+def _workspace(path: Path) -> str:
+    return f"workspace={code(path.as_posix())}"
 
 
 def _message_code(message: MicroMessage, losses: Iterable[Loss], font: Font | None) -> str:
@@ -2015,7 +2051,7 @@ def _alarm_code(alarm: MicroAlarm, project: ScreenProject, losses: Iterable[Loss
 
     *losses* are those of the settings of *alarm*.
     """
-    options = {f.name: getattr(alarm, f.name) for f in fields(alarm)[2:]}
+    options = {f.name: getattr(alarm, f.name) for f in fields(alarm)[2:] if f.repr}
     options = {name: each for name, each in options.items() if each not in (None, False)}
     made = call("MicroAlarm", [code(alarm.text), code(alarm.condition), *named(options)])
     said = [
@@ -2051,16 +2087,14 @@ def _alarms_code(project: ScreenProject) -> list[str]:
     ]
 
 
-def _micro_code(project: ScreenProject, *, messages: bool) -> tuple[str, list[str], str]:
-    """Return the code that gets the tags from the old project, the messages and the alarms, and what writes
-    the new project.
+def _micro_code(project: ScreenProject, *, messages: bool) -> tuple[list[str], str]:
+    """Return the code for the messages and the alarms, and what writes the new project.
 
     There is no code for the messages unless *messages* is True.
     """
     old, new = project.path, _new_path(project)
     assert old is not None  # `made_script` checked it.
-    read = f"tags = read_micro({code(old.as_posix())}).tags"
-    options = [code(new.as_posix()), "hmi", f"click={code(_click(project))}"]
+    options = [code(new.as_posix()), "hmi"]
     texts = []
     if messages:
         losses = [loss for loss in project.losses if loss.kind == "Message"]
@@ -2086,7 +2120,12 @@ def _micro_code(project: ScreenProject, *, messages: bool) -> tuple[str, list[st
     if project.alarms:
         texts += _alarms_code(project)
         options.append("alarms=alarms")
-    return read, texts, call("write_micro", options)
+    said = comment(
+        "workspace= names the project that you import the screens into. For another one, pass its .mgp file or the "
+        "folder that pycmore pull wrote. If you change this script for a CM5, use write_ea9 and pass the folder of "
+        "pycmore pull for the CM5 project."
+    )
+    return texts, f"{said}\n{call('write_micro', [*options, _workspace(old)])}"
 
 
 def _exact_screens(project: ScreenProject, exact: bool | Iterable[int | str]) -> set[int]:
@@ -2145,6 +2184,7 @@ def made_script(
     if project.panel.micro and project.panel not in _TARGETS[True].panels.values():
         size = f"{project.panel.width} x {project.panel.height}"
         raise ValueError(f"The project is for a panel of {size}. pycmore writes no such panel.")
+    one_project(project.screens, project.tags.values(), project.alarms)
     check_settings(project.screens)
     return _Writer(project, _exact_screens(project, exact), Path(target)).script()
 
@@ -2157,8 +2197,11 @@ def write_script(
         write_script("line3.py", read_ea9("line3.eap9"))
 
     *project* is the result of `read_ea9` or `read_micro`. Change the script as you like. If you run it, it writes a
-    project with the screens. It reads the tags from the old project, whose path it has as you passed it to the
-    reader.
+    project with the screens.
+
+    The script makes the tags that its screens use, with a `Device` for each CLICK. pycmore can only copy the tags of
+    another PLC, so the script reads those from the old project. Its last line names the old project as `workspace`,
+    so each PLC keeps its number. The path is the one that you passed to the reader.
 
     pycmore guesses rows and columns from the places of the objects, so the places and the sizes change. If the
     guess does not work for a screen, each object of it keeps its place with ``at=``.
@@ -2174,7 +2217,7 @@ def write_script(
     The script has a comment for each object that pycmore cannot make, and for each setting of an object that
     differs from the old one. If pycmore refuses the setting, the comment says why. The top of the script lists
     what pycmore guessed, and each password or interlock that is gone. If `write_ea9` or `write_micro` refuses the
-    project, the top says why. An example is a PLC that is not a CLICK. The script can still save its previews.
+    project, the top says why. The script can still save its previews.
 
     The screens have the standard theme of pycmore, but a number or a text that was much larger than the others
     stays larger. With ``exact=True``, each object has its old place, size, colors, font and frame, and each
@@ -2195,7 +2238,7 @@ def write_script(
     Raises:
         ValueError: *project* has no path, because no reader returned it. Or it has no screens, or it
             is for a panel that pycmore does not write for, or it has too many screens for new numbers.
-            Or *exact* names no screen of *project*, or a title that several screens have. Or a lamp
+            Or *project* has parts of two old projects. Or *exact* names no screen of *project*, or a title that several screens have. Or a lamp
             has a drawing of C-more Micro, and `pycmore.toml` sets a folder without that program.
         OSError: A file cannot be written.
     """

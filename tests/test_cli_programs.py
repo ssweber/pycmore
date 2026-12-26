@@ -18,8 +18,8 @@ import pytest
 
 from pycmore.cli import EXIT_CMORE, EXIT_OK, EXIT_REFUSED, Env, main
 from pycmore.colors import Color
-from pycmore.ea9._click import workspace_click
 from pycmore.ea9._container import MICRO as MICRO_FILE
+from pycmore.ea9._devices import target_project
 from pycmore.ea9._records import parse_project
 from pycmore.ea9._source import tag_database
 from pycmore.events import AlarmAction, Event, TagTrigger, read_events_xls
@@ -29,7 +29,7 @@ from pycmore.live._project import project_from_tables, queries, read_project, re
 from pycmore.live._win32 import STATE_CHECKED, Accessible, Control, Window
 from pycmore.live._workspace import WorkspaceError, read_base, read_workspace
 from pycmore.messages import read_messages_xls
-from pycmore.tags import Tag, TagDataType, format_tags_csv, read_tags_csv
+from pycmore.tags import Device, Tag, TagDataType, format_tags_csv, read_tags_csv
 from tests import ea9_tables, micro_tables
 from tests.live_fakes import (
     CANCEL,
@@ -235,8 +235,8 @@ def test_pull_writes_the_same_files_for_each_program(program: Program) -> None:
     assert code == EXIT_OK, result
     records = read_workspace(program.workspace)
     assert records.tags == [
-        Tag("RUN CMD", TagDataType.DISCRETE, "C1", "DEV001", 113),
-        Tag("SPEED", TagDataType.SIGNED_INT_16, "DS7", "DEV001", 113),
+        Tag("RUN CMD", TagDataType.DISCRETE, "C1", Device("click")),
+        Tag("SPEED", TagDataType.SIGNED_INT_16, "DS7", Device("click")),
     ]
     message = records.messages[0]
     assert (message.number, message.text_size) == (5, 0)
@@ -315,15 +315,16 @@ def test_a_workspace_of_another_program_is_refused(tmp_path: Path, command: list
     assert {p: p.read_bytes() for p in files} == files
 
 
-def test_write_ea9_refuses_the_workspace_of_a_micro_project(tmp_path: Path) -> None:
-    for editor, refused in ((EA9, False), (MICRO, True)):
+def test_a_writer_refuses_the_workspace_of_the_other_program(tmp_path: Path) -> None:
+    for editor in (EA9, MICRO):
         program = Program(tmp_path / editor.key, editor)
         program("pull", "DIR")
-        if refused:
-            with pytest.raises(WorkspaceError, match="cannot import an .eap9 file"):
-                workspace_click(program.workspace, [])
-        else:
-            assert workspace_click(program.workspace, []).name == "DEV001"
+        own = editor == MICRO
+        (plc,) = target_project(program.workspace, tmp_path / "new", micro=own).plcs
+        assert plc.name == "DEV001"
+        file, other = (".eap9", "write_micro") if own else (".mgp", "write_ea9")
+        with pytest.raises(ValueError, match=f"cannot import the {file} file .* Use {other} for"):
+            target_project(program.workspace, tmp_path / "new", micro=not own)
 
 
 def type_change(tmp_path: Path, editor: Editor) -> tuple[Program, dict[str, Any]]:

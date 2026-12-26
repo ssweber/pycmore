@@ -344,6 +344,12 @@ class StyledObject:
     """
     known_tags: Mapping[str, Tag] = field(default_factory=dict, compare=False, repr=False)
     """The tags of the panel, by name. The file does not hold them."""
+    project: Any = field(default=None, compare=False, repr=False)
+    """The old project that the object or one of its tags is from, a `ProjectDevices`, or None.
+
+    `replace` keeps it. So a writer sees that a file would have the screens of two machines. The file does not hold
+    this field.
+    """
     micro: bool = field(default=False, compare=False, repr=False)
     """True if the object is on a screen of a C-more Micro. The file does not hold it."""
     in_stack: bool = field(default=False, compare=False, repr=False)

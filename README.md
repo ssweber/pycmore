@@ -65,9 +65,9 @@ Look it over in C-more, then save there. Changed your mind? `pycmore undo plant`
 pycmore also reads and writes the files that C-more imports and exports:
 
 ```python
-from pycmore import AlarmAction, Event, Tag, TagTrigger, write_events_xls, write_tags_csv
+from pycmore import AlarmAction, Device, Event, TagTrigger, write_events_xls, write_tags_csv
 
-pump_fault = Tag("Pump Fault", "Discrete", "C10", device_name="DEV001", protocol_id=113)
+pump_fault = Device("click").tag("Pump Fault", "C10")
 alarm = Event(
     number=1,
     name="Pump fault",

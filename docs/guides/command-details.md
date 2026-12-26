@@ -49,7 +49,9 @@ Edit the first three files. The next three are for [an AI agent](command.md#work
 
 Keep the encoding of each file when you save it. `tags.csv` is in Windows-1252, as C-more's export is. `messages.json` and `events.json` are in UTF-8 without a byte-order mark. pycmore refuses a file that starts with a byte-order mark and says which encoding to save it in. If your editor saves `tags.csv` as UTF-8 without one, pycmore cannot tell, and a letter such as `ü` in a tag name becomes other characters.
 
-`tags.csv` is in the format of C-more's Tag Name Database export. `pull` writes the same bytes that C-more's export writes for the project, without the tags that it leaves out. You can open the file in a spreadsheet or import it in C-more. [Tags](../formats/tags.md#columns) describes the columns.
+`tags.csv` is in the format of C-more's Tag Name Database export. `pull` writes the same bytes that C-more's export writes for the project, without the tags that it leaves out. Only the address of a tag on a bit of a word, or on a part of a timer or counter, can look different: `DS9/3` is bit 3 of `DS9`. You can open the file in a spreadsheet or import it in C-more.
+
+Do not import the file in C-more if it has a tag on a part of a timer or counter. `pull` writes such an address in a form of its own. For `T0.Done` of a Do-more, it writes `T.Done0`. For a MicroLogix, it writes a number for the part, such as `T4:0.2`. C-more makes an internal tag from an address that it cannot read, and warns only in the import log. [Tags](../formats/tags.md#columns) describes the columns.
 
 In `messages.json` and `events.json`, pycmore leaves out empty texts at the end of a list of texts. A color is `"#RRGGBB"`, or `"#AARRGGBB"` when it is not opaque. EA9 and C-more Micro store a color as a number of a palette. `pull` writes the color that has this number.
 
@@ -71,7 +73,6 @@ A trigger in `events.json` names the data type of its tag. The default is `"D"`.
 
 `pull` lists each record that it leaves out, with the reason:
 
-- a tag that uses one bit of a word,
 - a tag whose name or address holds a character that `tags.csv` cannot hold. The file uses the Windows-1252 code page, as C-more's export does.
 - a message or alarm text that holds an embedded value, which shows the live value of a tag,
 - an event whose trigger is not one tag, or whose actions are not one Alarm,
@@ -263,7 +264,10 @@ C-more imports every tag of the file, also a tag that no screen uses. It uses th
 - A tag that is internal on one side and a CLICK tag on the other.
 - A tag whose name differs from one of the project only in case.
 - A tag with the name of a system tag.
-- A tag on a CLICK that the import cannot use. C-more compares the number that it gives each device, not the name. If you pass `workspace` to `write_ea9`, the file has the CLICK of your project with its number. Without `workspace`, the file has the CLICK `DEV001` with the number 2. If your project has several CLICKs, the message says which one the import can use.
+- A tag on a CLICK that the import cannot use. C-more compares the number that it gives each device, not the name. If you pass `workspace` to `write_ea9`, the file has the CLICK of your project with its number. Without `workspace`, `DEV001` has the number 2 in the file, and a CLICK with another name has a number that follows from the name. Your project has that number only if it got the CLICK from an earlier import.
+- A tag of a CLICK whose name your project lacks, or has with another number. Pass `workspace` to `write_ea9`, or add the CLICK in C-more first. If the file and the project have only one CLICK each, its name can differ.
+- A tag of a CLICK that has another IP address or station in your project than in the file. An import keeps the address of the project, so your screens would run that machine. `add-screens` compares an IP address only if the file has one. It does not compare station 1, because the file has it also if you typed none. So it accepts a project with station 3, and C-more keeps station 3.
+- A file with the tags of a PLC that is not a CLICK. If you passed `workspace` to `write_ea9`, import such a file without `add-screens`.
 - A tag that the project lacks, if its CLICK is on the serial port. `push` does not add such a tag. Add it in C-more and pull again.
 
 It also refuses these tags, because nobody has tested what C-more does with them:
@@ -274,13 +278,15 @@ It also refuses these tags, because nobody has tested what C-more does with them
 - A tag whose name the project has twice, in different case.
 - A tag with the name of one that `pull` leaves out, because pycmore cannot compare it.
 
-A tag that the project lacks goes to the CLICK that the import can use, whatever its name is. If another CLICK of the project has tags too, and the name in the file is not the name of that CLICK, `add-screens` refuses, because it cannot tell which one you mean.
+If the file has the tags of several CLICKs, a tag that the project lacks goes to the CLICK with the same name. If the file and the project have only one CLICK each, such a tag goes to the CLICK of the project, whatever its name is. If the names differ, the import also adds a CLICK with the name in the file, so the project then has two. From then on, `add-screens` refuses such a file, because it cannot tell which CLICK you mean. Use the name of the right CLICK in your code, and pass `workspace` to `write_ea9`.
 
 If `tags.csv` has an edit that you have not pushed, `add-screens` compares with the edited tag, because the next push writes it.
 
 It prints a note, and does not refuse, in these cases:
 
 - Another tag has the address of a tag that it adds.
+- The file has an IP address for the CLICK, and the project has none. C-more keeps the CLICK as it is in the project.
+- The file has station 1, and the project has another one. C-more keeps the station of the project.
 - The added tags go to a CLICK that has no other tags, and another CLICK has some.
 - The project has a tag such as `Pump1_Cmd(1)`. An earlier import may have added it.
 - The project has no device with the name of the CLICK in the file. The import adds a CLICK with that name, also if the file has only internal tags. The screens do not use it. If you pass `workspace` to `write_ea9`, this does not happen.

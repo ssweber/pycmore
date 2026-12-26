@@ -22,7 +22,7 @@ import pytest
 from pycmore.events import AlarmAction, Event, TagTrigger
 from pycmore.live._jet import JetDatabase, Param, Statement
 from pycmore.live._workspace import format_events_json, format_messages_json
-from pycmore.tags import Tag, TagDataType, format_tags_csv, read_tags_csv
+from pycmore.tags import Device, Tag, TagDataType, format_tags_csv, read_tags_csv
 from tests.test_cli_live import (
     CANDIDATE_EVENTS,
     CANDIDATE_MESSAGES,
@@ -222,7 +222,7 @@ def test_undo_refuses_if_an_object_uses_an_added_tag(tmp_path: Path) -> None:
         database = JetDatabase(working_database(desktop, pid))
         database.write([Statement("DELETE FROM [Tag] WHERE [TagID] >= 10016", (), None)])
         pycmore(s, "pull", workspace)
-        edit(workspace, [Tag("On the fan", TagDataType.DISCRETE, "C77", "DEV001", 113)])
+        edit(workspace, [Tag("On the fan", TagDataType.DISCRETE, "C77", Device("click"))])
         pycmore(s, "push", workspace)
         assert refs(s)["On the fan"] == 1
         pushed = tables(s)

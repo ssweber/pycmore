@@ -1,7 +1,7 @@
 """Live test of `pycmore add-screens`: what it predicts is what C-more's import does.
 
 The test runs the command on a copy of fixture.cmpv and then imports the screens as a user would. It
-takes about four minutes, because pycmore converts three files with a C-more of its own. It runs only
+takes about six minutes, because pycmore converts five files with a C-more of its own. It runs only
 with PYCMORE_LIVE=1, as tests/test_cli_live.py does.
 """
 
@@ -23,7 +23,7 @@ from pycmore.ea9.project import write_ea9
 from pycmore.live._cmore import select_target
 from pycmore.live._jet import JetDatabase
 from pycmore.live._project import read_project
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import Device, Tag, TagDataType
 from tests.ea9_candidates import click
 from tests.test_cli_live import (
     cli,
@@ -60,6 +60,10 @@ BAD = [
     click("SYS Volume Level", T.UNSIGNED_INT_16, "DH5"),  # A system tag.
     click('Bit "Q"', T.DISCRETE, "C3"),  # The same tag.
 ]
+LINE2 = Device("click", "LINE2")  # The fixture does not have it.
+FIRST = [click('Bit "Q"', T.DISCRETE, "C3"), LINE2.tag("Line2 Run", "C3")]
+# The project has the first two after the import of FIRST.
+SECOND = [*FIRST, click("Pump9", T.DISCRETE, "C160"), LINE2.tag("Line2 Pump9", "C160")]
 
 
 def write_source(path: Path, number: int, tags: list[Tag]) -> None:
@@ -103,7 +107,9 @@ def without_uses(tables: dict[str, list[str]]) -> dict[str, list[str]]:
 def test_an_import_does_what_add_screens_said(tmp_path: Path) -> None:
     out, workspace = tmp_path / "out", tmp_path / "plant"
     out.mkdir()
-    good, bad, large = (tmp_path / f"{name}.eap9" for name in ("good", "bad", "large"))
+    good, bad, large, first, second = (
+        tmp_path / f"{name}.eap9" for name in ("good", "bad", "large", "first", "second")
+    )
     project, small = out / "plant.cmpv", out / "small.cmpv"
     shutil.copyfile(FIXTURES / "fixture.cmpv", project)
     shutil.copyfile(FIXTURES / "base" / "base_T4W.cmpv", small)
@@ -112,7 +118,10 @@ def test_an_import_does_what_add_screens_said(tmp_path: Path) -> None:
         write_source(good, 101, GOOD)
         write_source(bad, 102, BAD)
         write_source(large, 103, [Tag("Lamp", T.DISCRETE)])
-        for source in (good, bad, large):
+        # An import keeps the number that LINE2 has in the file, so the second file needs no workspace.
+        write_source(first, 104, FIRST)
+        write_source(second, 105, SECOND)
+        for source in (good, bad, large, first, second):
             with cd.StartTurn(lock.path):
                 convert_ea9(source, source.with_suffix(".cmpv"))
         with cd.cmore_session("add-screens", held=lock) as (desktop, pid):
@@ -159,6 +168,28 @@ def test_an_import_does_what_add_screens_said(tmp_path: Path) -> None:
                 for c in result["conflicts"]
             }
             assert len(added) == len(BAD) - 1
+
+            # Two CLICKs. `push` cannot add one, so only the import does.
+            assert run("pull", workspace)[0] == 0
+            code, result = run("add-screens", first, workspace)
+            assert code == 1, result
+            (conflict,) = result["conflicts"]
+            assert conflict["reason"] == "the project has no CLICK LINE2. It has the CLICK DEV001"
+            import_screens.import_screens(s, first.with_suffix(".cmpv"), True)
+            assert run("pull", workspace)[0] == 0
+            code, result = run("add-screens", second, workspace)
+            assert code == 0, result
+            counts = {"add": 2, "waiting": 0, "unchanged": 2, "conflicts": 0}
+            assert (result["counts"]["tags"], result["notes"]) == (counts, [])
+            assert run("push", workspace)[0] == 0
+            code, result = run("add-screens", second, workspace)
+            assert (code, result["ready"]) == (0, True), result
+            on_desktop(desktop, lambda: press_ok_in_tag_name_database(desktop, pid))
+            before = dump_tables(desktop, pid, out / "before_two.json")
+            import_screens.import_screens(s, second.with_suffix(".cmpv"), True)
+            after = dump_tables(desktop, pid, out / "after_two.json")
+            assert without_uses(after) == without_uses(before)
+
             import_screens.import_screens(s, large.with_suffix(".cmpv"), True)
             code, shot = run("screenshot", out / "on_800.png", "--screen", "103")
             assert code == 0, shot

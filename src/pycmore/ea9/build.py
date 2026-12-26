@@ -147,7 +147,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, TypeVar
 
 from .._common import screen_file_name
-from ..tags import Tag, TagDataType, _unique_tags
+from ..tags import Tag, TagDataType, _unique_tags, projects_of
 from . import _blocks, _layout
 from ._blocks import LayoutError, LayoutWarning, column, grid, row, spacer, title_bar
 from ._calls import (
@@ -305,6 +305,11 @@ def _targets(node: _layout.Leaf) -> tuple[Target, ...]:
     return node.make.targets if isinstance(node.make, Make) else ()
 
 
+def _project_on(obj: StyledObject, tags: Mapping[str, Tag]) -> Any:
+    """Return the old project of the tags of *obj*, or None."""
+    return next(projects_of(tags[n] for _, n, _ in obj.used_tags() if n in tags), None)
+
+
 class _Panel:
     """The block of a panel."""
 
@@ -324,14 +329,15 @@ class _Panel:
         """The tags of ``panel(tags=...)`` and each `Tag` that an object got, by name."""
         return dict(self._block.context.tags.known)
 
-    def tags_with(self, tags: Mapping[str, Tag] | Iterable[Tag]) -> dict[str, Tag]:
-        """Return *tags*, the ``tags=`` of a writer, in place of those of ``panel(tags=...)``.
+    def tags_with(self, tags: Mapping[str, Tag] | Iterable[Tag] | None) -> dict[str, Tag]:
+        """Return the tags of the panel, with *tags*, the ``tags=`` of a writer, in place of ``panel(tags=...)``.
 
         A `Tag` that the panel has only from an object stays, unless *tags* has one with its name.
         """
-        found = self._block.context.tags
-        only = found.passed.keys() - (found.listed or {}).keys()
-        return {name: tag for name, tag in found.known.items() if name in only} | _unique_tags(tags)
+        if tags is None:
+            return self.tags
+        listed = self._block.context.tags.listed or {}
+        return {n: tag for n, tag in self.tags.items() if n not in listed} | _unique_tags(tags)
 
     @property
     def screens(self) -> tuple[Screen, ...]:
@@ -413,7 +419,9 @@ class _Panel:
             replace(
                 screen,
                 objects=tuple(
-                    replace(obj, known_tags=tags) if isinstance(obj, StyledObject) else obj
+                    replace(obj, known_tags=tags, project=_project_on(obj, tags))
+                    if isinstance(obj, StyledObject)
+                    else obj
                     for obj in screen.objects
                 ),
                 warned=warned,

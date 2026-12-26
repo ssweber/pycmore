@@ -38,7 +38,7 @@ from pycmore.ea9.kinds.recipe_buttons import TWICE, Recipe, RecipeSource, Recipe
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import _screen_problems, write_ea9
 from pycmore.ea9.svg import to_svg
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import Device, Tag, TagDataType
 
 from .ea9_reports import report
 from .ea9_types import (
@@ -372,7 +372,7 @@ def test_a_tag_has_one_value() -> None:
 
 
 def click(name: str, kind: TagDataType, address: str, count: int = 1, device: str = "A") -> Tag:
-    return Tag(name, kind, address, device, 113, data_count=count)
+    return Tag(name, kind, address, Device("click", device), data_count=count)
 
 
 @pytest.mark.parametrize(

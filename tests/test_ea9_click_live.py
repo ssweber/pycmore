@@ -18,14 +18,18 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9._click import Click, workspace_click
+from pycmore.ea9 import _devices
 from pycmore.ea9._container import Container, format_container, parse_container
+from pycmore.ea9._devices import plan_file, workspace_devices
 from pycmore.ea9._rect import Rect
 from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.objects import PushButton, Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.live._jet import JetDatabase, Param, Statement
-from pycmore.tags import Tag, TagDataType
+from pycmore.live._project import project_from_tables, read_tables
+from pycmore.live._workspace import pull
+from pycmore.tags import INTERNAL_DEVICE, Device, Tag, TagDataType
+from tests.live_fakes import FakeDatabase, project_tables
 from tests.test_cli_live import cli, dump_tables, on_desktop, press_ok_in_tag_name_database
 from tests.test_cmore_runner import FIXTURES, cd, cr
 
@@ -38,11 +42,18 @@ pytestmark = pytest.mark.cmore
 KILN = 7
 
 
-def bits(device: str, protocol: int, *names: str) -> list[Tag]:
+def workspace_with(folder: Path, number: int, plc: Device) -> Path:
+    """Return the workspace of a project that has only *plc*, with the `DeviceID` *number*."""
+    rows = [(1, INTERNAL_DEVICE, 0), (number, plc.name, plc.protocol)]
+    tables: dict[str, list[dict[str, Any]]] = {name: [] for name in project_tables()}
+    tables["Device"] = [{"DeviceID": n, "DeviceName": d, "Protocol": p} for n, d, p in rows]
+    pull(folder, "plant.cmpv", project_from_tables(read_tables(FakeDatabase(tables))))
+    return folder
+
+
+def bits(plc: Device, *names: str) -> list[Tag]:
     """Return a tag for each of *names*. The address of a tag is the number in its name."""
-    return [
-        Tag(name, TagDataType.DISCRETE, f"C{name.split()[-1]}", device, protocol) for name in names
-    ]
+    return [Tag(name, TagDataType.DISCRETE, f"C{name.split()[-1]}", plc) for name in names]
 
 
 def screen(number: int, tag: Tag) -> list[Screen]:
@@ -76,25 +87,33 @@ def without_uses(tables: dict[str, list[str]]) -> dict[str, list[Any]]:
     return {**tables, "Tag": tags}
 
 
-def test_an_import_adds_no_device_and_uses_the_tags_of_the_project(tmp_path: Path) -> None:
+def test_an_import_adds_no_device_and_uses_the_tags_of_the_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     out = tmp_path / "out"
     out.mkdir()
     # What each project is, and the tags of the screens that go into it.
     projects = {
-        "mixer": bits("Mixer", 113, "Mixer run 310", "Mixer new 311"),
-        "ethernet": bits("Kiln", 113, "Kiln run 20", "Kiln new 21"),
-        "serial": bits("Kiln", 107, "Kiln run 20"),  # `push` adds no tag on the serial port.
+        "mixer": bits(Device("click", "Mixer"), "Mixer run 310", "Mixer new 311"),
+        "ethernet": bits(Device("click", "Kiln"), "Kiln run 20", "Kiln new 21"),
+        "serial": bits(
+            Device("click serial", "Kiln"), "Kiln run 20"
+        ),  # `push` adds no tag on the serial port.
     }
     shutil.copyfile(FIXTURES / "fixture.cmpv", out / "fixture.cmpv")
 
     with cd.CmoreLock(cd.default_lock_path(), "live test of write_ea9 with a workspace") as lock:
         # The projects.
         first = projects["mixer"][:1]
-        write_ea9(out / "second.eap9", screen(100, first[0]), first, click=Click("Mixer"))
-        for name, protocol in (("ethernet", 113), ("serial", 107)):
+        with monkeypatch.context() as patch:
+            # `DEV001` of the fixture has the number 2, so C-more gives Mixer its own next one.
+            patch.setattr(_devices, "_number_of", lambda name, taken: 2)
+            write_ea9(out / "second.eap9", screen(100, first[0]), first)
+        for name in ("ethernet", "serial"):
             tags = projects[name][:1]
-            click = Click("Kiln", KILN, protocol)
-            write_ea9(out / f"{name}.eap9", screen(1, tags[0]), tags, click=click)
+            assert tags[0].device is not None
+            made = workspace_with(tmp_path / f"{name}_made", KILN, tags[0].device)
+            write_ea9(out / f"{name}.eap9", screen(1, tags[0]), tags, workspace=made)
         set_connection(out / "ethernet.eap9", "PLCIPAddress", "192.168.0.10")
         set_connection(out / "serial.eap9", "StationNumber", 9)
         for name in ("second", "ethernet", "serial"):
@@ -115,12 +134,16 @@ def test_an_import_adds_no_device_and_uses_the_tags_of_the_project(tmp_path: Pat
                 assert code == 0, result
                 s.close()
 
-        # The screens. The numbers of the CLICKs are not 2, the number of a file without workspace.
-        found = {name: workspace_click(tmp_path / name, tags) for name, tags in projects.items()}
+        # The screens. No CLICK has the number that a file without a workspace gives it.
+        found = {}
+        for name, tags in projects.items():
+            given = {tag.tag_name: tag for tag in tags}
+            (plc,) = plan_file(given, {}, workspace_devices(tmp_path / name)).plcs
+            found[name] = plc.device_id, plc.name, plc.protocol
         assert found == {
-            "mixer": Click("Mixer", 3, 113),
-            "ethernet": Click("Kiln", KILN, 113),
-            "serial": Click("Kiln", KILN, 107),
+            "mixer": (3, "Mixer", 113),
+            "ethernet": (KILN, "Kiln", 113),
+            "serial": (KILN, "Kiln", 107),
         }
         for name, tags in projects.items():
             source = out / f"{name}_screens.eap9"

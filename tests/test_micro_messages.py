@@ -55,7 +55,7 @@ MESSAGE = MicroMessage(4, "Ready", 20, Font("KOYO16x16LO", 12), beep=True, repea
 def _project(path: Path, messages: Any) -> Path:
     with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
         text("Pump")
-    write_micro(path, hmi, click="serial", messages=messages)
+    write_micro(path, hmi, messages=messages)
     return path
 
 
@@ -247,7 +247,7 @@ def test_a_text_lookup_comes_back(tmp_path: Path) -> None:
     with panel(PANEL_EA3_4IN, tags=[Tag("State", TagDataType.UNSIGNED_INT_16)]) as hmi:
         with screen(1, "Main"):
             text_lookup("Pump", tag="State")
-    write_micro(tmp_path / "p.mgp", hmi, click="serial", messages={1: "Idle"})
+    write_micro(tmp_path / "p.mgp", hmi, messages={1: "Idle"})
     project = read_micro(tmp_path / "p.mgp")
     assert project.losses == ()
     assert "MD_State" in [getattr(obj, "name", None) for obj in project.screens[0].objects]

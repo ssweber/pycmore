@@ -17,6 +17,7 @@ import pytest
 from pycmore.ea9 import project
 from pycmore.ea9._blocks import LayoutWarning
 from pycmore.ea9._calls import KINDS
+from pycmore.ea9._devices import plan_file
 from pycmore.ea9._object import ProjectContents, StyledObject, get_field, with_fields
 from pycmore.ea9._panels import PANEL_7IN
 from pycmore.ea9._schema import Number
@@ -61,7 +62,7 @@ def in_file(obj: Any, tag: Tag, monkeypatch: pytest.MonkeyPatch) -> dict[int, An
     # Jet, which writes the tags, runs only on Windows.
     monkeypatch.setattr(project, "_add_tags", lambda section, *_, **__: section)
     page = project._fitted(Screen(1, "One", (obj,)), ProjectContents({"N": tag}, {1}))  # noqa: SLF001
-    project._build(_base(), (page,), {"N": tag})  # noqa: SLF001
+    project._build(_base(), (page,), plan_file({"N": tag}, {}))  # noqa: SLF001
     (record,) = records
     return {item.id: item.value for item in record.objects[0].properties}
 

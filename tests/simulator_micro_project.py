@@ -828,7 +828,6 @@ def write(folder: Path, size: Any = PANEL_EA3_4IN, make: Callable[[Any], Any] = 
     write_micro(
         path,
         make(size),
-        click="serial",
         messages=MESSAGES if make is build_words else None,
         alarms=ALARMS if make is build_alarms else None,
     )

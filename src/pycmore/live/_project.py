@@ -47,10 +47,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
+from .._clicks import CLICK_ADDRESS, check_address
 from .._common import LANGUAGE_COUNT, OPT_OUT, shown
 from ..colors import Color
 from ..events import (
@@ -63,14 +64,32 @@ from ..events import (
 )
 from ..events import _data_type_for as trigger_type_for
 from ..messages import Message, check_messages
-from ..tags import INTERNAL_DEVICE, Tag, TagDataType, format_tags_csv, lacks_device
-from ._editors import CLICK_PROTOCOL, CM5, SERIAL_CLICK_PROTOCOL, Editor, Limits
+from ..tags import (
+    CLICK_PROTOCOL,
+    FIRST_STATION,
+    INTERNAL_DEVICE,
+    SERIAL_CLICK_PROTOCOL,
+    Cells,
+    Device,
+    Tag,
+    TagDataType,
+    csv_fields,
+    device_name,
+    protocol_id,
+    tag_text_problem,
+)
+from ._editors import CM5, Editor, Limits
 from ._jet import Guard, JetDatabase, Param, Statement, Table
 
 #: `Tag.DataType` holds the index of the data type in this tuple.
 DATA_TYPES = tuple(TagDataType)
 #: The protocol numbers of the drivers for a CLICK, as in the tag CSV and in `Device.Protocol`.
 CLICK_PROTOCOLS = (CLICK_PROTOCOL, SERIAL_CLICK_PROTOCOL)
+#: `Device.Port` of a PLC on Ethernet.
+ETHERNET_PORT = 5
+#: The column with the station of a CLICK on the serial port. The Panel Manager of C-more Micro 4.51 showed it as "PLC
+#: Slave Number" for a project with 5 in `Addr` and 7 here.
+SERIAL_STATION = "StationNumber"
 #: `Tag.Bit` and `Tag.Flag` of every tag that C-more's import wrote.
 NO_BIT = 255
 # The largest number that `DataCount`, `ArrayStart`, `ArrayEnd` and `Ref` of a tag can hold.
@@ -83,27 +102,6 @@ TAKEN_NUMBER_GUIDE = (
 #: The kinds of record that the live commands read and write. Each has a hash of its tables.
 KINDS = ("tags", "messages", "events")
 
-# The CLICK banks that a C-more file has shown, the data types that each one held, and
-# CLICK's address ranges (pyclickplc's BANKS).
-_XY_RANGES = ((1, 16), (21, 36), *((100 * slot + 1, 100 * slot + 16) for slot in range(1, 9)))
-CLICK_BANKS: dict[str, tuple[frozenset[TagDataType], tuple[tuple[int, int], ...]]] = {
-    "X": (frozenset({TagDataType.DISCRETE}), _XY_RANGES),
-    "Y": (frozenset({TagDataType.DISCRETE}), _XY_RANGES),
-    "C": (frozenset({TagDataType.DISCRETE}), ((1, 2000),)),
-    "T": (frozenset({TagDataType.DISCRETE}), ((1, 500),)),
-    "CT": (frozenset({TagDataType.DISCRETE}), ((1, 250),)),
-    "DS": (frozenset({TagDataType.SIGNED_INT_16, TagDataType.BCD_INT_16}), ((1, 4500),)),
-    "DD": (
-        frozenset({TagDataType.SIGNED_INT_32, TagDataType.UNSIGNED_INT_32, TagDataType.BCD_INT_32}),
-        ((1, 1000),),
-    ),
-    "DH": (frozenset({TagDataType.UNSIGNED_INT_16}), ((1, 500),)),
-    "DF": (frozenset({TagDataType.FLOATING_PT_32}), ((1, 500),)),
-    "TD": (frozenset({TagDataType.SIGNED_INT_16}), ((1, 500),)),
-    "CTD": (frozenset({TagDataType.SIGNED_INT_32}), ((1, 250),)),
-    "TXT": (frozenset({TagDataType.ASCII_STRING}), ((1, 1000),)),
-}
-_ADDRESS = re.compile(r"([A-Z]+)([0-9]+)\Z")
 #: `Alarm.EventType` of an event whose trigger is one tag.
 TAG_EVENT = 0
 #: Why pycmore does not show an event with another `Alarm.EventType`. C-more's Event Manager
@@ -147,6 +145,8 @@ _TAG_COLUMNS = (
     "ArrayStart",
     "ArrayEnd",
 )
+#: The columns of a tag that say what it is.
+ROW_COLUMNS = tuple(c for c in _TAG_COLUMNS if c not in ("TagID", "Ref"))
 _STRINGS = tuple(f"String{n}" for n in range(1, LANGUAGE_COUNT + 1))
 _MESSAGE_COLUMNS = (
     "MsgID",
@@ -177,6 +177,9 @@ _ALARM_FIELDS = (
 )
 _ALL_QUERIES = {
     "Device": "SELECT [DeviceID], [DeviceName], [Protocol] FROM [Device] ORDER BY [DeviceID]",
+    # Every setting of the devices, such as the IP address. No hash has them, so a new address does not
+    # stop a push.
+    "DeviceSettings": "SELECT * FROM [Device] ORDER BY [DeviceID]",
     # C-more's tag export lists the tags in this order.
     "Tag": "SELECT " + ", ".join(f"[{c}]" for c in _TAG_COLUMNS) + " FROM [Tag] "
     "ORDER BY [DeviceID], [TagID]",
@@ -240,23 +243,68 @@ class PlanError(ValueError):
 
 
 @dataclass(frozen=True)
-class Device:
-    """A row of the `Device` table."""
+class DeviceRow:
+    """A row of the `Device` table. `settings` has all its columns, if the query asked for them."""
 
     device_id: int
     name: str
     protocol: int
+    settings: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
+
+    @property
+    def is_internal(self) -> bool:
+        """True if it is not a PLC."""
+        return self.name == INTERNAL_DEVICE
+
+    @property
+    def is_ethernet(self) -> bool:
+        """True if it is a PLC on Ethernet."""
+        return self.settings.get("Port") == ETHERNET_PORT or self.protocol == CLICK_PROTOCOL
+
+    @property
+    def address(self) -> tuple[str | int | None, int | None]:
+        """The IP address or the number of the serial port, and the station.
+
+        None stands for a cell that is empty. A serial PLC without `settings` has the port and the station of a
+        new one.
+        """
+        if self.is_ethernet:
+            return self.settings.get("PLCIPAddress") or None, self.settings.get("StationNumber")
+        # Nobody has checked which column another serial driver uses. In the samples of the EA9 editor, the
+        # `StationNumber` of K-Sequence is 0, and its `Addr` is 1.
+        column = SERIAL_STATION if self.protocol == SERIAL_CLICK_PROTOCOL else "Addr"
+        return self.settings.get("Port", 1), self.settings.get(column, FIRST_STATION)
+
+    def device(self) -> Device:
+        """Return the PLC, with the address that it has in `settings`. Leave out the station 1, C-more's default.
+
+        Raises:
+            ValueError: No `Device` can have its name or its protocol.
+        """
+        plc = Device(self.protocol, self.name)
+        address = {"click": ("ip", "PLCIPAddress"), "click serial": ("station", SERIAL_STATION)}
+        if plc.kind not in address:
+            return plc
+        name, column = address[plc.kind]
+        value = self.settings.get(column)
+        if name == "station" and value == FIRST_STATION:
+            return plc
+        try:
+            return replace(plc, **{name: value})
+        except (TypeError, ValueError):  # An empty address, for example.
+            return plc
 
 
 @dataclass(frozen=True)
 class TagRow:
-    """A tag as the database holds it: the record and the columns that it does not show."""
+    """A tag as the database holds it: the record, and its row in `columns`."""
 
     tag_id: int
     ref: int
     tag: Tag | None
     system: bool
     reason: str = ""
+    columns: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -282,7 +330,7 @@ class Project:
     the ones that `Alarm` lists. `uses` is a guard for the tags with their `Ref`. `editor` is the program that the database belongs to.
     """
 
-    devices: dict[str, Device]
+    devices: dict[str, DeviceRow]
     tag_rows: dict[str, TagRow]
     tags: dict[str, Tag]
     messages: dict[int, Message]
@@ -403,37 +451,58 @@ def with_every_table(tables: dict[str, Table]) -> dict[str, Table]:
     return {name: tables.get(name, Table((), ())) for name in _ALL_QUERIES}
 
 
-def devices_from_table(table: Table) -> dict[int, Device]:
+def devices_from_table(table: Table) -> dict[int, DeviceRow]:
     """Return the devices in the rows of the `Device` table by `DeviceID`."""
     devices = (
-        Device(int(row["DeviceID"]), str(row["DeviceName"]), int(row["Protocol"]))
+        DeviceRow(int(row["DeviceID"]), str(row["DeviceName"]), int(row["Protocol"]), row)
         for row in table.dicts()
     )
     return {device.device_id: device for device in devices}
 
 
-def tag_from_row(row: dict[str, Any], devices: dict[int, Device]) -> tuple[Tag | None, str]:
-    """Return the tag that *row* of the `Tag` table holds, or None and why pycmore cannot
-    write it."""
+def cells_from_row(row: Mapping[str, Any]) -> Cells:
+    """Return how *row* of the `Tag` table stores the address."""
+    return Cells(
+        str(row["MemoryType"] or ""), str(row["Address"] or ""), int(row["Bit"]), int(row["Flag"])
+    )
+
+
+def address_text(cells: Cells) -> str:
+    """Return the address of *cells* in one text.
+
+    C-more exports a bit in another form for each driver, such as `V2010/03(03)` or `V10/03`. Its import
+    also takes `V2010/3` and `V10/3`, the form that this function writes. The number of a flag stands for a
+    part of a timer or counter, such as `DN`. No test has shown whether an import takes that number.
+    """
+    text = cells.memory + cells.address
+    if cells.flag != NO_BIT:
+        text += f".{cells.flag}"
+    if cells.bit != NO_BIT:
+        text += f"/{cells.bit}"
+    return text
+
+
+def tag_from_row(
+    row: Mapping[str, Any], devices: Mapping[int, DeviceRow]
+) -> tuple[Tag | None, str]:
+    """Return the tag that *row* of the `Tag` table holds, or None and why no `Tag` can hold it."""
     name = str(row["TagName"])
     device = devices.get(int(row["DeviceID"]))
     if device is None:
         return None, f"its DeviceID {row['DeviceID']} is not in the Device table"
-    if row["Bit"] != NO_BIT or row["Flag"] != NO_BIT:
-        return None, "it uses a bit of a word, which pycmore cannot write"
     if not 0 <= int(row["DataType"]) < len(DATA_TYPES):
         return None, f"its DataType {row['DataType']} is not one that pycmore knows"
-    if not _fits_cp1252(name, row["MemoryType"], row["Address"]):
+    if not _fits_cp1252(name, device.name, row["MemoryType"], row["Address"]):
         return None, "its name or address holds a character that a tag CSV (cp1252) cannot hold"
-    address = ""
-    if device.name != INTERNAL_DEVICE:
-        address = f"{row['MemoryType'] or ''}{row['Address'] or ''}"
+    try:
+        plc = None if device.is_internal else device.device()
+    except ValueError as error:
+        return None, f"pycmore cannot use its device: {error}"
     tag = Tag(
         tag_name=name,
         data_type=DATA_TYPES[int(row["DataType"])],
-        address=address,
-        device_name=device.name,
-        protocol_id=device.protocol,
+        address="" if plc is None else address_text(cells_from_row(row)),
+        device=plc,
         data_count=int(row["DataCount"]),
         retentive=bool(row["Retentive"]),
         array_start=int(row["ArrayStart"]),
@@ -442,15 +511,23 @@ def tag_from_row(row: dict[str, Any], devices: dict[int, Device]) -> tuple[Tag |
     return tag, ""
 
 
-def read_tag_rows(db: JetDatabase) -> dict[int, tuple[Tag | None, int]]:
-    """Return each tag of the database and its `Ref`, by `TagID`.
+@dataclass(frozen=True)
+class StoredTag:
+    """A row of the `Tag` table. `tag` is None if no `Tag` can hold it, and `ref` is its `Ref`."""
 
-    The tag is None if pycmore cannot write it.
-    """
+    tag: Tag | None
+    ref: int
+    cells: Cells
+
+
+def read_tag_rows(db: JetDatabase) -> dict[int, StoredTag]:
+    """Return each tag of the database by `TagID`."""
     devices, tags = db.query_many([_QUERIES["Device"], _QUERIES["Tag"]])
     by_id = devices_from_table(devices)
     return {
-        int(row["TagID"]): (tag_from_row(row, by_id)[0], int(row["Ref"] or 0))
+        int(row["TagID"]): StoredTag(
+            tag_from_row(row, by_id)[0], int(row["Ref"] or 0), cells_from_row(row)
+        )
         for row in tags.dicts()
     }
 
@@ -469,7 +546,9 @@ def project_from_tables(tables: dict[str, Table], editor: Editor = CM5) -> Proje
         if name in wanted
     ]
     skipped: dict[str, dict[str, str]] = {kind: {} for kind in KINDS}
+    # The tags get the device without its address, as in tags.csv, so that both compare as equal.
     devices_by_id = devices_from_table(tables["Device"])
+    settings = devices_from_table(tables["DeviceSettings"])
 
     tag_rows: dict[str, TagRow] = {}
     tags: dict[str, Tag] = {}
@@ -482,7 +561,7 @@ def project_from_tables(tables: dict[str, Table], editor: Editor = CM5) -> Proje
         name = str(row["TagName"])
         system = tag_id not in editor.user_tag_ids
         tag, reason = tag_from_row(row, devices_by_id)
-        tag_row = TagRow(tag_id, int(row["Ref"] or 0), tag, system, reason)
+        tag_row = TagRow(tag_id, int(row["Ref"] or 0), tag, system, reason, row)
         tag_rows[name] = tag_row
         by_id[tag_id] = tag_row
         if system:
@@ -597,7 +676,7 @@ def project_from_tables(tables: dict[str, Table], editor: Editor = CM5) -> Proje
         )
 
     return Project(
-        devices={d.name: d for d in devices_by_id.values()},
+        devices={d.name: settings.get(d.device_id, d) for d in devices_by_id.values()},
         tag_rows=tag_rows,
         tags=tags,
         messages=messages,
@@ -705,6 +784,8 @@ def color_text(color: Color) -> str:
 
 
 def _flatten(record: Any, prefix: str = "") -> dict[str, Any]:
+    if isinstance(record, Tag):
+        return csv_fields(record)
     result: dict[str, Any] = {}
     for f in fields(record):
         value = getattr(record, f.name)
@@ -797,28 +878,6 @@ def listed_fields(change: Change, editor: Editor = CM5) -> tuple[tuple[str, str,
     )
 
 
-def check_address(tag: Tag) -> str | None:
-    """Return why C-more's CLICK driver would not take the address of *tag*, or None."""
-    match = _ADDRESS.match(tag.address)
-    if match is None:
-        return f"the address {tag.address!r} is not a CLICK address such as C100 or DS5"
-    bank, digits = match.groups()
-    known = CLICK_BANKS.get(bank)
-    if known is None:
-        return (
-            f"pycmore writes only the CLICK banks that a C-more file has shown "
-            f"({', '.join(CLICK_BANKS)}), not {tag.address}"
-        )
-    types, ranges = known
-    if tag.data_type not in types:
-        names = ", ".join(sorted(t.value for t in types))
-        return f"a {bank} address holds {names}, not {TagDataType(tag.data_type).value}"
-    number = int(digits)
-    if not any(low <= number <= high for low, high in ranges):
-        return f"{tag.address} is outside CLICK's {bank} addresses"
-    return None
-
-
 def _check_text(owner: str, texts: Iterable[str], problems: list[str]) -> None:
     for text in texts:
         if "<!<" in text or _EMBEDDED_CHARS.search(text):
@@ -830,7 +889,7 @@ def _check_text(owner: str, texts: Iterable[str], problems: list[str]) -> None:
 
 
 def tag_problems(
-    tag: Tag, devices: dict[str, Device], protocols: Sequence[int] = (CLICK_PROTOCOL,)
+    tag: Tag, devices: Mapping[str, DeviceRow], protocols: Sequence[int] = (CLICK_PROTOCOL,)
 ) -> list[str]:
     """Return each reason why a project with *devices* cannot hold *tag*.
 
@@ -839,50 +898,45 @@ def tag_problems(
     The caller compares the name with the names of the project's other tags.
     """
     owner = f"Tag {tag.tag_name!r}"
-    problems = [] if tag.tag_name else [f"{owner}: its name is empty."]
-    if not lacks_device(tag):  # The device checks say what is wrong with such a tag.
-        # Only the texts and the length of a string matter here. The other numbers are checked
-        # below, and Python cannot turn a very long one into text for a CSV row.
-        # format_tags_csv also refuses an address with protocol 0, so 0 stays 0 and any other
-        # protocol becomes 1.
-        is_string = tag.data_type == TagDataType.ASCII_STRING
-        texts = replace(
-            tag,
-            protocol_id=int(tag.protocol_id != 0),
-            data_count=tag.data_count if is_string else 1,
-            array_start=0,
-            array_end=0,
-        )
-        try:
-            format_tags_csv([texts])
-        except ValueError as err:
-            problems.append(str(err).removesuffix(OPT_OUT).rstrip())
-    numbers = ("data_count", "array_start", "array_end")
-    # format_tags_csv has checked the data_count of a string.
-    for name in numbers[1:] if tag.data_type == TagDataType.ASCII_STRING else numbers:
-        value = getattr(tag, name)
-        if not 0 <= value <= MAX_SMALL_INT:
-            problems.append(f"{owner}: {name} is {shown(value)}. It must be 0 to {MAX_SMALL_INT}.")
-    device = devices.get(tag.device_name)
+    problems = row_problems(tag)
+    device = devices.get(device_name(tag))
     if device is None:
         known = ", ".join(sorted(devices))
-        problems.append(f"{owner}: the project has no device {tag.device_name!r} ({known}).")
+        problems.append(f"{owner}: the project has no device {device_name(tag)!r} ({known}).")
         return problems
-    if tag.protocol_id != device.protocol:
+    if protocol_id(tag) != device.protocol:
         problems.append(
-            f"{owner}: ProtocolID is {shown(tag.protocol_id)}, but the device {device.name!r} has "
+            f"{owner}: ProtocolID is {shown(protocol_id(tag))}, but the device {device.name!r} has "
             f"the protocol {device.protocol}."
         )
     if tag.is_internal:
-        if tag.address:
-            problems.append(f"{owner}: an internal tag has no address.")
-    elif device.protocol not in protocols:
+        return problems
+    if device.protocol not in protocols:
         problems.append(
             f"{owner}: pycmore knows the addresses of the CLICK driver only "
             f"(protocol {' or '.join(map(str, protocols))}), not protocol {device.protocol}."
         )
     elif why := check_address(tag):
         problems.append(f"{owner}: {why}.")
+    return problems
+
+
+def row_problems(tag: Tag) -> list[str]:
+    """Return each reason why no project can hold *tag*, whatever its PLC and its address are."""
+    owner = f"Tag {tag.tag_name!r}"
+    problems = [] if tag.tag_name else [f"{owner}: its name is empty."]
+    # Only the texts and the length of a string matter here. The other numbers are checked below, and
+    # Python cannot turn a very long one into text for a CSV row.
+    is_string = tag.data_type == TagDataType.ASCII_STRING
+    texts = replace(tag, data_count=tag.data_count if is_string else 1, array_start=0, array_end=0)
+    if problem := tag_text_problem(texts):
+        problems.append(problem.removesuffix(OPT_OUT).rstrip())
+    numbers = ("data_count", "array_start", "array_end")
+    # `tag_text_problem` has checked the data_count of a string.
+    for name in numbers[1:] if tag.data_type == TagDataType.ASCII_STRING else numbers:
+        value = getattr(tag, name)
+        if not 0 <= value <= MAX_SMALL_INT:
+            problems.append(f"{owner}: {name} is {shown(value)}. It must be 0 to {MAX_SMALL_INT}.")
     return problems
 
 
@@ -1161,19 +1215,24 @@ def _p(kind: str, value: Any) -> Param:
     return Param(kind, value)
 
 
-def _tag_params(device_id: int, tag: Tag) -> dict[str, Param]:
-    memory, address = "", ""
-    if not tag.is_internal:
-        match = _ADDRESS.match(tag.address)
-        assert match is not None
-        memory, address = match.groups()
+def _tag_params(device_id: int, tag: Tag, cells: Cells | None = None) -> dict[str, Param]:
+    """Return the columns of *tag*. *cells* are those of its address. Without them, it is one of a CLICK."""
+    if cells is None:
+        memory, address = "", ""
+        if not tag.is_internal:
+            match = CLICK_ADDRESS.match(tag.address)
+            assert match is not None
+            memory, address = match.groups()
+        cells = Cells(memory, address)
     return {
         "DeviceID": _p("UnsignedTinyInt", device_id),
         "DataType": _p("UnsignedTinyInt", DATA_TYPES.index(TagDataType(tag.data_type))),
         "DataCount": _p("SmallInt", tag.data_count),
         "Retentive": _p("Boolean", tag.retentive),
-        "MemoryType": _p("VarWChar", memory),
-        "Address": _p("VarWChar", address),
+        "MemoryType": _p("VarWChar", cells.memory),
+        "Address": _p("VarWChar", cells.address),
+        "Bit": _p("UnsignedTinyInt", cells.bit),
+        "Flag": _p("UnsignedTinyInt", cells.flag),
         "ArrayStart": _p("SmallInt", tag.array_start),
         "ArrayEnd": _p("SmallInt", tag.array_end),
     }
@@ -1249,21 +1308,23 @@ def update(table: str, params: dict[str, Param], where: dict[str, Param]) -> Row
     return RowWrite(table, "update", where, params)
 
 
-def insert_tag(tag_id: int, device_id: int, tag: Tag, ref: int = 0) -> RowWrite:
-    """Return the insert of *tag* with the number *tag_id*. *ref* is the count of its uses."""
-    params = _tag_params(device_id, tag)
+def insert_tag(
+    tag_id: int, device_id: int, tag: Tag, ref: int = 0, cells: Cells | None = None
+) -> RowWrite:
+    """Return the insert of *tag* with the number *tag_id*. *ref* is the count of its uses.
+
+    *cells* are those of its address. A tag of a PLC that is not a CLICK needs them.
+    """
+    params = _tag_params(device_id, tag, cells)
     row = {
         "TagID": _p("Integer", tag_id),
         "DeviceID": params["DeviceID"],
         "TagName": _p("VarWChar", tag.tag_name),
         "Ref": _p("SmallInt", ref),
         **{c: params[c] for c in ("DataType", "DataCount", "Retentive")},
-        "MemoryType": params["MemoryType"],
-        "Address": params["Address"],
-        "Bit": _p("UnsignedTinyInt", NO_BIT),
-        "Flag": _p("UnsignedTinyInt", NO_BIT),
-        "ArrayStart": params["ArrayStart"],
-        "ArrayEnd": params["ArrayEnd"],
+        **{
+            c: params[c] for c in ("MemoryType", "Address", "Bit", "Flag", "ArrayStart", "ArrayEnd")
+        },
     }
     return insert("Tag", row)
 
@@ -1388,7 +1449,7 @@ def plan(
         old = project.tags.get(name)
         if old == tag:
             continue
-        device_id = project.devices[tag.device_name].device_id
+        device_id = project.devices[device_name(tag)].device_id
         if old is None:
             next_tag += 1
             tag_ids[name] = next_tag

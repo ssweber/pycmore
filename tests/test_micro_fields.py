@@ -145,7 +145,7 @@ def _written(folder: Path, name: str) -> Path:
     path = folder / "written.mgp"
     screens, tags = fields.PROJECTS[name]
     messages, alarms = fields.MESSAGES.get(name), fields.ALARMS.get(name)
-    write_micro(path, screens, tags, click="serial", messages=messages, alarms=alarms)
+    write_micro(path, screens, tags, messages=messages, alarms=alarms)
     return path
 
 

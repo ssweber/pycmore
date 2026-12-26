@@ -20,7 +20,7 @@ pyclickplc = pytest.importorskip("pyclickplc")
 
 from pycmore.cli import EXIT_OK, EXIT_REFUSED, EXIT_USAGE, Env, main  # noqa: E402
 from pycmore.events import AlarmAction, Event, TagTrigger  # noqa: E402
-from pycmore.tags import Tag, TagDataType, format_tags_csv, read_tags_csv  # noqa: E402
+from pycmore.tags import Device, Tag, TagDataType, device_name, format_tags_csv, read_tags_csv  # noqa: E402
 
 from .live_fakes import _tag  # noqa: E402
 from .test_cli import Run  # noqa: E402
@@ -140,11 +140,11 @@ def test_new_nicknames_become_the_tags_of_the_click_preset(nick: Nicknames) -> N
     assert list(after)[: len(before)] == list(before)
     assert {n: after[n] for n in before} == before
     assert [t for n, t in after.items() if n not in before] == [
-        Tag("Pump Run", TagDataType.DISCRETE, "Y001", "DEV001", 113),
-        Tag("007", TagDataType.SIGNED_INT_16, "DS8", "DEV001", 113),
-        Tag("A" * 24, TagDataType.SIGNED_INT_32, "DD1", "DEV001", 113),
-        Tag('Tank, "main"', TagDataType.FLOATING_PT_32, "DF10", "DEV001", 113),
-        Tag("Größe Ñandú", TagDataType.ASCII_STRING, "TXT2", "DEV001", 113, 40),
+        Tag("Pump Run", TagDataType.DISCRETE, "Y001", Device("click")),
+        Tag("007", TagDataType.SIGNED_INT_16, "DS8", Device("click")),
+        Tag("A" * 24, TagDataType.SIGNED_INT_32, "DD1", Device("click")),
+        Tag('Tank, "main"', TagDataType.FLOATING_PT_32, "DF10", Device("click")),
+        Tag("Größe Ñandú", TagDataType.ASCII_STRING, "TXT2", Device("click"), 40),
     ]
 
 
@@ -190,9 +190,9 @@ def test_a_tag_with_the_same_address_keeps_every_field(nick: Nicknames) -> None:
     # X1 and X001 are the same address. A DS address may also hold BCD.
     nick.edit(
         tags=[
-            Tag("In", TagDataType.DISCRETE, "X1", "DEV001", 113, retentive=True),
-            Tag("Code", TagDataType.BCD_INT_16, "DS20", "DEV001", 113),
-            Tag("Text", TagDataType.ASCII_STRING, "TXT5", "DEV001", 113, 12),
+            Tag("In", TagDataType.DISCRETE, "X1", Device("click"), retentive=True),
+            Tag("Code", TagDataType.BCD_INT_16, "DS20", Device("click")),
+            Tag("Text", TagDataType.ASCII_STRING, "TXT5", Device("click"), 12),
         ]
     )
     content = nick.tags_file.read_bytes()
@@ -202,7 +202,7 @@ def test_a_tag_with_the_same_address_keeps_every_field(nick: Nicknames) -> None:
 
 
 def test_a_moved_tag_gets_the_address_and_keeps_the_other_fields(nick: Nicknames) -> None:
-    code = Tag("Code", TagDataType.BCD_INT_16, "DS20", "DEV001", 113, retentive=True)
+    code = Tag("Code", TagDataType.BCD_INT_16, "DS20", Device("click"), retentive=True)
     nick.edit(tags=[code])
     result = nick.add(("Code", "DS21"), ("Ctr Done", "CT6"))
     assert counts(result) == (0, 2, 0, 0)
@@ -220,7 +220,7 @@ def test_a_move_to_a_bank_of_another_type_changes_the_type(nick: Nicknames) -> N
         "data_count",
     ]
     assert nick.tags()["Ctr Done"] == Tag(
-        "Ctr Done", TagDataType.ASCII_STRING, "TXT9", "DEV001", 113, 40
+        "Ctr Done", TagDataType.ASCII_STRING, "TXT9", Device("click"), 40
     )
     code, diff = nick("diff", nick.ws)
     assert code == EXIT_OK, diff
@@ -237,7 +237,7 @@ def test_a_move_to_a_bank_of_another_type_changes_the_type(nick: Nicknames) -> N
 def test_a_move_to_another_bank_keeps_a_type_that_fits(
     nick: Nicknames, data_type: TagDataType, old: str, new: str, fits: bool
 ) -> None:
-    tag = Tag("Mover", data_type, old, "DEV001", 113, retentive=True)
+    tag = Tag("Mover", data_type, old, Device("click"), retentive=True)
     nick.edit(tags=[tag])
     result = nick.add(("Mover", new))
     if fits:
@@ -253,7 +253,7 @@ def test_a_move_to_another_bank_keeps_a_type_that_fits(
 def test_a_type_change_of_a_used_tag_is_skipped(nick: Nicknames) -> None:
     # The project's events and `Ref` use the first three tags. An event of the workspace
     # that is not in the project yet uses the last one.
-    tag = Tag("Level", TagDataType.DISCRETE, "C50", "DEV001", 113)
+    tag = Tag("Level", TagDataType.DISCRETE, "C50", Device("click"))
     event = Event(9, "Level", TagTrigger("Level"), (AlarmAction(("Level",)),))
     nick.edit(tags=[tag], events=[event])
     before = nick.tags()
@@ -266,7 +266,7 @@ def test_a_type_change_of_a_used_tag_is_skipped(nick: Nicknames) -> None:
 
 
 def test_two_tags_can_trade_addresses_and_a_new_tag_can_use_a_free_one(nick: Nicknames) -> None:
-    a = Tag("A", TagDataType.DISCRETE, "C10", "DEV001", 113)
+    a = Tag("A", TagDataType.DISCRETE, "C10", Device("click"))
     nick.edit(tags=[a, replace(a, tag_name="B", address="C11")])
     result = nick.add(("A", "C11"), ("B", "C10"), ('Bit "Q"', "C4"), ("New", "C3"))
     assert counts(result) == (1, 3, 0, 0)
@@ -333,13 +333,15 @@ def test_names_that_differ_only_in_case_are_skipped(nick: Nicknames) -> None:
 
 
 def test_names_that_the_project_has_outside_the_workspace_are_skipped(nick: Nicknames) -> None:
+    nick.db.tables["Tag"].append(_tag(10018, 2, "Odd", 99, "DS", "9"))
+    nick("pull", nick.ws)
     tags = nick.tags()
     del tags["Speed SP"]
     nick.tags_file.write_bytes(format_tags_csv(tags).encode("cp1252"))
-    result = nick.add(("SYS Run", "C60"), ("Bit of word", "DS9"), ("Speed SP", "DS7"))
+    result = nick.add(("SYS Run", "C60"), ("Odd", "DS9"), ("Speed SP", "DS7"))
     assert {code for _, code in skipped(result)} == {"not_in_workspace"}
     reasons = {s["nickname"]: s["reason"] for s in result["skipped"]}
-    assert "it uses a bit of a word" in reasons["Bit of word"]
+    assert "its DataType 99 is not one" in reasons["Odd"]
     assert "system tag" in reasons["SYS Run"]
     assert len(reasons) == 3
 
@@ -366,7 +368,7 @@ def test_a_tag_of_another_device_is_skipped(nick: Nicknames) -> None:
 
 
 def test_a_tag_whose_type_the_bank_cannot_hold_is_skipped(nick: Nicknames) -> None:
-    nick.edit(tags=[Tag("Odd", TagDataType.DISCRETE, "DS30", "DEV001", 113)])
+    nick.edit(tags=[Tag("Odd", TagDataType.DISCRETE, "DS30", Device("click"))])
     result = nick.add(("Odd", "DS30"))
     assert skipped(result) == [("Odd", "invalid")]
     assert "a DS address holds" in result["skipped"][0]["reason"]
@@ -428,7 +430,7 @@ def test_two_devices_need_the_device_option(empty: Nicknames) -> None:
     result = empty.add(("Pump Run", "T4"), ("Speed SP", "DS7"), options=("--device", "LINE2"))
     assert result["device"] == "LINE2"
     assert skipped(result) == [("Speed SP", "other_device")]
-    assert empty.tags()["Pump Run"].device_name == "LINE2"
+    assert device_name(empty.tags()["Pump Run"]) == "LINE2"
     assert empty("diff", empty.ws)[0] == EXIT_OK
 
 

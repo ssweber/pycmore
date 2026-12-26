@@ -171,7 +171,7 @@ def test_ea1_pgm_keeps_a_stack_of_two_lamps(tmp_path: Path) -> None:
                 lamp("Step", tag="Stack Run", off=words, visible=when("Stack Step", "==", value))
     hmi.save_preview(tmp_path / "preview")
     written = tmp_path / "written.mgp"
-    write_micro(written, hmi, click="serial")
+    write_micro(written, hmi)
     result = cr.open_project(
         written, tmp_path / "out", save_as="saved.mgp", record=True, editor=cd.MICRO
     )

@@ -19,15 +19,15 @@ from pycmore.events import AlarmAction, Event, TagTrigger
 from pycmore.live._jet import JetDatabase, Param, Statement
 from pycmore.messages import Message
 from pycmore.screens import PANEL_7IN, button, panel, row, screen, write_ea9
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import Device, Tag, TagDataType
 
 DATABASE, DATABASE_HEAD = 6, 48  # The section with the Jet database, and the dates before it.
 T = TagDataType
 # In the order of the database: the internal tags come first.
 TAGS = [
     Tag("Int Text", T.ASCII_STRING, data_count=12, retentive=True),
-    Tag("DIRECT TAG", T.DISCRETE, "C50", "DEV001", 113),
-    Tag("Speed SP", T.SIGNED_INT_16, "DS7", "DEV001", 113),
+    Tag("DIRECT TAG", T.DISCRETE, "C50", Device("click")),
+    Tag("Speed SP", T.SIGNED_INT_16, "DS7", Device("click")),
 ]
 YELLOW, GREY = Color(247, 243, 0), Color(198, 195, 198)  # Numbers 24 and 12 of the palette.
 EVENT = Event(

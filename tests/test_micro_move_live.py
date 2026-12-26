@@ -59,7 +59,7 @@ from pycmore.ea9.objects import (
     ValueStyle,
 )
 from pycmore.ea9.project import write_ea9
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import Device, Tag, TagDataType
 from tests.micro_candidates import micro_screen
 from tests.test_cli_live import cli
 from tests.test_cmore_runner import FIXTURES, cd, cr
@@ -89,11 +89,11 @@ ON_COLOR = 0xFFF & next(p.id for p in IndicatorLight.SETTINGS if p.path == "on.b
 
 T = TagDataType
 TAGS = [
-    Tag("MOVE PUMP RUN", T.DISCRETE, "C401", "DEV001", 107),
-    Tag("MOVE PUMP START", T.DISCRETE, "C402", "DEV001", 107),
-    Tag("MOVE PUMP STOP", T.DISCRETE, "C403", "DEV001", 107),
-    Tag("MOVE LEVEL", T.SIGNED_INT_16, "DS401", "DEV001", 107),
-    Tag("MOVE SETPOINT", T.SIGNED_INT_16, "DS402", "DEV001", 107),
+    Tag("MOVE PUMP RUN", T.DISCRETE, "C401", Device("click serial")),
+    Tag("MOVE PUMP START", T.DISCRETE, "C402", Device("click serial")),
+    Tag("MOVE PUMP STOP", T.DISCRETE, "C403", Device("click serial")),
+    Tag("MOVE LEVEL", T.SIGNED_INT_16, "DS401", Device("click serial")),
+    Tag("MOVE SETPOINT", T.SIGNED_INT_16, "DS402", Device("click serial")),
     Tag("MOVE LAMP TEST", T.DISCRETE),
 ]
 PLAIN, LARGE = Font("Arial", 12), Font("Arial", 16, bold=True)
@@ -212,7 +212,7 @@ def _save_in_ea1_pgm(
 ) -> Path:
     """Return the file that EA1-PGM saves, and put its picture at *name*.png."""
     project, out = tmp_path / f"{name}.mgp", tmp_path / name
-    write_micro(project, screens, [*TAGS, *more], click="serial")
+    write_micro(project, screens, [*TAGS, *more])
     _for_panel(project, panel_type)
     result = cr.open_project(project, out, save_as="saved.mgp", record=True, editor=cd.MICRO)
     assert result["status"] == "ok", result["error"]
@@ -310,11 +310,13 @@ def test_c_more_imports_the_moved_screens(tmp_path: Path) -> None:
     )
     _save_in_ea1_pgm(tmp_path, [replace(SCREENS[0], objects=right), SCREENS[1]], "micro_right")
 
-    new = move_screens(read_micro(saved), PANEL_7IN)
+    old = read_micro(saved)
+    assert move_screens(old, PANEL_7IN).tags == {tag.tag_name: tag for tag in TAGS}
+    # The CLICK of the CM5 project is on Ethernet.
+    moved = [tag if tag.is_internal else replace(tag, device=Device("click")) for tag in TAGS]
+    new = move_screens(old, PANEL_7IN, tags=moved)
     assert [loss.kind for loss in new.losses] == ["PLC", "Look"]
     screens, tags = list(new.screens), list(new.tags.values())
-    # The addresses are those of `TAGS`, and only the way to the CLICK differs.
-    moved = [tag if tag.is_internal else replace(tag, protocol_id=113) for tag in TAGS]
     assert new.tags == {tag.tag_name: tag for tag in moved}
 
     source, converted = tmp_path / "moved.eap9", tmp_path / "moved.cmpv"

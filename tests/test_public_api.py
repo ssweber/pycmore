@@ -41,6 +41,17 @@ EXPECTED: dict[str, object] = {
     "Color.from_cmore": "(value: 'int') -> 'Color'",
     "Color.to_cmore": "(self) -> 'int'",
     "BacklightAction": "(on: 'bool' = True, enabled: 'bool' = True) -> None",
+    "Device": (
+        "(kind: 'DeviceKind | int', name: 'str' = 'DEV001', *, ip: 'str | None' = None, "
+        "station: 'int | None' = None) -> None"
+    ),
+    "Device.read_nicknames": (
+        "(self, nicknames: 'str | Path | Mapping[int, AddressRecord] | Iterable[AddressRecord]', "
+        "prefix: 'str' = '') -> 'list[Tag]'"
+    ),
+    "Device.tag": (
+        "(self, name: 'str', address: 'str', data_type: 'TagDataType | str | None' = None) -> 'Tag'"
+    ),
     "Event": (
         "(number: 'int', name: 'str', trigger: 'Trigger', "
         "actions: 'Sequence[Action]' = <factory>) -> None"
@@ -110,7 +121,7 @@ EXPECTED: dict[str, object] = {
     ],
     "Tag": (
         "(tag_name: 'str', data_type: 'TagDataType | str', address: 'str' = '', "
-        "device_name: 'str' = '<INTERNAL>', protocol_id: 'int' = 0, data_count: 'int' = 1, "
+        "device: 'Device | None' = None, data_count: 'int' = 1, "
         "retentive: 'bool' = False, array_start: 'int' = 0, array_end: 'int' = 0) -> None"
     ),
     "TagAction": (
@@ -182,10 +193,6 @@ EXPECTED: dict[str, object] = {
         ("FRIDAY", "FRI"),
         ("SATURDAY", "SAT"),
     ],
-    "click_tag": (
-        "(name: 'str', address: 'str', *, device_name: 'str' = 'DEV001', "
-        "protocol_id: 'int' = 113) -> 'Tag'"
-    ),
     "format_events_all_xls": _FORMAT_EVENTS,
     "format_events_xls": _FORMAT_EVENTS,
     "format_language_xls": (
@@ -213,10 +220,6 @@ EXPECTED: dict[str, object] = {
         "language: 'int', texts: 'Mapping[LanguageKey, str]') -> "
         "'dict[LanguageKey, LanguageRow]'",
     ],
-    "tags_from_nicknames": (
-        "(records: 'Mapping[int, AddressRecord] | Iterable[AddressRecord]', *, "
-        "device_name: 'str' = 'DEV001', protocol_id: 'int' = 113) -> 'list[Tag]'"
-    ),
     "write_events_all_xls": _WRITE_EVENTS,
     "write_events_xls": _WRITE_EVENTS,
     "write_language_xls": (
@@ -240,7 +243,9 @@ def _describe(name: str, obj: object) -> dict[str, object]:
     if isinstance(obj, type) and issubclass(obj, enum.Enum):
         return {name: [(member.name, member.value) for member in obj]}
     if isinstance(obj, type):
-        entries: dict[str, object] = {name: str(inspect.signature(obj))}
+        signature = inspect.signature(obj)
+        public = [each for each in signature.parameters.values() if not each.name.startswith("_")]
+        entries: dict[str, object] = {name: str(signature.replace(parameters=public))}
         for attr, value in vars(obj).items():
             if attr.startswith("_"):
                 continue
@@ -270,7 +275,6 @@ def test_public_api_matches_the_snapshot() -> None:
 @pytest.mark.parametrize(
     "module",
     [
-        "pycmore.click",
         "pycmore.colors",
         "pycmore.events",
         "pycmore.language",

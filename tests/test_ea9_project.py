@@ -21,6 +21,7 @@ import pytest
 from pycmore.ea9 import project
 from pycmore.ea9._container import V6_52, V6_80, Container, parse_container, version_text
 from pycmore.ea9._convert import screen_from_record, screen_to_record
+from pycmore.ea9._devices import FilePlan, plan_file
 from pycmore.ea9._fonts import Font, _font_map, _read_list, add_fonts
 from pycmore.ea9._object import ProjectContents
 from pycmore.ea9._records import (
@@ -70,7 +71,7 @@ from pycmore.ea9.objects import (
 from pycmore.ea9.project import write_ea9
 from pycmore.live._jet import JetDatabase, JetError
 from pycmore.live._project import CLICK_PROTOCOL, DATA_TYPES
-from pycmore.tags import INTERNAL_DEVICE, Tag, TagDataType
+from pycmore.tags import INTERNAL_DEVICE, Cells, Device, Tag, TagDataType
 
 from .ea9_bytes import build
 from .ea9_candidates import build_ea9_project
@@ -86,7 +87,7 @@ BASE = gzip.decompress(ea9_base.BASE.read_bytes())
 RECT = Rect(10, 20, 100, 50)
 HEAD = b"EA-SCR  \0\0\x34\x06".ljust(300, b"\0")
 BASE_SCREEN = parse_container(BASE).screens[0]
-RUN = Tag("Run", TagDataType.DISCRETE, "C1", "DEV001", 113)
+RUN = Tag("Run", TagDataType.DISCRETE, "C1", Device("click"))
 NOTE = StaticText("Note", RECT, content=Caption(text="Hello", font=Font("Arial", 30)))
 BUTTON = PushButton("PB", RECT, tag="Run")
 
@@ -257,8 +258,8 @@ def test_the_numbers_of_the_tags_follow_their_order(monkeypatch: pytest.MonkeyPa
     """The screens and the database get the same numbers. This runs on every system."""
     seen = {}
 
-    def add_tags(section: bytes, tags: dict, uses: dict, click: object) -> bytes:
-        seen.update(tags=list(tags), uses=dict(uses))
+    def add_tags(section: bytes, plan: FilePlan, uses: dict, *_: object) -> bytes:
+        seen.update(tags=list(plan.tags), uses=dict(uses))
         return section
 
     monkeypatch.setattr(project, "_add_tags", add_tags)
@@ -267,7 +268,7 @@ def test_the_numbers_of_the_tags_follow_their_order(monkeypatch: pytest.MonkeyPa
     entry = NumericEntry("NE", RECT, tag="Other")
     tags = {"Unused": Tag("Unused", TagDataType.DISCRETE), "Other": other, "Run": RUN}
     built = project._build(  # noqa: SLF001
-        parse_container(BASE), (Screen(1, "A", (button, entry)),), tags
+        parse_container(BASE), (Screen(1, "A", (button, entry)),), plan_file(tags, {})
     )
     record = ProjectRecord(built.sections, tuple(map(parse_screen, built.screens)))
     values = [{p.id: p.value for p in obj.properties} for obj in record.screens[0].objects]
@@ -617,7 +618,7 @@ def test_a_number_too_long_to_print_is_named_in_words(make: Any) -> None:
     assert "Exceeds the limit" not in str(caught.value)
 
 
-@pytest.mark.parametrize("field", ["data_count", "array_start", "array_end", "protocol_id"])
+@pytest.mark.parametrize("field", ["data_count", "array_start", "array_end"])
 def test_a_tag_number_too_long_to_print_is_named_in_words(tmp_path: Path, field: str) -> None:
     for tag in (_bit("a"), Tag("a", TagDataType.ASCII_STRING, data_count=2)):
         with pytest.raises(ValueError) as caught:
@@ -697,14 +698,7 @@ def test_a_read_button_cannot_go_to_another_target(
         (_screens(NOTE), [replace(RUN, address="")], "Tag 'Run': the address '' is not a CLICK"),
         (_screens(NOTE), [replace(RUN, address="C2001")], "C2001 is outside CLICK's C addresses"),
         (_screens(NOTE), [replace(RUN, address="DS1")], "a DS address holds"),
-        (_screens(NOTE), [replace(RUN, protocol_id=100)], "Tag 'Run': ProtocolID is 100, but"),
-        (_screens(NOTE), [replace(RUN, device_name="PLC")], "Tag 'Run': .* no device 'PLC'"),
-        (_screens(NOTE), [replace(RUN, device_name=INTERNAL_DEVICE)], "Tag 'Run': ProtocolID is"),
-        (
-            _screens(NOTE),
-            [Tag("In", TagDataType.DISCRETE, "C1")],
-            "Tag 'In': an internal tag has no address",
-        ),
+        (_screens(NOTE), [replace(RUN, device=Device(100))], "Tag 'Run' is of .* not a CLICK"),
         (
             _screens(NOTE),
             [Tag("Text", TagDataType.ASCII_STRING, data_count=3)],
@@ -1089,7 +1083,7 @@ def test_the_name_of_a_system_tag_is_refused_with_the_other_problems(tmp_path: P
     tags = [RUN, _bit("sys bit on"), _bit("a\nb")]
     with pytest.raises(ValueError) as caught:
         write_ea9(tmp_path / "a.eap9", _screens(BUTTON), tags)
-    system, line_break = str(caught.value).splitlines()
+    line_break, system = str(caught.value).splitlines()
     assert system == "Tag 'sys bit on': 'SYS Bit On' is a system tag. Rename the tag."
     assert line_break.startswith("Tag 'a\\nb' has a line break")
     assert os.listdir(tmp_path) == []
@@ -1102,8 +1096,8 @@ def test_a_tag_that_the_database_changed_is_refused(
 ) -> None:
     insert = project.insert_tag
 
-    def changed(tag_id: int, device_id: int, tag: Tag, ref: int) -> Any:
-        return insert(tag_id, device_id, replace(tag, **change), ref)
+    def changed(tag_id: int, device_id: int, tag: Tag, ref: int, cells: Cells | None) -> Any:
+        return insert(tag_id, device_id, replace(tag, **change), ref, cells)
 
     monkeypatch.setattr(project, "insert_tag", changed)
     with pytest.raises(JetError, match="^Tag 'Run': the database holds .* after the write, not"):
@@ -1116,7 +1110,7 @@ def test_a_use_count_that_the_database_changed_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     insert = project.insert_tag
-    monkeypatch.setattr(project, "insert_tag", lambda n, device, tag, ref: insert(n, device, tag))
+    monkeypatch.setattr(project, "insert_tag", lambda n, device, tag, *_: insert(n, device, tag))
     with pytest.raises(JetError, match="^Tag 'Run': the database holds"):
         write_ea9(tmp_path / "a.eap9", _screens(BUTTON), [RUN])
     assert os.listdir(tmp_path) == []

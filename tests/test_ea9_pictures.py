@@ -730,7 +730,7 @@ MULTI = MultiStateBitmap(
 def without_jet(monkeypatch: pytest.MonkeyPatch) -> None:
     """Let `write_ea9` leave the tags out of the database, so that it needs no Windows."""
     monkeypatch.setattr(project, "_system_tags", dict)
-    monkeypatch.setattr(project, "_add_tags", lambda section, tags, uses, click: section)
+    monkeypatch.setattr(project, "_add_tags", lambda section, *_: section)
 
 
 def stored(path: Path) -> dict[Picture, int]:

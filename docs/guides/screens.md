@@ -4,7 +4,7 @@ Write the screens of a panel as Python code, look at a preview, and import them 
 
 **This is early work.** The module `pycmore.screens` can change in any release. One project of test screens has run on a CM5-T4W. Nobody has run one on another panel.
 
-You need Windows, Python 3.11 or later and C-more 9.03. For a C-more Micro, you need C-more Micro 4.51 instead, and for an EA9 panel the [EA9 editor 6.80](#import-into-an-ea9-project). pycmore writes tags of a CLICK and internal tags, and no tags of another PLC. Install pycmore with `pip install "pycmore[click]"`.
+You need Windows, Python 3.11 or later and C-more 9.03. For a C-more Micro, you need C-more Micro 4.51 instead, and for an EA9 panel the [EA9 editor 6.80](#import-into-an-ea9-project). pycmore makes tags of a CLICK and internal tags. It writes the tags of another PLC only if your project has them. Install pycmore with `pip install "pycmore[click]"`.
 
 ## A complete example
 
@@ -19,18 +19,19 @@ Pulled plant.cmpv into plant:
 Wrote AGENTS.pycmore.md, AGENTS.md and CLAUDE.md for AI agents.
 ```
 
-If you only want to try pycmore, you need no project. Skip this step, and leave out `workspace="plant"` at the end of the script. Also skip `add-screens` and `push` below. The file then has a CLICK with the name `DEV001` on Ethernet.
+If you only want to try pycmore, you need no project. Skip this step, and leave out `workspace="plant"` at the end of the script. Also skip `add-screens` and `push` below. The file then has a CLICK with the name `DEV001` on Ethernet, without an IP address. Pass `ip=` to `Device`, or set the address in C-more.
 
 Then run this script next to the folder `plant`:
 
 ```python
-from pycmore import click_tag
+from pycmore import Device
 from pycmore.screens import PANEL_7IN, button, lamp, numeric_display
 from pycmore.screens import panel, row, screen, write_ea9
 
+plc = Device("click")
 tags = [
-    click_tag("Jog", "C1"),  # a bit
-    click_tag("Speed", "DS1"),  # a whole number
+    plc.tag("Jog", "C1"),  # a bit
+    plc.tag("Speed", "DS1"),  # a whole number
 ]
 
 with panel(PANEL_7IN, tags=tags) as hmi:
@@ -50,7 +51,7 @@ write_ea9("conveyor.eap9", hmi, workspace="plant")
 
 You gave no position, size, color or font. `row` places the objects from left to right. The tag `Jog` is on while the operator presses the button. The number has room for five digits, because the tag at `DS1` can need five. The preview has no values from the PLC, so it shows digits such as 12345.
 
-`write_ea9` writes `conveyor.eap9`, a project file with the screen and the two tags. `workspace="plant"` gives the file the CLICK of your project. If the folder has a `conveyor.eap9` already, `write_ea9` replaces it without asking, also if pycmore did not write it.
+`write_ea9` writes `conveyor.eap9`, a project file with the screen and the two tags. `workspace="plant"` gives the file the CLICK of your project, with the address that it has there. If the folder has a `conveyor.eap9` already, `write_ea9` replaces it without asking, also if pycmore did not write it.
 
 Compare the tags of the file with your project, and add the two tags to it:
 
@@ -77,42 +78,73 @@ This makes `conveyor.cmpv`. When you convert the file again after a change, add 
 Each object names its tag. Pass the tags to `panel(tags=...)`. All of them go into the file, and so does a `Tag` that you pass to an object. You can make them in three ways:
 
 ```python
-import pyclickplc
-
-from pycmore import Tag, click_tag, read_tags_csv, tags_from_nicknames
+from pycmore import Device, Tag, read_tags_csv
 
 # From the nicknames that you exported from CLICK or ClickNick
-tags = tags_from_nicknames(pyclickplc.read_csv("nicknames.csv"))
+plc = Device("click")
+tags = plc.read_nicknames("nicknames.csv")
 
 # From the project that you pulled
 tags = read_tags_csv("plant/tags.csv")
 
 # By hand
 tags = [
-    click_tag("Pump Run", "Y1"),
+    plc.tag("Pump Run", "Y1"),
     Tag("Batch Count", "Signed_int_32"),  # an internal tag of the panel
 ]
 ```
 
 - The name of a tag is `tag.tag_name`. So `for tag in tags: lamp(tag.tag_name, tag=tag)` makes a lamp for each tag of a list.
-- `click_tag` and `tags_from_nicknames` put the tags on the device `DEV001`. If the CLICK has another name in C-more, pass that name as `device_name=`.
-- If the CLICK is on the serial port, also pass `protocol_id=107`. `pycmore push` cannot add such a tag. Add the tags in C-more yourself, and pull again before you run `add-screens`.
+- `Device("click")` is a CLICK on Ethernet with the name `DEV001`, as in a new project of C-more. If the CLICK has another name in C-more, pass that name: `Device("click", "PRESS")`.
+- In a new project, `ip="192.0.2.10"` sets the address of the CLICK. An import into your project keeps the address that the project has.
 - The import adds every tag of the file to your project, also a tag that no screen uses. So pass only the nicknames that the panel needs. [CLICK nicknames](nicknames.md#choose-the-nicknames) shows how to choose them.
 - pycmore checks each tag before it writes the file. A name that is not in `tags` is an error. If a tag has the same name except for capitals, spaces, `_` or two swapped letters, the error suggests that tag. A number tag for a lamp is an error too.
 - Two different tags with one name are an error, also in two `panel` blocks whose screens go into one file. A button on an address that C-more can only read, such as X001, is an error too.
 - If two names on your screens have the same address, you get a warning.
 - `write_ea9(..., tags=...)` gives the same screens other addresses, for example for a second machine. Pass every tag of `panel(tags=...)` that a screen uses, with the same data type. A `Tag` that you passed only to an object keeps its address, unless `tags` has one with its name.
 
+### Several PLCs
+
+Make a `Device` with its own name for each PLC. The names are those that the PLCs have in C-more:
+
+```python
+from pycmore import Device
+from pycmore.screens import PANEL_7IN, lamp, panel, row, screen
+
+press = Device("click", "PRESS", ip="192.0.2.10")
+oven = Device("click", "OVEN", ip="192.0.2.11")
+mixer = Device("click serial", "MIXER", station=3)
+tags = [
+    press.tag("Press_Run", "Y1"),
+    oven.tag("Oven_Run", "Y1"),
+    mixer.tag("Mixer_Run", "Y1"),
+]
+
+with panel(PANEL_7IN, tags=tags) as hmi:
+    with screen(1, "Line"), row():
+        lamp("Press", tag="Press_Run")
+        lamp("Oven", tag="Oven_Run")
+        lamp("Mixer", tag="Mixer_Run")
+```
+
+- **The names of the tags must differ**, because an object names only its tag. If two CLICKs run the same program, give each one a prefix: `press.read_nicknames("nicknames.csv", prefix="Press_")`.
+- **`"click serial"`** is a CLICK on the serial port, and `station` is its number there. Set the baud rate and the port in C-more. `pycmore push` cannot add a tag of such a CLICK. Add it in C-more yourself, and pull again before you run `add-screens`.
+- **For another kind of PLC**, add the tags in C-more first. Then take them from your project, with `read_tags_csv("plant/tags.csv")` or `read_micro("old.mgp").tags`. pycmore copies these tags, but it cannot make one.
+- **If you import the screens into your project**, pass `workspace=`. [The numbers of the PLCs](#the-numbers-of-the-plcs) says why.
+
+C-more 9.03, the EA9 editor and C-more Micro imported such files on our computers. We have not tested several PLCs on a panel, and we have not tested `station` with a CLICK.
+
 ## Rows, columns, grids and groups
 
 ```python
-from pycmore import click_tag
+from pycmore import Device
 from pycmore.screens import PANEL_7IN, button, grid, group, lamp, numeric_display, numeric_entry
 from pycmore.screens import panel, row, screen, spacer
 
-tags = [click_tag(f"Valve{n}", f"C{n}") for n in range(1, 7)] + [
-    click_tag("Level", "DS1"),
-    click_tag("Setpoint", "DS2"),
+plc = Device("click")
+tags = [plc.tag(f"Valve{n}", f"C{n}") for n in range(1, 7)] + [
+    plc.tag("Level", "DS1"),
+    plc.tag("Setpoint", "DS2"),
 ]
 
 with panel(PANEL_7IN, tags=tags) as hmi:
@@ -159,16 +191,17 @@ The label above an object is its first argument. With `""`, the object has no la
 ### More objects
 
 ```python
-from pycmore import click_tag
+from pycmore import Device
 from pycmore.screens import PANEL_7IN, alarm_list, button, gauge, lamp, panel, row, screen
 from pycmore.screens import selector, switch, text, when
 
+plc = Device("click")
 tags = [
-    click_tag("Auto", "C1"),
-    click_tag("Reverse", "C2"),
-    click_tag("Fault", "C3"),
-    click_tag("Speed", "DS1"),
-    click_tag("Mode", "DS2"),
+    plc.tag("Auto", "C1"),
+    plc.tag("Reverse", "C2"),
+    plc.tag("Fault", "C3"),
+    plc.tag("Speed", "DS1"),
+    plc.tag("Mode", "DS2"),
 ]
 
 with panel(PANEL_7IN, tags=tags) as hmi:
@@ -365,17 +398,18 @@ An open valve is white, a closed one is gray, and any other one is yellow. None 
 Write your own function for what repeats. It calls the same functions. The objects go into the `with` block in which you call it. [Screen examples](examples.md) has such functions for pumps, tanks, valves and more.
 
 ```python
-from pycmore import click_tag
+from pycmore import Device
 from pycmore.screens import PANEL_4IN, PANEL_7IN, button, column, grid, lamp, pages
 from pycmore.screens import panel, screen, screen_button, title_bar
 
 pumps = [f"Pump{n}" for n in range(1, 11)]
 pump_tags = []
+plc = Device("click")
 for n, name in enumerate(pumps, start=1):
     pump_tags += [
-        click_tag(f"{name}_Run", f"Y{n}"),
-        click_tag(f"{name}_Start", f"C{n}"),
-        click_tag(f"{name}_Stop", f"C{100 + n}"),
+        plc.tag(f"{name}_Run", f"Y{n}"),
+        plc.tag(f"{name}_Start", f"C{n}"),
+        plc.tag(f"{name}_Stop", f"C{100 + n}"),
     ]
 
 
@@ -434,15 +468,16 @@ with panel(PANEL_7IN, tags=pump_tags) as hmi:
 `stack` places objects in one spot, one above the other. `visible=` says when each of them shows:
 
 ```python
-from pycmore import click_tag
+from pycmore import Device
 from pycmore.screens import PANEL_7IN, button, lamp, panel, row, screen, stack, text, when
 
+plc = Device("click")
 tags = [
-    click_tag("Pump1_Run", "Y1"),
-    click_tag("Pump1_Manual", "C1"),
-    click_tag("Pump1_Fault", "C2"),
-    click_tag("Pump1_Start", "C3"),
-    click_tag("Pump1_Stop", "C4"),
+    plc.tag("Pump1_Run", "Y1"),
+    plc.tag("Pump1_Manual", "C1"),
+    plc.tag("Pump1_Fault", "C2"),
+    plc.tag("Pump1_Start", "C3"),
+    plc.tag("Pump1_Stop", "C4"),
 ]
 
 with panel(PANEL_7IN, tags=tags) as hmi:
@@ -481,17 +516,18 @@ The help of C-more warns that `visible=` slows down the update of a screen. So u
 `popup` makes a window that opens over a screen while a bit is on:
 
 ```python
-from pycmore import Tag, TagDataType, click_tag
+from pycmore import Device, Tag, TagDataType
 from pycmore.screens import PANEL_7IN, button, lamp, numeric_display, numeric_entry
 from pycmore.screens import panel, popup, row, screen, screen_button
 
+plc = Device("click")
 tags = [
     Tag("Show_Pump1", TagDataType.DISCRETE),  # an internal tag of the panel
-    click_tag("Pump1_Run", "Y1"),
-    click_tag("Pump1_Start", "C1"),
-    click_tag("Pump1_Stop", "C2"),
-    click_tag("Pump1_Speed", "DS1"),
-    click_tag("Pump1_Hours", "DS2"),
+    plc.tag("Pump1_Run", "Y1"),
+    plc.tag("Pump1_Start", "C1"),
+    plc.tag("Pump1_Stop", "C2"),
+    plc.tag("Pump1_Speed", "DS1"),
+    plc.tag("Pump1_Hours", "DS2"),
 ]
 
 with panel(PANEL_7IN, tags=tags) as hmi:
@@ -620,10 +656,11 @@ LayoutError: Screen 1 "Pumps": lamp "Pump 1" (Pupm1_Run) at pumps.py:3: tag is '
 `press_delay=2` is the same as `settings={"press_delay": 2}`. If you pass both, the error names both. `None` in `settings=` is C-more's own default, which can differ from what you get without the setting.
 
 ```python
-from pycmore import click_tag
+from pycmore import Device
 from pycmore.screens import PANEL_7IN, Font, button, panel, row, screen, switch, text
 
-tags = [click_tag("Light", "C1"), click_tag("Reset", "C2")]
+plc = Device("click")
+tags = [plc.tag("Light", "C1"), plc.tag("Reset", "C2")]
 
 with panel(PANEL_7IN, tags=tags) as hmi:
     with screen(1, "Settings"):
@@ -651,12 +688,13 @@ Here all buttons are flat, the values have a larger font, and a lamp that is on 
 from dataclasses import replace
 from functools import partial
 
-from pycmore import click_tag
+from pycmore import Device
 from pycmore.screens import PANEL_4IN, PANEL_7IN, PLANT_LIGHT, Colors, Font, Style, button
 from pycmore.screens import gauge, lamp, numeric_display, panel, row, screen
 
-tags = [click_tag("Start", "C1"), click_tag("Stop", "C2")]
-tags += [click_tag("Run", "Y1"), click_tag("Speed", "DS1")]
+plc = Device("click")
+tags = [plc.tag("Start", "C1"), plc.tag("Stop", "C2")]
+tags += [plc.tag("Run", "Y1"), plc.tag("Speed", "DS1")]
 large = Font("Arial", 30, bold=True)
 theme = replace(PLANT_LIGHT, value_font=large, run=Colors(text=15, back=52))
 flat = Style(frame="none")
@@ -784,7 +822,22 @@ pycmore never adds a screen to your project. C-more does that when you import th
 
 You can also convert the file by hand. C-more 9.03 opens an `.eap9` file, and you do not need the EA9 software. Open `conveyor.eap9`, confirm the conversion, and use Save Project As to save it as a `.cmpv` file. Then open your own project, save it, and import that file. The conversion is necessary, because File > Import > Project Data refuses an `.eap9` file.
 
-After the import, check these before you save:
+### The numbers of the PLCs
+
+C-more gives each PLC of a project a number. An import finds the tags of your project by this number, not by the name of the PLC. So pass your project when you write the file: `write_ea9("conveyor.eap9", hmi, workspace="plant")`. `workspace` is the folder of `pycmore pull`. It can also be the `.eap9` file of a project for the EA9 editor, or for `write_micro` the `.mgp` file. The file then has the numbers of your project. Tags from an old project go to the PLC with the same name in your project. If that is another machine, give each of these tags a `Device` with another name: `dataclasses.replace(tag, device=Device("click", "LINE2"))`. If you also use the old screens, give the old project the changed tags first: `old = dataclasses.replace(old, tags=tags)`. Then pass `old.screens`. A PLC that your project does not have gets a number that follows from its name.
+
+A file can have the screens and the tags of one old project, together with your own. pycmore refuses the parts of two, because a button for one machine could then run the other. Write a file for each project, and import both. You can also use the tags of the file that you pass as `workspace`. The names on the old screens then mean these tags. If you make a tag with the `device` of an old tag, as in `old["Run"].device.tag("Jog", "C2")`, it counts as your own, and pycmore cannot refuse it.
+
+You can also pass the screens of several `panel` blocks as a list. pycmore refuses an object that would then use a tag with the same name on another PLC. This also protects the screens and the alarms of an old project. To write the same screens for a second machine, pass the `hmi` of the block and the other tags: `write_ea9("line2.eap9", hmi, tags=line2_tags)`.
+
+Without `workspace`, `DEV001` has the number 2, as in a new project. Each other PLC has the number that follows from its name. If the screens or the tags are from an old EA9 project, the PLCs have the numbers of that project instead. Two things can then go wrong, and C-more shows no message:
+
+- **A button runs the wrong machine.** This happens if the number 2 is another PLC than `DEV001` in your project. It also happens if two names give the same number. That is so for about 1 in 190 pairs of names. If both are in one file, pycmore gives one of them the next number, which can be that of a third name. If the other PLC has a tag with the same name and address, the imported screens use it.
+- **The import adds second tags.** This happens if your project has the PLC with another number. For a tag `Jog` that the project has, the import adds `Jog(1)`. It is on the right PLC, but a recipe sheet uses `Jog`.
+
+### After the import
+
+Check these before you save:
 
 - **Tags.** Look in the Tag Name Database for a name such as `Jog(1)`. C-more adds such a tag without a message if your project has a tag `Jog` with another address or data type. The imported screens then use `Jog(1)`, but a recipe sheet uses the `Jog` that your project had before. If a recipe has such a tag, close the project without saving. Give the tag in your code the same PLC, address, data type, text length and retentive setting as the project's tag, or another name. Then convert and import again.
 - **Recipe sheets.** Compare each sheet in the Recipe Database with your code. If your project had a sheet with the same name, C-more kept the old one without a message.
@@ -870,16 +923,18 @@ The panels EA3-T4CL and EA3-T6CL use the same code. Pass `PANEL_EA3_4IN` or `PAN
 from pycmore.screens import PANEL_EA3_4IN, write_micro
 
 hmi = pump_screens(PANEL_EA3_4IN)
-write_micro("pumps.mgp", hmi, click="ethernet")  # or "serial"
+write_micro("pumps.mgp", hmi)
 ```
 
-C-more Micro Programming Software 4.51 opens the `.mgp` file. Set the IP address of your CLICK there, in the Panel Manager.
+C-more Micro Programming Software 4.51 opens the `.mgp` file. If you gave no `ip` to `Device`, set the address of your CLICK there, in the Panel Manager.
 
 To add the screens to a project that you have, open that project in C-more Micro. Choose File > Import > Project Data and open `pumps.mgp`. Tick Screen Data and Tag Name Database. Without the second tick, the tags lose their PLC addresses.
 
+For such an import, pass a saved copy of your project: `write_micro("pumps.mgp", hmi, workspace="plant.mgp")`. The folder of `pycmore pull` works too. The file then has [the numbers of your PLCs](#the-numbers-of-the-plcs). Without `workspace`, a button can run the wrong machine, or the import adds second tags such as `JOG(1)`.
+
 C-more Micro has only capitals in a tag name, so `write_micro` writes each name in capitals. Your code can say `Pump1`, and the import finds the tag `PUMP1` of your project.
 
-`write_micro` gives the CLICK the `device_name` of your tags.
+`write_micro` writes each PLC that your tags have.
 
 The EA3-T6CL has fewer pixels than the EA3-T4CL, but they are almost twice as large. So it uses the same sizes, and fewer objects fit: in landscape, two rows of two buttons below the title bar. In portrait, two buttons beside each other fit only with `width=100`. For lamps with a label such as "Pump 1", use `grid(3)` there. In `grid(4)`, C-more Micro leaves out a part of the label. An object that an operator presses should have at least 40 x 40 pixels there.
 
@@ -906,7 +961,7 @@ messages = {
     2: "Mixing",
     3: MicroMessage(3, "Tank is full", text_color=16, font=Font("KOYO16x32LO", 24)),
 }
-write_micro("batch.mgp", hmi, click="ethernet", messages=messages)
+write_micro("batch.mgp", hmi, messages=messages)
 ```
 
 The simulator showed the messages 1 to 255. For a number without a message, the object was empty.
@@ -947,7 +1002,7 @@ alarms = [
     MicroAlarm("Tank full", when("Tank_Level", ">=", 90), backlight=("yellow", "normal")),
     MicroAlarm("", when("Door_Closed", "==", 0), led="F5"),
 ]
-write_micro("tank.mgp", hmi, click="ethernet", alarms=alarms)
+write_micro("tank.mgp", hmi, alarms=alarms)
 ```
 
 - **The first alarm in the list is the most important one.** If the conditions of several alarms are true, the panel shows only the first of these alarms. When that one ends, the next one takes its place.
@@ -978,7 +1033,7 @@ with panel(PANEL_EA3_4IN, tags=[Tag("Clamp_Closed", TagDataType.DISCRETE)]) as h
             lamp("Clamp", tag="Clamp_Closed", look="lock")
             lamp("Open", tag="Clamp_Closed", look="red_lamp", visible=when("Clamp_Closed", "==", 0))
 
-write_micro("fill.mgp", hmi, click="ethernet")
+write_micro("fill.mgp", hmi)
 ```
 
 The first lamp shows a closed lock while Clamp_Closed is on, and an open lock while it is off. The simulator of an EA3-T4CL showed this. Nobody has tested it on a panel. A drawing has no text besides its label, so `on=`, `off=` and `role=` are errors.
@@ -1025,7 +1080,7 @@ with panel(PANEL_EA3_4IN, tags=[Tag("Pump1_Run", TagDataType.DISCRETE)]) as hmi:
             picture(tag="Pump1_Run", on="run.png", off="stop.png")
             picture_button("pump.png", tag="Pump1_Run", action="toggle", label="Pump 1")
 
-write_micro("pump.mgp", hmi, click="ethernet")
+write_micro("pump.mgp", hmi)
 ```
 
 We observed these things in the simulator of an EA3-T4CL. Nobody has tested them on a panel.
@@ -1067,7 +1122,7 @@ For some of the other objects, you can use this instead:
 
 ## Start from an old project
 
-`pycmore write-script` writes a Python script that makes the screens of an `.eap9` file of the EA9 editor or an `.mgp` file of C-more Micro. pycmore guesses the rows, so the script is a start and not a finished one. The PLC of the project has to be a CLICK. For another PLC, see [below](#if-pycmore-refuses-the-project). pycmore cannot read a `.cmpv` file, because C-more encrypts its screens.
+`pycmore write-script` writes a Python script that makes the screens of an `.eap9` file of the EA9 editor or an `.mgp` file of C-more Micro. pycmore guesses the rows, so the script is a start and not a finished one. pycmore cannot read a `.cmpv` file, because C-more encrypts its screens.
 
 1. **Write the script.** The command only reads the project.
 
@@ -1084,9 +1139,16 @@ For an `.eap9` file, each screen keeps its number. If you import the new screens
 
 For an `.mgp` file, the script adds 100 to the number of each screen, so the old and the new screens can be in one project. If one of those numbers is taken or too high, the new screens get the first free numbers, and the top of the script lists them. A button that goes to another screen goes to the new one.
 
-A part of such a script looks like this:
+Parts of such a script look like this:
 
 ```text
+plc = Device("click", ip="192.0.2.10")
+tags = [
+    plc.tag("P1_START", "C1"),
+    plc.tag("P1_STOP", "C2"),
+    plc.tag("LEVEL", "DS1"),
+]
+
 with screen(1, "Pumps", title_bar=False):
     with row():
         button("Start", tag="P1_START", role="start", grow=1)
@@ -1095,7 +1157,15 @@ with screen(1, "Pumps", title_bar=False):
         numeric_display("Level", tag="LEVEL", digits=3, suffix="%", grow=1)
         # Missing: pycmore has no call for KeyButton 'Enter', 90 x 60 at 380, 60.
         spacer()
+
+write_ea9("line3 new.eap9", hmi, workspace="line3.eap9")
 ```
+
+**The tags and the PLCs:**
+
+- The script has a line for each tag that its objects use. If a PLC has more than 12 of them, they share a table of names and addresses. The other tags stay in the old project, and an import does not change them. The top of the script says how many there are, and how to use one.
+- A tag of a PLC that is not a CLICK comes from the old file. A comment says so. Keep the old file in its place then.
+- The last line passes the old project as `workspace`. So the PLCs keep their numbers and addresses, and the import adds no second PLC. If you import the screens into another project, pass that one: its file, or the folder of `pycmore pull`.
 
 **What the script changes:**
 
@@ -1150,10 +1220,7 @@ The command writes the script for any PLC. But if `write_ea9` or `write_micro` c
 
 | Reason | What you can do |
 |---|---|
-| The PLC is not a CLICK. | Give `panel` tags of your CLICK with the same names, in place of the tags of the old project. |
 | A tag is a system tag of C-more, such as `SYS SECOND`. | Give the object another tag, or leave the object out and add it in C-more. |
-| The project has two PLCs. | Write a project for each CLICK, or give all tags the same `device_name`. |
-| A tag has an address that pycmore cannot write, such as `SC5`. | If no object needs the tag, write `del tags["CLOCK"]` below the line that reads the tags. Otherwise, give the object another tag. |
 
 ## Objects without a function
 

@@ -64,6 +64,26 @@ the number. A second import of the same file can therefore add its tags again.
 
 `DeviceID` is one byte. Jet stored 255 when a script wrote 32767 to it, and reported no error.
 
+On 2026-12-25 the same files went into C-more 9.03, the EA9 editor 6.80 and C-more Micro 4.51. The
+project and the files came from pycmore, and a script chose the numbers. All three programs did the
+same:
+
+| The file has | The project has | What the program did |
+| --- | --- | --- |
+| `Run`, C1 on `LINE2` (2) | `Run`, C1 on `LINE1` (2) | It used the tag of `LINE1`, so the lamp is on the wrong machine. It added `LINE2` as 3 |
+| `Run`, C1 on `LINE2` (174) | `Run`, C1 on `LINE1` (2) | It added `LINE2` as 174 and `Run(1)` on it |
+| The same again | The project after that import | It added `Run(2)` on `LINE2`, because `Run` is still the tag of `LINE1` |
+| `L3 Run`, C1 on `LINE3` (122) | `LINE1` (143) and `LINE2` (174) | It added `LINE3` as 122 and `L3 Run` on it |
+| The same again | The project after that import | It added nothing |
+| `L3 Run`, C1 on `LINE3` (122) | PLCs with the numbers 66, 128, 200 and 255 | It added `LINE3` as 122 and `L3 Run` on it |
+
+`add-screens` goes by these runs. It accepts a tag only if its CLICK has the same name and the same number in the project. If the file and the project have only one CLICK each, the name can differ. It also refuses a CLICK with another address than in the project. These runs did not test addresses. `tests/test_cli_add_screens_live.py` imports such a file.
+
+So an added PLC keeps the number of the file if the project does not use that number. Each project was
+then saved and opened again, and had the same PLCs and tags. C-more accepted 66 and 255, the lowest and
+the highest number that pycmore gives a PLC by its name. No run had a file whose number is taken in a
+project with numbers above 65.
+
 `write_ea9` with `workspace=` writes the name and the `DeviceID` of the project's CLICK into the
 file. `tests/test_ea9_click_live.py` imports such files. Its projects have a CLICK with another
 name and number than `DEV001` and 2, on Ethernet and on the serial port. The test expects no

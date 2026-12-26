@@ -1,7 +1,6 @@
 """pycmore - readers and writers for AutomationDirect C-more HMI import/export files."""
 
 from ._common import LANGUAGE_COUNT
-from .click import click_tag, tags_from_nicknames
 from .colors import Color
 from .events import (
     AlarmAction,
@@ -52,7 +51,7 @@ from .messages import (
     read_messages_xls,
     write_messages_xls,
 )
-from .tags import Tag, TagDataType, format_tags_csv, read_tags_csv, write_tags_csv
+from .tags import Device, Tag, TagDataType, format_tags_csv, read_tags_csv, write_tags_csv
 
 __all__: list[str] = [
     "ALARM_SCREEN",
@@ -62,6 +61,7 @@ __all__: list[str] = [
     "AlarmAction",
     "BacklightAction",
     "Color",
+    "Device",
     "Event",
     "FTPAction",
     "LanguageKey",
@@ -89,7 +89,6 @@ __all__: list[str] = [
     "TriggerState",
     "ValueFormat",
     "Weekday",
-    "click_tag",
     "format_events_all_xls",
     "format_events_xls",
     "format_language_xls",
@@ -101,7 +100,6 @@ __all__: list[str] = [
     "read_messages_xls",
     "read_tags_csv",
     "set_language_text",
-    "tags_from_nicknames",
     "write_events_all_xls",
     "write_events_xls",
     "write_language_xls",

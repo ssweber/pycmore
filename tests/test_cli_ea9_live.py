@@ -24,7 +24,7 @@ from pycmore.live._editors import EA9
 from pycmore.live._workspace import format_events_json, format_messages_json
 from pycmore.messages import Message, format_messages_xls
 from pycmore.screens import PANEL_EA9_7IN, button, panel, row, screen, write_ea9
-from pycmore.tags import Tag, TagDataType, format_tags_csv
+from pycmore.tags import Device, Tag, TagDataType, format_tags_csv
 from tests import ea9_tables
 from tests.message_candidates import build_range_messages
 from tests.test_cli_live import cli, merge, on_desktop, press_ok_in_tag_name_database
@@ -41,16 +41,16 @@ pytestmark = pytest.mark.cmore
 
 T = TagDataType
 BLUE, WHITE, RED = (EA9.color(n) for n in (50, 15, 16))
-CLICK = ("DEV001", 113)
+CLICK = Device("click")
 TAGS = [
-    Tag("Push X1", T.DISCRETE, "X001", *CLICK),
-    Tag("Push Y1", T.DISCRETE, "Y1", *CLICK),
-    Tag("Push DF ü", T.FLOATING_PT_32, "DF20", *CLICK, retentive=True),
-    Tag("Push Text", T.ASCII_STRING, "TXT9", *CLICK, data_count=40),
+    Tag("Push X1", T.DISCRETE, "X001", CLICK),
+    Tag("Push Y1", T.DISCRETE, "Y1", CLICK),
+    Tag("Push DF ü", T.FLOATING_PT_32, "DF20", CLICK, retentive=True),
+    Tag("Push Text", T.ASCII_STRING, "TXT9", CLICK, data_count=40),
     Tag("Push Bit", T.DISCRETE),
     Tag("Push Word", T.SIGNED_INT_16),
     # An update: the project has Speed SP at DS7.
-    Tag("Speed SP", T.SIGNED_INT_16, "DS70", *CLICK),
+    Tag("Speed SP", T.SIGNED_INT_16, "DS70", CLICK),
 ]
 NINE = tuple(f"Text {n} ü" for n in range(1, 10))
 MESSAGES = [

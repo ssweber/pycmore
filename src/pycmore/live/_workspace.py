@@ -7,8 +7,8 @@ A workspace holds these files:
   in the order of the database.
 - `.pycmore/base.json`: what the project held at the pull. It keeps a hash of each kind's
   tables, the hash of each file as pulled, and the records that pycmore did not pull. It
-  also lists the project's devices and tags, for `add-nicknames` and `write_ea9`, and names the
-  program that has the project (`Editor.key`).
+  also lists the project's devices with their settings, and its tags with their cells, for
+  `add-nicknames` and `write_ea9`. It names the program that has the project (`Editor.key`).
 - `.pycmore/last_push.json`: the rows that the last push wrote, for `undo`. `_undo.py`
   describes it.
 
@@ -34,9 +34,9 @@ from .._common import BYTE_ORDER_MARKS
 from ..colors import Color
 from ..events import AlarmAction, Event, TagTrigger
 from ..messages import Message
-from ..tags import Tag, format_tags_csv, read_tags_csv
+from ..tags import Tag, csv_fields, device_name, project_csv, read_tags_csv
 from ._editors import CM5, EDITORS, Editor
-from ._project import KINDS, Project, color_text
+from ._project import KINDS, ROW_COLUMNS, Project, color_text
 
 TAGS_FILE = "tags.csv"
 MESSAGES_FILE = "messages.json"
@@ -80,8 +80,8 @@ def _plain(value: Any) -> Any:
 
 
 def tag_json(tag: Tag) -> dict[str, Any]:
-    """Return *tag* as a JSON object."""
-    return {f.name: _plain(getattr(tag, f.name)) for f in fields(tag)}
+    """Return *tag* as a JSON object with the columns of the tag CSV."""
+    return {name: _plain(value) for name, value in csv_fields(tag).items()}
 
 
 def message_json(message: Message) -> dict[str, Any]:
@@ -243,8 +243,10 @@ class Base:
     `devices` maps each device of the project to its protocol id. `project_tags` maps the name
     of every tag of the project to its device and address. It includes the system tags and the
     tags that pycmore did not pull. The device and address are "" for a tag that pycmore cannot
-    show. `device_ids` maps each device to its `DeviceID`. These three are None if the file does
-    not list them. `used_tags` lists the tags whose data type `push` refuses to change. `editor`
+    show. `device_ids` maps each device to its `DeviceID`. `device_rows` maps each device to its row
+    in the `Device` table, with settings such as the IP address. `tag_rows` maps each tag of the user
+    to its row in the `Tag` table, without the columns of the number and the uses. These five are None
+    if the file does not list them. `used_tags` lists the tags whose data type `push` refuses to change. `editor`
     is the program that has the project. It is C-more 9.03 if the file does not name one.
     """
 
@@ -258,6 +260,8 @@ class Base:
     project_tags: dict[str, tuple[str, str]] | None = None
     used_tags: frozenset[str] = frozenset()
     device_ids: dict[str, int] | None = None
+    device_rows: dict[str, dict[str, Any]] | None = None
+    tag_rows: dict[str, dict[str, Any]] | None = None
     editor: Editor = CM5
 
 
@@ -282,6 +286,7 @@ def _check_base(data: Any) -> None:
     for types, names in (
         (str, ("project", "pulled_at", "program")),
         (dict, ("hashes", "files", "skipped", "devices", "project_tags", "device_ids")),
+        (dict, ("device_rows", "tag_rows")),
         (list, ("disabled_events", "used_tags")),
     ):
         for name in names:
@@ -332,6 +337,12 @@ def read_base(folder: Path) -> Base:
             ),
             used_tags=frozenset(data.get("used_tags", ())),
             device_ids=data.get("device_ids"),
+            device_rows=data.get("device_rows"),
+            tag_rows=(
+                {name: dict(zip(ROW_COLUMNS, row, strict=True)) for name, row in rows.items()}
+                if (rows := data.get("tag_rows")) is not None
+                else None
+            ),
             editor=EDITORS[data.get("program", CM5.key)],
         )
     except (AttributeError, KeyError, RecursionError, TypeError, ValueError) as err:
@@ -358,8 +369,14 @@ def write_base(folder: Path, project_name: str, project: Project, files: dict[st
         "disabled_events": project.disabled_events,
         "devices": {d.name: d.protocol for d in project.devices.values()},
         "device_ids": {d.name: d.device_id for d in project.devices.values()},
+        "device_rows": {d.name: dict(d.settings) for d in project.devices.values()},
+        "tag_rows": {
+            name: [row.columns[c] for c in ROW_COLUMNS]
+            for name, row in project.tag_rows.items()
+            if row.tag and not row.system
+        },
         "project_tags": {
-            name: [row.tag.device_name, row.tag.address] if row.tag else ["", ""]
+            name: [device_name(row.tag), row.tag.address] if row.tag else ["", ""]
             for name, row in project.tag_rows.items()
         },
         "used_tags": [n for n, row in project.tag_rows.items() if row.ref or n in triggers],
@@ -440,8 +457,8 @@ def replace_files(
 
 def _pulled_files(project: Project) -> dict[str, bytes]:
     """Return the bytes of each workspace file that a pull of *project* writes, by name."""
-    # The tags are in the project, so C-more takes them. The limits are those of C-more 9.03.
-    tags = format_tags_csv(project.tags.values(), check_limits=False)
+    # The tags are in the project, so C-more takes them. `format_tags_csv` has the limits of C-more 9.03.
+    tags = project_csv(project.tags.values())
     return {
         TAGS_FILE: tags.encode("cp1252"),
         MESSAGES_FILE: format_messages_json(project.messages.values()),

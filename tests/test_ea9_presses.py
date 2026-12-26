@@ -39,7 +39,7 @@ from pycmore.ea9.build import (
 from pycmore.ea9.kinds import LineTrendGraph, PushButton, Recipe
 from pycmore.ea9.objects import NumericEntry
 from pycmore.ea9.themes import Colors, Style, replace
-from pycmore.tags import Tag
+from pycmore.tags import Device, Tag
 
 from .ea9_reports import report
 from .ea9_types import RECT
@@ -452,7 +452,7 @@ def test_an_object_says_what_a_press_writes(obj: Any, effect: dict[str, object])
 
 def test_the_button_stop_of_a_trend_writes_its_bit() -> None:
     settings: Any = {"record_tag": "Record"}
-    tags = [Tag("Record", "Discrete", address="X001", device_name="A", protocol_id=113)]
+    tags = [Tag("Record", "Discrete", address="X001", device=Device("click", "A"))]
 
     def fill(**more: Any) -> None:
         with panel(PANEL_7IN) as hmi, screen(1, "S"):

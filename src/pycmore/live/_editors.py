@@ -14,11 +14,9 @@ from pathlib import Path, PureWindowsPath
 
 from ..colors import Color
 from ..ea9._palette import PALETTE
+from ..tags import CLICK_PROTOCOL, SERIAL_CLICK_PROTOCOL
 
 EA_PGM = Path(r"C:\Program Files (x86)\AutomationDirect\C-more HMI Ver9.03\EA-PGM.exe")
-#: The protocol numbers of a CLICK on Ethernet and of one on the serial port.
-CLICK_PROTOCOL = 113
-SERIAL_CLICK_PROTOCOL = 107
 
 # EA-PGM.exe of C-more 9.03 has the file version 9.3.0.111. pycmore accepts any build of 9.3.
 SUPPORTED_VERSION = (9, 3)

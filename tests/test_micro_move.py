@@ -14,7 +14,6 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9._click import PLC_DEVICE
 from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._draw import text_edges, text_lines, text_room
 from pycmore.ea9._fonts import Font, stored_font
@@ -56,7 +55,7 @@ from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.pictures import NO_COLOR, AnimationBitmap, StaticBitmap
 from pycmore.ea9.kinds.selectors import TriStateSwitch
 from pycmore.ea9.kinds.shapes import Circle, Line, Rectangle, RectangleStyle
-from pycmore.ea9.micro import Loss, ScreenProject, read_micro
+from pycmore.ea9.micro import Loss, ScreenProject, read_micro, write_micro
 from pycmore.ea9.move import MoveError, move_screens
 from pycmore.ea9.objects import (
     Caption,
@@ -76,16 +75,15 @@ from pycmore.ea9.objects import (
 )
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.read import read_ea9
-from pycmore.live._project import CLICK_PROTOCOL
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import Device, Tag, TagDataType
 
 FIXTURE = Path(__file__).parent / "fixtures" / "cmore-micro" / "v4.51" / "fields.mgp"
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
 T = TagDataType
 ACTION = next(prop.id for prop in PushButton.SETTINGS if prop.path == "action")
-BIT = Tag("BIT", T.DISCRETE, "C1", "DEV001", 107)
-WORD = Tag("WORD", T.SIGNED_INT_16, "DS1", "DEV001", 107)
-BARE = Tag("BARE", T.UNSIGNED_INT_16, "DH1", "DEV001", 107)
+BIT = Tag("BIT", T.DISCRETE, "C1", Device("click serial"))
+WORD = Tag("WORD", T.SIGNED_INT_16, "DS1", Device("click serial"))
+BARE = Tag("BARE", T.UNSIGNED_INT_16, "DH1", Device("click serial"))
 INSIDE = Tag("INSIDE", T.DISCRETE)
 
 
@@ -98,7 +96,7 @@ def _project(
     model: str | None = "EA3-T4CL",
 ) -> ScreenProject:
     screens = (Screen(1, "One", objects, settings=settings), Screen(2, "Two"))
-    return ScreenProject(panel, "serial", screens, {t.tag_name: t for t in tags}, losses, model)
+    return ScreenProject(panel, screens, {t.tag_name: t for t in tags}, losses, model)
 
 
 def _moved(*objects: Any, **more: Any) -> tuple[list[Any], tuple[Loss, ...]]:
@@ -174,13 +172,11 @@ def test_every_setting_of_the_fixture_moves_to_the_same_field(
 
 
 @windows
-def test_the_tags_of_the_fixture_keep_their_addresses() -> None:
+def test_the_tags_of_the_fixture_stay() -> None:
     old = read_micro(FIXTURE)
     new = move_screens(old, PANEL_7IN)
-    assert list(new.tags) == list(old.tags)
-    for name, tag in old.tags.items():
-        assert new.tags[name] == replace(tag, device_name=PLC_DEVICE, protocol_id=CLICK_PROTOCOL)
-    assert (new.panel, new.click) == (PANEL_7IN, "ethernet")
+    assert new.tags == old.tags and any(not tag.is_internal for tag in new.tags.values())
+    assert new.panel == PANEL_7IN
 
 
 # EA1-PGM 4.51 leaves out these values when it saves an object that has them.
@@ -627,35 +623,49 @@ def test_a_hidden_label_with_a_font_does_not_matter() -> None:
 # Tags
 
 
-def test_an_internal_tag_stays_and_a_click_gets_dev001() -> None:
-    tag = replace(BIT, device_name="LINE3")
-    new = move_screens(_project(_button(), tags=(tag, INSIDE)), PANEL_7IN)
-    assert new.tags == {"BIT": replace(BIT, protocol_id=113), "INSIDE": INSIDE}
+def test_each_tag_keeps_its_plc() -> None:
+    line = Device("click", "LINE3", ip="192.0.2.13")
+    plcs = (line, Device("click", "PRESS"), Device("click serial", "OLD", station=3), Device(100))
+    tags = [Tag(f"T{n}", T.DISCRETE, "C1", plc) for n, plc in enumerate(plcs)]
+    new = move_screens(_project(_button(tag="T0"), tags=(*tags, INSIDE)), PANEL_7IN)
+    assert list(new.tags.values()) == [*tags, INSIDE]
+    said = {loss.name: loss.reason for loss in new.losses if loss.kind == "PLC"}
+    settings = "Check its other settings in C-more."
+    assert said == {
+        "LINE3": f"It is {line} in the new file. {settings}",
+        "PRESS": f'It is Device("click", "PRESS") in the new file. It has no IP address. {settings}',
+        "OLD": f'It is Device("click serial", "OLD", station=3) in the new file. {settings}',
+        "DEV001": "pycmore copies the tags of this PLC only from a CM5 project that has them. Make them there in "
+        "C-more, run pycmore pull, and pass its folder as workspace to write_ea9.",
+    }
 
 
-@pytest.mark.parametrize(
-    "tags",
-    [(BIT, replace(WORD, device_name="DEV002")), (replace(BIT, protocol_id=100), WORD)],
-    ids=["two PLCs", "another PLC"],
-)
-def test_another_plc_needs_tags(tags: tuple[Tag, ...]) -> None:
-    old = _project(_button(), tags=tags)
-    with pytest.raises(
-        ValueError, match="Pass the tags of your PLC as tags=.*use these: BIT."
-    ) as error:
-        move_screens(old, PANEL_7IN, allow_loss=True)
-    assert not isinstance(error.value, MoveError)
-    given = Tag("BIT", T.DISCRETE, "C77", "DEV001", 113)
+def test_tags_replaces_the_tags_of_all_plcs() -> None:
+    old = _project(_button(), tags=(replace(BIT, device=Device(100, "OLD")), WORD, INSIDE))
+    given = Tag("BIT", T.DISCRETE, "C77", Device("click"))
     new = move_screens(old, PANEL_7IN, tags=[given])
-    assert new.tags == {"BIT": given}
+    assert new.tags == {"INSIDE": INSIDE, "BIT": given}
     assert [loss.reason for loss in new.losses if loss.kind == "Tags"] == [
         "tags= lacks tags that no moved object uses: WORD."
     ]
 
 
+@windows
+def test_write_ea9_writes_the_plcs_of_the_old_project(tmp_path: Path) -> None:
+    plcs = (Device("click", "PRESS", ip="192.0.2.10"), Device("click serial", "OLD", station=3))
+    tags = [plc.tag(f"{plc.name}_RUN", "C5") for plc in plcs]
+    objects = [
+        _button(t.tag_name, Rect(9, 40 + 90 * n, 90, 60), t.tag_name) for n, t in enumerate(tags)
+    ]
+    write_micro(tmp_path / "old.mgp", [Screen(1, "One", tuple(objects), panel=PANEL_EA3_4IN)], tags)
+    new = move_screens(read_micro(tmp_path / "old.mgp"), PANEL_7IN)
+    write_ea9(tmp_path / "new.eap9", new.screens, new.tags)
+    assert read_ea9(tmp_path / "new.eap9").tags == {tag.tag_name: tag for tag in tags}
+
+
 def test_tags_must_have_every_name_that_a_screen_uses() -> None:
     old = _project(_button(), NumericDisplay("ND", Rect(200, 9, 90, 60), tag="WORD"))
-    small = {"bit": Tag("bit", T.DISCRETE, "C1", "DEV001", 113)}
+    small = {"bit": Tag("bit", T.DISCRETE, "C1", Device("click"))}
     with pytest.raises(
         ValueError, match="The screens use BIT, WORD, and tags= lacks them. Case counts."
     ):
@@ -666,7 +676,7 @@ def _given(tag: Tag, data_type: TagDataType | None) -> Tag:
     if data_type is None:
         return Tag(tag.tag_name, tag.data_type)
     addresses = {"Float": "DF7", "Signe": "DS7", "BCD_i": "DS7", "Unsig": "DH7"}
-    return Tag(tag.tag_name, data_type, addresses[data_type[:5]], "DEV001", 113)
+    return Tag(tag.tag_name, data_type, addresses[data_type[:5]], Device("click"))
 
 
 NUMBERS = [T.SIGNED_INT_16, T.UNSIGNED_INT_16, T.BCD_INT_16, T.FLOATING_PT_32]
@@ -678,7 +688,7 @@ def test_another_kind_of_number_in_tags_is_a_loss(was: Any, now: Any) -> None:
     old = replace(WORD, data_type=was)
     entry = NumericEntry("NE", Rect(9, 9, 200, 60), tag="WORD")
     project = _project(entry, _button(), tags=(old, BIT))
-    given = [replace(BIT, protocol_id=113), _given(old, now)]
+    given = [replace(BIT, device=Device("click")), _given(old, now)]
     if was == now:
         assert not [x for x in move_screens(project, PANEL_7IN, tags=given).losses if not x.note]
         return
@@ -689,7 +699,7 @@ def test_another_kind_of_number_in_tags_is_a_loss(was: Any, now: Any) -> None:
 
 
 def test_a_larger_integer_in_tags_is_a_note() -> None:
-    given = Tag("WORD", T.SIGNED_INT_32, "DD7", "DEV001", 113)
+    given = Tag("WORD", T.SIGNED_INT_32, "DD7", Device("click"))
     moved, [loss] = _moved_with(NumericEntry("NE", Rect(9, 9, 200, 60), tag="WORD"), given)
     assert len(moved) == 1
     assert (loss.kind, loss.name, loss.note) == ("Tag", "WORD", True)
@@ -717,15 +727,15 @@ SHOWN = Visibility(enabled=True, tag="WORD")
     ],
 )
 def test_a_smaller_integer_in_tags_is_a_loss(obj: Any, was: Any, now: Any, address: str) -> None:
-    old = _project(obj, tags=(Tag("WORD", was, "DD7", "DEV001", 107),))
-    given = [Tag("WORD", now, address, "DEV001", 113)]
+    old = _project(obj, tags=(Tag("WORD", was, "DD7", Device("click serial")),))
+    given = [Tag("WORD", now, address, Device("click"))]
     with pytest.raises(MoveError, match=f"Tag 'WORD' was PLC, {was}. In tags=, it is PLC, {now}"):
         move_screens(old, PANEL_7IN, tags=given)
 
 
 def _moved_with(obj: Any, given: Tag) -> tuple[list[Any], list[Loss]]:
     """Return what `_moved` returns, for *obj* alone and with *given* in the argument `tags`."""
-    tags = {"WORD": replace(WORD, protocol_id=113), given.tag_name: given}
+    tags = {"WORD": replace(WORD, device=Device("click")), given.tag_name: given}
     old = _project(obj, tags=(WORD, INSIDE))
     new = move_screens(old, PANEL_7IN, tags=tags, allow_loss=True)
     losses = [loss for loss in new.losses if loss.kind not in ("PLC", "Look")]
@@ -733,27 +743,27 @@ def _moved_with(obj: Any, given: Tag) -> tuple[list[Any], list[Loss]]:
 
 
 def test_an_internal_tag_that_tags_makes_a_plc_tag_is_a_loss() -> None:
-    given = Tag("INSIDE", T.DISCRETE, "C77", "DEV001", 113)
+    given = Tag("INSIDE", T.DISCRETE, "C77", Device("click"))
     moved, [loss] = _moved_with(_button(tag="INSIDE"), given)
     assert moved == [] and not loss.note
     assert "Tag 'INSIDE' was internal, Discrete. In tags=, it is PLC, Discrete." in loss.reason
 
 
 def test_an_unused_internal_name_in_tags_is_no_loss() -> None:
-    given = Tag("INSIDE", T.DISCRETE, "C77", "DEV001", 113)
+    given = Tag("INSIDE", T.DISCRETE, "C77", Device("click"))
     moved, losses = _moved_with(StaticText("ST", Rect(9, 9, 90, 30)), given)
     assert len(moved) == 1 and losses == []
 
 
 def test_a_tag_of_a_condition_counts_too() -> None:
-    given = Tag("WORD", T.FLOATING_PT_32, "DF7", "DEV001", 113)
+    given = Tag("WORD", T.FLOATING_PT_32, "DF7", Device("click"))
     text = StaticText("ST", Rect(9, 9, 90, 30), visibility=Visibility(enabled=True, tag="WORD"))
     moved, [loss] = _moved_with(text, given)
     assert moved == [] and not loss.note
 
 
 def test_tags_with_another_data_type_is_a_loss() -> None:
-    given = Tag("BIT", T.SIGNED_INT_16, "DS1", "DEV001", 113)
+    given = Tag("BIT", T.SIGNED_INT_16, "DS1", Device("click"))
     with pytest.raises(MoveError, match="PushButton 'PB'"):
         move_screens(_project(_button(), tags=(BIT,)), PANEL_7IN, tags=[given])
 
@@ -967,14 +977,13 @@ def test_an_object_keeps_its_loss_whatever_the_user_does(with_function_keys: Scr
 
 
 @windows
-def test_a_screen_from_a_second_file_keeps_its_losses(with_function_keys: ScreenProject) -> None:
-    first = read_micro(FIXTURE)
-    (screen,) = (
-        s for s in with_function_keys.screens if "NE Blink" in [obj.name for obj in s.objects]
-    )
-    both = replace(first, screens=(*first.screens, replace(screen, number=90)))
+def test_a_screen_with_another_number_keeps_its_losses(with_function_keys: ScreenProject) -> None:
+    """The losses of the project name the old number, or the user removed them."""
+    old = with_function_keys
+    (screen,) = (s for s in old.screens if "NE Blink" in [obj.name for obj in s.objects])
+    changed = replace(old, screens=(replace(screen, number=90),), losses=())
     with pytest.raises(MoveError, match="Screen 90, NumericEntry 'NE Blink': object_style is 1"):
-        move_screens(both, PANEL_7IN)
+        move_screens(changed, PANEL_7IN)
 
 
 def test_a_field_that_cannot_move_and_is_no_look_is_a_loss() -> None:
@@ -1003,7 +1012,7 @@ def test_a_tag_that_read_micro_could_not_read_can_come_from_tags() -> None:
         Loss(None, "Tag", "BIT", "The name is there twice."),
     )
     old = _project(losses=lost)
-    given = [BIT, WORD, BARE, Tag("WORD.1", T.DISCRETE, "C9", "DEV001", 113)]
+    given = [BIT, WORD, BARE, Tag("WORD.1", T.DISCRETE, "C9", Device("click serial"))]
     new = move_screens(old, PANEL_7IN, tags=given, allow_loss=True)
     # Nobody knows which of the two tags with one name an object used.
     assert [loss.name for loss in new.losses if not loss.note] == ["BIT"]

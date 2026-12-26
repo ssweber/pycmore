@@ -39,7 +39,7 @@ from pycmore.ea9.objects import (
 )
 from pycmore.ea9.project import write_ea9
 from pycmore.live._project import DATA_TYPES
-from pycmore.tags import Tag
+from pycmore.tags import Tag, device_name
 from tests.ea9_candidates import build_ea9_project
 from tests.test_cli_live import cli, dump_tables
 from tests.test_cmore_runner import cd, cr
@@ -277,7 +277,7 @@ def tag_row(tag: Tag, uses: int) -> tuple[Any, ...]:
     bank = tag.address.rstrip("0123456789")
     return (
         tag.tag_name,
-        tag.device_name,
+        device_name(tag),
         DATA_TYPES.index(tag.data_type),
         tag.data_count,
         tag.retentive,

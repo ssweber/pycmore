@@ -233,7 +233,7 @@ with panel(PANEL_EA3_4IN, tags=tags) as hmi:
 
 alarms = [MicroAlarm("Jogging", when("EXAMPLE_JOG", "==", 1), backlight="yellow")]
 hmi.save_preview("preview")
-write_micro("example.mgp", hmi, click="ethernet", alarms=alarms)
+write_micro("example.mgp", hmi, alarms=alarms, workspace=".")
 """
 
 _IMPORT = """\
@@ -264,7 +264,6 @@ pycmore does not import screens. The user does that in C-more Micro. Go on only 
 
 - If the project has a tag with the same name and another address, C-more 9.03 adds a second tag, such as
   `SPEED(1)`, and the new screens use that one. Nobody has tested this case in C-more Micro.
-- For a CLICK on the serial port, pass `click="serial"`. Its tags have the `ProtocolID` 107 in `tags.csv`.
 - An import leaves the alarms behind. The user types them under Setup > Alarm Control Setup.
 - Give each new screen a number that the project does not use. Before a second import, the user deletes
   the screens of the first one.
@@ -324,6 +323,10 @@ the tags or messages of the project that they have open, run `pycmore pull plant
 5. If the old project had pictures, `write-script` saved them beside the script, with names such as
    `line3_picture_1.png`. The script reads these files, so do not delete or rename them.
 6. Change the script and run it again. Show the user the previews.
+
+The last line passes the old project as `workspace`, so the new file has the PLCs of that project. If the user imports
+the screens into another project, pass that one: its `.mgp` or `.eap9` file, or the folder of `pycmore pull`. Otherwise a
+button can run the wrong machine.
 
 **Each run replaces that new file without asking.** If the user has changed it, for example its IP address or a
 password, a run deletes their work. Give the file another name in the `write_ea9` or `write_micro` call at the

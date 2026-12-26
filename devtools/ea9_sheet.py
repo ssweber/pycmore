@@ -107,6 +107,7 @@ import cmore_desktop as cd
 import cmore_runner as cr
 
 from pycmore.ea9._container import Container, format_container
+from pycmore.ea9._devices import plan_file
 from pycmore.ea9._fonts import Font, add_fonts
 from pycmore.ea9._records import (
     ObjectRecord,
@@ -494,7 +495,7 @@ def format_sheet(sheet: Sheet) -> bytes:
         raise AssertionError("The fonts of the project have other numbers than those of the sheet.")
     base = replace(base, sections=(section, *base.sections[1:]))
     blank = tuple(Screen(n, screen_title(n)) for n in range(1, sheet.empty + 1))
-    built = _build(base, blank, {tag.tag_name: tag for tag in sheet.tags})
+    built = _build(base, blank, plan_file({tag.tag_name: tag for tag in sheet.tags}, {}))
     screens = []
     for number, record in enumerate(built.screens, 1):
         objects = tuple(item.record for item in sheet.items if item.screen == number)
@@ -1418,7 +1419,7 @@ def _convert(
     # OK in the Tag Name Database makes C-more count the uses of each tag.
     mark_changed(system, target)
     rows = read_tag_rows(JetDatabase(target.database)).values()
-    uses = {tag.tag_name: count for tag, count in rows if tag is not None}
+    uses = {row.tag.tag_name: row.ref for row in rows if row.tag is not None}
     reader = _Reader(desktop, system, target, session.out)
     reader.scrolled_again = scrolled_again
     seen = reader.read(sheet, full)

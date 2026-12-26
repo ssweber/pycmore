@@ -85,7 +85,8 @@ def test_every_name_has_a_docstring_without_private_modules(name: str) -> None:
 
 def test_a_writer_reads_the_screens_and_the_tags_of_a_panel() -> None:
     hmi = _panel()
-    assert panel_contents(hmi, None, micro=False) == (hmi.screens, hmi.tags)
+    assert panel_contents(hmi, None, micro=False) == ({1: hmi.screens[0]}, hmi.tags, None)
+    assert len(hmi.screens) == 1
     assert list(hmi.tags.values()) == [RUN]
 
 
@@ -96,7 +97,7 @@ def test_tags_that_the_caller_passes_replace_those_of_the_panel() -> None:
 
 def test_a_writer_accepts_screens_and_tags_on_their_own() -> None:
     hmi = _panel()
-    assert tuple(panel_contents(hmi.screens, [RUN], micro=False)[0]) == hmi.screens
+    assert tuple(panel_contents(hmi.screens, [RUN], micro=False)[0].values()) == hmi.screens
 
 
 def test_write_ea9_writes_a_panel(tmp_path: Path) -> None:
@@ -110,8 +111,8 @@ def test_write_ea9_writes_a_panel(tmp_path: Path) -> None:
 def test_write_micro_writes_a_panel(tmp_path: Path) -> None:
     with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
         text("Hall 3")
-    write_micro(tmp_path / "panel.mgp", hmi, click="serial")
-    write_micro(tmp_path / "screens.mgp", hmi.screens, click="serial")
+    write_micro(tmp_path / "panel.mgp", hmi)
+    write_micro(tmp_path / "screens.mgp", hmi.screens)
     assert (tmp_path / "panel.mgp").read_bytes() == (tmp_path / "screens.mgp").read_bytes()
 
 
@@ -119,7 +120,7 @@ def test_write_micro_writes_a_panel(tmp_path: Path) -> None:
 def test_read_micro_reads_what_write_micro_wrote(tmp_path: Path) -> None:
     with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
         text("Hall 3")
-    write_micro(tmp_path / "panel.mgp", hmi, click="serial")
+    write_micro(tmp_path / "panel.mgp", hmi)
     assert [page.title for page in read_micro(tmp_path / "panel.mgp").screens] == ["Main"]
 
 
@@ -130,7 +131,7 @@ def test_each_writer_refuses_the_panel_of_the_other(tmp_path: Path) -> None:
             write_ea9(tmp_path / "a.eap9", built, [RUN])
     for built in (cm5, cm5.screens):
         with pytest.raises(ValueError, match="PANEL_EA3_4IN or PANEL_EA3_6IN.* write_ea9"):
-            write_micro(tmp_path / "a.mgp", built, [RUN], click="serial")
+            write_micro(tmp_path / "a.mgp", built, [RUN])
     assert not list(tmp_path.iterdir())
 
 
@@ -142,7 +143,7 @@ def test_write_micro_refuses_another_size_than_that_of_its_project(
         text("Hall 3")
     for built in (hmi, hmi.screens):
         with pytest.raises(ValueError, match=f"a C-more Micro of {width} x {height} pixels"):
-            write_micro(tmp_path / "a.mgp", built, click="serial")
+            write_micro(tmp_path / "a.mgp", built)
     assert not list(tmp_path.iterdir())
 
 

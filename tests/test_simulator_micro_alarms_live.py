@@ -71,7 +71,7 @@ def test_the_led_of_the_right_key_blinks(tmp_path: Path) -> None:
     tags = [Tag("N", TagDataType.UNSIGNED_INT_16)]
     with panel(PANEL_EA3_6IN, tags=tags) as hmi, screen(1, "Main"):
         numeric_display("N", tag="N")
-    write_micro(path, hmi, click="serial", alarms=[MicroAlarm("", when("N", "==", 0), led="F3")])
+    write_micro(path, hmi, alarms=[MicroAlarm("", when("N", "==", 0), led="F3")])
     seen = set()
     with cs.simulate(lambda s: s.open(path), hmi.screens, tags, tmp_path, program=T6CL) as running:
         end = time.monotonic() + 5

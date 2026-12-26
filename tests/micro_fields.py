@@ -83,7 +83,7 @@ from pycmore.ea9.objects import (
     ValueStyle,
     Visibility,
 )
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import Device, Tag, TagDataType
 
 from .micro_candidates import micro_screen
 
@@ -91,7 +91,7 @@ T = TagDataType
 
 
 def _click(name: str, data_type: TagDataType, address: str) -> Tag:
-    return Tag(name, data_type, address, "DEV001", 107)
+    return Tag(name, data_type, address, Device("click serial"))
 
 
 TAGS = [

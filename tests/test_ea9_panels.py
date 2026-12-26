@@ -148,7 +148,7 @@ def test_write_micro_names_the_panel(
     with build.panel(size) as hmi, build.screen(1, "Corners", title_bar=False):
         build.box(at=(size.width - 60, size.height - 60, 60, 60))
     file = tmp_path / "corners.mgp"
-    write_micro(file, hmi.screens if as_list else hmi, click="serial")
+    write_micro(file, hmi.screens if as_list else hmi)
     project = parse_container(file.read_bytes(), FORMAT)
     first = project.sections[0]
     assert first is not None and first[PANEL_TYPE_AT] == panel_type
@@ -161,10 +161,10 @@ def test_write_micro_names_the_panel(
 def test_a_copy_of_a_micro_project_keeps_its_panel(tmp_path: Path, model: str) -> None:
     hmi = corners(MICRO[model])
     file, copy = tmp_path / "corners.mgp", tmp_path / "copy.mgp"
-    write_micro(file, hmi, click="ethernet")
+    write_micro(file, hmi)
     old = read_micro(file)
     assert (old.panel, old.model, old.losses) == (hmi.size, model.split()[0], ())
-    write_micro(copy, old.screens, old.tags, click="ethernet")
+    write_micro(copy, old.screens, old.tags)
     project = read_micro(copy)
     assert (project.panel, project.model) == (hmi.size, model.split()[0])
     assert {screen.panel for screen in project.screens} == {hmi.size}
@@ -175,10 +175,10 @@ def test_write_micro_needs_the_panel_of_each_screen(tmp_path: Path) -> None:
     known = _filled(build.PANEL_EA3_6IN).screens[0]
     unknown = Screen(2, "Tank")
     with pytest.raises(ValueError, match="Screen 2 does not say .*panel=PANEL_EA3_4IN"):
-        write_micro(tmp_path / "a.mgp", [known, unknown], TAGS, click="serial")
+        write_micro(tmp_path / "a.mgp", [known, unknown], TAGS)
     with pytest.raises(TypeError, match="Screen 2: panel is 'EA3-T6CL'. Pass a PanelSize"):
         replace(unknown, panel="EA3-T6CL")
-    write_micro(tmp_path / "a.mgp", [replace(unknown, panel=known.panel)], click="serial")
+    write_micro(tmp_path / "a.mgp", [replace(unknown, panel=known.panel)])
 
 
 def test_a_page_with_a_text_names_the_constant_of_its_size() -> None:
@@ -212,7 +212,7 @@ def test_screens_for_two_panels_are_refused(
     with pytest.raises(ValueError, match=re.escape(said)):
         write_ea9(tmp_path / "two.eap9", screens, TAGS)
     with pytest.raises(ValueError, match=re.escape(said)):
-        write_micro(tmp_path / "two.mgp", screens, TAGS, click="serial")
+        write_micro(tmp_path / "two.mgp", screens, TAGS)
     assert not list(tmp_path.iterdir())
 
 

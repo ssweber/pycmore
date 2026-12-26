@@ -26,8 +26,8 @@ write_tags_csv("tags.csv", tags)  # returns 20, the number of tags written
 
 | Column | `Tag` field | Values in the fixtures |
 | --- | --- | --- |
-| `ProtocolID` | `protocol_id` | 113 for DEV001 (AutomationDirect CLICK Ethernet), 0 for an internal tag |
-| `DeviceName` | `device_name` | `DEV001`, or `<INTERNAL>` |
+| `ProtocolID` | `device.protocol` | 113 for DEV001 (AutomationDirect CLICK Ethernet), 0 for an internal tag |
+| `DeviceName` | `device.name` | `DEV001`, or `<INTERNAL>`. An internal tag has no `device` |
 | `TagName` | `tag_name` | |
 | `DataType` | `data_type`, a `TagDataType` | `Discrete`, `Signed_int_16`, `Signed_int_32`, `Unsigned_int_16`, `Unsigned_int_32`, `BCD_int_16`, `BCD_int_32`, `Floating_PT_32`, `Ascii_String` |
 | `DataCount` | `data_count` | 1, or the number of characters of an `Ascii_String` tag |
@@ -66,7 +66,7 @@ The round trips of issue #16 showed these limits on both CM5-T4W and CM5-T7W pro
 
 In one other test, C-more's import dropped the address of an internal tag. It imported an internal tag with the address `C10`, wrote no line in the import log, and exported the tag with an empty address.
 
-`format_tags_csv` and `write_tags_csv` raise `ValueError` for a tag past the name limit or the `Ascii_String` limit, and nothing is written. They also refuse a tag that has an address if its `device_name` is `<INTERNAL>` or its `protocol_id` is 0. No file that C-more wrote holds such a tag. Pass `check_limits=False` to write the tag anyway. The writers do not check `Retentive`. `format_tags_csv` also raises `ValueError` for a character that cp1252 does not have and for a line break in a text cell, because no C-more file holds one. Which characters outside cp1252 C-more replaces is not known.
+`format_tags_csv` and `write_tags_csv` raise `ValueError` for a tag past the name limit or the `Ascii_String` limit, and nothing is written. They also refuse two tags with one name, and a CLICK whose name is not 1 to 8 letters, digits or `_`. Pass `check_limits=False` to write a tag past a limit, or a CLICK with another name, anyway. They always refuse two PLCs with one name and the tags of two old projects, because a button for one machine could then run the other. `Tag` itself refuses an address without a `device`, because no file that C-more wrote holds such a tag. The writers do not check `Retentive`. `format_tags_csv` also raises `ValueError` for a character that cp1252 does not have and for a line break in a text cell, because no C-more file holds one. Which characters outside cp1252 C-more replaces is not known.
 
 ## The CSV of C-more Micro
 

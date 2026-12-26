@@ -19,10 +19,15 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..click import is_system_nickname, tags_from_nicknames
+from .._clicks import (
+    CLICK_BANKS,
+    PRESET_TYPES,
+    check_address,
+    is_system_nickname,
+)
 from ..events import TagTrigger
-from ..tags import Tag, TagDataType, format_tags_csv
-from ._project import CLICK_BANKS, CLICK_PROTOCOL, Change, capitals, check_address, field_changes
+from ..tags import CLICK_PROTOCOL, Device, Tag, TagDataType, device_name, tag_text_problem
+from ._project import Change, capitals, field_changes
 from ._workspace import TAGS_FILE, Base, Records
 
 if TYPE_CHECKING:
@@ -232,7 +237,7 @@ def choose_device(
                 f"CLICK devices: {', '.join(known)}.",
             )
         return name
-    used = {tag.device_name for tag in tags}
+    used = {device_name(tag) for tag in tags}
     candidates = [n for n in known if n in used] or known
     if len(candidates) > 1:
         raise NicknamesError(
@@ -274,21 +279,29 @@ def _in_capitals(nicknames: list[AddressRecord], known: Collection[str]) -> list
     return renamed
 
 
-def _preset(record: AddressRecord, device: str) -> Tag:
-    return tags_from_nicknames([record], device_name=device, protocol_id=CLICK_PROTOCOL)[0]
+def _preset(record: AddressRecord, plc: Device) -> Tag:
+    """Return the tag of *plc* that C-more's CLICK preset makes of *record*.
+
+    Raises:
+        ValueError: No file of C-more shows that tag. The message is the reason for the list of skipped names.
+    """
+    address, bank = record.display_address, record.memory_type
+    if bank not in PRESET_TYPES:
+        raise ValueError(
+            f"{address} is in bank {bank}. No C-more file shows what the CLICK preset makes of that bank."
+        )
+    return plc.tag(record.nickname, address)
 
 
 def _refusal(tag: Tag) -> str | None:
     """Return why `push` would refuse *tag* for its own fields, or None."""
-    try:
-        format_tags_csv([tag])
-    except ValueError as err:
-        return str(err)
+    if problem := tag_text_problem(tag):
+        return problem
     why = check_address(tag)
     return f"{why}." if why else None
 
 
-def _update(old: Tag, record: AddressRecord, device: str, used: set[str]) -> Tag | Skipped:
+def _update(old: Tag, record: AddressRecord, plc: Device, used: set[str]) -> Tag | Skipped:
     """Return *old* with the address of *record*, or why pycmore does not change it.
 
     The data type stays if the bank of the address can hold it. If it cannot, the tag gets
@@ -299,10 +312,10 @@ def _update(old: Tag, record: AddressRecord, device: str, used: set[str]) -> Tag
     def skip(code: str, reason: str) -> Skipped:
         return Skipped(record.nickname, address, code, reason, (old.tag_name,))
 
-    if old.device_name != device:
+    if device_name(old) != plc.name:
         return skip(
             "other_device",
-            f"the workspace has this tag on the device {old.device_name}, not on {device}.",
+            f"the workspace has this tag on the device {device_name(old)}, not on {plc.name}.",
         )
     bank = _key(address)[0]
     fits = bank in CLICK_BANKS and old.data_type in CLICK_BANKS[bank][0]
@@ -313,7 +326,7 @@ def _update(old: Tag, record: AddressRecord, device: str, used: set[str]) -> Tag
     new = replace(old, address=address)
     if not fits:
         try:
-            preset = _preset(record, device)
+            preset = _preset(record, plc)
         except ValueError as err:
             return skip("invalid", str(err))
         new = replace(new, data_type=preset.data_type, data_count=preset.data_count)
@@ -354,6 +367,7 @@ def merge(
             "again.",
         )
     device = choose_device(records.tags, base.devices, device, base.editor.click_protocols)
+    plc = Device(base.devices[device], device)
     result = Merge(device)
     tags = {tag.tag_name: tag for tag in records.tags}
     if base.editor.limits is not None:
@@ -376,7 +390,7 @@ def merge(
         if old is None:
             new_records.append(record)
             continue
-        new = _update(old, record, device, used)
+        new = _update(old, record, plc, used)
         if isinstance(new, Skipped):
             result.skipped.append(new)
         elif new is old:
@@ -388,7 +402,7 @@ def merge(
 
     at: dict[tuple[str, int], list[str]] = {}
     for tag in tags.values():
-        if tag.device_name == device:
+        if device_name(tag) == device:
             at.setdefault(_key(tag.address), []).append(tag.tag_name)
     # The tags that the project has and `tags.csv` does not.
     missing: dict[tuple[str, int], list[str]] = {}
@@ -457,15 +471,14 @@ def merge(
             result.skipped.append(Skipped(name, address, "not_in_workspace", reason, tuple(gone)))
         else:
             try:
-                why = _refusal(_preset(record, device))
+                why = _refusal(_preset(record, plc))
             except ValueError as err:
                 why = str(err)
             if why:
                 result.skipped.append(Skipped(name, address, "invalid", why))
             else:
                 added.append(record)
-    protocol = base.devices[device]
-    for tag in tags_from_nicknames(added, device_name=device, protocol_id=protocol):
+    for tag in plc.read_nicknames(added):
         tags[tag.tag_name] = tag
         notes = _name_notes(tag.tag_name)
         result.changes.append(Change("tags", tag.tag_name, "add", field_changes(None, tag), notes))

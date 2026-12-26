@@ -22,7 +22,7 @@ from pycmore.events import AlarmAction, Event, TagTrigger
 from pycmore.live import _undo
 from pycmore.live import _workspace as workspace
 from pycmore.messages import Message
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import Device, Tag, TagDataType
 
 from .live_fakes import DIALOG, MAIN, FakeDatabase, Window, _tag, project_tables
 from .test_cli import SYNC_EVENT, SYNC_MESSAGE, SYNC_TAGS, Run
@@ -32,7 +32,7 @@ SYNC_BIT_ID = 10020
 
 NEW_MESSAGE_8 = Message(8, ("Tank level LOW", "Füllstand niedrig"))
 NEW_EVENT_3 = Event(3, "Timer", TagTrigger("Timer Done"), (AlarmAction(("Timer done",)),))
-NEW_SPEED = Tag("Speed SP", TagDataType.SIGNED_INT_16, "DS70", "DEV001", 113)
+NEW_SPEED = Tag("Speed SP", TagDataType.SIGNED_INT_16, "DS70", Device("click"))
 
 
 def without_ref(tables: Tables) -> Tables:
@@ -173,10 +173,22 @@ def test_a_second_undo_refuses(pushed: Pushed) -> None:
 
 
 def test_undo_takes_back_only_the_last_push(pushed: Pushed) -> None:
-    pushed.edit(tags=[Tag("Third", TagDataType.DISCRETE, "C300", "DEV001", 113)])
+    pushed.edit(tags=[Tag("Third", TagDataType.DISCRETE, "C300", Device("click"))])
     assert pushed("push", pushed.ws, "--backup-dir", str(pushed.workspace / "b"))[0] == EXIT_OK
     assert pushed("undo", pushed.ws)[0] == EXIT_OK
     assert without_ref(pushed.db.tables) == without_ref(pushed.after)
+
+
+def test_a_tag_on_a_bit_can_get_the_whole_word_and_undo_gives_the_bit_back(run: Run) -> None:
+    before = copy.deepcopy(run.db.tables)
+    run("pull", str(run.workspace))
+    run.edit(tags=[Tag("Bit of word", TagDataType.SIGNED_INT_16, "DS9", Device("click"))])
+    assert run("push", str(run.workspace))[0] == EXIT_OK
+    (row,) = (row for row in run.db.tables["Tag"] if row["TagName"] == "Bit of word")
+    assert (row["MemoryType"], row["Address"], row["Bit"]) == ("DS", "9", 255)
+    backups = str(run.workspace / "b")
+    assert run("undo", str(run.workspace), "--backup-dir", backups)[0] == EXIT_OK
+    assert without_ref(run.db.tables) == without_ref(before)
 
 
 def test_the_workspace_keeps_the_edits_and_push_writes_them_again(pushed: Pushed) -> None:
@@ -502,7 +514,7 @@ def denied(*args: Any) -> None:
 def again(pushed: Pushed, command: str) -> tuple[int, Any]:
     """Run `push` with one more tag, or `undo`."""
     if command == "push":
-        pushed.edit(tags=[Tag("Third", TagDataType.DISCRETE, "C300", "DEV001", 113)])
+        pushed.edit(tags=[Tag("Third", TagDataType.DISCRETE, "C300", Device("click"))])
     return pushed(command, pushed.ws, "--backup-dir", str(pushed.workspace / "b"))
 
 
@@ -767,7 +779,7 @@ def test_a_push_that_wrote_nothing_leaves_the_push_before_it_undoable(
     pushed: Pushed, how: str
 ) -> None:
     record = pushed.record.read_bytes()
-    pushed.edit(tags=[Tag("Third", TagDataType.DISCRETE, "C300", "DEV001", 113)])
+    pushed.edit(tags=[Tag("Third", TagDataType.DISCRETE, "C300", Device("click"))])
     tables = copy.deepcopy(pushed.db.tables)
     if how == "guard":
         pushed.db.before_write = lambda: pushed.db.tables["Message"][0].update(String1="typed")
@@ -792,7 +804,7 @@ def test_a_first_push_that_wrote_nothing_leaves_no_record(run: Run) -> None:
 
 def test_a_dry_run_of_push_leaves_the_record(pushed: Pushed) -> None:
     record = pushed.record.read_bytes()
-    pushed.edit(tags=[Tag("Third", TagDataType.DISCRETE, "C300", "DEV001", 113)])
+    pushed.edit(tags=[Tag("Third", TagDataType.DISCRETE, "C300", Device("click"))])
     folder = str(pushed.workspace / "b")
     assert pushed("push", pushed.ws, "--dry-run", "--backup-dir", folder)[0] == EXIT_OK
     assert pushed.record.read_bytes() == record

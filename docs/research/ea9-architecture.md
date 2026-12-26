@@ -136,20 +136,11 @@ the folder that `pycmore pull` wrote for that project:
 write_ea9("pumps.eap9", hmi.screens, tags, workspace="plant")
 ```
 
-`write_ea9` reads the name, the number and the protocol of the CLICK from
-`.pycmore/base.json`. If the project has several CLICKs, the tags choose one by their
-`device_name`. If a tag is on a device that is not a CLICK of the project, the error says
-which `device_name` and `protocol_id` the tags need. One file has one CLICK.
+`write_ea9` reads the number and the settings of each PLC, and the cells of each tag, from
+`.pycmore/base.json`. The file has only the PLCs that its tags use.
 
-Without a workspace, you can pass the name, the number and the protocol yourself:
-
-```python
-from pycmore.ea9.project import Click, write_ea9
-
-write_ea9("pumps.eap9", hmi.screens, tags, click=Click("Mixer", 3, 107))
-```
-
-The default is `DEV001`, 2 and 113.
+Without a workspace, `DEV001` gets the number 2. Each other PLC gets a number from 66 to 255 that
+follows from its name.
 
 ## A builder on top
 

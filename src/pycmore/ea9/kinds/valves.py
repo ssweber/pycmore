@@ -8,6 +8,7 @@ from dataclasses import KW_ONLY, dataclass, field
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
+from ...tags import device_name
 from .._calls import Call, Common, adds
 from .._checks import same_address
 from .._draw import (
@@ -192,7 +193,7 @@ class ValveIndicator(StyledObject):
         if not both and opened and same_address(opened, closed):
             both = (
                 f"opened is {self.opened!r} and closed is {self.closed!r}, and both have the address "
-                f"{opened.address} of {opened.device_name}"
+                f"{opened.address} of {device_name(opened)}"
             )
         if both:
             yield (

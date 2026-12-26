@@ -8,40 +8,39 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from zlib import crc32
 
 from ..colors import Color
-from ..live._project import _STRINGS, SERIAL_CLICK_PROTOCOL
+from ..live._project import _STRINGS
 from ..messages import Message
-from ._click import _SERIAL, Click
-from ._container import EA9, MICRO, version_text
-from ._fonts import _read_list
+from ._container import EA9, MICRO, parse_container, version_text
+from ._devices import ProjectDevices
 from ._images import read_images
 from ._palette import PALETTE
 from ._panels import CM5_PANELS, EA9_MODELS, EA9_PANELS, PanelSize
 from ._program import PROGRAMS
 from ._records import ProjectRecord, parse_project
 from ._sheets import SHEETS, parse_sheets
-from ._source import tag_database
 from .build import _PAGE_NAME
 from .kinds.recipe_table_buttons import CallRecipe, RecipeSheet
 from .micro import (
-    _DEVICES,
     Loss,
     ScreenProject,
     named_errors,
+    of_project,
     picture_losses,
     plc_losses,
+    read_devices_of,
     read_micro,
     read_pages,
-    read_plc,
     read_tables,
     read_tags,
     table_losses,
 )
-from .project import _DATABASE, _PICTURES, PANEL_HEIGHT, PANEL_WIDTH, _base
+from .project import _DATABASE, _PICTURES, PANEL_HEIGHT, PANEL_WIDTH, _base, protocol_list
 
 __all__ = ["read_ea9", "read_project"]
 
@@ -73,7 +72,7 @@ def read_ea9(path: str | Path) -> ScreenProject:
         old = read_ea9("line3.eap9")
         for loss in old.losses:
             print(loss)
-        write_ea9("copy.eap9", old.screens, old.tags, click=old.click)
+        write_ea9("copy.eap9", old.screens, old.tags)
 
     It reads the files of the EA9 editor 6.52 and 6.80, and those of `write_ea9`.
 
@@ -118,23 +117,20 @@ def read_ea9(path: str | Path) -> ScreenProject:
         _, pictures, unread = (b"", {}, {}) if images is None else read_images(images, EA9)
         sheets = parse_sheets(sections[SHEETS] or bytes(2))
         devices, rows, texts, counts = read_tables(sections[_DATABASE], program)
-        row, losses = read_plc(devices, program)
+    found_devices, losses = read_devices_of(path, devices, micro=False)
     if (width, height) != (PANEL_WIDTH, PANEL_HEIGHT):
         reason = (
             f"The file of write_ea9 always has a panel of {PANEL_WIDTH} x {PANEL_HEIGHT} pixels. C-more imports "
             "the screens for another panel too, and keeps the places of the objects."
         )
         losses.append(Loss(None, "Panel", f"{width} x {height}", reason, note=True))
-    click = None
-    if row is not None:
-        click = Click(str(row["DeviceName"]), int(row["DeviceID"]), int(row["Protocol"]))
-        losses += plc_losses(row, _plc_row(click), program)
     losses += _section_losses(sections)
     losses += _count_losses(counts)
     messages, found = _read_messages(texts.dicts())
     losses += found
-    tags, tag_names, found = read_tags(rows, devices)
+    tags, tag_names, found = read_tags(rows, found_devices)
     losses += found
+    losses += plc_losses(found_devices, tags, program)
 
     losses += picture_losses(unread)
     recipes: dict[str, RecipeSheet] = {}
@@ -152,7 +148,8 @@ def read_ea9(path: str | Path) -> ScreenProject:
         for name in recipes
         if name not in used
     ]
-    return ScreenProject(panel, click, screens, tags, tuple(losses), model, messages, path)
+    screens = of_project(screens, found_devices)
+    return ScreenProject(panel, screens, tags, tuple(losses), model, messages, path)
 
 
 def _size_and_model(project: ProjectRecord, first: bytes) -> tuple[tuple[int, int], str | None]:
@@ -185,6 +182,33 @@ def read_project(path: str | Path) -> ScreenProject:
         ValueError: The file is not a project that pycmore can read.
     """
     path = Path(path)
+    return read_micro(path) if _is_micro(path) else read_ea9(path)
+
+
+def read_target(path: Path) -> ProjectDevices:
+    """Return the devices and the tags of the project at *path*, for ``workspace=`` of a writer.
+
+    Raises:
+        ValueError: The file is not a project that pycmore can read.
+        JetError: This is not Windows, or the Jet database of the tags cannot be read.
+    """
+    micro = _is_micro(path)
+    with named_errors(path):
+        container = parse_container(path.read_bytes(), PROGRAMS[micro].form)
+        devices, rows, *_ = read_tables(container.sections[_DATABASE], PROGRAMS[micro])
+    project, _ = read_devices_of(path, devices, micro=micro)
+    tags, _, _ = read_tags(rows, project)
+    return replace(
+        project, tags={name: (t, t._origin.cells) for name, t in tags.items() if t._origin}
+    )
+
+
+def _is_micro(path: Path) -> bool:
+    """Return whether the project at *path* is for a C-more Micro, by its contents.
+
+    Raises:
+        ValueError: The file is not a project that pycmore can read.
+    """
     with path.open("rb") as file:
         start = file.read(0x200)
     if path.suffix.lower() == ".cmpv":
@@ -200,10 +224,8 @@ def read_project(path: str | Path) -> ScreenProject:
             f"pycmore cannot read {path}: It is not a project of the EA9 editor or of C-more Micro. Pass an "
             f"{EA9.suffix} file or an {MICRO.suffix} file."
         )
-    if version in MICRO.slots:
-        return read_micro(path)
-    if version in EA9.slots:
-        return read_ea9(path)
+    if version in MICRO.slots or version in EA9.slots:
+        return version in MICRO.slots
     raise ValueError(
         f"pycmore cannot read {path}: Its version is {version_text(version)}. pycmore reads the versions "
         f"{EA9.versions()} of {EA9.suffix} files and {MICRO.versions()} of {MICRO.suffix} files. Open a copy of "
@@ -211,30 +233,12 @@ def read_project(path: str | Path) -> ScreenProject:
     )
 
 
-def _after_lists(first: bytes) -> int:
-    """Return where the block with the protocol and the size of the panel starts in the *first* section."""
-    _, at = _read_list(first)
-    for _ in range(2):  # The numbers of the screens and those of the keypads.
-        at += 2 + 2 * int.from_bytes(first[at : at + 2], "little")
-    return at
-
-
 def _panel(first: bytes) -> tuple[int, int]:
     """Return the width and the height of the panel in the *first* section."""
-    width, height = struct.unpack_from("<II", first, _after_lists(first) + 18)
+    width, height = struct.unpack_from("<II", first, protocol_list(first, EA9)[1] + 14)
     if not (1 <= width <= 0x7FFF and 1 <= height <= 0x7FFF):
         raise ValueError(f"its panel has {width} x {height} pixels.")
     return width, height
-
-
-def _plc_row(click: Click) -> dict[str, Any]:
-    """Return the row of the PLC that `write_ea9` writes for *click*."""
-    with tag_database(_base().sections[_DATABASE]) as database:
-        rows = database.query(_DEVICES).dicts()
-    row = next(row for row in rows if row["DeviceID"] == Click().number)
-    serial = _SERIAL if click.protocol == SERIAL_CLICK_PROTOCOL else {}
-    own = {"DeviceID": click.number, "DeviceName": click.name, "Protocol": click.protocol}
-    return {**row, **serial, **own}
 
 
 def _section_losses(sections: Sequence[bytes | None]) -> Iterator[Loss]:
@@ -257,14 +261,14 @@ def _section_losses(sections: Sequence[bytes | None]) -> Iterator[Loss]:
 def _undecoded(number: int, section: bytes | None) -> bytes:
     """Return the bytes of section *number* that say something about the project and that pycmore does not decode.
 
-    They are not the version, the dates, the backup folder and the size of the panel.
+    They are not the version, the dates, the backup folder, the drivers of the PLCs and the size of the panel.
     """
     section = section or b""
     if number:
         return section[60:] if section.startswith(b"EA-") else section
-    at = _after_lists(section)
-    # Byte 60 is another number for each size of the panel, and byte 65 is the protocol.
-    return section[66:70] + section[at + 12 : at + 18] + section[at + 28 : at + 88]
+    _, at = protocol_list(section, EA9)
+    # Byte 60 is another number for each size of the panel, and the word at byte 65 is the driver of a PLC.
+    return section[67:70] + section[at + 8 : at + 14] + section[at + 24 : at + 84]
 
 
 # The CRC-32 of `_undecoded` for the sections of a blank project that the editor 6.80 saved, if it differs from

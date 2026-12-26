@@ -17,17 +17,18 @@ Each `write_*` function has a `format_*` partner, such as `format_tags_csv`. It 
 ## Tags
 
 ```python
-from pycmore import Tag, write_tags_csv
+from pycmore import Device, Tag, write_tags_csv
 
-pump_fault = Tag("Pump Fault", "Discrete", "C10", device_name="DEV001", protocol_id=113)
-tank_level = Tag("Tank Level", "Signed_int_16", "DS20", device_name="DEV001", protocol_id=113)
+plc = Device("click")
+pump_fault = plc.tag("Pump Fault", "C10")
+tank_level = plc.tag("Tank Level", "DS20")
 batch_count = Tag("Batch Count", "Signed_int_32")  # an internal tag
 
 count = write_tags_csv("tags.csv", [pump_fault, tank_level, batch_count])
 print(count)  # 3
 ```
 
-A tag of a PLC needs the name of its device in the C-more project, and the protocol number of that device. 113 is AutomationDirect CLICK Ethernet. For another PLC, export the Tag Name Database of a project that uses it, and copy the number. No test has imported a tag of another PLC. If you give an address but leave out the device or the protocol number, `write_tags_csv` raises `ValueError`.
+`Device("click")` is a CLICK on Ethernet with the name `DEV001`. If the CLICK has another name in your C-more project, pass that name: `Device("click", "PRESS")`. For a CLICK on the serial port, write `Device("click serial")`. `Device` makes no tags of another PLC. To change such tags, export the Tag Name Database, read the file with `read_tags_csv` and change the tags with `dataclasses.replace`.
 
 `Tag` accepts a data type as text or as a `TagDataType` member, and raises `ValueError` for any other text. The other classes treat their fixed choices in the same way.
 

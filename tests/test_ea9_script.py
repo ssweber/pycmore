@@ -19,7 +19,6 @@ import pytest
 
 from pycmore import Tag, TagDataType, screens
 from pycmore.ea9 import _images, _script
-from pycmore.ea9._click import DEFAULT_CLICK
 from pycmore.ea9._ea9_defaults import ea9_defaults
 from pycmore.ea9._fonts import EA9_FONTS, stored_font
 from pycmore.ea9._images import Picture, PictureFile, decode_file, held_files
@@ -96,7 +95,7 @@ from pycmore.screens import (
     when,
     write_micro,
 )
-from pycmore.tags import INTERNAL_DEVICE
+from pycmore.tags import CLICK_PROTOCOL, INTERNAL_DEVICE, Device, device_name
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
@@ -133,7 +132,7 @@ def format_script(project: ScreenProject, *, exact: Any = False) -> str:
 @pytest.fixture(scope="module")
 def old(tmp_path_factory: pytest.TempPathFactory) -> Path:
     path = tmp_path_factory.mktemp("old") / "old.mgp"
-    write_micro(path, simulator_micro_project.build(), click="serial")
+    write_micro(path, simulator_micro_project.build())
     return path
 
 
@@ -172,7 +171,9 @@ def test_exact_script_gives_the_same_objects(old: Path, tmp_path: Path) -> None:
             for o in other.objects
         ]
         assert _sorted(one.objects) == _sorted(moved)
-    assert after.tags == before.tags
+    # The project of an import has the other tags already.
+    used = {name for page in before.screens for name in _tags(page.objects)}
+    assert after.tags == {name: tag for name, tag in before.tags.items() if name in used}
 
 
 @windows
@@ -211,12 +212,21 @@ These objects had a color that the theme leaves out:
 - button "Reset": yellow
 """
 
+from pycmore import Device, Tag
 from pycmore.screens import (
-    PANEL_EA3_4IN, Font, Style, button, numeric_display, panel, read_micro, row, screen,
-    write_micro,
+    PANEL_EA3_4IN, Font, Style, button, numeric_display, panel, row, screen, write_micro,
 )
 
-tags = read_micro("small.mgp").tags
+# The last line names your project with workspace=. An import keeps the
+# address that each PLC has there.
+plc = Device("click serial", "PLC")
+tags = [
+    plc.tag("A", "C1"),
+    plc.tag("B", "C1"),
+    plc.tag("C", "C1"),
+    Tag("N", "Signed_int_16"),
+    Tag("M", "Signed_int_16"),
+]
 
 with panel(PANEL_EA3_4IN, tags=tags) as hmi:
     with screen(102, "Main", title_bar=False):
@@ -233,13 +243,21 @@ with panel(PANEL_EA3_4IN, tags=tags) as hmi:
         pass
 
 hmi.save_preview("preview")
-write_micro("small new.mgp", hmi, click="serial")
+
+# workspace= names the project that you import the screens into. For
+# another one, pass its .mgp file or the folder that pycmore pull wrote.
+# If you change this script for a CM5, use write_ea9 and pass the folder
+# of pycmore pull for the CM5 project.
+write_micro("small new.mgp", hmi, workspace="small.mgp")
 '''
 
 
 @cache
 def _small() -> tuple[bytes, ScreenProject]:
-    tags = [Tag(name, TagDataType.DISCRETE, "C1", "PLC", 107) for name in ("A", "B", "C")]
+    tags = [
+        Tag(name, TagDataType.DISCRETE, "C1", Device("click serial", "PLC"))
+        for name in ("A", "B", "C")
+    ]
     tags += [Tag(name, TagDataType.SIGNED_INT_16) for name in ("N", "M")]
     with panel(PANEL_EA3_4IN, tags=tags) as hmi:
         with screen(2, "Main", title_bar=False):
@@ -258,7 +276,7 @@ def _small() -> tuple[bytes, ScreenProject]:
             pass
     with TemporaryDirectory() as folder:
         path = Path(folder) / "small.mgp"
-        write_micro(path, hmi, click="serial")
+        write_micro(path, hmi)
         # A script has the path that `read_micro` got.
         return path.read_bytes(), replace(read_micro(path), path=Path(path.name))
 
@@ -280,7 +298,7 @@ def test_script_reads_as_code_that_a_person_wrote(tmp_path: Path) -> None:
     code = format_script(small(tmp_path))
     assert code == SMALL
     after = run(code, tmp_path)
-    assert {tag.device_name for tag in after.tags.values()} == {"PLC", INTERNAL_DEVICE}
+    assert {device_name(tag) for tag in after.tags.values()} == {"PLC", INTERNAL_DEVICE}
 
 
 @windows
@@ -316,7 +334,7 @@ def test_objects_that_take_turns_are_a_stack(tmp_path: Path) -> None:
             with stack():
                 button("One", tag="A", visible="SHOW_A")
                 button("Two", tag="B", visible="SHOW_B")
-    write_micro(tmp_path / "old.mgp", hmi, click="serial")
+    write_micro(tmp_path / "old.mgp", hmi)
     project = replace(read_micro(tmp_path / "old.mgp"), path=Path("old.mgp"))
     code = format_script(project)
     # The first object of a stack lies on top, as in the old project.
@@ -354,7 +372,7 @@ def test_script_of_a_windows_path_is_python(tmp_path: Path) -> None:
     project = replace(small(tmp_path), path=Path("C:\\Users\\new\\small.mgp"))
     code = format_script(project)
     assert code.startswith('"""The screens of small.mgp.')
-    assert 'read_micro("C:/Users/new/small.mgp")' in code
+    assert 'workspace="C:/Users/new/small.mgp")' in code
     compile(code, "made.py", "exec")
 
 
@@ -396,7 +414,7 @@ def project_of(*screens: Screen | tuple[StyledObject | RawObject, ...]) -> Scree
         for number, each in enumerate(screens, 1)
     ]
     known = {tag.tag_name: tag for tag in tags}
-    return ScreenProject(PANEL_EA3_4IN, "serial", tuple(made), known, (), path=Path("old.mgp"))
+    return ScreenProject(PANEL_EA3_4IN, tuple(made), known, (), path=Path("old.mgp"))
 
 
 def screen_of(number: int, objects: tuple = (), title: str | None = None, **options) -> Screen:
@@ -410,16 +428,23 @@ def screens_of(script: str | Script, project: ScreenProject) -> list[Screen]:
     The pictures of a `Script` need no files.
     """
     code, pictures = (script, {}) if isinstance(script, str) else (script.text, script.pictures)
-    code = code.partition("\nhmi.save_preview")[0]
-    found: dict[str, Any] = {"tags": project.tags}
+    found: dict[str, Any] = {}
     held = held_files.set({path.as_posix(): decode_file(data) for path, data in pictures.items()})
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", LayoutWarning)
-            exec(re.sub(r"\ntags = read_\w+\(.*\n", "\n", code), found)
+            execute(code.partition("\nhmi.save_preview")[0], project, found)
     finally:
         held_files.reset(held)
     return found["hmi"].screens
+
+
+def execute(code: str, project: ScreenProject, names: dict[str, Any]) -> None:
+    """Run *code* with *names*. If it reads the old project, it gets *project*."""
+    with pytest.MonkeyPatch.context() as patch:
+        for reader in ("read_micro", "read_ea9"):
+            patch.setattr(screens, reader, lambda _: project)
+        exec(code, names)
 
 
 def comments(code: str) -> str:
@@ -494,9 +519,8 @@ def test_an_old_bar_beside_a_number_with_decimals(exact: bool, ticks: bool) -> N
     assert (script.missing, script.problems) == (0, ())
     with warnings.catch_warnings(record=True) as found:
         warnings.simplefilter("always")
-        code = script.text.partition("\nhmi.save_preview")[0]
-        names: dict[str, Any] = {"tags": project.tags}
-        exec(re.sub(r"\ntags = read_micro\(.*\n", "\n", code), names)
+        names: dict[str, Any] = {}
+        execute(script.text.partition("\nhmi.save_preview")[0], project, names)
     (new,) = [obj for obj in names["hmi"].screens[0].objects if isinstance(obj, BarMeter)]
     assert (new.range.minimum, new.range.maximum) == (0, 1000)
     # At 1000 in the tag, the bar is full, and the display shows 100.0.
@@ -595,7 +619,7 @@ def test_new_numbers_are_free_and_valid(old: tuple[int, ...], new: tuple[int, ..
     found = screens_of(code, project)
     assert tuple(screen.number for screen in found) == new
     assert all(screen.objects for screen in found)
-    assert "than in the old project" in " ".join(code.partition("import")[0].split())
+    assert "than in the old project" in " ".join(code.partition("\nfrom ")[0].split())
 
 
 @pytest.mark.parametrize("exact", [False, True])
@@ -692,8 +716,8 @@ def calls_of(code: str) -> set[str]:
 @pytest.mark.parametrize("separator", SEPARATORS, ids=ascii)
 def test_no_text_of_the_project_becomes_code(separator: str, exact: bool) -> None:
     bad = f"é{separator}INJECTED()#{separator}INJECTED()"
-    tag = Tag("A", TagDataType.DISCRETE, "C1", "DEV001", 113)
-    known = {bad: replace(tag, tag_name=bad, device_name=bad, address=bad)}
+    tag = Tag("A", TagDataType.DISCRETE, "C1", Device("click"))
+    known = {bad: replace(tag, tag_name=bad, device=Device("click", bad), address=bad)}
     known["W"] = Tag("W", TagDataType.SIGNED_INT_16)
     rect, texts, extra = Rect(10, 10, 90, 60), (bad, *["x" + bad] * 8), (Property(0x625A, bad),)
     objects: list[StyledObject | RawObject] = []
@@ -727,7 +751,7 @@ def test_no_text_of_the_project_becomes_code(separator: str, exact: bool) -> Non
         Loss(None, "Tag", bad, bad),
     )
     path = Path(f"{bad}.mgp".replace("\\", "/"))
-    project = ScreenProject(PANEL_EA3_4IN, "serial", tuple(pages), known, losses, path=path)
+    project = ScreenProject(PANEL_EA3_4IN, tuple(pages), known, losses, path=path)
     script = made_script(project, exact=exact)
     assert script.missing
     assert "INJECTED" in script.text
@@ -744,7 +768,9 @@ def test_no_text_of_the_project_becomes_code(separator: str, exact: bool) -> Non
 def test_no_text_of_an_error_becomes_code() -> None:
     project = project_of((push("Go", (10, 10, 90, 60)),))
     for bad in ('A"""\nINJECTED()\n"""', "A\u2028INJECTED()"):
-        tags = {**project.tags, bad: Tag(bad, TagDataType.DISCRETE, "C1", bad, 100)}
+        tags = {**project.tags, bad: Tag(bad, TagDataType.DISCRETE, "C1", Device(100, bad))}
+        # The script copies only a tag that an object uses.
+        project = project_of((push("Go", (10, 10, 90, 60), tag=bad),))
         script = made_script(replace(project, tags=tags))
         assert any("INJECTED" in each for each in script.problems)
         assert calls_of(script.text) <= {*screens.__all__, "hmi.save_preview"}
@@ -769,7 +795,10 @@ def test_an_unfinished_object_leaves_the_others_alone(kind: str, exact: bool) ->
     other = push("Other", (330, 10, 100, 60), tag="C BIT")
     pages = [screen_of(n, (obj, other)) for n, obj in enumerate(broken, 1)]
     known = test_micro_sweep.TAGS | {tag.tag_name: tag for tag in micro_candidates.TAGS}
-    project = ScreenProject(PANEL_EA3_4IN, "serial", tuple(pages), known, (), path=Path("old.mgp"))
+    known = {
+        n: t if t.is_internal else replace(t, device=Device("click")) for n, t in known.items()
+    }
+    project = ScreenProject(PANEL_EA3_4IN, tuple(pages), known, (), path=Path("old.mgp"))
     script = made_script(project, exact=exact)
     new = screens_of(script, project)
     assert len(new[0].objects) == 2
@@ -800,7 +829,7 @@ def _broken(whole: StyledObject) -> list[StyledObject]:
 def ea9_project(*pages: Screen, **options: Any) -> ScreenProject:
     values: dict[str, Any] = {"path": Path("old.eap9"), "tags": ea9_fields.project()[1], **options}
     pages = tuple(replace(page, panel=PANEL_7IN) for page in pages)
-    return ScreenProject(PANEL_7IN, DEFAULT_CLICK, pages, losses=(), **values)
+    return ScreenProject(PANEL_7IN, pages, losses=(), **values)
 
 
 @cache
@@ -924,7 +953,7 @@ def _mixed_project(micro: bool) -> ScreenProject:
     contents = ProjectContents(hmi.tags, {3, 4, 5}, size.micro, size)
     pages = tuple(_fitted(page, contents) for page in hmi.screens)
     path = Path("old.mgp" if micro else "old.eap9")
-    return ScreenProject(size, "serial" if micro else DEFAULT_CLICK, pages, hmi.tags, (), path=path)
+    return ScreenProject(size, pages, hmi.tags, (), path=path)
 
 
 @pytest.mark.parametrize("exact", [["Main", 4], ["4", "5"], (3, 4, 5), []], ids=str)
@@ -1106,9 +1135,8 @@ def test_the_empty_text_that_colors_the_page_gets_no_comment(exact: bool) -> Non
     project = ea9_project(
         *(_fitted(p, ProjectContents({}, {1})) for p in hmi.screens), tags={}, model="EA9-T7CL"
     )
-    assert comments(format_script(project, exact=exact)) == (
-        "The look that most objects of the old project have" if exact else ""
-    )
+    said = comments(format_script(project, exact=exact)).partition("workspace= names")[0]
+    assert said == ("The look that most objects of the old project have " if exact else "")
 
 
 @pytest.mark.parametrize("exact", [False, True])
@@ -1524,20 +1552,19 @@ def test_a_setting_with_two_values_refuses_only_its_object(exact: bool) -> None:
 @pytest.mark.parametrize(
     ("tags", "says"),
     [
-        ([Tag("X", TagDataType.DISCRETE, "V1", "PLC1", 100)], "'PLC1' with the protocol 100"),
         (
-            [Tag(n, TagDataType.DISCRETE, "C1", n, 107) for n in ("P1", "P2")],
-            "belong to the CLICKs 'P1', 'P2'",
+            [Tag("X", TagDataType.DISCRETE, "V1", Device(100, "PLC1"))],
+            'Device(100, "PLC1"), a PLC that is not a CLICK',
         ),
-        ([Tag("CLOCK", TagDataType.DISCRETE, "SC5", "DEV001", 107)], "Tag 'CLOCK':"),
+        ([Tag("CLOCK", TagDataType.DISCRETE, "SC5", Device("click serial"))], "Tag 'CLOCK':"),
     ],
-    ids=["another PLC", "two CLICKs", "another bank"],
+    ids=["another PLC", "another bank"],
 )
 def test_the_script_says_first_that_write_micro_refuses_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tags: list[Tag], says: str
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    project = project_of((push("Go", (10, 10, 90, 60)),))
+    project = project_of(tuple(push("Go", (10, 10, 90, 60), tag=tag.tag_name) for tag in tags))
     project = replace(project, tags=project.tags | {tag.tag_name: tag for tag in tags})
     script = made_script(project)
     top = " ".join(script.text.partition("\nfrom ")[0].split())
@@ -1546,16 +1573,11 @@ def test_the_script_says_first_that_write_micro_refuses_it(
     )
     assert says in top
     (problem,) = script.problems
-    names: dict[str, Any] = {"tags": project.tags}
-    code = script.text.replace('tags = read_micro("old.mgp").tags', "")
+    # There is no old.mgp here.
+    code = script.text.replace(', workspace="old.mgp"', "")
     with pytest.raises(ValueError, match=re.escape(problem)):
-        exec(code, names)
+        execute(code, project, {})
     assert (tmp_path / "preview" / "101 - Page 1.svg").exists()
-    if "CLOCK" in says:
-        assert "SC5" in top
-        # Do what the top says.
-        exec(code.replace("\nwith panel", '\ndel tags["CLOCK"]\nwith panel'), names)
-        assert (tmp_path / "old new.mgp").exists()
 
 
 @windows
@@ -1673,7 +1695,7 @@ def test_only_a_missing_object_counts_as_missing() -> None:
 
 
 def test_unknown_bytes_of_a_screen_are_named() -> None:
-    head = bytearray(_base("serial").screens[0][:300])
+    head = bytearray(_base(CLICK_PROTOCOL).screens[0][:300])
     known = screen_of(1, head=bytes(head))
     head[100] = 1
     unknown = screen_of(2, head=bytes(head))
@@ -2180,7 +2202,7 @@ def test_the_script_has_the_messages_that_a_text_lookup_can_show() -> None:
     assert '"Say \\"go\\"\\u2028INJECTED()" is not here' in said
     assert "If you change none of them, do not tick Message Database" in said
     assert "first delete these messages in a copy of the old project" in said
-    assert "hmi, click=" in code and "messages=messages)" in code
+    assert "hmi, messages=messages," in code
     names: dict[str, Any] = {"MicroMessage": MicroMessage, "Font": Font}
     exec(code[code.index("messages = [") : code.index("hmi.save_preview")], names)
     assert names["messages"] == [TEXTS[2], TEXTS[3]]
@@ -2221,7 +2243,7 @@ def test_the_new_project_has_the_messages(tmp_path: Path) -> None:
         text_lookup("Step", tag="STEP")
         recipe_button("Mix", values={"STEP": 2})
     good = {number: message for number, message in TEXTS.items() if number in (2, 3)}
-    write_micro(tmp_path / "old.mgp", hmi, click="serial", messages=good)
+    write_micro(tmp_path / "old.mgp", hmi, messages=good)
     project = replace(read_micro(tmp_path / "old.mgp"), path=Path("old.mgp"))
     script = made_script(project)
     assert (script.missing, script.problems) == (0, ())
@@ -2280,7 +2302,7 @@ def test_the_script_has_the_alarms_and_a_comment_for_each_refused_one() -> None:
     assert 'In the old project, text was "Pump 3 stopped". It has no effect.' in said
     assert 'In the old project, led was "F4". It has no effect, because LED Blink is off.' in said
     assert "An import of the screens leaves the alarms of this script behind" in said
-    assert "alarms=alarms)" in code and "INJECTED" not in calls_of(script.text)
+    assert "hmi, alarms=alarms," in code and "INJECTED" not in calls_of(script.text)
     names: dict[str, Any] = {"MicroAlarm": MicroAlarm, "when": when}
     exec(code[code.index("alarms = [") : code.index("hmi.save_preview")], names)
     assert names["alarms"] == [OLD_ALARMS[0], OLD_ALARMS[3]]
@@ -2297,7 +2319,7 @@ def test_the_new_project_has_the_alarms(tmp_path: Path) -> None:
     with panel(PANEL_EA3_4IN, tags=tags) as hmi, screen(1, "Main"):
         lamp("Pump", tag="A")
     good = (OLD_ALARMS[0], MicroAlarm("Full", when("LEVEL", ">=", 90), "yellow"))
-    write_micro(tmp_path / "old.mgp", hmi, click="serial", alarms=good)
+    write_micro(tmp_path / "old.mgp", hmi, alarms=good)
     old = replace(read_micro(tmp_path / "old.mgp"), path=Path("old.mgp"))
     # An alarm that `write_micro` refuses does not stop the others.
     script = made_script(replace(old, alarms=(OLD_ALARMS[1], *old.alarms)))

@@ -76,7 +76,7 @@ def test_an_import_keeps_each_place(tmp_path: Path, panel: str) -> None:
 
 def test_an_import_keeps_the_places_of_moved_screens(tmp_path: Path) -> None:
     """The screens of a C-more Micro in portrait, for a CM5 panel in portrait."""
-    write_micro(tmp_path / "old.mgp", corners(MICRO["EA3-T4CL portrait"]), click="ethernet")
+    write_micro(tmp_path / "old.mgp", corners(MICRO["EA3-T4CL portrait"]))
     panel = "CM5-T7W portrait"
     _import(tmp_path, panel, move_screens(read_micro(tmp_path / "old.mgp"), PANELS[panel]))
 
@@ -116,7 +116,7 @@ def test_an_import_in_ea1_pgm_keeps_each_place(tmp_path: Path, panel: str) -> No
     hmi = corners(MICRO[panel])
     model, way = panel.split()
     source = tmp_path / "corners.mgp"
-    write_micro(source, hmi, click="ethernet")
+    write_micro(source, hmi)
     (tmp_path / "preview.svg").write_text(to_svg(hmi.screens[0], hmi.size), encoding="utf-8")
 
     def run(script: str, *args: str) -> dict[str, Any]:

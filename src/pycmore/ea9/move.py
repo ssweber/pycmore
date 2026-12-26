@@ -8,10 +8,9 @@ from fractions import Fraction
 from typing import Any, Literal
 
 from .._common import without_embedded
-from ..live._project import CLICK_PROTOCOL, CLICK_PROTOCOLS
 from ..messages import MAX_NUMBER, MAX_TEXT
-from ..tags import Tag, _unique_tags
-from ._click import PLC_DEVICE
+from ..tags import KINDS, Device, Tag, _unique_tags
+from ._checks import one_project
 from ._draw import PAD, Canvas, fit_text, size_flaws, text_lines, text_room
 from ._drawings import check_settings
 from ._fonts import EA9_FONTS, LAST_SIZE, Font, FontName
@@ -34,7 +33,7 @@ from ._values import shown
 from .build import _BLANK, _PAGE_NAME, _free_name, with_free_names
 from .kinds.shapes import RectangleStyle
 from .kinds.texts import StaticText
-from .micro import Loss, ScreenProject, _without_refusals, refusals
+from .micro import Loss, ScreenProject, _without_refusals, of_project, refusals
 from .objects import RawObject, Screen, ScreenObject
 from .project import _count_uses, _object_problems
 
@@ -81,10 +80,13 @@ def move_screens(
     the old one, such as `PANEL_EA9_6IN`, texts can become too small to read. `losses` then has a note for each
     screen with a text below 12 points.
 
-    The tags of a CLICK get the device `DEV001` on Ethernet and keep their addresses. *tags* replaces the tags of
-    the PLC by name. You need it for another PLC. Internal tags stay. An object is lost if *tags* makes its
-    internal tag a tag of the PLC, or the reverse. It is also lost if the tag has another kind of number, such as
-    a float, or 16 bits instead of 32.
+    Each tag keeps its PLC and its address, and `losses` has a note for each PLC. A CLICK on the serial port stays
+    there. For another connection, pass your own *tags*, such as
+    ``[Device("click", ip="192.0.2.10").tag("RUN", "C1")]``. They replace all tags of the PLCs by name, and internal
+    tags stay. For a PLC that is not a CLICK, `write_ea9` needs a CM5 project with the same tags as `workspace`.
+
+    An object is lost if *tags* makes its internal tag a tag of a PLC, or the reverse. It is also lost if the tag
+    has another kind of number, such as a float, or 16 bits instead of 32.
 
     `losses` of the result lists what differs from *project*. A `Loss` with `note` is a changed look, or
     something to set or check in C-more. Any other `Loss` is a lost object or function. `move_screens` returns
@@ -94,7 +96,8 @@ def move_screens(
     Raises:
         MoveError: An object or a function would be lost. The message has a line for each.
         ValueError: An argument is not valid, *tags* lacks a tag that a screen uses, a screen is for
-            another panel than *project*, or only one of the two panels is in portrait. Or a lamp has a
+            another panel than *project*, or only one of the two panels is in portrait. Or *project* and *tags*
+            have parts of two old projects. Or a lamp has a
             drawing of C-more Micro, and `pycmore.toml` sets a folder without that program.
     """
     old = project.panel
@@ -133,7 +136,9 @@ def move_screens(
     for name in (fonts or {}).values():
         if name not in EA9_FONTS.text:
             raise ValueError(f"fonts has {shown(name)}. Use one of {', '.join(EA9_FONTS.text)}.")
-    new_tags = _move_tags(project, None if tags is None else _unique_tags(tags))
+    given = None if tags is None else _unique_tags(tags)
+    source = one_project(project.screens, [*project.tags.values(), *(given or {}).values()])
+    new_tags = _move_tags(project, given)
     check_settings(project.screens)
     mover = _Mover(project, panel, fit, fonts or {}, new_tags)
     mover.about_project()
@@ -141,31 +146,33 @@ def move_screens(
     errors = [loss for loss in mover.losses if not loss.note]
     if errors and not allow_loss:
         raise MoveError(errors)
-    protocols = {tag.protocol_id for tag in new_tags.values() if not tag.is_internal}
-    click = "ethernet" if protocols <= {CLICK_PROTOCOL} else None
     losses = (*errors, *(loss for loss in mover.losses if loss.note))
+    screens = of_project(screens, source)
     return ScreenProject(
-        panel, click, screens, new_tags, losses, messages=project.messages, alarms=project.alarms
+        panel, screens, new_tags, losses, messages=project.messages, alarms=project.alarms
     )
 
 
 def _move_tags(project: ScreenProject, given: dict[str, Tag] | None) -> dict[str, Tag]:
     """Return the tags for the new project. *given* is the argument `tags` of `move_screens`."""
-    outside = {name: tag for name, tag in project.tags.items() if not tag.is_internal}
-    used = [name for name in _count_uses(project.screens) if name in outside]
-    if given is not None:
-        if lacking := ", ".join(name for name in used if name not in given):
-            raise ValueError(f"The screens use {lacking}, and tags= lacks them. Case counts.")
-        return {name: tag for name, tag in project.tags.items() if tag.is_internal} | given
-    plcs = sorted({(tag.device_name, tag.protocol_id) for tag in outside.values()})
-    if len(plcs) > 1 or any(protocol not in CLICK_PROTOCOLS for _, protocol in plcs):
-        found = ", ".join(f"{name!r} with the protocol {number}" for name, number in plcs)
-        raise ValueError(
-            f"The tags belong to {found}. Without tags=, pycmore moves only the tags of one CLICK. Pass the tags "
-            f"of your PLC as tags=. The objects that pycmore can read use these: {', '.join(used) or 'none'}."
+    if given is None:
+        return project.tags
+    internal = {name: tag for name, tag in project.tags.items() if tag.is_internal}
+    used = [n for n in _count_uses(project.screens) if n in project.tags.keys() - internal.keys()]
+    if lacking := ", ".join(name for name in used if name not in given):
+        raise ValueError(f"The screens use {lacking}, and tags= lacks them. Case counts.")
+    return internal | given
+
+
+def _about_plc(plc: Device) -> str:
+    """Return what the user has to do about *plc* in the new project."""
+    if plc.kind not in KINDS:
+        return (
+            "pycmore copies the tags of this PLC only from a CM5 project that has them. Make them there in C-more, "
+            "run pycmore pull, and pass its folder as workspace to write_ea9."
         )
-    changes = {"device_name": PLC_DEVICE, "protocol_id": CLICK_PROTOCOL}
-    return project.tags | {name: replace(tag, **changes) for name, tag in outside.items()}
+    lacks = " It has no IP address." if plc.kind == "click" and plc.ip is None else ""
+    return f"It is {plc} in the new file.{lacks} Check its other settings in C-more."
 
 
 def _on_cm5(message: MicroMessage) -> bool:
@@ -243,8 +250,8 @@ class _Mover:
                 self.changed[name] = reason
         if missing := ", ".join(name for name in old if name not in tags):
             lose("Tags", None, f"tags= lacks tags that no moved object uses: {missing}.", note=True)
-        for device in sorted({tag.device_name for tag in tags.values() if not tag.is_internal}):
-            lose("PLC", device, "Its address does not move. Set it in C-more.", note=True)
+        for plc in dict.fromkeys(tag.device for tag in tags.values() if tag.device):
+            lose("PLC", plc.name, _about_plc(plc), note=True)
         reason = "Frames look different in C-more 9.03 and in the EA9 editor. A number is in the middle of its object."
         lose("Look", None, reason, note=True)
         if self.factor < 1:

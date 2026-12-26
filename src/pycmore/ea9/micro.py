@@ -18,17 +18,35 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import lru_cache, partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, get_args
+from typing import TYPE_CHECKING, Any
 
-from .._common import unique_records
-from ..live._jet import JetError, Param, Statement, Table
-from ..live._project import _QUERIES, CLICK_PROTOCOL, devices_from_table, tag_from_row
-from ..tags import INTERNAL_DEVICE, Tag, TagDataType, _unique_tags
+from ..live._jet import JetError, Table
+from ..live._project import (
+    _QUERIES,
+    cells_from_row,
+    devices_from_table,
+    tag_from_row,
+)
+from ..tags import (
+    CLICK_PROTOCOL,
+    SERIAL_CLICK_PROTOCOL,
+    Origin,
+    Tag,
+    TagDataType,
+    _unique_tags,
+)
 from ._blocks import LayoutWarning
-from ._click import PLC_DEVICE
-from ._click import Click as Device
+from ._checks import is_old
 from ._container import MICRO, Container, format_container, parse_container
 from ._convert import _object, screen_pictures
+from ._devices import (
+    FilePlan,
+    ProjectDevices,
+    plan_file,
+    standard_rows,
+    target_project,
+    unused_plcs,
+)
 from ._ea9_defaults import without_calculated
 from ._fonts import MICRO_FONTS, _entry_font, _read_list
 from ._images import Picture, parse_images, read_images
@@ -65,7 +83,6 @@ from ._micro_alarms import (
     all_alarms,
     comparisons,
     read_alarms,
-    tags_with,
     with_alarms,
 )
 from ._micro_messages import (
@@ -100,9 +117,9 @@ from .project import (
     _tag_names,
     _tag_problems,
     _warn_about_tags,
-    check_panels,
     extra_refusals,
     panel_contents,
+    read_devices,
 )
 from .project import _base as ea9_base
 
@@ -111,15 +128,13 @@ if TYPE_CHECKING:
 
 __all__ = ["Loss", "MicroAlarm", "MicroMessage", "ScreenProject", "read_micro", "write_micro"]
 
-Click = Literal["serial", "ethernet"]
 _ALARMS = 1  # The section that ends with the alarms.
 
-# The protocol of the CLICK, and the blank project with it. devtools/micro_base.py makes the files.
-_CLICKS: dict[str, tuple[int, str]] = {
-    "serial": (107, "base_ea3_t4cl.mgp.gz"),
-    "ethernet": (CLICK_PROTOCOL, "base_ea3_t4cl_ethernet.mgp.gz"),
+# The driver of the CLICK in each blank project. devtools/micro_base.py makes the files.
+_BASES = {
+    CLICK_PROTOCOL: "base_ea3_t4cl_ethernet.mgp.gz",
+    SERIAL_CLICK_PROTOCOL: "base_ea3_t4cl.mgp.gz",
 }
-_PROTOCOLS = {protocol for protocol, _ in _CLICKS.values()}
 _NAMED_PANELS = {
     "PANEL_EA3_4IN": PANEL_EA3_4IN,
     "PANEL_EA3_4IN.portrait": PANEL_EA3_4IN.portrait,
@@ -165,9 +180,14 @@ class Loss:
 class ScreenProject:
     """The screens and the tags of a project file, from `read_micro` or `read_ea9`.
 
-    `panel` is the size of the panel. `click` is the CLICK, as the ``click=`` of `write_micro` or `write_ea9`
-    accepts it. It is None if the PLC is not a CLICK. `screens` are in the order of their numbers. `tags` has the
-    tags of the user by name, with the device and the protocol of the file. `losses` lists what `write_micro` or
+    A file has the screens and the tags of one such project at most, plus what you made yourself. The writers and
+    `move_screens` refuse the parts of two. If you want screens of two projects in one, write a file for each and
+    import both.
+
+    `panel` is the size of the panel. `screens` are in the order of their numbers. `tags` has the tags of the user
+    by name. If you pass them to the writer of the same file, it copies their PLCs from the project, also those
+    that are no CLICK. To use the screens with tags on another PLC, change the project first, and then pass its
+    screens: ``old = dataclasses.replace(old, tags=tags)``. `losses` lists what `write_micro` or
     `write_ea9` would not write again. In the result of `move_screens`, it lists what differs from the old project.
     `model` is the name of the panel, such as ``EA3-T4CL`` or ``EA9-T7CL``. It is None for a C-more Micro that is
     not a color panel of the EA3 series, and if the file does not say which panel it is for.
@@ -179,7 +199,6 @@ class ScreenProject:
     """
 
     panel: PanelSize
-    click: Any
     screens: tuple[Screen, ...]
     tags: dict[str, Tag]
     losses: tuple[Loss, ...]
@@ -187,6 +206,49 @@ class ScreenProject:
     messages: dict[int, Any] = field(default_factory=dict)
     path: Path | None = field(default=None, compare=False)
     alarms: tuple[MicroAlarm, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Give each object and each alarm of the old project the tags that the project has now.
+
+        They have only the names, so a writer could not see that a name in the file means another PLC. An object of a
+        `panel` block keeps the tags of its panel. If there are objects of two projects, all of them keep theirs.
+        """
+        if not isinstance(self.tags, dict):
+            object.__setattr__(self, "tags", _unique_tags(self.tags))
+        parts: list[Any] = [
+            *self.alarms,
+            *(obj for screen in self.screens for obj in screen.objects),
+        ]
+        if len({part.project.key for part in parts if is_old(part)}) != 1:
+            return
+
+        def knowing(parts: Iterable[Any]) -> tuple[Any, ...]:
+            # A part that has the tags stays the same object, because `made_script` goes by its ID.
+            return tuple(
+                replace(part, known_tags=self.tags)
+                if is_old(part) and part.known_tags is not self.tags
+                else part
+                for part in parts
+            )
+
+        screens = (replace(screen, objects=knowing(screen.objects)) for screen in self.screens)
+        object.__setattr__(self, "screens", tuple(screens))
+        object.__setattr__(self, "alarms", knowing(self.alarms))
+
+
+def of_project(screens: Iterable[Screen], project: ProjectDevices | None) -> tuple[Screen, ...]:
+    """Return *screens* with *project* as the one that they and their objects are from."""
+    return tuple(
+        replace(
+            screen,
+            objects=tuple(
+                replace(obj, project=project) if isinstance(obj, StyledObject) else obj
+                for obj in screen.objects
+            ),
+            project=project,
+        )
+        for screen in screens
+    )
 
 
 def read_micro(path: str | Path) -> ScreenProject:
@@ -199,9 +261,7 @@ def read_micro(path: str | Path) -> ScreenProject:
         old = read_micro("line3.mgp")
         for loss in old.losses:
             print(loss)
-        write_micro(
-            "copy.mgp", old.screens, old.tags, click=old.click, messages=old.messages, alarms=old.alarms
-        )
+        write_micro("copy.mgp", old.screens, old.tags, messages=old.messages, alarms=old.alarms)
 
     Each setting of an object is in its field, in its `extra`, or in `losses`. EA1-PGM leaves out a setting
     that has its default. The field is then None, except in these fields, which get the default itself:
@@ -279,7 +339,7 @@ def read_micro(path: str | Path) -> ScreenProject:
         if panel_type not in PANELS:
             raise ValueError(f"pycmore does not know its panel, which has the type {panel_type}.")
         devices, rows, texts, counts = read_tables(project.sections[_DATABASE], PROGRAMS[True])
-        click, click_losses = _read_click(devices)
+    found_devices, device_losses = read_devices_of(path, devices, micro=True)
     width, height = PANELS[panel_type]
     losses = []
     if panel_type not in WRITTEN_TYPES.values():
@@ -287,9 +347,10 @@ def read_micro(path: str | Path) -> ScreenProject:
         if written := COLOR_PANELS.get(WRITTEN_TYPES.get((width, height), -1)):
             reason = f"write_micro writes for an {written} instead."
         losses.append(Loss(None, "Panel", f"{width} x {height}", reason))
-    losses += click_losses
-    tags, tag_names, tag_losses = read_tags(rows, devices)
-    sections, blank = list(project.sections), list(_base(click or "serial").sections)
+    losses += device_losses
+    tags, tag_names, tag_losses = read_tags(rows, found_devices)
+    losses += plc_losses(found_devices, tags, PROGRAMS[True])
+    sections, blank = list(project.sections), list(_base(CLICK_PROTOCOL).sections)
     alarms, found = _read_alarms(sections, blank, tag_names, tags)
     losses += found
     pictures, found = _read_pictures(sections, blank)
@@ -314,7 +375,14 @@ def read_micro(path: str | Path) -> ScreenProject:
         losses.append(Loss(None, "Picture", f"<{number}>", reason, note=True))
     model = COLOR_PANELS.get(panel_type)
     return ScreenProject(
-        panel, click, screens, tags, tuple(losses), model, messages, path=path, alarms=alarms
+        panel,
+        of_project(screens, found_devices),
+        tags,
+        tuple(losses),
+        model,
+        messages,
+        path=path,
+        alarms=tuple(replace(alarm, project=found_devices) for alarm in alarms),
     )
 
 
@@ -418,13 +486,29 @@ def _whole(devices: Table) -> Table:
     )
 
 
-def read_tags(rows: Table, devices: Table) -> tuple[dict[str, Tag], dict[int, str], list[Loss]]:
+def read_devices_of(
+    path: Path, devices: Table, *, micro: bool
+) -> tuple[ProjectDevices, list[Loss]]:
+    """Return the *devices* of the project at *path*, and a loss for each empty cell that names one."""
+    losses = [
+        Loss(None, "Device", row.get("DeviceName"), "The database has no value there.", column)
+        for row in devices.dicts()
+        if (column := _empty(row, _DEVICE_COLUMNS))
+    ]
+    rows = devices_from_table(_whole(devices)).values()
+    found = ProjectDevices(str(path), micro, {row.name: row for row in rows}, file=path.resolve())
+    return found, losses
+
+
+def read_tags(
+    rows: Table, project: ProjectDevices
+) -> tuple[dict[str, Tag], dict[int, str], list[Loss]]:
     """Return the tags of the user by name, the name of each tag by its number, and the losses.
 
     The names include the system tags, because an object can use one. A name that two tags have belongs to
     the first one. Otherwise an object with the second tag would use the address of the first.
     """
-    by_id = devices_from_table(_whole(devices))
+    by_id = {device.device_id: device for device in project.devices.values()}
     tags: dict[str, Tag] = {}
     names: dict[int, str] = {}
     taken: set[str] = set()
@@ -440,7 +524,7 @@ def read_tags(rows: Table, devices: Table) -> tuple[dict[str, Tag], dict[int, st
             continue
         # The programs can save an internal tag without an address.
         device = by_id.get(row["DeviceID"])
-        internal = device is not None and device.name == INTERNAL_DEVICE
+        internal = device is not None and device.is_internal
         unused = {"Ref", "MemoryType", "Address"} if internal else {"Ref"}
         if column := _empty(row, (key for key in row if key not in unused)):
             reason = f"the database has no value for its {column}"
@@ -453,54 +537,17 @@ def read_tags(rows: Table, devices: Table) -> tuple[dict[str, Tag], dict[int, st
         if tag is None:
             losses.append(Loss(None, "Tag", name, f"It is not in tags, because {reason}."))
         else:
-            tags[name] = tag
+            tags[name] = replace(tag, _origin=Origin(tag, cells_from_row(row), project))
     return tags, names, losses
 
 
-def read_plc(devices: Table, program: Program) -> tuple[Mapping[str, Any] | None, list[Loss]]:
-    """Return the row of the PLC in *devices*, and the losses. It is None unless a CLICK is the only PLC."""
-    losses = [
-        Loss(None, "Device", row.get("DeviceName"), "The database has no value there.", column)
-        for row in devices.dicts()
-        if (column := _empty(row, _DEVICE_COLUMNS))
-    ]
-    plcs = [row for row in _whole(devices).dicts() if row["DeviceName"] != INTERNAL_DEVICE]
-    if len(plcs) == 1 and int(plcs[0]["Protocol"]) in _PROTOCOLS:
-        return plcs[0], losses
-    reason = f"{program.writer} writes one PLC, and it must be a CLICK."
-    losses += [
-        Loss(None, "PLC", str(row["DeviceName"]), reason, "Protocol", int(row["Protocol"]))
-        for row in plcs
-    ]
-    return None, losses
-
-
 def plc_losses(
-    row: Mapping[str, Any], written: Mapping[str, Any], program: Program
+    project: ProjectDevices, tags: Mapping[str, Tag], program: Program
 ) -> Iterator[Loss]:
-    """Yield a loss for each column of *row*, that of the CLICK, that differs from *written*."""
-    for column, own in written.items():
-        if row.get(column) != own:
-            reason = f"{program.writer} writes {shown(own)}. Set it again in the Panel Manager of {program.editor}."
-            yield Loss(None, "PLC", str(row["DeviceName"]), reason, column, row.get(column))
-
-
-def _read_click(devices: Table) -> tuple[Click | None, list[Loss]]:
-    """Return how the CLICK of the project is connected, and what `write_micro` changes of it."""
-    row, losses = read_plc(devices, PROGRAMS[True])
-    if row is None:
-        return None, losses
-    click = next(kind for kind in get_args(Click) if _CLICKS[kind][0] == int(row["Protocol"]))
-    written = {**_base_plc(click), "DeviceName": row["DeviceName"]}
-    return click, [*losses, *plc_losses(row, written, PROGRAMS[True])]
-
-
-@lru_cache(maxsize=2)
-def _base_plc(click: Click) -> dict[str, Any]:
-    """Return the row of the PLC in the base for *click*."""
-    with tag_database(_base(click).sections[_DATABASE]) as database:
-        rows = database.query(_DEVICES).dicts()
-    return next(row for row in rows if row["DeviceName"] == PLC_DEVICE)
+    """Yield a loss for each PLC of *project* that no tag of *tags* has."""
+    for row in unused_plcs(project.devices, tags.values()):
+        reason = f"No tag has this PLC, so {program.writer} does not write it."
+        yield Loss(None, "PLC", row.name, reason, note=True)
 
 
 def _read_alarms(
@@ -601,7 +648,7 @@ def blank_head(head: bytes | None, *, micro: bool) -> bool:
             + bytes(b for n, b in enumerate(head[16:293], 16) if n < 55 or n % 4 != 3)
         )
 
-    base = _base("serial") if micro else ea9_base()
+    base = _base(CLICK_PROTOCOL) if micro else ea9_base()
     return head is None or rest(head) == rest(base.screens[0])
 
 
@@ -802,13 +849,13 @@ def write_micro(
     screens: _Panel | Iterable[Screen],
     tags: Mapping[str, Tag] | Iterable[Tag] | None = None,
     *,
-    click: Click,
     messages: Mapping[int, MicroMessage | str] | Iterable[MicroMessage] | None = None,
     alarms: Iterable[MicroAlarm] | None = None,
+    workspace: str | Path | None = None,
 ) -> None:
     """Write a project with *screens* to *path*, an `.mgp` file for an EA3-T4CL or an EA3-T6CL:
 
-        write_micro("conveyor.mgp", hmi, click="ethernet")
+        write_micro("conveyor.mgp", hmi, workspace="plant.mgp")
 
     *screens* is the `hmi` of a `panel` block with `PANEL_EA3_4IN`, `PANEL_EA3_6IN` or the `portrait` of one
     of them, and the project gets its tags too. *tags* is that of `write_ea9`. You can also pass the screens
@@ -817,11 +864,19 @@ def write_micro(
     The project is for the panel in the `panel` field of the screens, and all of them must have the same one.
     Screens from a `panel` block and from `read_micro` have it. If you make a `Screen` yourself, pass it.
 
-    The project has one PLC, a CLICK. *click* says how it is connected: ``"serial"`` or ``"ethernet"``. A tag is
-    an internal tag or a tag of that CLICK. The `device_name` of these tags is the name of the CLICK in the
-    project, and all of them must have the same one. Without such a tag, the name is `DEV001`. The
-    `protocol_id` of a tag of the CLICK can be 107 (serial) or 113 (Ethernet). The project gets the tag with
-    the protocol of *click*.
+    The project has each PLC that your tags have. Make the tags of a PLC with `Device.tag` or
+    `Device.read_nicknames`. Without a tag of a PLC, the project has the CLICK `DEV001` on Ethernet.
+
+    Pass *workspace* if you import the screens into a project of yours. It is the `.mgp` file of that project, or
+    the folder that `pycmore pull` wrote for it. The PLCs of your tags then get their numbers and settings from the
+    project, so the import adds no PLC and no tag that is there already. An `ip` in your code has no effect on a PLC
+    of the project. If your tags have a PLC that the project lacks, the import adds it, and you get a warning.
+
+    The tags of ``read_micro("plant.mgp").tags`` work for every kind of PLC, because pycmore copies them from that
+    project. If your tags have some of them, you can leave out *workspace*.
+
+    Without a project, the PLCs get the numbers that `write_ea9` gives them without a workspace. An import then adds
+    second tags, such as `RUN(1)`, or uses the tags of another PLC, as `write_ea9` says.
 
     *messages* has the messages that a `text_lookup` shows, by number, such as ``{1: "Idle", 2: "Running"}``.
     `MicroMessage` also sets the font and the color of a message. For a number without a message, the
@@ -851,6 +906,7 @@ def write_micro(
     - A screen without a title, or with a title of more than 32 characters.
     - A tag name of more than 40 characters, and a string tag for more than 40 characters.
     - More than 2046 tags that a screen or an alarm uses.
+    - More than 8 PLCs on Ethernet. The help of C-more Micro gives this limit.
     - A screen with more than 255 texts and shapes, or more than 64 other objects.
     - A message with a number above 255, or with a text that is longer than 128 characters or has other
       characters than those of ASCII.
@@ -866,8 +922,8 @@ def write_micro(
     The project has each tag name in capitals, as EA1-PGM requires. An import of its screens then finds the tags
     of your project. Your code can use small letters.
 
-    The project has the IP address of a blank project. Set the address of your CLICK in the Panel Manager of
-    EA1-PGM.
+    A PLC that is not from a project has the settings of a blank project, with the `ip` or the `station` of your
+    `Device`. Set the others in the Panel Manager of EA1-PGM.
 
     pycmore calculates three settings that EA9 does not have or does not need. They are the order of the
     objects that an operator can press, the data type of a number, and the page color of a screen.
@@ -880,61 +936,53 @@ def write_micro(
     Raises:
         TypeError: An item of *screens* is not a `Screen`, an item of *tags* is not a `Tag`, an item of
             *messages* is not a `MicroMessage`, or an item of *alarms* is not a `MicroAlarm`.
-        ValueError: *click* is not valid, a screen has no panel, the screens are for different panels or
+        ValueError: A screen has no panel, the screens are for different panels or
             for a panel that pycmore does not write for, or the project is not valid. Each line of the
-            message names one problem, with its screen and object or its tag.
-        RuntimeError: This is not Windows and there are tags or messages, or the Jet database refused them, or
+            message names one problem, with its screen and object, its tag or its PLC. Or *workspace* is no `.mgp`
+            file and no folder that this version of `pycmore pull` wrote for a project of C-more Micro.
+        RuntimeError: This is not Windows and there are tags, messages or *workspace*, or the Jet database refused them, or
             it does not hold them as they were passed.
         OSError: The file cannot be written.
     """
     path = Path(path)
     if path.suffix.lower() != ".mgp":
         raise ValueError(f"{path.name!r} does not end in .mgp. EA1-PGM opens no other name.")
-    if not isinstance(click, str) or click not in _CLICKS:
-        raise ValueError(f"click is {shown(click)}. Pass 'serial' or 'ethernet'.")
-    screens, tags = panel_contents(screens, tags, micro=True)
     alarms = all_alarms(alarms)
-    pages = unique_records(screens, Screen, lambda screen: screen.number, "number")
-    check_panels(pages.values(), micro=True)
-    records = {
-        name: _with_protocol(tag, CLICK_PROTOCOL)
-        for name, tag in tags_with(_unique_tags(tags), alarms).items()
-    }
+    target = None if workspace is None else target_project(workspace, path, micro=True)
+    pages, found, source = panel_contents(screens, tags, micro=True, alarms=alarms, target=target)
     written_messages = all_messages(messages).values()
-    device = _Device(_click_name(records))
-    if problems := device.problems():
-        raise ValueError("\n".join(problems))
+    whole = tuple(pages.values())
+    uses = _count_uses(whole)
+    uses.update(alarm_tags(alarms))
+    plan = plan_file(found, uses, source, micro=True)
+    records = plan.tags
     if (records or written_messages) and sys.platform != "win32":
         raise JetError(
             "write_micro can write tags and messages only on Windows, because an .mgp file holds them in a Jet "
             "database.",
             nothing_written=True,
         )
-    system = _system_tags(click) if records else {}
-    whole = tuple(pages.values())
-    _check(whole, records, system, written_messages, alarms)
-    _warn_about_tags(
-        whole, records, [(call, *compared) for call, compared in comparisons(alarms, records)]
-    )
+    system = _system_tags() if records else {}
+    _check(whole, plan, system, written_messages, alarms)
+    compared = [(call, *each) for call, each in comparisons(alarms, records)]
+    _warn_about_tags(whole, records, compared, plan.notes)
     _warn_about_places(whole)
     contents = ProjectContents(records, set(pages), micro=True)
     fitted = tuple(_fitted(screen, contents) for screen in whole)
     if fitted != whole:
-        _check(fitted, records, system, fitted=True)
+        _check(fitted, plan, system, fitted=True)
     size = whole[0].panel
     assert size is not None  # check_panels checked it.
-    base = _for_panel(_base(click), WRITTEN_TYPES[size.width, size.height])
-    protocol, _ = _CLICKS[click]
-    written = {
-        name: replace(_with_protocol(tag, protocol), tag_name=_capitals(name))
-        for name, tag in records.items()
-    }
+    protocol = plan.protocols[0] if plan.protocols[0] in _BASES else CLICK_PROTOCOL
+    base = _for_panel(_base(protocol), WRITTEN_TYPES[size.width, size.height])
+    written = {name: replace(tag, tag_name=_capitals(name)) for name, tag in records.items()}
     project = _build(
         base,
         fitted,
-        written,
-        click=replace(device, protocol=protocol),
+        replace(plan, tags=written),
         form=MICRO,
+        protocol=protocol,
+        new_plcs=_new_plcs,
         convert=lambda screen, record: _converted(screen, record, records),
         also_used=alarm_tags(alarms),
     )
@@ -951,8 +999,8 @@ def write_micro(
     _replace_file(path, format_container(project, MICRO))
 
 
-def _base(click: str) -> Container:
-    file = Path(__file__).with_name(_CLICKS[click][1])
+def _base(protocol: int) -> Container:
+    file = Path(__file__).with_name(_BASES[protocol])
     return parse_container(gzip.decompress(file.read_bytes()), MICRO)
 
 
@@ -964,10 +1012,16 @@ def _for_panel(base: Container, panel_type: int) -> Container:
     return replace(base, sections=(first, *others))
 
 
-@lru_cache(maxsize=2)
-def _system_tags(click: str) -> dict[str, str]:
-    """Return the names of the tags that the base for *click* has, keyed by the name without case."""
-    return _tag_names(_base(click))
+@lru_cache(maxsize=1)
+def _system_tags() -> dict[str, str]:
+    """Return the names of the tags that a blank project has, keyed by the name without case."""
+    return _tag_names(_base(CLICK_PROTOCOL))
+
+
+@lru_cache(maxsize=1)
+def _new_plcs() -> dict[int, dict[str, Any]]:
+    """Return the row of a new PLC by its driver, and at 0 that of the internal device."""
+    return standard_rows(row for each in _BASES for row in read_devices(_base(each)))
 
 
 def _capitals(name: str) -> str:
@@ -981,51 +1035,9 @@ def _capitals(name: str) -> str:
     )
 
 
-class _Device(Device):
-    """The CLICK of a project for C-more Micro. The base already has it, with the protocol of the project."""
-
-    def statements(self) -> list[Statement]:
-        """Return what gives the CLICK of the base the name of this one."""
-        if self.name == PLC_DEVICE:
-            return []
-        sql = "UPDATE [Device] SET [DeviceName] = ? WHERE [DeviceName] = ?"
-        return [Statement(sql, [Param("VarWChar", name) for name in (self.name, PLC_DEVICE)])]
-
-
-def _click_name(tags: Mapping[str, Tag]) -> str:
-    """Return the device name of the CLICK that *tags* belong to."""
-    others = {
-        f"{tag.device_name!r} with the protocol {tag.protocol_id}"
-        for tag in tags.values()
-        if not tag.is_internal and tag.protocol_id and not _on_click(tag)
-    }
-    if others:
-        raise ValueError(
-            f"There are tags of the PLC {' and '.join(sorted(others))}, which is not a CLICK. write_micro writes "
-            "only tags of a CLICK, with the protocol 107 (serial) or 113 (Ethernet). Pass tags with the same names "
-            "and the addresses of your CLICK."
-        )
-    found = sorted({tag.device_name for tag in tags.values() if _on_click(tag)})
-    if len(found) > 1:
-        raise ValueError(
-            f"The tags belong to the CLICKs {', '.join(map(repr, found))}. write_micro writes a project with one "
-            "CLICK. Give all tags the same device_name, or write a project for each CLICK."
-        )
-    return found[0] if found else PLC_DEVICE
-
-
-def _on_click(tag: Tag) -> bool:
-    return not tag.is_internal and tag.protocol_id in _PROTOCOLS
-
-
-def _with_protocol(tag: Tag, protocol: int) -> Tag:
-    """Return *tag* with *protocol* if it is a tag of a CLICK, on either connection."""
-    return replace(tag, protocol_id=protocol) if _on_click(tag) else tag
-
-
 def _check(
     screens: tuple[Screen, ...],
-    tags: Mapping[str, Tag],
+    plan: FilePlan,
     system: Mapping[str, str],
     messages: Iterable[MicroMessage] = (),
     alarms: Sequence[MicroAlarm] = (),
@@ -1036,7 +1048,7 @@ def _check(
 
     *fitted* says that the objects of *screens* come from `StyledObject.fitted`.
     """
-    kept = []
+    kept, tags = [], plan.tags
     for screen in screens:
         found = [
             obj
@@ -1048,7 +1060,8 @@ def _check(
     uses = _count_uses(kept)
     uses.update(alarm_tags(alarms))
     problems = [
-        *_tag_problems(tags, uses, system, _Device(_click_name(tags))),
+        *plan.problems,
+        *_tag_problems(tags, uses, system),
         *_limit_problems(tags, uses),
         *_screen_problems(kept, tags, micro=True),
         *_font_problems(kept, MICRO_FONTS),

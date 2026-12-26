@@ -5,8 +5,9 @@ the data type, the address, the data count and the retentive setting are the sam
 The case of the name and the zeros of an address such as `X001` count too. If the project has the
 name with another value, C-more adds a second tag, such as `Pump1_Cmd(1)`, and the imported screens
 use that one. C-more shows no message. It compares the device by its `DeviceID`, not by its name.
-The CLICK of a file has the `DeviceID` 2, unless the caller of `write_ea9` passed the
-workspace. docs/research/screen-import-tags.md has the runs that showed this.
+If the caller of `write_ea9` passed no workspace, `DEV001` has the `DeviceID` 2 in the file, and a
+CLICK with another name has one that follows from the name. docs/research/screen-import-tags.md has
+the runs that showed how C-more compares them.
 
 `check_tags` finds these tags before the import, and `choice` says what the user can do. No function
 here changes a file or C-more.
@@ -19,15 +20,37 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from ..events import TagTrigger
-from ..tags import Tag, TagDataType
+from ..tags import (
+    CLICK_PROTOCOL,
+    FIRST_STATION,
+    Device,
+    Tag,
+    TagDataType,
+    csv_fields,
+    device_name,
+    protocol_id,
+)
 from ._cmore import Target, TargetError, canvas
 from ._nicknames import _key as address_key
-from ._project import CLICK_PROTOCOL, CLICK_PROTOCOLS, Project, tag_problems
+from ._project import CLICK_PROTOCOLS, DeviceRow, Project, tag_problems
 from ._screenshot import is_blank, screen_area
 from ._win32 import NoAnswer, System, WindowGone
+
+
+class Address(NamedTuple):
+    """The address of a CLICK in the file and in the project. `option` is the argument of `Device` for it."""
+
+    option: str
+    file: str | int
+    project: str | int
+
+    @property
+    def what(self) -> str:
+        """What the address is, in words."""
+        return "IP address" if self.option == "ip" else "station"
 
 
 @dataclass(frozen=True)
@@ -50,7 +73,8 @@ class Conflict:
     `fixes` names what the user can do. Each is a key of `FIXES`. `other` is the name in the project
     that differs in case, and `usable` the CLICK whose tags the import can use. `device` is the
     device that has the name of the file's CLICK and another protocol. `clicks` has the name and the
-    protocol of each CLICK of the project.
+    protocol of each CLICK to which the user can move the tag. `address` is there if the CLICK has another
+    address in the file than in the project.
     """
 
     code: str
@@ -68,6 +92,7 @@ class Conflict:
     usable: str = ""
     device: str = ""
     clicks: tuple[tuple[str, int], ...] = ()
+    address: Address | None = None
 
 
 @dataclass
@@ -100,23 +125,22 @@ class Fix:
 
 
 _NEW_NAME = "a name that the project does not have. Upper and lower case do not count."
-_CLICK = ("device_name", "protocol_id")
 _ARRAY = ("array_start", "array_end")
 
 FIXES: dict[str, Fix] = {
     # The user changes the code.
     "match_project": Fix(
         "Keep {kept}: in your code, set {values}. {write}",
-        copies=("tag_name", *_CLICK, "address", "data_type", "data_count", "retentive"),
+        copies=("tag_name", "device", "address", "data_type", "data_count", "retentive"),
     ),
     "move": Fix(
         "Use a CLICK of the project: in your code, put the tag on {clicks}. {write_for_click}",
-        chooses=_CLICK,
+        chooses=("device",),
     ),
     "move_renamed": Fix(
         "Keep both tags: in your code, put your tag on {clicks}. Give it " + _NEW_NAME + " "
         "{write_for_click}",
-        chooses=("tag_name", *_CLICK),
+        chooses=("tag_name", "device"),
     ),
     "rename_code": Fix(
         "Keep both tags: in your code, give your tag " + _NEW_NAME + " {write}",
@@ -131,13 +155,18 @@ FIXES: dict[str, Fix] = {
         "An import cannot use the tags of another PLC. To import the screens all the same, use an "
         "internal tag in your code. Give it " + _NEW_NAME + " {write} After the import, give the "
         "objects their tag in C-more.",
-        chooses=("tag_name", *_CLICK, "address"),
+        chooses=("tag_name", "device", "address"),
     ),
     "add_click": Fix(
-        "Add the CLICK in C-more. {pull} In your code, give the tag the device_name and the "
-        "protocol_id of that CLICK. The protocol_id is 113 on Ethernet and 107 on the serial port. "
-        "{write_for_click}",
-        chooses=_CLICK,
+        "Add the CLICK in C-more. {pull} In your code, make the tag with the Device of that CLICK. Its "
+        'kind is "click" on Ethernet and "click serial" on the serial port. {write_for_click}',
+        chooses=("device",),
+    ),
+    "pass_workspace": Fix("Use the CLICK {plc} of the project. {write_for_click}"),
+    "address_in_code": Fix(
+        "Correct the address in your code: in the Device of the tag, set {address}. If you pass workspace to "
+        "write_ea9, first {pull_now} {write}",
+        chooses=("device",),
     ),
     # The user changes tags.csv or the project.
     "drop_edit": Fix(
@@ -153,9 +182,8 @@ FIXES: dict[str, Fix] = {
     "rename_project": Fix("Keep your spelling: rename {values} {where}"),
     "rename_other": Fix("Keep {name}: give {other} another name {where}"),
     "rename_device": Fix("Rename the device {device} in C-more. {pull}"),
-    "add_on": Fix(
-        "The file can use only the tags of {usable}. If that is the right CLICK, add the tag to "
-        "{tags_csv}{on}. Then run pycmore push {folder}."
+    "address_in_cmore": Fix(
+        "Correct the address in C-more: give the CLICK {usable} the {own_address}. {pull}"
     ),
     "add_in_cmore": Fix("Add the tag of your file in the Tag Name Database of C-more{on}. {pull}"),
 }
@@ -170,11 +198,11 @@ def _settings(conflict: Conflict) -> dict[str, Any]:
         moves = yours.is_internal != kept.is_internal
     else:
         # A CLICK with the number of the file's CLICK needs no move, whatever its name is.
-        moves = bool(conflict.device) or kept.device_name != conflict.usable
+        moves = bool(conflict.device) or device_name(kept) != conflict.usable
     return {
         name: getattr(kept, name)
         for name in FIXES["match_project"].copies
-        if (moves if name in _CLICK else getattr(kept, name) != getattr(yours, name))
+        if (moves if name == "device" else getattr(kept, name) != getattr(yours, name))
     }
 
 
@@ -199,30 +227,35 @@ def choice(
     refers to a list of `choice_values` below it, and tags with other values can share it.
     """
     again = "write the .eap9 file again."
-    for_click = (
-        f"Pass workspace={str(folder)!r} to write_ea9 and {again} All PLC tags of a file must be "
-        "on one CLICK."
-    )
+    for_click = f"Pass workspace={str(folder)!r} to write_ea9 and {again}"
     pull = f"run pycmore pull {folder}"
     force = f"{pull} --force. That replaces all your edits, and keeps a copy of them."
-    pull = f"Then {force}" if unpushed else f"Then {pull}."
+    pull_now = force if unpushed else f"{pull}."
+    address = own_address = ""
+    if there := conflict.address:
+        for_click += f" If you changed an address in C-more after the last pull, first {pull_now}"
+        value = f'"{there.project}"' if there.option == "ip" else there.project
+        address, own_address = f"{there.option}={value}", f"{there.what} {there.file}"
+    pull = f"Then {pull_now}"
     tags_csv = folder / "tags.csv"
     usable = conflict.usable
     values = choice_values(fix, conflict)
     if below and values:
         values = "the values below" if fix == "match_project" else "the tags below"
-    moves = fix == "match_project" and _settings(conflict).get("protocol_id")
+    moves = fix == "match_project" and _settings(conflict).get("device")
     return FIXES[fix].text.format(
         kept="the tag of tags.csv" if conflict.edited else "the project's tag",
         values=values,
         write=for_click if moves else f"Then {again}",
         write_for_click=for_click,
         clicks=" or ".join(
-            f"the CLICK {name} (device_name={name!r}, protocol_id={protocol})"
+            f"the CLICK {name} (device={Device(protocol, name)})"
             for name, protocol in conflict.clicks
         ),
         pull=pull,
         pull_force=force,
+        pull_now=pull_now,
+        plc=device_name(conflict.yours),
         where=f"in C-more. {pull}" if conflict.project else f"in {tags_csv}.",
         on=f", with the device {usable}" if usable and not conflict.yours.is_internal else "",
         tags_csv=tags_csv,
@@ -231,6 +264,8 @@ def choice(
         device=conflict.device,
         name=conflict.name,
         other=conflict.other,
+        address=address,
+        own_address=own_address,
     )
 
 
@@ -243,7 +278,7 @@ def describe(tag: Tag) -> str:
         kind += f", data count {tag.data_count}"
     if _is_array(tag):
         kind += f", array {tag.array_start} to {tag.array_end}"
-    where = "internal" if tag.is_internal else f"{tag.address} on {tag.device_name}"
+    where = "internal" if tag.is_internal else f"{tag.address} on {device_name(tag)}"
     return f"{where}, {kind}{', retentive' if tag.retentive else ''}"
 
 
@@ -256,7 +291,8 @@ def _differences(yours: Tag, theirs: Tag, same_device: bool) -> tuple[str, ...]:
     if yours.is_internal != theirs.is_internal:
         return ("device_name",)
     names = ("address", "data_type", "data_count", "retentive")
-    found = tuple(name for name in names if getattr(yours, name) != getattr(theirs, name))
+    pair = csv_fields(yours), csv_fields(theirs)
+    found = tuple(name for name in names if pair[0][name] != pair[1][name])
     return found if same_device else ("device_name", *found)
 
 
@@ -331,11 +367,14 @@ def _second_name(name: str, taken: Iterable[str]) -> str:
 
 
 def check_tags(
-    tags: dict[str, Tag], devices: dict[str, int], project: Project, edits: Iterable[Tag]
+    tags: dict[str, Tag],
+    devices: Mapping[str, DeviceRow],
+    project: Project,
+    edits: Iterable[Tag],
 ) -> Check:
     """Compare *tags*, every tag of the generated screens, with the open *project*.
 
-    *devices* maps each device of the screens' file to its `DeviceID`. C-more imports also the tags
+    *devices* has each device of the screens' file by name. C-more imports also the tags
     that no screen uses. *edits* holds the tags of tags.csv. The next push writes them, so a tag of
     *edits* counts instead of the one that C-more has. The caller checks first that *project* did
     not change since the pull.
@@ -346,10 +385,8 @@ def check_tags(
     folded: dict[str, list[str]] = {}
     for name in names:
         folded.setdefault(name.casefold(), []).append(name)
-    # The file has one CLICK. Nobody has tested a CLICK on Ethernet against one on the serial
-    # port, so only the CLICKs with the protocol of the file count.
-    protocol = next((t.protocol_id for t in tags.values() if not t.is_internal), CLICK_PROTOCOL)
-    clicks = {d.name: d.device_id for d in project.devices.values() if d.protocol == protocol}
+    plcs = {tag.device for tag in tags.values() if tag.device}
+    several = len(plcs) > 1
     all_clicks = {
         d.name: d.protocol for d in project.devices.values() if d.protocol in CLICK_PROTOCOLS
     }
@@ -359,15 +396,21 @@ def check_tags(
         row = project.tag_rows.get(name)
         tag = edited.get(name) or (row.tag if row else None)
         if tag is not None:
-            with_tags.add(tag.device_name)
+            with_tags.add(device_name(tag))
         if tag is not None and tag.address:
-            at.setdefault((tag.device_name, address_key(tag.address)), []).append(name)
+            at.setdefault((device_name(tag), address_key(tag.address)), []).append(name)
 
+    compared = {plc.name: _compare_click(devices[plc.name], several, project) for plc in plcs}
+    result.notes += [found for found in compared.values() if isinstance(found, str)]
     for name, yours in tags.items():
         row = project.tag_rows.get(name)
         old = row.tag if row else None
         planned = edited.get(name) or old
-        number = devices[yours.device_name]
+        number = devices[device_name(yours)].device_id
+        # Nobody has tested a CLICK on Ethernet against one on the serial port, so only the CLICKs with the
+        # protocol of the tag count. For an internal tag they do not matter.
+        protocol = CLICK_PROTOCOL if yours.is_internal else protocol_id(yours)
+        clicks = _clicks(project, protocol)
         # The CLICK of the project whose tags the import can use, or "".
         usable = next((n for n, other in clicks.items() if other == number), "")
         # What to do in the code if the project keeps its tag.
@@ -390,6 +433,8 @@ def check_tags(
             other: str = "",
             tested: bool = True,
             device: str = "",
+            clicks: tuple[tuple[str, int], ...] = (),
+            address: Address | None = None,
             yours: Tag = yours,
             name: str = name,
             usable: str = usable,
@@ -419,14 +464,20 @@ def check_tags(
                     other=other,
                     usable=usable,
                     device=device,
-                    clicks=tuple(all_clicks.items()),
+                    clicks=clicks or tuple(all_clicks.items()),
+                    address=address,
                 )
             )
 
-        def differences(theirs: Tag, yours: Tag = yours, number: int = number) -> tuple[str, ...]:
-            there = project.devices.get(theirs.device_name)
+        def differences(
+            theirs: Tag,
+            yours: Tag = yours,
+            number: int = number,
+            clicks: Mapping[str, int] = clicks,
+        ) -> tuple[str, ...]:
+            there = project.devices.get(device_name(theirs))
             same = there is not None and there.device_id == number
-            if not theirs.is_internal and theirs.device_name not in clicks:
+            if not theirs.is_internal and device_name(theirs) not in clicks:
                 same = False  # A PLC of another protocol can have the number too.
             return _differences(yours, theirs, same)
 
@@ -436,7 +487,7 @@ def check_tags(
         found = name if name in same_name else (others or [""])[0]
         found_row = project.tag_rows.get(found)
         named = "" if found == name else f" {found}"
-        other_plc = _other_plc(project, yours.device_name, protocol)
+        other_plc = _other_plc(project, device_name(yours), protocol)
         if found_row is not None and found_row.system:
             reason = f"C-more has the system tag{named}" if named else "a system tag has this name"
             conflict("system", reason, own_way, other=found if named else "", tested=not named)
@@ -480,6 +531,8 @@ def check_tags(
                 )
                 fixes = (*(("rename_device",) if usable else ()), *keep(planned), move)
             conflict("device", reason, *fixes, device=other_plc)
+        elif isinstance(why := compared.get(device_name(yours)), _WrongPlc):
+            conflict("device", why.reason, *why.fixes, clicks=why.clicks, address=why.address)
         elif planned is not None:
             if fields := differences(planned):
                 reason = _reason(yours, planned, fields)
@@ -490,9 +543,9 @@ def check_tags(
                     fixes.append("edit_tag")
                 elif usable:  # `push` does not write a tag on the serial port.
                     fixes.append("edit_in_cmore" if old else "add_in_cmore")
-                if "device_name" in fields and usable and not planned.is_internal:
+                if "device_name" in fields and usable and not planned.is_internal and not several:
                     reason += f". An import can use only the tags of {usable}"
-                known = planned.is_internal or planned.device_name in clicks
+                known = planned.is_internal or device_name(planned) in clicks
                 conflict("different", reason, *fixes, own_way, fields=fields, tested=known)
             elif old is None or differences(old):
                 result.waiting.append(name)
@@ -518,32 +571,125 @@ def check_tags(
                 conflict("device", "the project has no CLICK device", "add_click", "internal")
         elif not usable:
             conflict("device", f"the project has the CLICK {_list(clicks)}", "move")
-        # An import can leave a CLICK without tags behind. Such a one is not a second choice.
-        elif usable != yours.device_name and with_tags & clicks.keys() - {usable}:
-            reason = (
-                f"your file has it on {yours.device_name}, and the project has the CLICKs "
-                f"{_list(clicks)}"
-            )
-            add = "add_on" if protocol == CLICK_PROTOCOL else "add_in_cmore"
-            conflict("device", reason, add, "move")
         elif protocol != CLICK_PROTOCOL:
             reason = "the project lacks it, and pycmore push adds no tags on the serial port"
             conflict("device", reason, "add_in_cmore")
         else:
-            result.add.append(replace(yours, device_name=usable))
+            result.add.append(replace(yours, device=Device(protocol, usable)))
         if (first := f"{name}(1)") in project.tag_rows and first not in tags:
             result.notes.append(
                 f"The project has {first}. C-more may have added it in an earlier import. Check "
                 f"which of the two tags your other screens use."
             )
-    result.notes += _device_notes(tags, devices, result.add, project, clicks, with_tags)
+    # With several CLICKs, each of them has the name and the number of one in the project, so there is nothing to note.
+    if not several:
+        protocol = next((plc.protocol for plc in plcs), CLICK_PROTOCOL)
+        clicks = _clicks(project, protocol)
+        result.notes += _device_notes(tags, devices, result.add, project, clicks, with_tags)
     for tag in result.add:
-        if same_address := at.get((tag.device_name, address_key(tag.address))):
+        if same_address := at.get((device_name(tag), address_key(tag.address))):
             result.notes.append(
                 f"{tag.address}, the address of {tag.tag_name}, is also the address of "
                 f"{', '.join(same_address)}."
             )
     return result
+
+
+class _WrongPlc(NamedTuple):
+    """Why an import would not put the tags of a CLICK on the machine that the file means.
+
+    The fields are those of `Conflict`. If `clicks` is empty, the user can move the tags to every CLICK of the
+    project.
+    """
+
+    reason: str
+    fixes: tuple[str, ...]
+    clicks: tuple[tuple[str, int], ...] = ()
+    address: Address | None = None
+
+
+def _compare_click(plc: DeviceRow, several: bool, project: Project) -> _WrongPlc | str | None:
+    """Return why an import would not put the tags of *plc*, a CLICK of the file, on the right CLICK.
+
+    The import finds the CLICK by its number. The user knows it by its name, its driver and the address in `Device`.
+    So all of these must be those of one CLICK in the project. No other function decides this. If the file or the
+    project does not say the address, return a note for the user, or None if there is nothing to say.
+
+    *several* says that the file has the tags of more than one CLICK. The result is None too if the project has no
+    CLICK with this driver, or if the only CLICK of the file has a number that the project does not have.
+    `check_tags` refuses these tags then.
+    """
+    rows = [row for row in project.devices.values() if row.protocol in CLICK_PROTOCOLS]
+    clicks = {row.name: row for row in rows if row.protocol == plc.protocol}
+    if not clicks:
+        return None
+    own = clicks.get(plc.name)
+    used = next((row for row in clicks.values() if row.device_id == plc.device_id), None)
+    if own is None:
+        for name in clicks:
+            if name.casefold() == plc.name.casefold():
+                reason = f"your file has the CLICK as {plc.name}, and the project has it as {name}"
+                return _WrongPlc(reason, ("move",), ((name, plc.protocol),))
+    if used is None and not several:
+        return None
+    if used is None or used is not own:
+        if own:
+            reason = (
+                f"the CLICK {plc.name} has the number {plc.device_id} in the file and {own.device_id} in the project. "
+                "C-more finds the tags by this number"
+            )
+            if used is None:
+                return _WrongPlc(reason, ("pass_workspace",))
+            return _WrongPlc(
+                f"{reason}, and {used.name} has the number {used.device_id}",
+                ("move", "pass_workspace"),
+                ((used.name, used.protocol),),
+            )
+        # If the file and the project have only one CLICK each, the user can mean no other one.
+        if used is None or several or len(rows) > 1:
+            has = f"the CLICK{'s' if len(rows) > 1 else ''} {_join(row.name for row in rows)}"
+            return _WrongPlc(
+                f"the project has no CLICK {plc.name}. It has {has}", ("add_click", "move")
+            )
+    # If the user gave no address, the file has no IP address and the station 1. `device` leaves these out.
+    said, (place, station) = plc.device(), used.address
+    if said.kind == "click":
+        option, mine, theirs = "ip", said.ip, place
+        same = [row.name for row in clicks.values() if row.address[0] == mine]
+    else:
+        option, mine, theirs = "station", said.station, station
+        same = [row.name for row in clicks.values() if row.address == (place, mine)]
+        if mine is None and theirs not in (None, FIRST_STATION):
+            return (
+                f"The CLICK {used.name} has the station {theirs} in the project, and C-more keeps it. Your file has the "
+                f"station {FIRST_STATION}, also if you typed none."
+            )
+    if mine is None or mine == theirs:
+        return None
+    # Another CLICK of the project with the address in the file.
+    other = f"The CLICK {same[0]} of the project has {mine}" if same else ""
+    if theirs is None:
+        advice = "Set it in C-more."
+        if same:
+            advice = f"{other}. If you mean that one, make your tags with {Device(plc.protocol, same[0])}."
+        return (
+            f"The project has no address for {used.name}, and your file has {mine}. An import keeps the settings of "
+            f"the project. {advice}"
+        )
+    address = Address(option, mine, theirs)
+    return _WrongPlc(
+        f"the CLICK {plc.name} has the {address.what} {mine} in the file, and the CLICK {used.name} of the project has "
+        f"{theirs}. An import keeps the {address.what} of the project, so your screens would run that machine"
+        + (f". {other}" if other else ""),
+        ("move", "address_in_code", *(() if other else ("address_in_cmore",))),
+        tuple((name, plc.protocol) for name in (used.name, *same)),
+        address,
+    )
+
+
+def _clicks(project: Project, protocol: int) -> dict[str, int]:
+    """Return the number of each device of *project* with *protocol*, by name."""
+    return {d.name: d.device_id for d in project.devices.values() if d.protocol == protocol}
 
 
 def _list(names: Iterable[str]) -> str:
@@ -562,7 +708,7 @@ def _other_plc(project: Project, name: str, protocol: int) -> str:
 
 def _device_notes(
     tags: dict[str, Tag],
-    devices: dict[str, int],
+    devices: Mapping[str, DeviceRow],
     added: list[Tag],
     project: Project,
     clicks: dict[str, int],
@@ -575,13 +721,14 @@ def _device_notes(
     if tags and (clicks or only_internal):
         theirs = "" if only_internal else " They use the tags of the project's own CLICK."
         again = "pass the workspace to write_ea9 and write the .eap9 file again."
-        for device, number in devices.items():
+        for device, row in devices.items():
             if device.casefold() in known:
                 continue
-            usable = next((name for name, other in clicks.items() if other == number), "")
+            usable = next((name for name, other in clicks.items() if other == row.device_id), "")
             advice = ""
             if usable and not only_internal:
-                advice = f" To import no device, give your tags device_name={usable!r}, {again}"
+                plc = Device(project.devices[usable].protocol, usable)
+                advice = f" To import no device, make your tags with {plc}, {again}"
             elif only_internal and any(
                 d.protocol in CLICK_PROTOCOLS for d in project.devices.values()
             ):
@@ -590,13 +737,13 @@ def _device_notes(
                 f"The project has no device {device}, so the import adds a CLICK with that name. "
                 f"Your screens do not use it.{theirs}{advice}"
             )
-    for device in sorted({tag.device_name for tag in added} & clicks.keys() - with_tags):
+    for device in sorted({device_name(tag) for tag in added} & clicks.keys() - with_tags):
         if others := sorted(with_tags & clicks.keys()):
             notes.append(
                 f"The added tags are on {device}, which has no other tags. The file cannot use "
                 f"the tags of {_list(others)}. If your screens are for {' or '.join(others)}, do "
-                "not push, and take the added tags out of tags.csv. Then give your tags that "
-                "device_name, pass the workspace to write_ea9 and write the .eap9 file again."
+                "not push, and take the added tags out of tags.csv. Then make your tags with that "
+                "Device, pass the workspace to write_ea9 and write the .eap9 file again."
             )
     return notes
 

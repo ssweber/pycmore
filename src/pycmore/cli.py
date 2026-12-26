@@ -424,10 +424,12 @@ def cmd_list(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
         "left_out": project.skipped[args.kind],
         "note": project.editor.missing_kinds.get(args.kind),
     }
+    from .tags import device_name
+
     lines = []
     for key, record in records.items():
         if args.kind == "tags":
-            where = record.address or record.device_name
+            where = record.address or device_name(record)
             lines.append(f"{key}\t{record.data_type}\t{where}")
         elif args.kind == "messages":
             lines.append(f"{key}\t{record.texts[0]}")
@@ -833,11 +835,11 @@ def _write_tags(
 ) -> None:
     """Replace the `tags.csv` of the workspace *folder*, if it is still as in *read*."""
     from .live._workspace import TAGS_FILE, FileChanged, replace_files
-    from .tags import CSV_ENCODING, format_tags_csv
+    from .tags import CSV_ENCODING, project_csv
 
     path = folder / TAGS_FILE
     try:
-        content = format_tags_csv(tags, check_limits=False).encode(CSV_ENCODING)
+        content = project_csv(tags).encode(CSV_ENCODING)
         replace_files(folder, {TAGS_FILE: content}, {TAGS_FILE: read.get(TAGS_FILE, "")})
     except FileChanged as err:
         raise _file_changed(path, command) from err

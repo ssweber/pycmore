@@ -49,7 +49,7 @@ def _folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with panel(PANEL_EA3_4IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi:
         with screen(1, "Main", title_bar=False):
             button("Pump", tag="PUMP", settings={"off.back_color": 51})
-    write_micro("line3.mgp", hmi, click="serial")
+    write_micro("line3.mgp", hmi)
 
 
 def run(*args: object) -> tuple[int, str]:
@@ -88,7 +88,9 @@ def test_the_contents_and_not_the_ending_choose_the_reader() -> None:
     _write_ea9_project()
     Path("line4.eap9").rename("odd.mgp")
     assert run("odd.mgp", "odd.py")[0] == EXIT_OK
-    assert "read_ea9(" in Path("odd.py").read_text("utf-8")
+    assert "write_ea9(" in Path("odd.py").read_text("utf-8")
+    runpy.run_path("odd.py")
+    assert read_ea9("odd new.eap9").tags == read_ea9("odd.mgp").tags
 
 
 def test_an_ea9_project_that_write_ea9_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -126,7 +128,7 @@ def test_exact_with_the_names_of_screens() -> None:
         for number, title in enumerate(("Main", "Pump room", "Tank", "4"), 1):
             with screen(number, title, title_bar=False):
                 button("Pump", tag="PUMP", settings={"off.back_color": 51})
-    write_micro("four.mgp", hmi, click="serial")
+    write_micro("four.mgp", hmi)
     assert run("four.mgp", "some.py", "--exact", "Pump room", "4", "--json")[0] == EXIT_OK
     script = Path("some.py").read_text("utf-8")
     assert (script.count("theme=old_theme"), script.count("at=(")) == (2, 2)
@@ -260,7 +262,7 @@ def _with_pictures() -> None:
         picture("red.png")
         picture("blue.png")
         picture("red.png", name="Again")
-    write_micro("line3.mgp", hmi, click="serial")
+    write_micro("line3.mgp", hmi)
 
 
 def test_the_pictures_are_saved_beside_the_script() -> None:

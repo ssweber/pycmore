@@ -381,6 +381,6 @@ def test_an_empty_object_of_a_file_has_a_preview() -> None:
 
 def test_the_project_accepts_the_object(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(project, "_system_tags", dict)
-    monkeypatch.setattr(project, "_add_tags", lambda section, tags, uses, click: section)
+    monkeypatch.setattr(project, "_add_tags", lambda section, *_: section)
     objects = [replace(added(), name="A"), replace(shown(**BIT), name="B")]
     write_ea9(tmp_path / "a.eap9", [Screen(1, "Test", tuple(objects))], TAGS)

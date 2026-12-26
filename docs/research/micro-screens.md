@@ -18,13 +18,12 @@ with panel(PANEL_EA3_4IN) as hmi:
     with screen(1, "Pump 1"):
         button("Start", tag="PUMP1_START", role="start")
 
-write_micro("pump.mgp", hmi.screens, tags, click="serial")  # or click="ethernet"
+write_micro("pump.mgp", hmi.screens, tags)
 ```
 
-`click` has no default, because a project has one PLC connection and pycmore cannot guess it. A tag of
-the CLICK can have any device name, and the CLICK of the project gets that name. The name is only in the
-`Device` table. Its `protocol_id` can be 107 (serial) or 113 (Ethernet), and `click` decides which one the
-project gets. So the tags for C-more 9.03 fit without a change.
+The project gets each PLC that the tags name. The first section lists each driver once, after the numbers
+of the screens and with the lowest driver first. The word at byte 65 has the lowest driver too. EA1-PGM 4.51
+and the EA9 editor 6.80 saved a project with three CLICKs like this.
 
 ## Where the difference lives
 
@@ -580,7 +579,7 @@ old = read_micro("line3.mgp")
 for loss in old.losses:
     print(loss)
 write_micro(
-    "copy.mgp", old.screens, old.tags, click=old.click, messages=old.messages, alarms=old.alarms
+    "copy.mgp", old.screens, old.tags, messages=old.messages, alarms=old.alarms
 )
 ```
 
@@ -743,9 +742,10 @@ would be lost, `MoveError` lists it. With `allow_loss=True`, the rest moves, and
 - **Smaller panels:** on a panel with fewer pixels than the old one, such as `PANEL_EA9_6IN`, everything gets
   smaller. Each screen that then has a text below 12 points gets a note with the number of such objects and the
   smallest size. `panel` warns about a font of the theme below the same size.
-- **Tags:** a CLICK on the serial port or on Ethernet becomes `DEV001` on Ethernet. For another PLC, or for two
-  PLCs, the user passes `tags=`. An object is lost if its tag is then internal and was not, or the reverse. It is
-  also lost if the tag has another kind of number: float, signed, unsigned or BCD. The same is true if the tag
+- **Tags:** each tag keeps its PLC and its address. The user passes `tags=` for another connection, such as a CLICK
+  on Ethernet and not on the serial port. The address cells of a PLC that is not a CLICK come from the CM5 project,
+  through `workspace=` of `write_ea9`. An object is lost if its tag in `tags=` is internal and was not, or the
+  reverse. It is also lost if the tag has another kind of number: float, signed, unsigned or BCD. The same is true if the tag
   has 16 bits instead of 32, because 16 bits do not hold every number. From 16 to 32 bits is a note.
 - **Changed screens:** the user can change the screens between `read_micro` and `move_screens`. Each object has
   in `unread` what its fields could not hold. `replace` keeps that, so a copy has it too, and a new name, another
@@ -804,6 +804,9 @@ list on December 22, 2026.
   CLICK on the serial port and on Ethernet. The saved file has the same settings, except for defaults,
   which EA1-PGM leaves out. In an earlier run, we also opened the saved files again, and the pictures were
   the same.
+- The station of a CLICK on the serial port is in the column `StationNumber` of the table Device. We wrote 5 to
+  `Addr` and 7 to `StationNumber` on December 26, 2026, and the Panel Manager showed 7 as "PLC Slave
+  Number(1-247)". Nobody has looked at this in C-more 9.03.
 - The colors, the fonts, the labels, the styles of a rectangle, a circle without a fill and the arrows of a
   line look as they should.
 - `fractional_digits` is the number of decimals. With 6 digits and 2 decimals, the picture shows 1234.51.

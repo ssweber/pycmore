@@ -15,8 +15,8 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import project
-from pycmore.ea9._click import Click
 from pycmore.ea9._container import parse_container
+from pycmore.ea9._devices import plan_file
 from pycmore.ea9._schema import Alignment
 from pycmore.ea9._sheets import SHEETS, format_sheets, parse_sheets
 from pycmore.ea9.build import (
@@ -32,7 +32,7 @@ from pycmore.ea9.build import (
 from pycmore.ea9.kinds.recipe_table_buttons import CallRecipe, RecipeAccess, RecipeSheet
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import _check, write_ea9
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import Device, Tag, TagDataType
 
 from .ea9_reports import report
 from .ea9_types import (
@@ -166,7 +166,7 @@ def test_each_cell_of_the_sheet_has_the_value_of_its_tag(
 ) -> None:
     # Without the tags in the database, the test needs no Windows. The live test has them.
     monkeypatch.setattr(project, "_system_tags", dict)
-    monkeypatch.setattr(project, "_add_tags", lambda section, tags, uses, click: section)
+    monkeypatch.setattr(project, "_add_tags", lambda section, *_: section)
     path = tmp_path / "line.eap9"
     write_ea9(path, [add(RECIPES, TAGS, settings={"sheet_columns": len(TAGS)})], TAGS)
 
@@ -353,7 +353,7 @@ def test_a_tag_is_a_name_or_a_tag_and_is_there_once() -> None:
 
 def test_two_tags_cannot_have_the_same_address() -> None:
     def click(name: str) -> Tag:
-        return Tag(name, T.SIGNED_INT_16, "DS1", device_name="CLICK", protocol_id=107)
+        return Tag(name, T.SIGNED_INT_16, "DS1", device=Device("click serial", "CLICK"))
 
     said = problem(
         {"Cola": {"A": 1, "B": 2}, "Water": {"A": 1, "B": 2}}, tags=[click("A"), click("B")]
@@ -397,7 +397,7 @@ def _said(*objects: CallRecipe) -> str:
     tags = {tag.tag_name: tag for tag in WORDS.values()}
     pages = [Screen(n, f"Page {n}", (obj,)) for n, obj in enumerate(objects, 1)]
     try:
-        _check(tuple(pages), tags, {}, Click())
+        _check(tuple(pages), plan_file(tags, {}), {})
     except ValueError as error:
         return str(error)
     return ""

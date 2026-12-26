@@ -33,22 +33,23 @@ from ea9_base import private_texts  # noqa: E402
 from pycmore.ea9._container import MICRO, version_text  # noqa: E402
 from pycmore.ea9._fonts import _read_list  # noqa: E402
 from pycmore.ea9._records import format_project, parse_project  # noqa: E402
-from pycmore.ea9.micro import _CLICKS  # noqa: E402
+from pycmore.ea9.micro import _BASES  # noqa: E402
+from pycmore.tags import KINDS  # noqa: E402
 
 FOLDER = Path(__file__).resolve().parents[1] / "src" / "pycmore" / "ea9"
-BASE = FOLDER / _CLICKS["serial"][1]
+BASE = FOLDER / _BASES[KINDS["click serial"]]
 VERSION = "4.51"
 PANEL_AT, PANEL = 60, 20  # The EA3-T4CL in landscape, from HMIType.ini of EA1-PGM.
 
 
-def check_base(data: bytes, names: Iterable[str] = (), click: str = "serial") -> None:
+def check_base(data: bytes, names: Iterable[str] = (), click: str = "click serial") -> None:
     """Raise `ValueError` unless *data* is a blank project that names nobody.
 
     *names* are names that the file must not hold, such as those of the user and the computer. *click*
-    is the connection of its CLICK, ``serial`` or ``ethernet``.
+    is the kind of its CLICK, as `pycmore.Device` accepts it.
     """
     # After the fonts: one screen with the number 1, and one protocol.
-    lists = struct.pack("<4H", 1, 1, 1, _CLICKS[click][0])
+    lists = struct.pack("<4H", 1, 1, 1, KINDS[click])
     project = parse_project(data, MICRO)
     first = project.sections[0]
     assert first is not None  # parse_project checked it.
@@ -75,13 +76,13 @@ def check_base(data: bytes, names: Iterable[str] = (), click: str = "serial") ->
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Make the base for C-more Micro projects.")
     parser.add_argument("blank", type=Path, help="a blank project that EA1-PGM 4.51 saved")
-    parser.add_argument("--click", choices=_CLICKS, default="serial", help="its connection")
+    parser.add_argument("--click", choices=KINDS, default="click serial", help="its PLC")
     parser.add_argument("--out", type=Path, help="the file to write, if not the one of the package")
     args = parser.parse_args(argv)
     names = {os.environ.get(name, "") for name in ("USERNAME", "COMPUTERNAME", "USERDOMAIN")}
     data = args.blank.read_bytes()
     check_base(data, sorted(names | {Path.home().name}), args.click)
-    out = args.out or FOLDER / _CLICKS[args.click][1]
+    out = args.out or FOLDER / _BASES[KINDS[args.click]]
     # The time in the gzip header is 0, so the same project gives the same file.
     out.write_bytes(gzip.compress(data, 9, mtime=0))
     print(f"Wrote {out.name}: {len(data)} bytes, {out.stat().st_size} compressed.")

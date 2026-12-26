@@ -46,7 +46,7 @@ from pycmore.events import (
 from pycmore.live._win32 import System
 from pycmore.live._workspace import format_events_json, format_messages_json
 from pycmore.messages import Message, format_messages_xls
-from pycmore.tags import Tag, TagDataType, format_tags_csv, read_tags_csv
+from pycmore.tags import Device, Tag, TagDataType, format_tags_csv, read_tags_csv
 from tests.event_id_runs import BIT, MIXED, WORD, alarm
 from tests.event_id_runs import TAGS as ID_TAGS
 from tests.test_cmore_runner import FIXTURES, cd, cr
@@ -55,11 +55,11 @@ pytestmark = pytest.mark.cmore
 
 TEXTS = ("Ünïcode text", "zweite Sprache")
 CANDIDATE_TAGS = [
-    Tag("Cli X1", TagDataType.DISCRETE, "X1", "DEV001", 113),
-    Tag("Cli DF", TagDataType.FLOATING_PT_32, "DF20", "DEV001", 113, retentive=True),
+    Tag("Cli X1", TagDataType.DISCRETE, "X1", Device("click")),
+    Tag("Cli DF", TagDataType.FLOATING_PT_32, "DF20", Device("click"), retentive=True),
     Tag("Cli Internal", TagDataType.SIGNED_INT_16),
     # An update: the fixture has Speed SP at DS7.
-    Tag("Speed SP", TagDataType.SIGNED_INT_16, "DS70", "DEV001", 113),
+    Tag("Speed SP", TagDataType.SIGNED_INT_16, "DS70", Device("click")),
 ]
 CANDIDATE_MESSAGES = [
     Message(30, TEXTS, text_color=Color(10, 20, 30), sound=True, sound_repeat=3),

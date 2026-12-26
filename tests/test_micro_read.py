@@ -46,7 +46,7 @@ from pycmore.ea9.objects import (
 )
 from pycmore.ea9.svg import to_svg
 from pycmore.live._jet import JetError
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import CLICK_PROTOCOL, Device, Tag, TagDataType
 
 from . import micro_candidates as candidates
 from .jet_memory import changed_cell
@@ -55,8 +55,8 @@ from .micro_candidates import micro_screen
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
 RECT = Rect(10, 20, 100, 60)
 FONT = Font("Arial", 9)
-WORD = Tag("WORD", TagDataType.SIGNED_INT_16, "DS1", "DEV001", 107)
-BIT = Tag("BIT", TagDataType.DISCRETE, "C1", "DEV001", 107)
+WORD = Tag("WORD", TagDataType.SIGNED_INT_16, "DS1", Device("click serial"))
+BIT = Tag("BIT", TagDataType.DISCRETE, "C1", Device("click serial"))
 TEXT = StaticText("ST", RECT, content=Caption("Text", font=FONT))
 ENTRY = NumericEntry("NE", RECT, tag="WORD")
 
@@ -80,7 +80,7 @@ def _write(path: Path, *objects: Any) -> Path:
     """Write a project with *objects* and the tags that they use."""
     used = {getattr(obj, "tag", None) for obj in objects}
     tags = [tag for tag in (WORD, BIT) if tag.tag_name in used]
-    write_micro(path / "p.mgp", [micro_screen(1, "Main", objects)], tags, click="serial")
+    write_micro(path / "p.mgp", [micro_screen(1, "Main", objects)], tags)
     return path / "p.mgp"
 
 
@@ -142,7 +142,7 @@ def _as_read(obj: Any) -> Any:
 @pytest.fixture(scope="module")
 def candidate(tmp_path_factory: pytest.TempPathFactory) -> Path:
     path = tmp_path_factory.mktemp("candidate") / "p.mgp"
-    write_micro(path, candidates.screens(), candidates.TAGS, click="serial")
+    write_micro(path, candidates.screens(), candidates.TAGS)
     return path
 
 
@@ -150,7 +150,7 @@ def candidate(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def test_each_object_comes_back_as_it_was_written(candidate: Path) -> None:
     project = read_micro(candidate)
     assert project.losses == ()
-    assert (project.panel, project.click) == (PANEL_EA3_4IN, "serial")
+    assert project.panel == PANEL_EA3_4IN
     for written, found in zip(candidates.screens(), project.screens, strict=True):
         assert (found.number, found.title) == (written.number, written.title)
         for obj, own in zip(found.objects, written.objects, strict=True):
@@ -158,32 +158,18 @@ def test_each_object_comes_back_as_it_was_written(candidate: Path) -> None:
 
 
 @windows
-def test_the_tags_have_the_protocol_of_the_file(candidate: Path) -> None:
-    wanted = {
-        tag.tag_name: replace(tag, protocol_id=107) if tag.device_name == "DEV001" else tag
-        for tag in candidates.TAGS
-    }
-    assert read_micro(candidate).tags == wanted
+def test_the_tags_come_back(candidate: Path) -> None:
+    assert read_micro(candidate).tags == {tag.tag_name: tag for tag in candidates.TAGS}
 
 
 @windows
 def test_a_second_write_gives_an_equal_project(candidate: Path, tmp_path: Path) -> None:
     first = read_micro(candidate)
-    assert first.click is not None
     again = tmp_path / "again.mgp"
-    write_micro(again, first.screens, first.tags, click=first.click)
+    write_micro(again, first.screens, first.tags)
     assert candidates.differences(candidate.read_bytes(), again.read_bytes()) == []
     assert candidates.differences(again.read_bytes(), candidate.read_bytes()) == []
     assert read_micro(again) == first
-
-
-@windows
-def test_the_ethernet_click_is_read(tmp_path: Path) -> None:
-    path = tmp_path / "p.mgp"
-    write_micro(path, [micro_screen(1, "Main")], [BIT], click="ethernet")
-    project = read_micro(path)
-    assert (project.click, project.losses) == ("ethernet", ())
-    assert project.tags["BIT"].protocol_id == 113
 
 
 @windows
@@ -195,7 +181,7 @@ def test_the_preview_draws_what_was_read(candidate: Path) -> None:
 @windows
 def test_the_screens_are_in_the_order_of_their_numbers(tmp_path: Path) -> None:
     path = tmp_path / "p.mgp"
-    write_micro(path, [micro_screen(1, "One"), micro_screen(7, "Seven")], [], click="serial")
+    write_micro(path, [micro_screen(1, "One"), micro_screen(7, "Seven")], [])
     project = parse_project(path.read_bytes(), MICRO)
     # EA1-PGM reverses the order in the file each time that it saves.
     turned = replace(project, screens=project.screens[::-1])
@@ -214,7 +200,7 @@ def test_an_entry_without_the_flag_has_no_limits(tmp_path: Path) -> None:
     assert _only(project).range == Range(enabled=False, minimum=None, maximum=9999.0)
     assert project.losses == ()
     # The second write must not turn the limits on.
-    write_micro(path, project.screens, project.tags, click="serial")
+    write_micro(path, project.screens, project.tags)
     ((obj,),) = [s.objects for s in parse_project(path.read_bytes(), MICRO).screens]
     ids = {item.id: item.value for item in obj.properties}
     assert not ids.get(LIMITS)
@@ -228,7 +214,7 @@ def test_an_entry_with_the_flag_has_limits(tmp_path: Path) -> None:
     project = _change(path, _with(x1353=True, x5355=1800.0))
     assert _only(project).range == Range(enabled=True, minimum=0.0, maximum=1800.0)
     assert project.losses == ()
-    write_micro(path, project.screens, project.tags, click="serial")
+    write_micro(path, project.screens, project.tags)
     assert _only(read_micro(path)).range == Range(enabled=True, minimum=0.0, maximum=1800.0)
 
 
@@ -239,7 +225,7 @@ def test_a_missing_maximum_is_not_invented(tmp_path: Path) -> None:
     project = _change(path, _with(x1353=True))
     assert _only(project).range == Range(enabled=True, minimum=0.0, maximum=None)
     with pytest.raises(ValueError, match="maximum"):
-        write_micro(path, project.screens, project.tags, click="serial")
+        write_micro(path, project.screens, project.tags)
 
 
 @windows
@@ -271,7 +257,7 @@ def test_a_setting_with_two_values_is_in_no_field(tmp_path: Path) -> None:
     found = [loss.value for loss in project.losses if "more than one value" in loss.reason]
     assert found == [5.0, 6.0]
     with pytest.raises(ValueError, match="minimum"):
-        write_micro(tmp_path / "again.mgp", project.screens, project.tags, click="serial")
+        write_micro(tmp_path / "again.mgp", project.screens, project.tags)
 
 
 @windows
@@ -300,7 +286,7 @@ def test_what_an_up_down_does_not_use_is_a_note(tmp_path: Path, same_tag: bool) 
     assert isinstance(new.losses[0].value, str)  # The name of the tag, and not its number.
     assert new.screens == old.screens
 
-    write_micro(tmp_path / "again.mgp", new.screens, new.tags, click="serial")
+    write_micro(tmp_path / "again.mgp", new.screens, new.tags)
     again = read_micro(tmp_path / "again.mgp")
     assert (again.screens, again.losses) == (old.screens, ())
 
@@ -334,9 +320,7 @@ def test_what_a_recipe_does_not_use_is_a_note(tmp_path: Path) -> None:
     written = [_only_named(project, "RC Copy") for project in (old, new)]
     assert written[0].press_effect() == written[1].press_effect()
 
-    write_micro(
-        tmp_path / "again.mgp", new.screens, new.tags, click="serial", messages=new.messages
-    )
+    write_micro(tmp_path / "again.mgp", new.screens, new.tags, messages=new.messages)
     again = read_micro(tmp_path / "again.mgp")
     assert (again.screens, again.losses) == (old.screens, ())
     moved = move_screens(new, PANEL_7IN)
@@ -403,11 +387,11 @@ def test_a_button_for_another_target_gets_no_screen(tmp_path: Path) -> None:
                 number is not None
             )
             with pytest.raises(ValueError, match=r"Remove it\."):
-                write_micro(path, project.screens, [], click="serial")
+                write_micro(path, project.screens, [])
             # Without the property, the button must not go to screen 1.
             bare = replace(button, extra=())
             with pytest.raises(ValueError, match="screen"):
-                write_micro(path, [micro_screen(1, "Main", (bare,))], [], click="serial")
+                write_micro(path, [micro_screen(1, "Main", (bare,))], [])
 
 
 @windows
@@ -441,7 +425,7 @@ def test_a_field_that_the_writer_refuses_is_a_loss(tmp_path: Path) -> None:
     assert (loss.setting, loss.value) == ("press_delay_seconds", 3.0)
     assert loss.reason.startswith("write_micro refuses it. ")
     with pytest.raises(ValueError, match="press_delay_seconds"):
-        write_micro(path, project.screens, project.tags, click="serial")
+        write_micro(path, project.screens, project.tags)
 
 
 @windows
@@ -457,7 +441,7 @@ def test_a_font_that_micro_does_not_ship_is_a_loss(tmp_path: Path) -> None:
     assert _only(project).content.font.name == "Candy"
     assert [(loss.setting, loss.name) for loss in project.losses] == [("content.font", "ST")]
     with pytest.raises(ValueError, match="Candy"):
-        write_micro(path, project.screens, project.tags, click="serial")
+        write_micro(path, project.screens, project.tags)
 
 
 @windows
@@ -478,7 +462,7 @@ def test_a_setting_that_can_be_written_again_is_no_loss(tmp_path: Path) -> None:
     project = _change(path, _with(x276D=3))  # The function key of the button.
     assert _only(project).extra == (Property(0x276D, 3),)
     assert project.losses == ()
-    write_micro(path, project.screens, project.tags, click="serial")
+    write_micro(path, project.screens, project.tags)
     assert read_micro(path) == project
 
 
@@ -538,7 +522,7 @@ def test_another_type_is_a_raw_object(tmp_path: Path) -> None:
     assert raw.record.type_name == "TxSwitch"
     assert [(loss.kind, loss.name) for loss in project.losses] == [("Switch", "ST")]
     with pytest.raises(ValueError):
-        write_micro(path, project.screens, [], click="serial")
+        write_micro(path, project.screens, [])
 
 
 @windows
@@ -561,15 +545,15 @@ def test_a_font_that_a_font_cannot_hold_is_named(tmp_path: Path) -> None:
 
 
 @windows
-def test_a_tag_of_a_bit_in_a_word_names_its_objects(tmp_path: Path) -> None:
+def test_a_tag_that_pycmore_cannot_read_names_its_objects(tmp_path: Path) -> None:
     path = _write(tmp_path, PushButton("PB", RECT, tag="BIT", action=ButtonAction.TOGGLE))
-    with changed_cell("Tag", {"TagName": "BIT"}, "Bit", 3):
+    with changed_cell("Tag", {"TagName": "BIT"}, "DataType", 99):
         project = read_micro(path)
     assert "BIT" not in project.tags
     assert _only(project).tag == "BIT"
     tag, button = project.losses
     assert (tag.kind, tag.name) == ("Tag", "BIT")
-    assert "it uses a bit of a word" in tag.reason
+    assert "its DataType 99 is not one" in tag.reason
     assert str(button).startswith(
         "Screen 1, PushButton 'PB': write_micro refuses it: tag is 'BIT'."
     )
@@ -583,7 +567,7 @@ def test_an_object_that_the_writer_refuses_is_a_loss(tmp_path: Path) -> None:
     assert (loss.kind, loss.name, loss.setting) == ("StaticText", "ST", None)
     assert "its rectangle starts at (-20, 20)." in loss.reason
     with pytest.raises(ValueError, match="starts at"):
-        write_micro(path, project.screens, project.tags, click="serial")
+        write_micro(path, project.screens, project.tags)
 
 
 @windows
@@ -602,29 +586,19 @@ def test_an_object_past_the_edge_is_kept(tmp_path: Path, rect: tuple[int, ...]) 
     width, height = max(480, rect[2]) + 16, max(272, rect[3]) + 16
     assert f'width="{width}" height="{height}"' in to_svg(project.screens[0], project.panel)
 
-    write_micro(path, project.screens, project.tags, click="serial")
+    write_micro(path, project.screens, project.tags)
     assert read_micro(path) == project
 
 
 @windows
-def test_another_setting_of_the_plc_is_a_loss(tmp_path: Path) -> None:
+def test_a_plc_without_tags_is_a_note(tmp_path: Path) -> None:
     path = _write(tmp_path, TEXT)
-    micro._base_plc("serial")  # It reads the table Device of the base, which must not change.
-    with changed_cell("Device", {"DeviceName": "DEV001"}, "Addr", 9):
-        project = read_micro(path)
-    assert project.click == "serial"
-    assert [(loss.kind, loss.setting, loss.value) for loss in project.losses] == [
-        ("PLC", "Addr", 9)
-    ]
-
-
-@windows
-def test_another_plc_is_a_loss(tmp_path: Path) -> None:
-    path = _write(tmp_path, TEXT)
+    assert read_micro(path).losses == ()  # Every blank project has the CLICK DEV001.
     with changed_cell("Device", {"DeviceID": 2}, "Protocol", 100):
         project = read_micro(path)
-    assert project.click is None
-    assert [(loss.kind, loss.value) for loss in project.losses] == [("PLC", 100)]
+    assert [(loss.kind, loss.name, loss.note) for loss in project.losses] == [
+        ("PLC", "DEV001", True)
+    ]
 
 
 @windows
@@ -676,7 +650,7 @@ def test_a_file_that_is_no_project_is_refused(tmp_path: Path) -> None:
 @windows
 def test_a_damaged_database_names_the_file(tmp_path: Path) -> None:
     path = tmp_path / "damaged.mgp"
-    data = format_container(micro._base("serial"), MICRO)
+    data = format_container(micro._base(CLICK_PROTOCOL), MICRO)
     section = parse_container(data, MICRO).sections[6]
     assert section is not None
     path.write_bytes(_with_section(data, 6, section[:48] + b"\xff" * (len(section) - 48)))
@@ -685,23 +659,8 @@ def test_a_damaged_database_names_the_file(tmp_path: Path) -> None:
     assert caught.value.nothing_written
 
 
-@windows
-def test_an_error_in_the_blank_project_names_the_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    path = tmp_path / "p.mgp"
-    path.write_bytes(format_container(micro._base("serial"), MICRO))
-
-    def fail(click: object) -> None:
-        raise JetError("The Jet worker did not answer.", nothing_written=True)
-
-    monkeypatch.setattr(micro, "_base_plc", fail)
-    with pytest.raises(JetError, match=r"p\.mgp.*did not answer"):
-        read_micro(path)
-
-
 def test_an_unknown_panel_is_refused(tmp_path: Path) -> None:
-    data = format_container(micro._base("serial"), MICRO)
+    data = format_container(micro._base(CLICK_PROTOCOL), MICRO)
     first = bytearray(parse_container(data, MICRO).sections[0] or b"")
     first[_micro.PANEL_TYPE_AT] = 99
     path = tmp_path / "p.mgp"
@@ -713,7 +672,7 @@ def test_an_unknown_panel_is_refused(tmp_path: Path) -> None:
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has the Jet database.")
 def test_without_windows_the_error_says_why(tmp_path: Path) -> None:
     path = tmp_path / "p.mgp"
-    path.write_bytes(format_container(micro._base("serial"), MICRO))
+    path.write_bytes(format_container(micro._base(CLICK_PROTOCOL), MICRO))
     with pytest.raises(JetError, match="only on Windows"):
         read_micro(path)
 

@@ -69,40 +69,43 @@ import sys
 import tempfile
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .._common import unique_records
 from ..live._jet import JetDatabase, JetError
 from ..live._project import (
     _QUERIES,
-    CLICK_PROTOCOLS,
     MAX_SMALL_INT,
+    DeviceRow,
     devices_from_table,
     insert_tag,
     read_tag_rows,
-    tag_problems,
+    row_problems,
 )
-from ..tags import Tag, _unique_tags
+from ..tags import CLICK_PROTOCOL, Tag, _unique_tags, device_name, same_row
 from ._blocks import LayoutWarning
 from ._checks import (
     address_warnings,
     changed_type_problems,
     comparison_problems,
+    machine_problems,
     needed_tag_problems,
+    one_project,
     panel_problems,
     with_bit_values,
 )
 from ._checks import tag_problems as object_tag_problems
-from ._click import DEFAULT_CLICK, Click, workspace_click
-from ._container import EA9, Container, Format, format_container, parse_container
+from ._container import EA9, MICRO, Container, Format, format_container, parse_container
 from ._convert import screen_fonts, screen_pictures, screen_to_record
+from ._devices import FilePlan, ProjectDevices, first_plc, plan_file, standard_rows, target_project
 from ._fonts import EA9_FONTS, PanelFonts, _read_list, add_fonts
 from ._images import Picture, add_pictures
 from ._micro import WRITTEN_TYPES
+from ._micro_alarms import MicroAlarm, alarm_uses, tags_with
 from ._object import ProjectContents, StyledObject
 from ._panels import PANEL_7IN
 from ._records import Kind, Property, ScreenRecord, _cut, format_screen, parse_screen
@@ -132,6 +135,7 @@ _BASE = Path(__file__).with_name("base_t7cl.eap9.gz")
 _PICTURES = 3  # The section that holds the pictures.
 _DATABASE = 6  # The section that holds the Jet database.
 _DATABASE_HEAD = 48  # The bytes before the database in that section. They are six dates.
+_ALL_DEVICES = "SELECT * FROM [Device] ORDER BY [DeviceID]"
 _MOST_SHEETS = 99
 _FIRST_SYSTEM_TAG = 30001  # User tags count from 1, and the system tags follow at 30001.
 # `extra` can have only settings that have no field in the dataclass of the object.
@@ -181,15 +185,38 @@ def panel_contents(
     tags: Mapping[str, Tag] | Iterable[Tag] | None,
     *,
     micro: bool,
-) -> tuple[Iterable[Screen], Mapping[str, Tag] | Iterable[Tag]]:
-    """Return the screens and the tags that `write_ea9`, or `write_micro` with *micro*, has to write."""
+    alarms: Collection[MicroAlarm] = (),
+    target: ProjectDevices | None = None,
+) -> tuple[dict[int, Screen], dict[str, Tag], ProjectDevices | None]:
+    """Return the screens by number, the tags and the project for `write_ea9`, or `write_micro` with *micro*.
+
+    The tags include those of *alarms*. The project says which numbers the PLCs have. It is *target*, that of
+    ``workspace=``. Without one it is the old project of the screens and the tags, if that is for the same kind of
+    panel.
+
+    Raises:
+        ValueError: The screens, the tags and the alarms are from two old projects, or not valid. Or an object
+            would use the tag of another PLC than the one that it got.
+    """
     # `pycmore convert-screens` imports this module. It never needs `build`, which reads `pycmore.toml`.
     from .build import _Panel
 
+    whole = isinstance(screens, _Panel)
     if isinstance(screens, _Panel):
-        tags = screens.tags if tags is None else screens.tags_with(tags)
+        found = screens.tags_with(tags)
         screens = screens.all_screens("write_micro" if micro else "write_ea9")
-    return screens, () if tags is None else tags
+    else:
+        found = _unique_tags(() if tags is None else tags)
+    pages = unique_records(screens, Screen, lambda screen: screen.number, "number")
+    check_panels(pages.values(), micro=micro)
+    # With the panel block itself, the user replaces its tags on purpose, and may do so for another machine.
+    drawn = () if whole else pages.values()
+    source = one_project(drawn, found.values(), alarms, target)
+    if problems := [*machine_problems(drawn, found, alarm_uses(alarms), target)]:
+        raise ValueError("\n".join(problems))
+    if target is None and source and source.micro == micro:
+        target = source
+    return pages, tags_with(found, alarms), target
 
 
 def check_panels(screens: Iterable[Screen], *, micro: bool) -> None:
@@ -237,7 +264,6 @@ def write_ea9(
     tags: Mapping[str, Tag] | Iterable[Tag] | None = None,
     *,
     workspace: str | Path | None = None,
-    click: Click | None = None,
 ) -> None:
     """Write a project with *screens* to *path*, an `.eap9` file for C-more 9.03 or the EA9 editor 6.80:
 
@@ -250,27 +276,48 @@ def write_ea9(
     a screen uses. A `Tag` that the panel has only from an object stays, unless *tags* has one with its name.
     So you can add the address of a tag that the panel knows only by its name, or write the same screens for
     a second machine with other addresses. The data type and the length of a text must be those that the
-    panel used. You can also pass the screens without the `hmi`, and then *tags* needs all tags.
+    panel used. You can also pass the screens without the `hmi`, and then *tags* needs all tags. Each of them must
+    then be of the same PLC as in the panel, or in the old project that the screens are from.
 
     *screens* can be those of several `panel` blocks. If two of the panels have different tags with one name,
     it is an error, whatever *tags* has.
+
+    The file can have the screens and the tags of one old project, from `read_ea9` or `read_micro`, plus your own.
+    This function refuses the parts of two, because a button for one machine could then run the other. Write a file
+    for each project, and import both. You can also use the tags of the file that you pass as *workspace*. The
+    names on old screens then mean these tags. If you make a tag with the `device` of an old one, it counts as your
+    own, so pycmore cannot refuse it.
 
     The screens can be for any CM5 or EA9 panel, but all of them must be for the same one. The panel of the
     file always has 800 x 480 pixels. Both programs also import the objects outside that area, and keep their
     places. An object can extend past the right or the lower edge of your panel, and C-more
     draws that part on the gray area around it.
 
-    The file has every tag of *tags*, also those that no screen uses. A tag is an internal tag or a
-    tag of the CLICK of the file, the only PLC that it has. This function refuses a tag that
-    `pycmore push` refuses, except that it accepts the tags of a CLICK on the serial port.
+    The file has every tag of *tags*, also those that no screen uses, and each PLC that these tags have. Make
+    the tags of a PLC with `Device.tag` or `Device.read_nicknames`.
 
-    Pass *workspace* if you import the screens into a project of yours. It is the folder that
-    `pycmore pull` wrote for that project. The file then has the CLICK that is the `device_name` of
-    the tags, with its number in the project. So the import adds no device, and can find the tags of
-    the project. If the devices of the project change, pull again and write the file again.
+    Pass *workspace* if you import the screens into a project of yours. It is the folder that `pycmore pull`
+    wrote for that project. For a project of the EA9 editor, it can also be the `.eap9` file. The PLCs of your tags
+    then get their numbers and settings from the project, so the import adds no PLC and no tag that is there
+    already. An `ip` in your code has no effect on a PLC of the project. The tags of
+    ``read_tags_csv("plant/tags.csv")`` work for every kind of PLC, because pycmore copies them from the project. If
+    the project changes, pull again and write the file again.
 
-    Without *workspace*, the file has the CLICK `DEV001` with the number 2, on Ethernet. The settings of
-    the connection, such as the IP address, are never those of your project. The IP address is empty.
+    With *workspace*, a tag that pycmore cannot write is left out if no screen uses it, and you get a warning. If
+    your tags have a PLC that the project lacks, the import adds it, and you get a warning too.
+
+    Without *workspace*, the PLCs have the numbers of the old project if the screens or the tags are from one for a
+    CM5 or an EA9 panel. If they are not, `DEV001` has the number 2, as in a new project of C-more. Each other PLC
+    has a number that follows from its name. An import compares these numbers, not the names. If your project has
+    the PLC with another number, the import adds a second tag for each of its tags that the project has, such as `Run(1)`, on
+    the right PLC. If your project has another PLC with the number, the screens use the tags of that PLC that have
+    the same name and address. So a button can run the wrong machine. This happens if the number 2 is another PLC
+    than `DEV001`. It also happens if two names give the same number, as about 1 in 190 pairs of names do. If both
+    are in one file, pycmore gives one of them the next number, which can be that of a third name. *workspace*
+    avoids all this.
+
+    A file without a tag of a PLC has the CLICK `DEV001`. Without *workspace*, the settings of the connection are
+    those of a new project in C-more, with the `ip` or the `station` of your `Device`.
 
     This function also refuses what a screen cannot have, such as two objects with the same name, or an
     object whose tag has the wrong data type. It refuses the setting `password`. Nobody knows whether a
@@ -283,47 +330,36 @@ def write_ea9(
     Raises:
         TypeError: An item of *screens* is not a `Screen`, or an item of *tags* is not a `Tag`.
         ValueError: The project is not valid. Each line of the message names one problem, with
-            its screen and object or its tag. Or the project of *workspace* has no CLICK that
-            matches the tags.
-        RuntimeError: This is not Windows and there are tags or another CLICK than `DEV001`, or the
-            Jet database refused them, or it does not hold them as they were passed.
+            its screen and object, its tag or its PLC. Or *workspace* is no `.eap9` file and no folder
+            that this version of `pycmore pull` wrote for a CM5 or an EA9 project.
+        RuntimeError: This is not Windows and there are tags or *workspace*, or the Jet database refused
+            them, or it does not hold them as they were passed.
         OSError: The file cannot be written.
     """
     path = Path(path)
     if path.suffix.lower() != ".eap9":
         raise ValueError(f"{path.name!r} does not end in .eap9. C-more opens no other name.")
-    if workspace is not None and click is not None:
-        raise ValueError("Pass workspace or click, not both. The workspace has the CLICK.")
-    if click is not None and not isinstance(click, Click):
-        raise TypeError(f"click is {type(click).__name__}. Pass a Click, or pass workspace.")
-    screens, tags = panel_contents(screens, tags, micro=False)
-    pages = unique_records(screens, Screen, lambda screen: screen.number, "number")
-    check_panels(pages.values(), micro=False)
-    records = _unique_tags(tags)
-    if workspace is not None:
-        click = workspace_click(workspace, records.values())
-    click = click or DEFAULT_CLICK
-    if problems := click.problems():
-        raise ValueError("\n".join(problems))
-    system = _system_tags() if records and sys.platform == "win32" else {}
+    target = None if workspace is None else target_project(workspace, path, micro=False)
+    pages, found, project = panel_contents(screens, tags, micro=False, target=target)
     whole = tuple(pages.values())
-    _check(whole, records, system, click)
-    _warn_about_tags(whole, records)
+    plan = plan_file(found, _count_uses(whole), project)
+    records = plan.tags
+    system = _system_tags() if records and sys.platform == "win32" else {}
+    _check(whole, plan, system)
+    _warn_about_tags(whole, records, notes=plan.notes)
     contents = ProjectContents(records, set(pages))
     fitted = tuple(_fitted(screen, contents) for screen in whole)
     if fitted != whole:
-        _check(fitted, records, system, click)
-    _replace_file(path, format_container(_build(_base(), fitted, records, click=click)))
+        _check(fitted, plan, system)
+    _replace_file(path, format_container(_build(_base(), fitted, plan)))
 
 
-def _check(
-    screens: tuple[Screen, ...], tags: Mapping[str, Tag], system: Mapping[str, str], click: Click
-) -> None:
+def _check(screens: tuple[Screen, ...], plan: FilePlan, system: Mapping[str, str]) -> None:
     """Raise `ValueError` with every problem of the project."""
     problems = [
-        *_tag_problems(tags, _count_uses(screens), system, click),
-        *_click_problems(tags, click),
-        *_screen_problems(screens, tags),
+        *plan.problems,
+        *_tag_problems(plan.tags, _count_uses(screens), system),
+        *_screen_problems(screens, plan.tags),
         *_font_problems(screens, EA9_FONTS),
         *_sheet_problems(screens),
     ]
@@ -366,20 +402,18 @@ def _references(obj: ScreenObject) -> Iterator[tuple[str, str]]:
 
 
 def _tag_problems(
-    tags: Mapping[str, Tag], uses: Mapping[str, int], system: Mapping[str, str], click: Click
+    tags: Mapping[str, Tag], uses: Mapping[str, int], system: Mapping[str, str]
 ) -> Iterator[str]:
-    """Yield a problem for each tag that the project cannot have.
+    """Yield a problem for each tag whose name or number of uses the project cannot have.
 
     *system* has the names of the system tags, keyed by the name without case.
     """
     folded: dict[str, str] = {}
-    devices = click.devices()
-    for name, tag in tags.items():
+    for name in tags:
         owner = f"Tag {name!r}"
-        problems = tag_problems(tag, devices, CLICK_PROTOCOLS)
-        yield from problems
-        # A tag name can have a control character that is in cp1252, such as a zero.
-        if not problems and (problem := character_problem(name)):
+        # A tag name can have a control character that is in cp1252, such as a zero. `plan_file` refuses a line
+        # break and a character that is not in cp1252.
+        if not row_problems(tags[name]) and (problem := character_problem(name)):
             yield f"{owner}: its name is not valid. {problem}"
         if taken := system.get(name.casefold()):
             yield f"{owner}: {taken!r} is a system tag. Rename the tag."
@@ -392,27 +426,17 @@ def _tag_problems(
         yield f"There are {len(tags)} tags. A project holds at most {_FIRST_SYSTEM_TAG - 1}."
 
 
-def _click_problems(tags: Mapping[str, Tag], click: Click) -> Iterator[str]:
-    """Yield how to write the tags of another PLC than *click*, if there are any."""
-    known = {(device.name, device.protocol) for device in click.devices().values()}
-    if any((t.device_name, t.protocol_id) not in known for t in tags.values() if not t.is_internal):
-        yield (
-            f"The CLICK of the file is {click.name!r} with the protocol {click.protocol}. If the "
-            "tags are those of a project, pass the folder that pycmore pull wrote for it as "
-            "workspace."
-        )
-
-
 def _warn_about_tags(
     screens: tuple[Screen, ...],
     tags: Mapping[str, Tag],
     alarms: Iterable[tuple[str, str, Condition, float]] = (),
+    notes: Iterable[str] = (),
 ) -> None:
-    """Give each of the `number_warnings` and `address_warnings` that no panel of *screens* has given."""
+    """Give *notes*, and each of the `number_warnings` and `address_warnings` that no panel of *screens* has given."""
     given = {each for screen in screens for each in screen.warned}
     numbers = [each.text for each in number_warnings(screens, tags, given, alarms)]
     addresses = [text for text in address_warnings(screens, tags) if text not in given]
-    for text in (*numbers, *addresses):
+    for text in (*notes, *numbers, *addresses):
         warnings.warn(text, LayoutWarning, stacklevel=3)
 
 
@@ -606,20 +630,22 @@ def extra_refusals(obj: StyledObject, *, micro: bool = False) -> Iterator[tuple[
 def _build(
     base: Container,
     screens: tuple[Screen, ...],
-    tags: Mapping[str, Tag],
+    plan: FilePlan,
     *,
-    click: Click = DEFAULT_CLICK,
     form: Format = EA9,
+    protocol: int = CLICK_PROTOCOL,
+    new_plcs: Callable[[], Mapping[int, Mapping[str, Any]]] | None = None,
     convert: Callable[[Screen, ScreenRecord], ScreenRecord] = lambda screen, record: record,
     also_used: Iterable[str] = (),
 ) -> Container:
-    """Return *base* with *screens* and *click* instead of its own, and with their fonts, their
-    pictures and *tags*.
+    """Return *base* with *screens* and the PLCs of *plan* instead of its own, and with their fonts, their
+    pictures and the tags of *plan*.
 
-    With `DEFAULT_CLICK`, the CLICK of *base* stays as it is. *base* has the format *form*. *convert*
-    returns the record to write for a screen and its record for EA9. *also_used* has the name of a tag for each
-    use that is not on a screen.
+    *base* has the format *form* and a CLICK with the driver *protocol*. *new_plcs* returns what `_new_plcs` does
+    for that format. *convert* returns the record to write for a screen and its record for EA9.
+    *also_used* has the name of a tag for each use that is not on a screen.
     """
+    tags, new_plcs = plan.tags, new_plcs or _new_plcs
     template = parse_screen(base.screens[0], form)
     sections = list(base.sections)
     project, database = sections[0], sections[_DATABASE]
@@ -627,7 +653,8 @@ def _build(
     project, fonts = add_fonts(
         project, (font for screen in screens for font in screen_fonts(screen))
     )
-    sections[0] = _list_screens(project, [screen.number for screen in screens])
+    project = _list_screens(project, [screen.number for screen in screens])
+    sections[0] = _list_protocols(project, plan.protocols, form)
     pictures: dict[Picture, int] = {}
     if shown := [picture for screen in screens for picture in screen_pictures(screen)]:
         images = sections[_PICTURES]
@@ -649,7 +676,7 @@ def _build(
         for screen in screens
     )
     uses = _count_uses(screens) + Counter(also_used)
-    sections[_DATABASE] = _add_tags(database, tags, uses, click)
+    sections[_DATABASE] = _add_tags(database, plan, uses, first_plc(protocol), new_plcs)
     return Container(tuple(sections), records)
 
 
@@ -664,50 +691,93 @@ def _list_screens(section: bytes, numbers: list[int]) -> bytes:
     return section[:at] + listed + section[at + 2 + 2 * count :]
 
 
-def _add_tags(
-    section: bytes, tags: Mapping[str, Tag], uses: Mapping[str, int], click: Click
-) -> bytes:
-    """Return the database section with *click* as its CLICK and *tags* added.
+_PROTOCOL_AT = 65  # The byte of the first section with the first driver of the list.
 
-    *uses* counts the uses of each tag."""
-    set_click = click.statements()
-    if not tags and not set_click:
+
+def protocol_list(section: bytes, form: Format) -> tuple[int, int]:
+    """Return where the list of the drivers starts and ends in the first *section* of a project.
+
+    The list follows the numbers of the screens, and in an `.eap9` file those of the keypads too.
+    """
+    _, end = _read_list(section)
+    at = end
+    for _ in range(2 if form is MICRO else 3):
+        at, end = end, end + 2 + 2 * struct.unpack_from("<H", section, end)[0]
+    return at, end
+
+
+def _list_protocols(section: bytes, protocols: list[int], form: Format) -> bytes:
+    """Return the first section with *protocols* as its list of the drivers."""
+    at, end = protocol_list(section, form)
+    listed = struct.pack(f"<{len(protocols) + 1}H", len(protocols), *protocols)
+    first = struct.pack("<H", protocols[0])
+    return section[:_PROTOCOL_AT] + first + section[_PROTOCOL_AT + 2 : at] + listed + section[end:]
+
+
+def read_devices(project: Container) -> list[dict[str, Any]]:
+    """Return the rows of the devices of *project*, with every column."""
+    section = project.sections[_DATABASE]
+    assert section is not None  # The base has it.
+    with tempfile.TemporaryDirectory(prefix="pycmore-") as folder:
+        mdb = Path(folder) / "tags.mdb"
+        mdb.write_bytes(section[_DATABASE_HEAD:])
+        return JetDatabase(mdb).query(_ALL_DEVICES).dicts()
+
+
+@lru_cache(maxsize=1)
+def _new_plcs() -> dict[int, dict[str, Any]]:
+    """Return the row of a new PLC by its driver, and at 0 that of the internal device."""
+    return standard_rows(read_devices(_base()))
+
+
+def _add_tags(
+    section: bytes,
+    plan: FilePlan,
+    uses: Mapping[str, int],
+    only: DeviceRow,
+    new_plcs: Callable[[], Mapping[int, Mapping[str, Any]]],
+) -> bytes:
+    """Return the database section with the PLCs and the tags of *plan*. *uses* counts the uses of each tag.
+
+    *only* is the PLC of *section*, and *new_plcs* returns what `_new_plcs` does.
+    """
+    tags, devices = plan.tags, plan.devices
+    set_plcs = plan.plcs != (only,) or any(plc.settings for plc in plan.plcs)
+    if not tags and not set_plcs:
         return section
     if sys.platform != "win32":
         raise JetError(
-            "write_ea9 can write tags, or another CLICK than DEV001, only on Windows, because an "
-            ".eap9 file holds them in a Jet database.",
+            "pycmore can write tags and PLCs only on Windows, because an .eap9 or .mgp file holds them in a Jet "
+            "database.",
             nothing_written=True,
         )
+    statements = plan.statements(only, new_plcs()) if set_plcs else []
     with tempfile.TemporaryDirectory(prefix="pycmore-") as folder:
         mdb = Path(folder) / "tags.mdb"
         mdb.write_bytes(section[_DATABASE_HEAD:])
         database = JetDatabase(mdb)
-        devices = click.devices()
-        database.write(
-            [
-                *set_click,
-                *(
-                    insert_tag(n, devices[tag.device_name].device_id, tag, uses[name]).statement()
-                    for n, (name, tag) in enumerate(tags.items(), 1)
-                ),
-            ]
-        )
-        if set_click:
+        numbered = list(enumerate(tags.items(), 1))
+        for number, (name, tag) in numbered:
+            device = devices[device_name(tag)].device_id
+            row = insert_tag(number, device, tag, uses[name], plan.cells.get(name))
+            statements.append(row.statement())
+        database.write(statements)
+        if set_plcs:
             written = devices_from_table(database.query(_QUERIES["Device"]))
-            if list(written.values()) != list(devices.values()):
+            if list(written.values()) != sorted(devices.values(), key=lambda row: row.device_id):
                 raise JetError(
                     f"The database holds the devices {list(written.values())!r} after the write, "
                     f"not {list(devices.values())!r}."
                 )
         stored = read_tag_rows(database)
         changed = []
-        for number, (name, tag) in enumerate(tags.items(), 1):
-            got = stored.get(number)
-            if got != (tag, uses[name]):
+        for number, (name, tag) in numbered:
+            got, own = stored.get(number), plan.cells.get(name)
+            same = got is not None and same_row(got.tag, tag) and got.ref == uses[name]
+            if not same or (own is not None and got is not None and got.cells != own):
                 changed.append(
                     f"Tag {name!r}: the database holds {got!r} after the write, not "
-                    f"{(tag, uses[name])!r}."
+                    f"{(tag, uses[name], own)!r}."
                 )
         if changed:
             raise JetError("\n".join(changed))

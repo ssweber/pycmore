@@ -63,7 +63,7 @@ def _with_trigger(folder: Path, trigger: Callable[[dict[str, Any]], Any]) -> Scr
     *trigger* gets the numbers of the tags.
     """
     path = folder / "old.mgp"
-    write_micro(path, _built(), click="serial")
+    write_micro(path, _built())
     project = parse_project(path.read_bytes(), MICRO)
     (page,) = project.screens
     display, _, light, number = page.objects
@@ -139,7 +139,7 @@ def test_a_trigger_of_the_user_is_a_loss_with_a_way_out(
     assert not any(loss.note for loss in old.losses)
 
     with pytest.raises(ValueError, match="pycmore sets the trigger itself"):
-        write_micro(tmp_path / "new.mgp", old.screens, old.tags, click="serial")
+        write_micro(tmp_path / "new.mgp", old.screens, old.tags)
     with pytest.raises(MoveError) as caught:
         move_screens(old, PANEL_7IN)
     if condition is None:
@@ -152,8 +152,8 @@ def test_a_trigger_of_the_user_is_a_loss_with_a_way_out(
     built = _built(visible=condition).screens[0].objects[0]
     fixed = replace(display, extra=(), visibility=built.visibility)
     screens = [replace(old.screens[0], objects=(fixed, *old.screens[0].objects[1:]))]
-    write_micro(tmp_path / "new.mgp", screens, old.tags, click="serial")
-    write_micro(tmp_path / "built.mgp", _built(visible=condition), click="serial")
+    write_micro(tmp_path / "new.mgp", screens, old.tags)
+    write_micro(tmp_path / "built.mgp", _built(visible=condition))
     new, wanted = (read_micro(tmp_path / name) for name in ("new.mgp", "built.mgp"))
     assert (new.screens, new.losses) == (wanted.screens, ())
     assert move_screens(replace(old, screens=tuple(screens)), PANEL_7IN).losses == (
@@ -184,7 +184,7 @@ def test_a_display_without_a_trigger_is_a_note(tmp_path: Path) -> None:
     (loss,) = old.losses
     assert (loss.setting, loss.value, loss.note) == ("TRIGGERTAGID", None, True)
     assert "two wrong characters" in loss.reason
-    write_micro(tmp_path / "new.mgp", old.screens, old.tags, click="serial")
+    write_micro(tmp_path / "new.mgp", old.screens, old.tags)
     assert read_micro(tmp_path / "new.mgp").losses == ()
     assert loss.reason in [each.reason for each in move_screens(old, PANEL_7IN).losses if each.note]
 
@@ -195,7 +195,7 @@ def test_a_tag_with_more_characters_than_fit_is_a_note(tmp_path: Path, add: Any)
     path = tmp_path / "old.mgp"
     with panel(PANEL_EA3_4IN, tags=[LONG]) as hmi, screen(1, "Main", title_bar=False):
         add("Long", tag="LONG", width=120, height=60, longest_text=5)
-    write_micro(path, hmi, click="serial")
+    write_micro(path, hmi)
     old = read_micro(path)
     ((obj,),) = (page.objects for page in old.screens)
     assert isinstance(obj, DynamicText | TextEntry)
@@ -205,7 +205,7 @@ def test_a_tag_with_more_characters_than_fit_is_a_note(tmp_path: Path, add: Any)
     assert (loss.setting, loss.value, loss.note) == ("longest_text", fitting, True)
     assert loss.reason.startswith(f"'LONG' can hold 40 characters, and about {fitting} fit")
     assert 5 <= fitting < 40
-    write_micro(tmp_path / "new.mgp", old.screens, old.tags, click="serial")
+    write_micro(tmp_path / "new.mgp", old.screens, old.tags)
 
     assert loss.reason in [each.reason for each in move_screens(old, PANEL_7IN).losses if each.note]
     # With a number that the user chose, the note is gone.

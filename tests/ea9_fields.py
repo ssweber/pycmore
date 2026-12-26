@@ -20,8 +20,8 @@ from itertools import count
 from pathlib import Path
 from typing import Any
 
-from pycmore.ea9._click import DEFAULT_CLICK
 from pycmore.ea9._container import format_container, parse_container
+from pycmore.ea9._devices import plan_file
 from pycmore.ea9._ea9_defaults import ea9_defaults
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._images import Picture
@@ -124,7 +124,7 @@ def every_type(folder: Path) -> tuple[tuple[Screen, ...], dict[str, Tag]]:
 def write(path: Path) -> None:
     """Write the project to *path*. This needs Windows, because of the tags."""
     screens, tags = project()
-    path.write_bytes(format_container(_build(_base(), screens, tags, click=DEFAULT_CLICK)))
+    path.write_bytes(format_container(_build(_base(), screens, plan_file(tags, {}))))
 
 
 def with_new_section(source: Path, target: Path, old: bytes, new: bytes) -> None:

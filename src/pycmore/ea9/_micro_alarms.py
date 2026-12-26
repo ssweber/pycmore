@@ -10,12 +10,12 @@ from __future__ import annotations
 import re
 import struct
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, NamedTuple, get_args
 
 from ..tags import Tag, TagDataType
 from ._calls import COMPARISONS, When, tag_name
-from ._checks import _bit_value, _differences, _similar, range_problem
+from ._checks import _bit_value, _similar, better, range_problem, two_tags
 from ._object import Visibility
 from ._schema import NUMBER, Condition
 from ._values import shown
@@ -71,6 +71,10 @@ class MicroAlarm:
     backlight: Backlight | tuple[Backlight, Backlight] | None = None
     beep: bool = False
     led: Led | None = None
+    #: The old project that pycmore read the alarm from, a `ProjectDevices`, or None. `replace` keeps it.
+    project: Any = field(default=None, compare=False, repr=False)
+    #: The tags of that project, by name. The file does not hold them.
+    known_tags: Mapping[str, Tag] = field(default_factory=dict, compare=False, repr=False)
 
 
 class LostAlarm(NamedTuple):
@@ -123,14 +127,18 @@ def tags_with(tags: Mapping[str, Tag], alarms: Iterable[MicroAlarm]) -> dict[str
         tag = getattr(alarm.condition, "tag", None)
         if not isinstance(tag, Tag):
             continue
-        other = found.setdefault(tag.tag_name, tag)
-        if differ := _differences(tag, other):
-            this, that = differ
-            raise ValueError(
-                f"{_called(number, alarm)}: its tag {tag.tag_name!r} has {this}, and another tag with that name "
-                f"has {that}. Pass the same Tag, or give one of them another name."
-            )
+        other = found.get(tag.tag_name, tag)
+        if problem := two_tags(tag, other, "this alarm", "the others"):
+            raise ValueError(f"{_called(number, alarm)}: {problem}")
+        found[tag.tag_name] = better(other, tag)
     return found
+
+
+def alarm_uses(alarms: Iterable[MicroAlarm]) -> Iterator[tuple[MicroAlarm, str, str]]:
+    """Yield each of *alarms* that has a tag, the words for it and the name of the tag."""
+    for number, alarm in enumerate(alarms, 1):
+        for name in alarm_tags([alarm]):
+            yield alarm, _called(number, alarm), name
 
 
 def _called(number: int, alarm: MicroAlarm) -> str:

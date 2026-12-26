@@ -32,14 +32,14 @@ from typing import Any
 
 import pytest
 
-from pycmore import click_tag, read_events_xls, read_tags_csv, screens
+from pycmore import read_events_xls, read_tags_csv, screens
 from pycmore.cli import EXIT_OK, Env, main
 from pycmore.ea9._images import PictureFile, png_of
 from pycmore.ea9._theme_file import read_programs
 from pycmore.ea9.objects import Screen
 from pycmore.live._cmore import StepTimes
 from pycmore.live._win32 import Capture
-from pycmore.tags import Tag, TagDataType
+from pycmore.tags import Device, Tag, TagDataType
 
 from .live_fakes import FakeDatabase, FakeScreens, FakeSystem, _event, _message, _tag
 from .test_cli_add_screens import picture, write_screens
@@ -93,7 +93,7 @@ PICTURES = {
     },
 }
 # The nicknames for the pages of inputs and outputs in the examples. Spare_Relay has no bit for a
-# hand button. `tags_from_nicknames` refuses a nickname in the banks CT and XD.
+# hand button. `read_nicknames` refuses a nickname in the banks CT and XD.
 INPUTS = """Start_PB Stop_PB Guard_Closed Fan_Overload Pump_Overload Mixer_Overload Level_High Level_Low
 Inlet_Opened Inlet_Closed Drain_Opened Drain_Closed Air_Pressure_OK Door_Switch""".split()
 OUTPUTS = "Fan Pump Mixer Heater Inlet_Valve Drain_Valve Horn Beacon_Red".split()
@@ -239,8 +239,8 @@ def test_commands_print_what_the_page_shows(
     if name.endswith("command.md"):
         system.capture_result = picture(800, 480)
         tags = [
-            Tag("Valve Open", TagDataType.DISCRETE, "C3", "DEV001", 113),
-            Tag("Pump1_Cmd", TagDataType.DISCRETE, "C150", "DEV001", 113),
+            Tag("Valve Open", TagDataType.DISCRETE, "C3", Device("click")),
+            Tag("Pump1_Cmd", TagDataType.DISCRETE, "C150", Device("click")),
         ]
         write_screens(tmp_path / "station.eap9", tags, titles=("Main", "Pumps"))
         convert = converter(tmp_path / "converter")
@@ -249,7 +249,7 @@ def test_commands_print_what_the_page_shows(
     if name.endswith("screens.md"):
         pytest.importorskip("pyclickplc")
         system.capture_result = picture(800, 480)
-        tags = [click_tag("Jog", "C1"), click_tag("Speed", "DS1")]
+        tags = [Device("click").tag("Jog", "C1"), Device("click").tag("Speed", "DS1")]
         write_screens(tmp_path / "conveyor.eap9", tags, titles=("Conveyor",))
         convert = converter(tmp_path / "converter")
     if name.endswith("nicknames.md"):
@@ -376,7 +376,7 @@ def test_python_examples_run(page: Path, tmp_path: Path, monkeypatch: pytest.Mon
     shutil.copy(FIXTURES / "fixture_language.XLS", tmp_path / "language_export.XLS")
     shutil.copy(FIXTURES / "fixture_language.XLS", tmp_path / "export.XLS")
     shutil.copy(FIXTURES / "fixture_events_all.XLS", tmp_path / "all_events.XLS")
-    if "pyclickplc" in page.read_text(encoding="utf-8"):
+    if "nicknames.csv" in page.read_text(encoding="utf-8"):
         pytest.importorskip("pyclickplc")
         write_nicknames(tmp_path / "nicknames.csv", page)
         write_nicknames(tmp_path / "line2.csv")
@@ -402,7 +402,7 @@ def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         return
     # The old project of the examples for a C-more Micro.
     blank = Screen(1, "Main", panel=screens.PANEL_EA3_4IN)
-    screens.write_micro(folder / "line3.mgp", [blank], click="serial", messages={3: "Stopped"})
+    screens.write_micro(folder / "line3.mgp", [blank], messages={3: "Stopped"})
 
 
 @pytest.mark.parametrize("page", PICTURES, ids=page_name)
